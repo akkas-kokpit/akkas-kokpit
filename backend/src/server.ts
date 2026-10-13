@@ -1,0 +1,48 @@
+import "dotenv/config";
+import { app } from "./app.js";
+import { prisma } from "./config/env.js";
+
+const port = Number(process.env.PORT ?? 4001);
+
+if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  throw new Error("PORT geçerli bir port numarası olmalıdır.");
+}
+
+async function startServer() {
+  await prisma.$connect();
+  await prisma.$queryRaw`SELECT 1`;
+
+  console.log("Veritabanı bağlantısı başarılı.");
+
+  const server = app.listen(port, () => {
+    console.log(`Akkaş Kokpit backend: http://localhost:${port}`);
+  });
+
+  server.on("error", (error) => {
+    console.error("Sunucu başlatılamadı:", error.message);
+    process.exit(1);
+  });
+
+  let isShuttingDown = false;
+
+  async function shutdown(signal: string) {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
+
+    console.log(`\n${signal} alındı, sunucu kapatılıyor.`);
+
+    server.close(async () => {
+      await prisma.$disconnect();
+      process.exit(0);
+    });
+  }
+
+  process.on("SIGINT", () => void shutdown("SIGINT"));
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
+}
+
+startServer().catch(async (error: unknown) => {
+  console.error("Başlatma hatası:", error);
+  await prisma.$disconnect();
+  process.exit(1);
+});

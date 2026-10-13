@@ -1,0 +1,46 @@
+{
+  "name": "akkas-kokpit-backend",
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev": "tsx watch src/server.ts",
+    "create:user": "tsx src/scripts/create-user.ts",
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "prisma:migrate": "prisma migrate dev",
+    "prisma:generate": "prisma generate",
+    "prisma:studio": "prisma studio"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@prisma/adapter-pg": "7.9.1",
+    "@prisma/client": "7.9.1",
+    "bcrypt": "^6.0.0",
+    "cors": "2.8.6",
+    "dotenv": "17.4.2",
+    "exceljs": "^4.4.0",
+    "express": "5.2.1",
+    "jsonwebtoken": "^9.0.3",
+    "multer": "2.4.0",
+    "pg": "8.22.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/bcrypt": "^6.0.0",
+    "@types/cors": "2.8.19",
+    "@types/express": "5.0.6",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/multer": "2.2.0",
+    "@types/node": "20.19.43",
+    "@types/pg": "8.20.3",
+    "prisma": "7.9.1",
+    "tsx": "^4.23.5",
+    "typescript": "7.0.2"
+  }
+}

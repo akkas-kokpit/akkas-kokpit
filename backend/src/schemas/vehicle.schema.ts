@@ -1,0 +1,38 @@
+import { z } from "zod";
+
+import { isValidPlate, normalizePlate } from "../utils/normalize-plate.js";
+import { requestEnvelopeSchema } from "./shared.schema.js";
+
+const vehicleIdParams = z.object({
+  id: z.coerce.number().int().positive("Geçersiz araç numarası."),
+});
+
+export const createVehicleSchema = requestEnvelopeSchema(
+  z.object({
+    plate: z
+      .string()
+      .trim()
+      .min(1, "Plaka zorunludur.")
+      .transform(normalizePlate)
+      .refine(isValidPlate, "Plaka biçimi geçersiz. Örnek: 34 ABC 123"),
+    brandModel: z
+      .string()
+      .trim()
+      .min(1, "Marka ve model zorunludur.")
+      .max(80, "Marka ve model en fazla 80 karakter olabilir."),
+  }),
+);
+
+export const vehicleIdSchema = z.object({
+  params: vehicleIdParams,
+});
+
+export const assignVehicleSchema = z.object({
+  params: vehicleIdParams,
+  body: z.object({
+    userId: z
+      .number({ error: "Çalışan seçilmelidir." })
+      .int()
+      .positive("Çalışan seçilmelidir."),
+  }),
+});
