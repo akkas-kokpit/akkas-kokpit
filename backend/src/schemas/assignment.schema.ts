@@ -43,6 +43,9 @@ export const createAssignmentSchema = z.object({
     .object({
       vehicleId: id("Araç"),
       userId: id("Kişi"),
+      kind: z
+        .enum(["REGULAR", "TEMPORARY"], { error: "Atama türü geçersiz." })
+        .optional(),
       startedAt: dateTime,
       endedAt: dateTime.nullable().optional(),
       note,
@@ -70,6 +73,33 @@ export const updateAssignmentSchema = z.object({
       (data) => Object.values(data).some((value) => value !== undefined),
       "Değiştirilecek bir alan gönderilmelidir.",
     ),
+});
+
+export const cancelAssignmentSchema = z.object({
+  params: assignmentIdParams,
+  body: z
+    .object({
+      reason: z
+        .string()
+        .trim()
+        .max(300, "İptal sebebi en fazla 300 karakter olabilir.")
+        .nullable()
+        .optional(),
+    })
+    .optional(),
+});
+
+export const endAssignmentSchema = z.object({
+  params: assignmentIdParams,
+  body: z
+    .object({
+      mode: z
+        .enum(["now", "for-day", "permanent"], {
+          error: "Bitirme şekli geçersiz.",
+        })
+        .optional(),
+    })
+    .optional(),
 });
 
 export const assignmentIdSchema = z.object({

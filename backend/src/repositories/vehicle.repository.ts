@@ -20,11 +20,13 @@ export type VehicleWithCurrentAssignment = Vehicle & {
   assignments: CurrentAssignment[];
 };
 
-/** Verilen anda devam eden atama: başlamış ve bitmemiş */
+/** Verilen anda devam eden atama: başlamış, bitmemiş ve iptal edilmemiş */
 function currentAssignmentInclude(now: Date) {
   return {
     assignments: {
       where: {
+        // iptal edilenler sayılmaz
+        cancelledAt: null,
         startedAt: { lte: now },
         OR: [{ endedAt: null }, { endedAt: { gt: now } }],
       },
@@ -81,7 +83,8 @@ export class VehicleRepository {
 
   async hasOpenEndedAssignment(vehicleId: number): Promise<boolean> {
     const count = await prisma.vehicleAssignment.count({
-      where: { vehicleId, endedAt: null },
+      // iptal edilenler sayılmaz
+      where: { vehicleId, endedAt: null, cancelledAt: null },
     });
     return count > 0;
   }
@@ -93,6 +96,8 @@ export class VehicleRepository {
     const count = await prisma.vehicleAssignment.count({
       where: {
         vehicleId,
+        // iptal edilenler sayılmaz
+        cancelledAt: null,
         OR: [{ endedAt: null }, { endedAt: { gt: now } }],
       },
     });

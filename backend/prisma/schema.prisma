@@ -23,23 +23,46 @@ enum VehicleUsage {
   POOL
 }
 
+enum AssignmentKind {
+  REGULAR
+  TEMPORARY
+}
+
+enum AssignmentEndReason {
+  ENDED_EARLY // "Şimdi bitir" ile erken bitirildi
+  HANDED_OVER // Sabit araç kalıcı olarak başkasına verildi
+  LENT // Sabit araç geçici olarak başkasına verildi
+  TAKEN_FOR_DAY // Sabit araç bugünlük geri alındı
+  TAKEN_BACK // Sabit araç tamamen geri alındı
+}
+
+enum AssignmentEventType {
+  CREATED
+  UPDATED
+  ENDED
+  CANCELLED
+}
+
 model User {
-  id                 Int                 @id @default(autoincrement())
-  firstName          String
-  lastName           String
-  email              String              @unique
-  phone              String?
-  passwordHash       String
-  role               UserRole            @default(USER)
-  mustChangePassword Boolean             @default(true)
-  isActive           Boolean             @default(true)
-  passwordChangedAt  DateTime?
-  createdAt          DateTime            @default(now())
-  updatedAt          DateTime            @updatedAt
-  authSessions       AuthSession[]
-  assignments        VehicleAssignment[] @relation("AssignedUser")
-  assignmentsMade    VehicleAssignment[] @relation("AssignedBy")
-  dailyEntries       DailyEntry[]
+  id                   Int                 @id @default(autoincrement())
+  firstName            String
+  lastName             String
+  email                String              @unique
+  phone                String?
+  passwordHash         String
+  role                 UserRole            @default(USER)
+  mustChangePassword   Boolean             @default(true)
+  isActive             Boolean             @default(true)
+  passwordChangedAt    DateTime?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  authSessions         AuthSession[]
+  assignments          VehicleAssignment[] @relation("AssignedUser")
+  assignmentsMade      VehicleAssignment[] @relation("AssignedBy")
+  assignmentsEnded     VehicleAssignment[] @relation("EndedBy")
+  assignmentsCancelled VehicleAssignment[] @relation("CancelledBy")
+  assignmentEvents     AssignmentEvent[]
+  dailyEntries         DailyEntry[]
 }
 
 model AuthSession {
@@ -69,23 +92,64 @@ model Vehicle {
 }
 
 model VehicleAssignment {
-  id           Int       @id @default(autoincrement())
+  id           Int            @id @default(autoincrement())
   vehicleId    Int
   userId       Int
   assignedById Int
-  startedAt    DateTime  @default(now())
+  kind         AssignmentKind @default(REGULAR)
+  startedAt    DateTime       @default(now())
   endedAt      DateTime?
   note         String?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @default(now()) @updatedAt
 
-  vehicle    Vehicle @relation(fields: [vehicleId], references: [id])
-  user       User    @relation("AssignedUser", fields: [userId], references: [id])
-  assignedBy User    @relation("AssignedBy", fields: [assignedById], references: [id])
+  // Erken / devirle biten atamalarda: neden ve kim bitirdi
+  endReason AssignmentEndReason?
+  endedById Int?
+
+  // İptal edilen (hiç başlamamış) atama silinmez, işaretlenir
+  cancelledAt   DateTime?
+  cancelledById Int?
+  cancelReason  String?
+
+  // Geçici atamada: sahibinin kesilen ataması
+  lentFromId    Int?
+  // Araç sahibine geri döndüğünde: sahibin önceki ataması
+  resumedFromId Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  vehicle     Vehicle             @relation(fields: [vehicleId], references: [id])
+  user        User                @relation("AssignedUser", fields: [userId], references: [id])
+  assignedBy  User                @relation("AssignedBy", fields: [assignedById], references: [id])
+  endedBy     User?               @relation("EndedBy", fields: [endedById], references: [id])
+  cancelledBy User?               @relation("CancelledBy", fields: [cancelledById], references: [id])
+  lentFrom    VehicleAssignment?  @relation("LentFrom", fields: [lentFromId], references: [id])
+  lentTo      VehicleAssignment[] @relation("LentFrom")
+  resumedFrom VehicleAssignment?  @relation("ResumedFrom", fields: [resumedFromId], references: [id])
+  resumes     VehicleAssignment[] @relation("ResumedFrom")
+  events      AssignmentEvent[]
 
   @@index([vehicleId])
   @@index([userId])
   @@index([startedAt])
+  @@index([cancelledAt])
+}
+
+model AssignmentEvent {
+  id           Int                 @id @default(autoincrement())
+  assignmentId Int
+  type         AssignmentEventType
+  actorId      Int
+  /// Değişiklikten önceki ve sonraki alanlar
+  before       Json?
+  after        Json?
+  createdAt    DateTime            @default(now())
+
+  assignment VehicleAssignment @relation(fields: [assignmentId], references: [id])
+  actor      User              @relation(fields: [actorId], references: [id])
+
+  @@index([assignmentId])
+  @@index([createdAt])
 }
 
 model DailyEntry {

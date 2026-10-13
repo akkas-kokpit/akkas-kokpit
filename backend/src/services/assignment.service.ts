@@ -1,8 +1,9 @@
-import type { VehicleUsage } from "../generated/prisma/client.js";
+import type { AssignmentEndReason } from "../generated/prisma/client.js";
 
 import { AppError } from "../errors/app-error.js";
 import {
   AssignmentConflictError,
+  AssignmentRuleError,
   type AssignmentRepository,
   type AssignmentWithRelations,
 } from "../repositories/assignment.repository.js";
@@ -12,6 +13,7 @@ import type {
   AssignmentItem,
   AssignmentStatus,
   CreateAssignmentInput,
+  EndAssignmentMode,
   UpdateAssignmentInput,
 } from "../types/assignment.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
@@ -22,7 +24,11 @@ import {
 } from "../utils/istanbul-date.js";
 import { isOverlapConstraintError } from "../utils/prisma-errors.js";
 
-function normalizeNote(value: string | null | undefined): string | null {
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** "Bugünlük geri al" sonrası aracın sahibine döndüğü saat */
+const RETURN_HOUR = 8;
+
+function normalizeText(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
   return trimmed ? trimmed : null;
 }
@@ -41,6 +47,12 @@ function unprocessable(message: string, code: string): AppError {
     statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
     code,
   });
+}
+
+/** Yarın sabah 08:00 (İstanbul) */
+function tomorrowMorning(): Date {
+  const todayStart = istanbulDayStart(todayInIstanbul());
+  return new Date(todayStart.getTime() + DAY_MS + RETURN_HOUR * 60 * 60 * 1000);
 }
 
 export class AssignmentService {
@@ -78,24 +90,57 @@ export class AssignmentService {
 
     await this.assertActiveUser(payload.userId);
 
+    const kind = payload.kind ?? "REGULAR";
     const startedAt = new Date(payload.startedAt);
     const endedAt = payload.endedAt ? new Date(payload.endedAt) : null;
 
-    this.validateWindow(vehicle.usageType, startedAt, endedAt, true);
+    if (vehicle.usageType === "POOL") {
+      if (kind === "TEMPORARY") {
+        throw unprocessable(
+          "Geçici atama sadece sabit araçlarda yapılır.",
+          "TEMPORARY_ONLY_FIXED",
+        );
+      }
+      if (!endedAt) {
+        throw unprocessable(
+          "Değişken araçlarda iade zamanı zorunludur.",
+          "END_REQUIRED",
+        );
+      }
+    } else if (kind === "REGULAR" && endedAt) {
+      throw unprocessable(
+        "Sabit araç kalıcı atanır, iade zamanı girilmez. Belli saatler için geçici atama yapın.",
+        "FIXED_IS_OPEN_ENDED",
+      );
+    } else if (kind === "TEMPORARY" && !endedAt) {
+      throw unprocessable(
+        "Geçici atamada iade zamanı zorunludur.",
+        "END_REQUIRED",
+      );
+    }
+
+    this.validateWindow(startedAt, endedAt, true);
+
+    const data = {
+      vehicleId: vehicle.id,
+      userId: payload.userId,
+      assignedById: actorId,
+      startedAt,
+      endedAt,
+      note: normalizeText(payload.note),
+    };
 
     try {
-      const { assignment, released } = await this.assignmentRepository.create(
-        {
-          vehicleId: vehicle.id,
-          userId: payload.userId,
-          assignedById: actorId,
-          startedAt,
-          endedAt,
-          note: normalizeNote(payload.note),
-        },
-        // Sabit araca süresiz atama = "aracı bu kişiye devret"
-        { releaseOpenEnded: vehicle.usageType === "FIXED" && endedAt === null },
-      );
+      const { assignment, released } =
+        kind === "TEMPORARY" && endedAt
+          ? await this.assignmentRepository.createTemporary({
+              ...data,
+              endedAt,
+            })
+          : await this.assignmentRepository.createRegular(data, {
+              // Sabit araca kalıcı atama = "aracı bu kişiye devret"
+              handOver: vehicle.usageType === "FIXED",
+            });
 
       const now = new Date();
 
@@ -109,6 +154,7 @@ export class AssignmentService {
   }
 
   async update(
+    actorId: number,
     assignmentId: number,
     payload: UpdateAssignmentInput,
   ): Promise<AssignmentItem> {
@@ -128,47 +174,101 @@ export class AssignmentService {
     const changesStart =
       payload.startedAt !== undefined &&
       new Date(payload.startedAt).getTime() !== existing.startedAt.getTime();
+    const note =
+      payload.note === undefined ? existing.note : normalizeText(payload.note);
 
-    if (status === "ACTIVE" && (changesUser || changesStart)) {
-      throw unprocessable(
-        "Başlamış bir atamada kişi ve teslim zamanı değiştirilemez. Sadece iade zamanı ve not değiştirilebilir.",
-        "ASSIGNMENT_STARTED",
-      );
-    }
+    try {
+      // Geçici atamada sadece iade zamanı ve not değişir
+      if (existing.kind === "TEMPORARY") {
+        if (changesUser || changesStart) {
+          throw unprocessable(
+            "Geçici atamada sadece iade zamanı ve not değiştirilebilir. Kişi ya da teslim zamanı için atamayı iptal edip yeniden yapın.",
+            "TEMPORARY_LOCKED",
+          );
+        }
 
-    if (changesUser && payload.userId) {
-      await this.assertActiveUser(payload.userId);
-    }
+        const endedAt = payload.endedAt
+          ? new Date(payload.endedAt)
+          : existing.endedAt;
+        if (!endedAt) {
+          throw unprocessable(
+            "Geçici atamada iade zamanı zorunludur.",
+            "END_REQUIRED",
+          );
+        }
 
-    const next = {
-      vehicleId: existing.vehicleId,
-      userId: payload.userId ?? existing.userId,
-      startedAt: payload.startedAt
-        ? new Date(payload.startedAt)
-        : existing.startedAt,
-      endedAt:
+        this.validateWindow(existing.startedAt, endedAt, false);
+
+        const updated = await this.assignmentRepository.updateTemporary(
+          existing,
+          { endedAt, note },
+          actorId,
+        );
+        return this.serialize(updated, new Date());
+      }
+
+      if (status === "ACTIVE" && (changesUser || changesStart)) {
+        throw unprocessable(
+          "Başlamış bir atamada kişi ve teslim zamanı değiştirilemez. Sadece iade zamanı ve not değiştirilebilir.",
+          "ASSIGNMENT_STARTED",
+        );
+      }
+
+      if (existing.resumedFromId && (changesUser || changesStart)) {
+        throw unprocessable(
+          "Bu kayıt, aracın sahibine geri dönüşü. Saatini değiştirmek için geçici atamanın iade zamanını değiştirin.",
+          "RESUME_LOCKED",
+        );
+      }
+
+      if (changesUser && payload.userId) {
+        await this.assertActiveUser(payload.userId);
+      }
+
+      let endedAt =
         payload.endedAt === undefined
           ? existing.endedAt
           : payload.endedAt
             ? new Date(payload.endedAt)
-            : null,
-      note:
-        payload.note === undefined
-          ? existing.note
-          : normalizeNote(payload.note),
-    };
+            : null;
 
-    this.validateWindow(
-      existing.vehicle.usageType,
-      next.startedAt,
-      next.endedAt,
-      status === "UPCOMING",
-    );
+      if (existing.vehicle.usageType === "FIXED") {
+        if (payload.endedAt) {
+          throw unprocessable(
+            "Sabit araçta iade zamanı girilmez. Belli saatler için geçici atama yapın.",
+            "FIXED_IS_OPEN_ENDED",
+          );
+        }
+        // Sistem tarafından kapatılmış dönem (geçici verildi vb.) aynen kalır,
+        // eskiden elle süre girilmiş kayıtlar süresize çevrilir.
+        endedAt = existing.endReason ? existing.endedAt : null;
+      } else if (!endedAt) {
+        throw unprocessable(
+          "Değişken araçlarda iade zamanı zorunludur.",
+          "END_REQUIRED",
+        );
+      }
 
-    try {
+      const next = {
+        vehicleId: existing.vehicleId,
+        userId: payload.userId ?? existing.userId,
+        startedAt: payload.startedAt
+          ? new Date(payload.startedAt)
+          : existing.startedAt,
+        endedAt,
+        note,
+      };
+
+      this.validateWindow(
+        next.startedAt,
+        next.endedAt,
+        status === "UPCOMING" && changesStart,
+      );
+
       const updated = await this.assignmentRepository.update(
-        assignmentId,
+        existing,
         next,
+        actorId,
       );
       return this.serialize(updated, new Date());
     } catch (error) {
@@ -176,35 +276,129 @@ export class AssignmentService {
     }
   }
 
-  /** Başlamamışsa siler, devam ediyorsa şu an bitirir. */
-  async remove(
+  /** Başlamamış atamayı iptal eder. Kayıt silinmez. */
+  async cancel(
+    actorId: number,
     assignmentId: number,
-  ): Promise<{
-    result: "deleted" | "ended";
-    assignment: AssignmentItem | null;
-  }> {
+    reason?: string | null,
+  ): Promise<AssignmentItem> {
+    const existing = await this.findOrThrow(assignmentId);
+
+    if (statusOf(existing, new Date()) !== "UPCOMING") {
+      throw unprocessable(
+        "Sadece henüz başlamamış atamalar iptal edilebilir. Devam eden atamayı bitirin.",
+        "ASSIGNMENT_NOT_UPCOMING",
+      );
+    }
+
+    try {
+      const cancelled = await this.assignmentRepository.cancel(
+        existing,
+        actorId,
+        normalizeText(reason),
+      );
+      return this.serialize(cancelled, new Date());
+    } catch (error) {
+      throw this.mapError(error);
+    }
+  }
+
+  /**
+   * Devam eden atamayı şimdi bitirir. Kullanılan süre kayıtlı kalır.
+   * Sabit aracın sahibinde mode zorunlu: "for-day" ya da "permanent".
+   */
+  async end(
+    actorId: number,
+    assignmentId: number,
+    mode?: EndAssignmentMode,
+  ): Promise<AssignmentItem> {
     const existing = await this.findOrThrow(assignmentId);
     const now = new Date();
-    const status = statusOf(existing, now);
+
+    if (statusOf(existing, now) !== "ACTIVE") {
+      throw unprocessable(
+        "Sadece devam eden atamalar bitirilebilir.",
+        "ASSIGNMENT_NOT_ACTIVE",
+      );
+    }
+
+    const isFixedOwner =
+      existing.vehicle.usageType === "FIXED" && existing.kind === "REGULAR";
+
+    let reason: AssignmentEndReason = "ENDED_EARLY";
+    let resumeAt: Date | undefined;
+    let cancelFutureOfOwner = false;
+
+    if (isFixedOwner) {
+      if (mode !== "for-day" && mode !== "permanent") {
+        throw unprocessable(
+          "Sabit araç için bugünlük mü, tamamen mi geri alınacağını seçin.",
+          "END_MODE_REQUIRED",
+        );
+      }
+
+      if (mode === "for-day") {
+        reason = "TAKEN_FOR_DAY";
+        resumeAt = tomorrowMorning();
+      } else {
+        reason = "TAKEN_BACK";
+        cancelFutureOfOwner = true;
+      }
+    }
+
+    try {
+      const ended = await this.assignmentRepository.end(existing, {
+        at: now,
+        reason,
+        actorId,
+        resumeAt,
+        cancelFutureOfOwner,
+      });
+      return this.serialize(ended, new Date());
+    } catch (error) {
+      throw this.mapError(error);
+    }
+  }
+
+  /**
+   * Eski DELETE ucu (ekran güncellenene kadar):
+   * başlamamışsa iptal eder, devam ediyorsa bitirir. Hiçbir kayıt silinmez.
+   */
+  async remove(
+    actorId: number,
+    assignmentId: number,
+  ): Promise<{ result: "deleted" | "ended"; assignment: AssignmentItem }> {
+    const existing = await this.findOrThrow(assignmentId);
+    const status = statusOf(existing, new Date());
 
     if (status === "ENDED") {
       throw unprocessable(
-        "Bitmiş atamalar silinemez, geçmiş kayıt olarak saklanır.",
+        "Bitmiş atamalar değiştirilemez, geçmiş kayıt olarak saklanır.",
         "ASSIGNMENT_ENDED",
       );
     }
 
     if (status === "UPCOMING") {
-      await this.assignmentRepository.delete(assignmentId);
-      return { result: "deleted", assignment: null };
+      return {
+        result: "deleted",
+        assignment: await this.cancel(actorId, assignmentId),
+      };
     }
 
-    const ended = await this.assignmentRepository.endAt(assignmentId, now);
-    return { result: "ended", assignment: this.serialize(ended, now) };
+    const isFixedOwner =
+      existing.vehicle.usageType === "FIXED" && existing.kind === "REGULAR";
+
+    return {
+      result: "ended",
+      assignment: await this.end(
+        actorId,
+        assignmentId,
+        isFixedOwner ? "permanent" : "now",
+      ),
+    };
   }
 
   private validateWindow(
-    usageType: VehicleUsage,
     startedAt: Date,
     endedAt: Date | null,
     checkStart: boolean,
@@ -215,13 +409,6 @@ export class AssignmentService {
       throw unprocessable(
         "İade zamanı teslim zamanından sonra olmalıdır.",
         "INVALID_RANGE",
-      );
-    }
-
-    if (usageType === "POOL" && !endedAt) {
-      throw unprocessable(
-        "Değişken araçlarda iade zamanı zorunludur.",
-        "END_REQUIRED",
       );
     }
 
@@ -255,7 +442,7 @@ export class AssignmentService {
   private async findOrThrow(id: number): Promise<AssignmentWithRelations> {
     const assignment = await this.assignmentRepository.findById(id);
 
-    if (!assignment) {
+    if (!assignment || assignment.cancelledAt) {
       throw new AppError("Atama bulunamadı.", {
         statusCode: HTTP_STATUS.NOT_FOUND,
         code: "ASSIGNMENT_NOT_FOUND",
@@ -266,6 +453,14 @@ export class AssignmentService {
   }
 
   private mapError(error: unknown): unknown {
+    if (error instanceof AppError) {
+      return error;
+    }
+
+    if (error instanceof AssignmentRuleError) {
+      return unprocessable(error.message, error.code);
+    }
+
     if (error instanceof AssignmentConflictError) {
       const other = error.assignment;
       const person = `${other.user.firstName} ${other.user.lastName}`;
@@ -300,13 +495,17 @@ export class AssignmentService {
   private serialize(item: AssignmentWithRelations, now: Date): AssignmentItem {
     return {
       id: item.id,
+      kind: item.kind,
       startedAt: item.startedAt.toISOString(),
       endedAt: item.endedAt?.toISOString() ?? null,
       note: item.note,
       status: statusOf(item, now),
+      endReason: item.endReason,
       vehicle: item.vehicle,
       user: item.user,
       assignedBy: item.assignedBy,
+      endedBy: item.endedBy,
+      owner: item.lentFrom?.user ?? null,
       createdAt: item.createdAt.toISOString(),
       updatedAt: item.updatedAt.toISOString(),
     };
