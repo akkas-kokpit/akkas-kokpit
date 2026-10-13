@@ -1,0 +1,153 @@
+import { AppError } from "../errors/app-error.js";
+import type {
+  DailyEntryRepository,
+  DailyEntryWithVehicle,
+} from "../repositories/daily-entry.repository.js";
+import type {
+  CreateDailyEntryInput,
+  DailyEntryItem,
+  MyDayResponse,
+  UpdateDailyEntryInput,
+} from "../types/daily-entry.js";
+import { HTTP_STATUS } from "../utils/http-status.js";
+import {
+  fromDateOnly,
+  toDateOnly,
+  todayInIstanbul,
+} from "../utils/istanbul-date.js";
+
+const UPCOMING_LIMIT = 10;
+
+export class DailyEntryService {
+  constructor(private readonly dailyEntryRepository: DailyEntryRepository) {}
+
+  async getMyDay(userId: number, date?: string): Promise<MyDayResponse> {
+    const today = todayInIstanbul();
+    const day = date ?? today;
+
+    const [entries, currentVehicle] = await Promise.all([
+      this.dailyEntryRepository.findByUserAndDate(userId, toDateOnly(day)),
+      this.dailyEntryRepository.findCurrentVehicle(userId),
+    ]);
+
+    return {
+      date: day,
+      today,
+      isLocked: day < today,
+      currentVehicle,
+      entries: entries.map((entry) => this.serialize(entry, today)),
+    };
+  }
+
+  async getUpcoming(userId: number): Promise<DailyEntryItem[]> {
+    const today = todayInIstanbul();
+    const entries = await this.dailyEntryRepository.findUpcoming(
+      userId,
+      toDateOnly(today),
+      UPCOMING_LIMIT,
+    );
+
+    return entries.map((entry) => this.serialize(entry, today));
+  }
+
+  async create(
+    userId: number,
+    payload: CreateDailyEntryInput,
+  ): Promise<DailyEntryItem> {
+    const today = todayInIstanbul();
+    this.assertNotLocked(payload.entryDate, today);
+
+    const vehicle = await this.dailyEntryRepository.findCurrentVehicle(userId);
+
+    if (!vehicle) {
+      throw new AppError(
+        "Size atanmış araç bulunmuyor. Kayıt girebilmek için araç yöneticisiyle görüşün.",
+        {
+          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          code: "NO_ASSIGNED_VEHICLE",
+        },
+      );
+    }
+
+    const entry = await this.dailyEntryRepository.create({
+      userId,
+      vehicleId: vehicle.id,
+      entryDate: toDateOnly(payload.entryDate),
+      type: payload.type,
+      description: payload.description.trim(),
+    });
+
+    return this.serialize(entry, today);
+  }
+
+  async update(
+    userId: number,
+    entryId: number,
+    payload: UpdateDailyEntryInput,
+  ): Promise<DailyEntryItem> {
+    const today = todayInIstanbul();
+    const entry = await this.findOwnedOrThrow(userId, entryId);
+    this.assertNotLocked(fromDateOnly(entry.entryDate), today);
+
+    const updated = await this.dailyEntryRepository.update(entryId, {
+      type: payload.type,
+      description: payload.description?.trim(),
+    });
+
+    return this.serialize(updated, today);
+  }
+
+  async remove(userId: number, entryId: number): Promise<void> {
+    const entry = await this.findOwnedOrThrow(userId, entryId);
+    this.assertNotLocked(fromDateOnly(entry.entryDate), todayInIstanbul());
+
+    await this.dailyEntryRepository.delete(entryId);
+  }
+
+  private async findOwnedOrThrow(
+    userId: number,
+    entryId: number,
+  ): Promise<DailyEntryWithVehicle> {
+    const entry = await this.dailyEntryRepository.findById(entryId);
+
+    // Başkasının kaydı da "bulunamadı" döner; varlığı bile belli edilmez.
+    if (!entry || entry.userId !== userId) {
+      throw new AppError("Kayıt bulunamadı.", {
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: "ENTRY_NOT_FOUND",
+      });
+    }
+
+    return entry;
+  }
+
+  private assertNotLocked(date: string, today: string): void {
+    if (date < today) {
+      throw new AppError(
+        "Geçmiş günlerin kayıtları kilitlidir, değişiklik yapılamaz.",
+        {
+          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          code: "DATE_LOCKED",
+        },
+      );
+    }
+  }
+
+  private serialize(
+    entry: DailyEntryWithVehicle,
+    today: string,
+  ): DailyEntryItem {
+    const entryDate = fromDateOnly(entry.entryDate);
+
+    return {
+      id: entry.id,
+      entryDate,
+      type: entry.type,
+      description: entry.description,
+      isLocked: entryDate < today,
+      createdAt: entry.createdAt.toISOString(),
+      updatedAt: entry.updatedAt.toISOString(),
+      vehicle: entry.vehicle,
+    };
+  }
+}

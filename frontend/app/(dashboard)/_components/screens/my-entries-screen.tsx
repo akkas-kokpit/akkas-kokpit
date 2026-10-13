@@ -1,0 +1,217 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CircleAlert, Lock } from "lucide-react";
+
+import { useSessionUser } from "@/components/auth/route-guard";
+import { Button } from "@/components/ui/button";
+import {
+  fetchMyDay,
+  fetchUpcoming,
+  formatDayLong,
+  relativeDayLabel,
+  type DailyEntry,
+  type MyDay,
+} from "@/lib/daily-entries";
+import { cn } from "@/lib/utils";
+
+import { EntryComposer } from "./my-entries/entry-composer";
+import { EntryTimeline } from "./my-entries/entry-timeline";
+import { LicensePlate } from "./my-entries/license-plate";
+import { UpcomingPlans } from "./my-entries/upcoming-plans";
+import { WeekStrip } from "./my-entries/week-strip";
+
+function greeting(): string {
+  const hour = Number(
+    new Intl.DateTimeFormat("tr-TR", {
+      hour: "numeric",
+      hourCycle: "h23",
+      timeZone: "Europe/Istanbul",
+    }).format(new Date()),
+  );
+
+  if (hour >= 5 && hour < 12) return "Günaydın";
+  if (hour >= 12 && hour < 18) return "İyi günler";
+  return "İyi akşamlar";
+}
+
+export function MyEntriesScreen() {
+  const user = useSessionUser();
+  const [day, setDay] = useState<MyDay | null>(null);
+  const [upcoming, setUpcoming] = useState<DailyEntry[]>([]);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [highlightId, setHighlightId] = useState<number | null>(null);
+  const requestRef = useRef(0);
+
+  const load = useCallback(async (date?: string) => {
+    const requestId = ++requestRef.current;
+
+    if (date) setSelectedDate(date);
+    setIsLoading(true);
+
+    try {
+      const [dayResult, upcomingResult] = await Promise.all([
+        fetchMyDay(date),
+        fetchUpcoming(),
+      ]);
+
+      // Kullanıcı hızlıca başka bir güne geçtiyse eski cevabı yok say.
+      if (requestId !== requestRef.current) return;
+
+      setDay(dayResult);
+      setUpcoming(upcomingResult);
+      setSelectedDate(dayResult.date);
+      setError(null);
+    } catch (err) {
+      if (requestId === requestRef.current) {
+        setError(err instanceof Error ? err.message : "Kayıtlar yüklenemedi.");
+      }
+    } finally {
+      if (requestId === requestRef.current) setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load();
+  }, [load]);
+
+  const plannedDates = useMemo(
+    () => new Set(upcoming.map((entry) => entry.entryDate)),
+    [upcoming],
+  );
+
+  if (!day || !selectedDate) {
+    if (error) {
+      return (
+        <div className="flex flex-col items-start gap-4 rounded-2xl border border-warning-border bg-warning-muted p-6 text-warning">
+          <p className="flex items-start gap-2.5">
+            <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+            {error}
+          </p>
+          <Button variant="outline" onClick={() => void load()}>
+            Tekrar dene
+          </Button>
+        </div>
+      );
+    }
+
+    return (
+      <div className="flex flex-col gap-8" aria-busy="true">
+        <div className="h-[132px] rounded-2xl bg-card motion-safe:animate-pulse" />
+        <div className="h-[84px] rounded-xl bg-card motion-safe:animate-pulse" />
+        <div className="h-[200px] rounded-2xl bg-card motion-safe:animate-pulse" />
+      </div>
+    );
+  }
+
+  const currentDate = day.date;
+  const vehicle = day.currentVehicle;
+  const isFuture = day.date > day.today;
+  const isToday = day.date === day.today;
+  const relative = relativeDayLabel(day.date, day.today);
+  const isSwitching = isLoading && selectedDate !== day.date;
+
+  const emptyText = day.isLocked
+    ? "Bu gün için kayıt girilmemiş."
+    : isFuture
+      ? "Bu gün için henüz plan yok."
+      : "Bugün için henüz kayıt yok. Gittiğin yerleri ve yaptıklarını yukarıya yazarak başlayabilirsin.";
+
+  async function handleCreated(entry: DailyEntry) {
+    setHighlightId(entry.id);
+    await load(currentDate);
+  }
+
+  return (
+    <div className="flex flex-col gap-8">
+      <section className="flex flex-wrap items-center justify-between gap-6 rounded-2xl border border-border bg-card px-6 py-6 sm:px-8 sm:py-7">
+        <div className="flex max-w-[52ch] min-w-0 flex-col gap-2">
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-[28px]">
+            {greeting()}, {user.firstName}
+          </h1>
+          <p className="text-[15px] leading-relaxed text-muted-foreground">
+            {vehicle
+              ? "Gittiğin yerleri ve yaptıklarını gün içinde buraya yaz, ertesi günün planını önceden ekle."
+              : "Sana henüz araç atanmadı. Kayıt girebilmek için araç yöneticisiyle görüş."}
+          </p>
+        </div>
+        <LicensePlate
+          plate={vehicle?.plate ?? null}
+          model={vehicle?.brandModel}
+        />
+      </section>
+
+      <WeekStrip
+        selected={selectedDate}
+        today={day.today}
+        markedDates={plannedDates}
+        onSelect={(date) => void load(date)}
+      />
+
+      <div className="flex flex-wrap items-start gap-8">
+        <div
+          aria-busy={isSwitching}
+          className={cn(
+            "flex min-w-0 flex-[999_1_560px] flex-col gap-5 transition-opacity",
+            isSwitching && "opacity-60",
+          )}
+        >
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h2 className="text-xl font-semibold tracking-tight capitalize">
+              {formatDayLong(day.date)}
+            </h2>
+            {relative && (
+              <span className="text-sm text-muted-foreground">{relative}</span>
+            )}
+          </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-lg border border-warning-border bg-warning-muted px-4 py-3 text-sm text-warning"
+            >
+              <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {day.isLocked ? (
+            <p className="flex items-start gap-2.5 rounded-xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
+              <Lock className="mt-0.5 size-4 shrink-0" aria-hidden />
+              Geçmiş günler kilitlidir. Bu günün kayıtlarını sadece
+              görüntüleyebilirsin.
+            </p>
+          ) : vehicle ? (
+            <EntryComposer
+              key={day.date}
+              date={day.date}
+              today={day.today}
+              onCreated={handleCreated}
+            />
+          ) : null}
+
+          <EntryTimeline
+            entries={day.entries}
+            isLocked={day.isLocked}
+            canMarkDone={isToday}
+            highlightId={highlightId}
+            emptyText={emptyText}
+            onChanged={() => load(currentDate)}
+          />
+        </div>
+
+        <aside className="min-w-0 flex-[1_1_280px]">
+          <UpcomingPlans
+            entries={upcoming}
+            today={day.today}
+            selected={selectedDate}
+            onSelect={(date) => void load(date)}
+          />
+        </aside>
+      </div>
+    </div>
+  );
+}

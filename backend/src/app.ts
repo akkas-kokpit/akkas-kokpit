@@ -4,6 +4,7 @@ import express from "express";
 import { env } from "./config/env.js";
 import { errorHandler } from "./middlewares/error-handler.js";
 import { authRouter } from "./routes/auth.routes.js";
+import { dailyEntryRouter } from "./routes/daily-entry.routes.js";
 import { vehicleRouter } from "./routes/vehicle.routes.js";
 
 export const app = express();
@@ -20,5 +21,6 @@ app.get("/api/health", (_req, res) => {
 
 app.use("/api/auth", authRouter);
 app.use("/api/vehicles", vehicleRouter);
+app.use("/api/daily-entries", dailyEntryRouter);
 
 app.use(errorHandler);

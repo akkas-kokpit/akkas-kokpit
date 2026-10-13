@@ -2,7 +2,7 @@
 
 import { useSessionUser } from "@/components/auth/route-guard";
 
-export function ComingSoon({ title }: { title: string }) {
+export function ComingSoonScreen({ title }: { title: string }) {
   const user = useSessionUser();
 
   return (

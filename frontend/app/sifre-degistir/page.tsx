@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Check, Circle, CircleAlert } from "lucide-react";
 
 import RouteGuard, { useSessionUser } from "@/components/auth/route-guard";
-import { AppHeader } from "@/components/layout/app-header";
+import { AppHeader } from "@/app/(dashboard)/_components/app-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 export default function ChangePasswordPage() {
   return (
     <RouteGuard passwordChangePage>
-      <AppHeader showNav={false} />
+      <AppHeader standalone />
       <ChangePasswordForm />
     </RouteGuard>
   );
