@@ -7,6 +7,16 @@ const vehicleIdParams = z.object({
   id: z.coerce.number().int().positive("Geçersiz araç numarası."),
 });
 
+const usageType = z.enum(["FIXED", "POOL"], {
+  error: "Kullanım türü Sabit ya da Değişken olmalıdır.",
+});
+
+const brandModel = z
+  .string()
+  .trim()
+  .min(1, "Marka ve model zorunludur.")
+  .max(80, "Marka ve model en fazla 80 karakter olabilir.");
+
 export const createVehicleSchema = requestEnvelopeSchema(
   z.object({
     plate: z
@@ -15,24 +25,25 @@ export const createVehicleSchema = requestEnvelopeSchema(
       .min(1, "Plaka zorunludur.")
       .transform(normalizePlate)
       .refine(isValidPlate, "Plaka biçimi geçersiz. Örnek: 34 ABC 123"),
-    brandModel: z
-      .string()
-      .trim()
-      .min(1, "Marka ve model zorunludur.")
-      .max(80, "Marka ve model en fazla 80 karakter olabilir."),
+    brandModel,
+    usageType: usageType.optional(),
   }),
 );
 
-export const vehicleIdSchema = z.object({
+export const updateVehicleSchema = z.object({
   params: vehicleIdParams,
+  body: z
+    .object({
+      brandModel: brandModel.optional(),
+      usageType: usageType.optional(),
+      isActive: z.boolean().optional(),
+    })
+    .refine(
+      (data) => Object.values(data).some((value) => value !== undefined),
+      "Değiştirilecek bir alan gönderilmelidir.",
+    ),
 });
 
-export const assignVehicleSchema = z.object({
+export const vehicleIdSchema = z.object({
   params: vehicleIdParams,
-  body: z.object({
-    userId: z
-      .number({ error: "Çalışan seçilmelidir." })
-      .int()
-      .positive("Çalışan seçilmelidir."),
-  }),
 });

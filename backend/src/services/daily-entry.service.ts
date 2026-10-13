@@ -18,6 +18,10 @@ import {
 
 const UPCOMING_LIMIT = 10;
 
+type DayAssignments = Awaited<
+  ReturnType<DailyEntryRepository["findAssignmentsForDay"]>
+>;
+
 export class DailyEntryService {
   constructor(private readonly dailyEntryRepository: DailyEntryRepository) {}
 
@@ -25,16 +29,16 @@ export class DailyEntryService {
     const today = todayInIstanbul();
     const day = date ?? today;
 
-    const [entries, currentVehicle] = await Promise.all([
+    const [entries, dayAssignments] = await Promise.all([
       this.dailyEntryRepository.findByUserAndDate(userId, toDateOnly(day)),
-      this.dailyEntryRepository.findCurrentVehicle(userId),
+      this.dailyEntryRepository.findAssignmentsForDay(userId, day),
     ]);
 
     return {
       date: day,
       today,
       isLocked: day < today,
-      currentVehicle,
+      currentVehicle: this.pickVehicle(dayAssignments, day === today),
       entries: entries.map((entry) => this.serialize(entry, today)),
     };
   }
@@ -57,11 +61,19 @@ export class DailyEntryService {
     const today = todayInIstanbul();
     this.assertNotLocked(payload.entryDate, today);
 
-    const vehicle = await this.dailyEntryRepository.findCurrentVehicle(userId);
+    const dayAssignments =
+      await this.dailyEntryRepository.findAssignmentsForDay(
+        userId,
+        payload.entryDate,
+      );
+    const vehicle = this.pickVehicle(
+      dayAssignments,
+      payload.entryDate === today,
+    );
 
     if (!vehicle) {
       throw new AppError(
-        "Size atanmış araç bulunmuyor. Kayıt girebilmek için araç yöneticisiyle görüşün.",
+        "Bu gün için sana atanmış araç yok. Kayıt girebilmek için araç yöneticisiyle görüş.",
         {
           statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
           code: "NO_ASSIGNED_VEHICLE",
@@ -102,6 +114,30 @@ export class DailyEntryService {
     this.assertNotLocked(fromDateOnly(entry.entryDate), todayInIstanbul());
 
     await this.dailyEntryRepository.delete(entryId);
+  }
+
+  /**
+   * Gün içinde birden fazla araç varsa:
+   * bugün için şu an elinde olanı, diğer günler için günün ilk aracını seçer.
+   */
+  private pickVehicle(assignments: DayAssignments, isToday: boolean) {
+    if (assignments.length === 0) {
+      return null;
+    }
+
+    if (isToday) {
+      const now = new Date();
+      const active = assignments.find(
+        (item) =>
+          item.startedAt <= now && (!item.endedAt || item.endedAt > now),
+      );
+
+      if (active) {
+        return active.vehicle;
+      }
+    }
+
+    return assignments[0].vehicle;
   }
 
   private async findOwnedOrThrow(

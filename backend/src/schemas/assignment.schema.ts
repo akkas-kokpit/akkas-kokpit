@@ -1,0 +1,77 @@
+import { z } from "zod";
+
+const dateTime = z.iso.datetime({
+  offset: true,
+  error: "Geçerli bir tarih ve saat girin.",
+});
+
+const note = z
+  .string()
+  .trim()
+  .max(500, "Not en fazla 500 karakter olabilir.")
+  .nullable()
+  .optional();
+
+const id = (label: string) =>
+  z
+    .number({ error: `${label} seçilmelidir.` })
+    .int()
+    .positive(`${label} seçilmelidir.`);
+
+const assignmentIdParams = z.object({
+  id: z.coerce.number().int().positive("Geçersiz atama numarası."),
+});
+
+const MAX_RANGE_MS = 62 * 24 * 60 * 60 * 1000;
+
+export const listAssignmentsSchema = z.object({
+  query: z
+    .object({ from: dateTime, to: dateTime })
+    .refine(
+      (q) => new Date(q.to) > new Date(q.from),
+      "Bitiş başlangıçtan sonra olmalıdır.",
+    )
+    .refine(
+      (q) =>
+        new Date(q.to).getTime() - new Date(q.from).getTime() <= MAX_RANGE_MS,
+      "En fazla 62 günlük aralık sorgulanabilir.",
+    ),
+});
+
+export const createAssignmentSchema = z.object({
+  body: z
+    .object({
+      vehicleId: id("Araç"),
+      userId: id("Kişi"),
+      startedAt: dateTime,
+      endedAt: dateTime.nullable().optional(),
+      note,
+    })
+    .refine(
+      (data) =>
+        !data.endedAt || new Date(data.endedAt) > new Date(data.startedAt),
+      {
+        message: "İade zamanı teslim zamanından sonra olmalıdır.",
+        path: ["endedAt"],
+      },
+    ),
+});
+
+export const updateAssignmentSchema = z.object({
+  params: assignmentIdParams,
+  body: z
+    .object({
+      userId: id("Kişi").optional(),
+      startedAt: dateTime.optional(),
+      endedAt: dateTime.nullable().optional(),
+      note,
+    })
+    .refine(
+      (data) => Object.values(data).some((value) => value !== undefined),
+      "Değiştirilecek bir alan gönderilmelidir.",
+    ),
+});
+
+export const assignmentIdSchema = z.object({
+  params: assignmentIdParams,
+});

@@ -7,3 +7,14 @@ export function isUniqueConstraintError(error: unknown): boolean {
     error.code === "P2002"
   );
 }
+/** Veritabanındaki zaman çakışması kuralına takılan kayıt */
+export function isOverlapConstraintError(error: unknown): boolean {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+
+  const meta = (error as { meta?: unknown }).meta;
+  const text = `${error.message} ${JSON.stringify(meta ?? {})}`;
+
+  return text.includes("_no_overlap") || text.includes("23P01");
+}

@@ -1,5 +1,6 @@
 import { prisma } from "../config/env.js";
 import type { EntryType, Prisma } from "../generated/prisma/client.js";
+import { istanbulDayStart } from "../utils/istanbul-date.js";
 
 const vehicleSummarySelect = {
   id: true,
@@ -47,13 +48,24 @@ export class DailyEntryRepository {
     });
   }
 
-  async findCurrentVehicle(userId: number) {
-    const assignment = await prisma.vehicleAssignment.findFirst({
-      where: { userId, endedAt: null },
-      select: { vehicle: { select: vehicleSummarySelect } },
-    });
+  /** Kişinin o güne (İstanbul saatiyle) denk gelen atamaları, teslim sırasına göre */
+  findAssignmentsForDay(userId: number, date: string) {
+    const dayStart = istanbulDayStart(date);
+    const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
 
-    return assignment?.vehicle ?? null;
+    return prisma.vehicleAssignment.findMany({
+      where: {
+        userId,
+        startedAt: { lt: dayEnd },
+        OR: [{ endedAt: null }, { endedAt: { gt: dayStart } }],
+      },
+      orderBy: { startedAt: "asc" },
+      select: {
+        startedAt: true,
+        endedAt: true,
+        vehicle: { select: vehicleSummarySelect },
+      },
+    });
   }
 
   create(data: {

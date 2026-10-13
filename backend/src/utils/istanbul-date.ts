@@ -29,3 +29,24 @@ export function isValidDateString(value: string): boolean {
 
   return !Number.isNaN(date.getTime()) && fromDateOnly(date) === value;
 }
+
+const istanbulDateTimeFormatter = new Intl.DateTimeFormat("tr-TR", {
+  timeZone: "Europe/Istanbul",
+  day: "2-digit",
+  month: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** Hata mesajları için kısa tarih-saat: "14.10 08:30" */
+export function formatIstanbulDateTime(date: Date): string {
+  return istanbulDateTimeFormatter.format(date);
+}
+
+/**
+ * "2026-10-13" gününün İstanbul'a göre başladığı an.
+ * Türkiye 2016'dan beri yaz saati uygulamıyor, fark sabit UTC+3.
+ */
+export function istanbulDayStart(date: string): Date {
+  return new Date(`${date}T00:00:00+03:00`);
+}

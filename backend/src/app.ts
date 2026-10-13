@@ -3,8 +3,10 @@ import express from "express";
 
 import { env } from "./config/env.js";
 import { errorHandler } from "./middlewares/error-handler.js";
+import { assignmentRouter } from "./routes/assignment.routes.js";
 import { authRouter } from "./routes/auth.routes.js";
 import { dailyEntryRouter } from "./routes/daily-entry.routes.js";
+import { userRouter } from "./routes/user.routes.js";
 import { vehicleRouter } from "./routes/vehicle.routes.js";
 
 export const app = express();
@@ -20,7 +22,9 @@ app.get("/api/health", (_req, res) => {
 });
 
 app.use("/api/auth", authRouter);
+app.use("/api/users", userRouter);
 app.use("/api/vehicles", vehicleRouter);
+app.use("/api/assignments", assignmentRouter);
 app.use("/api/daily-entries", dailyEntryRouter);
 
 app.use(errorHandler);

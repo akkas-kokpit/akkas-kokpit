@@ -8,9 +8,8 @@ import {
 import { validate } from "../middlewares/validate.js";
 import { vehicleController } from "../modules/vehicle/vehicle.module.js";
 import {
-  assignVehicleSchema,
   createVehicleSchema,
-  vehicleIdSchema,
+  updateVehicleSchema,
 } from "../schemas/vehicle.schema.js";
 
 export const vehicleRouter = Router();
@@ -23,22 +22,14 @@ vehicleRouter.use(
 
 vehicleRouter.get("/", vehicleController.list);
 
-vehicleRouter.get("/assignable-users", vehicleController.listAssignableUsers);
-
 vehicleRouter.post(
   "/",
   validate(createVehicleSchema),
   vehicleController.create,
 );
 
-vehicleRouter.put(
-  "/:id/assignment",
-  validate(assignVehicleSchema),
-  vehicleController.assign,
-);
-
-vehicleRouter.delete(
-  "/:id/assignment",
-  validate(vehicleIdSchema),
-  vehicleController.unassign,
+vehicleRouter.patch(
+  "/:id",
+  validate(updateVehicleSchema),
+  vehicleController.update,
 );

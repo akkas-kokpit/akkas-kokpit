@@ -1,0 +1,185 @@
+import type { User } from "../generated/prisma/client.js";
+
+import { env } from "../config/env.js";
+import { AppError } from "../errors/app-error.js";
+import type { AuthSessionRepository } from "../repositories/auth-session.repository.js";
+import type { UserRepository } from "../repositories/user.repository.js";
+import type {
+  CreateUserInput,
+  UpdateUserInput,
+  UserListItem,
+} from "../types/user.js";
+import { HTTP_STATUS } from "../utils/http-status.js";
+import { normalizeEmail } from "../utils/normalize-email.js";
+import { hashPassword } from "../utils/password.js";
+import { isUniqueConstraintError } from "../utils/prisma-errors.js";
+
+function normalizePhone(value: string | null | undefined): string | null {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : null;
+}
+
+export class UserService {
+  constructor(
+    private readonly userRepository: UserRepository,
+    private readonly authSessionRepository: AuthSessionRepository,
+  ) {}
+
+  async list(): Promise<UserListItem[]> {
+    const users = await this.userRepository.findAll();
+    return users.map((user) => this.serialize(user));
+  }
+
+  async create(payload: CreateUserInput): Promise<UserListItem> {
+    const email = normalizeEmail(payload.email);
+
+    if (await this.userRepository.findByEmail(email)) {
+      throw this.createEmailInUseError();
+    }
+
+    try {
+      const user = await this.userRepository.create({
+        firstName: payload.firstName.trim(),
+        lastName: payload.lastName.trim(),
+        email,
+        phone: normalizePhone(payload.phone),
+        role: payload.role ?? "USER",
+        passwordHash: await hashPassword(this.getInitialPassword()),
+        mustChangePassword: true,
+      });
+
+      return this.serialize(user);
+    } catch (error) {
+      if (isUniqueConstraintError(error)) {
+        throw this.createEmailInUseError();
+      }
+      throw error;
+    }
+  }
+
+  async update(
+    actorId: number,
+    userId: number,
+    payload: UpdateUserInput,
+  ): Promise<UserListItem> {
+    const user = await this.findOrThrow(userId);
+
+    if (userId === actorId) {
+      if (payload.isActive === false) {
+        throw new AppError("Kendi hesabınızı pasife alamazsınız.", {
+          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          code: "CANNOT_DEACTIVATE_SELF",
+        });
+      }
+
+      if (payload.role && payload.role !== user.role) {
+        throw new AppError("Kendi rolünüzü değiştiremezsiniz.", {
+          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          code: "CANNOT_CHANGE_OWN_ROLE",
+        });
+      }
+    }
+
+    const email = payload.email ? normalizeEmail(payload.email) : undefined;
+
+    if (
+      email &&
+      email !== user.email &&
+      (await this.userRepository.findByEmail(email))
+    ) {
+      throw this.createEmailInUseError();
+    }
+
+    try {
+      const updated = await this.userRepository.update(userId, {
+        firstName: payload.firstName?.trim(),
+        lastName: payload.lastName?.trim(),
+        email,
+        phone:
+          payload.phone === undefined
+            ? undefined
+            : normalizePhone(payload.phone),
+        role: payload.role,
+        isActive: payload.isActive,
+      });
+
+      // Pasife alınan kişi o an sistemdeyse anında çıkarılır.
+      if (payload.isActive === false) {
+        await this.authSessionRepository.revokeAllForUser(userId);
+      }
+
+      return this.serialize(updated);
+    } catch (error) {
+      if (isUniqueConstraintError(error)) {
+        throw this.createEmailInUseError();
+      }
+      throw error;
+    }
+  }
+
+  async resetPassword(actorId: number, userId: number): Promise<UserListItem> {
+    if (userId === actorId) {
+      throw new AppError(
+        "Kendi şifrenizi buradan sıfırlayamazsınız, şifre değiştirme ekranını kullanın.",
+        {
+          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          code: "CANNOT_RESET_OWN_PASSWORD",
+        },
+      );
+    }
+
+    await this.findOrThrow(userId);
+
+    const updated = await this.userRepository.resetToInitialPassword(
+      userId,
+      await hashPassword(this.getInitialPassword()),
+    );
+    await this.authSessionRepository.revokeAllForUser(userId);
+
+    return this.serialize(updated);
+  }
+
+  private async findOrThrow(userId: number): Promise<User> {
+    const user = await this.userRepository.findById(userId);
+
+    if (!user) {
+      throw new AppError("Kişi bulunamadı.", {
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: "USER_NOT_FOUND",
+      });
+    }
+
+    return user;
+  }
+
+  private getInitialPassword(): string {
+    if (!env.initialPassword || env.initialPassword.length < 8) {
+      throw new Error(
+        "INITIAL_PASSWORD tanımlı değil ya da 8 karakterden kısa.",
+      );
+    }
+    return env.initialPassword;
+  }
+
+  private createEmailInUseError(): AppError {
+    return new AppError("Bu e-posta adresiyle kayıtlı bir kişi zaten var.", {
+      statusCode: HTTP_STATUS.CONFLICT,
+      code: "EMAIL_ALREADY_IN_USE",
+      errors: [{ field: "email", message: "Bu e-posta zaten kayıtlı." }],
+    });
+  }
+
+  private serialize(user: User): UserListItem {
+    return {
+      id: user.id,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      email: user.email,
+      phone: user.phone,
+      role: user.role,
+      isActive: user.isActive,
+      mustChangePassword: user.mustChangePassword,
+      createdAt: user.createdAt.toISOString(),
+    };
+  }
+}

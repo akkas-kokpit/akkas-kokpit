@@ -1,13 +1,11 @@
 import { AppError } from "../errors/app-error.js";
-import type { UserRepository } from "../repositories/user.repository.js";
 import type {
   VehicleRepository,
   VehicleWithCurrentAssignment,
 } from "../repositories/vehicle.repository.js";
 import type {
-  AssignableUser,
-  AssignVehicleResult,
   CreateVehicleInput,
+  UpdateVehicleInput,
   VehicleListItem,
 } from "../types/vehicle.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
@@ -15,16 +13,23 @@ import { normalizePlate } from "../utils/normalize-plate.js";
 import { isUniqueConstraintError } from "../utils/prisma-errors.js";
 import { serializeVehicle } from "../utils/serialize-vehicle.js";
 
+// Değişken araçlar üstte, sabitler altta
+const USAGE_ORDER = { POOL: 0, FIXED: 1 } as const;
+
 export class VehicleService {
-  constructor(
-    private readonly vehicleRepository: VehicleRepository,
-    private readonly userRepository: UserRepository,
-  ) {}
+  constructor(private readonly vehicleRepository: VehicleRepository) {}
 
   async list(): Promise<VehicleListItem[]> {
     const vehicles = await this.vehicleRepository.findAll();
 
-    return vehicles.map(serializeVehicle);
+    return vehicles
+      .map(serializeVehicle)
+      .sort(
+        (a, b) =>
+          Number(b.isActive) - Number(a.isActive) ||
+          USAGE_ORDER[a.usageType] - USAGE_ORDER[b.usageType] ||
+          a.plate.localeCompare(b.plate, "tr"),
+      );
   }
 
   async create(payload: CreateVehicleInput): Promise<VehicleListItem> {
@@ -38,6 +43,7 @@ export class VehicleService {
       const vehicle = await this.vehicleRepository.create({
         plate,
         brandModel: payload.brandModel.trim(),
+        usageType: payload.usageType ?? "FIXED",
       });
 
       return serializeVehicle(vehicle);
@@ -45,98 +51,54 @@ export class VehicleService {
       if (isUniqueConstraintError(error)) {
         throw this.createPlateExistsError(plate);
       }
-
       throw error;
     }
   }
 
-  async listAssignableUsers(): Promise<AssignableUser[]> {
-    const users = await this.vehicleRepository.findAssignableUsers();
-
-    return users.map((user) => ({
-      id: user.id,
-      firstName: user.firstName,
-      lastName: user.lastName,
-      role: user.role,
-      currentVehicle: user.assignments[0]?.vehicle ?? null,
-    }));
-  }
-
-  async assign(
+  async update(
     vehicleId: number,
-    userId: number,
-    actorId: number,
-  ): Promise<AssignVehicleResult> {
-    const vehicle = await this.findVehicleOrThrow(vehicleId);
+    payload: UpdateVehicleInput,
+  ): Promise<VehicleListItem> {
+    const vehicle = await this.findOrThrow(vehicleId);
 
-    if (!vehicle.isActive) {
-      throw new AppError("Pasif bir araç atanamaz.", {
-        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
-        code: "VEHICLE_INACTIVE",
-      });
-    }
-
-    const user = await this.userRepository.findById(userId);
-
-    if (!user) {
-      throw new AppError("Çalışan bulunamadı.", {
-        statusCode: HTTP_STATUS.NOT_FOUND,
-        code: "USER_NOT_FOUND",
-      });
-    }
-
-    if (!user.isActive) {
-      throw new AppError("Pasif bir çalışana araç atanamaz.", {
-        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
-        code: "USER_INACTIVE",
-      });
-    }
-
-    // Araç zaten bu kişideyse yapılacak bir şey yok.
-    if (vehicle.assignments[0]?.user.id === userId) {
-      return { vehicle: serializeVehicle(vehicle), releasedVehicle: null };
-    }
-
-    try {
-      const { releasedVehicle } = await this.vehicleRepository.assign(
-        vehicleId,
-        userId,
-        actorId,
+    if (
+      payload.usageType === "POOL" &&
+      vehicle.usageType === "FIXED" &&
+      (await this.vehicleRepository.hasOpenEndedAssignment(vehicleId))
+    ) {
+      throw new AppError(
+        "Bu aracın süresiz bir ataması var. Değişken yapmadan önce atamayı bitirin.",
+        {
+          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          code: "VEHICLE_HAS_OPEN_ASSIGNMENT",
+        },
       );
-
-      const updatedVehicle = await this.findVehicleOrThrow(vehicleId);
-
-      return {
-        vehicle: serializeVehicle(updatedVehicle),
-        releasedVehicle,
-      };
-    } catch (error) {
-      if (isUniqueConstraintError(error)) {
-        throw new AppError(
-          "Bu araç veya çalışan için aynı anda başka bir atama yapıldı. Listeyi yenileyip tekrar deneyin.",
-          {
-            statusCode: HTTP_STATUS.CONFLICT,
-            code: "ASSIGNMENT_CONFLICT",
-          },
-        );
-      }
-
-      throw error;
     }
+
+    if (
+      payload.isActive === false &&
+      vehicle.isActive &&
+      (await this.vehicleRepository.hasActiveOrUpcomingAssignment(vehicleId))
+    ) {
+      throw new AppError(
+        "Aracın devam eden ya da ileri tarihli ataması var. Pasife almadan önce atamaları kaldırın.",
+        {
+          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          code: "VEHICLE_HAS_ASSIGNMENTS",
+        },
+      );
+    }
+
+    const updated = await this.vehicleRepository.update(vehicleId, {
+      brandModel: payload.brandModel?.trim(),
+      usageType: payload.usageType,
+      isActive: payload.isActive,
+    });
+
+    return serializeVehicle(updated);
   }
 
-  async unassign(vehicleId: number): Promise<VehicleListItem> {
-    await this.findVehicleOrThrow(vehicleId);
-    await this.vehicleRepository.endCurrentAssignment(vehicleId);
-
-    const vehicle = await this.findVehicleOrThrow(vehicleId);
-
-    return serializeVehicle(vehicle);
-  }
-
-  private async findVehicleOrThrow(
-    id: number,
-  ): Promise<VehicleWithCurrentAssignment> {
+  private async findOrThrow(id: number): Promise<VehicleWithCurrentAssignment> {
     const vehicle = await this.vehicleRepository.findById(id);
 
     if (!vehicle) {

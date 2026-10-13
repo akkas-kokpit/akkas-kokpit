@@ -51,4 +51,11 @@ export class AuthSessionRepository {
       data: { revokedAt: new Date() },
     });
   }
+
+  revokeAllForUser(userId: number) {
+    return prisma.authSession.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
 }

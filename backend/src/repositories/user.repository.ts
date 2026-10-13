@@ -1,33 +1,62 @@
-import type { User } from "../generated/prisma/client.js";
+import type { Prisma, User } from "../generated/prisma/client.js";
 
 import { prisma } from "../config/env.js";
 
 export class UserRepository {
   async findByEmail(email: string): Promise<User | null> {
     return prisma.user.findUnique({
-      where: {
-        email,
-      },
+      where: { email },
     });
   }
 
   async findById(id: number): Promise<User | null> {
     return prisma.user.findUnique({
-      where: {
-        id,
-      },
+      where: { id },
+    });
+  }
+
+  async findAll(): Promise<User[]> {
+    return prisma.user.findMany({
+      orderBy: [
+        { isActive: "desc" },
+        { firstName: "asc" },
+        { lastName: "asc" },
+      ],
+    });
+  }
+
+  async create(data: Prisma.UserCreateInput): Promise<User> {
+    return prisma.user.create({ data });
+  }
+
+  async update(id: number, data: Prisma.UserUpdateInput): Promise<User> {
+    return prisma.user.update({
+      where: { id },
+      data,
     });
   }
 
   async updatePassword(id: number, passwordHash: string): Promise<User> {
     return prisma.user.update({
-      where: {
-        id,
-      },
+      where: { id },
       data: {
         passwordHash,
         mustChangePassword: false,
         passwordChangedAt: new Date(),
+      },
+    });
+  }
+
+  async resetToInitialPassword(
+    id: number,
+    passwordHash: string,
+  ): Promise<User> {
+    return prisma.user.update({
+      where: { id },
+      data: {
+        passwordHash,
+        mustChangePassword: true,
+        passwordChangedAt: null,
       },
     });
   }

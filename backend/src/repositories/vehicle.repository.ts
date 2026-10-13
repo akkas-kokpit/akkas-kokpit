@@ -1,42 +1,55 @@
 import { prisma } from "../config/env.js";
-import type { Prisma } from "../generated/prisma/client.js";
+import type {
+  Prisma,
+  Vehicle,
+  VehicleUsage,
+} from "../generated/prisma/client.js";
 
-const currentAssignmentInclude = {
-  assignments: {
-    where: { endedAt: null },
-    take: 1,
-    select: {
-      id: true,
-      startedAt: true,
-      user: {
-        select: { id: true, firstName: true, lastName: true },
-      },
-    },
-  },
-} satisfies Prisma.VehicleInclude;
+const currentAssignmentSelect = {
+  id: true,
+  startedAt: true,
+  endedAt: true,
+  user: { select: { id: true, firstName: true, lastName: true } },
+} satisfies Prisma.VehicleAssignmentSelect;
 
-export type VehicleWithCurrentAssignment = Prisma.VehicleGetPayload<{
-  include: typeof currentAssignmentInclude;
+type CurrentAssignment = Prisma.VehicleAssignmentGetPayload<{
+  select: typeof currentAssignmentSelect;
 }>;
 
-const vehicleSummarySelect = {
-  id: true,
-  plate: true,
-  brandModel: true,
-} satisfies Prisma.VehicleSelect;
+export type VehicleWithCurrentAssignment = Vehicle & {
+  assignments: CurrentAssignment[];
+};
+
+/** Verilen anda devam eden atama: başlamış ve bitmemiş */
+function currentAssignmentInclude(now: Date) {
+  return {
+    assignments: {
+      where: {
+        startedAt: { lte: now },
+        OR: [{ endedAt: null }, { endedAt: { gt: now } }],
+      },
+      orderBy: { startedAt: "desc" as const },
+      take: 1,
+      select: currentAssignmentSelect,
+    },
+  } satisfies Prisma.VehicleInclude;
+}
 
 export class VehicleRepository {
-  findAll(): Promise<VehicleWithCurrentAssignment[]> {
+  findAll(now = new Date()): Promise<VehicleWithCurrentAssignment[]> {
     return prisma.vehicle.findMany({
-      include: currentAssignmentInclude,
+      include: currentAssignmentInclude(now),
       orderBy: { plate: "asc" },
     });
   }
 
-  findById(id: number): Promise<VehicleWithCurrentAssignment | null> {
+  findById(
+    id: number,
+    now = new Date(),
+  ): Promise<VehicleWithCurrentAssignment | null> {
     return prisma.vehicle.findUnique({
       where: { id },
-      include: currentAssignmentInclude,
+      include: currentAssignmentInclude(now),
     });
   }
 
@@ -47,70 +60,42 @@ export class VehicleRepository {
   create(data: {
     plate: string;
     brandModel: string;
+    usageType: VehicleUsage;
   }): Promise<VehicleWithCurrentAssignment> {
     return prisma.vehicle.create({
       data,
-      include: currentAssignmentInclude,
+      include: currentAssignmentInclude(new Date()),
     });
   }
 
-  findAssignableUsers() {
-    return prisma.user.findMany({
-      where: { isActive: true },
-      orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
-      select: {
-        id: true,
-        firstName: true,
-        lastName: true,
-        role: true,
-        assignments: {
-          where: { endedAt: null },
-          take: 1,
-          select: { vehicle: { select: vehicleSummarySelect } },
-        },
+  update(
+    id: number,
+    data: Prisma.VehicleUpdateInput,
+  ): Promise<VehicleWithCurrentAssignment> {
+    return prisma.vehicle.update({
+      where: { id },
+      data,
+      include: currentAssignmentInclude(new Date()),
+    });
+  }
+
+  async hasOpenEndedAssignment(vehicleId: number): Promise<boolean> {
+    const count = await prisma.vehicleAssignment.count({
+      where: { vehicleId, endedAt: null },
+    });
+    return count > 0;
+  }
+
+  async hasActiveOrUpcomingAssignment(
+    vehicleId: number,
+    now = new Date(),
+  ): Promise<boolean> {
+    const count = await prisma.vehicleAssignment.count({
+      where: {
+        vehicleId,
+        OR: [{ endedAt: null }, { endedAt: { gt: now } }],
       },
     });
-  }
-
-  /**
-   * Tek işlemde: aracın ve kişinin devam eden atamalarını bitirir,
-   * yeni atamayı açar. Biri başarısız olursa hiçbiri uygulanmaz.
-   */
-  assign(vehicleId: number, userId: number, assignedById: number) {
-    return prisma.$transaction(async (tx) => {
-      const now = new Date();
-
-      const previousUserAssignment = await tx.vehicleAssignment.findFirst({
-        where: { userId, endedAt: null },
-        select: { vehicle: { select: vehicleSummarySelect } },
-      });
-
-      await tx.vehicleAssignment.updateMany({
-        where: {
-          endedAt: null,
-          OR: [{ vehicleId }, { userId }],
-        },
-        data: { endedAt: now },
-      });
-
-      await tx.vehicleAssignment.create({
-        data: { vehicleId, userId, assignedById, startedAt: now },
-      });
-
-      const releasedVehicle =
-        previousUserAssignment &&
-        previousUserAssignment.vehicle.id !== vehicleId
-          ? previousUserAssignment.vehicle
-          : null;
-
-      return { releasedVehicle };
-    });
-  }
-
-  endCurrentAssignment(vehicleId: number) {
-    return prisma.vehicleAssignment.updateMany({
-      where: { vehicleId, endedAt: null },
-      data: { endedAt: new Date() },
-    });
+    return count > 0;
   }
 }

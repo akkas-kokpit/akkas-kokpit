@@ -18,6 +18,11 @@ enum EntryType {
   PLANNED
 }
 
+enum VehicleUsage {
+  FIXED
+  POOL
+}
+
 model User {
   id                 Int                 @id @default(autoincrement())
   firstName          String
@@ -51,12 +56,13 @@ model AuthSession {
 }
 
 model Vehicle {
-  id         Int      @id @default(autoincrement())
-  plate      String   @unique
+  id         Int          @id @default(autoincrement())
+  plate      String       @unique
   brandModel String
-  isActive   Boolean  @default(true)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  usageType  VehicleUsage @default(FIXED)
+  isActive   Boolean      @default(true)
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
 
   assignments  VehicleAssignment[]
   dailyEntries DailyEntry[]
@@ -69,6 +75,9 @@ model VehicleAssignment {
   assignedById Int
   startedAt    DateTime  @default(now())
   endedAt      DateTime?
+  note         String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @default(now()) @updatedAt
 
   vehicle    Vehicle @relation(fields: [vehicleId], references: [id])
   user       User    @relation("AssignedUser", fields: [userId], references: [id])
@@ -76,6 +85,7 @@ model VehicleAssignment {
 
   @@index([vehicleId])
   @@index([userId])
+  @@index([startedAt])
 }
 
 model DailyEntry {
