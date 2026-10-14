@@ -28,10 +28,10 @@ export const navigationItems = [
     permission: "my-report:write",
   },
   {
-    label: "Raporlar",
+    label: "Çalışan raporları",
     href: "/reports",
     icon: Inbox,
-    permission: "reports:view",
+    permission: "work-reports:view",
   },
 ] satisfies Array<{
   label: string;

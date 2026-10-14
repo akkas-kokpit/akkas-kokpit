@@ -5,11 +5,11 @@ export type Permission =
   | "vehicles:manage"
   | "my-entries:manage"
   | "my-report:write"
-  | "reports:view";
+  | "work-reports:view";
 
 const rolePermissions: Record<UserRole, Permission[]> = {
-  ADMIN: ["daily-overview:view", "vehicles:manage", "reports:view"],
-    VEHICLE_MANAGER: ["vehicles:manage", "my-report:write", "reports:view"],
+  ADMIN: ["daily-overview:view", "vehicles:manage", "work-reports:view"],
+  VEHICLE_MANAGER: ["vehicles:manage", "my-report:write", "work-reports:view"],
   USER: ["my-entries:manage", "my-report:write"],
 };
 

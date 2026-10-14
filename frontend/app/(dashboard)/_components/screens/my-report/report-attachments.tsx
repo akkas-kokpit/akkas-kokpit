@@ -18,7 +18,7 @@ import {
   formatFileSize,
   validateAttachment,
   type ReportAttachment,
-} from "@/lib/daily-reports";
+} from "@/lib/work-reports";
 import { cn } from "@/lib/utils";
 
 function iconFor(attachment: ReportAttachment) {

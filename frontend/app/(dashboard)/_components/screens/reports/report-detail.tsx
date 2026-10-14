@@ -4,7 +4,7 @@ import { ArrowLeft, ChevronRight } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { formatDayLong, formatTime } from "@/lib/daily-entries";
-import type { TeamReport } from "@/lib/daily-reports";
+import type { TeamReport } from "@/lib/work-reports";
 
 import { ReportAttachments } from "../my-report/report-attachments";
 import { ReportContent } from "../my-report/report-editor";

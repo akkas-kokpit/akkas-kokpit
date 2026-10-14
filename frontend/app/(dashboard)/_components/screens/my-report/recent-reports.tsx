@@ -1,7 +1,7 @@
 "use client";
 
 import { formatDayLong, relativeDayLabel } from "@/lib/daily-entries";
-import type { MyReportSummary } from "@/lib/daily-reports";
+import type { MyReportSummary } from "@/lib/work-reports";
 import { cn } from "@/lib/utils";
 
 function statusOf(report: MyReportSummary, today: string) {

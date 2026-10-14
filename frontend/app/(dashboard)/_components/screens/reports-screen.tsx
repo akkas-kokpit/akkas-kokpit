@@ -26,7 +26,7 @@ import {
   type ReportAuthor,
   type ReportsOverview,
   type TeamReport,
-} from "@/lib/daily-reports";
+} from "@/lib/work-reports";
 import { cn } from "@/lib/utils";
 
 import { ReportDetail } from "./reports/report-detail";
@@ -251,7 +251,7 @@ export function ReportsScreen() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight sm:text-[28px]">
-            Raporlar
+            Çalışan raporları
           </h1>
           <p className="text-[15px] text-muted-foreground">
             {user.role === "ADMIN"

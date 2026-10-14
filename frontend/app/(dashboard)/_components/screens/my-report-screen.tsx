@@ -25,7 +25,7 @@ import {
   uploadReportAttachment,
   type MyReportDay,
   type MyReportSummary,
-} from "@/lib/daily-reports";
+} from "@/lib/work-reports";
 import { cn } from "@/lib/utils";
 
 import { LicensePlate } from "./my-entries/license-plate";
