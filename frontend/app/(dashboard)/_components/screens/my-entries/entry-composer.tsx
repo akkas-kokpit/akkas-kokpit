@@ -13,22 +13,6 @@ import { cn } from "@/lib/utils";
 
 const MAX_LENGTH = 2000;
 
-const TYPE_OPTIONS: { value: EntryType; label: string; placeholder: string }[] =
-  [
-    {
-      value: "DONE",
-      label: "Yaptım",
-      placeholder:
-        "Nereye gittin, neler yaptın? Örneğin: Dudullu'da müşteri ziyareti, ekipman kontrolü.",
-    },
-    {
-      value: "PLANNED",
-      label: "Yapacağım",
-      placeholder:
-        "Nereye gideceksin, neler yapacaksın? Örneğin: Öğleden sonra Ümraniye şantiyesi.",
-    },
-  ];
-
 interface EntryComposerProps {
   date: string;
   today: string;
@@ -36,18 +20,17 @@ interface EntryComposerProps {
 }
 
 export function EntryComposer({ date, today, onCreated }: EntryComposerProps) {
-  const isFuture = date > today;
-  const [type, setType] = useState<EntryType>(isFuture ? "PLANNED" : "DONE");
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
+  // Kişiye seçtirmiyoruz: ileri tarih plan, bugün ve öncesi yapılan iş olarak kaydedilir
+  const type: EntryType = date > today ? "PLANNED" : "DONE";
+
   const trimmed = text.trim();
   const isTooLong = text.length > MAX_LENGTH;
   const canSubmit = trimmed.length > 0 && !isTooLong && !isSubmitting;
-  const option =
-    TYPE_OPTIONS.find((item) => item.value === type) ?? TYPE_OPTIONS[0];
 
   async function submit() {
     if (!canSubmit) return;
@@ -88,42 +71,9 @@ export function EntryComposer({ date, today, onCreated }: EntryComposerProps) {
       onSubmit={handleSubmit}
       className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 transition-colors focus-within:border-ring sm:p-6"
     >
-      {isFuture ? (
-        <p className="text-sm text-muted-foreground">
-          İleri tarihli günlere plan ekleyebilirsin.
-        </p>
-      ) : (
-        <fieldset>
-          <legend className="sr-only">Kayıt türü</legend>
-          <div className="inline-flex rounded-xl border border-border bg-background p-1">
-            {TYPE_OPTIONS.map((item) => (
-              <label
-                key={item.value}
-                className={cn(
-                  "cursor-pointer rounded-lg px-4 py-2 text-sm transition-colors has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-ring",
-                  type === item.value
-                    ? "bg-accent font-medium text-accent-foreground"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <input
-                  type="radio"
-                  name="entry-type"
-                  value={item.value}
-                  checked={type === item.value}
-                  onChange={() => setType(item.value)}
-                  className="sr-only"
-                />
-                {item.label}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-      )}
-
-      <div>
-        <label htmlFor="entry-text" className="sr-only">
-          Açıklama
+      <div className="flex flex-col gap-2">
+        <label htmlFor="entry-text" className="text-sm font-medium">
+          Günün işi
         </label>
         <textarea
           id="entry-text"
@@ -132,7 +82,7 @@ export function EntryComposer({ date, today, onCreated }: EntryComposerProps) {
           value={text}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder={option.placeholder}
+          placeholder="Nereye gidiyorsun, ne iş yapıyorsun? Örneğin: Dudullu şantiyesi, ekipman kontrolü."
           aria-invalid={isTooLong}
           className="w-full resize-y rounded-xl border border-input bg-background px-4 py-3 text-[15px] leading-relaxed outline-none placeholder:text-subtle focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
         />
@@ -166,11 +116,7 @@ export function EntryComposer({ date, today, onCreated }: EntryComposerProps) {
             disabled={!canSubmit}
             className="h-10 px-5 font-semibold"
           >
-            {isSubmitting
-              ? "Kaydediliyor..."
-              : type === "DONE"
-                ? "Kaydı ekle"
-                : "Planı ekle"}
+            {isSubmitting ? "Kaydediliyor..." : "Kaydet"}
           </Button>
         </div>
       </div>
