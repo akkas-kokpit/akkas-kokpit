@@ -4,6 +4,8 @@ import {
   CalendarRange,
   Car,
   ClipboardList,
+  FileText,
+  Inbox,
   NotebookPen,
   Users,
 } from "lucide-react";
@@ -52,6 +54,18 @@ export const navigationItems = [
     href: "/panel",
     icon: NotebookPen,
     permission: "my-entries:manage",
+  },
+  {
+    label: "Günlük raporum",
+    href: "/my-report",
+    icon: FileText,
+    permission: "my-report:write",
+  },
+  {
+    label: "Çalışan raporları",
+    href: "/reports",
+    icon: Inbox,
+    permission: "work-reports:view",
   },
 ] satisfies Array<{
   label: string;

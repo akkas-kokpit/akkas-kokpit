@@ -29,6 +29,7 @@
     "jsonwebtoken": "^9.0.3",
     "multer": "2.4.0",
     "pg": "8.22.0",
+    "sanitize-html": "^2.18.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {
@@ -39,6 +40,7 @@
     "@types/multer": "2.2.0",
     "@types/node": "20.19.43",
     "@types/pg": "8.20.3",
+    "@types/sanitize-html": "^2.16.2",
     "prisma": "7.9.1",
     "tsx": "^4.23.5",
     "typescript": "7.0.2"

@@ -110,3 +110,30 @@
     @apply bg-background text-foreground font-sans antialiased;
   }
 }
+/* Günlük rapor metni (Tiptap) */
+.report-content p {
+  margin: 0 0 0.5rem;
+}
+.report-content p:last-child {
+  margin-bottom: 0;
+}
+.report-content ul {
+  list-style: disc;
+  padding-left: 1.4rem;
+  margin: 0 0 0.5rem;
+}
+.report-content ol {
+  list-style: decimal;
+  padding-left: 1.4rem;
+  margin: 0 0 0.5rem;
+}
+.report-content strong {
+  font-weight: 600;
+}
+.report-content .tiptap p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: var(--subtle);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
