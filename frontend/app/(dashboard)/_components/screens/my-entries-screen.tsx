@@ -135,7 +135,7 @@ export function MyEntriesScreen() {
           <p className="text-[15px] leading-relaxed text-muted-foreground">
             {vehicle
               ? "Gittiğin yerleri ve yaptıklarını gün içinde buraya yaz, ertesi günün planını önceden ekle."
-              : "Sana henüz araç atanmadı. Kayıt girebilmek için araç yöneticisiyle görüş."}
+              : "Bugün için sana atanmış araç yok"}
           </p>
         </div>
         <LicensePlate

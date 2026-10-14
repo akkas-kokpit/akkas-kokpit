@@ -1,0 +1,670 @@
+"use client";
+
+import { useMemo, useState, type FormEvent } from "react";
+import { CircleAlert } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import {
+  END_REASON_LABELS,
+  cancelAssignment,
+  createAssignment,
+  endAssignment,
+  formatShort,
+  fullName,
+  splitIso,
+  statusOf,
+  toIso,
+  updateAssignment,
+  type Assignment,
+  type AssignmentKind,
+  type EndMode,
+} from "@/lib/assignments";
+import { addDays } from "@/lib/daily-entries";
+import { cn } from "@/lib/utils";
+import type { Person } from "@/lib/users";
+import type { Vehicle } from "@/lib/vehicles";
+
+export type FormTarget =
+  | {
+      mode: "create";
+      vehicleId: number;
+      startDate: string;
+      startTime: string;
+      endTime?: string;
+    }
+  | { mode: "edit"; assignment: Assignment };
+
+interface AssignmentFormPanelProps {
+  target: FormTarget;
+  vehicles: Vehicle[];
+  people: Person[];
+  /** Ekranda seçili günün atamaları: sabit aracın şu anki sahibini bulmak için */
+  dayAssignments: Assignment[];
+  now: Date;
+  onCancel: () => void;
+  onDone: (message: string) => void | Promise<void>;
+}
+
+type PendingAction = "cancel" | "end-now" | "for-day" | "permanent" | null;
+
+function addMinutes(date: string, time: string, minutes: number) {
+  const shifted = new Date(Date.parse(toIso(date, time)) + minutes * 60_000);
+  return splitIso(shifted);
+}
+
+function defaultEnd(date: string, time: string) {
+  const [h] = time.split(":").map(Number);
+  return h < 17 ? { date, time: "18:00" } : addMinutes(date, time, 120);
+}
+
+/** Sabit aracın verilen anda kimde olduğu (normal, süresi o anı kapsayan atama) */
+function findOwner(
+  assignments: Assignment[],
+  vehicleId: number,
+  atIso: string | null,
+) {
+  if (!atIso) return null;
+  const at = Date.parse(atIso);
+
+  return (
+    assignments.find(
+      (a) =>
+        a.vehicle.id === vehicleId &&
+        a.kind === "REGULAR" &&
+        Date.parse(a.startedAt) < at &&
+        (!a.endedAt || Date.parse(a.endedAt) > at),
+    ) ?? null
+  );
+}
+
+export function AssignmentFormPanel({
+  target,
+  vehicles,
+  people,
+  dayAssignments,
+  now,
+  onCancel,
+  onDone,
+}: AssignmentFormPanelProps) {
+  const existing = target.mode === "edit" ? target.assignment : null;
+  const status = existing ? statusOf(existing, now) : "UPCOMING";
+  const isEnded = status === "ENDED";
+  const isActive = status === "ACTIVE";
+  const isTemporary = existing?.kind === "TEMPORARY";
+
+  const initialStart = existing
+    ? splitIso(existing.startedAt)
+    : {
+        date: target.mode === "create" ? target.startDate : "",
+        time: target.mode === "create" ? target.startTime : "",
+      };
+
+  const initialVehicleId = existing
+    ? existing.vehicle.id
+    : target.mode === "create"
+      ? target.vehicleId
+      : 0;
+
+  const initialEnd = existing?.endedAt
+    ? splitIso(existing.endedAt)
+    : target.mode === "create" && target.endTime
+      ? { date: initialStart.date, time: target.endTime }
+      : defaultEnd(initialStart.date, initialStart.time);
+
+  const [vehicleId, setVehicleId] = useState(initialVehicleId);
+  const [userId, setUserId] = useState(
+    existing ? String(existing.user.id) : "",
+  );
+  const [startDate, setStartDate] = useState(initialStart.date);
+  const [startTime, setStartTime] = useState(initialStart.time);
+  const [endDate, setEndDate] = useState(initialEnd.date);
+  const [endTime, setEndTime] = useState(initialEnd.time);
+  const [note, setNote] = useState(existing?.note ?? "");
+  /** Sahibi olan sabit araçta: geçici mi kalıcı mı (bilerek seçilmeli) */
+  const [handoverKind, setHandoverKind] = useState<AssignmentKind | null>(null);
+
+  const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [pendingAction, setPendingAction] = useState<PendingAction>(null);
+  const [cancelReason, setCancelReason] = useState("");
+
+  const vehicle = vehicles.find((v) => v.id === vehicleId);
+  const isFixed = vehicle?.usageType === "FIXED";
+
+  const activePeople = useMemo(
+    () => people.filter((p) => p.isActive || p.id === existing?.user.id),
+    [people, existing],
+  );
+
+  const startIso = startDate && startTime ? toIso(startDate, startTime) : null;
+
+  // Yeni atamada sabit aracın o saatteki sahibi
+  const owner =
+    !existing && isFixed
+      ? findOwner(dayAssignments, vehicleId, startIso)
+      : null;
+  const ownerIsSelected = owner !== null && String(owner.user.id) === userId;
+
+  /** Bu atamanın türü ve iade saati gerekip gerekmediği */
+  const kind: AssignmentKind = existing
+    ? existing.kind
+    : isFixed && owner && handoverKind === "TEMPORARY"
+      ? "TEMPORARY"
+      : "REGULAR";
+  const needsEnd = !isFixed || kind === "TEMPORARY";
+  const endIso =
+    needsEnd && endDate && endTime ? toIso(endDate, endTime) : null;
+
+  const presets = [
+    { label: "Gün sonu 18:00", date: startDate, time: "18:00" },
+    {
+      label: "+2 saat",
+      ...(startDate && startTime
+        ? addMinutes(startDate, startTime, 120)
+        : { date: "", time: "" }),
+    },
+    {
+      label: "Yarın 18:00",
+      date: startDate ? addDays(startDate, 1) : "",
+      time: "18:00",
+    },
+  ];
+
+  const canSubmit =
+    !isEnded &&
+    !isSubmitting &&
+    vehicleId > 0 &&
+    userId !== "" &&
+    !!startIso &&
+    (!needsEnd || !!endIso) &&
+    !ownerIsSelected &&
+    // Sahibi olan sabit araçta geçici / kalıcı seçimi zorunlu
+    (!owner || handoverKind !== null);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canSubmit || !startIso) return;
+
+    setError(null);
+    setIsSubmitting(true);
+
+    try {
+      const person = activePeople.find((p) => String(p.id) === userId);
+
+      if (existing) {
+        await updateAssignment(existing.id, {
+          // Başlamış ya da geçici atamada kişi ve teslim değişmez
+          ...(isActive || isTemporary
+            ? {}
+            : { userId: Number(userId), startedAt: startIso }),
+          // Sabit aracın sahibinde iade zamanı yok
+          ...(needsEnd ? { endedAt: endIso } : {}),
+          note: note.trim() || null,
+        });
+        await onDone("Atama güncellendi.");
+        return;
+      }
+
+      const result = await createAssignment({
+        vehicleId,
+        userId: Number(userId),
+        kind,
+        startedAt: startIso,
+        endedAt: endIso,
+        note: note.trim() || null,
+      });
+
+      const name = person ? fullName(person) : "";
+
+      if (kind === "TEMPORARY" && owner && endIso) {
+        await onDone(
+          `${vehicle?.plate} ${name} adına geçici olarak verildi. ${formatShort(endIso)} itibarıyla ${fullName(owner.user)} adına geri dönecek.`,
+        );
+        return;
+      }
+
+      const released = result.released.length
+        ? ` Önceki atama bitti: ${result.released
+            .map((r) => `${r.vehicle.plate} – ${fullName(r.user)}`)
+            .join(", ")}.`
+        : "";
+
+      await onDone(`${vehicle?.plate} ${name} adına atandı.${released}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Atama kaydedilemedi.");
+      setIsSubmitting(false);
+    }
+  }
+
+  async function runAction(action: Exclude<PendingAction, null>) {
+    if (!existing) return;
+
+    setError(null);
+    setIsSubmitting(true);
+
+    try {
+      if (action === "cancel") {
+        await cancelAssignment(existing.id, cancelReason.trim() || null);
+        await onDone(
+          "Atama iptal edildi. Kayıt raporda görünmeye devam edecek.",
+        );
+        return;
+      }
+
+      const mode: EndMode = action === "end-now" ? "now" : action;
+      await endAssignment(existing.id, mode);
+
+      const plate = existing.vehicle.plate;
+      const messages: Record<EndMode, string> = {
+        now:
+          isTemporary && existing.owner
+            ? `Geçici atama bitirildi, ${plate} ${fullName(existing.owner)} adına geri döndü.`
+            : `Atama şimdi bitirildi, ${plate} boşa çıktı.`,
+        "for-day": `${plate} bugünlük geri alındı. Yarın 08:00'de ${fullName(existing.user)} adına geri dönecek.`,
+        permanent: `${plate} ${fullName(existing.user)} adından tamamen geri alındı.`,
+      };
+      await onDone(messages[mode]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "İşlem tamamlanamadı.");
+      setIsSubmitting(false);
+    }
+  }
+
+  const inputClass =
+    "h-11 rounded-lg border border-input bg-background px-2.5 text-sm [color-scheme:dark] disabled:opacity-50";
+
+  const isFixedOwnerRecord = !!existing && isFixed && !isTemporary;
+
+  /** Alttaki işlem butonları: başlamamışsa iptal, devam ediyorsa bitirme seçenekleri */
+  const actions: {
+    key: Exclude<PendingAction, null>;
+    label: string;
+    confirm: string;
+  }[] =
+    !existing || isEnded
+      ? []
+      : !isActive
+        ? [
+            {
+              key: "cancel",
+              label: "Atamayı iptal et",
+              confirm: isTemporary
+                ? "Geçici atama iptal edilecek, araç sahibinde kalacak."
+                : "Atama iptal edilecek. Kayıt silinmez, raporda iptal olarak görünür.",
+            },
+          ]
+        : isFixedOwnerRecord
+          ? [
+              {
+                key: "for-day",
+                label: "Bugünlük geri al",
+                confirm: `Araç şimdi geri alınacak, yarın 08:00'de ${fullName(existing.user)} adına otomatik dönecek.`,
+              },
+              {
+                key: "permanent",
+                label: "Tamamen geri al",
+                confirm: `Araç ${fullName(existing.user)} adından tamamen alınacak ve boşa çıkacak.`,
+              },
+            ]
+          : [
+              {
+                key: "end-now",
+                label: "Şimdi bitir",
+                confirm:
+                  isTemporary && existing.owner
+                    ? `Geçici atama şimdi bitecek, araç ${fullName(existing.owner)} adına dönecek.`
+                    : "Atama şimdi bitecek, araç boşa çıkacak. Kullanılan süre kayıtlı kalır.",
+              },
+            ];
+
+  const pending = actions.find((a) => a.key === pendingAction);
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      noValidate
+      className="flex flex-col gap-4 rounded-xl border border-ring/60 bg-card p-[22px]"
+    >
+      <div className="flex flex-col gap-1">
+        <h2 className="text-lg font-semibold">
+          {existing
+            ? isEnded
+              ? "Bitmiş atama"
+              : isTemporary
+                ? "Geçici atamayı düzenle"
+                : "Atamayı düzenle"
+            : "Yeni atama"}
+        </h2>
+        {existing && (
+          <p className="text-xs text-subtle">
+            {fullName(existing.assignedBy)} tarafından,{" "}
+            {formatShort(existing.createdAt)}
+          </p>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="assign-vehicle">Araç</Label>
+        <select
+          id="assign-vehicle"
+          value={vehicleId}
+          disabled={!!existing}
+          onChange={(e) => {
+            setVehicleId(Number(e.target.value));
+            setHandoverKind(null);
+          }}
+          className={cn(inputClass, "text-[15px]")}
+        >
+          {vehicles.map((v) => (
+            <option key={v.id} value={v.id}>
+              {v.plate}, {v.brandModel}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="assign-user">Kişi</Label>
+        <select
+          id="assign-user"
+          value={userId}
+          disabled={isEnded || isActive || isTemporary}
+          onChange={(e) => setUserId(e.target.value)}
+          className={cn(inputClass, "text-[15px]")}
+        >
+          <option value="" disabled>
+            Kişi seç
+          </option>
+          {activePeople.map((p) => (
+            <option key={p.id} value={p.id}>
+              {fullName(p)}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <fieldset
+        className="flex flex-col gap-2"
+        disabled={isEnded || isActive || isTemporary}
+      >
+        <legend className="mb-2 text-sm font-medium">Teslim</legend>
+        <div className="flex gap-2">
+          <input
+            type="date"
+            aria-label="Teslim tarihi"
+            value={startDate}
+            onChange={(e) => setStartDate(e.target.value)}
+            className={cn(inputClass, "min-w-0 flex-1")}
+          />
+          <input
+            type="time"
+            aria-label="Teslim saati"
+            value={startTime}
+            step={300}
+            onChange={(e) => setStartTime(e.target.value)}
+            className={cn(inputClass, "w-[104px]")}
+          />
+        </div>
+        {isActive && !isTemporary && (
+          <p className="text-xs text-subtle">
+            Atama başladığı için kişi ve teslim zamanı değiştirilemez.
+          </p>
+        )}
+        {isTemporary && (
+          <p className="text-xs text-subtle">
+            Geçici atamada sadece iade zamanı ve not değişir. Kişi ya da teslim
+            için atamayı iptal edip yeniden yap.
+          </p>
+        )}
+      </fieldset>
+
+      {ownerIsSelected && (
+        <p className="text-sm text-muted-foreground">
+          Araç bu saatte zaten bu kişide.
+        </p>
+      )}
+
+      {/* Sahibi olan sabit araç: geçici mi kalıcı mı */}
+      {owner && !ownerIsSelected && (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-2 text-sm font-medium">
+            Bu araç şu an {fullName(owner.user)} adına atanmış
+          </legend>
+          {(
+            [
+              {
+                value: "TEMPORARY",
+                title: "Geçici ver",
+                description: `Belli saatler için. İadeden sonra araç ${fullName(owner.user)} adına geri döner.`,
+              },
+              {
+                value: "REGULAR",
+                title: "Kalıcı ver",
+                description: `Araç artık bu kişinin olur. ${fullName(owner.user)} adına olan atama teslim saatinde biter.`,
+              },
+            ] as const
+          ).map((option) => (
+            <label
+              key={option.value}
+              className={cn(
+                "flex cursor-pointer gap-3 rounded-lg border px-3.5 py-3 transition-colors",
+                handoverKind === option.value
+                  ? "border-foreground bg-accent"
+                  : "border-input hover:bg-accent/50",
+              )}
+            >
+              <input
+                type="radio"
+                name="handover-kind"
+                value={option.value}
+                checked={handoverKind === option.value}
+                onChange={() => setHandoverKind(option.value)}
+                className="mt-0.5 size-4 accent-[var(--primary)]"
+              />
+              <span className="flex flex-col gap-0.5">
+                <span className="text-sm font-medium">{option.title}</span>
+                <span className="text-xs text-muted-foreground">
+                  {option.description}
+                </span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+
+      <fieldset className="flex flex-col gap-2" disabled={isEnded}>
+        <legend className="mb-2 text-sm font-medium">İade</legend>
+
+        {!needsEnd ? (
+          <p className="text-sm text-muted-foreground">
+            {existing?.endedAt && existing.endReason
+              ? `Bu dönem ${formatShort(existing.endedAt)} itibarıyla bitiyor (${END_REASON_LABELS[existing.endReason].toLocaleLowerCase("tr-TR")}).`
+              : "Süresiz. Sabit araç, başka birine verilene kadar bu kişide kalır."}
+          </p>
+        ) : (
+          <>
+            <div className="flex gap-2">
+              <input
+                type="date"
+                aria-label="İade tarihi"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className={cn(inputClass, "min-w-0 flex-1")}
+              />
+              <input
+                type="time"
+                aria-label="İade saati"
+                value={endTime}
+                step={300}
+                onChange={(e) => setEndTime(e.target.value)}
+                className={cn(inputClass, "w-[104px]")}
+              />
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {presets.map((preset) => {
+                const isSelected =
+                  preset.date === endDate && preset.time === endTime;
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    disabled={!preset.date}
+                    onClick={() => {
+                      setEndDate(preset.date);
+                      setEndTime(preset.time);
+                    }}
+                    aria-pressed={isSelected}
+                    className={cn(
+                      "h-[30px] rounded-full border px-2.5 text-xs transition-colors disabled:opacity-40",
+                      isSelected
+                        ? "border-foreground bg-accent text-foreground"
+                        : "border-input text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+            {isTemporary && existing?.owner && (
+              <p className="text-xs text-subtle">
+                İadeden sonra araç {fullName(existing.owner)} adına geri döner.
+              </p>
+            )}
+          </>
+        )}
+      </fieldset>
+
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="assign-note">
+          Not <span className="font-normal text-subtle">(isteğe bağlı)</span>
+        </Label>
+        <textarea
+          id="assign-note"
+          rows={2}
+          maxLength={500}
+          value={note}
+          disabled={isEnded}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder={
+            kind === "TEMPORARY"
+              ? "Örneğin: Erkan Bey onayıyla, saha ziyareti."
+              : "Örneğin: Ataşehir saha ziyareti, anahtar güvenlikte."
+          }
+          className="resize-y rounded-lg border border-input bg-background px-3 py-2.5 text-sm leading-normal placeholder:text-subtle disabled:opacity-50"
+        />
+      </div>
+
+      {error && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-lg border border-warning-border bg-warning-muted px-3.5 py-3 text-[13px] leading-normal text-warning"
+        >
+          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {isEnded ? (
+        <div className="flex justify-end">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onCancel}
+            className="h-11"
+          >
+            Kapat
+          </Button>
+        </div>
+      ) : (
+        <div className="flex justify-end gap-2.5">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onCancel}
+            disabled={isSubmitting}
+            className="h-11"
+          >
+            Vazgeç
+          </Button>
+          <Button
+            type="submit"
+            disabled={!canSubmit}
+            className="h-11 font-semibold"
+          >
+            {isSubmitting
+              ? "Kaydediliyor..."
+              : existing
+                ? "Değişiklikleri kaydet"
+                : "Atamayı kaydet"}
+          </Button>
+        </div>
+      )}
+
+      {actions.length > 0 && (
+        <div className="border-t border-border pt-4">
+          {pending ? (
+            <div
+              role="alertdialog"
+              aria-label="Onay"
+              className="flex flex-col gap-3 rounded-lg border border-warning-border bg-warning-muted px-3.5 py-3"
+            >
+              <p className="text-[13px] leading-normal text-warning">
+                {pending.confirm} Devam edilsin mi?
+              </p>
+
+              {pending.key === "cancel" && (
+                <input
+                  type="text"
+                  value={cancelReason}
+                  maxLength={300}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  placeholder="İptal sebebi (isteğe bağlı)"
+                  aria-label="İptal sebebi"
+                  className="h-10 rounded-lg border border-input bg-background px-3 text-sm placeholder:text-subtle"
+                />
+              )}
+
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPendingAction(null)}
+                  disabled={isSubmitting}
+                  className="h-8"
+                >
+                  Vazgeç
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => runAction(pending.key)}
+                  disabled={isSubmitting}
+                  className="h-8 font-semibold"
+                >
+                  {pending.label}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {actions.map((action) => (
+                <Button
+                  key={action.key}
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setPendingAction(action.key)}
+                  className="h-10 text-muted-foreground"
+                >
+                  {action.label}
+                </Button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </form>
+  );
+}

@@ -1,0 +1,458 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  CircleAlert,
+  CircleCheck,
+  Plus,
+  X,
+} from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import {
+  dayRange,
+  fetchAssignments,
+  todayInIstanbul,
+  type Assignment,
+} from "@/lib/assignments";
+import { addDays, formatDayLong } from "@/lib/daily-entries";
+import { fetchUsers, type Person } from "@/lib/users";
+import { cn } from "@/lib/utils";
+import { fetchVehicles, type Vehicle } from "@/lib/vehicles";
+
+import {
+  AssignmentFormPanel,
+  type FormTarget,
+} from "./assignments/assignment-form-panel";
+import {
+  computeAvailability,
+  nextQuarter,
+  type DayAvailability,
+} from "./assignments/day-availability";
+import { FixedVehicleList } from "./assignments/fixed-vehicle-list";
+import { VehicleDayCard } from "./assignments/vehicle-day-card";
+
+const KIND_ORDER = { free: 0, partial: 1, full: 2 } as const;
+const USAGE_ORDER = { POOL: 0, FIXED: 1 } as const;
+
+const weekdayFormatter = new Intl.DateTimeFormat("tr-TR", {
+  weekday: "long",
+  timeZone: "UTC",
+});
+
+function weekdayOf(date: string) {
+  const name = weekdayFormatter.format(new Date(`${date}T12:00:00Z`));
+  return name.charAt(0).toLocaleUpperCase("tr-TR") + name.slice(1);
+}
+
+function byPlate(a: Vehicle, b: Vehicle) {
+  return a.plate.localeCompare(b.plate, "tr");
+}
+
+type PoolCard = {
+  vehicle: Vehicle;
+  assignments: Assignment[];
+  availability: DayAvailability;
+};
+
+/** "Yarın 4 değişken araçtan 2 tanesi boş, 1 tanesi kısmen boş, 1 tanesi dolu." */
+function buildSummary(prefix: string, cards: PoolCard[]) {
+  if (cards.length === 0) return `${prefix} için değişken araç yok.`;
+
+  const count = (kind: DayAvailability["kind"]) =>
+    cards.filter((c) => c.availability.kind === kind).length;
+  const free = count("free");
+  const partial = count("partial");
+  const full = count("full");
+
+  const parts = [
+    free > 0 && `${free} tanesi boş`,
+    partial > 0 && `${partial} tanesi kısmen boş`,
+    full > 0 && `${full} tanesi dolu`,
+  ].filter(Boolean);
+
+  return `${prefix} ${cards.length} değişken araçtan ${parts.join(", ")}.`;
+}
+
+export function AssignmentsScreen() {
+  const [today, setToday] = useState(todayInIstanbul);
+  const [date, setDate] = useState(today);
+  const [now, setNow] = useState(() => new Date());
+
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [people, setPeople] = useState<Person[]>([]);
+  const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [target, setTarget] = useState<FormTarget | null>(null);
+  const requestRef = useRef(0);
+
+  // "Şu an boş" gibi durumlar ve çubuktaki şu an çizgisi için her dakika güncelle
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNow(new Date());
+      setToday(todayInIstanbul());
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const loadDay = useCallback(async (day: string) => {
+    const requestId = ++requestRef.current;
+    setIsLoading(true);
+
+    try {
+      const { from, to } = dayRange(day);
+      const result = await fetchAssignments(from, to);
+      if (requestId !== requestRef.current) return;
+      setAssignments(result);
+      setError(null);
+    } catch (err) {
+      if (requestId === requestRef.current) {
+        setError(err instanceof Error ? err.message : "Atamalar yüklenemedi.");
+      }
+    } finally {
+      if (requestId === requestRef.current) setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const [vehicleList, peopleList] = await Promise.all([
+          fetchVehicles(),
+          fetchUsers(),
+        ]);
+        setVehicles(vehicleList);
+        setPeople(peopleList);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Veriler yüklenemedi.");
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadDay(date);
+  }, [date, loadDay]);
+
+  const isToday = date === today;
+  const isPast = date < today;
+  const tomorrow = addDays(today, 1);
+  const dayAfter = addDays(today, 2);
+
+  const activeVehicles = useMemo(
+    () =>
+      vehicles
+        .filter((v) => v.isActive)
+        .sort(
+          (a, b) =>
+            USAGE_ORDER[a.usageType] - USAGE_ORDER[b.usageType] ||
+            byPlate(a, b),
+        ),
+    [vehicles],
+  );
+
+  const assignmentsByVehicle = useMemo(() => {
+    const map = new Map<number, Assignment[]>();
+    for (const assignment of [...assignments].sort((a, b) =>
+      a.startedAt.localeCompare(b.startedAt),
+    )) {
+      const list = map.get(assignment.vehicle.id) ?? [];
+      list.push(assignment);
+      map.set(assignment.vehicle.id, list);
+    }
+    return map;
+  }, [assignments]);
+
+  const poolCards = useMemo<PoolCard[]>(
+    () =>
+      activeVehicles
+        .filter((v) => v.usageType === "POOL")
+        .map((vehicle) => {
+          const list = assignmentsByVehicle.get(vehicle.id) ?? [];
+          return {
+            vehicle,
+            assignments: list,
+            availability: computeAvailability(date, list, now, isToday),
+          };
+        })
+        .sort(
+          (a, b) =>
+            KIND_ORDER[a.availability.kind] - KIND_ORDER[b.availability.kind] ||
+            byPlate(a.vehicle, b.vehicle),
+        ),
+    [activeVehicles, assignmentsByVehicle, date, now, isToday],
+  );
+
+  const fixedVehicles = useMemo(
+    () => activeVehicles.filter((v) => v.usageType === "FIXED"),
+    [activeVehicles],
+  );
+
+  const dayPrefix = isToday
+    ? "Bugün"
+    : date === tomorrow
+      ? "Yarın"
+      : formatDayLong(date);
+
+  function changeDate(next: string) {
+    setTarget(null);
+    setNotice(null);
+    setDate(next);
+  }
+
+  function openCreate(vehicleId: number, startTime: string, endTime?: string) {
+    setNotice(null);
+    setTarget({
+      mode: "create",
+      vehicleId,
+      startDate: date,
+      startTime,
+      endTime,
+    });
+  }
+
+  function openEdit(assignment: Assignment) {
+    setNotice(null);
+    setTarget({ mode: "edit", assignment });
+  }
+
+  /** Sabit araçta ya da boşluk bulunamazsa: bugünse ilk çeyrek saat, değilse 08:30 */
+  function defaultStart() {
+    return isToday ? nextQuarter(now) : "08:30";
+  }
+
+  /** Üstteki "Atama yap": en uygun boş değişken aracı seçili getirir */
+  function openQuickCreate() {
+    const best = poolCards.find((card) => card.availability.suggestion);
+    if (best?.availability.suggestion) {
+      const { startTime, endTime } = best.availability.suggestion;
+      openCreate(best.vehicle.id, startTime, endTime);
+      return;
+    }
+    const fallback = activeVehicles[0];
+    if (fallback) openCreate(fallback.id, defaultStart());
+  }
+
+  async function handleDone(message: string) {
+    setNotice(message);
+    setTarget(null);
+    await loadDay(date);
+  }
+
+  const selectedVehicleId =
+    target?.mode === "create"
+      ? target.vehicleId
+      : target?.assignment.vehicle.id;
+  const selectedAssignmentId =
+    target?.mode === "edit" ? target.assignment.id : undefined;
+
+  const quickDays = [
+    { value: today, label: "Bugün" },
+    { value: tomorrow, label: "Yarın" },
+    { value: dayAfter, label: weekdayOf(dayAfter) },
+  ];
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-col gap-1.5">
+          <h1 className="text-[26px] font-semibold tracking-tight">Atamalar</h1>
+          <p className="text-sm text-muted-foreground" aria-live="polite">
+            {isLoading
+              ? "Yükleniyor..."
+              : isPast
+                ? `${formatDayLong(date)}, geçmiş gün. Sadece görüntülenebilir.`
+                : buildSummary(dayPrefix, poolCards)}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            variant="ghost"
+            aria-label="Önceki gün"
+            onClick={() => changeDate(addDays(date, -1))}
+            className="size-10 p-0"
+          >
+            <ChevronLeft className="size-4" aria-hidden />
+          </Button>
+
+          <div className="flex rounded-[10px] border border-border bg-popover p-1">
+            {quickDays.map((day) => {
+              const isSelected = day.value === date;
+              return (
+                <button
+                  key={day.value}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => changeDate(day.value)}
+                  className={cn(
+                    "h-[34px] rounded-[7px] px-3.5 text-[13px] transition-colors",
+                    isSelected
+                      ? "bg-input font-medium text-foreground"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {day.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <Button
+            variant="ghost"
+            aria-label="Sonraki gün"
+            onClick={() => changeDate(addDays(date, 1))}
+            className="size-10 p-0"
+          >
+            <ChevronRight className="size-4" aria-hidden />
+          </Button>
+
+          <label htmlFor="assign-date" className="sr-only">
+            Tarihe git
+          </label>
+          <input
+            id="assign-date"
+            type="date"
+            value={date}
+            onChange={(e) => e.target.value && changeDate(e.target.value)}
+            className="h-10 rounded-lg border border-input bg-popover px-2.5 text-sm [color-scheme:dark]"
+          />
+
+          {!isPast && activeVehicles.length > 0 && (
+            <Button onClick={openQuickCreate} className="ml-1 h-10 gap-2">
+              <Plus className="size-4" aria-hidden />
+              Atama yap
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {notice && (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-lg border border-border bg-card px-4 py-3 text-sm"
+        >
+          <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span className="flex-1">{notice}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            aria-label="Bildirimi kapat"
+            className="text-muted-foreground hover:text-foreground"
+          >
+            <X className="size-4" aria-hidden />
+          </button>
+        </div>
+      )}
+
+      {error && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-lg border border-warning-border bg-warning-muted px-4 py-3 text-sm text-warning"
+        >
+          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>{error}</span>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-start gap-6">
+        <div
+          aria-busy={isLoading}
+          className={cn(
+            "flex min-w-0 flex-[999_1_640px] flex-col gap-8 transition-opacity",
+            isLoading && "opacity-60",
+          )}
+        >
+          <section
+            aria-labelledby="pool-heading"
+            className="flex flex-col gap-3"
+          >
+            <div className="flex items-baseline gap-3">
+              <h2 id="pool-heading" className="text-[15px] font-semibold">
+                Değişken araçlar
+              </h2>
+              <span className="text-xs text-subtle">
+                Boş olanlar önde, mesai 08:00–18:00
+              </span>
+            </div>
+
+            {poolCards.length === 0 ? (
+              <p className="rounded-xl border border-border bg-card px-5 py-6 text-sm text-muted-foreground">
+                Değişken araç yok. Araçlar ekranından bir aracın türünü
+                değiştirebilirsin.
+              </p>
+            ) : (
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3">
+                {poolCards.map((card) => (
+                  <VehicleDayCard
+                    key={card.vehicle.id}
+                    vehicle={card.vehicle}
+                    date={date}
+                    assignments={card.assignments}
+                    availability={card.availability}
+                    now={now}
+                    readOnly={isPast}
+                    isSelected={selectedVehicleId === card.vehicle.id}
+                    selectedAssignmentId={selectedAssignmentId}
+                    onAssign={(startTime, endTime) =>
+                      openCreate(card.vehicle.id, startTime, endTime)
+                    }
+                    onEdit={openEdit}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section
+            aria-labelledby="fixed-heading"
+            className="flex flex-col gap-3"
+          >
+            <div className="flex items-baseline gap-3">
+              <h2 id="fixed-heading" className="text-[15px] font-semibold">
+                Sabit araçlar
+              </h2>
+              <span className="text-xs text-subtle">Sürekli aynı kişide</span>
+            </div>
+
+            <FixedVehicleList
+              vehicles={fixedVehicles}
+              assignmentsByVehicle={assignmentsByVehicle}
+              date={date}
+              now={now}
+              readOnly={isPast}
+              selectedVehicleId={selectedVehicleId}
+              selectedAssignmentId={selectedAssignmentId}
+              onAssign={(vehicle) => openCreate(vehicle.id, defaultStart())}
+              onEdit={openEdit}
+            />
+          </section>
+        </div>
+
+        {target && (
+          <aside className="min-w-0 flex-[1_1_320px] lg:sticky lg:top-6 lg:max-w-[360px]">
+            <AssignmentFormPanel
+              key={
+                target.mode === "edit"
+                  ? `edit-${target.assignment.id}`
+                  : `create-${target.vehicleId}-${target.startDate}-${target.startTime}-${target.endTime ?? ""}`
+              }
+              target={target}
+              vehicles={activeVehicles}
+              people={people}
+              dayAssignments={assignments}
+              now={now}
+              onCancel={() => setTarget(null)}
+              onDone={handleDone}
+            />
+          </aside>
+        )}
+      </div>
+    </div>
+  );
+}

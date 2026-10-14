@@ -9,7 +9,9 @@ import { validate } from "../middlewares/validate.js";
 import { assignmentController } from "../modules/assignment/assignment.module.js";
 import {
   assignmentIdSchema,
+  cancelAssignmentSchema,
   createAssignmentSchema,
+  endAssignmentSchema,
   listAssignmentsSchema,
   updateAssignmentSchema,
 } from "../schemas/assignment.schema.js";
@@ -40,6 +42,21 @@ assignmentRouter.patch(
   assignmentController.update,
 );
 
+// Başlamamış atamayı iptal et (kayıt silinmez)
+assignmentRouter.post(
+  "/:id/cancel",
+  validate(cancelAssignmentSchema),
+  assignmentController.cancel,
+);
+
+// Devam eden atamayı şimdi bitir
+assignmentRouter.post(
+  "/:id/end",
+  validate(endAssignmentSchema),
+  assignmentController.end,
+);
+
+// Eski uç: ekran güncellenene kadar duruyor, artık hiçbir şey silmiyor
 assignmentRouter.delete(
   "/:id",
   validate(assignmentIdSchema),

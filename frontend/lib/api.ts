@@ -85,3 +85,18 @@ export async function apiFetch<T>(
 
   return data as T;
 }
+/** Backend'in alan hatalarını { alanAdı: mesaj } haline getirir. */
+export function getFieldErrors(error: unknown): Record<string, string> {
+  if (!(error instanceof ApiError)) {
+    return {};
+  }
+
+  return Object.fromEntries(
+    error.fieldErrors
+      .filter((item) => item.field)
+      .map((item) => [
+        item.field!.replace(/^(body|query|params)\./, ""),
+        item.message,
+      ]),
+  );
+}

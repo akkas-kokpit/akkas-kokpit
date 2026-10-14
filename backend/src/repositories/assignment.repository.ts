@@ -1,27 +1,38 @@
 import { prisma } from "../config/env.js";
-import type { Prisma } from "../generated/prisma/client.js";
+import type {
+  AssignmentEndReason,
+  AssignmentEventType,
+  Prisma,
+} from "../generated/prisma/client.js";
+
+const personSelect = { id: true, firstName: true, lastName: true } as const;
 
 const assignmentInclude = {
   vehicle: {
     select: { id: true, plate: true, brandModel: true, usageType: true },
   },
-  user: {
-    select: { id: true, firstName: true, lastName: true, phone: true },
-  },
-  assignedBy: {
-    select: { id: true, firstName: true, lastName: true },
-  },
+  user: { select: { ...personSelect, phone: true } },
+  assignedBy: { select: personSelect },
+  endedBy: { select: personSelect },
+  lentFrom: { select: { user: { select: personSelect } } },
 } satisfies Prisma.VehicleAssignmentInclude;
 
 export type AssignmentWithRelations = Prisma.VehicleAssignmentGetPayload<{
   include: typeof assignmentInclude;
 }>;
 
+type Tx = Prisma.TransactionClient;
+
 type AssignmentWindow = {
   vehicleId: number;
   userId: number;
   startedAt: Date;
   endedAt: Date | null;
+};
+
+type NewAssignment = AssignmentWindow & {
+  assignedById: number;
+  note: string | null;
 };
 
 /** Çakışan atama bulunduğunda işlemi geri almak için fırlatılır. */
@@ -35,18 +46,76 @@ export class AssignmentConflictError extends Error {
   }
 }
 
+/** İş kuralına takılan durumlar (servis bunu kullanıcıya mesaj olarak döner) */
+export class AssignmentRuleError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "AssignmentRuleError";
+  }
+}
+
+/* ---------- Yardımcılar ---------- */
+
+const notCancelled = {
+  cancelledAt: null,
+} satisfies Prisma.VehicleAssignmentWhereInput;
+
+/** Geçmiş tablosuna yazılan alanlar */
+function snapshot(item: {
+  userId: number;
+  startedAt: Date;
+  endedAt: Date | null;
+  note: string | null;
+  endReason: AssignmentEndReason | null;
+  cancelledAt: Date | null;
+  cancelReason: string | null;
+}): Prisma.InputJsonObject {
+  return {
+    userId: item.userId,
+    startedAt: item.startedAt.toISOString(),
+    endedAt: item.endedAt?.toISOString() ?? null,
+    note: item.note,
+    endReason: item.endReason,
+    cancelledAt: item.cancelledAt?.toISOString() ?? null,
+    cancelReason: item.cancelReason,
+  };
+}
+
+async function logEvent(
+  tx: Tx,
+  assignmentId: number,
+  type: AssignmentEventType,
+  actorId: number,
+  before: AssignmentWithRelations | null,
+  after: AssignmentWithRelations | null,
+): Promise<void> {
+  await tx.assignmentEvent.create({
+    data: {
+      assignmentId,
+      type,
+      actorId,
+      before: before ? snapshot(before) : undefined,
+      after: after ? snapshot(after) : undefined,
+    },
+  });
+}
+
 async function assertNoOverlap(
-  db: Prisma.TransactionClient,
+  tx: Tx,
   window: AssignmentWindow,
-  excludeId?: number,
+  excludeIds: number[] = [],
 ): Promise<void> {
   const overlapsWindow: Prisma.VehicleAssignmentWhereInput = {
+    ...notCancelled,
     ...(window.endedAt ? { startedAt: { lt: window.endedAt } } : {}),
     OR: [{ endedAt: null }, { endedAt: { gt: window.startedAt } }],
-    ...(excludeId ? { id: { not: excludeId } } : {}),
+    ...(excludeIds.length ? { id: { notIn: excludeIds } } : {}),
   };
 
-  const vehicleConflict = await db.vehicleAssignment.findFirst({
+  const vehicleConflict = await tx.vehicleAssignment.findFirst({
     where: { ...overlapsWindow, vehicleId: window.vehicleId },
     include: assignmentInclude,
   });
@@ -55,7 +124,7 @@ async function assertNoOverlap(
     throw new AssignmentConflictError("vehicle", vehicleConflict);
   }
 
-  const userConflict = await db.vehicleAssignment.findFirst({
+  const userConflict = await tx.vehicleAssignment.findFirst({
     where: { ...overlapsWindow, userId: window.userId },
     include: assignmentInclude,
   });
@@ -65,11 +134,82 @@ async function assertNoOverlap(
   }
 }
 
+/** Atamayı verilen anda, sebebiyle birlikte bitirir ve geçmişe yazar. */
+async function endWith(
+  tx: Tx,
+  item: AssignmentWithRelations,
+  at: Date,
+  reason: AssignmentEndReason,
+  actorId: number,
+): Promise<AssignmentWithRelations> {
+  const updated = await tx.vehicleAssignment.update({
+    where: { id: item.id },
+    data: { endedAt: at, endReason: reason, endedById: actorId },
+    include: assignmentInclude,
+  });
+  await logEvent(tx, item.id, "ENDED", actorId, item, updated);
+  return updated;
+}
+
+async function cancelWith(
+  tx: Tx,
+  item: AssignmentWithRelations,
+  actorId: number,
+  reason: string | null,
+): Promise<AssignmentWithRelations> {
+  const updated = await tx.vehicleAssignment.update({
+    where: { id: item.id },
+    data: {
+      cancelledAt: new Date(),
+      cancelledById: actorId,
+      cancelReason: reason,
+    },
+    include: assignmentInclude,
+  });
+  await logEvent(tx, item.id, "CANCELLED", actorId, item, updated);
+  return updated;
+}
+
+async function updateWith(
+  tx: Tx,
+  item: AssignmentWithRelations,
+  data: Prisma.VehicleAssignmentUncheckedUpdateInput,
+  actorId: number,
+): Promise<AssignmentWithRelations> {
+  const updated = await tx.vehicleAssignment.update({
+    where: { id: item.id },
+    data,
+    include: assignmentInclude,
+  });
+  await logEvent(tx, item.id, "UPDATED", actorId, item, updated);
+  return updated;
+}
+
+/** Geçici atamanın iadesinden sonra aracı sahibine geri veren kayıt */
+function findResumeOf(tx: Tx, temporary: AssignmentWithRelations) {
+  if (!temporary.lentFromId || !temporary.endedAt) {
+    return null;
+  }
+
+  return tx.vehicleAssignment.findFirst({
+    where: {
+      ...notCancelled,
+      resumedFromId: temporary.lentFromId,
+      vehicleId: temporary.vehicleId,
+      startedAt: temporary.endedAt,
+    },
+    include: assignmentInclude,
+  });
+}
+
+/* ---------- Repository ---------- */
+
 export class AssignmentRepository {
-  /** [from, to) aralığıyla kesişen tüm atamalar */
+  /** [from, to) aralığıyla kesişen, iptal edilmemiş atamalar */
   findInRange(from: Date, to: Date): Promise<AssignmentWithRelations[]> {
     return prisma.vehicleAssignment.findMany({
       where: {
+        ...notCancelled,
         startedAt: { lt: to },
         OR: [{ endedAt: null }, { endedAt: { gt: from } }],
       },
@@ -86,22 +226,23 @@ export class AssignmentRepository {
   }
 
   /**
-   * Tek işlemde: (sabit araçta) önceki süresiz atamaları bırakır,
-   * çakışma kontrolü yapar, yeni atamayı açar. Biri başarısız olursa hiçbiri uygulanmaz.
+   * Normal atama. Sabit araca süresiz atamada (kalıcı devir) aracın önceki sahibi
+   * ve kişinin elindeki başka süresiz araç, teslim anında "devredildi" olarak biter.
    */
-  create(
-    data: AssignmentWindow & { assignedById: number; note: string | null },
-    options: { releaseOpenEnded: boolean },
+  createRegular(
+    data: NewAssignment,
+    options: { handOver: boolean },
   ): Promise<{
     assignment: AssignmentWithRelations;
     released: AssignmentWithRelations[];
   }> {
     return prisma.$transaction(async (tx) => {
-      let released: AssignmentWithRelations[] = [];
+      const released: AssignmentWithRelations[] = [];
 
-      if (options.releaseOpenEnded) {
-        released = await tx.vehicleAssignment.findMany({
+      if (options.handOver) {
+        const previous = await tx.vehicleAssignment.findMany({
           where: {
+            ...notCancelled,
             endedAt: null,
             startedAt: { lt: data.startedAt },
             OR: [{ vehicleId: data.vehicleId }, { userId: data.userId }],
@@ -109,61 +250,438 @@ export class AssignmentRepository {
           include: assignmentInclude,
         });
 
-        if (released.length > 0) {
-          await tx.vehicleAssignment.updateMany({
-            where: { id: { in: released.map((item) => item.id) } },
-            data: { endedAt: data.startedAt },
-          });
+        for (const item of previous) {
+          released.push(
+            await endWith(
+              tx,
+              item,
+              data.startedAt,
+              "HANDED_OVER",
+              data.assignedById,
+            ),
+          );
+        }
+
+        // Önceki sahibe ileride dönecek kayıtlar (geçici atama sonrası) artık geçersiz
+        const futureReturns = await tx.vehicleAssignment.findMany({
+          where: {
+            ...notCancelled,
+            vehicleId: data.vehicleId,
+            kind: "REGULAR",
+            resumedFromId: { not: null },
+            startedAt: { gte: data.startedAt },
+          },
+          include: assignmentInclude,
+        });
+
+        for (const item of futureReturns) {
+          await cancelWith(
+            tx,
+            item,
+            data.assignedById,
+            "Araç kalıcı olarak başkasına verildi",
+          );
         }
       }
 
       await assertNoOverlap(tx, data);
 
       const assignment = await tx.vehicleAssignment.create({
-        data: {
-          vehicleId: data.vehicleId,
-          userId: data.userId,
-          assignedById: data.assignedById,
-          startedAt: data.startedAt,
-          endedAt: data.endedAt,
-          note: data.note,
-        },
+        data: { ...data, kind: "REGULAR" },
         include: assignmentInclude,
       });
+      await logEvent(
+        tx,
+        assignment.id,
+        "CREATED",
+        data.assignedById,
+        null,
+        assignment,
+      );
 
       return { assignment, released };
     });
   }
 
+  /**
+   * Sabit aracı sahibinden geçici olarak başkasına verir:
+   * sahibin ataması teslimde kesilir, geçici atama açılır,
+   * iade anında araç sahibine geri döner (yeni kayıt).
+   */
+  createTemporary(data: NewAssignment & { endedAt: Date }): Promise<{
+    assignment: AssignmentWithRelations;
+    released: AssignmentWithRelations[];
+  }> {
+    return prisma.$transaction(async (tx) => {
+      const owner = await tx.vehicleAssignment.findFirst({
+        where: {
+          ...notCancelled,
+          vehicleId: data.vehicleId,
+          kind: "REGULAR",
+          startedAt: { lt: data.startedAt },
+          OR: [{ endedAt: null }, { endedAt: { gte: data.endedAt } }],
+        },
+        include: assignmentInclude,
+      });
+
+      if (!owner) {
+        throw new AssignmentRuleError(
+          "NO_OWNER",
+          "Bu araç bu saatlerde kimseye atanmış değil. Geçici değil, kalıcı atama yapın.",
+        );
+      }
+
+      if (owner.userId === data.userId) {
+        throw new AssignmentRuleError("SAME_USER", "Araç zaten bu kişide.");
+      }
+
+      // Sahibin atamasının asıl bitişi, geri dönüş kaydına aktarılır
+      const ownerEnd = {
+        endedAt: owner.endedAt,
+        endReason: owner.endReason,
+        endedById: owner.endedById,
+      };
+
+      const lent = await endWith(
+        tx,
+        owner,
+        data.startedAt,
+        "LENT",
+        data.assignedById,
+      );
+
+      await assertNoOverlap(tx, data);
+
+      const assignment = await tx.vehicleAssignment.create({
+        data: { ...data, kind: "TEMPORARY", lentFromId: owner.id },
+        include: assignmentInclude,
+      });
+      await logEvent(
+        tx,
+        assignment.id,
+        "CREATED",
+        data.assignedById,
+        null,
+        assignment,
+      );
+
+      if (!ownerEnd.endedAt || ownerEnd.endedAt > data.endedAt) {
+        await assertNoOverlap(tx, {
+          vehicleId: data.vehicleId,
+          userId: owner.userId,
+          startedAt: data.endedAt,
+          endedAt: ownerEnd.endedAt,
+        });
+
+        const resume = await tx.vehicleAssignment.create({
+          data: {
+            vehicleId: data.vehicleId,
+            userId: owner.userId,
+            assignedById: data.assignedById,
+            kind: "REGULAR",
+            startedAt: data.endedAt,
+            ...ownerEnd,
+            note: owner.note,
+            resumedFromId: owner.id,
+          },
+          include: assignmentInclude,
+        });
+        await logEvent(
+          tx,
+          resume.id,
+          "CREATED",
+          data.assignedById,
+          null,
+          resume,
+        );
+      }
+
+      return { assignment, released: [lent] };
+    });
+  }
+
+  /**
+   * Normal atamanın kişi / zaman / notunu değiştirir.
+   * Kalıcı devirde teslim zamanı değişirse önceki sahibin bitişi de birlikte kayar.
+   */
   update(
-    id: number,
+    item: AssignmentWithRelations,
     data: AssignmentWindow & { note: string | null },
+    actorId: number,
   ): Promise<AssignmentWithRelations> {
     return prisma.$transaction(async (tx) => {
-      await assertNoOverlap(tx, data, id);
+      const startChanged =
+        data.startedAt.getTime() !== item.startedAt.getTime();
 
-      return tx.vehicleAssignment.update({
-        where: { id },
-        data: {
+      const handedOver = startChanged
+        ? await tx.vehicleAssignment.findMany({
+            where: {
+              ...notCancelled,
+              vehicleId: item.vehicleId,
+              endReason: "HANDED_OVER",
+              endedAt: item.startedAt,
+            },
+            include: assignmentInclude,
+          })
+        : [];
+
+      await assertNoOverlap(tx, data, [
+        item.id,
+        ...handedOver.map((h) => h.id),
+      ]);
+
+      // Öne çekilirken önce önceki sahip kısalır, ileri atılırken sonra uzar
+      const movesEarlier = data.startedAt < item.startedAt;
+
+      if (movesEarlier) {
+        for (const previous of handedOver) {
+          await updateWith(tx, previous, { endedAt: data.startedAt }, actorId);
+        }
+      }
+
+      const updated = await updateWith(
+        tx,
+        item,
+        {
           userId: data.userId,
           startedAt: data.startedAt,
           endedAt: data.endedAt,
           note: data.note,
         },
+        actorId,
+      );
+
+      if (!movesEarlier) {
+        for (const previous of handedOver) {
+          await updateWith(tx, previous, { endedAt: data.startedAt }, actorId);
+        }
+      }
+
+      return updated;
+    });
+  }
+
+  /**
+   * Geçici atamanın iade zamanını (ve notunu) değiştirir.
+   * Aracın sahibine dönüş saati de birlikte kayar.
+   */
+  updateTemporary(
+    item: AssignmentWithRelations,
+    data: { endedAt: Date; note: string | null },
+    actorId: number,
+  ): Promise<AssignmentWithRelations> {
+    return prisma.$transaction(async (tx) => {
+      const resume = await findResumeOf(tx, item);
+
+      if (resume?.endedAt && data.endedAt >= resume.endedAt) {
+        throw new AssignmentRuleError(
+          "RESUME_TOO_SHORT",
+          "İade zamanı, aracın sahibine döndükten sonraki bitişinden önce olmalıdır.",
+        );
+      }
+
+      const excludeIds = resume ? [item.id, resume.id] : [item.id];
+      await assertNoOverlap(
+        tx,
+        {
+          vehicleId: item.vehicleId,
+          userId: item.userId,
+          startedAt: item.startedAt,
+          endedAt: data.endedAt,
+        },
+        excludeIds,
+      );
+
+      if (resume) {
+        await assertNoOverlap(
+          tx,
+          {
+            vehicleId: item.vehicleId,
+            userId: resume.userId,
+            startedAt: data.endedAt,
+            endedAt: resume.endedAt,
+          },
+          excludeIds,
+        );
+      }
+
+      // Veritabanı kuralı her adımda çakışma aradığı için sıra önemli:
+      // uzatırken önce dönüş kaydı ileri alınır, kısaltırken önce geçici atama kısalır.
+      const isExtending = item.endedAt !== null && data.endedAt > item.endedAt;
+
+      if (resume && isExtending) {
+        await updateWith(tx, resume, { startedAt: data.endedAt }, actorId);
+      }
+
+      const updated = await updateWith(
+        tx,
+        item,
+        { endedAt: data.endedAt, note: data.note },
+        actorId,
+      );
+
+      if (resume && !isExtending) {
+        await updateWith(tx, resume, { startedAt: data.endedAt }, actorId);
+      }
+
+      return updated;
+    });
+  }
+
+  /**
+   * Başlamamış atamayı iptal eder (silmez).
+   * - Geçici atama: sahibin ataması eski haline döner, geri dönüş kaydı da iptal olur.
+   * - Kalıcı devir: devredilen önceki atama(lar) eski haline döner.
+   */
+  cancel(
+    item: AssignmentWithRelations,
+    actorId: number,
+    reason: string | null,
+  ): Promise<AssignmentWithRelations> {
+    return prisma.$transaction(async (tx) => {
+      const cancelled = await cancelWith(tx, item, actorId, reason);
+
+      if (item.kind === "TEMPORARY" && item.lentFromId) {
+        const owner = await tx.vehicleAssignment.findUnique({
+          where: { id: item.lentFromId },
+          include: assignmentInclude,
+        });
+        const resume = await findResumeOf(tx, item);
+
+        if (resume) {
+          await cancelWith(tx, resume, actorId, "Geçici atama iptal edildi");
+
+          // Dönüş kaydına bağlı sonraki geçici atamalar sahibin asıl kaydına bağlanır
+          await tx.vehicleAssignment.updateMany({
+            where: { lentFromId: resume.id },
+            data: { lentFromId: item.lentFromId },
+          });
+          await tx.vehicleAssignment.updateMany({
+            where: { resumedFromId: resume.id },
+            data: { resumedFromId: item.lentFromId },
+          });
+        }
+
+        if (owner && !owner.cancelledAt) {
+          await updateWith(
+            tx,
+            owner,
+            {
+              endedAt: resume ? resume.endedAt : item.endedAt,
+              endReason: resume ? resume.endReason : null,
+              endedById: resume ? resume.endedById : null,
+            },
+            actorId,
+          );
+        }
+
+        return cancelled;
+      }
+
+      // Bu atama yüzünden "devredildi" diye biten atamaları geri aç
+      const handedOver = await tx.vehicleAssignment.findMany({
+        where: {
+          ...notCancelled,
+          endReason: "HANDED_OVER",
+          endedAt: item.startedAt,
+          OR: [{ vehicleId: item.vehicleId }, { userId: item.userId }],
+        },
         include: assignmentInclude,
       });
+
+      for (const previous of handedOver) {
+        await updateWith(
+          tx,
+          previous,
+          { endedAt: null, endReason: null, endedById: null },
+          actorId,
+        );
+      }
+
+      return cancelled;
     });
   }
 
-  endAt(id: number, at: Date): Promise<AssignmentWithRelations> {
-    return prisma.vehicleAssignment.update({
-      where: { id },
-      data: { endedAt: at },
-      include: assignmentInclude,
-    });
-  }
+  /**
+   * Devam eden atamayı verilen anda bitirir.
+   * - resumeAt verilirse (bugünlük geri alma) araç o anda sahibine geri döner.
+   * - Geçici atama erken biterse araç hemen sahibine döner.
+   * - cancelFutureOfOwner: sabit aracı tamamen geri alırken sahibin ileri tarihli
+   *   geri dönüş kayıtları da iptal edilir.
+   */
+  end(
+    item: AssignmentWithRelations,
+    options: {
+      at: Date;
+      reason: AssignmentEndReason;
+      actorId: number;
+      resumeAt?: Date;
+      cancelFutureOfOwner?: boolean;
+    },
+  ): Promise<AssignmentWithRelations> {
+    return prisma.$transaction(async (tx) => {
+      const { at, reason, actorId } = options;
+      const resumeOfTemporary =
+        item.kind === "TEMPORARY" ? await findResumeOf(tx, item) : null;
 
-  async delete(id: number): Promise<void> {
-    await prisma.vehicleAssignment.delete({ where: { id } });
+      const ended = await endWith(tx, item, at, reason, actorId);
+
+      if (resumeOfTemporary) {
+        await updateWith(tx, resumeOfTemporary, { startedAt: at }, actorId);
+      }
+
+      if (
+        options.resumeAt &&
+        (!item.endedAt || item.endedAt > options.resumeAt)
+      ) {
+        await assertNoOverlap(tx, {
+          vehicleId: item.vehicleId,
+          userId: item.userId,
+          startedAt: options.resumeAt,
+          endedAt: item.endedAt,
+        });
+
+        const resume = await tx.vehicleAssignment.create({
+          data: {
+            vehicleId: item.vehicleId,
+            userId: item.userId,
+            assignedById: actorId,
+            kind: "REGULAR",
+            startedAt: options.resumeAt,
+            endedAt: item.endedAt,
+            endReason: item.endReason,
+            endedById: item.endedById,
+            note: item.note,
+            resumedFromId: item.id,
+          },
+          include: assignmentInclude,
+        });
+        await logEvent(tx, resume.id, "CREATED", actorId, null, resume);
+      }
+
+      if (options.cancelFutureOfOwner) {
+        const future = await tx.vehicleAssignment.findMany({
+          where: {
+            ...notCancelled,
+            vehicleId: item.vehicleId,
+            userId: item.userId,
+            kind: "REGULAR",
+            startedAt: { gt: at },
+          },
+          include: assignmentInclude,
+        });
+
+        for (const next of future) {
+          await cancelWith(
+            tx,
+            next,
+            actorId,
+            "Araç sahibinden tamamen geri alındı",
+          );
+        }
+      }
+
+      return ended;
+    });
   }
 }

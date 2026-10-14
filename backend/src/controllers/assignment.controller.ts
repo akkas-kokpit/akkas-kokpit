@@ -2,12 +2,24 @@ import type { NextFunction, Request, Response } from "express";
 
 import type { AssignmentService } from "../services/assignment.service.js";
 import type {
+  CancelAssignmentInput,
   CreateAssignmentInput,
+  EndAssignmentInput,
   UpdateAssignmentInput,
 } from "../types/assignment.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 
 type AssignmentParams = { id: string };
+
+function actorIdOf(req: { user?: { id: number } }): number {
+  const actorId = req.user?.id;
+
+  if (!actorId) {
+    throw new Error("Authenticated user information is missing.");
+  }
+
+  return actorId;
+}
 
 export class AssignmentController {
   constructor(private readonly assignmentService: AssignmentService) {}
@@ -34,13 +46,10 @@ export class AssignmentController {
     next: NextFunction,
   ): Promise<void> => {
     try {
-      const actorId = req.user?.id;
-
-      if (!actorId) {
-        throw new Error("Authenticated user information is missing.");
-      }
-
-      const result = await this.assignmentService.create(actorId, req.body);
+      const result = await this.assignmentService.create(
+        actorIdOf(req),
+        req.body,
+      );
       res.status(HTTP_STATUS.CREATED).json(result);
     } catch (error) {
       next(error);
@@ -54,8 +63,43 @@ export class AssignmentController {
   ): Promise<void> => {
     try {
       const assignment = await this.assignmentService.update(
+        actorIdOf(req),
         Number(req.params.id),
         req.body,
+      );
+      res.status(HTTP_STATUS.OK).json({ assignment });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  cancel = async (
+    req: Request<AssignmentParams, unknown, CancelAssignmentInput | undefined>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const assignment = await this.assignmentService.cancel(
+        actorIdOf(req),
+        Number(req.params.id),
+        req.body?.reason,
+      );
+      res.status(HTTP_STATUS.OK).json({ assignment });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  end = async (
+    req: Request<AssignmentParams, unknown, EndAssignmentInput | undefined>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const assignment = await this.assignmentService.end(
+        actorIdOf(req),
+        Number(req.params.id),
+        req.body?.mode,
       );
       res.status(HTTP_STATUS.OK).json({ assignment });
     } catch (error) {
@@ -69,7 +113,10 @@ export class AssignmentController {
     next: NextFunction,
   ): Promise<void> => {
     try {
-      const result = await this.assignmentService.remove(Number(req.params.id));
+      const result = await this.assignmentService.remove(
+        actorIdOf(req),
+        Number(req.params.id),
+      );
       res.status(HTTP_STATUS.OK).json(result);
     } catch (error) {
       next(error);

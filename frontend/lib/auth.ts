@@ -66,7 +66,7 @@ export function getHomePath(user: AuthUser): string {
     case "ADMIN":
       return "/admin";
     case "VEHICLE_MANAGER":
-      return "/araclar";
+      return "/atamalar";
     default:
       return "/panel";
   }

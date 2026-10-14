@@ -1,4 +1,14 @@
-import { CalendarDays, Car, FileText, Inbox, NotebookPen } from "lucide-react";
+import {
+  CalendarClock,
+  CalendarDays,
+  CalendarRange,
+  Car,
+  ClipboardList,
+  FileText,
+  Inbox,
+  NotebookPen,
+  Users,
+} from "lucide-react";
 
 import type { Permission } from "./permissions";
 
@@ -10,10 +20,34 @@ export const navigationItems = [
     permission: "daily-overview:view",
   },
   {
-    label: "Araç atama",
+    label: "Kişiler",
+    href: "/kisiler",
+    icon: Users,
+    permission: "people:view",
+  },
+  {
+    label: "Araçlar",
     href: "/araclar",
     icon: Car,
     permission: "vehicles:manage",
+  },
+  {
+    label: "Atamalar",
+    href: "/atamalar",
+    icon: CalendarClock,
+    permission: "assignments:manage",
+  },
+  {
+    label: "Günlük araç raporu",
+    href: "/raporlar/gunluk",
+    icon: ClipboardList,
+    permission: "reports:view",
+  },
+  {
+    label: "Haftalık araç raporu",
+    href: "/raporlar/haftalik",
+    icon: CalendarRange,
+    permission: "reports:view",
   },
   {
     label: "Günlük kayıtlarım",

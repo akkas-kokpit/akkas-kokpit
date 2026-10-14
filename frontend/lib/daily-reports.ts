@@ -1,0 +1,220 @@
+import { API_URL, ApiError, apiFetch } from "@/lib/api";
+import type {
+  AssignmentEndReason,
+  AssignmentKind,
+  PersonSummary,
+} from "@/lib/assignments";
+import { clearSession, getAccessToken } from "@/lib/auth-storage";
+import type { VehicleUsage } from "@/lib/vehicles";
+
+type VehicleSummary = { id: number; plate: string; brandModel: string };
+
+export type ReportVehicle = VehicleSummary & {
+  usageType: VehicleUsage;
+  isActive: boolean;
+};
+
+export type UsageSegment = {
+  assignmentId: number;
+  kind: AssignmentKind;
+  user: PersonSummary;
+  startedAt: string;
+  endedAt: string | null;
+  /** Rapor aralığına (gün / hafta) kırpılmış dönem */
+  from: string;
+  to: string;
+  usedMinutes: number;
+  isOngoing: boolean;
+  isPlanned: boolean;
+  endReason: AssignmentEndReason | null;
+  endedBy: PersonSummary | null;
+  owner: PersonSummary | null;
+  note: string | null;
+};
+
+export type CancelledItem = {
+  assignmentId: number;
+  kind: AssignmentKind;
+  vehicle: VehicleSummary;
+  user: PersonSummary;
+  startedAt: string;
+  endedAt: string | null;
+  cancelledAt: string;
+  cancelledBy: PersonSummary | null;
+  reason: string | null;
+};
+
+export type ActivityItem = {
+  id: number;
+  at: string;
+  actor: PersonSummary;
+  type: "CREATED" | "UPDATED" | "ENDED" | "CANCELLED";
+  vehicle: VehicleSummary;
+  user: PersonSummary;
+  description: string;
+};
+
+export type VehicleUsageRow = {
+  vehicle: ReportVehicle;
+  segments: UsageSegment[];
+  usedMinutes: number;
+  workMinutes: number;
+  utilization: number | null;
+};
+
+export type DailyReport = {
+  date: string;
+  generatedAt: string;
+  vehicles: VehicleUsageRow[];
+  unusedVehicles: ReportVehicle[];
+  cancellations: CancelledItem[];
+  activity: ActivityItem[];
+  totals: {
+    vehicles: number;
+    used: number;
+    unused: number;
+    cancellations: number;
+    changes: number;
+  };
+};
+
+export type WeeklyReport = {
+  start: string;
+  end: string;
+  days: string[];
+  generatedAt: string;
+  vehicles: (VehicleUsageRow & {
+    days: { date: string; segments: UsageSegment[]; usedMinutes: number }[];
+  })[];
+  people: { user: PersonSummary; poolMinutes: number; vehicles: string[] }[];
+  cancellations: CancelledItem[];
+  activity: ActivityItem[];
+  totals: {
+    vehicles: number;
+    used: number;
+    cancellations: number;
+    changes: number;
+  };
+};
+
+export async function fetchDailyReport(date: string): Promise<DailyReport> {
+  const result = await apiFetch<{ report: DailyReport }>(
+    `/reports/vehicles/daily?${new URLSearchParams({ date })}`,
+  );
+  return result.report;
+}
+
+export async function fetchWeeklyReport(start: string): Promise<WeeklyReport> {
+  const result = await apiFetch<{ report: WeeklyReport }>(
+    `/reports/vehicles/weekly?${new URLSearchParams({ start })}`,
+  );
+  return result.report;
+}
+
+/**
+ * Raporu Excel olarak indirir. Dosya isteği de giriş anahtarı (token) gerektirdiği için
+ * düz bir bağlantı yerine fetch ile alınıp tarayıcıya indirtilir.
+ */
+export async function downloadReport(
+  kind: "daily" | "weekly",
+  value: string,
+): Promise<void> {
+  const params = new URLSearchParams(
+    kind === "daily" ? { date: value } : { start: value },
+  );
+  const token = getAccessToken();
+
+  let response: Response;
+  try {
+    response = await fetch(
+      `${API_URL}/reports/vehicles/${kind}/export?${params}`,
+      {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      },
+    );
+  } catch {
+    throw new ApiError(
+      "Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.",
+      0,
+      "NETWORK_ERROR",
+    );
+  }
+
+  if (response.status === 401) {
+    clearSession();
+    window.location.replace("/login");
+  }
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw new ApiError(
+      data?.message ?? "Rapor indirilemedi.",
+      response.status,
+      data?.code,
+    );
+  }
+
+  const fileName =
+    kind === "daily"
+      ? `gunluk-arac-raporu-${value}.xlsx`
+      : `haftalik-arac-raporu-${value}.xlsx`;
+
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+/* ---------- Biçimlendirme ---------- */
+
+const timeFormatter = new Intl.DateTimeFormat("tr-TR", {
+  timeZone: "Europe/Istanbul",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** "2026-10-14" gününün İstanbul'a göre başladığı an (ms) */
+function dayStartMs(date: string): number {
+  return Date.parse(`${date}T00:00:00+03:00`);
+}
+
+/** Gün içindeki dönem: "13:00–18:00", "08:00–24:00", gün boyuysa "tüm gün" */
+export function rangeInDay(
+  segment: { from: string; to: string },
+  date: string,
+): string {
+  const dayStart = dayStartMs(date);
+  const dayEnd = dayStart + 24 * 60 * 60 * 1000;
+  const from = Math.max(Date.parse(segment.from), dayStart);
+  const to = Math.min(Date.parse(segment.to), dayEnd);
+
+  if (from === dayStart && to === dayEnd) return "tüm gün";
+
+  const start = from === dayStart ? "00:00" : timeFormatter.format(from);
+  const end = to === dayEnd ? "24:00" : timeFormatter.format(to);
+  return `${start}–${end}`;
+}
+
+export function formatClock(iso: string): string {
+  return timeFormatter.format(new Date(iso));
+}
+
+/** 135 → "2 sa 15 dk" */
+export function formatMinutes(minutes: number): string {
+  const total = Math.round(minutes);
+  const hours = Math.floor(total / 60);
+  const rest = total % 60;
+
+  if (total === 0) return "—";
+  if (hours === 0) return `${rest} dk`;
+  if (rest === 0) return `${hours} sa`;
+  return `${hours} sa ${rest} dk`;
+}
+
+export function formatPercent(value: number | null): string {
+  return value === null ? "—" : `%${Math.round(value * 100)}`;
+}
