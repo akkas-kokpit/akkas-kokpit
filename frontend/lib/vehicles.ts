@@ -1,5 +1,6 @@
 import { apiFetch } from "@/lib/api";
-import type { UserRole } from "@/lib/auth-storage";
+
+export type VehicleUsage = "FIXED" | "POOL";
 
 export type VehicleSummary = {
   id: number;
@@ -8,29 +9,19 @@ export type VehicleSummary = {
 };
 
 export type Vehicle = VehicleSummary & {
+  usageType: VehicleUsage;
   isActive: boolean;
   currentAssignment: {
     id: number;
     startedAt: string;
-    user: {
-      id: number;
-      firstName: string;
-      lastName: string;
-    };
+    endedAt: string | null;
+    user: { id: number; firstName: string; lastName: string };
   } | null;
 };
 
-export type AssignableUser = {
-  id: number;
-  firstName: string;
-  lastName: string;
-  role: UserRole;
-  currentVehicle: VehicleSummary | null;
-};
-
-export type AssignResult = {
-  vehicle: Vehicle;
-  releasedVehicle: VehicleSummary | null;
+export const USAGE_LABELS: Record<VehicleUsage, string> = {
+  POOL: "Değişken",
+  FIXED: "Sabit",
 };
 
 export async function fetchVehicles(): Promise<Vehicle[]> {
@@ -38,39 +29,26 @@ export async function fetchVehicles(): Promise<Vehicle[]> {
   return result.vehicles;
 }
 
-export async function fetchAssignableUsers(): Promise<AssignableUser[]> {
-  const result = await apiFetch<{ users: AssignableUser[] }>(
-    "/vehicles/assignable-users",
-  );
-  return result.users;
-}
-
-export async function createVehicle(
-  plate: string,
-  brandModel: string,
-): Promise<Vehicle> {
+export async function createVehicle(input: {
+  plate: string;
+  brandModel: string;
+  usageType: VehicleUsage;
+}): Promise<Vehicle> {
   const result = await apiFetch<{ vehicle: Vehicle }>("/vehicles", {
     method: "POST",
-    body: JSON.stringify({ plate, brandModel }),
+    body: JSON.stringify(input),
   });
   return result.vehicle;
 }
 
-export async function assignVehicle(
-  vehicleId: number,
-  userId: number,
-): Promise<AssignResult> {
-  return apiFetch<AssignResult>(`/vehicles/${vehicleId}/assignment`, {
-    method: "PUT",
-    body: JSON.stringify({ userId }),
+export async function updateVehicle(
+  id: number,
+  input: { brandModel?: string; usageType?: VehicleUsage; isActive?: boolean },
+): Promise<Vehicle> {
+  const result = await apiFetch<{ vehicle: Vehicle }>(`/vehicles/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
   });
-}
-
-export async function unassignVehicle(vehicleId: number): Promise<Vehicle> {
-  const result = await apiFetch<{ vehicle: Vehicle }>(
-    `/vehicles/${vehicleId}/assignment`,
-    { method: "DELETE" },
-  );
   return result.vehicle;
 }
 
