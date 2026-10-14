@@ -33,6 +33,7 @@ export type UsageSegment = {
   /** Geçici atamada aracın asıl sahibi */
   owner: PersonSummary | null;
   note: string | null;
+  description: string | null;
 };
 
 export type CancelledItem = {

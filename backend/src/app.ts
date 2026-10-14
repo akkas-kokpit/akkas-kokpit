@@ -6,7 +6,8 @@ import { errorHandler } from "./middlewares/error-handler.js";
 import { assignmentRouter } from "./routes/assignment.routes.js";
 import { authRouter } from "./routes/auth.routes.js";
 import { dailyEntryRouter } from "./routes/daily-entry.routes.js";
-import { reportRouter } from "./routes/report.routes.js"; // yeni
+import { dailyOverviewRouter } from "./routes/daily-overview.routes.js"; // yeni
+import { reportRouter } from "./routes/report.routes.js";
 import { userRouter } from "./routes/user.routes.js";
 import { vehicleRouter } from "./routes/vehicle.routes.js";
 
@@ -27,6 +28,7 @@ app.use("/api/users", userRouter);
 app.use("/api/vehicles", vehicleRouter);
 app.use("/api/assignments", assignmentRouter);
 app.use("/api/daily-entries", dailyEntryRouter);
-app.use("/api/reports", reportRouter); // yeni
+app.use("/api/daily-overview", dailyOverviewRouter); // yeni
+app.use("/api/reports", reportRouter);
 
 app.use(errorHandler);

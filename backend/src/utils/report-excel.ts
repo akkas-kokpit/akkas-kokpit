@@ -189,45 +189,162 @@ function newWorkbook(): ExcelJS.Workbook {
   return workbook;
 }
 
+const THIN_BORDER: Partial<ExcelJS.Borders> = {
+  top: { style: "thin", color: { argb: "FFBFBFBF" } },
+  left: { style: "thin", color: { argb: "FFBFBFBF" } },
+  bottom: { style: "thin", color: { argb: "FFBFBFBF" } },
+  right: { style: "thin", color: { argb: "FFBFBFBF" } },
+};
+
+const longDateFormatter = new Intl.DateTimeFormat("tr-TR", {
+  timeZone: "UTC",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  weekday: "long",
+});
+
+/** Günlük rapordaki saat sütunu: "11:30 – 13:57", "09:00 – gün sonu", "Tüm gün" */
+function timeRangeLabel(segment: UsageSegment, date: string): string {
+  const dayStart = istanbulDayStart(date).getTime();
+  const dayEnd = dayStart + DAY_MS;
+  const from = Math.max(Date.parse(segment.from), dayStart);
+  const to = Math.min(Date.parse(segment.to), dayEnd);
+
+  if (from === dayStart && to === dayEnd) return "Tüm gün";
+
+  const start =
+    from === dayStart ? "gün başı" : timeFormatter.format(new Date(from));
+  const end = to === dayEnd ? "gün sonu" : timeFormatter.format(new Date(to));
+  return `${start} – ${end}`;
+}
+
+/**
+ * Günün araç durumu, ofiste tutulan Excel ile aynı düzende:
+ * ARAÇ | KİŞİ | SAAT | AÇIKLAMA (BÖLGE). Kullanılmayan araçlar "BOŞTA".
+ */
+function addDailyStatusSheet(
+  workbook: ExcelJS.Workbook,
+  report: DailyVehicleReport,
+) {
+  const sheet = workbook.addWorksheet("Günlük araç durumu", {
+    views: [{ state: "frozen", ySplit: 2 }],
+    pageSetup: {
+      orientation: "landscape",
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 0,
+    },
+  });
+
+  sheet.columns = [
+    { key: "vehicle", width: 32 },
+    { key: "user", width: 26 },
+    { key: "time", width: 20 },
+    { key: "description", width: 60 },
+  ];
+
+  // 1. satır: başlık
+  sheet.mergeCells("A1:D1");
+  const title = sheet.getCell("A1");
+  title.value = `GÜNLÜK ARAÇ DURUMU – ${longDateFormatter
+    .format(new Date(`${report.date}T12:00:00Z`))
+    .toLocaleUpperCase("tr-TR")}`;
+  title.font = { bold: true, size: 13 };
+  title.alignment = { horizontal: "center", vertical: "middle" };
+  sheet.getRow(1).height = 26;
+
+  // 2. satır: sütun başlıkları
+  const header = sheet.getRow(2);
+  header.values = ["ARAÇ", "KİŞİ", "SAAT", "AÇIKLAMA (BÖLGE)"];
+  header.font = { bold: true, color: { argb: "FFFFFFFF" } };
+  header.alignment = { horizontal: "center", vertical: "middle" };
+  header.height = 22;
+  header.eachCell((cell) => {
+    cell.fill = HEADER_FILL;
+    cell.border = THIN_BORDER;
+  });
+
+  type Line = {
+    vehicle: DailyVehicleReport["unusedVehicles"][number];
+    segments: UsageSegment[];
+  };
+
+  const lines: Line[] = [
+    ...report.vehicles.map((row) => ({
+      vehicle: row.vehicle,
+      segments: row.segments,
+    })),
+    ...report.unusedVehicles.map((vehicle) => ({ vehicle, segments: [] })),
+  ];
+
+  const groups = [
+    { title: "DEĞİŞKEN ARAÇLAR", usage: "POOL" },
+    { title: "SABİT ARAÇLAR", usage: "FIXED" },
+  ] as const;
+
+  for (const group of groups) {
+    const groupLines = lines
+      .filter((line) => line.vehicle.usageType === group.usage)
+      .sort((a, b) => a.vehicle.plate.localeCompare(b.vehicle.plate, "tr"));
+
+    if (groupLines.length === 0) continue;
+
+    // Bölüm başlığı
+    const groupRow = sheet.addRow([group.title]);
+    sheet.mergeCells(`A${groupRow.number}:D${groupRow.number}`);
+    groupRow.font = { bold: true };
+    groupRow.getCell(1).fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: "FFD9D9D9" },
+    };
+    groupRow.getCell(1).border = THIN_BORDER;
+
+    for (const line of groupLines) {
+      const vehicleText = `${line.vehicle.brandModel} - ${line.vehicle.plate}`;
+
+      if (line.segments.length === 0) {
+        const row = sheet.addRow([vehicleText, "", "", "BOŞTA"]);
+        row.getCell(1).font = { bold: true };
+        row.getCell(4).font = { bold: true };
+        row.eachCell(
+          { includeEmpty: true },
+          (cell) => (cell.border = THIN_BORDER),
+        );
+        continue;
+      }
+
+      for (const segment of line.segments) {
+        const person =
+          segment.kind === "TEMPORARY"
+            ? `${fullName(segment.user)} (geçici)`
+            : fullName(segment.user);
+
+        const row = sheet.addRow([
+          vehicleText,
+          person,
+          timeRangeLabel(segment, report.date),
+          segment.description ?? "",
+        ]);
+        row.alignment = { wrapText: true, vertical: "top" };
+        row.getCell(1).font = { bold: true };
+        row.getCell(3).alignment = { horizontal: "center", vertical: "top" };
+        row.eachCell(
+          { includeEmpty: true },
+          (cell) => (cell.border = THIN_BORDER),
+        );
+      }
+    }
+  }
+}
+
 export async function buildDailyWorkbook(
   report: DailyVehicleReport,
 ): Promise<Buffer> {
   const workbook = newWorkbook();
 
-  const summary = addSheet(workbook, "Özet", [
-    { header: "Plaka", key: "plate", width: 14 },
-    { header: "Model", key: "model", width: 20 },
-    { header: "Araç türü", key: "usage", width: 12 },
-    { header: "Kimde", key: "holders", width: 50 },
-    { header: "Kullanım (saat)", key: "hours", width: 15 },
-    { header: "Mesai doluluğu", key: "utilization", width: 15 },
-  ]);
-
-  for (const row of report.vehicles) {
-    summary.addRow({
-      plate: row.vehicle.plate,
-      model: row.vehicle.brandModel,
-      usage: USAGE_LABELS[row.vehicle.usageType],
-      holders: holdersOf(row.segments, report.date, ", "),
-      hours: row.vehicle.usageType === "POOL" ? hours(row.usedMinutes) : "",
-      utilization: row.utilization ?? "",
-    });
-  }
-
-  for (const vehicle of report.unusedVehicles) {
-    summary.addRow({
-      plate: vehicle.plate,
-      model: vehicle.brandModel,
-      usage: USAGE_LABELS[vehicle.usageType],
-      holders: "Kullanılmadı",
-      hours: 0,
-      utilization: vehicle.usageType === "POOL" ? 0 : "",
-    });
-  }
-
-  summary.getColumn("utilization").numFmt = "0%";
-
-  addUsageSheet(workbook, report.vehicles);
+  addDailyStatusSheet(workbook, report);
   addCancelledSheet(workbook, report.cancellations);
   addActivitySheet(workbook, report.activity);
 

@@ -37,13 +37,13 @@ export const navigationItems = [
   },
   {
     label: "Günlük araç raporu",
-    href: "/raporlar/gunluk",
+    href: "/car-reports/daily",
     icon: ClipboardList,
     permission: "reports:view",
   },
   {
     label: "Haftalık araç raporu",
-    href: "/raporlar/haftalik",
+    href: "/car-reports/weekly",
     icon: CalendarRange,
     permission: "reports:view",
   },
