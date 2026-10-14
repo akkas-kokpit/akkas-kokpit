@@ -22,7 +22,10 @@ enum VehicleUsage {
   FIXED
   POOL
 }
-
+enum ReportStatus {
+  DRAFT
+  SUBMITTED
+}
 model User {
   id                 Int                 @id @default(autoincrement())
   firstName          String
@@ -40,6 +43,13 @@ model User {
   assignments        VehicleAssignment[] @relation("AssignedUser")
   assignmentsMade    VehicleAssignment[] @relation("AssignedBy")
   dailyEntries       DailyEntry[]
+    managerId          Int?
+  manager            User?               @relation("UserManager", fields: [managerId], references: [id], onDelete: SetNull)
+  team               User[]              @relation("UserManager")
+  dailyReports       DailyReport[]
+  reportReads        ReportRead[]
+
+  @@index([managerId])
 }
 
 model AuthSession {
@@ -66,6 +76,7 @@ model Vehicle {
 
   assignments  VehicleAssignment[]
   dailyEntries DailyEntry[]
+    dailyReports DailyReport[]
 }
 
 model VehicleAssignment {
@@ -103,4 +114,50 @@ model DailyEntry {
 
   @@index([entryDate])
   @@index([userId, entryDate])
+}
+model DailyReport {
+  id          Int          @id @default(autoincrement())
+  userId      Int
+  vehicleId   Int?
+  reportDate  DateTime     @db.Date
+  title       String       @default("")
+  body        String       @default("")
+  status      ReportStatus @default(DRAFT)
+  submittedAt DateTime?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  user        User               @relation(fields: [userId], references: [id])
+  vehicle     Vehicle?           @relation(fields: [vehicleId], references: [id])
+  attachments ReportAttachment[]
+  reads       ReportRead[]
+
+  @@unique([userId, reportDate])
+  @@index([reportDate, status])
+}
+
+model ReportAttachment {
+  id         Int      @id @default(autoincrement())
+  reportId   Int
+  fileName   String
+  storedName String   @unique
+  mimeType   String
+  size       Int
+  createdAt  DateTime @default(now())
+
+  report DailyReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@index([reportId])
+}
+
+model ReportRead {
+  reportId Int
+  userId   Int
+  readAt   DateTime @default(now())
+
+  report DailyReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  user   User        @relation(fields: [userId], references: [id])
+
+  @@id([reportId, userId])
+  @@index([userId])
 }

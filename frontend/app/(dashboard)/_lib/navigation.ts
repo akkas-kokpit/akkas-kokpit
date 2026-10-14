@@ -1,4 +1,4 @@
-import { CalendarDays, Car, NotebookPen } from "lucide-react";
+import { CalendarDays, Car, FileText, Inbox, NotebookPen } from "lucide-react";
 
 import type { Permission } from "./permissions";
 
@@ -20,6 +20,18 @@ export const navigationItems = [
     href: "/panel",
     icon: NotebookPen,
     permission: "my-entries:manage",
+  },
+  {
+    label: "Günlük raporum",
+    href: "/my-report",
+    icon: FileText,
+    permission: "my-report:write",
+  },
+  {
+    label: "Raporlar",
+    href: "/reports",
+    icon: Inbox,
+    permission: "reports:view",
   },
 ] satisfies Array<{
   label: string;
