@@ -1,6 +1,11 @@
 "use client";
 
-import { rangeLabel, splitIso, type Assignment } from "@/lib/assignments";
+import {
+  fullName,
+  rangeLabel,
+  splitIso,
+  type Assignment,
+} from "@/lib/assignments";
 import { cn } from "@/lib/utils";
 import type { Vehicle } from "@/lib/vehicles";
 
@@ -85,6 +90,11 @@ export function FixedVehicleList({
                         isSelected={selectedAssignmentId === assignment.id}
                         onClick={() => onEdit(assignment)}
                       />
+                      {assignment.kind === "TEMPORARY" && assignment.owner && (
+                        <p className="px-2 pb-1 text-[11px] text-subtle">
+                          Sonra {fullName(assignment.owner)} adına döner
+                        </p>
+                      )}
                     </li>
                   ))}
                 </ul>

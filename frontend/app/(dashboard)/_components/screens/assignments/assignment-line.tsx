@@ -29,13 +29,23 @@ export function AssignmentLine({
 }: AssignmentLineProps) {
   const status = statusOf(assignment, now);
   const name = fullName(assignment.user);
+  const isTemporary = assignment.kind === "TEMPORARY";
 
   return (
     <button
       type="button"
       onClick={onClick}
-      title={assignment.note ? `Not: ${assignment.note}` : undefined}
-      aria-label={`${name}, ${timeLabel}, ${STATUS_LABELS[status]}. Düzenlemek için seç.`}
+      title={
+        [
+          isTemporary && assignment.owner
+            ? `Asıl sahibi: ${fullName(assignment.owner)}`
+            : null,
+          assignment.note ? `Not: ${assignment.note}` : null,
+        ]
+          .filter(Boolean)
+          .join("\n") || undefined
+      }
+      aria-label={`${name}, ${timeLabel}${isTemporary ? ", geçici" : ""}, ${STATUS_LABELS[status]}. Düzenlemek için seç.`}
       className={cn(
         "flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
         isSelected && "bg-accent ring-1 ring-foreground/60",
@@ -43,6 +53,11 @@ export function AssignmentLine({
       )}
     >
       <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
+      {isTemporary && (
+        <span className="shrink-0 rounded border border-input px-1.5 py-px text-[11px] text-muted-foreground">
+          geçici
+        </span>
+      )}
       {assignment.note && (
         <StickyNote className="size-3 shrink-0 text-subtle" aria-hidden />
       )}

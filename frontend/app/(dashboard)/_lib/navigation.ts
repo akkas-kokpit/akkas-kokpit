@@ -1,7 +1,9 @@
 import {
   CalendarClock,
   CalendarDays,
+  CalendarRange,
   Car,
+  ClipboardList,
   NotebookPen,
   Users,
 } from "lucide-react";
@@ -32,6 +34,18 @@ export const navigationItems = [
     href: "/atamalar",
     icon: CalendarClock,
     permission: "assignments:manage",
+  },
+  {
+    label: "Günlük araç raporu",
+    href: "/raporlar/gunluk",
+    icon: ClipboardList,
+    permission: "reports:view",
+  },
+  {
+    label: "Haftalık araç raporu",
+    href: "/raporlar/haftalik",
+    icon: CalendarRange,
+    permission: "reports:view",
   },
   {
     label: "Günlük kayıtlarım",

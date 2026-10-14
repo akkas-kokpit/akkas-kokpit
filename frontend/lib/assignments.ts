@@ -4,14 +4,34 @@ import type { VehicleUsage } from "@/lib/vehicles";
 
 export type AssignmentStatus = "UPCOMING" | "ACTIVE" | "ENDED";
 
-type PersonSummary = { id: number; firstName: string; lastName: string };
+/** REGULAR: normal atama. TEMPORARY: sabit aracın geçici olarak başkasına verilmesi */
+export type AssignmentKind = "REGULAR" | "TEMPORARY";
+
+export type AssignmentEndReason =
+  | "ENDED_EARLY"
+  | "HANDED_OVER"
+  | "LENT"
+  | "TAKEN_FOR_DAY"
+  | "TAKEN_BACK";
+
+export const END_REASON_LABELS: Record<AssignmentEndReason, string> = {
+  ENDED_EARLY: "Erken bitirildi",
+  HANDED_OVER: "Kalıcı olarak devredildi",
+  LENT: "Geçici olarak verildi",
+  TAKEN_FOR_DAY: "Bugünlük geri alındı",
+  TAKEN_BACK: "Tamamen geri alındı",
+};
+
+export type PersonSummary = { id: number; firstName: string; lastName: string };
 
 export type Assignment = {
   id: number;
+  kind: AssignmentKind;
   startedAt: string;
   endedAt: string | null;
   note: string | null;
   status: AssignmentStatus;
+  endReason: AssignmentEndReason | null;
   vehicle: {
     id: number;
     plate: string;
@@ -20,6 +40,9 @@ export type Assignment = {
   };
   user: PersonSummary & { phone: string | null };
   assignedBy: PersonSummary;
+  endedBy: PersonSummary | null;
+  /** Geçici atamada aracın asıl sahibi (iadeden sonra araç ona döner) */
+  owner: PersonSummary | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -27,10 +50,17 @@ export type Assignment = {
 export type AssignmentInput = {
   vehicleId: number;
   userId: number;
+  kind?: AssignmentKind;
   startedAt: string;
   endedAt: string | null;
   note: string | null;
 };
+
+/**
+ * Devam eden atamayı bitirme şekli:
+ * "now" değişken araç ya da geçici atama, "for-day" / "permanent" sabit aracın sahibi
+ */
+export type EndMode = "now" | "for-day" | "permanent";
 
 export async function fetchAssignments(
   from: string,
@@ -54,7 +84,7 @@ export async function createAssignment(
 
 export async function updateAssignment(
   id: number,
-  input: Partial<Omit<AssignmentInput, "vehicleId">>,
+  input: Partial<Omit<AssignmentInput, "vehicleId" | "kind">>,
 ): Promise<Assignment> {
   const result = await apiFetch<{ assignment: Assignment }>(
     `/assignments/${id}`,
@@ -66,16 +96,34 @@ export async function updateAssignment(
   return result.assignment;
 }
 
-export async function removeAssignment(
+/** Başlamamış atamayı iptal eder. Kayıt silinmez, raporda görünür. */
+export async function cancelAssignment(
   id: number,
-): Promise<"deleted" | "ended"> {
-  const result = await apiFetch<{ result: "deleted" | "ended" }>(
-    `/assignments/${id}`,
+  reason: string | null,
+): Promise<Assignment> {
+  const result = await apiFetch<{ assignment: Assignment }>(
+    `/assignments/${id}/cancel`,
     {
-      method: "DELETE",
+      method: "POST",
+      body: JSON.stringify({ reason }),
     },
   );
-  return result.result;
+  return result.assignment;
+}
+
+/** Devam eden atamayı şimdi bitirir. Kullanılan süre kayıtlı kalır. */
+export async function endAssignment(
+  id: number,
+  mode: EndMode = "now",
+): Promise<Assignment> {
+  const result = await apiFetch<{ assignment: Assignment }>(
+    `/assignments/${id}/end`,
+    {
+      method: "POST",
+      body: JSON.stringify({ mode }),
+    },
+  );
+  return result.assignment;
 }
 
 /* ---------- Tarih ve saat (her zaman İstanbul saati) ---------- */

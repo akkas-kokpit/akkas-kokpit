@@ -6,15 +6,19 @@ import { CircleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
+  END_REASON_LABELS,
+  cancelAssignment,
   createAssignment,
+  endAssignment,
   formatShort,
   fullName,
-  removeAssignment,
   splitIso,
   statusOf,
   toIso,
   updateAssignment,
   type Assignment,
+  type AssignmentKind,
+  type EndMode,
 } from "@/lib/assignments";
 import { addDays } from "@/lib/daily-entries";
 import { cn } from "@/lib/utils";
@@ -35,10 +39,14 @@ interface AssignmentFormPanelProps {
   target: FormTarget;
   vehicles: Vehicle[];
   people: Person[];
+  /** Ekranda seçili günün atamaları: sabit aracın şu anki sahibini bulmak için */
+  dayAssignments: Assignment[];
   now: Date;
   onCancel: () => void;
   onDone: (message: string) => void | Promise<void>;
 }
+
+type PendingAction = "cancel" | "end-now" | "for-day" | "permanent" | null;
 
 function addMinutes(date: string, time: string, minutes: number) {
   const shifted = new Date(Date.parse(toIso(date, time)) + minutes * 60_000);
@@ -50,10 +58,31 @@ function defaultEnd(date: string, time: string) {
   return h < 17 ? { date, time: "18:00" } : addMinutes(date, time, 120);
 }
 
+/** Sabit aracın verilen anda kimde olduğu (normal, süresi o anı kapsayan atama) */
+function findOwner(
+  assignments: Assignment[],
+  vehicleId: number,
+  atIso: string | null,
+) {
+  if (!atIso) return null;
+  const at = Date.parse(atIso);
+
+  return (
+    assignments.find(
+      (a) =>
+        a.vehicle.id === vehicleId &&
+        a.kind === "REGULAR" &&
+        Date.parse(a.startedAt) < at &&
+        (!a.endedAt || Date.parse(a.endedAt) > at),
+    ) ?? null
+  );
+}
+
 export function AssignmentFormPanel({
   target,
   vehicles,
   people,
+  dayAssignments,
   now,
   onCancel,
   onDone,
@@ -62,6 +91,7 @@ export function AssignmentFormPanel({
   const status = existing ? statusOf(existing, now) : "UPCOMING";
   const isEnded = status === "ENDED";
   const isActive = status === "ACTIVE";
+  const isTemporary = existing?.kind === "TEMPORARY";
 
   const initialStart = existing
     ? splitIso(existing.startedAt)
@@ -76,10 +106,6 @@ export function AssignmentFormPanel({
       ? target.vehicleId
       : 0;
 
-  const initialVehicle = vehicles.find((v) => v.id === initialVehicleId);
-  const initialOpenEnded = existing
-    ? existing.endedAt === null
-    : initialVehicle?.usageType === "FIXED";
   const initialEnd = existing?.endedAt
     ? splitIso(existing.endedAt)
     : target.mode === "create" && target.endTime
@@ -94,16 +120,17 @@ export function AssignmentFormPanel({
   const [startTime, setStartTime] = useState(initialStart.time);
   const [endDate, setEndDate] = useState(initialEnd.date);
   const [endTime, setEndTime] = useState(initialEnd.time);
-  const [openEnded, setOpenEnded] = useState(initialOpenEnded);
   const [note, setNote] = useState(existing?.note ?? "");
+  /** Sahibi olan sabit araçta: geçici mi kalıcı mı (bilerek seçilmeli) */
+  const [handoverKind, setHandoverKind] = useState<AssignmentKind | null>(null);
 
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [pendingAction, setPendingAction] = useState<PendingAction>(null);
+  const [cancelReason, setCancelReason] = useState("");
 
   const vehicle = vehicles.find((v) => v.id === vehicleId);
   const isFixed = vehicle?.usageType === "FIXED";
-  const effectiveOpenEnded = isFixed && openEnded;
 
   const activePeople = useMemo(
     () => people.filter((p) => p.isActive || p.id === existing?.user.id),
@@ -111,8 +138,23 @@ export function AssignmentFormPanel({
   );
 
   const startIso = startDate && startTime ? toIso(startDate, startTime) : null;
+
+  // Yeni atamada sabit aracın o saatteki sahibi
+  const owner =
+    !existing && isFixed
+      ? findOwner(dayAssignments, vehicleId, startIso)
+      : null;
+  const ownerIsSelected = owner !== null && String(owner.user.id) === userId;
+
+  /** Bu atamanın türü ve iade saati gerekip gerekmediği */
+  const kind: AssignmentKind = existing
+    ? existing.kind
+    : isFixed && owner && handoverKind === "TEMPORARY"
+      ? "TEMPORARY"
+      : "REGULAR";
+  const needsEnd = !isFixed || kind === "TEMPORARY";
   const endIso =
-    !effectiveOpenEnded && endDate && endTime ? toIso(endDate, endTime) : null;
+    needsEnd && endDate && endTime ? toIso(endDate, endTime) : null;
 
   const presets = [
     { label: "Gün sonu 18:00", date: startDate, time: "18:00" },
@@ -135,7 +177,10 @@ export function AssignmentFormPanel({
     vehicleId > 0 &&
     userId !== "" &&
     !!startIso &&
-    (effectiveOpenEnded || !!endIso);
+    (!needsEnd || !!endIso) &&
+    !ownerIsSelected &&
+    // Sahibi olan sabit araçta geçici / kalıcı seçimi zorunlu
+    (!owner || handoverKind !== null);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -149,49 +194,77 @@ export function AssignmentFormPanel({
 
       if (existing) {
         await updateAssignment(existing.id, {
-          ...(isActive ? {} : { userId: Number(userId), startedAt: startIso }),
-          endedAt: endIso,
+          // Başlamış ya da geçici atamada kişi ve teslim değişmez
+          ...(isActive || isTemporary
+            ? {}
+            : { userId: Number(userId), startedAt: startIso }),
+          // Sabit aracın sahibinde iade zamanı yok
+          ...(needsEnd ? { endedAt: endIso } : {}),
           note: note.trim() || null,
         });
         await onDone("Atama güncellendi.");
-      } else {
-        const result = await createAssignment({
-          vehicleId,
-          userId: Number(userId),
-          startedAt: startIso,
-          endedAt: endIso,
-          note: note.trim() || null,
-        });
-
-        const released = result.released.length
-          ? ` Sona eren süresiz atama: ${result.released
-              .map((r) => `${r.vehicle.plate} – ${fullName(r.user)}`)
-              .join(", ")}.`
-          : "";
-
-        await onDone(
-          `${vehicle?.plate} ${person ? fullName(person) : ""} adına atandı.${released}`,
-        );
+        return;
       }
+
+      const result = await createAssignment({
+        vehicleId,
+        userId: Number(userId),
+        kind,
+        startedAt: startIso,
+        endedAt: endIso,
+        note: note.trim() || null,
+      });
+
+      const name = person ? fullName(person) : "";
+
+      if (kind === "TEMPORARY" && owner && endIso) {
+        await onDone(
+          `${vehicle?.plate} ${name} adına geçici olarak verildi. ${formatShort(endIso)} itibarıyla ${fullName(owner.user)} adına geri dönecek.`,
+        );
+        return;
+      }
+
+      const released = result.released.length
+        ? ` Önceki atama bitti: ${result.released
+            .map((r) => `${r.vehicle.plate} – ${fullName(r.user)}`)
+            .join(", ")}.`
+        : "";
+
+      await onDone(`${vehicle?.plate} ${name} adına atandı.${released}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Atama kaydedilemedi.");
       setIsSubmitting(false);
     }
   }
 
-  async function handleRemove() {
+  async function runAction(action: Exclude<PendingAction, null>) {
     if (!existing) return;
 
     setError(null);
     setIsSubmitting(true);
 
     try {
-      const result = await removeAssignment(existing.id);
-      await onDone(
-        result === "deleted"
-          ? "Atama iptal edildi."
-          : `Atama şimdi bitirildi, ${existing.vehicle.plate} boşa çıktı.`,
-      );
+      if (action === "cancel") {
+        await cancelAssignment(existing.id, cancelReason.trim() || null);
+        await onDone(
+          "Atama iptal edildi. Kayıt raporda görünmeye devam edecek.",
+        );
+        return;
+      }
+
+      const mode: EndMode = action === "end-now" ? "now" : action;
+      await endAssignment(existing.id, mode);
+
+      const plate = existing.vehicle.plate;
+      const messages: Record<EndMode, string> = {
+        now:
+          isTemporary && existing.owner
+            ? `Geçici atama bitirildi, ${plate} ${fullName(existing.owner)} adına geri döndü.`
+            : `Atama şimdi bitirildi, ${plate} boşa çıktı.`,
+        "for-day": `${plate} bugünlük geri alındı. Yarın 08:00'de ${fullName(existing.user)} adına geri dönecek.`,
+        permanent: `${plate} ${fullName(existing.user)} adından tamamen geri alındı.`,
+      };
+      await onDone(messages[mode]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "İşlem tamamlanamadı.");
       setIsSubmitting(false);
@@ -200,6 +273,52 @@ export function AssignmentFormPanel({
 
   const inputClass =
     "h-11 rounded-lg border border-input bg-background px-2.5 text-sm [color-scheme:dark] disabled:opacity-50";
+
+  const isFixedOwnerRecord = !!existing && isFixed && !isTemporary;
+
+  /** Alttaki işlem butonları: başlamamışsa iptal, devam ediyorsa bitirme seçenekleri */
+  const actions: {
+    key: Exclude<PendingAction, null>;
+    label: string;
+    confirm: string;
+  }[] =
+    !existing || isEnded
+      ? []
+      : !isActive
+        ? [
+            {
+              key: "cancel",
+              label: "Atamayı iptal et",
+              confirm: isTemporary
+                ? "Geçici atama iptal edilecek, araç sahibinde kalacak."
+                : "Atama iptal edilecek. Kayıt silinmez, raporda iptal olarak görünür.",
+            },
+          ]
+        : isFixedOwnerRecord
+          ? [
+              {
+                key: "for-day",
+                label: "Bugünlük geri al",
+                confirm: `Araç şimdi geri alınacak, yarın 08:00'de ${fullName(existing.user)} adına otomatik dönecek.`,
+              },
+              {
+                key: "permanent",
+                label: "Tamamen geri al",
+                confirm: `Araç ${fullName(existing.user)} adından tamamen alınacak ve boşa çıkacak.`,
+              },
+            ]
+          : [
+              {
+                key: "end-now",
+                label: "Şimdi bitir",
+                confirm:
+                  isTemporary && existing.owner
+                    ? `Geçici atama şimdi bitecek, araç ${fullName(existing.owner)} adına dönecek.`
+                    : "Atama şimdi bitecek, araç boşa çıkacak. Kullanılan süre kayıtlı kalır.",
+              },
+            ];
+
+  const pending = actions.find((a) => a.key === pendingAction);
 
   return (
     <form
@@ -212,7 +331,9 @@ export function AssignmentFormPanel({
           {existing
             ? isEnded
               ? "Bitmiş atama"
-              : "Atamayı düzenle"
+              : isTemporary
+                ? "Geçici atamayı düzenle"
+                : "Atamayı düzenle"
             : "Yeni atama"}
         </h2>
         {existing && (
@@ -230,11 +351,8 @@ export function AssignmentFormPanel({
           value={vehicleId}
           disabled={!!existing}
           onChange={(e) => {
-            const next = Number(e.target.value);
-            setVehicleId(next);
-            setOpenEnded(
-              vehicles.find((v) => v.id === next)?.usageType === "FIXED",
-            );
+            setVehicleId(Number(e.target.value));
+            setHandoverKind(null);
           }}
           className={cn(inputClass, "text-[15px]")}
         >
@@ -251,7 +369,7 @@ export function AssignmentFormPanel({
         <select
           id="assign-user"
           value={userId}
-          disabled={isEnded || isActive}
+          disabled={isEnded || isActive || isTemporary}
           onChange={(e) => setUserId(e.target.value)}
           className={cn(inputClass, "text-[15px]")}
         >
@@ -266,7 +384,10 @@ export function AssignmentFormPanel({
         </select>
       </div>
 
-      <fieldset className="flex flex-col gap-2" disabled={isEnded || isActive}>
+      <fieldset
+        className="flex flex-col gap-2"
+        disabled={isEnded || isActive || isTemporary}
+      >
         <legend className="mb-2 text-sm font-medium">Teslim</legend>
         <div className="flex gap-2">
           <input
@@ -285,29 +406,83 @@ export function AssignmentFormPanel({
             className={cn(inputClass, "w-[104px]")}
           />
         </div>
-        {isActive && (
+        {isActive && !isTemporary && (
           <p className="text-xs text-subtle">
             Atama başladığı için kişi ve teslim zamanı değiştirilemez.
           </p>
         )}
+        {isTemporary && (
+          <p className="text-xs text-subtle">
+            Geçici atamada sadece iade zamanı ve not değişir. Kişi ya da teslim
+            için atamayı iptal edip yeniden yap.
+          </p>
+        )}
       </fieldset>
+
+      {ownerIsSelected && (
+        <p className="text-sm text-muted-foreground">
+          Araç bu saatte zaten bu kişide.
+        </p>
+      )}
+
+      {/* Sahibi olan sabit araç: geçici mi kalıcı mı */}
+      {owner && !ownerIsSelected && (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-2 text-sm font-medium">
+            Bu araç şu an {fullName(owner.user)} adına atanmış
+          </legend>
+          {(
+            [
+              {
+                value: "TEMPORARY",
+                title: "Geçici ver",
+                description: `Belli saatler için. İadeden sonra araç ${fullName(owner.user)} adına geri döner.`,
+              },
+              {
+                value: "REGULAR",
+                title: "Kalıcı ver",
+                description: `Araç artık bu kişinin olur. ${fullName(owner.user)} adına olan atama teslim saatinde biter.`,
+              },
+            ] as const
+          ).map((option) => (
+            <label
+              key={option.value}
+              className={cn(
+                "flex cursor-pointer gap-3 rounded-lg border px-3.5 py-3 transition-colors",
+                handoverKind === option.value
+                  ? "border-foreground bg-accent"
+                  : "border-input hover:bg-accent/50",
+              )}
+            >
+              <input
+                type="radio"
+                name="handover-kind"
+                value={option.value}
+                checked={handoverKind === option.value}
+                onChange={() => setHandoverKind(option.value)}
+                className="mt-0.5 size-4 accent-[var(--primary)]"
+              />
+              <span className="flex flex-col gap-0.5">
+                <span className="text-sm font-medium">{option.title}</span>
+                <span className="text-xs text-muted-foreground">
+                  {option.description}
+                </span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
 
       <fieldset className="flex flex-col gap-2" disabled={isEnded}>
         <legend className="mb-2 text-sm font-medium">İade</legend>
 
-        {isFixed && (
-          <label className="flex items-center gap-2.5 text-sm">
-            <input
-              type="checkbox"
-              checked={openEnded}
-              onChange={(e) => setOpenEnded(e.target.checked)}
-              className="size-4 accent-[var(--primary)]"
-            />
-            Süresiz (sabit araç bu kişide kalsın)
-          </label>
-        )}
-
-        {!effectiveOpenEnded && (
+        {!needsEnd ? (
+          <p className="text-sm text-muted-foreground">
+            {existing?.endedAt && existing.endReason
+              ? `Bu dönem ${formatShort(existing.endedAt)} itibarıyla bitiyor (${END_REASON_LABELS[existing.endReason].toLocaleLowerCase("tr-TR")}).`
+              : "Süresiz. Sabit araç, başka birine verilene kadar bu kişide kalır."}
+          </p>
+        ) : (
           <>
             <div className="flex gap-2">
               <input
@@ -352,6 +527,11 @@ export function AssignmentFormPanel({
                 );
               })}
             </div>
+            {isTemporary && existing?.owner && (
+              <p className="text-xs text-subtle">
+                İadeden sonra araç {fullName(existing.owner)} adına geri döner.
+              </p>
+            )}
           </>
         )}
       </fieldset>
@@ -367,7 +547,11 @@ export function AssignmentFormPanel({
           value={note}
           disabled={isEnded}
           onChange={(e) => setNote(e.target.value)}
-          placeholder="Örneğin: Ataşehir saha ziyareti, anahtar güvenlikte."
+          placeholder={
+            kind === "TEMPORARY"
+              ? "Örneğin: Erkan Bey onayıyla, saha ziyareti."
+              : "Örneğin: Ataşehir saha ziyareti, anahtar güvenlikte."
+          }
           className="resize-y rounded-lg border border-input bg-background px-3 py-2.5 text-sm leading-normal placeholder:text-subtle disabled:opacity-50"
         />
       </div>
@@ -418,25 +602,36 @@ export function AssignmentFormPanel({
         </div>
       )}
 
-      {existing && !isEnded && (
+      {actions.length > 0 && (
         <div className="border-t border-border pt-4">
-          {confirmRemove ? (
+          {pending ? (
             <div
               role="alertdialog"
               aria-label="Onay"
               className="flex flex-col gap-3 rounded-lg border border-warning-border bg-warning-muted px-3.5 py-3"
             >
               <p className="text-[13px] leading-normal text-warning">
-                {isActive
-                  ? "Atama şu an bitirilecek ve araç boşa çıkacak. Devam edilsin mi?"
-                  : "Atama tamamen silinecek. Devam edilsin mi?"}
+                {pending.confirm} Devam edilsin mi?
               </p>
+
+              {pending.key === "cancel" && (
+                <input
+                  type="text"
+                  value={cancelReason}
+                  maxLength={300}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  placeholder="İptal sebebi (isteğe bağlı)"
+                  aria-label="İptal sebebi"
+                  className="h-10 rounded-lg border border-input bg-background px-3 text-sm placeholder:text-subtle"
+                />
+              )}
+
               <div className="flex justify-end gap-2">
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => setConfirmRemove(false)}
+                  onClick={() => setPendingAction(null)}
                   disabled={isSubmitting}
                   className="h-8"
                 >
@@ -445,23 +640,28 @@ export function AssignmentFormPanel({
                 <Button
                   type="button"
                   size="sm"
-                  onClick={handleRemove}
+                  onClick={() => runAction(pending.key)}
                   disabled={isSubmitting}
                   className="h-8 font-semibold"
                 >
-                  {isActive ? "Şimdi bitir" : "Atamayı iptal et"}
+                  {pending.label}
                 </Button>
               </div>
             </div>
           ) : (
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => setConfirmRemove(true)}
-              className="h-10 text-muted-foreground"
-            >
-              {isActive ? "Atamayı şimdi bitir" : "Atamayı iptal et"}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {actions.map((action) => (
+                <Button
+                  key={action.key}
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setPendingAction(action.key)}
+                  className="h-10 text-muted-foreground"
+                >
+                  {action.label}
+                </Button>
+              ))}
+            </div>
           )}
         </div>
       )}

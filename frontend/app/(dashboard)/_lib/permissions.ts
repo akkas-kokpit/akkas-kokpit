@@ -6,6 +6,7 @@ export type Permission =
   | "people:manage"
   | "vehicles:manage"
   | "assignments:manage"
+  | "reports:view"
   | "my-entries:manage";
 
 const rolePermissions: Record<UserRole, Permission[]> = {
@@ -15,8 +16,14 @@ const rolePermissions: Record<UserRole, Permission[]> = {
     "people:manage",
     "vehicles:manage",
     "assignments:manage",
+    "reports:view",
   ],
-  VEHICLE_MANAGER: ["people:view", "vehicles:manage", "assignments:manage"],
+  VEHICLE_MANAGER: [
+    "people:view",
+    "vehicles:manage",
+    "assignments:manage",
+    "reports:view",
+  ],
   USER: ["my-entries:manage"],
 };
 

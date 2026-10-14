@@ -445,6 +445,7 @@ export function AssignmentsScreen() {
               target={target}
               vehicles={activeVehicles}
               people={people}
+              dayAssignments={assignments}
               now={now}
               onCancel={() => setTarget(null)}
               onDone={handleDone}
