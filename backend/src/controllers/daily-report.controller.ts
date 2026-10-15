@@ -25,6 +25,7 @@ function requireRoleName(req: Request): string {
 }
 
 export class DailyReportController {
+ 
   constructor(private readonly dailyReportService: DailyReportService) {}
 
   getMyDay = async (

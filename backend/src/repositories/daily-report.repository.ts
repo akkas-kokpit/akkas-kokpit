@@ -14,10 +14,10 @@ const personSelect = {
   lastName: true,
 } satisfies Prisma.UserSelect;
 
-/** Rapor alabilecek kişi: aktif ve Admin değil (Admin her raporu zaten görür). */
+/** Rapor alabilecek kişi: aktif araç yöneticisi (Admin her raporu zaten görür). */
 const recipientEligible = {
   isActive: true,
-  role: { not: "ADMIN" },
+  role: "VEHICLE_MANAGER",
 } satisfies Prisma.UserWhereInput;
 
 const reportInclude = {
