@@ -10,6 +10,7 @@ import { dailyOverviewRouter } from "./routes/daily-overview.routes.js"; // yeni
 import { reportRouter } from "./routes/report.routes.js";
 import { userRouter } from "./routes/user.routes.js";
 import { vehicleRouter } from "./routes/vehicle.routes.js";
+import { dailyReportRouter } from "./routes/daily-report.routes.js";
 
 export const app = express();
 
@@ -28,6 +29,7 @@ app.use("/api/users", userRouter);
 app.use("/api/vehicles", vehicleRouter);
 app.use("/api/assignments", assignmentRouter);
 app.use("/api/daily-entries", dailyEntryRouter);
+app.use("/api/daily-reports", dailyReportRouter); // yeni
 app.use("/api/daily-overview", dailyOverviewRouter); // yeni
 app.use("/api/reports", reportRouter);
 

@@ -202,10 +202,11 @@ export function AssignmentsScreen() {
     () => poolCards.filter((card) => card.availability.kind !== "full"),
     [poolCards],
   );
-  const fullPoolVehicles = useMemo(
+  /** O gün en az bir ataması olan değişken araçlar (boş kısmı varsa kartta da görünür) */
+  const assignedPoolVehicles = useMemo(
     () =>
       poolCards
-        .filter((card) => card.availability.kind === "full")
+        .filter((card) => card.assignments.length > 0)
         .map((card) => card.vehicle),
     [poolCards],
   );
@@ -220,10 +221,10 @@ export function AssignmentsScreen() {
     [activeVehicles, assignmentsByVehicle],
   );
 
-  /** Alttaki liste: önce dolu değişken araçlar, sonra sabit araçlar */
+  /** Alttaki liste: o gün ataması olan değişken araçlar, sonra sabit araçlar */
   const listedVehicles = useMemo(
-    () => [...fullPoolVehicles, ...fixedVehicles],
-    [fullPoolVehicles, fixedVehicles],
+    () => [...assignedPoolVehicles, ...fixedVehicles],
+    [assignedPoolVehicles, fixedVehicles],
   );
 
   const dayPrefix = isToday
@@ -243,6 +244,7 @@ export function AssignmentsScreen() {
     setTarget({
       mode: "create",
       vehicleId,
+      lockVehicle: true, // kullanıcı aracı bilerek seçti, formda değiştirilemez
       startDate: date,
       startTime,
       endTime,
@@ -260,15 +262,16 @@ export function AssignmentsScreen() {
   }
 
   /** Üstteki "Atama yap": en uygun boş değişken aracı seçili getirir */
+  /** Üstteki "Atama yap": araç seçili gelmez, kullanıcı formda seçer */
   function openQuickCreate() {
-    const best = poolCards.find((card) => card.availability.suggestion);
-    if (best?.availability.suggestion) {
-      const { startTime, endTime } = best.availability.suggestion;
-      openCreate(best.vehicle.id, startTime, endTime);
-      return;
-    }
-    const fallback = activeVehicles[0];
-    if (fallback) openCreate(fallback.id, defaultStart());
+    setNotice(null);
+    setTarget({
+      mode: "create",
+      vehicleId: undefined,
+      lockVehicle: false,
+      startDate: date,
+      startTime: defaultStart(),
+    });
   }
 
   async function handleDone(message: string) {
@@ -456,7 +459,7 @@ export function AssignmentsScreen() {
                 Atanmış araçlar
               </h2>
               <span className="text-xs text-subtle">
-                Dolu değişken araçlar ve sabit araçlar
+                Atanmış araçlar
               </span>
             </div>
 
@@ -480,7 +483,7 @@ export function AssignmentsScreen() {
               key={
                 target.mode === "edit"
                   ? `edit-${target.assignment.id}`
-                  : `create-${target.vehicleId}-${target.startDate}-${target.startTime}-${target.endTime ?? ""}`
+                  : `create-${target.vehicleId ?? "none"}-${target.startDate}-${target.startTime}-${target.endTime ?? ""}`
               }
               target={target}
               vehicles={activeVehicles}

@@ -148,9 +148,10 @@ export function ReportsScreen() {
       if (filter === "read" && !report.isReadByMe) return false;
       if (!search) return true;
 
-      const text = `${fullName(report.author)} ${report.title} ${htmlToPlainText(
-        report.body,
-      )}`.toLocaleLowerCase("tr-TR");
+      const text =
+        `${fullName(report.author)} ${report.title} ${htmlToPlainText(
+          report.body,
+        )}`.toLocaleLowerCase("tr-TR");
 
       return text.includes(search);
     });
@@ -251,12 +252,12 @@ export function ReportsScreen() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight sm:text-[28px]">
-            Çalışan raporları
+            Gelen raporlar
           </h1>
           <p className="text-[15px] text-muted-foreground">
             {user.role === "ADMIN"
               ? "Tüm çalışanların gönderdiği günlük raporlar."
-              : "Ekibindeki çalışanların gönderdiği günlük raporlar."}
+              : "Sana gönderilen günlük raporlar."}
           </p>
           {isToday && (
             <p className="flex items-center gap-1.5 text-xs text-subtle">
@@ -323,10 +324,10 @@ export function ReportsScreen() {
       {pendingNew.length > 0 && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-ring bg-secondary px-4 py-3"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-500/40 bg-sky-500/10 px-4 py-3"
         >
           <p className="flex items-center gap-2.5 text-sm">
-            <BellRing className="size-4 shrink-0" aria-hidden />
+            <BellRing className="size-4 shrink-0 text-sky-400" aria-hidden />
             <span>
               <span className="font-medium">
                 {pendingNew.length} yeni rapor geldi
@@ -494,7 +495,7 @@ function Stat({
       <dd
         className={cn(
           "text-xl font-semibold tabular-nums sm:text-2xl",
-          highlight && "text-warning",
+          highlight && "text-sky-400",
         )}
       >
         {value}
@@ -530,7 +531,7 @@ function ReportListItem({
         <span className="flex min-w-0 items-center gap-2">
           {isUnread && (
             <span
-              className="size-2 shrink-0 rounded-full bg-warning"
+              className="size-2 shrink-0 rounded-full bg-sky-400"
               aria-hidden
             />
           )}
@@ -543,7 +544,7 @@ function ReportListItem({
             {fullName(report.author)}
           </span>
           {isNew && (
-            <span className="shrink-0 rounded-md bg-foreground px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-background">
+            <span className="shrink-0 rounded-md bg-sky-500 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-white">
               YENİ
             </span>
           )}

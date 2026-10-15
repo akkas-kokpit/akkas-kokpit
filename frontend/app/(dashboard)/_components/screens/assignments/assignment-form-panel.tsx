@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { CircleAlert } from "lucide-react";
+import { CircleAlert, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -29,7 +29,10 @@ import type { Vehicle } from "@/lib/vehicles";
 export type FormTarget =
   | {
       mode: "create";
-      vehicleId: number;
+      /** Boşsa kullanıcı formda seçer (üstteki "Atama yap") */
+      vehicleId?: number;
+      /** Karttan açıldıysa araç kilitli gelir */
+      lockVehicle?: boolean;
       startDate: string;
       startTime: string;
       endTime?: string;
@@ -104,8 +107,11 @@ export function AssignmentFormPanel({
   const initialVehicleId = existing
     ? existing.vehicle.id
     : target.mode === "create"
-      ? target.vehicleId
+      ? (target.vehicleId ?? 0)
       : 0;
+
+  const isVehicleLocked =
+    !!existing || (target.mode === "create" && !!target.lockVehicle);
 
   const initialEnd = existing?.endedAt
     ? splitIso(existing.endedAt)
@@ -325,9 +331,19 @@ export function AssignmentFormPanel({
     <form
       onSubmit={handleSubmit}
       noValidate
-      className="flex flex-col gap-4 rounded-xl border border-ring/60 bg-card p-[22px]"
+      className="relative flex flex-col gap-4 rounded-xl border border-ring/60 bg-card p-[22px]"
     >
-      <div className="flex flex-col gap-1">
+      <button
+        type="button"
+        onClick={onCancel}
+        disabled={isSubmitting}
+        aria-label="Kapat"
+        className="absolute top-4 right-4 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
+      >
+        <X className="size-4" aria-hidden />
+      </button>
+
+      <div className="flex flex-col gap-1 pr-8">
         <h2 className="text-lg font-semibold">
           {existing
             ? isEnded
@@ -350,13 +366,16 @@ export function AssignmentFormPanel({
         <select
           id="assign-vehicle"
           value={vehicleId}
-          disabled={!!existing}
+          disabled={isVehicleLocked}
           onChange={(e) => {
             setVehicleId(Number(e.target.value));
             setHandoverKind(null);
           }}
           className={cn(inputClass, "text-[15px]")}
         >
+          <option value={0} disabled>
+            Araç seç
+          </option>
           {vehicles.map((v) => (
             <option key={v.id} value={v.id}>
               {v.plate}, {v.brandModel}
@@ -567,28 +586,8 @@ export function AssignmentFormPanel({
         </div>
       )}
 
-      {isEnded ? (
-        <div className="flex justify-end">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onCancel}
-            className="h-11"
-          >
-            Kapat
-          </Button>
-        </div>
-      ) : (
-        <div className="flex justify-end gap-2.5">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onCancel}
-            disabled={isSubmitting}
-            className="h-11"
-          >
-            Vazgeç
-          </Button>
+      {!isEnded && (
+        <div className="flex justify-center">
           <Button
             type="submit"
             disabled={!canSubmit}

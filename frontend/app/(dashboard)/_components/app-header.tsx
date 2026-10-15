@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { isActivePath, navigationItems } from "../_lib/navigation";
 import { hasPermission } from "../_lib/permissions";
 import { BrandMark } from "./brand-mark";
+import { NavBadge } from "./nav-badge";
 
 const ROLE_LABELS: Record<UserRole, string> = {
   ADMIN: "Admin",
@@ -45,7 +46,7 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
 
   return (
     <header className="sticky top-0 z-10 border-b border-border bg-background/95 backdrop-blur">
-      <div className="flex h-16 items-center justify-between gap-4 px-4 sm:px-8">
+      <div className="flex h-16 items-center justify-between gap-4 px-4 sm:px-8 md:h-20">
         <div className={cn(!standalone && "md:hidden")}>
           <BrandMark />
         </div>
@@ -91,6 +92,7 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
                 )}
               >
                 {item.label}
+                <NavBadge href={item.href} />
               </Link>
             );
           })}

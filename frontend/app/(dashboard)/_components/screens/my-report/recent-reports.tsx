@@ -4,18 +4,24 @@ import { formatDayLong, relativeDayLabel } from "@/lib/daily-entries";
 import type { MyReportSummary } from "@/lib/work-reports";
 import { cn } from "@/lib/utils";
 
-function statusOf(report: MyReportSummary, today: string) {
+type Status = { label: string; text: string; dot: string };
+
+function statusOf(report: MyReportSummary, today: string): Status {
   if (report.status === "DRAFT") {
     return report.reportDate < today
-      ? { label: "Gönderilmedi", className: "text-warning" }
-      : { label: "Taslak", className: "text-subtle" };
+      ? { label: "Gönderilmedi", text: "text-warning", dot: "bg-warning" }
+      : { label: "Taslak", text: "text-warning", dot: "bg-warning" };
   }
 
   if (report.readCount > 0) {
-    return { label: `Okundu (${report.readCount})`, className: "text-foreground" };
+    return {
+      label: `Okundu (${report.readCount})`,
+      text: "text-sky-400",
+      dot: "bg-sky-400",
+    };
   }
 
-  return { label: "Gönderildi", className: "text-muted-foreground" };
+  return { label: "Gönderildi", text: "text-emerald-400", dot: "bg-emerald-400" };
 }
 
 interface RecentReportsProps {
@@ -61,12 +67,21 @@ export function RecentReports({
                     isSelected && "bg-secondary",
                   )}
                 >
-                  <span className="flex items-baseline justify-between gap-2">
-                    <span className="text-sm font-medium capitalize">
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 truncate text-sm font-medium capitalize">
                       {relativeDayLabel(report.reportDate, today) ??
                         formatDayLong(report.reportDate)}
                     </span>
-                    <span className={cn("shrink-0 text-xs", status.className)}>
+                    <span
+                      className={cn(
+                        "inline-flex shrink-0 items-center gap-1.5 text-xs",
+                        status.text,
+                      )}
+                    >
+                      <span
+                        className={cn("size-1.5 rounded-full", status.dot)}
+                        aria-hidden
+                      />
                       {status.label}
                     </span>
                   </span>
