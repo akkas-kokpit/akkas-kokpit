@@ -50,8 +50,11 @@ export type MyReportDayResponse = {
   today: string;
   isLocked: boolean;
   vehicle: VehicleSummary | null;
-  report: DailyReportItem | null;
-  /** Bugünün raporu yoksa: en son gönderilen raporun alıcıları */
+  /** Henüz gönderilmemiş taslak (aynı anda en fazla bir tane) */
+  draft: DailyReportItem | null;
+  /** O gün gönderilen raporlar, yeniden eskiye */
+  sent: DailyReportItem[];
+  /** Taslak yoksa: en son gönderilen raporun alıcıları */
   suggestedRecipients: PersonItem[];
 };
 

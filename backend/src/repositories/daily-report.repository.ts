@@ -48,21 +48,36 @@ export type TeamReportWithRelations = Prisma.DailyReportGetPayload<{
 }>;
 
 export class DailyReportRepository {
-  findByUserAndDate(
+  /** Kişinin o günkü taslağı. Aynı anda en fazla bir taslak tutulur. */
+  findDraft(
     userId: number,
     reportDate: Date,
   ): Promise<DailyReportWithRelations | null> {
-    return prisma.dailyReport.findUnique({
-      where: { userId_reportDate: { userId, reportDate } },
+    return prisma.dailyReport.findFirst({
+      where: { userId, reportDate, status: "DRAFT" },
       include: reportInclude,
+      orderBy: { updatedAt: "desc" },
+    });
+  }
+
+  /** Kişinin o gün gönderdiği raporlar, yeniden eskiye */
+  findSentOfDay(
+    userId: number,
+    reportDate: Date,
+  ): Promise<DailyReportWithRelations[]> {
+    return prisma.dailyReport.findMany({
+      where: { userId, reportDate, status: "SUBMITTED" },
+      include: reportInclude,
+      orderBy: { submittedAt: "desc" },
     });
   }
 
   /**
-   * Kişinin o günkü raporunu oluşturur ya da günceller ve alıcı listesini yeniler.
-   * Hepsi tek işlemde yapılır; biri başarısız olursa hiçbiri uygulanmaz.
+   * Verilen taslağı günceller ya da (id yoksa) yeni rapor oluşturur,
+   * alıcı listesini yeniler. Hepsi tek işlemde yapılır.
    */
   save(data: {
+    id: number | null;
     userId: number;
     reportDate: Date;
     vehicleId: number | null;
@@ -72,15 +87,19 @@ export class DailyReportRepository {
     submittedAt: Date | null;
     recipientIds: number[];
   }): Promise<DailyReportWithRelations> {
-    const { userId, reportDate, recipientIds, ...fields } = data;
+    const { id, recipientIds, ...fields } = data;
 
     return prisma.$transaction(async (tx) => {
-      const report = await tx.dailyReport.upsert({
-        where: { userId_reportDate: { userId, reportDate } },
-        create: { userId, reportDate, ...fields },
-        update: fields,
-        select: { id: true },
-      });
+      const report = id
+        ? await tx.dailyReport.update({
+            where: { id },
+            data: fields,
+            select: { id: true },
+          })
+        : await tx.dailyReport.create({
+            data: fields,
+            select: { id: true },
+          });
 
       await tx.reportRecipient.deleteMany({ where: { reportId: report.id } });
 
@@ -100,11 +119,11 @@ export class DailyReportRepository {
     });
   }
 
-  /** Belirtilen günden önce gönderilmiş son raporun, hâlâ rapor alabilen alıcıları */
-  async findLastRecipients(userId: number, before: Date) {
+  /** En son gönderilen raporun, hâlâ rapor alabilen alıcıları */
+  async findLastRecipients(userId: number) {
     const report = await prisma.dailyReport.findFirst({
-      where: { userId, status: "SUBMITTED", reportDate: { lt: before } },
-      orderBy: { reportDate: "desc" },
+      where: { userId, status: "SUBMITTED" },
+      orderBy: { submittedAt: "desc" },
       select: {
         recipients: {
           where: { user: recipientEligible },
@@ -139,7 +158,10 @@ export class DailyReportRepository {
   findRecent(userId: number, since: Date) {
     return prisma.dailyReport.findMany({
       where: { userId, reportDate: { gte: since } },
-      orderBy: { reportDate: "desc" },
+      orderBy: [
+        { reportDate: "desc" },
+        { submittedAt: { sort: "desc", nulls: "first" } },
+      ],
       select: {
         id: true,
         reportDate: true,
@@ -181,20 +203,25 @@ export class DailyReportRepository {
     });
   }
 
-  /** Raporu yoksa boş bir taslak olarak açar, varsa dokunmaz. Rapor id'sini döner. */
+  /** O günün taslağını döner; yoksa boş bir taslak açar. Rapor id'sini döner. */
   async ensureDraft(
     userId: number,
     reportDate: Date,
     vehicleId: number | null,
   ): Promise<number> {
-    const report = await prisma.dailyReport.upsert({
-      where: { userId_reportDate: { userId, reportDate } },
-      create: { userId, reportDate, vehicleId },
-      update: {},
+    const draft = await prisma.dailyReport.findFirst({
+      where: { userId, reportDate, status: "DRAFT" },
       select: { id: true },
     });
 
-    return report.id;
+    if (draft) return draft.id;
+
+    const created = await prisma.dailyReport.create({
+      data: { userId, reportDate, vehicleId },
+      select: { id: true },
+    });
+
+    return created.id;
   }
 
   createAttachment(data: {
@@ -299,6 +326,19 @@ export class DailyReportRepository {
       },
       select: personSelect,
       orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
+    });
+  }
+
+  /** Kişinin henüz okumadığı gönderilmiş raporların sayısı */
+  countUnread(viewerId: number, isAdmin: boolean, since: Date) {
+    return prisma.dailyReport.count({
+      where: {
+        status: "SUBMITTED",
+        reportDate: { gte: since },
+        userId: { not: viewerId },
+        reads: { none: { userId: viewerId } },
+        ...(isAdmin ? {} : { recipients: { some: { userId: viewerId } } }),
+      },
     });
   }
 }

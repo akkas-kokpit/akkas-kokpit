@@ -91,3 +91,5 @@ dailyReportRouter.post(
   validate(reportIdSchema),
   dailyReportController.markRead,
 );
+
+dailyReportRouter.get("/unread-count", dailyReportController.getUnreadCount);

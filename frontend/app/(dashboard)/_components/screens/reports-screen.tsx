@@ -324,10 +324,10 @@ export function ReportsScreen() {
       {pendingNew.length > 0 && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-ring bg-secondary px-4 py-3"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-500/40 bg-sky-500/10 px-4 py-3"
         >
           <p className="flex items-center gap-2.5 text-sm">
-            <BellRing className="size-4 shrink-0" aria-hidden />
+            <BellRing className="size-4 shrink-0 text-sky-400" aria-hidden />
             <span>
               <span className="font-medium">
                 {pendingNew.length} yeni rapor geldi
@@ -495,7 +495,7 @@ function Stat({
       <dd
         className={cn(
           "text-xl font-semibold tabular-nums sm:text-2xl",
-          highlight && "text-warning",
+          highlight && "text-sky-400",
         )}
       >
         {value}
@@ -531,7 +531,7 @@ function ReportListItem({
         <span className="flex min-w-0 items-center gap-2">
           {isUnread && (
             <span
-              className="size-2 shrink-0 rounded-full bg-warning"
+              className="size-2 shrink-0 rounded-full bg-sky-400"
               aria-hidden
             />
           )}
@@ -544,7 +544,7 @@ function ReportListItem({
             {fullName(report.author)}
           </span>
           {isNew && (
-            <span className="shrink-0 rounded-md bg-foreground px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-background">
+            <span className="shrink-0 rounded-md bg-sky-500 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-white">
               YENİ
             </span>
           )}

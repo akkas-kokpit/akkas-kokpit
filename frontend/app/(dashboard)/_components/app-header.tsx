@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { isActivePath, navigationItems } from "../_lib/navigation";
 import { hasPermission } from "../_lib/permissions";
 import { BrandMark } from "./brand-mark";
+import { NavBadge } from "./nav-badge";
 
 const ROLE_LABELS: Record<UserRole, string> = {
   ADMIN: "Admin",
@@ -91,6 +92,7 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
                 )}
               >
                 {item.label}
+                <NavBadge href={item.href} />
               </Link>
             );
           })}

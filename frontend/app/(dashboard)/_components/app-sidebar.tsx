@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { isActivePath, navigationItems } from "../_lib/navigation";
 import { hasPermission } from "../_lib/permissions";
 import { BrandMark } from "./brand-mark";
+import { NavBadge } from "./nav-badge";
 
 export function AppSidebar() {
   const user = useSessionUser();
@@ -43,6 +44,7 @@ export function AppSidebar() {
             >
               <Icon className="size-4" aria-hidden />
               {item.label}
+              <NavBadge href={item.href} />
             </Link>
           );
         })}

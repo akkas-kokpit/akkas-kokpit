@@ -199,9 +199,7 @@ export function RecipientPicker({
         )}
       </div>
 
-      <p className="text-xs text-subtle">
-        Erkan Bey tüm raporları zaten görür, ayrıca seçmene gerek yok.
-      </p>
+   
     </div>
   );
 }

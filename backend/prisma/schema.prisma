@@ -198,7 +198,7 @@ model DailyReport {
   attachments ReportAttachment[]
   reads       ReportRead[]
 
-  @@unique([userId, reportDate])
+   @@index([userId, reportDate])
   @@index([reportDate, status])
 }
 

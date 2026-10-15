@@ -47,8 +47,11 @@ export type MyReportDay = {
   today: string;
   isLocked: boolean;
   vehicle: ReportVehicle | null;
-  report: DailyReport | null;
-  /** Bugünün raporu yoksa: en son gönderilen raporun alıcıları */
+  /** Henüz gönderilmemiş taslak (aynı anda en fazla bir tane) */
+  draft: DailyReport | null;
+  /** O gün gönderilen raporlar, yeniden eskiye */
+  sent: DailyReport[];
+  /** Taslak yoksa: en son gönderilen raporun alıcıları */
   suggestedRecipients: PersonItem[];
 };
 
@@ -251,5 +254,19 @@ export async function markReportRead(id: number): Promise<TeamReport> {
     `/daily-reports/${id}/read`,
     { method: "POST" },
   );
+  window.dispatchEvent(new Event("work-reports:changed"));
   return result.report;
+}
+
+/* ---------- Menüdeki okunmamış rapor sayısı ---------- */
+
+/** Okunmamış sayısı değiştiğinde menüdeki rozete haber vermek için */
+export const REPORTS_CHANGED_EVENT = "work-reports:changed";
+
+/** Son 7 günün okunmamış rapor sayısı */
+export async function fetchUnreadCount(): Promise<number> {
+  const result = await apiFetch<{ count: number }>(
+    "/daily-reports/unread-count",
+  );
+  return result.count;
 }
