@@ -2,13 +2,16 @@ import { AppError } from "../errors/app-error.js";
 import type {
   DailyReportRepository,
   DailyReportWithRelations,
+  TeamReportWithRelations,
 } from "../repositories/daily-report.repository.js";
 import type {
   DailyReportItem,
   MyReportDayResponse,
   MyReportSummaryItem,
   PersonItem,
+  ReportsInboxResponse,
   SaveReportInput,
+  TeamReportItem,
 } from "../types/daily-report.js";
 import {
   createAttachmentUrl,
@@ -34,6 +37,8 @@ import {
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RECENT_DAYS = 30;
 const BODY_TEXT_MAX = 10000;
+/** "Rapor göndermeyenler" için: son kaç günde sana rapor göndermiş olanlara bakılır */
+const USUAL_SENDER_DAYS = 30;
 
 type DayAssignments = Awaited<
   ReturnType<DailyReportRepository["findAssignmentsForDay"]>
@@ -96,6 +101,85 @@ export class DailyReportService {
 
   submit(userId: number, input: SaveReportInput): Promise<DailyReportItem> {
     return this.save(userId, input, "SUBMITTED");
+  }
+
+  // ---------- Gelen raporlar ----------
+
+  /**
+   * Admin o günün bütün raporlarını, diğerleri kendilerine gönderilenleri görür.
+   * "Göndermeyenler": Admin için rapor yazması beklenen herkes,
+   * diğerleri için son 30 günde kendisine rapor göndermiş kişiler.
+   */
+  async getInbox(
+    viewerId: number,
+    role: string,
+    date?: string,
+  ): Promise<ReportsInboxResponse> {
+    const today = todayInIstanbul();
+    const day = date ?? today;
+
+    if (day > today) {
+      return { date: day, today, reports: [], missing: [] };
+    }
+
+    const dayDate = toDateOnly(day);
+    const isAdmin = role === "ADMIN";
+
+    const [reports, expected] = await Promise.all([
+      this.dailyReportRepository.findSubmittedForDay(
+        dayDate,
+        viewerId,
+        isAdmin,
+      ),
+      isAdmin
+        ? this.dailyReportRepository.findReportWriters()
+        : this.dailyReportRepository.findUsualSenders(
+            viewerId,
+            new Date(dayDate.getTime() - USUAL_SENDER_DAYS * DAY_MS),
+            dayDate,
+          ),
+    ]);
+
+    const writerIds = new Set(reports.map((report) => report.userId));
+
+    return {
+      date: day,
+      today,
+      reports: reports.map((report) => this.serializeTeam(report, viewerId)),
+      missing: expected
+        .filter((person) => person.id !== viewerId && !writerIds.has(person.id))
+        .map((person) => ({ ...person, phone: null })),
+    };
+  }
+
+  /** Raporu okundu olarak işaretler. Yalnızca raporu görebilen kişi işaretleyebilir. */
+  async markRead(
+    viewerId: number,
+    role: string,
+    reportId: number,
+  ): Promise<TeamReportItem> {
+    let report = await this.dailyReportRepository.findTeamReport(reportId);
+
+    const canView =
+      !!report &&
+      report.status === "SUBMITTED" &&
+      (role === "ADMIN" ||
+        report.recipients.some((item) => item.userId === viewerId));
+
+    // Yetkisi olmayana raporun varlığı bile belli edilmez.
+    if (!report || !canView) {
+      throw new AppError("Rapor bulunamadı.", {
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: "REPORT_NOT_FOUND",
+      });
+    }
+
+    if (!report.reads.some((read) => read.userId === viewerId)) {
+      await this.dailyReportRepository.markRead(reportId, viewerId);
+      report = await this.dailyReportRepository.findTeamReport(reportId);
+    }
+
+    return this.serializeTeam(report!, viewerId);
   }
 
   // ---------- Dosya ekleri ----------
@@ -266,6 +350,18 @@ export class DailyReportService {
         url: createAttachmentUrl(attachment.id, viewerId),
         uploadedAt: attachment.createdAt.toISOString(),
       })),
+    };
+  }
+
+  /** Gelen raporlar ekranı için: yazan kişi ve "ben okudum mu" bilgisi eklenir. */
+  private serializeTeam(
+    report: TeamReportWithRelations,
+    viewerId: number,
+  ): TeamReportItem {
+    return {
+      ...this.serialize(report, viewerId),
+      author: { ...report.user, phone: null },
+      isReadByMe: report.reads.some((read) => read.userId === viewerId),
     };
   }
 
