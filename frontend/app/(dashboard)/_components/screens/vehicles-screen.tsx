@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
   fetchVehicles,
-  fullName,
   updateVehicle,
   USAGE_LABELS,
   type Vehicle,
@@ -30,16 +29,6 @@ const USAGE_ORDER: Record<VehicleUsage, number> = { POOL: 0, FIXED: 1 };
 
 function toSearchText(value: string) {
   return value.toLocaleLowerCase("tr-TR").replace(/\s+/g, "");
-}
-
-function formatUntil(iso: string) {
-  return new Date(iso).toLocaleString("tr-TR", {
-    day: "2-digit",
-    month: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "Europe/Istanbul",
-  });
 }
 
 export function VehiclesScreen() {
@@ -76,11 +65,7 @@ export function VehiclesScreen() {
         if (filter !== "all" && vehicle.usageType !== filter) return false;
         if (!query) return true;
 
-        const holder = vehicle.currentAssignment
-          ? fullName(vehicle.currentAssignment.user)
-          : "";
-
-        return [vehicle.plate, vehicle.brandModel, holder].some((text) =>
+        return [vehicle.plate, vehicle.brandModel].some((text) =>
           toSearchText(text).includes(query),
         );
       })
@@ -191,12 +176,12 @@ export function VehiclesScreen() {
             <div className="flex h-11 min-w-[240px] flex-1 items-center gap-2.5 rounded-lg border border-input bg-popover px-3.5">
               <Search className="size-4 text-subtle" aria-hidden />
               <label htmlFor="vehicle-search" className="sr-only">
-                Plaka, araç veya kişi ara
+                Plaka veya araç ara
               </label>
               <input
                 id="vehicle-search"
                 type="search"
-                placeholder="Plaka, araç veya kişi ara"
+                placeholder="Plaka veya araç ara"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-subtle"
@@ -228,12 +213,12 @@ export function VehiclesScreen() {
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-border bg-card">
-            <table className="w-full min-w-[680px] border-collapse text-sm">
+            <table className="w-full min-w-[560px] border-collapse text-sm">
               <thead>
                 <tr className="text-left text-xs text-subtle">
                   <th
                     scope="col"
-                    className="w-[150px] border-b border-border px-[18px] py-3.5 font-medium"
+                    className="w-[170px] border-b border-border px-[18px] py-3.5 font-medium"
                   >
                     Plaka
                   </th>
@@ -245,19 +230,13 @@ export function VehiclesScreen() {
                   </th>
                   <th
                     scope="col"
-                    className="w-[150px] border-b border-border px-[18px] py-3.5 font-medium"
+                    className="w-[160px] border-b border-border px-[18px] py-3.5 font-medium"
                   >
                     Tür
                   </th>
                   <th
                     scope="col"
-                    className="border-b border-border px-[18px] py-3.5 font-medium"
-                  >
-                    Şu an kimde
-                  </th>
-                  <th
-                    scope="col"
-                    className="border-b border-border px-[18px] py-3.5 text-right font-medium"
+                    className="w-[110px] border-b border-border px-[18px] py-3.5 text-right font-medium"
                   >
                     <span className="sr-only">İşlem</span>
                   </th>
@@ -267,7 +246,7 @@ export function VehiclesScreen() {
                 {isLoading ? (
                   <tr>
                     <td
-                      colSpan={5}
+                      colSpan={4}
                       className="px-[18px] py-10 text-center text-muted-foreground"
                     >
                       Araçlar yükleniyor...
@@ -276,7 +255,7 @@ export function VehiclesScreen() {
                 ) : rows.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={5}
+                      colSpan={4}
                       className="px-[18px] py-10 text-center text-muted-foreground"
                     >
                       {vehicles.length === 0
@@ -285,85 +264,65 @@ export function VehiclesScreen() {
                     </td>
                   </tr>
                 ) : (
-                  rows.map((vehicle) => {
-                    const assignment = vehicle.currentAssignment;
-
-                    return (
-                      <tr
-                        key={vehicle.id}
-                        className={cn(
-                          "border-b border-secondary last:border-b-0",
-                          selected?.id === vehicle.id && "bg-secondary",
-                          !vehicle.isActive && "text-muted-foreground",
-                        )}
-                      >
-                        <td className="px-[18px] py-3.5 whitespace-nowrap">
-                          <span className="font-mono font-medium tracking-[0.04em]">
-                            {vehicle.plate}
+                  rows.map((vehicle) => (
+                    <tr
+                      key={vehicle.id}
+                      className={cn(
+                        "border-b border-secondary last:border-b-0",
+                        selected?.id === vehicle.id && "bg-secondary",
+                        !vehicle.isActive && "text-muted-foreground",
+                      )}
+                    >
+                      <td className="px-[18px] py-3.5 whitespace-nowrap">
+                        <span className="font-mono font-medium tracking-[0.04em]">
+                          {vehicle.plate}
+                        </span>
+                        {!vehicle.isActive && (
+                          <span className="ml-2 rounded-full border border-dashed border-ring px-2 py-0.5 text-xs">
+                            Pasif
                           </span>
-                          {!vehicle.isActive && (
-                            <span className="ml-2 rounded-full border border-dashed border-ring px-2 py-0.5 text-xs">
-                              Pasif
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-[18px] py-3.5 text-muted-foreground">
-                          {vehicle.brandModel}
-                        </td>
-                        <td className="px-[18px] py-2.5">
-                          <label
-                            htmlFor={`usage-${vehicle.id}`}
-                            className="sr-only"
-                          >
-                            {vehicle.plate} kullanım türü
-                          </label>
-                          <select
-                            id={`usage-${vehicle.id}`}
-                            value={vehicle.usageType}
-                            disabled={pendingId === vehicle.id}
-                            onChange={(event) =>
-                              void handleUsageChange(
-                                vehicle,
-                                event.target.value as VehicleUsage,
-                              )
-                            }
-                            className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm disabled:opacity-60"
-                          >
-                            <option value="POOL">{USAGE_LABELS.POOL}</option>
-                            <option value="FIXED">{USAGE_LABELS.FIXED}</option>
-                          </select>
-                        </td>
-                        <td className="px-[18px] py-3.5">
-                          {assignment ? (
-                            <div className="flex flex-col gap-0.5">
-                              <span className="text-foreground">
-                                {fullName(assignment.user)}
-                              </span>
-                              {assignment.endedAt && (
-                                <span className="text-xs text-subtle tabular-nums">
-                                  {formatUntil(assignment.endedAt)} iade
-                                </span>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-muted-foreground">Boşta</span>
-                          )}
-                        </td>
-                        <td className="px-[18px] py-2.5 text-right">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() =>
-                              openPanel({ mode: "edit", vehicleId: vehicle.id })
-                            }
-                            className="h-9"
-                          >
-                            Düzenle
-                          </Button>
-                        </td>
-                      </tr>
-                    );
-                  })
+                        )}
+                      </td>
+                      <td className="px-[18px] py-3.5 text-muted-foreground">
+                        {vehicle.brandModel}
+                      </td>
+                      <td className="px-[18px] py-2.5">
+                        <label
+                          htmlFor={`usage-${vehicle.id}`}
+                          className="sr-only"
+                        >
+                          {vehicle.plate} kullanım türü
+                        </label>
+                        <select
+                          id={`usage-${vehicle.id}`}
+                          value={vehicle.usageType}
+                          disabled={pendingId === vehicle.id}
+                          onChange={(event) =>
+                            void handleUsageChange(
+                              vehicle,
+                              event.target.value as VehicleUsage,
+                            )
+                          }
+                          className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm disabled:opacity-60"
+                        >
+                          <option value="POOL">{USAGE_LABELS.POOL}</option>
+                          <option value="FIXED">{USAGE_LABELS.FIXED}</option>
+                        </select>
+                      </td>
+                      <td className="px-[18px] py-2.5 text-right">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            openPanel({ mode: "edit", vehicleId: vehicle.id })
+                          }
+                          className="h-9"
+                        >
+                          Düzenle
+                        </Button>
+                      </td>
+                    </tr>
+                  ))
                 )}
               </tbody>
             </table>

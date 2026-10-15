@@ -1,8 +1,9 @@
-import { splitIso, statusOf, toIso, type Assignment } from "@/lib/assignments";
-
-/** Kartlardaki "boş / dolu" hesabı bu mesai aralığına göre yapılır. */
-export const WORK_START = "08:00";
-export const WORK_END = "18:00";
+import {
+  dayRange,
+  splitIso,
+  statusOf,
+  type Assignment,
+} from "@/lib/assignments";
 
 const QUARTER_MS = 15 * 60_000;
 /** Bundan kısa boşluklar "boş" sayılmaz */
@@ -146,8 +147,10 @@ export function computeAvailability(
   now: Date,
   isToday: boolean,
 ): DayAvailability {
-  const windowStart = Date.parse(toIso(date, WORK_START));
-  const windowEnd = Date.parse(toIso(date, WORK_END));
+  // Hesap tüm gün üzerinden yapılır: 00:00 – ertesi gün 00:00
+  const { from: dayStart, to: dayEnd } = dayRange(date);
+  const windowStart = Date.parse(dayStart);
+  const windowEnd = Date.parse(dayEnd);
   const span = windowEnd - windowStart;
 
   const busy = mergeIntervals(
@@ -176,21 +179,24 @@ export function computeAvailability(
     : windowStart;
 
   // Bugün ve mesai bitmiş
-  if (from >= windowEnd) {
+  // Bugün ve mesai bitmiş ya da bitmesine 1 saatten az kalmış:
+  // artık saat boşluğuna değil, aracın şu an kullanımda olup olmadığına bakılır
+  if (from >= windowEnd || (isToday && windowEnd - from < MIN_GAP_MS)) {
     const inUse = assignments.some((a) => statusOf(a, now) === "ACTIVE");
+    const detail = from >= windowEnd ? "Gün bitti" : "Gün bitmek üzere";
     return inUse
       ? {
           ...base,
           kind: "full",
           headline: "Kullanımda",
-          detail: "Mesai saati bitti",
+          detail,
           suggestion: null,
         }
       : {
           ...base,
           kind: "free",
           headline: "Şu an boş",
-          detail: "Mesai saati bitti",
+          detail,
           suggestion: { startTime: nextQuarter(now), label: "Ata" },
         };
   }
@@ -202,7 +208,7 @@ export function computeAvailability(
       ...base,
       kind: "full",
       headline: "Dolu",
-      detail: isToday ? "Mesai sonuna kadar atanmış" : "Gün boyu atanmış",
+      detail: isToday ? "Gün sonuna kadar atanmış" : "Gün boyu atanmış",
       suggestion: null,
     };
   }
@@ -224,14 +230,14 @@ export function computeAvailability(
         ? "Gün boyu boş"
         : isToday
           ? "Şu an boş"
-          : "Mesai saatinde boş",
+          : "Gün boyu boş",
       detail: !hasAny
         ? isToday
           ? "Bugün için ataması yok"
           : "Bu gün için ataması yok"
         : isToday
-          ? `${timeWith(WORK_END, "to")} kadar başka ataması yok`
-          : "Mesai dışında ataması var",
+          ? "Gün sonuna kadar başka ataması yok"
+          : "Başka ataması yok",
       suggestion: {
         // Boş bir gün için sabah varsayılanı 08:30
         startTime: !hasAny && !isToday ? "08:30" : startTime,
@@ -244,7 +250,7 @@ export function computeAvailability(
   let detail: string;
 
   if (first.start === from) {
-    headline = `${timeWith(endTime ?? WORK_END, "to")} kadar boş`;
+    headline = `${timeWith(endTime ?? "24:00", "to")} kadar boş`;
     detail = `${endTime} sonrası dolu`;
   } else if (!endTime) {
     headline = `${timeWith(startTime, "from")} sonra boş`;
@@ -267,7 +273,8 @@ export function computeAvailability(
     headline,
     detail,
     suggestion: {
-      startTime,
+      // Gece yarısından başlayan boşlukta forma sabah saati gelsin
+      startTime: first.start === windowStart ? "08:00" : startTime,
       endTime,
       label:
         first.start === from

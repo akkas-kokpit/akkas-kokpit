@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
 import { CircleAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -10,8 +9,15 @@ import { Label } from "@/components/ui/label";
 import { getHomePath, login } from "@/lib/auth";
 import { getSessionUser } from "@/lib/auth-storage";
 
+/**
+ * Panele tam sayfa yenilemeyle geçilir. Böylece Next.js'in hafızasındaki eski
+ * sayfalar (önceki oturumda bakılan sayfa, "Giriş yapılıyor..." durumu) temizlenir.
+ */
+function goTo(path: string) {
+  window.location.replace(path);
+}
+
 export default function LoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -21,9 +27,14 @@ export default function LoginPage() {
     const user = getSessionUser();
 
     if (user) {
-      router.replace(getHomePath(user));
+      goTo(getHomePath(user));
+      return;
     }
-  }, [router]);
+
+    // Sayfa hafızadan geri geldiyse buton takılı kalmasın
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setIsSubmitting(false);
+  }, []);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -32,7 +43,7 @@ export default function LoginPage() {
 
     try {
       const user = await login(email, password);
-      router.replace(getHomePath(user));
+      goTo(getHomePath(user));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Giriş yapılamadı.");
       setIsSubmitting(false);

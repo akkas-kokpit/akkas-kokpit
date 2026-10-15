@@ -19,6 +19,7 @@ import { END_REASON_LABELS, fullName } from "../utils/assignment-labels.js";
 import {
   formatIstanbulDateTime,
   istanbulDayStart,
+  toDateOnly,
 } from "../utils/istanbul-date.js";
 
 const MINUTE_MS = 60 * 1000;
@@ -88,7 +89,28 @@ function toSegment(
     endedBy: record.endedBy,
     owner: record.lentFrom?.user ?? null,
     note: record.note,
+    description: null,
   };
+}
+
+/**
+ * Açıklama (bölge): kişinin o gün girdiği "Yapılan" kayıtları,
+ * yoksa "Planlanan" kayıtları, o da yoksa atama notu.
+ */
+function describeDay(
+  entries: { type: "DONE" | "PLANNED"; description: string }[],
+  note: string | null,
+): string | null {
+  const pick = (type: "DONE" | "PLANNED") =>
+    entries.filter((e) => e.type === type).map((e) => e.description.trim());
+
+  const done = pick("DONE");
+  if (done.length) return done.join(" - ");
+
+  const planned = pick("PLANNED");
+  if (planned.length) return planned.join(" - ");
+
+  return note;
 }
 
 function toCancelled(record: CancelledRecord): CancelledItem {
@@ -200,12 +222,28 @@ export class ReportService {
     const to = istanbulDayStart(addDays(date, 1));
     const now = new Date();
 
-    const { rows, unused, cancellations, activity } = await this.collect(
-      from,
-      to,
-      [date],
-      now,
-    );
+    const [{ rows, unused, cancellations, activity }, entries] =
+      await Promise.all([
+        this.collect(from, to, [date], now),
+        this.reportRepository.findEntries(toDateOnly(date)),
+      ]);
+
+    // Her kullanım satırına kişinin o günkü kayıtlarını açıklama olarak ekle
+    const entriesByUser = new Map<number, typeof entries>();
+    for (const entry of entries) {
+      const list = entriesByUser.get(entry.userId) ?? [];
+      list.push(entry);
+      entriesByUser.set(entry.userId, list);
+    }
+
+    for (const row of rows) {
+      for (const segment of row.segments) {
+        segment.description = describeDay(
+          entriesByUser.get(segment.user.id) ?? [],
+          segment.note,
+        );
+      }
+    }
 
     return {
       date,

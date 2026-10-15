@@ -81,6 +81,15 @@ export class ReportRepository {
     });
   }
 
+  /** Bir günün çalışan kayıtları (açıklama / bölge sütunu için) */
+  findEntries(entryDate: Date) {
+    return prisma.dailyEntry.findMany({
+      where: { entryDate },
+      select: { userId: true, type: true, description: true },
+      orderBy: { createdAt: "asc" },
+    });
+  }
+
   /** Aralık içinde yapılan işlemler (geçmiş tablosundan) */
   findEvents(from: Date, to: Date): Promise<EventRecord[]> {
     return prisma.assignmentEvent.findMany({

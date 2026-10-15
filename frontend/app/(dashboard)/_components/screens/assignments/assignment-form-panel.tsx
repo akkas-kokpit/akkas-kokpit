@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { CircleAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -556,7 +557,7 @@ export function AssignmentFormPanel({
         />
       </div>
 
-      {error && (
+      {error && !pending && (
         <div
           role="alert"
           className="flex items-start gap-2.5 rounded-lg border border-warning-border bg-warning-muted px-3.5 py-3 text-[13px] leading-normal text-warning"
@@ -603,68 +604,105 @@ export function AssignmentFormPanel({
       )}
 
       {actions.length > 0 && (
-        <div className="border-t border-border pt-4">
-          {pending ? (
-            <div
-              role="alertdialog"
-              aria-label="Onay"
-              className="flex flex-col gap-3 rounded-lg border border-warning-border bg-warning-muted px-3.5 py-3"
-            >
-              <p className="text-[13px] leading-normal text-warning">
-                {pending.confirm} Devam edilsin mi?
-              </p>
-
-              {pending.key === "cancel" && (
-                <input
-                  type="text"
-                  value={cancelReason}
-                  maxLength={300}
-                  onChange={(e) => setCancelReason(e.target.value)}
-                  placeholder="İptal sebebi (isteğe bağlı)"
-                  aria-label="İptal sebebi"
-                  className="h-10 rounded-lg border border-input bg-background px-3 text-sm placeholder:text-subtle"
-                />
+        <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+          {actions.map((action) => (
+            <Button
+              key={action.key}
+              type="button"
+              variant="ghost"
+              onClick={() => setPendingAction(action.key)}
+              disabled={isSubmitting}
+              className={cn(
+                "h-10 text-muted-foreground",
+                pendingAction === action.key && "bg-accent text-foreground",
               )}
-
-              <div className="flex justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setPendingAction(null)}
-                  disabled={isSubmitting}
-                  className="h-8"
-                >
-                  Vazgeç
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => runAction(pending.key)}
-                  disabled={isSubmitting}
-                  className="h-8 font-semibold"
-                >
-                  {pending.label}
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              {actions.map((action) => (
-                <Button
-                  key={action.key}
-                  type="button"
-                  variant="ghost"
-                  onClick={() => setPendingAction(action.key)}
-                  className="h-10 text-muted-foreground"
-                >
-                  {action.label}
-                </Button>
-              ))}
-            </div>
-          )}
+            >
+              {action.label}
+            </Button>
+          ))}
         </div>
       )}
+
+      {/* Onay: başlık çubuğunun altında bildirim kutusu */}
+      {pending &&
+        createPortal(
+          <div
+            role="alertdialog"
+            aria-label="Onay"
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && !isSubmitting) {
+                setPendingAction(null);
+                setError(null);
+              }
+            }}
+            className="fixed top-[92px] left-1/2 z-[100] flex w-[min(440px,calc(100vw-32px))] -translate-x-1/2 flex-col gap-3 rounded-xl border border-warning-border bg-popover px-4 py-3.5 shadow-2xl shadow-black/60 animate-in fade-in slide-in-from-top-2"
+          >
+            <div className="flex items-start gap-2.5">
+              <CircleAlert
+                className="mt-0.5 size-4 shrink-0 text-warning"
+                aria-hidden
+              />
+              <p className="text-[13px] leading-normal text-foreground">
+                {pending.confirm} Devam edilsin mi?
+              </p>
+            </div>
+
+            {pending.key === "cancel" && (
+              <input
+                type="text"
+                autoFocus
+                value={cancelReason}
+                maxLength={300}
+                onChange={(e) => setCancelReason(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    if (!isSubmitting) runAction("cancel");
+                  }
+                }}
+                placeholder="İptal sebebi (isteğe bağlı)"
+                aria-label="İptal sebebi"
+                className="h-10 rounded-lg border border-input bg-background px-3 text-sm placeholder:text-subtle"
+              />
+            )}
+
+            {error && (
+              <p
+                role="alert"
+                className="text-[13px] leading-normal text-warning"
+              >
+                {error}
+              </p>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setPendingAction(null);
+                  setError(null);
+                }}
+                disabled={isSubmitting}
+                className="h-8"
+              >
+                Vazgeç
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                autoFocus={pending.key !== "cancel"}
+                onClick={() => runAction(pending.key)}
+                disabled={isSubmitting}
+                className="h-8 font-semibold"
+              >
+                {isSubmitting ? "İşleniyor..." : pending.label}
+              </Button>
+            </div>
+          </div>,
+          document.body,
+        )}
     </form>
   );
 }
