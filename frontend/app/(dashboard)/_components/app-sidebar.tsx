@@ -21,8 +21,8 @@ export function AppSidebar() {
 
   return (
     <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-border bg-sidebar md:flex">
-      <div className="flex h-16 items-center border-b border-border px-5">
-        <BrandMark />
+      <div className="flex h-24 items-center justify-center border-b border-border px-5">
+        <BrandMark className="w-32" />
       </div>
 
       <nav aria-label="Ana menü" className="flex flex-1 flex-col gap-1 p-3">

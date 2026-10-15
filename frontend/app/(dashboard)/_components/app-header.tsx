@@ -46,7 +46,7 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
 
   return (
     <header className="sticky top-0 z-10 border-b border-border bg-background/95 backdrop-blur">
-      <div className="flex h-16 items-center justify-between gap-4 px-4 sm:px-8">
+      <div className="flex h-16 items-center justify-between gap-4 px-4 sm:px-8 md:h-20">
         <div className={cn(!standalone && "md:hidden")}>
           <BrandMark />
         </div>

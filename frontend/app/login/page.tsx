@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getHomePath, login } from "@/lib/auth";
 import { getSessionUser } from "@/lib/auth-storage";
+import { KokpitLogo } from "@/components/brand/kokpit-logo";
 
 /**
  * Panele tam sayfa yenilemeyle geçilir. Böylece Next.js'in hafızasındaki eski
@@ -52,28 +53,33 @@ export default function LoginPage() {
 
   return (
     <main className="flex min-h-screen">
-      <section className="hidden min-w-0 flex-1 flex-col justify-between gap-12 border-r border-border bg-card px-16 py-14 md:flex">
-        <div className="flex items-center gap-3">
-          <div className="flex size-9 items-center justify-center rounded-lg bg-primary text-base font-bold text-primary-foreground">
-            AK
+      <section className="relative hidden min-w-0 flex-1 flex-col justify-center overflow-hidden border-r border-border bg-card px-12 py-14 md:flex lg:px-20">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/brand/akkas-a-mark.png"
+          alt=""
+          aria-hidden
+          className="pointer-events-none absolute -right-24 -bottom-24 w-[420px] opacity-[0.07] select-none lg:w-[520px]"
+        />
+
+        <div className="relative flex max-w-[480px] flex-col gap-10">
+          <KokpitLogo className="w-56 lg:w-72" />
+
+          <div className="h-1 w-14 rounded-full bg-primary" />
+
+          <div className="flex flex-col gap-4">
+            <h2 className="text-[34px] leading-[1.1] font-semibold tracking-tight lg:text-[42px]">
+              Şirketin işleri,
+              <br />
+              tek ekranda.
+            </h2>
+            <p className="text-[16px] leading-relaxed text-muted-foreground lg:text-[17px]">
+              Akkaş Group iç yönetim paneli.
+            </p>
           </div>
-          <span className="font-mono text-sm tracking-[0.18em] text-muted-foreground">
-            AKKAŞ KOKPİT
-          </span>
         </div>
 
-        <div className="flex max-w-[460px] flex-col gap-5">
-          <h2 className="text-[44px] leading-[1.1] font-semibold tracking-tight">
-            Şirketin işleri,
-            <br />
-            tek ekranda.
-          </h2>
-          <p className="text-[17px] leading-relaxed text-muted-foreground">
-            Akkaş Group iç yönetim paneli.
-          </p>
-        </div>
-
-        <span className="font-mono text-xs tracking-[0.06em] text-subtle">
+        <span className="absolute bottom-10 left-12 font-mono text-xs tracking-[0.06em] text-subtle lg:left-20">
           AKKAŞ GROUP
         </span>
       </section>
@@ -84,6 +90,8 @@ export default function LoginPage() {
           className="flex w-full max-w-[380px] flex-col gap-7"
           noValidate
         >
+          <KokpitLogo className="w-40 md:hidden" />
+
           <div className="flex flex-col gap-2">
             <h1 className="text-[28px] font-semibold tracking-tight">
               Giriş yap
