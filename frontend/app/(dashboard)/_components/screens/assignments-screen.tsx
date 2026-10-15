@@ -51,6 +51,11 @@ function byPlate(a: Vehicle, b: Vehicle) {
   return a.plate.localeCompare(b.plate, "tr");
 }
 
+/** Sabit araçta süresiz normal atama varsa araç birinde demektir */
+function hasOwner(list: Assignment[]) {
+  return list.some((a) => a.kind === "REGULAR" && !a.endedAt);
+}
+
 type PoolCard = {
   vehicle: Vehicle;
   assignments: Assignment[];
@@ -59,7 +64,7 @@ type PoolCard = {
 
 /** "Yarın 4 değişken araçtan 2 tanesi boş, 1 tanesi kısmen boş, 1 tanesi dolu." */
 function buildSummary(prefix: string, cards: PoolCard[]) {
-  if (cards.length === 0) return `${prefix} için değişken araç yok.`;
+  if (cards.length === 0) return `${prefix} için atanabilir araç yok.`;
 
   const count = (kind: DayAvailability["kind"]) =>
     cards.filter((c) => c.availability.kind === kind).length;
@@ -73,7 +78,7 @@ function buildSummary(prefix: string, cards: PoolCard[]) {
     full > 0 && `${full} tanesi dolu`,
   ].filter(Boolean);
 
-  return `${prefix} ${cards.length} değişken araçtan ${parts.join(", ")}.`;
+  return `${prefix} ${cards.length} atanabilir araçtan ${parts.join(", ")}.`;
 }
 
 export function AssignmentsScreen() {
@@ -171,7 +176,6 @@ export function AssignmentsScreen() {
   const poolCards = useMemo<PoolCard[]>(
     () =>
       activeVehicles
-        .filter((v) => v.usageType === "POOL")
         .map((vehicle) => {
           const list = assignmentsByVehicle.get(vehicle.id) ?? [];
           return {
@@ -180,6 +184,11 @@ export function AssignmentsScreen() {
             availability: computeAvailability(date, list, now, isToday),
           };
         })
+        // Değişken araçlar her zaman; sabit araç sadece kimsede değilse
+        .filter(
+          (card) =>
+            card.vehicle.usageType === "POOL" || !hasOwner(card.assignments),
+        )
         .sort(
           (a, b) =>
             KIND_ORDER[a.availability.kind] - KIND_ORDER[b.availability.kind] ||
@@ -188,9 +197,33 @@ export function AssignmentsScreen() {
     [activeVehicles, assignmentsByVehicle, date, now, isToday],
   );
 
+  // Kartta sadece boş ya da kısmen boş araçlar; dolanlar altta liste olarak
+  const openPoolCards = useMemo(
+    () => poolCards.filter((card) => card.availability.kind !== "full"),
+    [poolCards],
+  );
+  const fullPoolVehicles = useMemo(
+    () =>
+      poolCards
+        .filter((card) => card.availability.kind === "full")
+        .map((card) => card.vehicle),
+    [poolCards],
+  );
+
   const fixedVehicles = useMemo(
-    () => activeVehicles.filter((v) => v.usageType === "FIXED"),
-    [activeVehicles],
+    () =>
+      activeVehicles.filter(
+        (v) =>
+          v.usageType === "FIXED" &&
+          hasOwner(assignmentsByVehicle.get(v.id) ?? []),
+      ),
+    [activeVehicles, assignmentsByVehicle],
+  );
+
+  /** Alttaki liste: önce dolu değişken araçlar, sonra sabit araçlar */
+  const listedVehicles = useMemo(
+    () => [...fullPoolVehicles, ...fixedVehicles],
+    [fullPoolVehicles, fixedVehicles],
   );
 
   const dayPrefix = isToday
@@ -223,7 +256,7 @@ export function AssignmentsScreen() {
 
   /** Sabit araçta ya da boşluk bulunamazsa: bugünse ilk çeyrek saat, değilse 08:30 */
   function defaultStart() {
-    return isToday ? nextQuarter(now) : "08:30";
+    return isToday ? nextQuarter(now) : "08:00";
   }
 
   /** Üstteki "Atama yap": en uygun boş değişken aracı seçili getirir */
@@ -374,54 +407,61 @@ export function AssignmentsScreen() {
           >
             <div className="flex items-baseline gap-3">
               <h2 id="pool-heading" className="text-[15px] font-semibold">
-                Değişken araçlar
+                Boş araçlar
               </h2>
-              <span className="text-xs text-subtle">
-                Boş olanlar önde, mesai 08:00–18:00
-              </span>
+              <span className="text-xs text-subtle">Atanabilir araçlar</span>
             </div>
 
             {poolCards.length === 0 ? (
               <p className="rounded-xl border border-border bg-card px-5 py-6 text-sm text-muted-foreground">
-                Değişken araç yok. Araçlar ekranından bir aracın türünü
-                değiştirebilirsin.
+                Atanabilir araç yok.
               </p>
             ) : (
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3">
-                {poolCards.map((card) => (
-                  <VehicleDayCard
-                    key={card.vehicle.id}
-                    vehicle={card.vehicle}
-                    date={date}
-                    assignments={card.assignments}
-                    availability={card.availability}
-                    now={now}
-                    readOnly={isPast}
-                    isSelected={selectedVehicleId === card.vehicle.id}
-                    selectedAssignmentId={selectedAssignmentId}
-                    onAssign={(startTime, endTime) =>
-                      openCreate(card.vehicle.id, startTime, endTime)
-                    }
-                    onEdit={openEdit}
-                  />
-                ))}
-              </div>
+              <>
+                {openPoolCards.length === 0 ? (
+                  <p className="rounded-xl border border-border bg-card px-5 py-6 text-sm text-muted-foreground">
+                    Boş araç yok. Hepsi dolu.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3">
+                    {openPoolCards.map((card) => (
+                      <VehicleDayCard
+                        key={card.vehicle.id}
+                        vehicle={card.vehicle}
+                        date={date}
+                        assignments={card.assignments}
+                        availability={card.availability}
+                        now={now}
+                        readOnly={isPast}
+                        isSelected={selectedVehicleId === card.vehicle.id}
+                        selectedAssignmentId={selectedAssignmentId}
+                        onAssign={(startTime, endTime) =>
+                          openCreate(card.vehicle.id, startTime, endTime)
+                        }
+                        onEdit={openEdit}
+                      />
+                    ))}
+                  </div>
+                )}
+              </>
             )}
           </section>
 
           <section
-            aria-labelledby="fixed-heading"
+            aria-labelledby="list-heading"
             className="flex flex-col gap-3"
           >
             <div className="flex items-baseline gap-3">
-              <h2 id="fixed-heading" className="text-[15px] font-semibold">
-                Sabit araçlar
+              <h2 id="list-heading" className="text-[15px] font-semibold">
+                Atanmış araçlar
               </h2>
-              <span className="text-xs text-subtle">Sürekli aynı kişide</span>
+              <span className="text-xs text-subtle">
+                Dolu değişken araçlar ve sabit araçlar
+              </span>
             </div>
 
             <FixedVehicleList
-              vehicles={fixedVehicles}
+              vehicles={listedVehicles}
               assignmentsByVehicle={assignmentsByVehicle}
               date={date}
               now={now}

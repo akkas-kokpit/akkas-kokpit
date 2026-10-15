@@ -204,24 +204,78 @@ const longDateFormatter = new Intl.DateTimeFormat("tr-TR", {
   weekday: "long",
 });
 
-/** Günlük rapordaki saat sütunu: "11:30 – 13:57", "09:00 – gün sonu", "Tüm gün" */
-function timeRangeLabel(segment: UsageSegment, date: string): string {
+/** Gün içinde 00:00 ve 24:00 sınırları; "Tüm gün" ise tamamı */
+function clockLabel(
+  from: number,
+  to: number,
+  dayStart: number,
+  dayEnd: number,
+): string {
+  if (from <= dayStart && to >= dayEnd) return "Tüm gün";
+  const start =
+    from <= dayStart ? "00:00" : timeFormatter.format(new Date(from));
+  const end = to >= dayEnd ? "24:00" : timeFormatter.format(new Date(to));
+  return `${start} – ${end}`;
+}
+
+/** Mesai saatleri: boşta kalan süreler bu aralıkta gösterilir */
+const WORK_START_HOUR = 8;
+const WORK_END_HOUR = 18;
+/** Bundan kısa boşluklar "BOŞTA" satırı olarak yazılmaz */
+const MIN_FREE_MS = 15 * 60 * 1000;
+
+type TimelineItem =
+  | { kind: "use"; segment: UsageSegment; label: string }
+  | { kind: "free"; label: string };
+
+/**
+ * Aracın gün içindeki akışı: kullanım dönemleri ve aralarda / sonrasında
+ * mesai içinde boşta kaldığı süreler, saat sırasıyla.
+ */
+function dayTimeline(segments: UsageSegment[], date: string): TimelineItem[] {
   const dayStart = istanbulDayStart(date).getTime();
   const dayEnd = dayStart + DAY_MS;
-  const from = Math.max(Date.parse(segment.from), dayStart);
-  const to = Math.min(Date.parse(segment.to), dayEnd);
+  const workStart = dayStart + WORK_START_HOUR * 60 * 60 * 1000;
+  const workEnd = dayStart + WORK_END_HOUR * 60 * 60 * 1000;
 
-  if (from === dayStart && to === dayEnd) return "Tüm gün";
+  const items: TimelineItem[] = [];
 
-  const start =
-    from === dayStart ? "gün başı" : timeFormatter.format(new Date(from));
-  const end = to === dayEnd ? "gün sonu" : timeFormatter.format(new Date(to));
-  return `${start} – ${end}`;
+  const addFree = (from: number, to: number) => {
+    const start = Math.max(from, workStart);
+    const end = Math.min(to, workEnd);
+    if (end - start >= MIN_FREE_MS) {
+      items.push({
+        kind: "free",
+        label: clockLabel(start, end, dayStart, dayEnd),
+      });
+    }
+  };
+
+  const sorted = [...segments].sort(
+    (a, b) => Date.parse(a.from) - Date.parse(b.from),
+  );
+  let cursor = dayStart;
+
+  for (const segment of sorted) {
+    const from = Math.max(Date.parse(segment.from), dayStart);
+    const to = Math.min(Date.parse(segment.to), dayEnd);
+    addFree(cursor, from);
+    items.push({
+      kind: "use",
+      segment,
+      label: clockLabel(from, to, dayStart, dayEnd),
+    });
+    cursor = Math.max(cursor, to);
+  }
+  addFree(cursor, dayEnd);
+
+  return items;
 }
 
 /**
  * Günün araç durumu, ofiste tutulan Excel ile aynı düzende:
- * ARAÇ | KİŞİ | SAAT | AÇIKLAMA (BÖLGE). Kullanılmayan araçlar "BOŞTA".
+ * ARAÇ | KİŞİ | SAAT | AÇIKLAMA (BÖLGE). Kullanılmayan araçlar ve araçların
+ * gün içinde boşta kaldığı saatler (mesai içinde) "BOŞTA" olarak yazılır.
  */
 function addDailyStatusSheet(
   workbook: ExcelJS.Workbook,
@@ -315,7 +369,19 @@ function addDailyStatusSheet(
         continue;
       }
 
-      for (const segment of line.segments) {
+      for (const item of dayTimeline(line.segments, report.date)) {
+        if (item.kind === "free") {
+          const row = sheet.addRow([vehicleText, "", "", "BOŞTA"]);
+          row.getCell(1).font = { bold: true };
+          row.getCell(4).font = { bold: true };
+          row.eachCell(
+            { includeEmpty: true },
+            (cell) => (cell.border = THIN_BORDER),
+          );
+          continue;
+        }
+
+        const { segment } = item;
         const person =
           segment.kind === "TEMPORARY"
             ? `${fullName(segment.user)} (geçici)`
@@ -324,7 +390,7 @@ function addDailyStatusSheet(
         const row = sheet.addRow([
           vehicleText,
           person,
-          timeRangeLabel(segment, report.date),
+          item.label,
           segment.description ?? "",
         ]);
         row.alignment = { wrapText: true, vertical: "top" };

@@ -36,18 +36,74 @@ const timeFormatter = new Intl.DateTimeFormat("tr-TR", {
   minute: "2-digit",
 });
 
-/** Saat sütunu: "11:30 – 13:57", "09:00 – gün sonu", "Tüm gün" */
-function timeRangeLabel(segment: UsageSegment, date: string): string {
-  const dayStart = Date.parse(`${date}T00:00:00+03:00`);
-  const dayEnd = dayStart + 24 * 60 * 60 * 1000;
-  const from = Math.max(Date.parse(segment.from), dayStart);
-  const to = Math.min(Date.parse(segment.to), dayEnd);
+const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+/** Mesai saatleri: boşta kalan süreler bu aralıkta gösterilir */
+const WORK_START_HOUR = 8;
+const WORK_END_HOUR = 18;
+/** Bundan kısa boşluklar "BOŞTA" satırı olarak yazılmaz */
+const MIN_FREE_MS = 15 * 60 * 1000;
 
-  if (from === dayStart && to === dayEnd) return "Tüm gün";
-
-  const start = from === dayStart ? "gün başı" : timeFormatter.format(from);
-  const end = to === dayEnd ? "gün sonu" : timeFormatter.format(to);
+/** Saat sütunu: "11:30 – 13:57", "00:00 – 09:15", "Tüm gün" */
+function clockLabel(
+  from: number,
+  to: number,
+  dayStart: number,
+  dayEnd: number,
+) {
+  if (from <= dayStart && to >= dayEnd) return "Tüm gün";
+  const start = from <= dayStart ? "00:00" : timeFormatter.format(from);
+  const end = to >= dayEnd ? "24:00" : timeFormatter.format(to);
   return `${start} – ${end}`;
+}
+
+type TimelineItem =
+  | { kind: "use"; segment: UsageSegment; label: string }
+  | { kind: "free"; label: string; key: string };
+
+/**
+ * Aracın gün içindeki akışı: kullanım dönemleri ve aralarda / sonrasında
+ * mesai içinde boşta kaldığı süreler, saat sırasıyla. Excel ile aynı mantık.
+ */
+function dayTimeline(segments: UsageSegment[], date: string): TimelineItem[] {
+  const dayStart = Date.parse(`${date}T00:00:00+03:00`);
+  const dayEnd = dayStart + DAY_MS;
+  const workStart = dayStart + WORK_START_HOUR * HOUR_MS;
+  const workEnd = dayStart + WORK_END_HOUR * HOUR_MS;
+
+  const items: TimelineItem[] = [];
+
+  const addFree = (from: number, to: number) => {
+    const start = Math.max(from, workStart);
+    const end = Math.min(to, workEnd);
+    if (end - start >= MIN_FREE_MS) {
+      items.push({
+        kind: "free",
+        label: clockLabel(start, end, dayStart, dayEnd),
+        key: `free-${start}`,
+      });
+    }
+  };
+
+  const sorted = [...segments].sort(
+    (a, b) => Date.parse(a.from) - Date.parse(b.from),
+  );
+  let cursor = dayStart;
+
+  for (const segment of sorted) {
+    const from = Math.max(Date.parse(segment.from), dayStart);
+    const to = Math.min(Date.parse(segment.to), dayEnd);
+    addFree(cursor, from);
+    items.push({
+      kind: "use",
+      segment,
+      label: clockLabel(from, to, dayStart, dayEnd),
+    });
+    cursor = Math.max(cursor, to);
+  }
+  addFree(cursor, dayEnd);
+
+  return items;
 }
 
 /** Kullanılan ve boştaki araçları tek listede, gruplara ayırarak toplar */
@@ -248,36 +304,53 @@ export function DailyReportScreen() {
                           );
                         }
 
-                        return line.segments.map((segment, index) => (
-                          <tr
-                            key={`${line.vehicle.id}-${segment.assignmentId}-${segment.from}`}
-                            className="border-b border-secondary align-top last:border-b-0"
-                          >
-                            <td className="px-4 py-3">
-                              {index === 0 ? vehicleCell : null}
-                            </td>
-                            <td className="px-4 py-3">
-                              <span className="font-medium">
-                                {fullName(segment.user)}
-                              </span>
-                              {segment.kind === "TEMPORARY" && (
-                                <span className="mt-0.5 block text-xs text-muted-foreground">
-                                  geçici
-                                </span>
-                              )}
-                            </td>
-                            <td className="px-4 py-3 font-mono text-[13px] whitespace-nowrap text-muted-foreground">
-                              {timeRangeLabel(segment, report.date)}
-                            </td>
-                            <td className="px-4 py-3 leading-relaxed">
-                              {segment.description ?? (
-                                <span className="text-subtle">
-                                  Henüz kayıt girilmedi
-                                </span>
-                              )}
-                            </td>
-                          </tr>
-                        ));
+                        return dayTimeline(line.segments, report.date).map(
+                          (item, index) =>
+                            item.kind === "free" ? (
+                              <tr
+                                key={`${line.vehicle.id}-${item.key}`}
+                                className="border-b border-secondary align-top last:border-b-0"
+                              >
+                                <td className="px-4 py-3">
+                                  {index === 0 ? vehicleCell : null}
+                                </td>
+                                <td className="px-4 py-3 text-subtle">—</td>
+                                <td className="px-4 py-3 text-subtle">—</td>
+                                <td className="px-4 py-3 font-semibold tracking-wide text-muted-foreground">
+                                  BOŞTA
+                                </td>
+                              </tr>
+                            ) : (
+                              <tr
+                                key={`${line.vehicle.id}-${item.segment.assignmentId}-${item.segment.from}`}
+                                className="border-b border-secondary align-top last:border-b-0"
+                              >
+                                <td className="px-4 py-3">
+                                  {index === 0 ? vehicleCell : null}
+                                </td>
+                                <td className="px-4 py-3">
+                                  <span className="font-medium">
+                                    {fullName(item.segment.user)}
+                                  </span>
+                                  {item.segment.kind === "TEMPORARY" && (
+                                    <span className="mt-0.5 block text-xs text-muted-foreground">
+                                      geçici
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3 font-mono text-[13px] whitespace-nowrap text-muted-foreground">
+                                  {item.label}
+                                </td>
+                                <td className="px-4 py-3 leading-relaxed">
+                                  {item.segment.description ?? (
+                                    <span className="text-subtle">
+                                      Henüz kayıt girilmedi
+                                    </span>
+                                  )}
+                                </td>
+                              </tr>
+                            ),
+                        );
                       })}
                     </Fragment>
                   ))}

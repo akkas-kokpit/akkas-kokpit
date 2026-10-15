@@ -38,10 +38,6 @@ function toEntry(record: OverviewEntryRecord): OverviewEntry {
   };
 }
 
-function addVehicle(list: VehicleSummary[], vehicle: VehicleSummary) {
-  if (!list.some((v) => v.id === vehicle.id)) list.push(vehicle);
-}
-
 export class DailyOverviewService {
   constructor(private readonly repository: DailyOverviewRepository) {}
 
@@ -56,15 +52,14 @@ export class DailyOverviewService {
       this.repository.findAssignmentsForDay(dayStart, dayEnd),
     ]);
 
-    // O gün aracı olan çalışanlar ve araçları
-    const vehiclesByUser = new Map<number, VehicleSummary[]>();
+    // O gün aracı olan çalışanlar ve en son atanan araçları.
+    // Atamalar başlangıç saatine göre sıralı geldiği için sonuncusu en güncel olanıdır.
+    const latestVehicle = new Map<number, VehicleSummary>();
     const assignedUsers = new Map<number, OverviewPerson>();
 
     for (const assignment of assignments) {
       const { role, isActive, ...user } = assignment.user;
-      const list = vehiclesByUser.get(user.id) ?? [];
-      addVehicle(list, assignment.vehicle);
-      vehiclesByUser.set(user.id, list);
+      latestVehicle.set(user.id, assignment.vehicle);
 
       // Kayıt girmesi beklenenler: aktif çalışanlar
       if (role === "USER" && isActive) assignedUsers.set(user.id, user);
@@ -76,15 +71,21 @@ export class DailyOverviewService {
     for (const record of records) {
       const entry = people.get(record.userId) ?? {
         user: record.user,
-        vehicles: [...(vehiclesByUser.get(record.userId) ?? [])],
+        vehicles: [],
         entries: [],
       };
       entry.entries.push(toEntry(record));
-      addVehicle(entry.vehicles, record.vehicle);
       people.set(record.userId, entry);
     }
 
     for (const person of people.values()) {
+      // Sadece en son atanan araç; o gün ataması yoksa son girdiği kaydın aracı
+      const lastEntry = person.entries.reduce((a, b) =>
+        b.createdAt > a.createdAt ? b : a,
+      );
+      const vehicle = latestVehicle.get(person.user.id) ?? lastEntry.vehicle;
+      person.vehicles = vehicle ? [vehicle] : [];
+
       person.entries.sort(
         (a, b) =>
           TYPE_ORDER[a.type] - TYPE_ORDER[b.type] ||
@@ -94,7 +95,10 @@ export class DailyOverviewService {
 
     const missing = [...assignedUsers.values()]
       .filter((user) => !people.has(user.id))
-      .map((user) => ({ user, vehicles: vehiclesByUser.get(user.id) ?? [] }))
+      .map((user) => {
+        const vehicle = latestVehicle.get(user.id);
+        return { user, vehicles: vehicle ? [vehicle] : [] };
+      })
       .sort(byName);
 
     const done = records.filter((r) => r.type === "DONE").length;

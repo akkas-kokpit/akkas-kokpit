@@ -27,10 +27,7 @@ export default function RootLayout({
   children: ReactNode;
 }>) {
   return (
-    <html
-      lang="tr"
-      className={`dark ${plexSans.variable} ${plexMono.variable}`}
-    >
+    <html lang="tr" className={`${plexSans.variable} ${plexMono.variable}`}>
       <body>{children}</body>
     </html>
   );

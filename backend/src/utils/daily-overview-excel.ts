@@ -3,8 +3,6 @@ import ExcelJS from "exceljs";
 import type { DailyOverview } from "../types/daily-overview.js";
 import { fullName } from "./assignment-labels.js";
 
-const TYPE_LABELS = { DONE: "Yapılan", PLANNED: "Planlanan" } as const;
-
 const timeFormatter = new Intl.DateTimeFormat("tr-TR", {
   timeZone: "Europe/Istanbul",
   hour: "2-digit",
@@ -44,18 +42,19 @@ export async function buildDailyOverviewWorkbook(
     { header: "Kişi", key: "user", width: 24 },
     { header: "Telefon", key: "phone", width: 16 },
     { header: "Araç", key: "plate", width: 14 },
-    { header: "Tür", key: "type", width: 12 },
     { header: "Açıklama", key: "description", width: 70 },
     { header: "Giriş saati", key: "time", width: 12 },
   ]);
 
   for (const person of overview.people) {
+    // Ekranla aynı: kişinin en son atanan aracı
+    const plate = person.vehicles[0]?.plate;
+
     for (const entry of person.entries) {
       const row = entries.addRow({
         user: fullName(person.user),
         phone: person.user.phone ?? "",
-        plate: entry.vehicle.plate,
-        type: TYPE_LABELS[entry.type],
+        plate: plate ?? entry.vehicle.plate,
         description: entry.description,
         time: timeFormatter.format(new Date(entry.createdAt)),
       });
