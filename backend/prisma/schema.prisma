@@ -47,6 +47,7 @@ enum ReportStatus {
   DRAFT
   SUBMITTED
 }
+
 model User {
   id                   Int                 @id @default(autoincrement())
   firstName            String
@@ -68,14 +69,10 @@ model User {
   assignmentEvents     AssignmentEvent[]
   dailyEntries         DailyEntry[]
 
-  // Günlük rapor: kullanıcının yöneticisi ve raporları
-  managerId            Int?
-  manager              User?               @relation("UserManager", fields: [managerId], references: [id], onDelete: SetNull)
-  team                 User[]              @relation("UserManager")
-  dailyReports         DailyReport[]
-  reportReads          ReportRead[]
-
-  @@index([managerId])
+  // Günlük rapor: yazdığı raporlar, kendisine gönderilenler ve okudukları
+  dailyReports     DailyReport[]
+  reportRecipients ReportRecipient[]
+  reportReads      ReportRead[]
 }
 
 model AuthSession {
@@ -102,7 +99,7 @@ model Vehicle {
 
   assignments  VehicleAssignment[]
   dailyEntries DailyEntry[]
-    dailyReports DailyReport[]
+  dailyReports DailyReport[]
 }
 
 model VehicleAssignment {
@@ -182,6 +179,7 @@ model DailyEntry {
   @@index([entryDate])
   @@index([userId, entryDate])
 }
+
 model DailyReport {
   id          Int          @id @default(autoincrement())
   userId      Int
@@ -196,6 +194,7 @@ model DailyReport {
 
   user        User               @relation(fields: [userId], references: [id])
   vehicle     Vehicle?           @relation(fields: [vehicleId], references: [id])
+  recipients  ReportRecipient[]
   attachments ReportAttachment[]
   reads       ReportRead[]
 
@@ -221,6 +220,18 @@ model ReportRead {
   reportId Int
   userId   Int
   readAt   DateTime @default(now())
+
+  report DailyReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  user   User        @relation(fields: [userId], references: [id])
+
+  @@id([reportId, userId])
+  @@index([userId])
+}
+
+/// Raporun gönderildiği kişiler. Rapor bu kişilere ve Admin'e görünür.
+model ReportRecipient {
+  reportId Int
+  userId   Int
 
   report DailyReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
   user   User        @relation(fields: [userId], references: [id])
