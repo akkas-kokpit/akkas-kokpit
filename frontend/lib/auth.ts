@@ -65,7 +65,7 @@ export function getHomePath(user: AuthUser): string {
   switch (user.role) {
     case "ADMIN":
     case "VEHICLE_MANAGER":
-      return "/kisiler";
+      return "/anasayfa";
     default:
       return "/panel";
   }

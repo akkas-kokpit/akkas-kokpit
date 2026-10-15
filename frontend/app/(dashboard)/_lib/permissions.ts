@@ -1,6 +1,7 @@
 import type { UserRole } from "@/lib/auth-storage";
 
 export type Permission =
+  | "home:view"
   | "daily-overview:view"
   | "people:view"
   | "people:manage"
@@ -13,6 +14,7 @@ export type Permission =
 
 const rolePermissions: Record<UserRole, Permission[]> = {
   ADMIN: [
+    "home:view",
     "daily-overview:view",
     "people:view",
     "people:manage",
@@ -22,6 +24,7 @@ const rolePermissions: Record<UserRole, Permission[]> = {
     "work-reports:view",
   ],
   VEHICLE_MANAGER: [
+    "home:view",
     "people:view",
     "vehicles:manage",
     "assignments:manage",
@@ -29,7 +32,7 @@ const rolePermissions: Record<UserRole, Permission[]> = {
     "my-report:write",
     "work-reports:view",
   ],
-  USER: ["my-entries:manage", "my-report:write"],
+  USER: ["home:view", "my-entries:manage", "my-report:write"],
 };
 
 export function hasPermission(role: UserRole, permission: Permission): boolean {
