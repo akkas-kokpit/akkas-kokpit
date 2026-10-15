@@ -15,21 +15,25 @@ import {
   formatTime,
   relativeDayLabel,
 } from "@/lib/daily-entries";
+import { cn } from "@/lib/utils";
 import {
   deleteReportAttachment,
   fetchMyRecentReports,
   fetchMyReport,
+  fetchRecipientOptions,
   htmlToPlainText,
+  personName,
   saveMyReport,
   submitMyReport,
   uploadReportAttachment,
   type MyReportDay,
   type MyReportSummary,
+  type PersonItem,
 } from "@/lib/work-reports";
-import { cn } from "@/lib/utils";
 
 import { LicensePlate } from "./my-entries/license-plate";
 import { RecentReports } from "./my-report/recent-reports";
+import { RecipientPicker } from "./my-report/recipient-picker";
 import { ReportAttachments } from "./my-report/report-attachments";
 import { ReportContent, ReportEditor } from "./my-report/report-editor";
 
@@ -42,8 +46,11 @@ const fieldClass =
 export function MyReportScreen() {
   const [day, setDay] = useState<MyReportDay | null>(null);
   const [recent, setRecent] = useState<MyReportSummary[]>([]);
+  const [options, setOptions] = useState<PersonItem[]>([]);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
+  const [recipients, setRecipients] = useState<PersonItem[]>([]);
+  const [isSuggested, setIsSuggested] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [pending, setPending] = useState<"save" | "submit" | null>(null);
@@ -55,6 +62,14 @@ export function MyReportScreen() {
       setRecent(await fetchMyRecentReports());
     } catch {
       // Liste yüklenemese de rapor yazılabilir.
+    }
+  }, []);
+
+  const loadOptions = useCallback(async () => {
+    try {
+      setOptions(await fetchRecipientOptions());
+    } catch {
+      // Kişi listesi yüklenemezse seçim kutusu boş görünür, hata ekranı açılmaz.
     }
   }, []);
 
@@ -71,6 +86,8 @@ export function MyReportScreen() {
       setDay(result);
       setTitle(result.report?.title ?? "");
       setBody(result.report?.body ?? "");
+      setRecipients(result.report?.recipients ?? result.suggestedRecipients);
+      setIsSuggested(!result.report && result.suggestedRecipients.length > 0);
       setIsDirty(false);
       setError(null);
     } catch (err) {
@@ -86,7 +103,8 @@ export function MyReportScreen() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
     void loadRecent();
-  }, [load, loadRecent]);
+    void loadOptions();
+  }, [load, loadRecent, loadOptions]);
 
   if (!day) {
     if (error) {
@@ -121,6 +139,7 @@ export function MyReportScreen() {
   const isBodyTooLong = bodyText.length > BODY_MAX;
   const isTooLong = isTitleTooLong || isBodyTooLong;
   const hasContent = trimmedTitle.length > 0 && bodyText.length > 0;
+  const hasRecipients = recipients.length > 0;
 
   const canSave =
     !day.isLocked &&
@@ -133,6 +152,7 @@ export function MyReportScreen() {
     !pending &&
     !isTooLong &&
     hasContent &&
+    hasRecipients &&
     (isDirty || !isSubmitted);
 
   function openDate(date: string) {
@@ -165,6 +185,7 @@ export function MyReportScreen() {
         reportDate: day.date,
         title: trimmedTitle,
         body: bodyText.length > 0 ? body : "",
+        recipientIds: recipients.map((person) => person.id),
       };
       const saved =
         action === "save"
@@ -172,6 +193,8 @@ export function MyReportScreen() {
           : await submitMyReport(input);
 
       setDay((current) => (current ? { ...current, report: saved } : current));
+      setRecipients(saved.recipients);
+      setIsSuggested(false);
       setIsDirty(false);
       void loadRecent();
     } catch (err) {
@@ -278,8 +301,16 @@ export function MyReportScreen() {
                 <>
                   {!isSubmitted && (
                     <p className="rounded-lg border border-warning-border bg-warning-muted px-3.5 py-3 text-[13px] leading-normal text-warning">
-                      Bu rapor taslak olarak kaldı ve gönderilmedi.
-                      Yöneticilerin bu raporu göremedi.
+                      Bu rapor taslak olarak kaldı ve gönderilmedi. Kimse bu
+                      raporu göremedi.
+                    </p>
+                  )}
+                  {isSubmitted && report.recipients.length > 0 && (
+                    <p className="text-sm text-muted-foreground">
+                      Gönderildiği kişiler:{" "}
+                      <span className="text-foreground">
+                        {report.recipients.map(personName).join(", ")}
+                      </span>
                     </p>
                   )}
                   <h3 className="text-lg font-semibold">
@@ -300,6 +331,25 @@ export function MyReportScreen() {
               onSubmit={handleSubmit}
               className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:p-6"
             >
+              <div className="flex flex-col gap-1.5">
+                <RecipientPicker
+                  options={options}
+                  value={recipients}
+                  onChange={(next) => {
+                    setRecipients(next);
+                    setIsSuggested(false);
+                    setIsDirty(true);
+                  }}
+                  invalid={hasContent && !hasRecipients}
+                />
+                {isSuggested && (
+                  <p className="text-xs text-muted-foreground">
+                    Son gönderdiğin rapordaki kişiler seçildi. İstersen
+                    değiştirebilirsin.
+                  </p>
+                )}
+              </div>
+
               <div className="flex flex-col gap-2">
                 <label htmlFor="report-title" className="text-sm font-medium">
                   Başlık
@@ -359,29 +409,36 @@ export function MyReportScreen() {
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center justify-end gap-3">
-                {!isSubmitted && (
+              <div className="flex flex-col gap-2">
+                <div className="flex flex-wrap items-center justify-end gap-3">
+                  {!isSubmitted && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={!canSave}
+                      onClick={() => void run("save")}
+                      className="h-11 flex-1 px-5 sm:h-10 sm:flex-none"
+                    >
+                      {pending === "save" ? "Kaydediliyor..." : "Taslağı kaydet"}
+                    </Button>
+                  )}
                   <Button
-                    type="button"
-                    variant="outline"
-                    disabled={!canSave}
-                    onClick={() => void run("save")}
-                    className="h-11 flex-1 px-5 sm:h-10 sm:flex-none"
+                    type="submit"
+                    disabled={!canSubmit}
+                    className="h-11 flex-1 px-5 font-semibold sm:h-10 sm:flex-none"
                   >
-                    {pending === "save" ? "Kaydediliyor..." : "Taslağı kaydet"}
+                    {pending === "submit"
+                      ? "Gönderiliyor..."
+                      : isSubmitted
+                        ? "Güncellemeyi gönder"
+                        : "Raporu gönder"}
                   </Button>
+                </div>
+                {hasContent && !hasRecipients && (
+                  <p className="text-right text-xs text-warning">
+                    Raporunu göndermek için en az bir kişi seç.
+                  </p>
                 )}
-                <Button
-                  type="submit"
-                  disabled={!canSubmit}
-                  className="h-11 flex-1 px-5 font-semibold sm:h-10 sm:flex-none"
-                >
-                  {pending === "submit"
-                    ? "Gönderiliyor..."
-                    : isSubmitted
-                      ? "Güncellemeyi gönder"
-                      : "Raporu gönder"}
-                </Button>
               </div>
             </form>
           )}
@@ -394,7 +451,7 @@ export function MyReportScreen() {
               Raporunu kimler görür?
             </h2>
             <p className="text-sm leading-relaxed text-muted-foreground">
-              Yöneticin ve Erkan Bey. Başka kimse göremez.
+              Seçtiğin kişiler ve Erkan Bey. Başka kimse göremez.
             </p>
           </section>
 
