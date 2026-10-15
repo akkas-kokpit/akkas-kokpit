@@ -14,6 +14,16 @@ function requireUserId(req: Request): number {
   return userId;
 }
 
+function requireRoleName(req: Request): string {
+  const role = req.user?.role;
+
+  if (!role) {
+    throw new Error("Authenticated user information is missing.");
+  }
+
+  return role;
+}
+
 export class DailyReportController {
   constructor(private readonly dailyReportService: DailyReportService) {}
 
@@ -94,6 +104,46 @@ export class DailyReportController {
       const report = await this.dailyReportService.submit(
         requireUserId(req),
         req.body,
+      );
+
+      res.status(HTTP_STATUS.OK).json({ report });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  // ---------- Gelen raporlar ----------
+
+  getInbox = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const date =
+        typeof req.query.date === "string" ? req.query.date : undefined;
+      const result = await this.dailyReportService.getInbox(
+        requireUserId(req),
+        requireRoleName(req),
+        date,
+      );
+
+      res.status(HTTP_STATUS.OK).json(result);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  markRead = async (
+    req: Request<{ id: string }>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const report = await this.dailyReportService.markRead(
+        requireUserId(req),
+        requireRoleName(req),
+        Number(req.params.id),
       );
 
       res.status(HTTP_STATUS.OK).json({ report });

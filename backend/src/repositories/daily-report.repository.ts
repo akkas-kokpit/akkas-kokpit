@@ -37,6 +37,16 @@ export type DailyReportWithRelations = Prisma.DailyReportGetPayload<{
   include: typeof reportInclude;
 }>;
 
+/** Gelen raporlar için: rapor + yazan kişi */
+const teamReportInclude = {
+  ...reportInclude,
+  user: { select: personSelect },
+} satisfies Prisma.DailyReportInclude;
+
+export type TeamReportWithRelations = Prisma.DailyReportGetPayload<{
+  include: typeof teamReportInclude;
+}>;
+
 export class DailyReportRepository {
   findByUserAndDate(
     userId: number,
@@ -223,6 +233,72 @@ export class DailyReportRepository {
     return prisma.user.findUnique({
       where: { id: userId },
       select: { id: true, role: true, isActive: true },
+    });
+  }
+
+  // ---------- Gelen raporlar ----------
+
+  /**
+   * O günün gönderilmiş raporları, yeniden eskiye.
+   * Admin hepsini, diğerleri yalnızca kendilerine gönderilenleri görür.
+   */
+  findSubmittedForDay(
+    reportDate: Date,
+    viewerId: number,
+    isAdmin: boolean,
+  ): Promise<TeamReportWithRelations[]> {
+    return prisma.dailyReport.findMany({
+      where: {
+        reportDate,
+        status: "SUBMITTED",
+        ...(isAdmin ? {} : { recipients: { some: { userId: viewerId } } }),
+      },
+      include: teamReportInclude,
+      orderBy: { submittedAt: "desc" },
+    });
+  }
+
+  findTeamReport(id: number): Promise<TeamReportWithRelations | null> {
+    return prisma.dailyReport.findUnique({
+      where: { id },
+      include: teamReportInclude,
+    });
+  }
+
+  /** Okundu kaydı ekler; zaten okunmuşsa ilk okuma zamanı korunur. */
+  async markRead(reportId: number, userId: number): Promise<void> {
+    await prisma.reportRead.upsert({
+      where: { reportId_userId: { reportId, userId } },
+      create: { reportId, userId },
+      update: {},
+    });
+  }
+
+  /** Rapor yazması beklenen herkes (Admin'in "göndermeyenler" listesi için) */
+  findReportWriters() {
+    return prisma.user.findMany({
+      where: { isActive: true, role: { in: ["USER", "VEHICLE_MANAGER"] } },
+      select: personSelect,
+      orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
+    });
+  }
+
+  /** Verilen tarih aralığında bu kişiye en az bir rapor göndermiş olanlar */
+  findUsualSenders(viewerId: number, from: Date, to: Date) {
+    return prisma.user.findMany({
+      where: {
+        isActive: true,
+        id: { not: viewerId },
+        dailyReports: {
+          some: {
+            status: "SUBMITTED",
+            reportDate: { gte: from, lt: to },
+            recipients: { some: { userId: viewerId } },
+          },
+        },
+      },
+      select: personSelect,
+      orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
     });
   }
 }

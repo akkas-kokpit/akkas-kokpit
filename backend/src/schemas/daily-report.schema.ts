@@ -32,3 +32,9 @@ export const attachmentIdSchema = z.object({
     id: z.coerce.number().int().positive("Geçersiz dosya numarası."),
   }),
 });
+
+export const reportIdSchema = z.object({
+  params: z.object({
+    id: z.coerce.number().int().positive("Geçersiz rapor numarası."),
+  }),
+});

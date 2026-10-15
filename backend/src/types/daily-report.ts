@@ -64,3 +64,23 @@ export type MyReportSummaryItem = {
   readCount: number;
   attachmentCount: number;
 };
+
+/** Rapor yazan kişi (Gelen raporlar ekranında) */
+export type ReportAuthorItem = PersonItem & {
+  phone: string | null;
+};
+
+/** Başkasının gönderdiği rapor: yazan kişi ve "ben okudum mu" bilgisiyle */
+export type TeamReportItem = DailyReportItem & {
+  author: ReportAuthorItem;
+  isReadByMe: boolean;
+};
+
+export type ReportsInboxResponse = {
+  date: string;
+  today: string;
+  /** Yalnızca gönderilmiş raporlar. Taslaklar görünmez. */
+  reports: TeamReportItem[];
+  /** O gün rapor göndermemiş kişiler */
+  missing: ReportAuthorItem[];
+};

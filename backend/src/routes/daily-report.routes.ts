@@ -11,6 +11,7 @@ import { dailyReportController } from "../modules/daily-report/daily-report.modu
 import {
   attachmentIdSchema,
   myReportSchema,
+  reportIdSchema,
   saveReportSchema,
 } from "../schemas/daily-report.schema.js";
 
@@ -76,4 +77,17 @@ dailyReportRouter.delete(
   reportWriters,
   validate(attachmentIdSchema),
   dailyReportController.deleteAttachment,
+);
+
+/** Gelen raporlar: herkes açabilir; Admin hepsini, diğerleri kendine gönderilenleri görür. */
+dailyReportRouter.get(
+  "/",
+  validate(myReportSchema),
+  dailyReportController.getInbox,
+);
+
+dailyReportRouter.post(
+  "/:id/read",
+  validate(reportIdSchema),
+  dailyReportController.markRead,
 );
