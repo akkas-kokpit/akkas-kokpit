@@ -65,10 +65,6 @@ export class ReportRepository {
     });
   }
 
-  /**
-   * Aralıkta planlanmış ama iptal edilmiş atamalar.
-   * Sistemin kendi açtığı "sahibine geri dönüş" kayıtları listelenmez.
-   */
   findCancelled(from: Date, to: Date): Promise<CancelledRecord[]> {
     return prisma.vehicleAssignment.findMany({
       where: {

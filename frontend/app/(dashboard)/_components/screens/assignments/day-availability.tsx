@@ -24,7 +24,7 @@ export type DayAvailability = {
   /** Bugünse şu anın çubuktaki yeri (yüzde), değilse null */
   nowPercent: number | null;
   /** "Ata" butonuna basınca forma gelecek saatler */
-  suggestion: { startTime: string; endTime?: string; label: string } | null;
+  suggestion: { startTime: string; endTime?: string } | null;
 };
 
 /* ---------- Türkçe ek yardımcıları ---------- */
@@ -197,7 +197,7 @@ export function computeAvailability(
           kind: "free",
           headline: "Şu an boş",
           detail,
-          suggestion: { startTime: nextQuarter(now), label: "Ata" },
+          suggestion: { startTime: nextQuarter(now) },
         };
   }
 
@@ -241,7 +241,6 @@ export function computeAvailability(
       suggestion: {
         // Boş bir gün için sabah varsayılanı 08:30
         startTime: !hasAny && !isToday ? "08:30" : startTime,
-        label: "Ata",
       },
     };
   }
@@ -276,10 +275,6 @@ export function computeAvailability(
       // Gece yarısından başlayan boşlukta forma sabah saati gelsin
       startTime: first.start === windowStart ? "08:00" : startTime,
       endTime,
-      label:
-        first.start === from
-          ? "Ata"
-          : `${timeWith(startTime, "from")} itibaren ata`,
     },
   };
 }
