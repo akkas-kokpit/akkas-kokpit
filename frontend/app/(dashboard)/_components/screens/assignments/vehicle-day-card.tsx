@@ -90,14 +90,10 @@ export function VehicleDayCard({
         <button
           type="button"
           onClick={() => onAssign(suggestion.startTime, suggestion.endTime)}
-          className={cn(
-            "mt-auto h-8 rounded-md text-[13px] font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-            kind === "free"
-              ? "bg-primary text-primary-foreground hover:bg-primary/90"
-              : "border border-input text-foreground hover:bg-accent",
-          )}
+          aria-label={`${vehicle.plate} ata`}
+          className="mt-auto h-8 rounded-md bg-primary text-[13px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
-          {suggestion.label}
+          Ata
         </button>
       )}
     </article>
