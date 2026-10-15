@@ -148,9 +148,10 @@ export function ReportsScreen() {
       if (filter === "read" && !report.isReadByMe) return false;
       if (!search) return true;
 
-      const text = `${fullName(report.author)} ${report.title} ${htmlToPlainText(
-        report.body,
-      )}`.toLocaleLowerCase("tr-TR");
+      const text =
+        `${fullName(report.author)} ${report.title} ${htmlToPlainText(
+          report.body,
+        )}`.toLocaleLowerCase("tr-TR");
 
       return text.includes(search);
     });
@@ -251,12 +252,12 @@ export function ReportsScreen() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight sm:text-[28px]">
-            Çalışan raporları
+            Gelen raporlar
           </h1>
           <p className="text-[15px] text-muted-foreground">
             {user.role === "ADMIN"
               ? "Tüm çalışanların gönderdiği günlük raporlar."
-              : "Ekibindeki çalışanların gönderdiği günlük raporlar."}
+              : "Sana gönderilen günlük raporlar."}
           </p>
           {isToday && (
             <p className="flex items-center gap-1.5 text-xs text-subtle">

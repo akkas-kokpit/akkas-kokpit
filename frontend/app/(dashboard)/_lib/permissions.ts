@@ -29,7 +29,7 @@ const rolePermissions: Record<UserRole, Permission[]> = {
     "my-report:write",
     "work-reports:view",
   ],
-  USER: ["my-entries:manage", "my-report:write"],
+  USER: ["my-entries:manage", "my-report:write", "work-reports:view"],
 };
 
 export function hasPermission(role: UserRole, permission: Permission): boolean {
