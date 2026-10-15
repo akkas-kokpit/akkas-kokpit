@@ -4,6 +4,7 @@ import { useId, useState, type ChangeEvent, type DragEvent } from "react";
 import {
   CircleAlert,
   Download,
+  FileArchive,
   FileImage,
   FileSpreadsheet,
   FileText,
@@ -13,22 +14,28 @@ import {
 } from "lucide-react";
 
 import {
-  ATTACHMENT_ACCEPT,
   ATTACHMENT_MAX_COUNT,
+  fileExtension,
   formatFileSize,
   validateAttachment,
   type ReportAttachment,
 } from "@/lib/work-reports";
 import { cn } from "@/lib/utils";
 
+const SPREADSHEET_EXTENSIONS = new Set(["xls", "xlsx", "csv"]);
+const ARCHIVE_EXTENSIONS = new Set(["zip", "rar", "7z"]);
+
 function iconFor(attachment: ReportAttachment) {
+  const extension = fileExtension(attachment.fileName);
+
   if (attachment.mimeType.startsWith("image/")) return FileImage;
-  if (/\.(xls|xlsx)$/i.test(attachment.fileName)) return FileSpreadsheet;
+  if (SPREADSHEET_EXTENSIONS.has(extension)) return FileSpreadsheet;
+  if (ARCHIVE_EXTENSIONS.has(extension)) return FileArchive;
   return FileText;
 }
 
 const iconButtonClass =
-  "inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50";
+  "inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50 sm:size-9";
 
 interface ReportAttachmentsProps {
   attachments: ReportAttachment[];
@@ -130,7 +137,7 @@ export function ReportAttachments({
             return (
               <li
                 key={attachment.id}
-                className="flex items-center gap-3 rounded-xl border border-border bg-background px-3 py-2"
+                className="flex items-center gap-3 rounded-xl border border-border bg-background px-3 py-1.5 sm:py-2"
               >
                 <Icon
                   className="size-5 shrink-0 text-muted-foreground"
@@ -201,7 +208,6 @@ export function ReportAttachments({
             id={inputId}
             type="file"
             multiple
-            accept={ATTACHMENT_ACCEPT}
             onChange={handleInput}
             className="sr-only"
           />
@@ -222,8 +228,8 @@ export function ReportAttachments({
             </span>
           )}
           <span className="text-xs text-subtle">
-            PDF, Word, Excel, görsel · dosya başına en fazla 10 MB · en fazla{" "}
-            {ATTACHMENT_MAX_COUNT} dosya
+            Her tür dosya (program dosyaları hariç) · dosya başına en fazla 10
+            MB · en fazla {ATTACHMENT_MAX_COUNT} dosya
           </span>
         </label>
       )}

@@ -26,3 +26,9 @@ export const saveReportSchema = z.object({
       .max(20, "En fazla 20 kişi seçilebilir."),
   }),
 });
+
+export const attachmentIdSchema = z.object({
+  params: z.object({
+    id: z.coerce.number().int().positive("Geçersiz dosya numarası."),
+  }),
+});

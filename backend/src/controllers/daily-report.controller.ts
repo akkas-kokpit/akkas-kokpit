@@ -101,4 +101,74 @@ export class DailyReportController {
       next(error);
     }
   };
+
+  // ---------- Dosya ekleri ----------
+
+  uploadAttachment = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const reportDate =
+        typeof req.body?.reportDate === "string"
+          ? req.body.reportDate
+          : undefined;
+      const report = await this.dailyReportService.addAttachment(
+        requireUserId(req),
+        reportDate,
+        req.file as Express.Multer.File,
+      );
+
+      res.status(HTTP_STATUS.OK).json({ report });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  deleteAttachment = async (
+    req: Request<{ id: string }>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const report = await this.dailyReportService.deleteAttachment(
+        requireUserId(req),
+        Number(req.params.id),
+      );
+
+      res.status(HTTP_STATUS.OK).json({ report });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** Dosyayı açar: PDF ve görseller tarayıcıda gösterilir, diğerleri indirilir. */
+  downloadAttachment = async (
+    req: Request<{ id: string }>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const token = typeof req.query.token === "string" ? req.query.token : "";
+      const file = await this.dailyReportService.getAttachmentFile(
+        Number(req.params.id),
+        token,
+      );
+
+      res.setHeader("Content-Type", file.mimeType);
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "private, no-store");
+      res.setHeader(
+        "Content-Disposition",
+        `${file.inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
+      );
+
+      res.sendFile(file.path, (error) => {
+        if (error && !res.headersSent) next(error);
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
 }

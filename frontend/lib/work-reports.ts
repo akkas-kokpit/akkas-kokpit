@@ -5,7 +5,6 @@ import { ApiError, apiFetch } from "@/lib/api";
  * İlgili backend adımı bitince bu değerler değiştirilecek.
  */
 const MOCK_TEAM_REPORTS = true;
-const ATTACHMENTS_READY = false;
 
 export type ReportStatus = "DRAFT" | "SUBMITTED";
 
@@ -75,31 +74,51 @@ export function personName(person: PersonItem): string {
 export const ATTACHMENT_MAX_SIZE = 10 * 1024 * 1024;
 export const ATTACHMENT_MAX_COUNT = 10;
 
-const ATTACHMENT_EXTENSIONS = [
-  "pdf",
-  "doc",
-  "docx",
-  "xls",
-  "xlsx",
-  "jpg",
-  "jpeg",
-  "png",
-  "webp",
-];
+/** Program gibi çalışabilen dosyalar. Bunların dışındaki her dosya eklenebilir. */
+const BLOCKED_EXTENSIONS = new Set([
+  "exe",
+  "msi",
+  "msp",
+  "bat",
+  "cmd",
+  "com",
+  "scr",
+  "pif",
+  "cpl",
+  "ps1",
+  "psm1",
+  "vbs",
+  "vbe",
+  "js",
+  "jse",
+  "wsf",
+  "wsh",
+  "hta",
+  "jar",
+  "lnk",
+  "reg",
+  "dll",
+  "sys",
+  "inf",
+  "gadget",
+  "application",
+  "sh",
+  "app",
+  "apk",
+]);
 
-export const ATTACHMENT_ACCEPT = ATTACHMENT_EXTENSIONS.map(
-  (ext) => `.${ext}`,
-).join(",");
+export function fileExtension(fileName: string): string {
+  const parts = fileName.toLowerCase().split(".");
+  return parts.length > 1 ? (parts.pop() ?? "") : "";
+}
 
 /** Dosya eklenemiyorsa nedenini, eklenebiliyorsa null döner. */
 export function validateAttachment(
   file: File,
   currentCount: number,
 ): string | null {
-  const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
-
-  if (!ATTACHMENT_EXTENSIONS.includes(extension)) {
-    return `"${file.name}" eklenemedi. Yalnızca PDF, Word, Excel ve görsel dosyaları eklenebilir.`;
+  if (BLOCKED_EXTENSIONS.has(fileExtension(file.name))) {
+    return `"${file.name}" eklenemedi. Güvenlik nedeniyle program dosyaları (.exe, .bat, .js gibi) eklenemez.`;
   }
   if (file.size > ATTACHMENT_MAX_SIZE) {
     return `"${file.name}" eklenemedi. Dosya 10 MB'tan büyük.`;
@@ -161,22 +180,11 @@ export async function submitMyReport(input: ReportInput): Promise<DailyReport> {
   );
   return result.report;
 }
-
-function attachmentsNotReady(): ApiError {
-  return new ApiError(
-    "Dosya ekleme bir sonraki adımda etkinleşecek.",
-    501,
-    "NOT_READY",
-  );
-}
-
 /** Dosyayı ekler. Rapor henüz yoksa taslak olarak oluşturulur. */
 export async function uploadReportAttachment(
   reportDate: string,
   file: File,
 ): Promise<DailyReport> {
-  if (!ATTACHMENTS_READY) throw attachmentsNotReady();
-
   const form = new FormData();
   form.append("reportDate", reportDate);
   form.append("file", file);
@@ -189,8 +197,6 @@ export async function uploadReportAttachment(
 }
 
 export async function deleteReportAttachment(id: number): Promise<DailyReport> {
-  if (!ATTACHMENTS_READY) throw attachmentsNotReady();
-
   const result = await apiFetch<{ report: DailyReport }>(
     `/daily-reports/me/attachments/${id}`,
     { method: "DELETE" },

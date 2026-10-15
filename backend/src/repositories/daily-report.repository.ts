@@ -161,4 +161,68 @@ export class DailyReportRepository {
       },
     });
   }
+
+  // ---------- Dosya ekleri ----------
+
+  findById(id: number): Promise<DailyReportWithRelations | null> {
+    return prisma.dailyReport.findUnique({
+      where: { id },
+      include: reportInclude,
+    });
+  }
+
+  /** Raporu yoksa boş bir taslak olarak açar, varsa dokunmaz. Rapor id'sini döner. */
+  async ensureDraft(
+    userId: number,
+    reportDate: Date,
+    vehicleId: number | null,
+  ): Promise<number> {
+    const report = await prisma.dailyReport.upsert({
+      where: { userId_reportDate: { userId, reportDate } },
+      create: { userId, reportDate, vehicleId },
+      update: {},
+      select: { id: true },
+    });
+
+    return report.id;
+  }
+
+  createAttachment(data: {
+    reportId: number;
+    fileName: string;
+    storedName: string;
+    mimeType: string;
+    size: number;
+  }) {
+    return prisma.reportAttachment.create({ data });
+  }
+
+  /** Ek, ait olduğu rapor ve raporun alıcılarıyla birlikte */
+  findAttachmentWithReport(id: number) {
+    return prisma.reportAttachment.findUnique({
+      where: { id },
+      include: {
+        report: {
+          select: {
+            id: true,
+            userId: true,
+            reportDate: true,
+            status: true,
+            recipients: { select: { userId: true } },
+          },
+        },
+      },
+    });
+  }
+
+  async deleteAttachment(id: number): Promise<void> {
+    await prisma.reportAttachment.delete({ where: { id } });
+  }
+
+  findViewer(userId: number) {
+    return prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, role: true, isActive: true },
+    });
+  }
 }

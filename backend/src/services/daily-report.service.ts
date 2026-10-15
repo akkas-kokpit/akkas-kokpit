@@ -10,14 +10,26 @@ import type {
   PersonItem,
   SaveReportInput,
 } from "../types/daily-report.js";
-import { createAttachmentUrl } from "../utils/attachment-url.js";
+import {
+  createAttachmentUrl,
+  verifyAttachmentToken,
+} from "../utils/attachment-url.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import {
   fromDateOnly,
+  isValidDateString,
   toDateOnly,
   todayInIstanbul,
 } from "../utils/istanbul-date.js";
 import { reportPlainText, sanitizeReportHtml } from "../utils/report-html.js";
+import {
+  ATTACHMENT_MAX_COUNT,
+  cleanFileName,
+  isInlineViewable,
+  mimeForFile,
+  removeStoredFile,
+  storedFilePath,
+} from "../utils/report-storage.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RECENT_DAYS = 30;
@@ -84,6 +96,146 @@ export class DailyReportService {
 
   submit(userId: number, input: SaveReportInput): Promise<DailyReportItem> {
     return this.save(userId, input, "SUBMITTED");
+  }
+
+  // ---------- Dosya ekleri ----------
+
+  /** Bugünün raporuna dosya ekler. Rapor yoksa taslak olarak açılır. */
+  async addAttachment(
+    userId: number,
+    reportDate: string | undefined,
+    file: Express.Multer.File,
+  ): Promise<DailyReportItem> {
+    try {
+      if (!reportDate || !isValidDateString(reportDate)) {
+        throw new AppError("Rapor tarihi geçersiz.", {
+          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          code: "VALIDATION_ERROR",
+        });
+      }
+
+      this.assertWritable(reportDate, todayInIstanbul());
+
+      const date = toDateOnly(reportDate);
+      const existing = await this.dailyReportRepository.findByUserAndDate(
+        userId,
+        date,
+      );
+
+      if ((existing?.attachments.length ?? 0) >= ATTACHMENT_MAX_COUNT) {
+        throw new AppError(
+          `Bir rapora en fazla ${ATTACHMENT_MAX_COUNT} dosya eklenebilir.`,
+          {
+            statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+            code: "TOO_MANY_ATTACHMENTS",
+          },
+        );
+      }
+
+      let reportId = existing?.id;
+
+      if (!reportId) {
+        const dayAssignments =
+          await this.dailyReportRepository.findAssignmentsForDay(
+            userId,
+            reportDate,
+          );
+        reportId = await this.dailyReportRepository.ensureDraft(
+          userId,
+          date,
+          this.pickVehicle(dayAssignments, true)?.id ?? null,
+        );
+      }
+
+      const fileName = cleanFileName(file.originalname);
+
+      await this.dailyReportRepository.createAttachment({
+        reportId,
+        fileName,
+        storedName: file.filename,
+        mimeType: mimeForFile(fileName) ?? "application/octet-stream",
+        size: file.size,
+      });
+
+      const report = await this.dailyReportRepository.findById(reportId);
+      return this.serialize(report!, userId);
+    } catch (error) {
+      // Kayıt başarısız olursa diske yazılmış dosya da silinir.
+      await removeStoredFile(file.filename);
+      throw error;
+    }
+  }
+
+  async deleteAttachment(
+    userId: number,
+    attachmentId: number,
+  ): Promise<DailyReportItem> {
+    const attachment =
+      await this.dailyReportRepository.findAttachmentWithReport(attachmentId);
+
+    if (!attachment || attachment.report.userId !== userId) {
+      throw new AppError("Dosya bulunamadı.", {
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: "ATTACHMENT_NOT_FOUND",
+      });
+    }
+
+    this.assertWritable(
+      fromDateOnly(attachment.report.reportDate),
+      todayInIstanbul(),
+    );
+
+    await this.dailyReportRepository.deleteAttachment(attachmentId);
+    await removeStoredFile(attachment.storedName);
+
+    const report = await this.dailyReportRepository.findById(
+      attachment.report.id,
+    );
+    return this.serialize(report!, userId);
+  }
+
+  /** Bağlantıdaki anahtarı ve izleyicinin yetkisini kontrol edip dosya bilgisini döner. */
+  async getAttachmentFile(attachmentId: number, token: string) {
+    const viewerId = verifyAttachmentToken(token, attachmentId);
+
+    if (!viewerId) {
+      throw new AppError(
+        "Dosya bağlantısının süresi dolmuş. Sayfayı yenileyip tekrar dene.",
+        {
+          statusCode: HTTP_STATUS.FORBIDDEN,
+          code: "FILE_LINK_EXPIRED",
+        },
+      );
+    }
+
+    const [attachment, viewer] = await Promise.all([
+      this.dailyReportRepository.findAttachmentWithReport(attachmentId),
+      this.dailyReportRepository.findViewer(viewerId),
+    ]);
+
+    const report = attachment?.report;
+    const canView =
+      !!report &&
+      !!viewer?.isActive &&
+      (report.userId === viewerId ||
+        viewer.role === "ADMIN" ||
+        (report.status === "SUBMITTED" &&
+          report.recipients.some((item) => item.userId === viewerId)));
+
+    // Yetkisi olmayana dosyanın varlığı bile belli edilmez.
+    if (!attachment || !canView) {
+      throw new AppError("Dosya bulunamadı.", {
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: "ATTACHMENT_NOT_FOUND",
+      });
+    }
+
+    return {
+      path: storedFilePath(attachment.storedName),
+      fileName: attachment.fileName,
+      mimeType: attachment.mimeType,
+      inline: isInlineViewable(attachment.mimeType),
+    };
   }
 
   /** Raporu herhangi bir izleyici için yanıta dönüştürür. */
