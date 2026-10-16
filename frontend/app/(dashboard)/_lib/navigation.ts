@@ -5,6 +5,7 @@ import {
   Car,
   ClipboardList,
   FileText,
+  Handshake,
   House,
   Inbox,
   NotebookPen,
@@ -73,6 +74,18 @@ export const navigationItems = [
     href: "/reports",
     icon: Inbox,
     permission: "work-reports:view",
+  },
+  {
+    label: "Satış ziyaretlerim",
+    href: "/satis-ziyaretlerim",
+    icon: Handshake,
+    permission: "sales-visits:write",
+  },
+  {
+    label: "Satış ziyaretleri",
+    href: "/satis-ziyaretleri",
+    icon: Handshake,
+    permission: "sales-visits:view-all",
   },
 ] satisfies Array<{
   label: string;
