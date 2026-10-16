@@ -14,6 +14,9 @@ import { Button } from "@/components/ui/button";
 import {
   dayRange,
   fetchAssignments,
+  splitIso,
+  statusOf,
+  toIso,
   todayInIstanbul,
   type Assignment,
 } from "@/lib/assignments";
@@ -197,19 +200,24 @@ export function AssignmentsScreen() {
     [activeVehicles, assignmentsByVehicle, date, now, isToday],
   );
 
-  // Kartta sadece boş ya da kısmen boş araçlar; dolanlar altta liste olarak
-  const openPoolCards = useMemo(
-    () => poolCards.filter((card) => card.availability.kind !== "full"),
-    [poolCards],
-  );
-  /** O gün en az bir ataması olan değişken araçlar (boş kısmı varsa kartta da görünür) */
-  const assignedPoolVehicles = useMemo(
-    () =>
-      poolCards
-        .filter((card) => card.assignments.length > 0)
+  /**
+   * Ataması bitmemiş (şu an süren ya da ileride olan) araç sadece altta listelenir.
+   * Atama bitince araç boşa düşer ve kartta görünür.
+   */
+  const { openPoolCards, busyPoolVehicles } = useMemo(() => {
+    const isAssigned = (card: PoolCard) =>
+      card.assignments.some((a) => {
+        const status = statusOf(a, now);
+        return status === "ACTIVE" || status === "UPCOMING";
+      });
+
+    return {
+      openPoolCards: poolCards.filter((card) => !isAssigned(card)),
+      busyPoolVehicles: poolCards
+        .filter(isAssigned)
         .map((card) => card.vehicle),
-    [poolCards],
-  );
+    };
+  }, [poolCards, now]);
 
   const fixedVehicles = useMemo(
     () =>
@@ -221,10 +229,10 @@ export function AssignmentsScreen() {
     [activeVehicles, assignmentsByVehicle],
   );
 
-  /** Alttaki liste: o gün ataması olan değişken araçlar, sonra sabit araçlar */
+  /** Alttaki liste: ataması bitmemiş değişken araçlar, sonra sabit araçlar */
   const listedVehicles = useMemo(
-    () => [...assignedPoolVehicles, ...fixedVehicles],
-    [assignedPoolVehicles, fixedVehicles],
+    () => [...busyPoolVehicles, ...fixedVehicles],
+    [busyPoolVehicles, fixedVehicles],
   );
 
   const dayPrefix = isToday
@@ -239,13 +247,18 @@ export function AssignmentsScreen() {
     setDate(next);
   }
 
-  function openCreate(vehicleId: number, startTime: string, endTime?: string) {
+  function openCreate(
+    vehicleId: number,
+    startTime: string,
+    endTime?: string,
+    startDate: string = date,
+  ) {
     setNotice(null);
     setTarget({
       mode: "create",
       vehicleId,
       lockVehicle: true, // kullanıcı aracı bilerek seçti, formda değiştirilemez
-      startDate: date,
+      startDate,
       startTime,
       endTime,
     });
@@ -256,12 +269,11 @@ export function AssignmentsScreen() {
     setTarget({ mode: "edit", assignment });
   }
 
-  /** Sabit araçta ya da boşluk bulunamazsa: bugünse ilk çeyrek saat, değilse 08:30 */
+  /** Sabit araçta ya da boşluk bulunamazsa: bugünse ilk çeyrek saat, değilse 08:00 */
   function defaultStart() {
     return isToday ? nextQuarter(now) : "08:00";
   }
 
-  /** Üstteki "Atama yap": en uygun boş değişken aracı seçili getirir */
   /** Üstteki "Atama yap": araç seçili gelmez, kullanıcı formda seçer */
   function openQuickCreate() {
     setNotice(null);
@@ -272,6 +284,37 @@ export function AssignmentsScreen() {
       startDate: date,
       startTime: defaultStart(),
     });
+  }
+
+  /** Alttaki listeden atama ("Başkasına ver" / "Değiştir") */
+  function openCreateFromList(vehicle: Vehicle) {
+    // Sabit araç: sahiplik henüz başlamadıysa form sahipliğin başladığı andan açılsın,
+    // böylece form sahibi tanır ve "Geçici ver / Kalıcı ver" seçeneği çıkar
+    const owner = (assignmentsByVehicle.get(vehicle.id) ?? []).find(
+      (a) => a.kind === "REGULAR" && !a.endedAt,
+    );
+    if (vehicle.usageType === "FIXED" && owner) {
+      const start = defaultStart();
+      const ownerStartsLater =
+        Date.parse(owner.startedAt) > Date.parse(toIso(date, start));
+
+      if (ownerStartsLater) {
+        const ownerStart = splitIso(owner.startedAt);
+        openCreate(vehicle.id, ownerStart.time, undefined, ownerStart.date);
+      } else {
+        openCreate(vehicle.id, start);
+      }
+      return;
+    }
+
+    // Değişken araç: formu bir sonraki boş saatle aç
+    const suggestion = poolCards.find((card) => card.vehicle.id === vehicle.id)
+      ?.availability.suggestion;
+    openCreate(
+      vehicle.id,
+      suggestion?.startTime ?? defaultStart(),
+      suggestion?.endTime,
+    );
   }
 
   async function handleDone(message: string) {
@@ -419,34 +462,30 @@ export function AssignmentsScreen() {
               <p className="rounded-xl border border-border bg-card px-5 py-6 text-sm text-muted-foreground">
                 Atanabilir araç yok.
               </p>
+            ) : openPoolCards.length === 0 ? (
+              <p className="rounded-xl border border-border bg-card px-5 py-6 text-sm text-muted-foreground">
+                Boş araç yok. Hepsi atanmış.
+              </p>
             ) : (
-              <>
-                {openPoolCards.length === 0 ? (
-                  <p className="rounded-xl border border-border bg-card px-5 py-6 text-sm text-muted-foreground">
-                    Boş araç yok. Hepsi dolu.
-                  </p>
-                ) : (
-                  <div className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3">
-                    {openPoolCards.map((card) => (
-                      <VehicleDayCard
-                        key={card.vehicle.id}
-                        vehicle={card.vehicle}
-                        date={date}
-                        assignments={card.assignments}
-                        availability={card.availability}
-                        now={now}
-                        readOnly={isPast}
-                        isSelected={selectedVehicleId === card.vehicle.id}
-                        selectedAssignmentId={selectedAssignmentId}
-                        onAssign={(startTime, endTime) =>
-                          openCreate(card.vehicle.id, startTime, endTime)
-                        }
-                        onEdit={openEdit}
-                      />
-                    ))}
-                  </div>
-                )}
-              </>
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3">
+                {openPoolCards.map((card) => (
+                  <VehicleDayCard
+                    key={card.vehicle.id}
+                    vehicle={card.vehicle}
+                    date={date}
+                    assignments={card.assignments}
+                    availability={card.availability}
+                    now={now}
+                    readOnly={isPast}
+                    isSelected={selectedVehicleId === card.vehicle.id}
+                    selectedAssignmentId={selectedAssignmentId}
+                    onAssign={(startTime, endTime) =>
+                      openCreate(card.vehicle.id, startTime, endTime)
+                    }
+                    onEdit={openEdit}
+                  />
+                ))}
+              </div>
             )}
           </section>
 
@@ -459,7 +498,7 @@ export function AssignmentsScreen() {
                 Atanmış araçlar
               </h2>
               <span className="text-xs text-subtle">
-                Atanmış araçlar
+                Ataması bitmemiş araçlar ve sabit araçlar
               </span>
             </div>
 
@@ -471,7 +510,7 @@ export function AssignmentsScreen() {
               readOnly={isPast}
               selectedVehicleId={selectedVehicleId}
               selectedAssignmentId={selectedAssignmentId}
-              onAssign={(vehicle) => openCreate(vehicle.id, defaultStart())}
+              onAssign={openCreateFromList}
               onEdit={openEdit}
             />
           </section>
