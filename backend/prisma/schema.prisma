@@ -68,6 +68,7 @@ model User {
   assignmentsCancelled VehicleAssignment[] @relation("CancelledBy")
   assignmentEvents     AssignmentEvent[]
   dailyEntries         DailyEntry[]
+  modules              UserModule[]
 
   // Günlük rapor: yazdığı raporlar, kendisine gönderilenler ve okudukları
   dailyReports     DailyReport[]
@@ -238,4 +239,23 @@ model ReportRecipient {
 
   @@id([reportId, userId])
   @@index([userId])
+}
+
+model Module {
+  id       Int          @id @default(autoincrement())
+  code     String       @unique
+  name     String
+  isActive Boolean      @default(true)
+  users    UserModule[]
+}
+
+model UserModule {
+  userId   Int
+  moduleId Int
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  module Module @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, moduleId])
+  @@index([moduleId])
 }

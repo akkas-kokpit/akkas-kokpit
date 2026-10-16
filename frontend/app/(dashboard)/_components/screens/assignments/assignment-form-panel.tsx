@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { CircleAlert, X } from "lucide-react";
 
@@ -10,7 +10,9 @@ import {
   END_REASON_LABELS,
   cancelAssignment,
   createAssignment,
+  dayRange,
   endAssignment,
+  fetchAssignments,
   formatShort,
   fullName,
   splitIso,
@@ -31,7 +33,7 @@ export type FormTarget =
       mode: "create";
       /** Boşsa kullanıcı formda seçer (üstteki "Atama yap") */
       vehicleId?: number;
-      /** Karttan açıldıysa araç kilitli gelir */
+      /** Karttan ya da listeden açıldıysa araç kilitli gelir */
       lockVehicle?: boolean;
       startDate: string;
       startTime: string;
@@ -43,7 +45,7 @@ interface AssignmentFormPanelProps {
   target: FormTarget;
   vehicles: Vehicle[];
   people: Person[];
-  /** Ekranda seçili günün atamaları: sabit aracın şu anki sahibini bulmak için */
+  /** Ekranda seçili günün atamaları */
   dayAssignments: Assignment[];
   now: Date;
   onCancel: () => void;
@@ -62,22 +64,51 @@ function defaultEnd(date: string, time: string) {
   return h < 17 ? { date, time: "18:00" } : addMinutes(date, time, 120);
 }
 
-/** Sabit aracın verilen anda kimde olduğu (normal, süresi o anı kapsayan atama) */
+/** Sabit aracın bu aralıkta kimde olduğu (aralıkla kesişen ilk normal atama) */
 function findOwner(
   assignments: Assignment[],
   vehicleId: number,
-  atIso: string | null,
+  startIso: string | null,
+  endIso: string | null,
 ) {
-  if (!atIso) return null;
-  const at = Date.parse(atIso);
+  if (!startIso) return null;
+  const start = Date.parse(startIso);
+  const end = endIso ? Date.parse(endIso) : start + 1;
+
+  return (
+    assignments
+      .filter(
+        (a) =>
+          a.vehicle.id === vehicleId &&
+          a.kind === "REGULAR" &&
+          Date.parse(a.startedAt) < end &&
+          (!a.endedAt || Date.parse(a.endedAt) > start),
+      )
+      .sort((a, b) => a.startedAt.localeCompare(b.startedAt))[0] ?? null
+  );
+}
+
+/** Kişinin bu aralıkta başka bir araçta atamasının olup olmadığı */
+function findPersonConflict(
+  assignments: Assignment[],
+  userId: string,
+  vehicleId: number,
+  startIso: string | null,
+  endIso: string | null,
+  ignoreId?: number,
+) {
+  if (!userId || !startIso) return null;
+  const start = Date.parse(startIso);
+  const end = endIso ? Date.parse(endIso) : Infinity;
 
   return (
     assignments.find(
       (a) =>
-        a.vehicle.id === vehicleId &&
-        a.kind === "REGULAR" &&
-        Date.parse(a.startedAt) < at &&
-        (!a.endedAt || Date.parse(a.endedAt) > at),
+        a.id !== ignoreId &&
+        a.vehicle.id !== vehicleId &&
+        String(a.user.id) === userId &&
+        Date.parse(a.startedAt) < end &&
+        (!a.endedAt || Date.parse(a.endedAt) > start),
     ) ?? null
   );
 }
@@ -136,6 +167,29 @@ export function AssignmentFormPanel({
   const [pendingAction, setPendingAction] = useState<PendingAction>(null);
   const [cancelReason, setCancelReason] = useState("");
 
+  /** Formda seçilen teslim gününün atamaları (ekrandaki günden farklı olabilir) */
+  const [formDayAssignments, setFormDayAssignments] =
+    useState<Assignment[]>(dayAssignments);
+  useEffect(() => {
+    if (!startDate) return;
+    let cancelled = false;
+    const lastDay = endDate && endDate > startDate ? endDate : startDate;
+    const { from } = dayRange(startDate);
+    const { to } = dayRange(lastDay);
+
+    fetchAssignments(from, to)
+      .then((list) => {
+        if (!cancelled) setFormDayAssignments(list);
+      })
+      .catch(() => {
+        // yüklenemezse ekrandaki günün atamalarıyla devam edilir
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [startDate, endDate]);
+
   const vehicle = vehicles.find((v) => v.id === vehicleId);
   const isFixed = vehicle?.usageType === "FIXED";
 
@@ -147,9 +201,12 @@ export function AssignmentFormPanel({
   const startIso = startDate && startTime ? toIso(startDate, startTime) : null;
 
   // Yeni atamada sabit aracın o saatteki sahibi
+  const windowEndIso = endDate && endTime ? toIso(endDate, endTime) : null;
+
+  // Yeni atamada sabit aracın bu aralıktaki sahibi
   const owner =
     !existing && isFixed
-      ? findOwner(dayAssignments, vehicleId, startIso)
+      ? findOwner(formDayAssignments, vehicleId, startIso, windowEndIso)
       : null;
   const ownerIsSelected = owner !== null && String(owner.user.id) === userId;
 
@@ -162,6 +219,33 @@ export function AssignmentFormPanel({
   const needsEnd = !isFixed || kind === "TEMPORARY";
   const endIso =
     needsEnd && endDate && endTime ? toIso(endDate, endTime) : null;
+
+  // Kişi bu aralıkta başka bir araçta mı (kaydetmeden önce göstermek için)
+  const personConflict = findPersonConflict(
+    formDayAssignments,
+    userId,
+    vehicleId,
+    startIso,
+    endIso,
+    existing?.id,
+  );
+
+  /** Kişi listesinde, o aralıkta meşgul olanların yanına plaka yazmak için */
+  const busyPlateByUser = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const p of activePeople) {
+      const c = findPersonConflict(
+        formDayAssignments,
+        String(p.id),
+        vehicleId,
+        startIso,
+        endIso,
+        existing?.id,
+      );
+      if (c) map.set(p.id, c.vehicle.plate);
+    }
+    return map;
+  }, [activePeople, formDayAssignments, vehicleId, startIso, endIso, existing]);
 
   const presets = [
     { label: "Gün sonu 18:00", date: startDate, time: "18:00" },
@@ -186,6 +270,7 @@ export function AssignmentFormPanel({
     !!startIso &&
     (!needsEnd || !!endIso) &&
     !ownerIsSelected &&
+    !personConflict &&
     // Sahibi olan sabit araçta geçici / kalıcı seçimi zorunlu
     (!owner || handoverKind !== null);
 
@@ -396,12 +481,33 @@ export function AssignmentFormPanel({
           <option value="" disabled>
             Kişi seç
           </option>
-          {activePeople.map((p) => (
-            <option key={p.id} value={p.id}>
-              {fullName(p)}
-            </option>
-          ))}
+          {activePeople.map((p) => {
+            const busyPlate = busyPlateByUser.get(p.id);
+            return (
+              <option key={p.id} value={p.id}>
+                {fullName(p)}
+                {busyPlate ? ` · ${busyPlate}'te` : ""}
+              </option>
+            );
+          })}
         </select>
+
+        {personConflict && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-lg border border-warning-border bg-warning-muted px-3 py-2.5 text-[13px] leading-normal text-warning"
+          >
+            <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <span>
+              Bu kişi {formatShort(personConflict.startedAt)}
+              {personConflict.endedAt
+                ? ` – ${formatShort(personConflict.endedAt)}`
+                : " itibarıyla süresiz"}{" "}
+              {personConflict.vehicle.plate} aracında. Saati değiştir ya da
+              başka birini seç.
+            </span>
+          </div>
+        )}
       </div>
 
       <fieldset
@@ -414,7 +520,10 @@ export function AssignmentFormPanel({
             type="date"
             aria-label="Teslim tarihi"
             value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
+            onChange={(e) => {
+              setStartDate(e.target.value);
+              setHandoverKind(null);
+            }}
             className={cn(inputClass, "min-w-0 flex-1")}
           />
           <input
@@ -449,7 +558,7 @@ export function AssignmentFormPanel({
       {owner && !ownerIsSelected && (
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-2 text-sm font-medium">
-            Bu araç şu an {fullName(owner.user)} adına atanmış
+            Bu araç {fullName(owner.user)} adına atanmış
           </legend>
           {(
             [

@@ -151,6 +151,19 @@ async function endWith(
   return updated;
 }
 
+async function createLogged(
+  tx: Tx,
+  data: Prisma.VehicleAssignmentUncheckedCreateInput,
+  actorId: number,
+): Promise<AssignmentWithRelations> {
+  const created = await tx.vehicleAssignment.create({
+    data,
+    include: assignmentInclude,
+  });
+  await logEvent(tx, created.id, "CREATED", actorId, null, created);
+  return created;
+}
+
 async function cancelWith(
   tx: Tx,
   item: AssignmentWithRelations,
@@ -185,7 +198,6 @@ async function updateWith(
   return updated;
 }
 
-/** Geçici atamanın iadesinden sonra aracı sahibine geri veren kayıt */
 function findResumeOf(tx: Tx, temporary: AssignmentWithRelations) {
   if (!temporary.lentFromId || !temporary.endedAt) {
     return null;
@@ -194,9 +206,13 @@ function findResumeOf(tx: Tx, temporary: AssignmentWithRelations) {
   return tx.vehicleAssignment.findFirst({
     where: {
       ...notCancelled,
-      resumedFromId: temporary.lentFromId,
       vehicleId: temporary.vehicleId,
       startedAt: temporary.endedAt,
+      OR: [
+        { resumedFromId: temporary.lentFromId },
+        // Sahiplik teslim anında başlıyordu, başlangıcı iadeye ertelendi
+        { id: temporary.lentFromId },
+      ],
     },
     include: assignmentInclude,
   });
@@ -303,100 +319,115 @@ export class AssignmentRepository {
     });
   }
 
-  /**
-   * Sabit aracı sahibinden geçici olarak başkasına verir:
-   * sahibin ataması teslimde kesilir, geçici atama açılır,
-   * iade anında araç sahibine geri döner (yeni kayıt).
-   */
   createTemporary(data: NewAssignment & { endedAt: Date }): Promise<{
     assignment: AssignmentWithRelations;
     released: AssignmentWithRelations[];
   }> {
     return prisma.$transaction(async (tx) => {
+      // Aralıkla kesişen ilk sahiplik: teslimde sürüyor ya da aralık içinde başlıyor
       const owner = await tx.vehicleAssignment.findFirst({
         where: {
           ...notCancelled,
           vehicleId: data.vehicleId,
           kind: "REGULAR",
-          startedAt: { lt: data.startedAt },
-          OR: [{ endedAt: null }, { endedAt: { gte: data.endedAt } }],
+          startedAt: { lt: data.endedAt },
+          OR: [{ endedAt: null }, { endedAt: { gt: data.startedAt } }],
         },
         include: assignmentInclude,
+        orderBy: { startedAt: "asc" },
       });
 
+      // Araç bu saatlerde kimsede değil: zaten boş, süreli normal atama olur
       if (!owner) {
-        throw new AssignmentRuleError(
-          "NO_OWNER",
-          "Bu araç bu saatlerde kimseye atanmış değil. Geçici değil, kalıcı atama yapın.",
+        await assertNoOverlap(tx, data);
+        const assignment = await createLogged(
+          tx,
+          { ...data, kind: "REGULAR" },
+          data.assignedById,
         );
+        return { assignment, released: [] };
       }
 
       if (owner.userId === data.userId) {
         throw new AssignmentRuleError("SAME_USER", "Araç zaten bu kişide.");
       }
 
-      // Sahibin atamasının asıl bitişi, geri dönüş kaydına aktarılır
-      const ownerEnd = {
-        endedAt: owner.endedAt,
-        endReason: owner.endReason,
-        endedById: owner.endedById,
-      };
+      const released: AssignmentWithRelations[] = [];
+      let lendStart = data.startedAt;
 
-      const lent = await endWith(
-        tx,
-        owner,
-        data.startedAt,
-        "LENT",
-        data.assignedById,
-      );
-
-      await assertNoOverlap(tx, data);
-
-      const assignment = await tx.vehicleAssignment.create({
-        data: { ...data, kind: "TEMPORARY", lentFromId: owner.id },
-        include: assignmentInclude,
-      });
-      await logEvent(
-        tx,
-        assignment.id,
-        "CREATED",
-        data.assignedById,
-        null,
-        assignment,
-      );
-
-      if (!ownerEnd.endedAt || ownerEnd.endedAt > data.endedAt) {
-        await assertNoOverlap(tx, {
-          vehicleId: data.vehicleId,
-          userId: owner.userId,
-          startedAt: data.endedAt,
-          endedAt: ownerEnd.endedAt,
-        });
-
-        const resume = await tx.vehicleAssignment.create({
-          data: {
-            vehicleId: data.vehicleId,
-            userId: owner.userId,
-            assignedById: data.assignedById,
-            kind: "REGULAR",
-            startedAt: data.endedAt,
-            ...ownerEnd,
-            note: owner.note,
-            resumedFromId: owner.id,
-          },
-          include: assignmentInclude,
-        });
-        await logEvent(
+      // Teslim ile sahipliğin başlangıcı arası boş: o kısım normal atama
+      if (owner.startedAt > data.startedAt) {
+        const freePart = { ...data, endedAt: owner.startedAt };
+        await assertNoOverlap(tx, freePart);
+        await createLogged(
           tx,
-          resume.id,
-          "CREATED",
+          { ...freePart, kind: "REGULAR" },
           data.assignedById,
-          null,
-          resume,
         );
+        lendStart = owner.startedAt;
       }
 
-      return { assignment, released: [lent] };
+      if (owner.startedAt.getTime() === lendStart.getTime()) {
+        // Sahiplik tam bu anda başlıyor: başlangıcı iade anına kayar
+        if (owner.endedAt && owner.endedAt <= data.endedAt) {
+          throw new AssignmentRuleError(
+            "OWNER_INSIDE_RANGE",
+            `Araç bu aralığın içinde ${owner.user.firstName} ${owner.user.lastName} adına kısa süreli kayıtlı. İade saatini daha erken seç.`,
+          );
+        }
+        await updateWith(
+          tx,
+          owner,
+          { startedAt: data.endedAt },
+          data.assignedById,
+        );
+      } else {
+        // Sahiplik teslimden önce başlamış: teslimde kesilir, iadede geri döner
+        const ownerEnd = {
+          endedAt: owner.endedAt,
+          endReason: owner.endReason,
+          endedById: owner.endedById,
+        };
+
+        released.push(
+          await endWith(tx, owner, lendStart, "LENT", data.assignedById),
+        );
+
+        if (!ownerEnd.endedAt || ownerEnd.endedAt > data.endedAt) {
+          await assertNoOverlap(tx, {
+            vehicleId: data.vehicleId,
+            userId: owner.userId,
+            startedAt: data.endedAt,
+            endedAt: ownerEnd.endedAt,
+          });
+
+          await createLogged(
+            tx,
+            {
+              vehicleId: data.vehicleId,
+              userId: owner.userId,
+              assignedById: data.assignedById,
+              kind: "REGULAR",
+              startedAt: data.endedAt,
+              ...ownerEnd,
+              note: owner.note,
+              resumedFromId: owner.id,
+            },
+            data.assignedById,
+          );
+        }
+      }
+
+      const lent = { ...data, startedAt: lendStart };
+      await assertNoOverlap(tx, lent);
+
+      const assignment = await createLogged(
+        tx,
+        { ...lent, kind: "TEMPORARY", lentFromId: owner.id },
+        data.assignedById,
+      );
+
+      return { assignment, released };
     });
   }
 
@@ -547,6 +578,12 @@ export class AssignmentRepository {
           include: assignmentInclude,
         });
         const resume = await findResumeOf(tx, item);
+
+        // Sahipliğin başlangıcı bu geçici atama yüzünden ertelenmişti: eski haline döner
+        if (resume && owner && resume.id === owner.id) {
+          await updateWith(tx, owner, { startedAt: item.startedAt }, actorId);
+          return cancelled;
+        }
 
         if (resume) {
           await cancelWith(tx, resume, actorId, "Geçici atama iptal edildi");
