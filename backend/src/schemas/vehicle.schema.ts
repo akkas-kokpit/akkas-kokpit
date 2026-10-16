@@ -26,7 +26,8 @@ export const createVehicleSchema = requestEnvelopeSchema(
       .transform(normalizePlate)
       .refine(isValidPlate, "Plaka biçimi geçersiz. Örnek: 34 ABC 123"),
     brandModel,
-    usageType: usageType.optional(),
+    // null ya da gönderilmemiş = tür sonra belirlenecek
+    usageType: usageType.nullable().optional(),
   }),
 );
 
@@ -35,7 +36,7 @@ export const updateVehicleSchema = z.object({
   body: z
     .object({
       brandModel: brandModel.optional(),
-      usageType: usageType.optional(),
+      usageType: usageType.nullable().optional(),
       isActive: z.boolean().optional(),
     })
     .refine(
