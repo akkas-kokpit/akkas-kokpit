@@ -23,7 +23,7 @@ export type AssignmentItem = {
   note: string | null;
   status: AssignmentStatus;
   endReason: AssignmentEndReasonValue | null;
-  vehicle: VehicleSummary & { usageType: VehicleUsageValue };
+  vehicle: VehicleSummary & { usageType: VehicleUsageValue | null };
   user: PersonSummary & { phone: string | null };
   assignedBy: PersonSummary;
   endedBy: PersonSummary | null;

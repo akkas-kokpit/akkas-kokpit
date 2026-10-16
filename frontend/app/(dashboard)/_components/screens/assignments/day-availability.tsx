@@ -15,7 +15,7 @@ type Interval = { start: number; end: number };
 
 export type DayAvailability = {
   kind: AvailabilityKind;
-  /** Kartın büyük yazısı: "Gün boyu boş", "13:00'ten sonra boş", "Dolu" */
+  /** Kartın büyük yazısı: "Şu an boş" (bugün), "Gün boyu boş" (diğer günler), "13:00'ten sonra boş", "Dolu" */
   headline: string;
   /** Altındaki küçük açıklama */
   detail: string;
@@ -138,7 +138,7 @@ function freeGaps(busy: Interval[], from: number, to: number): Interval[] {
 /* ---------- Asıl hesap ---------- */
 
 /**
- * Bir aracın seçili gündeki durumunu mesai saatine (08:00–18:00) göre özetler.
+ * Bir aracın seçili gündeki durumunu özetler.
  * Bugün için geçmiş saatler "boş" sayılmaz, hesap şu andan başlar.
  */
 export function computeAvailability(
@@ -178,8 +178,7 @@ export function computeAvailability(
     ? Math.max(windowStart, ceilQuarter(nowMs))
     : windowStart;
 
-  // Bugün ve mesai bitmiş
-  // Bugün ve mesai bitmiş ya da bitmesine 1 saatten az kalmış:
+  // Bugün ve gün bitmiş ya da bitmesine 1 saatten az kalmış:
   // artık saat boşluğuna değil, aracın şu an kullanımda olup olmadığına bakılır
   if (from >= windowEnd || (isToday && windowEnd - from < MIN_GAP_MS)) {
     const inUse = assignments.some((a) => statusOf(a, now) === "ACTIVE");
@@ -226,11 +225,8 @@ export function computeAvailability(
     return {
       ...base,
       kind: "free",
-      headline: !hasAny
-        ? "Gün boyu boş"
-        : isToday
-          ? "Şu an boş"
-          : "Gün boyu boş",
+      // Bugün tek ifade: "Şu an boş". Diğer günlerde "şu an" anlamsız olduğu için "Gün boyu boş"
+      headline: isToday ? "Şu an boş" : "Gün boyu boş",
       detail: !hasAny
         ? isToday
           ? "Bugün için ataması yok"

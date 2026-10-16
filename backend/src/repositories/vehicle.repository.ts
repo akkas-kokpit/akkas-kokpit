@@ -62,7 +62,7 @@ export class VehicleRepository {
   create(data: {
     plate: string;
     brandModel: string;
-    usageType: VehicleUsage;
+    usageType: VehicleUsage | null;
   }): Promise<VehicleWithCurrentAssignment> {
     return prisma.vehicle.create({
       data,

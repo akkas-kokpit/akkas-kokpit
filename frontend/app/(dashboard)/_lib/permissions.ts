@@ -1,3 +1,4 @@
+
 import type { UserRole } from "@/lib/auth-storage";
 
 export type Permission =
@@ -12,7 +13,9 @@ export type Permission =
   | "my-report:write"
   | "work-reports:view"
   | "checkup:manage"
-  | "checkup:delete";
+  | "checkup:delete"
+  | "sales-visits:write"
+  | "sales-visits:view-all";
 
 const rolePermissions: Record<UserRole, Permission[]> = {
   ADMIN: [
@@ -26,6 +29,7 @@ const rolePermissions: Record<UserRole, Permission[]> = {
     "work-reports:view",
     "checkup:manage",
     "checkup:delete",
+    "sales-visits:view-all",
   ],
   VEHICLE_MANAGER: [
     "home:view",
@@ -38,7 +42,13 @@ const rolePermissions: Record<UserRole, Permission[]> = {
     "checkup:manage",
   ],
   // Checkup şimdilik herkese açık; yetki matrisi netleşince güncellenecek.
-  USER: ["home:view", "my-entries:manage", "my-report:write", "checkup:manage"],
+  USER: [
+    "home:view",
+    "my-entries:manage",
+    "my-report:write",
+    "checkup:manage",
+    "sales-visits:write",
+  ],
 };
 
 export function hasPermission(role: UserRole, permission: Permission): boolean {

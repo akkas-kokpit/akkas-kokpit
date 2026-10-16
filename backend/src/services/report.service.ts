@@ -405,7 +405,8 @@ export class ReportService {
     }
 
     const byUsageThenPlate = (a: ReportVehicle, b: ReportVehicle) =>
-      USAGE_ORDER[a.usageType] - USAGE_ORDER[b.usageType] ||
+      (a.usageType ? USAGE_ORDER[a.usageType] : 99) -
+        (b.usageType ? USAGE_ORDER[b.usageType] : 99) ||
       a.plate.localeCompare(b.plate, "tr");
 
     rows.sort((a, b) => byUsageThenPlate(a.vehicle, b.vehicle));

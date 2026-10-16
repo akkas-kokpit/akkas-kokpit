@@ -6,6 +6,7 @@ import {
   ClipboardCheck,
   ClipboardList,
   FileText,
+  Handshake,
   House,
   Inbox,
   NotebookPen,
@@ -80,6 +81,18 @@ export const navigationItems = [
     href: "/checkup",
     icon: ClipboardCheck,
     permission: "checkup:manage",
+  },
+  {
+    label: "Müşteri ziyaret raporum",
+    href: "/satis-ziyaretlerim",
+    icon: Handshake,
+    permission: "sales-visits:write",
+  },
+  {
+    label: "Müşteri ziyaret raporları",
+    href: "/satis-ziyaretleri",
+    icon: Handshake,
+    permission: "sales-visits:view-all",
   },
 ] satisfies Array<{
   label: string;

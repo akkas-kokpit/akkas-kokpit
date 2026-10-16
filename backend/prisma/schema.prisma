@@ -85,6 +85,7 @@ model User {
   assignmentsCancelled VehicleAssignment[] @relation("CancelledBy")
   assignmentEvents     AssignmentEvent[]
   dailyEntries         DailyEntry[]
+  modules              UserModule[]
 
   // Günlük rapor: yazdığı raporlar, kendisine gönderilenler ve okudukları
   dailyReports     DailyReport[]
@@ -110,13 +111,13 @@ model AuthSession {
 }
 
 model Vehicle {
-  id         Int          @id @default(autoincrement())
-  plate      String       @unique
+  id         Int           @id @default(autoincrement())
+  plate      String        @unique
   brandModel String
-  usageType  VehicleUsage @default(FIXED)
-  isActive   Boolean      @default(true)
-  createdAt  DateTime     @default(now())
-  updatedAt  DateTime     @updatedAt
+  usageType  VehicleUsage?
+  isActive   Boolean       @default(true)
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
 
   assignments  VehicleAssignment[]
   dailyEntries DailyEntry[]
@@ -219,7 +220,7 @@ model DailyReport {
   attachments ReportAttachment[]
   reads       ReportRead[]
 
-   @@index([userId, reportDate])
+  @@index([userId, reportDate])
   @@index([reportDate, status])
 }
 
@@ -260,6 +261,7 @@ model ReportRecipient {
   @@id([reportId, userId])
   @@index([userId])
 }
+
 
 /// Checkup – Firma Bilgi Formu.
 /// Evet/Hayır alanlarında null = "cevaplanmadı".
@@ -367,4 +369,24 @@ model Checkup {
 
   @@index([companyName])
   @@index([updatedAt])
+}
+
+model Module {
+  id       Int          @id @default(autoincrement())
+  code     String       @unique
+  name     String
+  isActive Boolean      @default(true)
+  users    UserModule[]
+}
+
+model UserModule {
+  userId   Int
+  moduleId Int
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  module Module @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, moduleId])
+  @@index([moduleId])
+
 }

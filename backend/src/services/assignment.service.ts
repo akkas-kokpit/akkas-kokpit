@@ -94,6 +94,13 @@ export class AssignmentService {
     const startedAt = new Date(payload.startedAt);
     const endedAt = payload.endedAt ? new Date(payload.endedAt) : null;
 
+    if (vehicle.usageType === null) {
+      throw unprocessable(
+        "Bu aracın türü (Değişken / Sabit) henüz belirlenmemiş. Atama yapmadan önce Araçlar ekranından türünü seçin.",
+        "VEHICLE_USAGE_NOT_SET",
+      );
+    }
+
     if (vehicle.usageType === "POOL") {
       if (kind === "TEMPORARY") {
         throw unprocessable(

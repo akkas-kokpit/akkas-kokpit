@@ -3,11 +3,10 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { LogOut } from "lucide-react";
 
 import { useSessionUser } from "@/components/auth/route-guard";
-import { Button } from "@/components/ui/button";
 import { logout } from "@/lib/auth";
-import type { UserRole } from "@/lib/auth-storage";
 import { cn } from "@/lib/utils";
 
 import { isActivePath, navigationItems } from "../_lib/navigation";
@@ -15,15 +14,15 @@ import { hasPermission } from "../_lib/permissions";
 import { BrandMark } from "./brand-mark";
 import { NavBadge } from "./nav-badge";
 
-const ROLE_LABELS: Record<UserRole, string> = {
-  ADMIN: "Admin",
-  VEHICLE_MANAGER: "Araç yöneticisi",
-  USER: "Çalışan",
-};
-
 interface AppHeaderProps {
   /** Şifre değiştirme sayfasında sidebar ve menü yok. */
   standalone?: boolean;
+}
+
+function initialsOf(firstName: string, lastName: string) {
+  return `${firstName.charAt(0)}${lastName.charAt(0)}`.toLocaleUpperCase(
+    "tr-TR",
+  );
 }
 
 export function AppHeader({ standalone = false }: AppHeaderProps) {
@@ -51,23 +50,34 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
           <BrandMark />
         </div>
 
-        <div className="ml-auto flex items-center gap-3.5">
-          <div className="hidden flex-col items-end sm:flex">
-            <span className="text-sm font-medium">
+        <div className="ml-auto flex items-center gap-2">
+          {/* Kullanıcı kartı */}
+          <div className="flex items-center gap-2.5 rounded-xl border border-border bg-card py-1.5 pr-4 pl-1.5 shadow-sm">
+            <span
+              aria-hidden
+              className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-[13px] font-semibold tracking-wide text-primary-foreground"
+            >
+              {initialsOf(user.firstName, user.lastName)}
+            </span>
+            <span className="max-w-[160px] truncate text-sm font-semibold sm:max-w-[220px]">
               {user.firstName} {user.lastName}
             </span>
-            <span className="text-xs text-subtle">
-              {ROLE_LABELS[user.role]}
-            </span>
           </div>
-          <Button
-            variant="outline"
+
+          {/* Masaüstünde çıkış sidebar'da; burada sadece mobilde ve şifre sayfasında */}
+          <button
+            type="button"
             onClick={handleLogout}
             disabled={isLoggingOut}
-            className="h-10"
+            aria-label="Çıkış yap"
+            title="Çıkış yap"
+            className={cn(
+              "flex size-[50px] items-center justify-center rounded-xl border border-border bg-card text-muted-foreground shadow-sm transition-colors hover:border-destructive/30 hover:bg-destructive/10 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-60",
+              !standalone && "md:hidden",
+            )}
           >
-            {isLoggingOut ? "Çıkılıyor..." : "Çıkış"}
-          </Button>
+            <LogOut className="size-4" aria-hidden />
+          </button>
         </div>
       </div>
 
