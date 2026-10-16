@@ -57,7 +57,6 @@ export function VehicleFormPanel({
   const [usageType, setUsageType] = useState<VehicleUsage | null>(
     vehicle?.usageType ?? null,
   );
-  const [isActive, setIsActive] = useState(vehicle?.isActive ?? true);
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
@@ -84,7 +83,6 @@ export function VehicleFormPanel({
         const updated = await updateVehicle(vehicle.id, {
           brandModel: brandModel.trim(),
           usageType,
-          isActive,
         });
         await onDone(`${updated.plate} güncellendi.`);
       } else {
@@ -117,11 +115,6 @@ export function VehicleFormPanel({
           <h2 className="text-lg font-semibold">
             {isEdit ? "Aracı düzenle" : "Yeni araç"}
           </h2>
-          {isEdit && (
-            <p className="font-mono text-sm tracking-[0.04em] text-muted-foreground">
-              {vehicle.plate}
-            </p>
-          )}
         </div>
         <button
           type="button"
@@ -202,18 +195,6 @@ export function VehicleFormPanel({
           <p className="text-[13px] text-warning">{fieldErrors.usageType}</p>
         )}
       </fieldset>
-
-      {isEdit && (
-        <label className="flex items-center gap-3 text-sm">
-          <input
-            type="checkbox"
-            checked={isActive}
-            onChange={(e) => setIsActive(e.target.checked)}
-            className="size-4 accent-[var(--primary)]"
-          />
-          Araç aktif
-        </label>
-      )}
 
       {error && Object.keys(fieldErrors).length === 0 && (
         <div
