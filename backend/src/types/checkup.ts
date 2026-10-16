@@ -1,0 +1,39 @@
+import type { z } from "zod";
+
+import type { checkupBodySchema } from "../schemas/checkup.schema.js";
+import type { PersonSummary } from "./vehicle.js";
+
+/** İstemciden gelen ham form gövdesi */
+export type CheckupInput = z.input<typeof checkupBodySchema>;
+
+/** Doğrulanmış ve temizlenmiş form verisi */
+export type CheckupData = z.output<typeof checkupBodySchema>;
+
+/** İşletme ortağı */
+export type CheckupPartner = CheckupData["partners"][number];
+
+/** Liste ekranında gösterilen özet */
+export type CheckupListItem = {
+  id: number;
+  companyName: string;
+  naceCode: string | null;
+  hazardClass: CheckupData["hazardClass"];
+  contactPerson: string | null;
+  phone: string | null;
+  employeeCount: number | null;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: PersonSummary;
+  updatedBy: PersonSummary;
+  /** Formun doluluk oranı (0–100) */
+  completionPercent: number;
+};
+
+/** Form ekranında açılan kaydın tamamı */
+export type CheckupDetail = CheckupData & {
+  id: number;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: PersonSummary;
+  updatedBy: PersonSummary;
+};

@@ -3,6 +3,7 @@ import {
   CalendarDays,
   CalendarRange,
   Car,
+  ClipboardCheck,
   ClipboardList,
   FileText,
   House,
@@ -73,6 +74,12 @@ export const navigationItems = [
     href: "/reports",
     icon: Inbox,
     permission: "work-reports:view",
+  },
+  {
+    label: "Checkup",
+    href: "/checkup",
+    icon: ClipboardCheck,
+    permission: "checkup:manage",
   },
 ] satisfies Array<{
   label: string;

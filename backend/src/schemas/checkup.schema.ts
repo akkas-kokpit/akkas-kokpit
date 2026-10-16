@@ -1,0 +1,210 @@
+import { z } from "zod";
+
+import { isValidPhoneList } from "../utils/phone.js";
+import { requestEnvelopeSchema } from "./shared.schema.js";
+
+const checkupIdParams = z.object({
+  id: z.coerce.number().int().positive("Geçersiz kayıt numarası."),
+});
+
+/** Evet / Hayır sorusu. null = cevaplanmadı */
+const yesNo = z
+  .boolean()
+  .nullish()
+  .transform((value) => value ?? null);
+
+/** İsteğe bağlı metin. Boş metin null olarak kaydedilir. */
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max, `En fazla ${max} karakter olabilir.`)
+    .nullish()
+    .transform((value) => value || null);
+
+/** İsteğe bağlı adet (çalışan sayısı, patent adedi vb.) */
+const optionalCount = z
+  .number({ error: "Sayı girilmelidir." })
+  .int("Tam sayı girilmelidir.")
+  .min(0, "Negatif olamaz.")
+  .max(1_000_000, "Değer çok büyük.")
+  .nullish()
+  .transform((value) => value ?? null);
+
+const note = optionalText(1000);
+
+const hazardClass = z
+  .enum(["LESS_HAZARDOUS", "HAZARDOUS", "VERY_HAZARDOUS"], {
+    error: "Tehlike sınıfı geçersiz.",
+  })
+  .nullish()
+  .transform((value) => value ?? null);
+
+const qualityCertificate = z.enum(
+  [
+    "ISO_9001",
+    "ISO_10002",
+    "ISO_14001",
+    "ISO_18001",
+    "ISO_22000",
+    "ISO_27001",
+    "HYGIENE",
+    "HALAL",
+  ],
+  { error: "Kalite belgesi geçersiz." },
+);
+
+const partner = z.object({
+  fullName: z
+    .string({ error: "Ortak adı soyadı zorunludur." })
+    .trim()
+    .min(1, "Ortak adı soyadı zorunludur.")
+    .max(150, "Ad soyad en fazla 150 karakter olabilir."),
+  sharePercent: z
+    .number({ error: "Ortaklık yüzdesi sayı olmalıdır." })
+    .min(0, "Ortaklık yüzdesi negatif olamaz.")
+    .max(100, "Ortaklık yüzdesi 100'ü geçemez.")
+    .nullish()
+    .transform((value) => value ?? null),
+  education: optionalText(150),
+});
+
+const optionalDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Tarih YYYY-AA-GG biçiminde olmalıdır.")
+  .nullish()
+  .or(z.literal(""))
+  .transform((value) => value || null);
+
+export const checkupBodySchema = z.object({
+  // --- Firma bilgileri ---
+  companyName: z
+    .string()
+    .trim()
+    .min(1, "Firma adı / ünvanı zorunludur.")
+    .max(200, "Firma adı en fazla 200 karakter olabilir."),
+  naceCode: optionalText(50),
+  hazardClass,
+  address: optionalText(500),
+  contactPerson: optionalText(150),
+  phone: optionalText(100)
+    .refine(
+      (value) => !value || /^[0-9+()\-\s/,.]+$/.test(value),
+      "Geçerli bir telefon numarası girin.",
+    )
+    .refine(
+      (value) => !value || isValidPhoneList(value),
+      "Geçerli bir telefon numarası girin.",
+    ),
+  email: optionalText(150).refine(
+    (value) => !value || /^\S+@\S+\.\S+$/.test(value),
+    "Geçerli bir e-posta adresi girin.",
+  ),
+  employeeCount: optionalCount,
+  whiteCollarCount: optionalCount,
+  blueCollarCount: optionalCount,
+  engineerCount: optionalCount,
+  products: note,
+  partners: z
+    .array(partner)
+    .max(20, "En fazla 20 ortak girilebilir.")
+    .nullish()
+    .transform((value) => value ?? [])
+    .refine(
+      (list) =>
+        list.reduce((total, item) => total + (item.sharePercent ?? 0), 0) <=
+        100,
+      "Ortaklık yüzdelerinin toplamı 100'ü geçemez.",
+    ),
+
+  // --- KOSGEB ve projeler ---
+  kosgebMember: yesNo,
+  kosgebMemberNote: note,
+  kosgebSupport: yesNo,
+  kosgebSupportNote: note,
+  kosgebProject: yesNo,
+  kosgebProjectNote: note,
+  tubitakProject: yesNo,
+  tubitakProjectNote: note,
+  developmentAgencyProject: yesNo,
+  developmentAgencyProjectNote: note,
+
+  // --- Fikri mülkiyet ve hukuk ---
+  hasDesignRegistration: yesNo,
+  designRegistrationCount: optionalCount,
+  hasPatent: yesNo,
+  patentCount: optionalCount,
+  hasUtilityModel: yesNo,
+  utilityModelCount: optionalCount,
+  legalConsulting: yesNo,
+  legalConsultingNote: note,
+  hasDomesticTrademark: yesNo,
+  domesticTrademarkNote: note,
+  hasForeignTrademark: yesNo,
+  foreignTrademarkNote: note,
+
+  // --- Dış ticaret ---
+  exports: yesNo,
+  exportsNote: note,
+  exportCountries: note,
+  foreignTradeSupport: yesNo,
+  foreignTradeSupportNote: note,
+  foreignCustomerVisits: yesNo,
+  foreignCustomerVisitsNote: note,
+  fairParticipation: yesNo,
+  fairParticipationNote: note,
+
+  // --- Kalite belgeleri ---
+  qualityCertificates: z
+    .array(qualityCertificate)
+    .nullish()
+    .transform((value) => Array.from(new Set(value ?? []))),
+
+  // --- Belgeler ---
+  hasCapacityReport: yesNo,
+  capacityReportNote: note,
+  capacityReportExpiresAt: optionalDate,
+  hasIndustryRegistry: yesNo,
+  industryRegistryNote: note,
+  hasInvestmentIncentive: yesNo,
+  investmentIncentiveNote: note,
+
+  // --- İstihdam, uyum ve finans ---
+  kitchenHygieneCertificate: yesNo,
+  kitchenHygieneCertificateNote: note,
+  foreignEmployees: yesNo,
+  foreignEmployeesNote: note,
+  kvkCompliance: yesNo,
+  kvkComplianceNote: note,
+  totalAssets: optionalText(100),
+  annualRevenue: optionalText(100),
+  insuranceIncentive: yesNo,
+  insuranceIncentiveNote: note,
+  employmentSupport: yesNo,
+  employmentSupportNote: note,
+
+  // --- Firma profili ---
+  departments: note,
+  otherGovernmentSupports: note,
+  competitiveAdvantages: note,
+  targetMarkets: note,
+  qualityControlTests: note,
+  globalCompanyRelations: yesNo,
+  globalCompanyRelationsNote: note,
+  productionTechnologies: note,
+  softwareUsed: note,
+});
+
+export const createCheckupSchema = requestEnvelopeSchema(
+  checkupBodySchema,
+);
+
+/** Form her kayıtta bütün olarak gönderilir (PUT) */
+export const updateCheckupSchema = z.object({
+  params: checkupIdParams,
+  body: checkupBodySchema,
+});
+
+export const checkupIdSchema = z.object({
+  params: checkupIdParams,
+});

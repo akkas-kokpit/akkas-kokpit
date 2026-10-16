@@ -1,0 +1,282 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { CircleAlert, Plus, Search, X } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { fetchCheckups, type CheckupListItem } from "@/lib/checkups";
+
+function toSearchText(value: string) {
+  return value.toLocaleLowerCase("tr-TR").replace(/\s+/g, "");
+}
+
+/** "0216 123 45 67 / 0216 765 43 21" → "02161234567" (ilk numara, arama bağlantısı için) */
+function toTelHref(phone: string) {
+  const first = phone.split(/[\/,]/)[0] ?? "";
+  return `tel:${first.replace(/[^\d+]/g, "")}`;
+}
+
+function formatDate(value: string) {
+  return new Date(value).toLocaleDateString("tr-TR", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+export function CheckupsScreen() {
+  const router = useRouter();
+  const [checkups, setCheckups] = useState<CheckupListItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [creatorId, setCreatorId] = useState<number | "all">("all");
+
+  const load = useCallback(async () => {
+    try {
+      setCheckups(await fetchCheckups());
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Firmalar yüklenemedi.");
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load();
+  }, [load]);
+
+  // Formu dolduran kişiler (filtre menüsü için)
+  const creators = useMemo(() => {
+    const map = new Map<number, string>();
+    checkups.forEach((item) =>
+      map.set(item.createdBy.id, `${item.createdBy.firstName} ${item.createdBy.lastName}`),
+    );
+    return Array.from(map, ([id, name]) => ({ id, name })).sort((a, b) =>
+      a.name.localeCompare(b.name, "tr"),
+    );
+  }, [checkups]);
+
+  const rows = useMemo(() => {
+    const query = toSearchText(search);
+
+    return checkups.filter((item) => {
+      if (creatorId !== "all" && item.createdBy.id !== creatorId) return false;
+      if (!query) return true;
+      return [item.companyName, item.contactPerson ?? "", item.naceCode ?? "", item.phone ?? ""].some(
+        (text) => toSearchText(text).includes(query),
+      );
+    });
+  }, [checkups, search, creatorId]);
+
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-col gap-1.5">
+          <h1 className="text-[26px] font-semibold tracking-tight">
+            Checkup
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            {checkups.length} firma kayıtlı
+          </p>
+        </div>
+        <Button
+          onClick={() => router.push("/checkup/yeni")}
+          className="h-10 gap-2"
+        >
+          <Plus className="size-4" aria-hidden />
+          Yeni firma
+        </Button>
+      </div>
+
+      {error && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-lg border border-warning-border bg-warning-muted px-4 py-3 text-sm text-warning"
+        >
+          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span className="flex-1">{error}</span>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            aria-label="Uyarıyı kapat"
+          >
+            <X className="size-4" aria-hidden />
+          </button>
+        </div>
+      )}
+
+      <section className="flex min-w-0 flex-col gap-3.5">
+        <div className="flex flex-wrap gap-2.5">
+        <div className="flex h-11 min-w-[240px] max-w-[480px] flex-1 items-center gap-2.5 rounded-lg border border-input bg-popover px-3.5">
+          <Search className="size-4 text-subtle" aria-hidden />
+          <label htmlFor="checkup-search" className="sr-only">
+            Firma, kişi veya NACE kodu ara
+          </label>
+          <input
+            id="checkup-search"
+            type="search"
+            placeholder="Firma, kişi, telefon veya NACE kodu ara"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-subtle"
+          />
+        </div>
+          <label htmlFor="checkup-creator" className="sr-only">
+            Formu dolduran kişiye göre filtrele
+          </label>
+          <select
+            id="checkup-creator"
+            value={creatorId}
+            onChange={(event) =>
+              setCreatorId(event.target.value === "all" ? "all" : Number(event.target.value))
+            }
+            className="h-11 min-w-[200px] rounded-lg border border-input bg-popover px-3 text-sm"
+          >
+            <option value="all">Formu dolduran: Tümü</option>
+            {creators.map((creator) => (
+              <option key={creator.id} value={creator.id}>
+                {creator.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="overflow-x-auto rounded-xl border border-border bg-card">
+          <table className="w-full min-w-[920px] border-collapse text-sm">
+            <thead>
+              <tr className="text-left text-xs text-subtle">
+                <th scope="col" className="border-b border-border px-[18px] py-3.5 font-medium">
+                  Firma
+                </th>
+                <th scope="col" className="w-[90px] border-b border-border px-[18px] py-3.5 text-right font-medium">
+                  Çalışan
+                </th>
+                <th scope="col" className="w-[200px] border-b border-border px-[18px] py-3.5 font-medium">
+                  İletişim
+                </th>
+                <th scope="col" className="w-[150px] border-b border-border px-[18px] py-3.5 font-medium">
+                  Form doluluğu
+                </th>
+                <th scope="col" className="w-[160px] border-b border-border px-[18px] py-3.5 font-medium">
+                  Formu dolduran
+                </th>
+                <th scope="col" className="w-[170px] border-b border-border px-[18px] py-3.5 font-medium">
+                  Son güncelleme
+                </th>
+                <th scope="col" className="w-[80px] border-b border-border px-[18px] py-3.5 text-right font-medium">
+                  <span className="sr-only">İşlem</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {isLoading ? (
+                <tr>
+                  <td colSpan={7} className="px-[18px] py-10 text-center text-muted-foreground">
+                    Firmalar yükleniyor...
+                  </td>
+                </tr>
+              ) : rows.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-[18px] py-10 text-center text-muted-foreground">
+                    {checkups.length === 0
+                      ? "Henüz firma eklenmedi. \"Yeni firma\" ile ilk kaydı oluşturun."
+                      : "Arama ya da filtreye uygun firma bulunamadı."}
+                  </td>
+                </tr>
+              ) : (
+                rows.map((item) => (
+                  <tr
+                    key={item.id}
+                    onClick={() => router.push(`/checkup/${item.id}`)}
+                    className="cursor-pointer border-b border-secondary transition-colors last:border-b-0 hover:bg-secondary/60"
+                  >
+                    <td className="px-[18px] py-3.5">
+                      <div className="flex flex-col gap-0.5">
+                        <span className="font-medium">{item.companyName}</span>
+                        <span className="text-xs text-subtle">
+                          {item.naceCode ? `NACE ${item.naceCode}` : "NACE kodu girilmedi"}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-[18px] py-3.5 text-right tabular-nums text-muted-foreground">
+                      {item.employeeCount ?? "—"}
+                    </td>
+                    <td className="px-[18px] py-3.5">
+                      {item.contactPerson || item.phone ? (
+                        <div className="flex flex-col gap-0.5">
+                          <span className="text-muted-foreground">{item.contactPerson ?? "—"}</span>
+                          {item.phone && (
+                            <a
+                              href={toTelHref(item.phone)}
+                              onClick={(event) => event.stopPropagation()}
+                              className="w-fit text-xs text-subtle underline-offset-2 hover:text-foreground hover:underline"
+                            >
+                              {item.phone}
+                            </a>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </td>
+                    <td className="px-[18px] py-3.5">
+                      <div className="flex items-center gap-2.5">
+                        <div
+                          className="h-1.5 w-16 overflow-hidden rounded-full bg-secondary"
+                          role="progressbar"
+                          aria-valuenow={item.completionPercent}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-label={`${item.companyName} form doluluğu`}
+                        >
+                          <div
+                            className="h-full rounded-full bg-primary"
+                            style={{ width: `${item.completionPercent}%` }}
+                          />
+                        </div>
+                        <span className="text-xs tabular-nums text-muted-foreground">
+                          %{item.completionPercent}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-[18px] py-3.5 text-muted-foreground">
+                      {item.createdBy.firstName} {item.createdBy.lastName}
+                    </td>
+                    <td className="px-[18px] py-3.5">
+                      <div className="flex flex-col gap-0.5">
+                        <span>{formatDate(item.updatedAt)}</span>
+                        {item.updatedBy.id !== item.createdBy.id && (
+                          <span className="text-xs text-subtle">
+                            Güncelleyen: {item.updatedBy.firstName} {item.updatedBy.lastName}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-[18px] py-2.5 text-right">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          router.push(`/checkup/${item.id}`);
+                        }}
+                        className="h-9"
+                      >
+                        Aç
+                      </Button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}

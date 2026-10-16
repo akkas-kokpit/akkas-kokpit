@@ -10,7 +10,9 @@ export type Permission =
   | "reports:view"
   | "my-entries:manage"
   | "my-report:write"
-  | "work-reports:view";
+  | "work-reports:view"
+  | "checkup:manage"
+  | "checkup:delete";
 
 const rolePermissions: Record<UserRole, Permission[]> = {
   ADMIN: [
@@ -22,6 +24,8 @@ const rolePermissions: Record<UserRole, Permission[]> = {
     "assignments:manage",
     "reports:view",
     "work-reports:view",
+    "checkup:manage",
+    "checkup:delete",
   ],
   VEHICLE_MANAGER: [
     "home:view",
@@ -31,8 +35,10 @@ const rolePermissions: Record<UserRole, Permission[]> = {
     "reports:view",
     "my-report:write",
     "work-reports:view",
+    "checkup:manage",
   ],
-  USER: ["home:view", "my-entries:manage", "my-report:write"],
+  // Checkup şimdilik herkese açık; yetki matrisi netleşince güncellenecek.
+  USER: ["home:view", "my-entries:manage", "my-report:write", "checkup:manage"],
 };
 
 export function hasPermission(role: UserRole, permission: Permission): boolean {

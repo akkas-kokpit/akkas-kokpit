@@ -5,6 +5,7 @@ import { env } from "./config/env.js";
 import { errorHandler } from "./middlewares/error-handler.js";
 import { assignmentRouter } from "./routes/assignment.routes.js";
 import { authRouter } from "./routes/auth.routes.js";
+import { checkupRouter } from "./routes/checkup.routes.js"; 
 import { dailyEntryRouter } from "./routes/daily-entry.routes.js";
 import { dailyOverviewRouter } from "./routes/daily-overview.routes.js"; // yeni
 import { reportRouter } from "./routes/report.routes.js";
@@ -32,5 +33,6 @@ app.use("/api/daily-entries", dailyEntryRouter);
 app.use("/api/daily-reports", dailyReportRouter); // yeni
 app.use("/api/daily-overview", dailyOverviewRouter); // yeni
 app.use("/api/reports", reportRouter);
+app.use("/api/checkups", checkupRouter);
 
 app.use(errorHandler);

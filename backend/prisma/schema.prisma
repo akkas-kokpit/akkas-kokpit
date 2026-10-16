@@ -48,6 +48,23 @@ enum ReportStatus {
   SUBMITTED
 }
 
+enum HazardClass {
+  LESS_HAZARDOUS // Az tehlikeli
+  HAZARDOUS // Tehlikeli
+  VERY_HAZARDOUS // Çok tehlikeli
+}
+
+enum QualityCertificate {
+  ISO_9001 // Kalite
+  ISO_10002 // Müşteri memnuniyeti
+  ISO_14001 // Çevre
+  ISO_18001 // İş güvenliği
+  ISO_22000 // Gıda güvenliği
+  ISO_27001 // Bilgi güvenliği
+  HYGIENE // Hijyen
+  HALAL // Helal
+}
+
 model User {
   id                   Int                 @id @default(autoincrement())
   firstName            String
@@ -73,6 +90,10 @@ model User {
   dailyReports     DailyReport[]
   reportRecipients ReportRecipient[]
   reportReads      ReportRead[]
+
+  // Checkup: oluşturduğu ve son güncellediği firma formları
+  checkupsCreated Checkup[] @relation("CheckupCreatedBy")
+  checkupsUpdated Checkup[] @relation("CheckupUpdatedBy")
 }
 
 model AuthSession {
@@ -238,4 +259,112 @@ model ReportRecipient {
 
   @@id([reportId, userId])
   @@index([userId])
+}
+
+/// Checkup – Firma Bilgi Formu.
+/// Evet/Hayır alanlarında null = "cevaplanmadı".
+model Checkup {
+  id Int @id @default(autoincrement())
+
+  // --- Firma bilgileri ---
+  companyName   String
+  naceCode      String?
+  hazardClass   HazardClass?
+  address       String?
+  contactPerson String? // Görüşülen kişi / görevi
+  phone         String? // Telefon - Fax
+  email         String?
+  employeeCount    Int?
+  whiteCollarCount Int? // Beyaz yaka
+  blueCollarCount  Int? // Mavi yaka
+  engineerCount    Int?
+  products         String? // Üretilen ürün / ürün grupları
+  /// İşletme ortakları: [{ fullName, sharePercent, education }]
+  partners         Json    @default("[]")
+
+  // --- KOSGEB ve projeler ---
+  kosgebMember                 Boolean?
+  kosgebMemberNote             String?
+  kosgebSupport                Boolean?
+  kosgebSupportNote            String?
+  kosgebProject                Boolean?
+  kosgebProjectNote            String?
+  tubitakProject               Boolean?
+  tubitakProjectNote           String?
+  developmentAgencyProject     Boolean?
+  developmentAgencyProjectNote String?
+
+  // --- Fikri mülkiyet ve hukuk ---
+  hasDesignRegistration   Boolean?
+  designRegistrationCount Int?
+  hasPatent               Boolean?
+  patentCount             Int?
+  hasUtilityModel         Boolean?
+  utilityModelCount       Int?
+  legalConsulting         Boolean?
+  legalConsultingNote     String?
+  hasDomesticTrademark    Boolean?
+  domesticTrademarkNote   String? // Marka adı - sınıfları
+  hasForeignTrademark     Boolean?
+  foreignTrademarkNote    String?
+
+  // --- Dış ticaret ---
+  exports                   Boolean?
+  exportsNote               String?
+  exportCountries           String?
+  foreignTradeSupport       Boolean?
+  foreignTradeSupportNote   String?
+  foreignCustomerVisits     Boolean?
+  foreignCustomerVisitsNote String?
+  fairParticipation         Boolean?
+  fairParticipationNote     String?
+
+  // --- Kalite belgeleri ---
+  qualityCertificates QualityCertificate[] @default([])
+
+  // --- Belgeler ---
+  hasCapacityReport       Boolean?
+  capacityReportNote      String?
+  capacityReportExpiresAt DateTime? @db.Date
+  hasIndustryRegistry     Boolean? // Sanayi sicil belgesi
+  industryRegistryNote    String?
+  hasInvestmentIncentive  Boolean? // Yatırım teşvik belgesi
+  investmentIncentiveNote String?
+
+  // --- İstihdam, uyum ve finans ---
+  kitchenHygieneCertificate     Boolean?
+  kitchenHygieneCertificateNote String?
+  foreignEmployees              Boolean? // Yabancı çalışan / çalışma izni
+  foreignEmployeesNote          String?
+  kvkCompliance                 Boolean? // KVK çalışması
+  kvkComplianceNote             String?
+  totalAssets                   String? // Aktif büyüklük
+  annualRevenue                 String? // Ciro
+  insuranceIncentive            Boolean? // Sigorta teşvikleri
+  insuranceIncentiveNote        String?
+  employmentSupport             Boolean? // İlave istihdam / MESEM / İŞKUR
+  employmentSupportNote         String?
+
+  // --- Firma profili ---
+  departments                String? // Sahip olunan departmanlar
+  otherGovernmentSupports    String? // Diğer kamu kurumlarından alınan destekler
+  competitiveAdvantages      String? // Rakiplere göre avantaj / dezavantajlar
+  targetMarkets              String? // Hedeflenen pazarlar ve müşteriler
+  qualityControlTests        String? // Kalite kontroller / test analizleri
+  globalCompanyRelations     Boolean? // Küresel bir firma ile çalışılıyor mu?
+  globalCompanyRelationsNote String?
+  productionTechnologies     String? // Kullanılan üretim teknolojileri
+  softwareUsed               String? // Kullanılan yazılımlar
+
+  // --- Kayıt bilgisi ---
+  createdById Int
+  updatedById Int
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy User @relation("CheckupCreatedBy", fields: [createdById], references: [id])
+  updatedBy User @relation("CheckupUpdatedBy", fields: [updatedById], references: [id])
+
+  @@index([companyName])
+  @@index([updatedAt])
 }

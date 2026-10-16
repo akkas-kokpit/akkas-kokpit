@@ -18,6 +18,7 @@ const DESCRIPTIONS: Record<string, string> = {
   "/panel": "Günlük araç kayıtlarınızı girin ve görüntüleyin.",
   "/my-report": "Günlük çalışma raporunuzu yazın.",
   "/reports": "Çalışan bazlı raporları inceleyin.",
+  "/checkup": "Firma bilgi formlarını doldurun ve eksikleri tespit edin.",
 };
 
 function getFirstName(user: unknown): string {
@@ -43,7 +44,8 @@ export function HomeScreen() {
 
   // Sadece kullanıcının izni olan bölümler (ana sayfanın kendisi hariç)
   const allowed = navigationItems.filter(
-    (item) => item.href !== "/anasayfa" && hasPermission(user.role, item.permission),
+    (item) =>
+      item.href !== "/anasayfa" && hasPermission(user.role, item.permission),
   );
 
   return (
@@ -60,15 +62,29 @@ export function HomeScreen() {
           className="pointer-events-none absolute -right-24 -top-36 h-[420px] w-[420px] opacity-[0.18]"
         >
           {[200, 150, 100, 50].map((r) => (
-            <circle key={r} cx="210" cy="210" r={r} stroke="#5fd3e3" strokeWidth="2" />
+            <circle
+              key={r}
+              cx="210"
+              cy="210"
+              r={r}
+              stroke="#5fd3e3"
+              strokeWidth="2"
+            />
           ))}
         </svg>
 
-        <p className="relative text-[15px] font-semibold tracking-wide text-[#8fe3ee]">{today}</p>
-        <h1 id="welcome-title" className="relative text-3xl font-bold leading-tight md:text-4xl">
+        <p className="relative text-[15px] font-semibold tracking-wide text-[#8fe3ee]">
+          {today}
+        </p>
+        <h1
+          id="welcome-title"
+          className="relative text-3xl font-bold leading-tight md:text-4xl"
+        >
           Hoş geldiniz{firstName ? `, ${firstName}` : ""}
         </h1>
-        <p className="relative text-base text-[#cdeef2]">Bugün ne yapmak istersiniz?</p>
+        <p className="relative text-base text-[#cdeef2]">
+          Bugün ne yapmak istersiniz?
+        </p>
       </section>
 
       {/* Bölümler (bilgi kartları) */}
@@ -85,9 +101,13 @@ export function HomeScreen() {
               <span className="mb-1 flex h-10 w-10 items-center justify-center rounded-xl bg-[#d4f1f5] text-[#0b7285]">
                 <Icon aria-hidden="true" className="h-5 w-5" />
               </span>
-              <span className="text-base font-bold text-[#0b3f46]">{label}</span>
+              <span className="text-base font-bold text-[#0b3f46]">
+                {label}
+              </span>
               {DESCRIPTIONS[href] && (
-                <span className="text-sm leading-relaxed text-[#3d6870]">{DESCRIPTIONS[href]}</span>
+                <span className="text-sm leading-relaxed text-[#3d6870]">
+                  {DESCRIPTIONS[href]}
+                </span>
               )}
             </div>
           ))}
