@@ -116,7 +116,9 @@ function addUsageSheet(workbook: ExcelJS.Workbook, rows: VehicleUsageRow[]) {
       sheet.addRow({
         plate: row.vehicle.plate,
         model: row.vehicle.brandModel,
-        usage: USAGE_LABELS[row.vehicle.usageType],
+        usage: row.vehicle.usageType
+          ? USAGE_LABELS[row.vehicle.usageType]
+          : "Belirlenmedi",
         user: fullName(segment.user),
         kind: KIND_LABELS[segment.kind],
         start: dateTime(segment.startedAt),
@@ -335,6 +337,7 @@ function addDailyStatusSheet(
   const groups = [
     { title: "DEĞİŞKEN ARAÇLAR", usage: "POOL" },
     { title: "SABİT ARAÇLAR", usage: "FIXED" },
+    { title: "TÜRÜ BELİRLENMEMİŞ ARAÇLAR", usage: null },
   ] as const;
 
   for (const group of groups) {
@@ -441,7 +444,9 @@ export async function buildWeeklyWorkbook(
     const values: Record<string, string | number> = {
       plate: row.vehicle.plate,
       model: row.vehicle.brandModel,
-      usage: USAGE_LABELS[row.vehicle.usageType],
+      usage: row.vehicle.usageType
+        ? USAGE_LABELS[row.vehicle.usageType]
+        : "Belirlenmedi",
       hours: row.vehicle.usageType === "POOL" ? hours(row.usedMinutes) : "",
       utilization: row.utilization ?? "",
     };
