@@ -122,8 +122,41 @@ export function VehiclesScreen() {
     await load();
   }
 
+  async function handleToggleActive(vehicle: Vehicle) {
+    if (pendingId !== null) return;
+
+    setPendingId(vehicle.id);
+
+    try {
+      const updated = await updateVehicle(vehicle.id, {
+        isActive: !vehicle.isActive,
+      });
+
+      setVehicles((list) =>
+        list.map((item) => (item.id === updated.id ? updated : item)),
+      );
+
+      showToast({
+        kind: "success",
+        title: `${updated.plate} ${
+          updated.isActive ? "aktif" : "pasif"
+        } hale getirildi.`,
+      });
+    } catch (err) {
+      showToast({
+        kind: "error",
+        title: "Araç durumu değiştirilemedi.",
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setPendingId(null);
+    }
+  }
+
   async function handleUsageChange(vehicle: Vehicle, usageType: VehicleUsage) {
-    if (usageType === vehicle.usageType) return;
+    if (pendingId !== null || usageType === vehicle.usageType) return;
+
+    // Fonksiyonun geri kalanı aynı kalacak.
 
     setPendingId(vehicle.id);
     // İyimser güncelleme
@@ -256,17 +289,18 @@ export function VehiclesScreen() {
               <table className="w-full min-w-[640px] table-fixed border-collapse text-sm">
                 <thead>
                   <tr className="text-left text-xs text-subtle">
-                    <Th className="w-[24%]">Plaka</Th>
-                    <Th className="w-[38%]">Araç</Th>
-                    <Th className="w-[26%]">Tür</Th>
-                    <Th className="w-[12%] text-right">
+                    <Th className="w-[21%]">Plaka</Th>
+                    <Th className="w-[30%]">Araç</Th>
+                    <Th className="w-[23%]">Tür</Th>
+                    <Th className="w-[16%]">Durum</Th>
+                    <Th className="w-[10%] text-right">
                       <span className="sr-only">İşlemler</span>
                     </Th>
                   </tr>
                 </thead>
                 <tbody>
                   {isLoading ? (
-                    <EmptyRow colSpan={4}>
+                    <EmptyRow colSpan={5}>
                       <Loader2
                         className="mx-auto mb-2 size-5 animate-spin"
                         aria-hidden
@@ -274,7 +308,7 @@ export function VehiclesScreen() {
                       Araçlar yükleniyor...
                     </EmptyRow>
                   ) : pageRows.length === 0 ? (
-                    <EmptyRow colSpan={4}>
+                    <EmptyRow colSpan={5}>
                       {vehicles.length === 0
                         ? "Henüz araç eklenmedi."
                         : "Aramaya uygun araç bulunamadı."}
@@ -296,15 +330,6 @@ export function VehiclesScreen() {
                             <span className="font-mono font-medium tracking-[0.04em]">
                               {vehicle.plate}
                             </span>
-                            {!vehicle.isActive && (
-                              <span className="ml-2 inline-flex items-center gap-1 text-xs font-medium text-red-600 dark:text-red-400">
-                                <span
-                                  className="size-1.5 rounded-full bg-red-500"
-                                  aria-hidden
-                                />
-                                Pasif
-                              </span>
-                            )}
                           </td>
                           <td className="px-[18px] py-3">
                             <div className="flex min-w-0 flex-col gap-0.5">
@@ -331,7 +356,7 @@ export function VehiclesScreen() {
                             <select
                               id={`usage-${vehicle.id}`}
                               value={vehicle.usageType ?? ""}
-                              disabled={pendingId === vehicle.id}
+                              disabled={pendingId !== null}
                               onChange={(event) =>
                                 void handleUsageChange(
                                   vehicle,
@@ -355,6 +380,15 @@ export function VehiclesScreen() {
                                 {USAGE_LABELS.FIXED}
                               </option>
                             </select>
+                          </td>
+                          <td className="px-[18px] py-3">
+                            <ActiveSwitch
+                              checked={vehicle.isActive}
+                              pending={pendingId === vehicle.id}
+                              disabled={pendingId !== null}
+                              label={`${vehicle.plate} aktif`}
+                              onChange={() => void handleToggleActive(vehicle)}
+                            />
                           </td>
                           <td className="px-[18px] py-3">
                             <div className="flex justify-end">
@@ -406,5 +440,61 @@ export function VehiclesScreen() {
         )}
       </div>
     </div>
+  );
+}
+function ActiveSwitch({
+  checked,
+  pending,
+  disabled,
+  label,
+  onChange,
+}: {
+  checked: boolean;
+  pending: boolean;
+  disabled: boolean;
+  label: string;
+  onChange: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      aria-busy={pending}
+      disabled={disabled}
+      onClick={onChange}
+      className="group inline-flex w-fit items-center gap-2 disabled:cursor-not-allowed"
+    >
+      <span
+        className={cn(
+          "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors group-disabled:opacity-50",
+          "group-focus-visible:ring-2 group-focus-visible:ring-ring",
+          checked
+            ? "border-emerald-600 bg-emerald-500"
+            : "border-red-600 bg-red-500",
+        )}
+      >
+        <span
+          className={cn(
+            "inline-block size-3.5 rounded-full bg-white shadow-sm transition-transform",
+            checked ? "translate-x-[18px]" : "translate-x-[2px]",
+          )}
+        />
+      </span>
+
+      <span
+        className={cn(
+          "text-xs font-medium",
+          pending
+            ? "text-muted-foreground"
+            : checked
+              ? "text-emerald-700 dark:text-emerald-400"
+              : "text-red-600 dark:text-red-400",
+        )}
+      >
+        {pending ? "Kaydediliyor…" : checked ? "Aktif" : "Pasif"}
+      </span>
+    </button>
   );
 }
