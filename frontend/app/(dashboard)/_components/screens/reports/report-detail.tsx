@@ -1,10 +1,11 @@
 "use client";
 
-import { ArrowLeft, ChevronRight } from "lucide-react";
+import { ArrowLeft, CheckCheck, ChevronRight } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { formatDayLong, formatTime } from "@/lib/daily-entries";
-import type { TeamReport } from "@/lib/work-reports";
+import { cn } from "@/lib/utils";
+import { personName, type TeamReport } from "@/lib/work-reports";
 
 import { ReportAttachments } from "../my-report/report-attachments";
 import { ReportContent } from "../my-report/report-editor";
@@ -22,7 +23,7 @@ export function ReportDetail({
   onBack,
   onNextUnread,
 }: ReportDetailProps) {
-  const authorName = `${report.author.firstName} ${report.author.lastName}`;
+  const isRead = report.readBy.length > 0;
 
   return (
     <article className="flex flex-col gap-5 rounded-2xl border border-border bg-card p-5 sm:p-7">
@@ -36,12 +37,17 @@ export function ReportDetail({
       </button>
 
       <header className="flex flex-col gap-1">
-        <p className="text-sm text-muted-foreground">
-          <span className="font-medium text-foreground">{authorName}</span>
-          {" · "}
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-muted-foreground">
+          <span className="font-medium text-foreground">
+            {personName(report.author)}
+          </span>
+          <span aria-hidden>·</span>
           <span className="capitalize">{formatDayLong(report.reportDate)}</span>
-          {" · "}
-          {formatTime(report.submittedAt ?? report.updatedAt)}
+          <span aria-hidden>·</span>
+          <span className="inline-flex items-center gap-1.5 text-emerald-400">
+            <span className="size-1.5 rounded-full bg-emerald-400" aria-hidden />
+            {formatTime(report.submittedAt ?? report.updatedAt)}
+          </span>
         </p>
         {report.vehicle && (
           <p className="text-xs text-subtle">
@@ -49,7 +55,12 @@ export function ReportDetail({
             <span className="font-mono">{report.vehicle.plate}</span>
           </p>
         )}
-        <h2 className="mt-2 text-xl font-semibold tracking-tight sm:text-2xl">
+        {report.recipients.length > 0 && (
+          <p className="text-xs text-subtle">
+            Kime: {report.recipients.map(personName).join(", ")}
+          </p>
+        )}
+        <h2 className="mt-2 text-xl font-semibold tracking-tight break-words sm:text-2xl">
           {report.title}
         </h2>
       </header>
@@ -59,12 +70,24 @@ export function ReportDetail({
       <ReportAttachments attachments={report.attachments} />
 
       <footer className="flex flex-col gap-4 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-xs leading-relaxed text-subtle">
-          {report.readBy.length > 0
-            ? `Okuyanlar: ${report.readBy
-                .map((reader) => `${reader.fullName} (${formatTime(reader.readAt)})`)
-                .join(", ")}`
-            : "Henüz kimse okumadı."}
+        <p className="flex items-start gap-2 text-xs leading-relaxed text-subtle">
+          <CheckCheck
+            className={cn(
+              "mt-px size-4 shrink-0",
+              isRead ? "text-sky-400" : "text-muted-foreground",
+            )}
+            aria-hidden
+          />
+          <span>
+            {isRead
+              ? `Okuyanlar: ${report.readBy
+                  .map(
+                    (reader) =>
+                      `${reader.fullName} (${formatTime(reader.readAt)})`,
+                  )
+                  .join(", ")}`
+              : "Henüz kimse okumadı."}
+          </span>
         </p>
         {hasNextUnread && (
           <Button

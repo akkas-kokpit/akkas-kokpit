@@ -32,6 +32,9 @@ dailyReportRouter.use(authenticate, requirePasswordChanged);
 /** Kendi raporunu yazabilenler: çalışanlar ve araç yöneticisi */
 const reportWriters = requireRole("USER", "VEHICLE_MANAGER");
 
+/** Gelen raporları görebilenler: Admin ve araç yöneticisi */
+const reportReaders = requireRole("ADMIN", "VEHICLE_MANAGER");
+
 dailyReportRouter.get(
   "/me",
   reportWriters,
@@ -79,15 +82,23 @@ dailyReportRouter.delete(
   dailyReportController.deleteAttachment,
 );
 
-/** Gelen raporlar: herkes açabilir; Admin hepsini, diğerleri kendine gönderilenleri görür. */
+/** Gelen raporlar: Admin hepsini, araç yöneticisi kendine gönderilenleri görür. */
 dailyReportRouter.get(
   "/",
+  reportReaders,
   validate(myReportSchema),
   dailyReportController.getInbox,
 );
 
 dailyReportRouter.post(
   "/:id/read",
+  reportReaders,
   validate(reportIdSchema),
   dailyReportController.markRead,
+);
+
+dailyReportRouter.get(
+  "/unread-count",
+  reportReaders,
+  dailyReportController.getUnreadCount,
 );

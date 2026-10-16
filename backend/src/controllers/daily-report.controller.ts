@@ -25,6 +25,7 @@ function requireRoleName(req: Request): string {
 }
 
 export class DailyReportController {
+ 
   constructor(private readonly dailyReportService: DailyReportService) {}
 
   getMyDay = async (
@@ -152,6 +153,23 @@ export class DailyReportController {
     }
   };
 
+    getUnreadCount = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const count = await this.dailyReportService.getUnreadCount(
+        requireUserId(req),
+        requireRoleName(req),
+      );
+
+      res.status(HTTP_STATUS.OK).json({ count });
+    } catch (error) {
+      next(error);
+    }
+  };
+  
   // ---------- Dosya ekleri ----------
 
   uploadAttachment = async (

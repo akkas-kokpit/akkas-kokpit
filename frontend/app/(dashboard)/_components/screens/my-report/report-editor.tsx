@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef, type ReactNode } from "react";
 import {
   EditorContent,
   useEditor,
@@ -41,6 +42,10 @@ interface ReportEditorProps {
   placeholder?: string;
   invalid?: boolean;
   labelledBy?: string;
+  /** Araç çubuğunun sağ ucunda gösterilecek ek öğeler (ör. Dosya ekle) */
+  toolbarEnd?: ReactNode;
+  /** Editörün üzerine sürüklenen ya da yapıştırılan dosyalar */
+  onFiles?: (files: File[]) => void;
 }
 
 export function ReportEditor({
@@ -50,7 +55,27 @@ export function ReportEditor({
   placeholder = "",
   invalid = false,
   labelledBy,
+  toolbarEnd,
+  onFiles,
 }: ReportEditorProps) {
+  // Editör bir kez kurulur; dosya fonksiyonunun güncel halini ref üzerinden okuruz.
+  const onFilesRef = useRef(onFiles);
+
+  useEffect(() => {
+    onFilesRef.current = onFiles;
+  }, [onFiles]);
+
+  function takeFiles(list: FileList | null | undefined, event: Event): boolean {
+    const files = Array.from(list ?? []);
+    const handler = onFilesRef.current;
+
+    if (files.length === 0 || !handler) return false;
+
+    event.preventDefault();
+    handler(files);
+    return true;
+  }
+
   const editor = useEditor({
     extensions: buildExtensions(placeholder),
     content: value,
@@ -62,8 +87,11 @@ export function ReportEditor({
         "aria-multiline": "true",
         "aria-invalid": String(invalid),
         ...(labelledBy ? { "aria-labelledby": labelledBy } : {}),
-        class: "min-h-[240px] px-4 py-3 outline-none",
+        class: "min-h-[180px] px-4 py-3 outline-none",
       },
+      handleDrop: (_view, event) => takeFiles(event.dataTransfer?.files, event),
+      handlePaste: (_view, event) =>
+        takeFiles(event.clipboardData?.files, event),
     },
     onUpdate: ({ editor }) => {
       onChange(editor.isEmpty ? "" : editor.getHTML());
@@ -78,9 +106,9 @@ export function ReportEditor({
       )}
     >
       {editor ? (
-        <Toolbar editor={editor} />
+        <Toolbar editor={editor} end={toolbarEnd} />
       ) : (
-        <div className="h-[49px] border-b border-input" />
+        <div className="h-[57px] border-b border-input sm:h-[49px]" />
       )}
       <EditorContent
         editor={editor}
@@ -92,7 +120,7 @@ export function ReportEditor({
 
 type FormatKey = "bold" | "italic" | "underline" | "bulletList" | "orderedList";
 
-function Toolbar({ editor }: { editor: Editor }) {
+function Toolbar({ editor, end }: { editor: Editor; end?: ReactNode }) {
   const active = useEditorState({
     editor,
     selector: ({ editor }) => ({
@@ -146,7 +174,7 @@ function Toolbar({ editor }: { editor: Editor }) {
     <div
       role="toolbar"
       aria-label="Biçimlendirme"
-      className="flex flex-wrap gap-1 border-b border-input bg-secondary/40 p-1.5"
+      className="flex flex-wrap items-center gap-1 border-b border-input bg-secondary/40 p-1.5"
     >
       {buttons.map(({ key, label, icon: Icon, run }) => (
         <button
@@ -158,13 +186,15 @@ function Toolbar({ editor }: { editor: Editor }) {
           onMouseDown={(event) => event.preventDefault()}
           onClick={run}
           className={cn(
-            "inline-flex size-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+            "inline-flex size-11 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:size-9",
             active[key] && "bg-accent text-foreground",
           )}
         >
           <Icon className="size-4" aria-hidden />
         </button>
       ))}
+
+      {end && <div className="ml-auto flex items-center gap-2">{end}</div>}
     </div>
   );
 }

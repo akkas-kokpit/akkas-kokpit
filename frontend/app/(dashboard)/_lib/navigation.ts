@@ -5,6 +5,7 @@ import {
   Car,
   ClipboardList,
   FileText,
+  House,
   Inbox,
   NotebookPen,
   Users,
@@ -13,6 +14,12 @@ import {
 import type { Permission } from "./permissions";
 
 export const navigationItems = [
+  {
+    label: "Ana sayfa",
+    href: "/anasayfa",
+    icon: House,
+    permission: "home:view",
+  },
   {
     label: "Günlük görünüm",
     href: "/admin",

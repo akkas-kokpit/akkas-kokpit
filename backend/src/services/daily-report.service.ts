@@ -36,9 +36,10 @@ import {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RECENT_DAYS = 30;
-const BODY_TEXT_MAX = 10000;
 /** "Rapor göndermeyenler" için: son kaç günde sana rapor göndermiş olanlara bakılır */
 const USUAL_SENDER_DAYS = 30;
+/** Menüdeki okunmamış rapor sayısı için: son kaç güne bakılır */
+const UNREAD_DAYS = 7;
 
 type DayAssignments = Awaited<
   ReturnType<DailyReportRepository["findAssignmentsForDay"]>
@@ -47,30 +48,34 @@ type DayAssignments = Awaited<
 export class DailyReportService {
   constructor(private readonly dailyReportRepository: DailyReportRepository) {}
 
+  /** Bir günün taslağı ve o gün gönderilen raporlar */
   async getMyDay(userId: number, date?: string): Promise<MyReportDayResponse> {
     const today = todayInIstanbul();
     const day = date ?? today;
     const dayDate = toDateOnly(day);
 
-    const [report, dayAssignments] = await Promise.all([
-      this.dailyReportRepository.findByUserAndDate(userId, dayDate),
+    const [draft, sent, dayAssignments] = await Promise.all([
+      this.dailyReportRepository.findDraft(userId, dayDate),
+      this.dailyReportRepository.findSentOfDay(userId, dayDate),
       this.dailyReportRepository.findAssignmentsForDay(userId, day),
     ]);
 
-    // Bugünün raporu henüz yoksa, son gönderilen raporun alıcıları önerilir.
+    // Yeni rapora başlarken, maildeki gibi son gönderilen kişiler önerilir.
     const suggestedRecipients: PersonItem[] =
-      !report && day === today
-        ? await this.dailyReportRepository.findLastRecipients(userId, dayDate)
+      !draft && day === today
+        ? await this.dailyReportRepository.findLastRecipients(userId)
         : [];
 
     return {
       date: day,
       today,
       isLocked: day < today,
-      // Rapor yazılmışsa o günkü araç, yazılmamışsa günün aracı gösterilir.
       vehicle:
-        report?.vehicle ?? this.pickVehicle(dayAssignments, day === today),
-      report: report ? this.serialize(report, userId) : null,
+        draft?.vehicle ??
+        sent[0]?.vehicle ??
+        this.pickVehicle(dayAssignments, day === today),
+      draft: draft ? this.serialize(draft, userId) : null,
+      sent: sent.map((report) => this.serialize(report, userId)),
       suggestedRecipients,
     };
   }
@@ -95,10 +100,12 @@ export class DailyReportService {
     }));
   }
 
+  /** Taslağı kaydeder (yoksa oluşturur). */
   saveDraft(userId: number, input: SaveReportInput): Promise<DailyReportItem> {
     return this.save(userId, input, "DRAFT");
   }
 
+  /** Taslağı (yoksa yeni bir raporu) gönderir. Gönderilen rapor bir daha değişmez. */
   submit(userId: number, input: SaveReportInput): Promise<DailyReportItem> {
     return this.save(userId, input, "SUBMITTED");
   }
@@ -182,9 +189,21 @@ export class DailyReportService {
     return this.serializeTeam(report!, viewerId);
   }
 
+  /** Menüdeki rozet için: son 7 günün okunmamış raporları */
+  getUnreadCount(viewerId: number, role: string): Promise<number> {
+    const today = toDateOnly(todayInIstanbul());
+    const since = new Date(today.getTime() - (UNREAD_DAYS - 1) * DAY_MS);
+
+    return this.dailyReportRepository.countUnread(
+      viewerId,
+      role === "ADMIN",
+      since,
+    );
+  }
+
   // ---------- Dosya ekleri ----------
 
-  /** Bugünün raporuna dosya ekler. Rapor yoksa taslak olarak açılır. */
+  /** Bugünün taslağına dosya ekler. Taslak yoksa açılır. */
   async addAttachment(
     userId: number,
     reportDate: string | undefined,
@@ -201,12 +220,9 @@ export class DailyReportService {
       this.assertWritable(reportDate, todayInIstanbul());
 
       const date = toDateOnly(reportDate);
-      const existing = await this.dailyReportRepository.findByUserAndDate(
-        userId,
-        date,
-      );
+      const draft = await this.dailyReportRepository.findDraft(userId, date);
 
-      if ((existing?.attachments.length ?? 0) >= ATTACHMENT_MAX_COUNT) {
+      if ((draft?.attachments.length ?? 0) >= ATTACHMENT_MAX_COUNT) {
         throw new AppError(
           `Bir rapora en fazla ${ATTACHMENT_MAX_COUNT} dosya eklenebilir.`,
           {
@@ -216,7 +232,7 @@ export class DailyReportService {
         );
       }
 
-      let reportId = existing?.id;
+      let reportId = draft?.id;
 
       if (!reportId) {
         const dayAssignments =
@@ -261,6 +277,13 @@ export class DailyReportService {
       throw new AppError("Dosya bulunamadı.", {
         statusCode: HTTP_STATUS.NOT_FOUND,
         code: "ATTACHMENT_NOT_FOUND",
+      });
+    }
+
+    if (attachment.report.status === "SUBMITTED") {
+      throw new AppError("Gönderilmiş raporun dosyaları değiştirilemez.", {
+        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        code: "REPORT_SENT",
       });
     }
 
@@ -379,16 +402,6 @@ export class DailyReportService {
     const text = reportPlainText(body);
     const recipientIds = [...new Set(input.recipientIds)];
 
-    if (text.length > BODY_TEXT_MAX) {
-      throw new AppError(
-        `Rapor metni en fazla ${BODY_TEXT_MAX} karakter olabilir.`,
-        {
-          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
-          code: "REPORT_TOO_LONG",
-        },
-      );
-    }
-
     if (recipientIds.length > 0) {
       const eligible = await this.dailyReportRepository.countEligibleRecipients(
         recipientIds,
@@ -406,16 +419,7 @@ export class DailyReportService {
       }
     }
 
-    const [existing, dayAssignments] = await Promise.all([
-      this.dailyReportRepository.findByUserAndDate(userId, reportDate),
-      this.dailyReportRepository.findAssignmentsForDay(userId, input.reportDate),
-    ]);
-
-    // Gönderilmiş rapor taslağa geri dönmez.
-    const isSubmitted =
-      action === "SUBMITTED" || existing?.status === "SUBMITTED";
-
-    if (isSubmitted && (!title || !text)) {
+    if (action === "SUBMITTED" && (!title || !text)) {
       throw new AppError(
         "Raporu göndermek için başlık ve rapor metni zorunludur.",
         {
@@ -425,25 +429,24 @@ export class DailyReportService {
       );
     }
 
-    if (isSubmitted && recipientIds.length === 0) {
-      throw new AppError("Raporunu göndermek için en az bir kişi seç.", {
-        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
-        code: "RECIPIENTS_REQUIRED",
-      });
-    }
+    const [draft, dayAssignments] = await Promise.all([
+      this.dailyReportRepository.findDraft(userId, reportDate),
+      this.dailyReportRepository.findAssignmentsForDay(userId, input.reportDate),
+    ]);
 
-    // Rapor ilk kaydedildiği andaki araç saklanır; atama sonradan değişse de geçmiş doğru kalır.
+    // Taslak ilk açıldığı andaki araç saklanır; atama sonradan değişse de geçmiş doğru kalır.
     const vehicleId =
-      existing?.vehicleId ?? this.pickVehicle(dayAssignments, true)?.id ?? null;
+      draft?.vehicleId ?? this.pickVehicle(dayAssignments, true)?.id ?? null;
 
     const saved = await this.dailyReportRepository.save({
+      id: draft?.id ?? null,
       userId,
       reportDate,
       vehicleId,
       title,
       body: text ? body : "",
-      status: isSubmitted ? "SUBMITTED" : "DRAFT",
-      submittedAt: isSubmitted ? (existing?.submittedAt ?? new Date()) : null,
+      status: action,
+      submittedAt: action === "SUBMITTED" ? new Date() : null,
       recipientIds,
     });
 

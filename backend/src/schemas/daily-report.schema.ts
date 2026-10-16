@@ -20,7 +20,7 @@ export const saveReportSchema = z.object({
       .trim()
       .max(120, "Başlık en fazla 120 karakter olabilir."),
     // Biçim etiketleriyle birlikte üst sınır; düz metin sınırı serviste kontrol edilir.
-    body: z.string().max(100_000, "Rapor metni çok uzun."),
+    body: z.string().max(900_000, "Rapor metni çok uzun."),
     recipientIds: z
       .array(z.number().int().positive())
       .max(20, "En fazla 20 kişi seçilebilir."),
