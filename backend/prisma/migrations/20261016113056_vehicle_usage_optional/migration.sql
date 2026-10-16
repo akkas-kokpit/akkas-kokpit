@@ -1,0 +1,3 @@
+-- AlterTable
+ALTER TABLE "Vehicle" ALTER COLUMN "usageType" DROP NOT NULL,
+ALTER COLUMN "usageType" DROP DEFAULT;

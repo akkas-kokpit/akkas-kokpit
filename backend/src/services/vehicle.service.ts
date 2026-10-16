@@ -12,9 +12,14 @@ import { HTTP_STATUS } from "../utils/http-status.js";
 import { normalizePlate } from "../utils/normalize-plate.js";
 import { isUniqueConstraintError } from "../utils/prisma-errors.js";
 import { serializeVehicle } from "../utils/serialize-vehicle.js";
+import type { VehicleUsage } from "../generated/prisma/client.js";
 
 // Değişken araçlar üstte, sabitler altta
-const USAGE_ORDER = { POOL: 0, FIXED: 1 } as const;
+// Türü belirlenmemişler en üstte, sonra değişkenler, sonra sabitler
+function usageRank(usage: VehicleUsage | null): number {
+  if (usage === null) return 0;
+  return usage === "POOL" ? 1 : 2;
+}
 
 export class VehicleService {
   constructor(private readonly vehicleRepository: VehicleRepository) {}
@@ -27,11 +32,10 @@ export class VehicleService {
       .sort(
         (a, b) =>
           Number(b.isActive) - Number(a.isActive) ||
-          USAGE_ORDER[a.usageType] - USAGE_ORDER[b.usageType] ||
+          usageRank(a.usageType) - usageRank(b.usageType) ||
           a.plate.localeCompare(b.plate, "tr"),
       );
   }
-
   async create(payload: CreateVehicleInput): Promise<VehicleListItem> {
     const plate = normalizePlate(payload.plate);
 
@@ -43,7 +47,7 @@ export class VehicleService {
       const vehicle = await this.vehicleRepository.create({
         plate,
         brandModel: payload.brandModel.trim(),
-        usageType: payload.usageType ?? "FIXED",
+        usageType: payload.usageType ?? null,
       });
 
       return serializeVehicle(vehicle);
@@ -60,6 +64,19 @@ export class VehicleService {
     payload: UpdateVehicleInput,
   ): Promise<VehicleListItem> {
     const vehicle = await this.findOrThrow(vehicleId);
+
+    if (payload.usageType === null && vehicle.usageType !== null) {
+      throw new AppError(
+        "Türü belirlenmiş bir araç tekrar belirlenmemiş yapılamaz.",
+        {
+          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          code: "VEHICLE_USAGE_REQUIRED",
+          errors: [
+            { field: "usageType", message: "Değişken ya da Sabit seçin." },
+          ],
+        },
+      );
+    }
 
     if (
       payload.usageType === "POOL" &&

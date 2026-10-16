@@ -10,6 +10,8 @@ import {
   X,
 } from "lucide-react";
 
+import Link from "next/link";
+
 import { Button } from "@/components/ui/button";
 import {
   dayRange,
@@ -152,15 +154,22 @@ export function AssignmentsScreen() {
   const tomorrow = addDays(today, 1);
   const dayAfter = addDays(today, 2);
 
+  // Türü belirlenmemiş araçlara atama yapılamaz, bu ekranda gösterilmez
   const activeVehicles = useMemo(
     () =>
       vehicles
-        .filter((v) => v.isActive)
+        .filter((v) => v.isActive && v.usageType !== null)
         .sort(
           (a, b) =>
-            USAGE_ORDER[a.usageType] - USAGE_ORDER[b.usageType] ||
-            byPlate(a, b),
+            (a.usageType ? USAGE_ORDER[a.usageType] : 99) -
+              (b.usageType ? USAGE_ORDER[b.usageType] : 99) || byPlate(a, b),
         ),
+    [vehicles],
+  );
+
+  // Türü belirlenmemiş aktif araçlar: bu ekranda gösterilmez, sadece uyarı çıkar
+  const unsetCount = useMemo(
+    () => vehicles.filter((v) => v.isActive && v.usageType === null).length,
     [vehicles],
   );
 
@@ -436,6 +445,25 @@ export function AssignmentsScreen() {
         >
           <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
           <span>{error}</span>
+        </div>
+      )}
+
+      {unsetCount > 0 && !isPast && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg border border-warning-border bg-warning-muted px-4 py-3 text-sm text-warning"
+        >
+          <CircleAlert className="size-4 shrink-0" aria-hidden />
+          <span className="flex-1">
+            {unsetCount} aracın türü belirlenmemiş, bu araçlara atama
+            yapılamıyor.
+          </span>
+          <Link
+            href="/araclar"
+            className="font-semibold underline-offset-2 hover:underline"
+          >
+            Araçlar&apos;da seç →
+          </Link>
         </div>
       )}
 

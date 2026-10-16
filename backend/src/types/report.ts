@@ -9,7 +9,7 @@ import type {
 } from "./vehicle.js";
 
 export type ReportVehicle = VehicleSummary & {
-  usageType: VehicleUsageValue;
+  usageType: VehicleUsageValue | null;
   isActive: boolean;
 };
 

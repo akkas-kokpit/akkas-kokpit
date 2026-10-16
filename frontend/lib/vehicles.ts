@@ -9,7 +9,8 @@ export type VehicleSummary = {
 };
 
 export type Vehicle = VehicleSummary & {
-  usageType: VehicleUsage;
+  /** null = tür henüz belirlenmedi */
+  usageType: VehicleUsage | null;
   isActive: boolean;
   currentAssignment: {
     id: number;
@@ -24,6 +25,12 @@ export const USAGE_LABELS: Record<VehicleUsage, string> = {
   FIXED: "Sabit",
 };
 
+export const UNSET_USAGE_LABEL = "Belirlenmedi";
+
+export function usageLabel(usage: VehicleUsage | null) {
+  return usage ? USAGE_LABELS[usage] : UNSET_USAGE_LABEL;
+}
+
 export async function fetchVehicles(): Promise<Vehicle[]> {
   const result = await apiFetch<{ vehicles: Vehicle[] }>("/vehicles");
   return result.vehicles;
@@ -32,7 +39,7 @@ export async function fetchVehicles(): Promise<Vehicle[]> {
 export async function createVehicle(input: {
   plate: string;
   brandModel: string;
-  usageType: VehicleUsage;
+  usageType: VehicleUsage | null;
 }): Promise<Vehicle> {
   const result = await apiFetch<{ vehicle: Vehicle }>("/vehicles", {
     method: "POST",
@@ -43,7 +50,11 @@ export async function createVehicle(input: {
 
 export async function updateVehicle(
   id: number,
-  input: { brandModel?: string; usageType?: VehicleUsage; isActive?: boolean },
+  input: {
+    brandModel?: string;
+    usageType?: VehicleUsage | null;
+    isActive?: boolean;
+  },
 ): Promise<Vehicle> {
   const result = await apiFetch<{ vehicle: Vehicle }>(`/vehicles/${id}`, {
     method: "PATCH",

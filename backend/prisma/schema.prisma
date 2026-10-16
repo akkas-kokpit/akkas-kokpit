@@ -90,13 +90,13 @@ model AuthSession {
 }
 
 model Vehicle {
-  id         Int          @id @default(autoincrement())
-  plate      String       @unique
+  id         Int           @id @default(autoincrement())
+  plate      String        @unique
   brandModel String
-  usageType  VehicleUsage @default(FIXED)
-  isActive   Boolean      @default(true)
-  createdAt  DateTime     @default(now())
-  updatedAt  DateTime     @updatedAt
+  usageType  VehicleUsage?
+  isActive   Boolean       @default(true)
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
 
   assignments  VehicleAssignment[]
   dailyEntries DailyEntry[]
@@ -199,7 +199,7 @@ model DailyReport {
   attachments ReportAttachment[]
   reads       ReportRead[]
 
-   @@index([userId, reportDate])
+  @@index([userId, reportDate])
   @@index([reportDate, status])
 }
 

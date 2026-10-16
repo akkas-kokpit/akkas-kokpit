@@ -25,7 +25,7 @@ export type UpdateVehicleInput = {
 };
 
 export type VehicleListItem = VehicleSummary & {
-  usageType: VehicleUsageValue;
+  usageType: VehicleUsageValue | null;
   isActive: boolean;
   /** Şu an devam eden atama */
   currentAssignment: {
