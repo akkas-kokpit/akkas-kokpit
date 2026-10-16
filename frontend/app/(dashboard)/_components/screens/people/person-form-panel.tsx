@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { CircleAlert, KeyRound } from "lucide-react";
+import { CircleAlert, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,6 @@ import type { UserRole } from "@/lib/auth-storage";
 import {
   createUser,
   fullName,
-  resetUserPassword,
   ROLE_LABELS,
   updateUser,
   type Person,
@@ -26,6 +25,10 @@ interface PersonFormPanelProps {
 
 const ROLES: UserRole[] = ["USER", "VEHICLE_MANAGER", "ADMIN"];
 
+/**
+ * Sadece kişisel bilgiler ve rol.
+ * Aktif/pasif ve şifre sıfırlama artık tablodaki satır butonlarında.
+ */
 export function PersonFormPanel({
   person,
   currentUserId,
@@ -40,12 +43,10 @@ export function PersonFormPanel({
   const [email, setEmail] = useState(person?.email ?? "");
   const [phone, setPhone] = useState(person?.phone ?? "");
   const [role, setRole] = useState<UserRole>(person?.role ?? "USER");
-  const [isActive, setIsActive] = useState(person?.isActive ?? true);
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [confirmReset, setConfirmReset] = useState(false);
 
   const canSubmit =
     firstName.trim() && lastName.trim() && email.trim() && !isSubmitting;
@@ -68,10 +69,10 @@ export function PersonFormPanel({
 
     try {
       if (person) {
-        const updated = await updateUser(person.id, {
-          ...input,
-          ...(isSelf ? { role: undefined } : { isActive }),
-        });
+        const updated = await updateUser(
+          person.id,
+          isSelf ? { ...input, role: undefined } : input,
+        );
         await onDone(`${fullName(updated)} bilgileri güncellendi.`);
       } else {
         const created = await createUser(input);
@@ -86,32 +87,32 @@ export function PersonFormPanel({
     }
   }
 
-  async function handleReset() {
-    if (!person) return;
-
-    setError(null);
-    setIsSubmitting(true);
-
-    try {
-      await resetUserPassword(person.id);
-      await onDone(
-        `${fullName(person)} şifresi başlangıç şifresine sıfırlandı. Açık oturumları kapatıldı.`,
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Şifre sıfırlanamadı.");
-      setIsSubmitting(false);
-    }
-  }
-
   return (
     <form
       onSubmit={handleSubmit}
       noValidate
       className="flex flex-col gap-[18px] rounded-xl border border-ring/60 bg-card p-6"
     >
-      <h2 className="text-lg font-semibold">
-        {isEdit ? fullName(person) : "Yeni kişi"}
-      </h2>
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h2 className="text-lg font-semibold">
+            {isEdit ? "Kişiyi düzenle" : "Yeni kişi"}
+          </h2>
+          {isEdit && (
+            <p className="truncate text-sm text-muted-foreground">
+              {fullName(person)}
+            </p>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={onCancel}
+          aria-label="Paneli kapat"
+          className="-mr-1 -mt-1 rounded-md p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"
+        >
+          <X className="size-4" aria-hidden />
+        </button>
+      </div>
 
       <div className="grid grid-cols-2 gap-3">
         <Field id="first-name" label="Ad" error={fieldErrors.firstName}>
@@ -173,23 +174,6 @@ export function PersonFormPanel({
         )}
       </Field>
 
-      {isEdit && !isSelf && (
-        <label className="flex items-center gap-3 text-sm">
-          <input
-            type="checkbox"
-            checked={isActive}
-            onChange={(e) => setIsActive(e.target.checked)}
-            className="size-4 accent-[var(--primary)]"
-          />
-          Hesap aktif
-          {!isActive && (
-            <span className="text-xs text-warning">
-              Kaydedince oturumu kapanır.
-            </span>
-          )}
-        </label>
-      )}
-
       {error && (
         <div
           role="alert"
@@ -222,54 +206,6 @@ export function PersonFormPanel({
               : "Kişiyi ekle"}
         </Button>
       </div>
-
-      {isEdit && !isSelf && (
-        <div className="flex flex-col gap-2.5 border-t border-border pt-4">
-          {confirmReset ? (
-            <div
-              role="alertdialog"
-              aria-label="Şifre sıfırlama onayı"
-              className="flex flex-col gap-3 rounded-lg border border-warning-border bg-warning-muted px-3.5 py-3"
-            >
-              <p className="text-[13px] leading-normal text-warning">
-                Şifre başlangıç şifresine dönecek ve kişi ilk girişte yeni şifre
-                belirleyecek. Devam edilsin mi?
-              </p>
-              <div className="flex justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setConfirmReset(false)}
-                  disabled={isSubmitting}
-                  className="h-8"
-                >
-                  Vazgeç
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={handleReset}
-                  disabled={isSubmitting}
-                  className="h-8 font-semibold"
-                >
-                  Şifreyi sıfırla
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => setConfirmReset(true)}
-              className="h-10 justify-start gap-2 text-muted-foreground"
-            >
-              <KeyRound className="size-4" aria-hidden />
-              Şifreyi sıfırla
-            </Button>
-          )}
-        </div>
-      )}
     </form>
   );
 }
