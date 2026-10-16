@@ -76,13 +76,13 @@ export const navigationItems = [
     permission: "work-reports:view",
   },
   {
-    label: "Satış ziyaretlerim",
+        label: "Müşteri ziyaret raporum",
     href: "/satis-ziyaretlerim",
     icon: Handshake,
     permission: "sales-visits:write",
   },
   {
-    label: "Satış ziyaretleri",
+    label: "Müşteri ziyaret raporları",
     href: "/satis-ziyaretleri",
     icon: Handshake,
     permission: "sales-visits:view-all",

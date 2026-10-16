@@ -233,7 +233,7 @@ export function SalesVisitsAdminScreen() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1.5">
           <h1 className="text-[26px] font-semibold tracking-tight">
-            Satış ziyaretleri
+            Müşteri Ziyaret Raporları
           </h1>
           <p className="text-sm text-muted-foreground">
             {isSearching
