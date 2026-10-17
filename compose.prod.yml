@@ -1,0 +1,69 @@
+services:
+  database:
+    image: postgres:16-alpine
+    container_name: akkas-kokpit-prod-database
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: akkas_kokpit
+      POSTGRES_USER: kokpit
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - akkas_kokpit_prod_database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kokpit -d akkas_kokpit"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - akkas_kokpit_prod_network
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: akkas-kokpit-prod-backend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 4001
+      DATABASE_URL: postgresql://kokpit:${POSTGRES_PASSWORD}@database:5432/akkas_kokpit
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_EXPIRES_IN: 8h
+      CORS_ORIGIN: ${CORS_ORIGIN}
+      INITIAL_PASSWORD: ${INITIAL_PASSWORD}
+      REPORT_UPLOAD_DIR: /app/uploads/reports
+    ports:
+      - "127.0.0.1:8091:4001"
+    volumes:
+      - akkas_kokpit_prod_uploads:/app/uploads
+    depends_on:
+      database:
+        condition: service_healthy
+    networks:
+      - akkas_kokpit_prod_network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: /api
+        BACKEND_INTERNAL_URL: http://backend:4001
+    container_name: akkas-kokpit-prod-frontend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+    ports:
+      - "127.0.0.1:8090:3000"
+    depends_on:
+      - backend
+    networks:
+      - akkas_kokpit_prod_network
+
+volumes:
+  akkas_kokpit_prod_database:
+  akkas_kokpit_prod_uploads:
+
+networks:
+  akkas_kokpit_prod_network:
+    name: akkas-kokpit-prod-network
