@@ -1,10 +1,7 @@
 import { ApiError, apiFetch } from "@/lib/api";
 
-/**
- * Backend hazır olana kadar ekranlar örnek verilerle çalışır.
- * Backend'i bağlayınca false yap.
- */
-const USE_MOCK = true;
+
+const USE_MOCK = false;
 
 /* ---------- Tipler ---------- */
 
