@@ -1,0 +1,53 @@
+# Test ortamı: develop dalı, ortak dev veritabanı
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: akkas-kokpit-dev-backend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 4001
+      DATABASE_URL: ${DATABASE_URL}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_EXPIRES_IN: 8h
+      CORS_ORIGIN: ${CORS_ORIGIN}
+      INITIAL_PASSWORD: ${INITIAL_PASSWORD}
+      REPORT_UPLOAD_DIR: /app/uploads/reports
+    ports:
+      - "127.0.0.1:8094:4001"
+    volumes:
+      - akkas_kokpit_dev_uploads:/app/uploads
+    networks:
+      - akkas_kokpit_dev_network
+      - akkas_kokpit_dev_db
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: /api
+        BACKEND_INTERNAL_URL: http://backend:4001
+    container_name: akkas-kokpit-dev-frontend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+    ports:
+      - "0.0.0.0:8093:3000"
+    depends_on:
+      - backend
+    networks:
+      - akkas_kokpit_dev_network
+
+volumes:
+  akkas_kokpit_dev_uploads:
+
+networks:
+  akkas_kokpit_dev_network:
+    name: akkas-kokpit-dev-network
+  # Nazlı'nın kurduğu dev veritabanının ağı (~/akkas-kokpit)
+  akkas_kokpit_dev_db:
+    external: true
+    name: akkas-kokpit_default
