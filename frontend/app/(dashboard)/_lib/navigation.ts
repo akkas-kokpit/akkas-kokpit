@@ -77,7 +77,7 @@ export const navigationItems = [
     permission: "work-reports:view",
   },
   {
-    label: "Checkup",
+    label: "Teşvik Check-Up",
     href: "/checkup",
     icon: ClipboardCheck,
     permission: "checkup:manage",

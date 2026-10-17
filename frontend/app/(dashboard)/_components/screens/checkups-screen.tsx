@@ -53,7 +53,10 @@ export function CheckupsScreen() {
   const creators = useMemo(() => {
     const map = new Map<number, string>();
     checkups.forEach((item) =>
-      map.set(item.createdBy.id, `${item.createdBy.firstName} ${item.createdBy.lastName}`),
+      map.set(
+        item.createdBy.id,
+        `${item.createdBy.firstName} ${item.createdBy.lastName}`,
+      ),
     );
     return Array.from(map, ([id, name]) => ({ id, name })).sort((a, b) =>
       a.name.localeCompare(b.name, "tr"),
@@ -66,19 +69,21 @@ export function CheckupsScreen() {
     return checkups.filter((item) => {
       if (creatorId !== "all" && item.createdBy.id !== creatorId) return false;
       if (!query) return true;
-      return [item.companyName, item.contactPerson ?? "", item.naceCode ?? "", item.phone ?? ""].some(
-        (text) => toSearchText(text).includes(query),
-      );
+      return [
+        item.companyName,
+        item.contactPerson ?? "",
+        item.naceCode ?? "",
+        item.phone ?? "",
+      ].some((text) => toSearchText(text).includes(query));
     });
   }, [checkups, search, creatorId]);
-
 
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1.5">
           <h1 className="text-[26px] font-semibold tracking-tight">
-            Checkup
+            Teşvik Check-Up
           </h1>
           <p className="text-sm text-muted-foreground">
             {checkups.length} firma kayıtlı
@@ -112,20 +117,20 @@ export function CheckupsScreen() {
 
       <section className="flex min-w-0 flex-col gap-3.5">
         <div className="flex flex-wrap gap-2.5">
-        <div className="flex h-11 min-w-[240px] max-w-[480px] flex-1 items-center gap-2.5 rounded-lg border border-input bg-popover px-3.5">
-          <Search className="size-4 text-subtle" aria-hidden />
-          <label htmlFor="checkup-search" className="sr-only">
-            Firma, kişi veya NACE kodu ara
-          </label>
-          <input
-            id="checkup-search"
-            type="search"
-            placeholder="Firma, kişi, telefon veya NACE kodu ara"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-subtle"
-          />
-        </div>
+          <div className="flex h-11 min-w-[240px] max-w-[480px] flex-1 items-center gap-2.5 rounded-lg border border-input bg-popover px-3.5">
+            <Search className="size-4 text-subtle" aria-hidden />
+            <label htmlFor="checkup-search" className="sr-only">
+              Firma, kişi veya NACE kodu ara
+            </label>
+            <input
+              id="checkup-search"
+              type="search"
+              placeholder="Firma, kişi, telefon veya NACE kodu ara"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-subtle"
+            />
+          </div>
           <label htmlFor="checkup-creator" className="sr-only">
             Formu dolduran kişiye göre filtrele
           </label>
@@ -133,7 +138,11 @@ export function CheckupsScreen() {
             id="checkup-creator"
             value={creatorId}
             onChange={(event) =>
-              setCreatorId(event.target.value === "all" ? "all" : Number(event.target.value))
+              setCreatorId(
+                event.target.value === "all"
+                  ? "all"
+                  : Number(event.target.value),
+              )
             }
             className="h-11 min-w-[200px] rounded-lg border border-input bg-popover px-3 text-sm"
           >
@@ -150,25 +159,46 @@ export function CheckupsScreen() {
           <table className="w-full min-w-[920px] border-collapse text-sm">
             <thead>
               <tr className="text-left text-xs text-subtle">
-                <th scope="col" className="border-b border-border px-[18px] py-3.5 font-medium">
+                <th
+                  scope="col"
+                  className="border-b border-border px-[18px] py-3.5 font-medium"
+                >
                   Firma
                 </th>
-                <th scope="col" className="w-[90px] border-b border-border px-[18px] py-3.5 text-right font-medium">
+                <th
+                  scope="col"
+                  className="w-[90px] border-b border-border px-[18px] py-3.5 text-right font-medium"
+                >
                   Çalışan
                 </th>
-                <th scope="col" className="w-[200px] border-b border-border px-[18px] py-3.5 font-medium">
+                <th
+                  scope="col"
+                  className="w-[200px] border-b border-border px-[18px] py-3.5 font-medium"
+                >
                   İletişim
                 </th>
-                <th scope="col" className="w-[150px] border-b border-border px-[18px] py-3.5 font-medium">
+                <th
+                  scope="col"
+                  className="w-[150px] border-b border-border px-[18px] py-3.5 font-medium"
+                >
                   Form doluluğu
                 </th>
-                <th scope="col" className="w-[160px] border-b border-border px-[18px] py-3.5 font-medium">
+                <th
+                  scope="col"
+                  className="w-[160px] border-b border-border px-[18px] py-3.5 font-medium"
+                >
                   Formu dolduran
                 </th>
-                <th scope="col" className="w-[170px] border-b border-border px-[18px] py-3.5 font-medium">
+                <th
+                  scope="col"
+                  className="w-[170px] border-b border-border px-[18px] py-3.5 font-medium"
+                >
                   Son güncelleme
                 </th>
-                <th scope="col" className="w-[80px] border-b border-border px-[18px] py-3.5 text-right font-medium">
+                <th
+                  scope="col"
+                  className="w-[80px] border-b border-border px-[18px] py-3.5 text-right font-medium"
+                >
                   <span className="sr-only">İşlem</span>
                 </th>
               </tr>
@@ -176,15 +206,21 @@ export function CheckupsScreen() {
             <tbody>
               {isLoading ? (
                 <tr>
-                  <td colSpan={7} className="px-[18px] py-10 text-center text-muted-foreground">
+                  <td
+                    colSpan={7}
+                    className="px-[18px] py-10 text-center text-muted-foreground"
+                  >
                     Firmalar yükleniyor...
                   </td>
                 </tr>
               ) : rows.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-[18px] py-10 text-center text-muted-foreground">
+                  <td
+                    colSpan={7}
+                    className="px-[18px] py-10 text-center text-muted-foreground"
+                  >
                     {checkups.length === 0
-                      ? "Henüz firma eklenmedi. \"Yeni firma\" ile ilk kaydı oluşturun."
+                      ? 'Henüz firma eklenmedi. "Yeni firma" ile ilk kaydı oluşturun.'
                       : "Arama ya da filtreye uygun firma bulunamadı."}
                   </td>
                 </tr>
@@ -199,7 +235,9 @@ export function CheckupsScreen() {
                       <div className="flex flex-col gap-0.5">
                         <span className="font-medium">{item.companyName}</span>
                         <span className="text-xs text-subtle">
-                          {item.naceCode ? `NACE ${item.naceCode}` : "NACE kodu girilmedi"}
+                          {item.naceCode
+                            ? `NACE ${item.naceCode}`
+                            : "NACE kodu girilmedi"}
                         </span>
                       </div>
                     </td>
@@ -209,7 +247,9 @@ export function CheckupsScreen() {
                     <td className="px-[18px] py-3.5">
                       {item.contactPerson || item.phone ? (
                         <div className="flex flex-col gap-0.5">
-                          <span className="text-muted-foreground">{item.contactPerson ?? "—"}</span>
+                          <span className="text-muted-foreground">
+                            {item.contactPerson ?? "—"}
+                          </span>
                           {item.phone && (
                             <a
                               href={toTelHref(item.phone)}
@@ -252,7 +292,8 @@ export function CheckupsScreen() {
                         <span>{formatDate(item.updatedAt)}</span>
                         {item.updatedBy.id !== item.createdBy.id && (
                           <span className="text-xs text-subtle">
-                            Güncelleyen: {item.updatedBy.firstName} {item.updatedBy.lastName}
+                            Güncelleyen: {item.updatedBy.firstName}{" "}
+                            {item.updatedBy.lastName}
                           </span>
                         )}
                       </div>
