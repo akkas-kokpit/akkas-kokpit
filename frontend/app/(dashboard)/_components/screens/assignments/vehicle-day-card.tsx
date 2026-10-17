@@ -1,11 +1,16 @@
 "use client";
 
-import { rangeLabel, type Assignment } from "@/lib/assignments";
+import { fullName, rangeLabel, type Assignment } from "@/lib/assignments";
 import { cn } from "@/lib/utils";
 import type { Vehicle } from "@/lib/vehicles";
 
 import { AssignmentLine } from "./assignment-line";
-import type { DayAvailability } from "./day-availability";
+import { PlateBadge } from "./plate-badge";
+import {
+  fromLabel,
+  withDative,
+  type DayAvailability,
+} from "./day-availability";
 
 interface VehicleDayCardProps {
   vehicle: Vehicle;
@@ -18,6 +23,8 @@ interface VehicleDayCardProps {
   selectedAssignmentId?: number;
   onAssign: (startTime: string, endTime?: string) => void;
   onEdit: (assignment: Assignment) => void;
+  /** Seçili günden sonraki ilk atama (varsa) */
+  nextAssignment?: Assignment;
 }
 
 export function VehicleDayCard({
@@ -31,6 +38,7 @@ export function VehicleDayCard({
   selectedAssignmentId,
   onAssign,
   onEdit,
+  nextAssignment,
 }: VehicleDayCardProps) {
   const { kind, headline, detail, suggestion } = availability;
 
@@ -44,12 +52,12 @@ export function VehicleDayCard({
       )}
     >
       <div className="flex min-w-0 flex-col items-start gap-1">
-        <span className="inline-flex h-6 shrink-0 items-stretch overflow-hidden rounded-[4px] border border-black/20 bg-[#F4F4F5] text-[#0E0E10]">
-          <span aria-hidden className="w-1.5 shrink-0 bg-[#1E4FD8]" />
-          <span className="flex items-center px-1.5 font-mono text-xs font-semibold tracking-[0.06em] whitespace-nowrap">
-            {vehicle.plate}
+        <div className="flex items-center gap-1.5">
+          <PlateBadge plate={vehicle.plate} />
+          <span className="text-[11px] font-medium text-muted-foreground">
+            {vehicle.usageType === "FIXED" ? "Sabit" : "Değişken"}
           </span>
-        </span>
+        </div>
         <span
           title={vehicle.brandModel}
           className="w-full truncate text-xs text-muted-foreground"
@@ -69,6 +77,13 @@ export function VehicleDayCard({
         </span>
         <span className="text-[11px] text-subtle">{detail}</span>
       </div>
+
+      {nextAssignment && (
+        <p className="rounded-md border border-warning-border bg-warning-muted px-2 py-1.5 text-[11px] leading-snug text-warning">
+          {fromLabel(nextAssignment.startedAt)}{" "}
+          {withDative(fullName(nextAssignment.user))} atanacak.
+        </p>
+      )}
 
       {assignments.length > 0 && (
         <ul className="-mx-2 flex flex-col">

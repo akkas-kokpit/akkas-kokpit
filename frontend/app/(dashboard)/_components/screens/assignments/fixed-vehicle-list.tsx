@@ -1,5 +1,7 @@
 "use client";
 
+import { Eye } from "lucide-react";
+
 import {
   fullName,
   rangeLabel,
@@ -11,6 +13,7 @@ import { cn } from "@/lib/utils";
 import type { Vehicle } from "@/lib/vehicles";
 
 import { AssignmentLine } from "./assignment-line";
+import { PlateBadge } from "./plate-badge";
 import { sinceLabel, timeWith } from "./day-availability";
 
 interface FixedVehicleListProps {
@@ -22,15 +25,29 @@ interface FixedVehicleListProps {
   selectedVehicleId?: number;
   selectedAssignmentId?: number;
   onAssign: (vehicle: Vehicle) => void;
+  /** "Değiştir" / "Atamayı iptal et": düzenleme formu */
   onEdit: (assignment: Assignment) => void;
+  /** Detay ikonu ya da kişiye basınca: detay paneli */
+  onView: (assignment: Assignment) => void;
+  /** "Şimdi bitir": onay toast'ını açar */
+  onRequestEnd: (assignment: Assignment) => void;
+  /** "İptal et" (başlamamış atama): onay toast'ını açar */
+  onRequestCancel: (assignment: Assignment) => void;
 }
 
-/** Tüm satırlar aynı sütun genişliklerini kullanır, böylece alt alta hizalanır */
 const ROW_GRID =
-  "sm:grid sm:grid-cols-[120px_minmax(0,1fr)_minmax(0,2fr)_220px] sm:items-center sm:gap-4";
+  "sm:grid sm:grid-cols-[minmax(170px,1fr)_minmax(0,1.3fr)_minmax(0,1.5fr)_300px] sm:items-center sm:gap-6";
 
 const BUTTON =
-  "h-9 whitespace-nowrap rounded-lg border border-input px-3.5 text-sm transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
+  "h-9 whitespace-nowrap rounded-lg border border-input px-3.5 text-sm transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50";
+
+/** Kırmızı çerçeveli: "Şimdi bitir" / "İptal et" */
+const BUTTON_DANGER =
+  "h-9 w-[116px] whitespace-nowrap rounded-lg border border-red-300 px-3.5 text-center text-sm font-medium text-red-600 transition-colors hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:outline-none disabled:opacity-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950";
+
+/** Kare ikon butonu: "Detay" */
+const ICON_BUTTON =
+  "flex size-9 shrink-0 items-center justify-center rounded-lg border border-input text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
 
 /** Süresiz atamada "3 Haziran'dan beri", aynı gün başladıysa "09:00'dan itibaren" */
 function holderLabel(assignment: Assignment, date: string) {
@@ -62,6 +79,9 @@ export function FixedVehicleList({
   selectedAssignmentId,
   onAssign,
   onEdit,
+  onView,
+  onRequestEnd,
+  onRequestCancel,
 }: FixedVehicleListProps) {
   if (vehicles.length === 0) {
     return (
@@ -82,11 +102,8 @@ export function FixedVehicleList({
         )}
       >
         <span>Araç</span>
-        <span>Plaka</span>
-        <span className="flex justify-between">
-          <span>Kişi</span>
-          <span>Saat</span>
-        </span>
+        <span>Kişi</span>
+        <span>Açıklama (Bölge)</span>
         <span />
       </div>
 
@@ -100,7 +117,25 @@ export function FixedVehicleList({
           const current =
             list.length > 0 ? currentAssignment(list, now) : undefined;
 
-          // Değişken araçta "Değiştir": mevcut atama açılır (bitir / iptal / süre)
+          /** "Şimdi bitir" sadece şu an devam eden atamada çıkar */
+          const canEndNow = !!current && statusOf(current, now) === "ACTIVE";
+          /** "İptal et" sadece henüz başlamamış atamada çıkar */
+          const canCancel = !!current && statusOf(current, now) === "UPCOMING";
+
+          /** Satırın en sağındaki "Detay" ikonu */
+          const detailButton = current && (
+            <button
+              type="button"
+              onClick={() => onView(current)}
+              aria-label={`${vehicle.plate} atama detayı`}
+              title="Detay"
+              className={ICON_BUTTON}
+            >
+              <Eye className="size-4" aria-hidden />
+            </button>
+          );
+
+          // Değişken araçta "Değiştir": mevcut atama açılır (süre / kişi)
           function handleChange() {
             if (current) onEdit(current);
             else onAssign(vehicle);
@@ -110,23 +145,24 @@ export function FixedVehicleList({
             <li
               key={vehicle.id}
               className={cn(
-                "flex flex-col gap-2 border-b border-secondary px-5 py-3.5 last:border-b-0",
+                "flex flex-col gap-3 border-b border-secondary px-5 py-4 last:border-b-0",
                 ROW_GRID,
                 isSelected && "bg-accent/40",
               )}
             >
-              <span className="flex min-w-0 flex-col">
-                <span className="truncate text-sm text-muted-foreground">
+              <div className="flex min-w-0 flex-col items-start gap-1.5">
+                <PlateBadge plate={vehicle.plate} />
+                <span
+                  title={vehicle.brandModel}
+                  className="w-full truncate text-xs text-muted-foreground"
+                >
                   {vehicle.brandModel}
+                  <span className="text-subtle">
+                    {" · "}
+                    {isFixed ? "Sabit" : "Değişken"}
+                  </span>
                 </span>
-                <span className="text-[11px] text-subtle">
-                  {isFixed ? "Sabit araç" : "Değişken araç"}
-                </span>
-              </span>
-
-              <span className="font-mono text-[13px] font-semibold tracking-[0.04em]">
-                {vehicle.plate}
-              </span>
+              </div>
 
               <div className="-mx-2 min-w-0">
                 {list.length === 0 ? (
@@ -142,7 +178,8 @@ export function FixedVehicleList({
                           timeLabel={holderLabel(assignment, date)}
                           now={now}
                           isSelected={selectedAssignmentId === assignment.id}
-                          onClick={() => onEdit(assignment)}
+                          onClick={() => onView(assignment)}
+                          layout="stacked"
                         />
                         {assignment.kind === "TEMPORARY" &&
                           assignment.owner && (
@@ -156,8 +193,20 @@ export function FixedVehicleList({
                 )}
               </div>
 
+              <span
+                title={current?.note ?? undefined}
+                className="min-w-0 truncate text-sm text-muted-foreground"
+              >
+                {current?.note ? (
+                  current.note
+                ) : (
+                  <span className="text-subtle">—</span>
+                )}
+              </span>
+
               {readOnly ? (
-                <span aria-hidden />
+                // Geçmiş gün: sadece detay
+                <div className="flex justify-self-end">{detailButton}</div>
               ) : list.length === 0 ? (
                 <button
                   type="button"
@@ -183,15 +232,38 @@ export function FixedVehicleList({
                   >
                     Başkasına ver
                   </button>
+                  {detailButton}
                 </div>
               ) : (
-                <button
-                  type="button"
-                  onClick={handleChange}
-                  className={cn(BUTTON, "justify-self-end")}
-                >
-                  Değiştir
-                </button>
+                // Değişken araç: "Değiştir" + durumuna göre "Şimdi bitir" ya da "İptal et"
+                <div className="flex gap-2 justify-self-end">
+                  <button
+                    type="button"
+                    onClick={handleChange}
+                    className={BUTTON}
+                  >
+                    Değiştir
+                  </button>
+                  {canEndNow && current && (
+                    <button
+                      type="button"
+                      onClick={() => onRequestEnd(current)}
+                      className={BUTTON_DANGER}
+                    >
+                      Şimdi bitir
+                    </button>
+                  )}
+                  {canCancel && current && (
+                    <button
+                      type="button"
+                      onClick={() => onRequestCancel(current)}
+                      className={BUTTON_DANGER}
+                    >
+                      İptal et
+                    </button>
+                  )}
+                  {detailButton}
+                </div>
               )}
             </li>
           );

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
   END_REASON_LABELS,
+  LOOKAHEAD_DAYS,
   cancelAssignment,
   createAssignment,
   dayRange,
@@ -27,6 +28,8 @@ import { addDays } from "@/lib/daily-entries";
 import { cn } from "@/lib/utils";
 import type { Person } from "@/lib/users";
 import type { Vehicle } from "@/lib/vehicles";
+
+import { fromLabel, timeWith, withDative } from "./day-availability";
 
 export type FormTarget =
   | {
@@ -50,6 +53,7 @@ interface AssignmentFormPanelProps {
   now: Date;
   onCancel: () => void;
   onDone: (message: string) => void | Promise<void>;
+  onOpenAssignment?: (assignment: Assignment) => void;
 }
 
 type PendingAction = "cancel" | "end-now" | "for-day" | "permanent" | null;
@@ -121,6 +125,7 @@ export function AssignmentFormPanel({
   now,
   onCancel,
   onDone,
+  onOpenAssignment,
 }: AssignmentFormPanelProps) {
   const existing = target.mode === "edit" ? target.assignment : null;
   const status = existing ? statusOf(existing, now) : "UPCOMING";
@@ -175,7 +180,8 @@ export function AssignmentFormPanel({
     let cancelled = false;
     const lastDay = endDate && endDate > startDate ? endDate : startDate;
     const { from } = dayRange(startDate);
-    const { to } = dayRange(lastDay);
+    // Sonraki atama iade için üst sınır olduğundan ileriye de bakılır
+    const to = toIso(addDays(lastDay, LOOKAHEAD_DAYS), "00:00");
 
     fetchAssignments(from, to)
       .then((list) => {
@@ -200,6 +206,36 @@ export function AssignmentFormPanel({
 
   const startIso = startDate && startTime ? toIso(startDate, startTime) : null;
 
+  /** Teslimden sonra bu araçta başlayan ilk atama. İade bu saati geçemez. */
+  const nextAssignment = useMemo(() => {
+    if (!startIso || !vehicleId) return null;
+    const start = Date.parse(startIso);
+    return (
+      formDayAssignments
+        .filter(
+          (a) =>
+            a.vehicle.id === vehicleId &&
+            a.id !== existing?.id &&
+            Date.parse(a.startedAt) > start,
+        )
+        .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt))[0] ??
+      null
+    );
+  }, [formDayAssignments, vehicleId, startIso, existing]);
+
+  const limitIso = nextAssignment?.startedAt ?? null;
+
+  function exceedsLimit(date: string, time: string) {
+    return (
+      !!limitIso &&
+      !!date &&
+      !!time &&
+      Date.parse(toIso(date, time)) > Date.parse(limitIso)
+    );
+  }
+
+  // Yeni atamada sabit aracın o saatteki sahibi
+
   // Yeni atamada sabit aracın o saatteki sahibi
   const windowEndIso = endDate && endTime ? toIso(endDate, endTime) : null;
 
@@ -216,9 +252,14 @@ export function AssignmentFormPanel({
     : isFixed && owner && handoverKind === "TEMPORARY"
       ? "TEMPORARY"
       : "REGULAR";
-  const needsEnd = !isFixed || kind === "TEMPORARY";
+  const needsEnd =
+    !isFixed ||
+    kind === "TEMPORARY" ||
+    // Sonrasında planlı atama varsa süresiz verilemez, iade zorunlu
+    (!existing && nextAssignment !== null);
   const endIso =
     needsEnd && endDate && endTime ? toIso(endDate, endTime) : null;
+  const endsAfterNext = needsEnd && exceedsLimit(endDate, endTime);
 
   // Kişi bu aralıkta başka bir araçta mı (kaydetmeden önce göstermek için)
   const personConflict = findPersonConflict(
@@ -247,7 +288,14 @@ export function AssignmentFormPanel({
     return map;
   }, [activePeople, formDayAssignments, vehicleId, startIso, endIso, existing]);
 
+  const limit = limitIso ? splitIso(limitIso) : null;
+  const limitLabel =
+    limit && limitIso
+      ? `${limit.date === startDate ? "" : `${formatShort(limitIso).split(" ")[0]} `}${timeWith(limit.time, "to")} kadar`
+      : null;
+
   const presets = [
+    ...(limit && limitLabel ? [{ label: limitLabel, ...limit }] : []),
     { label: "Gün sonu 18:00", date: startDate, time: "18:00" },
     {
       label: "+2 saat",
@@ -269,6 +317,7 @@ export function AssignmentFormPanel({
     userId !== "" &&
     !!startIso &&
     (!needsEnd || !!endIso) &&
+    !endsAfterNext &&
     !ownerIsSelected &&
     !personConflict &&
     // Sahibi olan sabit araçta geçici / kalıcı seçimi zorunlu
@@ -372,6 +421,7 @@ export function AssignmentFormPanel({
   const actions: {
     key: Exclude<PendingAction, null>;
     label: string;
+    title: string;
     confirm: string;
   }[] =
     !existing || isEnded
@@ -381,6 +431,7 @@ export function AssignmentFormPanel({
             {
               key: "cancel",
               label: "Atamayı iptal et",
+              title: "Atama iptal edilsin mi?",
               confirm: isTemporary
                 ? "Geçici atama iptal edilecek, araç sahibinde kalacak."
                 : "Atama iptal edilecek. Kayıt silinmez, raporda iptal olarak görünür.",
@@ -391,24 +442,28 @@ export function AssignmentFormPanel({
               {
                 key: "for-day",
                 label: "Bugünlük geri al",
+                title: `${existing.vehicle.plate} bugünlük geri alınsın mı?`,
                 confirm: `Araç şimdi geri alınacak, yarın 08:00'de ${fullName(existing.user)} adına otomatik dönecek.`,
               },
               {
                 key: "permanent",
                 label: "Tamamen geri al",
+                title: `${existing.vehicle.plate} tamamen geri alınsın mı?`,
                 confirm: `Araç ${fullName(existing.user)} adından tamamen alınacak ve boşa çıkacak.`,
               },
             ]
-          : [
-              {
-                key: "end-now",
-                label: "Şimdi bitir",
-                confirm:
-                  isTemporary && existing.owner
+          : isTemporary
+            ? [
+                {
+                  key: "end-now",
+                  label: "Şimdi bitir",
+                  title: "Geçici atama şimdi bitsin mi?",
+                  confirm: existing.owner
                     ? `Geçici atama şimdi bitecek, araç ${fullName(existing.owner)} adına dönecek.`
-                    : "Atama şimdi bitecek, araç boşa çıkacak. Kullanılan süre kayıtlı kalır.",
-              },
-            ];
+                    : "Geçici atama şimdi bitecek.",
+                },
+              ]
+            : [];
 
   const pending = actions.find((a) => a.key === pendingAction);
 
@@ -638,7 +693,9 @@ export function AssignmentFormPanel({
                   <button
                     key={preset.label}
                     type="button"
-                    disabled={!preset.date}
+                    disabled={
+                      !preset.date || exceedsLimit(preset.date, preset.time)
+                    }
                     onClick={() => {
                       setEndDate(preset.date);
                       setEndTime(preset.time);
@@ -656,6 +713,39 @@ export function AssignmentFormPanel({
                 );
               })}
             </div>
+            {nextAssignment && (
+              <div
+                role={endsAfterNext ? "alert" : undefined}
+                className={cn(
+                  "flex items-start gap-2 rounded-lg border px-3 py-2.5 text-[13px] leading-normal",
+                  endsAfterNext
+                    ? "border-warning-border bg-warning-muted text-warning"
+                    : "border-border bg-background text-muted-foreground",
+                )}
+              >
+                <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+                <span className="flex flex-col gap-1">
+                  <span>
+                    {fromLabel(nextAssignment.startedAt)}{" "}
+                    {withDative(fullName(nextAssignment.user))} atanmış. İade en
+                    geç bu saat olabilir.
+                    {!existing &&
+                      isFixed &&
+                      kind === "REGULAR" &&
+                      " Süresiz vermek için önce o atamayı düzenle ya da iptal et."}
+                  </span>
+                  {onOpenAssignment && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenAssignment(nextAssignment)}
+                      className="self-start font-semibold underline-offset-2 hover:underline"
+                    >
+                      Planlı atamayı aç →
+                    </button>
+                  )}
+                </span>
+              </div>
+            )}
             {isTemporary && existing?.owner && (
               <p className="text-xs text-subtle">
                 İadeden sonra araç {fullName(existing.owner)} adına geri döner.
@@ -721,8 +811,8 @@ export function AssignmentFormPanel({
               onClick={() => setPendingAction(action.key)}
               disabled={isSubmitting}
               className={cn(
-                "h-10 text-muted-foreground",
-                pendingAction === action.key && "bg-accent text-foreground",
+                "h-10 text-red-600 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950",
+                pendingAction === action.key && "bg-red-50 dark:bg-red-950",
               )}
             >
               {action.label}
@@ -743,16 +833,19 @@ export function AssignmentFormPanel({
                 setError(null);
               }
             }}
-            className="fixed top-[92px] left-1/2 z-[100] flex w-[min(440px,calc(100vw-32px))] -translate-x-1/2 flex-col gap-3 rounded-xl border border-warning-border bg-popover px-4 py-3.5 shadow-2xl shadow-black/60 animate-in fade-in slide-in-from-top-2"
+            className="fixed bottom-4 right-4 z-[120] flex w-[min(380px,calc(100vw-32px))] flex-col gap-3 rounded-xl border border-border bg-popover p-4 text-sm shadow-lg animate-in fade-in slide-in-from-bottom-2"
           >
-            <div className="flex items-start gap-2.5">
+            <div className="flex items-start gap-3">
               <CircleAlert
-                className="mt-0.5 size-4 shrink-0 text-warning"
+                className="mt-0.5 size-4 shrink-0 text-red-600 dark:text-red-400"
                 aria-hidden
               />
-              <p className="text-[13px] leading-normal text-foreground">
-                {pending.confirm} Devam edilsin mi?
-              </p>
+              <div className="flex min-w-0 flex-col gap-1">
+                <p className="font-medium">{pending.title}</p>
+                <p className="text-[13px] leading-normal text-muted-foreground">
+                  {pending.confirm}
+                </p>
+              </div>
             </div>
 
             {pending.key === "cancel" && (
@@ -803,7 +896,7 @@ export function AssignmentFormPanel({
                 autoFocus={pending.key !== "cancel"}
                 onClick={() => runAction(pending.key)}
                 disabled={isSubmitting}
-                className="h-8 font-semibold"
+                className="h-8 bg-red-600 font-semibold text-white hover:bg-red-700 dark:bg-red-500 dark:hover:bg-red-600"
               >
                 {isSubmitting ? "İşleniyor..." : pending.label}
               </Button>
