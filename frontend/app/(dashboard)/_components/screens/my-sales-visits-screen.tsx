@@ -12,7 +12,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import {
   deleteVisit,
@@ -43,6 +43,9 @@ export function MySalesVisitsScreen() {
   const [panel, setPanel] = useState<Panel>(null);
   const [isSending, setIsSending] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [confirmAction, setConfirmAction] = useState<
+    { kind: "send" } | { kind: "delete"; visit: SalesVisit } | null
+  >(null);
 
   const load = useCallback(async () => {
     try {
@@ -92,8 +95,6 @@ export function MySalesVisitsScreen() {
   }
 
   async function handleDelete(visit: SalesVisit) {
-    if (!window.confirm(`${visit.firmName} ziyareti silinsin mi?`)) return;
-
     setNotice(null);
     setError(null);
     setDeletingId(visit.id);
@@ -111,11 +112,6 @@ export function MySalesVisitsScreen() {
   }
 
   async function handleSend() {
-    const confirmed = window.confirm(
-      "Gönderdikten sonra bu günün ziyaretlerini değiştiremezsin. Rapor gönderilsin mi?",
-    );
-    if (!confirmed) return;
-
     setNotice(null);
     setError(null);
     setIsSending(true);
@@ -252,7 +248,7 @@ export function MySalesVisitsScreen() {
           {isDraft && (
             <Button
               variant="outline"
-              onClick={() => void handleSend()}
+              onClick={() => setConfirmAction({ kind: "send" })}
               disabled={visits.length === 0 || isSending}
               className="h-10 gap-2"
             >
@@ -297,7 +293,7 @@ export function MySalesVisitsScreen() {
                 canEdit={isDraft}
                 isDeleting={deletingId === visit.id}
                 onEdit={() => openPanel({ mode: "edit", visitId: visit.id })}
-                onDelete={() => void handleDelete(visit)}
+                onDelete={() => setConfirmAction({ kind: "delete", visit })}
               />
             ))
           )}
@@ -315,6 +311,28 @@ export function MySalesVisitsScreen() {
           </aside>
         )}
       </div>
+      <ConfirmDialog
+        open={confirmAction !== null}
+        title={
+          confirmAction?.kind === "delete"
+            ? "Ziyaret silinsin mi?"
+            : "Rapor gönderilsin mi?"
+        }
+        description={
+          confirmAction?.kind === "delete"
+            ? `${confirmAction.visit.firmName} ziyareti kalıcı olarak silinecek.`
+            : `${visits.length} ziyaret yöneticine gönderilecek. Gönderdikten sonra bu günün ziyaretlerini değiştiremezsin.`
+        }
+        confirmLabel={confirmAction?.kind === "delete" ? "Sil" : "Gönder"}
+        destructive={confirmAction?.kind === "delete"}
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={() => {
+          const action = confirmAction;
+          setConfirmAction(null);
+          if (action?.kind === "delete") void handleDelete(action.visit);
+          if (action?.kind === "send") void handleSend();
+        }}
+      />
     </div>
   );
 }
