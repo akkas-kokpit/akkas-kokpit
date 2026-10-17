@@ -274,3 +274,23 @@ export function computeAvailability(
     },
   };
 }
+/* ---------- Yaklaşan atama yardımcıları ---------- */
+
+/** "2026-10-18T05:30:00Z" → "18 Ekim 08:30'dan itibaren" */
+export function fromLabel(iso: string): string {
+  const { date, time } = splitIso(iso);
+  const [, month, day] = date.split("-").map(Number);
+  return `${day} ${MONTHS[month - 1][0]} ${timeWith(time, "from")} itibaren`;
+}
+
+const VOWELS = "aeıioöuü";
+const BACK_VOWELS = "aıou";
+
+/** Yönelme eki: "Ali Demir" → "Ali Demir'e", "Test Kullanıcı" → "Test Kullanıcı'ya" */
+export function withDative(name: string): string {
+  const lower = name.toLocaleLowerCase("tr-TR");
+  const lastVowel = [...lower].reverse().find((ch) => VOWELS.includes(ch));
+  const suffix = lastVowel && BACK_VOWELS.includes(lastVowel) ? "a" : "e";
+  const buffer = VOWELS.includes(lower.at(-1) ?? "") ? "y" : "";
+  return `${name}'${buffer}${suffix}`;
+}
