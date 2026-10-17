@@ -11,6 +11,8 @@ export interface AuthUser {
   mustChangePassword: boolean;
   createdAt: string;
   updatedAt: string;
+  /** Atanmış modül kodları (örn. ["SATIS"]). Eski oturumlarda olmayabilir. */
+  modules?: string[];
 }
 
 const SESSION_KEY = "kokpit-session";

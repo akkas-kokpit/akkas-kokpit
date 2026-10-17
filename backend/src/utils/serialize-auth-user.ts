@@ -2,7 +2,10 @@ import type { User } from "../generated/prisma/client.js";
 
 import type { AuthUser } from "../types/auth.js";
 
-export const serializeAuthUser = (user: User): AuthUser => {
+export const serializeAuthUser = (
+  user: User,
+  modules: string[] = [],
+): AuthUser => {
   return {
     id: user.id,
     firstName: user.firstName,
@@ -14,5 +17,6 @@ export const serializeAuthUser = (user: User): AuthUser => {
     mustChangePassword: user.mustChangePassword,
     createdAt: user.createdAt.toISOString(),
     updatedAt: user.updatedAt.toISOString(),
+    modules,
   };
 };

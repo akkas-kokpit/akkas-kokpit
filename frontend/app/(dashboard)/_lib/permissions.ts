@@ -1,5 +1,5 @@
-
-import type { UserRole } from "@/lib/auth-storage";
+import type { AuthUser, UserRole } from "@/lib/auth-storage";
+import type { ModuleCode } from "@/lib/modules";
 
 export type Permission =
   | "home:view"
@@ -53,4 +53,14 @@ const rolePermissions: Record<UserRole, Permission[]> = {
 
 export function hasPermission(role: UserRole, permission: Permission): boolean {
   return rolePermissions[role].includes(permission);
+}
+
+/**
+ * Modül (birim) kontrolü. Admin her modülü görür; diğerleri sadece kendisine
+ * atananları. Henüz hiçbir sayfada kullanılmıyor; yetki matrisi gelince bağlanacak.
+ */
+export function hasModule(user: AuthUser | null, code: ModuleCode): boolean {
+  if (!user) return false;
+  if (user.role === "ADMIN") return true;
+  return user.modules?.includes(code) ?? false;
 }

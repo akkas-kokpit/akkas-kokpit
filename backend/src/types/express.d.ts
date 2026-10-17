@@ -7,6 +7,8 @@ declare global {
         id: number;
         role: UserRole;
         mustChangePassword: boolean;
+        /** Kullanıcının aktif modül kodları (örn. SATIS) */
+        modules: string[];
       };
     }
   }

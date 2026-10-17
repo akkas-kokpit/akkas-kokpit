@@ -14,7 +14,17 @@ export class AuthSessionRepository {
   findByIdWithUser(id: string) {
     return prisma.authSession.findUnique({
       where: { id },
-      include: { user: true },
+      include: {
+        user: {
+          include: {
+            // Kullanıcının aktif modül kodları (örn. SATIS)
+            modules: {
+              where: { module: { isActive: true } },
+              select: { module: { select: { code: true } } },
+            },
+          },
+        },
+      },
     });
   }
 

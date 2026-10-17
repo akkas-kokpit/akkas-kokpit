@@ -60,4 +60,12 @@ export class UserRepository {
       },
     });
   }
+  /** Kullanıcının aktif modül kodları (örn. ["SATIS"]) */
+  async findModuleCodes(userId: number): Promise<string[]> {
+    const rows = await prisma.userModule.findMany({
+      where: { userId, module: { isActive: true } },
+      select: { module: { select: { code: true } } },
+    });
+    return rows.map((row) => row.module.code);
+  }
 }

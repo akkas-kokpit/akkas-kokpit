@@ -21,6 +21,8 @@ export type AuthUser = {
   mustChangePassword: boolean;
   createdAt: string;
   updatedAt: string;
+  /** Kullanıcının aktif modül kodları (örn. ["SATIS"]) */
+  modules: string[];
 };
 
 export type AuthResponse = {

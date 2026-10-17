@@ -54,7 +54,10 @@ export class AuthService {
     const user = await this.findUserOrThrow(userId);
 
     return {
-      user: serializeAuthUser(user),
+      user: serializeAuthUser(
+        user,
+        await this.userRepository.findModuleCodes(user.id),
+      ),
     };
   }
 
@@ -105,7 +108,10 @@ export class AuthService {
     await this.authSessionRepository.revokeOthersForUser(user.id, sessionId);
 
     return {
-      user: serializeAuthUser(updatedUser),
+      user: serializeAuthUser(
+        updatedUser,
+        await this.userRepository.findModuleCodes(updatedUser.id),
+      ),
     };
   }
 
@@ -141,7 +147,10 @@ export class AuthService {
     const session = await this.authSessionRepository.create(user.id);
 
     return {
-      user: serializeAuthUser(user),
+      user: serializeAuthUser(
+        user,
+        await this.userRepository.findModuleCodes(user.id),
+      ),
       accessToken: signAccessToken({
         sub: user.id,
         role: user.role,

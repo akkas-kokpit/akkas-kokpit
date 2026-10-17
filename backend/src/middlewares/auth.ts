@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 
 import { INACTIVITY_LIMIT_MS } from "../constants/auth.js";
+import type { ModuleCode } from "../constants/modules.js";
 import { AppError } from "../errors/app-error.js";
 import type { UserRole } from "../generated/prisma/client.js";
 import { AuthSessionRepository } from "../repositories/auth-session.repository.js";
@@ -66,6 +67,7 @@ export const authenticate = async (
       id: session.user.id,
       role: session.user.role,
       mustChangePassword: session.user.mustChangePassword,
+      modules: session.user.modules.map((item) => item.module.code),
     };
 
     res.locals.authSessionId = session.id;
@@ -101,6 +103,32 @@ export const requireRole =
         new AppError("Bu işlem için yetkiniz bulunmuyor.", {
           statusCode: HTTP_STATUS.FORBIDDEN,
           code: "FORBIDDEN",
+        }),
+      );
+      return;
+    }
+
+    next();
+  };
+
+/**
+ * Modül (birim) kontrolü. Admin her zaman geçer; diğer kullanıcılarda
+ * verilen modüllerden en az birinin atanmış olması gerekir.
+ * Örnek: requireModule(MODULE_CODES.SALES)
+ */
+export const requireModule =
+  (...codes: ModuleCode[]) =>
+  (req: Request, _res: Response, next: NextFunction): void => {
+    if (req.user?.role === "ADMIN") {
+      next();
+      return;
+    }
+
+    if (!req.user || !codes.some((code) => req.user!.modules.includes(code))) {
+      next(
+        new AppError("Bu modüle erişim yetkiniz bulunmuyor.", {
+          statusCode: HTTP_STATUS.FORBIDDEN,
+          code: "MODULE_FORBIDDEN",
         }),
       );
       return;
