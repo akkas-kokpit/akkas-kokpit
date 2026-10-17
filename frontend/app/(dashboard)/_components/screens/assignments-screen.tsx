@@ -1,21 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  ChevronLeft,
-  ChevronRight,
-  CircleAlert,
-  CircleCheck,
-  Plus,
-  X,
-} from "lucide-react";
+import { createPortal } from "react-dom";
+import { ChevronLeft, ChevronRight, CircleAlert, Plus } from "lucide-react";
 
 import Link from "next/link";
 
+import { Toaster, useToasts } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import {
+  LOOKAHEAD_DAYS,
+  cancelAssignment,
   dayRange,
+  endAssignment,
   fetchAssignments,
+  fullName,
   splitIso,
   statusOf,
   toIso,
@@ -27,6 +26,7 @@ import { fetchUsers, type Person } from "@/lib/users";
 import { cn } from "@/lib/utils";
 import { fetchVehicles, type Vehicle } from "@/lib/vehicles";
 
+import { AssignmentDetailDrawer } from "./assignments/assignment-detail-drawer";
 import {
   AssignmentFormPanel,
   type FormTarget,
@@ -94,11 +94,16 @@ export function AssignmentsScreen() {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
+  /** Seçili günden sonra başlayan atamalar (kartta "atanacak" bilgisi için) */
+  const [upcoming, setUpcoming] = useState<Assignment[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  /** Sadece yükleme hataları; işlem sonuçları toast ile gösterilir */
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const [target, setTarget] = useState<FormTarget | null>(null);
+  /** Detay panelinde açık olan atama */
+  const [detailId, setDetailId] = useState<number | null>(null);
+  const { toasts, showToast, dismissToast } = useToasts();
   const requestRef = useRef(0);
 
   // "Şu an boş" gibi durumlar ve çubuktaki şu an çizgisi için her dakika güncelle
@@ -116,9 +121,16 @@ export function AssignmentsScreen() {
 
     try {
       const { from, to } = dayRange(day);
-      const result = await fetchAssignments(from, to);
+      const [result, later] = await Promise.all([
+        fetchAssignments(from, to),
+        fetchAssignments(to, toIso(addDays(day, LOOKAHEAD_DAYS), "00:00")),
+      ]);
       if (requestId !== requestRef.current) return;
+
       setAssignments(result);
+      // Sadece gün bittikten sonra başlayanlar; seçili güne taşanlar zaten result'ta
+      const dayEnd = Date.parse(to);
+      setUpcoming(later.filter((a) => Date.parse(a.startedAt) >= dayEnd));
       setError(null);
     } catch (err) {
       if (requestId === requestRef.current) {
@@ -184,6 +196,29 @@ export function AssignmentsScreen() {
     }
     return map;
   }, [assignments]);
+
+  /** Her araç için seçili günden sonraki ilk atama */
+  const nextByVehicle = useMemo(() => {
+    const map = new Map<number, Assignment>();
+    for (const a of upcoming) {
+      const current = map.get(a.vehicle.id);
+      if (!current || Date.parse(a.startedAt) < Date.parse(current.startedAt)) {
+        map.set(a.vehicle.id, a);
+      }
+    }
+    return map;
+  }, [upcoming]);
+
+  /** Detay panelindeki atama: her yüklemede güncel halini gösterir */
+  const detailAssignment = useMemo(
+    () =>
+      detailId === null
+        ? null
+        : (assignments.find((a) => a.id === detailId) ??
+          upcoming.find((a) => a.id === detailId) ??
+          null),
+    [detailId, assignments, upcoming],
+  );
 
   const poolCards = useMemo<PoolCard[]>(
     () =>
@@ -252,7 +287,7 @@ export function AssignmentsScreen() {
 
   function changeDate(next: string) {
     setTarget(null);
-    setNotice(null);
+    setDetailId(null);
     setDate(next);
   }
 
@@ -262,7 +297,7 @@ export function AssignmentsScreen() {
     endTime?: string,
     startDate: string = date,
   ) {
-    setNotice(null);
+    setDetailId(null);
     setTarget({
       mode: "create",
       vehicleId,
@@ -274,8 +309,13 @@ export function AssignmentsScreen() {
   }
 
   function openEdit(assignment: Assignment) {
-    setNotice(null);
+    setDetailId(null);
     setTarget({ mode: "edit", assignment });
+  }
+
+  /** Kişiye basınca: detay paneli */
+  function openDetail(assignment: Assignment) {
+    setDetailId(assignment.id);
   }
 
   /** Sabit araçta ya da boşluk bulunamazsa: bugünse ilk çeyrek saat, değilse 08:00 */
@@ -285,7 +325,7 @@ export function AssignmentsScreen() {
 
   /** Üstteki "Atama yap": araç seçili gelmez, kullanıcı formda seçer */
   function openQuickCreate() {
-    setNotice(null);
+    setDetailId(null);
     setTarget({
       mode: "create",
       vehicleId: undefined,
@@ -325,11 +365,94 @@ export function AssignmentsScreen() {
       suggestion?.endTime,
     );
   }
+  /** İşlemden sonra: listeyi yenile ve saati güncelle (yoksa araç bir dakika dolu görünür) */
+  async function refresh() {
+    await loadDay(date);
+    setNow(new Date());
+  }
 
   async function handleDone(message: string) {
-    setNotice(message);
+    showToast({ kind: "success", title: message });
     setTarget(null);
-    await loadDay(date);
+    await refresh();
+  }
+
+  /** Formda aynı atama açıksa kapatır */
+  function closeFormFor(assignment: Assignment) {
+    setTarget((t) =>
+      t?.mode === "edit" && t.assignment.id === assignment.id ? null : t,
+    );
+  }
+
+  /** "Şimdi bitir": önce onay toast'ı */
+  function requestEnd(assignment: Assignment) {
+    const plate = assignment.vehicle.plate;
+    const owner = assignment.kind === "TEMPORARY" ? assignment.owner : null;
+
+    showToast({
+      kind: "confirm",
+      title: `${plate} ataması şimdi bitsin mi?`,
+      description: owner
+        ? `Geçici atama bitecek, araç ${fullName(owner)} adına dönecek.`
+        : `${fullName(assignment.user)} adına olan atama bitecek, araç boşa çıkacak. Kullanılan süre kayıtlı kalır.`,
+      actionLabel: "Şimdi bitir",
+      danger: true,
+      onAction: () => void applyEnd(assignment),
+    });
+  }
+
+  async function applyEnd(assignment: Assignment) {
+    const plate = assignment.vehicle.plate;
+    const owner = assignment.kind === "TEMPORARY" ? assignment.owner : null;
+
+    try {
+      await endAssignment(assignment.id, "now");
+      closeFormFor(assignment);
+      showToast({
+        kind: "success",
+        title: owner
+          ? `Geçici atama bitirildi, ${plate} ${fullName(owner)} adına geri döndü.`
+          : `Atama bitirildi, ${plate} boşa çıktı.`,
+      });
+      await refresh();
+    } catch (err) {
+      showToast({
+        kind: "error",
+        title: "Atama bitirilemedi.",
+        description: err instanceof Error ? err.message : undefined,
+      });
+    }
+  }
+
+  /** "İptal et" (sadece detay panelinden): önce onay toast'ı */
+  function requestCancel(assignment: Assignment) {
+    showToast({
+      kind: "confirm",
+      title: `${assignment.vehicle.plate} ataması iptal edilsin mi?`,
+      description: `${fullName(assignment.user)} adına planlanan atama iptal edilecek. Kayıt silinmez, raporda iptal olarak görünür.`,
+      actionLabel: "İptal et",
+      danger: true,
+      onAction: () => void applyCancel(assignment),
+    });
+  }
+
+  async function applyCancel(assignment: Assignment) {
+    try {
+      await cancelAssignment(assignment.id, null);
+      closeFormFor(assignment);
+      setDetailId(null);
+      showToast({
+        kind: "success",
+        title: `${assignment.vehicle.plate} için ${fullName(assignment.user)} adına planlanan atama iptal edildi.`,
+      });
+      await refresh();
+    } catch (err) {
+      showToast({
+        kind: "error",
+        title: "Atama iptal edilemedi.",
+        description: err instanceof Error ? err.message : undefined,
+      });
+    }
   }
 
   const selectedVehicleId =
@@ -420,23 +543,7 @@ export function AssignmentsScreen() {
         </div>
       </div>
 
-      {notice && (
-        <div
-          role="status"
-          className="flex items-start gap-2.5 rounded-lg border border-border bg-card px-4 py-3 text-sm"
-        >
-          <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden />
-          <span className="flex-1">{notice}</span>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            aria-label="Bildirimi kapat"
-            className="text-muted-foreground hover:text-foreground"
-          >
-            <X className="size-4" aria-hidden />
-          </button>
-        </div>
-      )}
+      <Toaster toasts={toasts} onDismiss={dismissToast} />
 
       {error && (
         <div
@@ -510,7 +617,8 @@ export function AssignmentsScreen() {
                     onAssign={(startTime, endTime) =>
                       openCreate(card.vehicle.id, startTime, endTime)
                     }
-                    onEdit={openEdit}
+                    onEdit={openDetail}
+                    nextAssignment={nextByVehicle.get(card.vehicle.id)}
                   />
                 ))}
               </div>
@@ -540,29 +648,53 @@ export function AssignmentsScreen() {
               selectedAssignmentId={selectedAssignmentId}
               onAssign={openCreateFromList}
               onEdit={openEdit}
+              onView={openDetail}
+              onRequestEnd={requestEnd}
+              onRequestCancel={requestCancel}
             />
           </section>
         </div>
 
-        {target && (
-          <aside className="min-w-0 flex-[1_1_320px] lg:sticky lg:top-6 lg:max-w-[360px]">
-            <AssignmentFormPanel
-              key={
-                target.mode === "edit"
-                  ? `edit-${target.assignment.id}`
-                  : `create-${target.vehicleId ?? "none"}-${target.startDate}-${target.startTime}-${target.endTime ?? ""}`
-              }
-              target={target}
-              vehicles={activeVehicles}
-              people={people}
-              dayAssignments={assignments}
-              now={now}
-              onCancel={() => setTarget(null)}
-              onDone={handleDone}
-            />
-          </aside>
-        )}
+        {target &&
+          createPortal(
+            <div className="fixed inset-0 z-[80] flex justify-end">
+              {/* Arka plan: yanlışlıkla tıklayıp formu kaybetmemek için kapatmaz */}
+              <div
+                aria-hidden
+                className="absolute inset-0 bg-black/40 animate-in fade-in"
+              />
+              <aside className="relative h-full w-full max-w-[420px] overflow-y-auto border-l border-border bg-background p-4 shadow-2xl animate-in slide-in-from-right">
+                <AssignmentFormPanel
+                  key={
+                    target.mode === "edit"
+                      ? `edit-${target.assignment.id}`
+                      : `create-${target.vehicleId ?? "none"}-${target.startDate}-${target.startTime}-${target.endTime ?? ""}`
+                  }
+                  target={target}
+                  vehicles={activeVehicles}
+                  people={people}
+                  dayAssignments={assignments}
+                  now={now}
+                  onCancel={() => setTarget(null)}
+                  onDone={handleDone}
+                  onOpenAssignment={openEdit}
+                />
+              </aside>
+            </div>,
+            document.body,
+          )}
       </div>
+      {detailAssignment && (
+        <AssignmentDetailDrawer
+          assignment={detailAssignment}
+          now={now}
+          readOnly={isPast}
+          onClose={() => setDetailId(null)}
+          onEdit={openEdit}
+          onRequestEnd={requestEnd}
+          onRequestCancel={requestCancel}
+        />
+      )}
     </div>
   );
 }

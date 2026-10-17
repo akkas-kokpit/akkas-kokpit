@@ -1,6 +1,6 @@
 "use client";
 
-import { StickyNote } from "lucide-react";
+import { Clock, StickyNote } from "lucide-react";
 
 import { fullName, statusOf, type Assignment } from "@/lib/assignments";
 import { cn } from "@/lib/utils";
@@ -17,6 +17,8 @@ interface AssignmentLineProps {
   now: Date;
   isSelected: boolean;
   onClick: () => void;
+  /** inline: isim ve saat yan yana (kart). stacked: isim üstte, saat altta (liste) */
+  layout?: "inline" | "stacked";
 }
 
 /** Kartta ve sabit araç listesinde tek bir atama satırı. Tıklayınca düzenleme açılır. */
@@ -26,6 +28,7 @@ export function AssignmentLine({
   now,
   isSelected,
   onClick,
+  layout = "inline",
 }: AssignmentLineProps) {
   const status = statusOf(assignment, now);
   const name = fullName(assignment.user);
@@ -52,18 +55,37 @@ export function AssignmentLine({
         status === "ENDED" && "text-muted-foreground",
       )}
     >
-      <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
-      {isTemporary && (
-        <span className="shrink-0 rounded border border-input px-1.5 py-px text-[11px] text-muted-foreground">
-          geçici
+      {layout === "stacked" ? (
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="truncate text-sm font-medium">{name}</span>
+            {isTemporary && (
+              <span className="shrink-0 rounded border border-input px-1.5 py-px text-[11px] text-muted-foreground">
+                geçici
+              </span>
+            )}
+          </span>
+          <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+            <Clock className="size-3 shrink-0" aria-hidden />
+            {timeLabel}
+          </span>
         </span>
+      ) : (
+        <>
+          <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
+          {isTemporary && (
+            <span className="shrink-0 rounded border border-input px-1.5 py-px text-[11px] text-muted-foreground">
+              geçici
+            </span>
+          )}
+          {assignment.note && (
+            <StickyNote className="size-3 shrink-0 text-subtle" aria-hidden />
+          )}
+          <span className="shrink-0 font-mono text-xs text-muted-foreground">
+            {timeLabel}
+          </span>
+        </>
       )}
-      {assignment.note && (
-        <StickyNote className="size-3 shrink-0 text-subtle" aria-hidden />
-      )}
-      <span className="shrink-0 font-mono text-xs text-muted-foreground">
-        {timeLabel}
-      </span>
     </button>
   );
 }

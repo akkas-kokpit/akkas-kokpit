@@ -2,6 +2,9 @@ import { apiFetch } from "@/lib/api";
 import { addDays } from "@/lib/daily-entries";
 import type { VehicleUsage } from "@/lib/vehicles";
 
+/** Yaklaşan atamaları görmek için kaç gün ileriye bakılır */
+export const LOOKAHEAD_DAYS = 60;
+
 export type AssignmentStatus = "UPCOMING" | "ACTIVE" | "ENDED";
 
 /** REGULAR: normal atama. TEMPORARY: sabit aracın geçici olarak başkasına verilmesi */
