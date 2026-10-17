@@ -4,13 +4,13 @@ services:
     container_name: akkas-kokpit-prod-database
     restart: unless-stopped
     environment:
-      POSTGRES_DB: akkas_kokpit
+      POSTGRES_DB: akkas_kokpit_prod
       POSTGRES_USER: kokpit
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
       - akkas_kokpit_prod_database:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U kokpit -d akkas_kokpit"]
+      test: ["CMD-SHELL", "pg_isready -U kokpit -d akkas_kokpit_prod"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -26,7 +26,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 4001
-      DATABASE_URL: postgresql://kokpit:${POSTGRES_PASSWORD}@database:5432/akkas_kokpit
+      DATABASE_URL: postgresql://kokpit:${POSTGRES_PASSWORD}@database:5432/akkas_kokpit_prod
       JWT_SECRET: ${JWT_SECRET}
       JWT_EXPIRES_IN: 8h
       CORS_ORIGIN: ${CORS_ORIGIN}
