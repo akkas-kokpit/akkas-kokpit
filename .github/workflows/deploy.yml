@@ -17,8 +17,10 @@ jobs:
           SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
         run: |
           mkdir -p ~/.ssh
-          echo "$SSH_KEY" > ~/.ssh/id_ed25519
+          printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
+          echo "Anahtar satır sayısı: $(wc -l < ~/.ssh/id_ed25519)"
+          ssh-keygen -l -f ~/.ssh/id_ed25519 || { echo "ANAHTAR OKUNAMADI: SERVER_SSH_KEY secret'ı hatalı kopyalanmış"; exit 1; }
 
       - name: Sunucuyu güncelle
         env:
