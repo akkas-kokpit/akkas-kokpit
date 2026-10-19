@@ -269,11 +269,26 @@ export class ReportService {
     const to = istanbulDayStart(addDays(start, 7));
     const now = new Date();
 
-    const { rows, unused, cancellations, activity } = await this.collect(
-      from,
-      to,
-      days,
-      now,
+    const [{ rows, unused, cancellations, activity }, entriesByDay] =
+      await Promise.all([
+        this.collect(from, to, days, now),
+        Promise.all(
+          days.map((day) => this.reportRepository.findEntries(toDateOnly(day))),
+        ),
+      ]);
+
+    // Gün → kişi → o gün girdiği kayıtlar (açıklama için)
+    const entriesByDayAndUser = new Map(
+      days.map((day, index) => {
+        const byUser = new Map<number, (typeof entriesByDay)[number]>();
+        for (const entry of entriesByDay[index] ?? []) {
+          byUser.set(entry.userId, [
+            ...(byUser.get(entry.userId) ?? []),
+            entry,
+          ]);
+        }
+        return [day, byUser] as const;
+      }),
     );
 
     const vehicles: WeeklyVehicleRow[] = rows.map((row) => ({
@@ -296,6 +311,11 @@ export class ReportService {
               from: new Date(segFrom).toISOString(),
               to: new Date(segTo).toISOString(),
               usedMinutes: Math.max(0, usedUntil - segFrom) / MINUTE_MS,
+              // Kişinin o gün girdiği kayıtlar, yoksa atama notu
+              description: describeDay(
+                entriesByDayAndUser.get(day)?.get(s.user.id) ?? [],
+                s.note,
+              ),
             };
           });
 
