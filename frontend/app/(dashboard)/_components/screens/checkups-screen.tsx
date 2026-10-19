@@ -17,6 +17,27 @@ function toTelHref(phone: string) {
   return `tel:${first.replace(/[^\d+]/g, "")}`;
 }
 
+const LOWERCASE_WORDS = new Set(["ve", "ile", "veya"]);
+
+/**
+ * "METAROLLER MAKİNA VE KONVEYÖR SAN TİC LTD ŞTİ"
+ * → "Metaroller Makina ve Konveyör San Tic Ltd Şti"
+ * Sadece listede gösterim için; veritabanındaki ad değişmez.
+ * Noktalı kısaltmalar (A.Ş.) olduğu gibi kalır.
+ */
+function toDisplayName(name: string) {
+  return name
+    .trim()
+    .split(/\s+/)
+    .map((word, index) => {
+      if (word.includes(".")) return word.toLocaleUpperCase("tr-TR");
+      const lower = word.toLocaleLowerCase("tr-TR");
+      if (index > 0 && LOWERCASE_WORDS.has(lower)) return lower;
+      return lower.charAt(0).toLocaleUpperCase("tr-TR") + lower.slice(1);
+    })
+    .join(" ");
+}
+
 function formatDate(value: string) {
   return new Date(value).toLocaleDateString("tr-TR", {
     day: "numeric",
@@ -167,19 +188,19 @@ export function CheckupsScreen() {
                 </th>
                 <th
                   scope="col"
-                  className="w-[90px] border-b border-border px-[18px] py-3.5 text-right font-medium"
+                  className="w-[90px] border-b border-border px-[18px] py-3.5 text-center font-medium"
                 >
                   Çalışan
                 </th>
                 <th
                   scope="col"
-                  className="w-[200px] border-b border-border px-[18px] py-3.5 font-medium"
+                  className="w-[170px] border-b border-border px-[18px] py-3.5 font-medium"
                 >
                   İletişim
                 </th>
                 <th
                   scope="col"
-                  className="w-[150px] border-b border-border px-[18px] py-3.5 font-medium"
+                  className="w-[130px] border-b border-border px-[18px] py-3.5 font-medium"
                 >
                   Form doluluğu
                 </th>
@@ -191,7 +212,7 @@ export function CheckupsScreen() {
                 </th>
                 <th
                   scope="col"
-                  className="w-[170px] border-b border-border px-[18px] py-3.5 font-medium"
+                  className="w-[140px] border-b border-border px-[18px] py-3.5 font-medium"
                 >
                   Son güncelleme
                 </th>
@@ -232,8 +253,13 @@ export function CheckupsScreen() {
                     className="cursor-pointer border-b border-secondary transition-colors last:border-b-0 hover:bg-secondary/60"
                   >
                     <td className="px-[18px] py-3.5">
-                      <div className="flex flex-col gap-0.5">
-                        <span className="font-medium">{item.companyName}</span>
+                      <div className="flex min-w-[300px] flex-col gap-0.5">
+                        <span
+                          className="line-clamp-2 font-medium"
+                          title={item.companyName}
+                        >
+                          {toDisplayName(item.companyName)}
+                        </span>
                         <span className="text-xs text-subtle">
                           {item.naceCode
                             ? `NACE ${item.naceCode}`
@@ -241,7 +267,7 @@ export function CheckupsScreen() {
                         </span>
                       </div>
                     </td>
-                    <td className="px-[18px] py-3.5 text-right tabular-nums text-muted-foreground">
+                    <td className="px-[18px] py-3.5 text-center tabular-nums text-muted-foreground">
                       {item.employeeCount ?? "—"}
                     </td>
                     <td className="px-[18px] py-3.5">
@@ -289,7 +315,9 @@ export function CheckupsScreen() {
                     </td>
                     <td className="px-[18px] py-3.5">
                       <div className="flex flex-col gap-0.5">
-                        <span>{formatDate(item.updatedAt)}</span>
+                        <span className="whitespace-nowrap">
+                          {formatDate(item.updatedAt)}
+                        </span>
                         {item.updatedBy.id !== item.createdBy.id && (
                           <span className="text-xs text-subtle">
                             Güncelleyen: {item.updatedBy.firstName}{" "}
