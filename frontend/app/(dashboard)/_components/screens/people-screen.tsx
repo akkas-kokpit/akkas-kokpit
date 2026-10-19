@@ -246,9 +246,9 @@ export function PeopleScreen() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1">
           <h1 className="text-[26px] font-semibold tracking-tight">Kişiler</h1>
           <p className="text-sm text-muted-foreground">
             {activeCount} aktif · {people.length - activeCount} pasif
@@ -257,7 +257,7 @@ export function PeopleScreen() {
         {canManage && (
           <Button
             onClick={() => openPanel({ mode: "create" })}
-            className="h-10 gap-2"
+            className="h-9 gap-2"
           >
             <UserPlus className="size-4" aria-hidden />
             Kişi ekle
@@ -277,10 +277,10 @@ export function PeopleScreen() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-start gap-6">
-        <section className="flex min-w-0 flex-[999_1_600px] flex-col gap-3.5">
-          <div className="flex flex-wrap gap-2.5">
-            <div className="flex h-11 min-w-[240px] flex-1 items-center gap-2.5 rounded-lg border border-input bg-popover px-3.5 focus-within:border-ring">
+      <div className="flex flex-wrap items-start gap-5">
+        <section className="flex min-w-0 flex-[999_1_600px] flex-col gap-3">
+          <div className="flex flex-wrap gap-2">
+            <div className="flex h-10 min-w-[240px] flex-1 items-center gap-2.5 rounded-lg border border-input bg-popover px-3 focus-within:border-ring">
               <Search className="size-4 text-subtle" aria-hidden />
               <label htmlFor="people-search" className="sr-only">
                 Ad, e-posta veya telefon ara
@@ -313,7 +313,7 @@ export function PeopleScreen() {
                     setPage(1);
                   }}
                   className={cn(
-                    "h-[34px] rounded-md px-3.5 text-[13px] transition-colors",
+                    "h-8 rounded-md px-3 text-[13px] transition-colors",
                     filter === item.value
                       ? "bg-accent font-medium text-accent-foreground"
                       : "text-muted-foreground hover:text-foreground",
@@ -327,8 +327,8 @@ export function PeopleScreen() {
 
           <div className="overflow-hidden rounded-xl border border-border bg-card">
             {/* Kaydırma bu kutunun içinde: başlık satırı üstte sabit kalır */}
-            <div className="max-h-[calc(100dvh-280px)] min-h-[320px] overflow-auto">
-              <table className="w-full min-w-[760px] table-fixed border-collapse text-sm">
+            <div className="max-h-[calc(100dvh-250px)] min-h-[280px] overflow-auto">
+              <table className="w-full min-w-[720px] table-fixed border-collapse text-sm">
                 <thead>
                   <tr className="text-left text-xs text-subtle">
                     <Th className={canManage ? "w-[30%]" : "w-[34%]"}>
@@ -375,12 +375,12 @@ export function PeopleScreen() {
                             selected?.id === person.id && "bg-secondary",
                           )}
                         >
-                          <td className="px-[18px] py-3">
-                            <div className="flex items-center gap-3">
+                          <td className="px-3.5 py-1.5">
+                            <div className="flex items-center gap-2.5">
                               <span
                                 aria-hidden
                                 className={cn(
-                                  "flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
+                                  "flex size-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold",
                                   person.isActive
                                     ? "bg-accent text-accent-foreground"
                                     : "bg-secondary text-subtle",
@@ -388,10 +388,10 @@ export function PeopleScreen() {
                               >
                                 {initials(person)}
                               </span>
-                              <div className="flex min-w-0 flex-col gap-0.5">
+                              <div className="flex min-w-0 flex-col">
                                 <span
                                   className={cn(
-                                    "truncate font-medium",
+                                    "truncate font-medium leading-5",
                                     !person.isActive && "text-muted-foreground",
                                   )}
                                   title={fullName(person)}
@@ -404,14 +404,14 @@ export function PeopleScreen() {
                                   )}
                                 </span>
                                 {person.role !== "USER" && (
-                                  <span className="w-fit rounded border border-border px-1.5 text-[11px] leading-[18px] text-subtle">
+                                  <span className="w-fit rounded border border-border px-1 text-[10px] leading-4 text-subtle">
                                     {ROLE_LABELS[person.role]}
                                   </span>
                                 )}
                               </div>
                             </div>
                           </td>
-                          <td className="px-[18px] py-3 text-muted-foreground">
+                          <td className="px-3.5 py-1.5 text-muted-foreground">
                             <a
                               href={`mailto:${person.email}`}
                               title={person.email}
@@ -420,7 +420,7 @@ export function PeopleScreen() {
                               {person.email}
                             </a>
                           </td>
-                          <td className="whitespace-nowrap px-[18px] py-3 tabular-nums">
+                          <td className="whitespace-nowrap px-3.5 py-1.5 tabular-nums">
                             {person.phone ? (
                               <a
                                 href={`tel:${person.phone.replace(/\s+/g, "")}`}
@@ -432,9 +432,9 @@ export function PeopleScreen() {
                               <span className="text-subtle">—</span>
                             )}
                           </td>
-                          <td className="px-[18px] py-3">
+                          <td className="px-3.5 py-1.5">
                             {canManage ? (
-                              <div className="flex flex-col gap-1">
+                              <div className="flex flex-col gap-0.5">
                                 <ActiveSwitch
                                   checked={person.isActive}
                                   pending={rowBusy === "toggle"}
@@ -449,7 +449,7 @@ export function PeopleScreen() {
                                 />
                                 {person.isActive &&
                                   person.mustChangePassword && (
-                                    <span className="text-[11px] text-warning">
+                                    <span className="text-[11px] leading-4 text-warning">
                                       İlk giriş bekleniyor
                                     </span>
                                   )}
@@ -459,8 +459,8 @@ export function PeopleScreen() {
                             )}
                           </td>
                           {canManage && (
-                            <td className="px-[18px] py-3">
-                              <div className="flex items-center justify-end gap-1.5">
+                            <td className="px-3.5 py-1.5">
+                              <div className="flex items-center justify-end gap-1">
                                 <IconAction
                                   label="Şifre sıfırla"
                                   onClick={() => handleResetPassword(person)}
@@ -639,7 +639,7 @@ function Th({
       className={cn(
         // Sabit başlık: kaydırırken satırların üstünde kalır.
         // Alt çizgi gölgeyle verildi, çünkü sticky hücrede border kayıp gidiyor.
-        "sticky top-0 z-10 bg-card px-[18px] py-3 font-medium shadow-[inset_0_-1px_0_var(--border)]",
+        "sticky top-0 z-10 bg-card px-3.5 py-2 font-medium shadow-[inset_0_-1px_0_var(--border)]",
         className,
       )}
     >
@@ -659,7 +659,7 @@ function EmptyRow({
     <tr>
       <td
         colSpan={colSpan}
-        className="px-[18px] py-12 text-center text-muted-foreground"
+        className="px-3.5 py-10 text-center text-muted-foreground"
       >
         {children}
       </td>
@@ -747,7 +747,7 @@ function IconAction({
         onClick={onClick}
         disabled={disabled}
         className={cn(
-          "flex size-9 items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors",
+          "flex size-8 items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors",
           "hover:border-border hover:bg-popover hover:text-foreground",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           "disabled:pointer-events-none disabled:opacity-40",
@@ -787,7 +787,7 @@ function Pagination({
   return (
     <nav
       aria-label="Sayfalama"
-      className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-[18px] py-3"
+      className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-3.5 py-2"
     >
       <p className="text-xs text-muted-foreground tabular-nums">
         {from}–{to} / {total} kişi
@@ -843,7 +843,7 @@ function PageButton({
       type="button"
       {...props}
       className={cn(
-        "flex h-8 min-w-8 items-center justify-center rounded-md px-2 text-[13px] tabular-nums transition-colors",
+        "flex h-7 min-w-7 items-center justify-center rounded-md px-1.5 text-[13px] tabular-nums transition-colors",
         active
           ? "bg-accent font-medium text-accent-foreground"
           : "text-muted-foreground hover:bg-secondary hover:text-foreground",
@@ -865,13 +865,15 @@ function StatusLabel({ person }: { person: Person }) {
   }
 
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-0.5">
       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
         <span className="size-2 rounded-full bg-emerald-500" aria-hidden />
         Aktif
       </span>
       {person.mustChangePassword && (
-        <span className="text-[11px] text-warning">İlk giriş bekleniyor</span>
+        <span className="text-[11px] leading-4 text-warning">
+          İlk giriş bekleniyor
+        </span>
       )}
     </div>
   );
