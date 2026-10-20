@@ -42,6 +42,13 @@ export type DailyReport = {
   attachments: ReportAttachment[];
 };
 
+export type ReportDayEntry = {
+  id: number;
+  description: string;
+  createdAt: string;
+  vehiclePlate: string | null;
+};
+
 export type MyReportDay = {
   date: string;
   today: string;
@@ -51,6 +58,7 @@ export type MyReportDay = {
   draft: DailyReport | null;
   /** O gün gönderilen raporlar, yeniden eskiye */
   sent: DailyReport[];
+  entries?: ReportDayEntry[];
   /** Taslak yoksa: en son gönderilen raporun alıcıları */
   suggestedRecipients: PersonItem[];
 };
@@ -269,4 +277,26 @@ export async function fetchUnreadCount(): Promise<number> {
     "/daily-reports/unread-count",
   );
   return result.count;
+}
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+/** Günlük kayıtları rapor editörü için madde listesine çevirir. */
+export function entriesToHtml(entries: ReportDayEntry[]): string {
+  const lines = entries.flatMap((entry) =>
+    entry.description
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean),
+  );
+
+  if (lines.length === 0) return "";
+
+  return `<ul>${lines
+    .map((line) => `<li><p>${escapeHtml(line)}</p></li>`)
+    .join("")}</ul>`;
 }
