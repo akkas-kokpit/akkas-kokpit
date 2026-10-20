@@ -71,7 +71,7 @@ export const navigationItems = [
     permission: "my-report:write",
   },
   {
-    label: "Gelen raporlar",
+    label: "Günlük Çalışma Raporları",
     href: "/reports",
     icon: Inbox,
     permission: "work-reports:view",
