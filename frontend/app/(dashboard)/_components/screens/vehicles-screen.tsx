@@ -1,7 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CircleAlert, Loader2, Pencil, Plus, Search } from "lucide-react";
+import {
+  ChevronDown,
+  CircleAlert,
+  Loader2,
+  Pencil,
+  Plus,
+  Search,
+} from "lucide-react";
 
 import {
   EmptyRow,
@@ -23,10 +30,18 @@ import {
   type VehicleUsage,
 } from "@/lib/vehicles";
 
+import { PlateBadge } from "./assignments/plate-badge";
 import { VehicleFormPanel } from "./vehicles/vehicle-form-panel";
 
 type Panel = { mode: "create" } | { mode: "edit"; vehicleId: number } | null;
 type UsageFilter = "all" | VehicleUsage | "UNSET";
+type StatusFilter = "all" | "active" | "inactive";
+
+const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
+  { value: "all", label: "Tümü" },
+  { value: "active", label: "Aktif" },
+  { value: "inactive", label: "Pasif" },
+];
 
 // Türü belirlenmemişler en üstte, sonra değişkenler, sonra sabitler
 function usageRank(usage: VehicleUsage | null) {
@@ -43,7 +58,8 @@ export function VehiclesScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<UsageFilter>("all");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [usageFilter, setUsageFilter] = useState<UsageFilter>("all");
   const [page, setPage] = useState(1);
   const [panel, setPanel] = useState<Panel>(null);
   const [pendingId, setPendingId] = useState<number | null>(null);
@@ -69,12 +85,13 @@ export function VehiclesScreen() {
   const fixedCount = vehicles.filter((v) => v.usageType === "FIXED").length;
   const unsetCount = vehicles.filter((v) => v.usageType === null).length;
 
-  const filters: { value: UsageFilter; label: string }[] = [
+  // Tablo başlığındaki "Tür" menüsünün seçenekleri
+  const usageOptions: { value: UsageFilter; label: string }[] = [
     { value: "all", label: "Tümü" },
     { value: "POOL", label: USAGE_LABELS.POOL },
     { value: "FIXED", label: USAGE_LABELS.FIXED },
-    // Belirlenmemiş araç yoksa sekmeyi gösterme
-    ...(unsetCount > 0 || filter === "UNSET"
+    // Belirlenmemiş araç yoksa seçeneği gösterme
+    ...(unsetCount > 0 || usageFilter === "UNSET"
       ? [
           {
             value: "UNSET" as const,
@@ -89,10 +106,12 @@ export function VehiclesScreen() {
 
     return vehicles
       .filter((vehicle) => {
-        if (filter === "UNSET" && vehicle.usageType !== null) return false;
+        if (statusFilter === "active" && !vehicle.isActive) return false;
+        if (statusFilter === "inactive" && vehicle.isActive) return false;
+        if (usageFilter === "UNSET" && vehicle.usageType !== null) return false;
         if (
-          (filter === "POOL" || filter === "FIXED") &&
-          vehicle.usageType !== filter
+          (usageFilter === "POOL" || usageFilter === "FIXED") &&
+          vehicle.usageType !== usageFilter
         )
           return false;
         if (!query) return true;
@@ -107,7 +126,7 @@ export function VehiclesScreen() {
           usageRank(a.usageType) - usageRank(b.usageType) ||
           a.plate.localeCompare(b.plate, "tr"),
       );
-  }, [vehicles, search, filter]);
+  }, [vehicles, search, statusFilter, usageFilter]);
 
   const { pageRows, pageCount, currentPage, pageStart } = paginate(rows, page);
 
@@ -156,8 +175,6 @@ export function VehiclesScreen() {
   async function handleUsageChange(vehicle: Vehicle, usageType: VehicleUsage) {
     if (pendingId !== null || usageType === vehicle.usageType) return;
 
-    // Fonksiyonun geri kalanı aynı kalacak.
-
     setPendingId(vehicle.id);
     // İyimser güncelleme
     setVehicles((list) =>
@@ -190,9 +207,9 @@ export function VehiclesScreen() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1">
           <h1 className="text-[26px] font-semibold tracking-tight">Araçlar</h1>
           <p className="text-sm text-muted-foreground">
             {poolCount} değişken · {fixedCount} sabit
@@ -202,7 +219,7 @@ export function VehiclesScreen() {
                 <button
                   type="button"
                   onClick={() => {
-                    setFilter("UNSET");
+                    setUsageFilter("UNSET");
                     setPage(1);
                   }}
                   className="font-medium text-warning underline-offset-2 hover:underline"
@@ -215,7 +232,7 @@ export function VehiclesScreen() {
         </div>
         <Button
           onClick={() => setPanel({ mode: "create" })}
-          className="h-10 gap-2"
+          className="h-9 gap-2"
         >
           <Plus className="size-4" aria-hidden />
           Araç ekle
@@ -234,10 +251,10 @@ export function VehiclesScreen() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-start gap-6">
-        <section className="flex min-w-0 flex-[999_1_600px] flex-col gap-3.5">
-          <div className="flex flex-wrap gap-2.5">
-            <div className="flex h-11 min-w-[240px] flex-1 items-center gap-2.5 rounded-lg border border-input bg-popover px-3.5 focus-within:border-ring">
+      <div className="flex flex-wrap items-start gap-5">
+        <section className="flex min-w-0 flex-[999_1_600px] flex-col gap-3">
+          <div className="flex flex-wrap gap-2">
+            <div className="flex h-10 min-w-[240px] flex-1 items-center gap-2.5 rounded-lg border border-input bg-popover px-3 focus-within:border-ring">
               <Search className="size-4 text-subtle" aria-hidden />
               <label htmlFor="vehicle-search" className="sr-only">
                 Plaka veya araç ara
@@ -257,25 +274,23 @@ export function VehiclesScreen() {
 
             <div
               role="group"
-              aria-label="Türe göre filtrele"
+              aria-label="Duruma göre filtrele"
               className="flex rounded-lg border border-border bg-popover p-1"
             >
-              {filters.map((item) => (
+              {STATUS_FILTERS.map((item) => (
                 <button
                   key={item.value}
                   type="button"
-                  aria-pressed={filter === item.value}
+                  aria-pressed={statusFilter === item.value}
                   onClick={() => {
-                    setFilter(item.value);
+                    setStatusFilter(item.value);
                     setPage(1);
                   }}
                   className={cn(
-                    "h-[34px] rounded-md px-3.5 text-[13px] transition-colors",
-                    filter === item.value
+                    "h-8 rounded-md px-3 text-[13px] transition-colors",
+                    statusFilter === item.value
                       ? "bg-accent font-medium text-accent-foreground"
-                      : item.value === "UNSET"
-                        ? "text-warning hover:opacity-80"
-                        : "text-muted-foreground hover:text-foreground",
+                      : "text-muted-foreground hover:text-foreground",
                   )}
                 >
                   {item.label}
@@ -285,15 +300,60 @@ export function VehiclesScreen() {
           </div>
 
           <div className="overflow-hidden rounded-xl border border-border bg-card">
-            <div className="max-h-[calc(100dvh-280px)] min-h-[320px] overflow-auto">
-              <table className="w-full min-w-[640px] table-fixed border-collapse text-sm">
+            <div className="max-h-[calc(100dvh-250px)] min-h-[280px] overflow-auto">
+              <table className="w-full min-w-[720px] table-fixed border-collapse text-sm">
                 <thead>
                   <tr className="text-left text-xs text-subtle">
-                    <Th className="w-[21%]">Plaka</Th>
-                    <Th className="w-[30%]">Araç</Th>
-                    <Th className="w-[23%]">Tür</Th>
-                    <Th className="w-[16%]">Durum</Th>
-                    <Th className="w-[10%] text-right">
+                    {/* 5 eşit sütun */}
+                    <Th className="w-[20%]">Plaka</Th>
+                    <Th className="w-[20%]">Araç</Th>
+                    <Th className="w-[20%]">
+                      {/* Türe göre filtre: başlığın kendisi açılır menü */}
+                      <label htmlFor="usage-filter" className="sr-only">
+                        Türe göre filtrele
+                      </label>
+                      {/* Görünen kısım: filtre yokken "Tür", seçiliyken seçimin adı.
+                          Üstüne görünmez bir select yerleşir; menüde "Tümü" de var. */}
+                      <span
+                        className={cn(
+                          "relative -ml-2 inline-flex h-7 max-w-full items-center gap-1 rounded-md border px-2 text-xs font-medium transition-colors",
+                          "focus-within:ring-2 focus-within:ring-ring",
+                          usageFilter === "all"
+                            ? "border-transparent text-subtle hover:border-border hover:bg-popover"
+                            : usageFilter === "UNSET"
+                              ? "border-warning-border bg-warning-muted text-warning"
+                              : "border-border bg-accent text-accent-foreground",
+                        )}
+                      >
+                        <span className="truncate">
+                          {usageFilter === "all"
+                            ? "Tür"
+                            : usageOptions.find((o) => o.value === usageFilter)
+                                ?.label}
+                        </span>
+                        <ChevronDown
+                          className="size-3.5 shrink-0"
+                          aria-hidden
+                        />
+                        <select
+                          id="usage-filter"
+                          value={usageFilter}
+                          onChange={(event) => {
+                            setUsageFilter(event.target.value as UsageFilter);
+                            setPage(1);
+                          }}
+                          className="absolute inset-0 cursor-pointer opacity-0"
+                        >
+                          {usageOptions.map((item) => (
+                            <option key={item.value} value={item.value}>
+                              {item.label}
+                            </option>
+                          ))}
+                        </select>
+                      </span>
+                    </Th>
+                    <Th className="w-[20%]">Durum</Th>
+                    <Th className="w-[20%] text-right">
                       <span className="sr-only">İşlemler</span>
                     </Th>
                   </tr>
@@ -326,27 +386,28 @@ export function VehiclesScreen() {
                             !vehicle.isActive && "text-muted-foreground",
                           )}
                         >
-                          <td className="whitespace-nowrap px-[18px] py-3">
-                            <span className="font-mono font-medium tracking-[0.04em]">
-                              {vehicle.plate}
-                            </span>
+                          <td className="whitespace-nowrap px-3.5 py-1.5">
+                            <PlateBadge
+                              plate={vehicle.plate}
+                              className={cn(!vehicle.isActive && "opacity-50")}
+                            />
                           </td>
-                          <td className="px-[18px] py-3">
-                            <div className="flex min-w-0 flex-col gap-0.5">
+                          <td className="px-3.5 py-1.5">
+                            <div className="flex min-w-0 flex-col">
                               <span
-                                className="truncate text-muted-foreground"
+                                className="truncate leading-5 text-muted-foreground"
                                 title={vehicle.brandModel}
                               >
                                 {vehicle.brandModel}
                               </span>
                               {vehicle.currentAssignment && (
-                                <span className="truncate text-xs text-subtle">
+                                <span className="truncate text-xs leading-4 text-subtle">
                                   {fullName(vehicle.currentAssignment.user)}
                                 </span>
                               )}
                             </div>
                           </td>
-                          <td className="px-[18px] py-2.5">
+                          <td className="px-3.5 py-1.5">
                             <label
                               htmlFor={`usage-${vehicle.id}`}
                               className="sr-only"
@@ -364,7 +425,7 @@ export function VehiclesScreen() {
                                 )
                               }
                               className={cn(
-                                "h-9 w-full rounded-lg border px-2.5 text-sm disabled:opacity-60",
+                                "h-8 w-[136px] max-w-full rounded-md border px-2 text-sm disabled:opacity-60",
                                 isUnset
                                   ? "border-warning-border bg-warning-muted font-medium text-warning"
                                   : "border-input bg-background",
@@ -381,7 +442,7 @@ export function VehiclesScreen() {
                               </option>
                             </select>
                           </td>
-                          <td className="px-[18px] py-3">
+                          <td className="px-3.5 py-1.5">
                             <ActiveSwitch
                               checked={vehicle.isActive}
                               pending={pendingId === vehicle.id}
@@ -390,7 +451,7 @@ export function VehiclesScreen() {
                               onChange={() => void handleToggleActive(vehicle)}
                             />
                           </td>
-                          <td className="px-[18px] py-3">
+                          <td className="px-3.5 py-1.5">
                             <div className="flex justify-end">
                               <RowAction
                                 label="Bilgileri düzenle"
@@ -442,6 +503,7 @@ export function VehiclesScreen() {
     </div>
   );
 }
+
 function ActiveSwitch({
   checked,
   pending,
