@@ -15,9 +15,14 @@ export type Permission =
   | "checkup:manage"
   | "checkup:delete"
   | "sales-visits:write"
-  | "sales-visits:view-all";
+  | "sales-visits:view-all"
+  | "permissions:manage";
 
-const rolePermissions: Record<UserRole, Permission[]> = {
+/**
+ * Rollerin başlangıç izinleri. Yetkilendirme ekranı backend'e bağlanınca
+ * izinler veritabanından gelecek; bu liste ilk kurulumda kullanılacak.
+ */
+export const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
   ADMIN: [
     "home:view",
     "daily-overview:view",
@@ -30,6 +35,7 @@ const rolePermissions: Record<UserRole, Permission[]> = {
     "checkup:manage",
     "checkup:delete",
     "sales-visits:view-all",
+    "permissions:manage",
   ],
   VEHICLE_MANAGER: [
     "home:view",
@@ -52,7 +58,7 @@ const rolePermissions: Record<UserRole, Permission[]> = {
 };
 
 export function hasPermission(role: UserRole, permission: Permission): boolean {
-  return rolePermissions[role].includes(permission);
+  return DEFAULT_ROLE_PERMISSIONS[role].includes(permission);
 }
 
 /**

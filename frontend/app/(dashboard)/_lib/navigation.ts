@@ -10,6 +10,7 @@ import {
   House,
   Inbox,
   NotebookPen,
+  ShieldCheck,
   Users,
 } from "lucide-react";
 
@@ -107,6 +108,12 @@ export const navigationItems = [
     href: "/satis-ziyaretleri",
     icon: Handshake,
     permission: "sales-visits:view-all",
+  },
+  {
+    label: "Yetkilendirme",
+    href: "/yetkilendirme",
+    icon: ShieldCheck,
+    permission: "permissions:manage",
   },
 ] satisfies Array<{
   label: string;
