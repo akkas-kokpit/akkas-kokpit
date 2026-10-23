@@ -16,6 +16,13 @@ import {
 
 import type { Permission } from "./permissions";
 
+/** Menüdeki başlıklı gruplar */
+export const NAVIGATION_GROUPS = {
+  vehicles: "Araç Yönetimi",
+} as const;
+
+export type NavigationGroup = keyof typeof NAVIGATION_GROUPS;
+
 export const navigationItems = [
   {
     label: "Ana sayfa",
@@ -24,22 +31,10 @@ export const navigationItems = [
     permission: "home:view",
   },
   {
-    label: "Günlük görünüm",
-    href: "/admin",
-    icon: CalendarDays,
-    permission: "daily-overview:view",
-  },
-  {
     label: "Kişiler",
     href: "/kisiler",
     icon: Users,
     permission: "people:view",
-  },
-  {
-    label: "Araçlar",
-    href: "/araclar",
-    icon: Car,
-    permission: "vehicles:manage",
   },
   {
     label: "Atamalar",
@@ -47,18 +42,37 @@ export const navigationItems = [
     icon: CalendarClock,
     permission: "assignments:manage",
   },
+
+  /* ---------- Araç Yönetimi ---------- */
+  {
+    label: "Günlük görünüm",
+    href: "/admin",
+    icon: CalendarDays,
+    permission: "daily-overview:view",
+    group: "vehicles",
+  },
+  {
+    label: "Araçlar",
+    href: "/araclar",
+    icon: Car,
+    permission: "vehicles:manage",
+    group: "vehicles",
+  },
   {
     label: "Günlük araç raporu",
     href: "/car-reports/daily",
     icon: ClipboardList,
     permission: "reports:view",
+    group: "vehicles",
   },
   {
     label: "Haftalık araç raporu",
     href: "/car-reports/weekly",
     icon: CalendarRange,
     permission: "reports:view",
+    group: "vehicles",
   },
+
   {
     label: "Günlük kayıtlarım",
     href: "/panel",
@@ -72,7 +86,7 @@ export const navigationItems = [
     permission: "my-report:write",
   },
   {
-    label: "Gelen raporlar",
+    label: "Günlük Çalışma Raporları",
     href: "/reports",
     icon: Inbox,
     permission: "work-reports:view",
@@ -109,9 +123,45 @@ export const navigationItems = [
   href: string;
   icon: typeof CalendarDays;
   permission: Permission;
-  /** Doluysa bu öğe, href'i bu olan menü öğesinin altında alt başlık olarak görünür. */
+  /** Alt menü öğesinin bağlı olduğu menünün adresi */
   parent?: string;
+  /** Menü grubu */
+  group?: NavigationGroup;
 }>;
+
+export type NavigationItem = (typeof navigationItems)[number];
+
+export type NavigationSection = {
+  /** Grup başlığı; grupsuz maddelerde null */
+  title: string | null;
+  items: NavigationItem[];
+};
+
+/**
+ * Maddeleri sırasını bozmadan bölümlere ayırır: art arda gelen aynı gruptaki
+ * maddeler başlıklı tek bölüm, grupsuz maddeler başlıksız bölüm olur.
+ * Yetkiye göre süzülmüş listeyle çağrılır; boş kalan grup hiç görünmez.
+ */
+export function groupNavigation(items: NavigationItem[]): NavigationSection[] {
+  const sections: (NavigationSection & { key: string | null })[] = [];
+
+  for (const item of items) {
+    const key = ("group" in item ? item.group : undefined) ?? null;
+    const last = sections.at(-1);
+
+    if (last && last.key === key) {
+      last.items.push(item);
+    } else {
+      sections.push({
+        key,
+        title: key ? NAVIGATION_GROUPS[key] : null,
+        items: [item],
+      });
+    }
+  }
+
+  return sections.map(({ title, items }) => ({ title, items }));
+}
 
 export function isActivePath(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);

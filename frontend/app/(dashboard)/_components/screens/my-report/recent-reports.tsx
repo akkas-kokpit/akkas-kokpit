@@ -13,22 +13,17 @@ function statusOf(report: MyReportSummary, today: string): Status {
       : { label: "Taslak", text: "text-warning", dot: "bg-warning" };
   }
 
-  if (report.readCount > 0) {
-    return {
-      label: `Okundu (${report.readCount})`,
-      text: "text-sky-400",
-      dot: "bg-sky-400",
-    };
-  }
-
-  return { label: "Gönderildi", text: "text-emerald-400", dot: "bg-emerald-400" };
+  return {
+    label: "Gönderildi",
+    text: "text-emerald-400",
+    dot: "bg-emerald-400",
+  };
 }
-
 interface RecentReportsProps {
   reports: MyReportSummary[];
   today: string;
   selected: string;
-  onSelect: (date: string) => void;
+  onSelect: (date: string, id: number) => void;
 }
 
 export function RecentReports({
@@ -60,7 +55,7 @@ export function RecentReports({
               <li key={report.id}>
                 <button
                   type="button"
-                  onClick={() => onSelect(report.reportDate)}
+                  onClick={() => onSelect(report.reportDate, report.id)}
                   aria-current={isSelected ? "date" : undefined}
                   className={cn(
                     "flex w-full flex-col gap-1 rounded-xl px-3 py-3 text-left transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",

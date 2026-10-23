@@ -48,6 +48,7 @@ export type TeamReportWithRelations = Prisma.DailyReportGetPayload<{
 }>;
 
 export class DailyReportRepository {
+
   /** Kişinin o günkü taslağı. Aynı anda en fazla bir taslak tutulur. */
   findDraft(
     userId: number,
@@ -60,6 +61,19 @@ export class DailyReportRepository {
     });
   }
 
+  /** Bir günün "Yapıldı" kayıtları (Günlük kayıtlarım) */
+  findDoneEntriesOfDay(userId: number, date: Date) {
+    return prisma.dailyEntry.findMany({
+      where: { userId, entryDate: date, type: "DONE" },
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        description: true,
+        createdAt: true,
+        vehicle: { select: { plate: true } },
+      },
+    });
+  }
   /** Kişinin o gün gönderdiği raporlar, yeniden eskiye */
   findSentOfDay(
     userId: number,

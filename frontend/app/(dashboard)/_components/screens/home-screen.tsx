@@ -4,7 +4,11 @@
 
 import { useSessionUser } from "@/components/auth/route-guard";
 
-import { navigationItems } from "../../_lib/navigation";
+import {
+  groupNavigation,
+  navigationItems,
+  type NavigationItem,
+} from "../../_lib/navigation";
 import { hasPermission } from "../../_lib/permissions";
 
 // Kartlarda görünecek kısa açıklamalar (kartlar bilgi amaçlı, tıklanmaz)
@@ -20,6 +24,24 @@ const DESCRIPTIONS: Record<string, string> = {
   "/reports": "Çalışan bazlı raporları inceleyin.",
   "/checkup": "Firma bilgi formlarını doldurun ve eksikleri tespit edin.",
 };
+
+function InfoCard({ item }: { item: NavigationItem }) {
+  const { label, href, icon: Icon } = item;
+
+  return (
+    <div className="flex flex-col gap-2 rounded-[14px] border border-[#d3eaee] bg-white p-5 text-[#12343b]">
+      <span className="mb-1 flex h-10 w-10 items-center justify-center rounded-xl bg-[#d4f1f5] text-[#0b7285]">
+        <Icon aria-hidden="true" className="h-5 w-5" />
+      </span>
+      <span className="text-base font-bold text-[#0b3f46]">{label}</span>
+      {DESCRIPTIONS[href] && (
+        <span className="text-sm leading-relaxed text-[#3d6870]">
+          {DESCRIPTIONS[href]}
+        </span>
+      )}
+    </div>
+  );
+}
 
 function getFirstName(user: unknown): string {
   const u = (user ?? {}) as {
@@ -92,26 +114,33 @@ export function HomeScreen() {
         <h2 id="quick-access" className="text-lg font-bold text-[#0b3f46]">
           Kokpit&apos;te neler var?
         </h2>
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-4">
-          {allowed.map(({ label, href, icon: Icon }) => (
+        {groupNavigation(allowed).map((section, index) =>
+          section.title ? (
+            // Grup ("Araç Yönetimi"): başlığıyla birlikte açık zeminli bir alan
             <div
-              key={href}
-              className="flex flex-col gap-2 rounded-[14px] border border-[#d3eaee] bg-white p-5 text-[#12343b]"
+              key={section.title}
+              className="flex flex-col gap-3 rounded-[18px] border border-[#d3eaee] bg-[#f1fafb] p-4"
             >
-              <span className="mb-1 flex h-10 w-10 items-center justify-center rounded-xl bg-[#d4f1f5] text-[#0b7285]">
-                <Icon aria-hidden="true" className="h-5 w-5" />
-              </span>
-              <span className="text-base font-bold text-[#0b3f46]">
-                {label}
-              </span>
-              {DESCRIPTIONS[href] && (
-                <span className="text-sm leading-relaxed text-[#3d6870]">
-                  {DESCRIPTIONS[href]}
-                </span>
-              )}
+              <h3 className="px-1 text-xs font-bold tracking-[0.08em] text-[#0b7285] uppercase">
+                {section.title}
+              </h3>
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-4">
+                {section.items.map((item) => (
+                  <InfoCard key={item.href} item={item} />
+                ))}
+              </div>
             </div>
-          ))}
-        </div>
+          ) : (
+            <div
+              key={`items-${index}`}
+              className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-4"
+            >
+              {section.items.map((item) => (
+                <InfoCard key={item.href} item={item} />
+              ))}
+            </div>
+          ),
+        )}
       </section>
     </div>
   );

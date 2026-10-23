@@ -15,6 +15,13 @@ export type PersonItem = {
   firstName: string;
   lastName: string;
 };
+/** Günlük kayıtlarım'daki "Yapıldı" kaydı (rapora otomatik eklenir) */
+export type ReportDayEntryItem = {
+  id: number;
+  description: string;
+  createdAt: string;
+  vehiclePlate: string | null;
+};
 
 export type ReportReaderItem = {
   userId: number;
@@ -56,6 +63,8 @@ export type MyReportDayResponse = {
   sent: DailyReportItem[];
   /** Taslak yoksa: en son gönderilen raporun alıcıları */
   suggestedRecipients: PersonItem[];
+    /** O günün "Yapıldı" kayıtları. Yalnızca bugün için dolu gelir. */
+  entries: ReportDayEntryItem[];
 };
 
 export type MyReportSummaryItem = {

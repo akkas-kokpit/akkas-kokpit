@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import {
   ATTACHMENT_MAX_COUNT,
   deleteReportAttachment,
+  entriesToHtml,
   fetchMyRecentReports,
   fetchMyReport,
   fetchRecipientOptions,
@@ -26,6 +27,7 @@ import {
   saveMyReport,
   submitMyReport,
   uploadReportAttachment,
+  type DailyReport,
   type MyReportDay,
   type MyReportSummary,
   type PersonItem,
@@ -40,7 +42,7 @@ import {
   useAttachmentUploader,
 } from "./my-report/report-attachments";
 import { ReportContent, ReportEditor } from "./my-report/report-editor";
-import { SentReports } from "./my-report/sent-reports";
+import { ReportDrawer, SentReports } from "./my-report/sent-reports";
 
 const TITLE_MAX = 120;
 
@@ -63,6 +65,9 @@ export function MyReportScreen() {
   const [justSent, setJustSent] = useState<string | null>(null);
   /** Gönderimden sonra editörü sıfırlamak için artırılır */
   const [composeKey, setComposeKey] = useState(0);
+  /** Sağdaki listeden açılan rapor (ayrıntı paneli için) */
+  const [openReport, setOpenReport] = useState<DailyReport | null>(null);
+  const closeReport = useCallback(() => setOpenReport(null), []);
   const requestRef = useRef(0);
 
   const loadRecent = useCallback(async () => {
@@ -93,7 +98,16 @@ export function MyReportScreen() {
 
       setDay(result);
       setTitle(result.draft?.title ?? "");
-      setBody(result.draft?.body ?? "");
+      if (result.draft) {
+        setBody(result.draft.body);
+      } else {
+        const prefill = result.isLocked
+          ? ""
+          : entriesToHtml(result.entries ?? []);
+        setBody(prefill);
+        // Editör yeni içerikle açılsın diye yeniden oluşturulur.
+        if (prefill) setComposeKey((key) => key + 1);
+      }
       setRecipients(result.draft?.recipients ?? result.suggestedRecipients);
       setIsSuggested(!result.draft && result.suggestedRecipients.length > 0);
       setIsDirty(false);
@@ -192,6 +206,34 @@ export function MyReportScreen() {
     void load(date);
   }
 
+  /** Sağdaki "Son raporların" listesinden tıklanan raporu panelde açar. */
+  async function openRecent(date: string, id: number) {
+    if (!day) return;
+
+    // Bugünün taslağı zaten yazma alanında: oraya kaydır.
+    if (day.draft?.id === id && !day.isLocked) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+
+    const local = day.sent.find((report) => report.id === id);
+    if (local) {
+      setOpenReport(local);
+      return;
+    }
+
+    // Başka bir günün raporu: o günü getirip içinden bul.
+    try {
+      const other = await fetchMyReport(date);
+      const found =
+        other.sent.find((report) => report.id === id) ??
+        (other.draft?.id === id ? other.draft : null);
+      if (found) setOpenReport(found);
+    } catch {
+      setError("Rapor açılamadı. Sayfayı yenileyip tekrar dene.");
+    }
+  }
+
   async function run(action: "save" | "submit") {
     if (!day) return;
 
@@ -208,9 +250,7 @@ export function MyReportScreen() {
 
       if (action === "save") {
         const saved = await saveMyReport(input);
-        setDay((current) =>
-          current ? { ...current, draft: saved } : current,
-        );
+        setDay((current) => (current ? { ...current, draft: saved } : current));
         setRecipients(saved.recipients);
         setIsSuggested(false);
         setIsDirty(false);
@@ -360,7 +400,8 @@ export function MyReportScreen() {
                   <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden />
                   <span>
                     <span className="font-medium">“{justSent}”</span>{" "}
-                    gönderildi. Yeni bir rapor yazabilirsin.
+                    gönderildi. Sağdaki “Son raporların” listesinden
+                    açabilirsin.
                   </span>
                 </div>
               )}
@@ -466,7 +507,9 @@ export function MyReportScreen() {
                       onClick={() => void run("save")}
                       className="h-11 flex-1 px-5 sm:h-10 sm:flex-none"
                     >
-                      {pending === "save" ? "Kaydediliyor..." : "Taslağı kaydet"}
+                      {pending === "save"
+                        ? "Kaydediliyor..."
+                        : "Taslağı kaydet"}
                     </Button>
                     <Button
                       type="submit"
@@ -478,8 +521,6 @@ export function MyReportScreen() {
                   </div>
                 </div>
               </form>
-
-              <SentReports reports={day.sent} title="Bugün gönderdiklerin" />
             </>
           )}
         </div>
@@ -489,10 +530,12 @@ export function MyReportScreen() {
             reports={recent}
             today={day.today}
             selected={day.date}
-            onSelect={openDate}
+            onSelect={(date, id) => void openRecent(date, id)}
           />
         </aside>
       </div>
+
+      <ReportDrawer report={openReport} onClose={closeReport} />
     </div>
   );
 }

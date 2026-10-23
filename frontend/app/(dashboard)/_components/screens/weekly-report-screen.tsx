@@ -1,8 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  CalendarDays,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  Search,
+} from "lucide-react";
 
+import { paginate, Pagination } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import { fullName, todayInIstanbul } from "@/lib/assignments";
 import {
@@ -15,22 +23,119 @@ import {
 import {
   fetchWeeklyReport,
   formatMinutes,
-  formatPercent,
+  rangeInDay,
+  type ReportVehicle,
+  type UsageSegment,
   type WeeklyReport,
 } from "@/lib/daily-reports";
 import { cn } from "@/lib/utils";
-import { USAGE_LABELS } from "@/lib/vehicles";
 
+import { PlateBadge } from "./assignments/plate-badge";
 import {
   ActivityList,
   CancellationsTable,
-  EmptyNote,
   ErrorNote,
   ExportButton,
-  Section,
-  SegmentList,
-  StatTiles,
 } from "./car-reports/report-parts";
+
+/** Kişinin bir gün kullandığı bir araç */
+type DayUsage = { vehicle: ReportVehicle; segment: UsageSegment };
+
+type PersonWeek = {
+  id: number;
+  name: string;
+  /** Gün → o gün kullandığı araçlar */
+  days: Map<string, DayUsage[]>;
+  /** Araç kullandığı gün sayısı */
+  dayCount: number;
+  /** Değişken araçlardaki toplam kullanım (dakika) */
+  poolMinutes: number;
+};
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+/** Mesai bitişi: bundan sonra da kullanılan değişken araçlara "akşam" etiketi */
+const WORK_END_HOUR = 18;
+
+function dayStartOf(date: string) {
+  return Date.parse(`${date}T00:00:00+03:00`);
+}
+
+/** Değişken araç kullanımı mesai bitişinden sonraya taşıyor mu? */
+function runsIntoEvening(segment: UsageSegment, date: string) {
+  const dayStart = dayStartOf(date);
+  const from = Date.parse(segment.from);
+  const to = Date.parse(segment.to);
+  const isAllDay = from <= dayStart && to >= dayStart + DAY_MS;
+  return !isAllDay && to > dayStart + WORK_END_HOUR * HOUR_MS;
+}
+
+function initials(name: string) {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]!.toLocaleUpperCase("tr-TR"))
+    .join("");
+}
+
+function toSearchText(value: string) {
+  return value.toLocaleLowerCase("tr-TR").replace(/\s+/g, "");
+}
+
+/** Kişi adında ya da o hafta kullandığı plakalarda arar */
+function matchesSearch(person: PersonWeek, query: string) {
+  if (!query) return true;
+  const plates = [...person.days.values()].flatMap((list) =>
+    list.map((usage) => usage.vehicle.plate),
+  );
+  return [person.name, ...plates].some((text) =>
+    toSearchText(text).includes(query),
+  );
+}
+
+function isWeekend(date: string) {
+  const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
+  return weekday === 0 || weekday === 6;
+}
+
+/** Araç bazlı haftalık veriyi kişi × gün tablosuna çevirir */
+function buildPeople(report: WeeklyReport): PersonWeek[] {
+  const people = new Map<number, PersonWeek>();
+  const poolMinutes = new Map(
+    report.people.map((p) => [p.user.id, p.poolMinutes]),
+  );
+
+  for (const row of report.vehicles) {
+    for (const day of row.days) {
+      for (const segment of day.segments) {
+        const person = people.get(segment.user.id) ?? {
+          id: segment.user.id,
+          name: fullName(segment.user),
+          days: new Map<string, DayUsage[]>(),
+          dayCount: 0,
+          poolMinutes: poolMinutes.get(segment.user.id) ?? 0,
+        };
+
+        const list = person.days.get(day.date) ?? [];
+        list.push({ vehicle: row.vehicle, segment });
+        person.days.set(day.date, list);
+        people.set(segment.user.id, person);
+      }
+    }
+  }
+
+  return [...people.values()]
+    .map((person) => {
+      for (const list of person.days.values()) {
+        list.sort(
+          (a, b) => Date.parse(a.segment.from) - Date.parse(b.segment.from),
+        );
+      }
+      return { ...person, dayCount: person.days.size };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name, "tr"));
+}
 
 export function WeeklyReportScreen() {
   const [today] = useState(todayInIstanbul);
@@ -39,7 +144,21 @@ export function WeeklyReportScreen() {
   const [report, setReport] = useState<WeeklyReport | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
   const requestRef = useRef(0);
+  const dateInputRef = useRef<HTMLInputElement>(null);
+
+  function openCalendar() {
+    const input = dateInputRef.current;
+    if (!input) return;
+    try {
+      input.showPicker();
+    } catch {
+      input.focus();
+      input.click();
+    }
+  }
 
   useEffect(() => {
     const requestId = ++requestRef.current;
@@ -61,223 +180,359 @@ export function WeeklyReportScreen() {
       });
   }, [weekStart]);
 
+  const people = useMemo(() => (report ? buildPeople(report) : []), [report]);
+  const filtered = people.filter((person) =>
+    matchesSearch(person, toSearchText(search)),
+  );
+  const { pageRows, pageCount, currentPage, pageStart } = paginate(
+    filtered,
+    page,
+  );
+
+  function changeWeek(next: string) {
+    setWeekStart(next);
+    setPage(1);
+  }
+
+  const unusedCount = report ? report.totals.vehicles - report.totals.used : 0;
+
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
+      {/* Başlık ve hafta seçimi */}
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1">
           <h1 className="text-[26px] font-semibold tracking-tight">
             Haftalık araç raporu
           </h1>
-          <p className="text-sm text-muted-foreground">
-            {formatWeekRange(weekStart)}
-            {weekStart === thisWeek && " · Bu hafta"}
-          </p>
+          {report && (
+            <p className="text-sm text-muted-foreground">
+              {people.length} kişi · {report.totals.used} araç kullanıldı
+              {unusedCount > 0 && ` · ${unusedCount} araç hiç kullanılmadı`}
+            </p>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Button
-            variant="ghost"
-            aria-label="Önceki hafta"
-            onClick={() => setWeekStart(addDays(weekStart, -7))}
-            className="size-10 p-0"
-          >
-            <ChevronLeft className="size-4" aria-hidden />
-          </Button>
-          <Button
-            variant="ghost"
-            aria-label="Sonraki hafta"
-            onClick={() => setWeekStart(addDays(weekStart, 7))}
-            className="size-10 p-0"
-          >
-            <ChevronRight className="size-4" aria-hidden />
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => setWeekStart(thisWeek)}
-            disabled={weekStart === thisWeek}
-            className="mr-1.5 h-10"
-          >
-            Bu hafta
-          </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex h-9 items-center rounded-lg border border-border bg-popover">
+            <button
+              type="button"
+              aria-label="Önceki hafta"
+              onClick={() => changeWeek(addDays(weekStart, -7))}
+              className="flex h-full w-9 items-center justify-center rounded-l-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
+            >
+              <ChevronLeft className="size-4" aria-hidden />
+            </button>
+
+            {/* Tarihe tıklayınca takvim açılır; seçilen günün haftası gelir */}
+            <div className="relative h-full border-x border-border">
+              <button
+                type="button"
+                aria-label="Takvimden hafta seç"
+                onClick={openCalendar}
+                className="flex h-full items-center gap-2 px-3 text-sm font-medium hover:bg-secondary"
+              >
+                <CalendarDays
+                  className="size-4 text-muted-foreground"
+                  aria-hidden
+                />
+                <span>{formatWeekRange(weekStart)}</span>
+                {weekStart === thisWeek && (
+                  <span className="text-xs font-normal text-muted-foreground">
+                    Bu hafta
+                  </span>
+                )}
+              </button>
+              <input
+                ref={dateInputRef}
+                type="date"
+                tabIndex={-1}
+                aria-hidden
+                value={weekStart}
+                onChange={(e) =>
+                  e.target.value && changeWeek(startOfWeek(e.target.value))
+                }
+                className="pointer-events-none absolute bottom-0 left-0 h-0 w-full opacity-0"
+              />
+            </div>
+
+            <button
+              type="button"
+              aria-label="Sonraki hafta"
+              onClick={() => changeWeek(addDays(weekStart, 7))}
+              className="flex h-full w-9 items-center justify-center rounded-r-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
+            >
+              <ChevronRight className="size-4" aria-hidden />
+            </button>
+          </div>
+
+          {weekStart !== thisWeek && (
+            <Button
+              variant="outline"
+              onClick={() => changeWeek(thisWeek)}
+              className="h-9"
+            >
+              Bu hafta
+            </Button>
+          )}
           <ExportButton kind="weekly" value={weekStart} />
         </div>
       </div>
 
       {error && <ErrorNote message={error} />}
 
+      {!report && isLoading && (
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="size-4 animate-spin" aria-hidden />
+          Rapor yükleniyor...
+        </p>
+      )}
+
       {report && (
         <div
           aria-busy={isLoading}
           className={cn(
-            "flex flex-col gap-8 transition-opacity",
+            "flex flex-col gap-3 transition-opacity",
             isLoading && "opacity-60",
           )}
         >
-          <StatTiles
-            items={[
-              { label: "Toplam araç", value: report.totals.vehicles },
-              { label: "Kullanılan araç", value: report.totals.used },
-              {
-                label: "İptal edilen atama",
-                value: report.totals.cancellations,
-              },
-              { label: "Yapılan işlem", value: report.totals.changes },
-            ]}
-          />
+          {/* Arama: kişi adı ya da plaka */}
+          <div className="flex h-10 max-w-md items-center gap-2.5 rounded-lg border border-input bg-popover px-3 focus-within:border-ring">
+            <Search className="size-4 text-subtle" aria-hidden />
+            <label htmlFor="weekly-search" className="sr-only">
+              Kişi veya plaka ara
+            </label>
+            <input
+              id="weekly-search"
+              type="search"
+              placeholder="Kişi veya plaka ara"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+              className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-subtle"
+            />
+          </div>
 
-          <Section
-            title="Araçlar ve günler"
-            hint="Toplam ve doluluk sadece değişken araçlarda"
-          >
-            {report.vehicles.length === 0 ? (
-              <EmptyNote>Bu hafta hiçbir araç kullanılmadı.</EmptyNote>
-            ) : (
-              <div className="overflow-x-auto rounded-xl border border-border bg-card">
-                <table className="w-full min-w-[1100px] text-sm">
-                  <thead>
-                    <tr className="text-left text-xs text-muted-foreground">
+          {/* Kişi × gün */}
+          <div className="overflow-hidden rounded-xl border border-border bg-card">
+            <div className="max-h-[calc(100dvh-240px)] min-h-[280px] overflow-auto">
+              <table className="w-full min-w-[1180px] table-fixed border-collapse text-sm">
+                <thead>
+                  <tr className="text-left text-xs text-subtle">
+                    <th
+                      scope="col"
+                      className="sticky top-0 left-0 z-20 w-[190px] bg-card px-3.5 py-2 font-medium shadow-[inset_0_-1px_0_var(--border)]"
+                    >
+                      Kişi
+                    </th>
+                    {report.days.map((day) => (
                       <th
+                        key={day}
                         scope="col"
-                        className="sticky left-0 border-b border-border bg-card px-4 py-2.5 font-medium"
+                        className={cn(
+                          "sticky top-0 z-10 bg-card px-2.5 py-2 font-medium shadow-[inset_0_-1px_0_var(--border)]",
+                          day === today && "text-foreground",
+                        )}
                       >
-                        Araç
-                      </th>
-                      {report.days.map((day) => (
-                        <th
-                          key={day}
-                          scope="col"
+                        <span
                           className={cn(
-                            "border-b border-border px-3 py-2.5 font-medium",
-                            day === today && "text-foreground",
+                            "inline-flex items-center gap-1",
+                            day === today &&
+                              "rounded-md bg-accent px-1.5 text-accent-foreground",
                           )}
                         >
                           {formatWeekdayShort(day)} {dayOfMonth(day)}
-                        </th>
-                      ))}
-                      <th
-                        scope="col"
-                        className="border-b border-border px-3 py-2.5 font-medium"
-                      >
-                        Toplam
+                        </span>
                       </th>
-                      <th
-                        scope="col"
-                        className="border-b border-border px-3 py-2.5 font-medium"
+                    ))}
+                    <th
+                      scope="col"
+                      className="sticky top-0 z-10 w-[110px] bg-card px-3 py-2 font-medium shadow-[inset_0_-1px_0_var(--border)]"
+                    >
+                      Toplam
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pageRows.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={report.days.length + 2}
+                        className="px-3.5 py-10 text-center text-muted-foreground"
                       >
-                        Doluluk
-                      </th>
+                        {people.length === 0
+                          ? "Bu hafta kimseye araç verilmemiş."
+                          : "Aramaya uygun kişi bulunamadı."}
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {report.vehicles.map((row) => {
-                      const isPool = row.vehicle.usageType === "POOL";
-                      return (
-                        <tr
-                          key={row.vehicle.id}
-                          className="border-b border-secondary align-top last:border-b-0"
-                        >
-                          <td className="sticky left-0 bg-card px-4 py-3">
-                            <span className="block font-mono text-[13px] font-semibold">
-                              {row.vehicle.plate}
-                            </span>
-                            <span className="text-xs text-muted-foreground">
-                              {row.vehicle.brandModel} ·{" "}
-                              {USAGE_LABELS[
-                                row.vehicle.usageType
-                              ].toLocaleLowerCase("tr-TR")}
-                            </span>
-                          </td>
-                          {row.days.map((day) => (
-                            <td
-                              key={day.date}
-                              className={cn(
-                                "px-3 py-3 text-[13px]",
-                                day.date === today && "bg-accent/30",
-                              )}
-                            >
-                              <SegmentList
-                                segments={day.segments}
-                                date={day.date}
-                              />
-                            </td>
-                          ))}
-                          <td className="px-3 py-3 whitespace-nowrap">
-                            {isPool ? formatMinutes(row.usedMinutes) : "—"}
-                          </td>
-                          <td className="px-3 py-3">
-                            {isPool ? formatPercent(row.utilization) : "—"}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Section>
-
-          <Section title="Kişiler" hint="Değişken araç kullanımına göre sıralı">
-            {report.people.length === 0 ? (
-              <EmptyNote>Bu hafta araç kullanan kimse yok.</EmptyNote>
-            ) : (
-              <div className="overflow-x-auto rounded-xl border border-border bg-card">
-                <table className="w-full min-w-[520px] text-sm">
-                  <thead>
-                    <tr className="text-left text-xs text-muted-foreground">
-                      {[
-                        "Kişi",
-                        "Değişken araç kullanımı",
-                        "Kullandığı araçlar",
-                      ].map((label) => (
-                        <th
-                          key={label}
-                          scope="col"
-                          className="border-b border-border px-4 py-2.5 font-medium"
-                        >
-                          {label}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {report.people.map((person) => (
+                  ) : (
+                    pageRows.map((person) => (
                       <tr
-                        key={person.user.id}
-                        className="border-b border-secondary last:border-b-0"
+                        key={person.id}
+                        className="border-b border-secondary align-top last:border-b-0"
                       >
-                        <td className="px-4 py-3 font-medium">
-                          {fullName(person.user)}
+                        <td className="sticky left-0 z-[5] bg-card px-3.5 py-2.5">
+                          <div className="flex items-center gap-2.5">
+                            <span
+                              aria-hidden
+                              className="flex size-7 shrink-0 items-center justify-center rounded-full bg-accent text-[11px] font-semibold text-accent-foreground"
+                            >
+                              {initials(person.name)}
+                            </span>
+                            <span
+                              className="truncate font-medium"
+                              title={person.name}
+                            >
+                              {person.name}
+                            </span>
+                          </div>
                         </td>
-                        <td className="px-4 py-3">
-                          {formatMinutes(person.poolMinutes)}
-                        </td>
-                        <td className="px-4 py-3 font-mono text-[13px] text-muted-foreground">
-                          {person.vehicles.join(", ")}
+
+                        {report.days.map((day) => (
+                          <td
+                            key={day}
+                            className={cn(
+                              "px-2.5 py-2.5",
+                              isWeekend(day) && "bg-secondary/40",
+                              day === today && "bg-accent/25",
+                            )}
+                          >
+                            <DayCell
+                              usages={person.days.get(day) ?? []}
+                              date={day}
+                            />
+                          </td>
+                        ))}
+
+                        <td className="px-3 py-2.5 text-[13px]">
+                          <span className="font-medium">
+                            {person.dayCount} gün
+                          </span>
+                          {person.poolMinutes > 0 && (
+                            <span
+                              className="block text-xs text-muted-foreground"
+                              title="Değişken araçlardaki toplam kullanım"
+                            >
+                              {formatMinutes(person.poolMinutes)}
+                            </span>
+                          )}
                         </td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Section>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
 
-          <Section
+            {filtered.length > 0 && (
+              <Pagination
+                page={currentPage}
+                pageCount={pageCount}
+                from={pageStart + 1}
+                to={pageStart + pageRows.length}
+                total={filtered.length}
+                unit="kişi"
+                onChange={setPage}
+              />
+            )}
+          </div>
+
+          {/* İkincil bilgiler: kapalı gelir, istenirse açılır */}
+          <Collapsible
             title="İptal edilen atamalar"
-            hint="Bu hafta için planlanıp iptal edilenler"
+            count={report.totals.cancellations}
           >
             <CancellationsTable items={report.cancellations} />
-          </Section>
-
-          <Section title="Haftanın işlemleri">
+          </Collapsible>
+          <Collapsible title="Haftanın işlemleri" count={report.totals.changes}>
             <ActivityList items={report.activity} showDate />
-          </Section>
+          </Collapsible>
         </div>
       )}
-
-      {!report && isLoading && (
-        <p className="text-sm text-muted-foreground">Yükleniyor...</p>
-      )}
     </div>
+  );
+}
+
+/** Bir kişinin bir günü: kullandığı araç(lar) ve saat. Açıklama üzerine gelince */
+function DayCell({ usages, date }: { usages: DayUsage[]; date: string }) {
+  if (usages.length === 0) {
+    return <span className="text-xs text-subtle">—</span>;
+  }
+
+  return (
+    <ul className="flex flex-col gap-2">
+      {usages.map(({ vehicle, segment }) => (
+        <li
+          key={`${segment.assignmentId}-${segment.from}`}
+          title={
+            [vehicle.brandModel, segment.description ?? "Kayıt girilmedi"].join(
+              "\n",
+            ) || undefined
+          }
+          className="flex min-w-0 flex-col items-start gap-0.5"
+        >
+          <PlateBadge plate={vehicle.plate} />
+          <span className="flex flex-wrap items-center gap-1">
+            <span className="whitespace-nowrap font-mono text-[11px] text-muted-foreground">
+              {rangeInDay(segment, date)}
+            </span>
+            {vehicle.usageType === "POOL" && runsIntoEvening(segment, date) && (
+              <span className="rounded bg-violet-100 px-1 text-[10px] leading-4 text-violet-800 dark:bg-violet-950 dark:text-violet-300">
+                akşam
+              </span>
+            )}
+            {segment.kind === "TEMPORARY" && (
+              <span className="rounded border border-border px-1 text-[10px] leading-4 text-subtle">
+                geçici
+              </span>
+            )}
+          </span>
+          {/* Açıklama (bölge): uzunsa iki satırda kesilir, tamamı üzerine gelince */}
+          {segment.description && (
+            <span className="line-clamp-2 text-[11px] leading-4 text-foreground/80">
+              {segment.description}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Collapsible({
+  title,
+  count,
+  children,
+}: {
+  title: string;
+  count: number;
+  children: React.ReactNode;
+}) {
+  if (count === 0) {
+    return (
+      <div className="flex items-center justify-between rounded-xl border border-border bg-card px-4 py-2.5 text-sm text-muted-foreground">
+        {title}
+        <span className="text-xs">Yok</span>
+      </div>
+    );
+  }
+
+  return (
+    <details className="group rounded-xl border border-border bg-card">
+      <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-2.5 text-sm font-medium [&::-webkit-details-marker]:hidden">
+        {title}
+        <span className="flex items-center gap-2 text-muted-foreground">
+          <span className="rounded-full bg-secondary px-2 text-xs tabular-nums">
+            {count}
+          </span>
+          <ChevronDown
+            className="size-4 transition-transform group-open:rotate-180"
+            aria-hidden
+          />
+        </span>
+      </summary>
+      <div className="border-t border-border p-3">{children}</div>
+    </details>
   );
 }

@@ -9,7 +9,12 @@ import { useSessionUser } from "@/components/auth/route-guard";
 import { logout } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
-import { isActivePath, navigationItems } from "../_lib/navigation";
+import {
+  groupNavigation,
+  isActivePath,
+  navigationItems,
+  type NavigationItem,
+} from "../_lib/navigation";
 import { hasPermission } from "../_lib/permissions";
 import { BrandMark } from "./brand-mark";
 import { NavBadge } from "./nav-badge";
@@ -25,6 +30,32 @@ function initialsOf(firstName: string, lastName: string) {
   );
 }
 
+function MobileNavLink({
+  item,
+  pathname,
+}: {
+  item: NavigationItem;
+  pathname: string;
+}) {
+  const isActive = isActivePath(pathname, item.href);
+
+  return (
+    <Link
+      href={item.href}
+      aria-current={isActive ? "page" : undefined}
+      className={cn(
+        "shrink-0 rounded-lg px-3 py-2 text-sm",
+        isActive
+          ? "bg-secondary font-medium text-foreground"
+          : "text-muted-foreground",
+      )}
+    >
+      {item.label}
+      <NavBadge href={item.href} />
+    </Link>
+  );
+}
+
 export function AppHeader({ standalone = false }: AppHeaderProps) {
   const user = useSessionUser();
   const router = useRouter();
@@ -36,6 +67,7 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
     : navigationItems.filter((item) =>
         hasPermission(user.role, item.permission),
       );
+  const sections = groupNavigation(visibleItems);
 
   async function handleLogout() {
     setIsLoggingOut(true);
@@ -84,28 +116,38 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
       {visibleItems.length > 1 && (
         <nav
           aria-label="Ana menü"
-          className="flex gap-1 overflow-x-auto border-t border-border px-4 py-2 md:hidden"
+          className="flex items-center gap-1 overflow-x-auto border-t border-border px-4 py-2 md:hidden"
         >
-          {visibleItems.map((item) => {
-            const isActive = isActivePath(pathname, item.href);
-
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-current={isActive ? "page" : undefined}
-                className={cn(
-                  "shrink-0 rounded-lg px-3 py-2 text-sm",
-                  isActive
-                    ? "bg-secondary font-medium text-foreground"
-                    : "text-muted-foreground",
-                )}
+          {sections.map((section, index) =>
+            section.title ? (
+              // Grup: başlığıyla birlikte çerçeveli bir kutu içinde
+              <div
+                key={section.title}
+                role="group"
+                aria-label={section.title}
+                className="flex shrink-0 items-center gap-1 rounded-xl border border-border bg-card/60 py-0.5 pr-0.5 pl-2.5"
               >
-                {item.label}
-                <NavBadge href={item.href} />
-              </Link>
-            );
-          })}
+                <span className="mr-1 shrink-0 text-[10px] font-semibold tracking-[0.08em] text-subtle uppercase">
+                  {section.title}
+                </span>
+                {section.items.map((item) => (
+                  <MobileNavLink
+                    key={item.href}
+                    item={item}
+                    pathname={pathname}
+                  />
+                ))}
+              </div>
+            ) : (
+              section.items.map((item) => (
+                <MobileNavLink
+                  key={`${index}-${item.href}`}
+                  item={item}
+                  pathname={pathname}
+                />
+              ))
+            ),
+          )}
         </nav>
       )}
     </header>
