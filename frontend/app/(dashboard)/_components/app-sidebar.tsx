@@ -151,9 +151,18 @@ export function AppSidebar() {
             />
           ) : (
             <div key={`items-${index}`} className="flex flex-col gap-1">
-              {section.items.map((item) => (
-                <NavLink key={item.href} item={item} pathname={pathname} />
-              ))}
+              {section.items.map((item) =>
+                "parent" in item && item.parent ? (
+                  <div
+                    key={item.href}
+                    className="ml-[21px] border-l border-border pl-2"
+                  >
+                    <NavLink item={item} pathname={pathname} />
+                  </div>
+                ) : (
+                  <NavLink key={item.href} item={item} pathname={pathname} />
+                ),
+              )}
             </div>
           ),
         )}

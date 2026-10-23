@@ -47,17 +47,20 @@ type DayAssignments = Awaited<
 
 export class DailyReportService {
   constructor(private readonly dailyReportRepository: DailyReportRepository) {}
-
   /** Bir günün taslağı ve o gün gönderilen raporlar */
   async getMyDay(userId: number, date?: string): Promise<MyReportDayResponse> {
     const today = todayInIstanbul();
     const day = date ?? today;
     const dayDate = toDateOnly(day);
 
-    const [draft, sent, dayAssignments] = await Promise.all([
+    const [draft, sent, dayAssignments, entries] = await Promise.all([
       this.dailyReportRepository.findDraft(userId, dayDate),
       this.dailyReportRepository.findSentOfDay(userId, dayDate),
       this.dailyReportRepository.findAssignmentsForDay(userId, day),
+      // Rapor yalnızca bugün için yazılabildiği için kayıtlar da yalnızca bugün getirilir.
+      day === today
+        ? this.dailyReportRepository.findDoneEntriesOfDay(userId, dayDate)
+        : Promise.resolve([]),
     ]);
 
     // Yeni rapora başlarken, maildeki gibi son gönderilen kişiler önerilir.
@@ -77,6 +80,12 @@ export class DailyReportService {
       draft: draft ? this.serialize(draft, userId) : null,
       sent: sent.map((report) => this.serialize(report, userId)),
       suggestedRecipients,
+      entries: entries.map((entry) => ({
+        id: entry.id,
+        description: entry.description,
+        createdAt: entry.createdAt.toISOString(),
+        vehiclePlate: entry.vehicle?.plate ?? null,
+      })),
     };
   }
 
@@ -431,7 +440,10 @@ export class DailyReportService {
 
     const [draft, dayAssignments] = await Promise.all([
       this.dailyReportRepository.findDraft(userId, reportDate),
-      this.dailyReportRepository.findAssignmentsForDay(userId, input.reportDate),
+      this.dailyReportRepository.findAssignmentsForDay(
+        userId,
+        input.reportDate,
+      ),
     ]);
 
     // Taslak ilk açıldığı andaki araç saklanır; atama sonradan değişse de geçmiş doğru kalır.
