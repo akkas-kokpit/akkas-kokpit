@@ -10,13 +10,12 @@ export const CHECKUP_COMPLETION_FIELDS = [
   "hazardClass",
   "address",
   "partners",
-  "contactPerson",
-  "phone",
-  "email",
+  "contactPersons",
   "products",
   "employeeCount",
   // KOSGEB ve projeler
   "kosgebMember",
+
   "kosgebSupport",
   "kosgebProject",
   "tubitakProject",
@@ -64,11 +63,44 @@ export function isAnswered(value: unknown): boolean {
 }
 
 /** 0–100 arası tam sayı */
+/** Görüşülen kişi bilgilerinin eksiksiz olup olmadığını kontrol eder. */
+function hasCompleteContactPersons(value: unknown): boolean {
+  if (!Array.isArray(value) || value.length === 0) {
+    return false;
+  }
+
+  return value.every((person: unknown) => {
+    if (
+      typeof person !== "object" ||
+      person === null ||
+      Array.isArray(person)
+    ) {
+      return false;
+    }
+
+    const contact = person as Record<string, unknown>;
+
+    return ["fullName", "role", "phone", "email"].every(
+      (field) =>
+        typeof contact[field] === "string" &&
+        contact[field].trim() !== "",
+    );
+  });
+}
+
+/** 0–100 arası tam sayı */
 export function getCheckupCompletionPercent(
   data: Record<string, unknown>,
 ): number {
-  const answered = CHECKUP_COMPLETION_FIELDS.filter((key) =>
-    isAnswered(data[key]),
-  ).length;
-  return Math.round((answered / CHECKUP_COMPLETION_FIELDS.length) * 100);
+  const answered = CHECKUP_COMPLETION_FIELDS.filter((key) => {
+    if (key === "contactPersons") {
+      return hasCompleteContactPersons(data.contactPersons);
+    }
+
+    return isAnswered(data[key]);
+  }).length;
+
+  return CHECKUP_COMPLETION_FIELDS.length > 0
+    ? Math.round((answered / CHECKUP_COMPLETION_FIELDS.length) * 100)
+    : 0;
 }

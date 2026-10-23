@@ -54,6 +54,36 @@ const qualityCertificate = z.enum(
   { error: "Kalite belgesi geçersiz." },
 );
 
+/** Görüşülen kişi - tüm bilgiler zorunludur */
+const contactPersonSchema = z.object({
+  fullName: z
+    .string({ error: "Görüşülen kişinin adı soyadı zorunludur." })
+    .trim()
+    .min(1, "Ad soyad zorunludur.")
+    .max(150, "Ad soyad en fazla 150 karakter olabilir."),
+
+  role: z
+    .string({ error: "Görevi zorunludur." })
+    .trim()
+    .min(1, "Görevi zorunludur.")
+    .max(150, "Görevi en fazla 150 karakter olabilir."),
+
+  phone: z
+    .string({ error: "Telefon numarası zorunludur." })
+    .trim()
+    .min(1, "Telefon numarası zorunludur.")
+    .refine(
+      (value) => isValidPhoneList(value),
+      "Geçerli bir telefon numarası girin.",
+    ),
+
+  email: z
+    .string({ error: "E-posta adresi zorunludur." })
+    .trim()
+    .min(1, "E-posta adresi zorunludur.")
+    .email("Geçerli bir e-posta adresi girin."),
+});
+
 const partner = z.object({
   fullName: z
     .string({ error: "Ortak adı soyadı zorunludur." })
@@ -86,20 +116,10 @@ export const checkupBodySchema = z.object({
   naceCode: optionalText(50),
   hazardClass,
   address: optionalText(500),
-  contactPerson: optionalText(150),
-  phone: optionalText(100)
-    .refine(
-      (value) => !value || /^[0-9+()\-\s/,.]+$/.test(value),
-      "Geçerli bir telefon numarası girin.",
-    )
-    .refine(
-      (value) => !value || isValidPhoneList(value),
-      "Geçerli bir telefon numarası girin.",
-    ),
-  email: optionalText(150).refine(
-    (value) => !value || /^\S+@\S+\.\S+$/.test(value),
-    "Geçerli bir e-posta adresi girin.",
-  ),
+
+  // Bir firmayla görüşülen kişiler
+  contactPersons: z.array(contactPersonSchema).default([]),
+
   employeeCount: optionalCount,
   whiteCollarCount: optionalCount,
   blueCollarCount: optionalCount,
@@ -195,9 +215,7 @@ export const checkupBodySchema = z.object({
   softwareUsed: note,
 });
 
-export const createCheckupSchema = requestEnvelopeSchema(
-  checkupBodySchema,
-);
+export const createCheckupSchema = requestEnvelopeSchema(checkupBodySchema);
 
 /** Form her kayıtta bütün olarak gönderilir (PUT) */
 export const updateCheckupSchema = z.object({

@@ -292,9 +292,13 @@ model Checkup {
   naceCode      String?
   hazardClass   HazardClass?
   address       String?
-  contactPerson String? // Görüşülen kişi / görevi
-  phone         String? // Telefon - Fax
-  email         String?
+ 
+
+// Görüşülen kişilerin iletişim bilgileri
+// [{ fullName, role, phone, email }]
+contactPersons Json @default("[]")
+
+
   employeeCount    Int?
   whiteCollarCount Int? // Beyaz yaka
   blueCollarCount  Int? // Mavi yaka

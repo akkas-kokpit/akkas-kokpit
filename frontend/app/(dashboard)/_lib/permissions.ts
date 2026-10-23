@@ -14,6 +14,7 @@ export type Permission =
   | "work-reports:view"
   | "checkup:manage"
   | "checkup:delete"
+  | "checkup:report"
   | "sales-visits:write"
   | "sales-visits:view-all";
 
@@ -29,6 +30,8 @@ const rolePermissions: Record<UserRole, Permission[]> = {
     "work-reports:view",
     "checkup:manage",
     "checkup:delete",
+    // Check-Up raporu şimdilik sadece admin; yetki matrisiyle güncellenecek.
+    "checkup:report",
     "sales-visits:view-all",
   ],
   VEHICLE_MANAGER: [

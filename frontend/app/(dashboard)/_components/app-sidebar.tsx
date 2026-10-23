@@ -49,6 +49,28 @@ export function AppSidebar() {
         {visibleItems.map((item) => {
           const Icon = item.icon;
           const isActive = isActivePath(pathname, item.href);
+          const isChild = Boolean(item.parent);
+
+          // Alt başlık: üst öğenin altında girintili, ince bir çizgiyle bağlı
+          if (isChild) {
+            return (
+              <div key={item.href} className="ml-[21px] border-l border-border pl-2">
+                <Link
+                  href={item.href}
+                  aria-current={isActive ? "page" : undefined}
+                  className={cn(
+                    "flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] transition-colors",
+                    isActive
+                      ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                      : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
+                  )}
+                >
+                  {item.label}
+                  <NavBadge href={item.href} />
+                </Link>
+              </div>
+            );
+          }
 
           return (
             <Link

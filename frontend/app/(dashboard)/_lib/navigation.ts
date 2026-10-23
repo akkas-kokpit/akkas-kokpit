@@ -5,6 +5,7 @@ import {
   Car,
   ClipboardCheck,
   ClipboardList,
+  FileSpreadsheet,
   FileText,
   Handshake,
   House,
@@ -83,6 +84,15 @@ export const navigationItems = [
     permission: "checkup:manage",
   },
   {
+    // Ayrı adres: "/checkup/..." altına konursa Check-Up izniyle açılırdı.
+    // parent: menüde Teşvik Check-Up'ın altında girintili gösterilir.
+    label: "Raporlar",
+    href: "/checkup-raporu",
+    icon: FileSpreadsheet,
+    permission: "checkup:report",
+    parent: "/checkup",
+  },
+  {
     label: "Müşteri ziyaret raporum",
     href: "/satis-ziyaretlerim",
     icon: Handshake,
@@ -99,6 +109,8 @@ export const navigationItems = [
   href: string;
   icon: typeof CalendarDays;
   permission: Permission;
+  /** Doluysa bu öğe, href'i bu olan menü öğesinin altında alt başlık olarak görünür. */
+  parent?: string;
 }>;
 
 export function isActivePath(pathname: string, href: string): boolean {
