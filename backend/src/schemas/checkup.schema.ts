@@ -45,11 +45,10 @@ const qualityCertificate = z.enum(
     "ISO_9001",
     "ISO_10002",
     "ISO_14001",
-    "ISO_18001",
     "ISO_22000",
     "ISO_27001",
-    "HYGIENE",
-    "HALAL",
+    "ISO_45001",
+    "ISO_50001",
   ],
   { error: "Kalite belgesi geçersiz." },
 );
@@ -190,8 +189,6 @@ export const checkupBodySchema = z.object({
   investmentIncentiveNote: note,
 
   // --- İstihdam, uyum ve finans ---
-  kitchenHygieneCertificate: yesNo,
-  kitchenHygieneCertificateNote: note,
   foreignEmployees: yesNo,
   foreignEmployeesNote: note,
   kvkCompliance: yesNo,

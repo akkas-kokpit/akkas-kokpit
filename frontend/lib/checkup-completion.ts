@@ -71,7 +71,6 @@ export const CHECKUP_SECTIONS: {
     id: "bolum-istihdam",
     title: "İstihdam, uyum ve finans",
     fields: [
-      "kitchenHygieneCertificate",
       "foreignEmployees",
       "kvkCompliance",
       "insuranceIncentive",

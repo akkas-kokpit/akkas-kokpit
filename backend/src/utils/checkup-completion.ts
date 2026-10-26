@@ -37,7 +37,6 @@ export const CHECKUP_COMPLETION_FIELDS = [
   "hasIndustryRegistry",
   "hasInvestmentIncentive",
   // İstihdam, uyum ve finans
-  "kitchenHygieneCertificate",
   "foreignEmployees",
   "kvkCompliance",
   "insuranceIncentive",

@@ -10,11 +10,10 @@ export type QualityCertificate =
   | "ISO_9001"
   | "ISO_10002"
   | "ISO_14001"
-  | "ISO_18001"
   | "ISO_22000"
   | "ISO_27001"
-  | "HYGIENE"
-  | "HALAL";
+  | "ISO_45001"
+  | "ISO_50001";
 
 type Person = { id: number; firstName: string; lastName: string };
 
@@ -104,8 +103,6 @@ export type CheckupData = {
   investmentIncentiveNote: string | null;
 
   // İstihdam, uyum ve finans
-  kitchenHygieneCertificate: YesNo;
-  kitchenHygieneCertificateNote: string | null;
   foreignEmployees: YesNo;
   foreignEmployeesNote: string | null;
   kvkCompliance: YesNo;
@@ -170,11 +167,10 @@ export const QUALITY_CERTIFICATES: {
   { value: "ISO_9001", code: "ISO 9001", label: "Kalite" },
   { value: "ISO_10002", code: "ISO 10002", label: "Müşteri memnuniyeti" },
   { value: "ISO_14001", code: "ISO 14001", label: "Çevre" },
-  { value: "ISO_18001", code: "ISO 18001", label: "İş güvenliği" },
   { value: "ISO_22000", code: "ISO 22000", label: "Gıda güvenliği" },
   { value: "ISO_27001", code: "ISO 27001", label: "Bilgi güvenliği" },
-  { value: "HYGIENE", code: "Hijyen", label: "Hijyen belgesi" },
-  { value: "HALAL", code: "Helal", label: "Helal belgesi" },
+  { value: "ISO_45001", code: "ISO 45001", label: "İş sağlığı ve güvenliği" },
+  { value: "ISO_50001", code: "ISO 50001", label: "Enerji yönetimi" },
 ];
 
 // ---------------------------------------------------------------
