@@ -57,8 +57,17 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
   ],
 };
 
-export function hasPermission(role: UserRole, permission: Permission): boolean {
-  return DEFAULT_ROLE_PERMISSIONS[role].includes(permission);
+/**
+ * Kişinin bu izni var mı? İzinler girişte backend'den gelir (rollerinin ve
+ * kişiye özel izinlerinin toplamı). Eski bir oturumda izin listesi yoksa
+ * rolün başlangıç izinlerine bakılır.
+ */
+export function hasPermission(
+  user: Pick<AuthUser, "role" | "permissions">,
+  permission: Permission,
+): boolean {
+  if (user.permissions) return user.permissions.includes(permission);
+  return DEFAULT_ROLE_PERMISSIONS[user.role].includes(permission);
 }
 
 /**

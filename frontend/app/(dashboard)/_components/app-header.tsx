@@ -65,7 +65,7 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
   const visibleItems = standalone
     ? []
     : navigationItems.filter((item) =>
-        hasPermission(user.role, item.permission),
+        hasPermission(user, item.permission),
       );
   const sections = groupNavigation(visibleItems);
 

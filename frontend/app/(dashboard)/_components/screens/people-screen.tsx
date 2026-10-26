@@ -81,7 +81,7 @@ function getPageItems(current: number, total: number): (number | "gap")[] {
 
 export function PeopleScreen() {
   const user = useSessionUser();
-  const canManage = hasPermission(user.role, "people:manage");
+  const canManage = hasPermission(user, "people:manage");
 
   const [people, setPeople] = useState<Person[]>([]);
   const [isLoading, setIsLoading] = useState(true);

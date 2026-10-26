@@ -1,7 +1,11 @@
 import type { Prisma, User } from "../generated/prisma/client.js";
 
 import { prisma } from "../config/env.js";
-
+import type { Permission } from "../constants/permissions.js";
+import {
+  collectPermissions,
+  PERMISSION_SOURCES,
+} from "../utils/effective-permissions.js";
 export class UserRepository {
   async findByEmail(email: string): Promise<User | null> {
     return prisma.user.findUnique({
@@ -67,5 +71,14 @@ export class UserRepository {
       select: { module: { select: { code: true } } },
     });
     return rows.map((row) => row.module.code);
+  }
+  
+  /** Kişinin rollerinden ve kişiye özel izinlerinden gelen geçerli izinler */
+  async findPermissions(userId: number): Promise<Permission[]> {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: PERMISSION_SOURCES,
+    });
+    return user ? collectPermissions(user) : [];
   }
 }

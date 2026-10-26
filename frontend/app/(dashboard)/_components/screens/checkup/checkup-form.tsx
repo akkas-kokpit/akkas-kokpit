@@ -341,7 +341,7 @@ export function CheckupForm({
 }) {
   const router = useRouter();
   const user = useSessionUser();
-  const canDelete = hasPermission(user.role, "checkup:delete");
+  const canDelete = hasPermission(user, "checkup:delete");
   const [isDeleting, setIsDeleting] = useState(false);
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
