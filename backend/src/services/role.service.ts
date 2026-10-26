@@ -1,0 +1,270 @@
+import {
+  PERMISSIONS,
+  isPermission,
+  type Permission,
+} from "../constants/permissions.js";
+import { AppError } from "../errors/app-error.js";
+import type { UserRole } from "../generated/prisma/client.js";
+import type { RoleRepository } from "../repositories/role.repository.js";
+import type {
+  CreateRoleInput,
+  RoleListItem,
+  UpdateRoleInput,
+  UpdateUserAccessInput,
+  UserAccessItem,
+} from "../types/role.js";
+import { HTTP_STATUS } from "../utils/http-status.js";
+import { isUniqueConstraintError } from "../utils/prisma-errors.js";
+
+type RoleRow = NonNullable<Awaited<ReturnType<RoleRepository["findById"]>>>;
+
+/** Eski `role` alanına karşılık gelen rol adı (geçiş dönemi) */
+const VEHICLE_MANAGER_ROLE_NAME = "Araç yöneticisi";
+
+const unique = <T>(list: T[] = []): T[] => [...new Set(list)];
+
+export class RoleService {
+  constructor(private readonly roleRepository: RoleRepository) {}
+
+  /* ---------- Roller ---------- */
+
+  async list(): Promise<RoleListItem[]> {
+    const roles = await this.roleRepository.findAll();
+    return roles.map((role) => this.serializeRole(role));
+  }
+
+  async create(payload: CreateRoleInput): Promise<RoleListItem> {
+    try {
+      const role = await this.roleRepository.create(
+        payload.name.trim(),
+        unique(payload.permissions),
+      );
+      return this.serializeRole(role);
+    } catch (error) {
+      if (isUniqueConstraintError(error)) throw this.nameInUseError();
+      throw error;
+    }
+  }
+
+  async update(
+    actorId: number,
+    roleId: number,
+    payload: UpdateRoleInput,
+  ): Promise<RoleListItem> {
+    const role = await this.findRoleOrThrow(roleId);
+
+    if (role.isSystem) {
+      throw new AppError("Admin rolü değiştirilemez.", {
+        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        code: "SYSTEM_ROLE_LOCKED",
+      });
+    }
+
+    // Kişi, sahip olduğu bir rolün izinlerini değiştirerek kendi yetkisini
+    // genişletemesin / daraltamasın
+    if (payload.permissions && (await this.actorHasRole(actorId, roleId))) {
+      throw new AppError(
+        "Kendi rolünüzün izinlerini değiştiremezsiniz; bunu başka bir yetkili yapmalı.",
+        {
+          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          code: "CANNOT_CHANGE_OWN_ROLE",
+        },
+      );
+    }
+
+    try {
+      const updated = await this.roleRepository.update(roleId, {
+        name: payload.name?.trim(),
+        permissions: payload.permissions && unique(payload.permissions),
+      });
+      return this.serializeRole(updated);
+    } catch (error) {
+      if (isUniqueConstraintError(error)) throw this.nameInUseError();
+      throw error;
+    }
+  }
+
+  async remove(roleId: number): Promise<void> {
+    const role = await this.findRoleOrThrow(roleId);
+
+    if (role.isSystem) {
+      throw new AppError("Admin rolü silinemez.", {
+        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        code: "SYSTEM_ROLE_LOCKED",
+      });
+    }
+
+    if (role._count.users > 0) {
+      throw new AppError(
+        "Bu rolde kişiler var. Silmeden önce kişileri başka bir role taşıyın.",
+        {
+          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          code: "ROLE_IN_USE",
+        },
+      );
+    }
+
+    await this.roleRepository.delete(roleId);
+  }
+
+  /* ---------- Kişilerin rolleri ---------- */
+
+  async listUsers(): Promise<UserAccessItem[]> {
+    const users = await this.roleRepository.findUsersWithAccess();
+    return users.map((user) => this.serializeUser(user));
+  }
+
+  async updateUserAccess(
+    actorId: number,
+    userId: number,
+    payload: UpdateUserAccessInput,
+  ): Promise<UserAccessItem> {
+    if (userId === actorId) {
+      throw new AppError(
+        "Kendi rollerinizi ve izinlerinizi değiştiremezsiniz; bunu başka bir yetkili yapmalı.",
+        {
+          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          code: "CANNOT_CHANGE_OWN_ACCESS",
+        },
+      );
+    }
+
+    const user = await this.roleRepository.findUserWithAccess(userId);
+
+    if (!user) {
+      throw new AppError("Kişi bulunamadı.", {
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: "USER_NOT_FOUND",
+      });
+    }
+
+    const roleIds = unique(payload.roleIds);
+    const roles = await this.roleRepository.findManyByIds(roleIds);
+
+    if (roles.length !== roleIds.length) {
+      throw new AppError("Seçilen rollerden biri bulunamadı.", {
+        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        code: "ROLE_NOT_FOUND",
+        errors: [{ field: "roleIds", message: "Geçersiz rol." }],
+      });
+    }
+
+    // Admin rolünü sadece Admin verebilir / alabilir; Admin olan bir kişiye
+    // de sadece başka bir Admin dokunabilir
+    const actorIsAdmin = await this.roleRepository.userHasSystemRole(actorId);
+    const targetIsAdmin = user.roleAssignments.some((a) => a.role.isSystem);
+    const givesAdmin = roles.some((role) => role.isSystem);
+
+    if (!actorIsAdmin && (targetIsAdmin || givesAdmin)) {
+      throw new AppError("Admin rolünü sadece Admin yetkisi olan biri değiştirebilir.", {
+        statusCode: HTTP_STATUS.FORBIDDEN,
+        code: "ADMIN_ONLY",
+      });
+    }
+
+    // Rolden zaten gelen izinleri "kişiye özel" olarak ayrıca saklamaya gerek yok
+    const fromRoles = await this.permissionsOfRoles(roleIds);
+    const extras = unique(payload.extraPermissions).filter(
+      (p) => !fromRoles.has(p),
+    );
+
+    await this.roleRepository.replaceUserAccess(
+      userId,
+      roleIds,
+      extras,
+      this.legacyRoleFor(roles),
+    );
+
+    const updated = await this.roleRepository.findUserWithAccess(userId);
+    return this.serializeUser(updated!);
+  }
+
+  /* ---------- Yardımcılar ---------- */
+
+  private async findRoleOrThrow(roleId: number): Promise<RoleRow> {
+    const role = await this.roleRepository.findById(roleId);
+
+    if (!role) {
+      throw new AppError("Rol bulunamadı.", {
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: "ROLE_NOT_FOUND",
+      });
+    }
+
+    return role;
+  }
+
+  private async actorHasRole(actorId: number, roleId: number) {
+    const actor = await this.roleRepository.findUserWithAccess(actorId);
+    return actor?.roleAssignments.some((a) => a.roleId === roleId) ?? false;
+  }
+
+  private async permissionsOfRoles(roleIds: number[]): Promise<Set<string>> {
+    const set = new Set<string>();
+
+    for (const id of roleIds) {
+      const role = await this.roleRepository.findById(id);
+      if (!role) continue;
+      if (role.isSystem) return new Set(PERMISSIONS);
+      for (const { permission } of role.permissions) set.add(permission);
+    }
+
+    return set;
+  }
+
+  /**
+   * Eski `role` alanı: Admin > Araç yöneticisi > Çalışan.
+   * Bütün route'lar requirePermission'a geçince kaldırılacak.
+   */
+  private legacyRoleFor(roles: { name: string; isSystem: boolean }[]): UserRole {
+    if (roles.some((role) => role.isSystem)) return "ADMIN";
+    if (roles.some((role) => role.name === VEHICLE_MANAGER_ROLE_NAME)) {
+      return "VEHICLE_MANAGER";
+    }
+    return "USER";
+  }
+
+  private serializeRole(role: RoleRow): RoleListItem {
+    return {
+      id: role.id,
+      name: role.name,
+      isSystem: role.isSystem,
+      userCount: role._count.users,
+      permissions: role.isSystem
+        ? [...PERMISSIONS]
+        : role.permissions
+            .map((item) => item.permission)
+            .filter((p): p is Permission => isPermission(p)),
+    };
+  }
+
+  private serializeUser(user: {
+    id: number;
+    firstName: string;
+    lastName: string;
+    email: string;
+    isActive: boolean;
+    roleAssignments: { roleId: number }[];
+    extraPermissions: { permission: string }[];
+  }): UserAccessItem {
+    return {
+      id: user.id,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      email: user.email,
+      isActive: user.isActive,
+      roleIds: user.roleAssignments.map((item) => item.roleId),
+      extraPermissions: user.extraPermissions
+        .map((item) => item.permission)
+        .filter((p): p is Permission => isPermission(p)),
+    };
+  }
+
+  private nameInUseError(): AppError {
+    return new AppError("Bu adla bir rol zaten var.", {
+      statusCode: HTTP_STATUS.CONFLICT,
+      code: "ROLE_NAME_IN_USE",
+      errors: [{ field: "name", message: "Bu ad zaten kullanılıyor." }],
+    });
+  }
+}
