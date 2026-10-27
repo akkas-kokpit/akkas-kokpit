@@ -3,7 +3,7 @@ import { Router } from "express";
 import {
   authenticate,
   requirePasswordChanged,
-  requireRole,
+  requirePermission,
 } from "../middlewares/auth.js";
 import { validate } from "../middlewares/validate.js";
 import { userController } from "../modules/user/user.module.js";
@@ -17,31 +17,31 @@ export const userRouter = Router();
 
 userRouter.use(authenticate, requirePasswordChanged);
 
-// Liste: Admin ve Araç yöneticisi görebilir
+// Liste: Kişiler ekranı ve atama ekranı (kişi seçimi) kullanır
 userRouter.get(
   "/",
-  requireRole("ADMIN", "VEHICLE_MANAGER"),
+  requirePermission("people:view", "assignments:manage"),
   userController.list,
 );
 
-// Ekleme ve düzenleme: sadece Admin
+// Ekleme, düzenleme, şifre sıfırlama
 userRouter.post(
   "/",
-  requireRole("ADMIN"),
+  requirePermission("people:manage"),
   validate(createUserSchema),
   userController.create,
 );
 
 userRouter.patch(
   "/:id",
-  requireRole("ADMIN"),
+  requirePermission("people:manage"),
   validate(updateUserSchema),
   userController.update,
 );
 
 userRouter.post(
   "/:id/reset-password",
-  requireRole("ADMIN"),
+  requirePermission("people:manage"),
   validate(userIdSchema),
   userController.resetPassword,
 );

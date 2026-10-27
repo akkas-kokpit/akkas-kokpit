@@ -3,7 +3,7 @@ import { Router } from "express";
 import {
   authenticate,
   requirePasswordChanged,
-  requireRole,
+  requirePermission,
 } from "../middlewares/auth.js";
 import { validate } from "../middlewares/validate.js";
 import { reportController } from "../modules/report/report.module.js";
@@ -17,7 +17,7 @@ export const reportRouter = Router();
 reportRouter.use(
   authenticate,
   requirePasswordChanged,
-  requireRole("ADMIN", "VEHICLE_MANAGER"),
+  requirePermission("reports:view"),
 );
 
 // GET /api/reports/vehicles/daily?date=2026-10-13

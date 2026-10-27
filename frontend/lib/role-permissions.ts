@@ -1,6 +1,9 @@
 import { apiFetch } from "@/lib/api";
 
-import type { Permission } from "@/app/(dashboard)/_lib/permissions";
+import {
+  BASE_PERMISSIONS,
+  type Permission,
+} from "@/app/(dashboard)/_lib/permissions";
 
 /* ---------- Tipler ---------- */
 
@@ -94,7 +97,7 @@ export function permissionsFromRoles(
   roleIds: number[],
   roles: Role[],
 ): Set<Permission> {
-  const set = new Set<Permission>();
+  const set = new Set<Permission>(BASE_PERMISSIONS);
 
   for (const role of roles) {
     if (!roleIds.includes(role.id)) continue;

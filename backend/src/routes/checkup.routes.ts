@@ -3,7 +3,7 @@ import { Router } from "express";
 import {
   authenticate,
   requirePasswordChanged,
-  requireRole,
+  requirePermission,
 } from "../middlewares/auth.js";
 import { validate } from "../middlewares/validate.js";
 import { checkupController } from "../modules/checkup/checkup.module.js";
@@ -15,11 +15,11 @@ import {
 
 export const checkupRouter = Router();
 
-// Şimdilik tüm roller erişebilir. Yetki matrisi netleşince burası güncellenecek.
+// Check-up ekranı: "checkup:manage" izni olanlar
 checkupRouter.use(
   authenticate,
   requirePasswordChanged,
-  requireRole("ADMIN", "VEHICLE_MANAGER", "USER"),
+  requirePermission("checkup:manage"),
 );
 
 checkupRouter.get("/", checkupController.list);
@@ -42,10 +42,10 @@ checkupRouter.put(
   checkupController.update,
 );
 
-// Silme şimdilik sadece Admin'e açık
+// Silme ayrı izin: "checkup:delete" (varsayılan: Admin)
 checkupRouter.delete(
   "/:id",
-  requireRole("ADMIN"),
+  requirePermission("checkup:delete"),
   validate(checkupIdSchema),
   checkupController.remove,
 );

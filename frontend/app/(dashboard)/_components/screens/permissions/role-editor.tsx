@@ -20,7 +20,7 @@ import {
   pagesForPermission,
   PERMISSION_CATALOG,
 } from "../../../_lib/permission-catalog";
-import type { Permission } from "../../../_lib/permissions";
+import { BASE_PERMISSIONS, type Permission } from "../../../_lib/permissions";
 
 const GROUPS = groupedPermissions();
 const NEW = "new" as const;
@@ -325,7 +325,8 @@ function RoleForm({
         <div className="flex flex-col items-end gap-1.5">
           {!isNew && (
             <span className="text-sm text-muted-foreground tabular-nums">
-              {role.userCount} kişide · {permissions.length} / {ALL_PERMISSIONS.length} izin
+              {role.userCount} kişide ·{" "}
+              {new Set([...BASE_PERMISSIONS, ...permissions]).size} / {ALL_PERMISSIONS.length} izin
             </span>
           )}
           {!isNew && !locked && (
@@ -372,7 +373,10 @@ function RoleForm({
             {group.permissions.map((permission) => {
               const info = PERMISSION_CATALOG[permission];
               const pages = pagesForPermission(permission);
-              const checked = permissions.includes(permission);
+              // Herkese açık izinler her rolde işaretli ve kilitli görünür
+              const isBase = BASE_PERMISSIONS.includes(permission);
+              const checked = isBase || permissions.includes(permission);
+              const disabled = isBase || permissionsLocked || isSaving;
               const changed = !isNew && checked !== initialPermissions.includes(permission);
               const id = `perm-${permission}`;
 
@@ -382,7 +386,7 @@ function RoleForm({
                   htmlFor={id}
                   className={cn(
                     "-mx-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-2 py-2.5 transition-colors",
-                    permissionsLocked ? "cursor-default" : "cursor-pointer hover:bg-secondary/40",
+                    disabled ? "cursor-default" : "cursor-pointer hover:bg-secondary/40",
                     !checked && "text-muted-foreground",
                   )}
                 >
@@ -390,7 +394,7 @@ function RoleForm({
                     id={id}
                     type="checkbox"
                     checked={checked}
-                    disabled={permissionsLocked || isSaving}
+                    disabled={disabled}
                     onChange={() => toggle(permission)}
                     className="size-5 shrink-0 cursor-pointer accent-chart-4 disabled:cursor-default"
                   />
@@ -399,6 +403,11 @@ function RoleForm({
                     <code className="text-xs text-subtle">{permission}</code>
                   </span>
                   <span className="flex flex-wrap gap-1">
+                    {isBase && (
+                      <span className="rounded-full border border-border px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                        Herkese açık
+                      </span>
+                    )}
                     {pages.length > 0 ? (
                       pages.map((page) => (
                         <span

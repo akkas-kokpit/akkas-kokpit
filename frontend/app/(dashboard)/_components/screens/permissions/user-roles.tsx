@@ -20,7 +20,7 @@ import {
   ALL_PERMISSIONS,
   PERMISSION_CATALOG,
 } from "../../../_lib/permission-catalog";
-import type { Permission } from "../../../_lib/permissions";
+import { BASE_PERMISSIONS, type Permission } from "../../../_lib/permissions";
 
 function toSearchText(value: string) {
   return value.toLocaleLowerCase("tr-TR").replace(/\s+/g, "");
@@ -336,7 +336,7 @@ function PersonAccess({
           )}
           {!readOnly && granted.size === 0 && (
             <p className="text-xs text-warning">
-              Hiç rolü yok: giriş yapınca hiçbir sayfa göremez.
+              Hiç rolü yok: sadece herkese açık sayfaları (Ana sayfa, Günlük raporum) görür.
             </p>
           )}
         </div>
@@ -389,7 +389,11 @@ function PersonAccess({
                   {PERMISSION_CATALOG[permission].label}
                 </label>
                 {viaRole ? (
-                  <span className="text-xs font-medium text-chart-4">{sources.join(", ")}</span>
+                  <span className="text-xs font-medium text-chart-4">
+                    {BASE_PERMISSIONS.includes(permission)
+                      ? "Herkese açık"
+                      : sources.join(", ")}
+                  </span>
                 ) : extra ? (
                   <span className="rounded-full border border-warning-border bg-warning-muted px-2 py-0.5 text-xs font-medium text-warning">
                     Kişiye özel

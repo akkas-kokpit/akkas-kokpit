@@ -19,6 +19,15 @@ export type Permission =
   | "permissions:manage";
 
 /**
+ * Rolü ne olursa olsun herkeste olan, kapatılamayan izinler.
+ * Backend'deki karşılığı: BASE_PERMISSIONS (backend/src/constants/permissions.ts)
+ */
+export const BASE_PERMISSIONS: readonly Permission[] = [
+  "home:view",
+  "my-report:write",
+];
+
+/**
  * Rollerin başlangıç izinleri. Yetkilendirme ekranı backend'e bağlanınca
  * izinler veritabanından gelecek; bu liste ilk kurulumda kullanılacak.
  */
@@ -66,6 +75,7 @@ export function hasPermission(
   user: Pick<AuthUser, "role" | "permissions">,
   permission: Permission,
 ): boolean {
+  if (BASE_PERMISSIONS.includes(permission)) return true;
   if (user.permissions) return user.permissions.includes(permission);
   return DEFAULT_ROLE_PERMISSIONS[user.role].includes(permission);
 }
