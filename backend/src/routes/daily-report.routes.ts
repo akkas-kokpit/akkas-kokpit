@@ -3,7 +3,7 @@ import { Router } from "express";
 import {
   authenticate,
   requirePasswordChanged,
-  requireRole,
+  requirePermission,
 } from "../middlewares/auth.js";
 import { reportFileUpload } from "../middlewares/report-upload.js";
 import { validate } from "../middlewares/validate.js";
@@ -30,10 +30,10 @@ dailyReportRouter.get(
 dailyReportRouter.use(authenticate, requirePasswordChanged);
 
 /** Kendi raporunu yazabilenler: çalışanlar ve araç yöneticisi */
-const reportWriters = requireRole("USER", "VEHICLE_MANAGER");
+const reportWriters = requirePermission("my-report:write");
 
 /** Gelen raporları görebilenler: Admin ve araç yöneticisi */
-const reportReaders = requireRole("ADMIN", "VEHICLE_MANAGER");
+const reportReaders = requirePermission("work-reports:view");
 
 dailyReportRouter.get(
   "/me",

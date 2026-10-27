@@ -3,7 +3,7 @@ import { Router } from "express";
 import {
   authenticate,
   requirePasswordChanged,
-  requireRole,
+  requirePermission,
 } from "../middlewares/auth.js";
 import { validate } from "../middlewares/validate.js";
 import { dailyEntryController } from "../modules/daily-entry/daily-entry.module.js";
@@ -16,7 +16,11 @@ import {
 
 export const dailyEntryRouter = Router();
 
-dailyEntryRouter.use(authenticate, requirePasswordChanged, requireRole("USER"));
+dailyEntryRouter.use(
+  authenticate,
+  requirePasswordChanged,
+  requirePermission("my-entries:manage"),
+);
 
 dailyEntryRouter.get(
   "/me",

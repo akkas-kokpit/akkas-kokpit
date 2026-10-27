@@ -1,5 +1,6 @@
 import { prisma } from "../config/env.js";
 import { INACTIVITY_LIMIT_MS, SESSION_DURATION_MS } from "../constants/auth.js";
+import { PERMISSION_SOURCES } from "../utils/effective-permissions.js";
 
 export class AuthSessionRepository {
   create(userId: number) {
@@ -22,6 +23,8 @@ export class AuthSessionRepository {
               where: { module: { isActive: true } },
               select: { module: { select: { code: true } } },
             },
+                        // Rolleri ve kişiye özel izinleri (geçerli izinler bunlardan hesaplanır)
+            ...PERMISSION_SOURCES,
           },
         },
       },

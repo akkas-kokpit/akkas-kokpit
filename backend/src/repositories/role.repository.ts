@@ -1,0 +1,142 @@
+import { prisma } from "../config/env.js";
+import type { UserRole } from "../generated/prisma/client.js";
+
+const roleWithDetails = {
+  permissions: { select: { permission: true } },
+  _count: { select: { users: true } },
+} as const;
+
+export class RoleRepository {
+  findAll() {
+    return prisma.role.findMany({
+      include: roleWithDetails,
+      // Sabit roller (Admin) en üstte, diğerleri ada göre
+      orderBy: [{ isSystem: "desc" }, { name: "asc" }],
+    });
+  }
+
+  findById(id: number) {
+    return prisma.role.findUnique({
+      where: { id },
+      include: roleWithDetails,
+    });
+  }
+
+  findManyByIds(ids: number[]) {
+    return prisma.role.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true, isSystem: true },
+    });
+  }
+
+  create(name: string, permissions: string[]) {
+    return prisma.role.create({
+      data: {
+        name,
+        permissions: {
+          create: permissions.map((permission) => ({ permission })),
+        },
+      },
+      include: roleWithDetails,
+    });
+  }
+
+  /** Adı ve/veya izin listesini değiştirir; izinler verilirse tamamen yenilenir */
+  update(id: number, data: { name?: string; permissions?: string[] }) {
+    return prisma.$transaction(async (tx) => {
+      if (data.permissions) {
+        await tx.rolePermission.deleteMany({ where: { roleId: id } });
+        await tx.rolePermission.createMany({
+          data: data.permissions.map((permission) => ({
+            roleId: id,
+            permission,
+          })),
+        });
+      }
+
+      return tx.role.update({
+        where: { id },
+        data: { name: data.name },
+        include: roleWithDetails,
+      });
+    });
+  }
+
+  delete(id: number) {
+    return prisma.role.delete({ where: { id } });
+  }
+
+  /** Yetkilendirme ekranı için: herkes, rolleri ve kişiye özel izinleriyle */
+  findUsersWithAccess() {
+    return prisma.user.findMany({
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        isActive: true,
+        roleAssignments: { select: { roleId: true } },
+        extraPermissions: { select: { permission: true } },
+      },
+      orderBy: [
+        { isActive: "desc" },
+        { firstName: "asc" },
+        { lastName: "asc" },
+      ],
+    });
+  }
+
+  findUserWithAccess(userId: number) {
+    return prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        isActive: true,
+        roleAssignments: {
+          select: { roleId: true, role: { select: { isSystem: true } } },
+        },
+        extraPermissions: { select: { permission: true } },
+      },
+    });
+  }
+
+  /** Kişinin sabit (Admin) bir rolü var mı */
+  async userHasSystemRole(userId: number): Promise<boolean> {
+    const count = await prisma.userRoleAssignment.count({
+      where: { userId, role: { isSystem: true } },
+    });
+    return count > 0;
+  }
+
+  /**
+   * Kişinin rollerini ve özel izinlerini tamamen yeniler.
+   * legacyRole: eski `role` alanı; bütün ekranlar yeni izinlere geçene
+   * kadar onunla uyumlu tutulur.
+   */
+  replaceUserAccess(
+    userId: number,
+    roleIds: number[],
+    extraPermissions: string[],
+    legacyRole: UserRole,
+  ) {
+    return prisma.$transaction(async (tx) => {
+      await tx.userRoleAssignment.deleteMany({ where: { userId } });
+      await tx.userRoleAssignment.createMany({
+        data: roleIds.map((roleId) => ({ userId, roleId })),
+      });
+
+      await tx.userPermission.deleteMany({ where: { userId } });
+      await tx.userPermission.createMany({
+        data: extraPermissions.map((permission) => ({ userId, permission })),
+      });
+
+      await tx.user.update({
+        where: { id: userId },
+        data: { role: legacyRole },
+      });
+    });
+  }
+}

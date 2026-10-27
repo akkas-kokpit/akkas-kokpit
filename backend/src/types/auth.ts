@@ -1,4 +1,5 @@
 import type { UserRoleValue } from "../utils/user-role.js";
+import type { Permission } from "../constants/permissions.js";
 
 export type LoginInput = {
   email: string;
@@ -23,6 +24,8 @@ export type AuthUser = {
   updatedAt: string;
   /** Kullanıcının aktif modül kodları (örn. ["SATIS"]) */
   modules: string[];
+    /** Rollerinden ve kişiye özel izinlerinden gelen geçerli izinler */
+  permissions: Permission[];
 };
 
 export type AuthResponse = {

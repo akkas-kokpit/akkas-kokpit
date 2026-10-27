@@ -3,7 +3,7 @@ import { Router } from "express";
 import {
   authenticate,
   requirePasswordChanged,
-  requireRole,
+  requirePermission,
 } from "../middlewares/auth.js";
 import { validate } from "../middlewares/validate.js";
 import { vehicleController } from "../modules/vehicle/vehicle.module.js";
@@ -14,22 +14,25 @@ import {
 
 export const vehicleRouter = Router();
 
-vehicleRouter.use(
-  authenticate,
-  requirePasswordChanged,
-  requireRole("ADMIN", "VEHICLE_MANAGER"),
-);
+vehicleRouter.use(authenticate, requirePasswordChanged);
 
-vehicleRouter.get("/", vehicleController.list);
+// Liste atama ekranında da gerekiyor
+vehicleRouter.get(
+  "/",
+  requirePermission("vehicles:manage", "assignments:manage"),
+  vehicleController.list,
+);
 
 vehicleRouter.post(
   "/",
+  requirePermission("vehicles:manage"),
   validate(createVehicleSchema),
   vehicleController.create,
 );
 
 vehicleRouter.patch(
   "/:id",
+  requirePermission("vehicles:manage"),
   validate(updateVehicleSchema),
   vehicleController.update,
 );

@@ -67,7 +67,7 @@ export function HomeScreen() {
   // Sadece kullanıcının izni olan bölümler (ana sayfanın kendisi hariç)
   const allowed = navigationItems.filter(
     (item) =>
-      item.href !== "/anasayfa" && hasPermission(user.role, item.permission),
+      item.href !== "/anasayfa" && hasPermission(user, item.permission),
   );
 
   return (

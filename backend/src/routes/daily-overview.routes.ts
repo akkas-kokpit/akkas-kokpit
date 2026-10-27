@@ -3,7 +3,7 @@ import { Router } from "express";
 import {
   authenticate,
   requirePasswordChanged,
-  requireRole,
+  requirePermission,
 } from "../middlewares/auth.js";
 import { validate } from "../middlewares/validate.js";
 import { dailyOverviewController } from "../modules/daily-overview/daily-overview.module.js";
@@ -11,11 +11,11 @@ import { dailyOverviewSchema } from "../schemas/daily-overview.schema.js";
 
 export const dailyOverviewRouter = Router();
 
-// Herkesin günlük kayıtları sadece Erkan Bey'e (Admin) açık
+// Herkesin günlük kayıtları: "daily-overview:view" izni olanlar (varsayılan: Admin)
 dailyOverviewRouter.use(
   authenticate,
   requirePasswordChanged,
-  requireRole("ADMIN"),
+  requirePermission("daily-overview:view"),
 );
 
 // GET /api/daily-overview?date=2026-10-14 (tarih verilmezse bugün)

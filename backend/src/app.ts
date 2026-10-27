@@ -9,6 +9,8 @@ import { checkupRouter } from "./routes/checkup.routes.js";
 import { dailyEntryRouter } from "./routes/daily-entry.routes.js";
 import { dailyOverviewRouter } from "./routes/daily-overview.routes.js"; // yeni
 import { reportRouter } from "./routes/report.routes.js";
+import { roleRouter } from "./routes/role.routes.js";
+import { teamRouter } from "./routes/team.routes.js";
 import { userRouter } from "./routes/user.routes.js";
 import { vehicleRouter } from "./routes/vehicle.routes.js";
 import { dailyReportRouter } from "./routes/daily-report.routes.js";
@@ -35,4 +37,6 @@ app.use("/api/daily-overview", dailyOverviewRouter); // yeni
 app.use("/api/reports", reportRouter);
 app.use("/api/checkups", checkupRouter);
 app.use("/api/sales-visits", salesVisitRouter);
+app.use("/api/roles", roleRouter);
+app.use("/api/teams", teamRouter);
 app.use(errorHandler);

@@ -1,0 +1,474 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { Check, Loader2, Search } from "lucide-react";
+
+import type { ToastInput } from "@/components/toaster";
+import { Button } from "@/components/ui/button";
+import {
+  fullName,
+  permissionsFromRoles,
+  sameSet,
+  updateUserAccess,
+  type Role,
+  type UserAccess,
+} from "@/lib/role-permissions";
+import { cn } from "@/lib/utils";
+
+import { groupNavigation, navigationItems } from "../../../_lib/navigation";
+import {
+  ALL_PERMISSIONS,
+  PERMISSION_CATALOG,
+} from "../../../_lib/permission-catalog";
+import { BASE_PERMISSIONS, type Permission } from "../../../_lib/permissions";
+
+function toSearchText(value: string) {
+  return value.toLocaleLowerCase("tr-TR").replace(/\s+/g, "");
+}
+
+function initials(person: UserAccess) {
+  return `${person.firstName.charAt(0)}${person.lastName.charAt(0)}`.toLocaleUpperCase(
+    "tr-TR",
+  );
+}
+
+export function UserRoles({
+  people,
+  roles,
+  currentUserId,
+  iAmAdmin,
+  onPersonUpdated,
+  onEditRoles,
+  showToast,
+}: {
+  people: UserAccess[];
+  roles: Role[];
+  currentUserId: number;
+  /** Ekranı kullanan kişi Admin mi (Admin rolünü sadece Admin verebilir) */
+  iAmAdmin: boolean;
+  onPersonUpdated: (person: UserAccess) => void;
+  onEditRoles: () => void;
+  showToast: (toast: ToastInput) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [selectedId, setSelectedId] = useState<number | null>(
+    () => people.find((p) => p.isActive && p.id !== currentUserId)?.id ?? null,
+  );
+
+  const roleName = useMemo(
+    () => new Map(roles.map((r) => [r.id, r.name])),
+    [roles],
+  );
+
+  const filtered = useMemo(() => {
+    const query = toSearchText(search);
+    return people.filter(
+      (person) =>
+        !query ||
+        [fullName(person), person.email].some((text) =>
+          toSearchText(text).includes(query),
+        ),
+    );
+  }, [people, search]);
+
+  const selected = people.find((p) => p.id === selectedId) ?? null;
+
+  return (
+    <div className="flex flex-wrap items-start gap-5">
+      {/* Kişi listesi */}
+      <section
+        aria-label="Kullanıcılar"
+        className="flex min-w-0 flex-[1_1_260px] flex-col gap-3 rounded-xl border border-border bg-card p-3 lg:max-w-[320px]"
+      >
+        <div className="flex h-10 items-center gap-2.5 rounded-lg border border-input bg-popover px-3 focus-within:border-ring">
+          <Search className="size-4 text-subtle" aria-hidden />
+          <label htmlFor="role-user-search" className="sr-only">
+            Ad veya e-posta ara
+          </label>
+          <input
+            id="role-user-search"
+            type="search"
+            placeholder="Ad veya e-posta ara"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-subtle"
+          />
+        </div>
+
+        <ul className="flex max-h-[calc(100dvh-300px)] min-h-[200px] flex-col gap-0.5 overflow-y-auto">
+          {filtered.length === 0 && (
+            <li className="px-2 py-6 text-center text-sm text-muted-foreground">
+              Aramaya uygun kişi bulunamadı.
+            </li>
+          )}
+          {filtered.map((person) => {
+            const active = person.id === selectedId;
+            const roleText =
+              person.roleIds.map((id) => roleName.get(id)).filter(Boolean).join(" · ") ||
+              "Rolü yok";
+            return (
+              <li key={person.id}>
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setSelectedId(person.id)}
+                  className={cn(
+                    "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors",
+                    active ? "bg-accent" : "hover:bg-secondary/60",
+                  )}
+                >
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "flex size-8 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold",
+                      person.isActive
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-secondary text-subtle",
+                    )}
+                  >
+                    {initials(person)}
+                  </span>
+                  <span className="flex min-w-0 flex-col">
+                    <span
+                      className={cn(
+                        "truncate text-sm font-medium",
+                        !person.isActive && "text-muted-foreground",
+                      )}
+                    >
+                      {fullName(person)}
+                      {person.id === currentUserId && (
+                        <span className="ml-1 text-xs font-normal text-subtle">(siz)</span>
+                      )}
+                    </span>
+                    <span className="truncate text-xs text-subtle">
+                      {roleText}
+                      {person.extraPermissions.length > 0 &&
+                        ` · +${person.extraPermissions.length} özel`}
+                      {!person.isActive && " · Pasif"}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      {selected ? (
+        <PersonAccess
+          key={selected.id}
+          person={selected}
+          roles={roles}
+          isSelf={selected.id === currentUserId}
+          iAmAdmin={iAmAdmin}
+          onSaved={onPersonUpdated}
+          onEditRoles={onEditRoles}
+          showToast={showToast}
+        />
+      ) : (
+        <section className="flex min-h-[200px] min-w-0 flex-[3_1_420px] items-center justify-center rounded-xl border border-border bg-card px-5 text-sm text-muted-foreground">
+          Soldan bir kişi seç.
+        </section>
+      )}
+    </div>
+  );
+}
+
+function PersonAccess({
+  person,
+  roles,
+  isSelf,
+  iAmAdmin,
+  onSaved,
+  onEditRoles,
+  showToast,
+}: {
+  person: UserAccess;
+  roles: Role[];
+  isSelf: boolean;
+  iAmAdmin: boolean;
+  onSaved: (person: UserAccess) => void;
+  onEditRoles: () => void;
+  showToast: (toast: ToastInput) => void;
+}) {
+  const [roleIds, setRoleIds] = useState<number[]>(person.roleIds);
+  const [extras, setExtras] = useState<Permission[]>(person.extraPermissions);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const adminRoleIds = roles.filter((r) => r.isSystem).map((r) => r.id);
+  const targetIsAdmin = person.roleIds.some((id) => adminRoleIds.includes(id));
+  // Kendi yetkisini değiştiremez; Admin olmayan biri Admin'e dokunamaz
+  const readOnly = isSelf || (!iAmAdmin && targetIsAdmin);
+
+  const fromRoles = useMemo(
+    () => permissionsFromRoles(roleIds, roles),
+    [roleIds, roles],
+  );
+
+  const granted = useMemo(() => {
+    const set = new Set<Permission>(fromRoles);
+    for (const p of extras) set.add(p);
+    return set;
+  }, [fromRoles, extras]);
+
+  const menu = useMemo(
+    () =>
+      groupNavigation(
+        navigationItems.filter((item) => granted.has(item.permission)),
+      ),
+    [granted],
+  );
+  const pageCount = menu.reduce((sum, s) => sum + s.items.length, 0);
+
+  // Rolden zaten gelen izinler kişiye özel sayılmaz
+  const effectiveExtras = extras.filter((p) => !fromRoles.has(p));
+  const dirty =
+    !sameSet(roleIds, person.roleIds) ||
+    !sameSet(effectiveExtras, person.extraPermissions);
+
+  function toggleRole(role: Role) {
+    if (readOnly) return;
+    if (role.isSystem && !iAmAdmin) return;
+    setRoleIds((list) =>
+      list.includes(role.id) ? list.filter((id) => id !== role.id) : [...list, role.id],
+    );
+  }
+
+  function toggleExtra(permission: Permission) {
+    if (readOnly) return;
+    setExtras((list) =>
+      list.includes(permission) ? list.filter((p) => p !== permission) : [...list, permission],
+    );
+  }
+
+  function reset() {
+    setRoleIds(person.roleIds);
+    setExtras(person.extraPermissions);
+  }
+
+  async function handleSave() {
+    setIsSaving(true);
+    try {
+      const updated = await updateUserAccess(person.id, {
+        roleIds,
+        extraPermissions: effectiveExtras,
+      });
+      onSaved(updated);
+      setExtras(updated.extraPermissions);
+      showToast({
+        kind: "success",
+        title: `${fullName(person)} kaydedildi.`,
+        description: "Sayfayı yenilediğinde yeni menüsünü görür.",
+      });
+    } catch (err) {
+      showToast({
+        kind: "error",
+        title: "Kaydedilemedi.",
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <section
+        aria-label={`${fullName(person)} yetkileri`}
+        className="min-w-0 flex-[3_1_420px] overflow-hidden rounded-xl border border-border bg-card"
+      >
+        <div className="flex flex-col border-b border-border px-5 py-4">
+          <h2 className="truncate text-base font-semibold">
+            {fullName(person)}
+            {isSelf && <span className="ml-1.5 text-xs font-normal text-subtle">(siz)</span>}
+          </h2>
+          <span className="truncate text-sm text-muted-foreground">{person.email}</span>
+        </div>
+
+        {/* Roller */}
+        <div className="flex flex-col gap-2.5 border-b border-border px-5 py-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="text-xs font-semibold text-muted-foreground">
+              Rolleri · birden fazla seçilebilir
+            </h3>
+            <button
+              type="button"
+              onClick={onEditRoles}
+              className="text-xs font-medium text-chart-4 hover:underline"
+            >
+              Rolleri düzenle
+            </button>
+          </div>
+          <div role="group" aria-label="Roller" className="flex flex-wrap gap-2">
+            {roles.map((role) => {
+              const on = roleIds.includes(role.id);
+              const disabled = readOnly || isSaving || (role.isSystem && !iAmAdmin);
+              return (
+                <button
+                  key={role.id}
+                  type="button"
+                  role="checkbox"
+                  aria-checked={on}
+                  disabled={disabled}
+                  onClick={() => toggleRole(role)}
+                  className={cn(
+                    "inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+                    on
+                      ? "border-chart-4 bg-chart-4 font-medium text-white"
+                      : "border-input bg-popover text-foreground hover:bg-secondary/60",
+                  )}
+                >
+                  {on && <Check className="size-3.5" aria-hidden />}
+                  {role.name}
+                </button>
+              );
+            })}
+          </div>
+          {isSelf && (
+            <p className="text-xs text-subtle">
+              Kendi rollerini ve izinlerini değiştiremezsin; bunu başka bir yetkili yapmalı.
+            </p>
+          )}
+          {!isSelf && readOnly && (
+            <p className="text-xs text-subtle">
+              Admin olan bir kişinin yetkisini sadece bir Admin değiştirebilir.
+            </p>
+          )}
+          {!readOnly && granted.size === 0 && (
+            <p className="text-xs text-warning">
+              Hiç rolü yok: sadece herkese açık sayfaları (Ana sayfa, Günlük raporum) görür.
+            </p>
+          )}
+        </div>
+
+        {/* İzinler */}
+        <div className="flex flex-wrap items-baseline justify-between gap-2 px-5 pt-4 pb-1">
+          <h3 className="text-xs font-semibold text-muted-foreground">
+            İzinleri · {granted.size} / {ALL_PERMISSIONS.length}
+          </h3>
+          <span className="text-xs text-subtle">
+            Rolden gelmeyen bir izni bu kişiye özel açabilirsin
+          </span>
+        </div>
+        <ul className="flex flex-col px-5 pb-4">
+          {ALL_PERMISSIONS.map((permission) => {
+            const viaRole = fromRoles.has(permission);
+            const extra = !viaRole && extras.includes(permission);
+            const on = viaRole || extra;
+            const sources = roles
+              .filter((r) => roleIds.includes(r.id) && r.permissions.includes(permission))
+              .map((r) => r.name);
+            const id = `extra-${permission}`;
+
+            return (
+              <li
+                key={permission}
+                className={cn(
+                  "flex flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-secondary py-2 last:border-b-0",
+                  !on && "text-muted-foreground",
+                )}
+              >
+                {viaRole ? (
+                  <span
+                    title="Rolden geliyor"
+                    className="flex size-5 shrink-0 items-center justify-center rounded-full bg-chart-4 text-white"
+                  >
+                    <Check className="size-3" aria-hidden />
+                  </span>
+                ) : (
+                  <input
+                    id={id}
+                    type="checkbox"
+                    checked={extra}
+                    disabled={readOnly || isSaving}
+                    onChange={() => toggleExtra(permission)}
+                    className="size-5 shrink-0 cursor-pointer accent-amber-600 disabled:cursor-default"
+                  />
+                )}
+                <label htmlFor={viaRole ? undefined : id} className="flex-[1_1_180px] text-sm">
+                  {PERMISSION_CATALOG[permission].label}
+                </label>
+                {viaRole ? (
+                  <span className="text-xs font-medium text-chart-4">
+                    {BASE_PERMISSIONS.includes(permission)
+                      ? "Herkese açık"
+                      : sources.join(", ")}
+                  </span>
+                ) : extra ? (
+                  <span className="rounded-full border border-warning-border bg-warning-muted px-2 py-0.5 text-xs font-medium text-warning">
+                    Kişiye özel
+                  </span>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+
+        {!readOnly && (
+          <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-5 py-3">
+            <p
+              aria-live="polite"
+              className={cn("text-sm", dirty ? "font-medium text-warning" : "text-muted-foreground")}
+            >
+              {dirty ? "Kaydedilmemiş değişiklik var" : "Değişiklik yok."}
+            </p>
+            <div className="flex gap-2">
+              <Button variant="outline" className="h-9" disabled={!dirty || isSaving} onClick={reset}>
+                Geri al
+              </Button>
+              <Button className="h-9 gap-2" disabled={!dirty || isSaving} onClick={() => void handleSave()}>
+                {isSaving && <Loader2 className="size-4 animate-spin" aria-hidden />}
+                Kaydet
+              </Button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Menü önizlemesi */}
+      <aside
+        aria-label="Menü önizlemesi"
+        className="flex min-w-0 flex-[1_1_220px] flex-col gap-3 rounded-xl border border-border bg-card p-4 lg:max-w-[280px]"
+      >
+        <div className="flex flex-col gap-0.5">
+          <h2 className="text-sm font-semibold">Menü önizlemesi</h2>
+          <p className="text-xs text-muted-foreground">Giriş yapınca {pageCount} sayfa görür.</p>
+        </div>
+
+        <nav
+          aria-label={`${fullName(person)} menüsü`}
+          className="flex flex-col gap-1 rounded-lg border border-sidebar-border bg-sidebar p-2"
+        >
+          {menu.length === 0 && (
+            <span className="px-2 py-3 text-xs text-subtle">Hiç sayfa görmez.</span>
+          )}
+          {menu.map((section, index) => (
+            <div key={section.title ?? `s-${index}`} className="flex flex-col">
+              {section.title && (
+                <span className="px-2 pt-2 pb-1 text-[11px] font-semibold text-subtle">
+                  {section.title}
+                </span>
+              )}
+              {section.items.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <span
+                    key={item.href}
+                    className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] text-sidebar-foreground"
+                  >
+                    <Icon className="size-3.5 text-subtle" aria-hidden />
+                    {item.label}
+                  </span>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
+
+        <p className="text-xs leading-5 text-subtle">
+          İzni olmayan bir sayfanın adresine doğrudan gidilirse izni olan ilk sayfaya yönlendirilir.
+        </p>
+      </aside>
+    </>
+  );
+}
