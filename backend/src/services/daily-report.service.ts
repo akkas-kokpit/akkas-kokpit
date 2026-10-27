@@ -63,11 +63,9 @@ export class DailyReportService {
         : Promise.resolve([]),
     ]);
 
-    // Yeni rapora başlarken, maildeki gibi son gönderilen kişiler önerilir.
+    // Yeni rapora başlarken ekip yöneticileri ve son gönderilen kişiler önerilir.
     const suggestedRecipients: PersonItem[] =
-      !draft && day === today
-        ? await this.dailyReportRepository.findLastRecipients(userId)
-        : [];
+      !draft && day === today ? await this.suggestRecipients(userId) : [];
 
     return {
       date: day,
@@ -87,6 +85,21 @@ export class DailyReportService {
         vehiclePlate: entry.vehicle?.plate ?? null,
       })),
     };
+  }
+
+  /** Önce ekip yöneticileri, sonra son raporun alıcıları (tekrarsız) */
+  private async suggestRecipients(userId: number): Promise<PersonItem[]> {
+    const [managers, last] = await Promise.all([
+      this.dailyReportRepository.findTeamManagers(userId),
+      this.dailyReportRepository.findLastRecipients(userId),
+    ]);
+
+    const seen = new Set<number>();
+    return [...managers, ...last].filter((person) => {
+      if (seen.has(person.id)) return false;
+      seen.add(person.id);
+      return true;
+    });
   }
 
   getRecipientOptions(userId: number): Promise<PersonItem[]> {

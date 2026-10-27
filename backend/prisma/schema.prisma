@@ -84,36 +84,41 @@ enum SalesVisitDayStatus {
 }
 
 model User {
-  id                   Int                 @id @default(autoincrement())
+  id                   Int                  @id @default(autoincrement())
   firstName            String
   lastName             String
-  email                String              @unique
+  email                String               @unique
   phone                String?
   passwordHash         String
-  role                 UserRole            @default(USER)
-  mustChangePassword   Boolean             @default(true)
-  isActive             Boolean             @default(true)
+  role                 UserRole             @default(USER)
+  mustChangePassword   Boolean              @default(true)
+  isActive             Boolean              @default(true)
   passwordChangedAt    DateTime?
-  createdAt            DateTime            @default(now())
-  updatedAt            DateTime            @updatedAt
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
   authSessions         AuthSession[]
-  assignments          VehicleAssignment[] @relation("AssignedUser")
-  assignmentsMade      VehicleAssignment[] @relation("AssignedBy")
-  assignmentsEnded     VehicleAssignment[] @relation("EndedBy")
-  assignmentsCancelled VehicleAssignment[] @relation("CancelledBy")
+  assignments          VehicleAssignment[]  @relation("AssignedUser")
+  assignmentsMade      VehicleAssignment[]  @relation("AssignedBy")
+  assignmentsEnded     VehicleAssignment[]  @relation("EndedBy")
+  assignmentsCancelled VehicleAssignment[]  @relation("CancelledBy")
   assignmentEvents     AssignmentEvent[]
   dailyEntries         DailyEntry[]
   modules              UserModule[]
-  salesVisits          SalesVisit[]        @relation("SalesVisitRep")
-  salesVisitDays       SalesVisitDay[]     @relation("SalesVisitDayUser")
+  // Yetkilendirme: kişinin rolleri ve kişiye özel ek izinleri
+  roleAssignments      UserRoleAssignment[]
+  extraPermissions     UserPermission[]
+  managedTeams         Team[]               @relation("TeamManager")
+  teamMemberships      TeamMember[]
+  salesVisits          SalesVisit[]         @relation("SalesVisitRep")
+  salesVisitDays       SalesVisitDay[]      @relation("SalesVisitDayUser")
   // Günlük rapor: yazdığı raporlar, kendisine gönderilenler ve okudukları
   dailyReports         DailyReport[]
   reportRecipients     ReportRecipient[]
   reportReads          ReportRead[]
 
   // Checkup: oluşturduğu ve son güncellediği firma formları
-  checkupsCreated      Checkup[]           @relation("CheckupCreatedBy")
-  checkupsUpdated      Checkup[]           @relation("CheckupUpdatedBy")
+  checkupsCreated Checkup[] @relation("CheckupCreatedBy")
+  checkupsUpdated Checkup[] @relation("CheckupUpdatedBy")
 }
 
 model AuthSession {
@@ -281,23 +286,21 @@ model ReportRecipient {
   @@index([userId])
 }
 
-
 /// Checkup – Firma Bilgi Formu.
 /// Evet/Hayır alanlarında null = "cevaplanmadı".
 model Checkup {
   id Int @id @default(autoincrement())
 
   // --- Firma bilgileri ---
-  companyName   String
-  naceCode      String?
-  hazardClass   HazardClass?
-  address       String?
- 
 
-// Görüşülen kişilerin iletişim bilgileri
-// [{ fullName, role, phone, email }]
-contactPersons Json @default("[]")
+  companyName String
+  naceCode    String?
+  hazardClass HazardClass?
+  address     String?
 
+  // Görüşülen kişilerin iletişim bilgileri
+  // [{ fullName, role, phone, email }]
+  contactPersons Json @default("[]")
 
   employeeCount    Int?
   whiteCollarCount Int? // Beyaz yaka
@@ -411,7 +414,50 @@ model UserModule {
 
   @@id([userId, moduleId])
   @@index([moduleId])
+}
 
+/// Yetkilendirme ekranından yönetilen roller (Admin, Satış yöneticisi...).
+/// isSystem: Admin gibi silinemeyen, izinleri değiştirilemeyen rol.
+model Role {
+  id          Int                  @id @default(autoincrement())
+  name        String               @unique
+  isSystem    Boolean              @default(false)
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+  permissions RolePermission[]
+  users       UserRoleAssignment[]
+}
+
+/// Bir rolün sahip olduğu izinler. permission: "vehicles:manage" gibi
+/// (geçerli değerler: src/constants/permissions.ts)
+model RolePermission {
+  roleId     Int
+  permission String
+  role       Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permission])
+}
+
+/// Kişi-rol eşleşmesi. Bir kişinin birden fazla rolü olabilir.
+model UserRoleAssignment {
+  userId    Int
+  roleId    Int
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@id([userId, roleId])
+  @@index([roleId])
+}
+
+/// Rolünden gelmeyen, sadece bu kişiye açılmış ek izinler.
+model UserPermission {
+  userId     Int
+  permission String
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, permission])
 }
 
 model SalesVisit {
@@ -448,4 +494,29 @@ model SalesVisitDay {
 
   @@id([userId, date])
   @@index([date, status])
+}
+
+model Team {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  managerId Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  manager User         @relation("TeamManager", fields: [managerId], references: [id], onDelete: Restrict)
+  members TeamMember[]
+
+  @@index([managerId])
+}
+
+model TeamMember {
+  teamId    Int
+  userId    Int
+  createdAt DateTime @default(now())
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([teamId, userId])
+  @@index([userId])
 }

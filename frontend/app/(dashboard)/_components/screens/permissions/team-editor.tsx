@@ -1,0 +1,524 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { Loader2, Plus, Trash2, Users, X } from "lucide-react";
+
+import type { ToastInput } from "@/components/toaster";
+import { Button } from "@/components/ui/button";
+import { fullName, sameSet, type UserAccess } from "@/lib/role-permissions";
+import {
+  createTeam,
+  deleteTeam,
+  updateTeam,
+  type Team,
+  type TeamPerson,
+} from "@/lib/teams";
+import { cn } from "@/lib/utils";
+
+/** null: seçili yok, "new": yeni ekip formu */
+type Selection = number | "new" | null;
+
+function initials(person: TeamPerson) {
+  return `${person.firstName.charAt(0)}${person.lastName.charAt(0)}`.toLocaleUpperCase(
+    "tr-TR",
+  );
+}
+
+function byName(a: TeamPerson, b: TeamPerson) {
+  return fullName(a).localeCompare(fullName(b), "tr-TR");
+}
+
+export function TeamEditor({
+  teams,
+  people,
+  onTeamsChange,
+  onAccessChanged,
+  showToast,
+}: {
+  teams: Team[];
+  /** Ekipte seçilebilecek kişiler (Yetkilendirme'deki kişi listesi) */
+  people: UserAccess[];
+  onTeamsChange: (teams: Team[]) => void;
+  /** Yöneticiye rapor okuma izni verilmiş olabilir: kişi listesi yenilensin */
+  onAccessChanged: () => void;
+  showToast: (toast: ToastInput) => void;
+}) {
+  const [selected, setSelected] = useState<Selection>(
+    () => teams[0]?.id ?? null,
+  );
+  const [isDirty, setIsDirty] = useState(false);
+
+  const team =
+    typeof selected === "number"
+      ? (teams.find((t) => t.id === selected) ?? null)
+      : null;
+
+  // Bir kişinin hangi ekiplerde olduğu (üye listesinde göstermek için)
+  const teamsOf = useMemo(() => {
+    const map = new Map<number, string[]>();
+    for (const t of teams) {
+      for (const m of t.members) {
+        map.set(m.id, [...(map.get(m.id) ?? []), t.name]);
+      }
+    }
+    return map;
+  }, [teams]);
+
+  function pick(next: Selection) {
+    if (next === selected) return;
+    if (isDirty) {
+      showToast({
+        kind: "confirm",
+        title: "Kaydedilmemiş değişiklikler silinsin mi?",
+        actionLabel: "Değişiklikleri at",
+        danger: true,
+        onAction: () => {
+          setIsDirty(false);
+          setSelected(next);
+        },
+      });
+      return;
+    }
+    setSelected(next);
+  }
+
+  function handleSaved(saved: Team, created: boolean) {
+    const next = created
+      ? [...teams, saved]
+      : teams.map((t) => (t.id === saved.id ? saved : t));
+    onTeamsChange(next.sort((a, b) => a.name.localeCompare(b.name, "tr-TR")));
+    setIsDirty(false);
+    setSelected(saved.id);
+    onAccessChanged();
+  }
+
+  function handleDeleted(id: number) {
+    const next = teams.filter((t) => t.id !== id);
+    onTeamsChange(next);
+    setIsDirty(false);
+    setSelected(next[0]?.id ?? null);
+  }
+
+  return (
+    <div className="flex flex-wrap items-start gap-5">
+      {/* Ekip listesi */}
+      <section
+        aria-label="Ekipler"
+        className="flex min-w-0 flex-[1_1_260px] flex-col gap-2 rounded-xl border border-border bg-card p-3 lg:max-w-[320px]"
+      >
+        <div className="flex items-center justify-between px-1.5 pt-1 pb-1.5">
+          <h2 className="text-[13px] font-semibold text-muted-foreground">
+            Ekipler · {teams.length}
+          </h2>
+          <Button size="sm" className="h-8 gap-1.5" onClick={() => pick("new")}>
+            <Plus className="size-3.5" aria-hidden />
+            Yeni ekip
+          </Button>
+        </div>
+
+        <ul className="flex flex-col gap-0.5">
+          {teams.length === 0 && selected !== "new" && (
+            <li className="px-2 py-6 text-center text-sm text-muted-foreground">
+              Henüz ekip yok.
+            </li>
+          )}
+          {teams.map((item) => {
+            const active = item.id === selected;
+            return (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => pick(item.id)}
+                  className={cn(
+                    "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors",
+                    active ? "bg-accent" : "hover:bg-secondary/60",
+                  )}
+                >
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate text-sm font-medium">{item.name}</span>
+                    <span className="truncate text-xs text-subtle">
+                      {fullName(item.manager)} · {item.members.length} üye
+                    </span>
+                  </span>
+                  {active && isDirty && (
+                    <span
+                      title="Kaydedilmedi"
+                      className="size-2 shrink-0 rounded-full bg-warning"
+                    />
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      {/* Seçili ekip */}
+      {selected === null ? (
+        <section className="flex min-h-[240px] min-w-0 flex-[3_1_460px] flex-col items-center justify-center gap-2 rounded-xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">
+          <Users className="size-6 text-subtle" aria-hidden />
+          Ekip kurmak için &quot;Yeni ekip&quot;e bas.
+        </section>
+      ) : (
+        <TeamForm
+          key={String(selected)}
+          team={team}
+          people={people}
+          teamsOf={teamsOf}
+          onDirtyChange={setIsDirty}
+          onSaved={handleSaved}
+          onDeleted={handleDeleted}
+          showToast={showToast}
+        />
+      )}
+    </div>
+  );
+}
+
+function TeamForm({
+  team,
+  people,
+  teamsOf,
+  onDirtyChange,
+  onSaved,
+  onDeleted,
+  showToast,
+}: {
+  /** null: yeni ekip */
+  team: Team | null;
+  people: UserAccess[];
+  teamsOf: Map<number, string[]>;
+  onDirtyChange: (dirty: boolean) => void;
+  onSaved: (team: Team, created: boolean) => void;
+  onDeleted: (id: number) => void;
+  showToast: (toast: ToastInput) => void;
+}) {
+  const isNew = team === null;
+  const initialName = team?.name ?? "";
+  const initialManagerId = team?.manager.id ?? null;
+  const initialMemberIds = useMemo(
+    () => team?.members.map((m) => m.id) ?? [],
+    [team],
+  );
+
+  const [name, setName] = useState(initialName);
+  const [managerId, setManagerId] = useState<number | null>(initialManagerId);
+  const [memberIds, setMemberIds] = useState<number[]>(initialMemberIds);
+  const [pickId, setPickId] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Seçilebilecekler: aktif kişiler (ekipteki pasif kişi listede kalır)
+  const personById = useMemo(
+    () => new Map(people.map((p) => [p.id, p])),
+    [people],
+  );
+  const activePeople = useMemo(
+    () => people.filter((p) => p.isActive).sort(byName),
+    [people],
+  );
+
+  const members = memberIds
+    .map((id) => personById.get(id) ?? team?.members.find((m) => m.id === id))
+    .filter((p): p is TeamPerson => Boolean(p))
+    .sort(byName);
+  const memberOptions = activePeople.filter(
+    (p) => p.id !== managerId && !memberIds.includes(p.id),
+  );
+
+  const dirty =
+    name.trim() !== initialName ||
+    managerId !== initialManagerId ||
+    !sameSet(memberIds, initialMemberIds);
+
+  function update(next: { name?: string; managerId?: number | null; memberIds?: number[] }) {
+    const n = next.name ?? name;
+    const m = next.managerId !== undefined ? next.managerId : managerId;
+    const ids = next.memberIds ?? memberIds;
+    if (next.name !== undefined) setName(n);
+    if (next.managerId !== undefined) setManagerId(m);
+    if (next.memberIds) setMemberIds(ids);
+    setError(null);
+    onDirtyChange(
+      n.trim() !== initialName ||
+        m !== initialManagerId ||
+        !sameSet(ids, initialMemberIds),
+    );
+  }
+
+  function chooseManager(value: string) {
+    const id = value ? Number(value) : null;
+    // Yönetici aynı zamanda üye olarak tutulmaz
+    update({
+      managerId: id,
+      memberIds: id ? memberIds.filter((m) => m !== id) : memberIds,
+    });
+  }
+
+  function addMember() {
+    if (!pickId) return;
+    update({ memberIds: [...memberIds, Number(pickId)] });
+    setPickId("");
+  }
+
+  function reset() {
+    setName(initialName);
+    setManagerId(initialManagerId);
+    setMemberIds(initialMemberIds);
+    setError(null);
+    onDirtyChange(false);
+  }
+
+  async function handleSave() {
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setError("Ekip adı zorunludur.");
+      return;
+    }
+    if (!managerId) {
+      setError("Ekip yöneticisini seç.");
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      const input = { name: trimmed, managerId, memberIds };
+      const saved = isNew
+        ? await createTeam(input)
+        : await updateTeam(team.id, input);
+      onSaved(saved, isNew);
+      showToast({
+        kind: "success",
+        title: isNew ? `"${saved.name}" ekibi kuruldu.` : "Ekip kaydedildi.",
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : undefined;
+      setError(message ?? "Ekip kaydedilemedi.");
+      showToast({ kind: "error", title: "Ekip kaydedilemedi.", description: message });
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  function handleDelete() {
+    if (!team) return;
+    showToast({
+      kind: "confirm",
+      title: `"${team.name}" ekibi silinsin mi?`,
+      description: "Kişiler silinmez, sadece ekip kaldırılır.",
+      actionLabel: "Ekibi sil",
+      danger: true,
+      onAction: () => void applyDelete(team),
+    });
+  }
+
+  async function applyDelete(target: Team) {
+    setIsSaving(true);
+    try {
+      await deleteTeam(target.id);
+      onDeleted(target.id);
+      showToast({ kind: "success", title: `"${target.name}" ekibi silindi.` });
+    } catch (err) {
+      showToast({
+        kind: "error",
+        title: "Ekip silinemedi.",
+        description: err instanceof Error ? err.message : undefined,
+      });
+      setIsSaving(false);
+    }
+  }
+
+  const manager = managerId ? personById.get(managerId) : null;
+
+  return (
+    <section
+      aria-label={isNew ? "Yeni ekip" : `${team.name} ekibi`}
+      className="min-w-0 flex-[3_1_460px] overflow-hidden rounded-xl border border-border bg-card"
+    >
+      {/* Üst: ad */}
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border px-5 py-4">
+        <div className="flex min-w-0 flex-[1_1_240px] flex-col gap-1.5">
+          <label htmlFor="team-name" className="text-xs font-medium text-muted-foreground">
+            Ekip adı
+          </label>
+          <input
+            id="team-name"
+            value={name}
+            disabled={isSaving}
+            placeholder="Örn. Satış ekibi"
+            onChange={(event) => update({ name: event.target.value })}
+            className="h-10 w-full max-w-sm rounded-lg border border-input bg-popover px-3 text-[15px] font-medium outline-none focus:border-ring disabled:opacity-70"
+          />
+        </div>
+        {!isNew && (
+          <div className="flex flex-col items-end gap-1.5">
+            <span className="text-sm text-muted-foreground tabular-nums">
+              {team.members.length} üye
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1.5 text-destructive"
+              disabled={isSaving}
+              onClick={handleDelete}
+            >
+              <Trash2 className="size-3.5" aria-hidden />
+              Ekibi sil
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {/* Yönetici */}
+      <div className="flex flex-col gap-2.5 border-b border-border px-5 py-4">
+        <div className="flex flex-col gap-0.5">
+          <label htmlFor="team-manager" className="text-[13px] font-semibold">
+            Ekip yöneticisi
+          </label>
+          <span className="text-xs text-muted-foreground">
+            Üyeler rapor yazarken alıcı olarak bu kişi hazır gelir. Yöneticiye
+            &quot;Çalışanların raporlarını oku&quot; izni kendiliğinden verilir.
+          </span>
+        </div>
+        <select
+          id="team-manager"
+          value={managerId ?? ""}
+          disabled={isSaving}
+          onChange={(event) => chooseManager(event.target.value)}
+          className="h-10 w-full max-w-sm rounded-lg border border-input bg-popover px-3 text-sm"
+        >
+          <option value="">Yönetici seç</option>
+          {activePeople.map((person) => (
+            <option key={person.id} value={person.id}>
+              {fullName(person)}
+            </option>
+          ))}
+          {manager && !manager.isActive && (
+            <option value={manager.id}>{fullName(manager)} (pasif)</option>
+          )}
+        </select>
+      </div>
+
+      {/* Üyeler */}
+      <div className="flex flex-wrap items-baseline justify-between gap-2 px-5 pt-4 pb-1">
+        <h3 className="text-[13px] font-semibold">Üyeler · {members.length}</h3>
+        <span className="text-xs text-subtle">Bir kişi birden fazla ekipte olabilir</span>
+      </div>
+      <ul className="flex flex-col px-5">
+        {members.length === 0 && (
+          <li className="py-4 text-sm text-muted-foreground">Henüz üye yok.</li>
+        )}
+        {members.map((person) => {
+          const others = (teamsOf.get(person.id) ?? []).filter(
+            (n) => n !== initialName,
+          );
+          return (
+            <li
+              key={person.id}
+              className="flex items-center gap-3 border-b border-border/60 py-2.5 last:border-b-0"
+            >
+              <span
+                aria-hidden
+                className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent text-[11px] font-semibold text-accent-foreground"
+              >
+                {initials(person)}
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-sm font-medium">{fullName(person)}</span>
+                <span className="truncate text-xs text-subtle">
+                  {others.length > 0 ? `Ayrıca: ${others.join(", ")}` : "Sadece bu ekipte"}
+                </span>
+              </span>
+              <Button
+                variant="outline"
+                size="icon"
+                className="size-9"
+                aria-label={`${fullName(person)} ekipten çıkar`}
+                disabled={isSaving}
+                onClick={() =>
+                  update({ memberIds: memberIds.filter((id) => id !== person.id) })
+                }
+              >
+                <X className="size-4" aria-hidden />
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+
+      <div className="flex flex-wrap items-end gap-2.5 px-5 pt-3 pb-5">
+        <div className="flex min-w-0 flex-[1_1_240px] flex-col gap-1.5">
+          <label htmlFor="team-add-member" className="text-xs font-medium text-muted-foreground">
+            Üye ekle
+          </label>
+          <select
+            id="team-add-member"
+            value={pickId}
+            disabled={isSaving}
+            onChange={(event) => setPickId(event.target.value)}
+            className="h-10 w-full rounded-lg border border-input bg-popover px-3 text-sm"
+          >
+            <option value="">Kişi seç</option>
+            {memberOptions.map((person) => (
+              <option key={person.id} value={person.id}>
+                {fullName(person)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <Button
+          variant="outline"
+          className="h-10 gap-1.5"
+          disabled={!pickId || isSaving}
+          onClick={addMember}
+        >
+          <Plus className="size-4" aria-hidden />
+          Ekle
+        </Button>
+      </div>
+
+      {/* Alt: kaydet */}
+      <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-5 py-3">
+        <p
+          aria-live="polite"
+          className={cn(
+            "text-sm",
+            error
+              ? "font-medium text-destructive"
+              : dirty && !isNew
+                ? "font-medium text-warning"
+                : "text-muted-foreground",
+          )}
+        >
+          {error ??
+            (isNew
+              ? "Adını yaz, yöneticisini ve üyelerini seç."
+              : dirty
+                ? "Kaydedilmemiş değişiklik var"
+                : "Değişiklik yok.")}
+        </p>
+        <div className="flex gap-2">
+          {!isNew && (
+            <Button
+              variant="outline"
+              className="h-9"
+              disabled={!dirty || isSaving}
+              onClick={reset}
+            >
+              Geri al
+            </Button>
+          )}
+          <Button
+            className="h-9 gap-2"
+            disabled={(!dirty && !isNew) || isSaving}
+            onClick={() => void handleSave()}
+          >
+            {isSaving && <Loader2 className="size-4 animate-spin" aria-hidden />}
+            {isNew ? "Ekibi kur" : "Kaydet"}
+          </Button>
+        </div>
+      </div>
+    </section>
+  );
+}

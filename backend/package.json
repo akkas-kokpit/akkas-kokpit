@@ -10,7 +10,10 @@
     "start": "node dist/server.js",
     "prisma:migrate": "prisma migrate dev",
     "prisma:generate": "prisma generate",
-    "prisma:studio": "prisma studio"
+    "prisma:studio": "prisma studio",
+    "sync:permissions": "node scripts/sync-permissions.mjs",
+    "predev": "npm run sync:permissions",
+    "prebuild": "npm run sync:permissions"
   },
   "keywords": [],
   "author": "",
@@ -43,6 +46,7 @@
     "@types/sanitize-html": "^2.16.2",
     "prisma": "7.9.1",
     "tsx": "^4.23.5",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "typescript-api": "npm:typescript@^5.9.3"
   }
 }

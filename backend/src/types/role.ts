@@ -1,0 +1,38 @@
+import type { Permission } from "../constants/permissions.js";
+
+export type RoleListItem = {
+  id: number;
+  name: string;
+  /** Admin gibi sabit rol: silinemez, adı ve izinleri değiştirilemez */
+  isSystem: boolean;
+  /** Bu role sahip kişi sayısı */
+  userCount: number;
+  permissions: Permission[];
+};
+
+export type CreateRoleInput = {
+  name: string;
+  permissions?: Permission[];
+};
+
+export type UpdateRoleInput = {
+  name?: string;
+  permissions?: Permission[];
+};
+
+/** Yetkilendirme ekranındaki "Kullanıcı rolleri" listesinin bir satırı */
+export type UserAccessItem = {
+  id: number;
+  firstName: string;
+  lastName: string;
+  email: string;
+  isActive: boolean;
+  roleIds: number[];
+  /** Rolünden gelmeyen, sadece bu kişiye açılmış izinler */
+  extraPermissions: Permission[];
+};
+
+export type UpdateUserAccessInput = {
+  roleIds: number[];
+  extraPermissions: Permission[];
+};

@@ -17,7 +17,21 @@ const personSelect = {
 /** Rapor alabilecek kişi: aktif araç yöneticisi (Admin her raporu zaten görür). */
 const recipientEligible = {
   isActive: true,
-  role: "VEHICLE_MANAGER",
+  // "work-reports:view" izni (rolden ya da kişiye özel); Admin zaten her raporu görür
+  OR: [
+    {
+      roleAssignments: {
+        some: {
+          role: {
+            isSystem: false,
+            permissions: { some: { permission: "work-reports:view" } },
+          },
+        },
+      },
+    },
+    { extraPermissions: { some: { permission: "work-reports:view" } } },
+  ],
+  NOT: { roleAssignments: { some: { role: { isSystem: true } } } },
 } satisfies Prisma.UserWhereInput;
 
 const reportInclude = {
@@ -148,6 +162,21 @@ export class DailyReportRepository {
     });
 
     return report?.recipients.map((item) => item.user) ?? [];
+  }
+
+  /** Kişinin üye olduğu ekiplerin, rapor alabilen yöneticileri */
+  async findTeamManagers(userId: number) {
+    const teams = await prisma.team.findMany({
+      where: {
+        members: { some: { userId } },
+        managerId: { not: userId },
+        manager: recipientEligible,
+      },
+      select: { manager: { select: personSelect } },
+      orderBy: { name: "asc" },
+    });
+
+    return teams.map((team) => team.manager);
   }
 
   /** Raporun gönderilebileceği kişiler (kişinin kendisi hariç) */
@@ -324,19 +353,27 @@ export class DailyReportRepository {
     });
   }
 
-  /** Verilen tarih aralığında bu kişiye en az bir rapor göndermiş olanlar */
+  /**
+   * Bu kişiye rapor göndermesi beklenenler: yönettiği ekiplerin üyeleri
+   * ve verilen tarih aralığında ona en az bir rapor göndermiş olanlar
+   */
   findUsualSenders(viewerId: number, from: Date, to: Date) {
     return prisma.user.findMany({
       where: {
         isActive: true,
         id: { not: viewerId },
-        dailyReports: {
-          some: {
-            status: "SUBMITTED",
-            reportDate: { gte: from, lt: to },
-            recipients: { some: { userId: viewerId } },
+        OR: [
+          { teamMemberships: { some: { team: { managerId: viewerId } } } },
+          {
+            dailyReports: {
+              some: {
+                status: "SUBMITTED",
+                reportDate: { gte: from, lt: to },
+                recipients: { some: { userId: viewerId } },
+              },
+            },
           },
-        },
+        ],
       },
       select: personSelect,
       orderBy: [{ firstName: "asc" }, { lastName: "asc" }],

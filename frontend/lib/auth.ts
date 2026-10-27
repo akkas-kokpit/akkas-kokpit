@@ -6,6 +6,10 @@ import {
   type AuthUser,
 } from "@/lib/auth-storage";
 
+
+import { navigationItems } from "@/app/(dashboard)/_lib/navigation";
+import { hasPermission } from "@/app/(dashboard)/_lib/permissions";
+
 type LoginResponse = {
   user: AuthUser;
   accessToken: string;
@@ -57,16 +61,37 @@ export async function changePassword(
   return result.user;
 }
 
+/**
+ * Sunucudaki güncel bilgileri (rol ve izin değişiklikleri dahil) alıp
+ * oturuma yazar. Böylece yetki değişikliği için yeniden giriş gerekmez.
+ */
+export async function refreshSessionUser(): Promise<AuthUser> {
+  const result = await apiFetch<ProfileResponse>("/auth/me");
+
+  updateSessionUser(result.user);
+
+  return result.user;
+}
+
+/** Bu kişinin girebildiği bir sayfa yoksa gösterilen adres */
+export const NO_ACCESS_PATH = "/yetkisiz";
+
 export function getHomePath(user: AuthUser): string {
   if (user.mustChangePassword) {
     return "/sifre-degistir";
   }
 
-  switch (user.role) {
-    case "ADMIN":
-    case "VEHICLE_MANAGER":
-      return "/anasayfa";
-    default:
-      return "/panel";
-  }
+  const allowed = navigationItems
+    .filter((item) => hasPermission(user, item.permission))
+    .map((item) => item.href);
+
+  // Çalışanlar günlük kayıtlarıyla, yöneticiler ana sayfayla başlar
+  const preferred =
+    user.role === "USER" ? ["/panel", "/anasayfa"] : ["/anasayfa", "/panel"];
+
+  return (
+    preferred.find((href) => allowed.includes(href)) ??
+    allowed[0] ??
+    NO_ACCESS_PATH
+  );
 }

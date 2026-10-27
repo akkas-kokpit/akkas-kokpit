@@ -121,7 +121,7 @@ export function AppSidebar() {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const visibleItems = navigationItems.filter((item) =>
-    hasPermission(user.role, item.permission),
+    hasPermission(user, item.permission),
   );
   const sections = groupNavigation(visibleItems);
 

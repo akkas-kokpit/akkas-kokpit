@@ -10,7 +10,7 @@ import {
 import { useRouter } from "next/navigation";
 
 import { useSessionActivity } from "@/hooks/use-session-activity";
-import { getHomePath } from "@/lib/auth";
+import { getHomePath, refreshSessionUser } from "@/lib/auth";
 import {
   getSessionUser,
   type AuthUser,
@@ -67,6 +67,13 @@ export default function RouteGuard({
 
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setUser(sessionUser);
+    
+    // Rol / izin değişiklikleri yeniden giriş yapmadan da geçerli olsun
+    refreshSessionUser()
+      .then(setUser)
+      .catch(() => {
+        // Sunucuya ulaşılamazsa kayıtlı oturumla devam edilir
+      });
   }, [allowedRoles, passwordChangePage, router]);
 
   useSessionActivity(user !== null);

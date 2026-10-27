@@ -3,7 +3,7 @@ import { Router } from "express";
 import {
   authenticate,
   requirePasswordChanged,
-  requireRole,
+  requirePermission,
 } from "../middlewares/auth.js";
 import { validate } from "../middlewares/validate.js";
 import { assignmentController } from "../modules/assignment/assignment.module.js";
@@ -21,7 +21,7 @@ export const assignmentRouter = Router();
 assignmentRouter.use(
   authenticate,
   requirePasswordChanged,
-  requireRole("ADMIN", "VEHICLE_MANAGER"),
+  requirePermission("assignments:manage"),
 );
 
 assignmentRouter.get(

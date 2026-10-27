@@ -24,7 +24,7 @@ function PermissionGate({ children }: { children: ReactNode }) {
   const router = useRouter();
 
   const item = findNavigationItem(pathname);
-  const isAllowed = !item || hasPermission(user.role, item.permission);
+  const isAllowed = !item || hasPermission(user, item.permission);
 
   useEffect(() => {
     if (!isAllowed) {

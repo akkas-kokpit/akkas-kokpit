@@ -424,7 +424,7 @@ export function MyReportScreen() {
                     />
                     {isSuggested && (
                       <p className="text-xs text-muted-foreground">
-                        Son gönderdiğin rapordaki kişiler seçildi.
+                        Ekip yöneticin ve son raporunu gönderdiğin kişiler seçildi.
                       </p>
                     )}
                   </div>
