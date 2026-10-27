@@ -107,6 +107,8 @@ model User {
   // Yetkilendirme: kişinin rolleri ve kişiye özel ek izinleri
   roleAssignments      UserRoleAssignment[]
   extraPermissions     UserPermission[]
+  managedTeams         Team[]               @relation("TeamManager")
+  teamMemberships      TeamMember[]
   salesVisits          SalesVisit[]         @relation("SalesVisitRep")
   salesVisitDays       SalesVisitDay[]      @relation("SalesVisitDayUser")
   // Günlük rapor: yazdığı raporlar, kendisine gönderilenler ve okudukları
@@ -492,4 +494,29 @@ model SalesVisitDay {
 
   @@id([userId, date])
   @@index([date, status])
+}
+
+model Team {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  managerId Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  manager User         @relation("TeamManager", fields: [managerId], references: [id], onDelete: Restrict)
+  members TeamMember[]
+
+  @@index([managerId])
+}
+
+model TeamMember {
+  teamId    Int
+  userId    Int
+  createdAt DateTime @default(now())
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([teamId, userId])
+  @@index([userId])
 }
