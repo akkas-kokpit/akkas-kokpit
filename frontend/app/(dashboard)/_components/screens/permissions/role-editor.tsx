@@ -20,7 +20,11 @@ import {
   pagesForPermission,
   PERMISSION_CATALOG,
 } from "../../../_lib/permission-catalog";
-import { BASE_PERMISSIONS, type Permission } from "../../../_lib/permissions";
+import {
+  BASE_PERMISSIONS,
+  EMPLOYEE_ONLY_PERMISSIONS,
+  type Permission,
+} from "../../../_lib/permissions";
 
 const GROUPS = groupedPermissions();
 const NEW = "new" as const;
@@ -45,6 +49,7 @@ export function RoleEditor({
   const [isDirty, setIsDirty] = useState(false);
 
   const role = selected === NEW ? null : roles.find((r) => r.id === selected);
+  const iAmAdmin = roles.some((r) => r.isSystem && myRoleIds.includes(r.id));
 
   function pick(next: Selection) {
     if (next === selected) return;
@@ -159,6 +164,7 @@ export function RoleEditor({
         key={String(selected)}
         role={role ?? null}
         isMine={role ? myRoleIds.includes(role.id) : false}
+        canEditAdmin={iAmAdmin}
         onDirtyChange={setIsDirty}
         onSaved={handleSaved}
         onDeleted={handleDeleted}
@@ -171,6 +177,7 @@ export function RoleEditor({
 function RoleForm({
   role,
   isMine,
+  canEditAdmin,
   onDirtyChange,
   onSaved,
   onDeleted,
@@ -179,6 +186,8 @@ function RoleForm({
   /** null: yeni rol */
   role: Role | null;
   isMine: boolean;
+  /** Admin rolündeki çalışan sayfalarını sadece Admin açıp kapatabilir */
+  canEditAdmin: boolean;
   onDirtyChange: (dirty: boolean) => void;
   onSaved: (role: Role, created: boolean) => void;
   onDeleted: (id: number) => void;
@@ -196,6 +205,11 @@ function RoleForm({
   const locked = role?.isSystem ?? false;
   // Kendi rolünün izinlerini değiştiremez (adını değiştirebilir)
   const permissionsLocked = locked || isMine;
+  // Admin rolünde sadece çalışan sayfaları değiştirilebilir (Admin tarafından)
+  const personalEditable = locked && canEditAdmin;
+  const isLockedPermission = (permission: Permission) =>
+    permissionsLocked &&
+    !(personalEditable && EMPLOYEE_ONLY_PERMISSIONS.includes(permission));
 
   const nameChanged = name.trim() !== initialName;
   const permissionsChanged = !sameSet(permissions, initialPermissions);
@@ -210,7 +224,7 @@ function RoleForm({
   }
 
   function toggle(permission: Permission) {
-    if (permissionsLocked) return;
+    if (isLockedPermission(permission)) return;
     const next = permissions.includes(permission)
       ? permissions.filter((p) => p !== permission)
       : [...permissions, permission];
@@ -326,7 +340,8 @@ function RoleForm({
           {!isNew && (
             <span className="text-sm text-muted-foreground tabular-nums">
               {role.userCount} kişide ·{" "}
-              {new Set([...BASE_PERMISSIONS, ...permissions]).size} / {ALL_PERMISSIONS.length} izin
+              {new Set([...(locked ? [] : BASE_PERMISSIONS), ...permissions]).size} /{" "}
+              {ALL_PERMISSIONS.length} izin
             </span>
           )}
           {!isNew && !locked && (
@@ -351,7 +366,14 @@ function RoleForm({
 
       {(locked || isMine || permissions.includes("permissions:manage")) && (
         <div className="flex flex-col gap-1 border-b border-border bg-secondary/40 px-5 py-2.5 text-xs text-muted-foreground">
-          {locked && <span>Admin rolü sabittir; bütün izinlere sahiptir ve değiştirilemez.</span>}
+          {locked && (
+            <span>
+              Admin rolünün yönetim izinleri sabittir.{" "}
+              {personalEditable
+                ? "Çalışan sayfalarını (Günlük kayıtlarım, Günlük raporum, Müşteri ziyaret raporum) açıp kapatabilirsin."
+                : "Çalışan sayfalarını sadece Admin açıp kapatabilir."}
+            </span>
+          )}
           {!locked && isMine && (
             <span>Bu rol sende de var. İzinlerini başka bir yetkili değiştirmeli.</span>
           )}
@@ -374,9 +396,9 @@ function RoleForm({
               const info = PERMISSION_CATALOG[permission];
               const pages = pagesForPermission(permission);
               // Herkese açık izinler her rolde işaretli ve kilitli görünür
-              const isBase = BASE_PERMISSIONS.includes(permission);
+              const isBase = !locked && BASE_PERMISSIONS.includes(permission);
               const checked = isBase || permissions.includes(permission);
-              const disabled = isBase || permissionsLocked || isSaving;
+              const disabled = isBase || isLockedPermission(permission) || isSaving;
               const changed = !isNew && checked !== initialPermissions.includes(permission);
               const id = `perm-${permission}`;
 
@@ -417,7 +439,7 @@ function RoleForm({
                         </span>
                       ))
                     ) : (
-                      <span className="text-xs text-subtle">{info.note ?? "Sayfa yok"}</span>
+                      <span className="text-xs text-subtle">{"note" in info ? info.note : "Sayfa yok"}</span>
                     )}
                   </span>
                   <span
@@ -436,7 +458,7 @@ function RoleForm({
       </div>
 
       {/* Alt: kaydet */}
-      {!locked && (
+      {(!locked || personalEditable) && (
         <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-5 py-3">
           <p
             aria-live="polite"

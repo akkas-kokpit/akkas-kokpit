@@ -15,7 +15,21 @@ import {
   Users,
 } from "lucide-react";
 
-import type { Permission } from "./permissions";
+/**
+ * Yetkilendirme ekranındaki izin grupları, ekranda bu sırayla görünür.
+ * (permission-catalog.ts de bunu kullanır.)
+ */
+export const PERMISSION_GROUPS = [
+  "Genel",
+  "Kişiler ve araçlar",
+  "Kayıtlar ve raporlar",
+  "Teşvik Check-Up",
+  "Müşteri ziyaretleri",
+  "Yönetim",
+  "Diğer sayfalar",
+] as const;
+
+export type PermissionGroup = (typeof PERMISSION_GROUPS)[number];
 
 /** Menüdeki başlıklı gruplar */
 export const NAVIGATION_GROUPS = {
@@ -24,6 +38,17 @@ export const NAVIGATION_GROUPS = {
 
 export type NavigationGroup = keyof typeof NAVIGATION_GROUPS;
 
+/**
+ * Menü ve sayfa izinleri. YENİ SAYFA EKLERKEN SADECE BURAYA YAZ:
+ * - permission: sayfanın izni ("kaynak:işlem"). Yeni bir ad yazarsan izin
+ *   kendiliğinden oluşur, Yetkilendirme ekranında sayfanın adıyla görünür ve
+ *   backend `npm run dev` ile açılırken onu öğrenir.
+ * - permissionGroup: Yetkilendirme ekranında hangi başlık altında görüneceği
+ *   (yazılmazsa "Diğer sayfalar").
+ * - personal: true → çalışanın kendi sayfası. Admin görmez; isterse
+ *   Yetkilendirme → Roller → Admin'den kendine açar.
+ * Backend'de sayfanın API'sine requirePermission("...") yazmayı unutma.
+ */
 export const navigationItems = [
   {
     label: "Ana sayfa",
@@ -79,12 +104,14 @@ export const navigationItems = [
     href: "/panel",
     icon: NotebookPen,
     permission: "my-entries:manage",
+    personal: true,
   },
   {
     label: "Günlük raporum",
     href: "/my-report",
     icon: FileText,
     permission: "my-report:write",
+    personal: true,
   },
   {
     label: "Günlük Çalışma Raporları",
@@ -112,6 +139,7 @@ export const navigationItems = [
     href: "/satis-ziyaretlerim",
     icon: Handshake,
     permission: "sales-visits:write",
+    personal: true,
   },
   {
     label: "Müşteri ziyaret raporları",
@@ -129,11 +157,19 @@ export const navigationItems = [
   label: string;
   href: string;
   icon: typeof CalendarDays;
-  permission: Permission;
+  /** Sayfanın izni; yeni bir ad yazmak izni oluşturur */
+  permission: `${string}:${string}`;
   group?: NavigationGroup;
   /** Doluysa bu öğe, href'i bu olan menü öğesinin altında alt başlık olarak görünür. */
   parent?: string;
+  /** Yetkilendirme ekranındaki başlık (yazılmazsa "Diğer sayfalar") */
+  permissionGroup?: PermissionGroup;
+  /** Çalışanın kendi sayfası: Admin görmez, isterse kendine açar */
+  personal?: boolean;
 }>;
+
+/** Menüdeki sayfaların izinleri (navigationItems'tan üretilir) */
+export type PagePermission = (typeof navigationItems)[number]["permission"];
 
 export type NavigationItem = (typeof navigationItems)[number];
 

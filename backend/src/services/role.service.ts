@@ -4,6 +4,10 @@ import {
   isPermission,
   type Permission,
 } from "../constants/permissions.js";
+import {
+  adminPermissionsWith,
+  EMPLOYEE_ONLY_PERMISSIONS,
+} from "../constants/admin-permissions.js";
 import { AppError } from "../errors/app-error.js";
 import type { UserRole } from "../generated/prisma/client.js";
 import type { RoleRepository } from "../repositories/role.repository.js";
@@ -54,12 +58,7 @@ export class RoleService {
   ): Promise<RoleListItem> {
     const role = await this.findRoleOrThrow(roleId);
 
-    if (role.isSystem) {
-      throw new AppError("Admin rolü değiştirilemez.", {
-        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
-        code: "SYSTEM_ROLE_LOCKED",
-      });
-    }
+    if (role.isSystem) return this.updateAdminRole(actorId, role, payload);
 
     // Kişi, sahip olduğu bir rolün izinlerini değiştirerek kendi yetkisini
     // genişletemesin / daraltamasın
@@ -83,6 +82,37 @@ export class RoleService {
       if (isUniqueConstraintError(error)) throw this.nameInUseError();
       throw error;
     }
+  }
+
+  /**
+   * Admin rolünün adı ve yönetim izinleri sabittir; sadece çalışan sayfaları
+   * (Günlük raporum vb.) açılıp kapatılabilir. Bunu yalnızca Admin yapar.
+   */
+  private async updateAdminRole(
+    actorId: number,
+    role: RoleRow,
+    payload: UpdateRoleInput,
+  ): Promise<RoleListItem> {
+    const renames = payload.name !== undefined && payload.name.trim() !== role.name;
+
+    if (renames || !(await this.actorHasRole(actorId, role.id))) {
+      throw new AppError(
+        "Admin rolünde sadece çalışan sayfaları değiştirilebilir; bunu da yalnızca Admin yapabilir.",
+        {
+          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          code: "SYSTEM_ROLE_LOCKED",
+        },
+      );
+    }
+
+    if (!payload.permissions) return this.serializeRole(role);
+
+    const updated = await this.roleRepository.update(role.id, {
+      permissions: unique(payload.permissions).filter((permission) =>
+        EMPLOYEE_ONLY_PERMISSIONS.includes(permission),
+      ),
+    });
+    return this.serializeRole(updated);
   }
 
   async remove(roleId: number): Promise<void> {
@@ -207,7 +237,11 @@ export class RoleService {
     for (const id of roleIds) {
       const role = await this.roleRepository.findById(id);
       if (!role) continue;
-      if (role.isSystem) return new Set(PERMISSIONS);
+      if (role.isSystem) {
+        return new Set(
+          adminPermissionsWith(role.permissions.map((item) => item.permission)),
+        );
+      }
       for (const { permission } of role.permissions) set.add(permission);
     }
 
@@ -233,7 +267,7 @@ export class RoleService {
       isSystem: role.isSystem,
       userCount: role._count.users,
       permissions: role.isSystem
-        ? [...PERMISSIONS]
+        ? adminPermissionsWith(role.permissions.map((item) => item.permission))
         : role.permissions
             .map((item) => item.permission)
             .filter((p): p is Permission => isPermission(p)),

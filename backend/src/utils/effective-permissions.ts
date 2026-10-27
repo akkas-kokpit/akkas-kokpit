@@ -3,6 +3,7 @@ import {
   PERMISSIONS,
   type Permission,
 } from "../constants/permissions.js";
+import { adminPermissionsWith } from "../constants/admin-permissions.js";
 
 /**
  * Bir kişinin izinlerini hesaplamak için veritabanından okunacak alanlar.
@@ -31,12 +32,15 @@ type PermissionSourceUser = {
 
 /**
  * Kişinin geçerli izinleri = rollerinin izinleri + kişiye özel izinler.
- * Sabit (isSystem) bir rolü varsa (Admin) bütün izinleri alır; böylece
- * ileride eklenen yeni izinler Admin'e otomatik açılır.
+ * Sabit (isSystem) bir rolü varsa (Admin) çalışan sayfaları dışındaki bütün
+ * izinleri alır; ileride eklenen yeni izinler Admin'e otomatik açılır.
  */
 export function collectPermissions(user: PermissionSourceUser): Permission[] {
-  if (user.roleAssignments.some((item) => item.role.isSystem)) {
-    return [...PERMISSIONS];
+  const adminRole = user.roleAssignments.find((item) => item.role.isSystem);
+  if (adminRole) {
+    return adminPermissionsWith(
+      adminRole.role.permissions.map((item) => item.permission),
+    );
   }
 
   const granted = new Set<string>(BASE_PERMISSIONS);

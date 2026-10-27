@@ -97,6 +97,10 @@ export function permissionsFromRoles(
   roleIds: number[],
   roles: Role[],
 ): Set<Permission> {
+  // Admin rolü varsa sadece onun izinleri geçerli (çalışan sayfaları hariç)
+  const adminRole = roles.find((r) => r.isSystem && roleIds.includes(r.id));
+  if (adminRole) return new Set(adminRole.permissions);
+
   const set = new Set<Permission>(BASE_PERMISSIONS);
 
   for (const role of roles) {
