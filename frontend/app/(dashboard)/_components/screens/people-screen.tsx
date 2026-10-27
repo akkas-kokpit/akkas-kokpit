@@ -1,11 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import {
   ChevronLeft,
   ChevronRight,
   CircleAlert,
   CircleCheck,
+  IdCard,
   KeyRound,
   Loader2,
   Pencil,
@@ -81,6 +84,9 @@ function getPageItems(current: number, total: number): (number | "gap")[] {
 
 export function PeopleScreen() {
   const user = useSessionUser();
+  const router = useRouter();
+  const pathname = usePathname();
+  const profileHref = (id: number) => `${pathname.replace(/\/$/, "")}/${id}`;
   const canManage = hasPermission(user, "people:manage");
 
   const [people, setPeople] = useState<Person[]>([]);
@@ -139,7 +145,7 @@ export function PeopleScreen() {
       ? people.find((p) => p.id === panel.personId)
       : undefined;
 
-  const columnCount = canManage ? 5 : 4;
+  const columnCount = 5;
 
   function dismissToast(id: number) {
     setToasts((list) => list.filter((t) => t.id !== id));
@@ -339,11 +345,9 @@ export function PeopleScreen() {
                     </Th>
                     <Th className="w-[17%]">Cep No</Th>
                     <Th className="w-[15%]">Durum</Th>
-                    {canManage && (
-                      <Th className="w-[10%] text-right">
-                        <span className="sr-only">İşlemler</span>
-                      </Th>
-                    )}
+                    <Th className="w-[10%] text-right">
+                      <span className="sr-only">İşlemler</span>
+                    </Th>
                   </tr>
                 </thead>
                 <tbody>
@@ -389,12 +393,13 @@ export function PeopleScreen() {
                                 {initials(person)}
                               </span>
                               <div className="flex min-w-0 flex-col">
-                                <span
+                                <Link
+                                  href={profileHref(person.id)}
                                   className={cn(
-                                    "truncate font-medium leading-5",
+                                    "truncate font-medium leading-5 hover:underline",
                                     !person.isActive && "text-muted-foreground",
                                   )}
-                                  title={fullName(person)}
+                                  title={`${fullName(person)}: kişi kartını aç`}
                                 >
                                   {fullName(person)}
                                   {isSelf && (
@@ -402,7 +407,7 @@ export function PeopleScreen() {
                                       (siz)
                                     </span>
                                   )}
-                                </span>
+                                </Link>
                                 {person.role !== "USER" && (
                                   <span className="w-fit rounded border border-border px-1 text-[10px] leading-4 text-subtle">
                                     {ROLE_LABELS[person.role]}
@@ -458,40 +463,48 @@ export function PeopleScreen() {
                               <StatusLabel person={person} />
                             )}
                           </td>
-                          {canManage && (
-                            <td className="px-3.5 py-1.5">
-                              <div className="flex items-center justify-end gap-1">
-                                <IconAction
-                                  label="Şifre sıfırla"
-                                  onClick={() => handleResetPassword(person)}
-                                  disabled={
-                                    isSelf || !person.isActive || busy !== null
-                                  }
-                                >
-                                  {rowBusy === "reset" ? (
-                                    <Loader2
-                                      className="size-4 animate-spin"
-                                      aria-hidden
-                                    />
-                                  ) : (
-                                    <KeyRound className="size-4" aria-hidden />
-                                  )}
-                                </IconAction>
-                                <IconAction
-                                  label="Bilgileri düzenle"
-                                  onClick={() =>
-                                    openPanel({
-                                      mode: "edit",
-                                      personId: person.id,
-                                    })
-                                  }
-                                  active={selected?.id === person.id}
-                                >
-                                  <Pencil className="size-4" aria-hidden />
-                                </IconAction>
-                              </div>
-                            </td>
-                          )}
+                          <td className="px-3.5 py-1.5">
+                            <div className="flex items-center justify-end gap-1">
+                              <IconAction
+                                label="Kişi kartı"
+                                onClick={() => router.push(profileHref(person.id))}
+                              >
+                                <IdCard className="size-4" aria-hidden />
+                              </IconAction>
+                              {canManage && (
+                                <>
+                                  <IconAction
+                                    label="Şifre sıfırla"
+                                    onClick={() => handleResetPassword(person)}
+                                    disabled={
+                                      isSelf || !person.isActive || busy !== null
+                                    }
+                                  >
+                                    {rowBusy === "reset" ? (
+                                      <Loader2
+                                        className="size-4 animate-spin"
+                                        aria-hidden
+                                      />
+                                    ) : (
+                                      <KeyRound className="size-4" aria-hidden />
+                                    )}
+                                  </IconAction>
+                                  <IconAction
+                                    label="Bilgileri düzenle"
+                                    onClick={() =>
+                                      openPanel({
+                                        mode: "edit",
+                                        personId: person.id,
+                                      })
+                                    }
+                                    active={selected?.id === person.id}
+                                  >
+                                    <Pencil className="size-4" aria-hidden />
+                                  </IconAction>
+                                </>
+                              )}
+                            </div>
+                          </td>
                         </tr>
                       );
                     })
@@ -601,7 +614,7 @@ function Toaster({
                   className={cn(
                     "h-8 font-semibold",
                     toast.danger &&
-                      "bg-red-600 text-white hover:bg-red-700 dark:bg-red-500 dark:hover:bg-red-600",
+                    "bg-red-600 text-white hover:bg-red-700 dark:bg-red-500 dark:hover:bg-red-600",
                   )}
                 >
                   {toast.actionLabel ?? "Onayla"}

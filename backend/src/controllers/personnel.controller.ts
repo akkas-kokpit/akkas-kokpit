@@ -1,0 +1,311 @@
+import type { NextFunction, Request, Response } from "express";
+
+import type { Actor, PersonnelService } from "../services/personnel.service.js";
+import type {
+    DependentInput,
+    EmergencyContactInput,
+    GmailPasswordInput,
+    GroupCompanyInput,
+    JobTitleInput,
+    RevealableField,
+    UpdateProfileInput,
+} from "../types/personnel.js";
+import { HTTP_STATUS } from "../utils/http-status.js";
+
+type UserParams = { id: string };
+type DependentParams = { id: string; dependentId: string };
+type ContactParams = { id: string; contactId: string };
+
+function requireActor(req: Request): Actor {
+    const user = req.user;
+
+    if (!user?.id || !user.role) {
+        throw new Error("Authenticated user information is missing.");
+    }
+
+    return { id: user.id, role: user.role };
+}
+
+export class PersonnelController {
+    constructor(private readonly personnelService: PersonnelService) { }
+
+    /* ------------------------------ Profil ------------------------------ */
+
+    getProfile = async (
+        req: Request<UserParams>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const profile = await this.personnelService.getProfile(
+                requireActor(req),
+                Number(req.params.id),
+            );
+            res.status(HTTP_STATUS.OK).json({ profile });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    updateProfile = async (
+        req: Request<UserParams, unknown, UpdateProfileInput>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const profile = await this.personnelService.updateProfile(
+                requireActor(req),
+                Number(req.params.id),
+                req.body,
+            );
+            res.status(HTTP_STATUS.OK).json({ profile });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    /* ------------------------ Göster (açık değer) ------------------------ */
+
+    /** Açık değer yanıtları önbelleğe düşmesin */
+    private sendSecret(res: Response, value: string): void {
+        res.setHeader("Cache-Control", "no-store");
+        res.status(HTTP_STATUS.OK).json({ value });
+    }
+
+    private revealField =
+        (field: RevealableField) =>
+            async (
+                req: Request<UserParams>,
+                res: Response,
+                next: NextFunction,
+            ): Promise<void> => {
+                try {
+                    const value = await this.personnelService.reveal(
+                        requireActor(req),
+                        Number(req.params.id),
+                        field,
+                    );
+                    this.sendSecret(res, value);
+                } catch (error) {
+                    next(error);
+                }
+            };
+
+    revealTcNo = this.revealField("TC_NO");
+    revealIban = this.revealField("IBAN");
+    revealGmailPassword = this.revealField("GMAIL_PASSWORD");
+
+    revealDependentTcNo = async (
+        req: Request<DependentParams>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const value = await this.personnelService.revealDependentTcNo(
+                requireActor(req),
+                Number(req.params.id),
+                Number(req.params.dependentId),
+            );
+            this.sendSecret(res, value);
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    listSensitiveLogs = async (
+        req: Request<UserParams>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const logs = await this.personnelService.listSensitiveLogs(
+                requireActor(req),
+                Number(req.params.id),
+            );
+            res.status(HTTP_STATUS.OK).json({ logs });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    /* --------------------------- Gmail şifresi -------------------------- */
+
+    setGmailPassword = async (
+        req: Request<UserParams, unknown, GmailPasswordInput>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            await this.personnelService.setGmailPassword(
+                requireActor(req),
+                Number(req.params.id),
+                req.body.password,
+            );
+            res.status(HTTP_STATUS.OK).json({ ok: true });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    /* ------------------------------- Aile ------------------------------- */
+
+    addDependent = async (
+        req: Request<UserParams, unknown, DependentInput>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const dependent = await this.personnelService.addDependent(
+                requireActor(req),
+                Number(req.params.id),
+                req.body,
+            );
+            res.status(HTTP_STATUS.CREATED).json({ dependent });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    updateDependent = async (
+        req: Request<DependentParams, unknown, Partial<DependentInput>>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const dependent = await this.personnelService.updateDependent(
+                requireActor(req),
+                Number(req.params.id),
+                Number(req.params.dependentId),
+                req.body,
+            );
+            res.status(HTTP_STATUS.OK).json({ dependent });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    deleteDependent = async (
+        req: Request<DependentParams>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            await this.personnelService.deleteDependent(
+                requireActor(req),
+                Number(req.params.id),
+                Number(req.params.dependentId),
+            );
+            res.status(HTTP_STATUS.OK).json({ ok: true });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    /* ---------------------------- Acil durum ---------------------------- */
+
+    addEmergencyContact = async (
+        req: Request<UserParams, unknown, EmergencyContactInput>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const contact = await this.personnelService.addEmergencyContact(
+                requireActor(req),
+                Number(req.params.id),
+                req.body,
+            );
+            res.status(HTTP_STATUS.CREATED).json({ contact });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    updateEmergencyContact = async (
+        req: Request<ContactParams, unknown, Partial<EmergencyContactInput>>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const contact = await this.personnelService.updateEmergencyContact(
+                requireActor(req),
+                Number(req.params.id),
+                Number(req.params.contactId),
+                req.body,
+            );
+            res.status(HTTP_STATUS.OK).json({ contact });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    deleteEmergencyContact = async (
+        req: Request<ContactParams>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            await this.personnelService.deleteEmergencyContact(
+                requireActor(req),
+                Number(req.params.id),
+                Number(req.params.contactId),
+            );
+            res.status(HTTP_STATUS.OK).json({ ok: true });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    /* -------------------------- Firma / unvan --------------------------- */
+
+    listCompanies = async (
+        _req: Request,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const companies = await this.personnelService.listCompanies();
+            res.status(HTTP_STATUS.OK).json({ companies });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    createCompany = async (
+        req: Request<Record<string, never>, unknown, GroupCompanyInput>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const company = await this.personnelService.createCompany(req.body);
+            res.status(HTTP_STATUS.CREATED).json({ company });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    listJobTitles = async (
+        _req: Request,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const jobTitles = await this.personnelService.listJobTitles();
+            res.status(HTTP_STATUS.OK).json({ jobTitles });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    createJobTitle = async (
+        req: Request<Record<string, never>, unknown, JobTitleInput>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const jobTitle = await this.personnelService.createJobTitle(req.body);
+            res.status(HTTP_STATUS.CREATED).json({ jobTitle });
+        } catch (error) {
+            next(error);
+        }
+    };
+}
