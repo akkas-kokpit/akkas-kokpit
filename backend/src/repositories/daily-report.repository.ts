@@ -17,7 +17,21 @@ const personSelect = {
 /** Rapor alabilecek kişi: aktif araç yöneticisi (Admin her raporu zaten görür). */
 const recipientEligible = {
   isActive: true,
-  role: "VEHICLE_MANAGER",
+  // "work-reports:view" izni (rolden ya da kişiye özel); Admin zaten her raporu görür
+  OR: [
+    {
+      roleAssignments: {
+        some: {
+          role: {
+            isSystem: false,
+            permissions: { some: { permission: "work-reports:view" } },
+          },
+        },
+      },
+    },
+    { extraPermissions: { some: { permission: "work-reports:view" } } },
+  ],
+  NOT: { roleAssignments: { some: { role: { isSystem: true } } } },
 } satisfies Prisma.UserWhereInput;
 
 const reportInclude = {
