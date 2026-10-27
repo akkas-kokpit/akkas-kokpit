@@ -17,6 +17,27 @@ function toTelHref(phone: string) {
   return `tel:${first.replace(/[^\d+]/g, "")}`;
 }
 
+const LOWERCASE_WORDS = new Set(["ve", "ile", "veya"]);
+
+/**
+ * "METAROLLER MAKİNA VE KONVEYÖR SAN TİC LTD ŞTİ"
+ * → "Metaroller Makina ve Konveyör San Tic Ltd Şti"
+ * Sadece listede gösterim için; veritabanındaki ad değişmez.
+ * Noktalı kısaltmalar (A.Ş.) olduğu gibi kalır.
+ */
+function toDisplayName(name: string) {
+  return name
+    .trim()
+    .split(/\s+/)
+    .map((word, index) => {
+      if (word.includes(".")) return word.toLocaleUpperCase("tr-TR");
+      const lower = word.toLocaleLowerCase("tr-TR");
+      if (index > 0 && LOWERCASE_WORDS.has(lower)) return lower;
+      return lower.charAt(0).toLocaleUpperCase("tr-TR") + lower.slice(1);
+    })
+    .join(" ");
+}
+
 function formatDate(value: string) {
   return new Date(value).toLocaleDateString("tr-TR", {
     day: "numeric",
@@ -67,13 +88,21 @@ export function CheckupsScreen() {
     const query = toSearchText(search);
 
     return checkups.filter((item) => {
-      if (creatorId !== "all" && item.createdBy.id !== creatorId) return false;
+      if (creatorId !== "all" && item.createdBy.id !== creatorId) {
+        return false;
+      }
+
       if (!query) return true;
+
       return [
         item.companyName,
-        item.contactPerson ?? "",
         item.naceCode ?? "",
-        item.phone ?? "",
+        ...item.contactPersons.flatMap((person) => [
+          person.fullName,
+          person.role,
+          person.phone,
+          person.email,
+        ]),
       ].some((text) => toSearchText(text).includes(query));
     });
   }, [checkups, search, creatorId]);
@@ -167,19 +196,19 @@ export function CheckupsScreen() {
                 </th>
                 <th
                   scope="col"
-                  className="w-[90px] border-b border-border px-[18px] py-3.5 text-right font-medium"
+                  className="w-[90px] border-b border-border px-[18px] py-3.5 text-center font-medium"
                 >
                   Çalışan
                 </th>
                 <th
                   scope="col"
-                  className="w-[200px] border-b border-border px-[18px] py-3.5 font-medium"
+                  className="w-[150px] border-b border-border px-[18px] py-3.5 font-medium"
                 >
                   İletişim
                 </th>
                 <th
                   scope="col"
-                  className="w-[150px] border-b border-border px-[18px] py-3.5 font-medium"
+                  className="w-[130px] border-b border-border px-[18px] py-3.5 font-medium"
                 >
                   Form doluluğu
                 </th>
@@ -191,7 +220,7 @@ export function CheckupsScreen() {
                 </th>
                 <th
                   scope="col"
-                  className="w-[170px] border-b border-border px-[18px] py-3.5 font-medium"
+                  className="w-[140px] border-b border-border px-[18px] py-3.5 font-medium"
                 >
                   Son güncelleme
                 </th>
@@ -231,9 +260,15 @@ export function CheckupsScreen() {
                     onClick={() => router.push(`/checkup/${item.id}`)}
                     className="cursor-pointer border-b border-secondary transition-colors last:border-b-0 hover:bg-secondary/60"
                   >
+                    {/* Firma */}
                     <td className="px-[18px] py-3.5">
-                      <div className="flex flex-col gap-0.5">
-                        <span className="font-medium">{item.companyName}</span>
+                      <div className="flex min-w-[300px] flex-col gap-0.5">
+                        <span
+                          className="line-clamp-2 font-medium"
+                          title={item.companyName}
+                        >
+                          {toDisplayName(item.companyName)}
+                        </span>
                         <span className="text-xs text-subtle">
                           {item.naceCode
                             ? `NACE ${item.naceCode}`
@@ -241,29 +276,28 @@ export function CheckupsScreen() {
                         </span>
                       </div>
                     </td>
-                    <td className="px-[18px] py-3.5 text-right tabular-nums text-muted-foreground">
+
+                    {/* Çalışan */}
+                    <td className="px-[18px] py-3.5 text-center tabular-nums text-muted-foreground">
                       {item.employeeCount ?? "—"}
                     </td>
+
                     <td className="px-[18px] py-3.5">
-                      {item.contactPerson || item.phone ? (
+                      {item.contactPersons.length > 0 ? (
                         <div className="flex flex-col gap-0.5">
-                          <span className="text-muted-foreground">
-                            {item.contactPerson ?? "—"}
+                          <span className="truncate text-sm font-medium">
+                            {item.contactPersons.at(-1)?.fullName}
                           </span>
-                          {item.phone && (
-                            <a
-                              href={toTelHref(item.phone)}
-                              onClick={(event) => event.stopPropagation()}
-                              className="w-fit text-xs text-subtle underline-offset-2 hover:text-foreground hover:underline"
-                            >
-                              {item.phone}
-                            </a>
-                          )}
+                          <span className="whitespace-nowrap text-xs text-muted-foreground">
+                            {item.contactPersons.at(-1)?.phone}
+                          </span>
                         </div>
                       ) : (
                         <span className="text-muted-foreground">—</span>
                       )}
                     </td>
+
+                    {/* Form doluluğu */}
                     <td className="px-[18px] py-3.5">
                       <div className="flex items-center gap-2.5">
                         <div
@@ -284,12 +318,18 @@ export function CheckupsScreen() {
                         </span>
                       </div>
                     </td>
+
+                    {/* Formu dolduran */}
                     <td className="px-[18px] py-3.5 text-muted-foreground">
                       {item.createdBy.firstName} {item.createdBy.lastName}
                     </td>
+
+                    {/* Son güncelleme */}
                     <td className="px-[18px] py-3.5">
                       <div className="flex flex-col gap-0.5">
-                        <span>{formatDate(item.updatedAt)}</span>
+                        <span className="whitespace-nowrap">
+                          {formatDate(item.updatedAt)}
+                        </span>
                         {item.updatedBy.id !== item.createdBy.id && (
                           <span className="text-xs text-subtle">
                             Güncelleyen: {item.updatedBy.firstName}{" "}
@@ -298,6 +338,8 @@ export function CheckupsScreen() {
                         )}
                       </div>
                     </td>
+
+                    {/* İşlem */}
                     <td className="px-[18px] py-2.5 text-right">
                       <Button
                         size="sm"

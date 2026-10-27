@@ -83,15 +83,18 @@ export class CheckupService {
     return checkupBodySchema.parse(payload);
   }
 
-  private toDbFields(data: CheckupData) {
-    return {
-      ...data,
-      capacityReportExpiresAt: data.capacityReportExpiresAt
-        ? new Date(`${data.capacityReportExpiresAt}T00:00:00.000Z`)
-        : null,
-      partners: data.partners as Prisma.InputJsonValue,
-    };
-  }
+
+private toDbFields(data: CheckupData) {
+  return {
+    ...data,
+    capacityReportExpiresAt: data.capacityReportExpiresAt
+      ? new Date(`${data.capacityReportExpiresAt}T00:00:00.000Z`)
+      : null,
+    partners: data.partners as Prisma.InputJsonValue,
+    contactPersons: data.contactPersons as Prisma.InputJsonValue,
+  };
+}
+
 
   private async ensureUniqueName(
     companyName: string,

@@ -28,15 +28,25 @@ export type CheckupPartner = {
   education: string | null;
 };
 
+/** Görüşülen kişinin iletişim bilgileri */
+export type CheckupContactPerson = {
+  fullName: string;
+  role: string;
+  phone: string;
+  email: string;
+};
+
 export type CheckupData = {
   // Firma bilgileri
   companyName: string;
   naceCode: string | null;
   hazardClass: HazardClass | null;
+
   address: string | null;
-  contactPerson: string | null;
-  phone: string | null;
-  email: string | null;
+
+  // Görüşülen kişiler
+  contactPersons: CheckupContactPerson[];
+
   employeeCount: number | null;
   whiteCollarCount: number | null;
   blueCollarCount: number | null;
@@ -132,8 +142,7 @@ export type CheckupListItem = {
   companyName: string;
   naceCode: string | null;
   hazardClass: HazardClass | null;
-  contactPerson: string | null;
-  phone: string | null;
+  contactPersons: CheckupContactPerson[];
   employeeCount: number | null;
   createdAt: string;
   updatedAt: string;
@@ -210,8 +219,22 @@ export async function deleteCheckup(id: number): Promise<void> {
 // ---------------------------------------------------------------
 
 const COMPANY_SUFFIXES = new Set([
-  "ltd", "sti", "ltdsti", "limited", "sirketi", "sirket", "as", "anonim",
-  "tic", "ticaret", "san", "sanayi", "ve", "inc", "co", "gmbh",
+  "ltd",
+  "sti",
+  "ltdsti",
+  "limited",
+  "sirketi",
+  "sirket",
+  "as",
+  "anonim",
+  "tic",
+  "ticaret",
+  "san",
+  "sanayi",
+  "ve",
+  "inc",
+  "co",
+  "gmbh",
 ]);
 
 /** Türkçe karakter, büyük/küçük harf, noktalama ve şirket eklerini yok sayar */
@@ -241,6 +264,8 @@ export async function findSimilarCheckups(
 
   const checkups = await fetchCheckups();
   return checkups.filter(
-    (item) => item.id !== excludeId && normalizeCompanyName(item.companyName) === target,
+    (item) =>
+      item.id !== excludeId &&
+      normalizeCompanyName(item.companyName) === target,
   );
 }

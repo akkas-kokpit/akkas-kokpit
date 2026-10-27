@@ -2,7 +2,14 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, CircleAlert, CircleCheck, Plus, Trash2, X } from "lucide-react";
+import {
+  ArrowLeft,
+  CircleAlert,
+  CircleCheck,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-react";
 
 import { useSessionUser } from "@/components/auth/route-guard";
 
@@ -85,7 +92,10 @@ const KOSGEB_QUESTIONS: Question[] = [
   {
     key: "developmentAgencyProject",
     label: "Daha önce Kalkınma Ajansı projesi yaptı mı?",
-    note: { key: "developmentAgencyProjectNote", placeholder: "Proje adı / yılı" },
+    note: {
+      key: "developmentAgencyProjectNote",
+      placeholder: "Proje adı / yılı",
+    },
   },
 ];
 
@@ -182,7 +192,10 @@ const EMPLOYMENT_QUESTIONS: Question[] = [
   {
     key: "foreignEmployees",
     label: "Yabancı çalışan var mı? Çalışma izni alındı mı?",
-    note: { key: "foreignEmployeesNote", placeholder: "Kişi sayısı / izin durumu" },
+    note: {
+      key: "foreignEmployeesNote",
+      placeholder: "Kişi sayısı / izin durumu",
+    },
   },
   {
     key: "kvkCompliance",
@@ -201,11 +214,19 @@ const EMPLOYMENT_QUESTIONS: Question[] = [
   },
 ];
 
-const PROFILE_TEXT_FIELDS: { key: TextKey; label: string; placeholder?: string }[] = [
-  { key: "departments", label: "İşletmenin sahip olduğu departmanlar nelerdir?" },
+const PROFILE_TEXT_FIELDS: {
+  key: TextKey;
+  label: string;
+  placeholder?: string;
+}[] = [
+  {
+    key: "departments",
+    label: "İşletmenin sahip olduğu departmanlar nelerdir?",
+  },
   {
     key: "otherGovernmentSupports",
-    label: "Diğer kamu kurum/kuruluşlarından alınan devlet yardımları ve teşvikler nelerdir?",
+    label:
+      "Diğer kamu kurum/kuruluşlarından alınan devlet yardımları ve teşvikler nelerdir?",
   },
   {
     key: "competitiveAdvantages",
@@ -218,7 +239,8 @@ const PROFILE_TEXT_FIELDS: { key: TextKey; label: string; placeholder?: string }
   },
   {
     key: "qualityControlTests",
-    label: "Ürün grupları için yapılan kalite kontroller ve test analizler nelerdir?",
+    label:
+      "Ürün grupları için yapılan kalite kontroller ve test analizler nelerdir?",
   },
   {
     key: "productionTechnologies",
@@ -230,7 +252,10 @@ const PROFILE_TEXT_FIELDS: { key: TextKey; label: string; placeholder?: string }
 const GLOBAL_QUESTION: Question = {
   key: "globalCompanyRelations",
   label: "Küresel bir firma ile çalışılıyor mu? Görüşmeler yapılıyor mu?",
-  note: { key: "globalCompanyRelationsNote", placeholder: "Firma adı / görüşme durumu" },
+  note: {
+    key: "globalCompanyRelationsNote",
+    placeholder: "Firma adı / görüşme durumu",
+  },
 };
 
 // ---------------------------------------------------------------
@@ -242,9 +267,7 @@ export const EMPTY_CHECKUP: CheckupData = {
   naceCode: null,
   hazardClass: null,
   address: null,
-  contactPerson: null,
-  phone: null,
-  email: null,
+contactPersons: [],
   employeeCount: null,
   whiteCollarCount: null,
   blueCollarCount: null,
@@ -485,7 +508,9 @@ export function CheckupForm({
   }
 
   function scrollToSection(id: string) {
-    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    document
+      .getElementById(id)
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   /** Kaydetme hatasında ilk hatalı alana git ve odakla */
@@ -535,6 +560,41 @@ export function CheckupForm({
       return;
     }
 
+    
+const contactErrors: Record<string, string> = {};
+
+values.contactPersons.forEach((person, index) => {
+  if (!person.fullName.trim()) {
+    contactErrors[`contactPersons.${index}.fullName`] =
+      "Ad soyad zorunludur.";
+  }
+
+  if (!person.role.trim()) {
+    contactErrors[`contactPersons.${index}.role`] =
+      "Görevi zorunludur.";
+  }
+
+  if (!person.phone.trim()) {
+    contactErrors[`contactPersons.${index}.phone`] =
+      "Telefon zorunludur.";
+  }
+
+  if (!person.email.trim()) {
+    contactErrors[`contactPersons.${index}.email`] =
+      "E-posta zorunludur.";
+  } else if (!/^\S+@\S+\.\S+$/.test(person.email.trim())) {
+    contactErrors[`contactPersons.${index}.email`] =
+      "Geçerli bir e-posta adresi girin.";
+  }
+});
+
+if (Object.keys(contactErrors).length > 0) {
+  setFieldErrors(contactErrors);
+  setError("Görüşülen kişilerin zorunlu bilgilerini kontrol edin.");
+  focusFirstError();
+  return;
+}
+
     // Firma adı yeni girildiyse ya da değiştiyse benzer isimli firma var mı bak
     const name = values.companyName.trim();
     if (name !== lastSavedName.trim()) {
@@ -542,7 +602,8 @@ export function CheckupForm({
         const similar = await findSimilarCheckups(name, checkupId);
         const lower = name.toLocaleLowerCase("tr-TR");
         const isExactDuplicate = similar.some(
-          (item) => item.companyName.trim().toLocaleLowerCase("tr-TR") === lower,
+          (item) =>
+            item.companyName.trim().toLocaleLowerCase("tr-TR") === lower,
         );
         // Birebir aynı isim sunucuda zaten engelleniyor; orada alan hatası gösterilir
         if (similar.length > 0 && !isExactDuplicate) {
@@ -608,7 +669,10 @@ export function CheckupForm({
         className="flex flex-col gap-3 border-b border-secondary pb-5 last:border-b-0 last:pb-0"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <span id={labelId} className="min-w-[220px] flex-1 text-sm font-medium">
+          <span
+            id={labelId}
+            className="min-w-[220px] flex-1 text-sm font-medium"
+          >
             {question.label}
           </span>
           <YesNoToggle
@@ -621,7 +685,8 @@ export function CheckupForm({
           />
         </div>
 
-        {(question.note || (answer === true && (question.count || question.expiryDate))) && (
+        {(question.note ||
+          (answer === true && (question.count || question.expiryDate))) && (
           <div className="flex flex-wrap gap-3">
             {question.note && (
               <TextField
@@ -653,7 +718,9 @@ export function CheckupForm({
                 label="Bitiş tarihi"
                 type="date"
                 value={values.capacityReportExpiresAt}
-                onChange={(next) => set("capacityReportExpiresAt", next || null)}
+                onChange={(next) =>
+                  set("capacityReportExpiresAt", next || null)
+                }
                 error={fieldErrors.capacityReportExpiresAt}
                 className="w-[180px]"
               />
@@ -685,7 +752,8 @@ export function CheckupForm({
           <div className="flex items-center justify-between gap-3 text-sm">
             <span className="font-medium">Form doluluğu</span>
             <span className="tabular-nums text-muted-foreground">
-              {completion.answered}/{completion.total} soru · %{completion.percent}
+              {completion.answered}/{completion.total} soru · %
+              {completion.percent}
             </span>
           </div>
           <div
@@ -729,7 +797,11 @@ export function CheckupForm({
         >
           <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
           <span className="flex-1">{error}</span>
-          <button type="button" onClick={() => setError(null)} aria-label="Uyarıyı kapat">
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            aria-label="Uyarıyı kapat"
+          >
             <X className="size-4" aria-hidden />
           </button>
         </div>
@@ -748,7 +820,10 @@ export function CheckupForm({
               {values.companyName.trim() || "Yeni firma"}
             </span>
             <div className="flex items-center gap-2">
-              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-secondary" aria-hidden>
+              <div
+                className="h-1.5 flex-1 overflow-hidden rounded-full bg-secondary"
+                aria-hidden
+              >
                 <div
                   className="h-full rounded-full bg-primary transition-[width] duration-300"
                   style={{ width: `${completion.percent}%` }}
@@ -759,13 +834,16 @@ export function CheckupForm({
               </span>
             </div>
             {isDirty && (
-              <span className="text-xs text-muted-foreground">Kaydedilmemiş değişiklikler var</span>
+              <span className="text-xs text-muted-foreground">
+                Kaydedilmemiş değişiklikler var
+              </span>
             )}
           </div>
           {CHECKUP_SECTIONS.map((section) => {
             const isQuality = section.id === "bolum-kalite";
             const progress = getSectionProgress(values, section.fields);
-            const isComplete = !isQuality && progress.answered === progress.total;
+            const isComplete =
+              !isQuality && progress.answered === progress.total;
             const isActive = activeSection === section.id;
 
             return (
@@ -783,7 +861,10 @@ export function CheckupForm({
               >
                 <span>{section.title}</span>
                 {isComplete ? (
-                  <CircleCheck className="size-4 shrink-0 text-primary" aria-label="Tamamlandı" />
+                  <CircleCheck
+                    className="size-4 shrink-0 text-primary"
+                    aria-label="Tamamlandı"
+                  />
                 ) : (
                   <span className="shrink-0 text-xs tabular-nums text-subtle">
                     {isQuality
@@ -797,287 +878,386 @@ export function CheckupForm({
         </nav>
 
         <div className="flex min-w-0 flex-1 flex-col gap-6">
-      <FormSection id="bolum-firma" title="Firma bilgileri">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <TextField
-            id="companyName"
-            label="Firma adı / ünvanı"
-            required
-            value={values.companyName}
-            onChange={(next) => set("companyName", next)}
-            error={fieldErrors.companyName}
-            className="md:col-span-2"
-          />
-          <TextField
-            id="naceCode"
-            label="Sektör (NACE kodu)"
-            value={values.naceCode}
-            onChange={(next) => set("naceCode", next)}
-            placeholder="Örn. 10.13.01"
-            error={fieldErrors.naceCode}
-          />
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <label htmlFor="hazardClass" className="text-sm font-medium">
-              Tehlike sınıfı
-            </label>
-            <select
-              id="hazardClass"
-              value={values.hazardClass ?? ""}
-              onChange={(event) =>
-                set("hazardClass", (event.target.value || null) as HazardClass | null)
-              }
-              className="h-10 w-full rounded-lg border border-input bg-background px-2.5 text-sm"
-            >
-              <option value="">Seçiniz</option>
-              {(Object.keys(HAZARD_LABELS) as HazardClass[]).map((key) => (
-                <option key={key} value={key}>
-                  {HAZARD_LABELS[key]}
-                </option>
-              ))}
-            </select>
-          </div>
-          <TextField
-            id="address"
-            label="Adres"
-            multiline
-            value={values.address}
-            onChange={(next) => set("address", next)}
-            error={fieldErrors.address}
-            className="md:col-span-2"
-          />
-          <div
-            id="partners"
-            data-error={fieldErrors.partners ? "true" : undefined}
-            className="flex scroll-mt-28 flex-col gap-3 md:col-span-2"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm font-medium">İşletme ortakları</span>
-              <Button type="button" variant="outline" size="sm" onClick={addPartner} className="h-9 gap-1.5">
-                <Plus className="size-4" aria-hidden />
-                Ortak ekle
-              </Button>
-            </div>
-            {values.partners.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-border px-4 py-3 text-sm text-muted-foreground">
-                Henüz ortak eklenmedi.
-              </p>
-            ) : (
-              values.partners.map((partner, index) => (
-                <div
-                  key={index}
-                  className="flex flex-wrap items-start gap-3 rounded-lg border border-border bg-background p-3"
+          <FormSection id="bolum-firma" title="Firma bilgileri">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <TextField
+                id="companyName"
+                label="Firma adı / ünvanı"
+                required
+                value={values.companyName}
+                onChange={(next) => set("companyName", next)}
+                error={fieldErrors.companyName}
+                className="md:col-span-2"
+              />
+              <TextField
+                id="naceCode"
+                label="Sektör (NACE kodu)"
+                value={values.naceCode}
+                onChange={(next) => set("naceCode", next)}
+                placeholder="Örn. 10.13.01"
+                error={fieldErrors.naceCode}
+              />
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <label htmlFor="hazardClass" className="text-sm font-medium">
+                  Tehlike sınıfı
+                </label>
+                <select
+                  id="hazardClass"
+                  value={values.hazardClass ?? ""}
+                  onChange={(event) =>
+                    set(
+                      "hazardClass",
+                      (event.target.value || null) as HazardClass | null,
+                    )
+                  }
+                  className="h-10 w-full rounded-lg border border-input bg-background px-2.5 text-sm"
                 >
-                  <TextField
-                    id={`partner-${index}-name`}
-                    label="Ad soyad"
-                    value={partner.fullName}
-                    onChange={(next) => updatePartner(index, { fullName: next })}
-                    error={fieldErrors[`partners.${index}.fullName`]}
-                    className="flex-[2_1_200px]"
-                  />
-                  <TextField
-                    id={`partner-${index}-share`}
-                    label="Ortaklık yüzdesi (%)"
-                    type="number"
-                    value={partner.sharePercent}
-                    onChange={(next) => updatePartner(index, { sharePercent: toCount(next) })}
-                    error={fieldErrors[`partners.${index}.sharePercent`]}
-                    className="flex-[1_1_120px]"
-                  />
-                  <TextField
-                    id={`partner-${index}-education`}
-                    label="Mezuniyet durumu"
-                    value={partner.education}
-                    onChange={(next) => updatePartner(index, { education: next })}
-                    placeholder="Örn. Lisans – Makine Müh."
-                    error={fieldErrors[`partners.${index}.education`]}
-                    className="flex-[2_1_200px]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => removePartner(index)}
-                    aria-label={`${partner.fullName || "Ortağı"} sil`}
-                    className="mt-[30px] flex size-10 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
-                  >
-                    <Trash2 className="size-4" aria-hidden />
-                  </button>
-                </div>
-              ))
-            )}
-            {fieldErrors.partners && (
-              <p className="text-xs text-red-600">{fieldErrors.partners}</p>
-            )}
-          </div>
-          <TextField
-            id="contactPerson"
-            label="Görüşülen kişi / görevi"
-            value={values.contactPerson}
-            onChange={(next) => set("contactPerson", next)}
-            placeholder="Örn. Ayşe Yılmaz – Muhasebe Müdürü"
-            error={fieldErrors.contactPerson}
-          />
-          <TextField
-            id="phone"
-            label="Telefon - Fax"
-            type="tel"
-            value={values.phone}
-            // Harf yazılmasın; rakam, boşluk ve + ( ) - / , işaretleri serbest
-            onChange={(next) => set("phone", next.replace(/[^0-9+()\-\s/,]/g, ""))}
-            placeholder="Örn. 0216 123 45 67"
-            error={fieldErrors.phone}
-          />
-          <TextField
-            id="email"
-            label="E-posta"
-            type="email"
-            value={values.email}
-            onChange={(next) => set("email", next)}
-            error={fieldErrors.email}
-          />
-          <TextField
-            id="products"
-            label="Üretilen ürün / ürün grupları"
-            multiline
-            value={values.products}
-            onChange={(next) => set("products", next)}
-            error={fieldErrors.products}
-            className="md:col-span-2"
-          />
-          <div className="grid grid-cols-2 gap-4 md:col-span-2 md:grid-cols-4">
-            <TextField
-              id="employeeCount"
-              label="Çalışan sayısı"
-              type="number"
-              value={values.employeeCount}
-              onChange={(next) => set("employeeCount", toCount(next))}
-              error={fieldErrors.employeeCount}
-            />
-            <TextField
-              id="whiteCollarCount"
-              label="Beyaz yaka"
-              type="number"
-              value={values.whiteCollarCount}
-              onChange={(next) => set("whiteCollarCount", toCount(next))}
-              error={fieldErrors.whiteCollarCount}
-            />
-            <TextField
-              id="blueCollarCount"
-              label="Mavi yaka"
-              type="number"
-              value={values.blueCollarCount}
-              onChange={(next) => set("blueCollarCount", toCount(next))}
-              error={fieldErrors.blueCollarCount}
-            />
-            <TextField
-              id="engineerCount"
-              label="Mühendis sayısı"
-              type="number"
-              value={values.engineerCount}
-              onChange={(next) => set("engineerCount", toCount(next))}
-              error={fieldErrors.engineerCount}
-            />
-          </div>
-        </div>
-      </FormSection>
-
-      <FormSection id="bolum-kosgeb" title="KOSGEB ve projeler">
-        {KOSGEB_QUESTIONS.map(renderQuestion)}
-      </FormSection>
-
-      <FormSection id="bolum-fikri-mulkiyet" title="Fikri mülkiyet ve hukuk">
-        {IP_QUESTIONS.map(renderQuestion)}
-      </FormSection>
-
-      <FormSection id="bolum-dis-ticaret" title="Dış ticaret">
-        {TRADE_QUESTIONS.slice(0, 1).map(renderQuestion)}
-        <TextField
-          id="exportCountries"
-          label="İhracat yaptığı ülkeler"
-          multiline
-          value={values.exportCountries}
-          onChange={(next) => set("exportCountries", next)}
-          error={fieldErrors.exportCountries}
-        />
-        {TRADE_QUESTIONS.slice(1).map(renderQuestion)}
-      </FormSection>
-
-      <FormSection
-        id="bolum-kalite"
-        title="Kalite belgeleri"
-        description="Firmanın sahip olduğu belgeleri işaretleyin."
-      >
-        <fieldset className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-          <legend className="sr-only">Kalite belgeleri</legend>
-          {QUALITY_CERTIFICATES.map((certificate) => {
-            const isChecked = values.qualityCertificates.includes(certificate.value);
-            return (
-              <label
-                key={certificate.value}
-                className={cn(
-                  "flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border px-3.5 py-2.5 text-sm transition-colors",
-                  isChecked
-                    ? "border-ring bg-accent text-accent-foreground"
-                    : "border-border bg-background hover:bg-secondary",
-                )}
+                  <option value="">Seçiniz</option>
+                  {(Object.keys(HAZARD_LABELS) as HazardClass[]).map((key) => (
+                    <option key={key} value={key}>
+                      {HAZARD_LABELS[key]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <TextField
+                id="address"
+                label="Adres"
+                multiline
+                value={values.address}
+                onChange={(next) => set("address", next)}
+                error={fieldErrors.address}
+                className="md:col-span-2"
+              />
+              <div
+                id="partners"
+                data-error={fieldErrors.partners ? "true" : undefined}
+                className="flex scroll-mt-28 flex-col gap-3 md:col-span-2"
               >
-                <input
-                  type="checkbox"
-                  checked={isChecked}
-                  onChange={() => toggleCertificate(certificate.value)}
-                  className="size-4 accent-current"
-                />
-                <span className="flex flex-col">
-                  <span className="font-medium">{certificate.code}</span>
-                  <span className="text-xs text-muted-foreground">{certificate.label}</span>
-                </span>
-              </label>
-            );
-          })}
-        </fieldset>
-      </FormSection>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm font-medium">İşletme ortakları</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={addPartner}
+                    className="h-9 gap-1.5"
+                  >
+                    <Plus className="size-4" aria-hidden />
+                    Ortak ekle
+                  </Button>
+                </div>
+                {values.partners.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-border px-4 py-3 text-sm text-muted-foreground">
+                    Henüz ortak eklenmedi.
+                  </p>
+                ) : (
+                  values.partners.map((partner, index) => (
+                    <div
+                      key={index}
+                      className="flex flex-wrap items-start gap-3 rounded-lg border border-border bg-background p-3"
+                    >
+                      <TextField
+                        id={`partner-${index}-name`}
+                        label="Ad soyad"
+                        value={partner.fullName}
+                        onChange={(next) =>
+                          updatePartner(index, { fullName: next })
+                        }
+                        error={fieldErrors[`partners.${index}.fullName`]}
+                        className="flex-[2_1_200px]"
+                      />
+                      <TextField
+                        id={`partner-${index}-share`}
+                        label="Ortaklık yüzdesi (%)"
+                        type="number"
+                        value={partner.sharePercent}
+                        onChange={(next) =>
+                          updatePartner(index, { sharePercent: toCount(next) })
+                        }
+                        error={fieldErrors[`partners.${index}.sharePercent`]}
+                        className="flex-[1_1_120px]"
+                      />
+                      <TextField
+                        id={`partner-${index}-education`}
+                        label="Mezuniyet durumu"
+                        value={partner.education}
+                        onChange={(next) =>
+                          updatePartner(index, { education: next })
+                        }
+                        placeholder="Örn. Lisans – Makine Müh."
+                        error={fieldErrors[`partners.${index}.education`]}
+                        className="flex-[2_1_200px]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removePartner(index)}
+                        aria-label={`${partner.fullName || "Ortağı"} sil`}
+                        className="mt-[30px] flex size-10 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
+                      >
+                        <Trash2 className="size-4" aria-hidden />
+                      </button>
+                    </div>
+                  ))
+                )}
+                {fieldErrors.partners && (
+                  <p className="text-xs text-red-600">{fieldErrors.partners}</p>
+                )}
+              </div>
 
-      <FormSection id="bolum-belgeler" title="Belgeler">{DOCUMENT_QUESTIONS.map(renderQuestion)}</FormSection>
+              
+<div className="flex flex-col gap-3 md:col-span-2">
+  <div className="flex items-center justify-between gap-3">
+    <span className="text-sm font-medium">
+      Görüşülen kişiler
+    </span>
 
-      <FormSection id="bolum-istihdam" title="İstihdam, uyum ve finans">
-        {EMPLOYMENT_QUESTIONS.map(renderQuestion)}
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <TextField
-            id="totalAssets"
-            label="Firmanın aktif büyüklüğü"
-            value={values.totalAssets}
-            onChange={(next) => set("totalAssets", next)}
-            placeholder="Örn. 25.000.000 TL"
-            error={fieldErrors.totalAssets}
-          />
-          <TextField
-            id="annualRevenue"
-            label="Cirosu"
-            value={values.annualRevenue}
-            onChange={(next) => set("annualRevenue", next)}
-            placeholder="Örn. 40.000.000 TL (2025)"
-            error={fieldErrors.annualRevenue}
-          />
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="h-9 gap-1.5"
+      onClick={() =>
+        set("contactPersons", [
+          ...values.contactPersons,
+          {
+            fullName: "",
+            role: "",
+            phone: "",
+            email: "",
+          },
+        ])
+      }
+    >
+      <Plus className="size-4" aria-hidden />
+      Kişi ekle
+    </Button>
+  </div>
+
+  {values.contactPersons.length === 0 ? (
+    <p className="rounded-lg border border-dashed border-border px-4 py-3 text-sm text-muted-foreground">
+      Henüz görüşülen kişi eklenmedi.
+    </p>
+  ) : (
+    values.contactPersons.map((person, index) => (
+      <div
+        key={index}
+        className="rounded-lg border border-border bg-background p-4"
+      >
+        <div className="mb-3 flex items-center justify-between">
+          <span className="text-sm font-medium">
+            {index + 1}. Görüşülen kişi
+          </span>
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() =>
+              set(
+                "contactPersons",
+                values.contactPersons.filter((_, i) => i !== index),
+              )
+            }
+          >
+            <Trash2 className="size-4" aria-hidden />
+            Sil
+          </Button>
         </div>
-      </FormSection>
 
-      <FormSection id="bolum-profil" title="Firma profili">
-        {renderQuestion(GLOBAL_QUESTION)}
-        <div className="grid grid-cols-1 gap-4">
-          {PROFILE_TEXT_FIELDS.map((field) => (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {(
+            [
+              ["fullName", "Ad soyad"],
+              ["role", "Görevi"],
+              ["phone", "Telefon"],
+              ["email", "E-posta"],
+            ] as const
+          ).map(([key, label]) => (
             <TextField
-              key={field.key}
-              id={field.key}
-              label={field.label}
-              multiline
-              value={values[field.key]}
-              onChange={(next) => set(field.key, next)}
-              placeholder={field.placeholder}
-              error={fieldErrors[field.key]}
+              key={key}
+              id={`contact-${index}-${key}`}
+              label={label}
+              required
+              type={
+                key === "phone"
+                  ? "tel"
+                  : key === "email"
+                    ? "email"
+                    : "text"
+              }
+              value={person[key]}
+              onChange={(next) =>
+                set(
+                  "contactPersons",
+                  values.contactPersons.map((item, i) =>
+                    i === index
+                      ? { ...item, [key]: next }
+                      : item,
+                  ),
+                )
+              }
+              error={fieldErrors[`contactPersons.${index}.${key}`]}
             />
           ))}
         </div>
-      </FormSection>
+      </div>
+    ))
+  )}
+</div>
 
+              <TextField
+                id="products"
+                label="Üretilen ürün / ürün grupları"
+                multiline
+                value={values.products}
+                onChange={(next) => set("products", next)}
+                error={fieldErrors.products}
+                className="md:col-span-2"
+              />
+              <div className="grid grid-cols-2 gap-4 md:col-span-2 md:grid-cols-4">
+                <TextField
+                  id="employeeCount"
+                  label="Çalışan sayısı"
+                  type="number"
+                  value={values.employeeCount}
+                  onChange={(next) => set("employeeCount", toCount(next))}
+                  error={fieldErrors.employeeCount}
+                />
+                <TextField
+                  id="whiteCollarCount"
+                  label="Beyaz yaka"
+                  type="number"
+                  value={values.whiteCollarCount}
+                  onChange={(next) => set("whiteCollarCount", toCount(next))}
+                  error={fieldErrors.whiteCollarCount}
+                />
+                <TextField
+                  id="blueCollarCount"
+                  label="Mavi yaka"
+                  type="number"
+                  value={values.blueCollarCount}
+                  onChange={(next) => set("blueCollarCount", toCount(next))}
+                  error={fieldErrors.blueCollarCount}
+                />
+                <TextField
+                  id="engineerCount"
+                  label="Mühendis sayısı"
+                  type="number"
+                  value={values.engineerCount}
+                  onChange={(next) => set("engineerCount", toCount(next))}
+                  error={fieldErrors.engineerCount}
+                />
+              </div>
+            </div>
+          </FormSection>
+
+          <FormSection id="bolum-kosgeb" title="KOSGEB ve projeler">
+            {KOSGEB_QUESTIONS.map(renderQuestion)}
+          </FormSection>
+
+          <FormSection
+            id="bolum-fikri-mulkiyet"
+            title="Fikri mülkiyet ve hukuk"
+          >
+            {IP_QUESTIONS.map(renderQuestion)}
+          </FormSection>
+
+          <FormSection id="bolum-dis-ticaret" title="Dış ticaret">
+            {TRADE_QUESTIONS.slice(0, 1).map(renderQuestion)}
+            <TextField
+              id="exportCountries"
+              label="İhracat yaptığı ülkeler"
+              multiline
+              value={values.exportCountries}
+              onChange={(next) => set("exportCountries", next)}
+              error={fieldErrors.exportCountries}
+            />
+            {TRADE_QUESTIONS.slice(1).map(renderQuestion)}
+          </FormSection>
+
+          <FormSection
+            id="bolum-kalite"
+            title="Kalite belgeleri"
+            description="Firmanın sahip olduğu belgeleri işaretleyin."
+          >
+            <fieldset className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+              <legend className="sr-only">Kalite belgeleri</legend>
+              {QUALITY_CERTIFICATES.map((certificate) => {
+                const isChecked = values.qualityCertificates.includes(
+                  certificate.value,
+                );
+                return (
+                  <label
+                    key={certificate.value}
+                    className={cn(
+                      "flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border px-3.5 py-2.5 text-sm transition-colors",
+                      isChecked
+                        ? "border-ring bg-accent text-accent-foreground"
+                        : "border-border bg-background hover:bg-secondary",
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={() => toggleCertificate(certificate.value)}
+                      className="size-4 accent-current"
+                    />
+                    <span className="flex flex-col">
+                      <span className="font-medium">{certificate.code}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {certificate.label}
+                      </span>
+                    </span>
+                  </label>
+                );
+              })}
+            </fieldset>
+          </FormSection>
+
+          <FormSection id="bolum-belgeler" title="Belgeler">
+            {DOCUMENT_QUESTIONS.map(renderQuestion)}
+          </FormSection>
+
+          <FormSection id="bolum-istihdam" title="İstihdam, uyum ve finans">
+            {EMPLOYMENT_QUESTIONS.map(renderQuestion)}
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <TextField
+                id="totalAssets"
+                label="Firmanın aktif büyüklüğü"
+                value={values.totalAssets}
+                onChange={(next) => set("totalAssets", next)}
+                placeholder="Örn. 25.000.000 TL"
+                error={fieldErrors.totalAssets}
+              />
+              <TextField
+                id="annualRevenue"
+                label="Cirosu"
+                value={values.annualRevenue}
+                onChange={(next) => set("annualRevenue", next)}
+                placeholder="Örn. 40.000.000 TL (2025)"
+                error={fieldErrors.annualRevenue}
+              />
+            </div>
+          </FormSection>
+
+          <FormSection id="bolum-profil" title="Firma profili">
+            {renderQuestion(GLOBAL_QUESTION)}
+            <div className="grid grid-cols-1 gap-4">
+              {PROFILE_TEXT_FIELDS.map((field) => (
+                <TextField
+                  key={field.key}
+                  id={field.key}
+                  label={field.label}
+                  multiline
+                  value={values[field.key]}
+                  onChange={(next) => set(field.key, next)}
+                  placeholder={field.placeholder}
+                  error={fieldErrors[field.key]}
+                />
+              ))}
+            </div>
+          </FormSection>
         </div>
       </div>
 
@@ -1110,7 +1290,10 @@ export function CheckupForm({
             <span className="flex items-center gap-1.5 font-medium text-green-700">
               <CircleCheck className="size-4" aria-hidden />
               Kaydedildi ·{" "}
-              {savedAt.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}
+              {savedAt.toLocaleTimeString("tr-TR", {
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
             </span>
           ) : null}
         </div>
@@ -1122,7 +1305,11 @@ export function CheckupForm({
         >
           Listeye dön
         </Button>
-        <Button type="submit" disabled={isSaving} className="h-10 min-w-[120px]">
+        <Button
+          type="submit"
+          disabled={isSaving}
+          className="h-10 min-w-[120px]"
+        >
           {isSaving ? "Kaydediliyor..." : "Kaydet"}
         </Button>
       </div>
@@ -1139,7 +1326,8 @@ export function CheckupForm({
         <strong className="font-semibold text-foreground">
           {values.companyName.trim() || "Bu firma"}
         </strong>{" "}
-        firmasının tüm bilgileri kalıcı olarak silinecek. Bu işlem geri alınamaz.
+        firmasının tüm bilgileri kalıcı olarak silinecek. Bu işlem geri
+        alınamaz.
       </ConfirmDialog>
 
       <ConfirmDialog
@@ -1165,7 +1353,10 @@ export function CheckupForm({
           aria-live="polite"
           className="fixed right-6 top-24 z-50 flex max-w-[calc(100%-48px)] items-start gap-3 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800 shadow-lg"
         >
-          <CircleCheck className="mt-0.5 size-5 shrink-0 text-green-600" aria-hidden />
+          <CircleCheck
+            className="mt-0.5 size-5 shrink-0 text-green-600"
+            aria-hidden
+          />
           <span className="flex-1 font-medium">{toast}</span>
           <button
             type="button"
@@ -1189,8 +1380,8 @@ export function CheckupForm({
         <strong className="font-semibold text-foreground">
           {similarNames.map((item) => `"${item}"`).join(", ")}
         </strong>{" "}
-        adında kayıtlı {similarNames.length > 1 ? "firmalar" : "bir firma"} bulunuyor.
-        Aynı firmayı tekrar giriyor olabilirsiniz.
+        adında kayıtlı {similarNames.length > 1 ? "firmalar" : "bir firma"}{" "}
+        bulunuyor. Aynı firmayı tekrar giriyor olabilirsiniz.
       </ConfirmDialog>
     </form>
   );

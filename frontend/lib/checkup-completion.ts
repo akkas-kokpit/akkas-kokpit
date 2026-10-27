@@ -19,9 +19,7 @@ export const CHECKUP_SECTIONS: {
       "hazardClass",
       "address",
       "partners",
-      "contactPerson",
-      "phone",
-      "email",
+      "contactPersons",
       "products",
       "employeeCount",
     ],
@@ -52,13 +50,22 @@ export const CHECKUP_SECTIONS: {
   {
     id: "bolum-dis-ticaret",
     title: "Dış ticaret",
-    fields: ["exports", "foreignTradeSupport", "foreignCustomerVisits", "fairParticipation"],
+    fields: [
+      "exports",
+      "foreignTradeSupport",
+      "foreignCustomerVisits",
+      "fairParticipation",
+    ],
   },
   { id: "bolum-kalite", title: "Kalite belgeleri", fields: [] },
   {
     id: "bolum-belgeler",
     title: "Belgeler",
-    fields: ["hasCapacityReport", "hasIndustryRegistry", "hasInvestmentIncentive"],
+    fields: [
+      "hasCapacityReport",
+      "hasIndustryRegistry",
+      "hasInvestmentIncentive",
+    ],
   },
   {
     id: "bolum-istihdam",
@@ -96,13 +103,36 @@ export function isAnswered(value: unknown): boolean {
   return true; // boolean (Evet/Hayır) ve sayılar
 }
 
-export function getSectionProgress(data: CheckupData, fields: (keyof CheckupData)[]) {
-  const answered = fields.filter((key) => isAnswered(data[key])).length;
+export function getSectionProgress(
+  data: CheckupData,
+  fields: (keyof CheckupData)[]
+) {
+  const answered = fields.filter((key) => {
+    if (key === "contactPersons") {
+      return (
+        data.contactPersons.length > 0 &&
+        data.contactPersons.every(
+          (person) =>
+            person.fullName.trim() !== "" &&
+            person.role.trim() !== "" &&
+            person.phone.trim() !== "" &&
+            person.email.trim() !== ""
+        )
+      );
+    }
+
+    return isAnswered(data[key]);
+  }).length;
+
   return { answered, total: fields.length };
 }
-
 export function getCompletion(data: CheckupData) {
   const fields = CHECKUP_SECTIONS.flatMap((section) => section.fields);
   const { answered, total } = getSectionProgress(data, fields);
-  return { answered, total, percent: Math.round((answered / total) * 100) };
+
+  return {
+    answered,
+    total,
+    percent: total > 0 ? Math.round((answered / total) * 100) : 0,
+  };
 }

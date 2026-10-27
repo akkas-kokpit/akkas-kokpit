@@ -3,6 +3,7 @@ import type {
   CheckupDetail,
   CheckupListItem,
   CheckupPartner,
+  CheckupContactPerson,
 } from "../types/checkup.js";
 import { getCheckupCompletionPercent } from "./checkup-completion.js";
 
@@ -19,8 +20,11 @@ export function serializeCheckupListItem(
     companyName: row.companyName,
     naceCode: row.naceCode,
     hazardClass: row.hazardClass,
-    contactPerson: row.contactPerson,
-    phone: row.phone,
+
+    contactPersons: Array.isArray(row.contactPersons)
+      ? (row.contactPersons as unknown as CheckupContactPerson[])
+      : [],
+
     employeeCount: row.employeeCount,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -30,17 +34,22 @@ export function serializeCheckupListItem(
   };
 }
 
-export function serializeCheckup(
-  row: CheckupDetailRow,
-): CheckupDetail {
+export function serializeCheckup(row: CheckupDetailRow): CheckupDetail {
   const { createdById: _c, updatedById: _u, ...rest } = row;
 
   return {
     ...rest,
+
     capacityReportExpiresAt: toDateOnly(row.capacityReportExpiresAt),
+
     partners: Array.isArray(row.partners)
       ? (row.partners as unknown as CheckupPartner[])
       : [],
+
+    contactPersons: Array.isArray(row.contactPersons)
+      ? (row.contactPersons as unknown as CheckupContactPerson[])
+      : [],
+
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

@@ -55,6 +55,10 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionInfo> = {
     label: "Kendi günlük kayıtlarını gir",
     group: "Kayıtlar ve raporlar",
   },
+  "checkup:report": {
+    label: "Check-Up raporlarını görüntüle",
+    group: "Teşvik Check-Up",
+  },
   "my-report:write": {
     label: "Günlük rapor yaz",
     group: "Kayıtlar ve raporlar",

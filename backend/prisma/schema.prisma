@@ -290,20 +290,23 @@ model Checkup {
   id Int @id @default(autoincrement())
 
   // --- Firma bilgileri ---
-  companyName      String
-  naceCode         String?
-  hazardClass      HazardClass?
-  address          String?
-  contactPerson    String? // Görüşülen kişi / görevi
-  phone            String? // Telefon - Fax
-  email            String?
+
+  companyName String
+  naceCode    String?
+  hazardClass HazardClass?
+  address     String?
+
+  // Görüşülen kişilerin iletişim bilgileri
+  // [{ fullName, role, phone, email }]
+  contactPersons Json @default("[]")
+
   employeeCount    Int?
   whiteCollarCount Int? // Beyaz yaka
   blueCollarCount  Int? // Mavi yaka
   engineerCount    Int?
   products         String? // Üretilen ürün / ürün grupları
   /// İşletme ortakları: [{ fullName, sharePercent, education }]
-  partners         Json         @default("[]")
+  partners         Json    @default("[]")
 
   // --- KOSGEB ve projeler ---
   kosgebMember                 Boolean?

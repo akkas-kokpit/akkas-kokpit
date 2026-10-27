@@ -11,15 +11,17 @@ export type CheckupData = z.output<typeof checkupBodySchema>;
 
 /** İşletme ortağı */
 export type CheckupPartner = CheckupData["partners"][number];
+/** Görüşülen kişi */
+export type CheckupContactPerson = CheckupData["contactPersons"][number];
 
+/** Liste ekranında gösterilen özet */
 /** Liste ekranında gösterilen özet */
 export type CheckupListItem = {
   id: number;
   companyName: string;
   naceCode: string | null;
   hazardClass: CheckupData["hazardClass"];
-  contactPerson: string | null;
-  phone: string | null;
+  contactPersons: CheckupContactPerson[];
   employeeCount: number | null;
   createdAt: string;
   updatedAt: string;
