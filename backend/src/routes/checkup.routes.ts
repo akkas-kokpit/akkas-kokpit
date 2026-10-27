@@ -15,29 +15,32 @@ import {
 
 export const checkupRouter = Router();
 
-// Check-up ekranı: "checkup:manage" izni olanlar
-checkupRouter.use(
-  authenticate,
-  requirePasswordChanged,
-  requirePermission("checkup:manage"),
-);
+/** Formları doldurabilenler */
+const checkupWriters = requirePermission("checkup:manage");
+/** Formları görebilenler: dolduranlar ve Check-up raporu izni olanlar */
+const checkupReaders = requirePermission("checkup:manage", "checkup:report");
 
-checkupRouter.get("/", checkupController.list);
+checkupRouter.use(authenticate, requirePasswordChanged);
+
+checkupRouter.get("/", checkupReaders, checkupController.list);
 
 checkupRouter.get(
   "/:id",
+  checkupReaders,
   validate(checkupIdSchema),
   checkupController.get,
 );
 
 checkupRouter.post(
   "/",
+  checkupWriters,
   validate(createCheckupSchema),
   checkupController.create,
 );
 
 checkupRouter.put(
   "/:id",
+  checkupWriters,
   validate(updateCheckupSchema),
   checkupController.update,
 );

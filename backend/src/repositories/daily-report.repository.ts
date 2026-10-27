@@ -164,6 +164,21 @@ export class DailyReportRepository {
     return report?.recipients.map((item) => item.user) ?? [];
   }
 
+  /** Kişinin üye olduğu ekiplerin, rapor alabilen yöneticileri */
+  async findTeamManagers(userId: number) {
+    const teams = await prisma.team.findMany({
+      where: {
+        members: { some: { userId } },
+        managerId: { not: userId },
+        manager: recipientEligible,
+      },
+      select: { manager: { select: personSelect } },
+      orderBy: { name: "asc" },
+    });
+
+    return teams.map((team) => team.manager);
+  }
+
   /** Raporun gönderilebileceği kişiler (kişinin kendisi hariç) */
   findRecipientOptions(excludeUserId: number) {
     return prisma.user.findMany({

@@ -18,6 +18,7 @@ export const PERMISSIONS = [
   "work-reports:view",
   "checkup:manage",
   "checkup:delete",
+  "checkup:report",
   "sales-visits:write",
   "sales-visits:view-all",
   "permissions:manage",

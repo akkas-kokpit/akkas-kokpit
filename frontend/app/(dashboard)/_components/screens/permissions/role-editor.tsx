@@ -400,7 +400,6 @@ function RoleForm({
                   />
                   <span className="flex min-w-0 flex-[1_1_200px] flex-col">
                     <span className="text-sm font-medium">{info.label}</span>
-                    <code className="text-xs text-subtle">{permission}</code>
                   </span>
                   <span className="flex flex-wrap gap-1">
                     {isBase && (
