@@ -5,7 +5,7 @@ import { env } from "./config/env.js";
 import { errorHandler } from "./middlewares/error-handler.js";
 import { assignmentRouter } from "./routes/assignment.routes.js";
 import { authRouter } from "./routes/auth.routes.js";
-import { checkupRouter } from "./routes/checkup.routes.js"; 
+import { checkupRouter } from "./routes/checkup.routes.js";
 import { dailyEntryRouter } from "./routes/daily-entry.routes.js";
 import { dailyOverviewRouter } from "./routes/daily-overview.routes.js"; // yeni
 import { reportRouter } from "./routes/report.routes.js";
@@ -13,6 +13,7 @@ import { userRouter } from "./routes/user.routes.js";
 import { vehicleRouter } from "./routes/vehicle.routes.js";
 import { dailyReportRouter } from "./routes/daily-report.routes.js";
 import { salesVisitRouter } from "./routes/sales-visit.routes.js";
+import { personnelRouter } from "./routes/personnel.routes.js"; // personel kartı
 export const app = express();
 
 app.use(cors({ origin: env.corsOrigin }));
@@ -27,6 +28,7 @@ app.get("/api/health", (_req, res) => {
 
 app.use("/api/auth", authRouter);
 app.use("/api/users", userRouter);
+app.use("/api/personnel", personnelRouter); // personel kartı
 app.use("/api/vehicles", vehicleRouter);
 app.use("/api/assignments", assignmentRouter);
 app.use("/api/daily-entries", dailyEntryRouter);

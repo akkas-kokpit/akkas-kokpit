@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import {
-  ChevronLeft,
-  ChevronRight,
   CircleAlert,
   CircleCheck,
+  IdCard,
   KeyRound,
   Loader2,
   Pencil,
@@ -42,7 +43,6 @@ type Toast = {
 };
 type ToastInput = Omit<Toast, "id">;
 
-const PAGE_SIZE = 10;
 const TOAST_DURATION = 4000;
 
 const FILTERS: { value: StatusFilter; label: string }[] = [
@@ -64,23 +64,11 @@ function initials(person: Person) {
     .join("");
 }
 
-function getPageItems(current: number, total: number): (number | "gap")[] {
-  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
-
-  const items: (number | "gap")[] = [1];
-  const start = Math.max(2, current - 1);
-  const end = Math.min(total - 1, current + 1);
-
-  if (start > 2) items.push("gap");
-  for (let i = start; i <= end; i++) items.push(i);
-  if (end < total - 1) items.push("gap");
-  items.push(total);
-
-  return items;
-}
-
 export function PeopleScreen() {
   const user = useSessionUser();
+  const router = useRouter();
+  const pathname = usePathname();
+  const profileHref = (id: number) => `${pathname.replace(/\/$/, "")}/${id}`;
   const canManage = hasPermission(user.role, "people:manage");
 
   const [people, setPeople] = useState<Person[]>([]);
@@ -88,7 +76,6 @@ export function PeopleScreen() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<StatusFilter>("all");
-  const [page, setPage] = useState(1);
   const [panel, setPanel] = useState<Panel>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toastId = useRef(0);
@@ -129,17 +116,12 @@ export function PeopleScreen() {
     });
   }, [people, search, filter]);
 
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const currentPage = Math.min(page, pageCount);
-  const pageStart = (currentPage - 1) * PAGE_SIZE;
-  const pageRows = filtered.slice(pageStart, pageStart + PAGE_SIZE);
-
   const selected =
     panel?.mode === "edit"
       ? people.find((p) => p.id === panel.personId)
       : undefined;
 
-  const columnCount = canManage ? 5 : 4;
+  const columnCount = 5;
 
   function dismissToast(id: number) {
     setToasts((list) => list.filter((t) => t.id !== id));
@@ -292,7 +274,6 @@ export function PeopleScreen() {
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value);
-                  setPage(1);
                 }}
                 className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-subtle"
               />
@@ -310,7 +291,6 @@ export function PeopleScreen() {
                   aria-pressed={filter === item.value}
                   onClick={() => {
                     setFilter(item.value);
-                    setPage(1);
                   }}
                   className={cn(
                     "h-8 rounded-md px-3 text-[13px] transition-colors",
@@ -339,11 +319,9 @@ export function PeopleScreen() {
                     </Th>
                     <Th className="w-[17%]">Cep No</Th>
                     <Th className="w-[15%]">Durum</Th>
-                    {canManage && (
-                      <Th className="w-[10%] text-right">
-                        <span className="sr-only">İşlemler</span>
-                      </Th>
-                    )}
+                    <Th className="w-[10%] text-right">
+                      <span className="sr-only">İşlemler</span>
+                    </Th>
                   </tr>
                 </thead>
                 <tbody>
@@ -355,14 +333,14 @@ export function PeopleScreen() {
                       />
                       Kişiler yükleniyor...
                     </EmptyRow>
-                  ) : pageRows.length === 0 ? (
+                  ) : filtered.length === 0 ? (
                     <EmptyRow colSpan={columnCount}>
                       {people.length === 0
                         ? "Henüz kişi eklenmedi."
                         : "Aramaya uygun kişi bulunamadı."}
                     </EmptyRow>
                   ) : (
-                    pageRows.map((person) => {
+                    filtered.map((person) => {
                       const isSelf = person.id === user.id;
                       const rowBusy =
                         busy?.id === person.id ? busy.action : null;
@@ -375,12 +353,12 @@ export function PeopleScreen() {
                             selected?.id === person.id && "bg-secondary",
                           )}
                         >
-                          <td className="px-3.5 py-1.5">
+                          <td className="px-3.5 py-1">
                             <div className="flex items-center gap-2.5">
                               <span
                                 aria-hidden
                                 className={cn(
-                                  "flex size-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold",
+                                  "flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold",
                                   person.isActive
                                     ? "bg-accent text-accent-foreground"
                                     : "bg-secondary text-subtle",
@@ -388,13 +366,14 @@ export function PeopleScreen() {
                               >
                                 {initials(person)}
                               </span>
-                              <div className="flex min-w-0 flex-col">
-                                <span
+                              <div className="flex min-w-0 items-center gap-1.5">
+                                <Link
+                                  href={profileHref(person.id)}
                                   className={cn(
-                                    "truncate font-medium leading-5",
+                                    "truncate text-left font-medium leading-5 hover:underline",
                                     !person.isActive && "text-muted-foreground",
                                   )}
-                                  title={fullName(person)}
+                                  title={`${fullName(person)}: kişi kartını aç`}
                                 >
                                   {fullName(person)}
                                   {isSelf && (
@@ -402,16 +381,16 @@ export function PeopleScreen() {
                                       (siz)
                                     </span>
                                   )}
-                                </span>
+                                </Link>
                                 {person.role !== "USER" && (
-                                  <span className="w-fit rounded border border-border px-1 text-[10px] leading-4 text-subtle">
+                                  <span className="shrink-0 rounded border border-border px-1 text-[10px] leading-4 text-subtle">
                                     {ROLE_LABELS[person.role]}
                                   </span>
                                 )}
                               </div>
                             </div>
                           </td>
-                          <td className="px-3.5 py-1.5 text-muted-foreground">
+                          <td className="px-3.5 py-1 text-muted-foreground">
                             <a
                               href={`mailto:${person.email}`}
                               title={person.email}
@@ -420,7 +399,7 @@ export function PeopleScreen() {
                               {person.email}
                             </a>
                           </td>
-                          <td className="whitespace-nowrap px-3.5 py-1.5 tabular-nums">
+                          <td className="whitespace-nowrap px-3.5 py-1 tabular-nums">
                             {person.phone ? (
                               <a
                                 href={`tel:${person.phone.replace(/\s+/g, "")}`}
@@ -432,9 +411,9 @@ export function PeopleScreen() {
                               <span className="text-subtle">—</span>
                             )}
                           </td>
-                          <td className="px-3.5 py-1.5">
+                          <td className="px-3.5 py-1">
                             {canManage ? (
-                              <div className="flex flex-col gap-0.5">
+                              <div className="flex items-center gap-2 whitespace-nowrap">
                                 <ActiveSwitch
                                   checked={person.isActive}
                                   pending={rowBusy === "toggle"}
@@ -449,49 +428,55 @@ export function PeopleScreen() {
                                 />
                                 {person.isActive &&
                                   person.mustChangePassword && (
-                                    <span className="text-[11px] leading-4 text-warning">
-                                      İlk giriş bekleniyor
-                                    </span>
+                                    <FirstLoginBadge />
                                   )}
                               </div>
                             ) : (
                               <StatusLabel person={person} />
                             )}
                           </td>
-                          {canManage && (
-                            <td className="px-3.5 py-1.5">
-                              <div className="flex items-center justify-end gap-1">
-                                <IconAction
-                                  label="Şifre sıfırla"
-                                  onClick={() => handleResetPassword(person)}
-                                  disabled={
-                                    isSelf || !person.isActive || busy !== null
-                                  }
-                                >
-                                  {rowBusy === "reset" ? (
-                                    <Loader2
-                                      className="size-4 animate-spin"
-                                      aria-hidden
-                                    />
-                                  ) : (
-                                    <KeyRound className="size-4" aria-hidden />
-                                  )}
-                                </IconAction>
-                                <IconAction
-                                  label="Bilgileri düzenle"
-                                  onClick={() =>
-                                    openPanel({
-                                      mode: "edit",
-                                      personId: person.id,
-                                    })
-                                  }
-                                  active={selected?.id === person.id}
-                                >
-                                  <Pencil className="size-4" aria-hidden />
-                                </IconAction>
-                              </div>
-                            </td>
-                          )}
+                          <td className="px-3.5 py-1">
+                            <div className="flex items-center justify-end gap-1">
+                              <IconAction
+                                label="Kişi kartı"
+                                onClick={() => router.push(profileHref(person.id))}
+                              >
+                                <IdCard className="size-4" aria-hidden />
+                              </IconAction>
+                              {canManage && (
+                                <>
+                                  <IconAction
+                                    label="Şifre sıfırla"
+                                    onClick={() => handleResetPassword(person)}
+                                    disabled={
+                                      isSelf || !person.isActive || busy !== null
+                                    }
+                                  >
+                                    {rowBusy === "reset" ? (
+                                      <Loader2
+                                        className="size-4 animate-spin"
+                                        aria-hidden
+                                      />
+                                    ) : (
+                                      <KeyRound className="size-4" aria-hidden />
+                                    )}
+                                  </IconAction>
+                                  <IconAction
+                                    label="Bilgileri düzenle"
+                                    onClick={() =>
+                                      openPanel({
+                                        mode: "edit",
+                                        personId: person.id,
+                                      })
+                                    }
+                                    active={selected?.id === person.id}
+                                  >
+                                    <Pencil className="size-4" aria-hidden />
+                                  </IconAction>
+                                </>
+                              )}
+                            </div>
+                          </td>
                         </tr>
                       );
                     })
@@ -501,14 +486,11 @@ export function PeopleScreen() {
             </div>
 
             {!isLoading && filtered.length > 0 && (
-              <Pagination
-                page={currentPage}
-                pageCount={pageCount}
-                from={pageStart + 1}
-                to={pageStart + pageRows.length}
-                total={filtered.length}
-                onChange={setPage}
-              />
+              <p className="border-t border-border px-3.5 py-1.5 text-xs text-muted-foreground tabular-nums">
+                {filtered.length === people.length
+                  ? `${people.length} kişi`
+                  : `${filtered.length} / ${people.length} kişi`}
+              </p>
             )}
           </div>
         </section>
@@ -601,7 +583,7 @@ function Toaster({
                   className={cn(
                     "h-8 font-semibold",
                     toast.danger &&
-                      "bg-red-600 text-white hover:bg-red-700 dark:bg-red-500 dark:hover:bg-red-600",
+                    "bg-red-600 text-white hover:bg-red-700 dark:bg-red-500 dark:hover:bg-red-600",
                   )}
                 >
                   {toast.actionLabel ?? "Onayla"}
@@ -639,7 +621,7 @@ function Th({
       className={cn(
         // Sabit başlık: kaydırırken satırların üstünde kalır.
         // Alt çizgi gölgeyle verildi, çünkü sticky hücrede border kayıp gidiyor.
-        "sticky top-0 z-10 bg-card px-3.5 py-2 font-medium shadow-[inset_0_-1px_0_var(--border)]",
+        "sticky top-0 z-10 bg-card px-3.5 py-1.5 font-medium shadow-[inset_0_-1px_0_var(--border)]",
         className,
       )}
     >
@@ -747,7 +729,7 @@ function IconAction({
         onClick={onClick}
         disabled={disabled}
         className={cn(
-          "flex size-8 items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors",
+          "flex size-7 items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors",
           "hover:border-border hover:bg-popover hover:text-foreground",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           "disabled:pointer-events-none disabled:opacity-40",
@@ -769,91 +751,6 @@ function IconAction({
   );
 }
 
-function Pagination({
-  page,
-  pageCount,
-  from,
-  to,
-  total,
-  onChange,
-}: {
-  page: number;
-  pageCount: number;
-  from: number;
-  to: number;
-  total: number;
-  onChange: (page: number) => void;
-}) {
-  return (
-    <nav
-      aria-label="Sayfalama"
-      className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-3.5 py-2"
-    >
-      <p className="text-xs text-muted-foreground tabular-nums">
-        {from}–{to} / {total} kişi
-      </p>
-
-      {pageCount > 1 && (
-        <div className="flex items-center gap-1">
-          <PageButton
-            aria-label="Önceki sayfa"
-            disabled={page === 1}
-            onClick={() => onChange(page - 1)}
-          >
-            <ChevronLeft className="size-4" aria-hidden />
-          </PageButton>
-
-          {getPageItems(page, pageCount).map((item, i) =>
-            item === "gap" ? (
-              <span key={`gap-${i}`} className="px-1 text-xs text-subtle">
-                …
-              </span>
-            ) : (
-              <PageButton
-                key={item}
-                aria-current={item === page ? "page" : undefined}
-                active={item === page}
-                onClick={() => onChange(item)}
-              >
-                {item}
-              </PageButton>
-            ),
-          )}
-
-          <PageButton
-            aria-label="Sonraki sayfa"
-            disabled={page === pageCount}
-            onClick={() => onChange(page + 1)}
-          >
-            <ChevronRight className="size-4" aria-hidden />
-          </PageButton>
-        </div>
-      )}
-    </nav>
-  );
-}
-
-function PageButton({
-  active,
-  className,
-  ...props
-}: React.ButtonHTMLAttributes<HTMLButtonElement> & { active?: boolean }) {
-  return (
-    <button
-      type="button"
-      {...props}
-      className={cn(
-        "flex h-7 min-w-7 items-center justify-center rounded-md px-1.5 text-[13px] tabular-nums transition-colors",
-        active
-          ? "bg-accent font-medium text-accent-foreground"
-          : "text-muted-foreground hover:bg-secondary hover:text-foreground",
-        "disabled:pointer-events-none disabled:opacity-40",
-        className,
-      )}
-    />
-  );
-}
-
 function StatusLabel({ person }: { person: Person }) {
   if (!person.isActive) {
     return (
@@ -865,16 +762,24 @@ function StatusLabel({ person }: { person: Person }) {
   }
 
   return (
-    <div className="flex flex-col gap-0.5">
+    <div className="flex items-center gap-2 whitespace-nowrap">
       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
         <span className="size-2 rounded-full bg-emerald-500" aria-hidden />
         Aktif
       </span>
-      {person.mustChangePassword && (
-        <span className="text-[11px] leading-4 text-warning">
-          İlk giriş bekleniyor
-        </span>
-      )}
+      {person.mustChangePassword && <FirstLoginBadge />}
     </div>
+  );
+}
+
+/** Satırı uzatmamak için kısa etiket; tam açıklama üzerine gelince */
+function FirstLoginBadge() {
+  return (
+    <span
+      title="İlk giriş bekleniyor: kişi henüz kendi şifresini belirlemedi."
+      className="rounded bg-warning-muted px-1 text-[10px] font-medium leading-4 text-warning"
+    >
+      İlk giriş
+    </span>
   );
 }
