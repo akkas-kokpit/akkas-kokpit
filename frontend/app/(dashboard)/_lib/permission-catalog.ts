@@ -38,30 +38,6 @@ const ACTION_PERMISSIONS = {
 
 export type Permission = PagePermission | keyof typeof ACTION_PERMISSIONS;
 
-/**
- * İsteğe bağlı: sayfa izinleri için sayfa adından daha açıklayıcı bir ad ve
- * grup. Yazılmayan sayfa izni, menüdeki sayfa adıyla görünür.
- */
-const PAGE_PERMISSION_INFO: Partial<Record<PagePermission, Omit<PermissionInfo, "personal">>> = {
-  "home:view": { label: "Ana sayfayı görüntüle", group: "Genel" },
-  "daily-overview:view": { label: "Günün araç görünümü", group: "Kişiler ve araçlar" },
-  "people:view": { label: "Kişi listesini görüntüle", group: "Kişiler ve araçlar" },
-  "vehicles:manage": { label: "Araçları yönet", group: "Kişiler ve araçlar" },
-  "assignments:manage": { label: "Araç atamalarını yönet", group: "Kişiler ve araçlar" },
-  "reports:view": { label: "Araç raporlarını görüntüle", group: "Kişiler ve araçlar" },
-  "my-entries:manage": { label: "Kendi günlük kayıtlarını gir", group: "Kayıtlar ve raporlar" },
-  "my-report:write": { label: "Günlük rapor yaz", group: "Kayıtlar ve raporlar" },
-  "work-reports:view": { label: "Çalışanların raporlarını oku", group: "Kayıtlar ve raporlar" },
-  "checkup:manage": { label: "Check-Up formlarını doldur", group: "Teşvik Check-Up" },
-  "checkup:report": { label: "Check-Up raporlarını görüntüle", group: "Teşvik Check-Up" },
-  "sales-visits:write": { label: "Kendi ziyaretlerini gir", group: "Müşteri ziyaretleri" },
-  "sales-visits:view-all": {
-    label: "Tüm ziyaret raporlarını görüntüle",
-    group: "Müşteri ziyaretleri",
-  },
-  "permissions:manage": { label: "Rol izinlerini değiştir", group: "Yönetim" },
-};
-
 /** Bir iznin menüde açtığı sayfalar (menü listesinden okunur) */
 export function pagesForPermission(permission: Permission): string[] {
   return navigationItems
@@ -78,17 +54,14 @@ export const ALL_PERMISSIONS: Permission[] = [
 ];
 
 function pageInfo(permission: PagePermission): PermissionInfo {
+  // Aynı izin birden fazla sayfada olabilir (ör. günlük/haftalık araç raporu);
+  // açıklama ve başlık ilk sayfadan alınır.
   const items = navigationItems.filter((item) => item.permission === permission);
-  const first = items[0] as (typeof items)[number] & {
-    permissionGroup?: PermissionGroup;
-    personal?: boolean;
-  };
-  const override = PAGE_PERMISSION_INFO[permission];
+  const first = items[0];
 
   return {
-    label: override?.label ?? items.map((item) => item.label).join(", "),
-    group: override?.group ?? first?.permissionGroup ?? "Diğer sayfalar",
-    note: override?.note,
+    label: first.permissionLabel,
+    group: first.permissionGroup,
     personal: items.some((item) => "personal" in item && item.personal === true),
   };
 }

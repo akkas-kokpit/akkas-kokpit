@@ -12,39 +12,41 @@
 
 ## Yeni sayfa eklerken yapılacaklar
 
-### 1. İzni kataloğa ekle (frontend)
+### 1. Sayfayı menüye ekle: izin burada doğar
 
-`frontend/app/(dashboard)/_lib/permission-catalog.ts`
+`frontend/app/(dashboard)/_lib/navigation.ts` içindeki `navigationItems` listesine sayfayı ekle:
 
-Dosyadaki diğer girdilerin biçimini kopyalayarak yeni izni ekle: anahtar, ekranda görünecek ad, grup. `Permission` tipi bu dosyadan üretilir; ayrı bir listeye eklemeye gerek yok.
+```ts
+{
+  label: "İzin talepleri",
+  href: "/izin-talepleri",
+  icon: CalendarDays,
+  permission: "leave-requests:view",          // yeni bir ad yazmak izni oluşturur
+  permissionLabel: "İzin taleplerini görüntüle", // Yetkilendirme ekranındaki açıklama
+  permissionGroup: "Kayıtlar ve raporlar",     // Yetkilendirme ekranındaki başlık
+  personal: true,                              // sadece çalışanın kendi sayfasıysa
+},
+```
+
+Her madde aynı alanları taşır. `permissionLabel` ve `permissionGroup` zorunludur; unutursan `tsc` hata verir. Yeni bir başlık gerekiyorsa `PERMISSION_GROUPS` listesine ekle.
+
+Başka bir dosyaya dokunmana gerek yok. Kendiliğinden olanlar:
+
+- İzin oluşur ve Yetkilendirme → Roller'de `permissionLabel` ile, `permissionGroup` başlığı altında kutucuk olarak çıkar.
+- **Admin** sayfayı otomatik görür. `personal: true` ise Admin'de kapalı başlar.
+- Diğer roller görmez. Kimin göreceği Yetkilendirme ekranından açılır.
+- Backend `npm run dev` / `npm run build` ile başlarken izni öğrenir (`sync:permissions` kendiliğinden çalışır).
 
 İzin adı örnekleri:
 - Sayfayı görmek: `leave-requests:view`
 - Kayıt girmek / düzenlemek: `leave-requests:manage`
 - Kişinin kendi kaydı: `my-leave:write`
 
-### 2. Menüye bağla (frontend)
+Aynı izin birden fazla menü öğesinde kullanılabilir (ör. günlük ve haftalık araç raporu ikisi de `reports:view`).
 
-`frontend/app/(dashboard)/_lib/navigation.ts` içine sayfayı ekle ve `permission` alanına yeni izni yaz.
+### 2. API'yi izne bağla (backend)
 
-Sayfa içinde bir butonu izne bağlamak için:
-
-```tsx
-{hasPermission(user, "leave-requests:manage") && <Button>Yeni talep</Button>}
-```
-
-### 3. Backend'e kopyala
-
-```powershell
-cd backend
-npm.cmd run sync:permissions
-```
-
-Bu komut izin listesini frontend kataloğundan alıp `backend/src/constants/permissions.ts` dosyasını **yeniden yazar**. O dosyayı elle düzenleme, değişikliğin silinir.
-
-### 4. API'yi izne bağla (backend)
-
-Route dosyasında:
+Sayfanın backend'de API'si varsa route dosyasında:
 
 ```ts
 import { requirePermission } from "../middlewares/auth.js";
@@ -55,19 +57,30 @@ router.post("/", requirePermission("leave-requests:manage"), controller.create);
 
 - `requirePermission("a", "b")`: kişide **a veya b** varsa geçer.
 - **`requireRole` kullanma.** Eski sistem; rolleri ekrandan değişen kişilerde yanlış sonuç verir.
+- Backend'i açıkken menüye yeni izin eklediysen backend'i yeniden başlat; yoksa yeni izni tanımaz.
 
-### 5. Sayfa kimin için?
+### 3. Sayfası olmayan izin (buton) gerekiyorsa
 
-| Sayfa | Ne yapılır |
-|---|---|
-| Yönetim sayfası (liste, rapor, ayar) | Başka bir şey gerekmez. Admin otomatik görür, diğer rollere Yetkilendirme ekranından açılır. |
-| Çalışanın kendi işi (kendi kaydı, kendi raporu) | İzni **iki** listeye ekle: `backend/src/constants/admin-permissions.ts` ve `frontend/app/(dashboard)/_lib/permissions.ts` içindeki `EMPLOYEE_ONLY_PERMISSIONS`. Admin'de kapalı başlar. |
-| Herkes görmeli | `BASE_PERMISSIONS`'a ekle (iki tarafta da). Nadiren gerekir, önce ekiple konuş. |
+Sayfa içindeki bir butonu ayrı bir izne bağlamak istersen (ör. "Kişi ekle" → `people:manage`), izni `frontend/app/(dashboard)/_lib/permission-catalog.ts` içindeki `ACTION_PERMISSIONS`'a ekle:
 
-### 6. Kontrol et
+```ts
+"leave-requests:approve": {
+  label: "İzin taleplerini onayla",
+  group: "Kayıtlar ve raporlar",
+  note: "İzin talepleri sayfasındaki onay butonu",
+},
+```
+
+Sayfada kullanımı:
+
+```tsx
+{hasPermission(user, "leave-requests:approve") && <Button>Onayla</Button>}
+```
+
+### 4. Kontrol et
 
 ```powershell
-cd backend;  npx.cmd tsc --noEmit
+cd backend;  npm.cmd run sync:permissions; npx.cmd tsc --noEmit
 cd ../frontend; npx.cmd tsc --noEmit
 ```
 
@@ -81,11 +94,12 @@ Sonra tarayıcıda:
 
 | Dosya | Ne işe yarar |
 |---|---|
-| `frontend/app/(dashboard)/_lib/permission-catalog.ts` | **İzinlerin tek kaynağı**: adları, grupları |
-| `frontend/app/(dashboard)/_lib/permissions.ts` | `hasPermission`, herkese açık ve çalışan izinleri |
-| `frontend/app/(dashboard)/_lib/navigation.ts` | Menü: hangi sayfa hangi izne bağlı |
-| `backend/src/constants/permissions.ts` | `sync:permissions` üretir, **elle düzenlenmez** |
-| `backend/src/constants/admin-permissions.ts` | Admin'e özel kurallar (çalışan sayfaları) |
+| `frontend/app/(dashboard)/_lib/navigation.ts` | **Menü ve sayfa izinleri** (ad, başlık, çalışan sayfası). Yeni sayfa buraya eklenir |
+| `frontend/app/(dashboard)/_lib/permission-catalog.ts` | Sayfası olmayan izinler (`ACTION_PERMISSIONS`); ekran listesini üretir |
+| `frontend/app/(dashboard)/_lib/permissions.ts` | `hasPermission`, herkese açık izinler |
+| `backend/scripts/sync-permissions.mjs` | Frontend'deki izinleri backend'e taşır (dev/build öncesi kendiliğinden) |
+| `backend/src/constants/permissions.ts` | Betiğin ürettiği dosya, **elle düzenlenmez** |
+| `backend/src/constants/admin-permissions.ts` | Admin'in izinlerini hesaplar (çalışan sayfaları hariç) |
 | `backend/src/middlewares/auth.ts` | `requirePermission` |
 | `backend/src/utils/effective-permissions.ts` | Kişinin izinlerini hesaplar (roller + kişiye özel + herkese açık) |
 
@@ -96,3 +110,5 @@ Sonra tarayıcıda:
 **Yetkilendirme ekranını kim kullanabilir?** `permissions:manage` izni olanlar. Admin rolüne ve kendi yetkilerine dokunamazlar; Admin rolünü sadece Admin verir.
 
 **Yeni eklenen kişinin rolü ne olur?** Kişiler formunda seçilen role göre otomatik verilir (Çalışan / Araç yöneticisi / Admin). Sonra Yetkilendirme'den değiştirilebilir.
+
+**Bir sayfayı menüden kaldırırsam ne olur?** İzni de listeden kalkar. Rollerde kayıtlı eski izin yok sayılır, bir şey bozulmaz.

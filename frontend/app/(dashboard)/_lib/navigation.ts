@@ -26,7 +26,6 @@ export const PERMISSION_GROUPS = [
   "Teşvik Check-Up",
   "Müşteri ziyaretleri",
   "Yönetim",
-  "Diğer sayfalar",
 ] as const;
 
 export type PermissionGroup = (typeof PERMISSION_GROUPS)[number];
@@ -39,14 +38,15 @@ export const NAVIGATION_GROUPS = {
 export type NavigationGroup = keyof typeof NAVIGATION_GROUPS;
 
 /**
- * Menü ve sayfa izinleri. YENİ SAYFA EKLERKEN SADECE BURAYA YAZ:
+ * Menü ve sayfa izinleri. YENİ SAYFA EKLERKEN SADECE BURAYA YAZ; her madde
+ * aynı alanları taşır:
+ * - label / href / icon: menüde görünen ad, adres ve ikon
  * - permission: sayfanın izni ("kaynak:işlem"). Yeni bir ad yazarsan izin
- *   kendiliğinden oluşur, Yetkilendirme ekranında sayfanın adıyla görünür ve
- *   backend `npm run dev` ile açılırken onu öğrenir.
- * - permissionGroup: Yetkilendirme ekranında hangi başlık altında görüneceği
- *   (yazılmazsa "Diğer sayfalar").
+ *   kendiliğinden oluşur; backend `npm run dev` ile açılırken onu öğrenir.
+ * - permissionLabel: Yetkilendirme ekranındaki açıklama ("... görüntüle")
+ * - permissionGroup: Yetkilendirme ekranındaki başlık (PERMISSION_GROUPS)
  * - personal: true → çalışanın kendi sayfası. Admin görmez; isterse
- *   Yetkilendirme → Roller → Admin'den kendine açar.
+ *   Yetkilendirme → Roller → Admin'den kendine açar. Değilse hiç yazma.
  * Backend'de sayfanın API'sine requirePermission("...") yazmayı unutma.
  */
 export const navigationItems = [
@@ -55,18 +55,24 @@ export const navigationItems = [
     href: "/anasayfa",
     icon: House,
     permission: "home:view",
+    permissionLabel: "Ana sayfayı görüntüle",
+    permissionGroup: "Genel",
   },
   {
     label: "Kişiler",
     href: "/kisiler",
     icon: Users,
     permission: "people:view",
+    permissionLabel: "Kişi listesini görüntüle",
+    permissionGroup: "Kişiler ve araçlar",
   },
   {
     label: "Atamalar",
     href: "/atamalar",
     icon: CalendarClock,
     permission: "assignments:manage",
+    permissionLabel: "Araç atamalarını yönet",
+    permissionGroup: "Kişiler ve araçlar",
   },
 
   /* ---------- Araç Yönetimi ---------- */
@@ -75,6 +81,8 @@ export const navigationItems = [
     href: "/admin",
     icon: CalendarDays,
     permission: "daily-overview:view",
+    permissionLabel: "Günün araç görünümü",
+    permissionGroup: "Kişiler ve araçlar",
     group: "vehicles",
   },
   {
@@ -82,6 +90,8 @@ export const navigationItems = [
     href: "/araclar",
     icon: Car,
     permission: "vehicles:manage",
+    permissionLabel: "Araçları yönet",
+    permissionGroup: "Kişiler ve araçlar",
     group: "vehicles",
   },
   {
@@ -89,6 +99,8 @@ export const navigationItems = [
     href: "/car-reports/daily",
     icon: ClipboardList,
     permission: "reports:view",
+    permissionLabel: "Araç raporlarını görüntüle",
+    permissionGroup: "Kişiler ve araçlar",
     group: "vehicles",
   },
   {
@@ -96,6 +108,8 @@ export const navigationItems = [
     href: "/car-reports/weekly",
     icon: CalendarRange,
     permission: "reports:view",
+    permissionLabel: "Araç raporlarını görüntüle",
+    permissionGroup: "Kişiler ve araçlar",
     group: "vehicles",
   },
 
@@ -104,6 +118,8 @@ export const navigationItems = [
     href: "/panel",
     icon: NotebookPen,
     permission: "my-entries:manage",
+    permissionLabel: "Kendi günlük kayıtlarını gir",
+    permissionGroup: "Kayıtlar ve raporlar",
     personal: true,
   },
   {
@@ -111,6 +127,8 @@ export const navigationItems = [
     href: "/my-report",
     icon: FileText,
     permission: "my-report:write",
+    permissionLabel: "Günlük rapor yaz",
+    permissionGroup: "Kayıtlar ve raporlar",
     personal: true,
   },
   {
@@ -118,12 +136,16 @@ export const navigationItems = [
     href: "/reports",
     icon: Inbox,
     permission: "work-reports:view",
+    permissionLabel: "Çalışanların raporlarını oku",
+    permissionGroup: "Kayıtlar ve raporlar",
   },
   {
     label: "Teşvik Check-Up",
     href: "/checkup",
     icon: ClipboardCheck,
     permission: "checkup:manage",
+    permissionLabel: "Check-Up formlarını doldur",
+    permissionGroup: "Teşvik Check-Up",
   },
   {
     // Ayrı adres: "/checkup/..." altına konursa Check-Up izniyle açılırdı.
@@ -132,6 +154,8 @@ export const navigationItems = [
     href: "/checkup-raporu",
     icon: FileSpreadsheet,
     permission: "checkup:report",
+    permissionLabel: "Check-Up raporlarını görüntüle",
+    permissionGroup: "Teşvik Check-Up",
     parent: "/checkup",
   },
   {
@@ -139,6 +163,8 @@ export const navigationItems = [
     href: "/satis-ziyaretlerim",
     icon: Handshake,
     permission: "sales-visits:write",
+    permissionLabel: "Kendi ziyaretlerini gir",
+    permissionGroup: "Müşteri ziyaretleri",
     personal: true,
   },
   {
@@ -146,12 +172,16 @@ export const navigationItems = [
     href: "/satis-ziyaretleri",
     icon: Handshake,
     permission: "sales-visits:view-all",
+    permissionLabel: "Tüm ziyaret raporlarını görüntüle",
+    permissionGroup: "Müşteri ziyaretleri",
   },
   {
     label: "Yetkilendirme",
     href: "/yetkilendirme",
     icon: ShieldCheck,
     permission: "permissions:manage",
+    permissionLabel: "Rol izinlerini değiştir",
+    permissionGroup: "Yönetim",
   },
 ] satisfies Array<{
   label: string;
@@ -159,11 +189,13 @@ export const navigationItems = [
   icon: typeof CalendarDays;
   /** Sayfanın izni; yeni bir ad yazmak izni oluşturur */
   permission: `${string}:${string}`;
+  /** Yetkilendirme ekranında iznin açıklaması */
+  permissionLabel: string;
+  /** Yetkilendirme ekranındaki başlık */
+  permissionGroup: PermissionGroup;
   group?: NavigationGroup;
   /** Doluysa bu öğe, href'i bu olan menü öğesinin altında alt başlık olarak görünür. */
   parent?: string;
-  /** Yetkilendirme ekranındaki başlık (yazılmazsa "Diğer sayfalar") */
-  permissionGroup?: PermissionGroup;
   /** Çalışanın kendi sayfası: Admin görmez, isterse kendine açar */
   personal?: boolean;
 }>;
