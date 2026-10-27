@@ -1,88 +1,115 @@
 import { apiFetch } from "@/lib/api";
-import type { UserRole } from "@/lib/auth-storage";
 
-import {
-  DEFAULT_ROLE_PERMISSIONS,
-  type Permission,
-} from "@/app/(dashboard)/_lib/permissions";
+import type { Permission } from "@/app/(dashboard)/_lib/permissions";
 
-/**
- * Backend hazır olana kadar ekran örnek verilerle çalışır.
- * Backend'i bağlayınca false yap.
- */
-const USE_MOCK = true;
+/* ---------- Tipler ---------- */
 
-export type RolePermissions = Record<UserRole, Permission[]>;
+export type Role = {
+  id: number;
+  name: string;
+  /** Admin gibi sabit rol: silinemez, adı ve izinleri değiştirilemez */
+  isSystem: boolean;
+  /** Bu role sahip kişi sayısı */
+  userCount: number;
+  permissions: Permission[];
+};
 
-export const ROLES: UserRole[] = ["ADMIN", "VEHICLE_MANAGER", "USER"];
+export type RoleInput = {
+  name: string;
+  permissions: Permission[];
+};
 
-/* ---------- API ---------- */
+/** Yetkilendirme ekranındaki bir kişi: rolleri ve kişiye özel izinleri */
+export type UserAccess = {
+  id: number;
+  firstName: string;
+  lastName: string;
+  email: string;
+  isActive: boolean;
+  roleIds: number[];
+  /** Rolünden gelmeyen, sadece bu kişiye açılmış izinler */
+  extraPermissions: Permission[];
+};
 
-export async function fetchRolePermissions(): Promise<RolePermissions> {
-  if (USE_MOCK) return mock.get();
-  const result = await apiFetch<{ permissions: RolePermissions }>(
-    "/role-permissions",
-  );
-  return result.permissions;
+export type UserAccessInput = {
+  roleIds: number[];
+  extraPermissions: Permission[];
+};
+
+/* ---------- Roller ---------- */
+
+export async function fetchRoles(): Promise<Role[]> {
+  const result = await apiFetch<{ roles: Role[] }>("/roles");
+  return result.roles;
 }
 
-/** Bütün rollerin izinlerini tek seferde kaydeder */
-export async function saveRolePermissions(
-  permissions: RolePermissions,
-): Promise<RolePermissions> {
-  if (USE_MOCK) return mock.save(permissions);
-  const result = await apiFetch<{ permissions: RolePermissions }>(
-    "/role-permissions",
+export async function createRole(input: RoleInput): Promise<Role> {
+  const result = await apiFetch<{ role: Role }>("/roles", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+  return result.role;
+}
+
+export async function updateRole(
+  id: number,
+  input: Partial<RoleInput>,
+): Promise<Role> {
+  const result = await apiFetch<{ role: Role }>(`/roles/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+  return result.role;
+}
+
+export async function deleteRole(id: number): Promise<void> {
+  await apiFetch<null>(`/roles/${id}`, { method: "DELETE" });
+}
+
+/* ---------- Kişilerin rolleri ---------- */
+
+export async function fetchUserAccess(): Promise<UserAccess[]> {
+  const result = await apiFetch<{ users: UserAccess[] }>("/roles/users");
+  return result.users;
+}
+
+export async function updateUserAccess(
+  userId: number,
+  input: UserAccessInput,
+): Promise<UserAccess> {
+  const result = await apiFetch<{ user: UserAccess }>(
+    `/roles/users/${userId}`,
     {
       method: "PUT",
-      body: JSON.stringify({ permissions }),
+      body: JSON.stringify(input),
     },
   );
-  return result.permissions;
+  return result.user;
 }
 
 /* ---------- Yardımcılar ---------- */
 
-export function clonePermissions(source: RolePermissions): RolePermissions {
-  return {
-    ADMIN: [...source.ADMIN],
-    VEHICLE_MANAGER: [...source.VEHICLE_MANAGER],
-    USER: [...source.USER],
-  };
-}
+/** Kişinin rollerinden gelen izinler (Admin rolü varsa hepsi) */
+export function permissionsFromRoles(
+  roleIds: number[],
+  roles: Role[],
+): Set<Permission> {
+  const set = new Set<Permission>();
 
-/** İki tablo arasında kaç hücrenin farklı olduğunu sayar */
-export function countChanges(
-  before: RolePermissions,
-  after: RolePermissions,
-): number {
-  let total = 0;
-
-  for (const role of ROLES) {
-    const a = new Set(before[role]);
-    const b = new Set(after[role]);
-    for (const permission of a) if (!b.has(permission)) total++;
-    for (const permission of b) if (!a.has(permission)) total++;
+  for (const role of roles) {
+    if (!roleIds.includes(role.id)) continue;
+    for (const permission of role.permissions) set.add(permission);
   }
 
-  return total;
+  return set;
 }
 
-/* ---------- Örnek veri ---------- */
+export function sameSet<T>(a: T[], b: T[]): boolean {
+  if (a.length !== b.length) return false;
+  const set = new Set(a);
+  return b.every((item) => set.has(item));
+}
 
-const mock = (() => {
-  let stored = clonePermissions(DEFAULT_ROLE_PERMISSIONS);
-  const wait = () => new Promise((resolve) => setTimeout(resolve, 300));
-
-  return {
-    async get(): Promise<RolePermissions> {
-      await wait();
-      return clonePermissions(stored);
-    },
-    async save(next: RolePermissions): Promise<RolePermissions> {
-      await wait();
-      stored = clonePermissions(next);
-      return clonePermissions(stored);
-    },
-  };
-})();
+export function fullName(person: { firstName: string; lastName: string }) {
+  return `${person.firstName} ${person.lastName}`;
+}

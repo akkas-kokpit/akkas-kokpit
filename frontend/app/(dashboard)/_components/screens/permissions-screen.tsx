@@ -6,19 +6,20 @@ import { CircleAlert, Loader2 } from "lucide-react";
 import { useSessionUser } from "@/components/auth/route-guard";
 import { Toaster, useToasts } from "@/components/toaster";
 import {
-  fetchRolePermissions,
-  type RolePermissions,
+  fetchRoles,
+  fetchUserAccess,
+  type Role,
+  type UserAccess,
 } from "@/lib/role-permissions";
 import { cn } from "@/lib/utils";
-import { fetchUsers, type Person } from "@/lib/users";
 
-import { RoleMatrix } from "./permissions/role-matrix";
+import { RoleEditor } from "./permissions/role-editor";
 import { UserRoles } from "./permissions/user-roles";
 
 type Tab = "roles" | "users";
 
 const TABS: { value: Tab; label: string }[] = [
-  { value: "roles", label: "Rol izinleri" },
+  { value: "roles", label: "Roller" },
   { value: "users", label: "Kullanıcı rolleri" },
 ];
 
@@ -27,18 +28,18 @@ export function PermissionsScreen() {
   const { toasts, showToast, dismissToast } = useToasts();
 
   const [tab, setTab] = useState<Tab>("roles");
-  const [permissions, setPermissions] = useState<RolePermissions | null>(null);
-  const [people, setPeople] = useState<Person[]>([]);
+  const [roles, setRoles] = useState<Role[]>([]);
+  const [people, setPeople] = useState<UserAccess[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [nextPermissions, nextPeople] = await Promise.all([
-        fetchRolePermissions(),
-        fetchUsers(),
+      const [nextRoles, nextPeople] = await Promise.all([
+        fetchRoles(),
+        fetchUserAccess(),
       ]);
-      setPermissions(nextPermissions);
+      setRoles(nextRoles);
       setPeople(nextPeople);
       setLoadError(null);
     } catch (err) {
@@ -55,6 +56,11 @@ export function PermissionsScreen() {
     void load();
   }, [load]);
 
+  // Ekranı kullanan kişinin rolleri: kendi rolünü / Admin'i düzenleyemez
+  const me = people.find((p) => p.id === user.id);
+  const myRoleIds = me?.roleIds ?? [];
+  const iAmAdmin = roles.some((r) => r.isSystem && myRoleIds.includes(r.id));
+
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -64,8 +70,8 @@ export function PermissionsScreen() {
           </h1>
           <p className="text-sm text-muted-foreground">
             {tab === "roles"
-              ? "Hangi rolün hangi sayfayı göreceğini seç. İzni olmayan rol o sayfayı menüde görmez."
-              : "Kişiye rol ata; kişi o rolün bütün izinlerini alır."}
+              ? "Rolleri ve her rolün hangi sayfaları göreceğini belirle."
+              : "Kişiye bir veya birden fazla rol ver; gerekirse rolünde olmayan bir izni sadece ona aç."}
           </p>
         </div>
 
@@ -111,28 +117,30 @@ export function PermissionsScreen() {
           <Loader2 className="size-5 animate-spin" aria-hidden />
           Yetkiler yükleniyor...
         </div>
-      ) : permissions ? (
-        tab === "roles" ? (
-          <RoleMatrix
-            saved={permissions}
-            onSaved={setPermissions}
-            showToast={showToast}
-          />
-        ) : (
-          <UserRoles
-            people={people}
-            onPersonUpdated={(updated) =>
-              setPeople((list) =>
-                list.map((p) => (p.id === updated.id ? updated : p)),
-              )
-            }
-            permissions={permissions}
-            currentUserId={user.id}
-            showToast={showToast}
-            onEditRoles={() => setTab("roles")}
-          />
-        )
-      ) : null}
+      ) : loadError ? null : tab === "roles" ? (
+        <RoleEditor
+          roles={roles}
+          onRolesChange={setRoles}
+          myRoleIds={myRoleIds}
+          showToast={showToast}
+        />
+      ) : (
+        <UserRoles
+          people={people}
+          roles={roles}
+          currentUserId={user.id}
+          iAmAdmin={iAmAdmin}
+          onPersonUpdated={(updated) => {
+            setPeople((list) =>
+              list.map((p) => (p.id === updated.id ? updated : p)),
+            );
+            // Rollerdeki kişi sayıları değişmiş olabilir
+            void fetchRoles().then(setRoles).catch(() => { });
+          }}
+          onEditRoles={() => setTab("roles")}
+          showToast={showToast}
+        />
+      )}
     </div>
   );
 }
