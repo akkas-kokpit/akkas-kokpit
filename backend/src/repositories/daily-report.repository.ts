@@ -353,19 +353,27 @@ export class DailyReportRepository {
     });
   }
 
-  /** Verilen tarih aralığında bu kişiye en az bir rapor göndermiş olanlar */
+  /**
+   * Bu kişiye rapor göndermesi beklenenler: yönettiği ekiplerin üyeleri
+   * ve verilen tarih aralığında ona en az bir rapor göndermiş olanlar
+   */
   findUsualSenders(viewerId: number, from: Date, to: Date) {
     return prisma.user.findMany({
       where: {
         isActive: true,
         id: { not: viewerId },
-        dailyReports: {
-          some: {
-            status: "SUBMITTED",
-            reportDate: { gte: from, lt: to },
-            recipients: { some: { userId: viewerId } },
+        OR: [
+          { teamMemberships: { some: { team: { managerId: viewerId } } } },
+          {
+            dailyReports: {
+              some: {
+                status: "SUBMITTED",
+                reportDate: { gte: from, lt: to },
+                recipients: { some: { userId: viewerId } },
+              },
+            },
           },
-        },
+        ],
       },
       select: personSelect,
       orderBy: [{ firstName: "asc" }, { lastName: "asc" }],

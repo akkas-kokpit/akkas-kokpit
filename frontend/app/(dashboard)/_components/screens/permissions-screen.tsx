@@ -11,16 +11,19 @@ import {
   type Role,
   type UserAccess,
 } from "@/lib/role-permissions";
+import { fetchTeams, type Team } from "@/lib/teams";
 import { cn } from "@/lib/utils";
 
 import { RoleEditor } from "./permissions/role-editor";
+import { TeamEditor } from "./permissions/team-editor";
 import { UserRoles } from "./permissions/user-roles";
 
-type Tab = "roles" | "users";
+type Tab = "roles" | "users" | "teams";
 
 const TABS: { value: Tab; label: string }[] = [
   { value: "roles", label: "Roller" },
   { value: "users", label: "Kullanıcı rolleri" },
+  { value: "teams", label: "Ekipler" },
 ];
 
 export function PermissionsScreen() {
@@ -30,17 +33,20 @@ export function PermissionsScreen() {
   const [tab, setTab] = useState<Tab>("roles");
   const [roles, setRoles] = useState<Role[]>([]);
   const [people, setPeople] = useState<UserAccess[]>([]);
+  const [teams, setTeams] = useState<Team[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [nextRoles, nextPeople] = await Promise.all([
+      const [nextRoles, nextPeople, nextTeams] = await Promise.all([
         fetchRoles(),
         fetchUserAccess(),
+        fetchTeams(),
       ]);
       setRoles(nextRoles);
       setPeople(nextPeople);
+      setTeams(nextTeams);
       setLoadError(null);
     } catch (err) {
       setLoadError(
@@ -71,7 +77,9 @@ export function PermissionsScreen() {
           <p className="text-sm text-muted-foreground">
             {tab === "roles"
               ? "Rolleri ve her rolün hangi sayfaları göreceğini belirle."
-              : "Kişiye bir veya birden fazla rol ver; gerekirse rolünde olmayan bir izni sadece ona aç."}
+              : tab === "users"
+                ? "Kişiye bir veya birden fazla rol ver; gerekirse rolünde olmayan bir izni sadece ona aç."
+                : "Ekip kur, yöneticisini seç. Üyelerin günlük raporu yöneticiye hazır gider."}
           </p>
         </div>
 
@@ -122,6 +130,17 @@ export function PermissionsScreen() {
           roles={roles}
           onRolesChange={setRoles}
           myRoleIds={myRoleIds}
+          showToast={showToast}
+        />
+      ) : tab === "teams" ? (
+        <TeamEditor
+          teams={teams}
+          people={people}
+          onTeamsChange={setTeams}
+          onAccessChanged={() => {
+            // Yöneticiye rapor okuma izni verilmiş olabilir
+            void fetchUserAccess().then(setPeople).catch(() => {});
+          }}
           showToast={showToast}
         />
       ) : (
