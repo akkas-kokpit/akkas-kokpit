@@ -25,6 +25,15 @@ export const PERMISSIONS = [
 
 export type Permission = (typeof PERMISSIONS)[number];
 
+/**
+ * Rolü ne olursa olsun herkeste olan, kapatılamayan izinler.
+ * Frontend'deki karşılığı: BASE_PERMISSIONS (_lib/permissions.ts)
+ */
+export const BASE_PERMISSIONS: readonly Permission[] = [
+  "home:view",
+  "my-report:write",
+];
+
 export function isPermission(value: string): value is Permission {
   return (PERMISSIONS as readonly string[]).includes(value);
 }

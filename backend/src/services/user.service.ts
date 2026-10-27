@@ -11,6 +11,7 @@ import type {
 } from "../types/user.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { normalizeEmail } from "../utils/normalize-email.js";
+import { assignDefaultRole, syncLegacyRoleChange } from "../utils/default-role.js";
 import { hashPassword } from "../utils/password.js";
 import { isUniqueConstraintError } from "../utils/prisma-errors.js";
 
@@ -47,6 +48,9 @@ export class UserService {
         passwordHash: await hashPassword(this.getInitialPassword()),
         mustChangePassword: true,
       });
+
+      // Yeni kişi, formda seçilen role karşılık gelen rolle başlar
+      await assignDefaultRole(user.id, user.role);
 
       return this.serialize(user);
     } catch (error) {
@@ -102,6 +106,11 @@ export class UserService {
         role: payload.role,
         isActive: payload.isActive,
       });
+
+      // Kişiler ekranında rol değiştiyse yetkilendirme rolleri de güncellenir
+      if (payload.role && payload.role !== user.role) {
+        await syncLegacyRoleChange(userId, user.role, payload.role);
+      }
 
       // Pasife alınan kişi o an sistemdeyse anında çıkarılır.
       if (payload.isActive === false) {

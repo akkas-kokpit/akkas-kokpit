@@ -1,4 +1,8 @@
-import { PERMISSIONS, type Permission } from "../constants/permissions.js";
+import {
+  BASE_PERMISSIONS,
+  PERMISSIONS,
+  type Permission,
+} from "../constants/permissions.js";
 
 /**
  * Bir kişinin izinlerini hesaplamak için veritabanından okunacak alanlar.
@@ -35,7 +39,7 @@ export function collectPermissions(user: PermissionSourceUser): Permission[] {
     return [...PERMISSIONS];
   }
 
-  const granted = new Set<string>();
+  const granted = new Set<string>(BASE_PERMISSIONS);
 
   for (const { role } of user.roleAssignments) {
     for (const { permission } of role.permissions) granted.add(permission);

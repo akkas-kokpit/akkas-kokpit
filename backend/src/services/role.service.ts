@@ -1,4 +1,5 @@
 import {
+  BASE_PERMISSIONS,
   PERMISSIONS,
   isPermission,
   type Permission,
@@ -200,7 +201,8 @@ export class RoleService {
   }
 
   private async permissionsOfRoles(roleIds: number[]): Promise<Set<string>> {
-    const set = new Set<string>();
+    // Herkese açık izinler de "rolden geliyor" sayılır
+    const set = new Set<string>(BASE_PERMISSIONS);
 
     for (const id of roleIds) {
       const role = await this.roleRepository.findById(id);

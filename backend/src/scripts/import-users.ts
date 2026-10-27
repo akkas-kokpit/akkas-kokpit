@@ -2,6 +2,7 @@ import ExcelJS from "exceljs";
 
 import { prisma } from "../config/env.js";
 import { normalizeEmail } from "../utils/normalize-email.js";
+import { assignDefaultRolesToUnassigned } from "../utils/default-role.js";
 import { hashPassword } from "../utils/password.js";
 
 async function main() {
@@ -150,7 +151,11 @@ async function main() {
     skipDuplicates: true,
   });
 
-  console.log(`Tamamlandı: ${result.count} kişi eklendi.`);
+  const assigned = await assignDefaultRolesToUnassigned();
+
+  console.log(
+    `Tamamlandı: ${result.count} kişi eklendi, ${assigned} kişiye varsayılan rol verildi.`,
+  );
 }
 
 main()

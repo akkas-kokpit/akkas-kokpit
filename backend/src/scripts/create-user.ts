@@ -1,5 +1,6 @@
   import { prisma } from "../config/env.js";
   import { normalizeEmail } from "../utils/normalize-email.js";
+  import { assignDefaultRole } from "../utils/default-role.js";
   import { hashPassword } from "../utils/password.js";
   import { isUserRoleValue } from "../utils/user-role.js";
 
@@ -35,6 +36,8 @@
         mustChangePassword: true,
       },
     });
+
+    await assignDefaultRole(user.id, user.role);
 
     console.log(
       `Kullanıcı oluşturuldu: #${user.id} ${user.email} (${user.role})`,
