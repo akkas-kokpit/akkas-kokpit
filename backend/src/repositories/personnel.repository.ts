@@ -1,0 +1,221 @@
+import type {
+    Prisma,
+    SensitiveAction,
+    SensitiveField,
+} from "../generated/prisma/client.js";
+
+import { prisma } from "../config/env.js";
+
+const profileInclude = {
+    company: true,
+    jobTitle: true,
+    dependents: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] },
+    emergencyContacts: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] },
+} satisfies Prisma.PersonnelProfileInclude;
+
+export type ProfileWithRelations = Prisma.PersonnelProfileGetPayload<{
+    include: typeof profileInclude;
+}>;
+
+export type DependentRow = ProfileWithRelations["dependents"][number];
+
+/** Hassas alan kaydı. Değerin kendisi asla yazılmaz. */
+export type SensitiveLogEntry = {
+    viewerId: number;
+    targetUserId: number;
+    field: SensitiveField;
+    action: SensitiveAction;
+    dependentId?: number | null;
+};
+
+export type SensitiveSecrets = {
+    tcNoEnc: string | null;
+    ibanEnc: string | null;
+    gmailPasswordEnc: string | null;
+};
+
+export class PersonnelRepository {
+    /* ----------------------------- Profil ----------------------------- */
+
+    async findProfile(userId: number): Promise<ProfileWithRelations | null> {
+        return prisma.personnelProfile.findUnique({
+            where: { userId },
+            include: profileInclude,
+        });
+    }
+
+    async findSecrets(userId: number): Promise<SensitiveSecrets | null> {
+        return prisma.personnelProfile.findUnique({
+            where: { userId },
+            select: { tcNoEnc: true, ibanEnc: true, gmailPasswordEnc: true },
+        });
+    }
+
+    /** Profil güncellemesi ve hassas alan kayıtları tek işlemde: biri olmazsa ikisi de olmaz. */
+    async saveProfile(
+        userId: number,
+        data: Prisma.PersonnelProfileUncheckedUpdateInput,
+        logs: SensitiveLogEntry[],
+    ): Promise<ProfileWithRelations> {
+        return prisma.$transaction(async (tx) => {
+            const profile = await tx.personnelProfile.upsert({
+                where: { userId },
+                create: {
+                    ...(data as Prisma.PersonnelProfileUncheckedCreateInput),
+                    userId,
+                },
+                update: data,
+                include: profileInclude,
+            });
+            if (logs.length) await tx.sensitiveAccessLog.createMany({ data: logs });
+            return profile;
+        });
+    }
+
+    /** Aile / acil durum eklenmeden önce profil satırının var olmasını sağlar. */
+    async ensureProfile(userId: number, actorId: number): Promise<void> {
+        await prisma.personnelProfile.upsert({
+            where: { userId },
+            create: { userId, updatedById: actorId },
+            update: {},
+        });
+    }
+
+    async touchProfile(userId: number, actorId: number): Promise<void> {
+        await prisma.personnelProfile.update({
+            where: { userId },
+            data: { updatedById: actorId },
+        });
+    }
+
+    async log(entry: SensitiveLogEntry): Promise<void> {
+        await prisma.sensitiveAccessLog.create({ data: entry });
+    }
+
+    async findLogs(targetUserId: number, take = 100) {
+        return prisma.sensitiveAccessLog.findMany({
+            where: { targetUserId },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            take,
+            include: {
+                viewer: { select: { id: true, firstName: true, lastName: true } },
+            },
+        });
+    }
+
+    /* ------------------------------ Aile ------------------------------ */
+
+    async findDependent(userId: number, id: number): Promise<DependentRow | null> {
+        return prisma.dependent.findFirst({ where: { id, userId } });
+    }
+
+    async nextDependentOrder(userId: number): Promise<number> {
+        const last = await prisma.dependent.findFirst({
+            where: { userId },
+            orderBy: { sortOrder: "desc" },
+            select: { sortOrder: true },
+        });
+        return (last?.sortOrder ?? -1) + 1;
+    }
+
+    async createDependent(
+        data: Prisma.DependentUncheckedCreateInput,
+        log: Omit<SensitiveLogEntry, "dependentId"> | null,
+    ): Promise<DependentRow> {
+        return prisma.$transaction(async (tx) => {
+            const row = await tx.dependent.create({ data });
+            if (log) {
+                await tx.sensitiveAccessLog.create({
+                    data: { ...log, dependentId: row.id },
+                });
+            }
+            return row;
+        });
+    }
+
+    async updateDependent(
+        id: number,
+        data: Prisma.DependentUncheckedUpdateInput,
+        log: SensitiveLogEntry | null,
+    ): Promise<DependentRow> {
+        return prisma.$transaction(async (tx) => {
+            const row = await tx.dependent.update({ where: { id }, data });
+            if (log) await tx.sensitiveAccessLog.create({ data: log });
+            return row;
+        });
+    }
+
+    async deleteDependent(
+        id: number,
+        log: SensitiveLogEntry | null,
+    ): Promise<void> {
+        await prisma.$transaction(async (tx) => {
+            await tx.dependent.delete({ where: { id } });
+            if (log) await tx.sensitiveAccessLog.create({ data: log });
+        });
+    }
+
+    /* --------------------------- Acil durum --------------------------- */
+
+    async findEmergencyContact(userId: number, id: number) {
+        return prisma.emergencyContact.findFirst({ where: { id, userId } });
+    }
+
+    async nextEmergencyContactOrder(userId: number): Promise<number> {
+        const last = await prisma.emergencyContact.findFirst({
+            where: { userId },
+            orderBy: { sortOrder: "desc" },
+            select: { sortOrder: true },
+        });
+        return (last?.sortOrder ?? -1) + 1;
+    }
+
+    async createEmergencyContact(
+        data: Prisma.EmergencyContactUncheckedCreateInput,
+    ) {
+        return prisma.emergencyContact.create({ data });
+    }
+
+    async updateEmergencyContact(
+        id: number,
+        data: Prisma.EmergencyContactUncheckedUpdateInput,
+    ) {
+        return prisma.emergencyContact.update({ where: { id }, data });
+    }
+
+    async deleteEmergencyContact(id: number): Promise<void> {
+        await prisma.emergencyContact.delete({ where: { id } });
+    }
+
+    /* ------------------------- Firma / unvan -------------------------- */
+
+    async findCompanies() {
+        return prisma.groupCompany.findMany({
+            where: { isActive: true },
+            orderBy: { name: "asc" },
+        });
+    }
+
+    async findCompanyById(id: number) {
+        return prisma.groupCompany.findUnique({ where: { id } });
+    }
+
+    async createCompany(name: string) {
+        return prisma.groupCompany.create({ data: { name } });
+    }
+
+    async findJobTitles() {
+        return prisma.jobTitle.findMany({
+            where: { isActive: true },
+            orderBy: { nameTr: "asc" },
+        });
+    }
+
+    async findJobTitleById(id: number) {
+        return prisma.jobTitle.findUnique({ where: { id } });
+    }
+
+    async createJobTitle(nameTr: string, nameEn: string | null) {
+        return prisma.jobTitle.create({ data: { nameTr, nameEn } });
+    }
+}

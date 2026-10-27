@@ -26,6 +26,8 @@ export const env = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? "8h",
   corsOrigin: process.env.CORS_ORIGIN ?? "http://localhost:3000",
   initialPassword: process.env.INITIAL_PASSWORD,
+  // Personel kartı: TC, IBAN, Gmail şifresi şifrelemesi (32 bayt, base64)
+  personnelEncryptionKey: process.env.PERSONNEL_ENCRYPTION_KEY,
 };
 
 const adapter = new PrismaPg({
