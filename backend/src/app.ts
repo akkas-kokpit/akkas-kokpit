@@ -6,7 +6,6 @@ import { errorHandler } from "./middlewares/error-handler.js";
 import { assignmentRouter } from "./routes/assignment.routes.js";
 import { authRouter } from "./routes/auth.routes.js";
 import { checkupRouter } from "./routes/checkup.routes.js";
-import { checkupRouter } from "./routes/checkup.routes.js";
 import { dailyEntryRouter } from "./routes/daily-entry.routes.js";
 import { dailyOverviewRouter } from "./routes/daily-overview.routes.js"; // yeni
 import { reportRouter } from "./routes/report.routes.js";
