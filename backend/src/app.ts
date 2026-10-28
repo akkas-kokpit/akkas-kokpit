@@ -16,6 +16,7 @@ import { vehicleRouter } from "./routes/vehicle.routes.js";
 import { dailyReportRouter } from "./routes/daily-report.routes.js";
 import { salesVisitRouter } from "./routes/sales-visit.routes.js";
 import { personnelRouter } from "./routes/personnel.routes.js"; // personel kartı
+import { vehicleRecordRouter } from "./routes/vehicle-record.routes.js";
 export const app = express();
 
 app.use(cors({ origin: env.corsOrigin }));
@@ -41,4 +42,5 @@ app.use("/api/checkups", checkupRouter);
 app.use("/api/sales-visits", salesVisitRouter);
 app.use("/api/roles", roleRouter);
 app.use("/api/teams", teamRouter);
+app.use("/api/vehicle-records", vehicleRecordRouter);
 app.use(errorHandler);

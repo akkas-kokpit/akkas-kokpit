@@ -1,0 +1,252 @@
+"use client";
+
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { ArrowLeft, ArrowUpRight, Bell, Car, Plus, Search, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { fetchVehicles, fullName, type Vehicle } from "@/lib/vehicles";
+import { useSessionUser } from "@/components/auth/route-guard";
+import { loadVehicleRecords, persistRecord, removeRecord, updateRegistrationOwner } from "@/lib/vehicle-records";
+import { PlateBadge } from "./assignments/plate-badge";
+
+export type Kind = "Poliçeler" | "Vergiler" | "Bakım-Onarım" | "Muayene" | "HGS-OGS" | "Yakıt/UTTS" | "Lastikler";
+const kinds: Kind[] = ["Poliçeler", "Vergiler", "Bakım-Onarım", "Muayene", "HGS-OGS", "Yakıt/UTTS", "Lastikler"];
+type Field = { name: string; label: string; type?: string; options?: string[]; required?: boolean };
+const fields: Record<Kind, Field[]> = {
+  "Poliçeler": [{ name: "type", label: "Poliçe türü", options: ["Trafik", "Kasko", "İMM", "Diğer"] }, { name: "company", label: "Sigorta şirketi", required: true }, { name: "number", label: "Poliçe numarası", required: true }, { name: "start", label: "Başlangıç tarihi", type: "date", required: true }, { name: "due", label: "Bitiş tarihi", type: "date", required: true }, { name: "amount", label: "Prim tutarı (₺)", type: "number" }, { name: "accounting", label: "Muhasebeye iletildi", type: "checkbox" }, { name: "file", label: "Poliçe PDF’i", type: "file" }],
+  "Vergiler": [
+    { name: "taxType", label: "Vergi türü", required: true },
+    { name: "type", label: "Dönem", required: true },
+    { name: "due", label: "Vade tarihi", type: "date", required: true },
+    { name: "amount", label: "Tutar (₺)", type: "number", required: true },
+    { name: "paid", label: "Ödendi", type: "checkbox" },
+    { name: "date", label: "Ödeme tarihi", type: "date" },
+  ],
+  "Muayene": [{ name: "date", label: "Muayene tarihi", type: "date", required: true }, { name: "due", label: "Geçerlilik tarihi", type: "date", required: true }, { name: "company", label: "Kurum", required: true }, { name: "type", label: "Sonuç", options: ["Kusursuz", "Hafif kusurlu", "Ağır kusurlu", "Emniyetsiz"] }],
+  "Bakım-Onarım": [{ name: "date", label: "Bakım tarihi", type: "date", required: true }, { name: "km", label: "Kilometre", type: "number", required: true }, { name: "type", label: "Bakım türü", options: ["Periyodik bakım", "Arıza / onarım", "Akü", "Lastik", "Diğer"] }, { name: "company", label: "Servis adı", required: true }, { name: "phone", label: "Servis telefonu", type: "tel" }, { name: "notes", label: "Yapılan işlemler", type: "textarea", required: true }, { name: "amount", label: "Tutar (₺)", type: "number" }, { name: "file", label: "Fatura / servis fişi", type: "file" }, { name: "due", label: "Sonraki bakım tarihi", type: "date" }, { name: "nextKm", label: "Sonraki bakım kilometresi", type: "number" }],
+
+  "HGS-OGS": [{ name: "type", label: "Tür", options: ["HGS", "OGS"] }, { name: "company", label: "Banka / kurum", required: true }, { name: "number", label: "Etiket numarası" }],
+  "Yakıt/UTTS": [{ name: "type", label: "Yakıt cinsi", options: ["Dizel", "Benzin", "LPG", "Hibrit", "Elektrik"] }, { name: "ring", label: "Taşıt tanıma halkası var", type: "checkbox" }, { name: "card", label: "Taşıt tanıma kartı var", type: "checkbox" }, { name: "utts", label: "UTTS var", type: "checkbox" }, { name: "company", label: "Montaj noktası" }, { name: "invoice", label: "UTTS faturası var", type: "checkbox" }],
+  "Lastikler": [{ name: "size", label: "Lastik ebadı", required: true }, { name: "storage", label: "Depo yeri", required: true }, { name: "person", label: "Sorumlu personel", required: true }, { name: "date", label: "İşlem tarihi", type: "date", required: true }, { name: "type", label: "İşlem", options: ["Kışlık takıldı", "Yazlık takıldı", "Yeni alındı"] }, { name: "quantity", label: "Adet", type: "number", required: true }, { name: "company", label: "Nereden alındı / servis" }, { name: "due", label: "Sonraki değişim tarihi", type: "date" }, { name: "notes", label: "İşlem notu", type: "textarea" }],
+};
+export type Entry = { id: string; vehicleId: number; kind: Kind; values: Record<string, string>; attachment?: string };
+
+/**
+ * Akkaş Group'un ruhsat sahibi olabilecek firmaları.
+ * Yeni firma eklemek için bu listeye bir satır eklemen yeterli.
+ */
+const GROUP_FIRMS = [
+  "Akkaş Group",
+  "Erkan Akkaş Danışmanlık Eğitim San. ve Tic. Ltd. Şti.",
+  "Aker Patent · Erkan Akkaş",
+];
+const inputClass = "h-10 w-full min-w-0 rounded-lg border border-input bg-popover px-3 text-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/20";
+function dateLabel(value: string) { const [y, m, d] = value.split("-"); return y && m && d ? `${d}.${m}.${y}` : value; }
+function remaining(value: string) {
+  const [y, m, d] = value.split("-").map(Number); const now = new Date();
+  return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+}
+function status(entry: Entry) {
+  if (entry.values.paid) return { text: "Ödendi", style: "bg-emerald-50 text-emerald-700" };
+  if (!entry.values.due) return { text: "Kayıtlı", style: "bg-secondary text-muted-foreground" };
+  const days = remaining(entry.values.due);
+  return days < 0 ? { text: `${-days} gün gecikmiş`, style: "bg-red-50 text-red-700" } : days <= 60 ? { text: `${days} gün kaldı`, style: "bg-warning-muted text-warning" } : { text: "Geçerli", style: "bg-emerald-50 text-emerald-700" };
+}
+function Badge({ entry }: { entry: Entry }) { const s = status(entry); return <span className={cn("inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium", s.style)}>{s.text}</span>; }
+
+export function VehicleRecordsScreen({ vehicleId, upcoming = false }: { vehicleId?: number; upcoming?: boolean; demo?: boolean }) {
+  const user = useSessionUser();
+  const canManage = user?.permissions?.includes("vehicle-records:manage") ?? false;
+  const [busy, setBusy] = useState(false);
+  const operation = useRef(false);
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [selected, setSelected] = useState<number | null>(vehicleId ?? null);
+  const [tab, setTab] = useState<"Genel" | Kind>("Genel");
+  const [panel, setPanel] = useState<Kind | null>(null);
+  const [editing, setEditing] = useState<Entry | null>(null);
+  const [error, setError] = useState(""); const [loading, setLoading] = useState(true);
+  const [vehicleQuery, setVehicleQuery] = useState("");
+  const vehiclePicker = useRef<HTMLDetailsElement>(null);
+  const [filter, setFilter] = useState("all"); const [query, setQuery] = useState(""); const [notice, setNotice] = useState("");
+  const [firms, setFirms] = useState<Record<number, string>>({});
+  const [firmFilter, setFirmFilter] = useState("");
+  const firmOf = (v: Vehicle | undefined) => (v ? firms[v.id] ?? "" : "");
+  async function changeFirm(v: Vehicle, firm: string) {
+    if (!canManage || operation.current) return;
+    operation.current = true; setBusy(true);
+    try { await updateRegistrationOwner(v.id, firm); setFirms(current => ({ ...current, [v.id]: firm })); setNotice("Ruhsat sahibi kaydedildi."); }
+    catch (err) { setNotice(err instanceof Error ? err.message : "Firma kaydedilemedi."); }
+    finally { operation.current = false; setBusy(false); }
+  }
+  useEffect(() => {
+    let active = true;
+    fetchVehicles()
+      .then(async list => {
+        // Filo takvimi için tüm araçlar; detay için yalnız seçili araç.
+        const targets = upcoming ? list : list.filter(v => v.id === (vehicleId ?? selected ?? list[0]?.id));
+        const loaded = [];
+        for (let offset = 0; offset < targets.length; offset += 4) {
+          loaded.push(...await Promise.all(targets.slice(offset, offset + 4).map(v => loadVehicleRecords(v.id))));
+        }
+        if (!active) return;
+        setEntries(loaded.flatMap(item => item.entries));
+        setFirms(Object.fromEntries(loaded.map(item => [item.vehicleId, item.registrationOwner])));
+        if (!active) return;
+        setVehicles(list);
+        setError("");
+        setSelected(current => {
+          if (vehicleId !== undefined) return vehicleId;
+          if (current !== null && list.some(item => item.id === current)) return current;
+          return list[0]?.id ?? null;
+        });
+      })
+      .catch(err => {
+        if (active) setError(err instanceof Error ? err.message : "Araçlar yüklenemedi.");
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [vehicleId, selected, upcoming]);
+  const vehicle = vehicles.find(v => v.id === selected);
+  const records = entries.filter(e => e.vehicleId === selected);
+  const due = entries.filter(e => e.values.due && !e.values.paid).sort((a, b) => a.values.due.localeCompare(b.values.due));
+  const missing = vehicles.flatMap(v => ["Poliçeler", "Muayene"].flatMap(kind => entries.some(e => e.vehicleId === v.id && e.kind === kind) ? [] : [{ vehicle: v, kind: kind as Kind }]));
+  const counts = [{ id: "all", label: "Tüm takvim", count: due.length }, { id: "late", label: "Gecikenler", count: due.filter(e => remaining(e.values.due) < 0).length }, { id: "30", label: "30 gün içinde", count: due.filter(e => remaining(e.values.due) >= 0 && remaining(e.values.due) <= 30).length }, { id: "60", label: "60 gün içinde", count: due.filter(e => remaining(e.values.due) >= 0 && remaining(e.values.due) <= 60).length }, { id: "missing", label: "Eksik bilgi", count: missing.length }];
+  const matches = (v: Vehicle | undefined) => (!firmFilter || (firmFilter === "none" ? !firmOf(v) : firmOf(v) === firmFilter)) && (!query || `${v?.plate} ${v?.brandModel} ${firmOf(v)}`.toLocaleLowerCase("tr").replaceAll(" ", "").includes(query.toLocaleLowerCase("tr").replaceAll(" ", "")));
+  const filtered = due.filter(e => matches(vehicles.find(v => v.id === e.vehicleId)) && (filter === "all" || filter === "late" && remaining(e.values.due) < 0 || ["30", "60"].includes(filter) && remaining(e.values.due) >= 0 && remaining(e.values.due) <= Number(filter)));
+  function open(kind: Kind, entry: Entry | null = null) {
+    if (!canManage || busy) return;
+    setEditing(entry); setPanel(kind);
+  }
+  async function reload(id: number) {
+    const result = await loadVehicleRecords(id);
+    setEntries(current => [...current.filter(e => e.vehicleId !== id), ...result.entries]);
+  }
+  async function save(values: Record<string, string>) {
+    if (!panel || selected === null || !canManage || operation.current) return;
+    operation.current = true; setBusy(true);
+    try {
+      await persistRecord(selected, panel, values, editing);
+      await reload(selected);
+      setPanel(null); setEditing(null); setNotice("Kayıt veritabanına kaydedildi.");
+    } finally { operation.current = false; setBusy(false); }
+  }
+  async function deleteEntry(entry: Entry) {
+    if (!canManage || operation.current || !window.confirm("Bu kayıt silinsin mi?")) return;
+    operation.current = true; setBusy(true);
+    try { await removeRecord(entry); await reload(entry.vehicleId); setNotice("Kayıt silindi."); }
+    catch (err) { setNotice(err instanceof Error ? err.message : "Kayıt silinemedi."); }
+    finally { operation.current = false; setBusy(false); }
+  }
+  if (loading) return <p role="status" className="text-sm text-muted-foreground">Araç bilgileri yükleniyor…</p>;
+  if (error) return <div role="alert" className="rounded-xl border border-warning-border bg-warning-muted p-5">{error}</div>;
+  return <div className="flex w-full min-w-0 max-w-none flex-col gap-2">
+    {notice && <p role="status" className="rounded-lg bg-secondary p-3 text-sm">{notice}</p>}
+    <header className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+        <Link href="/araclar" aria-label="Araçlara dön" className="inline-flex size-9 items-center justify-center rounded-md border border-border bg-card"><ArrowLeft className="size-4" /></Link>
+        <h1 className="text-lg font-semibold tracking-tight">{upcoming ? "Yaklaşanlar" : vehicle?.plate ?? "Araç bulunamadı"}</h1>
+        <span className="text-xs text-muted-foreground">{upcoming ? "Filo takvimi" : [vehicle?.brandModel, firmOf(vehicle)].filter(Boolean).join(" · ")}</span>
+      </div>
+      <div className="flex gap-2">{true && <Link href={upcoming ? "/arac-kayitlari-onizleme" : "/arac-kayitlari-onizleme/yaklasanlar"} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs"><Bell className="size-3.5" />{upcoming ? "Araç detayı" : "Yaklaşanlar"}</Link>}{!upcoming && vehicle && canManage && <Button className="h-9 px-2.5 text-xs" onClick={() => open(tab === "Genel" ? "Poliçeler" : tab)}><Plus className="size-3.5" />Kayıt ekle</Button>}</div>
+    </header>
+    {upcoming ? <>
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-5">{counts.map(c => <button key={c.id} aria-pressed={filter === c.id} onClick={() => setFilter(c.id)} className={cn("rounded-lg border bg-card px-3 py-2 text-left transition-colors", filter === c.id ? "border-ring ring-1 ring-ring" : "border-border hover:bg-secondary/40")}><span className="text-xs text-muted-foreground">{c.label}</span><strong className={cn("mt-1 block text-xl", c.id === "late" && c.count > 0 && "text-destructive")}>{c.count}</strong></button>)}</div>
+      <div className="flex flex-wrap gap-2">
+        <label className="flex min-w-[240px] max-w-md flex-1 items-center gap-2 rounded-lg border border-input bg-card px-3"><Search className="size-4 text-subtle" /><input aria-label="Plaka, araç veya firma ara" placeholder="Plaka, araç veya firma ara" value={query} onChange={e => setQuery(e.target.value)} className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none" /></label>
+        <label className="sr-only" htmlFor="upcoming-firm">Firmaya göre filtrele</label>
+        <select id="upcoming-firm" value={firmFilter} onChange={e => setFirmFilter(e.target.value)} className={cn("h-10 max-w-full rounded-lg border px-3 text-sm sm:max-w-xs", firmFilter ? "border-ring bg-card font-medium" : "border-input bg-card text-muted-foreground")}>
+          <option value="">Tüm firmalar</option>
+          {GROUP_FIRMS.map(firm => <option key={firm} value={firm}>{firm}</option>)}
+          <option value="none">Firması girilmemiş</option>
+        </select>
+      </div>
+      <section className="overflow-hidden rounded-xl border border-border bg-card"><div className="border-b border-border p-4 font-medium">{counts.find(c => c.id === filter)?.label}</div>
+        {filter === "missing" ? missing.filter(m => matches(m.vehicle)).map(m => <div key={`${m.vehicle.id}-${m.kind}`} className="flex flex-wrap items-center justify-between gap-3 border-b border-secondary px-3 py-2 last:border-0"><div><PlateBadge plate={m.vehicle.plate} /><p className="mt-2 text-sm">{m.kind} bilgisi girilmemiş</p><p className="text-xs text-subtle">Durumu doğrulamak için kayıt ekleyin.</p></div><button disabled={!canManage || busy} className="text-sm font-medium text-foreground underline underline-offset-4" onClick={() => { setSelected(m.vehicle.id); open(m.kind); }}>Kayıt ekle</button></div>) : filtered.map(e => { const v = vehicles.find(v => v.id === e.vehicleId); return <div key={e.id} className="grid gap-3 border-b border-secondary px-3 py-2 last:border-0 sm:grid-cols-[150px_1fr_auto] sm:items-center"><div>{v && <PlateBadge plate={v.plate} />}<p className="mt-1 text-xs text-subtle">{v?.brandModel}</p>{firmOf(v) && <p className="truncate text-[11px] text-subtle" title={firmOf(v)}>{firmOf(v)}</p>}</div><div><p className="text-sm font-medium">{e.kind} · {e.values.type}</p><p className="mt-1 text-xs text-muted-foreground">{dateLabel(e.values.due)} · {e.values.company}</p></div><div className="flex items-center gap-3"><Badge entry={e} /><button aria-label={`${v?.plate} kaydını aç`} onClick={() => { setSelected(e.vehicleId); open(e.kind, e); }} className="rounded-lg border border-border p-2"><ArrowUpRight className="size-4" /></button></div></div>; })}
+        {(filter === "missing" ? missing.filter(m => matches(m.vehicle)).length === 0 : filtered.length === 0) && <p className="p-5 text-center text-sm text-muted-foreground">Bu filtreye uygun kayıt yok.</p>}</section>
+    </> : vehicle ? <>
+      <details ref={vehiclePicker} className="relative z-20 w-full sm:max-w-md" onKeyDown={event => { if (event.key === "Escape" && vehiclePicker.current) { vehiclePicker.current.open = false; vehiclePicker.current.querySelector("summary")?.focus(); } }}>
+        <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-3 rounded-lg border border-input bg-card px-3 py-2 text-xs focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+          <span className="shrink-0 text-subtle">Araç seç</span><span className="min-w-0 flex-1 truncate font-semibold">{vehicle.plate} · {vehicle.brandModel}</span><span aria-hidden>▾</span>
+        </summary>
+        <div className="absolute inset-x-0 top-full mt-1 overflow-hidden rounded-lg border border-border bg-card shadow-lg">
+          <label className="m-2 flex items-center gap-2 rounded-md border border-input px-2"><Search aria-hidden className="size-3.5 text-subtle" /><input aria-label="Plaka veya model ile araç ara" placeholder="Plaka veya model ara…" className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none" value={vehicleQuery} onChange={event => setVehicleQuery(event.target.value)} /></label>
+          <div className="max-h-64 overflow-y-auto p-1" aria-label="Araç seçenekleri">{vehicles.filter(item => `${item.plate} ${item.brandModel}`.toLocaleLowerCase("tr-TR").replace(/\s/g, "").includes(vehicleQuery.toLocaleLowerCase("tr-TR").replace(/\s/g, ""))).map(item => <button key={item.id} type="button" aria-pressed={selected === item.id} onClick={() => { setSelected(item.id); setTab("Genel"); setPanel(null); setEditing(null); setNotice(""); setVehicleQuery(""); if (vehiclePicker.current) { vehiclePicker.current.open = false; vehiclePicker.current.querySelector("summary")?.focus(); } }} className={cn("flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary focus-visible:outline-2 focus-visible:outline-ring", selected === item.id && "bg-secondary")}><span><span className="font-semibold">{item.plate}</span><span className="ml-2 text-muted-foreground">{item.brandModel}</span></span>{selected === item.id && <span className="shrink-0 text-subtle">Seçili</span>}</button>)}
+            {!vehicles.some(item => `${item.plate} ${item.brandModel}`.toLocaleLowerCase("tr-TR").replace(/\s/g, "").includes(vehicleQuery.toLocaleLowerCase("tr-TR").replace(/\s/g, ""))) && <p className="px-3 py-4 text-xs text-subtle">Aramaya uygun araç yok.</p>}</div>
+        </div>
+      </details>
+      <section className="grid gap-x-4 gap-y-2 rounded-lg border border-border bg-card px-3 py-2 sm:grid-cols-2 xl:grid-cols-[1fr_2fr_1fr_1fr]"><div className="flex items-start gap-3"><span className="rounded-md bg-secondary p-1.5"><Car className="size-5" /></span><div><p className="text-xs text-subtle">Araç</p><p className="mt-1 font-semibold">{vehicle.brandModel}</p><span className="text-xs text-emerald-700">{vehicle.isActive ? "Aktif" : "Pasif"}</span></div></div><FirmSelect disabled={!canManage || busy} vehicle={vehicle} value={firmOf(vehicle)} onChange={firm => changeFirm(vehicle, firm)} /><Identity label="Kullanan kişi" value={vehicle.currentAssignment ? fullName(vehicle.currentAssignment.user) : "Atama yok"} /><Identity label="Kayıt özeti" value={`${records.length} kayıt · ${records.filter(e => e.values.due && !e.values.paid && remaining(e.values.due) < 0).length} geciken`} /></section>
+      <div role="group" aria-label="Kayıt türüne göre filtrele" className="flex max-w-full gap-1 overflow-x-auto rounded-lg border border-border bg-card p-1">{(["Genel", ...kinds] as const).map(k => <button key={k} type="button" aria-pressed={tab === k} onClick={() => setTab(k)} className={cn("min-h-9 shrink-0 rounded-md px-2.5 text-xs transition-colors", tab === k ? "bg-secondary font-semibold" : "text-muted-foreground hover:bg-secondary/50")}>{k === "Genel" ? "Tüm kayıtlar" : k}<span className="ml-1.5 text-subtle">{k === "Genel" ? records.length : records.filter(e => e.kind === k).length}</span></button>)}</div>
+      <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        {[...kinds].filter(kind => tab === "Genel" || kind === tab)
+          .sort((a, b) => Number(records.some(e => e.kind === b)) - Number(records.some(e => e.kind === a)))
+          .map(kind => {
+          const rows = records.filter(e => e.kind === kind);
+          const columns = fields[kind].filter(field => field.type !== "file");
+          const displayValue = (entry: Entry, field: Field) => {
+            const value = entry.values[field.name];
+            return field.type === "checkbox" ? value ? "Evet" : "Hayır" : !value ? "—" : field.type === "date" ? dateLabel(value) : field.name === "amount" ? Number(value).toLocaleString("tr-TR", { style: "currency", currency: "TRY" }) : value;
+          };
+          const actions = (entry: Entry) => <div className="flex items-center justify-end gap-1 whitespace-nowrap">
+            {canManage ? <><button disabled={busy} type="button" className="min-h-9 rounded-md px-2 text-xs font-medium hover:bg-secondary" onClick={() => open(kind, entry)}>Düzenle</button>
+            {entry.kind !== "Yakıt/UTTS" && !entry.id.endsWith(":profile") && <button disabled={busy} type="button" className="min-h-9 rounded-md px-2 text-xs text-destructive hover:bg-secondary" onClick={() => deleteEntry(entry)}>Sil</button>}</> : <span className="text-xs text-subtle">Salt okunur</span>}
+          </div>;
+          return <section key={kind} className={cn("min-w-0 overflow-hidden rounded-lg border border-border bg-card", (rows.length > 0 || tab !== "Genel") && "sm:col-span-2 xl:col-span-3")}>
+            <header className="flex min-h-10 items-center justify-between gap-2 border-b border-border bg-secondary/40 px-3">
+              <h2 className="text-[13px] font-semibold">{kind}<span className="ml-2 font-normal text-subtle">{rows.length} kayıt</span></h2>
+              {canManage && <Button disabled={busy} variant="ghost" className="h-9 gap-1 px-2 text-xs" onClick={() => open(kind)} aria-label={`${kind} kaydı ekle`}><Plus className="size-3.5" />Ekle</Button>}
+            </header>
+            {rows.length === 0 ? <p className="px-3 py-2 text-xs text-subtle">Henüz kayıt yok</p> : <>
+              <div className="hidden overflow-x-auto md:block">
+                <table className="w-full border-collapse text-left text-xs">
+                  <caption className="sr-only">{vehicle.plate} {kind} kayıtları</caption>
+                  <thead className="border-b border-border bg-secondary/20 text-subtle"><tr>
+                    {columns.map(field => <th key={field.name} scope="col" className="px-3 py-2 font-medium whitespace-nowrap">{field.label}</th>)}
+                    <th scope="col" className="px-3 py-2 font-medium">Durum</th><th scope="col" className="px-3 py-2 text-right font-medium">İşlemler</th>
+                  </tr></thead>
+                  <tbody className="divide-y divide-border">{rows.map(entry => <tr key={entry.id} className="align-middle hover:bg-secondary/20">
+                    {columns.map(field => <td key={field.name} className={cn("px-3 py-1.5", field.type === "textarea" ? "min-w-48 max-w-sm whitespace-pre-wrap break-words" : "whitespace-nowrap", field.name === "amount" && "tabular-nums font-medium")}>{displayValue(entry, field)}</td>)}
+                    <td className="px-3 py-1.5 whitespace-nowrap"><Badge entry={entry} /></td><td className="px-2 py-1">{actions(entry)}</td>
+                  </tr>)}</tbody>
+                </table>
+              </div>
+              <div className="divide-y divide-border md:hidden">{rows.map(entry => <article key={entry.id} className="px-3 py-2">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h3 className="text-xs font-semibold">{entry.values.type || kind}</h3><Badge entry={entry} /></div>
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-1">{columns.map(field => <div key={field.name} className={cn("min-w-0",field.type === "textarea" && "col-span-2")}><dt className="text-[11px] text-subtle">{field.label}</dt><dd className="break-words text-xs font-medium">{displayValue(entry,field)}</dd></div>)}</dl>
+                {actions(entry)}
+              </article>)}</div>
+            </>}
+          </section>;
+        })}
+      </div>
+    </> : <p className="text-sm text-muted-foreground">{vehicles.length === 0 ? "Henüz kayıtlı araç yok." : "Araç bulunamadı."} <Link href="/araclar" className="underline">Araç listesine dön</Link></p>}
+    {panel && <RecordPanel kind={panel} plate={vehicle?.plate ?? ""} entry={editing} onClose={() => setPanel(null)} onSave={save} busy={busy} />}
+  </div>;
+}
+function Identity({ label, value }: { label: string; value: string }) { return <div className="min-w-0"><p className="text-xs text-subtle">{label}</p><p className="mt-1 break-words text-xs font-medium">{value}</p></div>; }
+function FirmSelect({ vehicle, value, onChange, disabled }: { disabled: boolean; vehicle: Vehicle; value: string; onChange: (firm: string) => void }) {
+  const id = `firm-${vehicle.id}`;
+  return <div className="min-w-0">
+    <label htmlFor={id} className="text-xs text-subtle">Ruhsat sahibi firma</label>
+    <select disabled={disabled} id={id} value={value} onChange={e => onChange(e.target.value)} className={cn("mt-1 h-8 w-full max-w-md rounded-md border px-2 text-xs font-medium", value ? "border-input bg-background" : "border-warning-border bg-warning-muted text-warning")}>
+      <option value="">{value ? "Firmayı kaldır" : "Firma seç…"}</option>
+      {GROUP_FIRMS.map(firm => <option key={firm} value={firm}>{firm}</option>)}
+    </select>
+  </div>;
+}
+function RecordPanel({ kind, plate, entry, onClose, onSave, busy }: { kind: Kind; plate: string; entry: Entry | null; onClose: () => void; busy: boolean; onSave: (values: Record<string, string>) => Promise<void> }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { const dialog = ref.current; dialog?.showModal(); const old = document.body.style.overflow; document.body.style.overflow = "hidden"; return () => { dialog?.close(); document.body.style.overflow = old; }; }, []);
+  const [saveError, setSaveError] = useState("");
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const data = new FormData(event.currentTarget); const values: Record<string, string> = {};
+    for (const f of fields[kind]) { if (f.type !== "file") values[f.name] = String(data.get(f.name) ?? ""); }
+    if (values.start && values.due && values.due < values.start) { event.currentTarget.querySelector<HTMLInputElement>('[name="due"]')?.setCustomValidity("Bitiş tarihi başlangıçtan önce olamaz."); event.currentTarget.reportValidity(); return; }
+    const file = data.get("file"); if (file instanceof File && file.size > 10 * 1024 * 1024) { event.currentTarget.querySelector<HTMLInputElement>('[name="file"]')?.setCustomValidity("En fazla 10 MB seçebilirsiniz."); event.currentTarget.reportValidity(); return; }
+    if (busy) return;
+    setSaveError("");
+    try { await onSave(values); } catch (err) { setSaveError(err instanceof Error ? err.message : "Kayıt kaydedilemedi."); }
+  }
+  return <dialog ref={ref} onCancel={e => { if (busy) e.preventDefault(); else onClose(); }} onClick={e => { if (!busy && e.target === ref.current) onClose(); }} className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none bg-transparent p-0 text-foreground backdrop:bg-foreground/30"><div className="ml-auto flex h-dvh w-full flex-col border-l border-border bg-card shadow-xl sm:max-w-lg"><header className="flex items-start justify-between border-b border-border p-5"><div><h2 className="text-lg font-semibold">{kind} {entry ? "kaydını düzenle" : "kaydı ekle"}</h2><p className="mt-1 text-sm text-muted-foreground">{plate}</p></div><Button variant="ghost" className="size-10" disabled={busy} onClick={onClose} aria-label="Formu kapat"><X className="size-5" /></Button></header><form onSubmit={submit} className="flex min-h-0 flex-1 flex-col"><div className="flex-1 space-y-4 overflow-y-auto p-5"><p className="text-xs text-subtle">* İşaretli alanlar zorunludur.</p>{saveError && <p role="alert" className="text-sm text-destructive">{saveError}</p>}{fields[kind].filter(f => f.type !== "file").map(f => <label key={f.name} className={cn("block text-sm", f.type === "checkbox" && "flex min-h-10 items-center gap-3 rounded-lg border border-border p-3")}>{f.type === "checkbox" ? <><input name={f.name} type="checkbox" defaultChecked={!!entry?.values[f.name]} className="size-4 accent-primary" />{f.label}</> : <><span className="mb-1.5 block font-medium">{f.label}{f.required ? " *" : ""}</span>{f.options ? <select className={inputClass} name={f.name} defaultValue={entry?.values[f.name] ?? f.options[0]}>{f.options.map(o => <option key={o}>{o}</option>)}</select> : f.type === "textarea" ? <textarea className={cn(inputClass, "h-24 resize-y py-2")} name={f.name} required={kind === "Lastikler" && ["date", "quantity"].includes(f.name) ? false : f.required} defaultValue={entry?.values[f.name]} /> : <input className={cn(inputClass, f.type === "file" && "h-auto py-3 text-xs")} name={f.name} type={f.type ?? "text"} required={kind === "Lastikler" && ["date", "quantity"].includes(f.name) ? false : f.required} defaultValue={f.type === "file" ? undefined : entry?.values[f.name] ?? (f.name === "taxType" ? "MTV" : undefined)} min={f.type === "number" ? 0 : undefined} step={f.name === "amount" ? "0.01" : f.type === "number" ? "1" : undefined} accept={f.type === "file" ? ".pdf,.png,.jpg,.jpeg" : undefined} onChange={e => e.currentTarget.setCustomValidity("")} />}</>}{f.type === "file" && <span className="mt-1 block text-xs text-subtle">PDF, JPG, PNG · En fazla 10 MB. Bu taslakta yalnızca dosya adı tutulur.</span>}</label>)}</div><footer className="flex shrink-0 justify-end gap-2 border-t border-border bg-card p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"><Button type="button" variant="outline" className="h-10" disabled={busy} onClick={onClose}>Vazgeç</Button><Button disabled={busy} type="submit" className="h-10">{busy ? "Kaydediliyor…" : "Kaydet"}</Button></footer></form></div></dialog>;
+}
