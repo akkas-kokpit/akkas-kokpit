@@ -13,6 +13,8 @@ export interface AuthUser {
   updatedAt: string;
   /** Atanmış modül kodları (örn. ["SATIS"]). Eski oturumlarda olmayabilir. */
   modules?: string[];
+    /** Rollerinden ve kişiye özel izinlerinden gelen izinler. Eski oturumlarda olmayabilir. */
+  permissions?: string[];
 }
 
 const SESSION_KEY = "kokpit-session";

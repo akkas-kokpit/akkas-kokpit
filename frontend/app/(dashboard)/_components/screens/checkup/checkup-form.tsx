@@ -63,7 +63,7 @@ export function CheckupForm({
 }) {
   const router = useRouter();
   const user = useSessionUser();
-  const canDelete = hasPermission(user.role, "checkup:delete");
+  const canDelete = hasPermission(user, "checkup:delete");
 
   // Form verisi
   const [checkupId, setCheckupId] = useState<number | null>(initialId);

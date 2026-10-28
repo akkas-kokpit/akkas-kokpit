@@ -83,36 +83,46 @@ enum SalesVisitDayStatus {
 }
 
 model User {
-  id                   Int                 @id @default(autoincrement())
+  id                   Int                  @id @default(autoincrement())
   firstName            String
   lastName             String
-  email                String              @unique
+  email                String               @unique
   phone                String?
   passwordHash         String
-  role                 UserRole            @default(USER)
-  mustChangePassword   Boolean             @default(true)
-  isActive             Boolean             @default(true)
+  role                 UserRole             @default(USER)
+  mustChangePassword   Boolean              @default(true)
+  isActive             Boolean              @default(true)
   passwordChangedAt    DateTime?
-  createdAt            DateTime            @default(now())
-  updatedAt            DateTime            @updatedAt
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
   authSessions         AuthSession[]
-  assignments          VehicleAssignment[] @relation("AssignedUser")
-  assignmentsMade      VehicleAssignment[] @relation("AssignedBy")
-  assignmentsEnded     VehicleAssignment[] @relation("EndedBy")
-  assignmentsCancelled VehicleAssignment[] @relation("CancelledBy")
+  assignments          VehicleAssignment[]  @relation("AssignedUser")
+  assignmentsMade      VehicleAssignment[]  @relation("AssignedBy")
+  assignmentsEnded     VehicleAssignment[]  @relation("EndedBy")
+  assignmentsCancelled VehicleAssignment[]  @relation("CancelledBy")
   assignmentEvents     AssignmentEvent[]
   dailyEntries         DailyEntry[]
   modules              UserModule[]
-  salesVisits          SalesVisit[]        @relation("SalesVisitRep")
-  salesVisitDays       SalesVisitDay[]     @relation("SalesVisitDayUser")
+  // Yetkilendirme: kişinin rolleri ve kişiye özel ek izinleri
+  roleAssignments      UserRoleAssignment[]
+  extraPermissions     UserPermission[]
+  managedTeams         Team[]               @relation("TeamManager")
+  teamMemberships      TeamMember[]
+  salesVisits          SalesVisit[]         @relation("SalesVisitRep")
+  salesVisitDays       SalesVisitDay[]      @relation("SalesVisitDayUser")
   // Günlük rapor: yazdığı raporlar, kendisine gönderilenler ve okudukları
   dailyReports         DailyReport[]
   reportRecipients     ReportRecipient[]
   reportReads          ReportRead[]
 
   // Checkup: oluşturduğu ve son güncellediği firma formları
-  checkupsCreated      Checkup[]           @relation("CheckupCreatedBy")
-  checkupsUpdated      Checkup[]           @relation("CheckupUpdatedBy")
+  checkupsCreated Checkup[] @relation("CheckupCreatedBy")
+  checkupsUpdated Checkup[] @relation("CheckupUpdatedBy")
+
+  profile           PersonnelProfile?    @relation("UserProfile")
+  profilesUpdated   PersonnelProfile[]   @relation("ProfileUpdatedBy")
+  sensitiveViews    SensitiveAccessLog[] @relation("SensitiveViewer")
+  sensitiveViewedOf SensitiveAccessLog[] @relation("SensitiveTarget")
 }
 
 model AuthSession {
@@ -280,23 +290,21 @@ model ReportRecipient {
   @@index([userId])
 }
 
-
 /// Checkup – Firma Bilgi Formu.
 /// Evet/Hayır alanlarında null = "cevaplanmadı".
 model Checkup {
   id Int @id @default(autoincrement())
 
   // --- Firma bilgileri ---
-  companyName   String
-  naceCode      String?
-  hazardClass   HazardClass?
-  address       String?
- 
 
-// Görüşülen kişilerin iletişim bilgileri
-// [{ fullName, role, phone, email }]
-contactPersons Json @default("[]")
+  companyName String
+  naceCode    String?
+  hazardClass HazardClass?
+  address     String?
 
+  // Görüşülen kişilerin iletişim bilgileri
+  // [{ fullName, role, phone, email }]
+  contactPersons Json @default("[]")
 
   employeeCount    Int?
   whiteCollarCount Int? // Beyaz yaka
@@ -410,7 +418,50 @@ model UserModule {
 
   @@id([userId, moduleId])
   @@index([moduleId])
+}
 
+/// Yetkilendirme ekranından yönetilen roller (Admin, Satış yöneticisi...).
+/// isSystem: Admin gibi silinemeyen, izinleri değiştirilemeyen rol.
+model Role {
+  id          Int                  @id @default(autoincrement())
+  name        String               @unique
+  isSystem    Boolean              @default(false)
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+  permissions RolePermission[]
+  users       UserRoleAssignment[]
+}
+
+/// Bir rolün sahip olduğu izinler. permission: "vehicles:manage" gibi
+/// (geçerli değerler: src/constants/permissions.ts)
+model RolePermission {
+  roleId     Int
+  permission String
+  role       Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permission])
+}
+
+/// Kişi-rol eşleşmesi. Bir kişinin birden fazla rolü olabilir.
+model UserRoleAssignment {
+  userId    Int
+  roleId    Int
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@id([userId, roleId])
+  @@index([roleId])
+}
+
+/// Rolünden gelmeyen, sadece bu kişiye açılmış ek izinler.
+model UserPermission {
+  userId     Int
+  permission String
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, permission])
 }
 
 model SalesVisit {
@@ -447,4 +498,204 @@ model SalesVisitDay {
 
   @@id([userId, date])
   @@index([date, status])
+}
+
+model Team {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  managerId Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  manager User         @relation("TeamManager", fields: [managerId], references: [id], onDelete: Restrict)
+  members TeamMember[]
+
+  @@index([managerId])
+}
+
+model TeamMember {
+  teamId    Int
+  userId    Int
+  createdAt DateTime @default(now())
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([teamId, userId])
+  @@index([userId])
+}
+
+enum Gender {
+  FEMALE
+  MALE
+}
+
+enum MaritalStatus {
+  SINGLE
+  MARRIED
+}
+
+/// Şirkette çalışıyor mu? (User.isActive = sisteme girebilir mi; ayrı bilgi)
+enum EmploymentStatus {
+  WORKING
+  LEFT
+}
+
+enum BloodType {
+  A_POS
+  A_NEG
+  B_POS
+  B_NEG
+  AB_POS
+  AB_NEG
+  O_POS
+  O_NEG
+}
+
+enum DependentRelation {
+  SPOUSE
+  CHILD
+}
+
+enum SensitiveField {
+  GMAIL_PASSWORD
+  TC_NO
+  IBAN
+  DEPENDENT_TC_NO // Eş / çocuk TC
+}
+
+enum SensitiveAction {
+  VIEW // "Göster" ile açık hali görüntülendi
+  UPDATE // Yeni değer girildi / değiştirildi
+  CLEAR // Değer silindi (kayıt silinmesi dahil)
+}
+
+/// Grup şirketleri (Excel'deki "Firma": Akkaş OSGB vb.)
+model GroupCompany {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  profiles PersonnelProfile[]
+}
+
+/// Unvan TR + EN birlikte (Excel'deki "Unvan" ve "Title")
+model JobTitle {
+  id        Int      @id @default(autoincrement())
+  nameTr    String   @unique
+  nameEn    String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  profiles PersonnelProfile[]
+}
+
+/// Kişi kartı. Her User için en fazla bir tane.
+model PersonnelProfile {
+  userId Int @id
+
+  // --- Genel ---
+  maidenName    String? // Kızlık soyadı
+  birthDate     DateTime?      @db.Date
+  gender        Gender?
+  maritalStatus MaritalStatus?
+  bloodType     BloodType?
+
+  // --- Kurum ---
+  companyId        Int?
+  jobTitleId       Int?
+  employmentStatus EmploymentStatus @default(WORKING)
+
+  // --- İletişim: şirket (Outlook ve şirket cebi User'da) ---
+  companyGmail           String?
+  gmailPasswordEnc       String? // şifreli
+  gmailPasswordUpdatedAt DateTime?
+  extension              String? // Dahili
+
+  // --- İletişim: şahsi ---
+  personalEmail String?
+  personalPhone String?
+
+  // --- İş bilgileri ---
+  actualStartDate   DateTime? @db.Date // İşe başlama (gerçek)
+  officialStartDate DateTime? @db.Date // İşe başlama (resmi)
+  leaveDate         DateTime? @db.Date // İşten ayrılış tarihi
+  leaveReason       String?
+  hasBes            Boolean?
+  hasIep            Boolean?
+  hasMesem          Boolean?
+
+  // --- Özlük ---
+  tcNoEnc String? // şifreli
+  ibanEnc String? // şifreli
+  address String? // İkametgah
+
+  // --- Kayıt bilgisi ---
+  updatedById Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user      User          @relation("UserProfile", fields: [userId], references: [id], onDelete: Cascade)
+  updatedBy User?         @relation("ProfileUpdatedBy", fields: [updatedById], references: [id])
+  company   GroupCompany? @relation(fields: [companyId], references: [id])
+  jobTitle  JobTitle?     @relation(fields: [jobTitleId], references: [id])
+
+  dependents        Dependent[]
+  emergencyContacts EmergencyContact[]
+
+  @@index([companyId])
+  @@index([jobTitleId])
+  @@index([employmentStatus])
+}
+
+/// Eş ve çocuklar. Sayı sınırı yok.
+model Dependent {
+  id        Int               @id @default(autoincrement())
+  userId    Int
+  relation  DependentRelation
+  fullName  String?
+  tcNoEnc   String? // şifreli
+  birthDate DateTime?         @db.Date
+  sortOrder Int               @default(0)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  profile PersonnelProfile @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// Acil durumlarda ulaşılacak yakınlar. Sayı sınırı yok.
+model EmergencyContact {
+  id           Int      @id @default(autoincrement())
+  userId       Int
+  fullName     String
+  relationship String // Baba, Eş, Kardeş…
+  phone        String
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  profile PersonnelProfile @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// Gmail şifresi gibi alanların kim tarafından ne zaman görüntülendiği
+model SensitiveAccessLog {
+  id           Int             @id @default(autoincrement())
+  viewerId     Int
+  targetUserId Int
+  field        SensitiveField
+  action       SensitiveAction @default(VIEW)
+  /// Eş/çocuk TC işlemlerinde ilgili kayıt. Kayıt silinse de log kalsın diye ilişki yok.
+  dependentId  Int?
+  createdAt    DateTime        @default(now())
+
+  viewer User @relation("SensitiveViewer", fields: [viewerId], references: [id])
+  target User @relation("SensitiveTarget", fields: [targetUserId], references: [id])
+
+  @@index([targetUserId, createdAt])
+  @@index([viewerId, createdAt])
 }

@@ -1,0 +1,600 @@
+import type {
+    Prisma,
+    SensitiveAction,
+    UserRole,
+} from "../generated/prisma/client.js";
+
+import { AppError } from "../errors/app-error.js";
+import type {
+    DependentRow,
+    PersonnelRepository,
+    ProfileWithRelations,
+    SensitiveLogEntry,
+} from "../repositories/personnel.repository.js";
+import type { UserRepository } from "../repositories/user.repository.js";
+import type {
+    DependentInput,
+    DependentItem,
+    EmergencyContactInput,
+    EmergencyContactItem,
+    GroupCompanyInput,
+    GroupCompanyItem,
+    JobTitleInput,
+    JobTitleItem,
+    PersonnelProfileItem,
+    RevealableField,
+    SensitiveLogItem,
+    UpdateProfileInput,
+} from "../types/personnel.js";
+import { decrypt, encrypt } from "../utils/crypto.js";
+import { HTTP_STATUS } from "../utils/http-status.js";
+import { maskIban, maskTcNo } from "../utils/mask.js";
+import { isUniqueConstraintError } from "../utils/prisma-errors.js";
+
+export type Actor = { id: number; role: UserRole };
+
+/** Şimdilik hassas bilgileri sadece Admin (patron) görür. */
+const SENSITIVE_ROLES: readonly UserRole[] = ["ADMIN"];
+
+export function canViewSensitive(role: UserRole): boolean {
+    return SENSITIVE_ROLES.includes(role);
+}
+
+/* ------------------------------ Yardımcılar ------------------------------ */
+
+/** undefined = dokunma, boş metin = null */
+function text(value: string | null | undefined): string | null | undefined {
+    if (value === undefined) return undefined;
+    const trimmed = value?.trim();
+    return trimmed ? trimmed : null;
+}
+
+/** "YYYY-MM-DD" → Date (UTC gece yarısı). undefined = dokunma */
+function toDate(value: string | null | undefined): Date | null | undefined {
+    if (value === undefined) return undefined;
+    if (value === null) return null;
+    return new Date(`${value}T00:00:00.000Z`);
+}
+
+function fromDate(value: Date | null): string | null {
+    return value ? value.toISOString().slice(0, 10) : null;
+}
+
+function normalizeTcNo(value: string | null | undefined) {
+    const t = text(value);
+    return t ? t.replace(/\D/g, "") : t;
+}
+
+function normalizeIban(value: string | null | undefined) {
+    const t = text(value);
+    return t ? t.replace(/\s+/g, "").toUpperCase() : t;
+}
+
+function maskOrNull(
+    enc: string | null | undefined,
+    mask: (v: string) => string,
+): string | null {
+    return enc ? mask(decrypt(enc)) : null;
+}
+
+function notFound(message: string, code: string): AppError {
+    return new AppError(message, { statusCode: HTTP_STATUS.NOT_FOUND, code });
+}
+
+function forbidden(): AppError {
+    return new AppError("Bu bilgiyi görüntüleme yetkiniz yok.", {
+        statusCode: 403,
+        code: "SENSITIVE_FORBIDDEN",
+    });
+}
+
+/**
+ * Şifreli bir alanın yeni değerini hesaplar.
+ * - next undefined → alana dokunulmaz, kayıt yok
+ * - değer aynı → yeniden yazılmaz, kayıt yok (gereksiz log oluşmasın)
+ * - değişti → UPDATE, silindi → CLEAR
+ */
+function diffSecret(
+    currentEnc: string | null | undefined,
+    next: string | null | undefined,
+): { enc: string | null | undefined; action: SensitiveAction | null } {
+    if (next === undefined) return { enc: undefined, action: null };
+
+    const current = currentEnc ? decrypt(currentEnc) : null;
+    if (current === next) return { enc: undefined, action: null };
+
+    return next === null
+        ? { enc: null, action: "CLEAR" }
+        : { enc: encrypt(next), action: "UPDATE" };
+}
+
+/* -------------------------------- Servis -------------------------------- */
+
+export class PersonnelService {
+    constructor(
+        private readonly personnelRepository: PersonnelRepository,
+        private readonly userRepository: UserRepository,
+    ) { }
+
+    /* ------------------------------ Profil ------------------------------ */
+
+    async getProfile(actor: Actor, userId: number): Promise<PersonnelProfileItem> {
+        await this.findUserOrThrow(userId);
+        const profile = await this.personnelRepository.findProfile(userId);
+        return this.serialize(userId, profile, canViewSensitive(actor.role));
+    }
+
+    async updateProfile(
+        actor: Actor,
+        userId: number,
+        payload: UpdateProfileInput,
+    ): Promise<PersonnelProfileItem> {
+        await this.findUserOrThrow(userId);
+
+        if (payload.companyId) await this.findCompanyOrThrow(payload.companyId);
+        if (payload.jobTitleId) await this.findJobTitleOrThrow(payload.jobTitleId);
+
+        const secrets = await this.personnelRepository.findSecrets(userId);
+        const tc = diffSecret(secrets?.tcNoEnc, normalizeTcNo(payload.tcNo));
+        const iban = diffSecret(secrets?.ibanEnc, normalizeIban(payload.iban));
+
+        const logs: SensitiveLogEntry[] = [];
+        const base = { viewerId: actor.id, targetUserId: userId };
+        if (tc.action) logs.push({ ...base, field: "TC_NO", action: tc.action });
+        if (iban.action) logs.push({ ...base, field: "IBAN", action: iban.action });
+
+        // Ayrılış tarihi girilip durum belirtilmediyse "Ayrıldı" yap
+        const employmentStatus =
+            payload.employmentStatus ??
+            (payload.leaveDate ? ("LEFT" as const) : undefined);
+
+        const data: Prisma.PersonnelProfileUncheckedUpdateInput = {
+            // Genel
+            maidenName: text(payload.maidenName),
+            birthDate: toDate(payload.birthDate),
+            gender: payload.gender,
+            maritalStatus: payload.maritalStatus,
+            bloodType: payload.bloodType,
+
+            // Kurum
+            companyId: payload.companyId,
+            jobTitleId: payload.jobTitleId,
+            employmentStatus,
+
+            // İletişim
+            companyGmail: text(payload.companyGmail)?.toLowerCase(),
+            extension: text(payload.extension),
+            personalEmail: text(payload.personalEmail)?.toLowerCase(),
+            personalPhone: text(payload.personalPhone),
+
+            // İş bilgileri
+            actualStartDate: toDate(payload.actualStartDate),
+            officialStartDate: toDate(payload.officialStartDate),
+            leaveDate: toDate(payload.leaveDate),
+            leaveReason: text(payload.leaveReason),
+            hasBes: payload.hasBes,
+            hasIep: payload.hasIep,
+            hasMesem: payload.hasMesem,
+
+            // Özlük (şifreli)
+            tcNoEnc: tc.enc,
+            ibanEnc: iban.enc,
+            address: text(payload.address),
+
+            updatedById: actor.id,
+        };
+
+        const profile = await this.personnelRepository.saveProfile(
+            userId,
+            data,
+            logs,
+        );
+        return this.serialize(userId, profile, canViewSensitive(actor.role));
+    }
+
+    /* ------------------------ Göster (açık değer) ------------------------ */
+
+    /** Her çağrı yetki kontrolünden geçer ve kayda yazılır. */
+    async reveal(
+        actor: Actor,
+        userId: number,
+        field: RevealableField,
+    ): Promise<string> {
+        if (!canViewSensitive(actor.role)) throw forbidden();
+
+        const secrets = await this.personnelRepository.findSecrets(userId);
+        const enc =
+            field === "TC_NO"
+                ? secrets?.tcNoEnc
+                : field === "IBAN"
+                    ? secrets?.ibanEnc
+                    : secrets?.gmailPasswordEnc;
+
+        if (!enc) throw notFound("Kayıtlı bilgi yok.", "SENSITIVE_VALUE_NOT_FOUND");
+
+        const value = decrypt(enc);
+        await this.personnelRepository.log({
+            viewerId: actor.id,
+            targetUserId: userId,
+            field,
+            action: "VIEW",
+        });
+        return value;
+    }
+
+    async revealDependentTcNo(
+        actor: Actor,
+        userId: number,
+        dependentId: number,
+    ): Promise<string> {
+        if (!canViewSensitive(actor.role)) throw forbidden();
+
+        const row = await this.findDependentOrThrow(userId, dependentId);
+        if (!row.tcNoEnc) {
+            throw notFound("Kayıtlı bilgi yok.", "SENSITIVE_VALUE_NOT_FOUND");
+        }
+
+        const value = decrypt(row.tcNoEnc);
+        await this.personnelRepository.log({
+            viewerId: actor.id,
+            targetUserId: userId,
+            field: "DEPENDENT_TC_NO",
+            action: "VIEW",
+            dependentId,
+        });
+        return value;
+    }
+
+    async listSensitiveLogs(
+        actor: Actor,
+        userId: number,
+    ): Promise<SensitiveLogItem[]> {
+        if (!canViewSensitive(actor.role)) throw forbidden();
+        await this.findUserOrThrow(userId);
+
+        const rows = await this.personnelRepository.findLogs(userId);
+        return rows.map((r) => ({
+            id: r.id,
+            field: r.field,
+            action: r.action,
+            dependentId: r.dependentId,
+            actor: {
+                id: r.viewer.id,
+                fullName: `${r.viewer.firstName} ${r.viewer.lastName}`,
+            },
+            createdAt: r.createdAt.toISOString(),
+        }));
+    }
+
+    /* --------------------------- Gmail şifresi -------------------------- */
+
+    async setGmailPassword(
+        actor: Actor,
+        userId: number,
+        password: string | null,
+    ): Promise<void> {
+        await this.findUserOrThrow(userId);
+
+        const secrets = await this.personnelRepository.findSecrets(userId);
+        const gmail = diffSecret(secrets?.gmailPasswordEnc, password || null);
+        if (!gmail.action) return; // değişiklik yok
+
+        await this.personnelRepository.saveProfile(
+            userId,
+            {
+                gmailPasswordEnc: gmail.enc,
+                gmailPasswordUpdatedAt: gmail.enc ? new Date() : null,
+                updatedById: actor.id,
+            },
+            [
+                {
+                    viewerId: actor.id,
+                    targetUserId: userId,
+                    field: "GMAIL_PASSWORD",
+                    action: gmail.action,
+                },
+            ],
+        );
+    }
+
+    /* ------------------------------- Aile ------------------------------- */
+
+    async addDependent(
+        actor: Actor,
+        userId: number,
+        payload: DependentInput,
+    ): Promise<DependentItem> {
+        await this.findUserOrThrow(userId);
+        await this.personnelRepository.ensureProfile(userId, actor.id);
+
+        const tcNo = normalizeTcNo(payload.tcNo) ?? null;
+
+        const row = await this.personnelRepository.createDependent(
+            {
+                userId,
+                relation: payload.relation,
+                fullName: text(payload.fullName) ?? null,
+                tcNoEnc: tcNo ? encrypt(tcNo) : null,
+                birthDate: toDate(payload.birthDate) ?? null,
+                sortOrder: await this.personnelRepository.nextDependentOrder(userId),
+            },
+            tcNo
+                ? {
+                    viewerId: actor.id,
+                    targetUserId: userId,
+                    field: "DEPENDENT_TC_NO",
+                    action: "UPDATE",
+                }
+                : null,
+        );
+        await this.personnelRepository.touchProfile(userId, actor.id);
+        return this.serializeDependent(row);
+    }
+
+    async updateDependent(
+        actor: Actor,
+        userId: number,
+        dependentId: number,
+        payload: Partial<DependentInput>,
+    ): Promise<DependentItem> {
+        const current = await this.findDependentOrThrow(userId, dependentId);
+        const tc = diffSecret(current.tcNoEnc, normalizeTcNo(payload.tcNo));
+
+        const row = await this.personnelRepository.updateDependent(
+            dependentId,
+            {
+                relation: payload.relation,
+                fullName: text(payload.fullName),
+                tcNoEnc: tc.enc,
+                birthDate: toDate(payload.birthDate),
+            },
+            tc.action
+                ? {
+                    viewerId: actor.id,
+                    targetUserId: userId,
+                    field: "DEPENDENT_TC_NO",
+                    action: tc.action,
+                    dependentId,
+                }
+                : null,
+        );
+        await this.personnelRepository.touchProfile(userId, actor.id);
+        return this.serializeDependent(row);
+    }
+
+    async deleteDependent(
+        actor: Actor,
+        userId: number,
+        dependentId: number,
+    ): Promise<void> {
+        const current = await this.findDependentOrThrow(userId, dependentId);
+
+        await this.personnelRepository.deleteDependent(
+            dependentId,
+            current.tcNoEnc
+                ? {
+                    viewerId: actor.id,
+                    targetUserId: userId,
+                    field: "DEPENDENT_TC_NO",
+                    action: "CLEAR",
+                    dependentId,
+                }
+                : null,
+        );
+        await this.personnelRepository.touchProfile(userId, actor.id);
+    }
+
+    /* ---------------------------- Acil durum ---------------------------- */
+
+    async addEmergencyContact(
+        actor: Actor,
+        userId: number,
+        payload: EmergencyContactInput,
+    ): Promise<EmergencyContactItem> {
+        await this.findUserOrThrow(userId);
+        await this.personnelRepository.ensureProfile(userId, actor.id);
+
+        const row = await this.personnelRepository.createEmergencyContact({
+            userId,
+            fullName: payload.fullName.trim(),
+            relationship: payload.relationship.trim(),
+            phone: payload.phone.trim(),
+            sortOrder:
+                await this.personnelRepository.nextEmergencyContactOrder(userId),
+        });
+        await this.personnelRepository.touchProfile(userId, actor.id);
+        return this.serializeEmergencyContact(row);
+    }
+
+    async updateEmergencyContact(
+        actor: Actor,
+        userId: number,
+        contactId: number,
+        payload: Partial<EmergencyContactInput>,
+    ): Promise<EmergencyContactItem> {
+        await this.findEmergencyContactOrThrow(userId, contactId);
+
+        const row = await this.personnelRepository.updateEmergencyContact(
+            contactId,
+            {
+                fullName: payload.fullName?.trim(),
+                relationship: payload.relationship?.trim(),
+                phone: payload.phone?.trim(),
+            },
+        );
+        await this.personnelRepository.touchProfile(userId, actor.id);
+        return this.serializeEmergencyContact(row);
+    }
+
+    async deleteEmergencyContact(
+        actor: Actor,
+        userId: number,
+        contactId: number,
+    ): Promise<void> {
+        await this.findEmergencyContactOrThrow(userId, contactId);
+        await this.personnelRepository.deleteEmergencyContact(contactId);
+        await this.personnelRepository.touchProfile(userId, actor.id);
+    }
+
+    /* -------------------------- Firma / unvan --------------------------- */
+
+    async listCompanies(): Promise<GroupCompanyItem[]> {
+        const rows = await this.personnelRepository.findCompanies();
+        return rows.map(({ id, name }) => ({ id, name }));
+    }
+
+    async createCompany(payload: GroupCompanyInput): Promise<GroupCompanyItem> {
+        try {
+            const row = await this.personnelRepository.createCompany(
+                payload.name.trim(),
+            );
+            return { id: row.id, name: row.name };
+        } catch (error) {
+            if (isUniqueConstraintError(error)) {
+                throw new AppError("Bu firma zaten kayıtlı.", {
+                    statusCode: HTTP_STATUS.CONFLICT,
+                    code: "COMPANY_ALREADY_EXISTS",
+                });
+            }
+            throw error;
+        }
+    }
+
+    async listJobTitles(): Promise<JobTitleItem[]> {
+        const rows = await this.personnelRepository.findJobTitles();
+        return rows.map(({ id, nameTr, nameEn }) => ({ id, nameTr, nameEn }));
+    }
+
+    async createJobTitle(payload: JobTitleInput): Promise<JobTitleItem> {
+        try {
+            const row = await this.personnelRepository.createJobTitle(
+                payload.nameTr.trim(),
+                text(payload.nameEn) ?? null,
+            );
+            return { id: row.id, nameTr: row.nameTr, nameEn: row.nameEn };
+        } catch (error) {
+            if (isUniqueConstraintError(error)) {
+                throw new AppError("Bu unvan zaten kayıtlı.", {
+                    statusCode: HTTP_STATUS.CONFLICT,
+                    code: "JOB_TITLE_ALREADY_EXISTS",
+                });
+            }
+            throw error;
+        }
+    }
+
+    /* --------------------------- Kontroller ----------------------------- */
+
+    private async findUserOrThrow(userId: number): Promise<void> {
+        if (!(await this.userRepository.findById(userId))) {
+            throw notFound("Kişi bulunamadı.", "USER_NOT_FOUND");
+        }
+    }
+
+    private async findCompanyOrThrow(id: number): Promise<void> {
+        if (!(await this.personnelRepository.findCompanyById(id))) {
+            throw notFound("Firma bulunamadı.", "COMPANY_NOT_FOUND");
+        }
+    }
+
+    private async findJobTitleOrThrow(id: number): Promise<void> {
+        if (!(await this.personnelRepository.findJobTitleById(id))) {
+            throw notFound("Unvan bulunamadı.", "JOB_TITLE_NOT_FOUND");
+        }
+    }
+
+    private async findDependentOrThrow(
+        userId: number,
+        id: number,
+    ): Promise<DependentRow> {
+        const row = await this.personnelRepository.findDependent(userId, id);
+        if (!row) throw notFound("Aile kaydı bulunamadı.", "DEPENDENT_NOT_FOUND");
+        return row;
+    }
+
+    private async findEmergencyContactOrThrow(userId: number, id: number) {
+        const row = await this.personnelRepository.findEmergencyContact(userId, id);
+        if (!row) {
+            throw notFound(
+                "Acil durum kişisi bulunamadı.",
+                "EMERGENCY_CONTACT_NOT_FOUND",
+            );
+        }
+        return row;
+    }
+
+    /* --------------------------- Serileştirme --------------------------- */
+
+    private serialize(
+        userId: number,
+        p: ProfileWithRelations | null,
+        includeSensitive: boolean,
+    ): PersonnelProfileItem {
+        return {
+            userId,
+            birthDate: fromDate(p?.birthDate ?? null),
+            gender: p?.gender ?? null,
+            company: p?.company ? { id: p.company.id, name: p.company.name } : null,
+            jobTitle: p?.jobTitle
+                ? {
+                    id: p.jobTitle.id,
+                    nameTr: p.jobTitle.nameTr,
+                    nameEn: p.jobTitle.nameEn,
+                }
+                : null,
+            employmentStatus: p?.employmentStatus ?? "WORKING",
+            companyGmail: p?.companyGmail ?? null,
+            extension: p?.extension ?? null,
+            hasGmailPassword: Boolean(p?.gmailPasswordEnc),
+            gmailPasswordUpdatedAt: p?.gmailPasswordUpdatedAt?.toISOString() ?? null,
+            updatedAt: p?.updatedAt.toISOString() ?? null,
+            sensitive: includeSensitive
+                ? {
+                    maidenName: p?.maidenName ?? null,
+                    maritalStatus: p?.maritalStatus ?? null,
+                    bloodType: p?.bloodType ?? null,
+                    personalEmail: p?.personalEmail ?? null,
+                    personalPhone: p?.personalPhone ?? null,
+                    actualStartDate: fromDate(p?.actualStartDate ?? null),
+                    officialStartDate: fromDate(p?.officialStartDate ?? null),
+                    leaveDate: fromDate(p?.leaveDate ?? null),
+                    leaveReason: p?.leaveReason ?? null,
+                    hasBes: p?.hasBes ?? null,
+                    hasIep: p?.hasIep ?? null,
+                    hasMesem: p?.hasMesem ?? null,
+                    // Standart yanıtta sadece maskeli
+                    tcNoMasked: maskOrNull(p?.tcNoEnc, maskTcNo),
+                    ibanMasked: maskOrNull(p?.ibanEnc, maskIban),
+                    address: p?.address ?? null,
+                    dependents: (p?.dependents ?? []).map((d) =>
+                        this.serializeDependent(d),
+                    ),
+                    emergencyContacts: (p?.emergencyContacts ?? []).map((c) =>
+                        this.serializeEmergencyContact(c),
+                    ),
+                }
+                : null,
+        };
+    }
+
+    private serializeDependent(d: DependentRow): DependentItem {
+        return {
+            id: d.id,
+            relation: d.relation,
+            fullName: d.fullName,
+            tcNoMasked: maskOrNull(d.tcNoEnc, maskTcNo),
+            birthDate: fromDate(d.birthDate),
+        };
+    }
+
+    private serializeEmergencyContact(
+        c: ProfileWithRelations["emergencyContacts"][number],
+    ): EmergencyContactItem {
+        return {
+            id: c.id,
+            fullName: c.fullName,
+            relationship: c.relationship,
+            phone: c.phone,
+        };
+    }
+}

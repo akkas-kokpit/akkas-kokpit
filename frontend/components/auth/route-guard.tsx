@@ -10,7 +10,7 @@ import {
 import { useRouter } from "next/navigation";
 
 import { useSessionActivity } from "@/hooks/use-session-activity";
-import { getHomePath } from "@/lib/auth";
+import { getHomePath, refreshSessionUser } from "@/lib/auth";
 import {
   getSessionUser,
   type AuthUser,
@@ -24,7 +24,7 @@ export function useSessionUser(): AuthUser {
 
   if (!user) {
     throw new Error(
-      "useSessionUser yalnızca RouteGuard içinde kullanılabilir.",
+      "useSessionUser yalnÄ±zca RouteGuard iÃ§inde kullanÄ±labilir.",
     );
   }
 
@@ -33,9 +33,9 @@ export function useSessionUser(): AuthUser {
 
 interface RouteGuardProps {
   children: ReactNode;
-  /** Belirtilmezse giriş yapmış herkes girebilir. */
+  /** Belirtilmezse giriÅŸ yapmÄ±ÅŸ herkes girebilir. */
   allowedRoles?: UserRole[];
-  /** Sadece şifre değiştirme sayfası için true. */
+  /** Sadece ÅŸifre deÄŸiÅŸtirme sayfasÄ± iÃ§in true. */
   passwordChangePage?: boolean;
 }
 
@@ -67,6 +67,13 @@ export default function RouteGuard({
 
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setUser(sessionUser);
+
+    // Rol / izin deÄŸiÅŸiklikleri yeniden giriÅŸ yapmadan da geÃ§erli olsun
+    refreshSessionUser()
+      .then(setUser)
+      .catch(() => {
+        // Sunucuya ulaÅŸÄ±lamazsa kayÄ±tlÄ± oturumla devam edilir
+      });
   }, [allowedRoles, passwordChangePage, router]);
 
   useSessionActivity(user !== null);

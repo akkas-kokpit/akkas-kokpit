@@ -20,7 +20,7 @@ export class AuthService {
   constructor(
     private readonly userRepository: UserRepository,
     private readonly authSessionRepository: AuthSessionRepository,
-  ) {}
+  ) { }
 
   async login(payload: LoginInput): Promise<AuthResponse> {
     const user = await this.userRepository.findByEmail(
@@ -57,6 +57,7 @@ export class AuthService {
       user: serializeAuthUser(
         user,
         await this.userRepository.findModuleCodes(user.id),
+        await this.userRepository.findPermissions(user.id),
       ),
     };
   }
@@ -111,6 +112,7 @@ export class AuthService {
       user: serializeAuthUser(
         updatedUser,
         await this.userRepository.findModuleCodes(updatedUser.id),
+        await this.userRepository.findPermissions(updatedUser.id),
       ),
     };
   }
@@ -150,6 +152,7 @@ export class AuthService {
       user: serializeAuthUser(
         user,
         await this.userRepository.findModuleCodes(user.id),
+        await this.userRepository.findPermissions(user.id),
       ),
       accessToken: signAccessToken({
         sub: user.id,
