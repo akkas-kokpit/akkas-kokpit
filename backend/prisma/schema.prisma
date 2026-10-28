@@ -143,6 +143,17 @@ model Vehicle {
   createdAt  DateTime      @default(now())
   updatedAt  DateTime      @updatedAt
 
+  registrationOwner String?
+  lastKnownKm       Int?
+
+  policies     VehiclePolicy[]
+  taxes        VehicleTax[]
+  maintenances VehicleMaintenance[]
+  inspections  VehicleInspection[]
+  tollTags     VehicleTollTag[]
+  fuelProfile  VehicleFuelProfile?
+  tireProfile  VehicleTireProfile?
+
   assignments  VehicleAssignment[]
   dailyEntries DailyEntry[]
   dailyReports DailyReport[]
@@ -519,4 +530,145 @@ model TeamMember {
 
   @@id([teamId, userId])
   @@index([userId])
+}
+
+/// Bir araçta birden fazla ve geçmiş dönemlere ait poliçe bulunabilir.
+model VehiclePolicy {
+  id               Int      @id @default(autoincrement())
+  vehicleId        Int
+  type             String
+  insuranceCompany String
+  policyNumber     String
+  startDate        DateTime @db.Date
+  endDate          DateTime @db.Date
+  premium          Decimal? @db.Decimal(14, 2)
+  sentToAccounting Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+
+  @@index([vehicleId, endDate])
+  @@index([endDate])
+}
+
+/// Dönem serbest metindir: Ocak/Temmuz dışında ek MTV dönemleri de girilebilir.
+model VehicleTax {
+  id          Int       @id @default(autoincrement())
+  vehicleId   Int
+  period      String
+  taxType     String    @default("MTV")
+  dueDate     DateTime  @db.Date
+  amount      Decimal   @db.Decimal(14, 2)
+  isPaid      Boolean   @default(false)
+  paymentDate DateTime? @db.Date
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+
+  @@index([vehicleId, dueDate])
+  @@index([isPaid, dueDate])
+}
+
+model VehicleMaintenance {
+  id           Int       @id @default(autoincrement())
+  vehicleId    Int
+  date         DateTime  @db.Date
+  mileage      Int
+  type         String
+  serviceName  String
+  servicePhone String?
+  operations   String
+  amount       Decimal?  @db.Decimal(14, 2)
+  nextDate     DateTime? @db.Date
+  nextMileage  Int?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+
+  @@index([vehicleId, date])
+  @@index([nextDate])
+}
+
+model VehicleInspection {
+  id          Int      @id @default(autoincrement())
+  vehicleId   Int
+  date        DateTime @db.Date
+  validUntil  DateTime @db.Date
+  institution String   @default("TÜVTÜRK")
+  result      String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+
+  @@index([vehicleId, validUntil])
+  @@index([validUntil])
+}
+
+model VehicleTollTag {
+  id          Int      @id @default(autoincrement())
+  vehicleId   Int
+  type        String
+  institution String
+  tagNumber   String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+
+  @@index([vehicleId, isActive])
+}
+
+/// Halka ve kart aynı araçta birlikte bulunabilir.
+/// Boolean alanlarda null: bilgi girilmedi; false: yok.
+model VehicleFuelProfile {
+  id                Int      @id @default(autoincrement())
+  vehicleId         Int      @unique
+  fuelType          String
+  hasRing           Boolean?
+  hasCard           Boolean?
+  hasUtts           Boolean?
+  installationPoint String?
+  hasUttsInvoice    Boolean?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+}
+
+model VehicleTireProfile {
+  id                Int       @id @default(autoincrement())
+  vehicleId         Int       @unique
+  size              String
+  storageLocation   String?
+  responsiblePerson String?
+  nextChangeDate    DateTime? @db.Date
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  vehicle Vehicle             @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  changes VehicleTireChange[]
+
+  @@index([nextChangeDate])
+}
+
+/// Her lastik işlemi ayrı tarihli satır olarak saklanır.
+model VehicleTireChange {
+  id        Int      @id @default(autoincrement())
+  profileId Int
+  date      DateTime @db.Date
+  operation String
+  quantity  Int
+  supplier  String?
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  profile VehicleTireProfile @relation(fields: [profileId], references: [id], onDelete: Restrict)
+
+  @@index([profileId, date])
 }

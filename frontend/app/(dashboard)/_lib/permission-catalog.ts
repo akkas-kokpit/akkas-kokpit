@@ -34,6 +34,11 @@ const ACTION_PERMISSIONS = {
     group: "Teşvik Check-Up",
     note: "Check-Up sayfasındaki sil butonu",
   },
+  "vehicle-records:manage": {
+    label: "Araç kayıtlarını yönet",
+    group: "Kişiler ve araçlar",
+    note: "Poliçe, vergi, bakım, muayene, HGS, yakıt ve lastik kayıtları",
+  },
 } satisfies Record<string, PermissionInfo>;
 
 export type Permission = PagePermission | keyof typeof ACTION_PERMISSIONS;

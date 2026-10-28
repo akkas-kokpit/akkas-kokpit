@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ChevronDown,
@@ -387,10 +388,9 @@ export function VehiclesScreen() {
                           )}
                         >
                           <td className="whitespace-nowrap px-3.5 py-1.5">
-                            <PlateBadge
-                              plate={vehicle.plate}
-                              className={cn(!vehicle.isActive && "opacity-50")}
-                            />
+                            <Link href={`/araclar/${vehicle.id}`} aria-label={`${vehicle.plate} araç detayını aç`} className="inline-flex rounded-md focus-visible:outline-2 focus-visible:outline-ring">
+                              <PlateBadge plate={vehicle.plate} className={cn(!vehicle.isActive && "opacity-50")} />
+                            </Link>
                           </td>
                           <td className="px-3.5 py-1.5">
                             <div className="flex min-w-0 flex-col">
