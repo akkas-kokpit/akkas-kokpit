@@ -26,7 +26,7 @@ export const CHECKUP_SECTIONS: {
   },
   {
     id: "bolum-kosgeb",
-    title: "KOSGEB ve projeler",
+    title: "KOSGEB ve destekler",
     fields: [
       "kosgebMember",
       "kosgebSupport",
@@ -75,7 +75,6 @@ export const CHECKUP_SECTIONS: {
       "kvkCompliance",
       "insuranceIncentive",
       "employmentSupport",
-      "totalAssets",
       "annualRevenue",
     ],
   },
@@ -84,6 +83,7 @@ export const CHECKUP_SECTIONS: {
     title: "Firma profili",
     fields: [
       "globalCompanyRelations",
+      "externalTraining",
       "departments",
       "otherGovernmentSupports",
       "competitiveAdvantages",
@@ -104,7 +104,7 @@ export function isAnswered(value: unknown): boolean {
 
 export function getSectionProgress(
   data: CheckupData,
-  fields: (keyof CheckupData)[]
+  fields: (keyof CheckupData)[],
 ) {
   const answered = fields.filter((key) => {
     if (key === "contactPersons") {
@@ -115,7 +115,7 @@ export function getSectionProgress(
             person.fullName.trim() !== "" &&
             person.role.trim() !== "" &&
             person.phone.trim() !== "" &&
-            person.email.trim() !== ""
+            person.email.trim() !== "",
         )
       );
     }

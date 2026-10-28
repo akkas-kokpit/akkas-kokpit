@@ -2,6 +2,7 @@ import { Plus, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
+  ANNUAL_REVENUE_OPTIONS,
   HAZARD_LABELS,
   QUALITY_CERTIFICATES,
   type CheckupPartner,
@@ -27,6 +28,7 @@ import {
   KOSGEB_QUESTIONS,
   PROFILE_TEXT_FIELDS,
   TRADE_QUESTIONS,
+  TRAINING_QUESTION,
   type Question,
 } from "./checkup-questions";
 
@@ -47,8 +49,8 @@ function CheckupQuestion({
   const showExpiry = Boolean(expiryDate) && answer === true;
 
   return (
-    <div className="flex flex-col gap-3 border-b border-secondary pb-5 last:border-b-0 last:pb-0">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex flex-col gap-1.5 border-b border-secondary pb-2.5 last:border-b-0 last:pb-0">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span id={labelId} className="min-w-[220px] flex-1 text-sm font-medium">
           {label}
         </span>
@@ -63,7 +65,7 @@ function CheckupQuestion({
       </div>
 
       {(note || showCount || showExpiry) && (
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-wrap gap-2">
           {note && (
             <TextField
               id={note.key}
@@ -72,7 +74,8 @@ function CheckupQuestion({
               value={values[note.key]}
               onChange={(next) => set(note.key, next)}
               placeholder={note.placeholder}
-              multiline={note.multiline}
+              multiline
+              rows={note.multiline ? 2 : 1}
               error={fieldErrors[note.key]}
               className="flex-[1_1_320px]"
             />
@@ -132,7 +135,7 @@ const COUNT_FIELDS = [
 export function CompanySection({ values, set, fieldErrors }: SectionProps) {
   return (
     <FormSection id="bolum-firma" title="Firma bilgileri">
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-3 gap-y-2 md:grid-cols-2">
         <TextField
           id="companyName"
           label="Firma adı / ünvanı"
@@ -150,7 +153,7 @@ export function CompanySection({ values, set, fieldErrors }: SectionProps) {
           placeholder="Örn. 10.13.01"
           error={fieldErrors.naceCode}
         />
-        <div className="flex min-w-0 flex-col gap-1.5">
+        <div className="flex min-w-0 flex-col gap-1">
           <label htmlFor="hazardClass" className="text-sm font-medium">
             Tehlike sınıfı
           </label>
@@ -158,9 +161,12 @@ export function CompanySection({ values, set, fieldErrors }: SectionProps) {
             id="hazardClass"
             value={values.hazardClass ?? ""}
             onChange={(event) =>
-              set("hazardClass", (event.target.value || null) as HazardClass | null)
+              set(
+                "hazardClass",
+                (event.target.value || null) as HazardClass | null,
+              )
             }
-            className="h-10 w-full rounded-lg border border-input bg-background px-2.5 text-sm"
+            className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm"
           >
             <option value="">Seçiniz</option>
             {(Object.keys(HAZARD_LABELS) as HazardClass[]).map((key) => (
@@ -202,7 +208,7 @@ export function CompanySection({ values, set, fieldErrors }: SectionProps) {
           className="md:col-span-2"
         />
 
-        <div className="grid grid-cols-2 gap-4 md:col-span-2 md:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 md:col-span-2 md:grid-cols-4">
           {COUNT_FIELDS.map(({ key, label }) => (
             <TextField
               key={key}
@@ -276,7 +282,9 @@ function PartnersField({
               label="Ortaklık yüzdesi (%)"
               type="number"
               value={partner.sharePercent}
-              onChange={(next) => update(index, { sharePercent: toCount(next) })}
+              onChange={(next) =>
+                update(index, { sharePercent: toCount(next) })
+              }
               error={fieldErrors[`partners.${index}.sharePercent`]}
               className="flex-[1_1_120px]"
             />
@@ -329,7 +337,10 @@ function ContactPersonsField({
   }
 
   return (
-    <div id="contactPersons" className="flex scroll-mt-28 flex-col gap-3 md:col-span-2">
+    <div
+      id="contactPersons"
+      className="flex scroll-mt-28 flex-col gap-3 md:col-span-2"
+    >
       <div className="flex items-center justify-between gap-3">
         <span className="text-sm font-medium">Görüşülen kişiler</span>
         <Button
@@ -350,9 +361,14 @@ function ContactPersonsField({
         </p>
       ) : (
         contacts.map((person, index) => (
-          <div key={index} className="rounded-lg border border-border bg-background p-4">
+          <div
+            key={index}
+            className="rounded-lg border border-border bg-background p-4"
+          >
             <div className="mb-3 flex items-center justify-between">
-              <span className="text-sm font-medium">{index + 1}. Görüşülen kişi</span>
+              <span className="text-sm font-medium">
+                {index + 1}. Görüşülen kişi
+              </span>
               <Button
                 type="button"
                 variant="ghost"
@@ -364,7 +380,7 @@ function ContactPersonsField({
               </Button>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-x-3 gap-y-2 md:grid-cols-2">
               {CONTACT_FIELDS.map(({ key, label, type }) => (
                 <TextField
                   key={key}
@@ -391,7 +407,7 @@ function ContactPersonsField({
 
 export function KosgebSection(props: SectionProps) {
   return (
-    <FormSection id="bolum-kosgeb" title="KOSGEB ve projeler">
+    <FormSection id="bolum-kosgeb" title="KOSGEB ve destekler">
       <QuestionList questions={KOSGEB_QUESTIONS} {...props} />
     </FormSection>
   );
@@ -412,6 +428,16 @@ export function TradeSection(props: SectionProps) {
   return (
     <FormSection id="bolum-dis-ticaret" title="Dış ticaret">
       <CheckupQuestion question={exportQuestion} {...props} />
+      <TextField
+        id="exportSharePercent"
+        label="İhracatın satışlara oranı (%)"
+        type="number"
+        value={values.exportSharePercent}
+        onChange={(next) => set("exportSharePercent", toCount(next))}
+        placeholder="Örn. 35"
+        error={fieldErrors.exportSharePercent}
+        className="md:max-w-xs"
+      />
       <TextField
         id="exportCountries"
         label="İhracat yaptığı ülkeler"
@@ -445,7 +471,9 @@ export function QualitySection({ values, set }: SectionProps) {
       <fieldset className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
         <legend className="sr-only">Kalite belgeleri</legend>
         {QUALITY_CERTIFICATES.map((certificate) => {
-          const isChecked = values.qualityCertificates.includes(certificate.value);
+          const isChecked = values.qualityCertificates.includes(
+            certificate.value,
+          );
           return (
             <label
               key={certificate.value}
@@ -464,7 +492,9 @@ export function QualitySection({ values, set }: SectionProps) {
               />
               <span className="flex flex-col">
                 <span className="font-medium">{certificate.code}</span>
-                <span className="text-xs text-muted-foreground">{certificate.label}</span>
+                <span className="text-xs text-muted-foreground">
+                  {certificate.label}
+                </span>
               </span>
             </label>
           );
@@ -488,23 +518,29 @@ export function EmploymentSection(props: SectionProps) {
   return (
     <FormSection id="bolum-istihdam" title="İstihdam, uyum ve finans">
       <QuestionList questions={EMPLOYMENT_QUESTIONS} {...props} />
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <TextField
-          id="totalAssets"
-          label="Firmanın aktif büyüklüğü"
-          value={values.totalAssets}
-          onChange={(next) => set("totalAssets", next)}
-          placeholder="Örn. 25.000.000 TL"
-          error={fieldErrors.totalAssets}
-        />
-        <TextField
+
+      <div className="flex min-w-0 flex-col gap-1">
+        <label htmlFor="annualRevenue" className="text-sm font-medium">
+          Cirosu
+        </label>
+
+        <select
           id="annualRevenue"
-          label="Cirosu"
-          value={values.annualRevenue}
-          onChange={(next) => set("annualRevenue", next)}
-          placeholder="Örn. 40.000.000 TL (2025)"
-          error={fieldErrors.annualRevenue}
-        />
+          value={values.annualRevenue ?? ""}
+          onChange={(event) => set("annualRevenue", event.target.value || null)}
+          className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm"
+        >
+          <option value="">Seçiniz</option>
+          {ANNUAL_REVENUE_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+
+        {fieldErrors.annualRevenue && (
+          <p className="text-xs text-red-600">{fieldErrors.annualRevenue}</p>
+        )}
       </div>
     </FormSection>
   );
@@ -516,7 +552,7 @@ export function ProfileSection(props: SectionProps) {
   return (
     <FormSection id="bolum-profil" title="Firma profili">
       <CheckupQuestion question={GLOBAL_QUESTION} {...props} />
-      <div className="grid grid-cols-1 gap-4">
+      <div className="grid grid-cols-1 gap-2">
         {PROFILE_TEXT_FIELDS.map((field) => (
           <TextField
             key={field.key}
@@ -530,6 +566,7 @@ export function ProfileSection(props: SectionProps) {
           />
         ))}
       </div>
+      <CheckupQuestion question={TRAINING_QUESTION} {...props} />
     </FormSection>
   );
 }

@@ -1,9 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   CircleAlert,
   CircleCheck,
   FileDown,
+  PanelLeftClose,
+  PanelLeftOpen,
   Trash2,
   X,
 } from "lucide-react";
@@ -39,11 +41,11 @@ export function CheckupHeader({
           <ArrowLeft className="size-4" aria-hidden />
           Firma listesi
         </button>
-        <h1 className="text-[26px] font-semibold tracking-tight">{title}</h1>
+        <h1 className="text-[22px] font-semibold tracking-tight sm:text-[26px]">{title}</h1>
         <p className="text-sm text-muted-foreground">Firma Bilgi Formu</p>
       </div>
 
-      <div className="flex w-full max-w-[320px] flex-col gap-2">
+      <div className="flex w-full flex-col gap-2 sm:max-w-[320px]">
         <div className="flex items-center justify-between gap-3 text-sm">
           <span className="font-medium">Form doluluğu</span>
           <span className="tabular-nums text-muted-foreground">
@@ -69,47 +71,32 @@ export function CheckupHeader({
 }
 
 // ===============================================================
-// Sol menü (bölümler)
+// Bölüm menüsü (bilgisayarda solda, telefonda alt çubukta)
 // ===============================================================
 
-function scrollToSection(id: string) {
-  document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+/**
+ * Bölüme kaydırır. `offset` verilirse (telefonda sabit şerit için) bölüm başlığı
+ * şeridin altında kalmasın diye o kadar boşluk bırakılır.
+ */
+function scrollToSection(id: string, offset?: number) {
+  const element = document.getElementById(id);
+  if (!element) return;
+  if (offset !== undefined) element.style.scrollMarginTop = `${offset}px`;
+  element.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-export function CheckupSidebar({
+/** Bölüm listesi: hem sol menüde hem telefondaki açılır listede kullanılır */
+function SectionLinks({
   values,
-  percent,
-  isDirty,
   activeSection,
+  onNavigate,
 }: {
   values: CheckupData;
-  percent: number;
-  isDirty: boolean;
   activeSection: string;
+  onNavigate?: () => void;
 }) {
   return (
-    <nav
-      aria-label="Form bölümleri"
-      className="sticky top-28 hidden max-h-[calc(100vh-13rem)] w-[230px] shrink-0 flex-col gap-1 overflow-y-auto rounded-xl border border-border bg-card p-2 lg:flex"
-    >
-      <div className="mb-1 flex flex-col gap-2 border-b border-border px-3 pb-3 pt-2">
-        <span className="truncate text-sm font-semibold" title={values.companyName || undefined}>
-          {values.companyName.trim() || "Yeni firma"}
-        </span>
-        <div className="flex items-center gap-2">
-          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-secondary" aria-hidden>
-            <div
-              className="h-full rounded-full bg-primary transition-[width] duration-300"
-              style={{ width: `${percent}%` }}
-            />
-          </div>
-          <span className="text-xs tabular-nums text-muted-foreground">%{percent}</span>
-        </div>
-        {isDirty && (
-          <span className="text-xs text-muted-foreground">Kaydedilmemiş değişiklikler var</span>
-        )}
-      </div>
-
+    <>
       {CHECKUP_SECTIONS.map((section) => {
         const isQuality = section.id === "bolum-kalite";
         const progress = getSectionProgress(values, section.fields);
@@ -120,7 +107,10 @@ export function CheckupSidebar({
           <button
             key={section.id}
             type="button"
-            onClick={() => scrollToSection(section.id)}
+            onClick={() => {
+              scrollToSection(section.id);
+              onNavigate?.();
+            }}
             aria-current={isActive ? "true" : undefined}
             className={cn(
               "flex min-h-10 items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-[13px] transition-colors",
@@ -142,6 +132,210 @@ export function CheckupSidebar({
           </button>
         );
       })}
+    </>
+  );
+}
+
+const SIDEBAR_STORAGE_KEY = "checkup-sidebar-collapsed";
+
+/** Bölüm menüsünün açık/kapalı durumu. Tercih tarayıcıda hatırlanır. */
+export function useSidebarCollapsed() {
+  const [isCollapsed, setIsCollapsed] = useState(false);
+
+  // Kayıtlı tercihi sayfa açıldıktan sonra oku (sunucu ile ilk görüntü aynı olsun)
+  useEffect(() => {
+    try {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setIsCollapsed(window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1");
+    } catch {
+      // Tarayıcı depolaması kapalıysa varsayılan: açık
+    }
+  }, []);
+
+  function toggle() {
+    setIsCollapsed((current) => {
+      const next = !current;
+      try {
+        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? "1" : "0");
+      } catch {
+        // Tercih kaydedilemezse sadece bu sayfada geçerli olur
+      }
+      return next;
+    });
+  }
+
+  return [isCollapsed, toggle] as const;
+}
+
+/** Menü kapalıyken formun üstünde duran "Bölümler" düğmesi (sol sütun yer kaplamaz) */
+export function ShowSectionsButton({ onClick }: { onClick: () => void }) {
+  return (
+    <div className="hidden lg:block">
+      <button
+        type="button"
+        onClick={onClick}
+        title="Bölüm menüsünü göster"
+        className="flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-3 text-[13px] font-medium text-muted-foreground shadow-sm transition-colors hover:bg-secondary hover:text-foreground"
+      >
+        <PanelLeftOpen className="size-4" aria-hidden />
+        Bölümler
+      </button>
+    </div>
+  );
+}
+
+/** Bilgisayarda soldaki bölüm menüsü. Kapalıyken hiç yer kaplamaz. */
+export function CheckupSidebar({
+  values,
+  percent,
+  isDirty,
+  activeSection,
+  isCollapsed,
+  onToggle,
+}: {
+  values: CheckupData;
+  percent: number;
+  isDirty: boolean;
+  activeSection: string;
+  isCollapsed: boolean;
+  onToggle: () => void;
+}) {
+  if (isCollapsed) return null;
+
+  return (
+    <nav
+      aria-label="Form bölümleri"
+      className="sticky top-28 hidden max-h-[calc(100vh-13rem)] w-[230px] shrink-0 flex-col gap-1 overflow-y-auto rounded-xl border border-border bg-card p-2 lg:flex"
+    >
+      {/* Menünün kapatılabildiği açıkça görünsün */}
+      <div className="flex items-center justify-between gap-2 px-3 pt-1">
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-subtle">
+          Bölümler
+        </span>
+        <button
+          type="button"
+          onClick={onToggle}
+          title="Bölüm menüsünü gizle"
+          className="-mr-1.5 flex h-7 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+        >
+          <PanelLeftClose className="size-3.5" aria-hidden />
+          Gizle
+        </button>
+      </div>
+
+      <div className="mb-1 flex flex-col gap-2 border-b border-border px-3 pb-3 pt-1">
+        <span className="truncate text-sm font-semibold" title={values.companyName || undefined}>
+          {values.companyName.trim() || "Yeni firma"}
+        </span>
+        <div className="flex items-center gap-2">
+          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-secondary" aria-hidden>
+            <div
+              className="h-full rounded-full bg-primary transition-[width] duration-300"
+              style={{ width: `${percent}%` }}
+            />
+          </div>
+          <span className="text-xs tabular-nums text-muted-foreground">%{percent}</span>
+        </div>
+        {isDirty && (
+          <span className="text-xs text-muted-foreground">Kaydedilmemiş değişiklikler var</span>
+        )}
+      </div>
+
+      <SectionLinks values={values} activeSection={activeSection} />
+    </nav>
+  );
+}
+
+/**
+ * Telefonda / dar ekranda formun üstünde sabit duran, yana kaydırılabilen bölüm şeridi.
+ * Bulunulan bölüm vurgulanır ve şerit kendiliğinden o bölüme kayar.
+ */
+export function CheckupMobileSections({
+  values,
+  activeSection,
+}: {
+  values: CheckupData;
+  activeSection: string;
+}) {
+  const navRef = useRef<HTMLElement>(null);
+  const stripRef = useRef<HTMLDivElement>(null);
+  const [stickyTop, setStickyTop] = useState(0);
+
+  // Uygulamanın üst menüsü ekrana sabitse şerit onun hemen altına yapışsın
+  useEffect(() => {
+    function measure() {
+      const header = document.querySelector("header");
+      if (!header) return setStickyTop(0);
+      const position = window.getComputedStyle(header).position;
+      setStickyTop(
+        position === "sticky" || position === "fixed"
+          ? Math.round(header.getBoundingClientRect().height)
+          : 0,
+      );
+    }
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, []);
+
+  // Aktif bölüm değişince şeridi o bölüme kaydır (sayfanın kendisini kaydırmadan)
+  useEffect(() => {
+    const strip = stripRef.current;
+    const active = strip?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!strip || !active) return;
+    const left = active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2;
+    strip.scrollTo({ left, behavior: "smooth" });
+  }, [activeSection]);
+
+  return (
+    <nav
+      ref={navRef}
+      aria-label="Form bölümleri"
+      style={{ top: stickyTop }}
+      className="sticky z-20 -mx-4 border-b border-border bg-background/95 px-4 py-2 backdrop-blur lg:hidden"
+    >
+      <div
+        ref={stripRef}
+        className="flex gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {CHECKUP_SECTIONS.map((section) => {
+          const isQuality = section.id === "bolum-kalite";
+          const progress = getSectionProgress(values, section.fields);
+          const isComplete = !isQuality && progress.answered === progress.total;
+          const isActive = activeSection === section.id;
+
+          return (
+            <button
+              key={section.id}
+              type="button"
+              onClick={() =>
+                scrollToSection(
+                  section.id,
+                  stickyTop + (navRef.current?.offsetHeight ?? 0) + 8,
+                )
+              }
+              aria-current={isActive ? "true" : undefined}
+              className={cn(
+                "flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[13px] transition-colors",
+                isActive
+                  ? "border-ring bg-accent font-medium text-accent-foreground"
+                  : "border-border bg-card text-muted-foreground",
+              )}
+            >
+              {section.title}
+              {isComplete ? (
+                <CircleCheck className="size-3.5 text-primary" aria-label="Tamamlandı" />
+              ) : (
+                <span className="text-[11px] tabular-nums text-subtle">
+                  {isQuality
+                    ? values.qualityCertificates.length
+                    : `${progress.answered}/${progress.total}`}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
     </nav>
   );
 }
@@ -157,6 +351,7 @@ export function CheckupFooter({
   isDirty,
   savedAt,
   isExportingPdf,
+  sectionsMenu,
   onDelete,
   onDownloadPdf,
   onBack,
@@ -167,29 +362,38 @@ export function CheckupFooter({
   isDirty: boolean;
   savedAt: Date | null;
   isExportingPdf: boolean;
+  /** Telefonda bölüm menüsü (bilgisayarda gizli) */
+  sectionsMenu?: ReactNode;
   onDelete: () => void;
   onDownloadPdf: () => void;
   onBack: () => void;
 }) {
   return (
-    <div className="sticky bottom-0 -mx-1 flex flex-wrap items-center gap-3 border-t border-border bg-background/95 px-1 py-4 backdrop-blur">
+    <div className="sticky bottom-0 z-30 -mx-1 flex items-center gap-2 border-t border-border bg-background/95 px-1 py-3 backdrop-blur sm:gap-3 sm:py-4">
+      {sectionsMenu}
+
       {showDelete && (
         <Button
           type="button"
           variant="outline"
           onClick={onDelete}
           disabled={isDeleting || isSaving}
-          className="h-10 gap-2 border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+          aria-label="Firmayı sil"
+          title="Firmayı sil"
+          className="h-10 gap-2 border-red-200 px-3 text-red-600 hover:bg-red-50 hover:text-red-700"
         >
           <Trash2 className="size-4" aria-hidden />
-          {isDeleting ? "Siliniyor..." : "Firmayı sil"}
+          <span className="hidden sm:inline">
+            {isDeleting ? "Siliniyor..." : "Firmayı sil"}
+          </span>
         </Button>
       )}
 
+      {/* Telefonda yer kaplamasın; kaydedilmemiş değişiklik Kaydet düğmesindeki noktayla gösterilir */}
       <div
         role="status"
         aria-live="polite"
-        className="flex min-w-[180px] flex-1 items-center justify-end gap-2 text-sm"
+        className="hidden min-w-0 flex-1 items-center justify-end gap-2 text-sm sm:flex"
       >
         {isSaving ? (
           <span className="text-muted-foreground">Kaydediliyor...</span>
@@ -212,15 +416,41 @@ export function CheckupFooter({
         variant="outline"
         onClick={onDownloadPdf}
         disabled={isExportingPdf}
-        className="h-10 gap-2"
+        aria-label="PDF indir"
+        title="PDF indir"
+        className="h-10 gap-2 px-3"
       >
         <FileDown className="size-4" aria-hidden />
-        {isExportingPdf ? "Hazırlanıyor..." : "PDF indir"}
+        {/* Telefonda kısa "PDF", bilgisayarda "PDF indir" */}
+        <span className="sm:hidden">{isExportingPdf ? "..." : "PDF"}</span>
+        <span className="hidden sm:inline">
+          {isExportingPdf ? "Hazırlanıyor..." : "PDF indir"}
+        </span>
       </Button>
-      <Button type="button" variant="outline" onClick={onBack} className="h-10">
-        Listeye dön
+      {/* Telefonda kısa "Liste", bilgisayarda "Listeye dön" */}
+      <Button
+        type="button"
+        variant="outline"
+        onClick={onBack}
+        aria-label="Listeye dön"
+        title="Listeye dön"
+        className="h-10 gap-2 px-3"
+      >
+        <ArrowLeft className="size-4 sm:hidden" aria-hidden />
+        <span className="sm:hidden">Liste</span>
+        <span className="hidden sm:inline">Listeye dön</span>
       </Button>
-      <Button type="submit" disabled={isSaving} className="h-10 min-w-[120px]">
+      <Button
+        type="submit"
+        disabled={isSaving}
+        className="h-10 min-w-0 flex-1 gap-2 sm:flex-none sm:min-w-[120px]"
+      >
+        {isDirty && !isSaving && (
+          <span
+            className="size-2 rounded-full bg-amber-500 sm:hidden"
+            aria-label="Kaydedilmemiş değişiklikler var"
+          />
+        )}
         {isSaving ? "Kaydediliyor..." : "Kaydet"}
       </Button>
     </div>
@@ -270,7 +500,7 @@ export function SaveToast({
     <div
       role="status"
       aria-live="polite"
-      className="fixed right-6 top-24 z-50 flex max-w-[calc(100%-48px)] items-start gap-3 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800 shadow-lg"
+      className="fixed right-4 top-20 z-50 flex max-w-[calc(100%-32px)] items-start gap-3 sm:right-6 sm:top-24 sm:max-w-[calc(100%-48px)] rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800 shadow-lg"
     >
       <CircleCheck className="mt-0.5 size-5 shrink-0 text-green-600" aria-hidden />
       <span className="flex-1 font-medium">{message}</span>

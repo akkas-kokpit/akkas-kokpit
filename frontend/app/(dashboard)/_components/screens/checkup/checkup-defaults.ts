@@ -63,6 +63,7 @@ export const EMPTY_CHECKUP: CheckupData = {
   foreignTrademarkNote: null,
   exports: null,
   exportsNote: null,
+  exportSharePercent: null,
   exportCountries: null,
   foreignTradeSupport: null,
   foreignTradeSupportNote: null,
@@ -82,7 +83,6 @@ export const EMPTY_CHECKUP: CheckupData = {
   foreignEmployeesNote: null,
   kvkCompliance: null,
   kvkComplianceNote: null,
-  totalAssets: null,
   annualRevenue: null,
   insuranceIncentive: null,
   insuranceIncentiveNote: null,
@@ -97,6 +97,8 @@ export const EMPTY_CHECKUP: CheckupData = {
   globalCompanyRelationsNote: null,
   productionTechnologies: null,
   softwareUsed: null,
+  externalTraining: null,
+  externalTrainingNote: null,
 };
 
 export const EMPTY_PARTNER: CheckupPartner = {
@@ -141,7 +143,8 @@ export function validateCheckup(
   values.contactPersons.forEach((person, index) => {
     const prefix = `contactPersons.${index}`;
 
-    if (!person.fullName.trim()) errors[`${prefix}.fullName`] = "Ad soyad zorunludur.";
+    if (!person.fullName.trim())
+      errors[`${prefix}.fullName`] = "Ad soyad zorunludur.";
     if (!person.role.trim()) errors[`${prefix}.role`] = "Görevi zorunludur.";
     if (!person.phone.trim()) errors[`${prefix}.phone`] = "Telefon zorunludur.";
 
@@ -167,7 +170,10 @@ export function validateCheckup(
  * Bir alan değişince onun ve alt alanlarının hatalarını temizler
  * (ör. "contactPersons" değişince "contactPersons.0.email" de silinir).
  */
-export function clearFieldErrors(errors: FieldErrors, key: string): FieldErrors {
+export function clearFieldErrors(
+  errors: FieldErrors,
+  key: string,
+): FieldErrors {
   const prefix = `${key}.`;
   const stale = Object.keys(errors).filter(
     (item) => item === key || item.startsWith(prefix),

@@ -28,7 +28,10 @@ import { useActiveSection, useUnsavedChangesGuard } from "./checkup-hooks";
 import {
   CheckupFooter,
   CheckupHeader,
+  CheckupMobileSections,
   CheckupSidebar,
+  ShowSectionsButton,
+  useSidebarCollapsed,
   FormAlert,
   SaveToast,
 } from "./checkup-layout";
@@ -85,6 +88,7 @@ export function CheckupForm({
 
   const completion = getCompletion(values);
   const activeSection = useActiveSection();
+  const [isSidebarCollapsed, toggleSidebar] = useSidebarCollapsed();
   useUnsavedChangesGuard(isDirty, setPendingHref);
 
   const set: SetField = (key, value) => {
@@ -220,15 +224,21 @@ export function CheckupForm({
 
       {error && <FormAlert message={error} onClose={() => setError(null)} />}
 
-      <div className="flex items-start gap-6">
+      {/* Telefonda bölüm şeridi (bilgisayarda soldaki menü kullanılır) */}
+      <CheckupMobileSections values={values} activeSection={activeSection} />
+
+      <div className="flex items-start gap-4 lg:gap-6">
         <CheckupSidebar
           values={values}
           percent={completion.percent}
           isDirty={isDirty}
           activeSection={activeSection}
+          isCollapsed={isSidebarCollapsed}
+          onToggle={toggleSidebar}
         />
 
         <div className="flex min-w-0 flex-1 flex-col gap-6">
+          {isSidebarCollapsed && <ShowSectionsButton onClick={toggleSidebar} />}
           <CompanySection {...sectionProps} />
           <KosgebSection {...sectionProps} />
           <IntellectualPropertySection {...sectionProps} />

@@ -335,6 +335,7 @@ contactPersons Json @default("[]")
   // --- Dış ticaret ---
   exports                   Boolean?
   exportsNote               String?
+  exportSharePercent        Int? // İhracatın satışlara oranı (%), 0–100
   exportCountries           String?
   foreignTradeSupport       Boolean?
   foreignTradeSupportNote   String?
@@ -360,8 +361,7 @@ contactPersons Json @default("[]")
   foreignEmployeesNote          String?
   kvkCompliance                 Boolean? // KVK çalışması
   kvkComplianceNote             String?
-  totalAssets                   String? // Aktif büyüklük
-  annualRevenue                 String? // Ciro
+  annualRevenue String? // Ciro aralığıf
   insuranceIncentive            Boolean? // Sigorta teşvikleri
   insuranceIncentiveNote        String?
   employmentSupport             Boolean? // İlave istihdam / MESEM / İŞKUR
@@ -377,6 +377,8 @@ contactPersons Json @default("[]")
   globalCompanyRelationsNote String?
   productionTechnologies     String? // Kullanılan üretim teknolojileri
   softwareUsed               String? // Kullanılan yazılımlar
+  externalTraining     Boolean? // Dışarıdan eğitim hizmeti alınıyor mu?
+  externalTrainingNote String?  // Alınan eğitim hizmetleri
 
   // --- Kayıt bilgisi ---
   createdById Int

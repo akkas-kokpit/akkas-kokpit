@@ -12,6 +12,7 @@ import type { ReactNode } from "react";
 import {
   HAZARD_LABELS,
   QUALITY_CERTIFICATES,
+  annualRevenueLabel,
   type CheckupData,
 } from "@/lib/checkups";
 
@@ -23,6 +24,7 @@ import {
   KOSGEB_QUESTIONS,
   PROFILE_TEXT_FIELDS,
   TRADE_QUESTIONS,
+  TRAINING_QUESTION,
   type Question,
 } from "./checkup-questions";
 
@@ -104,8 +106,8 @@ const styles = StyleSheet.create({
   bold: { fontWeight: 700 },
   labelCell: { backgroundColor: LABEL_BG, color: MUTED },
 
-  choice: { flexDirection: "row", justifyContent: "center" },
-  choiceItem: { flexDirection: "row", alignItems: "center", marginHorizontal: 6 },
+  choice: { flexDirection: "row" },
+  choiceItem: { flexDirection: "row", alignItems: "center", marginRight: 18 },
   box: {
     width: 9,
     height: 9,
@@ -151,10 +153,7 @@ type Style = (typeof styles)[keyof typeof styles];
 
 // Sütun genişlikleri
 const W = {
-  question: "65%",
-  choice: "35%",
-  detailLabel: "20%",
-  detailValue: "80%",
+  // Tüm satırlar aynı iki sütunu kullanır: solda gri soru, sağda beyaz cevap
   fieldLabel: "35%",
   fieldValue: "65%",
 } as const;
@@ -348,9 +347,9 @@ function ItemRow({
   const questionRow = (
     <Row
       cells={[
-        { width: W.question, children: <Text>{question.label}</Text> },
+        { width: W.fieldLabel, style: styles.labelCell, children: <Text>{question.label}</Text> },
         {
-          width: W.choice,
+          width: W.fieldValue,
           children: <Choice value={values[question.key]} hasLabels={question.hasLabels} />,
         },
       ]}
@@ -363,8 +362,8 @@ function ItemRow({
       key={detail.label}
       keep={detail.value.length <= LONG_TEXT}
       cells={[
-        { width: W.detailLabel, style: styles.labelCell, children: <Text>{detail.label}</Text> },
-        { width: W.detailValue, children: <Text>{detail.value}</Text> },
+        { width: W.fieldLabel, style: styles.labelCell, children: <Text>{detail.label}</Text> },
+        { width: W.fieldValue, children: <Text>{detail.value}</Text> },
       ]}
     />
   ));
@@ -400,6 +399,28 @@ function ItemSection({
 }) {
   const [first, ...rest] = items;
   const keyOf = (item: Item) => (item.kind === "question" ? item.question.key : item.label);
+
+  // Kısa bölüm (en fazla 8 soru, uzun açıklama yok) sayfa arasında bölünmez;
+  // sığmazsa bütünüyle sonraki sayfaya geçer. Uzun bölümler eskisi gibi akar.
+  const answerLength = items.reduce(
+    (sum, item) =>
+      sum +
+      (item.kind === "text"
+        ? item.value.length
+        : questionDetails(item.question, values).reduce((s, d) => s + d.value.length, 0)),
+    0,
+  );
+  if (items.length <= 8 && answerLength <= 400) {
+    return (
+      <View wrap={false}>
+        <View style={styles.gap} />
+        <SectionRow title={title} />
+        {items.map((item) => (
+          <ItemRow key={keyOf(item)} item={item} values={values} />
+        ))}
+      </View>
+    );
+  }
 
   return (
     <View>
@@ -537,7 +558,7 @@ function CheckupPdfDocument({ values }: { values: CheckupData }) {
         <FieldRow label="Mühendis sayısı" value={text(values.engineerCount)} />
 
         <ItemSection
-          title="KOSGEB ve projeler"
+          title="KOSGEB ve destekler"
           items={asQuestions(KOSGEB_QUESTIONS)}
           values={values}
         />
@@ -553,6 +574,14 @@ function CheckupPdfDocument({ values }: { values: CheckupData }) {
           values={values}
           items={[
             { kind: "question", question: exportQuestion },
+            {
+              kind: "text",
+              label: "İhracatın satışlara oranı (%)",
+              value:
+                values.exportSharePercent === null
+                  ? EMPTY
+                  : `%${values.exportSharePercent}`,
+            },
             {
               kind: "text",
               label: "İhracat yaptığı ülkeler",
@@ -609,10 +638,9 @@ function CheckupPdfDocument({ values }: { values: CheckupData }) {
             ...asQuestions(EMPLOYMENT_QUESTIONS),
             {
               kind: "text",
-              label: "Firmanın aktif büyüklüğü",
-              value: text(values.totalAssets),
+              label: "Cirosu",
+              value: text(annualRevenueLabel(values.annualRevenue)),
             },
-            { kind: "text", label: "Cirosu", value: text(values.annualRevenue) },
           ]}
         />
 
@@ -628,6 +656,7 @@ function CheckupPdfDocument({ values }: { values: CheckupData }) {
                 value: text(values[field.key]),
               }),
             ),
+            { kind: "question", question: TRAINING_QUESTION },
           ]}
         />
       </Page>

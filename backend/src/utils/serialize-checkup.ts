@@ -11,6 +11,18 @@ import { getCheckupCompletionPercent } from "./checkup-completion.js";
 function toDateOnly(value: Date | null): string | null {
   return value ? value.toISOString().slice(0, 10) : null;
 }
+function toAnnualRevenue(value: string | null) {
+  const allowed = [
+    "1-10M",
+    "10-50M",
+    "50-100M",
+    "100-250M",
+    "250M-1B",
+    "1B+",
+  ] as const;
+
+  return allowed.find((item) => item === value) ?? null;
+}
 
 export function serializeCheckupListItem(
   row: CheckupDetailRow,
@@ -40,8 +52,8 @@ export function serializeCheckup(row: CheckupDetailRow): CheckupDetail {
   return {
     ...rest,
 
+    annualRevenue: toAnnualRevenue(row.annualRevenue),
     capacityReportExpiresAt: toDateOnly(row.capacityReportExpiresAt),
-
     partners: Array.isArray(row.partners)
       ? (row.partners as unknown as CheckupPartner[])
       : [],

@@ -31,6 +31,15 @@ const optionalCount = z
   .nullish()
   .transform((value) => value ?? null);
 
+/** İsteğe bağlı yüzde (0–100, tam sayı) */
+const optionalPercent = z
+  .number({ error: "Sayı girilmelidir." })
+  .int("Tam sayı girilmelidir.")
+  .min(0, "Negatif olamaz.")
+  .max(100, "100'ü geçemez.")
+  .nullish()
+  .transform((value) => value ?? null);
+
 const note = optionalText(1000);
 
 const hazardClass = z
@@ -165,6 +174,7 @@ export const checkupBodySchema = z.object({
   // --- Dış ticaret ---
   exports: yesNo,
   exportsNote: note,
+  exportSharePercent: optionalPercent,
   exportCountries: note,
   foreignTradeSupport: yesNo,
   foreignTradeSupportNote: note,
@@ -193,8 +203,12 @@ export const checkupBodySchema = z.object({
   foreignEmployeesNote: note,
   kvkCompliance: yesNo,
   kvkComplianceNote: note,
-  totalAssets: optionalText(100),
-  annualRevenue: optionalText(100),
+  annualRevenue: z
+    .enum(["1-10M", "10-50M", "50-100M", "100-250M", "250M-1B", "1B+"], {
+      error: "Ciro aralığı geçersiz. Lütfen listeden seçin.",
+    })
+    .nullish()
+    .transform((value) => value ?? null),
   insuranceIncentive: yesNo,
   insuranceIncentiveNote: note,
   employmentSupport: yesNo,
@@ -210,6 +224,8 @@ export const checkupBodySchema = z.object({
   globalCompanyRelationsNote: note,
   productionTechnologies: note,
   softwareUsed: note,
+  externalTraining: yesNo,
+  externalTrainingNote: note,
 });
 
 export const createCheckupSchema = requestEnvelopeSchema(checkupBodySchema);

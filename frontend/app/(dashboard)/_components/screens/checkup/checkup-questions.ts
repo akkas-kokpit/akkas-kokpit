@@ -207,10 +207,21 @@ const PROFILE_TEXT_FIELDS: {
 
 const GLOBAL_QUESTION: Question = {
   key: "globalCompanyRelations",
-  label: "Küresel bir firma ile çalışılıyor mu? Görüşmeler yapılıyor mu?",
+  label: "Küresel bir firma ile çalışılıyor mu?",
   note: {
     key: "globalCompanyRelationsNote",
-    placeholder: "Firma adı / görüşme durumu",
+    placeholder: "Hangi firma(lar)?",
+  },
+};
+
+/** Firma profili bölümünün en sonundaki soru */
+const TRAINING_QUESTION: Question = {
+  key: "externalTraining",
+  label: "Firmanın dışarıdan aldığı eğitim hizmetleri var mı? Varsa neler?",
+  note: {
+    key: "externalTrainingNote",
+    placeholder: "Alınan eğitim hizmetleri",
+    multiline: true,
   },
 };
 
@@ -222,6 +233,7 @@ export {
   EMPLOYMENT_QUESTIONS,
   PROFILE_TEXT_FIELDS,
   GLOBAL_QUESTION,
+  TRAINING_QUESTION,
 };
 
 export type { Question };
