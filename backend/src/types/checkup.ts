@@ -15,7 +15,6 @@ export type CheckupPartner = CheckupData["partners"][number];
 export type CheckupContactPerson = CheckupData["contactPersons"][number];
 
 /** Liste ekranında gösterilen özet */
-/** Liste ekranında gösterilen özet */
 export type CheckupListItem = {
   id: number;
   companyName: string;

@@ -58,11 +58,10 @@ enum QualityCertificate {
   ISO_9001 // Kalite
   ISO_10002 // Müşteri memnuniyeti
   ISO_14001 // Çevre
-  ISO_18001 // İş güvenliği
+  ISO_45001 // İş güvenliği
   ISO_22000 // Gıda güvenliği
   ISO_27001 // Bilgi güvenliği
-  HYGIENE // Hijyen
-  HALAL // Helal
+  ISO_50001 // Enerji yönetim
 }
 
 enum SalesService {
@@ -344,6 +343,7 @@ model Checkup {
   // --- Dış ticaret ---
   exports                   Boolean?
   exportsNote               String?
+  exportSharePercent        Int? // İhracatın satışlara oranı (%), 0–100
   exportCountries           String?
   foreignTradeSupport       Boolean?
   foreignTradeSupportNote   String?
@@ -365,14 +365,11 @@ model Checkup {
   investmentIncentiveNote String?
 
   // --- İstihdam, uyum ve finans ---
-  kitchenHygieneCertificate     Boolean?
-  kitchenHygieneCertificateNote String?
   foreignEmployees              Boolean? // Yabancı çalışan / çalışma izni
   foreignEmployeesNote          String?
   kvkCompliance                 Boolean? // KVK çalışması
   kvkComplianceNote             String?
-  totalAssets                   String? // Aktif büyüklük
-  annualRevenue                 String? // Ciro
+  annualRevenue String? // Ciro aralığıf
   insuranceIncentive            Boolean? // Sigorta teşvikleri
   insuranceIncentiveNote        String?
   employmentSupport             Boolean? // İlave istihdam / MESEM / İŞKUR
@@ -388,6 +385,8 @@ model Checkup {
   globalCompanyRelationsNote String?
   productionTechnologies     String? // Kullanılan üretim teknolojileri
   softwareUsed               String? // Kullanılan yazılımlar
+  externalTraining     Boolean? // Dışarıdan eğitim hizmeti alınıyor mu?
+  externalTrainingNote String?  // Alınan eğitim hizmetleri
 
   // --- Kayıt bilgisi ---
   createdById Int

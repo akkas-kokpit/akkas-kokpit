@@ -64,7 +64,7 @@ export class UserRepository {
       },
     });
   }
-  /** Kullanıcının aktif modül kodları (örn. ["SATIS"]) */
+  /** KullanÄ±cÄ±nÄ±n aktif modÃ¼l kodlarÄ± (Ã¶rn. ["SATIS"]) */
   async findModuleCodes(userId: number): Promise<string[]> {
     const rows = await prisma.userModule.findMany({
       where: { userId, module: { isActive: true } },
@@ -72,8 +72,8 @@ export class UserRepository {
     });
     return rows.map((row) => row.module.code);
   }
-  
-  /** Kişinin rollerinden ve kişiye özel izinlerinden gelen geçerli izinler */
+
+  /** KiÅŸinin rollerinden ve kiÅŸiye Ã¶zel izinlerinden gelen geÃ§erli izinler */
   async findPermissions(userId: number): Promise<Permission[]> {
     const user = await prisma.user.findUnique({
       where: { id: userId },

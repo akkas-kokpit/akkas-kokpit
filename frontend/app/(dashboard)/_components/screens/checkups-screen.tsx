@@ -7,6 +7,8 @@ import { CircleAlert, Plus, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { fetchCheckups, type CheckupListItem } from "@/lib/checkups";
 
+import { CheckupPdfButton } from "./checkup/checkup-pdf-button";
+
 function toSearchText(value: string) {
   return value.toLocaleLowerCase("tr-TR").replace(/\s+/g, "");
 }
@@ -185,7 +187,7 @@ export function CheckupsScreen() {
         </div>
 
         <div className="overflow-x-auto rounded-xl border border-border bg-card">
-          <table className="w-full min-w-[920px] border-collapse text-sm">
+          <table className="w-full min-w-[900px] border-collapse text-sm">
             <thead>
               <tr className="text-left text-xs text-subtle">
                 <th
@@ -226,6 +228,12 @@ export function CheckupsScreen() {
                 </th>
                 <th
                   scope="col"
+                  className="w-[110px] border-b border-border px-[18px] py-3.5 font-medium"
+                >
+                  Taslak form
+                </th>
+                <th
+                  scope="col"
                   className="w-[80px] border-b border-border px-[18px] py-3.5 text-right font-medium"
                 >
                   <span className="sr-only">İşlem</span>
@@ -236,7 +244,7 @@ export function CheckupsScreen() {
               {isLoading ? (
                 <tr>
                   <td
-                    colSpan={7}
+                    colSpan={8}
                     className="px-[18px] py-10 text-center text-muted-foreground"
                   >
                     Firmalar yükleniyor...
@@ -245,7 +253,7 @@ export function CheckupsScreen() {
               ) : rows.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={7}
+                    colSpan={8}
                     className="px-[18px] py-10 text-center text-muted-foreground"
                   >
                     {checkups.length === 0
@@ -262,7 +270,7 @@ export function CheckupsScreen() {
                   >
                     {/* Firma */}
                     <td className="px-[18px] py-3.5">
-                      <div className="flex min-w-[300px] flex-col gap-0.5">
+                      <div className="flex min-w-[200px] flex-col gap-0.5">
                         <span
                           className="line-clamp-2 font-medium"
                           title={item.companyName}
@@ -337,6 +345,14 @@ export function CheckupsScreen() {
                           </span>
                         )}
                       </div>
+                    </td>
+
+                    {/* Taslak form */}
+                    <td className="px-[18px] py-2.5">
+                      <CheckupPdfButton
+                        id={item.id}
+                        companyName={item.companyName}
+                      />
                     </td>
 
                     {/* İşlem */}

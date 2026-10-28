@@ -10,11 +10,10 @@ export type QualityCertificate =
   | "ISO_9001"
   | "ISO_10002"
   | "ISO_14001"
-  | "ISO_18001"
   | "ISO_22000"
   | "ISO_27001"
-  | "HYGIENE"
-  | "HALAL";
+  | "ISO_45001"
+  | "ISO_50001";
 
 type Person = { id: number; firstName: string; lastName: string };
 
@@ -83,6 +82,8 @@ export type CheckupData = {
   // Dış ticaret
   exports: YesNo;
   exportsNote: string | null;
+  /** İhracatın satışlara oranı (%), 0–100 */
+  exportSharePercent: number | null;
   exportCountries: string | null;
   foreignTradeSupport: YesNo;
   foreignTradeSupportNote: string | null;
@@ -104,13 +105,10 @@ export type CheckupData = {
   investmentIncentiveNote: string | null;
 
   // İstihdam, uyum ve finans
-  kitchenHygieneCertificate: YesNo;
-  kitchenHygieneCertificateNote: string | null;
   foreignEmployees: YesNo;
   foreignEmployeesNote: string | null;
   kvkCompliance: YesNo;
   kvkComplianceNote: string | null;
-  totalAssets: string | null;
   annualRevenue: string | null;
   insuranceIncentive: YesNo;
   insuranceIncentiveNote: string | null;
@@ -127,6 +125,8 @@ export type CheckupData = {
   globalCompanyRelationsNote: string | null;
   productionTechnologies: string | null;
   softwareUsed: string | null;
+  externalTraining: YesNo;
+  externalTrainingNote: string | null;
 };
 
 export type Checkup = CheckupData & {
@@ -170,12 +170,33 @@ export const QUALITY_CERTIFICATES: {
   { value: "ISO_9001", code: "ISO 9001", label: "Kalite" },
   { value: "ISO_10002", code: "ISO 10002", label: "Müşteri memnuniyeti" },
   { value: "ISO_14001", code: "ISO 14001", label: "Çevre" },
-  { value: "ISO_18001", code: "ISO 18001", label: "İş güvenliği" },
   { value: "ISO_22000", code: "ISO 22000", label: "Gıda güvenliği" },
   { value: "ISO_27001", code: "ISO 27001", label: "Bilgi güvenliği" },
-  { value: "HYGIENE", code: "Hijyen", label: "Hijyen belgesi" },
-  { value: "HALAL", code: "Helal", label: "Helal belgesi" },
+  { value: "ISO_45001", code: "ISO 45001", label: "İş sağlığı ve güvenliği" },
+  { value: "ISO_50001", code: "ISO 50001", label: "Enerji yönetimi" },
 ];
+
+/**
+ * Yıllık ciro aralıkları. Veritabanına `value` (kod) kaydedilir,
+ * ekranda ve PDF'te `label` gösterilir. Etiket değişirse eski kayıtlar bozulmaz.
+ */
+export const ANNUAL_REVENUE_OPTIONS = [
+  { value: "1-10M", label: "1–10 milyon TL" },
+  { value: "10-50M", label: "10–50 milyon TL" },
+  { value: "50-100M", label: "50–100 milyon TL" },
+  { value: "100-250M", label: "100–250 milyon TL" },
+  { value: "250M-1B", label: "250 milyon–1 milyar TL" },
+  { value: "1B+", label: "1 milyar TL ve üzeri" },
+] as const;
+
+/** Kayıtlı ciro kodunu okunur hale getirir (eski serbest metin kayıtlar olduğu gibi döner) */
+export function annualRevenueLabel(value: string | null): string | null {
+  if (!value) return null;
+  return (
+    ANNUAL_REVENUE_OPTIONS.find((option) => option.value === value)?.label ??
+    value
+  );
+}
 
 // ---------------------------------------------------------------
 // API çağrıları
