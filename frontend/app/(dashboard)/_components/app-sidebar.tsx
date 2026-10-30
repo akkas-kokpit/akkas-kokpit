@@ -100,7 +100,14 @@ function NavGroup({
     isActivePath(pathname, item.href),
   );
 
-  const [open, setIsOpen] = useState(false);  
+  // İçindeki bir sayfadaysak grup açık gelir; böylece seçili sayfa görünür
+  const [open, setIsOpen] = useState(hasActive);
+
+  // Başka bir sayfadan grubun içindeki sayfaya geçilince de açılsın
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (hasActive) setIsOpen(true);
+  }, [hasActive]);
 
   const listId = `nav-group-${title
     .toLocaleLowerCase("tr-TR")
@@ -114,12 +121,9 @@ function NavGroup({
           onClick={() => setIsOpen((value) => !value)}
           aria-expanded={open}
           aria-controls={listId}
-          className={cn(
-            "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none",
-            hasActive
-              ? "font-medium text-sidebar-accent-foreground"
-              : "text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
-          )}
+          // Grup başlığı diğer menü maddeleriyle aynı görünür;
+          // seçili sayfa vurgusu sadece içindeki maddede olur
+          className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm text-sidebar-foreground/75 transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none"
         >
           <CarFront className="size-4 shrink-0" aria-hidden />
 
@@ -178,13 +182,25 @@ export function AppSidebar() {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   useEffect(() => {
+    // Tablet genişliğinde (1024px altı) menü dar başlar; içeriğe yer kalsın.
+    // Geniş ekranda kullanıcının son tercihi geçerli.
+    const narrow = window.matchMedia("(max-width: 1023px)");
+
     try {
       setCollapsed(
+        narrow.matches ||
         localStorage.getItem(SIDEBAR_STORAGE_KEY) === "true",
       );
     } catch {
-      // Depolama kullanılamıyorsa varsayılan görünüm korunur.
+      setCollapsed(narrow.matches);
     }
+
+    // Pencere daralınca menü kendiliğinden kapansın
+    function onChange(event: MediaQueryListEvent) {
+      if (event.matches) setCollapsed(true);
+    }
+    narrow.addEventListener("change", onChange);
+    return () => narrow.removeEventListener("change", onChange);
   }, []);
 
   function toggleSidebar() {
@@ -246,9 +262,13 @@ export function AppSidebar() {
           )}
         >
           {collapsed ? (
-            <span className="flex size-9 items-center justify-center rounded-xl bg-primary text-lg font-bold text-primary-foreground">
-              A
-            </span>
+            // Dar menüde logonun "A" işareti (turkuaz, koyu zeminde görünür)
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src="/brand/akkas-a-mark.png"
+              alt="Akkaş Kokpit"
+              className="size-9 object-contain"
+            />
           ) : (
             <BrandMark className="w-28 max-w-full" />
           )}
@@ -301,7 +321,7 @@ export function AppSidebar() {
                 "parent" in item && item.parent && !collapsed ? (
                   <div
                     key={item.href}
-                    className="ml-[21px] border-l border-border pl-2"
+                    className="ml-[21px] border-l border-sidebar-border pl-2"
                   >
                     <NavLink
                       item={item}
@@ -348,7 +368,7 @@ export function AppSidebar() {
         >
           <span
             aria-hidden
-            className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary text-sm font-semibold tracking-wide text-primary-foreground shadow-sm"
+            className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-sidebar-primary text-sm font-semibold tracking-wide text-sidebar-primary-foreground shadow-sm"
           >
             {initialsOf(user.firstName, user.lastName)}
           </span>
