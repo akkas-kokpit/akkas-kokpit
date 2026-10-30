@@ -100,7 +100,7 @@ function NavGroup({
     isActivePath(pathname, item.href),
   );
 
-  const [open, setIsOpen] = useState(true);
+  const [open, setIsOpen] = useState(false);  
 
   const listId = `nav-group-${title
     .toLocaleLowerCase("tr-TR")

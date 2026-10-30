@@ -36,18 +36,18 @@ interface FixedVehicleListProps {
 }
 
 const ROW_GRID =
-  "sm:grid sm:grid-cols-[minmax(170px,1fr)_minmax(0,1.3fr)_minmax(0,1.5fr)_300px] sm:items-center sm:gap-6";
+  "sm:grid sm:grid-cols-[minmax(170px,1fr)_minmax(0,1.3fr)_minmax(0,1.5fr)_260px] sm:items-center sm:gap-4";
 
 const BUTTON =
-  "h-9 whitespace-nowrap rounded-lg border border-input px-3.5 text-sm transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50";
+  "h-7 whitespace-nowrap rounded-md border border-input px-2.5 text-xs transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50";
 
 /** Kırmızı çerçeveli: "Şimdi bitir" / "İptal et" */
 const BUTTON_DANGER =
-  "h-9 w-[116px] whitespace-nowrap rounded-lg border border-red-300 px-3.5 text-center text-sm font-medium text-red-600 transition-colors hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:outline-none disabled:opacity-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950";
+  "h-7 w-[88px] whitespace-nowrap rounded-md border border-red-300 px-2.5 text-center text-xs font-medium text-red-600 transition-colors hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:outline-none disabled:opacity-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950";
 
 /** Kare ikon butonu: "Detay" */
 const ICON_BUTTON =
-  "flex size-9 shrink-0 items-center justify-center rounded-lg border border-input text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
+  "flex size-7 shrink-0 items-center justify-center rounded-md border border-input text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
 
 /** Süresiz atamada "3 Haziran'dan beri", aynı gün başladıysa "09:00'dan itibaren" */
 function holderLabel(assignment: Assignment, date: string) {
@@ -97,7 +97,7 @@ export function FixedVehicleList({
       <div
         aria-hidden
         className={cn(
-          "hidden border-b border-border px-5 py-2.5 text-xs font-medium text-muted-foreground",
+          "hidden border-b border-border px-4 py-1.5 text-[11px] font-medium text-muted-foreground",
           ROW_GRID,
         )}
       >
@@ -131,7 +131,7 @@ export function FixedVehicleList({
               title="Detay"
               className={ICON_BUTTON}
             >
-              <Eye className="size-4" aria-hidden />
+              <Eye className="size-3.5" aria-hidden />
             </button>
           );
 
@@ -145,16 +145,17 @@ export function FixedVehicleList({
             <li
               key={vehicle.id}
               className={cn(
-                "flex flex-col gap-3 border-b border-secondary px-5 py-4 last:border-b-0",
+                "flex flex-col gap-1.5 border-b border-secondary px-4 py-1.5 last:border-b-0",
                 ROW_GRID,
                 isSelected && "bg-accent/40",
               )}
             >
-              <div className="flex min-w-0 flex-col items-start gap-1.5">
+              {/* Plaka ve model yan yana: satır tek sıra kalsın */}
+              <div className="flex min-w-0 items-center gap-2">
                 <PlateBadge plate={vehicle.plate} />
                 <span
                   title={vehicle.brandModel}
-                  className="w-full truncate text-xs text-muted-foreground"
+                  className="min-w-0 truncate text-xs text-muted-foreground"
                 >
                   {vehicle.brandModel}
                   <span className="text-subtle">
@@ -166,7 +167,7 @@ export function FixedVehicleList({
 
               <div className="-mx-2 min-w-0">
                 {list.length === 0 ? (
-                  <span className="px-2 text-sm text-subtle">
+                  <span className="px-2 text-xs text-subtle">
                     Kimseye atanmamış
                   </span>
                 ) : (
@@ -183,7 +184,7 @@ export function FixedVehicleList({
                         />
                         {assignment.kind === "TEMPORARY" &&
                           assignment.owner && (
-                            <p className="px-2 pb-1 text-[11px] text-subtle">
+                            <p className="px-2 text-[11px] leading-tight text-subtle">
                               Sonra {fullName(assignment.owner)} adına döner
                             </p>
                           )}
@@ -195,7 +196,7 @@ export function FixedVehicleList({
 
               <span
                 title={current?.note ?? undefined}
-                className="min-w-0 truncate text-sm text-muted-foreground"
+                className="min-w-0 truncate text-xs text-muted-foreground"
               >
                 {current?.note ? (
                   current.note
