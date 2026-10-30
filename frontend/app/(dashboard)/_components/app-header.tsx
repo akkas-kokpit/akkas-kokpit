@@ -17,6 +17,7 @@ import {
 } from "../_lib/navigation";
 import { hasPermission } from "../_lib/permissions";
 import { BrandMark } from "./brand-mark";
+import { HeaderVehicleAlerts } from "./header-vehicle-alerts";
 import { NavBadge } from "./nav-badge";
 
 interface AppHeaderProps {
@@ -68,6 +69,11 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
         hasPermission(user, item.permission),
       );
   const sections = groupNavigation(visibleItems);
+  // Araç kayıtlarını görebilenlere üst menüde bildirim zili
+  const canSeeVehicleAlerts =
+    !standalone &&
+    (hasPermission(user, "vehicle-records:view") ||
+      hasPermission(user, "vehicle-records:manage"));
 
   async function handleLogout() {
     setIsLoggingOut(true);
@@ -83,6 +89,8 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
         </div>
 
         <div className="ml-auto flex items-center gap-2">
+          {canSeeVehicleAlerts && <HeaderVehicleAlerts />}
+
           {/* Kullanıcı kartı */}
           <div className="flex items-center gap-2.5 rounded-xl border border-border bg-card py-1.5 pr-4 pl-1.5 shadow-sm">
             <span
@@ -153,3 +161,4 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
     </header>
   );
 }
+

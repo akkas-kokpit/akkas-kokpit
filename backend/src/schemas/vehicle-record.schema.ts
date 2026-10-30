@@ -20,3 +20,5 @@ export const fuelBody = z.strictObject({ fuelType: z.enum(["Dizel", "Benzin", "L
 export const tireBody = z.strictObject({ size: text, storageLocation: text.nullable().optional(), responsiblePerson: text.nullable().optional(), nextChangeDate: date.nullable().optional() });
 export const tireChangeBody = z.strictObject({ date, operation: z.enum(["Kışlık takıldı", "Yazlık takıldı", "Yeni alındı"]), quantity: z.number().int().min(1).max(100), supplier: text.nullable().optional(), notes: z.string().trim().max(10000).nullable().optional() });
 export const identityBody = z.strictObject({ registrationOwner: text.nullable().optional(), lastKnownKm: km.nullable().optional() }).refine(value => Object.keys(value).length > 0, "En az bir alan gönderin.");
+/** Bildirimler: kaç gün kala uyarılsın (varsayılan 15) */
+export const alertsQuery = z.object({ days: z.coerce.number().int().min(1).max(365).default(15) });
