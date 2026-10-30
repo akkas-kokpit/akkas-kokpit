@@ -11,7 +11,7 @@ const maps: Record<Kind, Record<string, string>> = {
   "Muayene": { date: "date", due: "validUntil", company: "institution", type: "result" },
   "HGS-OGS": { type: "type", company: "institution" },
   "Yakıt/UTTS": { type: "fuelType", ring: "hasRing", card: "hasCard", utts: "hasUtts", company: "installationPoint", invoice: "hasUttsInvoice" },
-  "Lastikler": { size: "size", storage: "storageLocation", person: "responsiblePerson", due: "nextChangeDate" },
+  "Lastikler": { size: "size", storage: "storageLocation", person: "responsiblePerson" },
 };
 const changeMap = { date: "date", type: "operation", notes: "notes" };
 const booleans = new Set(["accounting", "paid", "ring", "card", "utts", "invoice"]);
