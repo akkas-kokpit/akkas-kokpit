@@ -19,8 +19,9 @@ import {
 } from "@/lib/sales-visits";
 import { cn } from "@/lib/utils";
 
+const INPUT_CLASS = "h-9 bg-background";
 const TEXTAREA_CLASS =
-  "w-full min-w-0 resize-y rounded-lg border border-input bg-background px-2.5 py-2 text-base leading-normal outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm";
+  "w-full min-w-0 resize-y rounded-lg border border-input bg-background px-2.5 py-1.5 text-base leading-normal outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm";
 
 interface VisitFormPanelProps {
   /** Ziyaretin ekleneceği gün */
@@ -121,198 +122,241 @@ export function VisitFormPanel({
     }
   }
 
+  const allSelected = services.length === SALES_SERVICES.length;
+
   return (
     <form
       onSubmit={handleSubmit}
       noValidate
-      className="flex flex-col gap-[18px] rounded-xl border border-ring/60 bg-card p-5 sm:p-6"
+      className="flex min-h-full flex-col rounded-xl border border-ring/60 bg-card"
     >
-      <h2 className="text-lg font-semibold">
-        {isEdit ? "Ziyareti düzenle" : "Yeni ziyaret"}
-      </h2>
+      <div className="flex flex-1 flex-col gap-4 p-4 sm:p-5">
+        <h2 className="pr-10 text-base font-semibold">
+          {isEdit ? "Ziyareti düzenle" : "Yeni ziyaret"}
+        </h2>
 
-      <Section title="Firma">
-        <Field id="firm-name" label="Firma adı *" error={fieldErrors.firmName}>
-          <Input
-            id="firm-name"
-            placeholder="Örn. Yıldız Ambalaj Ltd. Şti."
-            value={firmName}
-            onChange={(e) => setFirmName(e.target.value)}
-            aria-invalid={!!fieldErrors.firmName}
-            className="h-11 bg-background"
-          />
-        </Field>
-
-        <Field id="address" label="Adres" error={fieldErrors.address}>
-          <textarea
-            id="address"
-            rows={2}
-            placeholder="Mahalle, ilçe / il"
-            value={address}
-            onChange={(e) => setAddress(e.target.value)}
-            className={TEXTAREA_CLASS}
-          />
-        </Field>
-
-        <div className="grid grid-cols-2 gap-3">
-          <Field
-            id="employee-count"
-            label="Çalışan sayısı"
-            error={fieldErrors.employeeCount}
-          >
-            <Input
+        {/* Firma */}
+        <Section title="Firma">
+          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_110px_96px]">
+            <Field
+              id="firm-name"
+              label="Firma adı *"
+              error={fieldErrors.firmName}
+            >
+              <Input
+                id="firm-name"
+                placeholder="Örn. Yıldız Ambalaj Ltd. Şti."
+                value={firmName}
+                onChange={(e) => setFirmName(e.target.value)}
+                aria-invalid={!!fieldErrors.firmName}
+                className={INPUT_CLASS}
+              />
+            </Field>
+            <Field
               id="employee-count"
-              type="number"
-              inputMode="numeric"
-              min={0}
-              placeholder="Örn. 50"
-              value={employeeCount}
-              onChange={(e) => setEmployeeCount(e.target.value)}
-              className="h-11 bg-background"
-            />
-          </Field>
-          <Field id="visit-time" label="Ziyaret saati" error={fieldErrors.time}>
+              label="Çalışan"
+              error={fieldErrors.employeeCount}
+            >
+              <Input
+                id="employee-count"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                placeholder="Örn. 50"
+                value={employeeCount}
+                onChange={(e) => setEmployeeCount(e.target.value)}
+                className={INPUT_CLASS}
+              />
+            </Field>
+            <Field id="visit-time" label="Saat" error={fieldErrors.time}>
+              <Input
+                id="visit-time"
+                type="time"
+                value={time}
+                onChange={(e) => setTime(e.target.value)}
+                className={INPUT_CLASS}
+              />
+            </Field>
+          </div>
+          <Field id="address" label="Adres" error={fieldErrors.address}>
             <Input
-              id="visit-time"
-              type="time"
-              value={time}
-              onChange={(e) => setTime(e.target.value)}
-              className="h-11 bg-background"
+              id="address"
+              placeholder="Mahalle, ilçe / il"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              className={INPUT_CLASS}
             />
           </Field>
-        </div>
-      </Section>
+        </Section>
 
-      <Section title="Görüşülen kişi">
-        <Field
-          id="contact-name"
-          label="Ad soyad *"
-          error={fieldErrors.contactName}
-        >
-          <Input
-            id="contact-name"
-            value={contactName}
-            onChange={(e) => setContactName(e.target.value)}
-            aria-invalid={!!fieldErrors.contactName}
-            className="h-11 bg-background"
-          />
-        </Field>
-        <Field id="contact-title" label="Görevi" error={fieldErrors.contactTitle}>
-          <Input
-            id="contact-title"
-            placeholder="Örn. Genel müdür"
-            value={contactTitle}
-            onChange={(e) => setContactTitle(e.target.value)}
-            className="h-11 bg-background"
-          />
-        </Field>
-        <Field id="phone" label="Telefon" error={fieldErrors.phone}>
-          <Input
-            id="phone"
-            type="tel"
-            inputMode="tel"
-            placeholder="05xx xxx xx xx"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            className="h-11 bg-background"
-          />
-        </Field>
-        <Field id="email" label="E-posta" error={fieldErrors.email}>
-          <Input
-            id="email"
-            type="email"
-            inputMode="email"
-            placeholder="ad@firma.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            aria-invalid={!!fieldErrors.email}
-            className="h-11 bg-background"
-          />
-        </Field>
-      </Section>
+        {/* Görüşülen kişi */}
+        <Section title="Görüşülen kişi">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field
+              id="contact-name"
+              label="Ad soyad *"
+              error={fieldErrors.contactName}
+            >
+              <Input
+                id="contact-name"
+                value={contactName}
+                onChange={(e) => setContactName(e.target.value)}
+                aria-invalid={!!fieldErrors.contactName}
+                className={INPUT_CLASS}
+              />
+            </Field>
+            <Field
+              id="contact-title"
+              label="Görevi"
+              error={fieldErrors.contactTitle}
+            >
+              <Input
+                id="contact-title"
+                placeholder="Örn. Genel müdür"
+                value={contactTitle}
+                onChange={(e) => setContactTitle(e.target.value)}
+                className={INPUT_CLASS}
+              />
+            </Field>
+            <Field id="phone" label="Telefon" error={fieldErrors.phone}>
+              <Input
+                id="phone"
+                type="tel"
+                inputMode="tel"
+                placeholder="05xx xxx xx xx"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                className={INPUT_CLASS}
+              />
+            </Field>
+            <Field id="email" label="E-posta" error={fieldErrors.email}>
+              <Input
+                id="email"
+                type="email"
+                inputMode="email"
+                placeholder="ad@firma.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                aria-invalid={!!fieldErrors.email}
+                className={INPUT_CLASS}
+              />
+            </Field>
+          </div>
+        </Section>
 
-      <fieldset className="flex flex-col gap-2.5">
-        <legend className="mb-1 text-sm font-semibold">
-          İlgilenilen hizmetler
-        </legend>
-        <p className="text-[13px] text-muted-foreground">
-          Firmaya uygun olanları seç ({services.length} seçili).
-        </p>
-        <div className="flex flex-wrap gap-2">
-          {SALES_SERVICES.map((service) => {
-            const isOn = services.includes(service);
-            return (
-              <button
-                key={service}
-                type="button"
-                aria-pressed={isOn}
-                onClick={() => toggleService(service)}
-                className={cn(
-                  "inline-flex h-10 items-center gap-1.5 rounded-full border px-3.5 text-sm transition-colors",
-                  isOn
-                    ? "border-ring bg-accent font-medium text-accent-foreground"
-                    : "border-input bg-background text-muted-foreground hover:border-ring hover:text-foreground",
-                )}
-              >
-                {isOn && <Check className="size-3.5" aria-hidden />}
-                {SERVICE_LABELS[service]}
-              </button>
-            );
-          })}
-        </div>
-      </fieldset>
+        {/* Hizmetler */}
+        <fieldset className="flex flex-col gap-1">
+          <div className="flex items-center justify-between gap-2">
+            <legend className="text-[13px] font-semibold">
+              İlgilenilen hizmetler
+              <span className="ml-1.5 font-normal text-subtle">
+                {services.length} seçili
+              </span>
+            </legend>
+            <button
+              type="button"
+              onClick={() =>
+                setServices(allSelected ? [] : [...SALES_SERVICES])
+              }
+              className="text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+            >
+              {allSelected ? "Seçimi temizle" : "Tümünü seç"}
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-x-2 sm:grid-cols-4">
+            {SALES_SERVICES.map((service) => {
+              const isOn = services.includes(service);
+              return (
+                <label
+                  key={service}
+                  className={cn(
+                    "flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-1 text-[13px] transition-colors hover:bg-secondary/60",
+                    "focus-within:ring-2 focus-within:ring-ring/50",
+                    isOn && "font-medium",
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    checked={isOn}
+                    onChange={() => toggleService(service)}
+                    className="sr-only"
+                  />
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "flex size-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors",
+                      isOn
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-input bg-background",
+                    )}
+                  >
+                    {isOn && <Check className="size-3" strokeWidth={3} />}
+                  </span>
+                  <span className="min-w-0 truncate">
+                    {SERVICE_LABELS[service]}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
 
-      <Section title="Görüşme">
-        <Field id="notes" label="Ziyaret notları" error={fieldErrors.notes}>
-          <textarea
-            id="notes"
-            rows={4}
-            placeholder="Ne konuşuldu, firmanın ihtiyacı ne?"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            className={TEXTAREA_CLASS}
-          />
-        </Field>
-        <Field
-          id="potential-jobs"
-          label="Çıkabilecek işler"
-          error={fieldErrors.potentialJobs}
-        >
-          <textarea
-            id="potential-jobs"
-            rows={3}
-            placeholder="Teklif verilebilecek işler"
-            value={potentialJobs}
-            onChange={(e) => setPotentialJobs(e.target.value)}
-            className={TEXTAREA_CLASS}
-          />
-        </Field>
-      </Section>
+        {/* Görüşme */}
+        <Section title="Görüşme">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field id="notes" label="Ziyaret notları" error={fieldErrors.notes}>
+              <textarea
+                id="notes"
+                rows={3}
+                placeholder="Ne konuşuldu, firmanın ihtiyacı ne?"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                className={TEXTAREA_CLASS}
+              />
+            </Field>
+            <Field
+              id="potential-jobs"
+              label="Çıkabilecek işler"
+              error={fieldErrors.potentialJobs}
+            >
+              <textarea
+                id="potential-jobs"
+                rows={3}
+                placeholder="Teklif verilebilecek işler"
+                value={potentialJobs}
+                onChange={(e) => setPotentialJobs(e.target.value)}
+                className={TEXTAREA_CLASS}
+              />
+            </Field>
+          </div>
+        </Section>
 
-      {error && Object.keys(fieldErrors).length === 0 && (
-        <div
-          role="alert"
-          className="flex items-start gap-2.5 rounded-lg border border-warning-border bg-warning-muted px-3.5 py-3 text-[13px] leading-normal text-warning"
-        >
-          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-          <span>{error}</span>
-        </div>
-      )}
+        {error && Object.keys(fieldErrors).length === 0 && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-lg border border-warning-border bg-warning-muted px-3 py-2 text-[13px] leading-normal text-warning"
+          >
+            <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <span>{error}</span>
+          </div>
+        )}
+      </div>
 
-      <div className="flex justify-end gap-2.5">
+      {/* Butonlar panelin altına yapışık durur */}
+      <div className="sticky bottom-0 flex justify-end gap-2 border-t border-border bg-card px-4 py-3 sm:px-5">
         <Button
           type="button"
           variant="outline"
           onClick={onCancel}
           disabled={isSubmitting}
-          className="h-11"
+          className="h-9"
         >
           Vazgeç
         </Button>
         <Button
           type="submit"
           disabled={!canSubmit}
-          className="h-11 font-semibold"
+          className="h-9 font-semibold"
         >
           {isSubmitting
             ? "Kaydediliyor..."
@@ -327,8 +371,8 @@ export function VisitFormPanel({
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <fieldset className="flex flex-col gap-3.5">
-      <legend className="mb-1 text-sm font-semibold">{title}</legend>
+    <fieldset className="flex flex-col gap-2.5">
+      <legend className="mb-1 text-[13px] font-semibold">{title}</legend>
       {children}
     </fieldset>
   );
@@ -346,10 +390,12 @@ function Field({
   children: ReactNode;
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <Label htmlFor={id}>{label}</Label>
+    <div className="flex min-w-0 flex-col gap-1">
+      <Label htmlFor={id} className="text-xs font-medium text-muted-foreground">
+        {label}
+      </Label>
       {children}
-      {error && <p className="text-[13px] text-warning">{error}</p>}
+      {error && <p className="text-xs text-warning">{error}</p>}
     </div>
   );
 }

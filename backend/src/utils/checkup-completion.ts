@@ -37,15 +37,14 @@ export const CHECKUP_COMPLETION_FIELDS = [
   "hasIndustryRegistry",
   "hasInvestmentIncentive",
   // İstihdam, uyum ve finans
-  "kitchenHygieneCertificate",
   "foreignEmployees",
   "kvkCompliance",
   "insuranceIncentive",
   "employmentSupport",
-  "totalAssets",
   "annualRevenue",
   // Firma profili
   "globalCompanyRelations",
+  "externalTraining",
   "departments",
   "otherGovernmentSupports",
   "competitiveAdvantages",
@@ -53,6 +52,7 @@ export const CHECKUP_COMPLETION_FIELDS = [
   "qualityControlTests",
   "productionTechnologies",
   "softwareUsed",
+  "externalTrainin"
 ] as const;
 
 export function isAnswered(value: unknown): boolean {

@@ -1,15 +1,9 @@
 "use client";
 
-import {
-  Fragment,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, CircleAlert, Download, Search, X } from "lucide-react";
 
+import { SidePanel } from "@/components/side-panel";
 import { Button } from "@/components/ui/button";
 import {
   downloadVisitsExcel,
@@ -43,10 +37,13 @@ const STATUS_STYLES: Record<
 > = {
   SUBMITTED: {
     label: "Gönderildi",
-    className: "bg-emerald-100 text-emerald-800",
+    className: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
   },
-  DRAFT: { label: "Taslak", className: "bg-warning-muted text-warning" },
-  NONE: { label: "Gönderilmedi", className: "bg-muted text-muted-foreground" },
+  DRAFT: { label: "Taslak", className: "bg-warning/10 text-warning" },
+  NONE: {
+    label: "Gönderilmedi",
+    className: "bg-secondary text-muted-foreground",
+  },
 };
 
 /** "Ayşe Yılmaz" → "ayse-yilmaz" (dosya adı için) */
@@ -82,7 +79,6 @@ export function SalesVisitsAdminScreen() {
   const [isExporting, setIsExporting] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const exportMenuRef = useRef<HTMLDivElement>(null);
-  const selectedRowRef = useRef<HTMLTableRowElement>(null);
   const range = useMemo(() => periodRange(period, today), [period, today]);
 
   // Her tuşta değil, yazma bitince ara
@@ -171,17 +167,6 @@ export function SalesVisitsAdminScreen() {
       .map((rep) => ({ rep, count: counts.get(rep.id) ?? 0 }));
   }, [exportRows, reps]);
 
-  // Telefonda seçilen satırı ekranın üstüne kaydır, ayrıntı altında görünsün
-  useEffect(() => {
-    if (selectedId === null) return;
-    if (window.matchMedia("(min-width: 1024px)").matches) return;
-
-    selectedRowRef.current?.scrollIntoView({
-      behavior: "smooth",
-      block: "start",
-    });
-  }, [selectedId]);
-
   // Menü dışına tıklayınca ya da Esc'e basınca kapansın
   useEffect(() => {
     if (!isExportOpen) return;
@@ -244,10 +229,10 @@ export function SalesVisitsAdminScreen() {
       repIdToExport === null
         ? "tum-satiscilar"
         : toFileSlug(
-            personName(
-              selectedRows[0]?.rep ?? { id: 0, firstName: "", lastName: "" },
-            ),
-          );
+          personName(
+            selectedRows[0]?.rep ?? { id: 0, firstName: "", lastName: "" },
+          ),
+        );
     const datePart = isSearching
       ? `arama-${today}`
       : range.from === range.to
@@ -269,9 +254,9 @@ export function SalesVisitsAdminScreen() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1">
           <h1 className="text-[26px] font-semibold tracking-tight">
             Müşteri Ziyaret Raporları
           </h1>
@@ -295,7 +280,7 @@ export function SalesVisitsAdminScreen() {
                 aria-pressed={!isSearching && period === item}
                 onClick={() => changePeriod(item)}
                 className={cn(
-                  "h-[34px] rounded-md px-3.5 text-[13px] transition-colors",
+                  "h-8 rounded-md px-3 text-[13px] transition-colors",
                   !isSearching && period === item
                     ? "bg-accent font-medium text-accent-foreground"
                     : "text-muted-foreground hover:text-foreground",
@@ -311,7 +296,7 @@ export function SalesVisitsAdminScreen() {
               disabled={exportRows.length === 0 || isExporting}
               aria-haspopup="menu"
               aria-expanded={isExportOpen}
-              className="h-10 gap-2"
+              className="h-9 gap-2"
             >
               <Download className="size-4" aria-hidden />
               {isExporting ? "Hazırlanıyor..." : "Excel'e aktar"}
@@ -376,8 +361,8 @@ export function SalesVisitsAdminScreen() {
         </div>
       )}
 
-      <section aria-labelledby="team-heading" className="flex flex-col gap-3">
-        <h2 id="team-heading" className="text-base font-semibold">
+      <section aria-labelledby="team-heading" className="flex flex-col gap-2">
+        <h2 id="team-heading" className="text-sm font-semibold">
           Bugün ekip durumu
         </h2>
         {team.length === 0 ? (
@@ -385,13 +370,13 @@ export function SalesVisitsAdminScreen() {
             {isLoading ? "Yükleniyor..." : "Satış ekibinde kimse yok."}
           </p>
         ) : (
-          <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {team.map((member) => {
               const status = STATUS_STYLES[member.status];
               return (
                 <li
                   key={member.user.id}
-                  className="flex flex-col gap-2.5 rounded-xl border border-border bg-card px-4 py-3.5"
+                  className="flex flex-col gap-1 rounded-xl border border-border bg-card px-3.5 py-2.5"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate text-sm font-medium">
@@ -399,7 +384,7 @@ export function SalesVisitsAdminScreen() {
                     </span>
                     <span
                       className={cn(
-                        "shrink-0 rounded-md px-2 py-0.5 text-xs font-semibold",
+                        "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold",
                         status.className,
                       )}
                     >
@@ -407,7 +392,7 @@ export function SalesVisitsAdminScreen() {
                     </span>
                   </div>
                   <p className="flex items-baseline gap-1.5">
-                    <span className="text-2xl font-semibold tabular-nums">
+                    <span className="text-xl font-semibold tabular-nums">
                       {member.visitCount}
                     </span>
                     <span className="text-sm text-muted-foreground">
@@ -430,17 +415,17 @@ export function SalesVisitsAdminScreen() {
 
       <section
         aria-labelledby="interest-heading"
-        className="flex flex-col gap-3.5 rounded-xl border border-border bg-card px-5 py-4"
+        className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3"
       >
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 id="interest-heading" className="text-base font-semibold">
+          <h2 id="interest-heading" className="text-sm font-semibold">
             Hizmet ilgisi
           </h2>
           <p className="text-xs text-subtle">
             İlgilenen firma sayısı. Bir hizmete tıklayınca liste süzülür.
           </p>
         </div>
-        <div className="grid gap-x-4 gap-y-1.5 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 sm:grid-cols-3 lg:grid-cols-5">
           {interest.map((item) => {
             const isOn = service === item.service;
             return (
@@ -450,19 +435,19 @@ export function SalesVisitsAdminScreen() {
                 aria-pressed={isOn}
                 onClick={() => setService(isOn ? null : item.service)}
                 className={cn(
-                  "flex flex-col gap-1.5 rounded-lg border px-2.5 py-2 text-left transition-colors",
+                  "flex flex-col gap-1 rounded-lg border px-2 py-1.5 text-left transition-colors",
                   isOn
                     ? "border-ring bg-secondary"
                     : "border-transparent hover:bg-secondary/60",
                 )}
               >
-                <span className="flex justify-between gap-2 text-sm">
+                <span className="flex justify-between gap-2 text-[13px]">
                   <span>{SERVICE_LABELS[item.service]}</span>
                   <span className="font-semibold tabular-nums">
                     {item.count}
                   </span>
                 </span>
-                <span className="block h-1.5 rounded-full bg-secondary">
+                <span className="block h-1 rounded-full bg-secondary">
                   <span
                     className={cn(
                       "block h-full rounded-full",
@@ -477,199 +462,185 @@ export function SalesVisitsAdminScreen() {
         </div>
       </section>
 
-      <div className="flex flex-wrap items-start gap-6">
-        <section
-          aria-label="Ziyaret listesi"
-          className="flex min-w-0 flex-[999_1_600px] flex-col gap-3.5"
-        >
-          <div className="flex flex-wrap gap-2.5">
-            <div className="flex h-11 min-w-[240px] flex-1 items-center gap-2.5 rounded-lg border border-input bg-popover px-3.5">
-              <Search className="size-4 text-subtle" aria-hidden />
-              <label htmlFor="visit-search" className="sr-only">
-                Firma, kişi veya not ara
-              </label>
-              <input
-                id="visit-search"
-                type="search"
-                placeholder="Firma, kişi veya not ara (tüm tarihler)"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-subtle"
-              />
-            </div>
-
-            <label htmlFor="rep-filter" className="sr-only">
-              Satışçı
+      <section
+        aria-label="Ziyaret listesi"
+        className="flex min-w-0 flex-col gap-3"
+      >
+        <div className="flex flex-wrap gap-2">
+          <div className="flex h-10 min-w-[240px] flex-1 items-center gap-2.5 rounded-lg border border-input bg-popover px-3 focus-within:border-ring">
+            <Search className="size-4 text-subtle" aria-hidden />
+            <label htmlFor="visit-search" className="sr-only">
+              Firma, kişi veya not ara
             </label>
-            <select
-              id="rep-filter"
-              value={repId}
-              onChange={(event) => setRepId(event.target.value)}
-              className="h-11 rounded-lg border border-input bg-popover px-3 text-sm"
-            >
-              <option value="all">Tüm satışçılar</option>
-              {reps.map((rep) => (
-                <option key={rep.id} value={String(rep.id)}>
-                  {personName(rep)}
-                </option>
-              ))}
-            </select>
-
-            {service && (
-              <button
-                type="button"
-                onClick={() => setService(null)}
-                className="flex h-11 items-center gap-2 rounded-lg border border-ring bg-secondary px-3.5 text-sm font-medium"
-              >
-                Hizmet: {SERVICE_LABELS[service]}
-                <X className="size-4" aria-hidden />
-                <span className="sr-only">süzgecini kaldır</span>
-              </button>
-            )}
-          </div>
-
-          <div className="overflow-x-auto rounded-xl border border-border bg-card">
-            <table className="w-full min-w-[620px] border-collapse text-sm">
-              <thead>
-                <tr className="text-left text-xs text-subtle">
-                  <th
-                    scope="col"
-                    className="w-[110px] border-b border-border px-[18px] py-3.5 font-medium"
-                  >
-                    Tarih
-                  </th>
-                  <th
-                    scope="col"
-                    className="w-[150px] border-b border-border px-[18px] py-3.5 font-medium"
-                  >
-                    Satışçı
-                  </th>
-                  <th
-                    scope="col"
-                    className="border-b border-border px-[18px] py-3.5 font-medium"
-                  >
-                    Firma
-                  </th>
-                  <th
-                    scope="col"
-                    className="w-[240px] border-b border-border px-[18px] py-3.5 font-medium"
-                  >
-                    Hizmetler
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {isLoading ? (
-                  <tr>
-                    <td
-                      colSpan={4}
-                      className="px-[18px] py-10 text-center text-muted-foreground"
-                    >
-                      Ziyaretler yükleniyor...
-                    </td>
-                  </tr>
-                ) : rows.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={4}
-                      className="px-[18px] py-10 text-center text-muted-foreground"
-                    >
-                      {visits.length === 0
-                        ? isSearching
-                          ? `“${query}” ile eşleşen ziyaret yok.`
-                          : "Bu dönemde ziyaret girilmedi."
-                        : "Süzgece uygun ziyaret bulunamadı."}
-                    </td>
-                  </tr>
-                ) : (
-                  rows.map((visit) => {
-                    const isSelected = selectedId === visit.id;
-
-                    return (
-                      <Fragment key={visit.id}>
-                        <tr
-                          ref={isSelected ? selectedRowRef : undefined}
-                          onClick={() => selectVisit(visit)}
-                          className={cn(
-                            "cursor-pointer scroll-mt-20 border-b border-secondary transition-colors last:border-b-0 hover:bg-secondary/60",
-                            isSelected && "bg-secondary",
-                          )}
-                        >
-                          <td className="px-[18px] py-3.5 whitespace-nowrap text-muted-foreground">
-                            <span className="font-mono text-[13px]">
-                              {formatShortDate(visit.date)}
-                            </span>{" "}
-                            <span className="text-xs text-subtle">
-                              {formatClock(visit.visitedAt)}
-                            </span>
-                          </td>
-                          <td className="px-[18px] py-3.5 whitespace-nowrap">
-                            {personName(visit.rep)}
-                          </td>
-                          <td className="px-[18px] py-2.5">
-                            <button
-                              type="button"
-                              aria-expanded={isSelected}
-                              onClick={(event) => {
-                                // Satırın tıklamasıyla iki kez çalışmasın
-                                event.stopPropagation();
-                                selectVisit(visit);
-                              }}
-                              className="flex flex-col items-start gap-0.5 rounded-md text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-                            >
-                              <span className="flex items-center gap-2 font-medium">
-                                {!visit.isRead && (
-                                  <span
-                                    className="size-2 shrink-0 rounded-full bg-sky-500"
-                                    aria-label="Yeni"
-                                  />
-                                )}
-                                {visit.firmName}
-                              </span>
-                              <span className="text-xs text-muted-foreground">
-                                {visit.contactName}
-                                {visit.employeeCount !== null &&
-                                  ` · ${visit.employeeCount} çalışan`}
-                              </span>
-                            </button>
-                          </td>
-                          <td className="px-[18px] py-2.5">
-                            <ServiceChips services={visit.services} size="sm" />
-                          </td>
-                        </tr>
-
-                        {/* Dar ekranda ayrıntı satırın hemen altında açılır */}
-                        {isSelected && (
-                          <tr className="border-b border-secondary lg:hidden">
-                            <td colSpan={4} className="p-3">
-                              <div className="sticky left-3 w-[calc(100vw-4rem)] sm:w-auto">
-                                <VisitDetail
-                                  visit={visit}
-                                  onClose={() => setSelectedId(null)}
-                                />
-                              </div>
-                            </td>
-                          </tr>
-                        )}
-                      </Fragment>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        {selected && (
-          <aside className="hidden min-w-0 flex-[1_1_340px] lg:sticky lg:top-6 lg:block lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto">
-            <VisitDetail
-              key={selected.id}
-              visit={selected}
-              onClose={() => setSelectedId(null)}
+            <input
+              id="visit-search"
+              type="search"
+              placeholder="Firma, kişi veya not ara (tüm tarihler)"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-subtle"
             />
-          </aside>
-        )}
-      </div>
+          </div>
+
+          <label htmlFor="rep-filter" className="sr-only">
+            Satışçı
+          </label>
+          <select
+            id="rep-filter"
+            value={repId}
+            onChange={(event) => setRepId(event.target.value)}
+            className="h-10 rounded-lg border border-input bg-popover px-3 text-sm"
+          >
+            <option value="all">Tüm satışçılar</option>
+            {reps.map((rep) => (
+              <option key={rep.id} value={String(rep.id)}>
+                {personName(rep)}
+              </option>
+            ))}
+          </select>
+
+          {service && (
+            <button
+              type="button"
+              onClick={() => setService(null)}
+              className="flex h-10 items-center gap-2 rounded-lg border border-ring bg-secondary px-3 text-sm font-medium"
+            >
+              Hizmet: {SERVICE_LABELS[service]}
+              <X className="size-4" aria-hidden />
+              <span className="sr-only">süzgecini kaldır</span>
+            </button>
+          )}
+        </div>
+
+        <div className="overflow-x-auto rounded-xl border border-border bg-card">
+          <table className="w-full min-w-[720px] border-collapse text-[13px]">
+            <thead>
+              <tr className="text-left text-xs text-subtle">
+                <th
+                  scope="col"
+                  className="w-[110px] border-b border-border px-3.5 py-2.5 font-medium"
+                >
+                  Tarih
+                </th>
+                <th
+                  scope="col"
+                  className="w-[150px] border-b border-border px-3.5 py-2.5 font-medium"
+                >
+                  Satışçı
+                </th>
+                <th
+                  scope="col"
+                  className="border-b border-border px-3.5 py-2.5 font-medium"
+                >
+                  Firma
+                </th>
+                <th
+                  scope="col"
+                  className="w-[300px] border-b border-border px-3.5 py-2.5 font-medium"
+                >
+                  Hizmetler
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {isLoading ? (
+                <tr>
+                  <td
+                    colSpan={4}
+                    className="px-3.5 py-10 text-center text-muted-foreground"
+                  >
+                    Ziyaretler yükleniyor...
+                  </td>
+                </tr>
+              ) : rows.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={4}
+                    className="px-3.5 py-10 text-center text-muted-foreground"
+                  >
+                    {visits.length === 0
+                      ? isSearching
+                        ? `“${query}” ile eşleşen ziyaret yok.`
+                        : "Bu dönemde ziyaret girilmedi."
+                      : "Süzgece uygun ziyaret bulunamadı."}
+                  </td>
+                </tr>
+              ) : (
+                rows.map((visit) => {
+                  const isSelected = selectedId === visit.id;
+
+                  return (
+                    <tr
+                      key={visit.id}
+                      onClick={() => selectVisit(visit)}
+                      className={cn(
+                        "cursor-pointer border-b border-secondary transition-colors last:border-b-0 hover:bg-secondary/40",
+                        isSelected && "bg-secondary",
+                      )}
+                    >
+                      <td className="whitespace-nowrap px-3.5 py-1.5 text-muted-foreground">
+                        <span className="font-mono text-xs">
+                          {formatShortDate(visit.date)}
+                        </span>{" "}
+                        <span className="text-xs text-subtle">
+                          {formatClock(visit.visitedAt)}
+                        </span>
+                      </td>
+                      <td className="whitespace-nowrap px-3.5 py-1.5">
+                        {personName(visit.rep)}
+                      </td>
+                      <td className="px-3.5 py-1.5">
+                        <button
+                          type="button"
+                          aria-expanded={isSelected}
+                          onClick={(event) => {
+                            // Satırın tıklamasıyla iki kez çalışmasın
+                            event.stopPropagation();
+                            selectVisit(visit);
+                          }}
+                          className="flex flex-col items-start gap-0.5 rounded-md text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                        >
+                          <span className="flex items-center gap-2 font-medium">
+                            {!visit.isRead && (
+                              <span
+                                className="size-2 shrink-0 rounded-full bg-sky-500"
+                                aria-label="Yeni"
+                              />
+                            )}
+                            {visit.firmName}
+                          </span>
+                          <span className="text-xs text-muted-foreground">
+                            {visit.contactName}
+                            {visit.employeeCount !== null &&
+                              ` · ${visit.employeeCount} çalışan`}
+                          </span>
+                        </button>
+                      </td>
+                      <td className="px-3.5 py-1.5">
+                        <ServiceChips services={visit.services} size="sm" />
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {selected && (
+        <SidePanel
+          label={`${selected.firmName} ziyareti`}
+          showClose={false}
+          onClose={() => setSelectedId(null)}
+        >
+          <VisitDetail
+            key={selected.id}
+            visit={selected}
+            onClose={() => setSelectedId(null)}
+          />
+        </SidePanel>
+      )}
     </div>
   );
 }

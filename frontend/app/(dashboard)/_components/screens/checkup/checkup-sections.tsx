@@ -1,0 +1,572 @@
+import { Plus, Trash2 } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import {
+  ANNUAL_REVENUE_OPTIONS,
+  HAZARD_LABELS,
+  QUALITY_CERTIFICATES,
+  type CheckupPartner,
+  type HazardClass,
+  type QualityCertificate,
+} from "@/lib/checkups";
+import { cn } from "@/lib/utils";
+
+import {
+  EMPTY_CONTACT,
+  EMPTY_PARTNER,
+  toCount,
+  type ContactPerson,
+  type FieldErrors,
+  type SectionProps,
+} from "./checkup-defaults";
+import { FormSection, TextField, YesNoToggle } from "./checkup-fields";
+import {
+  DOCUMENT_QUESTIONS,
+  EMPLOYMENT_QUESTIONS,
+  GLOBAL_QUESTION,
+  IP_QUESTIONS,
+  KOSGEB_QUESTIONS,
+  PROFILE_TEXT_FIELDS,
+  TRADE_QUESTIONS,
+  TRAINING_QUESTION,
+  type Question,
+} from "./checkup-questions";
+
+// ===============================================================
+// Ortak: Evet/Hayır sorusu
+// ===============================================================
+
+function CheckupQuestion({
+  question,
+  values,
+  set,
+  fieldErrors,
+}: SectionProps & { question: Question }) {
+  const { key, label, note, count, expiryDate, hasLabels } = question;
+  const labelId = `${key}-label`;
+  const answer = values[key];
+  const showCount = Boolean(count) && answer === true;
+  const showExpiry = Boolean(expiryDate) && answer === true;
+
+  return (
+    <div className="flex flex-col gap-1.5 border-b border-secondary pb-2.5 last:border-b-0 last:pb-0">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span id={labelId} className="min-w-[220px] flex-1 text-sm font-medium">
+          {label}
+        </span>
+        <YesNoToggle
+          name={key}
+          labelledBy={labelId}
+          value={answer}
+          onChange={(next) => set(key, next)}
+          yesLabel={hasLabels ? "Var" : "Evet"}
+          noLabel={hasLabels ? "Yok" : "Hayır"}
+        />
+      </div>
+
+      {(note || showCount || showExpiry) && (
+        <div className="flex flex-wrap gap-2">
+          {note && (
+            <TextField
+              id={note.key}
+              label={`${label} – ${note.placeholder}`}
+              hideLabel
+              value={values[note.key]}
+              onChange={(next) => set(note.key, next)}
+              placeholder={note.placeholder}
+              multiline
+              rows={note.multiline ? 2 : 1}
+              error={fieldErrors[note.key]}
+              className="flex-[1_1_320px]"
+            />
+          )}
+          {count && showCount && (
+            <TextField
+              id={count.key}
+              label={count.label}
+              type="number"
+              value={values[count.key]}
+              onChange={(next) => set(count.key, toCount(next))}
+              error={fieldErrors[count.key]}
+              className="w-[140px]"
+            />
+          )}
+          {showExpiry && (
+            <TextField
+              id="capacityReportExpiresAt"
+              label="Bitiş tarihi"
+              type="date"
+              value={values.capacityReportExpiresAt}
+              onChange={(next) => set("capacityReportExpiresAt", next || null)}
+              error={fieldErrors.capacityReportExpiresAt}
+              className="w-[180px]"
+            />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function QuestionList({
+  questions,
+  ...props
+}: SectionProps & { questions: Question[] }) {
+  return (
+    <>
+      {questions.map((question) => (
+        <CheckupQuestion key={question.key} question={question} {...props} />
+      ))}
+    </>
+  );
+}
+
+// ===============================================================
+// Firma bilgileri
+// ===============================================================
+
+const COUNT_FIELDS = [
+  { key: "employeeCount", label: "Çalışan sayısı" },
+  { key: "whiteCollarCount", label: "Beyaz yaka" },
+  { key: "blueCollarCount", label: "Mavi yaka" },
+  { key: "engineerCount", label: "Mühendis sayısı" },
+] as const;
+
+export function CompanySection({ values, set, fieldErrors }: SectionProps) {
+  return (
+    <FormSection id="bolum-firma" title="Firma bilgileri">
+      <div className="grid grid-cols-1 gap-x-3 gap-y-2 md:grid-cols-2">
+        <TextField
+          id="companyName"
+          label="Firma adı / ünvanı"
+          required
+          value={values.companyName}
+          onChange={(next) => set("companyName", next)}
+          error={fieldErrors.companyName}
+          className="md:col-span-2"
+        />
+        <TextField
+          id="naceCode"
+          label="Sektör (NACE kodu)"
+          value={values.naceCode}
+          onChange={(next) => set("naceCode", next)}
+          placeholder="Örn. 10.13.01"
+          error={fieldErrors.naceCode}
+        />
+        <div className="flex min-w-0 flex-col gap-1">
+          <label htmlFor="hazardClass" className="text-sm font-medium">
+            Tehlike sınıfı
+          </label>
+          <select
+            id="hazardClass"
+            value={values.hazardClass ?? ""}
+            onChange={(event) =>
+              set(
+                "hazardClass",
+                (event.target.value || null) as HazardClass | null,
+              )
+            }
+            className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm"
+          >
+            <option value="">Seçiniz</option>
+            {(Object.keys(HAZARD_LABELS) as HazardClass[]).map((key) => (
+              <option key={key} value={key}>
+                {HAZARD_LABELS[key]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <TextField
+          id="address"
+          label="Adres"
+          multiline
+          value={values.address}
+          onChange={(next) => set("address", next)}
+          error={fieldErrors.address}
+          className="md:col-span-2"
+        />
+
+        <PartnersField
+          partners={values.partners}
+          onChange={(next) => set("partners", next)}
+          fieldErrors={fieldErrors}
+        />
+
+        <ContactPersonsField
+          contacts={values.contactPersons}
+          onChange={(next) => set("contactPersons", next)}
+          fieldErrors={fieldErrors}
+        />
+
+        <TextField
+          id="products"
+          label="Üretilen ürün / ürün grupları"
+          multiline
+          value={values.products}
+          onChange={(next) => set("products", next)}
+          error={fieldErrors.products}
+          className="md:col-span-2"
+        />
+
+        <div className="grid grid-cols-2 gap-3 md:col-span-2 md:grid-cols-4">
+          {COUNT_FIELDS.map(({ key, label }) => (
+            <TextField
+              key={key}
+              id={key}
+              label={label}
+              type="number"
+              value={values[key]}
+              onChange={(next) => set(key, toCount(next))}
+              error={fieldErrors[key]}
+            />
+          ))}
+        </div>
+      </div>
+    </FormSection>
+  );
+}
+
+function PartnersField({
+  partners,
+  onChange,
+  fieldErrors,
+}: {
+  partners: CheckupPartner[];
+  onChange: (next: CheckupPartner[]) => void;
+  fieldErrors: FieldErrors;
+}) {
+  function update(index: number, patch: Partial<CheckupPartner>) {
+    onChange(partners.map((p, i) => (i === index ? { ...p, ...patch } : p)));
+  }
+
+  return (
+    <div
+      id="partners"
+      data-error={fieldErrors.partners ? "true" : undefined}
+      className="flex scroll-mt-28 flex-col gap-3 md:col-span-2"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm font-medium">İşletme ortakları</span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => onChange([...partners, { ...EMPTY_PARTNER }])}
+          className="h-9 gap-1.5"
+        >
+          <Plus className="size-4" aria-hidden />
+          Ortak ekle
+        </Button>
+      </div>
+
+      {partners.length === 0 ? (
+        <p className="rounded-lg border border-dashed border-border px-4 py-3 text-sm text-muted-foreground">
+          Henüz ortak eklenmedi.
+        </p>
+      ) : (
+        partners.map((partner, index) => (
+          <div
+            key={index}
+            className="flex flex-wrap items-start gap-3 rounded-lg border border-border bg-background p-3"
+          >
+            <TextField
+              id={`partner-${index}-name`}
+              label="Ad soyad"
+              value={partner.fullName}
+              onChange={(next) => update(index, { fullName: next })}
+              error={fieldErrors[`partners.${index}.fullName`]}
+              className="flex-[2_1_200px]"
+            />
+            <TextField
+              id={`partner-${index}-share`}
+              label="Ortaklık yüzdesi (%)"
+              type="number"
+              value={partner.sharePercent}
+              onChange={(next) =>
+                update(index, { sharePercent: toCount(next) })
+              }
+              error={fieldErrors[`partners.${index}.sharePercent`]}
+              className="flex-[1_1_120px]"
+            />
+            <TextField
+              id={`partner-${index}-education`}
+              label="Mezuniyet durumu"
+              value={partner.education}
+              onChange={(next) => update(index, { education: next })}
+              placeholder="Örn. Lisans – Makine Müh."
+              error={fieldErrors[`partners.${index}.education`]}
+              className="flex-[2_1_200px]"
+            />
+            <button
+              type="button"
+              onClick={() => onChange(partners.filter((_, i) => i !== index))}
+              aria-label={`${partner.fullName || "Ortağı"} sil`}
+              className="mt-[30px] flex size-10 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
+            >
+              <Trash2 className="size-4" aria-hidden />
+            </button>
+          </div>
+        ))
+      )}
+
+      {fieldErrors.partners && (
+        <p className="text-xs text-red-600">{fieldErrors.partners}</p>
+      )}
+    </div>
+  );
+}
+
+const CONTACT_FIELDS = [
+  { key: "fullName", label: "Ad soyad", type: "text" },
+  { key: "role", label: "Görevi", type: "text" },
+  { key: "phone", label: "Telefon", type: "tel" },
+  { key: "email", label: "E-posta", type: "email" },
+] as const;
+
+function ContactPersonsField({
+  contacts,
+  onChange,
+  fieldErrors,
+}: {
+  contacts: ContactPerson[];
+  onChange: (next: ContactPerson[]) => void;
+  fieldErrors: FieldErrors;
+}) {
+  function update(index: number, patch: Partial<ContactPerson>) {
+    onChange(contacts.map((c, i) => (i === index ? { ...c, ...patch } : c)));
+  }
+
+  return (
+    <div
+      id="contactPersons"
+      className="flex scroll-mt-28 flex-col gap-3 md:col-span-2"
+    >
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-sm font-medium">Görüşülen kişiler</span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-9 gap-1.5"
+          onClick={() => onChange([...contacts, { ...EMPTY_CONTACT }])}
+        >
+          <Plus className="size-4" aria-hidden />
+          Kişi ekle
+        </Button>
+      </div>
+
+      {contacts.length === 0 ? (
+        <p className="rounded-lg border border-dashed border-border px-4 py-3 text-sm text-muted-foreground">
+          Henüz görüşülen kişi eklenmedi.
+        </p>
+      ) : (
+        contacts.map((person, index) => (
+          <div
+            key={index}
+            className="rounded-lg border border-border bg-background p-4"
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <span className="text-sm font-medium">
+                {index + 1}. Görüşülen kişi
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => onChange(contacts.filter((_, i) => i !== index))}
+              >
+                <Trash2 className="size-4" aria-hidden />
+                Sil
+              </Button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-x-3 gap-y-2 md:grid-cols-2">
+              {CONTACT_FIELDS.map(({ key, label, type }) => (
+                <TextField
+                  key={key}
+                  id={`contact-${index}-${key}`}
+                  label={label}
+                  required
+                  type={type}
+                  value={person[key]}
+                  onChange={(next) => update(index, { [key]: next })}
+                  error={fieldErrors[`contactPersons.${index}.${key}`]}
+                />
+              ))}
+            </div>
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+// ===============================================================
+// Soru bölümleri
+// ===============================================================
+
+export function KosgebSection(props: SectionProps) {
+  return (
+    <FormSection id="bolum-kosgeb" title="KOSGEB ve destekler">
+      <QuestionList questions={KOSGEB_QUESTIONS} {...props} />
+    </FormSection>
+  );
+}
+
+export function IntellectualPropertySection(props: SectionProps) {
+  return (
+    <FormSection id="bolum-fikri-mulkiyet" title="Fikri mülkiyet ve hukuk">
+      <QuestionList questions={IP_QUESTIONS} {...props} />
+    </FormSection>
+  );
+}
+
+export function TradeSection(props: SectionProps) {
+  const { values, set, fieldErrors } = props;
+  const [exportQuestion, ...otherQuestions] = TRADE_QUESTIONS;
+
+  return (
+    <FormSection id="bolum-dis-ticaret" title="Dış ticaret">
+      <CheckupQuestion question={exportQuestion} {...props} />
+      <TextField
+        id="exportSharePercent"
+        label="İhracatın satışlara oranı (%)"
+        type="number"
+        value={values.exportSharePercent}
+        onChange={(next) => set("exportSharePercent", toCount(next))}
+        placeholder="Örn. 35"
+        error={fieldErrors.exportSharePercent}
+        className="md:max-w-xs"
+      />
+      <TextField
+        id="exportCountries"
+        label="İhracat yaptığı ülkeler"
+        multiline
+        value={values.exportCountries}
+        onChange={(next) => set("exportCountries", next)}
+        error={fieldErrors.exportCountries}
+      />
+      <QuestionList questions={otherQuestions} {...props} />
+    </FormSection>
+  );
+}
+
+export function QualitySection({ values, set }: SectionProps) {
+  function toggle(value: QualityCertificate) {
+    const selected = values.qualityCertificates;
+    set(
+      "qualityCertificates",
+      selected.includes(value)
+        ? selected.filter((item) => item !== value)
+        : [...selected, value],
+    );
+  }
+
+  return (
+    <FormSection
+      id="bolum-kalite"
+      title="Kalite belgeleri"
+      description="Firmanın sahip olduğu belgeleri işaretleyin."
+    >
+      <fieldset className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+        <legend className="sr-only">Kalite belgeleri</legend>
+        {QUALITY_CERTIFICATES.map((certificate) => {
+          const isChecked = values.qualityCertificates.includes(
+            certificate.value,
+          );
+          return (
+            <label
+              key={certificate.value}
+              className={cn(
+                "flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border px-3.5 py-2.5 text-sm transition-colors",
+                isChecked
+                  ? "border-ring bg-accent text-accent-foreground"
+                  : "border-border bg-background hover:bg-secondary",
+              )}
+            >
+              <input
+                type="checkbox"
+                checked={isChecked}
+                onChange={() => toggle(certificate.value)}
+                className="size-4 accent-current"
+              />
+              <span className="flex flex-col">
+                <span className="font-medium">{certificate.code}</span>
+                <span className="text-xs text-muted-foreground">
+                  {certificate.label}
+                </span>
+              </span>
+            </label>
+          );
+        })}
+      </fieldset>
+    </FormSection>
+  );
+}
+
+export function DocumentsSection(props: SectionProps) {
+  return (
+    <FormSection id="bolum-belgeler" title="Belgeler">
+      <QuestionList questions={DOCUMENT_QUESTIONS} {...props} />
+    </FormSection>
+  );
+}
+
+export function EmploymentSection(props: SectionProps) {
+  const { values, set, fieldErrors } = props;
+
+  return (
+    <FormSection id="bolum-istihdam" title="İstihdam, uyum ve finans">
+      <QuestionList questions={EMPLOYMENT_QUESTIONS} {...props} />
+
+      <div className="flex min-w-0 flex-col gap-1">
+        <label htmlFor="annualRevenue" className="text-sm font-medium">
+          Cirosu
+        </label>
+
+        <select
+          id="annualRevenue"
+          value={values.annualRevenue ?? ""}
+          onChange={(event) => set("annualRevenue", event.target.value || null)}
+          className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm"
+        >
+          <option value="">Seçiniz</option>
+          {ANNUAL_REVENUE_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+
+        {fieldErrors.annualRevenue && (
+          <p className="text-xs text-red-600">{fieldErrors.annualRevenue}</p>
+        )}
+      </div>
+    </FormSection>
+  );
+}
+
+export function ProfileSection(props: SectionProps) {
+  const { values, set, fieldErrors } = props;
+
+  return (
+    <FormSection id="bolum-profil" title="Firma profili">
+      <CheckupQuestion question={GLOBAL_QUESTION} {...props} />
+      <div className="grid grid-cols-1 gap-2">
+        {PROFILE_TEXT_FIELDS.map((field) => (
+          <TextField
+            key={field.key}
+            id={field.key}
+            label={field.label}
+            multiline
+            value={values[field.key]}
+            onChange={(next) => set(field.key, next)}
+            placeholder={field.placeholder}
+            error={fieldErrors[field.key]}
+          />
+        ))}
+      </div>
+      <CheckupQuestion question={TRAINING_QUESTION} {...props} />
+    </FormSection>
+  );
+}

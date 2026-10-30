@@ -15,6 +15,7 @@ import { userRouter } from "./routes/user.routes.js";
 import { vehicleRouter } from "./routes/vehicle.routes.js";
 import { dailyReportRouter } from "./routes/daily-report.routes.js";
 import { salesVisitRouter } from "./routes/sales-visit.routes.js";
+import { personnelRouter } from "./routes/personnel.routes.js"; // personel kartı
 import { vehicleRecordRouter } from "./routes/vehicle-record.routes.js";
 export const app = express();
 
@@ -30,6 +31,7 @@ app.get("/api/health", (_req, res) => {
 
 app.use("/api/auth", authRouter);
 app.use("/api/users", userRouter);
+app.use("/api/personnel", personnelRouter); // personel kartı
 app.use("/api/vehicles", vehicleRouter);
 app.use("/api/assignments", assignmentRouter);
 app.use("/api/daily-entries", dailyEntryRouter);

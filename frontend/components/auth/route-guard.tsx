@@ -24,7 +24,7 @@ export function useSessionUser(): AuthUser {
 
   if (!user) {
     throw new Error(
-      "useSessionUser yalnızca RouteGuard içinde kullanılabilir.",
+      "useSessionUser yalnÄ±zca RouteGuard iÃ§inde kullanÄ±labilir.",
     );
   }
 
@@ -33,9 +33,9 @@ export function useSessionUser(): AuthUser {
 
 interface RouteGuardProps {
   children: ReactNode;
-  /** Belirtilmezse giriş yapmış herkes girebilir. */
+  /** Belirtilmezse giriÅŸ yapmÄ±ÅŸ herkes girebilir. */
   allowedRoles?: UserRole[];
-  /** Sadece şifre değiştirme sayfası için true. */
+  /** Sadece ÅŸifre deÄŸiÅŸtirme sayfasÄ± iÃ§in true. */
   passwordChangePage?: boolean;
 }
 
@@ -67,12 +67,12 @@ export default function RouteGuard({
 
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setUser(sessionUser);
-    
-    // Rol / izin değişiklikleri yeniden giriş yapmadan da geçerli olsun
+
+    // Rol / izin deÄŸiÅŸiklikleri yeniden giriÅŸ yapmadan da geÃ§erli olsun
     refreshSessionUser()
       .then(setUser)
       .catch(() => {
-        // Sunucuya ulaşılamazsa kayıtlı oturumla devam edilir
+        // Sunucuya ulaÅŸÄ±lamazsa kayÄ±tlÄ± oturumla devam edilir
       });
   }, [allowedRoles, passwordChangePage, router]);
 

@@ -1,0 +1,135 @@
+export type GenderValue = "FEMALE" | "MALE";
+export type MaritalStatusValue = "SINGLE" | "MARRIED";
+export type EmploymentStatusValue = "WORKING" | "LEFT";
+export type BloodTypeValue =
+    | "A_POS"
+    | "A_NEG"
+    | "B_POS"
+    | "B_NEG"
+    | "AB_POS"
+    | "AB_NEG"
+    | "O_POS"
+    | "O_NEG";
+export type DependentRelationValue = "SPOUSE" | "CHILD";
+
+/** Tarihler API'de "YYYY-MM-DD" metni olarak gider ve gelir. */
+type DateString = string;
+
+/* ----------------------------- Yanıtlar ----------------------------- */
+
+export type GroupCompanyItem = { id: number; name: string };
+export type JobTitleItem = { id: number; nameTr: string; nameEn: string | null };
+
+/**
+ * Hassas numaralar standart yanıtta sadece maskeli gider ("1********46").
+ * Açık hali yalnızca /reveal uç noktalarından, yetki kontrolü ve kayıtla alınır.
+ */
+export type DependentItem = {
+    id: number;
+    relation: DependentRelationValue;
+    fullName: string | null;
+    tcNoMasked: string | null;
+    birthDate: DateString | null;
+};
+
+export type EmergencyContactItem = {
+    id: number;
+    fullName: string;
+    relationship: string;
+    phone: string;
+};
+
+export type PersonnelSensitiveItem = {
+    maidenName: string | null;
+    maritalStatus: MaritalStatusValue | null;
+    bloodType: BloodTypeValue | null;
+    personalEmail: string | null;
+    personalPhone: string | null;
+    actualStartDate: DateString | null;
+    officialStartDate: DateString | null;
+    leaveDate: DateString | null;
+    leaveReason: string | null;
+    hasBes: boolean | null;
+    hasIep: boolean | null;
+    hasMesem: boolean | null;
+    tcNoMasked: string | null;
+    ibanMasked: string | null;
+    address: string | null;
+    dependents: DependentItem[];
+    emergencyContacts: EmergencyContactItem[];
+};
+
+export type PersonnelProfileItem = {
+    userId: number;
+    birthDate: DateString | null;
+    gender: GenderValue | null;
+    company: GroupCompanyItem | null;
+    jobTitle: JobTitleItem | null;
+    employmentStatus: EmploymentStatusValue;
+    companyGmail: string | null;
+    extension: string | null;
+    hasGmailPassword: boolean;
+    gmailPasswordUpdatedAt: string | null;
+    /** Yetkisi olmayana null döner; alanlar hiç gönderilmez. */
+    sensitive: PersonnelSensitiveItem | null;
+    updatedAt: string | null;
+};
+
+/* ------------------------------ Girdiler ----------------------------- */
+/* undefined = dokunma, null = temizle */
+
+export type UpdateProfileInput = Partial<{
+    // herkese açık kısım
+    birthDate: DateString | null;
+    gender: GenderValue | null;
+    companyId: number | null;
+    jobTitleId: number | null;
+    employmentStatus: EmploymentStatusValue;
+    companyGmail: string | null;
+    extension: string | null;
+    // hassas kısım
+    maidenName: string | null;
+    maritalStatus: MaritalStatusValue | null;
+    bloodType: BloodTypeValue | null;
+    personalEmail: string | null;
+    personalPhone: string | null;
+    actualStartDate: DateString | null;
+    officialStartDate: DateString | null;
+    leaveDate: DateString | null;
+    leaveReason: string | null;
+    hasBes: boolean | null;
+    hasIep: boolean | null;
+    hasMesem: boolean | null;
+    tcNo: string | null;
+    iban: string | null;
+    address: string | null;
+}>;
+
+export type DependentInput = {
+    relation: DependentRelationValue;
+    fullName?: string | null;
+    tcNo?: string | null;
+    birthDate?: DateString | null;
+};
+
+export type EmergencyContactInput = {
+    fullName: string;
+    relationship: string;
+    phone: string;
+};
+
+export type RevealableField = "TC_NO" | "IBAN" | "GMAIL_PASSWORD";
+
+export type SensitiveLogItem = {
+    id: number;
+    field: "GMAIL_PASSWORD" | "TC_NO" | "IBAN" | "DEPENDENT_TC_NO";
+    action: "VIEW" | "UPDATE" | "CLEAR";
+    dependentId: number | null;
+    actor: { id: number; fullName: string };
+    createdAt: string;
+};
+
+export type GmailPasswordInput = { password: string | null };
+
+export type GroupCompanyInput = { name: string };
+export type JobTitleInput = { nameTr: string; nameEn?: string | null };
