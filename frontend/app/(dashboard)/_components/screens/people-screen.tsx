@@ -229,9 +229,9 @@ export function PeopleScreen() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-3 sm:gap-4">
         <div className="flex flex-col gap-1">
-          <h1 className="text-[26px] font-semibold tracking-tight">Kişiler</h1>
+          <h1 className="text-[22px] font-semibold tracking-tight sm:text-[26px]">Kişiler</h1>
           <p className="text-sm text-muted-foreground">
             {activeCount} aktif · {people.length - activeCount} pasif
           </p>
@@ -260,9 +260,10 @@ export function PeopleScreen() {
       )}
 
       <div className="flex flex-wrap items-start gap-5">
-        <section className="flex min-w-0 flex-[999_1_600px] flex-col gap-3">
-          <div className="flex flex-wrap gap-2">
-            <div className="flex h-10 min-w-[240px] flex-1 items-center gap-2.5 rounded-lg border border-input bg-popover px-3 focus-within:border-ring">
+        {/* @container: kart/tablo seçimi pencereye değil, listenin gerçek genişliğine göre */}
+        <section className="@container flex min-w-0 flex-[999_1_600px] flex-col gap-3">
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+            <div className="flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg border border-input bg-popover px-3 focus-within:border-ring sm:min-w-[240px]">
               <Search className="size-4 text-subtle" aria-hidden />
               <label htmlFor="people-search" className="sr-only">
                 Ad, e-posta veya telefon ara
@@ -284,6 +285,7 @@ export function PeopleScreen() {
               aria-label="Duruma göre filtrele"
               className="flex rounded-lg border border-border bg-popover p-1"
             >
+              {/* Telefonda üç buton satırı eşit paylaşır */}
               {FILTERS.map((item) => (
                 <button
                   key={item.value}
@@ -293,7 +295,7 @@ export function PeopleScreen() {
                     setFilter(item.value);
                   }}
                   className={cn(
-                    "h-8 rounded-md px-3 text-[13px] transition-colors",
+                    "h-8 flex-1 rounded-md px-3 text-[13px] transition-colors sm:flex-none",
                     filter === item.value
                       ? "bg-primary font-medium text-primary-foreground"
                       : "text-muted-foreground hover:text-foreground",
@@ -306,20 +308,156 @@ export function PeopleScreen() {
           </div>
 
           <div className="overflow-hidden rounded-xl border border-border bg-card">
+            {/* ============ Dar alan (telefon, tablet, panel açıkken): kart listesi ============ */}
+            <ul className="divide-y divide-secondary @4xl:hidden">
+              {isLoading ? (
+                <li className="flex flex-col items-center px-4 py-10 text-center text-[13px] text-muted-foreground">
+                  <Loader2 className="mb-2 size-5 animate-spin" aria-hidden />
+                  Kişiler yükleniyor...
+                </li>
+              ) : filtered.length === 0 ? (
+                <li className="px-4 py-10 text-center text-[13px] text-muted-foreground">
+                  {people.length === 0
+                    ? "Henüz kişi eklenmedi."
+                    : "Aramaya uygun kişi bulunamadı."}
+                </li>
+              ) : (
+                filtered.map((person) => {
+                  const isSelf = person.id === user.id;
+                  const rowBusy = busy?.id === person.id ? busy.action : null;
+
+                  return (
+                    <li
+                      key={person.id}
+                      className={cn(
+                        "flex flex-col gap-2 px-3 py-2.5",
+                        selected?.id === person.id && "bg-secondary",
+                      )}
+                    >
+                      {/* Ad, rol ve işlem butonları */}
+                      <div className="flex items-center gap-2.5">
+                        <span
+                          aria-hidden
+                          className={cn(
+                            "flex size-8 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold",
+                            person.isActive
+                              ? "bg-accent text-accent-foreground"
+                              : "bg-secondary text-subtle",
+                          )}
+                        >
+                          {initials(person)}
+                        </span>
+                        <div className="flex min-w-0 flex-1 flex-col">
+                          <Link
+                            href={profileHref(person.id)}
+                            className={cn(
+                              "truncate text-[14px] font-medium leading-5",
+                              !person.isActive && "text-muted-foreground",
+                            )}
+                          >
+                            {fullName(person)}
+                            {isSelf && (
+                              <span className="ml-1.5 text-xs font-normal text-subtle">
+                                (siz)
+                              </span>
+                            )}
+                          </Link>
+                          {person.role !== "USER" && (
+                            <span className="w-fit rounded border border-border px-1 text-[10px] leading-4 text-subtle">
+                              {ROLE_LABELS[person.role]}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <IconAction
+                            label="Kişi kartı"
+                            onClick={() => router.push(profileHref(person.id))}
+                          >
+                            <IdCard className="size-3.5" aria-hidden />
+                          </IconAction>
+                          {canManage && (
+                            <>
+                              <IconAction
+                                label="Şifre sıfırla"
+                                onClick={() => handleResetPassword(person)}
+                                disabled={isSelf || !person.isActive || busy !== null}
+                              >
+                                {rowBusy === "reset" ? (
+                                  <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                                ) : (
+                                  <KeyRound className="size-3.5" aria-hidden />
+                                )}
+                              </IconAction>
+                              <IconAction
+                                label="Bilgileri düzenle"
+                                onClick={() =>
+                                  openPanel({ mode: "edit", personId: person.id })
+                                }
+                                active={selected?.id === person.id}
+                              >
+                                <Pencil className="size-3.5" aria-hidden />
+                              </IconAction>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* E-posta ve telefon: dokununca e-posta / arama açılır */}
+                      <div className="flex flex-col gap-0.5 pl-[42px] text-[13px] text-muted-foreground @md:flex-row @md:gap-4">
+                        <a href={`mailto:${person.email}`} className="truncate">
+                          {person.email}
+                        </a>
+                        {person.phone && (
+                          <a
+                            href={`tel:${person.phone.replace(/\s+/g, "")}`}
+                            className="w-fit tabular-nums"
+                          >
+                            {person.phone}
+                          </a>
+                        )}
+                      </div>
+
+                      {/* Durum */}
+                      <div className="pl-[42px]">
+                        {canManage ? (
+                          <div className="flex flex-wrap items-center gap-x-2">
+                            <ActiveSwitch
+                              checked={person.isActive}
+                              pending={rowBusy === "toggle"}
+                              disabled={isSelf || busy !== null}
+                              title={
+                                isSelf ? "Kendi hesabınızı pasife alamazsınız" : undefined
+                              }
+                              label={`${fullName(person)} aktif`}
+                              onChange={() => handleToggleActive(person)}
+                            />
+                            {person.isActive && person.mustChangePassword && (
+                              <span className="text-[11px] leading-4 text-warning">
+                                İlk giriş bekleniyor
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <StatusLabel person={person} />
+                        )}
+                      </div>
+                    </li>
+                  );
+                })
+              )}
+            </ul>
+
+            {/* ============ Geniş ekran: tablo ============ */}
             {/* Kaydırma bu kutunun içinde: başlık satırı üstte sabit kalır */}
-            <div className="max-h-[calc(100dvh-230px)] min-h-[280px] overflow-auto">
-              <table className="w-full min-w-[720px] table-fixed border-collapse text-[13px]">
+            <div className="hidden max-h-[calc(100dvh-230px)] min-h-[280px] overflow-auto @4xl:block">
+              <table className="w-full table-fixed border-collapse text-[13px]">
                 <thead>
                   <tr className="text-left text-xs text-subtle">
-                    <Th className={canManage ? "w-[30%]" : "w-[34%]"}>
-                      Ad Soyad
-                    </Th>
-                    <Th className={canManage ? "w-[28%]" : "w-[34%]"}>
-                      E-posta
-                    </Th>
-                    <Th className="w-[17%]">Cep No</Th>
-                    <Th className="w-[15%]">Durum</Th>
-                    <Th className="w-[10%] text-right">
+                    <Th className="w-[28%]">Ad Soyad</Th>
+                    <Th className="w-[27%]">E-posta</Th>
+                    <Th className="w-[130px]">Cep No</Th>
+                    <Th>Durum</Th>
+                    <Th className={cn("text-right", canManage ? "w-[124px]" : "w-[56px]")}>
                       <span className="sr-only">İşlemler</span>
                     </Th>
                   </tr>
@@ -499,7 +637,8 @@ export function PeopleScreen() {
         </section>
 
         {canManage && panel && (
-          <aside className="min-w-0 flex-[1_1_320px] lg:sticky lg:top-6">
+          // Telefonda ve tablette tam ekran açılır; geniş ekranda listenin yanında durur
+          <aside className="fixed inset-0 z-40 overflow-y-auto bg-background p-3 sm:p-6 lg:sticky lg:inset-auto lg:top-6 lg:z-auto lg:min-w-0 lg:flex-[1_1_320px] lg:overflow-visible lg:bg-transparent lg:p-0">
             <PersonFormPanel
               key={panel.mode === "edit" ? panel.personId : "create"}
               person={selected ?? null}
