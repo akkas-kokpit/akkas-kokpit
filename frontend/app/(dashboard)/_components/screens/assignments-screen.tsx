@@ -106,6 +106,15 @@ export function AssignmentsScreen() {
   const { toasts, showToast, dismissToast } = useToasts();
   const requestRef = useRef(0);
 
+  // Başka sayfadan "/atamalar?tarih=2026-10-31" ile gelinirse o gün açılsın
+  useEffect(() => {
+    const value = new URLSearchParams(window.location.search).get("tarih");
+    if (value && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setDate(value);
+    }
+  }, []);
+
   // "Şu an boş" gibi durumlar ve çubuktaki şu an çizgisi için her dakika güncelle
   useEffect(() => {
     const timer = window.setInterval(() => {
