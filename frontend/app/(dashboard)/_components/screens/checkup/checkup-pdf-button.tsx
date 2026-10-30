@@ -7,15 +7,20 @@ import { Button } from "@/components/ui/button";
 import { fetchCheckup } from "@/lib/checkups";
 
 /**
- * Firma listesindeki satırlarda kullanılan "PDF" butonu.
- * Firmanın tüm bilgilerini sunucudan çeker ve PDF olarak indirir.
+ * Firma listesindeki "taslak form" PDF butonu.
+ * Firmanın formda girilen bilgilerini sunucudan çeker ve PDF olarak indirir.
  */
 export function CheckupPdfButton({
   id,
   companyName,
+  label = "PDF",
+  className = "",
 }: {
   id: number;
   companyName: string;
+  /** Düğme yazısı (tabloda "PDF", telefondaki kartta "Taslak form") */
+  label?: string;
+  className?: string;
 }) {
   const [isBusy, setIsBusy] = useState(false);
 
@@ -45,11 +50,11 @@ export function CheckupPdfButton({
       size="sm"
       onClick={handleClick}
       disabled={isBusy}
-      aria-label={`${companyName} PDF indir`}
-      className="h-9 gap-1.5"
+      aria-label={`${companyName} taslak formunu PDF olarak indir`}
+      className={`h-9 gap-1.5 ${className}`}
     >
       <FileDown className="size-4" aria-hidden />
-      {isBusy ? "..." : "PDF"}
+      {isBusy ? "Hazırlanıyor..." : label}
     </Button>
   );
 }

@@ -109,8 +109,9 @@ export function CheckupsScreen() {
     });
   }, [checkups, search, creatorId]);
 
+  // Bilgisayarda liste %90 boyutunda görünsün (lg:[zoom:0.8]); telefon etkilenmez
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6 lg:[zoom:0.8]">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1.5">
           <h1 className="text-[26px] font-semibold tracking-tight">
@@ -148,7 +149,7 @@ export function CheckupsScreen() {
 
       <section className="flex min-w-0 flex-col gap-3.5">
         <div className="flex flex-wrap gap-2.5">
-          <div className="flex h-11 min-w-[240px] max-w-[480px] flex-1 items-center gap-2.5 rounded-lg border border-input bg-popover px-3.5">
+          <div className="flex h-11 w-full items-center sm:w-auto sm:min-w-[240px] sm:max-w-[480px] sm:flex-1 gap-2.5 rounded-lg border border-input bg-popover px-3.5">
             <Search className="size-4 text-subtle" aria-hidden />
             <label htmlFor="checkup-search" className="sr-only">
               Firma, kişi veya NACE kodu ara
@@ -175,7 +176,7 @@ export function CheckupsScreen() {
                   : Number(event.target.value),
               )
             }
-            className="h-11 min-w-[200px] rounded-lg border border-input bg-popover px-3 text-sm"
+            className="h-11 w-full rounded-lg border border-input bg-popover px-3 text-sm sm:w-auto sm:min-w-[200px]"
           >
             <option value="all">Formu dolduran: Tümü</option>
             {creators.map((creator) => (
@@ -186,7 +187,93 @@ export function CheckupsScreen() {
           </select>
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-border bg-card">
+        {/* Telefon: her firma bir kart */}
+        <div className="flex flex-col gap-3 md:hidden">
+          {isLoading ? (
+            <p className="rounded-xl border border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
+              Firmalar yükleniyor...
+            </p>
+          ) : rows.length === 0 ? (
+            <p className="rounded-xl border border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
+              {checkups.length === 0
+                ? 'Henüz firma eklenmedi. "Yeni firma" ile ilk kaydı oluşturun.'
+                : "Arama ya da filtreye uygun firma bulunamadı."}
+            </p>
+          ) : (
+            rows.map((item) => {
+              const contact = item.contactPersons.at(-1);
+              return (
+                <article
+                  key={item.id}
+                  onClick={() => router.push(`/checkup/${item.id}`)}
+                  className="flex cursor-pointer flex-col gap-3 rounded-xl border border-border bg-card p-4 active:bg-secondary/60"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 flex-col gap-0.5">
+                      <span className="font-medium leading-snug" title={item.companyName}>
+                        {toDisplayName(item.companyName)}
+                      </span>
+                      <span className="text-xs text-subtle">
+                        {item.naceCode ? `NACE ${item.naceCode}` : "NACE kodu girilmedi"}
+                        {item.employeeCount !== null && ` · ${item.employeeCount} çalışan`}
+                      </span>
+                    </div>
+                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                      %{item.completionPercent}
+                    </span>
+                  </div>
+
+                  <div
+                    className="h-1.5 w-full overflow-hidden rounded-full bg-secondary"
+                    role="progressbar"
+                    aria-valuenow={item.completionPercent}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-label={`${item.companyName} form doluluğu`}
+                  >
+                    <div
+                      className="h-full rounded-full bg-primary"
+                      style={{ width: `${item.completionPercent}%` }}
+                    />
+                  </div>
+
+                  {contact && (
+                    <div className="flex items-center justify-between gap-3 text-sm">
+                      <span className="min-w-0 truncate">{contact.fullName}</span>
+                      {contact.phone && (
+                        <a
+                          href={toTelHref(contact.phone)}
+                          onClick={(event) => event.stopPropagation()}
+                          className="shrink-0 text-xs font-medium text-primary-foreground underline-offset-2 hover:underline"
+                        >
+                          {contact.phone}
+                        </a>
+                      )}
+                    </div>
+                  )}
+
+                  <span className="text-xs text-subtle">
+                    {item.createdBy.firstName} {item.createdBy.lastName} ·{" "}
+                    {formatDate(item.updatedAt)}
+                  </span>
+
+                  {/* İşlemler: rapor eklendiğinde "Rapor" düğmesi bunun yanına gelecek */}
+                  <div className="flex gap-2 border-t border-secondary pt-3">
+                    <CheckupPdfButton
+                      id={item.id}
+                      companyName={item.companyName}
+                      label="Taslak form"
+                      className="flex-1"
+                    />
+                  </div>
+                </article>
+              );
+            })
+          )}
+        </div>
+
+        {/* Bilgisayar: tablo */}
+        <div className="hidden overflow-x-auto rounded-xl border border-border bg-card md:block">
           <table className="w-full min-w-[900px] border-collapse text-sm">
             <thead>
               <tr className="text-left text-xs text-subtle">

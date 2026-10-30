@@ -28,7 +28,7 @@ export function FormSection({
   return (
     <section
       id={id}
-      className="flex scroll-mt-28 flex-col gap-2.5 rounded-xl border border-border bg-card p-4 md:p-5"
+      className="flex scroll-mt-28 flex-col gap-2 rounded-xl border border-border bg-card p-3 md:p-4"
     >
       <div className="flex flex-col gap-0.5">
         <h2 className="text-base font-semibold">{title}</h2>
@@ -71,7 +71,8 @@ function AutoGrowTextarea({
 
     const style = window.getComputedStyle(element);
     const lineHeight = parseFloat(style.lineHeight) || 20;
-    const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+    const padding =
+      parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
     const border = element.offsetHeight - element.clientHeight;
     const minHeight = lineHeight * rows + padding;
     const maxHeight = lineHeight * Math.max(rows, MAX_VISIBLE_ROWS) + padding;
@@ -138,7 +139,7 @@ export function TextField({
     <div className={cn("flex min-w-0 flex-col gap-1", className)}>
       <label
         htmlFor={id}
-        className={cn("text-sm font-medium", hideLabel && "sr-only")}
+        className={cn("text-[13px] font-medium", hideLabel && "sr-only")}
       >
         {label}
         {required && <span className="text-warning"> *</span>}

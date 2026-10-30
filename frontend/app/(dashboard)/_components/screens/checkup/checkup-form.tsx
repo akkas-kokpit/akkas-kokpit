@@ -214,8 +214,9 @@ export function CheckupForm({
     }
   }
 
+  // Bilgisayarda form %90 boyutunda görünsün (lg:[zoom:0.8]); telefon etkilenmez
   return (
-    <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-6">
+    <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-6 lg:[zoom:0.8]">
       <CheckupHeader
         title={checkupId === null ? "Yeni firma" : values.companyName || "Firma"}
         completion={completion}
