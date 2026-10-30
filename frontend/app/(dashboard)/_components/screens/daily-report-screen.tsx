@@ -275,7 +275,7 @@ export function DailyReportScreen() {
           {/* Kişiler */}
           <div className="overflow-hidden rounded-xl border border-border bg-card">
             <div className="max-h-[calc(100dvh-280px)] min-h-[280px] overflow-auto">
-              <table className="w-full min-w-[760px] table-fixed border-collapse text-sm">
+              <table className="w-full min-w-[760px] table-fixed border-collapse text-[13px]">
                 <thead>
                   <tr className="text-left text-xs text-subtle">
                     <Th className="w-[26%]">Kişi</Th>
@@ -344,16 +344,16 @@ function PersonRows({ person, date }: { person: PersonRow; date: string }) {
           <tr
             key={`${segment.assignmentId}-${segment.from}`}
             className={cn(
-              "align-top",
+              "align-middle",
               isLast && "border-b border-secondary last:border-b-0",
             )}
           >
             {isFirst && (
-              <td rowSpan={count} className="px-3.5 py-2">
-                <div className="flex items-center gap-2.5">
+              <td rowSpan={count} className="px-3 py-1">
+                <div className="flex items-center gap-2">
                   <span
                     aria-hidden
-                    className="flex size-7 shrink-0 items-center justify-center rounded-full bg-accent text-[11px] font-semibold text-accent-foreground"
+                    className="flex size-5 shrink-0 items-center justify-center rounded-full bg-accent text-[9px] font-semibold text-accent-foreground"
                   >
                     {initials(person.name)}
                   </span>
@@ -364,18 +364,22 @@ function PersonRows({ person, date }: { person: PersonRow; date: string }) {
               </td>
             )}
 
-            <td className="px-3.5 py-2">
-              <div className="flex flex-col items-start gap-0.5">
+            <td className="px-3 py-1">
+              {/* Plaka ve model yan yana: satır tek sıra kalsın */}
+              <div className="flex min-w-0 items-center gap-1.5">
                 <PlateBadge plate={vehicle.plate} />
-                <span className="max-w-full truncate text-xs text-muted-foreground">
+                <span
+                  title={vehicle.brandModel}
+                  className="min-w-0 truncate text-[11px] text-muted-foreground"
+                >
                   {vehicle.brandModel}
                 </span>
               </div>
             </td>
 
-            <td className="px-3.5 py-2.5">
+            <td className="px-3 py-1">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="whitespace-nowrap font-mono text-[13px] text-muted-foreground">
+                <span className="whitespace-nowrap font-mono text-xs text-muted-foreground">
                   {clockLabel(segment, date)}
                 </span>
                 {runsIntoEvening(segment, date) && (
@@ -391,7 +395,7 @@ function PersonRows({ person, date }: { person: PersonRow; date: string }) {
               </div>
             </td>
 
-            <td className="px-3.5 py-2.5 leading-relaxed">
+            <td className="px-3 py-1 leading-snug">
               {segment.description ?? (
                 <span className="text-subtle italic">
                   Henüz kayıt girilmedi
