@@ -1,9 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { CarFront, ChevronDown, LogOut } from "lucide-react";
+import {
+  CarFront,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  LogOut,
+} from "lucide-react";
 
 import { useSessionUser } from "@/components/auth/route-guard";
 import { logout } from "@/lib/auth";
@@ -19,21 +25,23 @@ import { hasPermission } from "../_lib/permissions";
 import { BrandMark } from "./brand-mark";
 import { NavBadge } from "./nav-badge";
 
+const SIDEBAR_STORAGE_KEY = "akkas-sidebar-collapsed";
+
 function initialsOf(firstName: string, lastName: string) {
-  return `${firstName.charAt(0)}${lastName.charAt(0)}`.toLocaleUpperCase(
-    "tr-TR",
-  );
+  return `${firstName.charAt(0)}${lastName.charAt(0)}`
+    .toLocaleUpperCase("tr-TR");
 }
 
 function NavLink({
   item,
   pathname,
   nested = false,
+  collapsed = false,
 }: {
   item: NavigationItem;
   pathname: string;
-  /** Grubun içindeki alt madde: biraz daha küçük ikon, daha sıkı satır */
   nested?: boolean;
+  collapsed?: boolean;
 }) {
   const Icon = item.icon;
   const isActive = isActivePath(pathname, item.href);
@@ -41,74 +49,121 @@ function NavLink({
   return (
     <Link
       href={item.href}
+      title={collapsed ? item.label : undefined}
+      aria-label={collapsed ? item.label : undefined}
       aria-current={isActive ? "page" : undefined}
       className={cn(
-        "flex items-center rounded-lg text-sm transition-colors",
-        nested ? "gap-2.5 px-2.5 py-2" : "gap-3 px-3 py-2.5",
+        "relative flex min-h-10 items-center rounded-lg text-sm transition-colors",
+        collapsed
+          ? "justify-center px-2 py-2.5"
+          : nested
+            ? "gap-2.5 px-2.5 py-2"
+            : "gap-3 px-3 py-2.5",
         isActive
           ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-          : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
+          : "text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
       )}
     >
-      <Icon className={nested ? "size-[15px]" : "size-4"} aria-hidden />
-      {item.label}
-      <NavBadge href={item.href} />
+      <Icon
+        className={cn(
+          "shrink-0",
+          nested && !collapsed ? "size-[15px]" : "size-4",
+          isActive && "text-sidebar-primary",
+        )}
+        aria-hidden
+      />
+
+      {!collapsed && (
+        <>
+          <span className="min-w-0 flex-1 truncate">
+            {item.label}
+          </span>
+          <NavBadge href={item.href} />
+        </>
+      )}
     </Link>
   );
 }
 
-/**
- * Grup ("Araç Yönetimi"): diğer maddeler gibi ikonlu bir satır.
- * Basınca alt maddeleri açılıp kapanır.
- */
 function NavGroup({
   title,
   items,
   pathname,
+  collapsed,
 }: {
   title: string;
   items: NavigationItem[];
   pathname: string;
+  collapsed: boolean;
 }) {
-  const hasActive = items.some((item) => isActivePath(pathname, item.href));
-  // Açık gelir; içindeki bir sayfadayken de kapatılabilir
+  const hasActive = items.some((item) =>
+    isActivePath(pathname, item.href),
+  );
+
   const [open, setIsOpen] = useState(true);
-  const listId = `nav-group-${title.toLocaleLowerCase("tr-TR").replace(/\s+/g, "-")}`;
+
+  const listId = `nav-group-${title
+    .toLocaleLowerCase("tr-TR")
+    .replace(/\s+/g, "-")}`;
 
   return (
     <div className="flex flex-col gap-1">
-      <button
-        type="button"
-        onClick={() => setIsOpen((value) => !value)}
-        aria-expanded={open}
-        aria-controls={listId}
-        className={cn(
-          "flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-          hasActive
-            ? "font-medium text-foreground"
-            : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
-        )}
-      >
-        <CarFront className="size-4" aria-hidden />
-        <span className="flex-1">{title}</span>
-        <ChevronDown
+      {!collapsed && (
+        <button
+          type="button"
+          onClick={() => setIsOpen((value) => !value)}
+          aria-expanded={open}
+          aria-controls={listId}
           className={cn(
-            "size-4 text-subtle transition-transform duration-200",
-            !open && "-rotate-90",
+            "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none",
+            hasActive
+              ? "font-medium text-sidebar-accent-foreground"
+              : "text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
           )}
-          aria-hidden
-        />
-      </button>
-
-      {open && (
-        <div
-          id={listId}
-          className="ml-[1.375rem] flex flex-col gap-0.5 border-l border-border pl-2.5"
         >
+          <CarFront className="size-4 shrink-0" aria-hidden />
+
+          <span className="min-w-0 flex-1 truncate">
+            {title}
+          </span>
+
+          <ChevronDown
+            className={cn(
+              "size-4 shrink-0 text-sidebar-foreground/60 transition-transform duration-200",
+              !open && "-rotate-90",
+            )}
+            aria-hidden
+          />
+        </button>
+      )}
+
+      {collapsed ? (
+        <div className="flex flex-col gap-1">
           {items.map((item) => (
-            <NavLink key={item.href} item={item} pathname={pathname} nested />
+            <NavLink
+              key={item.href}
+              item={item}
+              pathname={pathname}
+              collapsed
+            />
           ))}
         </div>
+      ) : (
+        open && (
+          <div
+            id={listId}
+            className="ml-[1.375rem] flex flex-col gap-0.5 border-l border-sidebar-border pl-2.5"
+          >
+            {items.map((item) => (
+              <NavLink
+                key={item.href}
+                item={item}
+                pathname={pathname}
+                nested
+              />
+            ))}
+          </div>
+        )
       )}
     </div>
   );
@@ -118,28 +173,118 @@ export function AppSidebar() {
   const user = useSessionUser();
   const pathname = usePathname();
   const router = useRouter();
+
+  const [collapsed, setCollapsed] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  useEffect(() => {
+    try {
+      setCollapsed(
+        localStorage.getItem(SIDEBAR_STORAGE_KEY) === "true",
+      );
+    } catch {
+      // Depolama kullanılamıyorsa varsayılan görünüm korunur.
+    }
+  }, []);
+
+  function toggleSidebar() {
+    setCollapsed((previous) => {
+      const next = !previous;
+
+      try {
+        localStorage.setItem(
+          SIDEBAR_STORAGE_KEY,
+          String(next),
+        );
+      } catch {
+        // Sidebar depolama olmadan da çalışır.
+      }
+
+      return next;
+    });
+  }
 
   const visibleItems = navigationItems.filter((item) =>
     hasPermission(user.role, item.permission),
   );
+
   const sections = groupNavigation(visibleItems);
 
   async function handleLogout() {
+    if (isLoggingOut) return;
+
     setIsLoggingOut(true);
-    await logout();
-    router.replace("/login");
+
+    try {
+      await logout();
+      router.replace("/login");
+    } catch {
+      setIsLoggingOut(false);
+    }
   }
 
   return (
-    <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-border bg-sidebar md:flex">
-      <div className="flex h-24 items-center justify-center border-b border-border px-5">
-        <BrandMark className="w-32" />
+    <aside
+      className={cn(
+        "relative hidden h-full shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-200 ease-in-out md:flex",
+        collapsed ? "w-[68px]" : "w-60",
+      )}
+    >
+      {/* Logo ve daraltma butonu */}
+      <div
+        className={cn(
+          "flex h-24 shrink-0 items-center border-b border-sidebar-border",
+          collapsed
+            ? "flex-col justify-center gap-2 px-2"
+            : "justify-between gap-2 px-3",
+        )}
+      >
+        <div
+          className={cn(
+            "flex min-w-0 items-center justify-center overflow-hidden",
+            collapsed ? "w-10" : "flex-1",
+          )}
+        >
+          {collapsed ? (
+            <span className="flex size-9 items-center justify-center rounded-xl bg-primary text-lg font-bold text-primary-foreground">
+              A
+            </span>
+          ) : (
+            <BrandMark className="w-28 max-w-full" />
+          )}
+        </div>
+
+        {/* Sidebar orta aç/kapat butonu */}
+        <button
+          type="button"
+          onClick={toggleSidebar}
+          title={collapsed ? "Menüyü genişlet" : "Menüyü daralt"}
+          aria-label={collapsed ? "Menüyü genişlet" : "Menüyü daralt"}
+          aria-expanded={!collapsed}
+          className={cn(
+            "absolute top-1/2 -right-[15px] z-50",
+            "flex size-[30px] -translate-y-1/2 items-center justify-center",
+            "rounded-full border border-primary bg-background text-ring shadow-md",
+            "transition-all duration-200",
+            "hover:bg-primary hover:text-primary-foreground",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+          )}
+        >
+          {collapsed ? (
+            <ChevronRight className="size-4" />
+          ) : (
+            <ChevronLeft className="size-4" />
+          )}
+        </button>
       </div>
 
+      {/* Navigasyon */}
       <nav
         aria-label="Ana menü"
-        className="flex flex-1 flex-col gap-1 overflow-y-auto p-3"
+        className={cn(
+          "flex min-h-0 flex-1 flex-col gap-1 overflow-x-hidden overflow-y-auto",
+          collapsed ? "p-2" : "p-3",
+        )}
       >
         {sections.map((section, index) =>
           section.title ? (
@@ -148,24 +293,49 @@ export function AppSidebar() {
               title={section.title}
               items={section.items}
               pathname={pathname}
+              collapsed={collapsed}
             />
           ) : (
-            <div key={`items-${index}`} className="flex flex-col gap-1">
+            <div
+              key={`items-${index}`}
+              className="flex flex-col gap-1"
+            >
               {section.items.map((item) => (
-                <NavLink key={item.href} item={item} pathname={pathname} />
+                <NavLink
+                  key={item.href}
+                  item={item}
+                  pathname={pathname}
+                  collapsed={collapsed}
+                />
               ))}
             </div>
           ),
         )}
       </nav>
 
-      <div className="border-t border-border p-3">
+      {/* Kullanıcı ve çıkış */}
+      <div
+        className={cn(
+          "shrink-0 border-t border-sidebar-border",
+          collapsed ? "p-2" : "p-3",
+        )}
+      >
         <button
           type="button"
           onClick={handleLogout}
           disabled={isLoggingOut}
+          title={
+            collapsed
+              ? `${user.firstName} ${user.lastName} - Oturumu kapat`
+              : undefined
+          }
           aria-label="Oturumu kapat"
-          className="group flex w-full items-center gap-3 rounded-xl p-2 text-left transition-colors hover:bg-sidebar-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-60"
+          className={cn(
+            "group flex w-full items-center rounded-xl text-left transition-colors hover:bg-sidebar-accent/60 focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none disabled:opacity-60",
+            collapsed
+              ? "justify-center p-1"
+              : "gap-3 p-2",
+          )}
         >
           <span
             aria-hidden
@@ -174,19 +344,26 @@ export function AppSidebar() {
             {initialsOf(user.firstName, user.lastName)}
           </span>
 
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-sm font-semibold text-foreground">
-              {user.firstName} {user.lastName}
-            </span>
-            <span className="truncate text-xs text-muted-foreground transition-colors group-hover:text-destructive">
-              {isLoggingOut ? "Çıkılıyor..." : "Oturumu kapat"}
-            </span>
-          </span>
+          {!collapsed && (
+            <>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-sm font-semibold text-sidebar-accent-foreground">
+                  {user.firstName} {user.lastName}
+                </span>
 
-          <LogOut
-            className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-destructive"
-            aria-hidden
-          />
+                <span className="truncate text-xs text-sidebar-foreground/70 transition-colors group-hover:text-red-300">
+                  {isLoggingOut
+                    ? "Çıkılıyor..."
+                    : "Oturumu kapat"}
+                </span>
+              </span>
+
+              <LogOut
+                className="size-4 shrink-0 text-sidebar-foreground/70 transition-colors group-hover:text-red-300"
+                aria-hidden
+              />
+            </>
+          )}
         </button>
       </div>
     </aside>

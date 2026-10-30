@@ -1,3 +1,4 @@
+
 import {
   CalendarClock,
   CalendarDays,
@@ -35,26 +36,27 @@ export const navigationItems = [
     icon: Users,
     permission: "people:view",
   },
-  {
-    label: "Atamalar",
-    href: "/atamalar",
-    icon: CalendarClock,
-    permission: "assignments:manage",
-  },
 
   /* ---------- Araç Yönetimi ---------- */
-  {
-    label: "Günlük görünüm",
-    href: "/admin",
-    icon: CalendarDays,
-    permission: "daily-overview:view",
-    group: "vehicles",
-  },
   {
     label: "Araçlar",
     href: "/araclar",
     icon: Car,
     permission: "vehicles:manage",
+    group: "vehicles",
+  },
+  {
+    label: "Araç Atama",
+    href: "/atamalar",
+    icon: CalendarClock,
+    permission: "assignments:manage",
+    group: "vehicles",
+  },
+  {
+    label: "Günlük görünüm",
+    href: "/admin",
+    icon: CalendarDays,
+    permission: "daily-overview:view",
     group: "vehicles",
   },
   {
@@ -72,6 +74,7 @@ export const navigationItems = [
     group: "vehicles",
   },
 
+  /* ---------- Diğer Menüler ---------- */
   {
     label: "Günlük kayıtlarım",
     href: "/panel",
@@ -119,21 +122,26 @@ export const navigationItems = [
 export type NavigationItem = (typeof navigationItems)[number];
 
 export type NavigationSection = {
-  /** Grup başlığı; grupsuz maddelerde null */
   title: string | null;
   items: NavigationItem[];
 };
 
 /**
- * Maddeleri sırasını bozmadan bölümlere ayırır: art arda gelen aynı gruptaki
- * maddeler başlıklı tek bölüm, grupsuz maddeler başlıksız bölüm olur.
- * Yetkiye göre süzülmüş listeyle çağrılır; boş kalan grup hiç görünmez.
+ * Maddeleri sırasını bozmadan bölümlere ayırır.
+ * Art arda gelen aynı gruptaki maddeler tek bölüm oluşturur.
+ * Yetkiye göre filtrelenmiş listeyle çağrılır.
  */
-export function groupNavigation(items: NavigationItem[]): NavigationSection[] {
-  const sections: (NavigationSection & { key: string | null })[] = [];
+export function groupNavigation(
+  items: NavigationItem[],
+): NavigationSection[] {
+  const sections: (NavigationSection & {
+    key: string | null;
+  })[] = [];
 
   for (const item of items) {
-    const key = ("group" in item ? item.group : undefined) ?? null;
+    const key =
+      ("group" in item ? item.group : undefined) ?? null;
+
     const last = sections.at(-1);
 
     if (last && last.key === key) {
@@ -147,13 +155,24 @@ export function groupNavigation(items: NavigationItem[]): NavigationSection[] {
     }
   }
 
-  return sections.map(({ title, items }) => ({ title, items }));
+  return sections.map(({ title, items }) => ({
+    title,
+    items,
+  }));
 }
 
-export function isActivePath(pathname: string, href: string): boolean {
-  return pathname === href || pathname.startsWith(`${href}/`);
+export function isActivePath(
+  pathname: string,
+  href: string,
+): boolean {
+  return (
+    pathname === href ||
+    pathname.startsWith(`${href}/`)
+  );
 }
 
 export function findNavigationItem(pathname: string) {
-  return navigationItems.find((item) => isActivePath(pathname, item.href));
+  return navigationItems.find((item) =>
+    isActivePath(pathname, item.href),
+  );
 }

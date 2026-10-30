@@ -10,13 +10,7 @@ import {
   Search,
 } from "lucide-react";
 
-import {
-  EmptyRow,
-  paginate,
-  Pagination,
-  RowAction,
-  Th,
-} from "@/components/data-table";
+import { EmptyRow, RowAction, Th } from "@/components/data-table";
 import { Toaster, useToasts } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -60,7 +54,6 @@ export function VehiclesScreen() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [usageFilter, setUsageFilter] = useState<UsageFilter>("all");
-  const [page, setPage] = useState(1);
   const [panel, setPanel] = useState<Panel>(null);
   const [pendingId, setPendingId] = useState<number | null>(null);
   const { toasts, showToast, dismissToast } = useToasts();
@@ -93,11 +86,11 @@ export function VehiclesScreen() {
     // Belirlenmemiş araç yoksa seçeneği gösterme
     ...(unsetCount > 0 || usageFilter === "UNSET"
       ? [
-          {
-            value: "UNSET" as const,
-            label: `${UNSET_USAGE_LABEL} (${unsetCount})`,
-          },
-        ]
+        {
+          value: "UNSET" as const,
+          label: `${UNSET_USAGE_LABEL} (${unsetCount})`,
+        },
+      ]
       : []),
   ];
 
@@ -128,8 +121,6 @@ export function VehiclesScreen() {
       );
   }, [vehicles, search, statusFilter, usageFilter]);
 
-  const { pageRows, pageCount, currentPage, pageStart } = paginate(rows, page);
-
   const selected =
     panel?.mode === "edit"
       ? vehicles.find((v) => v.id === panel.vehicleId)
@@ -157,9 +148,8 @@ export function VehiclesScreen() {
 
       showToast({
         kind: "success",
-        title: `${updated.plate} ${
-          updated.isActive ? "aktif" : "pasif"
-        } hale getirildi.`,
+        title: `${updated.plate} ${updated.isActive ? "aktif" : "pasif"
+          } hale getirildi.`,
       });
     } catch (err) {
       showToast({
@@ -218,10 +208,7 @@ export function VehiclesScreen() {
                 {" · "}
                 <button
                   type="button"
-                  onClick={() => {
-                    setUsageFilter("UNSET");
-                    setPage(1);
-                  }}
+                  onClick={() => setUsageFilter("UNSET")}
                   className="font-medium text-warning underline-offset-2 hover:underline"
                 >
                   {unsetCount} türü belirlenmemiş
@@ -264,10 +251,7 @@ export function VehiclesScreen() {
                 type="search"
                 placeholder="Plaka veya araç ara"
                 value={search}
-                onChange={(event) => {
-                  setSearch(event.target.value);
-                  setPage(1);
-                }}
+                onChange={(event) => setSearch(event.target.value)}
                 className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-subtle"
               />
             </div>
@@ -282,10 +266,7 @@ export function VehiclesScreen() {
                   key={item.value}
                   type="button"
                   aria-pressed={statusFilter === item.value}
-                  onClick={() => {
-                    setStatusFilter(item.value);
-                    setPage(1);
-                  }}
+                  onClick={() => setStatusFilter(item.value)}
                   className={cn(
                     "h-8 rounded-md px-3 text-[13px] transition-colors",
                     statusFilter === item.value
@@ -300,6 +281,7 @@ export function VehiclesScreen() {
           </div>
 
           <div className="overflow-hidden rounded-xl border border-border bg-card">
+            {/* Kaydırma bu kutunun içinde: başlık satırı üstte sabit kalır */}
             <div className="max-h-[calc(100dvh-250px)] min-h-[280px] overflow-auto">
               <table className="w-full min-w-[720px] table-fixed border-collapse text-sm">
                 <thead>
@@ -329,7 +311,7 @@ export function VehiclesScreen() {
                           {usageFilter === "all"
                             ? "Tür"
                             : usageOptions.find((o) => o.value === usageFilter)
-                                ?.label}
+                              ?.label}
                         </span>
                         <ChevronDown
                           className="size-3.5 shrink-0"
@@ -338,10 +320,9 @@ export function VehiclesScreen() {
                         <select
                           id="usage-filter"
                           value={usageFilter}
-                          onChange={(event) => {
-                            setUsageFilter(event.target.value as UsageFilter);
-                            setPage(1);
-                          }}
+                          onChange={(event) =>
+                            setUsageFilter(event.target.value as UsageFilter)
+                          }
                           className="absolute inset-0 cursor-pointer opacity-0"
                         >
                           {usageOptions.map((item) => (
@@ -367,14 +348,14 @@ export function VehiclesScreen() {
                       />
                       Araçlar yükleniyor...
                     </EmptyRow>
-                  ) : pageRows.length === 0 ? (
+                  ) : rows.length === 0 ? (
                     <EmptyRow colSpan={5}>
                       {vehicles.length === 0
                         ? "Henüz araç eklenmedi."
                         : "Aramaya uygun araç bulunamadı."}
                     </EmptyRow>
                   ) : (
-                    pageRows.map((vehicle) => {
+                    rows.map((vehicle) => {
                       const isUnset = vehicle.usageType === null;
 
                       return (
@@ -386,13 +367,13 @@ export function VehiclesScreen() {
                             !vehicle.isActive && "text-muted-foreground",
                           )}
                         >
-                          <td className="whitespace-nowrap px-3.5 py-1.5">
+                          <td className="whitespace-nowrap px-3.5 py-1">
                             <PlateBadge
                               plate={vehicle.plate}
                               className={cn(!vehicle.isActive && "opacity-50")}
                             />
                           </td>
-                          <td className="px-3.5 py-1.5">
+                          <td className="px-3.5 py-1">
                             <div className="flex min-w-0 flex-col">
                               <span
                                 className="truncate leading-5 text-muted-foreground"
@@ -407,15 +388,10 @@ export function VehiclesScreen() {
                               )}
                             </div>
                           </td>
-                          <td className="px-3.5 py-1.5">
-                            <label
-                              htmlFor={`usage-${vehicle.id}`}
-                              className="sr-only"
-                            >
-                              {vehicle.plate} kullanım türü
-                            </label>
+                          <td className="px-3.5 py-1">
                             <select
                               id={`usage-${vehicle.id}`}
+                              aria-label={`${vehicle.plate} kullanım türü`}
                               value={vehicle.usageType ?? ""}
                               disabled={pendingId !== null}
                               onChange={(event) =>
@@ -425,7 +401,7 @@ export function VehiclesScreen() {
                                 )
                               }
                               className={cn(
-                                "h-8 w-[136px] max-w-full rounded-md border px-2 text-sm disabled:opacity-60",
+                                "h-7 w-[136px] max-w-full rounded-md border px-2 text-sm disabled:opacity-60",
                                 isUnset
                                   ? "border-warning-border bg-warning-muted font-medium text-warning"
                                   : "border-input bg-background",
@@ -442,7 +418,7 @@ export function VehiclesScreen() {
                               </option>
                             </select>
                           </td>
-                          <td className="px-3.5 py-1.5">
+                          <td className="px-3.5 py-1">
                             <ActiveSwitch
                               checked={vehicle.isActive}
                               pending={pendingId === vehicle.id}
@@ -451,7 +427,7 @@ export function VehiclesScreen() {
                               onChange={() => void handleToggleActive(vehicle)}
                             />
                           </td>
-                          <td className="px-3.5 py-1.5">
+                          <td className="px-3.5 py-1">
                             <div className="flex justify-end">
                               <RowAction
                                 label="Bilgileri düzenle"
@@ -476,15 +452,11 @@ export function VehiclesScreen() {
             </div>
 
             {!isLoading && rows.length > 0 && (
-              <Pagination
-                page={currentPage}
-                pageCount={pageCount}
-                from={pageStart + 1}
-                to={pageStart + pageRows.length}
-                total={rows.length}
-                unit="araç"
-                onChange={setPage}
-              />
+              <p className="border-t border-border px-3.5 py-1.5 text-xs text-muted-foreground tabular-nums">
+                {rows.length === vehicles.length
+                  ? `${vehicles.length} araç`
+                  : `${rows.length} / ${vehicles.length} araç`}
+              </p>
             )}
           </div>
         </section>
