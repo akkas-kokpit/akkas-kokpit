@@ -9,8 +9,7 @@ const maps: Record<Kind, Record<string, string>> = {
   "Vergiler": { taxType: "taxType", type: "period", due: "dueDate", amount: "amount", paid: "isPaid", date: "paymentDate" },
   "Bakım-Onarım": { date: "date", km: "mileage", type: "type", company: "serviceName", phone: "servicePhone", notes: "operations", amount: "amount", due: "nextDate", nextKm: "nextMileage" },
   "Muayene": { date: "date", due: "validUntil", company: "institution", type: "result" },
-  "HGS-OGS": { type: "type", company: "institution", number: "tagNumber" },
-  "Yakıt/UTTS": { type: "fuelType", ring: "hasRing", card: "hasCard", utts: "hasUtts", company: "installationPoint", invoice: "hasUttsInvoice" },
+  "HGS-OGS": { type: "type", company: "institution" }, "Yakıt/UTTS": { type: "fuelType", ring: "hasRing", card: "hasCard", utts: "hasUtts", company: "installationPoint", invoice: "hasUttsInvoice" },
   "Lastikler": { size: "size", storage: "storageLocation", person: "responsiblePerson", due: "nextChangeDate" },
 };
 const changeMap = { date: "date", type: "operation", quantity: "quantity", company: "supplier", notes: "notes" };
@@ -30,6 +29,32 @@ function encode(values: Record<string, string>, map: Record<string, string>) {
   }));
 }
 const base = (id: number) => `/vehicle-records/${id}`;
+
+/** Kayıt eklenince/silinince üst menüdeki zilin yenilenmesi için yayılan olay */
+export const VEHICLE_RECORDS_CHANGED = "vehicle-records:changed";
+function notifyRecordsChanged() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(VEHICLE_RECORDS_CHANGED));
+}
+
+/** GET /vehicle-records/alerts yanıtındaki bir bildirim */
+export type VehicleAlertDto = {
+  id: string;
+  kind: "POLICY" | "TAX" | "INSPECTION";
+  vehicleId: number;
+  plate: string;
+  brandModel: string;
+  registrationOwner: string | null;
+  title: string;
+  detail: string;
+  dueDate: string;
+  daysLeft: number;
+};
+
+/** Bütün aktif araçların bildirimleri, tek istekte */
+export async function fetchVehicleAlerts(days = 15) {
+  const data = await apiFetch<{ alerts: VehicleAlertDto[] }>(`/vehicle-records/alerts?days=${days}`);
+  return data.alerts;
+}
 export async function loadVehicleRecords(vehicleId: number) {
   const [identity, ...results] = await Promise.all([
     apiFetch<{ vehicle: { registrationOwner: string | null } }>(base(vehicleId)),
@@ -70,8 +95,11 @@ export async function persistRecord(id: number, kind: Kind, values: Record<strin
   }
   const singleton = kind === "Yakıt/UTTS";
   await apiFetch(`${path}${entry && !singleton ? `/${entry.id.split(":").at(-1)}` : ""}`, { method: entry || singleton ? "PUT" : "POST", body: JSON.stringify(encode(values, maps[kind])) });
+  notifyRecordsChanged();
 }
 export async function removeRecord(entry: Entry) {
   if (entry.kind === "Yakıt/UTTS" || entry.id.endsWith(":profile")) throw new Error("Bu profil düzenlenebilir; silme uç noktası bulunmuyor.");
   await apiFetch(`${base(entry.vehicleId)}/${endpoints[entry.kind]}${entry.kind === "Lastikler" ? "/changes" : ""}/${entry.id.split(":").at(-1)}`, { method: "DELETE" });
+  notifyRecordsChanged();
 }
+

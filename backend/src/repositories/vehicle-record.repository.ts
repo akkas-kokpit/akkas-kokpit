@@ -36,4 +36,23 @@ export class VehicleRecordRepository {
   }
   updateTireChange(vehicleId:number,id:number,data:z.output<typeof tireChangeBody>) { return prisma.vehicleTireChange.update({where:{id,profile:{vehicleId}},data}); }
   deleteTireChange(vehicleId:number,id:number) { return prisma.vehicleTireChange.delete({where:{id,profile:{vehicleId}}}); }
+  /**
+   * Bildirim adayları (yalnızca aktif araçlar): bitişi `until` gününe kadar olan poliçeler,
+   * vadesi gelen ödenmemiş vergiler ve geçerliliği biten muayeneler.
+   */
+  findAlertCandidates(until: Date) {
+    const vehicle = { select: { id: true, plate: true, brandModel: true, registrationOwner: true } } as const;
+    return Promise.all([
+      prisma.vehiclePolicy.findMany({ where: { endDate: { lte: until }, vehicle: { isActive: true } }, include: { vehicle } }),
+      prisma.vehicleTax.findMany({ where: { isPaid: false, dueDate: { lte: until }, vehicle: { isActive: true } }, include: { vehicle } }),
+      prisma.vehicleInspection.findMany({ where: { validUntil: { lte: until }, vehicle: { isActive: true } }, include: { vehicle } }),
+    ]);
+  }
+  /** "Yenilendi mi?" kontrolü için bu araçların bütün poliçe ve muayene tarihleri */
+  findRenewalDates(vehicleIds: number[]) {
+    return Promise.all([
+      prisma.vehiclePolicy.findMany({ where: { vehicleId: { in: vehicleIds } }, select: { id: true, vehicleId: true, type: true, startDate: true, endDate: true } }),
+      prisma.vehicleInspection.findMany({ where: { vehicleId: { in: vehicleIds } }, select: { id: true, vehicleId: true, date: true, validUntil: true } }),
+    ]);
+  }
 }
