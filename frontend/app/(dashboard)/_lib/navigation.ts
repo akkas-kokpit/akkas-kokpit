@@ -88,7 +88,7 @@ export const navigationItems = [
     group: "vehicles",
   },
   {
-    label: "Araç kayıtları önizleme",
+    label: "Periyodikler",
     href: "/arac-kayitlari-onizleme",
     icon: Car,
     permission: "vehicle-records:view",

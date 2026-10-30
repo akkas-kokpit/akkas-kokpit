@@ -172,9 +172,8 @@ export function VehicleRecordsScreen({ vehicleId, upcoming = false }: { vehicleI
     { id: "60", label: "60 gün içinde", count: visibleDue.filter(e => inRange(e, 60)).length },
   ];
   const filtered = visibleDue.filter(e => filter === "all" || (filter === "late" && remaining(e.values.due) < 0) || (["15", "30", "60"].includes(filter) && inRange(e, Number(filter))));
-  // Zil: detay sayfasında yalnızca seçili araç, Yaklaşanlar'da firma ve arama filtresine uyan araçlar
-  const bellEntries = upcoming ? entries.filter(e => matches(vehicles.find(v => v.id === e.vehicleId))) : records;
-  const bellScope = upcoming ? (firmFilter === "none" ? "Firması girilmemiş araçlar" : firmFilter || "Tüm firmalar") : vehicle?.plate ?? "";
+    // Zil: detay sayfasında yalnızca seçili araç
+  const bellEntries = records;
   function open(kind: Kind, entry: Entry | null = null) {
     if (!canManage || busy) return;
     setEditing(entry); setPanel(kind);
@@ -209,7 +208,7 @@ export function VehicleRecordsScreen({ vehicleId, upcoming = false }: { vehicleI
         <h1 className="text-lg font-semibold tracking-tight">{upcoming ? "Yaklaşanlar" : vehicle?.plate ?? "Araç bulunamadı"}</h1>
         <span className="text-xs text-muted-foreground">{upcoming ? "Filo takvimi" : [vehicle?.brandModel, firmOf(vehicle)].filter(Boolean).join(" · ")}</span>
       </div>
-      <div className="flex items-center gap-2"><VehicleAlertsBell entries={bellEntries} vehicles={vehicles} scope={bellScope} />{true && <Link href={upcoming ? "/arac-kayitlari-onizleme" : "/arac-kayitlari-onizleme/yaklasanlar"} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs"><CalendarClock className="size-3.5" />{upcoming ? "Araç detayı" : "Yaklaşanlar"}</Link>}{!upcoming && vehicle && canManage && <Button className="h-9 px-2.5 text-xs" onClick={() => open(tab === "Genel" ? "Poliçeler" : tab)}><Plus className="size-3.5" />Kayıt ekle</Button>}</div>
+      <div className="flex items-center gap-2">{!upcoming && <VehicleAlertsBell entries={bellEntries} vehicles={vehicles} scope={vehicle?.plate ?? ""} />}{true && <Link href={upcoming ? "/arac-kayitlari-onizleme" : "/arac-kayitlari-onizleme/yaklasanlar"} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs"><CalendarClock className="size-3.5" />{upcoming ? "Araç detayı" : "Yaklaşanlar"}</Link>}{!upcoming && vehicle && canManage && <Button className="h-9 px-2.5 text-xs" onClick={() => open(tab === "Genel" ? "Poliçeler" : tab)}><Plus className="size-3.5" />Kayıt ekle</Button>}</div>
     </header>
     {upcoming ? <>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">{counts.map(c => <button key={c.id} type="button" aria-pressed={filter === c.id} onClick={() => setFilter(c.id)} className={cn("rounded-lg border bg-card px-3 py-1.5 text-left transition-colors", filter === c.id ? "border-ring ring-1 ring-ring" : "border-border hover:bg-secondary/40")}><span className="block truncate text-xs text-muted-foreground">{c.label}</span><strong className={cn("block text-lg font-semibold tabular-nums", c.count > 0 && c.tone === "late" && "text-destructive", c.count > 0 && c.tone === "warn" && "text-warning")}>{c.count}</strong></button>)}</div>
