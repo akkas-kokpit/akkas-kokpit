@@ -317,12 +317,12 @@ export function WeeklyReportScreen() {
           {/* Kişi × gün */}
           <div className="overflow-hidden rounded-xl border border-border bg-card">
             <div className="max-h-[calc(100dvh-240px)] min-h-[280px] overflow-auto">
-              <table className="w-full min-w-[1180px] table-fixed border-collapse text-sm">
+              <table className="w-full min-w-[1180px] table-fixed border-collapse text-[13px]">
                 <thead>
                   <tr className="text-left text-xs text-subtle">
                     <th
                       scope="col"
-                      className="sticky top-0 left-0 z-20 w-[190px] bg-card px-3.5 py-2 font-medium shadow-[inset_0_-1px_0_var(--border)]"
+                      className="sticky top-0 left-0 z-20 w-[190px] bg-card px-3 py-1.5 font-medium shadow-[inset_0_-1px_0_var(--border)]"
                     >
                       Kişi
                     </th>
@@ -331,7 +331,7 @@ export function WeeklyReportScreen() {
                         key={day}
                         scope="col"
                         className={cn(
-                          "sticky top-0 z-10 bg-card px-2.5 py-2 font-medium shadow-[inset_0_-1px_0_var(--border)]",
+                          "sticky top-0 z-10 bg-card px-2 py-1.5 font-medium shadow-[inset_0_-1px_0_var(--border)]",
                           day === today && "text-foreground",
                         )}
                       >
@@ -339,7 +339,7 @@ export function WeeklyReportScreen() {
                           className={cn(
                             "inline-flex items-center gap-1",
                             day === today &&
-                              "rounded-md bg-accent px-1.5 text-accent-foreground",
+                            "rounded-md bg-accent px-1.5 text-accent-foreground",
                           )}
                         >
                           {formatWeekdayShort(day)} {dayOfMonth(day)}
@@ -348,7 +348,7 @@ export function WeeklyReportScreen() {
                     ))}
                     <th
                       scope="col"
-                      className="sticky top-0 z-10 w-[110px] bg-card px-3 py-2 font-medium shadow-[inset_0_-1px_0_var(--border)]"
+                      className="sticky top-0 z-10 w-[110px] bg-card px-3 py-1.5 font-medium shadow-[inset_0_-1px_0_var(--border)]"
                     >
                       Toplam
                     </th>
@@ -370,13 +370,13 @@ export function WeeklyReportScreen() {
                     pageRows.map((person) => (
                       <tr
                         key={person.id}
-                        className="border-b border-secondary align-top last:border-b-0"
+                        className="border-b border-secondary align-middle last:border-b-0"
                       >
-                        <td className="sticky left-0 z-[5] bg-card px-3.5 py-2.5">
-                          <div className="flex items-center gap-2.5">
+                        <td className="sticky left-0 z-[5] bg-card px-3 py-1">
+                          <div className="flex items-center gap-2">
                             <span
                               aria-hidden
-                              className="flex size-7 shrink-0 items-center justify-center rounded-full bg-accent text-[11px] font-semibold text-accent-foreground"
+                              className="flex size-5 shrink-0 items-center justify-center rounded-full bg-accent text-[9px] font-semibold text-accent-foreground"
                             >
                               {initials(person.name)}
                             </span>
@@ -393,7 +393,7 @@ export function WeeklyReportScreen() {
                           <td
                             key={day}
                             className={cn(
-                              "px-2.5 py-2.5",
+                              "px-2 py-1",
                               isWeekend(day) && "bg-secondary/40",
                               day === today && "bg-accent/25",
                             )}
@@ -405,13 +405,13 @@ export function WeeklyReportScreen() {
                           </td>
                         ))}
 
-                        <td className="px-3 py-2.5 text-[13px]">
+                        <td className="whitespace-nowrap px-3 py-1 text-xs">
                           <span className="font-medium">
                             {person.dayCount} gün
                           </span>
                           {person.poolMinutes > 0 && (
                             <span
-                              className="block text-xs text-muted-foreground"
+                              className="ml-1.5 text-[11px] text-muted-foreground"
                               title="Değişken araçlardaki toplam kullanım"
                             >
                               {formatMinutes(person.poolMinutes)}
@@ -461,7 +461,7 @@ function DayCell({ usages, date }: { usages: DayUsage[]; date: string }) {
   }
 
   return (
-    <ul className="flex flex-col gap-2">
+    <ul className="flex flex-col gap-1">
       {usages.map(({ vehicle, segment }) => (
         <li
           key={`${segment.assignmentId}-${segment.from}`}
@@ -470,7 +470,7 @@ function DayCell({ usages, date }: { usages: DayUsage[]; date: string }) {
               "\n",
             ) || undefined
           }
-          className="flex min-w-0 flex-col items-start gap-0.5"
+          className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5"
         >
           <PlateBadge plate={vehicle.plate} />
           <span className="flex flex-wrap items-center gap-1">
@@ -488,9 +488,9 @@ function DayCell({ usages, date }: { usages: DayUsage[]; date: string }) {
               </span>
             )}
           </span>
-          {/* Açıklama (bölge): uzunsa iki satırda kesilir, tamamı üzerine gelince */}
+          {/* Açıklama (bölge): tek satırda kesilir, tamamı üzerine gelince */}
           {segment.description && (
-            <span className="line-clamp-2 text-[11px] leading-4 text-foreground/80">
+            <span className="w-full truncate text-[11px] leading-4 text-foreground/80">
               {segment.description}
             </span>
           )}
@@ -511,28 +511,28 @@ function Collapsible({
 }) {
   if (count === 0) {
     return (
-      <div className="flex items-center justify-between rounded-xl border border-border bg-card px-4 py-2.5 text-sm text-muted-foreground">
+      <div className="flex items-center justify-between rounded-lg border border-border bg-card px-3 py-1 text-xs text-muted-foreground">
         {title}
-        <span className="text-xs">Yok</span>
+        <span className="text-[11px]">Yok</span>
       </div>
     );
   }
 
   return (
-    <details className="group rounded-xl border border-border bg-card">
-      <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-2.5 text-sm font-medium [&::-webkit-details-marker]:hidden">
+    <details className="group rounded-lg border border-border bg-card">
+      <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-1 text-xs font-medium [&::-webkit-details-marker]:hidden">
         {title}
-        <span className="flex items-center gap-2 text-muted-foreground">
-          <span className="rounded-full bg-secondary px-2 text-xs tabular-nums">
+        <span className="flex items-center gap-1.5 text-muted-foreground">
+          <span className="rounded-full bg-secondary px-1.5 text-[11px] leading-4 tabular-nums">
             {count}
           </span>
           <ChevronDown
-            className="size-4 transition-transform group-open:rotate-180"
+            className="size-3.5 transition-transform group-open:rotate-180"
             aria-hidden
           />
         </span>
       </summary>
-      <div className="border-t border-border p-3">{children}</div>
+      <div className="border-t border-border p-2">{children}</div>
     </details>
   );
-}
+}  

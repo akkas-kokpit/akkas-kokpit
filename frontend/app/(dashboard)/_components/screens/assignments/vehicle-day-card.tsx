@@ -46,40 +46,42 @@ export function VehicleDayCard({
     <article
       aria-label={`${vehicle.plate}, ${headline}`}
       className={cn(
-        "flex min-w-0 flex-col gap-2.5 rounded-lg border bg-card p-3 transition-colors",
+        "flex min-w-0 flex-col gap-1.5 rounded-lg border bg-card p-2 transition-colors",
         kind === "free" ? "border-ring/70" : "border-border",
         isSelected && "border-foreground ring-1 ring-foreground",
       )}
     >
-      <div className="flex min-w-0 flex-col items-start gap-1">
-        <div className="flex items-center gap-1.5">
-          <PlateBadge plate={vehicle.plate} />
-          <span className="text-[11px] font-medium text-muted-foreground">
-            {vehicle.usageType === "FIXED" ? "Sabit" : "Değişken"}
-          </span>
-        </div>
+      {/* Plaka ve model tek satırda */}
+      <div className="flex min-w-0 items-center gap-1.5">
+        <PlateBadge plate={vehicle.plate} />
         <span
           title={vehicle.brandModel}
-          className="w-full truncate text-xs text-muted-foreground"
+          className="min-w-0 truncate text-[11px] text-muted-foreground"
         >
           {vehicle.brandModel}
         </span>
       </div>
 
-      <div className="flex flex-col">
-        <span
-          className={cn(
-            "text-[15px] font-semibold tracking-tight",
-            kind === "full" && "text-muted-foreground",
-          )}
-        >
-          {headline}
-        </span>
+      <div className="flex flex-col leading-tight">
+        {/* Durum solda, tür sağda: model uzun olsa da tür hep görünür */}
+        <div className="flex items-center justify-between gap-2">
+          <span
+            className={cn(
+              "text-[13px] font-semibold tracking-tight",
+              kind === "full" && "text-muted-foreground",
+            )}
+          >
+            {headline}
+          </span>
+          <span className="shrink-0 rounded border border-border px-1.5 text-[10px] font-medium leading-4 text-muted-foreground">
+            {vehicle.usageType === "FIXED" ? "Sabit" : "Değişken"}
+          </span>
+        </div>
         <span className="text-[11px] text-subtle">{detail}</span>
       </div>
 
       {nextAssignment && (
-        <p className="rounded-md border border-warning-border bg-warning-muted px-2 py-1.5 text-[11px] leading-snug text-warning">
+        <p className="rounded border border-warning-border bg-warning-muted px-1.5 py-0.5 text-[11px] leading-tight text-warning">
           {fromLabel(nextAssignment.startedAt)}{" "}
           {withDative(fullName(nextAssignment.user))} atanacak.
         </p>
@@ -106,7 +108,7 @@ export function VehicleDayCard({
           type="button"
           onClick={() => onAssign(suggestion.startTime, suggestion.endTime)}
           aria-label={`${vehicle.plate} ata`}
-          className="mt-auto h-8 rounded-md bg-primary text-[13px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          className="mt-auto h-7 rounded-md bg-primary text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
           Ata
         </button>
