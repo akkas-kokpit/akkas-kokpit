@@ -756,7 +756,7 @@ model VehicleMaintenance {
   date         DateTime  @db.Date
   mileage      Int
   type         String
-  serviceName  String
+  serviceName  String?
   servicePhone String?
   operations   String
   amount       Decimal?  @db.Decimal(14, 2)
@@ -841,7 +841,7 @@ model VehicleTireChange {
   profileId Int
   date      DateTime @db.Date
   operation String
-  quantity  Int
+  quantity  Int?
   supplier  String?
   notes     String?
   createdAt DateTime @default(now())
