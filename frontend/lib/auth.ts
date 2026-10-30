@@ -85,9 +85,8 @@ export function getHomePath(user: AuthUser): string {
     .filter((item) => hasPermission(user, item.permission))
     .map((item) => item.href);
 
-  // Çalışanlar günlük kayıtlarıyla, yöneticiler ana sayfayla başlar
-  const preferred =
-    user.role === "USER" ? ["/panel", "/anasayfa"] : ["/anasayfa", "/panel"];
+  // Herkes ana sayfayla başlar; ana sayfa izni yoksa Araç Planı'na düşer
+  const preferred = ["/anasayfa", "/panel"];
 
   return (
     preferred.find((href) => allowed.includes(href)) ??

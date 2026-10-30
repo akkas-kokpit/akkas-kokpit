@@ -210,7 +210,7 @@ export function VehiclesScreen() {
                 <button
                   type="button"
                   onClick={() => setUsageFilter("UNSET")}
-                  className="font-medium text-warning underline-offset-2 hover:underline"
+                  className="font-medium text-ring underline-offset-2 hover:underline"
                 >
                   {unsetCount} türü belirlenmemiş
                 </button>
@@ -271,7 +271,7 @@ export function VehiclesScreen() {
                   className={cn(
                     "h-8 rounded-md px-3 text-[13px] transition-colors",
                     statusFilter === item.value
-                      ? "bg-accent font-medium text-accent-foreground"
+                      ? "bg-primary font-medium text-primary-foreground"
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >
@@ -303,9 +303,7 @@ export function VehiclesScreen() {
                           "focus-within:ring-2 focus-within:ring-ring",
                           usageFilter === "all"
                             ? "border-transparent text-subtle hover:border-border hover:bg-popover"
-                            : usageFilter === "UNSET"
-                              ? "border-warning-border bg-warning-muted text-warning"
-                              : "border-border bg-accent text-accent-foreground",
+                            : "border-primary bg-primary text-primary-foreground",
                         )}
                       >
                         <span className="truncate">
@@ -324,10 +322,14 @@ export function VehiclesScreen() {
                           onChange={(event) =>
                             setUsageFilter(event.target.value as UsageFilter)
                           }
-                          className="absolute inset-0 cursor-pointer opacity-0"
+                          className="absolute inset-0 cursor-pointer text-foreground opacity-0"
                         >
                           {usageOptions.map((item) => (
-                            <option key={item.value} value={item.value}>
+                            <option
+                              key={item.value}
+                              value={item.value}
+                              className="bg-popover text-foreground"
+                            >
                               {item.label}
                             </option>
                           ))}
@@ -408,19 +410,25 @@ export function VehiclesScreen() {
                                 )
                               }
                               className={cn(
-                                "h-7 w-[136px] max-w-full rounded-md border px-2 text-sm disabled:opacity-60",
+                                "h-6 w-[112px] max-w-full cursor-pointer rounded-md border px-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 disabled:opacity-60",
+                                // Her türün kendi rengi
                                 isUnset
-                                  ? "border-warning-border bg-warning-muted font-medium text-warning"
-                                  : "border-input bg-background",
+                                  ? "border-dashed border-amber-400 bg-amber-50 text-amber-800" // Seçilmedi: sarı
+                                  : vehicle.usageType === "POOL"
+                                    ? "border-cyan-400 bg-cyan-50 text-cyan-800" // Değişken: turkuaz
+                                    : "border-emerald-400 bg-emerald-50 text-emerald-800", // Sabit: yeşil
                               )}
                             >
+                              {/* Açılan listede seçenekler her zaman beyaz zeminde, koyu yazıyla */}
                               {isUnset && (
-                                <option value="" disabled>
+                                <option value="" disabled className="bg-popover text-subtle">
                                   Seçilmedi
                                 </option>
                               )}
-                              <option value="POOL">{USAGE_LABELS.POOL}</option>
-                              <option value="FIXED">
+                              <option value="POOL" className="bg-popover text-foreground">
+                                {USAGE_LABELS.POOL}
+                              </option>
+                              <option value="FIXED" className="bg-popover text-foreground">
                                 {USAGE_LABELS.FIXED}
                               </option>
                             </select>

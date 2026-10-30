@@ -1,10 +1,132 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
-import { Check, Copy, Eye, EyeOff, Loader2, Lock, Pencil, Plus } from "lucide-react";
+import {
+    Activity,
+    Briefcase,
+    Building2,
+    CalendarCheck,
+    CalendarClock,
+    CalendarDays,
+    CalendarX,
+    Check,
+    Copy,
+    DoorOpen,
+    Droplet,
+    Eye,
+    EyeOff,
+    GraduationCap,
+    HeartHandshake,
+    History,
+    IdCard,
+    KeyRound,
+    Landmark,
+    Languages,
+    LayoutGrid,
+    Link2,
+    Loader2,
+    Lock,
+    Mail,
+    MapPin,
+    Pencil,
+    PhoneCall,
+    PhoneForwarded,
+    PiggyBank,
+    Plus,
+    ShieldCheck,
+    ShieldPlus,
+    Smartphone,
+    Tag,
+    UserRound,
+    Users,
+    type LucideIcon,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+
+/* ------------------------------------------------------------------ */
+/* İkonlar: alan ve bölüm adına göre otomatik seçilir                   */
+/* Yeni bir alan eklenince buraya bir satır eklemek yeterli; listede    */
+/* olmayan alan ikonsuz görünür.                                        */
+/* ------------------------------------------------------------------ */
+
+const SECTION_ICONS: Record<string, LucideIcon> = {
+    Genel: LayoutGrid,
+    Kurum: Building2,
+    "İletişim": PhoneCall,
+    "İş bilgileri": Briefcase,
+    "Özlük": IdCard,
+    Aile: Users,
+    "Acil durum": PhoneCall,
+    "Erişim kaydı": History,
+};
+
+const FIELD_ICONS: Record<string, LucideIcon> = {
+    // Genel
+    "Ad Soyad": UserRound,
+    "Ad soyad": UserRound,
+    "Kızlık soyadı": Tag,
+    "Doğum tarihi": CalendarDays,
+    Cinsiyet: Users,
+    "Medeni durum": HeartHandshake,
+    "Kan grubu": Droplet,
+    // Kurum
+    Firma: Building2,
+    "Çalışma durumu": Activity,
+    Unvan: Briefcase,
+    "Title (EN)": Languages,
+    "Sistem rolü": ShieldCheck,
+    // İletişim
+    "Outlook e-posta (giriş)": Mail,
+    "Şirket Gmail": Mail,
+    "Şahsi e-posta": Mail,
+    "Şirket cep": Smartphone,
+    "Şahsi cep": Smartphone,
+    "Cep telefonu": Smartphone,
+    Dahili: PhoneForwarded,
+    "Gmail şifresi": KeyRound,
+    // İş bilgileri
+    "İşe başlama (gerçek)": CalendarCheck,
+    "İşe başlama (resmi)": CalendarClock,
+    "İşten ayrılış": CalendarX,
+    "İşten ayrılış tarihi": CalendarX,
+    "Ayrılış nedeni": DoorOpen,
+    BES: PiggyBank,
+    "İEP": ShieldPlus,
+    MESEM: GraduationCap,
+    // Özlük
+    "TC kimlik no": IdCard,
+    IBAN: Landmark,
+    "İkametgah adresi": MapPin,
+    // Aile / Acil durum
+    "Yakınlık": Link2,
+};
+
+/** Okuma görünümündeki ikon kutusu: açık turkuaz kare, koyu petrol ikon */
+function FieldIcon({ label }: { label: string }) {
+    const Icon = FIELD_ICONS[label];
+    if (!Icon) return null;
+    return (
+        <span
+            aria-hidden
+            className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-accent/60 text-primary"
+        >
+            <Icon className="size-3.5" />
+        </span>
+    );
+}
+
+/** Düzenleme formundaki etiketin önündeki küçük ikon */
+function LabelIcon({ label }: { label: string }) {
+    const Icon = FIELD_ICONS[label];
+    if (!Icon) return null;
+    return <Icon className="size-3 shrink-0 text-ring" aria-hidden />;
+}
+
+/** Bölüm başlıklarındaki küçük butonlar ("Düzenle", "Ekle") */
+const headerButtonClass =
+    "inline-flex h-7 items-center gap-1 rounded-md border border-accent bg-accent/50 px-2.5 text-xs font-medium text-primary transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /* ------------------------------------------------------------------ */
 /* Bölüm kutusu                                                        */
@@ -37,15 +159,28 @@ export function Section({
     onAdd?: () => void;
     children: React.ReactNode;
 }) {
+    const TitleIcon = SECTION_ICONS[title];
+
     return (
         <section
             id={id}
             aria-labelledby={`${id}-title`}
-            className="scroll-mt-4 rounded-lg border border-border bg-card"
+            className={cn(
+                "scroll-mt-4 overflow-hidden rounded-xl border bg-card shadow-sm transition-colors",
+                editing ? "border-ring" : "border-border",
+            )}
         >
-            <header className="flex min-h-10 items-center justify-between gap-3 border-b border-secondary px-3 py-1.5">
-                <div className="flex min-w-0 items-baseline gap-2">
-                    <h3 id={`${id}-title`} className="shrink-0 text-[13px] font-semibold">
+            <header className="flex min-h-11 items-center justify-between gap-3 border-b border-border bg-accent/25 px-3.5 py-2">
+                <div className="flex min-w-0 items-center gap-2.5">
+                    {TitleIcon && (
+                        <span
+                            aria-hidden
+                            className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary text-sidebar-primary"
+                        >
+                            <TitleIcon className="size-3.5" />
+                        </span>
+                    )}
+                    <h3 id={`${id}-title`} className="shrink-0 text-[14px] font-semibold">
                         {title}
                     </h3>
                     {description && (
@@ -80,34 +215,30 @@ export function Section({
                     ) : (
                         <>
                             {canEdit && onAdd && (
-                                <Button
+                                <button
                                     type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    className="h-7 gap-1 px-2.5 text-xs"
+                                    className={headerButtonClass}
                                     onClick={onAdd}
                                 >
                                     <Plus className="size-3.5" aria-hidden />
                                     {addLabel ?? "Ekle"}
-                                </Button>
+                                </button>
                             )}
                             {canEdit && onEdit && (
-                                <Button
+                                <button
                                     type="button"
-                                    size="sm"
-                                    variant="ghost"
-                                    className="h-7 gap-1 px-2 text-xs text-muted-foreground"
+                                    className={headerButtonClass}
                                     onClick={onEdit}
                                 >
                                     <Pencil className="size-3.5" aria-hidden />
                                     Düzenle
-                                </Button>
+                                </button>
                             )}
                         </>
                     )}
                 </div>
             </header>
-            <div className="px-3 py-2.5">{children}</div>
+            <div className="px-3.5 py-3">{children}</div>
         </section>
     );
 }
@@ -118,7 +249,7 @@ export function Section({
 
 export function FieldGrid({ children }: { children: React.ReactNode }) {
     return (
-        <div className="grid grid-cols-2 gap-x-5 gap-y-2.5 md:grid-cols-3 xl:grid-cols-4">
+        <div className="grid grid-cols-2 gap-x-5 gap-y-3 md:grid-cols-3 xl:grid-cols-4">
             {children}
         </div>
     );
@@ -126,8 +257,9 @@ export function FieldGrid({ children }: { children: React.ReactNode }) {
 
 export function SubHeading({ children }: { children: React.ReactNode }) {
     return (
-        <p className="col-span-full -mb-1 mt-0.5 text-[10px] font-semibold uppercase tracking-wider text-subtle first:mt-0">
+        <p className="col-span-full -mb-0.5 mt-1 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-ring first:mt-0">
             {children}
+            <span aria-hidden className="h-px flex-1 bg-border" />
         </p>
     );
 }
@@ -144,10 +276,13 @@ export function Field({
     children: React.ReactNode;
 }) {
     return (
-        <div className={cn("flex min-w-0 flex-col", wide && "col-span-2")}>
-            <span className="text-[11px] leading-4 text-subtle">{label}</span>
-            <div className="min-w-0 break-words text-[13px] leading-5">{children}</div>
-            {hint && <p className="text-[10px] leading-4 text-subtle">{hint}</p>}
+        <div className={cn("flex min-w-0 items-start gap-2.5", wide && "col-span-2")}>
+            <FieldIcon label={label} />
+            <div className="flex min-w-0 flex-col">
+                <span className="text-[11px] leading-4 text-subtle">{label}</span>
+                <div className="min-w-0 break-words text-[13px] font-medium leading-5">{children}</div>
+                {hint && <p className="text-[10px] leading-4 text-subtle">{hint}</p>}
+            </div>
         </div>
     );
 }
@@ -186,7 +321,8 @@ export function InputField({
     const id = useId();
     return (
         <div className={cn("flex min-w-0 flex-col gap-0.5", wide && "sm:col-span-2")}>
-            <label htmlFor={id} className="text-[11px] text-muted-foreground">
+            <label htmlFor={id} className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                <LabelIcon label={label} />
                 {label}
             </label>
             {children({ id, invalid: Boolean(error) })}
@@ -211,7 +347,10 @@ export function ReadonlyField({
 }) {
     return (
         <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-[11px] text-muted-foreground">{label}</span>
+            <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                <LabelIcon label={label} />
+                {label}
+            </span>
             <div
                 title={note}
                 className="flex h-8 min-w-0 items-center gap-1.5 rounded-md border border-dashed border-border bg-secondary/40 px-2.5 text-[13px] text-muted-foreground"

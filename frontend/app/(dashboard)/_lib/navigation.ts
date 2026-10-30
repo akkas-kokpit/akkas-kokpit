@@ -1,4 +1,3 @@
-
 import {
   CalendarClock,
   CalendarDays,
@@ -132,17 +131,19 @@ export const navigationItems = [
     permissionGroup: "Kişiler ve araçlar",
     group: "vehicles",
   },
-
-  /* ---------- Diğer Menüler ---------- */
   {
-    label: "Günlük kayıtlarım",
+    // Eski adı "Günlük kayıtlarım"; adres aynı kaldı (/panel)
+    label: "Araç Planı",
     href: "/panel",
     icon: NotebookPen,
     permission: "my-entries:manage",
     permissionLabel: "Kendi günlük kayıtlarını gir",
     permissionGroup: "Kayıtlar ve raporlar",
     personal: true,
+    group: "vehicles",
   },
+
+  /* ---------- Diğer Menüler ---------- */
   {
     label: "Günlük raporum",
     href: "/my-report",
