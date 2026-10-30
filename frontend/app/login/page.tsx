@@ -53,33 +53,25 @@ export default function LoginPage() {
 
   return (
     <main className="flex min-h-screen">
-      <section className="relative hidden min-w-0 flex-1 flex-col justify-center overflow-hidden border-r border-border bg-card px-12 py-14 md:flex lg:px-20">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/brand/akkas-a-mark.png"
-          alt=""
-          aria-hidden
-          className="pointer-events-none absolute -right-24 -bottom-24 w-[420px] opacity-[0.07] select-none lg:w-[520px]"
-        />
-
+      <section className="relative hidden min-w-0 flex-1 flex-col justify-center overflow-hidden border-r border-sidebar-border bg-sidebar px-12 py-14 text-sidebar-foreground md:flex lg:px-20">
         <div className="relative flex max-w-[480px] flex-col gap-10">
-          <KokpitLogo className="w-56 lg:w-72" />
+          <KokpitLogo variant="beyaz" className="w-56 lg:w-72" />
 
-          <div className="h-1 w-14 rounded-full bg-primary" />
+          <div className="h-1 w-14 rounded-full bg-sidebar-primary" />
 
           <div className="flex flex-col gap-4">
-            <h2 className="text-[34px] leading-[1.1] font-semibold tracking-tight lg:text-[42px]">
+            <h2 className="text-[34px] leading-[1.1] font-semibold tracking-tight text-sidebar-accent-foreground lg:text-[42px]">
               Şirketin işleri,
               <br />
               tek ekranda.
             </h2>
-            <p className="text-[16px] leading-relaxed text-muted-foreground lg:text-[17px]">
+            <p className="text-[16px] leading-relaxed text-sidebar-foreground/75 lg:text-[17px]">
               Akkaş Group iç yönetim paneli.
             </p>
           </div>
         </div>
 
-        <span className="absolute bottom-10 left-12 font-mono text-xs tracking-[0.06em] text-subtle lg:left-20">
+        <span className="absolute bottom-10 left-12 font-mono text-xs tracking-[0.06em] text-sidebar-foreground/50 lg:left-20">
           AKKAŞ GROUP
         </span>
       </section>
