@@ -69,7 +69,7 @@ const styles = StyleSheet.create({
     color: INK,
   },
 
-  // Üst kısım: solda belge adı, altında siyah çizgi
+  // Üst kısım: belge adı, altında siyah çizgi (firma adı tabloda yazar)
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -80,7 +80,6 @@ const styles = StyleSheet.create({
   },
   title: { fontSize: 18, fontWeight: 700, color: ACCENT, letterSpacing: 0.6 },
   subtitle: { fontSize: 9.5, color: MUTED, marginTop: 2 },
-  headerRight: { fontSize: 9.5, fontWeight: 700, textAlign: "right" },
 
   // Her satır kendi çerçevesiyle çizilir; üst üste binen çizgiler tek görünsün
   // diye satırlar -LINE kadar yukarı kaydırılır. Sayfa değişince yeni sayfadaki
@@ -595,7 +594,6 @@ function CheckupPdfDocument({ values }: { values: CheckupData }) {
             <Text style={styles.title}>Firma Bilgi Formu</Text>
             <Text style={styles.subtitle}>Teşvik Check-Up</Text>
           </View>
-          <Text style={styles.headerRight}>{companyName}</Text>
         </View>
 
         {/* 1. Firma bilgileri */}
@@ -766,15 +764,15 @@ function CheckupPdfDocument({ values }: { values: CheckupData }) {
             ),
             { kind: "question", question: TRAINING_QUESTION },
             {
-  kind: "text",
-  label: "Firma Görüşleri",
-  value: text(values.companyOpinions),
-},
-{
-  kind: "text",
-  label: "Danışman Görüşleri",
-  value: text(values.consultantOpinions),
-},
+              kind: "text",
+              label: "Firma Görüşleri",
+              value: text(values.companyOpinions),
+            },
+            {
+              kind: "text",
+              label: "Danışman Görüşleri",
+              value: text(values.consultantOpinions),
+            },
           ]}
         />
       </Page>
