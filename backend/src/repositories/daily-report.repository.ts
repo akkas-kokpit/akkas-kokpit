@@ -179,6 +179,38 @@ export class DailyReportRepository {
     return teams.map((team) => team.manager);
   }
 
+  /** Verilen kişilerin üyesi olduğu ekipler: kişi id'si → ekipler (ada göre) */
+  async findTeamsOfUsers(
+    userIds: number[],
+  ): Promise<Map<number, { id: number; name: string }[]>> {
+    const result = new Map<number, { id: number; name: string }[]>();
+    const ids = [...new Set(userIds)];
+    if (ids.length === 0) return result;
+
+    const teams = await prisma.team.findMany({
+      where: { members: { some: { userId: { in: ids } } } },
+      select: {
+        id: true,
+        name: true,
+        members: {
+          where: { userId: { in: ids } },
+          select: { userId: true },
+        },
+      },
+      orderBy: { name: "asc" },
+    });
+
+    for (const team of teams) {
+      for (const member of team.members) {
+        const list = result.get(member.userId) ?? [];
+        list.push({ id: team.id, name: team.name });
+        result.set(member.userId, list);
+      }
+    }
+
+    return result;
+  }
+
   /** Raporun gönderilebileceği kişiler (kişinin kendisi hariç) */
   findRecipientOptions(excludeUserId: number) {
     return prisma.user.findMany({

@@ -232,8 +232,16 @@ export async function fetchMyRecentReports(): Promise<MyReportSummary[]> {
 
 /* ---------- Gelen raporlar ---------- */
 
+/** Kişinin üyesi olduğu ekip (Yetkilendirme > Ekipler) */
+export type ReportTeam = {
+  id: number;
+  name: string;
+};
+
 export type ReportAuthor = PersonItem & {
   phone: string | null;
+  /** Kişinin ekipleri. Bir kişi birden fazla ekipte olabilir; ekipsizse boş. */
+  teams?: ReportTeam[];
 };
 
 export type TeamReport = DailyReport & {

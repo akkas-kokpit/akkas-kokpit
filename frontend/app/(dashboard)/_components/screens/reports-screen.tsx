@@ -23,6 +23,7 @@ import {
   Phone,
   Search,
   UserRound,
+  Users,
   UserX,
   X,
 } from "lucide-react";
@@ -41,6 +42,7 @@ import {
   htmlToPlainText,
   markReportRead,
   type ReportAuthor,
+  type ReportTeam,
   type ReportsOverview,
   type TeamReport,
 } from "@/lib/work-reports";
@@ -115,6 +117,12 @@ const AVATAR_COLORS = [
   "bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-200",
   "bg-indigo-100 text-indigo-800 dark:bg-indigo-500/20 dark:text-indigo-200",
 ];
+
+function teamsOf(person: ReportAuthor): ReportTeam[] {
+  return person.teams ?? [];
+}
+
+const NO_TEAM = "none";
 
 function fullName(author: ReportAuthor): string {
   return `${author.firstName} ${author.lastName}`;
@@ -197,6 +205,8 @@ export function ReportsScreen() {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<SortKey>("newest");
+  // "all" = tüm ekipler, "none" = ekipsizler, aksi halde ekip id'si
+  const [teamKey, setTeamKey] = useState<string>("all");
   // Gün değişse de seçili kişi korunur: aynı kişiyi günler arasında takip etmek için.
   const [person, setPerson] = useState<ReportAuthor | null>(null);
   const personId = person?.id ?? null;
@@ -207,6 +217,17 @@ export function ReportsScreen() {
   useEffect(() => {
     dataRef.current = data;
   }, [data]);
+
+  /** Seçili ekibe giren kişi mi? */
+  const inTeam = useCallback(
+    (person: ReportAuthor) => {
+      if (teamKey === "all") return true;
+      const teams = teamsOf(person);
+      if (teamKey === NO_TEAM) return teams.length === 0;
+      return teams.some((team) => String(team.id) === teamKey);
+    },
+    [teamKey],
+  );
 
   const load = useCallback(async (date?: string) => {
     const requestId = ++requestRef.current;
@@ -286,6 +307,7 @@ export function ReportsScreen() {
 
     const filtered = data.reports.filter((report) => {
       if (personId !== null && report.author.id !== personId) return false;
+      if (!inTeam(report.author)) return false;
       if (filter === "unread" && report.isReadByMe) return false;
       if (filter === "read" && !report.isReadByMe) return false;
       if (!search) return true;
@@ -315,7 +337,7 @@ export function ReportsScreen() {
           return time(b) - time(a);
       }
     });
-  }, [data, query, filter, personId, sort]);
+  }, [data, query, filter, personId, sort, inTeam]);
 
   /** Bu gün rapor gönderen kişiler (rapor sayılarıyla) */
   const authors = useMemo(() => {
@@ -323,6 +345,7 @@ export function ReportsScreen() {
 
     const map = new Map<number, { author: ReportAuthor; count: number }>();
     for (const report of data.reports) {
+      if (!inTeam(report.author)) continue;
       const entry = map.get(report.author.id);
       if (entry) entry.count += 1;
       else map.set(report.author.id, { author: report.author, count: 1 });
@@ -331,7 +354,57 @@ export function ReportsScreen() {
     return [...map.values()].sort((a, b) =>
       fullName(a.author).localeCompare(fullName(b.author), "tr"),
     );
+  }, [data, inTeam]);
+
+  /** Bu günün raporlarında ve göndermeyenlerde geçen ekipler */
+  const teamOptions = useMemo(() => {
+    if (!data) return [];
+
+    const map = new Map<number, string>();
+    let hasNoTeam = false;
+    for (const person of [
+      ...data.reports.map((report) => report.author),
+      ...data.missing,
+    ]) {
+      const teams = teamsOf(person);
+      if (teams.length === 0) hasNoTeam = true;
+      teams.forEach((team) => map.set(team.id, team.name));
+    }
+
+    const options = [...map]
+      .map(([id, name]) => ({ value: String(id), label: name }))
+      .sort((a, b) => a.label.localeCompare(b.label, "tr"));
+    if (options.length === 0) return [];
+
+    return [
+      { value: "all", label: "Tüm ekipler" },
+      ...options,
+      ...(hasNoTeam ? [{ value: NO_TEAM, label: "Ekipsiz" }] : []),
+    ];
   }, [data]);
+
+  /** "Tüm ekipler" seçiliyken raporları ekip başlıkları altında grupla */
+  const groups = useMemo(() => {
+    if (teamKey !== "all" || teamOptions.length === 0) {
+      return [
+        { key: "all", label: null as string | null, reports: visibleReports },
+      ];
+    }
+
+    return teamOptions
+      .filter((option) => option.value !== "all")
+      .map((option) => ({
+        key: option.value,
+        label: option.label as string | null,
+        reports: visibleReports.filter((report) => {
+          const teams = teamsOf(report.author);
+          return option.value === NO_TEAM
+            ? teams.length === 0
+            : teams.some((team) => String(team.id) === option.value);
+        }),
+      }))
+      .filter((group) => group.reports.length > 0);
+  }, [teamKey, teamOptions, visibleReports]);
 
   const closeDrawer = useCallback(() => setSelectedId(null), []);
 
@@ -372,8 +445,9 @@ export function ReportsScreen() {
     (report) => !report.isReadByMe,
   ).length;
   // Kişi bazlı sayım: aynı kişinin birden fazla raporu tek kişi sayılır.
+  const missing = data.missing.filter((person) => inTeam(person));
   const senderCount = authors.length;
-  const totalPeople = senderCount + data.missing.length;
+  const totalPeople = senderCount + missing.length;
   const percent =
     totalPeople > 0 ? Math.round((senderCount / totalPeople) * 100) : 0;
   const isToday = data.date === data.today;
@@ -510,7 +584,7 @@ export function ReportsScreen() {
         </div>
 
         <div className="flex items-center gap-2">
-          <MissingMenu people={data.missing} isToday={isToday} />
+          <MissingMenu people={missing} isToday={isToday} />
 
           <div className="flex items-center gap-1">
             <Button
@@ -549,6 +623,25 @@ export function ReportsScreen() {
           </div>
         </div>
       </header>
+
+      {/* Ekip seçimi */}
+      {teamOptions.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 text-xs text-subtle">
+            <Users className="size-3.5" aria-hidden />
+            Ekip
+          </span>
+          <Segmented
+            label="Ekip"
+            value={teamKey}
+            options={teamOptions}
+            onChange={(value) => {
+              setTeamKey(value);
+              setPerson(null);
+            }}
+          />
+        </div>
+      )}
 
       {/* Araç çubuğu */}
       <div className="flex flex-wrap items-center gap-2">
@@ -648,31 +741,51 @@ export function ReportsScreen() {
               : "Bu gün için gelen rapor yok."
             : person
               ? `${fullName(person)} bu gün için rapor göndermemiş ya da filtreye uymuyor.`
-              : "Aramana uygun rapor yok."}
+              : teamKey !== "all"
+                ? "Bu ekipten uygun rapor yok."
+                : "Aramana uygun rapor yok."}
         </div>
       ) : (
-        <ul
-          aria-busy={isLoading}
-          aria-label="Raporlar"
-          className={cn(
-            "divide-y divide-border overflow-hidden rounded-xl border border-border bg-card transition-opacity",
-            isLoading && "opacity-60",
-          )}
-        >
-          {visibleReports.map((report) => (
-            <li key={report.id}>
-              <ReportRow
-                report={report}
-                now={now}
-                isExpanded={expandedIds.has(report.id)}
-                isSelected={report.id === selectedId}
-                isNew={newIds.has(report.id) && !report.isReadByMe}
-                onToggle={() => toggleExpanded(report)}
-                onOpen={() => openReport(report)}
-              />
-            </li>
+        <div className="flex flex-col gap-4">
+          {groups.map((group) => (
+            <section
+              key={group.key}
+              aria-label={group.label ?? "Raporlar"}
+              className="flex flex-col gap-1.5"
+            >
+              {group.label && (
+                <h2 className="flex items-center gap-2 px-1 text-xs font-semibold text-muted-foreground">
+                  {group.label}
+                  <span className="font-normal text-subtle tabular-nums">
+                    {group.reports.length} rapor
+                  </span>
+                </h2>
+              )}
+              <ul
+                aria-busy={isLoading}
+                aria-label={group.label ?? "Raporlar"}
+                className={cn(
+                  "divide-y divide-border overflow-hidden rounded-xl border border-border bg-card transition-opacity",
+                  isLoading && "opacity-60",
+                )}
+              >
+                {group.reports.map((report) => (
+                  <li key={report.id}>
+                    <ReportRow
+                      report={report}
+                      now={now}
+                      isExpanded={expandedIds.has(report.id)}
+                      isSelected={report.id === selectedId}
+                      isNew={newIds.has(report.id) && !report.isReadByMe}
+                      onToggle={() => toggleExpanded(report)}
+                      onOpen={() => openReport(report)}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
           ))}
-        </ul>
+        </div>
       )}
 
       {selected && (
