@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
@@ -369,6 +370,8 @@ function VisitCard({
     visit.employeeCount !== null ? `${visit.employeeCount} çalışan` : null,
   ].filter(Boolean);
   const hasText = Boolean(visit.notes || visit.potentialJobs);
+  const [isExpanded, setIsExpanded] = useState(false);
+  const detailsId = `visit-details-${visit.id}`;
 
   return (
     <article
@@ -392,40 +395,72 @@ function VisitCard({
           </div>
         </div>
 
-        {canEdit && (
-          <div className="flex gap-0.5">
-            <Button
-              variant="ghost"
-              className="size-8 p-0"
-              onClick={onEdit}
-              aria-label={`${visit.firmName} ziyaretini düzenle`}
-            >
-              <Pencil className="size-4" aria-hidden />
-            </Button>
-            <Button
-              variant="ghost"
-              className="size-8 p-0 text-muted-foreground hover:text-destructive"
-              onClick={onDelete}
-              disabled={isDeleting}
-              aria-label={`${visit.firmName} ziyaretini sil`}
-            >
-              {isDeleting ? (
-                <Loader2 className="size-4 animate-spin" aria-hidden />
-              ) : (
-                <Trash2 className="size-4" aria-hidden />
+        <div className="flex items-center gap-0.5">
+          <Button
+            variant="ghost"
+            className="h-8 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
+            onClick={() => setIsExpanded((v) => !v)}
+            aria-expanded={isExpanded}
+            aria-controls={detailsId}
+          >
+            {isExpanded ? "Daralt" : "Ayrıntılar"}
+            <ChevronDown
+              className={cn(
+                "size-4 transition-transform",
+                isExpanded && "rotate-180",
               )}
-            </Button>
-          </div>
-        )}
+              aria-hidden
+            />
+          </Button>
+          {canEdit && (
+            <>
+              <Button
+                variant="ghost"
+                className="size-8 p-0"
+                onClick={onEdit}
+                aria-label={`${visit.firmName} ziyaretini düzenle`}
+              >
+                <Pencil className="size-4" aria-hidden />
+              </Button>
+              <Button
+                variant="ghost"
+                className="size-8 p-0 text-muted-foreground hover:text-destructive"
+                onClick={onDelete}
+                disabled={isDeleting}
+                aria-label={`${visit.firmName} ziyaretini sil`}
+              >
+                {isDeleting ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden />
+                ) : (
+                  <Trash2 className="size-4" aria-hidden />
+                )}
+              </Button>
+            </>
+          )}
+        </div>
       </header>
 
-      <div className="flex flex-col gap-3 px-4 py-3">
-        <ContactLine visit={visit} />
+      <div id={detailsId} className="flex flex-col gap-3 px-4 py-3">
+        {isExpanded && <ContactLine visit={visit} />}
 
         {hasText && (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <TextBlock title="Ziyaret notları" text={visit.notes} />
-            <TextBlock title="Çıkabilecek işler" text={visit.potentialJobs} />
+          <div
+            className={cn(
+              "grid gap-3 sm:grid-cols-2",
+              !isExpanded && "cursor-pointer",
+            )}
+            onClick={!isExpanded ? () => setIsExpanded(true) : undefined}
+          >
+            <TextBlock
+              title="Ziyaret notları"
+              text={visit.notes}
+              clamped={!isExpanded}
+            />
+            <TextBlock
+              title="Çıkabilecek işler"
+              text={visit.potentialJobs}
+              clamped={!isExpanded}
+            />
           </div>
         )}
 
@@ -435,11 +470,24 @@ function VisitCard({
   );
 }
 
-function TextBlock({ title, text }: { title: string; text: string | null }) {
+function TextBlock({
+  title,
+  text,
+  clamped = false,
+}: {
+  title: string;
+  text: string | null;
+  clamped?: boolean;
+}) {
   return (
     <div className="flex min-w-0 flex-col gap-1 rounded-lg bg-secondary/40 px-3 py-2">
       <h3 className="text-xs font-medium text-subtle">{title}</h3>
-      <p className="whitespace-pre-line break-words text-sm leading-relaxed">
+      <p
+        className={cn(
+          "break-words text-sm leading-relaxed",
+          clamped ? "line-clamp-2" : "whitespace-pre-line",
+        )}
+      >
         {text || "—"}
       </p>
     </div>
