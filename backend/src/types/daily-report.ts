@@ -63,7 +63,7 @@ export type MyReportDayResponse = {
   sent: DailyReportItem[];
   /** Taslak yoksa: en son gönderilen raporun alıcıları */
   suggestedRecipients: PersonItem[];
-    /** O günün "Yapıldı" kayıtları. Yalnızca bugün için dolu gelir. */
+  /** O günün "Yapıldı" kayıtları. Yalnızca bugün için dolu gelir. */
   entries: ReportDayEntryItem[];
 };
 
@@ -77,9 +77,17 @@ export type MyReportSummaryItem = {
   attachmentCount: number;
 };
 
+/** Kişinin üyesi olduğu ekip (Yetkilendirme > Ekipler) */
+export type TeamRef = {
+  id: number;
+  name: string;
+};
+
 /** Rapor yazan kişi (Gelen raporlar ekranında) */
 export type ReportAuthorItem = PersonItem & {
   phone: string | null;
+  /** Kişinin ekipleri. Bir kişi birden fazla ekipte olabilir; ekipsizse boş. */
+  teams: TeamRef[];
 };
 
 /** Başkasının gönderdiği rapor: yazan kişi ve "ben okudum mu" bilgisiyle */

@@ -11,6 +11,7 @@ import type {
   PersonItem,
   ReportsInboxResponse,
   SaveReportInput,
+  TeamRef,
   TeamReportItem,
 } from "../types/daily-report.js";
 import {
@@ -170,14 +171,27 @@ export class DailyReportService {
     ]);
 
     const writerIds = new Set(reports.map((report) => report.userId));
+    const missing = expected.filter(
+      (person) => person.id !== viewerId && !writerIds.has(person.id),
+    );
+
+    // Ekranda ekiplere göre ayırabilmek için herkesin ekipleri tek sorguda alınır.
+    const teamsByUser = await this.dailyReportRepository.findTeamsOfUsers([
+      ...writerIds,
+      ...missing.map((person) => person.id),
+    ]);
 
     return {
       date: day,
       today,
-      reports: reports.map((report) => this.serializeTeam(report, viewerId)),
-      missing: expected
-        .filter((person) => person.id !== viewerId && !writerIds.has(person.id))
-        .map((person) => ({ ...person, phone: null })),
+      reports: reports.map((report) =>
+        this.serializeTeam(report, viewerId, teamsByUser.get(report.userId)),
+      ),
+      missing: missing.map((person) => ({
+        ...person,
+        phone: null,
+        teams: teamsByUser.get(person.id) ?? [],
+      })),
     };
   }
 
@@ -208,7 +222,16 @@ export class DailyReportService {
       report = await this.dailyReportRepository.findTeamReport(reportId);
     }
 
-    return this.serializeTeam(report!, viewerId);
+    // Okundu işaretlenen rapor ekranda aynı ekip grubunda kalsın diye ekipler de gönderilir.
+    const teamsByUser = await this.dailyReportRepository.findTeamsOfUsers([
+      report!.userId,
+    ]);
+
+    return this.serializeTeam(
+      report!,
+      viewerId,
+      teamsByUser.get(report!.userId),
+    );
   }
 
   /** Menüdeki rozet için: son 7 günün okunmamış raporları */
@@ -402,10 +425,11 @@ export class DailyReportService {
   private serializeTeam(
     report: TeamReportWithRelations,
     viewerId: number,
+    teams: TeamRef[] = [],
   ): TeamReportItem {
     return {
       ...this.serialize(report, viewerId),
-      author: { ...report.user, phone: null },
+      author: { ...report.user, phone: null, teams },
       isReadByMe: report.reads.some((read) => read.userId === viewerId),
     };
   }
