@@ -143,9 +143,14 @@ export function MySalesVisitsScreen() {
           <h1 className="text-[26px] font-semibold tracking-tight">
             Müşteri Ziyaret Raporum
           </h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
             {formatDayLabel(date)}
             {!isLoading && ` · ${visits.length} ziyaret`}
+            {day && !isDraft && (
+              <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                Gönderildi
+              </span>
+            )}
           </p>
         </div>
 
@@ -212,17 +217,17 @@ export function MySalesVisitsScreen() {
       )}
 
       {/* Rapor durumu */}
-      {day && (
+      {day && isDraft && (
         <section
           aria-label="Rapor durumu"
           className={cn(
-            "flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-2.5",
+            "flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-2",
             isDraft
               ? "border-warning-border bg-warning-muted"
               : "border-emerald-500/30 bg-emerald-500/10",
           )}
         >
-          <div className="flex min-w-0 flex-wrap items-center gap-2.5 text-sm">
+          <div className="flex min-w-0 flex-wrap items-center gap-2.5 text-xs">
             <span
               className={cn(
                 "rounded-full px-2 py-0.5 text-[11px] font-semibold",
@@ -244,7 +249,7 @@ export function MySalesVisitsScreen() {
                 ? visits.length === 0
                   ? "Bu gün için henüz ziyaret eklemedin."
                   : "Ziyaretlerin henüz gönderilmedi. Gün sonunda raporu gönder."
-                : `Rapor ${day.submittedAt ? formatClock(day.submittedAt) : ""} saatinde gönderildi.`}
+                : null}
             </span>
           </div>
           {isDraft && (
@@ -252,7 +257,7 @@ export function MySalesVisitsScreen() {
               variant="outline"
               onClick={() => setConfirmAction({ kind: "send" })}
               disabled={visits.length === 0 || isSending}
-              className="h-9 gap-2"
+              className="h-8 gap-2 text-xs"
             >
               {isSending ? (
                 <Loader2 className="size-4 animate-spin" aria-hidden />
@@ -265,7 +270,7 @@ export function MySalesVisitsScreen() {
         </section>
       )}
 
-      <section aria-label="Ziyaretler" className="flex min-w-0 flex-col gap-3">
+      <section aria-label="Ziyaretler" className="flex min-w-0 flex-col gap-2">
         {isLoading ? (
           <div
             role="status"
@@ -380,15 +385,17 @@ function VisitCard({
         isSelected ? "border-ring ring-1 ring-ring" : "border-border",
       )}
     >
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-2.5">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-2">
         <div className="flex min-w-0 items-center gap-3">
-          <span className="shrink-0 rounded-md bg-secondary px-2 py-0.5 font-mono text-xs font-medium tabular-nums">
+          <span className="shrink-0 rounded-md bg-secondary px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums">
             {formatClock(visit.visitedAt)}
           </span>
           <div className="flex min-w-0 flex-col">
-            <h2 className="truncate text-sm font-semibold">{visit.firmName}</h2>
+            <h2 className="truncate text-[13px] font-medium">
+              {visit.firmName}
+            </h2>
             {meta.length > 0 && (
-              <p className="truncate text-xs text-muted-foreground">
+              <p className="truncate text-[11px] text-subtle">
                 {meta.join(" · ")}
               </p>
             )}
@@ -398,7 +405,7 @@ function VisitCard({
         <div className="flex items-center gap-0.5">
           <Button
             variant="ghost"
-            className="h-8 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
+            className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
             onClick={() => setIsExpanded((v) => !v)}
             aria-expanded={isExpanded}
             aria-controls={detailsId}
@@ -406,7 +413,7 @@ function VisitCard({
             {isExpanded ? "Daralt" : "Ayrıntılar"}
             <ChevronDown
               className={cn(
-                "size-4 transition-transform",
+                "size-3.5 transition-transform",
                 isExpanded && "rotate-180",
               )}
               aria-hidden
@@ -416,23 +423,23 @@ function VisitCard({
             <>
               <Button
                 variant="ghost"
-                className="size-8 p-0"
+                className="size-7 p-0"
                 onClick={onEdit}
                 aria-label={`${visit.firmName} ziyaretini düzenle`}
               >
-                <Pencil className="size-4" aria-hidden />
+                <Pencil className="size-3.5" aria-hidden />
               </Button>
               <Button
                 variant="ghost"
-                className="size-8 p-0 text-muted-foreground hover:text-destructive"
+                className="size-7 p-0 text-muted-foreground hover:text-destructive"
                 onClick={onDelete}
                 disabled={isDeleting}
                 aria-label={`${visit.firmName} ziyaretini sil`}
               >
                 {isDeleting ? (
-                  <Loader2 className="size-4 animate-spin" aria-hidden />
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden />
                 ) : (
-                  <Trash2 className="size-4" aria-hidden />
+                  <Trash2 className="size-3.5" aria-hidden />
                 )}
               </Button>
             </>
@@ -440,13 +447,13 @@ function VisitCard({
         </div>
       </header>
 
-      <div id={detailsId} className="flex flex-col gap-3 px-4 py-3">
+      <div id={detailsId} className="flex flex-col gap-2 px-4 py-2 text-xs">
         {isExpanded && <ContactLine visit={visit} />}
 
         {hasText && (
           <div
             className={cn(
-              "grid gap-3 sm:grid-cols-2",
+              "grid gap-2 sm:grid-cols-2",
               !isExpanded && "cursor-pointer",
             )}
             onClick={!isExpanded ? () => setIsExpanded(true) : undefined}
@@ -480,12 +487,12 @@ function TextBlock({
   clamped?: boolean;
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1 rounded-lg bg-secondary/40 px-3 py-2">
-      <h3 className="text-xs font-medium text-subtle">{title}</h3>
+    <div className="flex min-w-0 flex-col gap-0.5 rounded-md bg-secondary/40 px-2.5 py-1.5">
+      <h3 className="text-[11px] font-medium text-subtle">{title}</h3>
       <p
         className={cn(
-          "break-words text-sm leading-relaxed",
-          clamped ? "line-clamp-2" : "whitespace-pre-line",
+          "break-words text-xs leading-normal",
+          clamped ? "line-clamp-1" : "whitespace-pre-line",
         )}
       >
         {text || "—"}
