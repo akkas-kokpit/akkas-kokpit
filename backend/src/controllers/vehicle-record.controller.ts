@@ -1,9 +1,13 @@
 import type { Request, Response, NextFunction } from "express";
 import { AppError } from "../errors/app-error.js";
 import type { VehicleRecordService } from "../services/vehicle-record.service.js";
-import { vehicleParams, recordParams, vehiclePolicyBody, vehicleTaxBody, vehicleMaintenanceBody, vehicleInspectionBody, vehicleTollTagBody, fuelBody, tireBody, tireChangeBody, identityBody } from "../schemas/vehicle-record.schema.js";
+import { vehicleParams, recordParams, vehiclePolicyBody, vehicleTaxBody, vehicleMaintenanceBody, vehicleInspectionBody, vehicleTollTagBody, fuelBody, tireBody, tireChangeBody, identityBody, alertsQuery } from "../schemas/vehicle-record.schema.js";
 export class VehicleRecordController {
  constructor(private readonly service:VehicleRecordService) {}
+ /** GET /vehicle-records/alerts?days=15 */
+ alerts = async(req:Request,res:Response,next:NextFunction):Promise<void> => {
+  try {const {days}=alertsQuery.parse(req.query);const alerts=await this.service.alerts(days);res.status(200).json({days,alerts});}catch(error){next(error);}
+ };
  checkVehicle = async(req:Request,res:Response,next:NextFunction):Promise<void> => {
   try {const {vehicleId}=vehicleParams.parse(req.params); await this.service.requireVehicle(vehicleId); next();} catch(error){next(error);}
  };
@@ -41,3 +45,4 @@ export class VehicleRecordController {
  updateTireChange = async(req:Request,res:Response,next:NextFunction):Promise<void> => { try {const {vehicleId,id}=recordParams.parse(req.params);const data=tireChangeBody.parse(req.body); const result=await this.service.run(()=>this.service.repository.updateTireChange(vehicleId,id,data));res.status(200).json({record:result});}catch(error){next(error);} };
  deleteTireChange = async(req:Request,res:Response,next:NextFunction):Promise<void> => { try {const {vehicleId,id}=recordParams.parse(req.params); const result=await this.service.run(()=>this.service.repository.deleteTireChange(vehicleId,id));res.status(204).end();}catch(error){next(error);} };
 }
+

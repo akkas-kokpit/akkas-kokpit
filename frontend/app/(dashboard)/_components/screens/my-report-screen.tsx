@@ -98,16 +98,8 @@ export function MyReportScreen() {
 
       setDay(result);
       setTitle(result.draft?.title ?? "");
-      if (result.draft) {
-        setBody(result.draft.body);
-      } else {
-        const prefill = result.isLocked
-          ? ""
-          : entriesToHtml(result.entries ?? []);
-        setBody(prefill);
-        // Editör yeni içerikle açılsın diye yeniden oluşturulur.
-        if (prefill) setComposeKey((key) => key + 1);
-      }
+      // Rapor her zaman boş açılır; yalnızca kaydedilmiş taslak varsa o gelir.
+      setBody(result.draft?.body ?? "");
       setRecipients(result.draft?.recipients ?? result.suggestedRecipients);
       setIsSuggested(!result.draft && result.suggestedRecipients.length > 0);
       setIsDirty(false);

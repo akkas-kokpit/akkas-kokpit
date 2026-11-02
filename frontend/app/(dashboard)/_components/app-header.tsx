@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { LogOut } from "lucide-react";
+import { CarFront, LogOut, Menu, X } from "lucide-react";
 
 import { useSessionUser } from "@/components/auth/route-guard";
 import { logout } from "@/lib/auth";
@@ -17,6 +17,7 @@ import {
 } from "../_lib/navigation";
 import { hasPermission } from "../_lib/permissions";
 import { BrandMark } from "./brand-mark";
+import { HeaderVehicleAlerts } from "./header-vehicle-alerts";
 import { NavBadge } from "./nav-badge";
 
 interface AppHeaderProps {
@@ -30,13 +31,17 @@ function initialsOf(firstName: string, lastName: string) {
   );
 }
 
+/** Telefondaki açılır menünün bir maddesi (sidebar ile aynı görünüm) */
 function MobileNavLink({
   item,
   pathname,
+  nested = false,
 }: {
   item: NavigationItem;
   pathname: string;
+  nested?: boolean;
 }) {
+  const Icon = item.icon;
   const isActive = isActivePath(pathname, item.href);
 
   return (
@@ -44,13 +49,18 @@ function MobileNavLink({
       href={item.href}
       aria-current={isActive ? "page" : undefined}
       className={cn(
-        "shrink-0 rounded-lg px-3 py-2 text-sm",
+        "flex min-h-11 items-center gap-3 rounded-lg px-3 text-[15px] transition-colors",
+        nested && "min-h-10 text-sm",
         isActive
-          ? "bg-secondary font-medium text-foreground"
-          : "text-muted-foreground",
+          ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+          : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
       )}
     >
-      {item.label}
+      <Icon
+        className={cn("size-4 shrink-0", isActive && "text-sidebar-primary")}
+        aria-hidden
+      />
+      <span className="min-w-0 flex-1 truncate">{item.label}</span>
       <NavBadge href={item.href} />
     </Link>
   );
@@ -61,13 +71,40 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
   const router = useRouter();
   const pathname = usePathname();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const visibleItems = standalone
     ? []
     : navigationItems.filter((item) =>
-        hasPermission(user, item.permission),
-      );
+      hasPermission(user, item.permission),
+    );
   const sections = groupNavigation(visibleItems);
+  // Araç kayıtlarını görebilenlere üst menüde bildirim zili
+  const canSeeVehicleAlerts =
+    !standalone &&
+    (hasPermission(user, "vehicle-records:view") ||
+      hasPermission(user, "vehicle-records:manage"));
+
+  // Sayfa değişince telefondaki menü kapansın
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setMenuOpen(false);
+  }, [pathname]);
+
+  // Menü açıkken arka sayfa kaymasın; Esc ile kapansın
+  useEffect(() => {
+    if (!menuOpen) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setMenuOpen(false);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previous;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
 
   async function handleLogout() {
     setIsLoggingOut(true);
@@ -76,22 +113,38 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
   }
 
   return (
-    <header className="sticky top-0 z-10 border-b border-border bg-background/95 backdrop-blur">
-      <div className="flex h-16 items-center justify-between gap-4 px-4 sm:px-8 md:h-20">
-        <div className={cn(!standalone && "md:hidden")}>
-          <BrandMark />
+    // Üst çubuk sidebar ile aynı koyu renk
+    <header className="sticky top-0 z-30 border-b border-sidebar-border bg-sidebar text-sidebar-foreground">
+      <div className="flex h-14 items-center justify-between gap-3 px-3 sm:px-8 md:h-20">
+        <div className={cn("flex items-center gap-2", !standalone && "md:hidden")}>
+          {/* Telefonda menü butonu */}
+          {visibleItems.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setMenuOpen(true)}
+              aria-label="Menüyü aç"
+              aria-expanded={menuOpen}
+              aria-controls="mobile-menu"
+              className="flex size-10 items-center justify-center rounded-lg text-sidebar-foreground transition-colors hover:bg-sidebar-accent/60 focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none md:hidden"
+            >
+              <Menu className="size-5" aria-hidden />
+            </button>
+          )}
+          <BrandMark className="w-20 sm:w-24" />
         </div>
 
         <div className="ml-auto flex items-center gap-2">
-          {/* Kullanıcı kartı */}
-          <div className="flex items-center gap-2.5 rounded-xl border border-border bg-card py-1.5 pr-4 pl-1.5 shadow-sm">
+          {canSeeVehicleAlerts && <HeaderVehicleAlerts />}
+
+          {/* Kullanıcı kartı: telefonda sadece baş harfler */}
+          <div className="flex items-center gap-2.5 rounded-xl border border-white/15 bg-white/5 p-1 sm:py-1.5 sm:pr-4 sm:pl-1.5">
             <span
               aria-hidden
-              className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-[13px] font-semibold tracking-wide text-primary-foreground"
+              className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary text-[12px] font-semibold tracking-wide text-sidebar-primary-foreground sm:size-9 sm:text-[13px]"
             >
               {initialsOf(user.firstName, user.lastName)}
             </span>
-            <span className="max-w-[160px] truncate text-sm font-semibold sm:max-w-[220px]">
+            <span className="hidden max-w-[220px] truncate text-sm font-semibold text-white sm:inline">
               {user.firstName} {user.lastName}
             </span>
           </div>
@@ -104,7 +157,7 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
             aria-label="Çıkış yap"
             title="Çıkış yap"
             className={cn(
-              "flex size-[50px] items-center justify-center rounded-xl border border-border bg-card text-muted-foreground shadow-sm transition-colors hover:border-destructive/30 hover:bg-destructive/10 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-60",
+              "flex size-10 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-sidebar-foreground transition-colors hover:border-red-300/40 hover:bg-red-500/15 hover:text-red-200 focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none disabled:opacity-60 sm:size-[50px]",
               !standalone && "md:hidden",
             )}
           >
@@ -113,42 +166,107 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
         </div>
       </div>
 
-      {visibleItems.length > 1 && (
-        <nav
-          aria-label="Ana menü"
-          className="flex items-center gap-1 overflow-x-auto border-t border-border px-4 py-2 md:hidden"
-        >
-          {sections.map((section, index) =>
-            section.title ? (
-              // Grup: başlığıyla birlikte çerçeveli bir kutu içinde
-              <div
-                key={section.title}
-                role="group"
-                aria-label={section.title}
-                className="flex shrink-0 items-center gap-1 rounded-xl border border-border bg-card/60 py-0.5 pr-0.5 pl-2.5"
+      {/* Telefondaki açılır menü: soldan kayar, sidebar ile aynı görünüm */}
+      {menuOpen && (
+        <div className="fixed inset-0 z-50 md:hidden" id="mobile-menu">
+          <button
+            type="button"
+            aria-label="Menüyü kapat"
+            onClick={() => setMenuOpen(false)}
+            className="absolute inset-0 bg-black/50 animate-in fade-in"
+          />
+          <nav
+            aria-label="Ana menü"
+            className="absolute inset-y-0 left-0 flex w-[min(300px,85vw)] flex-col bg-sidebar text-sidebar-foreground shadow-2xl animate-in slide-in-from-left"
+          >
+            <div className="flex h-14 shrink-0 items-center justify-between border-b border-sidebar-border px-3">
+              <BrandMark className="w-20" />
+              <button
+                type="button"
+                onClick={() => setMenuOpen(false)}
+                aria-label="Menüyü kapat"
+                className="flex size-10 items-center justify-center rounded-lg hover:bg-sidebar-accent/60 focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none"
               >
-                <span className="mr-1 shrink-0 text-[10px] font-semibold tracking-[0.08em] text-subtle uppercase">
-                  {section.title}
+                <X className="size-5" aria-hidden />
+              </button>
+            </div>
+
+            <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-3">
+              {sections.map((section, index) =>
+                section.title ? (
+                  <div key={section.title} className="flex flex-col gap-0.5">
+                    <span className="flex items-center gap-3 px-3 pt-2 pb-1 text-[11px] font-semibold tracking-[0.08em] text-sidebar-foreground/55 uppercase">
+                      <CarFront className="size-3.5" aria-hidden />
+                      {section.title}
+                    </span>
+                    <div className="ml-[1.375rem] flex flex-col gap-0.5 border-l border-sidebar-border pl-2.5">
+                      {section.items.map((item) => (
+                        <MobileNavLink
+                          key={item.href}
+                          item={item}
+                          pathname={pathname}
+                          nested
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div key={`items-${index}`} className="flex flex-col gap-1">
+                    {section.items.map((item) =>
+                      "parent" in item && item.parent ? (
+                        <div
+                          key={item.href}
+                          className="ml-[21px] border-l border-sidebar-border pl-2"
+                        >
+                          <MobileNavLink
+                            item={item}
+                            pathname={pathname}
+                            nested
+                          />
+                        </div>
+                      ) : (
+                        <MobileNavLink
+                          key={item.href}
+                          item={item}
+                          pathname={pathname}
+                        />
+                      ),
+                    )}
+                  </div>
+                ),
+              )}
+            </div>
+
+            {/* Kullanıcı ve çıkış */}
+            <div className="shrink-0 border-t border-sidebar-border p-3">
+              <button
+                type="button"
+                onClick={handleLogout}
+                disabled={isLoggingOut}
+                className="group flex w-full items-center gap-3 rounded-xl p-2 text-left transition-colors hover:bg-sidebar-accent/60 disabled:opacity-60"
+              >
+                <span
+                  aria-hidden
+                  className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-sidebar-primary text-sm font-semibold text-sidebar-primary-foreground"
+                >
+                  {initialsOf(user.firstName, user.lastName)}
                 </span>
-                {section.items.map((item) => (
-                  <MobileNavLink
-                    key={item.href}
-                    item={item}
-                    pathname={pathname}
-                  />
-                ))}
-              </div>
-            ) : (
-              section.items.map((item) => (
-                <MobileNavLink
-                  key={`${index}-${item.href}`}
-                  item={item}
-                  pathname={pathname}
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate text-sm font-semibold text-sidebar-accent-foreground">
+                    {user.firstName} {user.lastName}
+                  </span>
+                  <span className="truncate text-xs text-sidebar-foreground/70 group-hover:text-red-300">
+                    {isLoggingOut ? "Çıkılıyor..." : "Oturumu kapat"}
+                  </span>
+                </span>
+                <LogOut
+                  className="size-4 shrink-0 text-sidebar-foreground/70 group-hover:text-red-300"
+                  aria-hidden
                 />
-              ))
-            ),
-          )}
-        </nav>
+              </button>
+            </div>
+          </nav>
+        </div>
       )}
     </header>
   );

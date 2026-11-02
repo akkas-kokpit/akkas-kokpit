@@ -10,6 +10,8 @@ const write = requirePermission("vehicle-records:manage");
 vehicleRecordRouter.use(authenticate, requirePasswordChanged);
 // Önce izin kontrolü; sonra araç varlığı. Yetkisiz kullanıcıya araç bilgisi açılmaz.
 vehicleRecordRouter.use(read);
+// Bildirimler: "/:vehicleId" kontrolünden ÖNCE olmalı, yoksa "alerts" araç numarası sanılır.
+vehicleRecordRouter.get("/alerts", controller.alerts);
 vehicleRecordRouter.use("/:vehicleId", controller.checkVehicle);
 vehicleRecordRouter.get("/:vehicleId", controller.identity);
 vehicleRecordRouter.patch("/:vehicleId", write, controller.updateIdentity);
@@ -51,3 +53,4 @@ vehicleRecordRouter.use((error:unknown, _req:Request, _res:Response, next:NextFu
   }
   next(error);
 });
+

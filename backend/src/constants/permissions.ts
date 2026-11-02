@@ -3,10 +3,10 @@
 export const PERMISSIONS = [
   "home:view",
   "people:view",
-  "assignments:manage",
-  "daily-overview:view",
   "vehicles:manage",
   "vehicle-records:view",
+  "assignments:manage",
+  "daily-overview:view",
   "reports:view",
   "my-entries:manage",
   "my-report:write",

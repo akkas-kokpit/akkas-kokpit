@@ -187,7 +187,7 @@ export function CancellationsTable({ items }: { items: CancelledItem[] }) {
 
   return (
     <div className="overflow-x-auto rounded-xl border border-border bg-card">
-      <table className="w-full min-w-[640px] text-sm">
+      <table className="w-full min-w-[640px] text-[13px]">
         <thead>
           <tr className="text-left text-xs text-muted-foreground">
             {["Araç", "Kişi", "Planlanan", "İptal eden", "Sebep"].map(
@@ -195,7 +195,7 @@ export function CancellationsTable({ items }: { items: CancelledItem[] }) {
                 <th
                   key={label}
                   scope="col"
-                  className="border-b border-border px-4 py-2.5 font-medium"
+                  className="border-b border-border px-3 py-1.5 font-medium"
                 >
                   {label}
                 </th>
@@ -209,26 +209,27 @@ export function CancellationsTable({ items }: { items: CancelledItem[] }) {
               key={item.assignmentId}
               className="border-b border-secondary last:border-b-0"
             >
-              <td className="px-4 py-3 font-mono text-[13px]">
+              <td className="whitespace-nowrap px-3 py-1 font-mono text-xs">
                 {item.vehicle.plate}
               </td>
-              <td className="px-4 py-3">
+              <td className="px-3 py-1">
                 {fullName(item.user)}
                 {item.kind === "TEMPORARY" && (
                   <span className="ml-2 text-[11px] text-subtle">geçici</span>
                 )}
               </td>
-              <td className="px-4 py-3 text-muted-foreground">
+              <td className="whitespace-nowrap px-3 py-1 text-muted-foreground">
                 {formatShort(item.startedAt)} –{" "}
                 {item.endedAt ? formatShort(item.endedAt) : "süresiz"}
               </td>
-              <td className="px-4 py-3 text-muted-foreground">
+              {/* İsim ve saat yan yana: satır tek sıra kalsın */}
+              <td className="px-3 py-1 text-muted-foreground">
                 {item.cancelledBy ? fullName(item.cancelledBy) : "—"}
-                <span className="block text-xs text-subtle">
+                <span className="ml-1.5 whitespace-nowrap text-[11px] text-subtle">
                   {formatShort(item.cancelledAt)}
                 </span>
               </td>
-              <td className="px-4 py-3 text-muted-foreground">
+              <td className="px-3 py-1 text-muted-foreground">
                 {item.reason ?? "—"}
               </td>
             </tr>
@@ -259,12 +260,12 @@ export function ActivityList({
   const visible = showAll ? ordered : ordered.slice(0, ACTIVITY_LIMIT);
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-1.5">
       <ol className="overflow-hidden rounded-xl border border-border bg-card">
         {visible.map((item) => (
           <li
             key={item.id}
-            className="grid grid-cols-[72px_minmax(0,1fr)] gap-3 border-b border-secondary px-4 py-3 text-sm last:border-b-0 sm:grid-cols-[88px_160px_minmax(0,1fr)]"
+            className="grid grid-cols-[64px_minmax(0,1fr)] items-baseline gap-2 border-b border-secondary px-3 py-1 text-[13px] last:border-b-0 sm:grid-cols-[80px_150px_minmax(0,1fr)]"
           >
             <span className="font-mono text-xs text-muted-foreground">
               {showDate ? formatShort(item.at) : formatClock(item.at)}
@@ -273,14 +274,13 @@ export function ActivityList({
               {fullName(item.actor)}
             </span>
             <span className="min-w-0">
-              <span className="font-mono text-[13px]">
-                {item.vehicle.plate}
-              </span>
+              {/* Plaka, kişi ve işlem tek satırda */}
+              <span className="font-mono text-xs">{item.vehicle.plate}</span>
               <span className="text-muted-foreground">
                 {" "}
                 · {fullName(item.user)}
               </span>
-              <span className="block text-[13px]">{item.description}</span>
+              <span> · {item.description}</span>
             </span>
           </li>
         ))}
@@ -289,7 +289,7 @@ export function ActivityList({
         <button
           type="button"
           onClick={() => setShowAll((value) => !value)}
-          className="self-start text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+          className="self-start text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
         >
           {showAll ? "Daha az göster" : `Tümünü göster (${items.length})`}
         </button>

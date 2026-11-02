@@ -50,13 +50,19 @@
   --radius-2xl: calc(var(--radius) * 1.8);
 }
 
-/* Kokpit tek tema kullanıyor: açık zemin + turkuaz (#6ad6f0) */
+/*
+ * Kokpit teması: turkuaz tonları, butonlar ve sidebar koyu petrol.
+ * Renkler sadece burada değişir; ekranlar bg-primary, bg-card gibi isimleri kullanır.
+ *   Koyu petrol (primary): ana butonlar ("Kişi ekle", "Giriş yap", "Ata"), sidebar ile aynı renk
+ *   Turkuaz (ring, accent): seçili / aktif durumlar, odak çizgisi, vurgular
+ */
 :root {
   color-scheme: light;
 
   --radius: 0.625rem;
 
-  --background: #f3fbfd;
+  /* Zemin ve yazı */
+  --background: #eef7f8;
   --foreground: #0b2a33;
 
   --card: #ffffff;
@@ -64,41 +70,47 @@
   --popover: #ffffff;
   --popover-foreground: #0b2a33;
 
-  --primary: #6ad6f0;
-  --primary-foreground: #06323d;
-  --secondary: #e3f6fb;
-  --secondary-foreground: #0b2a33;
+  /* Ana buton: sidebar ile aynı koyu petrol */
+  --primary: #0b3f4c;
+  --primary-foreground: #ffffff;
 
-  --muted: #e3f6fb;
-  --muted-foreground: #46656e;
-  --subtle: #5b7881;
-  --accent: #d4f1f9;
+  /* İkincil zeminler: çok açık turkuaz */
+  --secondary: #dff1f3;
+  --secondary-foreground: #0b2a33;
+  --muted: #dff1f3;
+  --muted-foreground: #3f6069;
+  --subtle: #5b7378;
+
+  /* Seçili / aktif durumlar: turkuaz */
+  --accent: #cdeef2;
   --accent-foreground: #0b2a33;
 
   --destructive: #d93f36;
 
-  --border: #cfe9f1;
-  --input: #b9dfea;
-  --ring: #2bb3d6;
+  --border: #cfe5e8;
+  --input: #b3d9df;
+  --ring: #1fa3b0;
 
   --warning: #8a5a00;
   --warning-muted: #fff4dc;
   --warning-border: #f0d08a;
 
-  --chart-1: #6ad6f0;
-  --chart-2: #2bb3d6;
-  --chart-3: #1a8fb0;
-  --chart-4: #126a84;
-  --chart-5: #0b4556;
+  /* Grafikler: turkuazdan koyu petrole */
+  --chart-1: #1fa3b0;
+  --chart-2: #0b3f4c;
+  --chart-3: #5cc8d4;
+  --chart-4: #155c6d;
+  --chart-5: #a7e3ea;
 
-  --sidebar: #e6f7fb;
-  --sidebar-foreground: #0b2a33;
+  /* Koyu sidebar (değişmedi) */
+  --sidebar: #0b3f4c;
+  --sidebar-foreground: #d4f1f8;
   --sidebar-primary: #6ad6f0;
   --sidebar-primary-foreground: #06323d;
-  --sidebar-accent: #d4f1f9;
-  --sidebar-accent-foreground: #0b2a33;
-  --sidebar-border: #cfe9f1;
-  --sidebar-ring: #2bb3d6;
+  --sidebar-accent: #155c6d;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #1b5464;
+  --sidebar-ring: #6ad6f0;
 }
 
 /* Bazı tarih/saat kutularında koyu ayar elle yazılı; açık temada hepsi açık görünsün */
@@ -121,22 +133,27 @@ input[type="time"] {
 .report-content p {
   margin: 0 0 0.5rem;
 }
+
 .report-content p:last-child {
   margin-bottom: 0;
 }
+
 .report-content ul {
   list-style: disc;
   padding-left: 1.4rem;
   margin: 0 0 0.5rem;
 }
+
 .report-content ol {
   list-style: decimal;
   padding-left: 1.4rem;
   margin: 0 0 0.5rem;
 }
+
 .report-content strong {
   font-weight: 600;
 }
+
 .report-content .tiptap p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
   color: var(--subtle);

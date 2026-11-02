@@ -150,8 +150,8 @@ export function DailyReportScreen() {
     () =>
       report
         ? [...report.unusedVehicles].sort((a, b) =>
-            a.plate.localeCompare(b.plate, "tr"),
-          )
+          a.plate.localeCompare(b.plate, "tr"),
+        )
         : [],
     [report],
   );
@@ -163,7 +163,7 @@ export function DailyReportScreen() {
       {/* Başlık ve gün seçimi */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1">
-          <h1 className="text-[26px] font-semibold tracking-tight">
+          <h1 className="text-[22px] font-semibold tracking-tight sm:text-[26px]">
             Günlük araç raporu
           </h1>
           {report && (
@@ -174,8 +174,8 @@ export function DailyReportScreen() {
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex h-9 items-center rounded-lg border border-border bg-popover">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <div className="flex h-9 flex-1 items-center rounded-lg border border-border bg-popover sm:flex-none">
             <button
               type="button"
               aria-label="Önceki gün"
@@ -186,18 +186,18 @@ export function DailyReportScreen() {
             </button>
 
             {/* Tarihe tıklayınca tarayıcının takvimi açılır */}
-            <div className="relative h-full border-x border-border">
+            <div className="relative h-full min-w-0 flex-1 border-x border-border sm:flex-none">
               <button
                 type="button"
                 aria-label="Takvimden gün seç"
                 onClick={openCalendar}
-                className="flex h-full items-center gap-2 px-3 text-sm font-medium hover:bg-secondary"
+                className="flex h-full w-full min-w-0 items-center justify-center gap-2 px-3 text-sm font-medium hover:bg-secondary sm:justify-start"
               >
                 <CalendarDays
                   className="size-4 text-muted-foreground"
                   aria-hidden
                 />
-                <span className="capitalize">{formatDayLong(date)}</span>
+                <span className="truncate capitalize">{formatDayLong(date)}</span>
                 {relative && (
                   <span className="text-xs font-normal text-muted-foreground">
                     {relative}
@@ -252,7 +252,8 @@ export function DailyReportScreen() {
         <div
           aria-busy={isLoading}
           className={cn(
-            "flex flex-col gap-3 transition-opacity",
+            // @container: kart/tablo seçimi pencereye değil, alanın gerçek genişliğine göre
+            "@container flex flex-col gap-3 transition-opacity",
             isLoading && "opacity-60",
           )}
         >
@@ -272,10 +273,23 @@ export function DailyReportScreen() {
             )}
           </div>
 
-          {/* Kişiler */}
-          <div className="overflow-hidden rounded-xl border border-border bg-card">
+          {/* Kişiler: dar alanda kart listesi (telefon, tablet) */}
+          <ul className="divide-y divide-secondary overflow-hidden rounded-xl border border-border bg-card @3xl:hidden">
+            {people.length === 0 ? (
+              <li className="px-4 py-10 text-center text-[13px] text-muted-foreground">
+                Bu gün kimseye araç verilmemiş.
+              </li>
+            ) : (
+              people.map((person) => (
+                <PersonCard key={person.name} person={person} date={report.date} />
+              ))
+            )}
+          </ul>
+
+          {/* Kişiler: geniş alanda tablo */}
+          <div className="hidden overflow-hidden rounded-xl border border-border bg-card @3xl:block">
             <div className="max-h-[calc(100dvh-280px)] min-h-[280px] overflow-auto">
-              <table className="w-full min-w-[760px] table-fixed border-collapse text-sm">
+              <table className="w-full min-w-[760px] table-fixed border-collapse text-[13px]">
                 <thead>
                   <tr className="text-left text-xs text-subtle">
                     <Th className="w-[26%]">Kişi</Th>
@@ -344,16 +358,16 @@ function PersonRows({ person, date }: { person: PersonRow; date: string }) {
           <tr
             key={`${segment.assignmentId}-${segment.from}`}
             className={cn(
-              "align-top",
+              "align-middle",
               isLast && "border-b border-secondary last:border-b-0",
             )}
           >
             {isFirst && (
-              <td rowSpan={count} className="px-3.5 py-2">
-                <div className="flex items-center gap-2.5">
+              <td rowSpan={count} className="px-3 py-1">
+                <div className="flex items-center gap-2">
                   <span
                     aria-hidden
-                    className="flex size-7 shrink-0 items-center justify-center rounded-full bg-accent text-[11px] font-semibold text-accent-foreground"
+                    className="flex size-5 shrink-0 items-center justify-center rounded-full bg-accent text-[9px] font-semibold text-accent-foreground"
                   >
                     {initials(person.name)}
                   </span>
@@ -364,18 +378,22 @@ function PersonRows({ person, date }: { person: PersonRow; date: string }) {
               </td>
             )}
 
-            <td className="px-3.5 py-2">
-              <div className="flex flex-col items-start gap-0.5">
+            <td className="px-3 py-1">
+              {/* Plaka ve model yan yana: satır tek sıra kalsın */}
+              <div className="flex min-w-0 items-center gap-1.5">
                 <PlateBadge plate={vehicle.plate} />
-                <span className="max-w-full truncate text-xs text-muted-foreground">
+                <span
+                  title={vehicle.brandModel}
+                  className="min-w-0 truncate text-[11px] text-muted-foreground"
+                >
                   {vehicle.brandModel}
                 </span>
               </div>
             </td>
 
-            <td className="px-3.5 py-2.5">
+            <td className="px-3 py-1">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="whitespace-nowrap font-mono text-[13px] text-muted-foreground">
+                <span className="whitespace-nowrap font-mono text-xs text-muted-foreground">
                   {clockLabel(segment, date)}
                 </span>
                 {runsIntoEvening(segment, date) && (
@@ -391,7 +409,7 @@ function PersonRows({ person, date }: { person: PersonRow; date: string }) {
               </div>
             </td>
 
-            <td className="px-3.5 py-2.5 leading-relaxed">
+            <td className="px-3 py-1 leading-snug">
               {segment.description ?? (
                 <span className="text-subtle italic">
                   Henüz kayıt girilmedi
@@ -402,6 +420,62 @@ function PersonRows({ person, date }: { person: PersonRow; date: string }) {
         );
       })}
     </Fragment>
+  );
+}
+
+/** Dar ekranda bir kişi: adı üstte, kullandığı her araç altında ayrı satır */
+function PersonCard({ person, date }: { person: PersonRow; date: string }) {
+  return (
+    <li className="flex flex-col gap-2 px-3 py-2.5">
+      <div className="flex items-center gap-2">
+        <span
+          aria-hidden
+          className="flex size-7 shrink-0 items-center justify-center rounded-full bg-accent text-[10px] font-semibold text-accent-foreground"
+        >
+          {initials(person.name)}
+        </span>
+        <span className="truncate text-[14px] font-medium">{person.name}</span>
+        {person.usages.length > 1 && (
+          <span className="shrink-0 rounded-full bg-secondary px-1.5 text-[11px] text-muted-foreground">
+            {person.usages.length} araç
+          </span>
+        )}
+      </div>
+
+      <ul className="flex flex-col gap-2 pl-9">
+        {person.usages.map(({ vehicle, segment }) => (
+          <li
+            key={`${segment.assignmentId}-${segment.from}`}
+            className="flex flex-col gap-1"
+          >
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <PlateBadge plate={vehicle.plate} />
+              <span className="whitespace-nowrap font-mono text-xs text-muted-foreground">
+                {clockLabel(segment, date)}
+              </span>
+              {runsIntoEvening(segment, date) && (
+                <span className="rounded bg-violet-100 px-1.5 text-[11px] leading-[18px] text-violet-800 dark:bg-violet-950 dark:text-violet-300">
+                  akşam
+                </span>
+              )}
+              {segment.kind === "TEMPORARY" && (
+                <span className="rounded border border-border px-1.5 text-[11px] leading-[18px] text-subtle">
+                  geçici
+                </span>
+              )}
+            </div>
+            <span className="truncate text-[11px] text-muted-foreground">
+              {vehicle.brandModel}
+            </span>
+            <p className="text-[13px] leading-snug">
+              {segment.description ?? (
+                <span className="text-subtle italic">Henüz kayıt girilmedi</span>
+              )}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </li>
   );
 }
 

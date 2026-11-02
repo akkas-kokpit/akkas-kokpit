@@ -106,6 +106,15 @@ export function AssignmentsScreen() {
   const { toasts, showToast, dismissToast } = useToasts();
   const requestRef = useRef(0);
 
+  // Başka sayfadan "/atamalar?tarih=2026-10-31" ile gelinirse o gün açılsın
+  useEffect(() => {
+    const value = new URLSearchParams(window.location.search).get("tarih");
+    if (value && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setDate(value);
+    }
+  }, []);
+
   // "Şu an boş" gibi durumlar ve çubuktaki şu an çizgisi için her dakika güncelle
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -174,7 +183,7 @@ export function AssignmentsScreen() {
         .sort(
           (a, b) =>
             (a.usageType ? USAGE_ORDER[a.usageType] : 99) -
-              (b.usageType ? USAGE_ORDER[b.usageType] : 99) || byPlate(a, b),
+            (b.usageType ? USAGE_ORDER[b.usageType] : 99) || byPlate(a, b),
         ),
     [vehicles],
   );
@@ -558,12 +567,11 @@ export function AssignmentsScreen() {
       {unsetCount > 0 && !isPast && (
         <div
           role="status"
-          className="flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg border border-warning-border bg-warning-muted px-4 py-3 text-sm text-warning"
+          className="flex w-fit max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border border-warning-border bg-warning-muted px-2.5 py-1 text-xs text-warning"
         >
-          <CircleAlert className="size-4 shrink-0" aria-hidden />
-          <span className="flex-1">
-            {unsetCount} aracın türü belirlenmemiş, bu araçlara atama
-            yapılamıyor.
+          <CircleAlert className="size-3.5 shrink-0" aria-hidden />
+          <span>
+            {unsetCount} aracın türü belirlenmemiş, atama yapılamıyor.
           </span>
           <Link
             href="/araclar"
@@ -573,7 +581,6 @@ export function AssignmentsScreen() {
           </Link>
         </div>
       )}
-
       <div className="flex flex-wrap items-start gap-6">
         <div
           aria-busy={isLoading}
@@ -602,7 +609,7 @@ export function AssignmentsScreen() {
                 Boş araç yok. Hepsi atanmış.
               </p>
             ) : (
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-2">
                 {openPoolCards.map((card) => (
                   <VehicleDayCard
                     key={card.vehicle.id}

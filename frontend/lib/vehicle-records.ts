@@ -7,13 +7,13 @@ const endpoints: Record<Kind, string> = { "Poliçeler": "policies", "Vergiler": 
 const maps: Record<Kind, Record<string, string>> = {
   "Poliçeler": { type: "type", company: "insuranceCompany", number: "policyNumber", start: "startDate", due: "endDate", amount: "premium", accounting: "sentToAccounting" },
   "Vergiler": { taxType: "taxType", type: "period", due: "dueDate", amount: "amount", paid: "isPaid", date: "paymentDate" },
-  "Bakım-Onarım": { date: "date", km: "mileage", type: "type", company: "serviceName", phone: "servicePhone", notes: "operations", amount: "amount", due: "nextDate", nextKm: "nextMileage" },
+  "Bakım-Onarım": { date: "date", km: "mileage", type: "type", notes: "operations" },
   "Muayene": { date: "date", due: "validUntil", company: "institution", type: "result" },
-  "HGS-OGS": { type: "type", company: "institution", number: "tagNumber" },
+  "HGS-OGS": { type: "type", company: "institution" },
   "Yakıt/UTTS": { type: "fuelType", ring: "hasRing", card: "hasCard", utts: "hasUtts", company: "installationPoint", invoice: "hasUttsInvoice" },
-  "Lastikler": { size: "size", storage: "storageLocation", person: "responsiblePerson", due: "nextChangeDate" },
+  "Lastikler": { size: "size", storage: "storageLocation", person: "responsiblePerson" },
 };
-const changeMap = { date: "date", type: "operation", quantity: "quantity", company: "supplier", notes: "notes" };
+const changeMap = { date: "date", type: "operation", notes: "notes" };
 const booleans = new Set(["accounting", "paid", "ring", "card", "utts", "invoice"]);
 const numbers = new Set(["km", "nextKm", "quantity"]);
 const nullable = new Set(["amount", "phone", "due", "nextKm", "company", "storage", "person", "notes", "number", "date"]);
@@ -30,6 +30,32 @@ function encode(values: Record<string, string>, map: Record<string, string>) {
   }));
 }
 const base = (id: number) => `/vehicle-records/${id}`;
+
+/** Kayıt eklenince/silinince üst menüdeki zilin yenilenmesi için yayılan olay */
+export const VEHICLE_RECORDS_CHANGED = "vehicle-records:changed";
+function notifyRecordsChanged() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(VEHICLE_RECORDS_CHANGED));
+}
+
+/** GET /vehicle-records/alerts yanıtındaki bir bildirim */
+export type VehicleAlertDto = {
+  id: string;
+  kind: "POLICY" | "TAX" | "INSPECTION";
+  vehicleId: number;
+  plate: string;
+  brandModel: string;
+  registrationOwner: string | null;
+  title: string;
+  detail: string;
+  dueDate: string;
+  daysLeft: number;
+};
+
+/** Bütün aktif araçların bildirimleri, tek istekte */
+export async function fetchVehicleAlerts(days = 15) {
+  const data = await apiFetch<{ alerts: VehicleAlertDto[] }>(`/vehicle-records/alerts?days=${days}`);
+  return data.alerts;
+}
 export async function loadVehicleRecords(vehicleId: number) {
   const [identity, ...results] = await Promise.all([
     apiFetch<{ vehicle: { registrationOwner: string | null } }>(base(vehicleId)),
@@ -58,7 +84,6 @@ export async function persistRecord(id: number, kind: Kind, values: Record<strin
   const path = `${base(id)}/${endpoints[kind]}`;
   if (kind === "Vergiler" && !!values.paid !== !!values.date) throw new Error("Ödenmiş vergi için ödeme tarihi girin; ödenmemiş vergide ödeme tarihini boş bırakın.");
   if (kind === "Lastikler") {
-    if (values.date && (!values.quantity || Number(values.quantity) < 1 || Number(values.quantity) > 100)) throw new Error("Lastik değişimi için 1–100 arasında adet girin.");
     if (!values.date && entry && !entry.id.endsWith(":profile")) throw new Error("Değişim tarihi zorunludur.");
     await apiFetch(path, { method: "PUT", body: JSON.stringify(encode(values, maps[kind])) });
     if (values.date) {
@@ -70,8 +95,11 @@ export async function persistRecord(id: number, kind: Kind, values: Record<strin
   }
   const singleton = kind === "Yakıt/UTTS";
   await apiFetch(`${path}${entry && !singleton ? `/${entry.id.split(":").at(-1)}` : ""}`, { method: entry || singleton ? "PUT" : "POST", body: JSON.stringify(encode(values, maps[kind])) });
+  notifyRecordsChanged();
 }
 export async function removeRecord(entry: Entry) {
   if (entry.kind === "Yakıt/UTTS" || entry.id.endsWith(":profile")) throw new Error("Bu profil düzenlenebilir; silme uç noktası bulunmuyor.");
   await apiFetch(`${base(entry.vehicleId)}/${endpoints[entry.kind]}${entry.kind === "Lastikler" ? "/changes" : ""}/${entry.id.split(":").at(-1)}`, { method: "DELETE" });
+  notifyRecordsChanged();
 }
+

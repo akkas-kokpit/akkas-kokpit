@@ -415,6 +415,18 @@ export function usePersonProfile(userId: number, onNotify: Notify) {
             return;
         }
 
+        // Hiçbir şey değişmediyse kaydetme, "güncellendi" de deme: sessizce kapat
+        const unchanged =
+            profile !== null &&
+            JSON.stringify(buildPayload(editing, draft)) ===
+            JSON.stringify(buildPayload(editing, toDraft(profile))) &&
+            !draft.gmailPassword &&
+            !draft.clearGmailPassword;
+        if (unchanged) {
+            cancelEdit();
+            return;
+        }
+
         setSaving(true);
         try {
             let next = await updateProfile(userId, buildPayload(editing, draft));
