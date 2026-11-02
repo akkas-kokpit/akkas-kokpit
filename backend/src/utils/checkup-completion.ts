@@ -13,6 +13,8 @@ export const CHECKUP_COMPLETION_FIELDS = [
   "contactPersons",
   "products",
   "employeeCount",
+  "hasRAndDCenter",
+  "hasTechnogirisimBadge",
   // KOSGEB ve projeler
   "kosgebMember",
 
@@ -32,6 +34,10 @@ export const CHECKUP_COMPLETION_FIELDS = [
   "foreignTradeSupport",
   "foreignCustomerVisits",
   "fairParticipation",
+  "foreignAdvertising",
+  "exportProductTesting",
+  "foreignFacilityPlan",
+  "carbonFootprintCalculated",
   // Belgeler
   "hasCapacityReport",
   "hasIndustryRegistry",
@@ -52,7 +58,6 @@ export const CHECKUP_COMPLETION_FIELDS = [
   "qualityControlTests",
   "productionTechnologies",
   "softwareUsed",
-  "externalTrainin"
 ] as const;
 
 export function isAnswered(value: unknown): boolean {
@@ -82,8 +87,7 @@ function hasCompleteContactPersons(value: unknown): boolean {
 
     return ["fullName", "role", "phone", "email"].every(
       (field) =>
-        typeof contact[field] === "string" &&
-        contact[field].trim() !== "",
+        typeof contact[field] === "string" && contact[field].trim() !== "",
     );
   });
 }

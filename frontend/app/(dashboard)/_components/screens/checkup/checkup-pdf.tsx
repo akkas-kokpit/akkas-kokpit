@@ -101,7 +101,12 @@ const styles = StyleSheet.create({
 
   // Bölüm başlığı: koyu gri şerit, beyaz kalın yazı
   sectionRow: { backgroundColor: "#3a3a3a", borderColor: "#3a3a3a" },
-  sectionText: { fontWeight: 700, fontSize: 10, color: "#ffffff", letterSpacing: 0.5 },
+  sectionText: {
+    fontWeight: 700,
+    fontSize: 10,
+    color: "#ffffff",
+    letterSpacing: 0.5,
+  },
   subRow: { backgroundColor: SUB_BG },
   bold: { fontWeight: 700 },
   labelCell: { backgroundColor: LABEL_BG, color: MUTED },
@@ -176,12 +181,16 @@ function text(value: unknown): string {
 function formatDate(value: string | null): string {
   if (!value) return EMPTY;
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("tr-TR");
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleDateString("tr-TR");
 }
 
 function CheckBox({ checked }: { checked: boolean }) {
   return (
-    <View style={styles.box}>{checked ? <Text style={styles.boxMark}>X</Text> : null}</View>
+    <View style={styles.box}>
+      {checked ? <Text style={styles.boxMark}>X</Text> : null}
+    </View>
   );
 }
 
@@ -233,7 +242,9 @@ function SectionRow({ title }: { title: string }) {
         {
           width: "100%",
           children: (
-            <Text style={styles.sectionText}>{title.toLocaleUpperCase("tr-TR")}</Text>
+            <Text style={styles.sectionText}>
+              {title.toLocaleUpperCase("tr-TR")}
+            </Text>
           ),
         },
       ]}
@@ -246,7 +257,11 @@ function FieldRow({ label, value }: { label: string; value: string }) {
     <Row
       keep={value.length < 600}
       cells={[
-        { width: W.fieldLabel, style: styles.labelCell, children: <Text>{label}</Text> },
+        {
+          width: W.fieldLabel,
+          style: styles.labelCell,
+          children: <Text>{label}</Text>,
+        },
         { width: W.fieldValue, children: <Text>{value}</Text> },
       ]}
     />
@@ -258,13 +273,25 @@ function Choice({ value, hasLabels }: { value: unknown; hasLabels?: boolean }) {
     <View style={styles.choice}>
       <View style={styles.choiceItem}>
         <CheckBox checked={value === true} />
-        <Text style={value === true ? styles.bold : {}}>{hasLabels ? "Var" : "Evet"}</Text>
+        <Text style={value === true ? styles.bold : {}}>
+          {hasLabels ? "Var" : "Evet"}
+        </Text>
       </View>
       <View style={styles.choiceItem}>
         <CheckBox checked={value === false} />
-        <Text style={value === false ? styles.bold : {}}>{hasLabels ? "Yok" : "Hayır"}</Text>
+        <Text style={value === false ? styles.bold : {}}>
+          {hasLabels ? "Yok" : "Hayır"}
+        </Text>
       </View>
     </View>
+  );
+}
+
+/** Yazı gerçekten dolu mu? (boşluk ve görünmez karakterler sayılmaz) */
+function hasText(value: unknown): boolean {
+  return (
+    typeof value === "string" &&
+    value.replace(/[\s\u200B-\u200D\uFEFF]/g, "").length > 0
   );
 }
 
@@ -275,8 +302,9 @@ function questionDetails(question: Question, values: CheckupData) {
 
   if (question.note) {
     const note = values[question.note.key];
-    if (note && String(note).trim()) {
-      details.push({ label: question.note.placeholder, value: String(note).trim() });
+    if (hasText(note)) {
+      // Açıklama satırında sol hücre boş kalır, sadece yazılan metin görünür
+      details.push({ label: "", value: String(note).trim() });
     }
   }
   if (question.count && answer === true) {
@@ -285,7 +313,11 @@ function questionDetails(question: Question, values: CheckupData) {
       details.push({ label: question.count.label, value: String(count) });
     }
   }
-  if (question.expiryDate && answer === true && values.capacityReportExpiresAt) {
+  if (
+    question.expiryDate &&
+    answer === true &&
+    values.capacityReportExpiresAt
+  ) {
     details.push({
       label: "Bitiş tarihi",
       value: formatDate(values.capacityReportExpiresAt),
@@ -321,7 +353,11 @@ function ItemRow({
       <Row
         keep={!isLong}
         cells={[
-          { width: W.fieldLabel, style: styles.labelCell, children: <Text>{item.label}</Text> },
+          {
+            width: W.fieldLabel,
+            style: styles.labelCell,
+            children: <Text>{item.label}</Text>,
+          },
           { width: W.fieldValue, children: <Text>{item.value}</Text> },
         ]}
       />
@@ -347,22 +383,37 @@ function ItemRow({
   const questionRow = (
     <Row
       cells={[
-        { width: W.fieldLabel, style: styles.labelCell, children: <Text>{question.label}</Text> },
+        {
+          width: W.fieldLabel,
+          style: styles.labelCell,
+          children: <Text>{question.label}</Text>,
+        },
         {
           width: W.fieldValue,
-          children: <Choice value={values[question.key]} hasLabels={question.hasLabels} />,
+          children: (
+            <Choice
+              value={values[question.key]}
+              hasLabels={question.hasLabels}
+            />
+          ),
         },
       ]}
     />
   );
 
-  // Açıklama, sorunun altında tam genişlikte kendi satırında
-  const detailRows = details.map((detail) => (
+  // Açıklama / adet / bitiş tarihi: SADECE yazıldıysa, sorunun altında kendi
+  // satırında. Açıklamada sol hücre boş; adet ve bitiş tarihinde adı yazar.
+  // Uzun açıklama sayfa sonunda bölünebilir, yazı kesilmez.
+  const detailRows = details.map((detail, index) => (
     <Row
-      key={detail.label}
+      key={index}
       keep={detail.value.length <= LONG_TEXT}
       cells={[
-        { width: W.fieldLabel, style: styles.labelCell, children: <Text>{detail.label}</Text> },
+        {
+          width: W.fieldLabel,
+          style: styles.labelCell,
+          children: <Text>{detail.label}</Text>,
+        },
         { width: W.fieldValue, children: <Text>{detail.value}</Text> },
       ]}
     />
@@ -398,7 +449,8 @@ function ItemSection({
   values: CheckupData;
 }) {
   const [first, ...rest] = items;
-  const keyOf = (item: Item) => (item.kind === "question" ? item.question.key : item.label);
+  const keyOf = (item: Item) =>
+    item.kind === "question" ? item.question.key : item.label;
 
   // Kısa bölüm (en fazla 8 soru, uzun açıklama yok) sayfa arasında bölünmez;
   // sığmazsa bütünüyle sonraki sayfaya geçer. Uzun bölümler eskisi gibi akar.
@@ -407,7 +459,10 @@ function ItemSection({
       sum +
       (item.kind === "text"
         ? item.value.length
-        : questionDetails(item.question, values).reduce((s, d) => s + d.value.length, 0)),
+        : questionDetails(item.question, values).reduce(
+            (s, d) => s + d.value.length,
+            0,
+          )),
     0,
   );
   if (items.length <= 8 && answerLength <= 400) {
@@ -425,7 +480,11 @@ function ItemSection({
   return (
     <View>
       <View style={styles.gap} />
-      <ItemRow item={first} values={values} head={<SectionRow title={title} />} />
+      <ItemRow
+        item={first}
+        values={values}
+        head={<SectionRow title={title} />}
+      />
       {rest.map((item) => (
         <ItemRow key={keyOf(item)} item={item} values={values} />
       ))}
@@ -452,10 +511,17 @@ function ListTable({
       <View wrap={false}>
         <Row
           style={styles.subRow}
-          cells={[{ width: "100%", children: <Text style={styles.bold}>{title}</Text> }]}
+          cells={[
+            {
+              width: "100%",
+              children: <Text style={styles.bold}>{title}</Text>,
+            },
+          ]}
         />
         {rows.length === 0 ? (
-          <Row cells={[{ width: "100%", children: <Text>{emptyText}</Text> }]} />
+          <Row
+            cells={[{ width: "100%", children: <Text>{emptyText}</Text> }]}
+          />
         ) : (
           <Row
             cells={headers.map((header, i) => ({
@@ -469,7 +535,10 @@ function ListTable({
       {rows.map((row, index) => (
         <Row
           key={index}
-          cells={row.map((value, i) => ({ width: widths[i], children: <Text>{value}</Text> }))}
+          cells={row.map((value, i) => ({
+            width: widths[i],
+            children: <Text>{value}</Text>,
+          }))}
         />
       ))}
     </View>
@@ -479,6 +548,20 @@ function ListTable({
 // ---------------------------------------------------------------
 // Belge — sorular, etiketler ve sıra ekrandaki form ile birebir aynı
 // ---------------------------------------------------------------
+
+/** Firma bilgileri bölümünün sonundaki sorular */
+const FIRM_QUESTIONS: Question[] = [
+  {
+    key: "hasRAndDCenter",
+    label: "Ar-Ge / Tasarım Merkeziniz var mı?",
+    note: { key: "hasRAndDCenterNote", placeholder: "Açıklama" },
+  },
+  {
+    key: "hasTechnogirisimBadge",
+    label: "Firmanızın Teknogirişim Rozeti var mı?",
+    note: { key: "hasTechnogirisimBadgeNote", placeholder: "Açıklama" },
+  },
+];
 
 function CheckupPdfDocument({ values }: { values: CheckupData }) {
   const companyName = values.companyName.trim() || "Firma";
@@ -501,7 +584,9 @@ function CheckupPdfDocument({ values }: { values: CheckupData }) {
         <Text
           style={styles.footerRight}
           fixed
-          render={({ pageNumber, totalPages }) => `Sayfa ${pageNumber} / ${totalPages}`}
+          render={({ pageNumber, totalPages }) =>
+            `Sayfa ${pageNumber} / ${totalPages}`
+          }
         />
 
         {/* Başlık */}
@@ -517,7 +602,10 @@ function CheckupPdfDocument({ values }: { values: CheckupData }) {
         <View style={styles.gap} />
         <View wrap={false}>
           <SectionRow title="Firma bilgileri" />
-          <FieldRow label="Firma adı / ünvanı" value={text(values.companyName)} />
+          <FieldRow
+            label="Firma adı / ünvanı"
+            value={text(values.companyName)}
+          />
         </View>
         <FieldRow label="Sektör (NACE kodu)" value={text(values.naceCode)} />
         <FieldRow
@@ -551,11 +639,22 @@ function CheckupPdfDocument({ values }: { values: CheckupData }) {
           emptyText="Henüz görüşülen kişi eklenmedi."
         />
 
-        <FieldRow label="Üretilen ürün / ürün grupları" value={text(values.products)} />
+        <FieldRow
+          label="Üretilen ürün / ürün grupları"
+          value={text(values.products)}
+        />
         <FieldRow label="Çalışan sayısı" value={text(values.employeeCount)} />
         <FieldRow label="Beyaz yaka" value={text(values.whiteCollarCount)} />
         <FieldRow label="Mavi yaka" value={text(values.blueCollarCount)} />
         <FieldRow label="Mühendis sayısı" value={text(values.engineerCount)} />
+        {/* Firma bilgilerinin devamı (başlıksız, aynı tablo) */}
+        {FIRM_QUESTIONS.map((question) => (
+          <ItemRow
+            key={question.key}
+            item={{ kind: "question", question }}
+            values={values}
+          />
+        ))}
 
         <ItemSection
           title="KOSGEB ve destekler"
@@ -599,7 +698,9 @@ function CheckupPdfDocument({ values }: { values: CheckupData }) {
             cells={[
               {
                 width: "100%",
-                children: <Text>Firmanın sahip olduğu belgeleri işaretleyin.</Text>,
+                children: (
+                  <Text>Firmanın sahip olduğu belgeleri işaretleyin.</Text>
+                ),
               },
             ]}
           />
@@ -611,15 +712,22 @@ function CheckupPdfDocument({ values }: { values: CheckupData }) {
                   width: "50%",
                   children: (
                     <View style={styles.checkLine}>
-                      <CheckBox checked={values.qualityCertificates.includes(item.value)} />
+                      <CheckBox
+                        checked={values.qualityCertificates.includes(
+                          item.value,
+                        )}
+                      />
                       <Text>
-                        <Text style={styles.bold}>{item.code}</Text> – {item.label}
+                        <Text style={styles.bold}>{item.code}</Text> –{" "}
+                        {item.label}
                       </Text>
                     </View>
                   ),
                 })),
                 // Belge sayısı tekse son satırı boş hücreyle tamamla (hizalı dursun)
-                ...(pair.length === 1 ? [{ width: "50%", children: <Text> </Text> }] : []),
+                ...(pair.length === 1
+                  ? [{ width: "50%", children: <Text> </Text> }]
+                  : []),
               ]}
             />
           ))}
@@ -657,6 +765,16 @@ function CheckupPdfDocument({ values }: { values: CheckupData }) {
               }),
             ),
             { kind: "question", question: TRAINING_QUESTION },
+            {
+  kind: "text",
+  label: "Firma Görüşleri",
+  value: text(values.companyOpinions),
+},
+{
+  kind: "text",
+  label: "Danışman Görüşleri",
+  value: text(values.consultantOpinions),
+},
           ]}
         />
       </Page>

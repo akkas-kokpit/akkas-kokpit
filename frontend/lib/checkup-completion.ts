@@ -22,6 +22,8 @@ export const CHECKUP_SECTIONS: {
       "contactPersons",
       "products",
       "employeeCount",
+      "hasRAndDCenter",
+      "hasTechnogirisimBadge",
     ],
   },
   {
@@ -55,6 +57,10 @@ export const CHECKUP_SECTIONS: {
       "foreignTradeSupport",
       "foreignCustomerVisits",
       "fairParticipation",
+      "foreignAdvertising",
+      "exportProductTesting",
+      "foreignFacilityPlan",
+      "carbonFootprintCalculated",
     ],
   },
   { id: "bolum-kalite", title: "Kalite belgeleri", fields: [] },
@@ -84,6 +90,8 @@ export const CHECKUP_SECTIONS: {
     fields: [
       "globalCompanyRelations",
       "externalTraining",
+      "companyOpinions",
+      "consultantOpinions",
       "departments",
       "otherGovernmentSupports",
       "competitiveAdvantages",
@@ -91,6 +99,8 @@ export const CHECKUP_SECTIONS: {
       "qualityControlTests",
       "productionTechnologies",
       "softwareUsed",
+      "companyOpinions",
+      "consultantOpinions",
     ],
   },
 ];

@@ -66,12 +66,12 @@ function CheckupQuestion({
 
       {(note || showCount || showExpiry) && (
         <div className="flex flex-wrap gap-2">
-          {note && (
+          {note && answer === true && (
             <TextField
               id={note.key}
               label={`${label} – ${note.placeholder}`}
               hideLabel
-              value={values[note.key]}
+              value={values[note.key] ?? ""}
               onChange={(next) => set(note.key, next)}
               placeholder={note.placeholder}
               multiline
@@ -220,6 +220,35 @@ export function CompanySection({ values, set, fieldErrors }: SectionProps) {
               error={fieldErrors[key]}
             />
           ))}
+        </div>
+                <div className="md:col-span-2">
+          <CheckupQuestion
+            question={{
+              key: "hasRAndDCenter",
+              label: "Ar-Ge / Tasarım Merkeziniz var mı?",
+              note: {
+                key: "hasRAndDCenterNote",
+                placeholder: "Açıklama",
+              },
+            }}
+            values={values}
+            set={set}
+            fieldErrors={fieldErrors}
+          />
+
+          <CheckupQuestion
+            question={{
+              key: "hasTechnogirisimBadge",
+              label: "Firmanızın Teknogirişim Rozeti var mı?",
+              note: {
+                key: "hasTechnogirisimBadgeNote",
+                placeholder: "Açıklama",
+              },
+            }}
+            values={values}
+            set={set}
+            fieldErrors={fieldErrors}
+          />
         </div>
       </div>
     </FormSection>
@@ -567,6 +596,27 @@ export function ProfileSection(props: SectionProps) {
         ))}
       </div>
       <CheckupQuestion question={TRAINING_QUESTION} {...props} />
+      <div className="grid grid-cols-1 gap-3">
+  <TextField
+    id="companyOpinions"
+    label="Firma Görüşleri"
+    multiline
+    rows={2}
+    value={values.companyOpinions ?? ""}
+    onChange={(next) => set("companyOpinions", next)}
+    error={fieldErrors.companyOpinions}
+  />
+
+  <TextField
+    id="consultantOpinions"
+    label="Danışman Görüşleri"
+    multiline
+    rows={2}
+    value={values.consultantOpinions ?? ""}
+    onChange={(next) => set("consultantOpinions", next)}
+    error={fieldErrors.consultantOpinions}
+  />
+</div>
     </FormSection>
   );
 }

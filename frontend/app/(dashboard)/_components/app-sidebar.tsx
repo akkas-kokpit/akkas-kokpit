@@ -29,11 +29,13 @@ function NavLink({
   item,
   pathname,
   nested = false,
+  className,
 }: {
   item: NavigationItem;
   pathname: string;
   /** Grubun içindeki alt madde: biraz daha küçük ikon, daha sıkı satır */
   nested?: boolean;
+  className?: string;
 }) {
   const Icon = item.icon;
   const isActive = isActivePath(pathname, item.href);
@@ -48,6 +50,7 @@ function NavLink({
         isActive
           ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
           : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
+        className,
       )}
     >
       <Icon className={nested ? "size-[15px]" : "size-4"} aria-hidden />
@@ -114,6 +117,68 @@ function NavGroup({
   );
 }
 
+/**
+ * Teşvik Check-Up ve altındaki "Raporlar". Adına basınca
+ * kendi sayfasına gider; sağdaki ok alt maddeleri açıp kapatır
+ * (Araç Yönetimi grubu gibi). Kapalı gelir; alt sayfadayken açık gelir.
+ */
+function NavParent({
+  item,
+  childItems,
+  pathname,
+}: {
+  item: NavigationItem;
+  childItems: NavigationItem[];
+  pathname: string;
+}) {
+  const hasActiveChild = childItems.some((child) =>
+    isActivePath(pathname, child.href),
+  );
+  const [open, setIsOpen] = useState(hasActiveChild);
+  const listId = `nav-children-${item.href.replace(/\W+/g, "-")}`;
+
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="relative">
+        <NavLink item={item} pathname={pathname} className="pr-10" />
+        <button
+          type="button"
+          onClick={() => setIsOpen((value) => !value)}
+          aria-expanded={open}
+          aria-controls={listId}
+          aria-label={`${item.label} alt menüsünü ${open ? "kapat" : "aç"}`}
+          className="absolute top-1/2 right-1 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-subtle transition-colors hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        >
+          <ChevronDown
+            className={cn(
+              "size-4 transition-transform duration-200",
+              !open && "-rotate-90",
+            )}
+            aria-hidden
+          />
+        </button>
+      </div>
+
+      {open && (
+        <div
+          id={listId}
+          className="ml-[1.375rem] flex flex-col gap-0.5 border-l border-border pl-2.5"
+        >
+          {childItems.map((child) => (
+            <NavLink key={child.href} item={child} pathname={pathname} nested />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const parentOf = (item: NavigationItem) =>
+  "parent" in item && item.parent ? item.parent : null;
+
+/** Sadece Teşvik Check-Up'ın alt maddeleri açılır/kapanır menüde gösterilir */
+const CHECKUP_HREF = "/checkup";
+
 export function AppSidebar() {
   const user = useSessionUser();
   const pathname = usePathname();
@@ -124,6 +189,15 @@ export function AppSidebar() {
     hasPermission(user, item.permission),
   );
   const sections = groupNavigation(visibleItems);
+
+  // Teşvik Check-Up'ın alt maddeleri (Raporlar) açılır/kapanır listede durur.
+  // Check-Up'a yetkisi olmayan kullanıcıda Raporlar eskisi gibi görünür.
+  const hasCheckup = visibleItems.some((item) => item.href === CHECKUP_HREF);
+  const checkupChildren = visibleItems.filter(
+    (item) => parentOf(item) === CHECKUP_HREF,
+  );
+  const isCheckupChild = (item: NavigationItem) =>
+    hasCheckup && parentOf(item) === CHECKUP_HREF;
 
   async function handleLogout() {
     setIsLoggingOut(true);
@@ -151,18 +225,27 @@ export function AppSidebar() {
             />
           ) : (
             <div key={`items-${index}`} className="flex flex-col gap-1">
-              {section.items.map((item) =>
-                "parent" in item && item.parent ? (
-                  <div
-                    key={item.href}
-                    className="ml-[21px] border-l border-border pl-2"
-                  >
-                    <NavLink item={item} pathname={pathname} />
-                  </div>
-                ) : (
-                  <NavLink key={item.href} item={item} pathname={pathname} />
-                ),
-              )}
+              {section.items
+                .filter((item) => !isCheckupChild(item))
+                .map((item) =>
+                  item.href === CHECKUP_HREF && checkupChildren.length > 0 ? (
+                    <NavParent
+                      key={item.href}
+                      item={item}
+                      childItems={checkupChildren}
+                      pathname={pathname}
+                    />
+                  ) : "parent" in item && item.parent ? (
+                    <div
+                      key={item.href}
+                      className="ml-[21px] border-l border-border pl-2"
+                    >
+                      <NavLink item={item} pathname={pathname} />
+                    </div>
+                  ) : (
+                    <NavLink key={item.href} item={item} pathname={pathname} />
+                  ),
+                )}
             </div>
           ),
         )}

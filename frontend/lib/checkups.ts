@@ -53,6 +53,11 @@ export type CheckupData = {
   products: string | null;
   partners: CheckupPartner[];
 
+  hasRAndDCenter: YesNo;
+  hasRAndDCenterNote: string | null;
+  hasTechnogirisimBadge: YesNo;
+  hasTechnogirisimBadgeNote: string | null;
+
   // KOSGEB ve projeler
   kosgebMember: YesNo;
   kosgebMemberNote: string | null;
@@ -91,6 +96,14 @@ export type CheckupData = {
   foreignCustomerVisitsNote: string | null;
   fairParticipation: YesNo;
   fairParticipationNote: string | null;
+  foreignAdvertising: YesNo;
+  foreignAdvertisingNote: string | null;
+  exportProductTesting: YesNo;
+  exportProductTestingNote: string | null;
+  foreignFacilityPlan: YesNo;
+  foreignFacilityPlanNote: string | null;
+  carbonFootprintCalculated: YesNo;
+  carbonFootprintCalculatedNote: string | null;
 
   // Kalite belgeleri
   qualityCertificates: QualityCertificate[];
@@ -127,6 +140,8 @@ export type CheckupData = {
   softwareUsed: string | null;
   externalTraining: YesNo;
   externalTrainingNote: string | null;
+  companyOpinions: string | null;
+  consultantOpinions: string | null;
 };
 
 export type Checkup = CheckupData & {

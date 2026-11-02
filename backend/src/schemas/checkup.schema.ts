@@ -144,6 +144,10 @@ export const checkupBodySchema = z.object({
         100,
       "Ortaklık yüzdelerinin toplamı 100'ü geçemez.",
     ),
+  hasRAndDCenter: yesNo,
+  hasRAndDCenterNote: note,
+  hasTechnogirisimBadge: yesNo,
+  hasTechnogirisimBadgeNote: note,
 
   // --- KOSGEB ve projeler ---
   kosgebMember: yesNo,
@@ -182,6 +186,14 @@ export const checkupBodySchema = z.object({
   foreignCustomerVisitsNote: note,
   fairParticipation: yesNo,
   fairParticipationNote: note,
+  foreignAdvertising: yesNo,
+  foreignAdvertisingNote: note,
+  exportProductTesting: yesNo,
+  exportProductTestingNote: note,
+  foreignFacilityPlan: yesNo,
+  foreignFacilityPlanNote: note,
+  carbonFootprintCalculated: yesNo,
+  carbonFootprintCalculatedNote: note,
 
   // --- Kalite belgeleri ---
   qualityCertificates: z
@@ -226,6 +238,8 @@ export const checkupBodySchema = z.object({
   softwareUsed: note,
   externalTraining: yesNo,
   externalTrainingNote: note,
+  companyOpinions: note,
+  consultantOpinions: note,
 });
 
 export const createCheckupSchema = requestEnvelopeSchema(checkupBodySchema);

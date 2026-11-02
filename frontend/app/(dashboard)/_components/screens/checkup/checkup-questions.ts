@@ -5,10 +5,7 @@ type KeysOfType<T> = {
 }[keyof CheckupData];
 
 type YesNoKey = KeysOfType<YesNo>;
-type TextKey = Exclude<
-  KeysOfType<string | null>,
-  "capacityReportExpiresAt"
->;
+type TextKey = Exclude<KeysOfType<string | null>, "capacityReportExpiresAt">;
 type CountKey = KeysOfType<number | null>;
 
 type Question = {
@@ -105,9 +102,18 @@ const TRADE_QUESTIONS: Question[] = [
     note: { key: "exportsNote", placeholder: "Açıklama" },
   },
   {
-    key: "foreignTradeSupport",
-    label: "Dış ticaret desteklerinden yararlanıyor mu?",
-    note: { key: "foreignTradeSupportNote", placeholder: "Hangi destekler?" },
+    key: "carbonFootprintCalculated",
+    label:
+      "Firmanızın kurumsal veya ürün bazlı karbon ayak izi hesaplamaları yapılmış mıdır?",
+    note: {
+      key: "carbonFootprintCalculatedNote",
+      placeholder: "Açıklama",
+    },
+  },
+  {
+    key: "fairParticipation",
+    label: "Fuarlara katılım sağlanıyor mu?",
+    note: { key: "fairParticipationNote", placeholder: "Hangi fuarlar?" },
   },
   {
     key: "foreignCustomerVisits",
@@ -115,9 +121,27 @@ const TRADE_QUESTIONS: Question[] = [
     note: { key: "foreignCustomerVisitsNote", placeholder: "Ülkeler / sıklık" },
   },
   {
-    key: "fairParticipation",
-    label: "Fuarlara katılım sağlanıyor mu?",
-    note: { key: "fairParticipationNote", placeholder: "Hangi fuarlar?" },
+    key: "foreignTradeSupport",
+    label: "Dış ticaret desteklerinden yararlanıyor mu?",
+    note: { key: "foreignTradeSupportNote", placeholder: "Hangi destekler?" },
+  },
+
+  {
+    key: "foreignAdvertising",
+    label: "Yurt dışında reklam / tanıtım yapılıyor mu?",
+    note: { key: "foreignAdvertisingNote", placeholder: "Açıklama" },
+  },
+
+  {
+    key: "exportProductTesting",
+    label: "İhracat için ürünlerinize test yaptırıyor musunuz?",
+    note: { key: "exportProductTestingNote", placeholder: "Açıklama" },
+  },
+  {
+    key: "foreignFacilityPlan",
+    label:
+      "Yurt dışında ofis, showroom, mağaza veya depo açmayı planlıyor musunuz?",
+    note: { key: "foreignFacilityPlanNote", placeholder: "Açıklama" },
   },
 ];
 
@@ -144,7 +168,6 @@ const DOCUMENT_QUESTIONS: Question[] = [
 ];
 
 const EMPLOYMENT_QUESTIONS: Question[] = [
- 
   {
     key: "foreignEmployees",
     label: "Yabancı çalışan var mı? Çalışma izni alındı mı?",
