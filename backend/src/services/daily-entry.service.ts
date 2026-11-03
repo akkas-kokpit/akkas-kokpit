@@ -23,7 +23,7 @@ type DayAssignments = Awaited<
 >;
 
 export class DailyEntryService {
-  constructor(private readonly dailyEntryRepository: DailyEntryRepository) {}
+  constructor(private readonly dailyEntryRepository: DailyEntryRepository) { }
 
   async getMyDay(userId: number, date?: string): Promise<MyDayResponse> {
     const today = todayInIstanbul();
@@ -85,7 +85,7 @@ export class DailyEntryService {
       userId,
       vehicleId: vehicle.id,
       entryDate: toDateOnly(payload.entryDate),
-      type: payload.type,
+      type: "PLANNED",
       description: payload.description.trim(),
     });
 
@@ -102,7 +102,6 @@ export class DailyEntryService {
     this.assertNotLocked(fromDateOnly(entry.entryDate), today);
 
     const updated = await this.dailyEntryRepository.update(entryId, {
-      type: payload.type,
       description: payload.description?.trim(),
     });
 

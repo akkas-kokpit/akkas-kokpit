@@ -15,6 +15,7 @@ import type { Vehicle } from "@/lib/vehicles";
 import { AssignmentLine } from "./assignment-line";
 import { PlateBadge } from "./plate-badge";
 import { sinceLabel, timeWith } from "./day-availability";
+import { LocationTag } from "../vehicles/location-tones";
 
 interface FixedVehicleListProps {
   vehicles: Vehicle[];
@@ -35,11 +36,30 @@ interface FixedVehicleListProps {
   onRequestCancel: (assignment: Assignment) => void;
 }
 
+// Araç geniş (plaka + model + bölge etiketi), açıklama dar: çoğu satırda boş
 const ROW_GRID =
-  "sm:grid sm:grid-cols-[minmax(170px,1fr)_minmax(0,1.3fr)_minmax(0,1.5fr)_260px] sm:items-center sm:gap-4";
+  "sm:grid sm:grid-cols-[minmax(240px,1.5fr)_minmax(0,1.2fr)_minmax(0,0.7fr)_260px] sm:items-center sm:gap-4";
 
 const BUTTON =
-  "h-7 whitespace-nowrap rounded-md border border-input px-2.5 text-xs transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50";
+  "h-7 whitespace-nowrap rounded-md border px-2.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50";
+
+/** Yeşil: "Ata" / "Başkasına ver" (aracı birine verir) */
+const BUTTON_GIVE = cn(
+  BUTTON,
+  "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 dark:hover:bg-emerald-900",
+);
+
+/** Amber: "Atamayı iptal et" (dikkat ister, geri alınabilir) */
+const BUTTON_REVOKE = cn(
+  BUTTON,
+  "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300 dark:hover:bg-amber-900",
+);
+
+/** Mavi: "Değiştir" (düzenleme) */
+const BUTTON_EDIT = cn(
+  BUTTON,
+  "border-sky-300 bg-sky-50 text-sky-800 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-300 dark:hover:bg-sky-900",
+);
 
 /** Kırmızı çerçeveli: "Şimdi bitir" / "İptal et" */
 const BUTTON_DANGER =
@@ -97,13 +117,13 @@ export function FixedVehicleList({
       <div
         aria-hidden
         className={cn(
-          "hidden border-b border-border px-4 py-1.5 text-[11px] font-medium text-muted-foreground",
+          "hidden border-b border-border px-4 py-1 text-[11px] font-medium text-muted-foreground",
           ROW_GRID,
         )}
       >
         <span>Araç</span>
         <span>Kişi</span>
-        <span>Açıklama (Bölge)</span>
+        <span>Açıklama</span>
         <span />
       </div>
 
@@ -145,7 +165,7 @@ export function FixedVehicleList({
             <li
               key={vehicle.id}
               className={cn(
-                "flex flex-col gap-1.5 border-b border-secondary px-4 py-1.5 last:border-b-0",
+                "flex flex-col gap-1.5 border-b border-secondary px-4 py-1 last:border-b-0",
                 ROW_GRID,
                 isSelected && "bg-accent/40",
               )}
@@ -163,6 +183,7 @@ export function FixedVehicleList({
                     {isFixed ? "Sabit" : "Değişken"}
                   </span>
                 </span>
+                <LocationTag location={vehicle.location} city={vehicle.city} />
               </div>
 
               <div className="-mx-2 min-w-0">
@@ -171,16 +192,16 @@ export function FixedVehicleList({
                     Kimseye atanmamış
                   </span>
                 ) : (
-                  <ul className="flex flex-col">
+                  // items-start + w-fit: satır sütun boyunca uzamaz, tarih/saat isme yakın durur
+                  <ul className="flex flex-col items-start">
                     {list.map((assignment) => (
-                      <li key={assignment.id}>
+                      <li key={assignment.id} className="w-fit max-w-full">
                         <AssignmentLine
                           assignment={assignment}
                           timeLabel={holderLabel(assignment, date)}
                           now={now}
                           isSelected={selectedAssignmentId === assignment.id}
                           onClick={() => onView(assignment)}
-                          layout="stacked"
                         />
                         {assignment.kind === "TEMPORARY" &&
                           assignment.owner && (
@@ -212,7 +233,7 @@ export function FixedVehicleList({
                 <button
                   type="button"
                   onClick={() => onAssign(vehicle)}
-                  className={cn(BUTTON, "justify-self-end")}
+                  className={cn(BUTTON_GIVE, "justify-self-end")}
                 >
                   Ata
                 </button>
@@ -222,14 +243,14 @@ export function FixedVehicleList({
                   <button
                     type="button"
                     onClick={() => current && onEdit(current)}
-                    className={BUTTON}
+                    className={BUTTON_REVOKE}
                   >
                     Atamayı iptal et
                   </button>
                   <button
                     type="button"
                     onClick={() => onAssign(vehicle)}
-                    className={BUTTON}
+                    className={BUTTON_GIVE}
                   >
                     Başkasına ver
                   </button>
@@ -241,7 +262,7 @@ export function FixedVehicleList({
                   <button
                     type="button"
                     onClick={handleChange}
-                    className={BUTTON}
+                    className={BUTTON_EDIT}
                   >
                     Değiştir
                   </button>

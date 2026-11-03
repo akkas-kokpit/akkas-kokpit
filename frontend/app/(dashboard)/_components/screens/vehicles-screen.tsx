@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -40,6 +41,7 @@ import {
 } from "@/lib/vehicles";
 
 import { PlateBadge } from "./assignments/plate-badge";
+import { LOCATION_TONES } from "./vehicles/location-tones";
 import { VehicleFormPanel } from "./vehicles/vehicle-form-panel";
 
 type Panel = { mode: "create" } | { mode: "edit"; vehicleId: number } | null;
@@ -525,13 +527,13 @@ export function VehiclesScreen() {
             {/* ============ Geniş alan: tablo ============ */}
             {/* Kaydırma bu kutunun içinde: başlık satırı üstte sabit kalır */}
             <div className="hidden max-h-[calc(100dvh-250px)] min-h-[280px] overflow-auto @2xl:block">
-              <table className="w-full table-fixed border-collapse text-sm">
+              <table className="w-full table-fixed border-collapse text-[13px]">
                 <thead>
                   <tr className="text-left text-xs text-subtle">
-                    {/* Konum sütunu eklendi */}
-                    <Th className="w-[16%]">Plaka</Th>
-                    <Th className="w-[20%]">Araç</Th>
-                    <Th className="w-[16%]">
+                    {/* Sütunlar kartın tamamına yayılır, içerikler ortalı; başlık kişiler tablosu kadar alçak (!py-1.5) */}
+                    <Th className="w-[15%] !px-3 !py-1.5 text-center">Plaka</Th>
+                    <Th className="w-[25%] !px-3 !py-1.5 text-center">Araç</Th>
+                    <Th className="w-[16%] !px-3 !py-1.5 text-center">
                       {/* Türe göre filtre: başlığın kendisi açılır menü */}
                       <label htmlFor="usage-filter" className="sr-only">
                         Türe göre filtrele
@@ -540,7 +542,7 @@ export function VehiclesScreen() {
                           Üstüne görünmez bir select yerleşir; menüde "Tümü" de var. */}
                       <span
                         className={cn(
-                          "relative -ml-2 inline-flex h-7 max-w-full items-center gap-1 rounded-md border px-2 text-xs font-medium transition-colors",
+                          "relative inline-flex h-5 max-w-full items-center gap-1 rounded-md border px-1.5 text-xs font-medium transition-colors",
                           "focus-within:ring-2 focus-within:ring-ring",
                           usageFilter === "all"
                             ? "border-transparent text-subtle hover:border-border hover:bg-popover"
@@ -577,9 +579,9 @@ export function VehiclesScreen() {
                         </select>
                       </span>
                     </Th>
-                    <Th className="w-[18%]">Konum</Th>
-                    <Th className="w-[16%]">Durum</Th>
-                    <Th className="w-[14%] text-right">
+                    <Th className="w-[20%] !px-3 !py-1.5 text-center">Konum</Th>
+                    <Th className="w-[14%] !px-3 !py-1.5 text-center">Durum</Th>
+                    <Th className="w-[10%] !px-3 !py-1.5 text-center">
                       <span className="sr-only">İşlemler</span>
                     </Th>
                   </tr>
@@ -610,7 +612,7 @@ export function VehiclesScreen() {
                             !vehicle.isActive && "text-muted-foreground",
                           )}
                         >
-                          <td className="whitespace-nowrap px-3.5 py-1">
+                          <td className="whitespace-nowrap px-3 py-1 text-center">
                             <Link
                               href={`/araclar/${vehicle.id}`}
                               aria-label={`${vehicle.plate} araç detayını aç`}
@@ -622,22 +624,28 @@ export function VehiclesScreen() {
                               />
                             </Link>
                           </td>
-                          <td className="px-3.5 py-1">
-                            <div className="flex min-w-0 flex-col">
-                              <span
-                                className="truncate leading-5 text-muted-foreground"
-                                title={vehicle.brandModel}
-                              >
+                          <td className="px-3 py-1 text-center">
+                            {/* Model ve aracı kullanan kişi tek satırda */}
+                            <div
+                              className="truncate leading-5"
+                              title={
+                                vehicle.currentAssignment
+                                  ? `${vehicle.brandModel} · ${fullName(vehicle.currentAssignment.user)}`
+                                  : vehicle.brandModel
+                              }
+                            >
+                              <span className="text-muted-foreground">
                                 {vehicle.brandModel}
                               </span>
                               {vehicle.currentAssignment && (
-                                <span className="truncate text-xs leading-4 text-subtle">
+                                <span className="text-xs text-subtle">
+                                  {" · "}
                                   {fullName(vehicle.currentAssignment.user)}
                                 </span>
                               )}
                             </div>
                           </td>
-                          <td className="px-3.5 py-1">
+                          <td className="px-3 py-1 text-center">
                             <UsageSelect
                               vehicle={vehicle}
                               disabled={pendingId !== null}
@@ -647,7 +655,7 @@ export function VehiclesScreen() {
                             />
                           </td>
 
-                          <td className="px-3.5 py-1">
+                          <td className="px-3 py-1 text-center">
                             <LocationPicker
                               vehicle={vehicle}
                               cities={cities}
@@ -661,7 +669,7 @@ export function VehiclesScreen() {
                             />
                           </td>
 
-                          <td className="px-3.5 py-1">
+                          <td className="px-3 py-1 text-center">
                             <ActiveSwitch
                               checked={vehicle.isActive}
                               pending={pendingId === vehicle.id}
@@ -670,17 +678,17 @@ export function VehiclesScreen() {
                               onChange={() => void handleToggleActive(vehicle)}
                             />
                           </td>
-                          <td className="px-3.5 py-1">
-                            <div className="flex justify-end">
-                              <RowAction
+                          <td className="px-3 py-1 text-center">
+                            <div className="flex justify-center">
+                              <IconAction
                                 label="Bilgileri düzenle"
                                 onClick={() =>
                                   setPanel({ mode: "edit", vehicleId: vehicle.id })
                                 }
                                 active={selected?.id === vehicle.id}
                               >
-                                <Pencil className="size-4" aria-hidden />
-                              </RowAction>
+                                <Pencil className="size-3.5" aria-hidden />
+                              </IconAction>
                             </div>
                           </td>
                         </tr>
@@ -692,7 +700,7 @@ export function VehiclesScreen() {
             </div>
 
             {!isLoading && rows.length > 0 && (
-              <p className="border-t border-border px-3.5 py-1.5 text-xs text-muted-foreground tabular-nums">
+              <p className="border-t border-border px-3 py-1.5 text-xs text-muted-foreground tabular-nums">
                 {rows.length === vehicles.length
                   ? `${vehicles.length} araç`
                   : `${rows.length} / ${vehicles.length} araç`}
@@ -724,36 +732,6 @@ const ISTANBUL_SIDES: { value: "EUROPE" | "ANATOLIA"; label: string }[] = [
   { value: "EUROPE", label: "Avrupa" },
   { value: "ANATOLIA", label: "Anadolu" },
 ];
-
-// Konum renkleri: Avrupa mavi, Anadolu mor, şehir dışı turuncu
-type LocationTone = "EUROPE" | "ANATOLIA" | "OTHER";
-
-const LOCATION_TONES: Record<
-  LocationTone,
-  { trigger: string; chip: string; active: string; dot: string; check: string }
-> = {
-  EUROPE: {
-    trigger: "border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100",
-    chip: "border-blue-300 bg-white text-blue-700",
-    active: "border-blue-500 bg-blue-50 font-medium text-blue-800",
-    dot: "bg-blue-500",
-    check: "text-blue-600",
-  },
-  ANATOLIA: {
-    trigger: "border-violet-300 bg-violet-50 text-violet-800 hover:bg-violet-100",
-    chip: "border-violet-300 bg-white text-violet-700",
-    active: "border-violet-500 bg-violet-50 font-medium text-violet-800",
-    dot: "bg-violet-500",
-    check: "text-violet-600",
-  },
-  OTHER: {
-    trigger: "border-orange-300 bg-orange-50 text-orange-800 hover:bg-orange-100",
-    chip: "border-orange-300 bg-white text-orange-700",
-    active: "bg-orange-50 font-medium text-orange-800",
-    dot: "bg-orange-500",
-    check: "text-orange-600",
-  },
-};
 
 const POPOVER_WIDTH = 256;
 const POPOVER_GAP = 6;
@@ -838,7 +816,7 @@ function LocationPicker({
       : null;
 
   const isUnset = vehicle.location === null;
-  const tone = vehicle.location ? LOCATION_TONES[vehicle.location as LocationTone] : null;
+  const tone = vehicle.location ? LOCATION_TONES[vehicle.location] : null;
   const triggerCode =
     vehicle.location === "EUROPE" || vehicle.location === "ANATOLIA"
       ? 34
@@ -1043,7 +1021,7 @@ function LocationPicker({
         disabled={disabled}
         onClick={() => (open ? closePicker() : openPicker())}
         className={cn(
-          "inline-flex h-7 w-[164px] max-w-full items-center gap-1.5 rounded-md border pl-1 pr-1.5 text-left text-xs transition-colors",
+          "inline-flex h-6 w-[164px] max-w-full items-center gap-1.5 rounded-md border pl-0.5 pr-1.5 text-left text-xs transition-colors",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
           "disabled:cursor-not-allowed disabled:opacity-60",
           isUnset || !tone
@@ -1335,5 +1313,50 @@ function ActiveSwitch({
         {pending ? "Kaydediliyor…" : checked ? "Aktif" : "Pasif"}
       </span>
     </button>
+  );
+}
+
+/** Kişiler ekranındaki küçük ikon butonunun aynısı: satırlar kompakt kalsın */
+function IconAction({
+  label,
+  onClick,
+  disabled,
+  active,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  active?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div className="group/tip relative">
+      <button
+        type="button"
+        aria-label={label}
+        onClick={onClick}
+        disabled={disabled}
+        className={cn(
+          // Açık turkuaz kare, koyu petrol ikon; üzerine gelince sidebar rengine döner
+          "flex size-7 items-center justify-center rounded-md border border-accent bg-accent/50 text-primary transition-colors",
+          "hover:border-primary hover:bg-primary hover:text-primary-foreground",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "disabled:pointer-events-none disabled:border-transparent disabled:bg-secondary disabled:text-subtle disabled:opacity-60",
+          active && "border-primary bg-primary text-primary-foreground",
+        )}
+      >
+        {children}
+      </button>
+      <span
+        role="tooltip"
+        className={cn(
+          "pointer-events-none absolute right-0 top-full z-20 mt-1.5 whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-[11px] font-medium text-background opacity-0 shadow-md transition-opacity",
+          "group-hover/tip:opacity-100 group-focus-within/tip:opacity-100",
+        )}
+      >
+        {label}
+      </span>
+    </div>
   );
 }
