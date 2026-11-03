@@ -1,11 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
+import { createPortal } from "react-dom";
+import {
+  Check,
   ChevronDown,
   CircleAlert,
   Loader2,
+  MapPin,
   Pencil,
   Plus,
   Search,
@@ -14,6 +26,7 @@ import {
 import { EmptyRow, RowAction, Th } from "@/components/data-table";
 import { Toaster, useToasts } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
+import { apiFetch } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import {
   fetchVehicles,
@@ -22,6 +35,7 @@ import {
   UNSET_USAGE_LABEL,
   USAGE_LABELS,
   type Vehicle,
+  type VehicleLocation,
   type VehicleUsage,
 } from "@/lib/vehicles";
 
@@ -30,10 +44,15 @@ import { VehicleFormPanel } from "./vehicles/vehicle-form-panel";
 
 type Panel = { mode: "create" } | { mode: "edit"; vehicleId: number } | null;
 type UsageFilter = "all" | VehicleUsage | "UNSET";
-type StatusFilter = "all" | "active" | "inactive";
+type StatusFilter = "active" | "inactive";
+
+type City = {
+  id: number;
+  name: string;
+  plateCode: number;
+};
 
 const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
-  { value: "all", label: "Tümü" },
   { value: "active", label: "Aktif" },
   { value: "inactive", label: "Pasif" },
 ];
@@ -42,6 +61,19 @@ const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
 function usageRank(usage: VehicleUsage | null) {
   if (usage === null) return 0;
   return usage === "POOL" ? 1 : 2;
+}
+
+function locationRank(location: Vehicle["location"]): number {
+  switch (location) {
+    case "EUROPE":
+      return 0;
+    case "ANATOLIA":
+      return 1;
+    case "OTHER":
+      return 2;
+    default:
+      return 3;
+  }
 }
 
 function toSearchText(value: string) {
@@ -53,10 +85,14 @@ export function VehiclesScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("active");
   const [usageFilter, setUsageFilter] = useState<UsageFilter>("all");
   const [panel, setPanel] = useState<Panel>(null);
   const [pendingId, setPendingId] = useState<number | null>(null);
+  const [cities, setCities] = useState<City[]>([]);
+  const [citiesLoading, setCitiesLoading] = useState(true);
+  const [citiesError, setCitiesError] = useState<string | null>(null);
+
   const { toasts, showToast, dismissToast } = useToasts();
 
   const load = useCallback(async () => {
@@ -74,6 +110,39 @@ export function VehiclesScreen() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
+
+  // İl listesi (İstanbul hariç: İstanbul için Avrupa/Anadolu seçilir)
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadCities() {
+      try {
+        const result = await apiFetch<{ cities: City[] }>("/cities");
+
+        if (!cancelled) {
+          setCities(
+            result.cities
+              .filter((item) => item.plateCode !== 34)
+              .sort((a, b) => a.name.localeCompare(b.name, "tr")),
+          );
+        }
+      } catch {
+        if (!cancelled) {
+          setCitiesError("İl listesi yüklenemedi.");
+        }
+      } finally {
+        if (!cancelled) {
+          setCitiesLoading(false);
+        }
+      }
+    }
+
+    void loadCities();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const poolCount = vehicles.filter((v) => v.usageType === "POOL").length;
   const fixedCount = vehicles.filter((v) => v.usageType === "FIXED").length;
@@ -116,6 +185,7 @@ export function VehiclesScreen() {
       })
       .sort(
         (a, b) =>
+          locationRank(a.location) - locationRank(b.location) ||
           Number(b.isActive) - Number(a.isActive) ||
           usageRank(a.usageType) - usageRank(b.usageType) ||
           a.plate.localeCompare(b.plate, "tr"),
@@ -190,6 +260,57 @@ export function VehiclesScreen() {
       showToast({
         kind: "error",
         title: "Tür değiştirilemedi.",
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setPendingId(null);
+    }
+  }
+
+  async function handleLocationChange(
+    vehicle: Vehicle,
+    location: VehicleLocation,
+    city: string | null = null,
+  ) {
+    if (pendingId !== null) return;
+
+    if (location === "OTHER") {
+      if (!city || !cities.some((item) => item.name === city)) {
+        showToast({
+          kind: "error",
+          title: "Geçerli bir il seçiniz.",
+        });
+        return;
+      }
+    }
+
+    if (
+      vehicle.location === location &&
+      vehicle.city === (location === "OTHER" ? city : null)
+    ) {
+      return;
+    }
+
+    setPendingId(vehicle.id);
+
+    try {
+      const updated = await updateVehicle(vehicle.id, {
+        location,
+        city: location === "OTHER" ? city : null,
+      });
+
+      setVehicles((list) =>
+        list.map((item) => (item.id === updated.id ? updated : item)),
+      );
+
+      showToast({
+        kind: "success",
+        title: `${vehicle.plate} konumu güncellendi.`,
+      });
+    } catch (err) {
+      showToast({
+        kind: "error",
+        title: "Konum güncellenemedi.",
         description: err instanceof Error ? err.message : undefined,
       });
     } finally {
@@ -361,7 +482,9 @@ export function VehiclesScreen() {
                       </div>
                       <RowAction
                         label="Bilgileri düzenle"
-                        onClick={() => setPanel({ mode: "edit", vehicleId: vehicle.id })}
+                        onClick={() =>
+                          setPanel({ mode: "edit", vehicleId: vehicle.id })
+                        }
                         active={selected?.id === vehicle.id}
                       >
                         <Pencil className="size-4" aria-hidden />
@@ -374,6 +497,17 @@ export function VehiclesScreen() {
                         vehicle={vehicle}
                         disabled={pendingId !== null}
                         onChange={(usageType) => void handleUsageChange(vehicle, usageType)}
+                      />
+                      <LocationPicker
+                        vehicle={vehicle}
+                        cities={cities}
+                        citiesLoading={citiesLoading}
+                        citiesError={citiesError}
+                        pending={pendingId === vehicle.id}
+                        disabled={pendingId !== null}
+                        onSelect={(location, city) =>
+                          void handleLocationChange(vehicle, location, city)
+                        }
                       />
                       <ActiveSwitch
                         checked={vehicle.isActive}
@@ -394,10 +528,10 @@ export function VehiclesScreen() {
               <table className="w-full table-fixed border-collapse text-sm">
                 <thead>
                   <tr className="text-left text-xs text-subtle">
-                    {/* 5 eşit sütun */}
-                    <Th className="w-[20%]">Plaka</Th>
+                    {/* Konum sütunu eklendi */}
+                    <Th className="w-[16%]">Plaka</Th>
                     <Th className="w-[20%]">Araç</Th>
-                    <Th className="w-[20%]">
+                    <Th className="w-[16%]">
                       {/* Türe göre filtre: başlığın kendisi açılır menü */}
                       <label htmlFor="usage-filter" className="sr-only">
                         Türe göre filtrele
@@ -443,15 +577,16 @@ export function VehiclesScreen() {
                         </select>
                       </span>
                     </Th>
-                    <Th className="w-[20%]">Durum</Th>
-                    <Th className="w-[20%] text-right">
+                    <Th className="w-[18%]">Konum</Th>
+                    <Th className="w-[16%]">Durum</Th>
+                    <Th className="w-[14%] text-right">
                       <span className="sr-only">İşlemler</span>
                     </Th>
                   </tr>
                 </thead>
                 <tbody>
                   {isLoading ? (
-                    <EmptyRow colSpan={5}>
+                    <EmptyRow colSpan={6}>
                       <Loader2
                         className="mx-auto mb-2 size-5 animate-spin"
                         aria-hidden
@@ -459,7 +594,7 @@ export function VehiclesScreen() {
                       Araçlar yükleniyor...
                     </EmptyRow>
                   ) : rows.length === 0 ? (
-                    <EmptyRow colSpan={5}>
+                    <EmptyRow colSpan={6}>
                       {vehicles.length === 0
                         ? "Henüz araç eklenmedi."
                         : "Aramaya uygun araç bulunamadı."}
@@ -511,6 +646,21 @@ export function VehiclesScreen() {
                               }
                             />
                           </td>
+
+                          <td className="px-3.5 py-1">
+                            <LocationPicker
+                              vehicle={vehicle}
+                              cities={cities}
+                              citiesLoading={citiesLoading}
+                              citiesError={citiesError}
+                              pending={pendingId === vehicle.id}
+                              disabled={pendingId !== null}
+                              onSelect={(location, city) =>
+                                void handleLocationChange(vehicle, location, city)
+                              }
+                            />
+                          </td>
+
                           <td className="px-3.5 py-1">
                             <ActiveSwitch
                               checked={vehicle.isActive}
@@ -525,10 +675,7 @@ export function VehiclesScreen() {
                               <RowAction
                                 label="Bilgileri düzenle"
                                 onClick={() =>
-                                  setPanel({
-                                    mode: "edit",
-                                    vehicleId: vehicle.id,
-                                  })
+                                  setPanel({ mode: "edit", vehicleId: vehicle.id })
                                 }
                                 active={selected?.id === vehicle.id}
                               >
@@ -567,6 +714,527 @@ export function VehiclesScreen() {
         )}
       </div>
     </div>
+  );
+}
+
+/* ===================== Konum seçici ===================== */
+
+// Panelde "İstanbul" başlığı altında durdukları için kısa adlar yeterli
+const ISTANBUL_SIDES: { value: "EUROPE" | "ANATOLIA"; label: string }[] = [
+  { value: "EUROPE", label: "Avrupa" },
+  { value: "ANATOLIA", label: "Anadolu" },
+];
+
+// Konum renkleri: Avrupa mavi, Anadolu mor, şehir dışı turuncu
+type LocationTone = "EUROPE" | "ANATOLIA" | "OTHER";
+
+const LOCATION_TONES: Record<
+  LocationTone,
+  { trigger: string; chip: string; active: string; dot: string; check: string }
+> = {
+  EUROPE: {
+    trigger: "border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100",
+    chip: "border-blue-300 bg-white text-blue-700",
+    active: "border-blue-500 bg-blue-50 font-medium text-blue-800",
+    dot: "bg-blue-500",
+    check: "text-blue-600",
+  },
+  ANATOLIA: {
+    trigger: "border-violet-300 bg-violet-50 text-violet-800 hover:bg-violet-100",
+    chip: "border-violet-300 bg-white text-violet-700",
+    active: "border-violet-500 bg-violet-50 font-medium text-violet-800",
+    dot: "bg-violet-500",
+    check: "text-violet-600",
+  },
+  OTHER: {
+    trigger: "border-orange-300 bg-orange-50 text-orange-800 hover:bg-orange-100",
+    chip: "border-orange-300 bg-white text-orange-700",
+    active: "bg-orange-50 font-medium text-orange-800",
+    dot: "bg-orange-500",
+    check: "text-orange-600",
+  },
+};
+
+const POPOVER_WIDTH = 256;
+const POPOVER_GAP = 6;
+const VIEWPORT_MARGIN = 8;
+
+const TR_FOLD: Record<string, string> = {
+  ç: "c",
+  ğ: "g",
+  ı: "i",
+  ö: "o",
+  ş: "s",
+  ü: "u",
+};
+
+// "canakkale" yazınca "Çanakkale" da bulunsun diye Türkçe karakterleri sadeleştir
+function foldTr(value: string) {
+  return value
+    .toLocaleLowerCase("tr-TR")
+    .replace(/[çğıöşü]/g, (ch) => TR_FOLD[ch] ?? ch)
+    .replace(/\s+/g, "");
+}
+
+function formatPlateCode(code: number) {
+  return String(code).padStart(2, "0");
+}
+
+function PlateCodeChip({ code, className }: { code: number; className?: string }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex h-5 min-w-[26px] shrink-0 items-center justify-center rounded border border-border bg-secondary px-1 font-mono text-[11px] font-semibold tabular-nums text-muted-foreground",
+        className,
+      )}
+    >
+      {formatPlateCode(code)}
+    </span>
+  );
+}
+
+/**
+ * Hücrede kısa bir özet (plaka kodu + konum) gösterir; tıklanınca
+ * İstanbul yakaları ve aranabilir il listesinden oluşan bir panel açılır.
+ * Panel body'ye taşınır, böylece tablonun kaydırma kutusu onu kesmez.
+ */
+function LocationPicker({
+  vehicle,
+  cities,
+  citiesLoading,
+  citiesError,
+  pending,
+  disabled,
+  onSelect,
+}: {
+  vehicle: Vehicle;
+  cities: City[];
+  citiesLoading: boolean;
+  citiesError: string | null;
+  pending: boolean;
+  disabled: boolean;
+  onSelect: (location: VehicleLocation, city: string | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [position, setPosition] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    maxHeight: number;
+  } | null>(null);
+
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const listboxId = useId();
+
+  const currentCity = vehicle.location === "OTHER" ? vehicle.city : null;
+  const currentCityCode =
+    currentCity !== null
+      ? (cities.find((item) => item.name === currentCity)?.plateCode ?? null)
+      : null;
+
+  const isUnset = vehicle.location === null;
+  const tone = vehicle.location ? LOCATION_TONES[vehicle.location as LocationTone] : null;
+  const triggerCode =
+    vehicle.location === "EUROPE" || vehicle.location === "ANATOLIA"
+      ? 34
+      : currentCityCode;
+  const triggerLabel =
+    vehicle.location === "EUROPE"
+      ? "Avrupa Yakası"
+      : vehicle.location === "ANATOLIA"
+        ? "Anadolu Yakası"
+        : vehicle.location === "OTHER"
+          ? (currentCity ?? "Şehir dışı")
+          : "Konum seçiniz";
+  const triggerTitle =
+    vehicle.location === "OTHER"
+      ? `Şehir dışı · ${currentCity ?? "il belirtilmemiş"}`
+      : vehicle.location
+        ? `İstanbul · ${triggerLabel}`
+        : triggerLabel;
+
+  const filtered = useMemo(() => {
+    const q = foldTr(query);
+    if (!q) return cities;
+
+    if (/^\d+$/.test(q)) {
+      return cities.filter(
+        (item) =>
+          formatPlateCode(item.plateCode).startsWith(q) ||
+          String(item.plateCode).startsWith(q),
+      );
+    }
+
+    // Baştan eşleşenler önce, içinde geçenler sonra
+    const starts: City[] = [];
+    const contains: City[] = [];
+    for (const item of cities) {
+      const name = foldTr(item.name);
+      if (name.startsWith(q)) starts.push(item);
+      else if (name.includes(q)) contains.push(item);
+    }
+    return [...starts, ...contains];
+  }, [cities, query]);
+
+  const updatePosition = useCallback(() => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+
+    const rect = trigger.getBoundingClientRect();
+    const viewportW = window.innerWidth;
+    const viewportH = window.innerHeight;
+
+    // İçeriğin doğal yüksekliği, kenarlık dahil (maxHeight ile kısılmış olsa bile)
+    const el = popoverRef.current;
+    const naturalHeight = el
+      ? el.scrollHeight + (el.offsetHeight - el.clientHeight)
+      : 380;
+    const spaceBelow = viewportH - rect.bottom - POPOVER_GAP - VIEWPORT_MARGIN;
+    const spaceAbove = rect.top - POPOVER_GAP - VIEWPORT_MARGIN;
+
+    // Altta sığıyorsa alta; sığmıyorsa hangi tarafta daha çok yer varsa oraya
+    const placeAbove = naturalHeight > spaceBelow && spaceAbove > spaceBelow;
+    const room = Math.max(placeAbove ? spaceAbove : spaceBelow, 0);
+    // Hiçbir tarafa sığmıyorsa ekran yüksekliğini kullan, içi kayar
+    const maxHeight = Math.min(
+      naturalHeight,
+      room >= 160 ? room : viewportH - VIEWPORT_MARGIN * 2,
+    );
+
+    let top = placeAbove
+      ? rect.top - POPOVER_GAP - maxHeight
+      : rect.bottom + POPOVER_GAP;
+    top = Math.min(
+      Math.max(VIEWPORT_MARGIN, top),
+      viewportH - VIEWPORT_MARGIN - maxHeight,
+    );
+
+    // Dar ekranda panel de daralır; yatayda her zaman ekranın içinde kalır
+    const width = Math.min(POPOVER_WIDTH, viewportW - VIEWPORT_MARGIN * 2);
+    const left = Math.max(
+      VIEWPORT_MARGIN,
+      Math.min(rect.left, viewportW - width - VIEWPORT_MARGIN),
+    );
+
+    setPosition({ top, left, width, maxHeight });
+  }, []);
+
+  function openPicker() {
+    setQuery("");
+    const index = cities.findIndex((item) => item.name === currentCity);
+    setActiveIndex(index >= 0 ? index : 0);
+    setOpen(true);
+  }
+
+  function closePicker(returnFocus = true) {
+    setOpen(false);
+    setPosition(null);
+    if (returnFocus) triggerRef.current?.focus();
+  }
+
+  function choose(location: VehicleLocation, city: string | null = null) {
+    closePicker();
+    onSelect(location, city);
+  }
+
+  // Açılınca konumla (önce görünmez çizilir, ölçülür, sonra yerleştirilir)
+  useLayoutEffect(() => {
+    if (!open) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    updatePosition();
+  }, [open, updatePosition]);
+
+  const ready = position !== null;
+
+  useEffect(() => {
+    // Telefonda otomatik odak klavyeyi açar, sayfa kayar ve panel kapanır;
+    // bu yüzden yalnızca fareli cihazlarda arama kutusuna odaklan
+    if (!open || !ready) return;
+    if (window.matchMedia("(pointer: fine)").matches) {
+      searchRef.current?.focus({ preventScroll: true });
+    } else {
+      popoverRef.current?.focus({ preventScroll: true });
+    }
+  }, [open, ready]);
+
+  // Dışarı tıklama, sayfa kaydırma ve pencere boyutu
+  useEffect(() => {
+    if (!open) return;
+
+    function handlePointerDown(event: PointerEvent) {
+      const target = event.target as Node;
+      if (
+        popoverRef.current?.contains(target) ||
+        triggerRef.current?.contains(target)
+      )
+        return;
+      closePicker(false);
+    }
+
+    function handleScroll(event: Event) {
+      if (popoverRef.current?.contains(event.target as Node)) return;
+      closePicker(false);
+    }
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("scroll", handleScroll, true);
+    window.addEventListener("resize", updatePosition);
+
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("scroll", handleScroll, true);
+      window.removeEventListener("resize", updatePosition);
+    };
+    // closePicker her çizimde yeniden oluşur; yalnızca açılıp kapanmaya bağlı
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, updatePosition]);
+
+  // Klavyeyle gezilen il listede görünür kalsın
+  useEffect(() => {
+    if (!open) return;
+    const list = listRef.current;
+    const item = list?.querySelector<HTMLElement>(`[data-index="${activeIndex}"]`);
+    if (!list || !item) return;
+
+    if (item.offsetTop < list.scrollTop) {
+      list.scrollTop = item.offsetTop - 6;
+    } else if (item.offsetTop + item.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = item.offsetTop + item.offsetHeight - list.clientHeight + 6;
+    }
+  }, [activeIndex, open, ready]);
+
+  // activeIndex her zaman listenin içinde (liste boşsa 0); -1 asla oluşmaz
+  const lastIndex = Math.max(filtered.length - 1, 0);
+  const safeIndex = Math.min(Math.max(activeIndex, 0), lastIndex);
+
+  function handleSearchKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (filtered.length === 0) return;
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      setActiveIndex(Math.min(Math.max(safeIndex + step, 0), lastIndex));
+    } else if (event.key === "Home" || event.key === "End") {
+      if (filtered.length === 0) return;
+      event.preventDefault();
+      setActiveIndex(event.key === "Home" ? 0 : lastIndex);
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      const city = filtered[safeIndex];
+      if (city) choose("OTHER", city.name);
+    }
+  }
+
+  const activeCity = filtered.length > 0 ? filtered[safeIndex] : undefined;
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={`${vehicle.plate} konumu: ${triggerTitle}`}
+        title={triggerTitle}
+        disabled={disabled}
+        onClick={() => (open ? closePicker() : openPicker())}
+        className={cn(
+          "inline-flex h-7 w-[164px] max-w-full items-center gap-1.5 rounded-md border pl-1 pr-1.5 text-left text-xs transition-colors",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
+          "disabled:cursor-not-allowed disabled:opacity-60",
+          isUnset || !tone
+            ? "border-dashed border-amber-400 bg-amber-50 pl-1.5 text-amber-800"
+            : tone.trigger,
+          open && "ring-2 ring-ring ring-offset-1",
+        )}
+      >
+        {pending ? (
+          <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden />
+        ) : triggerCode !== null ? (
+          <PlateCodeChip code={triggerCode} className={tone?.chip} />
+        ) : (
+          <MapPin className="size-3.5 shrink-0" aria-hidden />
+        )}
+        <span className="min-w-0 flex-1 truncate font-medium">{triggerLabel}</span>
+        <ChevronDown
+          className={cn(
+            "size-3.5 shrink-0 opacity-60 transition-transform",
+            open && "rotate-180",
+          )}
+          aria-hidden
+        />
+      </button>
+
+      {open &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            role="dialog"
+            aria-label={`${vehicle.plate} konumunu seç`}
+            tabIndex={-1}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.stopPropagation();
+                closePicker();
+              }
+            }}
+            style={
+              position
+                ? {
+                  top: position.top,
+                  left: position.left,
+                  width: position.width,
+                  maxHeight: position.maxHeight,
+                }
+                : { top: 0, left: 0, width: POPOVER_WIDTH, visibility: "hidden" }
+            }
+            className="fixed z-50 overflow-y-auto outline-none overscroll-contain rounded-xl border border-border bg-popover text-popover-foreground shadow-lg"
+          >
+            {/* İstanbul */}
+            <div className="p-3">
+              <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-subtle">
+                İstanbul yakası
+              </p>
+              <div className="grid grid-cols-2 gap-1.5">
+                {ISTANBUL_SIDES.map((side) => {
+                  const active = vehicle.location === side.value;
+                  const sideTone = LOCATION_TONES[side.value];
+                  return (
+                    <button
+                      key={side.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => choose(side.value)}
+                      className={cn(
+                        "flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-2 text-[13px] transition-colors",
+                        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        active
+                          ? sideTone.active
+                          : "border-border text-foreground hover:bg-secondary",
+                      )}
+                    >
+                      {active ? (
+                        <Check className={cn("size-3.5 shrink-0", sideTone.check)} aria-hidden />
+                      ) : (
+                        <span className={cn("size-2 shrink-0 rounded-full", sideTone.dot)} aria-hidden />
+                      )}
+                      {side.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Şehir dışı */}
+            <div className="border-t border-border">
+              <div className="flex items-center justify-between gap-2 px-3 pb-2 pt-3">
+                <p className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-subtle">
+                  <span
+                    className={cn("size-2 rounded-full", LOCATION_TONES.OTHER.dot)}
+                    aria-hidden
+                  />
+                  Şehir dışı
+                </p>
+                {currentCity && (
+                  <span className="truncate text-[11px] text-muted-foreground">
+                    Seçili: <span className="font-medium text-foreground">{currentCity}</span>
+                  </span>
+                )}
+              </div>
+
+              <div className="px-3 pb-2">
+                <div className="flex h-9 items-center gap-2 rounded-lg border border-input bg-background px-2.5 focus-within:border-ring">
+                  <Search className="size-3.5 shrink-0 text-subtle" aria-hidden />
+                  <input
+                    ref={searchRef}
+                    type="text"
+                    role="combobox"
+                    aria-expanded
+                    aria-controls={listboxId}
+                    aria-autocomplete="list"
+                    aria-activedescendant={
+                      activeCity ? `${listboxId}-${activeCity.id}` : undefined
+                    }
+                    aria-label="İl ara"
+                    placeholder="İl adı veya plaka kodu"
+                    value={query}
+                    disabled={citiesLoading || citiesError !== null}
+                    onChange={(event) => {
+                      setQuery(event.target.value);
+                      setActiveIndex(0);
+                    }}
+                    onKeyDown={handleSearchKeyDown}
+                    className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-subtle disabled:cursor-not-allowed"
+                  />
+                </div>
+              </div>
+
+              <ul
+                ref={listRef}
+                id={listboxId}
+                role="listbox"
+                aria-label="İller"
+                className="relative h-56 overflow-y-auto overscroll-contain px-1.5 pb-1.5"
+              >
+                {citiesLoading ? (
+                  <li className="flex h-full items-center justify-center gap-2 text-xs text-muted-foreground">
+                    <Loader2 className="size-4 animate-spin" aria-hidden />
+                    İller yükleniyor…
+                  </li>
+                ) : citiesError ? (
+                  <li className="flex h-full items-center justify-center gap-2 px-4 text-center text-xs text-warning">
+                    <CircleAlert className="size-4 shrink-0" aria-hidden />
+                    {citiesError}
+                  </li>
+                ) : filtered.length === 0 ? (
+                  <li className="flex h-full items-center justify-center text-xs text-muted-foreground">
+                    “{query}” ile eşleşen il yok.
+                  </li>
+                ) : (
+                  filtered.map((city, index) => {
+                    const selected = city.name === currentCity;
+                    return (
+                      <li
+                        key={city.id}
+                        id={`${listboxId}-${city.id}`}
+                        role="option"
+                        aria-selected={selected}
+                        data-index={index}
+                        onMouseMove={() => setActiveIndex(index)}
+                        // Odak arama kutusunda kalsın
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => choose("OTHER", city.name)}
+                        className={cn(
+                          "flex h-8 cursor-pointer items-center gap-2.5 rounded-md px-2 text-[13px]",
+                          index === safeIndex && "bg-secondary",
+                          selected && LOCATION_TONES.OTHER.active,
+                        )}
+                      >
+                        <PlateCodeChip
+                          code={city.plateCode}
+                          className={selected ? LOCATION_TONES.OTHER.chip : undefined}
+                        />
+                        <span className="min-w-0 flex-1 truncate">{city.name}</span>
+                        {selected && (
+                          <Check
+                            className={cn("size-3.5 shrink-0", LOCATION_TONES.OTHER.check)}
+                            aria-hidden
+                          />
+                        )}
+                      </li>
+                    );
+                  })
+                )}
+              </ul>
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }
 

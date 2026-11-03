@@ -861,3 +861,11 @@ model VehicleTireChange {
 
   @@index([profileId, date])
 }
+
+model City {
+  id        Int    @id @default(autoincrement())
+  name      String @unique
+  plateCode Int    @unique
+
+  @@index([name])
+}

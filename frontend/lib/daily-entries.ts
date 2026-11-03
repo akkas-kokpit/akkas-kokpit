@@ -1,6 +1,8 @@
 import { apiFetch } from "@/lib/api";
 import type { VehicleSummary } from "@/lib/vehicles";
 
+
+
 export type DailyEntry = {
   id: number;
   entryDate: string;
