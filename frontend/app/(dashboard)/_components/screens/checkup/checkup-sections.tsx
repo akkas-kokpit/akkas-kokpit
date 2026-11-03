@@ -480,7 +480,7 @@ export function TradeSection(props: SectionProps) {
   );
 }
 
-export function QualitySection({ values, set }: SectionProps) {
+export function QualitySection({ values, set, fieldErrors }: SectionProps) {
   function toggle(value: QualityCertificate) {
     const selected = values.qualityCertificates;
     set(
@@ -490,6 +490,17 @@ export function QualitySection({ values, set }: SectionProps) {
         : [...selected, value],
     );
   }
+
+  // "Diğer" işaretliyse yazı kutusu açılır; işaret kalkınca yazılan silinir
+  const hasOther = values.otherQualityCertificates !== null;
+
+  const tileClass = (isChecked: boolean) =>
+    cn(
+      "flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border px-3.5 py-2.5 text-sm transition-colors",
+      isChecked
+        ? "border-ring bg-accent text-accent-foreground"
+        : "border-border bg-background hover:bg-secondary",
+    );
 
   return (
     <FormSection
@@ -504,15 +515,7 @@ export function QualitySection({ values, set }: SectionProps) {
             certificate.value,
           );
           return (
-            <label
-              key={certificate.value}
-              className={cn(
-                "flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border px-3.5 py-2.5 text-sm transition-colors",
-                isChecked
-                  ? "border-ring bg-accent text-accent-foreground"
-                  : "border-border bg-background hover:bg-secondary",
-              )}
-            >
+            <label key={certificate.value} className={tileClass(isChecked)}>
               <input
                 type="checkbox"
                 checked={isChecked}
@@ -528,7 +531,39 @@ export function QualitySection({ values, set }: SectionProps) {
             </label>
           );
         })}
+
+        {/* Listede olmayan belgeler */}
+        <label className={tileClass(hasOther)}>
+          <input
+            type="checkbox"
+            checked={hasOther}
+            onChange={() =>
+              set("otherQualityCertificates", hasOther ? null : "")
+            }
+            className="size-4 accent-current"
+          />
+          <span className="flex flex-col">
+            <span className="font-medium">Diğer</span>
+            <span className="text-xs text-muted-foreground">
+              Listede olmayan belgeler
+            </span>
+          </span>
+        </label>
       </fieldset>
+
+      {hasOther && (
+        <TextField
+          id="otherQualityCertificates"
+          label="Diğer kalite belgeleri"
+          hideLabel
+          multiline
+          rows={1}
+          value={values.otherQualityCertificates}
+          onChange={(next) => set("otherQualityCertificates", next)}
+          placeholder="Diğer belgeler (ör. CE, ISO 13485, TSE)"
+          error={fieldErrors.otherQualityCertificates}
+        />
+      )}
     </FormSection>
   );
 }

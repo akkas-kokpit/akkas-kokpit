@@ -113,7 +113,7 @@ function SectionLinks({
             }}
             aria-current={isActive ? "true" : undefined}
             className={cn(
-              "flex min-h-10 items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-[13px] transition-colors",
+              "flex min-h-9 shrink-0 items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-left text-[13px] transition-colors",
               isActive
                 ? "bg-accent font-medium text-accent-foreground"
                 : "text-muted-foreground hover:bg-secondary hover:text-foreground",
@@ -184,6 +184,100 @@ export function ShowSectionsButton({ onClick }: { onClick: () => void }) {
   );
 }
 
+/** Sayfayı kaydıran kutu (yoksa null = pencerenin kendisi) */
+function findScrollParent(element: HTMLElement): HTMLElement | null {
+  let parent = element.parentElement;
+  while (parent && parent !== document.body) {
+    const { overflowY } = window.getComputedStyle(parent);
+    if (overflowY === "auto" || overflowY === "scroll") return parent;
+    parent = parent.parentElement;
+  }
+  return null;
+}
+
+/** Formdaki küçültme (zoom) oranı: üst öğelerdeki tüm zoom değerlerinin çarpımı */
+function zoomOf(element: HTMLElement): number {
+  let zoom = 1;
+  for (let node: HTMLElement | null = element; node; node = node.parentElement) {
+    const value = parseFloat(window.getComputedStyle(node).zoom);
+    if (Number.isFinite(value) && value > 0) zoom *= value;
+  }
+  return zoom;
+}
+
+/**
+ * Soldaki bölüm menüsünün ekranda nerede duracağını ve en fazla ne kadar
+ * uzayacağını, sayfanın gerçek düzenine göre hesaplar: üst menü, kaydırma
+ * kutusu, alttaki Kaydet çubuğu ve formdaki küçültme hesaba katılır.
+ * Böylece menü aşağı inince kesilmez ve Kaydet çubuğunun arkasına girmez.
+ */
+function useStickyPanel() {
+  const ref = useRef<HTMLElement>(null);
+  const [layout, setLayout] = useState<{ top: number; maxHeight: number } | null>(
+    null,
+  );
+
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const scroller = findScrollParent(element);
+    const GAP = 16; // menünün üstünde ve altında bırakılan boşluk (ekran pikseli)
+
+    function measure() {
+      const element = ref.current;
+      if (!element) return;
+      const zoom = zoomOf(element);
+
+      // Görünen alanın üstü ve altı (ekran pikseli)
+      let viewTop = scroller ? scroller.getBoundingClientRect().top : 0;
+      const viewBottom = scroller
+        ? scroller.getBoundingClientRect().bottom
+        : window.innerHeight;
+
+      // Sayfa pencereyle kayıyorsa ve üst menü sabitse onun altından başla
+      if (!scroller) {
+        const header = document.querySelector("header");
+        const position = header ? window.getComputedStyle(header).position : "";
+        if (header && (position === "sticky" || position === "fixed")) {
+          viewTop = Math.max(viewTop, header.getBoundingClientRect().bottom);
+        }
+      }
+
+      // Yapışkan öğeler kaydırma kutusunun iç boşluklarını (padding) hesaba katar
+      const scrollerStyle = scroller ? window.getComputedStyle(scroller) : null;
+      const paddingTop = scrollerStyle ? parseFloat(scrollerStyle.paddingTop) || 0 : 0;
+      const paddingBottom = scrollerStyle
+        ? parseFloat(scrollerStyle.paddingBottom) || 0
+        : 0;
+
+      const footer = document.querySelector("[data-checkup-footer]");
+      const footerHeight = footer ? footer.getBoundingClientRect().height : 0;
+
+      // CSS değerleri küçültmeden önceki ölçüyle yazılır (zoom'a böl)
+      const top = (Math.max(0, viewTop - (scroller ? scroller.getBoundingClientRect().top : 0)) + GAP) / zoom;
+      const maxHeight =
+        (viewBottom - viewTop - paddingTop - paddingBottom - footerHeight - GAP * 2) /
+        zoom;
+
+      setLayout({ top: Math.round(top), maxHeight: Math.max(160, Math.floor(maxHeight)) });
+    }
+
+    measure();
+    window.addEventListener("resize", measure);
+    const observer =
+      scroller && typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(measure)
+        : null;
+    if (scroller) observer?.observe(scroller);
+    return () => {
+      window.removeEventListener("resize", measure);
+      observer?.disconnect();
+    };
+  }, []);
+
+  return [ref, layout] as const;
+}
+
 /** Bilgisayarda soldaki bölüm menüsü. Kapalıyken hiç yer kaplamaz. */
 export function CheckupSidebar({
   values,
@@ -201,14 +295,46 @@ export function CheckupSidebar({
   onToggle: () => void;
 }) {
   if (isCollapsed) return null;
+  return (
+    <SidebarPanel
+      values={values}
+      percent={percent}
+      isDirty={isDirty}
+      activeSection={activeSection}
+      onToggle={onToggle}
+    />
+  );
+}
+
+function SidebarPanel({
+  values,
+  percent,
+  isDirty,
+  activeSection,
+  onToggle,
+}: {
+  values: CheckupData;
+  percent: number;
+  isDirty: boolean;
+  activeSection: string;
+  onToggle: () => void;
+}) {
+  const [ref, layout] = useStickyPanel();
 
   return (
     <nav
+      ref={ref}
       aria-label="Form bölümleri"
-      className="sticky top-28 hidden max-h-[calc(100vh-13rem)] w-[230px] shrink-0 flex-col gap-1 overflow-y-auto rounded-xl border border-border bg-card p-2 lg:flex"
+      // Yeri ve yüksekliği useStickyPanel hesaplar; ölçülene kadar güvenli varsayılan
+      style={
+        layout
+          ? { top: layout.top, maxHeight: layout.maxHeight }
+          : { top: 16, maxHeight: "70vh" }
+      }
+      className="sticky hidden w-[230px] shrink-0 flex-col gap-1 overflow-hidden rounded-xl border border-border bg-card p-2 lg:flex"
     >
       {/* Menünün kapatılabildiği açıkça görünsün */}
-      <div className="flex items-center justify-between gap-2 px-3 pt-1">
+      <div className="flex shrink-0 items-center justify-between gap-2 px-3 pt-1">
         <span className="text-[11px] font-semibold uppercase tracking-wide text-subtle">
           Bölümler
         </span>
@@ -223,7 +349,7 @@ export function CheckupSidebar({
         </button>
       </div>
 
-      <div className="mb-1 flex flex-col gap-2 border-b border-border px-3 pb-3 pt-1">
+      <div className="mb-1 flex shrink-0 flex-col gap-2 border-b border-border px-3 pb-3 pt-1">
         <span className="truncate text-sm font-semibold" title={values.companyName || undefined}>
           {values.companyName.trim() || "Yeni firma"}
         </span>
@@ -241,7 +367,10 @@ export function CheckupSidebar({
         )}
       </div>
 
-      <SectionLinks values={values} activeSection={activeSection} />
+      {/* Ekrana sığmazsa sadece bölüm listesi kayar; üstteki başlık ve Gizle hep görünür */}
+      <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
+        <SectionLinks values={values} activeSection={activeSection} />
+      </div>
     </nav>
   );
 }
@@ -369,7 +498,10 @@ export function CheckupFooter({
   onBack: () => void;
 }) {
   return (
-    <div className="sticky bottom-0 z-30 -mx-1 flex items-center gap-2 border-t border-border bg-background/95 px-1 py-3 backdrop-blur sm:gap-3 sm:py-4">
+    <div
+      data-checkup-footer
+      className="sticky bottom-0 z-30 -mx-1 flex items-center gap-2 border-t border-border bg-background/95 px-1 py-3 backdrop-blur sm:gap-3 sm:py-4"
+    >
       {sectionsMenu}
 
       {showDelete && (

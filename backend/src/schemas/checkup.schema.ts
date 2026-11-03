@@ -238,6 +238,7 @@ export const checkupBodySchema = z.object({
   softwareUsed: note,
   externalTraining: yesNo,
   externalTrainingNote: note,
+  otherQualityCertificates: note,
   companyOpinions: note,
   consultantOpinions: note,
 });

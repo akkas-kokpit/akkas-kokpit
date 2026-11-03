@@ -111,6 +111,7 @@ export const EMPTY_CHECKUP: CheckupData = {
   softwareUsed: null,
   externalTraining: null,
   externalTrainingNote: null,
+  otherQualityCertificates: null,
   companyOpinions: null,
   consultantOpinions: null,
 };
