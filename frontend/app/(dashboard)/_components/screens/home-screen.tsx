@@ -23,40 +23,104 @@ const DESCRIPTIONS: Record<string, string> = {
   "/my-report": "Günlük çalışma raporunuzu yazın.",
   "/reports": "Çalışan bazlı raporları inceleyin.",
   "/checkup": "Firma bilgi formlarını doldurun ve eksikleri tespit edin.",
+  "/checkup-raporu": "Check-Up formlarının raporlarını görüntüleyin.",
+  "/arac-yaklasanlar": "Yaklaşan sigorta, muayene, vergi ve bakım tarihlerini takip edin.",
+  "/arac-kayitlari-onizleme": "Araçların poliçe, vergi, bakım ve muayene kayıtlarını görün.",
+  "/satis-ziyaretlerim": "Müşteri ziyaretlerinizi kaydedin ve gönderin.",
+  "/satis-ziyaretleri": "Ekibin müşteri ziyaret raporlarını inceleyin.",
+  "/yetkilendirme": "Rolleri ve kullanıcı izinlerini yönetin.",
 };
+
+const CHECKUP_HREF = "/checkup";
+
+const parentOf = (item: NavigationItem) =>
+  "parent" in item && item.parent ? item.parent : null;
+
+type Block = { title: string | null; items: NavigationItem[] };
+
+/**
+ * Kartları bloklara ayırır. Sadece alt maddesi olan bölümler başlıklı kutuda
+ * durur: Araç Yönetimi (menü grubu) ve Teşvik Check-Up (altında Raporlar).
+ * Diğer kartlar başlıksız tek bir ızgarada, en üstte yan yana durur.
+ */
+function toBlocks(items: NavigationItem[]): Block[] {
+  const hasCheckup = items.some((item) => item.href === CHECKUP_HREF);
+  const checkupChildren = items.filter(
+    (item) => parentOf(item) === CHECKUP_HREF,
+  );
+  const blocks: Block[] = [];
+
+  for (const section of groupNavigation(items)) {
+    if (section.title) {
+      blocks.push({ title: section.title, items: section.items });
+      continue;
+    }
+    let flat: NavigationItem[] = [];
+    for (const item of section.items) {
+      // Check-Up'ın alt maddeleri kendi kutusunda gösterilir
+      if (hasCheckup && parentOf(item) === CHECKUP_HREF) continue;
+
+      if (item.href === CHECKUP_HREF && checkupChildren.length > 0) {
+        if (flat.length) blocks.push({ title: null, items: flat });
+        flat = [];
+        blocks.push({ title: item.label, items: [item, ...checkupChildren] });
+      } else {
+        flat.push(item);
+      }
+    }
+    if (flat.length) blocks.push({ title: null, items: flat });
+  }
+
+  // Başlıksız kartların hepsi tek bir ızgarada yan yana dizilir (arada boşluk
+  // kalmasın, sayfa kısalsın); başlıklı kutular onların altında gelir.
+  const flatItems = blocks.filter((b) => !b.title).flatMap((b) => b.items);
+  const titled = blocks.filter((b) => b.title);
+  return flatItems.length
+    ? [{ title: null, items: flatItems }, ...titled]
+    : titled;
+}
 
 function InfoCard({ item }: { item: NavigationItem }) {
   const { label, href, icon: Icon } = item;
 
   return (
-    <div className="flex flex-col gap-2 rounded-[14px] border border-[#d3eaee] bg-white p-5 text-[#12343b]">
-      <span className="mb-1 flex h-10 w-10 items-center justify-center rounded-xl bg-[#d4f1f5] text-[#0b7285]">
+    // Kompakt kart: ikon solda, başlık ve açıklama sağda (ekrana daha çok kart sığar)
+    <div className="flex items-start gap-3 rounded-[14px] border border-[#d3eaee] bg-white p-4 text-[#12343b]">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#d4f1f5] text-[#0b7285]">
         <Icon aria-hidden="true" className="h-5 w-5" />
       </span>
-      <span className="text-base font-bold text-[#0b3f46]">{label}</span>
-      {DESCRIPTIONS[href] && (
-        <span className="text-sm leading-relaxed text-[#3d6870]">
-          {DESCRIPTIONS[href]}
-        </span>
-      )}
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-[15px] font-bold text-[#0b3f46]">{label}</span>
+        {DESCRIPTIONS[href] && (
+          <span className="text-sm leading-snug text-[#3d6870]">
+            {DESCRIPTIONS[href]}
+          </span>
+        )}
+      </span>
     </div>
   );
 }
 
-function getFirstName(user: unknown): string {
+/** Karşılamada gösterilecek ad soyad ("Betül Gündüz") */
+function getFullName(user: unknown): string {
   const u = (user ?? {}) as {
     firstName?: string | null;
+    lastName?: string | null;
     name?: string | null;
     fullName?: string | null;
   };
-  const raw = u.firstName ?? u.name ?? u.fullName ?? "";
-  return raw.trim().split(/\s+/)[0] ?? "";
+  const raw =
+    [u.firstName, u.lastName].filter(Boolean).join(" ") ||
+    u.fullName ||
+    u.name ||
+    "";
+  return raw.trim().replace(/\s+/g, " ");
 }
 
 export function HomeScreen() {
   const user = useSessionUser();
 
-  const firstName = getFirstName(user);
+  const fullName = getFullName(user);
   const today = new Date().toLocaleDateString("tr-TR", {
     weekday: "long",
     day: "numeric",
@@ -71,11 +135,11 @@ export function HomeScreen() {
   );
 
   return (
-    <div className="flex w-full flex-col gap-6">
+    <div className="flex w-full flex-col gap-5">
       {/* Karşılama bandı */}
       <section
         aria-labelledby="welcome-title"
-        className="relative flex flex-col items-center gap-2 overflow-hidden rounded-[18px] bg-[#0b3f46] px-6 py-9 text-center text-white md:px-10"
+        className="relative flex flex-col items-center gap-1.5 overflow-hidden rounded-[18px] bg-[#0b3f46] px-6 py-5 text-center text-white md:px-10"
       >
         <svg
           aria-hidden="true"
@@ -100,9 +164,9 @@ export function HomeScreen() {
         </p>
         <h1
           id="welcome-title"
-          className="relative text-3xl font-bold leading-tight md:text-4xl"
+          className="relative text-2xl font-bold leading-tight md:text-3xl"
         >
-          Hoş geldiniz{firstName ? `, ${firstName}` : ""}
+          Hoş geldiniz{fullName ? `, Sayın ${fullName}` : ""}
         </h1>
         <p className="relative text-base text-[#cdeef2]">
           Bugün ne yapmak istersiniz?
@@ -114,18 +178,18 @@ export function HomeScreen() {
         <h2 id="quick-access" className="text-lg font-bold text-[#0b3f46]">
           Kokpit&apos;te neler var?
         </h2>
-        {groupNavigation(allowed).map((section, index) =>
-          section.title ? (
-            // Grup ("Araç Yönetimi"): başlığıyla birlikte açık zeminli bir alan
+        {toBlocks(allowed).map((block, index) =>
+          block.title ? (
+            // Alt maddeli bölüm (Araç Yönetimi, Teşvik Check-Up): başlıklı açık zeminli alan
             <div
-              key={section.title}
+              key={block.title}
               className="flex flex-col gap-3 rounded-[18px] border border-[#d3eaee] bg-[#f1fafb] p-4"
             >
               <h3 className="px-1 text-xs font-bold tracking-[0.08em] text-[#0b7285] uppercase">
-                {section.title}
+                {block.title}
               </h3>
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-4">
-                {section.items.map((item) => (
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3">
+                {block.items.map((item) => (
                   <InfoCard key={item.href} item={item} />
                 ))}
               </div>
@@ -133,9 +197,9 @@ export function HomeScreen() {
           ) : (
             <div
               key={`items-${index}`}
-              className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-4"
+              className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3"
             >
-              {section.items.map((item) => (
+              {block.items.map((item) => (
                 <InfoCard key={item.href} item={item} />
               ))}
             </div>

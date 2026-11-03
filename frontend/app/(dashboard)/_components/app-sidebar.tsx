@@ -38,12 +38,14 @@ function NavLink({
   nested = false,
   className,
   collapsed = false,
+  onClick,
 }: {
   item: NavigationItem;
   pathname: string;
   nested?: boolean;
   className?: string;
   collapsed?: boolean;
+  onClick?: () => void;
 }) {
   const Icon = item.icon;
   const isActive = isActivePath(pathname, item.href);
@@ -51,6 +53,7 @@ function NavLink({
   return (
     <Link
       href={item.href}
+      onClick={onClick}
       title={collapsed ? item.label : undefined}
       aria-label={collapsed ? item.label : undefined}
       aria-current={isActive ? "page" : undefined}
@@ -177,9 +180,9 @@ function NavGroup({
 }
 
 /**
- * Teşvik Check-Up ve altındaki "Raporlar". Adına basınca
- * kendi sayfasına gider; sağdaki ok alt maddeleri açıp kapatır
- * (Araç Yönetimi grubu gibi). Kapalı gelir; alt sayfadayken açık gelir.
+ * Teşvik Check-Up ve altındaki "Raporlar". Adına basınca kendi sayfasına
+ * gider ve alt menü açılır; sağdaki ok alt menüyü açıp kapatır.
+ * Check-Up sayfalarındayken açık gelir.
  */
 function NavParent({
   item,
@@ -190,27 +193,41 @@ function NavParent({
   childItems: NavigationItem[];
   pathname: string;
 }) {
-  const hasActiveChild = childItems.some((child) =>
-    isActivePath(pathname, child.href),
-  );
-  const [open, setIsOpen] = useState(hasActiveChild);
+  // Check-Up'ın kendi sayfasında ya da alt sayfasındayken alt menü açık
+  const isInside =
+    isActivePath(pathname, item.href) ||
+    childItems.some((child) => isActivePath(pathname, child.href));
+  const [open, setIsOpen] = useState(isInside);
+
+  // Başka bir sayfadan Check-Up'a ya da Raporlar'a geçilince açılsın
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (isInside) setIsOpen(true);
+  }, [isInside]);
+
   const listId = `nav-children-${item.href.replace(/\W+/g, "-")}`;
 
   return (
     <div className="flex flex-col gap-1">
       <div className="relative">
-        <NavLink item={item} pathname={pathname} className="pr-10" />
+        {/* Adına basınca sayfasına gider ve alt menü (Raporlar) açılır */}
+        <NavLink
+          item={item}
+          pathname={pathname}
+          className="pr-10"
+          onClick={() => setIsOpen(true)}
+        />
         <button
           type="button"
           onClick={() => setIsOpen((value) => !value)}
           aria-expanded={open}
           aria-controls={listId}
           aria-label={`${item.label} alt menüsünü ${open ? "kapat" : "aç"}`}
-          className="absolute top-1/2 right-1 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-subtle transition-colors hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          className="absolute top-1/2 right-1 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-sidebar-foreground/60 transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none"
         >
           <ChevronDown
             className={cn(
-              "size-4 transition-transform duration-200",
+              "size-4 shrink-0 transition-transform duration-200",
               !open && "-rotate-90",
             )}
             aria-hidden
@@ -221,7 +238,8 @@ function NavParent({
       {open && (
         <div
           id={listId}
-          className="ml-[1.375rem] flex flex-col gap-0.5 border-l border-border pl-2.5"
+          // Araç Yönetimi ile aynı çizgi ve girinti
+          className="ml-[1.375rem] flex flex-col gap-0.5 border-l border-sidebar-border pl-2.5"
         >
           {childItems.map((child) => (
             <NavLink key={child.href} item={child} pathname={pathname} nested />
