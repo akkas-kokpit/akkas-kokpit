@@ -566,10 +566,29 @@ function CheckupPdfDocument({ values }: { values: CheckupData }) {
   const companyName = values.companyName.trim() || "Firma";
   const [exportQuestion, ...otherTradeQuestions] = TRADE_QUESTIONS;
 
-  // Kalite belgeleri ikişer ikişer
-  const certificateRows = [];
-  for (let i = 0; i < QUALITY_CERTIFICATES.length; i += 2) {
-    certificateRows.push(QUALITY_CERTIFICATES.slice(i, i + 2));
+  // Kalite belgeleri ikişer ikişer; listenin sonunda "Diğer" hücresi
+  const otherCertificates = values.otherQualityCertificates;
+  const hasOther = hasText(otherCertificates);
+  const certificateCells: ReactNode[] = [
+    ...QUALITY_CERTIFICATES.map((item) => (
+      <View key={item.value} style={styles.checkLine}>
+        <CheckBox checked={values.qualityCertificates.includes(item.value)} />
+        <Text>
+          <Text style={styles.bold}>{item.code}</Text> – {item.label}
+        </Text>
+      </View>
+    )),
+    <View key="other" style={styles.checkLine}>
+      <CheckBox checked={hasOther} />
+      <Text style={{ flex: 1 }}>
+        <Text style={styles.bold}>Diğer</Text>
+        {hasOther ? `: ${String(otherCertificates).trim()}` : ""}
+      </Text>
+    </View>,
+  ];
+  const certificateRows: ReactNode[][] = [];
+  for (let i = 0; i < certificateCells.length; i += 2) {
+    certificateRows.push(certificateCells.slice(i, i + 2));
   }
 
   return (
@@ -702,27 +721,12 @@ function CheckupPdfDocument({ values }: { values: CheckupData }) {
               },
             ]}
           />
-          {certificateRows.map((pair) => (
+          {certificateRows.map((pair, index) => (
             <Row
-              key={pair[0].value}
+              key={index}
               cells={[
-                ...pair.map((item) => ({
-                  width: "50%",
-                  children: (
-                    <View style={styles.checkLine}>
-                      <CheckBox
-                        checked={values.qualityCertificates.includes(
-                          item.value,
-                        )}
-                      />
-                      <Text>
-                        <Text style={styles.bold}>{item.code}</Text> –{" "}
-                        {item.label}
-                      </Text>
-                    </View>
-                  ),
-                })),
-                // Belge sayısı tekse son satırı boş hücreyle tamamla (hizalı dursun)
+                ...pair.map((cell) => ({ width: "50%", children: cell })),
+                // Hücre sayısı tekse son satırı boş hücreyle tamamla (hizalı dursun)
                 ...(pair.length === 1
                   ? [{ width: "50%", children: <Text> </Text> }]
                   : []),

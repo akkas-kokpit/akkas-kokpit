@@ -140,6 +140,7 @@ export type CheckupData = {
   softwareUsed: string | null;
   externalTraining: YesNo;
   externalTrainingNote: string | null;
+  otherQualityCertificates: string | null;
   companyOpinions: string | null;
   consultantOpinions: string | null;
 };
