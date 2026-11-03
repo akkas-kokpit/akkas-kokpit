@@ -1,12 +1,9 @@
 import { apiFetch } from "@/lib/api";
 import type { VehicleSummary } from "@/lib/vehicles";
 
-export type EntryType = "DONE" | "PLANNED";
-
 export type DailyEntry = {
   id: number;
   entryDate: string;
-  type: EntryType;
   description: string;
   isLocked: boolean;
   createdAt: string;
@@ -36,7 +33,6 @@ export async function fetchUpcoming(): Promise<DailyEntry[]> {
 
 export async function createEntry(input: {
   entryDate: string;
-  type: EntryType;
   description: string;
 }): Promise<DailyEntry> {
   const result = await apiFetch<{ entry: DailyEntry }>("/daily-entries", {
@@ -48,7 +44,7 @@ export async function createEntry(input: {
 
 export async function updateEntry(
   id: number,
-  input: { type?: EntryType; description?: string },
+  input: { description: string },
 ): Promise<DailyEntry> {
   const result = await apiFetch<{ entry: DailyEntry }>(`/daily-entries/${id}`, {
     method: "PATCH",

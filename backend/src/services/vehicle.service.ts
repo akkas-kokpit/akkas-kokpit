@@ -13,6 +13,7 @@ import { normalizePlate } from "../utils/normalize-plate.js";
 import { isUniqueConstraintError } from "../utils/prisma-errors.js";
 import { serializeVehicle } from "../utils/serialize-vehicle.js";
 import type { VehicleUsage } from "../generated/prisma/client.js";
+import type { VehicleLocationValue } from "../types/vehicle.js";
 
 // Değişken araçlar üstte, sabitler altta
 // Türü belirlenmemişler en üstte, sonra değişkenler, sonra sabitler
@@ -21,8 +22,34 @@ function usageRank(usage: VehicleUsage | null): number {
   return usage === "POOL" ? 1 : 2;
 }
 
+function resolveLocation(
+  location: VehicleLocationValue | null,
+  city: string | null | undefined,
+) {
+  const normalizedCity = city?.trim() || null;
+
+  if (location === "OTHER" && !normalizedCity) {
+    throw new AppError("Diğer konumu için şehir seçilmelidir.", {
+      statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+      code: "VEHICLE_CITY_REQUIRED",
+      errors: [
+        {
+          field: "city",
+          message: "Şehir seçimi zorunludur.",
+        },
+      ],
+    });
+  }
+
+  if (location !== "OTHER") {
+    return { location, city: null };
+  }
+
+  return { location, city: normalizedCity };
+}
+
 export class VehicleService {
-  constructor(private readonly vehicleRepository: VehicleRepository) {}
+  constructor(private readonly vehicleRepository: VehicleRepository) { }
 
   async list(): Promise<VehicleListItem[]> {
     const vehicles = await this.vehicleRepository.findAll();
@@ -44,10 +71,16 @@ export class VehicleService {
     }
 
     try {
+      const locationData = resolveLocation(
+        payload.location ?? null,
+        payload.city,
+      );
+
       const vehicle = await this.vehicleRepository.create({
         plate,
         brandModel: payload.brandModel.trim(),
         usageType: payload.usageType ?? null,
+        ...locationData,
       });
 
       return serializeVehicle(vehicle);
@@ -64,6 +97,23 @@ export class VehicleService {
     payload: UpdateVehicleInput,
   ): Promise<VehicleListItem> {
     const vehicle = await this.findOrThrow(vehicleId);
+
+    const locationChanged =
+      payload.location !== undefined ||
+      payload.city !== undefined;
+
+    const locationData = locationChanged
+      ? resolveLocation(
+        payload.location !== undefined
+          ? payload.location
+          : vehicle.location,
+        payload.city !== undefined
+          ? payload.city
+          : payload.location !== undefined
+            ? null
+            : vehicle.city,
+      )
+      : {};
 
     if (payload.usageType === null && vehicle.usageType !== null) {
       throw new AppError(
@@ -105,11 +155,11 @@ export class VehicleService {
         },
       );
     }
-
     const updated = await this.vehicleRepository.update(vehicleId, {
       brandModel: payload.brandModel?.trim(),
       usageType: payload.usageType,
       isActive: payload.isActive,
+      ...locationData,
     });
 
     return serializeVehicle(updated);

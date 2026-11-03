@@ -3,6 +3,7 @@ import type {
   Prisma,
   Vehicle,
   VehicleUsage,
+  VehicleLocation,
 } from "../generated/prisma/client.js";
 
 const currentAssignmentSelect = {
@@ -63,6 +64,8 @@ export class VehicleRepository {
     plate: string;
     brandModel: string;
     usageType: VehicleUsage | null;
+    location: VehicleLocation | null;
+    city: string | null;
   }): Promise<VehicleWithCurrentAssignment> {
     return prisma.vehicle.create({
       data,

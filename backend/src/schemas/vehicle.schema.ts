@@ -11,6 +11,31 @@ const usageType = z.enum(["FIXED", "POOL"], {
   error: "Kullanım türü Sabit ya da Değişken olmalıdır.",
 });
 
+const location = z.enum(["EUROPE", "ANATOLIA", "OTHER"]);
+
+const city = z.string().trim().min(1).max(60).nullable();
+
+const validateLocation = (
+  data: { location?: z.infer<typeof location> | null; city?: string | null },
+  ctx: z.RefinementCtx,
+) => {
+  if (data.location === "OTHER" && !data.city) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["city"],
+      message: "Diğer konumu için şehir seçilmelidir.",
+    });
+  }
+
+  if (data.location !== undefined && data.location !== "OTHER" && data.city) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["city"],
+      message: "Şehir yalnızca Diğer seçildiğinde girilebilir.",
+    });
+  }
+};
+
 const brandModel = z
   .string()
   .trim()
@@ -28,6 +53,8 @@ export const createVehicleSchema = requestEnvelopeSchema(
     brandModel,
     // null ya da gönderilmemiş = tür sonra belirlenecek
     usageType: usageType.nullable().optional(),
+    location: location.nullable().optional(),
+    city: city.optional(),
   }),
 );
 

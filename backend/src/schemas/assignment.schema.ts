@@ -21,6 +21,16 @@ const id = (label: string) =>
 const assignmentIdParams = z.object({
   id: z.coerce.number().int().positive("Geçersiz atama numarası."),
 });
+const location = z.enum(["EUROPE", "ANATOLIA", "OTHER"], {
+  error: "Geçerli bir araç konumu seçin.",
+});
+
+const city = z
+  .string()
+  .trim()
+  .min(1, "Şehir seçilmelidir.")
+  .max(60, "Şehir en fazla 60 karakter olabilir.")
+  .nullable();
 
 const MAX_RANGE_MS = 62 * 24 * 60 * 60 * 1000;
 
@@ -49,6 +59,8 @@ export const createAssignmentSchema = z.object({
       startedAt: dateTime,
       endedAt: dateTime.nullable().optional(),
       note,
+      location: location.nullable().optional(),
+      city: city.optional(),
     })
     .refine(
       (data) =>
@@ -68,6 +80,8 @@ export const updateAssignmentSchema = z.object({
       startedAt: dateTime.optional(),
       endedAt: dateTime.nullable().optional(),
       note,
+      location: location.nullable().optional(),
+      city: city.optional(),
     })
     .refine(
       (data) => Object.values(data).some((value) => value !== undefined),

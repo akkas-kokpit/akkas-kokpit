@@ -2,6 +2,7 @@ import type {
   PersonSummary,
   VehicleSummary,
   VehicleUsageValue,
+  VehicleLocationValue,
 } from "./vehicle.js";
 
 export type AssignmentStatus = "UPCOMING" | "ACTIVE" | "ENDED";
@@ -18,6 +19,8 @@ export type AssignmentEndReasonValue =
 export type AssignmentItem = {
   id: number;
   kind: AssignmentKindValue;
+  location: VehicleLocationValue | null;
+  city: string | null;
   startedAt: string;
   endedAt: string | null;
   note: string | null;
@@ -40,6 +43,8 @@ export type CreateAssignmentInput = {
   startedAt: string;
   endedAt?: string | null;
   note?: string | null;
+  location?: VehicleLocationValue | null;
+  city?: string | null;
 };
 
 export type UpdateAssignmentInput = {
@@ -47,6 +52,8 @@ export type UpdateAssignmentInput = {
   startedAt?: string;
   endedAt?: string | null;
   note?: string | null;
+  location?: VehicleLocationValue | null;
+  city?: string | null;
 };
 
 export type CancelAssignmentInput = {

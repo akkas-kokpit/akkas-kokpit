@@ -3,13 +3,21 @@ import type {
   AssignmentEndReason,
   AssignmentEventType,
   Prisma,
+  VehicleLocation,
 } from "../generated/prisma/client.js";
 
 const personSelect = { id: true, firstName: true, lastName: true } as const;
 
 const assignmentInclude = {
   vehicle: {
-    select: { id: true, plate: true, brandModel: true, usageType: true },
+    select: {
+      id: true,
+      plate: true,
+      brandModel: true,
+      usageType: true,
+      location: true,
+      city: true,
+    },
   },
   user: { select: { ...personSelect, phone: true } },
   assignedBy: { select: personSelect },
@@ -33,6 +41,8 @@ type AssignmentWindow = {
 type NewAssignment = AssignmentWindow & {
   assignedById: number;
   note: string | null;
+  location: VehicleLocation | null;
+  city: string | null;
 };
 
 /** Çakışan atama bulunduğunda işlemi geri almak için fırlatılır. */
@@ -69,6 +79,8 @@ function snapshot(item: {
   startedAt: Date;
   endedAt: Date | null;
   note: string | null;
+  location: VehicleLocation | null;
+  city: string | null;
   endReason: AssignmentEndReason | null;
   cancelledAt: Date | null;
   cancelReason: string | null;
@@ -78,6 +90,8 @@ function snapshot(item: {
     startedAt: item.startedAt.toISOString(),
     endedAt: item.endedAt?.toISOString() ?? null,
     note: item.note,
+    location: item.location,
+    city: item.city,
     endReason: item.endReason,
     cancelledAt: item.cancelledAt?.toISOString() ?? null,
     cancelReason: item.cancelReason,
@@ -411,6 +425,8 @@ export class AssignmentRepository {
               startedAt: data.endedAt,
               ...ownerEnd,
               note: owner.note,
+              location: owner.location,
+              city: owner.city,
               resumedFromId: owner.id,
             },
             data.assignedById,
@@ -437,7 +453,11 @@ export class AssignmentRepository {
    */
   update(
     item: AssignmentWithRelations,
-    data: AssignmentWindow & { note: string | null },
+    data: AssignmentWindow & {
+      note: string | null;
+      location: VehicleLocation | null;
+      city: string | null;
+    },
     actorId: number,
   ): Promise<AssignmentWithRelations> {
     return prisma.$transaction(async (tx) => {
@@ -446,14 +466,14 @@ export class AssignmentRepository {
 
       const handedOver = startChanged
         ? await tx.vehicleAssignment.findMany({
-            where: {
-              ...notCancelled,
-              vehicleId: item.vehicleId,
-              endReason: "HANDED_OVER",
-              endedAt: item.startedAt,
-            },
-            include: assignmentInclude,
-          })
+          where: {
+            ...notCancelled,
+            vehicleId: item.vehicleId,
+            endReason: "HANDED_OVER",
+            endedAt: item.startedAt,
+          },
+          include: assignmentInclude,
+        })
         : [];
 
       await assertNoOverlap(tx, data, [
@@ -478,6 +498,8 @@ export class AssignmentRepository {
           startedAt: data.startedAt,
           endedAt: data.endedAt,
           note: data.note,
+          location: data.location,
+          city: data.city,
         },
         actorId,
       );
@@ -498,7 +520,12 @@ export class AssignmentRepository {
    */
   updateTemporary(
     item: AssignmentWithRelations,
-    data: { endedAt: Date; note: string | null },
+    data: {
+      endedAt: Date;
+      note: string | null;
+      location: VehicleLocation | null;
+      city: string | null;
+    },
     actorId: number,
   ): Promise<AssignmentWithRelations> {
     return prisma.$transaction(async (tx) => {
@@ -547,7 +574,12 @@ export class AssignmentRepository {
       const updated = await updateWith(
         tx,
         item,
-        { endedAt: data.endedAt, note: data.note },
+        {
+          endedAt: data.endedAt,
+          note: data.note,
+          location: data.location,
+          city: data.city,
+        },
         actorId,
       );
 
@@ -689,6 +721,8 @@ export class AssignmentRepository {
             endReason: item.endReason,
             endedById: item.endedById,
             note: item.note,
+            location: item.location,
+            city: item.city,
             resumedFromId: item.id,
           },
           include: assignmentInclude,
