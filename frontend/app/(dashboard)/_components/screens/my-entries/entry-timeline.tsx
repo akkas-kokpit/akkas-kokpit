@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type KeyboardEvent } from "react";
-import { Check, CircleAlert, Pencil, Trash2 } from "lucide-react";
+import { CircleAlert, Pencil, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -15,7 +15,6 @@ import { cn } from "@/lib/utils";
 interface EntryTimelineProps {
   entries: DailyEntry[];
   isLocked: boolean;
-  canMarkDone: boolean;
   highlightId: number | null;
   emptyText: string;
   onChanged: () => void | Promise<void>;
@@ -24,7 +23,6 @@ interface EntryTimelineProps {
 export function EntryTimeline({
   entries,
   isLocked,
-  canMarkDone,
   highlightId,
   emptyText,
   onChanged,
@@ -47,7 +45,6 @@ export function EntryTimeline({
           key={entry.id}
           entry={entry}
           isLocked={isLocked}
-          canMarkDone={canMarkDone}
           isNew={entry.id === highlightId}
           onChanged={onChanged}
         />
@@ -61,24 +58,16 @@ type Mode = "view" | "edit" | "confirm-delete";
 interface EntryItemProps {
   entry: DailyEntry;
   isLocked: boolean;
-  canMarkDone: boolean;
   isNew: boolean;
   onChanged: () => void | Promise<void>;
 }
 
-function EntryItem({
-  entry,
-  isLocked,
-  canMarkDone,
-  isNew,
-  onChanged,
-}: EntryItemProps) {
+function EntryItem({ entry, isLocked, isNew, onChanged }: EntryItemProps) {
   const [mode, setMode] = useState<Mode>("view");
   const [draft, setDraft] = useState(entry.description);
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const isDone = entry.type === "DONE";
   const draftTrimmed = draft.trim();
 
   async function run(action: () => Promise<unknown>) {
@@ -125,17 +114,12 @@ function EntryItem({
       className={cn(
         "relative pl-10",
         isNew &&
-          "motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-2 motion-safe:duration-500",
+        "motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-2 motion-safe:duration-500",
       )}
     >
       <span
         aria-hidden
-        className={cn(
-          "absolute top-[22px] left-[5px] size-[13px] rounded-full border-2",
-          isDone
-            ? "border-foreground bg-foreground"
-            : "border-muted-foreground bg-background",
-        )}
+        className="absolute top-[22px] left-[5px] size-[13px] rounded-full border-2 border-foreground bg-foreground"
       />
 
       <article
@@ -146,15 +130,7 @@ function EntryItem({
       >
         <header className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-            <span
-              className={cn(
-                "font-medium",
-                isDone ? "text-foreground" : "text-muted-foreground",
-              )}
-            >
-              {isDone ? "Yapıldı" : "Planlandı"}
-            </span>
-            <span className="text-subtle tabular-nums">
+            <span className="font-medium text-foreground tabular-nums">
               {formatTime(entry.createdAt)}
             </span>
             <span className="font-mono text-xs text-subtle">
@@ -164,20 +140,6 @@ function EntryItem({
 
           {!isLocked && mode === "view" && (
             <div className="flex items-center gap-1">
-              {canMarkDone && !isDone && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={isBusy}
-                  onClick={() =>
-                    void run(() => updateEntry(entry.id, { type: "DONE" }))
-                  }
-                  className="h-8 gap-1.5"
-                >
-                  <Check className="size-3.5" aria-hidden />
-                  Yapıldı olarak işaretle
-                </Button>
-              )}
               <Button
                 variant="ghost"
                 size="sm"

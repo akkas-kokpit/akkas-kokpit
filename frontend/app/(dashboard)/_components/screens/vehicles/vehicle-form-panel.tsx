@@ -1,12 +1,12 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { CircleAlert, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { getFieldErrors } from "@/lib/api";
+import { apiFetch, getFieldErrors } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import {
   createVehicle,
@@ -14,6 +14,7 @@ import {
   USAGE_LABELS,
   type Vehicle,
   type VehicleUsage,
+  type VehicleLocation,
 } from "@/lib/vehicles";
 
 const USAGE_OPTIONS: {
@@ -21,22 +22,28 @@ const USAGE_OPTIONS: {
   label: string;
   hint: string;
 }[] = [
-  {
-    value: null,
-    label: "Sonra belirle",
-    hint: "Tür şimdilik boş kalır, listeden sonradan seçilir.",
-  },
-  {
-    value: "POOL",
-    label: USAGE_LABELS.POOL,
-    hint: "Gün gün, saatli olarak farklı kişilere verilir.",
-  },
-  {
-    value: "FIXED",
-    label: USAGE_LABELS.FIXED,
-    hint: "Sürekli aynı kişide durur.",
-  },
-];
+    {
+      value: null,
+      label: "Sonra belirle",
+      hint: "Tür şimdilik boş kalır, listeden sonradan seçilir.",
+    },
+    {
+      value: "POOL",
+      label: USAGE_LABELS.POOL,
+      hint: "Gün gün, saatli olarak farklı kişilere verilir.",
+    },
+    {
+      value: "FIXED",
+      label: USAGE_LABELS.FIXED,
+      hint: "Sürekli aynı kişide durur.",
+    },
+  ];
+
+type City = {
+  id: number;
+  name: string;
+  plateCode: number;
+};
 
 interface VehicleFormPanelProps {
   vehicle: Vehicle | null;
@@ -57,10 +64,52 @@ export function VehicleFormPanel({
   const [usageType, setUsageType] = useState<VehicleUsage | null>(
     vehicle?.usageType ?? null,
   );
+  const [location, setLocation] = useState<VehicleLocation | null>(
+    vehicle?.location ?? null,
+  );
+
+  const [city, setCity] = useState(vehicle?.city ?? "");
+
+  const [cities, setCities] = useState<City[]>([]);
+  const [citiesLoading, setCitiesLoading] = useState(false);
+  const [citiesError, setCitiesError] = useState<string | null>(null);
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadCities() {
+      setCitiesLoading(true);
+      setCitiesError(null);
+
+      try {
+        const result = await apiFetch<{ cities: City[] }>("/cities");
+
+        if (!cancelled) {
+          setCities(
+            result.cities
+              .filter((item) => item.plateCode !== 34)
+              .sort((a, b) => a.name.localeCompare(b.name, "tr")),
+          );
+        }
+      } catch {
+        if (!cancelled) {
+          setCitiesError("İl listesi yüklenemedi.");
+        }
+      } finally {
+        if (!cancelled) setCitiesLoading(false);
+      }
+    }
+
+    void loadCities();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Türü zaten belirlenmiş bir aracı tekrar "belirlenmedi"ye çekmeyelim
   const options =
@@ -68,7 +117,16 @@ export function VehicleFormPanel({
       ? USAGE_OPTIONS.filter((o) => o.value !== null)
       : USAGE_OPTIONS;
 
-  const canSubmit = plate.trim() && brandModel.trim() && !isSubmitting;
+  const canSubmit =
+    plate.trim().length > 0 &&
+    brandModel.trim().length > 0 &&
+    location !== null &&
+    (location !== "OTHER" ||
+      (!citiesLoading &&
+        !citiesError &&
+        cities.some((item) => item.name === city))) &&
+    !isSubmitting;
+
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -83,13 +141,19 @@ export function VehicleFormPanel({
         const updated = await updateVehicle(vehicle.id, {
           brandModel: brandModel.trim(),
           usageType,
+          location,
+          city: location === "OTHER" ? city.trim() : null,
         });
         await onDone(`${updated.plate} güncellendi.`);
       } else {
+        if (!location) return;
+
         const created = await createVehicle({
           plate,
           brandModel: brandModel.trim(),
           usageType,
+          location,
+          city: location === "OTHER" ? city.trim() : null,
         });
         await onDone(
           created.usageType === null
@@ -195,6 +259,72 @@ export function VehicleFormPanel({
           <p className="text-[13px] text-warning">{fieldErrors.usageType}</p>
         )}
       </fieldset>
+
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="vehicle-location">Konum</Label>
+
+        <select
+          id="vehicle-location"
+          value={location ?? ""}
+          onChange={(event) => {
+            setLocation(event.target.value as VehicleLocation);
+            setCity("");
+          }}
+          aria-invalid={!!fieldErrors.location}
+          className="h-11 rounded-lg border border-input bg-background px-3 text-sm"
+        >
+          <option value="" disabled>
+            Konum seçiniz
+          </option>
+          <option value="EUROPE">Avrupa Yakası</option>
+          <option value="ANATOLIA">Anadolu Yakası</option>
+          <option value="OTHER">Şehir Dışı</option>
+        </select>
+
+        {fieldErrors.location && (
+          <p className="text-[13px] text-warning">{fieldErrors.location}</p>
+        )}
+
+        {location === "OTHER" && (
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="vehicle-city">İl</Label>
+
+            <select
+              id="vehicle-city"
+              value={city}
+              onChange={(event) => setCity(event.target.value)}
+              disabled={citiesLoading || !!citiesError}
+              aria-invalid={!!fieldErrors.city}
+              className="h-11 rounded-lg border border-input bg-background px-3 text-sm"
+            >
+              <option value="" disabled>
+                İl seçiniz
+              </option>
+              {cities.map((item) => (
+                <option key={item.id} value={item.name}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+
+            {citiesLoading && (
+              <p className="text-xs text-muted-foreground">
+                İller yükleniyor...
+              </p>
+            )}
+
+            {citiesError && (
+              <p className="text-xs text-warning">
+                {citiesError}
+              </p>
+            )}
+
+            {fieldErrors.city && (
+              <p className="text-[13px] text-warning">{fieldErrors.city}</p>
+            )}
+          </div>
+        )}
+      </div>
 
       {error && Object.keys(fieldErrors).length === 0 && (
         <div

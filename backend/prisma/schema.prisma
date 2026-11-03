@@ -23,6 +23,12 @@ enum VehicleUsage {
   POOL
 }
 
+enum VehicleLocation {
+  EUROPE
+  ANATOLIA
+  OTHER
+}
+
 enum AssignmentKind {
   REGULAR
   TEMPORARY
@@ -139,13 +145,15 @@ model AuthSession {
 }
 
 model Vehicle {
-  id         Int           @id @default(autoincrement())
-  plate      String        @unique
+  id         Int              @id @default(autoincrement())
+  plate      String           @unique
   brandModel String
   usageType  VehicleUsage?
-  isActive   Boolean       @default(true)
-  createdAt  DateTime      @default(now())
-  updatedAt  DateTime      @updatedAt
+  location   VehicleLocation?
+  city       String?
+  isActive   Boolean          @default(true)
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
 
   registrationOwner String?
   lastKnownKm       Int?
@@ -164,12 +172,14 @@ model Vehicle {
 }
 
 model VehicleAssignment {
-  id           Int            @id @default(autoincrement())
+  id           Int              @id @default(autoincrement())
   vehicleId    Int
   userId       Int
   assignedById Int
-  kind         AssignmentKind @default(REGULAR)
-  startedAt    DateTime       @default(now())
+  kind         AssignmentKind   @default(REGULAR)
+  location     VehicleLocation?
+  city         String?
+  startedAt    DateTime         @default(now())
   endedAt      DateTime?
   note         String?
 
@@ -390,15 +400,15 @@ model Checkup {
   investmentIncentiveNote String?
 
   // --- İstihdam, uyum ve finans ---
-  foreignEmployees              Boolean? // Yabancı çalışan / çalışma izni
-  foreignEmployeesNote          String?
-  kvkCompliance                 Boolean? // KVK çalışması
-  kvkComplianceNote             String?
-  annualRevenue String? // Ciro aralığıf
-  insuranceIncentive            Boolean? // Sigorta teşvikleri
-  insuranceIncentiveNote        String?
-  employmentSupport             Boolean? // İlave istihdam / MESEM / İŞKUR
-  employmentSupportNote         String?
+  foreignEmployees       Boolean? // Yabancı çalışan / çalışma izni
+  foreignEmployeesNote   String?
+  kvkCompliance          Boolean? // KVK çalışması
+  kvkComplianceNote      String?
+  annualRevenue          String? // Ciro aralığıf
+  insuranceIncentive     Boolean? // Sigorta teşvikleri
+  insuranceIncentiveNote String?
+  employmentSupport      Boolean? // İlave istihdam / MESEM / İŞKUR
+  employmentSupportNote  String?
 
   // --- Firma profili ---
   departments                String? // Sahip olunan departmanlar
@@ -410,8 +420,8 @@ model Checkup {
   globalCompanyRelationsNote String?
   productionTechnologies     String? // Kullanılan üretim teknolojileri
   softwareUsed               String? // Kullanılan yazılımlar
-  externalTraining     Boolean? // Dışarıdan eğitim hizmeti alınıyor mu?
-  externalTrainingNote String?  // Alınan eğitim hizmetleri
+  externalTraining           Boolean? // Dışarıdan eğitim hizmeti alınıyor mu?
+  externalTrainingNote       String? // Alınan eğitim hizmetleri
 
   companyOpinions    String? @db.Text
   consultantOpinions String? @db.Text
@@ -867,4 +877,12 @@ model VehicleTireChange {
   profile VehicleTireProfile @relation(fields: [profileId], references: [id], onDelete: Restrict)
 
   @@index([profileId, date])
+}
+
+model City {
+  id        Int    @id @default(autoincrement())
+  name      String @unique
+  plateCode Int    @unique
+
+  @@index([name])
 }
