@@ -7,6 +7,7 @@ import type { UserRepository } from "../repositories/user.repository.js";
 import type {
   AuthProfileResponse,
   AuthResponse,
+  AuthUser,
   ChangePasswordInput,
   LoginInput,
 } from "../types/auth.js";
@@ -54,11 +55,7 @@ export class AuthService {
     const user = await this.findUserOrThrow(userId);
 
     return {
-      user: serializeAuthUser(
-        user,
-        await this.userRepository.findModuleCodes(user.id),
-        await this.userRepository.findPermissions(user.id),
-      ),
+      user: await this.toAuthUser(user),
     };
   }
 
@@ -109,11 +106,7 @@ export class AuthService {
     await this.authSessionRepository.revokeOthersForUser(user.id, sessionId);
 
     return {
-      user: serializeAuthUser(
-        updatedUser,
-        await this.userRepository.findModuleCodes(updatedUser.id),
-        await this.userRepository.findPermissions(updatedUser.id),
-      ),
+      user: await this.toAuthUser(updatedUser),
     };
   }
 
@@ -149,17 +142,24 @@ export class AuthService {
     const session = await this.authSessionRepository.create(user.id);
 
     return {
-      user: serializeAuthUser(
-        user,
-        await this.userRepository.findModuleCodes(user.id),
-        await this.userRepository.findPermissions(user.id),
-      ),
+      user: await this.toAuthUser(user),
       accessToken: signAccessToken({
         sub: user.id,
         role: user.role,
         sessionId: session.id,
       }),
     };
+  }
+
+  /** Girişte ve profilde dönen kullanıcı bilgisi: modüller, izinler ve ekipler */
+  private async toAuthUser(user: User): Promise<AuthUser> {
+    const [modules, permissions, teams] = await Promise.all([
+      this.userRepository.findModuleCodes(user.id),
+      this.userRepository.findPermissions(user.id),
+      this.userRepository.findTeamNames(user.id),
+    ]);
+
+    return { ...serializeAuthUser(user, modules, permissions), teams };
   }
 
   private createInvalidCredentialsError(): AppError {

@@ -7,6 +7,7 @@ export const serializeAuthUser = (
   user: User,
   modules: string[] = [],
   permissions: Permission[] = [],
+  teams: string[] = [],
 ): AuthUser => {
   return {
     id: user.id,
@@ -21,5 +22,6 @@ export const serializeAuthUser = (
     updatedAt: user.updatedAt.toISOString(),
     modules,
     permissions,
+    teams,
   };
 };
