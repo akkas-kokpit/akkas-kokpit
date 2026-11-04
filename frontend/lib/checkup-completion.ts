@@ -22,6 +22,7 @@ export const CHECKUP_SECTIONS: {
       "contactPersons",
       "products",
       "employeeCount",
+      "isInOSB",
       "hasRAndDCenter",
       "hasTechnogirisimBadge",
     ],
@@ -54,6 +55,7 @@ export const CHECKUP_SECTIONS: {
     title: "Dış ticaret",
     fields: [
       "exports",
+      "hasECommerce",
       "foreignTradeSupport",
       "foreignCustomerVisits",
       "fairParticipation",

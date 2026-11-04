@@ -123,6 +123,7 @@ export const checkupBodySchema = z.object({
     .max(200, "Firma adı en fazla 200 karakter olabilir."),
   naceCode: optionalText(50),
   hazardClass,
+  isInOSB: yesNo,
   address: optionalText(500),
 
   // Bir firmayla görüşülen kişiler
@@ -180,6 +181,7 @@ export const checkupBodySchema = z.object({
   exportsNote: note,
   exportSharePercent: optionalPercent,
   exportCountries: note,
+  hasECommerce: yesNo,
   foreignTradeSupport: yesNo,
   foreignTradeSupportNote: note,
   foreignCustomerVisits: yesNo,

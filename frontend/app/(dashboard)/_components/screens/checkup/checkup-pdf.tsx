@@ -551,6 +551,10 @@ function ListTable({
 /** Firma bilgileri bölümünün sonundaki sorular */
 const FIRM_QUESTIONS: Question[] = [
   {
+    key: "isInOSB",
+    label: "Firma OSB (Organize Sanayi Bölgesi) içerisinde mi?",
+  },
+  {
     key: "hasRAndDCenter",
     label: "Ar-Ge / Tasarım Merkeziniz var mı?",
     note: { key: "hasRAndDCenterNote", placeholder: "Açıklama" },
@@ -702,6 +706,13 @@ function CheckupPdfDocument({ values }: { values: CheckupData }) {
               kind: "text",
               label: "İhracat yaptığı ülkeler",
               value: text(values.exportCountries),
+            },
+            {
+              kind: "question",
+              question: {
+                key: "hasECommerce",
+                label: "E-Ticaret Yapıyor musunuz?",
+              },
             },
             ...asQuestions(otherTradeQuestions),
           ]}

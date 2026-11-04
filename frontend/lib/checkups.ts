@@ -42,6 +42,7 @@ export type CheckupData = {
   hazardClass: HazardClass | null;
 
   address: string | null;
+  isInOSB: boolean | null;
 
   // Görüşülen kişiler
   contactPersons: CheckupContactPerson[];
@@ -90,6 +91,7 @@ export type CheckupData = {
   /** İhracatın satışlara oranı (%), 0–100 */
   exportSharePercent: number | null;
   exportCountries: string | null;
+  hasECommerce: boolean | null;
   foreignTradeSupport: YesNo;
   foreignTradeSupportNote: string | null;
   foreignCustomerVisits: YesNo;

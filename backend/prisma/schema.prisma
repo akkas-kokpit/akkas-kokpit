@@ -370,6 +370,7 @@ model Checkup {
   companyName String
   naceCode    String?
   hazardClass HazardClass?
+  isInOSB Boolean?
   address     String?
 
   // Görüşülen kişilerin iletişim bilgileri
@@ -420,6 +421,7 @@ model Checkup {
   exportsNote                   String?
   exportSharePercent            Int? // İhracatın satışlara oranı (%), 0–100
   exportCountries               String?
+  hasECommerce                  Boolean?
   foreignTradeSupport           Boolean?
   foreignTradeSupportNote       String?
   foreignCustomerVisits         Boolean?

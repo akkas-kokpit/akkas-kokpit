@@ -13,6 +13,7 @@ export const CHECKUP_COMPLETION_FIELDS = [
   "contactPersons",
   "products",
   "employeeCount",
+  "isInOSB",
   "hasRAndDCenter",
   "hasTechnogirisimBadge",
   // KOSGEB ve projeler
@@ -31,6 +32,7 @@ export const CHECKUP_COMPLETION_FIELDS = [
   "hasForeignTrademark",
   // Dış ticaret
   "exports",
+  "hasECommerce",
   "foreignTradeSupport",
   "foreignCustomerVisits",
   "fairParticipation",
