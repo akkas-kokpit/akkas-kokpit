@@ -81,4 +81,23 @@ export class UserRepository {
     });
     return user ? collectPermissions(user) : [];
   }
+  
+  /** Kişinin üyesi ya da yöneticisi olduğu ekiplerin adları */
+  async findTeamNames(userId: number): Promise<string[]> {
+    const memberships = await prisma.teamMember.findMany({
+      where: { userId },
+      select: { teamId: true },
+    });
+    const teams = await prisma.team.findMany({
+      where: {
+        OR: [
+          { managerId: userId },
+          { id: { in: memberships.map((item) => item.teamId) } },
+        ],
+      },
+      select: { name: true },
+      orderBy: { name: "asc" },
+    });
+    return teams.map((team) => team.name);
+  }
 }
