@@ -4,11 +4,7 @@ import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { CircleAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import {
-  createEntry,
-  type DailyEntry,
-  type EntryType,
-} from "@/lib/daily-entries";
+import { createEntry, type DailyEntry } from "@/lib/daily-entries";
 import { cn } from "@/lib/utils";
 
 const MAX_LENGTH = 2000;
@@ -19,14 +15,13 @@ interface EntryComposerProps {
   onCreated: (entry: DailyEntry) => void | Promise<void>;
 }
 
-export function EntryComposer({ date, today, onCreated }: EntryComposerProps) {
+export function EntryComposer({ date, onCreated }: EntryComposerProps) {
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  // Kişiye seçtirmiyoruz: ileri tarih plan, bugün ve öncesi yapılan iş olarak kaydedilir
-  const type: EntryType = date > today ? "PLANNED" : "DONE";
+
 
   const trimmed = text.trim();
   const isTooLong = text.length > MAX_LENGTH;
@@ -41,7 +36,6 @@ export function EntryComposer({ date, today, onCreated }: EntryComposerProps) {
     try {
       const entry = await createEntry({
         entryDate: date,
-        type,
         description: trimmed,
       });
       setText("");

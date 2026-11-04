@@ -24,6 +24,8 @@ export type AuthUser = {
   updatedAt: string;
   /** Kullanıcının aktif modül kodları (örn. ["SATIS"]) */
   modules: string[];
+    /** Üyesi ya da yöneticisi olduğu ekiplerin adları (örn. ["OSGB", "KVK"]) */
+  teams: string[];
     /** Rollerinden ve kişiye özel izinlerinden gelen geçerli izinler */
   permissions: Permission[];
 };

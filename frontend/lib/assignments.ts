@@ -76,6 +76,26 @@ export async function fetchAssignments(
   return result.assignments;
 }
 
+export type AssignmentManagerNote = {
+  assignmentId: number;
+  date: string;
+  note: string | null;
+};
+
+/** Seçili güne ait güncel yönetici notunu getirir. */
+export async function fetchAssignmentManagerNote(
+  assignmentId: number,
+  date: string,
+): Promise<AssignmentManagerNote> {
+  const params = new URLSearchParams({ date });
+
+  const result = await apiFetch<{
+    managerNote: AssignmentManagerNote;
+  }>(`/assignments/${assignmentId}/manager-note?${params.toString()}`);
+
+  return result.managerNote;
+}
+
 export async function createAssignment(
   input: AssignmentInput,
 ): Promise<{ assignment: Assignment; released: Assignment[] }> {
@@ -85,9 +105,15 @@ export async function createAssignment(
   });
 }
 
+export type UpdateAssignmentInput = Partial<
+  Omit<AssignmentInput, "vehicleId" | "kind">
+> & {
+  noteDate?: string;
+};
+
 export async function updateAssignment(
   id: number,
-  input: Partial<Omit<AssignmentInput, "vehicleId" | "kind">>,
+  input: UpdateAssignmentInput,
 ): Promise<Assignment> {
   const result = await apiFetch<{ assignment: Assignment }>(
     `/assignments/${id}`,

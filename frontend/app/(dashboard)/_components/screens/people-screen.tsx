@@ -30,7 +30,7 @@ import {
 import { hasPermission } from "../../_lib/permissions";
 import { PersonFormPanel } from "./people/person-form-panel";
 
-type StatusFilter = "active" | "inactive" | "all";
+type StatusFilter = "active" | "inactive";
 type Panel = { mode: "create" } | { mode: "edit"; personId: number } | null;
 type Toast = {
   id: number;
@@ -46,7 +46,6 @@ type ToastInput = Omit<Toast, "id">;
 const TOAST_DURATION = 4000;
 
 const FILTERS: { value: StatusFilter; label: string }[] = [
-  { value: "all", label: "Tümü" },
   { value: "active", label: "Aktif" },
   { value: "inactive", label: "Pasif" },
 ];
@@ -75,7 +74,7 @@ export function PeopleScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<StatusFilter>("all");
+  const [filter, setFilter] = useState<StatusFilter>("active");
   const [panel, setPanel] = useState<Panel>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toastId = useRef(0);
@@ -106,8 +105,7 @@ export function PeopleScreen() {
     const query = toSearchText(search);
 
     return people.filter((person) => {
-      if (filter === "active" && !person.isActive) return false;
-      if (filter === "inactive" && person.isActive) return false;
+      if (person.isActive !== (filter === "active")) return false;
       if (!query) return true;
 
       return [fullName(person), person.email, person.phone ?? ""].some((text) =>
@@ -115,6 +113,15 @@ export function PeopleScreen() {
       );
     });
   }, [people, search, filter]);
+
+  const emptyMessage =
+    people.length === 0
+      ? "Henüz kişi eklenmedi."
+      : search.trim()
+        ? "Aramaya uygun kişi bulunamadı."
+        : filter === "active"
+          ? "Aktif kişi yok."
+          : "Pasif kişi yok.";
 
   const selected =
     panel?.mode === "edit"
@@ -285,7 +292,7 @@ export function PeopleScreen() {
               aria-label="Duruma göre filtrele"
               className="flex rounded-lg border border-border bg-popover p-1"
             >
-              {/* Telefonda üç buton satırı eşit paylaşır */}
+              {/* Telefonda iki buton satırı eşit paylaşır */}
               {FILTERS.map((item) => (
                 <button
                   key={item.value}
@@ -317,9 +324,7 @@ export function PeopleScreen() {
                 </li>
               ) : filtered.length === 0 ? (
                 <li className="px-4 py-10 text-center text-[13px] text-muted-foreground">
-                  {people.length === 0
-                    ? "Henüz kişi eklenmedi."
-                    : "Aramaya uygun kişi bulunamadı."}
+                  {emptyMessage}
                 </li>
               ) : (
                 filtered.map((person) => {
@@ -473,9 +478,7 @@ export function PeopleScreen() {
                     </EmptyRow>
                   ) : filtered.length === 0 ? (
                     <EmptyRow colSpan={columnCount}>
-                      {people.length === 0
-                        ? "Henüz kişi eklenmedi."
-                        : "Aramaya uygun kişi bulunamadı."}
+                      {emptyMessage}
                     </EmptyRow>
                   ) : (
                     filtered.map((person) => {

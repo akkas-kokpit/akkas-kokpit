@@ -24,7 +24,11 @@ import {
 import { addDays, formatDayLong } from "@/lib/daily-entries";
 import { fetchUsers, type Person } from "@/lib/users";
 import { cn } from "@/lib/utils";
-import { fetchVehicles, type Vehicle } from "@/lib/vehicles";
+import {
+  fetchVehicles,
+  type Vehicle,
+  type VehicleLocation,
+} from "@/lib/vehicles";
 
 import { AssignmentDetailDrawer } from "./assignments/assignment-detail-drawer";
 import {
@@ -38,6 +42,7 @@ import {
 } from "./assignments/day-availability";
 import { FixedVehicleList } from "./assignments/fixed-vehicle-list";
 import { VehicleDayCard } from "./assignments/vehicle-day-card";
+import { LOCATION_TONES } from "./vehicles/location-tones";
 
 const KIND_ORDER = { free: 0, partial: 1, full: 2 } as const;
 const USAGE_ORDER = { POOL: 0, FIXED: 1 } as const;
@@ -59,6 +64,22 @@ function byPlate(a: Vehicle, b: Vehicle) {
 /** Sabit araçta süresiz normal atama varsa araç birinde demektir */
 function hasOwner(list: Assignment[]) {
   return list.some((a) => a.kind === "REGULAR" && !a.endedAt);
+}
+
+/* ---------------- Bölge (konum) ---------------- */
+
+/** Konumu girilmemiş araçlar "NONE" bölgesinde toplanır */
+type Region = VehicleLocation | "NONE";
+type RegionFilter = "all" | Region;
+
+const REGION_ORDER: Region[] = ["EUROPE", "ANATOLIA", "OTHER", "NONE"];
+
+function regionOf(vehicle: Vehicle): Region {
+  return vehicle.location ?? "NONE";
+}
+
+function regionLabel(region: Region) {
+  return region === "NONE" ? "Konumu belirtilmemiş" : LOCATION_TONES[region].label;
 }
 
 type PoolCard = {
@@ -103,6 +124,8 @@ export function AssignmentsScreen() {
   const [target, setTarget] = useState<FormTarget | null>(null);
   /** Detay panelinde açık olan atama */
   const [detailId, setDetailId] = useState<number | null>(null);
+  /** Bölge filtresi: hem boş hem atanmış araçlara uygulanır */
+  const [regionFilter, setRegionFilter] = useState<RegionFilter>("all");
   const { toasts, showToast, dismissToast } = useToasts();
   const requestRef = useRef(0);
 
@@ -287,6 +310,50 @@ export function AssignmentsScreen() {
     () => [...busyPoolVehicles, ...fixedVehicles],
     [busyPoolVehicles, fixedVehicles],
   );
+
+  /** Ekranda görünen (boş + atanmış) araçların bölgelere göre sayısı */
+  const regionCounts = useMemo(() => {
+    const counts: Record<Region, number> = {
+      EUROPE: 0,
+      ANATOLIA: 0,
+      OTHER: 0,
+      NONE: 0,
+    };
+    for (const card of openPoolCards) counts[regionOf(card.vehicle)]++;
+    for (const vehicle of listedVehicles) counts[regionOf(vehicle)]++;
+    return counts;
+  }, [openPoolCards, listedVehicles]);
+
+  // Hiçbir araçta konum yoksa filtre gösterilmez
+  const hasRegions =
+    regionCounts.EUROPE + regionCounts.ANATOLIA + regionCounts.OTHER > 0;
+  const activeRegion: RegionFilter = hasRegions ? regionFilter : "all";
+
+  const regionOptions = REGION_ORDER.filter(
+    (region) =>
+      region !== "NONE" ||
+      regionCounts.NONE > 0 ||
+      activeRegion === "NONE",
+  );
+
+  const inRegion = useCallback(
+    (vehicle: Vehicle) =>
+      activeRegion === "all" || regionOf(vehicle) === activeRegion,
+    [activeRegion],
+  );
+
+  // Sıralama değişmez; bölge filtresi seçiliyse sadece o bölgedekiler kalır
+  const poolInRegion = useMemo(
+    () => openPoolCards.filter((card) => inRegion(card.vehicle)),
+    [openPoolCards, inRegion],
+  );
+
+  const listedInRegion = useMemo(
+    () => listedVehicles.filter(inRegion),
+    [listedVehicles, inRegion],
+  );
+
+  const totalShown = Object.values(regionCounts).reduce((a, b) => a + b, 0);
 
   const dayPrefix = isToday
     ? "Bugün"
@@ -589,6 +656,62 @@ export function AssignmentsScreen() {
             isLoading && "opacity-60",
           )}
         >
+          {hasRegions && (
+            <div
+              role="group"
+              aria-label="Bölgeye göre filtrele"
+              className="-mb-3 flex flex-wrap gap-1.5"
+            >
+              <button
+                type="button"
+                aria-pressed={activeRegion === "all"}
+                onClick={() => setRegionFilter("all")}
+                className={cn(
+                  "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors",
+                  activeRegion === "all"
+                    ? "border-foreground/30 bg-input font-medium text-foreground"
+                    : "border-border bg-popover text-muted-foreground hover:text-foreground",
+                )}
+              >
+                Tüm bölgeler
+                <span className="tabular-nums text-subtle">{totalShown}</span>
+              </button>
+
+              {regionOptions.map((region) => {
+                const tone = region === "NONE" ? null : LOCATION_TONES[region];
+                const selected = activeRegion === region;
+                return (
+                  <button
+                    key={region}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setRegionFilter(selected ? "all" : region)}
+                    className={cn(
+                      "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors",
+                      selected
+                        ? tone
+                          ? tone.selected
+                          : "border-amber-400 bg-amber-50 font-medium text-amber-800"
+                        : "border-border bg-popover text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "size-2 shrink-0 rounded-full",
+                        tone ? tone.dot : "border border-dashed border-amber-500",
+                      )}
+                      aria-hidden
+                    />
+                    {regionLabel(region)}
+                    <span className="tabular-nums opacity-70">
+                      {regionCounts[region]}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           <section
             aria-labelledby="pool-heading"
             className="flex flex-col gap-3"
@@ -608,9 +731,13 @@ export function AssignmentsScreen() {
               <p className="rounded-xl border border-border bg-card px-5 py-6 text-sm text-muted-foreground">
                 Boş araç yok. Hepsi atanmış.
               </p>
+            ) : poolInRegion.length === 0 ? (
+              <p className="rounded-xl border border-border bg-card px-5 py-6 text-sm text-muted-foreground">
+                {regionLabel(activeRegion as Region)} bölgesinde boş araç yok.
+              </p>
             ) : (
               <div className="grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-2">
-                {openPoolCards.map((card) => (
+                {poolInRegion.map((card) => (
                   <VehicleDayCard
                     key={card.vehicle.id}
                     vehicle={card.vehicle}
@@ -646,7 +773,7 @@ export function AssignmentsScreen() {
             </div>
 
             <FixedVehicleList
-              vehicles={listedVehicles}
+              vehicles={listedInRegion}
               assignmentsByVehicle={assignmentsByVehicle}
               date={date}
               now={now}
@@ -678,6 +805,7 @@ export function AssignmentsScreen() {
                       : `create-${target.vehicleId ?? "none"}-${target.startDate}-${target.startTime}-${target.endTime ?? ""}`
                   }
                   target={target}
+                  selectedDate={date}
                   vehicles={activeVehicles}
                   people={people}
                   dayAssignments={assignments}

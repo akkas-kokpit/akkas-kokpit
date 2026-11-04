@@ -73,7 +73,6 @@ export function SalesVisitsAdminScreen() {
   const [search, setSearch] = useState("");
   /** Yazmayı bitirince (300 ms sonra) aranan metin */
   const [query, setQuery] = useState("");
-  const [repId, setRepId] = useState("all");
   const [service, setService] = useState<SalesService | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [isExporting, setIsExporting] = useState(false);
@@ -111,15 +110,9 @@ export function SalesVisitsAdminScreen() {
     void load();
   }, [load]);
 
-  /** Satışçı süzgeci; hizmet süzgeci hariç (ilgi çubukları buna göre sayılır) */
-  const baseRows = useMemo(
-    () =>
-      repId === "all"
-        ? visits
-        : visits.filter((visit) => String(visit.rep.id) === repId),
-    [visits, repId],
-  );
 
+  /** Hizmet süzgeci uygulanmadan önceki liste (ilgi çubukları buna göre sayılır) */
+  const baseRows = visits;
   const rows = useMemo(
     () =>
       service
@@ -482,22 +475,7 @@ export function SalesVisitsAdminScreen() {
             />
           </div>
 
-          <label htmlFor="rep-filter" className="sr-only">
-            Satışçı
-          </label>
-          <select
-            id="rep-filter"
-            value={repId}
-            onChange={(event) => setRepId(event.target.value)}
-            className="h-10 rounded-lg border border-input bg-popover px-3 text-sm"
-          >
-            <option value="all">Tüm satışçılar</option>
-            {reps.map((rep) => (
-              <option key={rep.id} value={String(rep.id)}>
-                {personName(rep)}
-              </option>
-            ))}
-          </select>
+
 
           {service && (
             <button

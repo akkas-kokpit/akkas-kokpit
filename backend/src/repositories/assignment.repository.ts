@@ -3,13 +3,21 @@ import type {
   AssignmentEndReason,
   AssignmentEventType,
   Prisma,
+  VehicleLocation,
 } from "../generated/prisma/client.js";
 
 const personSelect = { id: true, firstName: true, lastName: true } as const;
 
 const assignmentInclude = {
   vehicle: {
-    select: { id: true, plate: true, brandModel: true, usageType: true },
+    select: {
+      id: true,
+      plate: true,
+      brandModel: true,
+      usageType: true,
+      location: true,
+      city: true,
+    },
   },
   user: { select: { ...personSelect, phone: true } },
   assignedBy: { select: personSelect },
@@ -23,6 +31,73 @@ export type AssignmentWithRelations = Prisma.VehicleAssignmentGetPayload<{
 
 type Tx = Prisma.TransactionClient;
 
+/** Atama işlemi sırasında günlük yönetici notunu kaydeder. */
+async function saveDailyManagerNote(
+  tx: Tx,
+  assignmentId: number,
+  reportDate: Date,
+  note: string,
+  actorId: number,
+): Promise<void> {
+  const where = {
+    assignmentId_reportDate: {
+      assignmentId,
+      reportDate,
+    },
+  };
+
+  const existing = await tx.dailyVehicleManagerNote.findUnique({
+    where,
+  });
+
+  if (existing?.note === note) return;
+
+  if (!existing && !note) return;
+
+  await tx.dailyVehicleManagerNote.upsert({
+    where,
+    create: {
+      assignmentId,
+      reportDate,
+      note,
+      createdById: actorId,
+      updatedById: actorId,
+    },
+    update: {
+      note,
+      updatedById: actorId,
+    },
+  });
+
+  await tx.dailyVehicleManagerNoteHistory.create({
+    data: {
+      assignmentId,
+      reportDate,
+      action: !note ? "CLEARED" : existing ? "UPDATED" : "CREATED",
+      oldNote: existing?.note ?? null,
+      newNote: note,
+      actorId,
+    },
+  });
+}
+
+/** Atamanın başladığı günü İstanbul saatine göre belirler. */
+function assignmentReportDate(startedAt: Date): Date {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Europe/Istanbul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(startedAt);
+
+  const get = (type: string) =>
+    Number(parts.find((part) => part.type === type)?.value);
+
+  return new Date(
+    Date.UTC(get("year"), get("month") - 1, get("day")),
+  );
+}
+
 type AssignmentWindow = {
   vehicleId: number;
   userId: number;
@@ -33,6 +108,8 @@ type AssignmentWindow = {
 type NewAssignment = AssignmentWindow & {
   assignedById: number;
   note: string | null;
+  location: VehicleLocation | null;
+  city: string | null;
 };
 
 /** Çakışan atama bulunduğunda işlemi geri almak için fırlatılır. */
@@ -69,6 +146,8 @@ function snapshot(item: {
   startedAt: Date;
   endedAt: Date | null;
   note: string | null;
+  location: VehicleLocation | null;
+  city: string | null;
   endReason: AssignmentEndReason | null;
   cancelledAt: Date | null;
   cancelReason: string | null;
@@ -78,6 +157,8 @@ function snapshot(item: {
     startedAt: item.startedAt.toISOString(),
     endedAt: item.endedAt?.toISOString() ?? null,
     note: item.note,
+    location: item.location,
+    city: item.city,
     endReason: item.endReason,
     cancelledAt: item.cancelledAt?.toISOString() ?? null,
     cancelReason: item.cancelReason,
@@ -241,6 +322,53 @@ export class AssignmentRepository {
     });
   }
 
+  /** Seçili günün yönetici notlarını topluca getirir. */
+  async findDailyManagerNotes(
+    assignmentIds: number[],
+    date: string,
+  ): Promise<Map<number, string>> {
+    if (assignmentIds.length === 0) return new Map();
+
+    const reportDate = new Date(`${date}T00:00:00.000Z`);
+
+    const notes = await prisma.dailyVehicleManagerNote.findMany({
+      where: {
+        assignmentId: { in: assignmentIds },
+        reportDate,
+      },
+      select: {
+        assignmentId: true,
+        note: true,
+      },
+    });
+
+    return new Map(
+      notes.map((entry) => [entry.assignmentId, entry.note]),
+    );
+  }
+
+  /** Belirli bir güne ait yönetici notunu getirir. */
+  async findDailyManagerNote(
+    assignmentId: number,
+    date: string,
+  ): Promise<string | null> {
+    const reportDate = new Date(`${date}T00:00:00.000Z`);
+
+    const managerNote = await prisma.dailyVehicleManagerNote.findUnique({
+      where: {
+        assignmentId_reportDate: {
+          assignmentId,
+          reportDate,
+        },
+      },
+      select: {
+        note: true,
+      },
+    });
+
+    return managerNote?.note ?? null;
+  }
+
   /**
    * Normal atama. Sabit araca süresiz atamada (kalıcı devir) aracın önceki sahibi
    * ve kişinin elindeki başka süresiz araç, teslim anında "devredildi" olarak biter.
@@ -315,6 +443,17 @@ export class AssignmentRepository {
         assignment,
       );
 
+      // Atama sırasında girilen notu başlangıç gününün raporuna kaydet.
+      if (data.note?.trim()) {
+        await saveDailyManagerNote(
+          tx,
+          assignment.id,
+          assignmentReportDate(assignment.startedAt),
+          data.note.trim(),
+          data.assignedById,
+        );
+      }
+
       return { assignment, released };
     });
   }
@@ -340,11 +479,23 @@ export class AssignmentRepository {
       // Araç bu saatlerde kimsede değil: zaten boş, süreli normal atama olur
       if (!owner) {
         await assertNoOverlap(tx, data);
+
         const assignment = await createLogged(
           tx,
           { ...data, kind: "REGULAR" },
           data.assignedById,
         );
+
+        if (data.note?.trim()) {
+          await saveDailyManagerNote(
+            tx,
+            assignment.id,
+            assignmentReportDate(assignment.startedAt),
+            data.note.trim(),
+            data.assignedById,
+          );
+        }
+
         return { assignment, released: [] };
       }
 
@@ -358,12 +509,25 @@ export class AssignmentRepository {
       // Teslim ile sahipliğin başlangıcı arası boş: o kısım normal atama
       if (owner.startedAt > data.startedAt) {
         const freePart = { ...data, endedAt: owner.startedAt };
+
         await assertNoOverlap(tx, freePart);
-        await createLogged(
+
+        const freeAssignment = await createLogged(
           tx,
           { ...freePart, kind: "REGULAR" },
           data.assignedById,
         );
+
+        if (data.note?.trim()) {
+          await saveDailyManagerNote(
+            tx,
+            freeAssignment.id,
+            assignmentReportDate(freeAssignment.startedAt),
+            data.note.trim(),
+            data.assignedById,
+          );
+        }
+
         lendStart = owner.startedAt;
       }
 
@@ -411,6 +575,8 @@ export class AssignmentRepository {
               startedAt: data.endedAt,
               ...ownerEnd,
               note: owner.note,
+              location: owner.location,
+              city: owner.city,
               resumedFromId: owner.id,
             },
             data.assignedById,
@@ -427,6 +593,16 @@ export class AssignmentRepository {
         data.assignedById,
       );
 
+      if (data.note?.trim()) {
+        await saveDailyManagerNote(
+          tx,
+          assignment.id,
+          assignmentReportDate(assignment.startedAt),
+          data.note.trim(),
+          data.assignedById,
+        );
+      }
+
       return { assignment, released };
     });
   }
@@ -437,8 +613,13 @@ export class AssignmentRepository {
    */
   update(
     item: AssignmentWithRelations,
-    data: AssignmentWindow & { note: string | null },
+    data: AssignmentWindow & {
+      note: string | null;
+      location: VehicleLocation | null;
+      city: string | null;
+    },
     actorId: number,
+    noteDate?: string,
   ): Promise<AssignmentWithRelations> {
     return prisma.$transaction(async (tx) => {
       const startChanged =
@@ -446,14 +627,14 @@ export class AssignmentRepository {
 
       const handedOver = startChanged
         ? await tx.vehicleAssignment.findMany({
-            where: {
-              ...notCancelled,
-              vehicleId: item.vehicleId,
-              endReason: "HANDED_OVER",
-              endedAt: item.startedAt,
-            },
-            include: assignmentInclude,
-          })
+          where: {
+            ...notCancelled,
+            vehicleId: item.vehicleId,
+            endReason: "HANDED_OVER",
+            endedAt: item.startedAt,
+          },
+          include: assignmentInclude,
+        })
         : [];
 
       await assertNoOverlap(tx, data, [
@@ -474,10 +655,10 @@ export class AssignmentRepository {
         tx,
         item,
         {
-          userId: data.userId,
-          startedAt: data.startedAt,
           endedAt: data.endedAt,
-          note: data.note,
+          note: noteDate !== undefined ? item.note : data.note,
+          location: data.location,
+          city: data.city,
         },
         actorId,
       );
@@ -486,6 +667,30 @@ export class AssignmentRepository {
         for (const previous of handedOver) {
           await updateWith(tx, previous, { endedAt: data.startedAt }, actorId);
         }
+      }
+
+      if (noteDate !== undefined) {
+        const reportDate = new Date(`${noteDate}T00:00:00.000Z`);
+        const dayStart = new Date(reportDate.getTime() - 3 * 60 * 60 * 1000);
+        const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+
+        if (
+          updated.startedAt >= dayEnd ||
+          (updated.endedAt && updated.endedAt <= dayStart)
+        ) {
+          throw new AssignmentRuleError(
+            "MANAGER_NOTE_INVALID_DATE",
+            "Seçilen tarih güncellenmiş atamanın kullanım aralığında değil.",
+          );
+        }
+
+        await saveDailyManagerNote(
+          tx,
+          updated.id,
+          reportDate,
+          data.note ?? "",
+          actorId,
+        );
       }
 
       return updated;
@@ -498,8 +703,14 @@ export class AssignmentRepository {
    */
   updateTemporary(
     item: AssignmentWithRelations,
-    data: { endedAt: Date; note: string | null },
+    data: {
+      endedAt: Date;
+      note: string | null;
+      location: VehicleLocation | null;
+      city: string | null;
+    },
     actorId: number,
+    noteDate?: string,
   ): Promise<AssignmentWithRelations> {
     return prisma.$transaction(async (tx) => {
       const resume = await findResumeOf(tx, item);
@@ -547,12 +758,41 @@ export class AssignmentRepository {
       const updated = await updateWith(
         tx,
         item,
-        { endedAt: data.endedAt, note: data.note },
+        {
+          endedAt: data.endedAt,
+          note: data.note,
+          location: data.location,
+          city: data.city,
+        },
         actorId,
       );
 
       if (resume && !isExtending) {
         await updateWith(tx, resume, { startedAt: data.endedAt }, actorId);
+      }
+
+      if (noteDate !== undefined) {
+        const reportDate = new Date(`${noteDate}T00:00:00.000Z`);
+        const dayStart = new Date(reportDate.getTime() - 3 * 60 * 60 * 1000);
+        const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+
+        if (
+          updated.startedAt >= dayEnd ||
+          (updated.endedAt && updated.endedAt <= dayStart)
+        ) {
+          throw new AssignmentRuleError(
+            "MANAGER_NOTE_INVALID_DATE",
+            "Seçilen tarih güncellenmiş atamanın kullanım aralığında değil.",
+          );
+        }
+
+        await saveDailyManagerNote(
+          tx,
+          updated.id,
+          reportDate,
+          data.note ?? "",
+          actorId,
+        );
       }
 
       return updated;
@@ -689,6 +929,8 @@ export class AssignmentRepository {
             endReason: item.endReason,
             endedById: item.endedById,
             note: item.note,
+            location: item.location,
+            city: item.city,
             resumedFromId: item.id,
           },
           include: assignmentInclude,

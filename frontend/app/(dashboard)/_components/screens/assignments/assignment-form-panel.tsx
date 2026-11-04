@@ -14,11 +14,13 @@ import {
   dayRange,
   endAssignment,
   fetchAssignments,
+  fetchAssignmentManagerNote,
   formatShort,
   fullName,
   splitIso,
   statusOf,
   toIso,
+  todayInIstanbul,
   updateAssignment,
   type Assignment,
   type AssignmentKind,
@@ -33,19 +35,20 @@ import { fromLabel, timeWith, withDative } from "./day-availability";
 
 export type FormTarget =
   | {
-      mode: "create";
-      /** Boşsa kullanıcı formda seçer (üstteki "Atama yap") */
-      vehicleId?: number;
-      /** Karttan ya da listeden açıldıysa araç kilitli gelir */
-      lockVehicle?: boolean;
-      startDate: string;
-      startTime: string;
-      endTime?: string;
-    }
+    mode: "create";
+    /** Boşsa kullanıcı formda seçer (üstteki "Atama yap") */
+    vehicleId?: number;
+    /** Karttan ya da listeden açıldıysa araç kilitli gelir */
+    lockVehicle?: boolean;
+    startDate: string;
+    startTime: string;
+    endTime?: string;
+  }
   | { mode: "edit"; assignment: Assignment };
 
 interface AssignmentFormPanelProps {
   target: FormTarget;
+  selectedDate: string;
   vehicles: Vehicle[];
   people: Person[];
   /** Ekranda seçili günün atamaları */
@@ -119,6 +122,7 @@ function findPersonConflict(
 
 export function AssignmentFormPanel({
   target,
+  selectedDate,
   vehicles,
   people,
   dayAssignments,
@@ -136,9 +140,9 @@ export function AssignmentFormPanel({
   const initialStart = existing
     ? splitIso(existing.startedAt)
     : {
-        date: target.mode === "create" ? target.startDate : "",
-        time: target.mode === "create" ? target.startTime : "",
-      };
+      date: target.mode === "create" ? target.startDate : "",
+      time: target.mode === "create" ? target.startTime : "",
+    };
 
   const initialVehicleId = existing
     ? existing.vehicle.id
@@ -164,6 +168,12 @@ export function AssignmentFormPanel({
   const [endDate, setEndDate] = useState(initialEnd.date);
   const [endTime, setEndTime] = useState(initialEnd.time);
   const [note, setNote] = useState(existing?.note ?? "");
+  const [originalNote, setOriginalNote] = useState(existing?.note ?? "");
+  const [isNoteLoading, setIsNoteLoading] = useState(!!existing);
+  const [noteLoadError, setNoteLoadError] = useState(false);
+
+  const noteChanged = note.trim() !== originalNote.trim();
+  const isPastNote = selectedDate < todayInIstanbul();
   /** Sahibi olan sabit araçta: geçici mi kalıcı mı (bilerek seçilmeli) */
   const [handoverKind, setHandoverKind] = useState<AssignmentKind | null>(null);
 
@@ -171,6 +181,32 @@ export function AssignmentFormPanel({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [pendingAction, setPendingAction] = useState<PendingAction>(null);
   const [cancelReason, setCancelReason] = useState("");
+
+  // Form açılınca seçili günün gerçek yönetici notunu getir.
+  useEffect(() => {
+    if (!existing) return;
+
+    let cancelled = false;
+    fetchAssignmentManagerNote(existing.id, selectedDate)
+      .then((result) => {
+        if (cancelled) return;
+        const currentNote = result.note ?? "";
+        setNote(currentNote);
+        setOriginalNote(currentNote);
+        setNoteLoadError(false);
+        setIsNoteLoading(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setNoteLoadError(true);
+        setIsNoteLoading(false);
+        setError("Yönetici notu yüklenemedi. Formu kapatıp tekrar açın.");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [existing?.id, selectedDate]);
 
   /** Formda seçilen teslim gününün atamaları (ekrandaki günden farklı olabilir) */
   const [formDayAssignments, setFormDayAssignments] =
@@ -313,6 +349,9 @@ export function AssignmentFormPanel({
   const canSubmit =
     !isEnded &&
     !isSubmitting &&
+    !isNoteLoading &&
+    !noteLoadError &&
+    !(existing && isPastNote) &&
     vehicleId > 0 &&
     userId !== "" &&
     !!startIso &&
@@ -341,7 +380,10 @@ export function AssignmentFormPanel({
             : { userId: Number(userId), startedAt: startIso }),
           // Sabit aracın sahibinde iade zamanı yok
           ...(needsEnd ? { endedAt: endIso } : {}),
-          note: note.trim() || null,
+          // Not değişmediyse genel atama notunu da değiştirme.
+          ...(noteChanged
+            ? { note: note.trim() || null, noteDate: selectedDate }
+            : {}),
         });
         await onDone("Atama güncellendi.");
         return;
@@ -367,8 +409,8 @@ export function AssignmentFormPanel({
 
       const released = result.released.length
         ? ` Önceki atama bitti: ${result.released
-            .map((r) => `${r.vehicle.plate} – ${fullName(r.user)}`)
-            .join(", ")}.`
+          .map((r) => `${r.vehicle.plate} – ${fullName(r.user)}`)
+          .join(", ")}.`
         : "";
 
       await onDone(`${vehicle?.plate} ${name} adına atandı.${released}`);
@@ -428,41 +470,41 @@ export function AssignmentFormPanel({
       ? []
       : !isActive
         ? [
-            {
-              key: "cancel",
-              label: "Atamayı iptal et",
-              title: "Atama iptal edilsin mi?",
-              confirm: isTemporary
-                ? "Geçici atama iptal edilecek, araç sahibinde kalacak."
-                : "Atama iptal edilecek. Kayıt silinmez, raporda iptal olarak görünür.",
-            },
-          ]
+          {
+            key: "cancel",
+            label: "Atamayı iptal et",
+            title: "Atama iptal edilsin mi?",
+            confirm: isTemporary
+              ? "Geçici atama iptal edilecek, araç sahibinde kalacak."
+              : "Atama iptal edilecek. Kayıt silinmez, raporda iptal olarak görünür.",
+          },
+        ]
         : isFixedOwnerRecord
           ? [
-              {
-                key: "for-day",
-                label: "Bugünlük geri al",
-                title: `${existing.vehicle.plate} bugünlük geri alınsın mı?`,
-                confirm: `Araç şimdi geri alınacak, yarın 08:00'de ${fullName(existing.user)} adına otomatik dönecek.`,
-              },
-              {
-                key: "permanent",
-                label: "Tamamen geri al",
-                title: `${existing.vehicle.plate} tamamen geri alınsın mı?`,
-                confirm: `Araç ${fullName(existing.user)} adından tamamen alınacak ve boşa çıkacak.`,
-              },
-            ]
+            {
+              key: "for-day",
+              label: "Bugünlük geri al",
+              title: `${existing.vehicle.plate} bugünlük geri alınsın mı?`,
+              confirm: `Araç şimdi geri alınacak, yarın 08:00'de ${fullName(existing.user)} adına otomatik dönecek.`,
+            },
+            {
+              key: "permanent",
+              label: "Tamamen geri al",
+              title: `${existing.vehicle.plate} tamamen geri alınsın mı?`,
+              confirm: `Araç ${fullName(existing.user)} adından tamamen alınacak ve boşa çıkacak.`,
+            },
+          ]
           : isTemporary
             ? [
-                {
-                  key: "end-now",
-                  label: "Şimdi bitir",
-                  title: "Geçici atama şimdi bitsin mi?",
-                  confirm: existing.owner
-                    ? `Geçici atama şimdi bitecek, araç ${fullName(existing.owner)} adına dönecek.`
-                    : "Geçici atama şimdi bitecek.",
-                },
-              ]
+              {
+                key: "end-now",
+                label: "Şimdi bitir",
+                title: "Geçici atama şimdi bitsin mi?",
+                confirm: existing.owner
+                  ? `Geçici atama şimdi bitecek, araç ${fullName(existing.owner)} adına dönecek.`
+                  : "Geçici atama şimdi bitecek.",
+              },
+            ]
             : [];
 
   const pending = actions.find((a) => a.key === pendingAction);
@@ -764,12 +806,14 @@ export function AssignmentFormPanel({
           rows={2}
           maxLength={500}
           value={note}
-          disabled={isEnded}
+          disabled={isEnded || isNoteLoading || noteLoadError || isPastNote}
           onChange={(e) => setNote(e.target.value)}
           placeholder={
-            kind === "TEMPORARY"
-              ? "Örneğin: Erkan Bey onayıyla, saha ziyareti."
-              : "Örneğin: Ataşehir saha ziyareti, anahtar güvenlikte."
+            isNoteLoading
+              ? "Yönetici notu yükleniyor..."
+              : kind === "TEMPORARY"
+                ? "Örneğin: Erkan Bey onayıyla, saha ziyareti."
+                : "Örneğin: Ataşehir saha ziyareti, anahtar güvenlikte."
           }
           className="resize-y rounded-lg border border-input bg-background px-3 py-2.5 text-sm leading-normal placeholder:text-subtle disabled:opacity-50"
         />

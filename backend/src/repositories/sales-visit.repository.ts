@@ -7,8 +7,8 @@ const repSelect = {
   lastName: true,
 } satisfies Prisma.UserSelect;
 
-/** Module tablosundaki Satış modülünün kodu */
-const SALES_MODULE_CODE = "SATIS";
+/** Yetkilendirme → Ekipler'deki satış ekibinin adı */
+const SALES_TEAM_NAME = "SATIŞ";
 
 const visitInclude = {
   rep: { select: repSelect },
@@ -91,17 +91,19 @@ export class SalesVisitRepository {
       },
     });
   }
-  findBetweenDates(from: Date, to: Date): Promise<SalesVisitWithRep[]> {
-    return prisma.salesVisit.findMany({
+    /** Yönetici listesi: yalnızca gönderilmiş günlerin ziyaretleri */
+  async findBetweenDates(from: Date, to: Date): Promise<SalesVisitWithRep[]> {
+    const visits = await prisma.salesVisit.findMany({
       where: {
         date: { gte: from, lte: to },
       },
       include: visitInclude,
       orderBy: [{ date: "desc" }, { visitedAt: "desc" }],
     });
+    return this.keepSubmitted(visits);
   }
 
-  search(query: string, service?: SalesService): Promise<SalesVisitWithRep[]> {
+  async search(query: string, service?: SalesService): Promise<SalesVisitWithRep[]> {
     const OR: Prisma.SalesVisitWhereInput[] = [
       { firmName: { contains: query, mode: "insensitive" } },
       { contactName: { contains: query, mode: "insensitive" } },
@@ -114,11 +116,12 @@ export class SalesVisitRepository {
       OR.push({ services: { has: service } });
     }
 
-    return prisma.salesVisit.findMany({
+        const visits = await prisma.salesVisit.findMany({
       where: { OR },
       include: visitInclude,
       orderBy: [{ date: "desc" }, { visitedAt: "desc" }],
     });
+    return this.keepSubmitted(visits);
   }
 
   findByFirmName(firmName: string): Promise<SalesVisitWithRep[]> {
@@ -137,22 +140,30 @@ export class SalesVisitRepository {
       data: { isRead: true },
     });
   }
-  /** Satış modülüne bağlı aktif kullanıcılar */
-  findSalesTeam() {
+  /** SATIŞ ekibinin yöneticisi ve üyeleri (yalnızca aktif kullanıcılar) */
+  async findSalesTeam() {
+    const teams = await prisma.team.findMany({
+      where: { name: SALES_TEAM_NAME },
+      select: { id: true, managerId: true },
+    });
+    if (teams.length === 0) return [];
+
+    const members = await prisma.teamMember.findMany({
+      where: { teamId: { in: teams.map((team) => team.id) } },
+      select: { userId: true },
+    });
+
+    const userIds = new Set<number>(members.map((member) => member.userId));
+    teams.forEach((team) => {
+      if (team.managerId !== null) userIds.add(team.managerId);
+    });
+
     return prisma.user.findMany({
-      where: {
-        isActive: true,
-        modules: {
-          some: {
-            module: { code: SALES_MODULE_CODE, isActive: true },
-          },
-        },
-      },
+      where: { isActive: true, id: { in: [...userIds] } },
       select: repSelect,
       orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
     });
   }
-
   findDayStatusesByDate(date: Date) {
     return prisma.salesVisitDay.findMany({
       where: { date },
@@ -172,5 +183,28 @@ export class SalesVisitRepository {
   }
   async delete(id: number): Promise<void> {
     await prisma.salesVisit.delete({ where: { id } });
+  }
+  
+  /** Satışçının "Gönder"e bastığı günlere ait ziyaretleri bırakır, taslakları çıkarır */
+  private async keepSubmitted(
+    visits: SalesVisitWithRep[],
+  ): Promise<SalesVisitWithRep[]> {
+    if (visits.length === 0) return visits;
+
+    const days = await prisma.salesVisitDay.findMany({
+      where: {
+        status: "SUBMITTED",
+        userId: { in: [...new Set(visits.map((visit) => visit.repId))] },
+        date: { in: visits.map((visit) => visit.date) },
+      },
+      select: { userId: true, date: true },
+    });
+
+    const submitted = new Set(
+      days.map((day) => `${day.userId}|${day.date.toISOString()}`),
+    );
+    return visits.filter((visit) =>
+      submitted.has(`${visit.repId}|${visit.date.toISOString()}`),
+    );
   }
 }
