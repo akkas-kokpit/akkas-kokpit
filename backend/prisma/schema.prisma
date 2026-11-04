@@ -335,10 +335,10 @@ model Checkup {
   /// İşletme ortakları: [{ fullName, sharePercent, education }]
   partners         Json    @default("[]")
 
-  hasRAndDCenter             Boolean?
-  hasRAndDCenterNote         String?
-  hasTechnogirisimBadge      Boolean?
-  hasTechnogirisimBadgeNote  String?
+  hasRAndDCenter            Boolean?
+  hasRAndDCenterNote        String?
+  hasTechnogirisimBadge     Boolean?
+  hasTechnogirisimBadgeNote String?
 
   // --- KOSGEB ve projeler ---
   kosgebMember                 Boolean?
@@ -367,27 +367,27 @@ model Checkup {
   foreignTrademarkNote    String?
 
   // --- Dış ticaret ---
-  exports                   Boolean?
-  exportsNote               String?
-  exportSharePercent        Int? // İhracatın satışlara oranı (%), 0–100
-  exportCountries           String?
-  foreignTradeSupport       Boolean?
-  foreignTradeSupportNote   String?
-  foreignCustomerVisits     Boolean?
-  foreignCustomerVisitsNote String?
-  fairParticipation         Boolean?
-  fairParticipationNote     String?
-  foreignAdvertising        Boolean?
-  foreignAdvertisingNote    String?
-  exportProductTesting      Boolean?
-  exportProductTestingNote  String?
-  foreignFacilityPlan       Boolean?
-  foreignFacilityPlanNote   String?
+  exports                       Boolean?
+  exportsNote                   String?
+  exportSharePercent            Int? // İhracatın satışlara oranı (%), 0–100
+  exportCountries               String?
+  foreignTradeSupport           Boolean?
+  foreignTradeSupportNote       String?
+  foreignCustomerVisits         Boolean?
+  foreignCustomerVisitsNote     String?
+  fairParticipation             Boolean?
+  fairParticipationNote         String?
+  foreignAdvertising            Boolean?
+  foreignAdvertisingNote        String?
+  exportProductTesting          Boolean?
+  exportProductTestingNote      String?
+  foreignFacilityPlan           Boolean?
+  foreignFacilityPlanNote       String?
   carbonFootprintCalculated     Boolean?
   carbonFootprintCalculatedNote String?
 
   // --- Kalite belgeleri ---
-  qualityCertificates QualityCertificate[] @default([])
+  qualityCertificates      QualityCertificate[] @default([])
   otherQualityCertificates String? // "Diğer" seçeneğine yazılan belgeler
 
   // --- Belgeler ---
@@ -885,4 +885,27 @@ model City {
   plateCode Int    @unique
 
   @@index([name])
+}
+
+model Customer {
+  id         Int      @id @default(autoincrement())
+  importKey  String   @unique
+  name       String // Firma ünvanı (Excel "Ünvan")
+  title      String? // Kullanılmıyor
+  units      String[] @default([])
+  address1   String?
+  address2   String?
+  district   String? // İlçe
+  city       String? // Şehir
+  taxOffice  String? // Vergi Dairesi
+  taxNumber  String? // Vergi Numarası
+  /// TC Kimlik No (şahıs firmaları). Kişisel veri: arama uç noktası döndürmez.
+  tcNo       String?
+  searchText String
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([name])
+  @@index([taxNumber])
 }
