@@ -1,4 +1,7 @@
-import type { AssignmentEndReason } from "../generated/prisma/client.js";
+import type {
+  AssignmentEndReason,
+  VehicleLocation,
+} from "../generated/prisma/client.js";
 
 import { AppError } from "../errors/app-error.js";
 import {
@@ -32,6 +35,33 @@ function normalizeText(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
   return trimmed ? trimmed : null;
 }
+function resolveAssignmentLocation(
+  currentLocation: VehicleLocation | null,
+  currentCity: string | null,
+  locationInput: VehicleLocation | null | undefined,
+  cityInput: string | null | undefined,
+) {
+  const location =
+    locationInput === undefined ? currentLocation : locationInput;
+
+  const city =
+    location !== "OTHER"
+      ? null
+      : cityInput !== undefined
+        ? normalizeText(cityInput)
+        : locationInput !== undefined && locationInput !== currentLocation
+          ? null
+          : currentCity;
+
+  if (location === "OTHER" && !city) {
+    throw unprocessable(
+      "Diğer konumu için şehir seçilmelidir.",
+      "ASSIGNMENT_CITY_REQUIRED",
+    );
+  }
+
+  return { location, city };
+}
 
 function statusOf(
   assignment: { startedAt: Date; endedAt: Date | null },
@@ -60,7 +90,7 @@ export class AssignmentService {
     private readonly assignmentRepository: AssignmentRepository,
     private readonly vehicleRepository: VehicleRepository,
     private readonly userRepository: UserRepository,
-  ) {}
+  ) { }
 
   async list(from: string, to: string): Promise<AssignmentItem[]> {
     const now = new Date();
@@ -128,6 +158,13 @@ export class AssignmentService {
 
     this.validateWindow(startedAt, endedAt, true);
 
+    const locationData = resolveAssignmentLocation(
+      vehicle.location,
+      vehicle.city,
+      payload.location,
+      payload.city,
+    );
+
     const data = {
       vehicleId: vehicle.id,
       userId: payload.userId,
@@ -135,19 +172,20 @@ export class AssignmentService {
       startedAt,
       endedAt,
       note: normalizeText(payload.note),
+      ...locationData,
     };
 
     try {
       const { assignment, released } =
         kind === "TEMPORARY" && endedAt
           ? await this.assignmentRepository.createTemporary({
-              ...data,
-              endedAt,
-            })
+            ...data,
+            endedAt,
+          })
           : await this.assignmentRepository.createRegular(data, {
-              // Sabit araca kalıcı atama = "aracı bu kişiye devret"
-              handOver: vehicle.usageType === "FIXED",
-            });
+            // Sabit araca kalıcı atama = "aracı bu kişiye devret"
+            handOver: vehicle.usageType === "FIXED",
+          });
 
       const now = new Date();
 
@@ -184,6 +222,13 @@ export class AssignmentService {
     const note =
       payload.note === undefined ? existing.note : normalizeText(payload.note);
 
+    const locationData = resolveAssignmentLocation(
+      existing.location,
+      existing.city,
+      payload.location,
+      payload.city,
+    );
+
     try {
       // Geçici atamada sadece iade zamanı ve not değişir
       if (existing.kind === "TEMPORARY") {
@@ -208,7 +253,11 @@ export class AssignmentService {
 
         const updated = await this.assignmentRepository.updateTemporary(
           existing,
-          { endedAt, note },
+          {
+            endedAt,
+            note,
+            ...locationData,
+          },
           actorId,
         );
         return this.serialize(updated, new Date());
@@ -264,6 +313,7 @@ export class AssignmentService {
           : existing.startedAt,
         endedAt,
         note,
+        ...locationData,
       };
 
       this.validateWindow(
@@ -471,9 +521,8 @@ export class AssignmentService {
     if (error instanceof AssignmentConflictError) {
       const other = error.assignment;
       const person = `${other.user.firstName} ${other.user.lastName}`;
-      const range = `${formatIstanbulDateTime(other.startedAt)} – ${
-        other.endedAt ? formatIstanbulDateTime(other.endedAt) : "süresiz"
-      }`;
+      const range = `${formatIstanbulDateTime(other.startedAt)} – ${other.endedAt ? formatIstanbulDateTime(other.endedAt) : "süresiz"
+        }`;
 
       const message =
         error.kind === "vehicle"
@@ -503,6 +552,8 @@ export class AssignmentService {
     return {
       id: item.id,
       kind: item.kind,
+      location: item.location,
+      city: item.city,
       startedAt: item.startedAt.toISOString(),
       endedAt: item.endedAt?.toISOString() ?? null,
       note: item.note,

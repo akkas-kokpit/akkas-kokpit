@@ -4,6 +4,7 @@ import { fullName, rangeLabel, type Assignment } from "@/lib/assignments";
 import { cn } from "@/lib/utils";
 import type { Vehicle } from "@/lib/vehicles";
 
+import { LocationTag } from "../vehicles/location-tones";
 import { AssignmentLine } from "./assignment-line";
 import { PlateBadge } from "./plate-badge";
 import {
@@ -51,15 +52,22 @@ export function VehicleDayCard({
         isSelected && "border-foreground ring-1 ring-foreground",
       )}
     >
-      {/* Plaka ve model tek satırda */}
-      <div className="flex min-w-0 items-center gap-1.5">
-        <PlateBadge plate={vehicle.plate} />
-        <span
-          title={vehicle.brandModel}
-          className="min-w-0 truncate text-[11px] text-muted-foreground"
-        >
-          {vehicle.brandModel}
-        </span>
+      {/* Solda plaka, altında model; sağ üstte bölge */}
+      <div className="flex min-w-0 items-start gap-1.5">
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
+          <PlateBadge plate={vehicle.plate} />
+          <span
+            title={vehicle.brandModel}
+            className="max-w-full truncate text-[11px] leading-4 text-muted-foreground"
+          >
+            {vehicle.brandModel}
+          </span>
+        </div>
+        <LocationTag
+          location={vehicle.location}
+          city={vehicle.city}
+          className="mt-0.5"
+        />
       </div>
 
       <div className="flex flex-col leading-tight">

@@ -1,5 +1,10 @@
 export type VehicleUsageValue = "FIXED" | "POOL";
 
+export type VehicleLocationValue =
+  | "EUROPE"
+  | "ANATOLIA"
+  | "OTHER";
+
 export type VehicleSummary = {
   id: number;
   plate: string;
@@ -15,19 +20,24 @@ export type PersonSummary = {
 export type CreateVehicleInput = {
   plate: string;
   brandModel: string;
-  usageType?: VehicleUsageValue;
+  usageType?: VehicleUsageValue | null;
+  location?: VehicleLocationValue | null;
+  city?: string | null;
 };
 
 export type UpdateVehicleInput = {
   brandModel?: string;
-  usageType?: VehicleUsageValue;
+  usageType?: VehicleUsageValue | null;
+  location?: VehicleLocationValue | null;
+  city?: string | null;
   isActive?: boolean;
 };
 
 export type VehicleListItem = VehicleSummary & {
   usageType: VehicleUsageValue | null;
+  location: VehicleLocationValue | null;
+  city: string | null;
   isActive: boolean;
-  /** Şu an devam eden atama */
   currentAssignment: {
     id: number;
     startedAt: string;
