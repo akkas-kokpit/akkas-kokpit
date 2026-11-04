@@ -114,6 +114,8 @@ model User {
   dailyReports         DailyReport[]
   reportRecipients     ReportRecipient[]
   reportReads          ReportRead[]
+    reportComments       ReportComment[]
+  reportCommentsSeen   ReportCommentSeen[]
 
   // Checkup: oluşturduğu ve son güncellediği firma formları
   checkupsCreated Checkup[] @relation("CheckupCreatedBy")
@@ -258,6 +260,8 @@ model DailyReport {
   recipients  ReportRecipient[]
   attachments ReportAttachment[]
   reads       ReportRead[]
+  comments     ReportComment[]
+  commentsSeen ReportCommentSeen[]
 
   @@index([userId, reportDate])
   @@index([reportDate, status])
@@ -296,6 +300,34 @@ model ReportRecipient {
 
   report DailyReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
   user   User        @relation(fields: [userId], references: [id])
+
+  @@id([reportId, userId])
+  @@index([userId])
+}
+
+/// Rapora yazılan cevaplar. Raporun sahibi, alıcıları ve Admin görür ve yazabilir.
+model ReportComment {
+  id        Int      @id @default(autoincrement())
+  reportId  Int
+  authorId  Int
+  body      String
+  createdAt DateTime @default(now())
+
+  report DailyReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  author User        @relation(fields: [authorId], references: [id])
+
+  @@index([reportId, createdAt])
+  @@index([authorId])
+}
+
+/// Kişinin bir raporun cevaplarını en son ne zaman gördüğü (okunmamış cevap sayısı için)
+model ReportCommentSeen {
+  reportId Int
+  userId   Int
+  seenAt   DateTime @default(now())
+
+  report DailyReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  user   User        @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([reportId, userId])
   @@index([userId])

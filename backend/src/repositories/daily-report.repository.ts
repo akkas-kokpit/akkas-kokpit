@@ -14,25 +14,22 @@ const personSelect = {
   lastName: true,
 } satisfies Prisma.UserSelect;
 
-/** Rapor alabilecek kişi: aktif araç yöneticisi (Admin her raporu zaten görür). */
+/**
+ * Rapor alabilecek kişi: aktif herkes. Admin listede yok, çünkü her raporu zaten görür.
+ * Kişiye ilk rapor gönderildiğinde "Gelen raporlar" ekranı ona kendiliğinden açılır.
+ */
 const recipientEligible = {
   isActive: true,
-  // "work-reports:view" izni (rolden ya da kişiye özel); Admin zaten her raporu görür
-  OR: [
-    {
-      roleAssignments: {
-        some: {
-          role: {
-            isSystem: false,
-            permissions: { some: { permission: "work-reports:view" } },
-          },
-        },
-      },
-    },
-    { extraPermissions: { some: { permission: "work-reports:view" } } },
-  ],
   NOT: { roleAssignments: { some: { role: { isSystem: true } } } },
 } satisfies Prisma.UserWhereInput;
+
+const commentInclude = {
+  author: { select: personSelect },
+} satisfies Prisma.ReportCommentInclude;
+
+export type ReportCommentWithAuthor = Prisma.ReportCommentGetPayload<{
+  include: typeof commentInclude;
+}>;
 
 const reportInclude = {
   vehicle: { select: vehicleSummarySelect },
@@ -423,5 +420,90 @@ export class DailyReportRepository {
         ...(isAdmin ? {} : { recipients: { some: { userId: viewerId } } }),
       },
     });
+  }
+
+  /** Kişiye şimdiye kadar en az bir rapor gönderilmiş mi? ("Gelen raporlar" menüsü için) */
+  async hasReceivedReport(userId: number): Promise<boolean> {
+    const found = await prisma.reportRecipient.findFirst({
+      where: { userId, report: { status: "SUBMITTED" } },
+      select: { reportId: true },
+    });
+
+    return !!found;
+  }
+
+  // ---------- Cevaplar ----------
+
+  /** Cevap yazma/okuma yetkisi için raporun sahibi, durumu ve alıcıları */
+  findReportAccess(id: number) {
+    return prisma.dailyReport.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        userId: true,
+        status: true,
+        recipients: { select: { userId: true } },
+      },
+    });
+  }
+
+  /** Raporun cevapları, eskiden yeniye */
+  findComments(reportId: number): Promise<ReportCommentWithAuthor[]> {
+    return prisma.reportComment.findMany({
+      where: { reportId },
+      include: commentInclude,
+      orderBy: { createdAt: "asc" },
+    });
+  }
+
+  async createComment(data: {
+    reportId: number;
+    authorId: number;
+    body: string;
+  }): Promise<void> {
+    await prisma.reportComment.create({ data });
+  }
+
+  /** Kişinin bu raporun cevaplarını şimdi gördüğünü kaydeder. */
+  async markCommentsSeen(reportId: number, userId: number): Promise<void> {
+    const now = new Date();
+
+    await prisma.reportCommentSeen.upsert({
+      where: { reportId_userId: { reportId, userId } },
+      create: { reportId, userId, seenAt: now },
+      update: { seenAt: now },
+    });
+  }
+
+  /**
+   * Kişinin henüz görmediği cevaplar: rapor id'si → cevap sayısı.
+   * Kişinin kendi raporlarına, kendisine gönderilen raporlara ve
+   * daha önce cevap yazdığı raporlara başkalarının yazdığı cevaplar sayılır.
+   */
+  async countUnreadComments(userId: number): Promise<Map<number, number>> {
+    const rows = await prisma.$queryRaw<{ reportId: number; count: number }[]>`
+      SELECT c."reportId" AS "reportId", COUNT(*)::int AS "count"
+      FROM "ReportComment" c
+      JOIN "DailyReport" r ON r."id" = c."reportId"
+      LEFT JOIN "ReportCommentSeen" s
+        ON s."reportId" = c."reportId" AND s."userId" = ${userId}
+      WHERE c."authorId" <> ${userId}
+        AND r."status" = 'SUBMITTED'
+        AND (s."seenAt" IS NULL OR c."createdAt" > s."seenAt")
+        AND (
+          r."userId" = ${userId}
+          OR EXISTS (
+            SELECT 1 FROM "ReportRecipient" rr
+            WHERE rr."reportId" = r."id" AND rr."userId" = ${userId}
+          )
+          OR EXISTS (
+            SELECT 1 FROM "ReportComment" mine
+            WHERE mine."reportId" = r."id" AND mine."authorId" = ${userId}
+          )
+        )
+      GROUP BY c."reportId"
+    `;
+
+    return new Map(rows.map((row) => [row.reportId, row.count]));
   }
 }
