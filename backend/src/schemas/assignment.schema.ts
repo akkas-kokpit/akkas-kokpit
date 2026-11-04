@@ -5,6 +5,11 @@ const dateTime = z.iso.datetime({
   error: "Geçerli bir tarih ve saat girin.",
 });
 
+const noteDate = z.iso.date({
+  error: "Geçerli bir yönetici notu tarihi girin.",
+});
+
+
 const note = z
   .string()
   .trim()
@@ -80,6 +85,7 @@ export const updateAssignmentSchema = z.object({
       startedAt: dateTime.optional(),
       endedAt: dateTime.nullable().optional(),
       note,
+      noteDate: noteDate.optional(),
       location: location.nullable().optional(),
       city: city.optional(),
     })
@@ -118,4 +124,11 @@ export const endAssignmentSchema = z.object({
 
 export const assignmentIdSchema = z.object({
   params: assignmentIdParams,
+});
+
+export const getAssignmentManagerNoteSchema = z.object({
+  params: assignmentIdParams,
+  query: z.object({
+    date: noteDate,
+  }),
 });

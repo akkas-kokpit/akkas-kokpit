@@ -94,13 +94,83 @@ export class AssignmentService {
 
   async list(from: string, to: string): Promise<AssignmentItem[]> {
     const now = new Date();
+    const fromDate = new Date(from);
+    const toDate = new Date(to);
+
     const assignments = await this.assignmentRepository.findInRange(
-      new Date(from),
-      new Date(to),
+      fromDate,
+      toDate,
     );
-    return assignments.map((item) => this.serialize(item, now));
+
+    const items = assignments.map((item) => this.serialize(item, now));
+
+    // Yalnızca İstanbul saatine göre tek günlük sorgularda
+    // seçili günün yönetici notunu göster.
+    const dayLabel = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Europe/Istanbul",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(fromDate);
+
+    const dayStart = istanbulDayStart(dayLabel);
+
+    // Çok günlük sorguların davranışını değiştirme.
+    if (
+      fromDate.getTime() !== dayStart.getTime() ||
+      toDate.getTime() !== dayStart.getTime() + DAY_MS ||
+      items.length === 0
+    ) {
+      return items;
+    }
+
+    const dailyNotes = await this.assignmentRepository.findDailyManagerNotes(
+      items.map((item) => item.id),
+      dayLabel,
+    );
+
+    return items.map((item) => ({
+      ...item,
+      note: dailyNotes.get(item.id) ?? null,
+    }));
   }
 
+  /** Seçilen güne ait yönetici notunu getirir. */
+  async getManagerNote(
+    assignmentId: number,
+    date: string,
+  ): Promise<{
+    assignmentId: number;
+    date: string;
+    note: string | null;
+  }> {
+    const assignment = await this.findOrThrow(assignmentId);
+
+    const dayStart = istanbulDayStart(date);
+    const dayEnd = new Date(dayStart.getTime() + DAY_MS);
+
+    if (
+      assignment.startedAt >= dayEnd ||
+      (assignment.endedAt && assignment.endedAt <= dayStart)
+    ) {
+      throw unprocessable(
+        "Seçilen tarihte geçerli bir atama bulunamadı.",
+        "MANAGER_NOTE_INVALID_DATE",
+      );
+    }
+
+    const dailyNote =
+      await this.assignmentRepository.findDailyManagerNote(
+        assignmentId,
+        date,
+      );
+
+    return {
+      assignmentId,
+      date,
+      note: dailyNote,
+    };
+  }
   async create(
     actorId: number,
     payload: CreateAssignmentInput,
@@ -222,6 +292,37 @@ export class AssignmentService {
     const note =
       payload.note === undefined ? existing.note : normalizeText(payload.note);
 
+    // Yönetici notu için seçilen tarihin kontrolü
+    if (payload.noteDate !== undefined) {
+      if (payload.note === undefined) {
+        throw unprocessable(
+          "Not tarihi gönderildiğinde not bilgisi de gönderilmelidir.",
+          "MANAGER_NOTE_REQUIRED",
+        );
+      }
+
+      if (payload.noteDate < todayInIstanbul()) {
+        throw unprocessable(
+          "Geçmiş günlere ait yönetici notları düzenlenemez.",
+          "MANAGER_NOTE_DATE_LOCKED",
+        );
+      }
+
+      const dayStart = istanbulDayStart(payload.noteDate);
+      const dayEnd = new Date(dayStart.getTime() + DAY_MS);
+
+      if (
+        existing.cancelledAt ||
+        existing.startedAt >= dayEnd ||
+        (existing.endedAt && existing.endedAt <= dayStart)
+      ) {
+        throw unprocessable(
+          "Seçilen tarihte bu araca ait geçerli bir atama bulunamadı.",
+          "MANAGER_NOTE_INVALID_DATE",
+        );
+      }
+    }
+
     const locationData = resolveAssignmentLocation(
       existing.location,
       existing.city,
@@ -259,6 +360,7 @@ export class AssignmentService {
             ...locationData,
           },
           actorId,
+          payload.noteDate,
         );
         return this.serialize(updated, new Date());
       }
@@ -326,6 +428,7 @@ export class AssignmentService {
         existing,
         next,
         actorId,
+        payload.noteDate,
       );
       return this.serialize(updated, new Date());
     } catch (error) {

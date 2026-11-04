@@ -805,6 +805,7 @@ export function AssignmentsScreen() {
                       : `create-${target.vehicleId ?? "none"}-${target.startDate}-${target.startTime}-${target.endTime ?? ""}`
                   }
                   target={target}
+                  selectedDate={date}
                   vehicles={activeVehicles}
                   people={people}
                   dayAssignments={assignments}

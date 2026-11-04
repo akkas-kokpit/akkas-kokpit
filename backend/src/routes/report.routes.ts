@@ -10,6 +10,7 @@ import { reportController } from "../modules/report/report.module.js";
 import {
   dailyReportSchema,
   weeklyReportSchema,
+  updateManagerNoteSchema,
 } from "../schemas/report.schema.js";
 
 export const reportRouter = Router();
@@ -30,6 +31,15 @@ reportRouter.get(
   "/vehicles/daily/export",
   validate(dailyReportSchema),
   reportController.dailyExport,
+);
+
+// Yönetici notu ekleme, güncelleme veya boşaltma
+// Yalnızca bugün ve gelecek tarihler için işlem yapılabilir.
+reportRouter.patch(
+  "/vehicles/daily/assignments/:assignmentId/manager-note",
+  requirePermission("assignments:manage"),
+  validate(updateManagerNoteSchema),
+  reportController.updateManagerNote,
 );
 
 // GET /api/reports/vehicles/weekly?start=2026-10-12 (haftanın herhangi bir günü olabilir)
