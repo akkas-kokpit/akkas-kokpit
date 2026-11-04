@@ -221,7 +221,16 @@ export function CompanySection({ values, set, fieldErrors }: SectionProps) {
             />
           ))}
         </div>
-                <div className="md:col-span-2">
+        <div className="md:col-span-2">
+          <CheckupQuestion
+            question={{
+              key: "isInOSB",
+              label: "Firma OSB (Organize Sanayi Bölgesi) içerisinde mi?",
+            }}
+            values={values}
+            set={set}
+            fieldErrors={fieldErrors}
+          />
           <CheckupQuestion
             question={{
               key: "hasRAndDCenter",
@@ -475,6 +484,13 @@ export function TradeSection(props: SectionProps) {
         onChange={(next) => set("exportCountries", next)}
         error={fieldErrors.exportCountries}
       />
+      <CheckupQuestion
+        question={{
+          key: "hasECommerce",
+          label: "E-Ticaret Yapıyor musunuz?",
+        }}
+        {...props}
+      />
       <QuestionList questions={otherQuestions} {...props} />
     </FormSection>
   );
@@ -632,26 +648,26 @@ export function ProfileSection(props: SectionProps) {
       </div>
       <CheckupQuestion question={TRAINING_QUESTION} {...props} />
       <div className="grid grid-cols-1 gap-3">
-  <TextField
-    id="companyOpinions"
-    label="Firma Görüşleri"
-    multiline
-    rows={2}
-    value={values.companyOpinions ?? ""}
-    onChange={(next) => set("companyOpinions", next)}
-    error={fieldErrors.companyOpinions}
-  />
+        <TextField
+          id="companyOpinions"
+          label="Firma Görüşleri"
+          multiline
+          rows={2}
+          value={values.companyOpinions ?? ""}
+          onChange={(next) => set("companyOpinions", next)}
+          error={fieldErrors.companyOpinions}
+        />
 
-  <TextField
-    id="consultantOpinions"
-    label="Danışman Görüşleri"
-    multiline
-    rows={2}
-    value={values.consultantOpinions ?? ""}
-    onChange={(next) => set("consultantOpinions", next)}
-    error={fieldErrors.consultantOpinions}
-  />
-</div>
+        <TextField
+          id="consultantOpinions"
+          label="Danışman Görüşleri"
+          multiline
+          rows={2}
+          value={values.consultantOpinions ?? ""}
+          onChange={(next) => set("consultantOpinions", next)}
+          error={fieldErrors.consultantOpinions}
+        />
+      </div>
     </FormSection>
   );
 }
