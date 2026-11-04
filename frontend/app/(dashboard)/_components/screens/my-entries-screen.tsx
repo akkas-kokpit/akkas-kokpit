@@ -110,7 +110,6 @@ export function MyEntriesScreen() {
   const currentDate = day.date;
   const vehicle = day.currentVehicle;
   const isFuture = day.date > day.today;
-  const isToday = day.date === day.today;
   const relative = relativeDayLabel(day.date, day.today);
   const isSwitching = isLoading && selectedDate !== day.date;
 
@@ -196,7 +195,6 @@ export function MyEntriesScreen() {
           <EntryTimeline
             entries={day.entries}
             isLocked={day.isLocked}
-            canMarkDone={isToday}
             highlightId={highlightId}
             emptyText={emptyText}
             onChanged={() => load(currentDate)}

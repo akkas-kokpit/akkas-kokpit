@@ -1,6 +1,7 @@
 import type {
   CancelledRecord,
   EventRecord,
+  ManagerNoteEventRecord,
   ReportRepository,
   UsageRecord,
 } from "../repositories/report.repository.js";
@@ -16,10 +17,13 @@ import type {
   WeeklyVehicleRow,
 } from "../types/report.js";
 import { END_REASON_LABELS, fullName } from "../utils/assignment-labels.js";
+import { AppError } from "../errors/app-error.js";
+import { HTTP_STATUS } from "../utils/http-status.js";
 import {
   formatIstanbulDateTime,
   istanbulDayStart,
   toDateOnly,
+  todayInIstanbul,
 } from "../utils/istanbul-date.js";
 
 const MINUTE_MS = 60 * 1000;
@@ -93,24 +97,18 @@ function toSegment(
   };
 }
 
-/**
- * Açıklama (bölge): kişinin o gün girdiği "Yapılan" kayıtları,
- * yoksa "Planlanan" kayıtları, o da yoksa atama notu.
- */
+
+/** Personelin o gün girdiği günlük açıklamalar */
 function describeDay(
-  entries: { type: "DONE" | "PLANNED"; description: string }[],
-  note: string | null,
+  entries: { description: string }[],
 ): string | null {
-  const pick = (type: "DONE" | "PLANNED") =>
-    entries.filter((e) => e.type === type).map((e) => e.description.trim());
+  const descriptions = entries
+    .map((entry) => entry.description.trim())
+    .filter(Boolean);
 
-  const done = pick("DONE");
-  if (done.length) return done.join(" - ");
-
-  const planned = pick("PLANNED");
-  if (planned.length) return planned.join(" - ");
-
-  return note;
+  return descriptions.length > 0
+    ? descriptions.join(" - ")
+    : null;
 }
 
 function toCancelled(record: CancelledRecord): CancelledItem {
@@ -212,20 +210,49 @@ function toActivity(event: EventRecord): ActivityItem {
   };
 }
 
+function toManagerNoteActivity(
+  event: ManagerNoteEventRecord,
+): ActivityItem {
+  const actionLabel =
+    event.action === "CREATED"
+      ? "Yönetici notu eklendi"
+      : event.action === "CLEARED"
+        ? "Yönetici notu silindi"
+        : "Yönetici notu değiştirildi";
+
+  const reportDate = event.reportDate
+    .toISOString()
+    .slice(0, 10);
+
+  return {
+    // Atama olaylarının ID'leriyle çakışmaması için negatif ID.
+    id: -event.id,
+    at: event.createdAt.toISOString(),
+    actor: event.actor,
+    type: "UPDATED",
+    vehicle: event.assignment.vehicle,
+    user: event.assignment.user,
+    description: `${actionLabel} (${reportDate} tarihli not)`,
+  };
+}
+
 /* ---------- Servis ---------- */
 
 export class ReportService {
-  constructor(private readonly reportRepository: ReportRepository) {}
+  constructor(private readonly reportRepository: ReportRepository) { }
 
   async daily(date: string): Promise<DailyVehicleReport> {
     const from = istanbulDayStart(date);
     const to = istanbulDayStart(addDays(date, 1));
     const now = new Date();
 
-    const [{ rows, unused, cancellations, activity }, entries] =
+
+
+    const [{ rows, unused, cancellations, activity }, entries, managerNotes] =
       await Promise.all([
         this.collect(from, to, [date], now),
         this.reportRepository.findEntries(toDateOnly(date)),
+        this.reportRepository.findManagerNotes(toDateOnly(date)),
       ]);
 
     // Her kullanım satırına kişinin o günkü kayıtlarını açıklama olarak ekle
@@ -236,15 +263,22 @@ export class ReportService {
       entriesByUser.set(entry.userId, list);
     }
 
+    const managerNotesByAssignment = new Map(
+      managerNotes.map((item) => [item.assignmentId, item.note]),
+    );
+
     for (const row of rows) {
       for (const segment of row.segments) {
+        // Personelin günlük açıklaması
         segment.description = describeDay(
           entriesByUser.get(segment.user.id) ?? [],
-          segment.note,
         );
+
+        // Yöneticinin seçilen güne ait notu
+        segment.note =
+          managerNotesByAssignment.get(segment.assignmentId) ?? null;
       }
     }
-
     return {
       date,
       generatedAt: now.toISOString(),
@@ -262,6 +296,89 @@ export class ReportService {
     };
   }
 
+  async updateManagerNote(
+    actorId: number,
+    assignmentId: number,
+    date: string,
+    note: string,
+  ) {
+    // Tarih ve atama kimliği kontrolü
+    const validDate =
+      /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+      !Number.isNaN(Date.parse(`${date}T00:00:00Z`)) &&
+      new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) === date;
+
+    if (
+      !validDate ||
+      !Number.isInteger(assignmentId) ||
+      assignmentId <= 0
+    ) {
+      throw new AppError("Geçersiz tarih veya atama bilgisi.", {
+        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        code: "INVALID_MANAGER_NOTE_INPUT",
+      });
+    }
+
+    // Geçmiş tarihler düzenlenemez
+    if (date < todayInIstanbul()) {
+      throw new AppError(
+        "Geçmiş günlere ait yönetici notları düzenlenemez.",
+        {
+          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          code: "MANAGER_NOTE_DATE_LOCKED",
+        },
+      );
+    }
+
+    // Not kontrolü
+    if (typeof note !== "string" || note.length > 5000) {
+      throw new AppError("Geçersiz yönetici notu.", {
+        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        code: "INVALID_MANAGER_NOTE",
+      });
+    }
+
+    const normalizedNote = note.trim();
+
+    // Atamanın seçilen günle örtüştüğünü doğrula
+    const from = istanbulDayStart(date);
+    const to = istanbulDayStart(addDays(date, 1));
+
+    const assignments = await this.reportRepository.findUsage(from, to);
+
+    const assignmentExists = assignments.some(
+      (assignment) => assignment.id === assignmentId,
+    );
+
+    if (!assignmentExists) {
+      throw new AppError(
+        "Seçilen tarihte bu araca ait geçerli bir atama bulunamadı.",
+        {
+          statusCode: HTTP_STATUS.NOT_FOUND,
+          code: "MANAGER_NOTE_ASSIGNMENT_NOT_FOUND",
+        },
+      );
+    }
+
+    // İşlem sırasında gün değişmişse geçmişe kayıt yapılmasını engelle
+    if (date < todayInIstanbul()) {
+      throw new AppError(
+        "Gün değiştiği için geçmiş tarihin notu güncellenemez.",
+        {
+          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          code: "MANAGER_NOTE_DATE_LOCKED",
+        },
+      );
+    }
+
+    return this.reportRepository.upsertManagerNote(
+      assignmentId,
+      toDateOnly(date),
+      normalizedNote,
+      actorId,
+    );
+  }
+
   async weekly(anyDay: string): Promise<WeeklyVehicleReport> {
     const start = mondayOf(anyDay);
     const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
@@ -269,13 +386,19 @@ export class ReportService {
     const to = istanbulDayStart(addDays(start, 7));
     const now = new Date();
 
-    const [{ rows, unused, cancellations, activity }, entriesByDay] =
-      await Promise.all([
-        this.collect(from, to, days, now),
-        Promise.all(
-          days.map((day) => this.reportRepository.findEntries(toDateOnly(day))),
-        ),
-      ]);
+    const [
+      { rows, unused, cancellations, activity },
+      entriesByDay,
+      managerNotesByDay,
+    ] = await Promise.all([
+      this.collect(from, to, days, now),
+      Promise.all(
+        days.map((day) => this.reportRepository.findEntries(toDateOnly(day))),
+      ),
+      Promise.all(
+        days.map((day) => this.reportRepository.findManagerNotes(toDateOnly(day))),
+      ),
+    ]);
 
     // Gün → kişi → o gün girdiği kayıtlar (açıklama için)
     const entriesByDayAndUser = new Map(
@@ -289,6 +412,18 @@ export class ReportService {
         }
         return [day, byUser] as const;
       }),
+    );
+
+    const managerNotesByDayAndAssignment = new Map(
+      days.map((day, index) => [
+        day,
+        new Map(
+          (managerNotesByDay[index] ?? []).map((item) => [
+            item.assignmentId,
+            item.note,
+          ]),
+        ),
+      ] as const),
     );
 
     const vehicles: WeeklyVehicleRow[] = rows.map((row) => ({
@@ -311,11 +446,15 @@ export class ReportService {
               from: new Date(segFrom).toISOString(),
               to: new Date(segTo).toISOString(),
               usedMinutes: Math.max(0, usedUntil - segFrom) / MINUTE_MS,
-              // Kişinin o gün girdiği kayıtlar, yoksa atama notu
+
+              // Personelin günlük açıklaması
               description: describeDay(
                 entriesByDayAndUser.get(day)?.get(s.user.id) ?? [],
-                s.note,
               ),
+
+              // O güne ait yönetici notu
+              note:
+                managerNotesByDayAndAssignment.get(day)?.get(s.assignmentId) ?? null,
             };
           });
 
@@ -367,11 +506,18 @@ export class ReportService {
   }
 
   private async collect(from: Date, to: Date, days: string[], now: Date) {
-    const [vehicles, usage, cancelled, events] = await Promise.all([
+    const [
+      vehicles,
+      usage,
+      cancelled,
+      events,
+      managerNoteEvents,
+    ] = await Promise.all([
       this.reportRepository.findVehicles(),
       this.reportRepository.findUsage(from, to),
       this.reportRepository.findCancelled(from, to),
       this.reportRepository.findEvents(from, to),
+      this.reportRepository.findManagerNoteEvents(from, to),
     ]);
 
     // Doluluk oranının paydası: aralıkta şu ana kadar geçmiş mesai süresi
@@ -426,17 +572,25 @@ export class ReportService {
 
     const byUsageThenPlate = (a: ReportVehicle, b: ReportVehicle) =>
       (a.usageType ? USAGE_ORDER[a.usageType] : 99) -
-        (b.usageType ? USAGE_ORDER[b.usageType] : 99) ||
+      (b.usageType ? USAGE_ORDER[b.usageType] : 99) ||
       a.plate.localeCompare(b.plate, "tr");
 
     rows.sort((a, b) => byUsageThenPlate(a.vehicle, b.vehicle));
     unused.sort(byUsageThenPlate);
 
+    const activity = [
+      ...events.map(toActivity),
+      ...managerNoteEvents.map(toManagerNoteActivity),
+    ].sort(
+      (a, b) =>
+        new Date(a.at).getTime() - new Date(b.at).getTime(),
+    );
+
     return {
       rows,
       unused,
       cancellations: cancelled.map(toCancelled),
-      activity: events.map(toActivity),
+      activity,
     };
   }
 }

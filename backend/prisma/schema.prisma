@@ -23,6 +23,12 @@ enum VehicleUsage {
   POOL
 }
 
+enum VehicleLocation {
+  EUROPE
+  ANATOLIA
+  OTHER
+}
+
 enum AssignmentKind {
   REGULAR
   TEMPORARY
@@ -83,33 +89,36 @@ enum SalesVisitDayStatus {
 }
 
 model User {
-  id                   Int                  @id @default(autoincrement())
+  id                   Int                              @id @default(autoincrement())
   firstName            String
   lastName             String
-  email                String               @unique
+  email                String                           @unique
   phone                String?
   passwordHash         String
-  role                 UserRole             @default(USER)
-  mustChangePassword   Boolean              @default(true)
-  isActive             Boolean              @default(true)
+  role                 UserRole                         @default(USER)
+  mustChangePassword   Boolean                          @default(true)
+  isActive             Boolean                          @default(true)
   passwordChangedAt    DateTime?
-  createdAt            DateTime             @default(now())
-  updatedAt            DateTime             @updatedAt
+  createdAt            DateTime                         @default(now())
+  updatedAt            DateTime                         @updatedAt
   authSessions         AuthSession[]
-  assignments          VehicleAssignment[]  @relation("AssignedUser")
-  assignmentsMade      VehicleAssignment[]  @relation("AssignedBy")
-  assignmentsEnded     VehicleAssignment[]  @relation("EndedBy")
-  assignmentsCancelled VehicleAssignment[]  @relation("CancelledBy")
+  assignments          VehicleAssignment[]              @relation("AssignedUser")
+  assignmentsMade      VehicleAssignment[]              @relation("AssignedBy")
+  assignmentsEnded     VehicleAssignment[]              @relation("EndedBy")
+  assignmentsCancelled VehicleAssignment[]              @relation("CancelledBy")
   assignmentEvents     AssignmentEvent[]
+  managerNotesCreated  DailyVehicleManagerNote[]        @relation("ManagerNoteCreatedBy")
+  managerNotesUpdated  DailyVehicleManagerNote[]        @relation("ManagerNoteUpdatedBy")
+  managerNoteHistory   DailyVehicleManagerNoteHistory[] @relation("ManagerNoteHistoryActor")
   dailyEntries         DailyEntry[]
   modules              UserModule[]
   // Yetkilendirme: kişinin rolleri ve kişiye özel ek izinleri
   roleAssignments      UserRoleAssignment[]
   extraPermissions     UserPermission[]
-  managedTeams         Team[]               @relation("TeamManager")
+  managedTeams         Team[]                           @relation("TeamManager")
   teamMemberships      TeamMember[]
-  salesVisits          SalesVisit[]         @relation("SalesVisitRep")
-  salesVisitDays       SalesVisitDay[]      @relation("SalesVisitDayUser")
+  salesVisits          SalesVisit[]                     @relation("SalesVisitRep")
+  salesVisitDays       SalesVisitDay[]                  @relation("SalesVisitDayUser")
   // Günlük rapor: yazdığı raporlar, kendisine gönderilenler ve okudukları
   dailyReports         DailyReport[]
   reportRecipients     ReportRecipient[]
@@ -139,13 +148,15 @@ model AuthSession {
 }
 
 model Vehicle {
-  id         Int           @id @default(autoincrement())
-  plate      String        @unique
+  id         Int              @id @default(autoincrement())
+  plate      String           @unique
   brandModel String
   usageType  VehicleUsage?
-  isActive   Boolean       @default(true)
-  createdAt  DateTime      @default(now())
-  updatedAt  DateTime      @updatedAt
+  location   VehicleLocation?
+  city       String?
+  isActive   Boolean          @default(true)
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
 
   registrationOwner String?
   lastKnownKm       Int?
@@ -164,12 +175,14 @@ model Vehicle {
 }
 
 model VehicleAssignment {
-  id           Int            @id @default(autoincrement())
+  id           Int              @id @default(autoincrement())
   vehicleId    Int
   userId       Int
   assignedById Int
-  kind         AssignmentKind @default(REGULAR)
-  startedAt    DateTime       @default(now())
+  kind         AssignmentKind   @default(REGULAR)
+  location     VehicleLocation?
+  city         String?
+  startedAt    DateTime         @default(now())
   endedAt      DateTime?
   note         String?
 
@@ -190,16 +203,18 @@ model VehicleAssignment {
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
 
-  vehicle     Vehicle             @relation(fields: [vehicleId], references: [id])
-  user        User                @relation("AssignedUser", fields: [userId], references: [id])
-  assignedBy  User                @relation("AssignedBy", fields: [assignedById], references: [id])
-  endedBy     User?               @relation("EndedBy", fields: [endedById], references: [id])
-  cancelledBy User?               @relation("CancelledBy", fields: [cancelledById], references: [id])
-  lentFrom    VehicleAssignment?  @relation("LentFrom", fields: [lentFromId], references: [id])
-  lentTo      VehicleAssignment[] @relation("LentFrom")
-  resumedFrom VehicleAssignment?  @relation("ResumedFrom", fields: [resumedFromId], references: [id])
-  resumes     VehicleAssignment[] @relation("ResumedFrom")
-  events      AssignmentEvent[]
+  vehicle            Vehicle                          @relation(fields: [vehicleId], references: [id])
+  user               User                             @relation("AssignedUser", fields: [userId], references: [id])
+  assignedBy         User                             @relation("AssignedBy", fields: [assignedById], references: [id])
+  endedBy            User?                            @relation("EndedBy", fields: [endedById], references: [id])
+  cancelledBy        User?                            @relation("CancelledBy", fields: [cancelledById], references: [id])
+  lentFrom           VehicleAssignment?               @relation("LentFrom", fields: [lentFromId], references: [id])
+  lentTo             VehicleAssignment[]              @relation("LentFrom")
+  resumedFrom        VehicleAssignment?               @relation("ResumedFrom", fields: [resumedFromId], references: [id])
+  resumes            VehicleAssignment[]              @relation("ResumedFrom")
+  events             AssignmentEvent[]
+  managerNotes       DailyVehicleManagerNote[]
+  managerNoteHistory DailyVehicleManagerNoteHistory[]
 
   @@index([vehicleId])
   @@index([userId])
@@ -239,6 +254,50 @@ model DailyEntry {
 
   @@index([entryDate])
   @@index([userId, entryDate])
+}
+
+/// Günlük araç raporunda yöneticinin belirli bir gün için yazdığı not.
+model DailyVehicleManagerNote {
+  id           Int      @id @default(autoincrement())
+  assignmentId Int
+  reportDate   DateTime @db.Date
+  note         String   @db.Text
+  createdById  Int
+  updatedById  Int
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  assignment VehicleAssignment @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  createdBy  User              @relation("ManagerNoteCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy  User              @relation("ManagerNoteUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+
+  @@unique([assignmentId, reportDate])
+  @@index([reportDate])
+}
+
+/// Yönetici notunda gerçekleştirilen işlemler.
+enum ManagerNoteAction {
+  CREATED
+  UPDATED
+  CLEARED
+}
+
+/// Yönetici notlarının değişiklik geçmişi.
+model DailyVehicleManagerNoteHistory {
+  id           Int               @id @default(autoincrement())
+  assignmentId Int
+  reportDate   DateTime          @db.Date
+  action       ManagerNoteAction
+  oldNote      String?           @db.Text
+  newNote      String            @db.Text
+  actorId      Int
+  createdAt    DateTime          @default(now())
+
+  assignment VehicleAssignment @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  actor      User              @relation("ManagerNoteHistoryActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([assignmentId, reportDate])
+  @@index([actorId, createdAt])
 }
 
 model DailyReport {
@@ -326,10 +385,10 @@ model Checkup {
   /// İşletme ortakları: [{ fullName, sharePercent, education }]
   partners         Json    @default("[]")
 
-  hasRAndDCenter             Boolean?
-  hasRAndDCenterNote         String?
-  hasTechnogirisimBadge      Boolean?
-  hasTechnogirisimBadgeNote  String?
+  hasRAndDCenter            Boolean?
+  hasRAndDCenterNote        String?
+  hasTechnogirisimBadge     Boolean?
+  hasTechnogirisimBadgeNote String?
 
   // --- KOSGEB ve projeler ---
   kosgebMember                 Boolean?
@@ -358,28 +417,28 @@ model Checkup {
   foreignTrademarkNote    String?
 
   // --- Dış ticaret ---
-  exports                   Boolean?
-  exportsNote               String?
-  exportSharePercent        Int? // İhracatın satışlara oranı (%), 0–100
-  exportCountries           String?
-  hasECommerce     Boolean?
-  foreignTradeSupport       Boolean?
-  foreignTradeSupportNote   String?
-  foreignCustomerVisits     Boolean?
-  foreignCustomerVisitsNote String?
-  fairParticipation         Boolean?
-  fairParticipationNote     String?
-  foreignAdvertising        Boolean?
-  foreignAdvertisingNote    String?
-  exportProductTesting      Boolean?
-  exportProductTestingNote  String?
-  foreignFacilityPlan       Boolean?
-  foreignFacilityPlanNote   String?
+  exports                       Boolean?
+  exportsNote                   String?
+  exportSharePercent            Int? // İhracatın satışlara oranı (%), 0–100
+  exportCountries               String?
+  hasECommerce                  Boolean?
+  foreignTradeSupport           Boolean?
+  foreignTradeSupportNote       String?
+  foreignCustomerVisits         Boolean?
+  foreignCustomerVisitsNote     String?
+  fairParticipation             Boolean?
+  fairParticipationNote         String?
+  foreignAdvertising            Boolean?
+  foreignAdvertisingNote        String?
+  exportProductTesting          Boolean?
+  exportProductTestingNote      String?
+  foreignFacilityPlan           Boolean?
+  foreignFacilityPlanNote       String?
   carbonFootprintCalculated     Boolean?
   carbonFootprintCalculatedNote String?
 
   // --- Kalite belgeleri ---
-  qualityCertificates QualityCertificate[] @default([])
+  qualityCertificates      QualityCertificate[] @default([])
   otherQualityCertificates String? // "Diğer" seçeneğine yazılan belgeler
 
   // --- Belgeler ---
@@ -392,15 +451,15 @@ model Checkup {
   investmentIncentiveNote String?
 
   // --- İstihdam, uyum ve finans ---
-  foreignEmployees              Boolean? // Yabancı çalışan / çalışma izni
-  foreignEmployeesNote          String?
-  kvkCompliance                 Boolean? // KVK çalışması
-  kvkComplianceNote             String?
-  annualRevenue String? // Ciro aralığıf
-  insuranceIncentive            Boolean? // Sigorta teşvikleri
-  insuranceIncentiveNote        String?
-  employmentSupport             Boolean? // İlave istihdam / MESEM / İŞKUR
-  employmentSupportNote         String?
+  foreignEmployees       Boolean? // Yabancı çalışan / çalışma izni
+  foreignEmployeesNote   String?
+  kvkCompliance          Boolean? // KVK çalışması
+  kvkComplianceNote      String?
+  annualRevenue          String? // Ciro aralığıf
+  insuranceIncentive     Boolean? // Sigorta teşvikleri
+  insuranceIncentiveNote String?
+  employmentSupport      Boolean? // İlave istihdam / MESEM / İŞKUR
+  employmentSupportNote  String?
 
   // --- Firma profili ---
   departments                String? // Sahip olunan departmanlar
@@ -412,8 +471,8 @@ model Checkup {
   globalCompanyRelationsNote String?
   productionTechnologies     String? // Kullanılan üretim teknolojileri
   softwareUsed               String? // Kullanılan yazılımlar
-  externalTraining     Boolean? // Dışarıdan eğitim hizmeti alınıyor mu?
-  externalTrainingNote String?  // Alınan eğitim hizmetleri
+  externalTraining           Boolean? // Dışarıdan eğitim hizmeti alınıyor mu?
+  externalTrainingNote       String? // Alınan eğitim hizmetleri
 
   companyOpinions    String? @db.Text
   consultantOpinions String? @db.Text
@@ -869,4 +928,35 @@ model VehicleTireChange {
   profile VehicleTireProfile @relation(fields: [profileId], references: [id], onDelete: Restrict)
 
   @@index([profileId, date])
+}
+
+model City {
+  id        Int    @id @default(autoincrement())
+  name      String @unique
+  plateCode Int    @unique
+
+  @@index([name])
+}
+
+model Customer {
+  id         Int      @id @default(autoincrement())
+  importKey  String   @unique
+  name       String // Firma ünvanı (Excel "Ünvan")
+  title      String? // Kullanılmıyor
+  units      String[] @default([])
+  address1   String?
+  address2   String?
+  district   String? // İlçe
+  city       String? // Şehir
+  taxOffice  String? // Vergi Dairesi
+  taxNumber  String? // Vergi Numarası
+  /// TC Kimlik No (şahıs firmaları). Kişisel veri: arama uç noktası döndürmez.
+  tcNo       String?
+  searchText String
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([name])
+  @@index([taxNumber])
 }

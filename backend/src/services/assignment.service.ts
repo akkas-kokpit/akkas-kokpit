@@ -1,4 +1,7 @@
-import type { AssignmentEndReason } from "../generated/prisma/client.js";
+import type {
+  AssignmentEndReason,
+  VehicleLocation,
+} from "../generated/prisma/client.js";
 
 import { AppError } from "../errors/app-error.js";
 import {
@@ -32,6 +35,33 @@ function normalizeText(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
   return trimmed ? trimmed : null;
 }
+function resolveAssignmentLocation(
+  currentLocation: VehicleLocation | null,
+  currentCity: string | null,
+  locationInput: VehicleLocation | null | undefined,
+  cityInput: string | null | undefined,
+) {
+  const location =
+    locationInput === undefined ? currentLocation : locationInput;
+
+  const city =
+    location !== "OTHER"
+      ? null
+      : cityInput !== undefined
+        ? normalizeText(cityInput)
+        : locationInput !== undefined && locationInput !== currentLocation
+          ? null
+          : currentCity;
+
+  if (location === "OTHER" && !city) {
+    throw unprocessable(
+      "Diğer konumu için şehir seçilmelidir.",
+      "ASSIGNMENT_CITY_REQUIRED",
+    );
+  }
+
+  return { location, city };
+}
 
 function statusOf(
   assignment: { startedAt: Date; endedAt: Date | null },
@@ -60,17 +90,87 @@ export class AssignmentService {
     private readonly assignmentRepository: AssignmentRepository,
     private readonly vehicleRepository: VehicleRepository,
     private readonly userRepository: UserRepository,
-  ) {}
+  ) { }
 
   async list(from: string, to: string): Promise<AssignmentItem[]> {
     const now = new Date();
+    const fromDate = new Date(from);
+    const toDate = new Date(to);
+
     const assignments = await this.assignmentRepository.findInRange(
-      new Date(from),
-      new Date(to),
+      fromDate,
+      toDate,
     );
-    return assignments.map((item) => this.serialize(item, now));
+
+    const items = assignments.map((item) => this.serialize(item, now));
+
+    // Yalnızca İstanbul saatine göre tek günlük sorgularda
+    // seçili günün yönetici notunu göster.
+    const dayLabel = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Europe/Istanbul",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(fromDate);
+
+    const dayStart = istanbulDayStart(dayLabel);
+
+    // Çok günlük sorguların davranışını değiştirme.
+    if (
+      fromDate.getTime() !== dayStart.getTime() ||
+      toDate.getTime() !== dayStart.getTime() + DAY_MS ||
+      items.length === 0
+    ) {
+      return items;
+    }
+
+    const dailyNotes = await this.assignmentRepository.findDailyManagerNotes(
+      items.map((item) => item.id),
+      dayLabel,
+    );
+
+    return items.map((item) => ({
+      ...item,
+      note: dailyNotes.get(item.id) ?? null,
+    }));
   }
 
+  /** Seçilen güne ait yönetici notunu getirir. */
+  async getManagerNote(
+    assignmentId: number,
+    date: string,
+  ): Promise<{
+    assignmentId: number;
+    date: string;
+    note: string | null;
+  }> {
+    const assignment = await this.findOrThrow(assignmentId);
+
+    const dayStart = istanbulDayStart(date);
+    const dayEnd = new Date(dayStart.getTime() + DAY_MS);
+
+    if (
+      assignment.startedAt >= dayEnd ||
+      (assignment.endedAt && assignment.endedAt <= dayStart)
+    ) {
+      throw unprocessable(
+        "Seçilen tarihte geçerli bir atama bulunamadı.",
+        "MANAGER_NOTE_INVALID_DATE",
+      );
+    }
+
+    const dailyNote =
+      await this.assignmentRepository.findDailyManagerNote(
+        assignmentId,
+        date,
+      );
+
+    return {
+      assignmentId,
+      date,
+      note: dailyNote,
+    };
+  }
   async create(
     actorId: number,
     payload: CreateAssignmentInput,
@@ -128,6 +228,13 @@ export class AssignmentService {
 
     this.validateWindow(startedAt, endedAt, true);
 
+    const locationData = resolveAssignmentLocation(
+      vehicle.location,
+      vehicle.city,
+      payload.location,
+      payload.city,
+    );
+
     const data = {
       vehicleId: vehicle.id,
       userId: payload.userId,
@@ -135,19 +242,20 @@ export class AssignmentService {
       startedAt,
       endedAt,
       note: normalizeText(payload.note),
+      ...locationData,
     };
 
     try {
       const { assignment, released } =
         kind === "TEMPORARY" && endedAt
           ? await this.assignmentRepository.createTemporary({
-              ...data,
-              endedAt,
-            })
+            ...data,
+            endedAt,
+          })
           : await this.assignmentRepository.createRegular(data, {
-              // Sabit araca kalıcı atama = "aracı bu kişiye devret"
-              handOver: vehicle.usageType === "FIXED",
-            });
+            // Sabit araca kalıcı atama = "aracı bu kişiye devret"
+            handOver: vehicle.usageType === "FIXED",
+          });
 
       const now = new Date();
 
@@ -184,6 +292,44 @@ export class AssignmentService {
     const note =
       payload.note === undefined ? existing.note : normalizeText(payload.note);
 
+    // Yönetici notu için seçilen tarihin kontrolü
+    if (payload.noteDate !== undefined) {
+      if (payload.note === undefined) {
+        throw unprocessable(
+          "Not tarihi gönderildiğinde not bilgisi de gönderilmelidir.",
+          "MANAGER_NOTE_REQUIRED",
+        );
+      }
+
+      if (payload.noteDate < todayInIstanbul()) {
+        throw unprocessable(
+          "Geçmiş günlere ait yönetici notları düzenlenemez.",
+          "MANAGER_NOTE_DATE_LOCKED",
+        );
+      }
+
+      const dayStart = istanbulDayStart(payload.noteDate);
+      const dayEnd = new Date(dayStart.getTime() + DAY_MS);
+
+      if (
+        existing.cancelledAt ||
+        existing.startedAt >= dayEnd ||
+        (existing.endedAt && existing.endedAt <= dayStart)
+      ) {
+        throw unprocessable(
+          "Seçilen tarihte bu araca ait geçerli bir atama bulunamadı.",
+          "MANAGER_NOTE_INVALID_DATE",
+        );
+      }
+    }
+
+    const locationData = resolveAssignmentLocation(
+      existing.location,
+      existing.city,
+      payload.location,
+      payload.city,
+    );
+
     try {
       // Geçici atamada sadece iade zamanı ve not değişir
       if (existing.kind === "TEMPORARY") {
@@ -208,8 +354,13 @@ export class AssignmentService {
 
         const updated = await this.assignmentRepository.updateTemporary(
           existing,
-          { endedAt, note },
+          {
+            endedAt,
+            note,
+            ...locationData,
+          },
           actorId,
+          payload.noteDate,
         );
         return this.serialize(updated, new Date());
       }
@@ -264,6 +415,7 @@ export class AssignmentService {
           : existing.startedAt,
         endedAt,
         note,
+        ...locationData,
       };
 
       this.validateWindow(
@@ -276,6 +428,7 @@ export class AssignmentService {
         existing,
         next,
         actorId,
+        payload.noteDate,
       );
       return this.serialize(updated, new Date());
     } catch (error) {
@@ -471,9 +624,8 @@ export class AssignmentService {
     if (error instanceof AssignmentConflictError) {
       const other = error.assignment;
       const person = `${other.user.firstName} ${other.user.lastName}`;
-      const range = `${formatIstanbulDateTime(other.startedAt)} – ${
-        other.endedAt ? formatIstanbulDateTime(other.endedAt) : "süresiz"
-      }`;
+      const range = `${formatIstanbulDateTime(other.startedAt)} – ${other.endedAt ? formatIstanbulDateTime(other.endedAt) : "süresiz"
+        }`;
 
       const message =
         error.kind === "vehicle"
@@ -503,6 +655,8 @@ export class AssignmentService {
     return {
       id: item.id,
       kind: item.kind,
+      location: item.location,
+      city: item.city,
       startedAt: item.startedAt.toISOString(),
       endedAt: item.endedAt?.toISOString() ?? null,
       note: item.note,

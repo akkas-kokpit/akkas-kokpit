@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Check, CircleAlert } from "lucide-react";
 
+import { CustomerNameInput } from "@/components/customer-name-input";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -50,6 +51,9 @@ export function VisitFormPanel({
   );
   const [firmName, setFirmName] = useState(visit?.firmName ?? "");
   const [address, setAddress] = useState(visit?.address ?? "");
+  // Firma listesinden doldurulan son adres: kullanıcı elle değiştirmediyse
+  // başka firma seçilince yenisiyle değiştirilir
+  const autoAddress = useRef<string | null>(null);
   const [employeeCount, setEmployeeCount] = useState(
     visit?.employeeCount?.toString() ?? "",
   );
@@ -143,11 +147,21 @@ export function VisitFormPanel({
               label="Firma adı *"
               error={fieldErrors.firmName}
             >
-              <Input
+              <CustomerNameInput
                 id="firm-name"
-                placeholder="Örn. Yıldız Ambalaj Ltd. Şti."
+                placeholder="Firma adı, ünvan ya da vergi no yazın"
                 value={firmName}
-                onChange={(e) => setFirmName(e.target.value)}
+                onChange={setFirmName}
+                onSelectCustomer={(customer) => {
+                  // Adres boşsa ya da önceki seçimden geldiyse firmanın adresini yaz
+                  if (
+                    customer.fullAddress &&
+                    (address.trim() === "" || address === autoAddress.current)
+                  ) {
+                    setAddress(customer.fullAddress);
+                    autoAddress.current = customer.fullAddress;
+                  }
+                }}
                 aria-invalid={!!fieldErrors.firmName}
                 className={INPUT_CLASS}
               />

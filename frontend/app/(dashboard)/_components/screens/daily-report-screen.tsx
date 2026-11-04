@@ -7,6 +7,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Loader2,
+  Pencil,
+  Trash2,
+  X,
 } from "lucide-react";
 
 import { Th } from "@/components/data-table";
@@ -15,6 +18,7 @@ import { fullName, todayInIstanbul } from "@/lib/assignments";
 import { addDays, formatDayLong, relativeDayLabel } from "@/lib/daily-entries";
 import {
   fetchDailyReport,
+  updateDailyManagerNote,
   type DailyReport,
   type ReportVehicle,
   type UsageSegment,
@@ -33,6 +37,21 @@ import {
 type Usage = { vehicle: ReportVehicle; segment: UsageSegment };
 /** Bir kişi ve gün içindeki kullanımları */
 type PersonRow = { name: string; usages: Usage[] };
+
+type NoteEditor = {
+  assignmentId: number;
+  reportDate: string;
+  personName: string;
+  plate: string;
+  original: string;
+  value: string;
+};
+
+type EditNoteHandler = (
+  segment: UsageSegment,
+  vehicle: ReportVehicle,
+  personName: string,
+) => void;
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -109,8 +128,70 @@ export function DailyReportScreen() {
   const [report, setReport] = useState<DailyReport | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [noteEditor, setNoteEditor] = useState<NoteEditor | null>(null);
+  const [isSavingNote, setIsSavingNote] = useState(false);
+  const [noteError, setNoteError] = useState<string | null>(null);
   const requestRef = useRef(0);
   const dateInputRef = useRef<HTMLInputElement>(null);
+
+  function changeDate(nextDate: string) {
+    if (isSavingNote) return;
+    setNoteEditor(null);
+    setNoteError(null);
+    setDate(nextDate);
+  }
+
+  function editNote(
+    segment: UsageSegment,
+    vehicle: ReportVehicle,
+    personName: string,
+  ) {
+    if (date < todayInIstanbul() || isSavingNote) return;
+    setNoteError(null);
+    setNoteEditor({
+      assignmentId: segment.assignmentId,
+      reportDate: date,
+      personName,
+      plate: vehicle.plate,
+      original: segment.note ?? "",
+      value: segment.note ?? "",
+    });
+  }
+
+  async function saveNote(value: string) {
+    if (!noteEditor || isSavingNote) return;
+    if (noteEditor.reportDate !== date || date < todayInIstanbul()) {
+      setNoteError("Geçmiş bir güne ait yönetici notu değiştirilemez.");
+      return;
+    }
+
+    setNoteError(null);
+    setIsSavingNote(true);
+    const nextNote = value.trim();
+
+    try {
+      await updateDailyManagerNote(
+        noteEditor.assignmentId,
+        noteEditor.reportDate,
+        nextNote,
+      );
+      // Aynı atama birden fazla satırda görünürse hepsini birlikte yenile.
+      // Not ve gün içindeki işlem geçmişini birlikte güncelle.
+      const updatedReport = await fetchDailyReport(noteEditor.reportDate);
+
+      if (noteEditor.reportDate === date) {
+        setReport(updatedReport);
+      }
+
+      setNoteEditor(null);
+    } catch (err) {
+      setNoteError(
+        err instanceof Error ? err.message : "Yönetici notu kaydedilemedi.",
+      );
+    } finally {
+      setIsSavingNote(false);
+    }
+  }
 
   function openCalendar() {
     const input = dateInputRef.current;
@@ -179,7 +260,7 @@ export function DailyReportScreen() {
             <button
               type="button"
               aria-label="Önceki gün"
-              onClick={() => setDate(addDays(date, -1))}
+              onClick={() => changeDate(addDays(date, -1))}
               className="flex h-full w-9 items-center justify-center rounded-l-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
             >
               <ChevronLeft className="size-4" aria-hidden />
@@ -211,7 +292,7 @@ export function DailyReportScreen() {
                 tabIndex={-1}
                 aria-hidden
                 value={date}
-                onChange={(e) => e.target.value && setDate(e.target.value)}
+                onChange={(e) => e.target.value && changeDate(e.target.value)}
                 className="pointer-events-none absolute bottom-0 left-0 h-0 w-full opacity-0"
               />
             </div>
@@ -219,7 +300,7 @@ export function DailyReportScreen() {
             <button
               type="button"
               aria-label="Sonraki gün"
-              onClick={() => setDate(addDays(date, 1))}
+              onClick={() => changeDate(addDays(date, 1))}
               className="flex h-full w-9 items-center justify-center rounded-r-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
             >
               <ChevronRight className="size-4" aria-hidden />
@@ -229,7 +310,7 @@ export function DailyReportScreen() {
           {date !== today && (
             <Button
               variant="outline"
-              onClick={() => setDate(today)}
+              onClick={() => changeDate(today)}
               className="h-9"
             >
               Bugün
@@ -240,6 +321,103 @@ export function DailyReportScreen() {
       </div>
 
       {error && <ErrorNote message={error} />}
+
+      {noteEditor && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4"
+          role="presentation"
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="manager-note-title"
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && !isSavingNote) {
+                setNoteEditor(null);
+              }
+            }}
+            className="w-full max-w-lg rounded-xl border border-border bg-card p-5 shadow-xl"
+          >
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div>
+                <h2 id="manager-note-title" className="text-lg font-semibold">
+                  Yönetici notu
+                </h2>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {noteEditor.personName} · {noteEditor.plate} · {formatDayLong(noteEditor.reportDate)}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Kapat"
+                disabled={isSavingNote}
+                onClick={() => setNoteEditor(null)}
+                className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary disabled:opacity-50"
+              >
+                <X className="size-4" aria-hidden />
+              </button>
+            </div>
+            <label htmlFor="daily-manager-note" className="mb-2 block text-sm font-medium">
+              Seçilen günün notu
+            </label>
+            <textarea
+              id="daily-manager-note"
+              autoFocus
+              rows={4}
+              maxLength={500}
+              value={noteEditor.value}
+              disabled={isSavingNote}
+              onChange={(event) =>
+                setNoteEditor((current) =>
+                  current ? { ...current, value: event.target.value } : current,
+                )
+              }
+              placeholder="Yönetici notu girin..."
+              className="w-full resize-y rounded-lg border border-input bg-background p-3 text-sm outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
+            />
+            <p className="mt-1 text-right text-xs text-muted-foreground">
+              {noteEditor.value.length}/500
+            </p>
+            {noteError && (
+              <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">
+                {noteError}
+              </p>
+            )}
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isSavingNote || !noteEditor.original.trim()}
+                onClick={() => saveNote("")}
+                className="gap-2 text-red-600 dark:text-red-400"
+              >
+                <Trash2 className="size-4" aria-hidden />
+                Notu sil
+              </Button>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isSavingNote}
+                  onClick={() => setNoteEditor(null)}
+                >
+                  Vazgeç
+                </Button>
+                <Button
+                  type="button"
+                  disabled={
+                    isSavingNote ||
+                    noteEditor.value.trim() === noteEditor.original.trim()
+                  }
+                  onClick={() => saveNote(noteEditor.value)}
+                >
+                  {isSavingNote ? "Kaydediliyor..." : "Kaydet"}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {!report && isLoading && (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -281,7 +459,13 @@ export function DailyReportScreen() {
               </li>
             ) : (
               people.map((person) => (
-                <PersonCard key={person.name} person={person} date={report.date} />
+                <PersonCard
+                  key={person.name}
+                  person={person}
+                  date={report.date}
+                  canEdit={!isLoading && report.date === date && date >= todayInIstanbul()}
+                  onEditNote={editNote}
+                />
               ))
             )}
           </ul>
@@ -289,20 +473,21 @@ export function DailyReportScreen() {
           {/* Kişiler: geniş alanda tablo */}
           <div className="hidden overflow-hidden rounded-xl border border-border bg-card @3xl:block">
             <div className="max-h-[calc(100dvh-280px)] min-h-[280px] overflow-auto">
-              <table className="w-full min-w-[760px] table-fixed border-collapse text-[13px]">
+              <table className="w-full min-w-[900px] table-fixed border-collapse text-[13px]">
                 <thead>
                   <tr className="text-left text-xs text-subtle">
-                    <Th className="w-[26%]">Kişi</Th>
-                    <Th className="w-[20%]">Araç</Th>
-                    <Th className="w-[20%]">Saat</Th>
-                    <Th>Açıklama (bölge)</Th>
+                    <Th className="w-[20%]">Kişi</Th>
+                    <Th className="w-[18%]">Araç</Th>
+                    <Th className="w-[16%]">Saat</Th>
+                    <Th className="w-[23%]">Açıklama</Th>
+                    <Th className="w-[23%]">Yönetici Notu</Th>
                   </tr>
                 </thead>
                 <tbody>
                   {people.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={4}
+                        colSpan={5}
                         className="px-3.5 py-10 text-center text-muted-foreground"
                       >
                         Bu gün kimseye araç verilmemiş.
@@ -314,6 +499,8 @@ export function DailyReportScreen() {
                         key={person.name}
                         person={person}
                         date={report.date}
+                        canEdit={!isLoading && report.date === date && date >= todayInIstanbul()}
+                        onEditNote={editNote}
                       />
                     ))
                   )}
@@ -345,7 +532,17 @@ export function DailyReportScreen() {
  * Bir kişinin satırları. Kişi gün içinde birden fazla araç kullandıysa
  * her araç ayrı satırda, kişi hücresi hepsini kapsar.
  */
-function PersonRows({ person, date }: { person: PersonRow; date: string }) {
+function PersonRows({
+  person,
+  date,
+  canEdit,
+  onEditNote,
+}: {
+  person: PersonRow;
+  date: string;
+  canEdit: boolean;
+  onEditNote: EditNoteHandler;
+}) {
   const count = person.usages.length;
 
   return (
@@ -409,12 +606,35 @@ function PersonRows({ person, date }: { person: PersonRow; date: string }) {
               </div>
             </td>
 
-            <td className="px-3 py-1 leading-snug">
-              {segment.description ?? (
+            <td className="px-3 py-2 leading-snug">
+              {segment.description?.trim() || (
                 <span className="text-subtle italic">
-                  Henüz kayıt girilmedi
+                  Henüz açıklama girilmedi
                 </span>
               )}
+            </td>
+
+            <td className="px-3 py-2 leading-snug">
+              <div className="flex items-start justify-between gap-2">
+                <span className="min-w-0 break-words">
+                  {segment.note?.trim() || (
+                    <span className="text-subtle italic">
+                      Yönetici notu girilmedi
+                    </span>
+                  )}
+                </span>
+                {canEdit && (
+                  <button
+                    type="button"
+                    aria-label={`${vehicle.plate} için yönetici notunu düzenle`}
+                    title={segment.note?.trim() ? "Notu düzenle" : "Not ekle"}
+                    onClick={() => onEditNote(segment, vehicle, person.name)}
+                    className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground"
+                  >
+                    <Pencil className="size-3.5" aria-hidden />
+                  </button>
+                )}
+              </div>
             </td>
           </tr>
         );
@@ -424,7 +644,17 @@ function PersonRows({ person, date }: { person: PersonRow; date: string }) {
 }
 
 /** Dar ekranda bir kişi: adı üstte, kullandığı her araç altında ayrı satır */
-function PersonCard({ person, date }: { person: PersonRow; date: string }) {
+function PersonCard({
+  person,
+  date,
+  canEdit,
+  onEditNote,
+}: {
+  person: PersonRow;
+  date: string;
+  canEdit: boolean;
+  onEditNote: EditNoteHandler;
+}) {
   return (
     <li className="flex flex-col gap-2 px-3 py-2.5">
       <div className="flex items-center gap-2">
@@ -467,11 +697,45 @@ function PersonCard({ person, date }: { person: PersonRow; date: string }) {
             <span className="truncate text-[11px] text-muted-foreground">
               {vehicle.brandModel}
             </span>
-            <p className="text-[13px] leading-snug">
-              {segment.description ?? (
-                <span className="text-subtle italic">Henüz kayıt girilmedi</span>
-              )}
-            </p>
+            <div className="grid gap-2 pt-1">
+              <div>
+                <p className="text-[11px] font-medium text-muted-foreground">
+                  Açıklama
+                </p>
+                <p className="text-[13px] leading-snug">
+                  {segment.description?.trim() || (
+                    <span className="text-subtle italic">
+                      Henüz açıklama girilmedi
+                    </span>
+                  )}
+                </p>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] font-medium text-muted-foreground">
+                    Yönetici Notu
+                  </p>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      aria-label={`${vehicle.plate} için yönetici notunu düzenle`}
+                      onClick={() => onEditNote(segment, vehicle, person.name)}
+                      className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground"
+                    >
+                      <Pencil className="size-3.5" aria-hidden />
+                    </button>
+                  )}
+                </div>
+                <p className="text-[13px] leading-snug">
+                  {segment.note?.trim() || (
+                    <span className="text-subtle italic">
+                      Yönetici notu girilmedi
+                    </span>
+                  )}
+                </p>
+              </div>
+            </div>
           </li>
         ))}
       </ul>

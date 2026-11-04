@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 
+import { useSessionUser } from "@/components/auth/route-guard";
 import { ApiError } from "@/lib/api";
 import {
   fetchVehicleAlerts,
@@ -11,6 +12,8 @@ import {
   type VehicleAlertDto,
 } from "@/lib/vehicle-records";
 
+import { navigationItems } from "../_lib/navigation";
+import { hasPermission } from "../_lib/permissions";
 import {
   ALERT_DAYS,
   AlertsBellView,
@@ -19,6 +22,9 @@ import {
 
 /** Üst menüdeki zil kaç dakikada bir kendini yenilesin */
 const REFRESH_MS = 5 * 60 * 1000;
+
+/** "Tümünü gör" bağlantısının gittiği sayfa */
+const UPCOMING_HREF = "/arac-yaklasanlar";
 
 const KIND_LABELS = {
   POLICY: "Poliçeler",
@@ -45,9 +51,17 @@ function toAlert(alert: VehicleAlertDto): VehicleAlert {
  * Kayıt eklenince/silinince, sekmeye geri dönülünce ve 5 dakikada bir yenilenir.
  */
 export function HeaderVehicleAlerts() {
+  const user = useSessionUser();
   const [alerts, setAlerts] = useState<VehicleAlert[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isForbidden, setIsForbidden] = useState(false);
+
+  // Yaklaşanlar sayfası menüde hangi izne bağlıysa bağlantı da ona bakar
+  const upcomingItem = navigationItems.find(
+    (item) => item.href === UPCOMING_HREF,
+  );
+  const canOpenUpcoming =
+    !!upcomingItem && hasPermission(user, upcomingItem.permission);
 
   const load = useCallback(async () => {
     try {
@@ -89,13 +103,15 @@ export function HeaderVehicleAlerts() {
       isLoading={isLoading}
       variant="header"
       footer={
-        <Link
-          href="/arac-kayitlari-onizleme/yaklasanlar"
-          className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground hover:text-foreground"
-        >
-          Yaklaşanlar sayfasında tümünü gör
-          <ArrowRight className="size-3.5" aria-hidden />
-        </Link>
+        canOpenUpcoming ? (
+          <Link
+            href={UPCOMING_HREF}
+            className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground hover:text-foreground"
+          >
+            Yaklaşanlar sayfasında tümünü gör
+            <ArrowRight className="size-3.5" aria-hidden />
+          </Link>
+        ) : undefined
       }
     />
   );

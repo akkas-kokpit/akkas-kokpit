@@ -11,14 +11,16 @@ export const serializeVehicle = (
     plate: vehicle.plate,
     brandModel: vehicle.brandModel,
     usageType: vehicle.usageType,
+    location: vehicle.location,
+    city: vehicle.city,
     isActive: vehicle.isActive,
     currentAssignment: assignment
       ? {
-          id: assignment.id,
-          startedAt: assignment.startedAt.toISOString(),
-          endedAt: assignment.endedAt?.toISOString() ?? null,
-          user: assignment.user,
-        }
+        id: assignment.id,
+        startedAt: assignment.startedAt.toISOString(),
+        endedAt: assignment.endedAt?.toISOString() ?? null,
+        user: assignment.user,
+      }
       : null,
   };
 };

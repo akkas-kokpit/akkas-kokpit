@@ -28,6 +28,21 @@ const eventInclude = {
   },
 } satisfies Prisma.AssignmentEventInclude;
 
+const managerNoteEventInclude = {
+  actor: { select: personSelect },
+  assignment: {
+    select: {
+      vehicle: { select: vehicleSelect },
+      user: { select: personSelect },
+    },
+  },
+} satisfies Prisma.DailyVehicleManagerNoteHistoryInclude;
+
+export type ManagerNoteEventRecord =
+  Prisma.DailyVehicleManagerNoteHistoryGetPayload<{
+    include: typeof managerNoteEventInclude;
+  }>;
+
 export type UsageRecord = Prisma.VehicleAssignmentGetPayload<{
   include: typeof usageInclude;
 }>;
@@ -86,7 +101,93 @@ export class ReportRepository {
     });
   }
 
+  /** Belirtilen güne ait yönetici notlarını getirir */
+  findManagerNotes(reportDate: Date) {
+    return prisma.dailyVehicleManagerNote.findMany({
+      where: { reportDate },
+      select: {
+        assignmentId: true,
+        note: true,
+        reportDate: true,
+        createdById: true,
+        updatedById: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+  }
+
+  /** Bir atamanın belirli güne ait yönetici notunu kaydeder */
+  /** Yönetici notunu ve değişiklik geçmişini birlikte kaydeder */
+  async upsertManagerNote(
+    assignmentId: number,
+    reportDate: Date,
+    note: string,
+    actorId: number,
+  ) {
+    return prisma.$transaction(
+      async (tx) => {
+        const where = {
+          assignmentId_reportDate: {
+            assignmentId,
+            reportDate,
+          },
+        };
+
+        // Daha önce bu gün için yazılmış not var mı?
+        const existing = await tx.dailyVehicleManagerNote.findUnique({
+          where,
+        });
+
+        // İçerik değişmemişse tekrar kayıt oluşturma
+        if (existing && existing.note === note) {
+          return existing;
+        }
+
+        // Güncel notu kaydet
+        const saved = await tx.dailyVehicleManagerNote.upsert({
+          where,
+          create: {
+            assignmentId,
+            reportDate,
+            note,
+            createdById: actorId,
+            updatedById: actorId,
+          },
+          update: {
+            note,
+            updatedById: actorId,
+          },
+        });
+
+        // Yapılan işlemi belirle
+        const action = !note
+          ? "CLEARED"
+          : existing
+            ? "UPDATED"
+            : "CREATED";
+
+        // Değişiklik geçmişini kaydet
+        await tx.dailyVehicleManagerNoteHistory.create({
+          data: {
+            assignmentId,
+            reportDate,
+            action,
+            oldNote: existing?.note ?? null,
+            newNote: note,
+            actorId,
+          },
+        });
+
+        return saved;
+      },
+      {
+        isolationLevel: "Serializable",
+      },
+    );
+  }
   /** Aralık içinde yapılan işlemler (geçmiş tablosundan) */
+  /** Aralık içinde yapılan atama işlemleri */
   findEvents(from: Date, to: Date): Promise<EventRecord[]> {
     return prisma.assignmentEvent.findMany({
       where: { createdAt: { gte: from, lt: to } },
@@ -94,4 +195,24 @@ export class ReportRepository {
       orderBy: { createdAt: "asc" },
     });
   }
+
+  /** Aralık içinde yapılan yönetici notu değişiklikleri */
+  findManagerNoteEvents(
+    from: Date,
+    to: Date,
+  ): Promise<ManagerNoteEventRecord[]> {
+    return prisma.dailyVehicleManagerNoteHistory.findMany({
+      where: {
+        createdAt: {
+          gte: from,
+          lt: to,
+        },
+      },
+      include: managerNoteEventInclude,
+      orderBy: {
+        createdAt: "asc",
+      },
+    });
+  }
 }
+

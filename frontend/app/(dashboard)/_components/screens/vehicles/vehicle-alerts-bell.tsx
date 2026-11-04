@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Bell, ChevronRight, Loader2 } from "lucide-react";
+import { Car, ChevronRight, Loader2 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import type { Vehicle } from "@/lib/vehicles";
@@ -207,7 +207,7 @@ export function AlertsBellView({
         {isLoading ? (
           <Loader2 className="size-4 animate-spin" aria-hidden />
         ) : (
-          <Bell className="size-4" aria-hidden />
+          <Car className="size-4" aria-hidden />
         )}
         {count > 0 && (
           <span

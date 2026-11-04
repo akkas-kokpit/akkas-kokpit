@@ -14,6 +14,7 @@ import {
   endAssignmentSchema,
   listAssignmentsSchema,
   updateAssignmentSchema,
+  getAssignmentManagerNoteSchema,
 } from "../schemas/assignment.schema.js";
 
 export const assignmentRouter = Router();
@@ -28,6 +29,13 @@ assignmentRouter.get(
   "/",
   validate(listAssignmentsSchema),
   assignmentController.list,
+);
+
+// Seçilen güne ait yönetici notunu getir
+assignmentRouter.get(
+  "/:id/manager-note",
+  validate(getAssignmentManagerNoteSchema),
+  assignmentController.getManagerNote,
 );
 
 assignmentRouter.post(
