@@ -325,10 +325,10 @@ model Checkup {
   /// İşletme ortakları: [{ fullName, sharePercent, education }]
   partners         Json    @default("[]")
 
-  hasRAndDCenter             Boolean?
-  hasRAndDCenterNote         String?
-  hasTechnogirisimBadge      Boolean?
-  hasTechnogirisimBadgeNote  String?
+  hasRAndDCenter            Boolean?
+  hasRAndDCenterNote        String?
+  hasTechnogirisimBadge     Boolean?
+  hasTechnogirisimBadgeNote String?
 
   // --- KOSGEB ve projeler ---
   kosgebMember                 Boolean?
@@ -357,27 +357,27 @@ model Checkup {
   foreignTrademarkNote    String?
 
   // --- Dış ticaret ---
-  exports                   Boolean?
-  exportsNote               String?
-  exportSharePercent        Int? // İhracatın satışlara oranı (%), 0–100
-  exportCountries           String?
-  foreignTradeSupport       Boolean?
-  foreignTradeSupportNote   String?
-  foreignCustomerVisits     Boolean?
-  foreignCustomerVisitsNote String?
-  fairParticipation         Boolean?
-  fairParticipationNote     String?
-  foreignAdvertising        Boolean?
-  foreignAdvertisingNote    String?
-  exportProductTesting      Boolean?
-  exportProductTestingNote  String?
-  foreignFacilityPlan       Boolean?
-  foreignFacilityPlanNote   String?
+  exports                       Boolean?
+  exportsNote                   String?
+  exportSharePercent            Int? // İhracatın satışlara oranı (%), 0–100
+  exportCountries               String?
+  foreignTradeSupport           Boolean?
+  foreignTradeSupportNote       String?
+  foreignCustomerVisits         Boolean?
+  foreignCustomerVisitsNote     String?
+  fairParticipation             Boolean?
+  fairParticipationNote         String?
+  foreignAdvertising            Boolean?
+  foreignAdvertisingNote        String?
+  exportProductTesting          Boolean?
+  exportProductTestingNote      String?
+  foreignFacilityPlan           Boolean?
+  foreignFacilityPlanNote       String?
   carbonFootprintCalculated     Boolean?
   carbonFootprintCalculatedNote String?
 
   // --- Kalite belgeleri ---
-  qualityCertificates QualityCertificate[] @default([])
+  qualityCertificates      QualityCertificate[] @default([])
   otherQualityCertificates String? // "Diğer" seçeneğine yazılan belgeler
 
   // --- Belgeler ---
@@ -390,15 +390,15 @@ model Checkup {
   investmentIncentiveNote String?
 
   // --- İstihdam, uyum ve finans ---
-  foreignEmployees              Boolean? // Yabancı çalışan / çalışma izni
-  foreignEmployeesNote          String?
-  kvkCompliance                 Boolean? // KVK çalışması
-  kvkComplianceNote             String?
-  annualRevenue String? // Ciro aralığıf
-  insuranceIncentive            Boolean? // Sigorta teşvikleri
-  insuranceIncentiveNote        String?
-  employmentSupport             Boolean? // İlave istihdam / MESEM / İŞKUR
-  employmentSupportNote         String?
+  foreignEmployees       Boolean? // Yabancı çalışan / çalışma izni
+  foreignEmployeesNote   String?
+  kvkCompliance          Boolean? // KVK çalışması
+  kvkComplianceNote      String?
+  annualRevenue          String? // Ciro aralığıf
+  insuranceIncentive     Boolean? // Sigorta teşvikleri
+  insuranceIncentiveNote String?
+  employmentSupport      Boolean? // İlave istihdam / MESEM / İŞKUR
+  employmentSupportNote  String?
 
   // --- Firma profili ---
   departments                String? // Sahip olunan departmanlar
@@ -410,8 +410,8 @@ model Checkup {
   globalCompanyRelationsNote String?
   productionTechnologies     String? // Kullanılan üretim teknolojileri
   softwareUsed               String? // Kullanılan yazılımlar
-  externalTraining     Boolean? // Dışarıdan eğitim hizmeti alınıyor mu?
-  externalTrainingNote String?  // Alınan eğitim hizmetleri
+  externalTraining           Boolean? // Dışarıdan eğitim hizmeti alınıyor mu?
+  externalTrainingNote       String? // Alınan eğitim hizmetleri
 
   companyOpinions    String? @db.Text
   consultantOpinions String? @db.Text
@@ -867,4 +867,27 @@ model VehicleTireChange {
   profile VehicleTireProfile @relation(fields: [profileId], references: [id], onDelete: Restrict)
 
   @@index([profileId, date])
+}
+
+model Customer {
+  id         Int      @id @default(autoincrement())
+  importKey  String   @unique
+  name       String // Firma ünvanı (Excel "Ünvan")
+  title      String? // Kullanılmıyor
+  units      String[] @default([])
+  address1   String?
+  address2   String?
+  district   String? // İlçe
+  city       String? // Şehir
+  taxOffice  String? // Vergi Dairesi
+  taxNumber  String? // Vergi Numarası
+  /// TC Kimlik No (şahıs firmaları). Kişisel veri: arama uç noktası döndürmez.
+  tcNo       String?
+  searchText String
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([name])
+  @@index([taxNumber])
 }
