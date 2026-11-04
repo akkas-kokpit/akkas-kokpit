@@ -132,6 +132,7 @@ model User {
   profilesUpdated   PersonnelProfile[]   @relation("ProfileUpdatedBy")
   sensitiveViews    SensitiveAccessLog[] @relation("SensitiveViewer")
   sensitiveViewedOf SensitiveAccessLog[] @relation("SensitiveTarget")
+  documentsUploaded PersonnelDocument[]  @relation("DocumentUploadedBy")
 }
 
 model AuthSession {
@@ -648,7 +649,8 @@ enum SensitiveField {
   GMAIL_PASSWORD
   TC_NO
   IBAN
-  DEPENDENT_TC_NO // Eş / çocuk TC
+  DEPENDENT_TC_NO
+  DOCUMENT
 }
 
 enum SensitiveAction {
@@ -730,6 +732,7 @@ model PersonnelProfile {
 
   dependents        Dependent[]
   emergencyContacts EmergencyContact[]
+  documents         PersonnelDocument[] // ← YENİ
 
   @@index([companyId])
   @@index([jobTitleId])
@@ -769,6 +772,43 @@ model EmergencyContact {
   @@index([userId])
 }
 
+enum PersonnelDocumentType {
+  ID_CARD // Kimlik fotokopisi
+  RESIDENCE // İkametgah belgesi
+  CRIMINAL_RECORD // Adli sicil kaydı
+  DIPLOMA // Diploma
+  HEALTH_REPORT // Sağlık raporu
+  DRIVING_LICENSE // Ehliyet
+  SGK_ENTRY // SGK işe giriş bildirgesi
+  CONTRACT // İş sözleşmesi
+  CV // Özgeçmiş
+  CERTIFICATE // Sertifika
+  PHOTO // Vesikalık fotoğraf
+  OTHER // Diğer
+}
+
+model PersonnelDocument {
+  id           Int                   @id @default(autoincrement())
+  userId       Int
+  type         PersonnelDocumentType
+  title        String?
+  fileName     String
+  storedName   String                @unique
+  mimeType     String
+  size         Int
+  validUntil   DateTime?             @db.Date
+  uploadedById Int
+  createdAt    DateTime              @default(now())
+  deletedAt    DateTime?
+  deletedById  Int?
+
+  profile    PersonnelProfile @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  uploadedBy User             @relation("DocumentUploadedBy", fields: [uploadedById], references: [id])
+
+  @@index([userId, deletedAt])
+  @@index([validUntil])
+}
+
 /// Gmail şifresi gibi alanların kim tarafından ne zaman görüntülendiği
 model SensitiveAccessLog {
   id           Int             @id @default(autoincrement())
@@ -778,6 +818,7 @@ model SensitiveAccessLog {
   action       SensitiveAction @default(VIEW)
   /// Eş/çocuk TC işlemlerinde ilgili kayıt. Kayıt silinse de log kalsın diye ilişki yok.
   dependentId  Int?
+  documentId   Int?
   createdAt    DateTime        @default(now())
 
   viewer User @relation("SensitiveViewer", fields: [viewerId], references: [id])

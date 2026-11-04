@@ -12,6 +12,23 @@ export type BloodTypeValue =
     | "O_NEG";
 export type DependentRelationValue = "SPOUSE" | "CHILD";
 
+export const PERSONNEL_DOCUMENT_TYPES = [
+    "ID_CARD",
+    "RESIDENCE",
+    "CRIMINAL_RECORD",
+    "DIPLOMA",
+    "HEALTH_REPORT",
+    "DRIVING_LICENSE",
+    "SGK_ENTRY",
+    "CONTRACT",
+    "CV",
+    "CERTIFICATE",
+    "PHOTO",
+    "OTHER",
+] as const;
+export type PersonnelDocumentTypeValue =
+    (typeof PERSONNEL_DOCUMENT_TYPES)[number];
+
 /** Tarihler API'de "YYYY-MM-DD" metni olarak gider ve gelir. */
 type DateString = string;
 
@@ -39,6 +56,19 @@ export type EmergencyContactItem = {
     phone: string;
 };
 
+/** Özlük evrakı. Dosyanın kendisi ayrı uç noktadan, yetki kontrolü ve kayıtla alınır. */
+export type PersonnelDocumentItem = {
+    id: number;
+    type: PersonnelDocumentTypeValue;
+    title: string | null;
+    fileName: string;
+    mimeType: string;
+    size: number;
+    validUntil: DateString | null;
+    uploadedBy: { id: number; fullName: string };
+    createdAt: string;
+};
+
 export type PersonnelSensitiveItem = {
     maidenName: string | null;
     maritalStatus: MaritalStatusValue | null;
@@ -57,6 +87,7 @@ export type PersonnelSensitiveItem = {
     address: string | null;
     dependents: DependentItem[];
     emergencyContacts: EmergencyContactItem[];
+    documents: PersonnelDocumentItem[];
 };
 
 export type PersonnelProfileItem = {
@@ -122,14 +153,22 @@ export type RevealableField = "TC_NO" | "IBAN" | "GMAIL_PASSWORD";
 
 export type SensitiveLogItem = {
     id: number;
-    field: "GMAIL_PASSWORD" | "TC_NO" | "IBAN" | "DEPENDENT_TC_NO";
+    field: "GMAIL_PASSWORD" | "TC_NO" | "IBAN" | "DEPENDENT_TC_NO" | "DOCUMENT";
     action: "VIEW" | "UPDATE" | "CLEAR";
     dependentId: number | null;
+    documentId: number | null;
     actor: { id: number; fullName: string };
     createdAt: string;
 };
 
 export type GmailPasswordInput = { password: string | null };
+
+/** Evrak yüklemede dosyanın yanında form alanı olarak gelir (multipart). */
+export type UploadDocumentInput = {
+    type?: string;
+    title?: string;
+    validUntil?: string;
+};
 
 export type GroupCompanyInput = { name: string };
 export type JobTitleInput = { nameTr: string; nameEn?: string | null };

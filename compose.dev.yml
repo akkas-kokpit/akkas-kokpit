@@ -15,6 +15,7 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN}
       INITIAL_PASSWORD: ${INITIAL_PASSWORD}
       REPORT_UPLOAD_DIR: /app/uploads/reports
+      PERSONNEL_ENCRYPTION_KEY: ${PERSONNEL_ENCRYPTION_KEY}
     ports:
       - "127.0.0.1:8094:4001"
     volumes:
