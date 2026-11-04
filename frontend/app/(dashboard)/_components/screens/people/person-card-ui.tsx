@@ -15,6 +15,8 @@ import {
     Droplet,
     Eye,
     EyeOff,
+    FileText,
+    FolderOpen,
     GraduationCap,
     HeartHandshake,
     History,
@@ -57,6 +59,7 @@ const SECTION_ICONS: Record<string, LucideIcon> = {
     "İletişim": PhoneCall,
     "İş bilgileri": Briefcase,
     "Özlük": IdCard,
+    Evraklar: FolderOpen,
     Aile: Users,
     "Acil durum": PhoneCall,
     "Erişim kaydı": History,
@@ -99,6 +102,11 @@ const FIELD_ICONS: Record<string, LucideIcon> = {
     "TC kimlik no": IdCard,
     IBAN: Landmark,
     "İkametgah adresi": MapPin,
+    // Evraklar
+    "Evrak türü": FileText,
+    "Evrak adı": Tag,
+    "Açıklama (isteğe bağlı)": Tag,
+    "Geçerlilik tarihi (varsa)": CalendarCheck,
     // Aile / Acil durum
     "Yakınlık": Link2,
 };
@@ -143,6 +151,7 @@ export function Section({
     onCancel,
     onSave,
     addLabel,
+    addIcon: AddIcon = Plus,
     onAdd,
     children,
 }: {
@@ -156,6 +165,8 @@ export function Section({
     onCancel?: () => void;
     onSave?: () => void;
     addLabel?: string;
+    /** Ekle butonunun ikonu; verilmezse + */
+    addIcon?: LucideIcon;
     onAdd?: () => void;
     children: React.ReactNode;
 }) {
@@ -220,7 +231,7 @@ export function Section({
                                     className={headerButtonClass}
                                     onClick={onAdd}
                                 >
-                                    <Plus className="size-3.5" aria-hidden />
+                                    <AddIcon className="size-3.5" aria-hidden />
                                     {addLabel ?? "Ekle"}
                                 </button>
                             )}

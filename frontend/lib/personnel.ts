@@ -1,4 +1,5 @@
-import { apiFetch } from "@/lib/api";
+import { API_URL, ApiError, apiFetch } from "@/lib/api";
+import { clearSession, getAccessToken } from "@/lib/auth-storage";
 
 /* ------------------------------------------------------------------ */
 /* Sabit listeler                                                      */
@@ -40,6 +41,40 @@ export const DEPENDENT_RELATION_LABELS: Record<DependentRelation, string> = {
     SPOUSE: "Eş",
     CHILD: "Çocuk",
 };
+
+export type PersonnelDocumentType =
+    | "ID_CARD"
+    | "RESIDENCE"
+    | "CRIMINAL_RECORD"
+    | "DIPLOMA"
+    | "HEALTH_REPORT"
+    | "DRIVING_LICENSE"
+    | "SGK_ENTRY"
+    | "CONTRACT"
+    | "CV"
+    | "CERTIFICATE"
+    | "PHOTO"
+    | "OTHER";
+
+/** Açılır listedeki sıra da budur ("Diğer" en sonda). */
+export const DOCUMENT_TYPE_LABELS: Record<PersonnelDocumentType, string> = {
+    ID_CARD: "Kimlik fotokopisi",
+    RESIDENCE: "İkametgah belgesi",
+    CRIMINAL_RECORD: "Adli sicil kaydı",
+    DIPLOMA: "Diploma",
+    HEALTH_REPORT: "Sağlık raporu",
+    DRIVING_LICENSE: "Ehliyet",
+    SGK_ENTRY: "SGK işe giriş bildirgesi",
+    CONTRACT: "İş sözleşmesi",
+    CV: "Özgeçmiş",
+    CERTIFICATE: "Sertifika",
+    PHOTO: "Vesikalık fotoğraf",
+    OTHER: "Diğer",
+};
+
+/** Backend'in kabul ettiği türler; dosya seçicide de bu liste kullanılır. */
+export const DOCUMENT_ACCEPT = ".pdf,.jpg,.jpeg,.png,.webp,.heic,.doc,.docx";
+export const DOCUMENT_MAX_SIZE = 10 * 1024 * 1024;
 
 /* ------------------------------------------------------------------ */
 /* Firma ve unvan                                                      */
@@ -116,6 +151,28 @@ export type PersonnelSensitive = {
     // Aile ve acil durum
     dependents: Dependent[];
     emergencyContacts: EmergencyContact[];
+
+    // Özlük evrakları (dosyanın kendisi openDocument ile, kayda geçerek açılır)
+    documents: PersonnelDocument[];
+};
+
+export type PersonnelDocument = {
+    id: number;
+    type: PersonnelDocumentType;
+    title: string | null; // "Diğer"de evrakın adı, diğerlerinde isteğe bağlı açıklama
+    fileName: string;
+    mimeType: string;
+    size: number; // bayt
+    validUntil: string | null; // "YYYY-MM-DD"
+    uploadedBy: { id: number; fullName: string };
+    createdAt: string;
+};
+
+export type DocumentUploadInput = {
+    file: File;
+    type: PersonnelDocumentType;
+    title?: string | null;
+    validUntil?: string | null;
 };
 
 export type Dependent = {
@@ -149,7 +206,11 @@ export type PersonnelProfileInput = Partial<{
     Partial<
         Omit<
             PersonnelSensitive,
-            "dependents" | "emergencyContacts" | "tcNoMasked" | "ibanMasked"
+            | "dependents"
+            | "emergencyContacts"
+            | "documents"
+            | "tcNoMasked"
+            | "ibanMasked"
         >
     >;
 
@@ -160,7 +221,12 @@ export type DependentInput = {
     birthDate?: string | null;
 };
 
-export type SensitiveField = "GMAIL_PASSWORD" | "TC_NO" | "IBAN" | "DEPENDENT_TC_NO";
+export type SensitiveField =
+    | "GMAIL_PASSWORD"
+    | "TC_NO"
+    | "IBAN"
+    | "DEPENDENT_TC_NO"
+    | "DOCUMENT";
 export type SensitiveAction = "VIEW" | "UPDATE" | "CLEAR";
 
 export const SENSITIVE_FIELD_LABELS: Record<SensitiveField, string> = {
@@ -168,6 +234,7 @@ export const SENSITIVE_FIELD_LABELS: Record<SensitiveField, string> = {
     TC_NO: "TC kimlik no",
     IBAN: "IBAN",
     DEPENDENT_TC_NO: "Eş/çocuk TC",
+    DOCUMENT: "Evrak",
 };
 
 export const SENSITIVE_ACTION_LABELS: Record<SensitiveAction, string> = {
@@ -181,6 +248,7 @@ export type SensitiveLog = {
     field: SensitiveField;
     action: SensitiveAction;
     dependentId: number | null;
+    documentId: number | null;
     actor: { id: number; fullName: string };
     createdAt: string;
 };
@@ -319,6 +387,89 @@ export async function deleteEmergencyContact(
     await apiFetch(`${base(userId)}/emergency-contacts/${contactId}`, {
         method: "DELETE",
     });
+}
+
+/* Evraklar */
+
+export async function uploadDocument(
+    userId: number,
+    input: DocumentUploadInput,
+): Promise<PersonnelDocument> {
+    // Metin alanları dosyadan önce eklenir; backend bunları dosyayla birlikte okur.
+    const form = new FormData();
+    form.append("type", input.type);
+    if (input.title) form.append("title", input.title);
+    if (input.validUntil) form.append("validUntil", input.validUntil);
+    form.append("file", input.file);
+
+    const r = await apiFetch<{ document: PersonnelDocument }>(
+        `${base(userId)}/documents`,
+        { method: "POST", body: form },
+    );
+    return r.document;
+}
+
+export async function deleteDocument(
+    userId: number,
+    documentId: number,
+): Promise<void> {
+    await apiFetch(`${base(userId)}/documents/${documentId}`, {
+        method: "DELETE",
+    });
+}
+
+/**
+ * Evrak dosyasını giriş bilgisiyle indirir (her açılış backend'de kayda geçer).
+ * Düz link kullanılamaz: giriş, Authorization başlığıyla yapılıyor.
+ */
+export async function fetchDocumentBlob(
+    userId: number,
+    documentId: number,
+): Promise<Blob> {
+    let response: Response;
+    try {
+        const token = getAccessToken();
+        response = await fetch(
+            `${API_URL}${base(userId)}/documents/${documentId}/file`,
+            { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+        );
+    } catch {
+        throw new ApiError(
+            "Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.",
+            0,
+            "NETWORK_ERROR",
+        );
+    }
+
+    if (response.status === 401) {
+        clearSession();
+        window.location.replace("/login");
+    }
+
+    if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new ApiError(
+            data?.message ?? "Evrak açılamadı.",
+            response.status,
+            data?.code,
+        );
+    }
+
+    return response.blob();
+}
+
+/** PDF ve görseller yeni sekmede açılır, diğerleri (Word) indirilir. */
+export function canPreviewDocument(mimeType: string): boolean {
+    return mimeType === "application/pdf" || mimeType.startsWith("image/");
+}
+
+/** 1.2 MB, 340 KB gibi */
+export function formatFileSize(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+    return `${(bytes / (1024 * 1024)).toLocaleString("tr-TR", {
+        maximumFractionDigits: 1,
+    })} MB`;
 }
 
 /* Firma / unvan listeleri */
