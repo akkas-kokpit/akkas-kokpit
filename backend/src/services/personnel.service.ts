@@ -1,3 +1,5 @@
+import { access } from "node:fs/promises";
+
 import type {
     Prisma,
     SensitiveAction,
@@ -7,29 +9,40 @@ import type {
 import { AppError } from "../errors/app-error.js";
 import type {
     DependentRow,
+    DocumentRow,
     PersonnelRepository,
     ProfileWithRelations,
     SensitiveLogEntry,
 } from "../repositories/personnel.repository.js";
 import type { UserRepository } from "../repositories/user.repository.js";
-import type {
-    DependentInput,
-    DependentItem,
-    EmergencyContactInput,
-    EmergencyContactItem,
-    GroupCompanyInput,
-    GroupCompanyItem,
-    JobTitleInput,
-    JobTitleItem,
-    PersonnelProfileItem,
-    RevealableField,
-    SensitiveLogItem,
-    UpdateProfileInput,
+import {
+    PERSONNEL_DOCUMENT_TYPES,
+    type DependentInput,
+    type DependentItem,
+    type EmergencyContactInput,
+    type EmergencyContactItem,
+    type GroupCompanyInput,
+    type GroupCompanyItem,
+    type JobTitleInput,
+    type JobTitleItem,
+    type PersonnelDocumentItem,
+    type PersonnelDocumentTypeValue,
+    type PersonnelProfileItem,
+    type RevealableField,
+    type SensitiveLogItem,
+    type UpdateProfileInput,
+    type UploadDocumentInput,
 } from "../types/personnel.js";
 import { decrypt, encrypt } from "../utils/crypto.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { maskIban, maskTcNo } from "../utils/mask.js";
+import {
+    documentFilePath,
+    documentMimeFor,
+    removeDocumentFile,
+} from "../utils/personnel-document-storage.js";
 import { isUniqueConstraintError } from "../utils/prisma-errors.js";
+import { cleanFileName, isInlineViewable } from "../utils/report-storage.js";
 
 export type Actor = { id: number; role: UserRole };
 
@@ -39,6 +52,14 @@ const SENSITIVE_ROLES: readonly UserRole[] = ["ADMIN"];
 export function canViewSensitive(role: UserRole): boolean {
     return SENSITIVE_ROLES.includes(role);
 }
+
+/** Evrak dosyasını açmak için gerekenler (controller dosyayı gönderir). */
+export type DocumentFile = {
+    path: string;
+    fileName: string;
+    mimeType: string;
+    inline: boolean;
+};
 
 /* ------------------------------ Yardımcılar ------------------------------ */
 
@@ -86,6 +107,47 @@ function forbidden(): AppError {
         statusCode: 403,
         code: "SENSITIVE_FORBIDDEN",
     });
+}
+
+function invalid(message: string, code: string): AppError {
+    return new AppError(message, {
+        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        code,
+    });
+}
+
+/** Geçerli bir "YYYY-MM-DD" tarihi mi? (2026-02-30 gibi tarihler reddedilir) */
+function isValidDateString(value: string): boolean {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const date = new Date(`${value}T00:00:00.000Z`);
+    return !Number.isNaN(date.getTime()) && fromDate(date) === value;
+}
+
+/** Evrak formundaki alanları doğrular ve temizler. */
+function parseDocumentInput(payload: UploadDocumentInput): {
+    type: PersonnelDocumentTypeValue;
+    title: string | null;
+    validUntil: string | null;
+} {
+    const type = payload.type?.trim();
+    if (!type || !PERSONNEL_DOCUMENT_TYPES.includes(type as PersonnelDocumentTypeValue)) {
+        throw invalid("Evrak türü seçilmedi.", "DOCUMENT_TYPE_REQUIRED");
+    }
+
+    const title = text(payload.title) ?? null;
+    if (type === "OTHER" && !title) {
+        throw invalid("\"Diğer\" seçildiğinde evrak adı yazılmalı.", "DOCUMENT_TITLE_REQUIRED");
+    }
+    if (title && title.length > 120) {
+        throw invalid("Evrak adı en fazla 120 karakter olabilir.", "DOCUMENT_TITLE_TOO_LONG");
+    }
+
+    const validUntil = text(payload.validUntil) ?? null;
+    if (validUntil && !isValidDateString(validUntil)) {
+        throw invalid("Geçerlilik tarihi hatalı.", "DOCUMENT_VALID_UNTIL_INVALID");
+    }
+
+    return { type: type as PersonnelDocumentTypeValue, title, validUntil };
 }
 
 /**
@@ -258,6 +320,7 @@ export class PersonnelService {
             field: r.field,
             action: r.action,
             dependentId: r.dependentId,
+            documentId: r.documentId,
             actor: {
                 id: r.viewer.id,
                 fullName: `${r.viewer.firstName} ${r.viewer.lastName}`,
@@ -436,6 +499,114 @@ export class PersonnelService {
         await this.personnelRepository.touchProfile(userId, actor.id);
     }
 
+    /* ----------------------------- Evraklar ----------------------------- */
+
+    /**
+     * Evrakı kaydeder. Dosya bu noktada diske yazılmış durumda; kayıt
+     * oluşturulamazsa (yetki, hatalı form, kişi yok) dosya silinir.
+     */
+    async uploadDocument(
+        actor: Actor,
+        userId: number,
+        file: Express.Multer.File,
+        payload: UploadDocumentInput,
+    ): Promise<PersonnelDocumentItem> {
+        try {
+            if (!canViewSensitive(actor.role)) throw forbidden();
+            await this.findUserOrThrow(userId);
+
+            const input = parseDocumentInput(payload);
+            const fileName = cleanFileName(file.originalname);
+            const mimeType = documentMimeFor(file.filename);
+            if (!mimeType) {
+                throw invalid(
+                    "Yalnızca PDF, Word ve görsel dosyaları yüklenebilir.",
+                    "INVALID_FILE_TYPE",
+                );
+            }
+
+            await this.personnelRepository.ensureProfile(userId, actor.id);
+            const row = await this.personnelRepository.createDocument(
+                {
+                    userId,
+                    type: input.type,
+                    title: input.title,
+                    fileName,
+                    storedName: file.filename,
+                    mimeType,
+                    size: file.size,
+                    validUntil: toDate(input.validUntil) ?? null,
+                    uploadedById: actor.id,
+                },
+                {
+                    viewerId: actor.id,
+                    targetUserId: userId,
+                    field: "DOCUMENT",
+                    action: "UPDATE",
+                },
+            );
+            await this.personnelRepository.touchProfile(userId, actor.id);
+            return this.serializeDocument(row);
+        } catch (error) {
+            await removeDocumentFile(file.filename);
+            throw error;
+        }
+    }
+
+    /**
+     * Evrakı silindi olarak işaretler. Dosya diskte kalır; yanlışlıkla
+     * silinen bir evrak gerekirse geri getirilebilir.
+     */
+    async deleteDocument(
+        actor: Actor,
+        userId: number,
+        documentId: number,
+    ): Promise<void> {
+        if (!canViewSensitive(actor.role)) throw forbidden();
+        await this.findDocumentOrThrow(userId, documentId);
+
+        await this.personnelRepository.softDeleteDocument(documentId, actor.id, {
+            viewerId: actor.id,
+            targetUserId: userId,
+            field: "DOCUMENT",
+            action: "CLEAR",
+            documentId,
+        });
+        await this.personnelRepository.touchProfile(userId, actor.id);
+    }
+
+    /** Her açılış yetki kontrolünden geçer ve kayda yazılır. */
+    async getDocumentFile(
+        actor: Actor,
+        userId: number,
+        documentId: number,
+    ): Promise<DocumentFile> {
+        if (!canViewSensitive(actor.role)) throw forbidden();
+        const row = await this.findDocumentOrThrow(userId, documentId);
+
+        const filePath = documentFilePath(row.storedName);
+        try {
+            await access(filePath);
+        } catch {
+            throw notFound("Evrak dosyası bulunamadı.", "DOCUMENT_FILE_NOT_FOUND");
+        }
+
+        await this.personnelRepository.log({
+            viewerId: actor.id,
+            targetUserId: userId,
+            field: "DOCUMENT",
+            action: "VIEW",
+            documentId,
+        });
+
+        return {
+            path: filePath,
+            fileName: row.fileName,
+            mimeType: row.mimeType,
+            inline: isInlineViewable(row.mimeType),
+        };
+    }
+
     /* -------------------------- Firma / unvan --------------------------- */
 
     async listCompanies(): Promise<GroupCompanyItem[]> {
@@ -523,6 +694,15 @@ export class PersonnelService {
         return row;
     }
 
+    private async findDocumentOrThrow(
+        userId: number,
+        id: number,
+    ): Promise<DocumentRow> {
+        const row = await this.personnelRepository.findDocument(userId, id);
+        if (!row) throw notFound("Evrak bulunamadı.", "DOCUMENT_NOT_FOUND");
+        return row;
+    }
+
     /* --------------------------- Serileştirme --------------------------- */
 
     private serialize(
@@ -572,6 +752,9 @@ export class PersonnelService {
                     emergencyContacts: (p?.emergencyContacts ?? []).map((c) =>
                         this.serializeEmergencyContact(c),
                     ),
+                    documents: (p?.documents ?? []).map((d) =>
+                        this.serializeDocument(d),
+                    ),
                 }
                 : null,
         };
@@ -595,6 +778,23 @@ export class PersonnelService {
             fullName: c.fullName,
             relationship: c.relationship,
             phone: c.phone,
+        };
+    }
+
+    private serializeDocument(d: DocumentRow): PersonnelDocumentItem {
+        return {
+            id: d.id,
+            type: d.type,
+            title: d.title,
+            fileName: d.fileName,
+            mimeType: d.mimeType,
+            size: d.size,
+            validUntil: fromDate(d.validUntil),
+            uploadedBy: {
+                id: d.uploadedBy.id,
+                fullName: `${d.uploadedBy.firstName} ${d.uploadedBy.lastName}`,
+            },
+            createdAt: d.createdAt.toISOString(),
         };
     }
 }

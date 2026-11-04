@@ -5,6 +5,7 @@ import {
     requirePasswordChanged,
     requireRole,
 } from "../middlewares/auth.js";
+import { personnelDocumentUpload } from "../middlewares/personnel-document-upload.js";
 import { validate } from "../middlewares/validate.js";
 import { personnelController as c } from "../modules/personnel/personnel.module.js";
 import {
@@ -14,6 +15,7 @@ import {
     createEmergencyContactSchema,
     createJobTitleSchema,
     dependentIdSchema,
+    documentIdSchema,
     profileUserIdSchema,
     setGmailPasswordSchema,
     updateDependentSchema,
@@ -30,7 +32,7 @@ import {
  * Yetki (şimdilik):
  *   - Kartı görmek: Admin + Araç yöneticisi (kişi listesini görenler).
  *     Hassas bölüm sadece Admin'e gelir (servis içinde ayrılır).
- *   - Düzenlemek, Gmail şifresi, aile, acil durum: sadece Admin.
+ *   - Düzenlemek, Gmail şifresi, aile, acil durum, evraklar: sadece Admin.
  *   - TC, IBAN, eş/çocuk TC ve Gmail şifresi standart yanıtta maskeli gelir;
  *     açık hali sadece /reveal uç noktalarından (Admin + kayıt).
  */
@@ -157,4 +159,26 @@ personnelRouter.delete(
     admin,
     validate(contactIdSchema),
     c.deleteEmergencyContact,
+);
+/* ------------------------------- Evraklar ------------------------------ */
+/* Sıra önemli: yetki ve kişi no kontrolü dosya diske yazılmadan önce yapılır. */
+
+personnelRouter.post(
+    "/:id/documents",
+    admin,
+    validate(profileUserIdSchema),
+    personnelDocumentUpload,
+    c.uploadDocument,
+);
+personnelRouter.get(
+    "/:id/documents/:documentId/file",
+    admin,
+    validate(documentIdSchema),
+    c.downloadDocument,
+);
+personnelRouter.delete(
+    "/:id/documents/:documentId",
+    admin,
+    validate(documentIdSchema),
+    c.deleteDocument,
 );
