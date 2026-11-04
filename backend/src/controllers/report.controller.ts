@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from "express";
 
 import type { ReportService } from "../services/report.service.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
+import { AppError } from "../errors/app-error.js";
 import {
   buildDailyWorkbook,
   buildWeeklyWorkbook,
@@ -17,7 +18,7 @@ function sendWorkbook(res: Response, fileName: string, buffer: Buffer): void {
 }
 
 export class ReportController {
-  constructor(private readonly reportService: ReportService) {}
+  constructor(private readonly reportService: ReportService) { }
 
   daily = async (
     req: Request,
@@ -27,6 +28,38 @@ export class ReportController {
     try {
       const report = await this.reportService.daily(String(req.query.date));
       res.status(HTTP_STATUS.OK).json({ report });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  updateManagerNote = async (
+    req: Request<
+      { assignmentId: string },
+      unknown,
+      { date: string; note: string }
+    >,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const actorId = req.user?.id;
+
+      if (!actorId) {
+        throw new AppError("Oturum bilgisi bulunamadı.", {
+          statusCode: HTTP_STATUS.UNAUTHORIZED,
+          code: "UNAUTHORIZED",
+        });
+      }
+
+      const managerNote = await this.reportService.updateManagerNote(
+        actorId,
+        Number(req.params.assignmentId),
+        req.body.date,
+        req.body.note,
+      );
+
+      res.status(HTTP_STATUS.OK).json({ managerNote });
     } catch (error) {
       next(error);
     }

@@ -52,6 +52,7 @@ export type UpdateAssignmentInput = {
   startedAt?: string;
   endedAt?: string | null;
   note?: string | null;
+  noteDate?: string;
   location?: VehicleLocationValue | null;
   city?: string | null;
 };
