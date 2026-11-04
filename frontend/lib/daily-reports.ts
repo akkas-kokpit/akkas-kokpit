@@ -105,6 +105,38 @@ export async function fetchDailyReport(date: string): Promise<DailyReport> {
   return result.report;
 }
 
+/** Yönetici notunun kaydedilmiş hâli */
+export type DailyManagerNote = {
+  id: number;
+  assignmentId: number;
+  reportDate: string;
+  note: string;
+  createdById: number;
+  updatedById: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/**
+ * Yönetici notu ekler, günceller veya boşaltır.
+ * Bugün ve gelecek tarihlerde kullanılabilir.
+ */
+export async function updateDailyManagerNote(
+  assignmentId: number,
+  date: string,
+  note: string,
+): Promise<DailyManagerNote> {
+  const result = await apiFetch<{ managerNote: DailyManagerNote }>(
+    `/reports/vehicles/daily/assignments/${assignmentId}/manager-note`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ date, note }),
+    },
+  );
+
+  return result.managerNote;
+}
+
 export async function fetchWeeklyReport(start: string): Promise<WeeklyReport> {
   const result = await apiFetch<{ report: WeeklyReport }>(
     `/reports/vehicles/weekly?${new URLSearchParams({ start })}`,

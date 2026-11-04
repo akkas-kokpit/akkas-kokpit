@@ -22,7 +22,7 @@ function actorIdOf(req: { user?: { id: number } }): number {
 }
 
 export class AssignmentController {
-  constructor(private readonly assignmentService: AssignmentService) {}
+  constructor(private readonly assignmentService: AssignmentService) { }
 
   list = async (
     req: Request,
@@ -35,6 +35,23 @@ export class AssignmentController {
         String(req.query.to),
       );
       res.status(HTTP_STATUS.OK).json({ assignments });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getManagerNote = async (
+    req: Request<AssignmentParams, unknown, unknown, { date: string }>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const managerNote = await this.assignmentService.getManagerNote(
+        Number(req.params.id),
+        req.query.date,
+      );
+
+      res.status(HTTP_STATUS.OK).json({ managerNote });
     } catch (error) {
       next(error);
     }

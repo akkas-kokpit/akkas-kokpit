@@ -15,3 +15,22 @@ export const weeklyReportSchema = z.object({
   /** Haftanın herhangi bir günü; rapor o haftanın pazartesisinden başlar */
   query: z.object({ start: dateOnly }),
 });
+export const updateManagerNoteSchema = z.object({
+  params: z.object({
+    assignmentId: z.coerce
+      .number()
+      .int("Atama ID tam sayı olmalıdır.")
+      .positive("Geçerli bir atama ID girilmelidir."),
+  }),
+
+  body: z.object({
+    date: dateOnly,
+
+    // Yönetici notu isteğe bağlıdır, boş bırakılabilir.
+    note: z
+      .string()
+      .trim()
+      .max(5000, "Yönetici notu en fazla 5000 karakter olabilir.")
+      .default(""),
+  }),
+});
