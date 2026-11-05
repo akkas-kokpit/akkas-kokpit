@@ -2,8 +2,13 @@ import { AppError } from "../errors/app-error.js";
 import type {
   DailyReportRepository,
   DailyReportWithRelations,
+  ReportCommentWithAuthor,
   TeamReportWithRelations,
 } from "../repositories/daily-report.repository.js";
+import type {
+  ReportCommentItem,
+  UnreadRepliesResponse,
+} from "../types/report-comment.js";
 import type {
   DailyReportItem,
   MyReportDayResponse,
@@ -41,6 +46,8 @@ const RECENT_DAYS = 30;
 const USUAL_SENDER_DAYS = 30;
 /** Menüdeki okunmamış rapor sayısı için: son kaç güne bakılır */
 const UNREAD_DAYS = 7;
+/** Bir cevabın en fazla uzunluğu (karakter) */
+export const COMMENT_MAX_LENGTH = 2000;
 
 type DayAssignments = Awaited<
   ReturnType<DailyReportRepository["findAssignmentsForDay"]>
@@ -185,7 +192,7 @@ export class DailyReportService {
       date: day,
       today,
       reports: reports.map((report) =>
-        this.serializeTeam(report, viewerId, teamsByUser.get(report.userId)),
+        this.serializeTeam(report, viewerId, this.teamsOf(report, teamsByUser)),
       ),
       missing: missing.map((person) => ({
         ...person,
@@ -230,8 +237,22 @@ export class DailyReportService {
     return this.serializeTeam(
       report!,
       viewerId,
-      teamsByUser.get(report!.userId),
+      this.teamsOf(report!, teamsByUser),
     );
+  }
+
+  /**
+   * Raporun gösterileceği ekipler: gönderildiği andaki ekipler.
+   * Bu bilgi tutulmadan önce gönderilmiş raporlarda kişinin bugünkü ekipleri.
+   */
+  private teamsOf(
+    report: { userId: number; authorTeams: unknown },
+    current: Map<number, TeamRef[]>,
+  ): TeamRef[] {
+    if (Array.isArray(report.authorTeams)) {
+      return report.authorTeams as TeamRef[];
+    }
+    return current.get(report.userId) ?? [];
   }
 
   /** Menüdeki rozet için: son 7 günün okunmamış raporları */
@@ -244,6 +265,159 @@ export class DailyReportService {
       role === "ADMIN",
       since,
     );
+  }
+
+  /**
+   * "Gelen raporlar" ekranını görebilir mi?
+   * İzni olan herkes, ayrıca kendisine en az bir rapor gönderilmiş olan herkes.
+   */
+  async canViewInbox(userId: number, hasPermission: boolean): Promise<boolean> {
+    if (hasPermission) return true;
+    return this.dailyReportRepository.hasReceivedReport(userId);
+  }
+
+  // ---------- Cevaplar ----------
+
+  /** Raporun cevapları. Açan kişi için cevaplar "görüldü" sayılır. */
+  async getComments(
+    viewerId: number,
+    role: string,
+    reportId: number,
+  ): Promise<ReportCommentItem[]> {
+    await this.assertCanSeeReport(viewerId, role, reportId);
+
+    const comments = await this.dailyReportRepository.findComments(
+      reportId,
+      viewerId,
+    );
+    await this.dailyReportRepository.markCommentsSeen(reportId, viewerId);
+
+    return comments.map((comment) =>
+      this.serializeComment(comment, viewerId),
+    );
+  }
+
+  /**
+   * Rapora cevap yazar. Cevaplar kişiye özeldir: yalnızca yazan ve
+   * yazıldığı kişi görür (Admin dahil başka kimse görmez).
+   * - Raporu alan kişi yalnızca raporun sahibine yazabilir.
+   * - Raporun sahibi alıcılardan birine ya da kendisine cevap yazmış birine yazabilir.
+   */
+  async addComment(
+    viewerId: number,
+    role: string,
+    reportId: number,
+    rawBody: string,
+    toUserId: number,
+  ): Promise<ReportCommentItem[]> {
+    const report = await this.assertCanSeeReport(viewerId, role, reportId);
+
+    const isOwner = report.userId === viewerId;
+    const allowed = isOwner
+      ? new Set([
+          ...report.recipients.map((item) => item.userId),
+          ...report.comments.map((item) => item.authorId),
+        ])
+      : new Set([report.userId]);
+
+    if (toUserId === viewerId || !allowed.has(toUserId)) {
+      throw new AppError("Bu kişiye cevap yazılamıyor.", {
+        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        code: "INVALID_COMMENT_TARGET",
+      });
+    }
+
+    const body = rawBody.trim();
+
+    if (!body) {
+      throw new AppError("Cevap boş olamaz.", {
+        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        code: "COMMENT_EMPTY",
+      });
+    }
+
+    if (body.length > COMMENT_MAX_LENGTH) {
+      throw new AppError(
+        `Cevap en fazla ${COMMENT_MAX_LENGTH} karakter olabilir.`,
+        {
+          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          code: "COMMENT_TOO_LONG",
+        },
+      );
+    }
+
+    await this.dailyReportRepository.createComment({
+      reportId,
+      authorId: viewerId,
+      body,
+      toUserId,
+    });
+
+    return this.getComments(viewerId, role, reportId);
+  }
+
+  /** Menü rozeti ve rapor listeleri için: görülmemiş cevaplar */
+  async getUnreadReplies(userId: number): Promise<UnreadRepliesResponse> {
+    const reports =
+      await this.dailyReportRepository.countUnreadComments(userId);
+
+    const sum = (items: typeof reports) =>
+      items.reduce((total, item) => total + item.count, 0);
+
+    return {
+      total: sum(reports),
+      mine: sum(reports.filter((item) => item.isMine)),
+      received: sum(reports.filter((item) => !item.isMine)),
+      reports,
+    };
+  }
+
+  /** Raporu yalnızca sahibi, alıcıları ve Admin görebilir; gönderilmemiş rapora cevap yazılmaz. */
+  private async assertCanSeeReport(
+    viewerId: number,
+    role: string,
+    reportId: number,
+  ) {
+    const report = await this.dailyReportRepository.findReportAccess(reportId);
+
+    const canView =
+      !!report &&
+      report.status === "SUBMITTED" &&
+      (report.userId === viewerId ||
+        role === "ADMIN" ||
+        report.recipients.some((item) => item.userId === viewerId));
+
+    // Yetkisi olmayana raporun varlığı bile belli edilmez.
+    if (!report || !canView) {
+      throw new AppError("Rapor bulunamadı.", {
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: "REPORT_NOT_FOUND",
+      });
+    }
+
+    return report;
+  }
+
+  private serializeComment(
+    comment: ReportCommentWithAuthor,
+    viewerId: number,
+  ): ReportCommentItem {
+    return {
+      id: comment.id,
+      body: comment.body,
+      createdAt: comment.createdAt.toISOString(),
+      author: {
+        id: comment.author.id,
+        fullName: `${comment.author.firstName} ${comment.author.lastName}`,
+      },
+      isMine: comment.authorId === viewerId,
+      toUser: comment.toUser
+        ? {
+            id: comment.toUser.id,
+            fullName: `${comment.toUser.firstName} ${comment.toUser.lastName}`,
+          }
+        : null,
+    };
   }
 
   // ---------- Dosya ekleri ----------
@@ -487,6 +661,14 @@ export class DailyReportService {
     const vehicleId =
       draft?.vehicleId ?? this.pickVehicle(dayAssignments, true)?.id ?? null;
 
+    // Gönderilen rapor, yazanın o anki ekiplerinde kalır (ekip sonradan değişse de).
+    const authorTeams =
+      action === "SUBMITTED"
+        ? ((
+            await this.dailyReportRepository.findTeamsOfUsers([userId])
+          ).get(userId) ?? [])
+        : undefined;
+
     const saved = await this.dailyReportRepository.save({
       id: draft?.id ?? null,
       userId,
@@ -497,6 +679,7 @@ export class DailyReportService {
       status: action,
       submittedAt: action === "SUBMITTED" ? new Date() : null,
       recipientIds,
+      authorTeams,
     });
 
     return this.serialize(saved, userId);

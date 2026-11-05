@@ -123,6 +123,9 @@ model User {
   dailyReports         DailyReport[]
   reportRecipients     ReportRecipient[]
   reportReads          ReportRead[]
+  reportComments         ReportComment[]     @relation("ReportCommentAuthor")
+  reportCommentsReceived ReportComment[]     @relation("ReportCommentTo")
+  reportCommentsSeen     ReportCommentSeen[]
 
   // Checkup: oluşturduğu ve son güncellediği firma formları
   checkupsCreated Checkup[] @relation("CheckupCreatedBy")
@@ -310,6 +313,7 @@ model DailyReport {
   body        String       @default("")
   status      ReportStatus @default(DRAFT)
   submittedAt DateTime?
+  authorTeams Json?
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
 
@@ -318,6 +322,8 @@ model DailyReport {
   recipients  ReportRecipient[]
   attachments ReportAttachment[]
   reads       ReportRead[]
+  comments     ReportComment[]
+  commentsSeen ReportCommentSeen[]
 
   @@index([userId, reportDate])
   @@index([reportDate, status])
@@ -356,6 +362,38 @@ model ReportRecipient {
 
   report DailyReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
   user   User        @relation(fields: [userId], references: [id])
+
+  @@id([reportId, userId])
+  @@index([userId])
+}
+
+/// Rapora yazılan cevaplar. Kişiye özeldir: yalnızca yazan (author)
+/// ve yazıldığı kişi (toUser) görür. Admin dahil başka kimse görmez.
+model ReportComment {
+  id        Int      @id @default(autoincrement())
+  reportId  Int
+  authorId  Int
+  toUserId  Int?
+  body      String
+  createdAt DateTime @default(now())
+
+  report DailyReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  author User        @relation("ReportCommentAuthor", fields: [authorId], references: [id])
+  toUser User?       @relation("ReportCommentTo", fields: [toUserId], references: [id])
+
+  @@index([reportId, createdAt])
+  @@index([authorId])
+  @@index([toUserId])
+}
+
+/// Kişinin bir raporun cevaplarını en son ne zaman gördüğü (okunmamış cevap sayısı için)
+model ReportCommentSeen {
+  reportId Int
+  userId   Int
+  seenAt   DateTime @default(now())
+
+  report DailyReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  user   User        @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([reportId, userId])
   @@index([userId])

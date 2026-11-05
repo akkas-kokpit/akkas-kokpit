@@ -9,6 +9,7 @@ import { reportFileUpload } from "../middlewares/report-upload.js";
 import { validate } from "../middlewares/validate.js";
 import { dailyReportController } from "../modules/daily-report/daily-report.module.js";
 import {
+  addCommentSchema,
   attachmentIdSchema,
   myReportSchema,
   reportIdSchema,
@@ -29,11 +30,14 @@ dailyReportRouter.get(
 
 dailyReportRouter.use(authenticate, requirePasswordChanged);
 
-/** Kendi raporunu yazabilenler: çalışanlar ve araç yöneticisi */
+/** Kendi raporunu yazabilenler */
 const reportWriters = requirePermission("my-report:write");
 
-/** Gelen raporları görebilenler: Admin ve araç yöneticisi */
-const reportReaders = requirePermission("work-reports:view");
+/**
+ * Gelen raporları görebilenler: "work-reports:view" izni olanlar
+ * ve kendisine en az bir rapor gönderilmiş olan herkes.
+ */
+const reportReaders = dailyReportController.requireInboxAccess;
 
 dailyReportRouter.get(
   "/me",
@@ -52,6 +56,12 @@ dailyReportRouter.get(
   "/me/recent",
   reportWriters,
   dailyReportController.getRecent,
+);
+
+/** Görülmemiş cevaplar: menüdeki rozet ve rapor listeleri için (herkes) */
+dailyReportRouter.get(
+  "/me/replies/unread",
+  dailyReportController.getUnreadReplies,
 );
 
 dailyReportRouter.put(
@@ -82,7 +92,13 @@ dailyReportRouter.delete(
   dailyReportController.deleteAttachment,
 );
 
-/** Gelen raporlar: Admin hepsini, araç yöneticisi kendine gönderilenleri görür. */
+/** Menüde "Gelen raporlar"ın görünüp görünmeyeceği (herkes sorabilir) */
+dailyReportRouter.get(
+  "/inbox-access",
+  dailyReportController.getInboxAccess,
+);
+
+/** Gelen raporlar: Admin hepsini, diğerleri kendine gönderilenleri görür. */
 dailyReportRouter.get(
   "/",
   reportReaders,
@@ -101,4 +117,20 @@ dailyReportRouter.get(
   "/unread-count",
   reportReaders,
   dailyReportController.getUnreadCount,
+);
+
+/**
+ * Cevaplar. Raporun sahibi, alıcıları ve Admin okuyup yazabilir;
+ * kimin görebileceği serviste kontrol edilir.
+ */
+dailyReportRouter.get(
+  "/:id/comments",
+  validate(reportIdSchema),
+  dailyReportController.getComments,
+);
+
+dailyReportRouter.post(
+  "/:id/comments",
+  validate(addCommentSchema),
+  dailyReportController.addComment,
 );
