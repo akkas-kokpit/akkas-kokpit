@@ -33,7 +33,6 @@ import {
   type PersonItem,
 } from "@/lib/work-reports";
 
-import { LicensePlate } from "./my-entries/license-plate";
 import { RecentReports } from "./my-report/recent-reports";
 import { RecipientPicker } from "./my-report/recipient-picker";
 import {
@@ -329,10 +328,17 @@ export function MyReportScreen() {
             )}
           </p>
         </div>
-        <LicensePlate
-          plate={day.vehicle?.plate ?? null}
-          model={day.vehicle?.brandModel}
-        />
+        {/* Araç: büyük plaka yerine küçük etiket */}
+        {day.vehicle ? (
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            <span className="rounded-md border border-border bg-background px-2 py-0.5 font-mono text-[13px] font-semibold text-foreground">
+              {day.vehicle.plate}
+            </span>
+            {day.vehicle.brandModel}
+          </p>
+        ) : (
+          <p className="text-sm text-muted-foreground">Araç atanmamış</p>
+        )}
       </section>
 
       <div className="flex flex-wrap items-start gap-5">

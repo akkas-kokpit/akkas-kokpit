@@ -25,6 +25,7 @@ const recipientEligible = {
 
 const commentInclude = {
   author: { select: personSelect },
+  toUser: { select: personSelect },
 } satisfies Prisma.ReportCommentInclude;
 
 export type ReportCommentWithAuthor = Prisma.ReportCommentGetPayload<{
@@ -443,14 +444,24 @@ export class DailyReportRepository {
         userId: true,
         status: true,
         recipients: { select: { userId: true } },
+        comments: { select: { authorId: true }, distinct: ["authorId"] },
       },
     });
   }
 
-  /** Raporun cevapları, eskiden yeniye */
-  findComments(reportId: number): Promise<ReportCommentWithAuthor[]> {
+  /**
+   * Raporun bu kişinin görebileceği cevapları, eskiden yeniye.
+   * Cevaplar kişiye özeldir: yalnızca yazan ve yazıldığı kişi görür.
+   */
+  findComments(
+    reportId: number,
+    viewerId: number,
+  ): Promise<ReportCommentWithAuthor[]> {
     return prisma.reportComment.findMany({
-      where: { reportId },
+      where: {
+        reportId,
+        OR: [{ authorId: viewerId }, { toUserId: viewerId }],
+      },
       include: commentInclude,
       orderBy: { createdAt: "asc" },
     });
@@ -460,6 +471,7 @@ export class DailyReportRepository {
     reportId: number;
     authorId: number;
     body: string;
+    toUserId: number;
   }): Promise<void> {
     await prisma.reportComment.create({ data });
   }
@@ -476,34 +488,28 @@ export class DailyReportRepository {
   }
 
   /**
-   * Kişinin henüz görmediği cevaplar: rapor id'si → cevap sayısı.
-   * Kişinin kendi raporlarına, kendisine gönderilen raporlara ve
-   * daha önce cevap yazdığı raporlara başkalarının yazdığı cevaplar sayılır.
+   * Kişinin henüz görmediği cevaplar: kendisine yazılmış ve
+   * o raporun cevaplarını son açışından sonra gelenler.
+   * isMine: cevap kişinin kendi raporuna mı yazılmış?
    */
-  async countUnreadComments(userId: number): Promise<Map<number, number>> {
-    const rows = await prisma.$queryRaw<{ reportId: number; count: number }[]>`
-      SELECT c."reportId" AS "reportId", COUNT(*)::int AS "count"
+  async countUnreadComments(
+    userId: number,
+  ): Promise<{ reportId: number; count: number; isMine: boolean }[]> {
+    return prisma.$queryRaw<
+      { reportId: number; count: number; isMine: boolean }[]
+    >`
+      SELECT
+        c."reportId" AS "reportId",
+        COUNT(*)::int AS "count",
+        (r."userId" = ${userId}) AS "isMine"
       FROM "ReportComment" c
       JOIN "DailyReport" r ON r."id" = c."reportId"
       LEFT JOIN "ReportCommentSeen" s
         ON s."reportId" = c."reportId" AND s."userId" = ${userId}
-      WHERE c."authorId" <> ${userId}
+      WHERE c."toUserId" = ${userId}
         AND r."status" = 'SUBMITTED'
         AND (s."seenAt" IS NULL OR c."createdAt" > s."seenAt")
-        AND (
-          r."userId" = ${userId}
-          OR EXISTS (
-            SELECT 1 FROM "ReportRecipient" rr
-            WHERE rr."reportId" = r."id" AND rr."userId" = ${userId}
-          )
-          OR EXISTS (
-            SELECT 1 FROM "ReportComment" mine
-            WHERE mine."reportId" = r."id" AND mine."authorId" = ${userId}
-          )
-        )
-      GROUP BY c."reportId"
+      GROUP BY c."reportId", r."userId"
     `;
-
-    return new Map(rows.map((row) => [row.reportId, row.count]));
   }
 }

@@ -14,6 +14,7 @@ import {
 import { useSessionUser } from "@/components/auth/route-guard";
 import { logout } from "@/lib/auth";
 import { cn } from "@/lib/utils";
+import { fetchInboxAccess, REPORTS_CHANGED_EVENT } from "@/lib/work-reports";
 
 import {
   groupNavigation,
@@ -26,6 +27,45 @@ import { BrandMark } from "./brand-mark";
 import { NavBadge } from "./nav-badge";
 
 const SIDEBAR_STORAGE_KEY = "akkas-sidebar-collapsed";
+const INBOX_PERMISSION = "work-reports:view";
+/** İzni olmayanlarda "ilk rapor geldi mi?" kontrolü bu aralıkla tekrarlanır */
+const INBOX_CHECK_MS = 60_000;
+
+/**
+ * "Gelen raporlar" menüde görünsün mü? İzni olanlarda hemen görünür.
+ * İzni olmayanlarda kişiye ilk rapor gönderildiğinde (en geç bir dakika içinde)
+ * görünür ve bir daha kaybolmaz.
+ */
+function useInboxAccess(hasInboxPermission: boolean): boolean {
+  const [hasReceived, setHasReceived] = useState(false);
+
+  useEffect(() => {
+    if (hasInboxPermission || hasReceived) return;
+
+    let cancelled = false;
+
+    async function check() {
+      try {
+        const canView = await fetchInboxAccess();
+        if (!cancelled && canView) setHasReceived(true);
+      } catch {
+        // Kontrol başarısız olursa menü bir sonraki denemeye kadar eski halinde kalır.
+      }
+    }
+
+    void check();
+    const timer = window.setInterval(check, INBOX_CHECK_MS);
+    window.addEventListener(REPORTS_CHANGED_EVENT, check);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener(REPORTS_CHANGED_EVENT, check);
+    };
+  }, [hasInboxPermission, hasReceived]);
+
+  return hasInboxPermission || hasReceived;
+}
 
 function initialsOf(firstName: string, lastName: string) {
   return `${firstName.charAt(0)}${lastName.charAt(0)}`
@@ -303,8 +343,13 @@ export function AppSidebar() {
     });
   }
 
+  const canViewInbox = useInboxAccess(hasPermission(user, INBOX_PERMISSION));
+
   const visibleItems = navigationItems.filter((item) =>
-    hasPermission(user, item.permission),
+    // "Gelen raporlar": izni olanlara ve kendisine rapor gönderilmiş olanlara
+    item.permission === INBOX_PERMISSION
+      ? canViewInbox
+      : hasPermission(user, item.permission),
   );
 
   const sections = groupNavigation(visibleItems);

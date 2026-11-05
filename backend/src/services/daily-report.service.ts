@@ -272,7 +272,10 @@ export class DailyReportService {
   ): Promise<ReportCommentItem[]> {
     await this.assertCanSeeReport(viewerId, role, reportId);
 
-    const comments = await this.dailyReportRepository.findComments(reportId);
+    const comments = await this.dailyReportRepository.findComments(
+      reportId,
+      viewerId,
+    );
     await this.dailyReportRepository.markCommentsSeen(reportId, viewerId);
 
     return comments.map((comment) =>
@@ -281,16 +284,34 @@ export class DailyReportService {
   }
 
   /**
-   * Rapora cevap yazar. Raporun sahibi, alıcıları ve Admin yazabilir.
-   * Cevap raporun sahibine (sahibi yazdıysa alıcılara) okunmamış olarak düşer.
+   * Rapora cevap yazar. Cevaplar kişiye özeldir: yalnızca yazan ve
+   * yazıldığı kişi görür (Admin dahil başka kimse görmez).
+   * - Raporu alan kişi yalnızca raporun sahibine yazabilir.
+   * - Raporun sahibi alıcılardan birine ya da kendisine cevap yazmış birine yazabilir.
    */
   async addComment(
     viewerId: number,
     role: string,
     reportId: number,
     rawBody: string,
+    toUserId: number,
   ): Promise<ReportCommentItem[]> {
-    await this.assertCanSeeReport(viewerId, role, reportId);
+    const report = await this.assertCanSeeReport(viewerId, role, reportId);
+
+    const isOwner = report.userId === viewerId;
+    const allowed = isOwner
+      ? new Set([
+          ...report.recipients.map((item) => item.userId),
+          ...report.comments.map((item) => item.authorId),
+        ])
+      : new Set([report.userId]);
+
+    if (toUserId === viewerId || !allowed.has(toUserId)) {
+      throw new AppError("Bu kişiye cevap yazılamıyor.", {
+        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        code: "INVALID_COMMENT_TARGET",
+      });
+    }
 
     const body = rawBody.trim();
 
@@ -315,6 +336,7 @@ export class DailyReportService {
       reportId,
       authorId: viewerId,
       body,
+      toUserId,
     });
 
     return this.getComments(viewerId, role, reportId);
@@ -322,16 +344,16 @@ export class DailyReportService {
 
   /** Menü rozeti ve rapor listeleri için: görülmemiş cevaplar */
   async getUnreadReplies(userId: number): Promise<UnreadRepliesResponse> {
-    const byReport =
+    const reports =
       await this.dailyReportRepository.countUnreadComments(userId);
 
-    const reports = [...byReport].map(([reportId, count]) => ({
-      reportId,
-      count,
-    }));
+    const sum = (items: typeof reports) =>
+      items.reduce((total, item) => total + item.count, 0);
 
     return {
-      total: reports.reduce((sum, item) => sum + item.count, 0),
+      total: sum(reports),
+      mine: sum(reports.filter((item) => item.isMine)),
+      received: sum(reports.filter((item) => !item.isMine)),
       reports,
     };
   }
@@ -341,7 +363,7 @@ export class DailyReportService {
     viewerId: number,
     role: string,
     reportId: number,
-  ): Promise<void> {
+  ) {
     const report = await this.dailyReportRepository.findReportAccess(reportId);
 
     const canView =
@@ -352,12 +374,14 @@ export class DailyReportService {
         report.recipients.some((item) => item.userId === viewerId));
 
     // Yetkisi olmayana raporun varlığı bile belli edilmez.
-    if (!canView) {
+    if (!report || !canView) {
       throw new AppError("Rapor bulunamadı.", {
         statusCode: HTTP_STATUS.NOT_FOUND,
         code: "REPORT_NOT_FOUND",
       });
     }
+
+    return report;
   }
 
   private serializeComment(
@@ -373,6 +397,12 @@ export class DailyReportService {
         fullName: `${comment.author.firstName} ${comment.author.lastName}`,
       },
       isMine: comment.authorId === viewerId,
+      toUser: comment.toUser
+        ? {
+            id: comment.toUser.id,
+            fullName: `${comment.toUser.firstName} ${comment.toUser.lastName}`,
+          }
+        : null,
     };
   }
 

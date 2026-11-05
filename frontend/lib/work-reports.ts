@@ -286,6 +286,78 @@ export async function fetchUnreadCount(): Promise<number> {
   );
   return result.count;
 }
+/* ---------- Gelen raporlar menüsü ---------- */
+
+/**
+ * "Gelen raporlar" bu kişide görünsün mü? İzni olanlarda ve kendisine
+ * en az bir rapor gönderilmiş olanlarda true döner.
+ */
+export async function fetchInboxAccess(): Promise<boolean> {
+  const result = await apiFetch<{ canView: boolean }>(
+    "/daily-reports/inbox-access",
+  );
+  return result.canView;
+}
+
+/* ---------- Rapor cevapları ---------- */
+
+export type ReportComment = {
+  id: number;
+  body: string;
+  createdAt: string;
+  author: { id: number; fullName: string };
+  /** Cevabı ekrana bakan kişi mi yazdı? */
+  isMine: boolean;
+  /** Cevabın yazıldığı kişi. Cevabı yalnızca yazan ve bu kişi görür. */
+  toUser: { id: number; fullName: string } | null;
+};
+
+export type UnreadReplies = {
+  /** Hepsinin toplamı */
+  total: number;
+  /** Kendi raporlarına gelen cevaplar ("Günlük raporum" rozeti) */
+  mine: number;
+  /** Sana gönderilen raporlardaki cevaplar ("Gelen raporlar" rozeti) */
+  received: number;
+  /** Hangi raporda kaç yeni cevap var */
+  reports: { reportId: number; count: number; isMine: boolean }[];
+};
+
+/** Görülmemiş cevap sayısı değiştiğinde menüdeki rozete haber vermek için */
+export const REPLIES_CHANGED_EVENT = "work-reports:replies-changed";
+
+/** Raporun cevapları, eskiden yeniye. Açınca cevaplar "görüldü" sayılır. */
+export async function fetchReportComments(
+  reportId: number,
+): Promise<ReportComment[]> {
+  const result = await apiFetch<{ comments: ReportComment[] }>(
+    `/daily-reports/${reportId}/comments`,
+  );
+  window.dispatchEvent(new Event(REPLIES_CHANGED_EVENT));
+  return result.comments;
+}
+
+/**
+ * Rapora cevap yazar ve güncel cevap listesini döner.
+ * Cevabı yalnızca yazan ve toUserId'deki kişi görür.
+ */
+export async function addReportComment(
+  reportId: number,
+  body: string,
+  toUserId: number,
+): Promise<ReportComment[]> {
+  const result = await apiFetch<{ comments: ReportComment[] }>(
+    `/daily-reports/${reportId}/comments`,
+    { method: "POST", body: JSON.stringify({ body, toUserId }) },
+  );
+  window.dispatchEvent(new Event(REPLIES_CHANGED_EVENT));
+  return result.comments;
+}
+
+export async function fetchUnreadReplies(): Promise<UnreadReplies> {
+  return apiFetch<UnreadReplies>("/daily-reports/me/replies/unread");
+}
+
 function escapeHtml(text: string): string {
   return text
     .replace(/&/g, "&amp;")

@@ -12,7 +12,8 @@ import {
   type PersonItem,
 } from "@/lib/work-reports";
 
-import { LicensePlate } from "../my-entries/license-plate";
+import { ReportReplies } from "@/app/(dashboard)/_components/report-replies";
+
 import { ReportAttachments } from "./report-attachments";
 import { ReportContent } from "./report-editor";
 
@@ -194,6 +195,14 @@ export function ReportDrawer({
             >
               {report.title || "Başlıksız"}
             </h2>
+            {report.vehicle && (
+              <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                <span className="rounded border border-border bg-background px-1.5 py-px font-mono text-[11px] text-foreground">
+                  {report.vehicle.plate}
+                </span>
+                {report.vehicle.brandModel}
+              </p>
+            )}
           </div>
           <button
             ref={closeRef}
@@ -207,18 +216,6 @@ export function ReportDrawer({
         </header>
 
         <div className="flex flex-1 flex-col gap-6 overflow-y-auto px-5 py-5 sm:px-6">
-          {report.vehicle && (
-            <section className="flex flex-col gap-2.5">
-              <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                Araç
-              </h3>
-              <LicensePlate
-                plate={report.vehicle.plate}
-                model={report.vehicle.brandModel}
-              />
-            </section>
-          )}
-
           <section className="flex flex-col gap-2.5">
             <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
               Rapor
@@ -235,6 +232,18 @@ export function ReportDrawer({
               </h3>
               <ReportAttachments attachments={report.attachments} />
             </section>
+          )}
+
+          {/* Gönderilmiş rapora gelen cevaplar; buradan karşılık da verilebilir */}
+          {report.status === "SUBMITTED" && (
+            <ReportReplies
+              reportId={report.id}
+              owner={null}
+              recipients={report.recipients.map((person) => ({
+                id: person.id,
+                fullName: personName(person),
+              }))}
+            />
           )}
         </div>
       </aside>

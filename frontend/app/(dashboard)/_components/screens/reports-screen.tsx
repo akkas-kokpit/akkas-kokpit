@@ -19,6 +19,7 @@ import {
   CircleAlert,
   Inbox,
   Maximize2,
+  MessageSquare,
   Paperclip,
   Phone,
   Search,
@@ -39,8 +40,10 @@ import {
 import { DatePicker } from "./date-picker";
 import {
   fetchReports,
+  fetchUnreadReplies,
   htmlToPlainText,
   markReportRead,
+  REPLIES_CHANGED_EVENT,
   type ReportAuthor,
   type ReportTeam,
   type ReportsOverview,
@@ -48,6 +51,7 @@ import {
 } from "@/lib/work-reports";
 import { cn } from "@/lib/utils";
 
+import { ReportReplies } from "@/app/(dashboard)/_components/report-replies";
 import { ReportDetail } from "./reports/report-detail";
 
 /** Bugün açıkken yeni rapor kontrolü aralığı */
@@ -85,6 +89,43 @@ function wordCount(report: TeamReport): number {
   return text ? text.split(/\s+/).filter(Boolean).length : 0;
 }
 
+/**
+ * Görülmemiş cevaplar: rapor id'si → cevap sayısı.
+ * Cevap yazılınca/okununca ve bugün açıkken düzenli aralıklarla yenilenir.
+ */
+function useUnreadReplies(): Map<number, number> {
+  const [map, setMap] = useState<Map<number, number>>(() => new Map());
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function load() {
+      try {
+        const result = await fetchUnreadReplies();
+        if (!cancelled) {
+          setMap(
+            new Map(result.reports.map((item) => [item.reportId, item.count])),
+          );
+        }
+      } catch {
+        // Sayı alınamazsa rozetler bir sonraki denemeye kadar eski halinde kalır.
+      }
+    }
+
+    void load();
+    const timer = window.setInterval(() => void load(), POLL_MS);
+    window.addEventListener(REPLIES_CHANGED_EVENT, load);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener(REPLIES_CHANGED_EVENT, load);
+    };
+  }, []);
+
+  return map;
+}
+
 /** Her CLOCK_MS'de bir güncellenen "şimdi" */
 function useNow(): number {
   const [now, setNow] = useState(() => Date.now());
@@ -103,8 +144,8 @@ const FILTERS: { value: Filter; label: string }[] = [
   { value: "read", label: "Okunmuş" },
 ];
 
-/** Her raporda gösterilecek önizleme satırı (tüm satırlar aynı boyda) */
-const PREVIEW_LINES = 2;
+/** Her raporda gösterilecek önizleme satırı sayısı (satırlar dar kalsın diye 1) */
+const PREVIEW_LINES = 1;
 
 /** Avatar renkleri: her kişi id'sine göre hep aynı rengi alır */
 const AVATAR_COLORS = [
@@ -202,6 +243,8 @@ export function ReportsScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  /** Panel "Cevapla" ile açıldıysa cevap kutusuna gidilir */
+  const [focusReply, setFocusReply] = useState(false);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<SortKey>("newest");
@@ -211,6 +254,7 @@ export function ReportsScreen() {
   const [person, setPerson] = useState<ReportAuthor | null>(null);
   const personId = person?.id ?? null;
   const now = useNow();
+  const unreadReplies = useUnreadReplies();
   const requestRef = useRef(0);
   const dataRef = useRef<ReportsOverview | null>(null);
 
@@ -383,28 +427,16 @@ export function ReportsScreen() {
     ];
   }, [data]);
 
-  /** "Tüm ekipler" seçiliyken raporları ekip başlıkları altında grupla */
-  const groups = useMemo(() => {
-    if (teamKey !== "all" || teamOptions.length === 0) {
-      return [
-        { key: "all", label: null as string | null, reports: visibleReports },
-      ];
-    }
-
-    return teamOptions
-      .filter((option) => option.value !== "all")
-      .map((option) => ({
-        key: option.value,
-        label: option.label as string | null,
-        reports: visibleReports.filter((report) => {
-          const teams = teamsOf(report.author);
-          return option.value === NO_TEAM
-            ? teams.length === 0
-            : teams.some((team) => String(team.id) === option.value);
-        }),
-      }))
-      .filter((group) => group.reports.length > 0);
-  }, [teamKey, teamOptions, visibleReports]);
+  /**
+   * Raporlar tek liste halinde, seçili sıralamaya göre (varsayılan: en yeni önce).
+   * Ekip başlıklarıyla gruplanmaz: birden fazla ekipteki kişinin raporu
+   * her ekibin altında tekrar etmesin diye. Ekibe göre bakmak için üstteki
+   * ekip seçici kullanılır.
+   */
+  const groups = useMemo(
+    () => [{ key: "all", label: null as string | null, reports: visibleReports }],
+    [visibleReports],
+  );
 
   const closeDrawer = useCallback(() => setSelectedId(null), []);
 
@@ -492,8 +524,9 @@ export function ReportsScreen() {
     }
   }
 
-  function openReport(report: TeamReport) {
+  function openReport(report: TeamReport, reply = false) {
     setSelectedId(report.id);
+    setFocusReply(reply);
     void markRead(report);
   }
 
@@ -746,12 +779,12 @@ export function ReportsScreen() {
                 : "Aramana uygun rapor yok."}
         </div>
       ) : (
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-3">
           {groups.map((group) => (
             <section
               key={group.key}
               aria-label={group.label ?? "Raporlar"}
-              className="flex flex-col gap-1.5"
+              className="flex flex-col gap-1"
             >
               {group.label && (
                 <h2 className="flex items-center gap-2 px-1 text-xs font-semibold text-muted-foreground">
@@ -777,8 +810,10 @@ export function ReportsScreen() {
                       isExpanded={expandedIds.has(report.id)}
                       isSelected={report.id === selectedId}
                       isNew={newIds.has(report.id) && !report.isReadByMe}
+                      newReplies={unreadReplies.get(report.id) ?? 0}
                       onToggle={() => toggleExpanded(report)}
                       onOpen={() => openReport(report)}
+                      onReply={() => openReport(report, true)}
                     />
                   </li>
                 ))}
@@ -791,12 +826,49 @@ export function ReportsScreen() {
       {selected && (
         <ReportDrawer reportId={selected.id} onClose={closeDrawer}>
           {(close) => (
-            <ReportDetail
-              report={selected}
-              hasNextUnread={hasNextUnread}
-              onBack={close}
-              onNextUnread={openNextUnread}
-            />
+            <>
+              <ReportDetail
+                report={selected}
+                hasNextUnread={hasNextUnread}
+                onBack={close}
+                onNextUnread={openNextUnread}
+              />
+
+              {/*
+                Rapor okunurken ekranın altında sabit duran "Cevapla" düğmesi.
+                Basınca cevap kutusuna iner; cevaplara gelince kendiliğinden yerine oturur.
+              */}
+              <div className="pointer-events-none sticky bottom-4 z-10 mt-4 flex justify-end">
+                <Button
+                  type="button"
+                  onClick={() => {
+                    const input = document.getElementById(
+                      `reply-${selected.id}`,
+                    );
+                    const target =
+                      input ?? document.getElementById(`replies-${selected.id}`);
+                    target?.scrollIntoView({ block: "center", behavior: "smooth" });
+                    input?.focus({ preventScroll: true });
+                  }}
+                  className="pointer-events-auto h-10 gap-1.5 rounded-full px-4 font-semibold shadow-lg"
+                >
+                  <MessageSquare className="size-4" aria-hidden />
+                  Cevapla
+                </Button>
+              </div>
+
+              {/* Raporu yazan kişiye cevap: cevap ona okunmamış olarak düşer */}
+              <div id={`replies-${selected.id}`} className="mt-2 scroll-mt-4">
+                <ReportReplies
+                  reportId={selected.id}
+                  autoFocus={focusReply}
+                  owner={{
+                    id: selected.author.id,
+                    fullName: fullName(selected.author),
+                  }}
+                />
+              </div>
+            </>
           )}
         </ReportDrawer>
       )}
@@ -1125,16 +1197,21 @@ function ReportRow({
   isExpanded,
   isSelected,
   isNew,
+  newReplies,
   onToggle,
   onOpen,
+  onReply,
 }: {
   report: TeamReport;
   now: number;
   isExpanded: boolean;
   isSelected: boolean;
   isNew: boolean;
+  /** Bu raporda görülmemiş cevap sayısı */
+  newReplies: number;
   onToggle: () => void;
   onOpen: () => void;
+  onReply: () => void;
 }) {
   const isUnread = !report.isReadByMe;
   const sentAt = sentAtOf(report);
@@ -1179,7 +1256,7 @@ function ReportRow({
       onClick={handleRowClick}
       aria-current={isSelected ? "true" : undefined}
       className={cn(
-        "group relative grid w-full cursor-pointer gap-x-5 gap-y-1.5 px-4 py-2.5 transition-colors hover:bg-secondary/30 md:grid-cols-[200px_minmax(0,1fr)]",
+        "group relative grid w-full cursor-pointer gap-x-5 gap-y-0.5 px-4 py-1.5 transition-colors hover:bg-secondary/30 md:grid-cols-[200px_minmax(0,1fr)]",
         isUnread && "bg-teal-500/[0.03]",
         isExpanded && "bg-secondary/20",
         isSelected && "bg-secondary/60",
@@ -1198,27 +1275,29 @@ function ReportRow({
       />
 
       {/* Sol sütun: kişi + meta */}
-      <div className="flex min-w-0 items-start gap-2.5">
-        <Avatar author={report.author} />
+      <div className="flex min-w-0 items-start gap-2">
+        <Avatar author={report.author} size="xs" />
         <div className="flex min-w-0 flex-col leading-tight">
-          <span
-            className={cn(
-              "truncate text-sm",
-              isUnread ? "font-semibold" : "font-medium",
-            )}
-          >
-            {fullName(report.author)}
+          <span className="flex min-w-0 items-baseline gap-1.5">
+            <span
+              className={cn(
+                "truncate text-sm",
+                isUnread ? "font-semibold" : "font-medium",
+              )}
+            >
+              {fullName(report.author)}
+            </span>
+            <time
+              dateTime={sentAt}
+              title={rel}
+              className="shrink-0 text-xs text-subtle tabular-nums"
+            >
+              {formatTime(sentAt)}
+            </time>
           </span>
-          <time
-            dateTime={sentAt}
-            title={formatTime(sentAt)}
-            className="text-xs text-subtle tabular-nums"
-          >
-            {formatTime(sentAt)} · {rel}
-          </time>
 
           {/* Durum rozetleri: isim ve saatle aynı hizada, sıkı */}
-          <div className="mt-1 flex flex-wrap items-center gap-1">
+          <div className="mt-0.5 flex flex-wrap items-center gap-1">
             {isNew && (
               <span className="rounded bg-teal-500 px-1.5 py-px text-[10px] font-bold tracking-wide text-white">
                 YENİ
@@ -1234,6 +1313,12 @@ function ReportRow({
             >
               {isUnread ? "Okunmadı" : "Okundu"}
             </span>
+            {newReplies > 0 && (
+              <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-px text-[11px] font-medium text-amber-800 tabular-nums dark:text-amber-200">
+                <MessageSquare className="size-3" aria-hidden />
+                {newReplies} yeni cevap
+              </span>
+            )}
             {report.attachments.length > 0 && (
               <span className="inline-flex items-center gap-1 rounded border border-border px-1.5 py-px text-[11px] text-muted-foreground">
                 <Paperclip className="size-3" aria-hidden />
@@ -1255,20 +1340,31 @@ function ReportRow({
           <h3
             title={report.title}
             className={cn(
-              "min-w-0 truncate text-sm leading-6",
+              "min-w-0 truncate text-sm leading-5",
               isUnread ? "font-semibold text-foreground" : "font-medium",
             )}
           >
             {report.title}
           </h3>
-          <button
-            type="button"
-            onClick={onOpen}
-            className="-my-0.5 inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground opacity-100 transition-[opacity,color,background-color] hover:bg-secondary hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:h-7 md:opacity-0 md:group-hover:opacity-100"
-          >
-            <Maximize2 className="size-3.5" aria-hidden />
-            Detay
-          </button>
+          <div className="-my-0.5 flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={onOpen}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground opacity-100 transition-[opacity,color,background-color] hover:bg-secondary hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:h-7 md:opacity-0 md:group-hover:opacity-100"
+            >
+              <Maximize2 className="size-3.5" aria-hidden />
+              Detay
+            </button>
+            {/* Her zaman görünür: raporu yazan kişiye cevap */}
+            <button
+              type="button"
+              onClick={onReply}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-teal-500/40 bg-teal-500/10 px-2.5 text-xs font-medium text-teal-700 transition-colors hover:bg-teal-500/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:h-7 dark:text-teal-300"
+            >
+              <MessageSquare className="size-3.5" aria-hidden />
+              Cevapla
+            </button>
+          </div>
         </div>
 
         {text ? (
@@ -1302,7 +1398,7 @@ function ReportRow({
                 onClick={onToggle}
                 aria-expanded={isExpanded}
                 aria-controls={previewId}
-                className="-ml-1.5 inline-flex h-9 w-fit items-center gap-1 rounded-md px-1.5 text-[11px] font-medium text-teal-700 transition-colors hover:bg-teal-500/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:h-6 dark:text-teal-300"
+                className="-ml-1.5 inline-flex h-8 w-fit items-center gap-1 rounded-md px-1.5 text-[11px] font-medium text-teal-700 transition-colors hover:bg-teal-500/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:h-5 dark:text-teal-300"
               >
                 {isExpanded ? "Daralt" : "Devamını oku"}
                 <ChevronDown
@@ -1313,9 +1409,7 @@ function ReportRow({
                   aria-hidden
                 />
               </button>
-            ) : (
-              <span className="block h-9 sm:h-6" aria-hidden />
-            )}
+            ) : null}
           </>
         ) : (
           <>
@@ -1325,7 +1419,6 @@ function ReportRow({
             >
               İçerik yok
             </div>
-            <span className="block h-9 sm:h-6" aria-hidden />
           </>
         )}
       </div>

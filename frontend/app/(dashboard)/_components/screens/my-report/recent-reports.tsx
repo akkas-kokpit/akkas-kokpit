@@ -1,8 +1,18 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import { MessageSquare } from "lucide-react";
+
 import { formatDayLong, relativeDayLabel } from "@/lib/daily-entries";
-import type { MyReportSummary } from "@/lib/work-reports";
+import {
+  fetchUnreadReplies,
+  REPLIES_CHANGED_EVENT,
+  type MyReportSummary,
+} from "@/lib/work-reports";
 import { cn } from "@/lib/utils";
+
+/** Yeni cevap kontrolü aralığı */
+const REPLIES_POLL_MS = 60_000;
 
 type Status = { label: string; text: string; dot: string };
 
@@ -19,6 +29,44 @@ function statusOf(report: MyReportSummary, today: string): Status {
     dot: "bg-emerald-400",
   };
 }
+
+/**
+ * Görülmemiş cevaplar: rapor id'si → cevap sayısı.
+ * Cevap okunduğunda/yazıldığında ve dakikada bir yenilenir.
+ */
+function useUnreadReplies(): Map<number, number> {
+  const [map, setMap] = useState<Map<number, number>>(() => new Map());
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function load() {
+      try {
+        const result = await fetchUnreadReplies();
+        if (!cancelled) {
+          setMap(
+            new Map(result.reports.map((item) => [item.reportId, item.count])),
+          );
+        }
+      } catch {
+        // Sayı alınamazsa işaretler bir sonraki denemeye kadar eski halinde kalır.
+      }
+    }
+
+    void load();
+    const timer = window.setInterval(() => void load(), REPLIES_POLL_MS);
+    window.addEventListener(REPLIES_CHANGED_EVENT, load);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener(REPLIES_CHANGED_EVENT, load);
+    };
+  }, []);
+
+  return map;
+}
+
 interface RecentReportsProps {
   reports: MyReportSummary[];
   today: string;
@@ -32,6 +80,8 @@ export function RecentReports({
   selected,
   onSelect,
 }: RecentReportsProps) {
+  const unreadReplies = useUnreadReplies();
+
   return (
     <section
       aria-labelledby="recent-reports-title"
@@ -50,6 +100,7 @@ export function RecentReports({
           {reports.map((report) => {
             const status = statusOf(report, today);
             const isSelected = report.reportDate === selected;
+            const newReplies = unreadReplies.get(report.id) ?? 0;
 
             return (
               <li key={report.id}>
@@ -80,8 +131,16 @@ export function RecentReports({
                       {status.label}
                     </span>
                   </span>
-                  <span className="line-clamp-1 text-[13px] text-muted-foreground">
-                    {report.title || "Başlıksız"}
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="line-clamp-1 min-w-0 text-[13px] text-muted-foreground">
+                      {report.title || "Başlıksız"}
+                    </span>
+                    {newReplies > 0 && (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded bg-amber-500/15 px-1.5 py-px text-[11px] font-medium text-amber-800 tabular-nums dark:text-amber-200">
+                        <MessageSquare className="size-3" aria-hidden />
+                        {newReplies} yeni cevap
+                      </span>
+                    )}
                   </span>
                 </button>
               </li>
