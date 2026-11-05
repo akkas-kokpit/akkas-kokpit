@@ -19,6 +19,8 @@ interface AssignmentLineProps {
   onClick: () => void;
   /** inline: isim ve saat yan yana (kart). stacked: isim üstte, saat altta (liste) */
   layout?: "inline" | "stacked";
+  /** Ekipler ayrı sütunda gösteriliyorsa satırdaki ekip etiketi gizlenir */
+  hideTeams?: boolean;
 }
 
 /** Kartta ve sabit araç listesinde tek bir atama satırı. Tıklayınca düzenleme açılır. */
@@ -29,10 +31,12 @@ export function AssignmentLine({
   isSelected,
   onClick,
   layout = "inline",
+  hideTeams = false,
 }: AssignmentLineProps) {
   const status = statusOf(assignment, now);
   const name = fullName(assignment.user);
   const isTemporary = assignment.kind === "TEMPORARY";
+  const teamNames = (assignment.teams ?? []).map((t) => t.name).join(", ");
 
   return (
     <button
@@ -44,6 +48,7 @@ export function AssignmentLine({
             ? `Asıl sahibi: ${fullName(assignment.owner)}`
             : null,
           assignment.note ? `Not: ${assignment.note}` : null,
+          teamNames ? `Ne için: ${teamNames}` : null,
         ]
           .filter(Boolean)
           .join("\n") || undefined
@@ -64,6 +69,11 @@ export function AssignmentLine({
                 geçici
               </span>
             )}
+            {teamNames && !hideTeams && (
+              <span className="min-w-0 truncate rounded border border-accent bg-accent/50 px-1.5 py-px text-[11px] text-primary">
+                {teamNames}
+              </span>
+            )}
           </span>
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
             <Clock className="size-3 shrink-0" aria-hidden />
@@ -76,6 +86,11 @@ export function AssignmentLine({
           {isTemporary && (
             <span className="shrink-0 rounded border border-input px-1.5 py-px text-[11px] text-muted-foreground">
               geçici
+            </span>
+          )}
+          {teamNames && !hideTeams && (
+            <span className="max-w-[90px] shrink truncate rounded border border-accent bg-accent/50 px-1.5 py-px text-[11px] text-primary">
+              {teamNames}
             </span>
           )}
           {assignment.note && (

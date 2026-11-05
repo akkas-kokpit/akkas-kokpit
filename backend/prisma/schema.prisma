@@ -219,11 +219,25 @@ model VehicleAssignment {
   events             AssignmentEvent[]
   managerNotes       DailyVehicleManagerNote[]
   managerNoteHistory DailyVehicleManagerNoteHistory[]
+  // Ne için gidildiği: ekipler (OSGB, KVK, Satış…). Birden fazla olabilir, boş olabilir.
+  teams              VehicleAssignmentTeam[]
 
   @@index([vehicleId])
   @@index([userId])
   @@index([startedAt])
   @@index([cancelledAt])
+}
+
+/// Atama ile ekip eşleşmesi: atama hangi ekip(ler)in işi için yapıldı.
+model VehicleAssignmentTeam {
+  assignmentId Int
+  teamId       Int
+
+  assignment VehicleAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  team       Team              @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@id([assignmentId, teamId])
+  @@index([teamId])
 }
 
 model AssignmentEvent {
@@ -409,7 +423,7 @@ model Checkup {
   companyName String
   naceCode    String?
   hazardClass HazardClass?
-  isInOSB Boolean?
+  isInOSB     Boolean?
   address     String?
 
   // Görüşülen kişilerin iletişim bilgileri
@@ -635,8 +649,9 @@ model Team {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  manager User         @relation("TeamManager", fields: [managerId], references: [id], onDelete: Restrict)
-  members TeamMember[]
+  manager            User                    @relation("TeamManager", fields: [managerId], references: [id], onDelete: Restrict)
+  members            TeamMember[]
+  vehicleAssignments VehicleAssignmentTeam[]
 
   @@index([managerId])
 }
