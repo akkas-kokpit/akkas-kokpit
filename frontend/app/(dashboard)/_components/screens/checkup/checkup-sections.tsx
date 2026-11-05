@@ -1,5 +1,5 @@
 import { Plus, Trash2 } from "lucide-react";
-
+import { CustomerNameInput } from "@/components/customer-name-input";
 import { Button } from "@/components/ui/button";
 import {
   ANNUAL_REVENUE_OPTIONS,
@@ -136,15 +136,29 @@ export function CompanySection({ values, set, fieldErrors }: SectionProps) {
   return (
     <FormSection id="bolum-firma" title="Firma bilgileri">
       <div className="grid grid-cols-1 gap-x-3 gap-y-2 md:grid-cols-2">
-        <TextField
-          id="companyName"
-          label="Firma adı / ünvanı"
-          required
-          value={values.companyName}
-          onChange={(next) => set("companyName", next)}
-          error={fieldErrors.companyName}
-          className="md:col-span-2"
-        />
+        <div className="flex min-w-0 flex-col gap-1 md:col-span-2">
+          <label htmlFor="companyName" className="text-sm font-medium">
+            Firma adı / ünvanı <span className="text-destructive">*</span>
+          </label>
+
+          <CustomerNameInput
+            id="companyName"
+            value={values.companyName ?? ""}
+            onChange={(next) => set("companyName", next)}
+            onSelectCustomer={(customer) => {
+              set("companyName", customer.name);
+              set("address", customer.fullAddress ?? "");
+            }}
+            placeholder="Firma adını yazın veya listeden seçin"
+            aria-invalid={Boolean(fieldErrors.companyName)}
+          />
+
+          {fieldErrors.companyName && (
+            <p className="text-xs text-destructive">
+              {fieldErrors.companyName}
+            </p>
+          )}
+        </div>
         <TextField
           id="naceCode"
           label="Sektör (NACE kodu)"
