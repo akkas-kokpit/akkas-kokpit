@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 
+import { AppError } from "../errors/app-error.js";
 import type { DailyReportService } from "../services/daily-report.service.js";
 import type { SaveReportInput } from "../types/daily-report.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
@@ -24,8 +25,12 @@ function requireRoleName(req: Request): string {
   return role;
 }
 
+/** "Gelen raporlar" izni (rolden ya da kişiye özel) */
+function hasInboxPermission(req: Request): boolean {
+  return req.user?.permissions.includes("work-reports:view") ?? false;
+}
+
 export class DailyReportController {
- 
   constructor(private readonly dailyReportService: DailyReportService) {}
 
   getMyDay = async (
@@ -153,7 +158,7 @@ export class DailyReportController {
     }
   };
 
-    getUnreadCount = async (
+  getUnreadCount = async (
     req: Request,
     res: Response,
     next: NextFunction,
@@ -169,7 +174,109 @@ export class DailyReportController {
       next(error);
     }
   };
-  
+
+  /**
+   * Gelen raporlar sayfalarının koruması: izni olan ya da
+   * kendisine en az bir rapor gönderilmiş olan kişi geçer.
+   */
+  requireInboxAccess = async (
+    req: Request,
+    _res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const canView = await this.dailyReportService.canViewInbox(
+        requireUserId(req),
+        hasInboxPermission(req),
+      );
+
+      if (!canView) {
+        throw new AppError("Bu işlem için yetkiniz bulunmuyor.", {
+          statusCode: HTTP_STATUS.FORBIDDEN,
+          code: "FORBIDDEN",
+        });
+      }
+
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** Menü için: "Gelen raporlar" bu kişide görünsün mü? */
+  getInboxAccess = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const canView = await this.dailyReportService.canViewInbox(
+        requireUserId(req),
+        hasInboxPermission(req),
+      );
+
+      res.status(HTTP_STATUS.OK).json({ canView });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  // ---------- Cevaplar ----------
+
+  getComments = async (
+    req: Request<{ id: string }>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const comments = await this.dailyReportService.getComments(
+        requireUserId(req),
+        requireRoleName(req),
+        Number(req.params.id),
+      );
+
+      res.status(HTTP_STATUS.OK).json({ comments });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  addComment = async (
+    req: Request<{ id: string }, unknown, { body: string; toUserId: number }>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const comments = await this.dailyReportService.addComment(
+        requireUserId(req),
+        requireRoleName(req),
+        Number(req.params.id),
+        typeof req.body?.body === "string" ? req.body.body : "",
+        Number(req.body?.toUserId),
+      );
+
+      res.status(HTTP_STATUS.OK).json({ comments });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getUnreadReplies = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const result = await this.dailyReportService.getUnreadReplies(
+        requireUserId(req),
+      );
+
+      res.status(HTTP_STATUS.OK).json(result);
+    } catch (error) {
+      next(error);
+    }
+  };
+
   // ---------- Dosya ekleri ----------
 
   uploadAttachment = async (

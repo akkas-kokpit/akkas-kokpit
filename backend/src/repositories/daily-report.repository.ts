@@ -14,25 +14,23 @@ const personSelect = {
   lastName: true,
 } satisfies Prisma.UserSelect;
 
-/** Rapor alabilecek kişi: aktif araç yöneticisi (Admin her raporu zaten görür). */
+/**
+ * Rapor alabilecek kişi: aktif herkes. Admin listede yok, çünkü her raporu zaten görür.
+ * Kişiye ilk rapor gönderildiğinde "Gelen raporlar" ekranı ona kendiliğinden açılır.
+ */
 const recipientEligible = {
   isActive: true,
-  // "work-reports:view" izni (rolden ya da kişiye özel); Admin zaten her raporu görür
-  OR: [
-    {
-      roleAssignments: {
-        some: {
-          role: {
-            isSystem: false,
-            permissions: { some: { permission: "work-reports:view" } },
-          },
-        },
-      },
-    },
-    { extraPermissions: { some: { permission: "work-reports:view" } } },
-  ],
   NOT: { roleAssignments: { some: { role: { isSystem: true } } } },
 } satisfies Prisma.UserWhereInput;
+
+const commentInclude = {
+  author: { select: personSelect },
+  toUser: { select: personSelect },
+} satisfies Prisma.ReportCommentInclude;
+
+export type ReportCommentWithAuthor = Prisma.ReportCommentGetPayload<{
+  include: typeof commentInclude;
+}>;
 
 const reportInclude = {
   vehicle: { select: vehicleSummarySelect },
@@ -60,6 +58,12 @@ const teamReportInclude = {
 export type TeamReportWithRelations = Prisma.DailyReportGetPayload<{
   include: typeof teamReportInclude;
 }>;
+
+/**
+ * Gelen raporlar ekranındaki ekip seçicide ekip yöneticilerini toplayan grup.
+ * Gerçek bir ekip değildir; id'si veritabanındaki hiçbir ekiple çakışmasın diye eksidir.
+ */
+const MANAGERS_GROUP = { id: -1, name: "Yöneticiler" };
 
 export class DailyReportRepository {
 
@@ -114,6 +118,8 @@ export class DailyReportRepository {
     status: ReportStatus;
     submittedAt: Date | null;
     recipientIds: number[];
+    /** Gönderilirken: yazanın o anki ekipleri */
+    authorTeams?: Prisma.InputJsonValue;
   }): Promise<DailyReportWithRelations> {
     const { id, recipientIds, ...fields } = data;
 
@@ -206,6 +212,20 @@ export class DailyReportRepository {
         list.push({ id: team.id, name: team.name });
         result.set(member.userId, list);
       }
+    }
+
+    // Ekip yöneticileri ayrıca "Yöneticiler" grubunda görünür. Böylece bir ekibi
+    // yönetip hiçbir ekibe üye olmayan kişi "Ekipsiz" sayılmaz.
+    const managed = await prisma.team.findMany({
+      where: { managerId: { in: ids } },
+      select: { managerId: true },
+      distinct: ["managerId"],
+    });
+
+    for (const { managerId } of managed) {
+      const list = result.get(managerId) ?? [];
+      list.push(MANAGERS_GROUP);
+      result.set(managerId, list);
     }
 
     return result;
@@ -423,5 +443,95 @@ export class DailyReportRepository {
         ...(isAdmin ? {} : { recipients: { some: { userId: viewerId } } }),
       },
     });
+  }
+
+  /** Kişiye şimdiye kadar en az bir rapor gönderilmiş mi? ("Gelen raporlar" menüsü için) */
+  async hasReceivedReport(userId: number): Promise<boolean> {
+    const found = await prisma.reportRecipient.findFirst({
+      where: { userId, report: { status: "SUBMITTED" } },
+      select: { reportId: true },
+    });
+
+    return !!found;
+  }
+
+  // ---------- Cevaplar ----------
+
+  /** Cevap yazma/okuma yetkisi için raporun sahibi, durumu ve alıcıları */
+  findReportAccess(id: number) {
+    return prisma.dailyReport.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        userId: true,
+        status: true,
+        recipients: { select: { userId: true } },
+        comments: { select: { authorId: true }, distinct: ["authorId"] },
+      },
+    });
+  }
+
+  /**
+   * Raporun bu kişinin görebileceği cevapları, eskiden yeniye.
+   * Cevaplar kişiye özeldir: yalnızca yazan ve yazıldığı kişi görür.
+   */
+  findComments(
+    reportId: number,
+    viewerId: number,
+  ): Promise<ReportCommentWithAuthor[]> {
+    return prisma.reportComment.findMany({
+      where: {
+        reportId,
+        OR: [{ authorId: viewerId }, { toUserId: viewerId }],
+      },
+      include: commentInclude,
+      orderBy: { createdAt: "asc" },
+    });
+  }
+
+  async createComment(data: {
+    reportId: number;
+    authorId: number;
+    body: string;
+    toUserId: number;
+  }): Promise<void> {
+    await prisma.reportComment.create({ data });
+  }
+
+  /** Kişinin bu raporun cevaplarını şimdi gördüğünü kaydeder. */
+  async markCommentsSeen(reportId: number, userId: number): Promise<void> {
+    const now = new Date();
+
+    await prisma.reportCommentSeen.upsert({
+      where: { reportId_userId: { reportId, userId } },
+      create: { reportId, userId, seenAt: now },
+      update: { seenAt: now },
+    });
+  }
+
+  /**
+   * Kişinin henüz görmediği cevaplar: kendisine yazılmış ve
+   * o raporun cevaplarını son açışından sonra gelenler.
+   * isMine: cevap kişinin kendi raporuna mı yazılmış?
+   */
+  async countUnreadComments(
+    userId: number,
+  ): Promise<{ reportId: number; count: number; isMine: boolean }[]> {
+    return prisma.$queryRaw<
+      { reportId: number; count: number; isMine: boolean }[]
+    >`
+      SELECT
+        c."reportId" AS "reportId",
+        COUNT(*)::int AS "count",
+        (r."userId" = ${userId}) AS "isMine"
+      FROM "ReportComment" c
+      JOIN "DailyReport" r ON r."id" = c."reportId"
+      LEFT JOIN "ReportCommentSeen" s
+        ON s."reportId" = c."reportId" AND s."userId" = ${userId}
+      WHERE c."toUserId" = ${userId}
+        AND r."status" = 'SUBMITTED'
+        AND (s."seenAt" IS NULL OR c."createdAt" > s."seenAt")
+      GROUP BY c."reportId", r."userId"
+    `;
   }
 }
