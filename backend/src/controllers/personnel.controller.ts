@@ -9,12 +9,14 @@ import type {
     JobTitleInput,
     RevealableField,
     UpdateProfileInput,
+    UploadDocumentInput,
 } from "../types/personnel.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 
 type UserParams = { id: string };
 type DependentParams = { id: string; dependentId: string };
 type ContactParams = { id: string; contactId: string };
+type DocumentParams = { id: string; documentId: string };
 
 function requireActor(req: Request): Actor {
     const user = req.user;
@@ -250,6 +252,73 @@ export class PersonnelController {
                 Number(req.params.contactId),
             );
             res.status(HTTP_STATUS.OK).json({ ok: true });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    /* ----------------------------- Evraklar ----------------------------- */
+
+    /** multipart: "file" + type, title, validUntil alanları */
+    uploadDocument = async (
+        req: Request<UserParams, unknown, UploadDocumentInput>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const document = await this.personnelService.uploadDocument(
+                requireActor(req),
+                Number(req.params.id),
+                req.file as Express.Multer.File,
+                req.body ?? {},
+            );
+            res.status(HTTP_STATUS.CREATED).json({ document });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    deleteDocument = async (
+        req: Request<DocumentParams>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            await this.personnelService.deleteDocument(
+                requireActor(req),
+                Number(req.params.id),
+                Number(req.params.documentId),
+            );
+            res.status(HTTP_STATUS.OK).json({ ok: true });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    /** Dosyayı açar: PDF ve görseller tarayıcıda gösterilir, diğerleri indirilir. */
+    downloadDocument = async (
+        req: Request<DocumentParams>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const file = await this.personnelService.getDocumentFile(
+                requireActor(req),
+                Number(req.params.id),
+                Number(req.params.documentId),
+            );
+
+            res.setHeader("Content-Type", file.mimeType);
+            res.setHeader("X-Content-Type-Options", "nosniff");
+            res.setHeader("Cache-Control", "private, no-store");
+            res.setHeader(
+                "Content-Disposition",
+                `${file.inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
+            );
+
+            res.sendFile(file.path, (error) => {
+                if (error && !res.headersSent) next(error);
+            });
         } catch (error) {
             next(error);
         }

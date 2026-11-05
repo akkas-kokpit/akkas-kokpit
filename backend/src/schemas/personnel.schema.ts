@@ -194,6 +194,14 @@ export const updateEmergencyContactSchema = z.object({
 
 export const contactIdSchema = z.object({ params: contactParams });
 
+/* -------------------------------- Evraklar -------------------------------- */
+/* Yüklemedeki form alanları (tür, ad, tarih) dosyayla birlikte geldiği için   */
+/* serviste doğrulanır; hata olursa diske yazılan dosya da orada silinir.      */
+
+const documentParams = z.object({ id, documentId: id });
+
+export const documentIdSchema = z.object({ params: documentParams });
+
 /* ------------------------------ Firma / unvan ----------------------------- */
 
 export const createCompanySchema = z.object({

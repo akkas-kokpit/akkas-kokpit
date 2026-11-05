@@ -11,6 +11,13 @@ const profileInclude = {
     jobTitle: true,
     dependents: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] },
     emergencyContacts: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] },
+    documents: {
+        where: { deletedAt: null },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        include: {
+            uploadedBy: { select: { id: true, firstName: true, lastName: true } },
+        },
+    },
 } satisfies Prisma.PersonnelProfileInclude;
 
 export type ProfileWithRelations = Prisma.PersonnelProfileGetPayload<{
@@ -18,6 +25,9 @@ export type ProfileWithRelations = Prisma.PersonnelProfileGetPayload<{
 }>;
 
 export type DependentRow = ProfileWithRelations["dependents"][number];
+export type DocumentRow = ProfileWithRelations["documents"][number];
+
+const documentInclude = profileInclude.documents.include;
 
 /** Hassas alan kaydı. Değerin kendisi asla yazılmaz. */
 export type SensitiveLogEntry = {
@@ -26,6 +36,7 @@ export type SensitiveLogEntry = {
     field: SensitiveField;
     action: SensitiveAction;
     dependentId?: number | null;
+    documentId?: number | null;
 };
 
 export type SensitiveSecrets = {
@@ -185,6 +196,48 @@ export class PersonnelRepository {
 
     async deleteEmergencyContact(id: number): Promise<void> {
         await prisma.emergencyContact.delete({ where: { id } });
+    }
+
+    /* ----------------------------- Evraklar ---------------------------- */
+
+    /** Silinmiş evraklar bulunmaz. */
+    async findDocument(userId: number, id: number): Promise<DocumentRow | null> {
+        return prisma.personnelDocument.findFirst({
+            where: { id, userId, deletedAt: null },
+            include: documentInclude,
+        });
+    }
+
+    /** Evrak ve yükleme kaydı tek işlemde. */
+    async createDocument(
+        data: Prisma.PersonnelDocumentUncheckedCreateInput,
+        log: Omit<SensitiveLogEntry, "documentId">,
+    ): Promise<DocumentRow> {
+        return prisma.$transaction(async (tx) => {
+            const row = await tx.personnelDocument.create({
+                data,
+                include: documentInclude,
+            });
+            await tx.sensitiveAccessLog.create({
+                data: { ...log, documentId: row.id },
+            });
+            return row;
+        });
+    }
+
+    /** Evrak kayıttan düşmez, silindi olarak işaretlenir. */
+    async softDeleteDocument(
+        id: number,
+        actorId: number,
+        log: SensitiveLogEntry,
+    ): Promise<void> {
+        await prisma.$transaction(async (tx) => {
+            await tx.personnelDocument.update({
+                where: { id },
+                data: { deletedAt: new Date(), deletedById: actorId },
+            });
+            await tx.sensitiveAccessLog.create({ data: log });
+        });
     }
 
     /* ------------------------- Firma / unvan -------------------------- */

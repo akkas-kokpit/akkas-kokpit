@@ -84,7 +84,8 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
     !standalone &&
     (hasPermission(user, "vehicle-records:view") ||
       hasPermission(user, "vehicle-records:manage"));
-
+  // Kartta ismin altında: "OSGB · KVK"
+  const teamsLabel = (user.teams ?? []).join(" · ");
   // Sayfa değişince telefondaki menü kapansın
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -144,8 +145,18 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
             >
               {initialsOf(user.firstName, user.lastName)}
             </span>
-            <span className="hidden max-w-[220px] truncate text-sm font-semibold text-white sm:inline">
-              {user.firstName} {user.lastName}
+            <span className="hidden min-w-0 flex-col sm:flex">
+              <span className="max-w-[220px] truncate text-sm font-semibold text-white">
+                {user.firstName} {user.lastName}
+              </span>
+              {teamsLabel && (
+                <span
+                  title={teamsLabel}
+                  className="max-w-[220px] truncate text-xs text-sidebar-foreground/70"
+                >
+                  {teamsLabel}
+                </span>
+              )}
             </span>
           </div>
 
