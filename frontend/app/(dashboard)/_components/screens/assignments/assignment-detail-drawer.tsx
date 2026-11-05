@@ -11,6 +11,7 @@ import {
   Undo2,
   User,
   UserCheck,
+  Users,
   X,
 } from "lucide-react";
 
@@ -125,9 +126,8 @@ function buildSteps(assignment: Assignment, now: Date): Step[] {
           ? END_REASON_LABELS[assignment.endReason]
           : "İade edildi"
         : "İade edilecek",
-      detail: `${formatLong(assignment.endedAt)}${
-        ended && assignment.endedBy ? ` · ${fullName(assignment.endedBy)}` : ""
-      }`,
+      detail: `${formatLong(assignment.endedAt)}${ended && assignment.endedBy ? ` · ${fullName(assignment.endedBy)}` : ""
+        }`,
       done: ended,
       tone: "muted",
       Icon: Undo2,
@@ -313,6 +313,23 @@ export function AssignmentDetailDrawer({
                 <p className="text-xs text-muted-foreground">
                   Asıl sahibi: {fullName(assignment.owner)}
                 </p>
+              )}
+            </Field>
+
+            <Field icon={Users} label="Ne için">
+              {assignment.teams && assignment.teams.length > 0 ? (
+                <div className="flex flex-wrap gap-1">
+                  {assignment.teams.map((t) => (
+                    <span
+                      key={t.id}
+                      className="rounded border border-accent bg-accent/50 px-1.5 py-px text-xs text-primary"
+                    >
+                      {t.name}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-subtle">Belirtilmemiş</p>
               )}
             </Field>
           </div>

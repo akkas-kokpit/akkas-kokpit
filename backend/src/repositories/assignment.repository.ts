@@ -23,6 +23,10 @@ const assignmentInclude = {
   assignedBy: { select: personSelect },
   endedBy: { select: personSelect },
   lentFrom: { select: { user: { select: personSelect } } },
+  teams: {
+    select: { team: { select: { id: true, name: true } } },
+    orderBy: { team: { name: "asc" } },
+  },
 } satisfies Prisma.VehicleAssignmentInclude;
 
 export type AssignmentWithRelations = Prisma.VehicleAssignmentGetPayload<{
@@ -110,7 +114,21 @@ type NewAssignment = AssignmentWindow & {
   note: string | null;
   location: VehicleLocation | null;
   city: string | null;
+  /** Ekipler: atamayla birlikte eşleşme kayıtları da oluşturulur */
+  teams?: Prisma.VehicleAssignmentUncheckedCreateInput["teams"];
 };
+
+/** Ekip listesini, atama oluştururken kullanılan biçime çevirir */
+export function teamsCreate(teamIds: number[]) {
+  return { create: teamIds.map((teamId) => ({ teamId })) };
+}
+
+/** Ekip listesini değiştirir: eskiler silinir, yeniler eklenir */
+function teamsReplace(teamIds: number[] | undefined) {
+  return teamIds === undefined
+    ? undefined
+    : { deleteMany: {}, create: teamIds.map((teamId) => ({ teamId })) };
+}
 
 /** Çakışan atama bulunduğunda işlemi geri almak için fırlatılır. */
 export class AssignmentConflictError extends Error {
@@ -148,6 +166,7 @@ function snapshot(item: {
   note: string | null;
   location: VehicleLocation | null;
   city: string | null;
+  teams?: { team: { id: number } }[];
   endReason: AssignmentEndReason | null;
   cancelledAt: Date | null;
   cancelReason: string | null;
@@ -159,6 +178,7 @@ function snapshot(item: {
     note: item.note,
     location: item.location,
     city: item.city,
+    teamIds: (item.teams ?? []).map((t) => t.team.id),
     endReason: item.endReason,
     cancelledAt: item.cancelledAt?.toISOString() ?? null,
     cancelReason: item.cancelReason,
@@ -302,6 +322,12 @@ function findResumeOf(tx: Tx, temporary: AssignmentWithRelations) {
 /* ---------- Repository ---------- */
 
 export class AssignmentRepository {
+  /** Atamada seçilen ekiplerin hepsi var mı? */
+  async teamsExist(ids: number[]): Promise<boolean> {
+    if (ids.length === 0) return true;
+    return (await prisma.team.count({ where: { id: { in: ids } } })) === ids.length;
+  }
+
   /** [from, to) aralığıyla kesişen, iptal edilmemiş atamalar */
   findInRange(from: Date, to: Date): Promise<AssignmentWithRelations[]> {
     return prisma.vehicleAssignment.findMany({
@@ -577,6 +603,7 @@ export class AssignmentRepository {
               note: owner.note,
               location: owner.location,
               city: owner.city,
+              teams: teamsCreate(owner.teams.map((t) => t.team.id)),
               resumedFromId: owner.id,
             },
             data.assignedById,
@@ -617,6 +644,7 @@ export class AssignmentRepository {
       note: string | null;
       location: VehicleLocation | null;
       city: string | null;
+      teamIds?: number[];
     },
     actorId: number,
     noteDate?: string,
@@ -659,6 +687,7 @@ export class AssignmentRepository {
           note: noteDate !== undefined ? item.note : data.note,
           location: data.location,
           city: data.city,
+          teams: teamsReplace(data.teamIds),
         },
         actorId,
       );
@@ -708,6 +737,7 @@ export class AssignmentRepository {
       note: string | null;
       location: VehicleLocation | null;
       city: string | null;
+      teamIds?: number[];
     },
     actorId: number,
     noteDate?: string,
@@ -763,6 +793,7 @@ export class AssignmentRepository {
           note: data.note,
           location: data.location,
           city: data.city,
+          teams: teamsReplace(data.teamIds),
         },
         actorId,
       );
@@ -931,6 +962,7 @@ export class AssignmentRepository {
             note: item.note,
             location: item.location,
             city: item.city,
+            teams: teamsCreate(item.teams.map((t) => t.team.id)),
             resumedFromId: item.id,
           },
           include: assignmentInclude,

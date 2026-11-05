@@ -10,6 +10,7 @@ import {
   type AssignmentRepository,
   type AssignmentWithRelations,
 } from "../repositories/assignment.repository.js";
+import { teamsCreate } from "../repositories/assignment.repository.js";
 import type { UserRepository } from "../repositories/user.repository.js";
 import type { VehicleRepository } from "../repositories/vehicle.repository.js";
 import type {
@@ -228,6 +229,9 @@ export class AssignmentService {
 
     this.validateWindow(startedAt, endedAt, true);
 
+    const teamIds = [...new Set(payload.teamIds ?? [])];
+    await this.assertTeams(teamIds);
+
     const locationData = resolveAssignmentLocation(
       vehicle.location,
       vehicle.city,
@@ -243,6 +247,7 @@ export class AssignmentService {
       endedAt,
       note: normalizeText(payload.note),
       ...locationData,
+      teams: teamsCreate(teamIds),
     };
 
     try {
@@ -330,6 +335,13 @@ export class AssignmentService {
       payload.city,
     );
 
+    // Ekipler gönderilmediyse olduğu gibi kalır; gönderilirse liste değişir
+    const teamIds =
+      payload.teamIds === undefined ? undefined : [...new Set(payload.teamIds)];
+    if (teamIds) {
+      await this.assertTeams(teamIds);
+    }
+
     try {
       // Geçici atamada sadece iade zamanı ve not değişir
       if (existing.kind === "TEMPORARY") {
@@ -358,6 +370,7 @@ export class AssignmentService {
             endedAt,
             note,
             ...locationData,
+            teamIds,
           },
           actorId,
           payload.noteDate,
@@ -416,6 +429,7 @@ export class AssignmentService {
         endedAt,
         note,
         ...locationData,
+        teamIds,
       };
 
       this.validateWindow(
@@ -584,6 +598,16 @@ export class AssignmentService {
     }
   }
 
+  /** Seçilen ekiplerin hepsi gerçekten var mı? (boş liste = ekip seçilmedi) */
+  private async assertTeams(teamIds: number[]): Promise<void> {
+    if (!(await this.assignmentRepository.teamsExist(teamIds))) {
+      throw new AppError("Seçilen ekiplerden biri bulunamadı.", {
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: "TEAM_NOT_FOUND",
+      });
+    }
+  }
+
   private async assertActiveUser(userId: number): Promise<void> {
     const user = await this.userRepository.findById(userId);
 
@@ -667,6 +691,7 @@ export class AssignmentService {
       assignedBy: item.assignedBy,
       endedBy: item.endedBy,
       owner: item.lentFrom?.user ?? null,
+      teams: item.teams.map((t) => t.team),
       createdAt: item.createdAt.toISOString(),
       updatedAt: item.updatedAt.toISOString(),
     };
