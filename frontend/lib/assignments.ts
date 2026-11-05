@@ -48,6 +48,8 @@ export type Assignment = {
   owner: PersonSummary | null;
   /** Ne için gidildiği: ekipler (OSGB, KVK, Satış…). Seçilmediyse boş */
   teams?: { id: number; name: string }[];
+  /** Araçla birlikte giden ilave kişiler */
+  passengers?: PersonSummary[];
   createdAt: string;
   updatedAt: string;
 };
@@ -60,6 +62,8 @@ export type AssignmentInput = {
   endedAt: string | null;
   note: string | null;
   teamIds?: number[];
+  /** İlave kişiler (aracı alan kişi dışında araçla gidenler) */
+  passengerIds?: number[];
 };
 
 /**
