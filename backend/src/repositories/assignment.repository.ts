@@ -27,6 +27,10 @@ const assignmentInclude = {
     select: { team: { select: { id: true, name: true } } },
     orderBy: { team: { name: "asc" } },
   },
+  passengers: {
+    select: { user: { select: personSelect } },
+    orderBy: { user: { firstName: "asc" } },
+  },
 } satisfies Prisma.VehicleAssignmentInclude;
 
 export type AssignmentWithRelations = Prisma.VehicleAssignmentGetPayload<{
@@ -116,7 +120,35 @@ type NewAssignment = AssignmentWindow & {
   city: string | null;
   /** Ekipler: atamayla birlikte eşleşme kayıtları da oluşturulur */
   teams?: Prisma.VehicleAssignmentUncheckedCreateInput["teams"];
+  /** İlave kişiler: atamayla birlikte eşleşme kayıtları da oluşturulur */
+  passengers?: ReturnType<typeof passengersCreate>;
 };
+
+/** Çakışma kontrolünde ilave kişiler: yeni kayıtta "passengers", güncellemede "passengerIds" */
+type PassengerSource = {
+  passengers?: { create: { userId: number }[] };
+  passengerIds?: number[];
+};
+
+function passengerIdsOf(window: PassengerSource): number[] {
+  return (
+    window.passengerIds ??
+    window.passengers?.create.map((p) => p.userId) ??
+    []
+  );
+}
+
+/** İlave kişi listesini, atama oluştururken kullanılan biçime çevirir */
+export function passengersCreate(userIds: number[]) {
+  return { create: userIds.map((userId) => ({ userId })) };
+}
+
+/** İlave kişi listesini değiştirir: eskiler silinir, yeniler eklenir */
+function passengersReplace(userIds: number[] | undefined) {
+  return userIds === undefined
+    ? undefined
+    : { deleteMany: {}, create: userIds.map((userId) => ({ userId })) };
+}
 
 /** Ekip listesini, atama oluştururken kullanılan biçime çevirir */
 export function teamsCreate(teamIds: number[]) {
@@ -133,8 +165,10 @@ function teamsReplace(teamIds: number[] | undefined) {
 /** Çakışan atama bulunduğunda işlemi geri almak için fırlatılır. */
 export class AssignmentConflictError extends Error {
   constructor(
-    readonly kind: "vehicle" | "user",
+    readonly kind: "vehicle" | "user" | "passenger",
     readonly assignment: AssignmentWithRelations,
+    /** "passenger": çakışan kişi (ana kişi ya da ilave kişi) */
+    readonly personId?: number,
   ) {
     super("Assignment conflict");
     this.name = "AssignmentConflictError";
@@ -167,6 +201,7 @@ function snapshot(item: {
   location: VehicleLocation | null;
   city: string | null;
   teams?: { team: { id: number } }[];
+  passengers?: { user: { id: number } }[];
   endReason: AssignmentEndReason | null;
   cancelledAt: Date | null;
   cancelReason: string | null;
@@ -179,6 +214,7 @@ function snapshot(item: {
     location: item.location,
     city: item.city,
     teamIds: (item.teams ?? []).map((t) => t.team.id),
+    passengerIds: (item.passengers ?? []).map((p) => p.user.id),
     endReason: item.endReason,
     cancelledAt: item.cancelledAt?.toISOString() ?? null,
     cancelReason: item.cancelReason,
@@ -206,7 +242,7 @@ async function logEvent(
 
 async function assertNoOverlap(
   tx: Tx,
-  window: AssignmentWindow,
+  window: AssignmentWindow & PassengerSource,
   excludeIds: number[] = [],
 ): Promise<void> {
   const overlapsWindow: Prisma.VehicleAssignmentWhereInput = {
@@ -232,6 +268,38 @@ async function assertNoOverlap(
 
   if (userConflict) {
     throw new AssignmentConflictError("user", userConflict);
+  }
+
+  // İlave kişiler: ilave kişi o saatte başka araçta olamaz (ana kişi ya da ilave kişi
+  // olarak); ana kişi de başka bir araçta ilave kişi olamaz.
+  const passengerIds = passengerIdsOf(window);
+  const people = [window.userId, ...passengerIds];
+
+  const passengerConflict = await tx.vehicleAssignment.findFirst({
+    where: {
+      ...overlapsWindow,
+      AND: [
+        {
+          OR: [
+            ...(passengerIds.length ? [{ userId: { in: passengerIds } }] : []),
+            { passengers: { some: { userId: { in: people } } } },
+          ],
+        },
+      ],
+    },
+    include: assignmentInclude,
+  });
+
+  if (passengerConflict) {
+    const busy = new Set([
+      passengerConflict.userId,
+      ...passengerConflict.passengers.map((p) => p.user.id),
+    ]);
+    throw new AssignmentConflictError(
+      "passenger",
+      passengerConflict,
+      people.find((id) => busy.has(id)),
+    );
   }
 }
 
@@ -589,6 +657,7 @@ export class AssignmentRepository {
             userId: owner.userId,
             startedAt: data.endedAt,
             endedAt: ownerEnd.endedAt,
+            passengerIds: owner.passengers.map((p) => p.user.id),
           });
 
           await createLogged(
@@ -604,6 +673,9 @@ export class AssignmentRepository {
               location: owner.location,
               city: owner.city,
               teams: teamsCreate(owner.teams.map((t) => t.team.id)),
+              passengers: passengersCreate(
+                owner.passengers.map((p) => p.user.id),
+              ),
               resumedFromId: owner.id,
             },
             data.assignedById,
@@ -645,6 +717,7 @@ export class AssignmentRepository {
       location: VehicleLocation | null;
       city: string | null;
       teamIds?: number[];
+      passengerIds?: number[];
     },
     actorId: number,
     noteDate?: string,
@@ -688,6 +761,7 @@ export class AssignmentRepository {
           location: data.location,
           city: data.city,
           teams: teamsReplace(data.teamIds),
+          passengers: passengersReplace(data.passengerIds),
         },
         actorId,
       );
@@ -738,6 +812,7 @@ export class AssignmentRepository {
       location: VehicleLocation | null;
       city: string | null;
       teamIds?: number[];
+      passengerIds?: number[];
     },
     actorId: number,
     noteDate?: string,
@@ -760,6 +835,8 @@ export class AssignmentRepository {
           userId: item.userId,
           startedAt: item.startedAt,
           endedAt: data.endedAt,
+          passengerIds:
+            data.passengerIds ?? item.passengers.map((p) => p.user.id),
         },
         excludeIds,
       );
@@ -772,6 +849,7 @@ export class AssignmentRepository {
             userId: resume.userId,
             startedAt: data.endedAt,
             endedAt: resume.endedAt,
+            passengerIds: resume.passengers.map((p) => p.user.id),
           },
           excludeIds,
         );
@@ -794,6 +872,7 @@ export class AssignmentRepository {
           location: data.location,
           city: data.city,
           teams: teamsReplace(data.teamIds),
+          passengers: passengersReplace(data.passengerIds),
         },
         actorId,
       );
@@ -947,6 +1026,7 @@ export class AssignmentRepository {
           userId: item.userId,
           startedAt: options.resumeAt,
           endedAt: item.endedAt,
+          passengerIds: item.passengers.map((p) => p.user.id),
         });
 
         const resume = await tx.vehicleAssignment.create({
@@ -963,6 +1043,9 @@ export class AssignmentRepository {
             location: item.location,
             city: item.city,
             teams: teamsCreate(item.teams.map((t) => t.team.id)),
+            passengers: passengersCreate(
+              item.passengers.map((p) => p.user.id),
+            ),
             resumedFromId: item.id,
           },
           include: assignmentInclude,

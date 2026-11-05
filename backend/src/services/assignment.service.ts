@@ -11,6 +11,7 @@ import {
   type AssignmentWithRelations,
 } from "../repositories/assignment.repository.js";
 import { teamsCreate } from "../repositories/assignment.repository.js";
+import { passengersCreate } from "../repositories/assignment.repository.js";
 import type { UserRepository } from "../repositories/user.repository.js";
 import type { VehicleRepository } from "../repositories/vehicle.repository.js";
 import type {
@@ -132,7 +133,11 @@ export class AssignmentService {
 
     return items.map((item) => ({
       ...item,
-      note: dailyNotes.get(item.id) ?? null,
+      // Sabit araçta atamanın notu her gün geçerli; değişken araçta sadece o günün notu
+      note:
+        item.vehicle.usageType === "FIXED"
+          ? item.note
+          : (dailyNotes.get(item.id) ?? null),
     }));
   }
 
@@ -146,6 +151,11 @@ export class AssignmentService {
     note: string | null;
   }> {
     const assignment = await this.findOrThrow(assignmentId);
+
+    // Sabit araçta not güne bağlı değil: atamanın kendi notu döner
+    if (assignment.vehicle.usageType === "FIXED") {
+      return { assignmentId, date, note: assignment.note };
+    }
 
     const dayStart = istanbulDayStart(date);
     const dayEnd = new Date(dayStart.getTime() + DAY_MS);
@@ -232,6 +242,9 @@ export class AssignmentService {
     const teamIds = [...new Set(payload.teamIds ?? [])];
     await this.assertTeams(teamIds);
 
+    const passengerIds = [...new Set(payload.passengerIds ?? [])];
+    await this.assertPassengers(passengerIds, payload.userId);
+
     const locationData = resolveAssignmentLocation(
       vehicle.location,
       vehicle.city,
@@ -248,6 +261,7 @@ export class AssignmentService {
       note: normalizeText(payload.note),
       ...locationData,
       teams: teamsCreate(teamIds),
+      passengers: passengersCreate(passengerIds),
     };
 
     try {
@@ -297,6 +311,12 @@ export class AssignmentService {
     const note =
       payload.note === undefined ? existing.note : normalizeText(payload.note);
 
+    // Sabit araçta not her gün aynı kalır: güne bağlı not yerine
+    // atamanın kendi notu güncellenir (gün bilgisi dikkate alınmaz).
+    if (existing.vehicle.usageType === "FIXED" && payload.noteDate !== undefined) {
+      payload = { ...payload, noteDate: undefined };
+    }
+
     // Yönetici notu için seçilen tarihin kontrolü
     if (payload.noteDate !== undefined) {
       if (payload.note === undefined) {
@@ -342,6 +362,17 @@ export class AssignmentService {
       await this.assertTeams(teamIds);
     }
 
+    // İlave kişiler gönderilmediyse olduğu gibi kalır (çakışma kontrolü mevcut listeyle yapılır)
+    const passengerIds =
+      payload.passengerIds === undefined
+        ? existing.passengers.map((p) => p.user.id)
+        : [...new Set(payload.passengerIds)];
+    await this.assertPassengers(
+      passengerIds,
+      payload.userId ?? existing.userId,
+      payload.passengerIds !== undefined,
+    );
+
     try {
       // Geçici atamada sadece iade zamanı ve not değişir
       if (existing.kind === "TEMPORARY") {
@@ -371,6 +402,7 @@ export class AssignmentService {
             note,
             ...locationData,
             teamIds,
+            passengerIds,
           },
           actorId,
           payload.noteDate,
@@ -430,6 +462,7 @@ export class AssignmentService {
         note,
         ...locationData,
         teamIds,
+        passengerIds,
       };
 
       this.validateWindow(
@@ -608,6 +641,40 @@ export class AssignmentService {
     }
   }
 
+  /** İlave kişiler: aracı alan kişi olamaz, seçilenler aktif olmalı */
+  private async assertPassengers(
+    passengerIds: number[],
+    userId: number,
+    checkActive = true,
+  ): Promise<void> {
+    if (passengerIds.includes(userId)) {
+      throw unprocessable(
+        "Aracı alan kişi ilave kişi olarak seçilemez.",
+        "PASSENGER_IS_DRIVER",
+      );
+    }
+
+    if (!checkActive) return;
+
+    for (const passengerId of passengerIds) {
+      const user = await this.userRepository.findById(passengerId);
+
+      if (!user) {
+        throw new AppError("İlave kişilerden biri bulunamadı.", {
+          statusCode: HTTP_STATUS.NOT_FOUND,
+          code: "PASSENGER_NOT_FOUND",
+        });
+      }
+
+      if (!user.isActive) {
+        throw unprocessable(
+          "Pasif bir kişi ilave kişi olarak seçilemez.",
+          "PASSENGER_INACTIVE",
+        );
+      }
+    }
+  }
+
   private async assertActiveUser(userId: number): Promise<void> {
     const user = await this.userRepository.findById(userId);
 
@@ -651,6 +718,24 @@ export class AssignmentService {
       const range = `${formatIstanbulDateTime(other.startedAt)} – ${other.endedAt ? formatIstanbulDateTime(other.endedAt) : "süresiz"
         }`;
 
+      // İlave kişi çakışması: kişi o saatte başka bir araçta
+      if (error.kind === "passenger") {
+        const busy = [other.user, ...other.passengers.map((p) => p.user)].find(
+          (u) => u.id === error.personId,
+        );
+        const name = busy
+          ? `${busy.firstName} ${busy.lastName}`
+          : "Seçilen kişilerden biri";
+
+        return new AppError(
+          `${name} bu zaman aralığında ${other.vehicle.plate} plakalı araçta (${range}).`,
+          {
+            statusCode: HTTP_STATUS.CONFLICT,
+            code: "PASSENGER_TIME_CONFLICT",
+          },
+        );
+      }
+
       const message =
         error.kind === "vehicle"
           ? `${other.vehicle.plate} bu zaman aralığında ${person} adına atanmış (${range}).`
@@ -692,6 +777,7 @@ export class AssignmentService {
       endedBy: item.endedBy,
       owner: item.lentFrom?.user ?? null,
       teams: item.teams.map((t) => t.team),
+      passengers: item.passengers.map((p) => p.user),
       createdAt: item.createdAt.toISOString(),
       updatedAt: item.updatedAt.toISOString(),
     };

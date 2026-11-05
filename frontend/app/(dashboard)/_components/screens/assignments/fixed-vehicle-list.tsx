@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import { Eye } from "lucide-react";
 
 import {
@@ -16,6 +17,7 @@ import { AssignmentLine } from "./assignment-line";
 import { PlateBadge } from "./plate-badge";
 import { sinceLabel, timeWith } from "./day-availability";
 import { LocationTag } from "../vehicles/location-tones";
+import { TeamFilterHeader, type TeamFilter } from "@/components/team-filter-header";
 
 interface FixedVehicleListProps {
   vehicles: Vehicle[];
@@ -103,6 +105,35 @@ export function FixedVehicleList({
   onRequestEnd,
   onRequestCancel,
 }: FixedVehicleListProps) {
+  /** Ekip filtresi: araçlar, o anki atamalarının ekibine göre süzülür */
+  const [teamFilter, setTeamFilter] = useState<TeamFilter>("all");
+
+  /** Filtre seçenekleri: sadece bu listedeki araçların Ekip sütununda görünen ekipler */
+  const teamOptions = useMemo(() => {
+    const byId = new Map<number, string>();
+    for (const vehicle of vehicles) {
+      const list = assignmentsByVehicle.get(vehicle.id) ?? [];
+      if (list.length === 0) continue;
+      for (const t of currentAssignment(list, now).teams ?? []) byId.set(t.id, t.name);
+    }
+    return [...byId]
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name, "tr-TR"));
+  }, [vehicles, assignmentsByVehicle, now]);
+
+  /** Araç seçili ekip filtresine uyuyor mu? (Ekip sütunu gibi o anki atamaya bakar) */
+  function matchesTeam(vehicle: Vehicle) {
+    if (teamFilter === "all") return true;
+    const list = assignmentsByVehicle.get(vehicle.id) ?? [];
+    const teams =
+      (list.length > 0 ? currentAssignment(list, now) : undefined)?.teams ?? [];
+    return teamFilter === "none"
+      ? teams.length === 0
+      : teams.some((t) => t.id === teamFilter);
+  }
+
+  const hasTeamMatch = vehicles.some(matchesTeam);
+
   if (vehicles.length === 0) {
     return (
       <p className="rounded-xl border border-border bg-card px-5 py-6 text-sm text-muted-foreground">
@@ -117,7 +148,6 @@ export function FixedVehicleList({
       <div className="sm:max-h-[calc(100dvh-140px)] sm:min-h-[280px] sm:overflow-auto">
         {/* Sütun başlıkları */}
         <div
-          aria-hidden
           className={cn(
             // Sabit başlık: kaydırırken satırların üstünde kalır.
             // Alt çizgi gölgeyle verildi, çünkü sticky öğede border kayıp gidiyor.
@@ -127,13 +157,18 @@ export function FixedVehicleList({
         >
           <span>Araç</span>
           <span>Kişi</span>
-          <span>Ekip</span>
+          <TeamFilterHeader
+            value={teamFilter}
+            options={teamOptions}
+            onChange={setTeamFilter}
+          />
           <span>Açıklama</span>
           <span />
         </div>
 
         <ul>
           {vehicles.map((vehicle) => {
+            if (!matchesTeam(vehicle)) return null;
             const list = assignmentsByVehicle.get(vehicle.id) ?? [];
             const isSelected = selectedVehicleId === vehicle.id;
             const isFixed = vehicle.usageType === "FIXED";
@@ -316,6 +351,19 @@ export function FixedVehicleList({
             );
           })}
         </ul>
+
+        {!hasTeamMatch && (
+          <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+            Seçilen ekipte atanmış araç yok.{" "}
+            <button
+              type="button"
+              onClick={() => setTeamFilter("all")}
+              className="font-medium text-foreground underline-offset-2 hover:underline"
+            >
+              Filtreyi kaldır
+            </button>
+          </p>
+        )}
       </div>
     </div>
   );
