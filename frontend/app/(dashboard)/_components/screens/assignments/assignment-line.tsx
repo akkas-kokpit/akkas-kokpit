@@ -1,6 +1,7 @@
 "use client";
 
 import { Clock, StickyNote } from "lucide-react";
+import { UserPlus } from "lucide-react";
 
 import { fullName, statusOf, type Assignment } from "@/lib/assignments";
 import { cn } from "@/lib/utils";
@@ -37,6 +38,14 @@ export function AssignmentLine({
   const name = fullName(assignment.user);
   const isTemporary = assignment.kind === "TEMPORARY";
   const teamNames = (assignment.teams ?? []).map((t) => t.name).join(", ");
+  /** Araçla birlikte giden ilave kişiler: ismin altında ayrı satırda görünür */
+  const passengerNames = (assignment.passengers ?? []).map(fullName).join(", ");
+  const passengerLine = passengerNames && (
+    <span className="flex min-w-0 items-center gap-1 text-xs font-medium text-primary">
+      <UserPlus className="size-3 shrink-0" aria-hidden />
+      <span className="truncate">{passengerNames}</span>
+    </span>
+  );
 
   return (
     <button
@@ -49,11 +58,12 @@ export function AssignmentLine({
             : null,
           assignment.note ? `Not: ${assignment.note}` : null,
           teamNames ? `Ne için: ${teamNames}` : null,
+          passengerNames ? `İlave: ${passengerNames}` : null,
         ]
           .filter(Boolean)
           .join("\n") || undefined
       }
-      aria-label={`${name}, ${timeLabel}${isTemporary ? ", geçici" : ""}, ${STATUS_LABELS[status]}. Düzenlemek için seç.`}
+      aria-label={`${name}${passengerNames ? ` ve ${passengerNames}` : ""}, ${timeLabel}${isTemporary ? ", geçici" : ""}, ${STATUS_LABELS[status]}. Düzenlemek için seç.`}
       className={cn(
         "flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
         isSelected && "bg-accent ring-1 ring-foreground/60",
@@ -75,6 +85,7 @@ export function AssignmentLine({
               </span>
             )}
           </span>
+          {passengerLine}
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
             <Clock className="size-3 shrink-0" aria-hidden />
             {timeLabel}
@@ -82,7 +93,10 @@ export function AssignmentLine({
         </span>
       ) : (
         <>
-          <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate font-medium">{name}</span>
+            {passengerLine}
+          </span>
           {isTemporary && (
             <span className="shrink-0 rounded border border-input px-1.5 py-px text-[11px] text-muted-foreground">
               geçici

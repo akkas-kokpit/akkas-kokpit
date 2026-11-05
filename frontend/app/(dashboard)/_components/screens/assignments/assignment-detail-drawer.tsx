@@ -2,6 +2,7 @@
 
 import { useEffect, type ComponentType, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { UserPlus } from "lucide-react";
 import {
   Hourglass,
   KeyRound,
@@ -330,6 +331,20 @@ export function AssignmentDetailDrawer({
                 </div>
               ) : (
                 <p className="text-subtle">Belirtilmemiş</p>
+              )}
+            </Field>
+
+            <Field icon={UserPlus} label="İlave kişi">
+              {assignment.passengers && assignment.passengers.length > 0 ? (
+                <div className="flex flex-col">
+                  {assignment.passengers.map((p) => (
+                    <p key={p.id} className="truncate">
+                      {fullName(p)}
+                    </p>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-subtle">Yok</p>
               )}
             </Field>
           </div>
