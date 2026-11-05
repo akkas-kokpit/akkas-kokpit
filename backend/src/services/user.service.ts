@@ -15,6 +15,11 @@ import { assignDefaultRole, syncLegacyRoleChange } from "../utils/default-role.j
 import { hashPassword } from "../utils/password.js";
 import { isUniqueConstraintError } from "../utils/prisma-errors.js";
 
+/** Kişi listesinde her kişinin ekipleri (departmanları). isManager: ekibin yöneticisi */
+export type UserTeamTag = { id: number; name: string; isManager: boolean };
+
+export type UserListItemWithTeams = UserListItem & { teams: UserTeamTag[] };
+
 function normalizePhone(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
   return trimmed ? trimmed : null;
@@ -24,11 +29,27 @@ export class UserService {
   constructor(
     private readonly userRepository: UserRepository,
     private readonly authSessionRepository: AuthSessionRepository,
-  ) {}
+  ) { }
 
-  async list(): Promise<UserListItem[]> {
-    const users = await this.userRepository.findAll();
-    return users.map((user) => this.serialize(user));
+  async list(): Promise<UserListItemWithTeams[]> {
+    const users = await this.userRepository.findAllWithTeams();
+    return users.map(({ teamMemberships, managedTeams, ...user }) => {
+      // Yönetici ekibin üyesi olarak kayıtlı olmayabilir; ikisi birleştirilir
+      const teams = new Map<number, UserTeamTag>();
+      for (const { team } of teamMemberships) {
+        teams.set(team.id, { id: team.id, name: team.name, isManager: false });
+      }
+      for (const team of managedTeams) {
+        teams.set(team.id, { id: team.id, name: team.name, isManager: true });
+      }
+
+      return {
+        ...this.serialize(user),
+        teams: [...teams.values()].sort((a, b) =>
+          a.name.localeCompare(b.name, "tr-TR"),
+        ),
+      };
+    });
   }
 
   async create(payload: CreateUserInput): Promise<UserListItem> {

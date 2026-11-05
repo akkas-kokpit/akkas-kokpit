@@ -1,6 +1,13 @@
 import { apiFetch } from "@/lib/api";
 import type { UserRole } from "@/lib/auth-storage";
 
+/** Kişinin ekibi (departmanı). isManager: kişi bu ekibin yöneticisi */
+export type PersonTeam = {
+  id: number;
+  name: string;
+  isManager: boolean;
+};
+
 export type Person = {
   id: number;
   firstName: string;
@@ -11,6 +18,8 @@ export type Person = {
   isActive: boolean;
   mustChangePassword: boolean;
   createdAt: string;
+  /** Sadece kişi listesinde gelir; ekleme/güncelleme yanıtlarında yoktur. */
+  teams?: PersonTeam[];
 };
 
 export type PersonInput = {

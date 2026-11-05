@@ -6,6 +6,17 @@ import {
   collectPermissions,
   PERMISSION_SOURCES,
 } from "../utils/effective-permissions.js";
+
+/** Kişi listesi: üyesi olduğu ve yönettiği ekipler ile birlikte */
+const userListInclude = {
+  teamMemberships: { select: { team: { select: { id: true, name: true } } } },
+  managedTeams: { select: { id: true, name: true } },
+} satisfies Prisma.UserInclude;
+
+export type UserWithTeams = Prisma.UserGetPayload<{
+  include: typeof userListInclude;
+}>;
+
 export class UserRepository {
   async findByEmail(email: string): Promise<User | null> {
     return prisma.user.findUnique({
@@ -26,6 +37,18 @@ export class UserRepository {
         { firstName: "asc" },
         { lastName: "asc" },
       ],
+    });
+  }
+
+  /** findAll ile aynı sıra; kişi listesi ekranı için ekipler de gelir. */
+  async findAllWithTeams(): Promise<UserWithTeams[]> {
+    return prisma.user.findMany({
+      orderBy: [
+        { isActive: "desc" },
+        { firstName: "asc" },
+        { lastName: "asc" },
+      ],
+      include: userListInclude,
     });
   }
 
@@ -64,7 +87,8 @@ export class UserRepository {
       },
     });
   }
-  /** KullanÄ±cÄ±nÄ±n aktif modÃ¼l kodlarÄ± (Ã¶rn. ["SATIS"]) */
+
+  /** Kullanıcının aktif modül kodları (örn. ["SATIS"]) */
   async findModuleCodes(userId: number): Promise<string[]> {
     const rows = await prisma.userModule.findMany({
       where: { userId, module: { isActive: true } },
@@ -73,7 +97,7 @@ export class UserRepository {
     return rows.map((row) => row.module.code);
   }
 
-  /** KiÅŸinin rollerinden ve kiÅŸiye Ã¶zel izinlerinden gelen geÃ§erli izinler */
+  /** Kişinin rollerinden ve kişiye özel izinlerinden gelen geçerli izinler */
   async findPermissions(userId: number): Promise<Permission[]> {
     const user = await prisma.user.findUnique({
       where: { id: userId },
