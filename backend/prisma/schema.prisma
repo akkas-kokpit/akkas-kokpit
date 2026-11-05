@@ -313,6 +313,7 @@ model DailyReport {
   body        String       @default("")
   status      ReportStatus @default(DRAFT)
   submittedAt DateTime?
+  authorTeams Json?
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
 

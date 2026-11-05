@@ -192,7 +192,7 @@ export class DailyReportService {
       date: day,
       today,
       reports: reports.map((report) =>
-        this.serializeTeam(report, viewerId, teamsByUser.get(report.userId)),
+        this.serializeTeam(report, viewerId, this.teamsOf(report, teamsByUser)),
       ),
       missing: missing.map((person) => ({
         ...person,
@@ -237,8 +237,22 @@ export class DailyReportService {
     return this.serializeTeam(
       report!,
       viewerId,
-      teamsByUser.get(report!.userId),
+      this.teamsOf(report!, teamsByUser),
     );
+  }
+
+  /**
+   * Raporun gösterileceği ekipler: gönderildiği andaki ekipler.
+   * Bu bilgi tutulmadan önce gönderilmiş raporlarda kişinin bugünkü ekipleri.
+   */
+  private teamsOf(
+    report: { userId: number; authorTeams: unknown },
+    current: Map<number, TeamRef[]>,
+  ): TeamRef[] {
+    if (Array.isArray(report.authorTeams)) {
+      return report.authorTeams as TeamRef[];
+    }
+    return current.get(report.userId) ?? [];
   }
 
   /** Menüdeki rozet için: son 7 günün okunmamış raporları */
@@ -647,6 +661,14 @@ export class DailyReportService {
     const vehicleId =
       draft?.vehicleId ?? this.pickVehicle(dayAssignments, true)?.id ?? null;
 
+    // Gönderilen rapor, yazanın o anki ekiplerinde kalır (ekip sonradan değişse de).
+    const authorTeams =
+      action === "SUBMITTED"
+        ? ((
+            await this.dailyReportRepository.findTeamsOfUsers([userId])
+          ).get(userId) ?? [])
+        : undefined;
+
     const saved = await this.dailyReportRepository.save({
       id: draft?.id ?? null,
       userId,
@@ -657,6 +679,7 @@ export class DailyReportService {
       status: action,
       submittedAt: action === "SUBMITTED" ? new Date() : null,
       recipientIds,
+      authorTeams,
     });
 
     return this.serialize(saved, userId);

@@ -59,6 +59,12 @@ export type TeamReportWithRelations = Prisma.DailyReportGetPayload<{
   include: typeof teamReportInclude;
 }>;
 
+/**
+ * Gelen raporlar ekranındaki ekip seçicide ekip yöneticilerini toplayan grup.
+ * Gerçek bir ekip değildir; id'si veritabanındaki hiçbir ekiple çakışmasın diye eksidir.
+ */
+const MANAGERS_GROUP = { id: -1, name: "Yöneticiler" };
+
 export class DailyReportRepository {
 
   /** Kişinin o günkü taslağı. Aynı anda en fazla bir taslak tutulur. */
@@ -112,6 +118,8 @@ export class DailyReportRepository {
     status: ReportStatus;
     submittedAt: Date | null;
     recipientIds: number[];
+    /** Gönderilirken: yazanın o anki ekipleri */
+    authorTeams?: Prisma.InputJsonValue;
   }): Promise<DailyReportWithRelations> {
     const { id, recipientIds, ...fields } = data;
 
@@ -204,6 +212,20 @@ export class DailyReportRepository {
         list.push({ id: team.id, name: team.name });
         result.set(member.userId, list);
       }
+    }
+
+    // Ekip yöneticileri ayrıca "Yöneticiler" grubunda görünür. Böylece bir ekibi
+    // yönetip hiçbir ekibe üye olmayan kişi "Ekipsiz" sayılmaz.
+    const managed = await prisma.team.findMany({
+      where: { managerId: { in: ids } },
+      select: { managerId: true },
+      distinct: ["managerId"],
+    });
+
+    for (const { managerId } of managed) {
+      const list = result.get(managerId) ?? [];
+      list.push(MANAGERS_GROUP);
+      result.set(managerId, list);
     }
 
     return result;
