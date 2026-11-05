@@ -274,6 +274,9 @@ export class ReportService {
           entriesByUser.get(segment.user.id) ?? [],
         );
 
+        // Sabit araçta atamanın notu her gün geçerli: güne bağlı nota bakılmaz
+        if (row.vehicle.usageType === "FIXED") continue;
+
         // Yöneticinin seçilen güne ait notu
         segment.note =
           managerNotesByAssignment.get(segment.assignmentId) ?? null;
@@ -371,6 +374,18 @@ export class ReportService {
       );
     }
 
+    // Sabit araçta not her gün geçerli: güne değil atamanın kendisine yazılır
+    const target =
+      await this.reportRepository.findAssignmentVehicleUsage(assignmentId);
+    if (target?.vehicle.usageType === "FIXED") {
+      return this.reportRepository.updateAssignmentNote(
+        assignmentId,
+        toDateOnly(date),
+        normalizedNote,
+        actorId,
+      );
+    }
+
     return this.reportRepository.upsertManagerNote(
       assignmentId,
       toDateOnly(date),
@@ -453,8 +468,11 @@ export class ReportService {
               ),
 
               // O güne ait yönetici notu
+              // (sabit araçta atamanın notu her gün geçerli)
               note:
-                managerNotesByDayAndAssignment.get(day)?.get(s.assignmentId) ?? null,
+                row.vehicle.usageType === "FIXED"
+                  ? s.note
+                  : (managerNotesByDayAndAssignment.get(day)?.get(s.assignmentId) ?? null),
             };
           });
 

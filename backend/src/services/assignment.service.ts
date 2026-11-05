@@ -132,7 +132,11 @@ export class AssignmentService {
 
     return items.map((item) => ({
       ...item,
-      note: dailyNotes.get(item.id) ?? null,
+      // Sabit araçta atamanın notu her gün geçerli; değişken araçta sadece o günün notu
+      note:
+        item.vehicle.usageType === "FIXED"
+          ? item.note
+          : (dailyNotes.get(item.id) ?? null),
     }));
   }
 
@@ -146,6 +150,11 @@ export class AssignmentService {
     note: string | null;
   }> {
     const assignment = await this.findOrThrow(assignmentId);
+
+    // Sabit araçta not güne bağlı değil: atamanın kendi notu döner
+    if (assignment.vehicle.usageType === "FIXED") {
+      return { assignmentId, date, note: assignment.note };
+    }
 
     const dayStart = istanbulDayStart(date);
     const dayEnd = new Date(dayStart.getTime() + DAY_MS);
@@ -296,6 +305,12 @@ export class AssignmentService {
       new Date(payload.startedAt).getTime() !== existing.startedAt.getTime();
     const note =
       payload.note === undefined ? existing.note : normalizeText(payload.note);
+
+    // Sabit araçta not her gün aynı kalır: güne bağlı not yerine
+    // atamanın kendi notu güncellenir (gün bilgisi dikkate alınmaz).
+    if (existing.vehicle.usageType === "FIXED" && payload.noteDate !== undefined) {
+      payload = { ...payload, noteDate: undefined };
+    }
 
     // Yönetici notu için seçilen tarihin kontrolü
     if (payload.noteDate !== undefined) {
