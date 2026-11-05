@@ -1,11 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Check,
   CircleAlert,
   CircleCheck,
+  Filter,
   IdCard,
   KeyRound,
   Loader2,
@@ -25,12 +35,15 @@ import {
   ROLE_LABELS,
   updateUser,
   type Person,
+  type PersonTeam,
 } from "@/lib/users";
 
 import { hasPermission } from "../../_lib/permissions";
 import { PersonFormPanel } from "./people/person-form-panel";
 
 type StatusFilter = "active" | "inactive";
+/** "all": tüm ekipler, "none": ekibi olmayanlar, sayı: ekip id */
+type TeamFilter = "all" | "none" | number;
 type Panel = { mode: "create" } | { mode: "edit"; personId: number } | null;
 type Toast = {
   id: number;
@@ -75,6 +88,7 @@ export function PeopleScreen() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<StatusFilter>("active");
+  const [teamFilter, setTeamFilter] = useState<TeamFilter>("all");
   const [panel, setPanel] = useState<Panel>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toastId = useRef(0);
@@ -101,34 +115,64 @@ export function PeopleScreen() {
 
   const activeCount = people.filter((p) => p.isActive).length;
 
+  /** Filtre seçenekleri: kişilerde geçen ekipler, ada göre sıralı */
+  const teamOptions = useMemo(() => {
+    const byId = new Map<number, string>();
+    for (const person of people) {
+      for (const team of person.teams ?? []) byId.set(team.id, team.name);
+    }
+    return [...byId]
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name, "tr-TR"));
+  }, [people]);
+
   const filtered = useMemo(() => {
     const query = toSearchText(search);
 
     return people.filter((person) => {
       if (person.isActive !== (filter === "active")) return false;
+
+      const teams = person.teams ?? [];
+      if (teamFilter === "none" && teams.length > 0) return false;
+      if (typeof teamFilter === "number" && !teams.some((t) => t.id === teamFilter)) {
+        return false;
+      }
+
       if (!query) return true;
 
-      return [fullName(person), person.email, person.phone ?? ""].some((text) =>
-        toSearchText(text).includes(query),
-      );
+      return [
+        fullName(person),
+        person.email,
+        person.phone ?? "",
+        ...(person.teams ?? []).map((t) => t.name),
+      ].some((text) => toSearchText(text).includes(query));
     });
-  }, [people, search, filter]);
+  }, [people, search, filter, teamFilter]);
 
   const emptyMessage =
     people.length === 0
       ? "Henüz kişi eklenmedi."
       : search.trim()
         ? "Aramaya uygun kişi bulunamadı."
-        : filter === "active"
-          ? "Aktif kişi yok."
-          : "Pasif kişi yok.";
+        : teamFilter !== "all"
+          ? "Seçilen ekipte kişi yok."
+          : filter === "active"
+            ? "Aktif kişi yok."
+            : "Pasif kişi yok.";
 
   const selected =
     panel?.mode === "edit"
       ? people.find((p) => p.id === panel.personId)
       : undefined;
 
-  const columnCount = 5;
+  const columnCount = 6;
+
+  /** Güncelleme yanıtında ekipler gelmez; listedeki ekipler korunur. */
+  function mergePerson(updated: Person) {
+    setPeople((list) =>
+      list.map((p) => (p.id === updated.id ? { ...p, ...updated } : p)),
+    );
+  }
 
   function dismissToast(id: number) {
     setToasts((list) => list.filter((t) => t.id !== id));
@@ -183,7 +227,7 @@ export function PeopleScreen() {
 
     try {
       const updated = await updateUser(person.id, { isActive: next });
-      setPeople((list) => list.map((p) => (p.id === updated.id ? updated : p)));
+      mergePerson(updated);
       showToast({
         kind: "success",
         title: `${fullName(person)} ${next ? "aktif" : "pasif"} hale getirildi.`,
@@ -218,7 +262,7 @@ export function PeopleScreen() {
 
     try {
       const updated = await resetUserPassword(person.id);
-      setPeople((list) => list.map((p) => (p.id === updated.id ? updated : p)));
+      mergePerson(updated);
       showToast({
         kind: "success",
         title: `${fullName(person)} şifresi sıfırlandı.`,
@@ -273,12 +317,12 @@ export function PeopleScreen() {
             <div className="flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg border border-input bg-popover px-3 focus-within:border-ring sm:min-w-[240px]">
               <Search className="size-4 text-subtle" aria-hidden />
               <label htmlFor="people-search" className="sr-only">
-                Ad, e-posta veya telefon ara
+                Ad, e-posta, telefon veya ekip ara
               </label>
               <input
                 id="people-search"
                 type="search"
-                placeholder="Ad, e-posta veya telefon ara"
+                placeholder="Ad, e-posta, telefon veya ekip ara"
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value);
@@ -367,11 +411,19 @@ export function PeopleScreen() {
                               </span>
                             )}
                           </Link>
-                          {person.role !== "USER" && (
-                            <span className="w-fit rounded border border-border px-1 text-[10px] leading-4 text-subtle">
-                              {ROLE_LABELS[person.role]}
-                            </span>
-                          )}
+                          {(person.role !== "USER" ||
+                            (person.teams?.length ?? 0) > 0) && (
+                              <div className="flex min-w-0 items-center gap-1">
+                                {person.role !== "USER" && (
+                                  <span className="w-fit shrink-0 rounded border border-border px-1 text-[10px] leading-4 text-subtle">
+                                    {ROLE_LABELS[person.role]}
+                                  </span>
+                                )}
+                                {person.teams && person.teams.length > 0 && (
+                                  <TeamTags teams={person.teams} max={2} />
+                                )}
+                              </div>
+                            )}
                         </div>
                         <div className="flex shrink-0 items-center gap-1.5">
                           <IconAction
@@ -458,10 +510,20 @@ export function PeopleScreen() {
               <table className="w-full table-fixed border-collapse text-[13px]">
                 <thead>
                   <tr className="text-left text-xs text-subtle">
-                    <Th className="w-[28%]">Ad Soyad</Th>
-                    <Th className="w-[27%]">E-posta</Th>
-                    <Th className="w-[130px]">Cep No</Th>
-                    <Th>Durum</Th>
+                    {/* Başlıklar ve hücreler sola hizalı: başlık, altındaki bilginin
+                        başladığı yerden başlar. Durum sabit genişlikte, anahtar +
+                        "İlk giriş bekleniyor" tek satıra sığar. */}
+                    <Th className="w-[21%]">Ad Soyad</Th>
+                    <Th className="w-[20%]">E-posta</Th>
+                    <Th className="w-[140px]">Cep No</Th>
+                    <Th>
+                      <TeamFilterHeader
+                        value={teamFilter}
+                        options={teamOptions}
+                        onChange={setTeamFilter}
+                      />
+                    </Th>
+                    <Th className="w-[216px]">Durum</Th>
                     <Th className={cn("text-right", canManage ? "w-[124px]" : "w-[56px]")}>
                       <span className="sr-only">İşlemler</span>
                     </Th>
@@ -553,8 +615,15 @@ export function PeopleScreen() {
                             )}
                           </td>
                           <td className="px-3 py-1">
+                            {person.teams && person.teams.length > 0 ? (
+                              <TeamTags teams={person.teams} max={2} />
+                            ) : (
+                              <span className="text-subtle">—</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-1">
                             {canManage ? (
-                              <div className="flex flex-wrap items-center gap-x-2">
+                              <div className="flex flex-nowrap items-center gap-x-2">
                                 <ActiveSwitch
                                   checked={person.isActive}
                                   pending={rowBusy === "toggle"}
@@ -893,6 +962,194 @@ function IconAction({
       >
         {label}
       </span>
+    </div>
+  );
+}
+
+/**
+ * "Ekip" sütun başlığı + filtre ikonu. Liste, tablonun kaydırma kutusuna
+ * takılmasın diye sayfanın üstünde (portal) açılır.
+ */
+function TeamFilterHeader({
+  value,
+  options,
+  onChange,
+}: {
+  value: TeamFilter;
+  options: { id: number; name: string }[];
+  onChange: (value: TeamFilter) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const active = value !== "all";
+
+  const selectedLabel =
+    value === "all"
+      ? null
+      : value === "none"
+        ? "Ekibi olmayanlar"
+        : options.find((o) => o.id === value)?.name ?? null;
+
+  useLayoutEffect(() => {
+    if (!open || !buttonRef.current) return;
+    const rect = buttonRef.current.getBoundingClientRect();
+    const width = 220;
+    setPos({
+      top: rect.bottom + 6,
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
+    });
+  }, [open]);
+
+  // Dışarı tıklayınca, Esc'e basınca ya da sayfa kayınca kapanır
+  useEffect(() => {
+    if (!open) return;
+    function onPointer(event: PointerEvent) {
+      const target = event.target as Node;
+      if (menuRef.current?.contains(target) || buttonRef.current?.contains(target)) return;
+      setOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpen(false);
+        buttonRef.current?.focus();
+      }
+    }
+    function onScroll(event: Event) {
+      if (menuRef.current?.contains(event.target as Node)) return;
+      setOpen(false);
+    }
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onScroll);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", onScroll);
+    };
+  }, [open]);
+
+  function choose(next: TeamFilter) {
+    onChange(next);
+    setOpen(false);
+  }
+
+  const items: { value: TeamFilter; label: string }[] = [
+    { value: "all", label: "Tüm ekipler" },
+    ...options.map((o) => ({ value: o.id as TeamFilter, label: o.name })),
+    { value: "none", label: "Ekibi olmayanlar" },
+  ];
+
+  return (
+    <div className="flex min-w-0 items-center gap-1">
+      <span className="shrink-0">Ekip</span>
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={selectedLabel ? `Ekip filtresi: ${selectedLabel}` : "Ekibe göre filtrele"}
+        title={selectedLabel ? `Filtre: ${selectedLabel}` : "Ekibe göre filtrele"}
+        onClick={() => setOpen((o) => !o)}
+        className={cn(
+          "flex h-5 shrink-0 items-center gap-1 rounded px-1 transition-colors",
+          active
+            ? "bg-primary text-primary-foreground"
+            : "text-subtle hover:bg-secondary hover:text-foreground",
+        )}
+      >
+        <Filter className={cn("size-3", active && "fill-current")} aria-hidden />
+      </button>
+      {selectedLabel && (
+        <span className="min-w-0 truncate text-[11px] font-medium text-foreground">
+          {selectedLabel}
+        </span>
+      )}
+
+      {open &&
+        pos &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="listbox"
+            aria-label="Ekip seç"
+            style={{ top: pos.top, left: pos.left }}
+            className="fixed z-50 max-h-[min(360px,calc(100dvh-120px))] w-[220px] overflow-y-auto rounded-lg border border-border bg-popover p-1 text-[13px] shadow-lg"
+          >
+            {items.map((item, index) => {
+              const selected = item.value === value;
+              const divider = index === 1 || item.value === "none";
+              return (
+                <button
+                  key={String(item.value)}
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  onClick={() => choose(item.value)}
+                  className={cn(
+                    "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-secondary",
+                    selected && "font-medium",
+                    divider && "mt-1 border-t border-border pt-2",
+                  )}
+                >
+                  <Check
+                    className={cn("size-3.5 shrink-0", selected ? "text-ring" : "invisible")}
+                    aria-hidden
+                  />
+                  <span className="truncate">{item.label}</span>
+                </button>
+              );
+            })}
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
+}
+
+/**
+ * Ekip etiketleri. Kişinin yönettiği ekip koyu renkte gösterilir.
+ * max verilirse fazlası "+2" gibi tek etikette toplanır, üzerine gelince
+ * hepsi görünür (tablo satırları tek sırada kalsın diye).
+ */
+function TeamTags({
+  teams,
+  max,
+}: {
+  teams: PersonTeam[];
+  max?: number;
+}) {
+  const shown = max ? teams.slice(0, max) : teams;
+  const hidden = teams.length - shown.length;
+  const all = teams
+    .map((t) => (t.isManager ? `${t.name} (yönetici)` : t.name))
+    .join(", ");
+
+  // Tek satır: etiketler alt satıra kaymaz, sığmayan ad "..." ile kısalır.
+  // Yükseklik rol etiketiyle aynı (16px), satır yüksekliğini artırmaz.
+  return (
+    <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden" title={all}>
+      {shown.map((t) => (
+        <span
+          key={t.id}
+          className={cn(
+            "min-w-0 truncate rounded border px-1 text-[10px] font-medium leading-4",
+            t.isManager
+              ? "border-primary bg-primary text-primary-foreground"
+              : "border-accent bg-accent/50 text-primary",
+          )}
+        >
+          {t.name}
+        </span>
+      ))}
+      {hidden > 0 && (
+        <span className="shrink-0 rounded border border-border px-1 text-[10px] leading-4 text-subtle">
+          +{hidden}
+        </span>
+      )}
     </div>
   );
 }
