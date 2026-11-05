@@ -32,6 +32,8 @@ export type AssignmentItem = {
   endedBy: PersonSummary | null;
   /** Geçici atamada aracın asıl sahibi (iade sonrası araç ona döner) */
   owner: PersonSummary | null;
+  /** Ne için gidildiği: ekipler (OSGB, KVK, Satış…). Seçilmediyse boş liste */
+  teams: { id: number; name: string }[];
   createdAt: string;
   updatedAt: string;
 };
@@ -45,6 +47,7 @@ export type CreateAssignmentInput = {
   note?: string | null;
   location?: VehicleLocationValue | null;
   city?: string | null;
+  teamIds?: number[];
 };
 
 export type UpdateAssignmentInput = {
@@ -55,18 +58,14 @@ export type UpdateAssignmentInput = {
   noteDate?: string;
   location?: VehicleLocationValue | null;
   city?: string | null;
+  /** Gönderilirse atamanın ekipleri bu listeyle değiştirilir ([] = hepsini kaldır) */
+  teamIds?: number[];
 };
 
 export type CancelAssignmentInput = {
   reason?: string | null;
 };
 
-/**
- * Devam eden atamayı bitirme:
- * - "now": şimdi bitir (değişken araç ya da geçici atama)
- * - "for-day": sabit aracı bugünlük geri al, yarın 08:00'de sahibine döner
- * - "permanent": sabit aracı tamamen geri al
- */
 export type EndAssignmentMode = "now" | "for-day" | "permanent";
 
 export type EndAssignmentInput = {

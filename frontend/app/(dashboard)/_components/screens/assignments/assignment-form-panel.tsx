@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { CircleAlert, X } from "lucide-react";
+import { Check } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -182,6 +183,15 @@ export function AssignmentFormPanel({
   const [pendingAction, setPendingAction] = useState<PendingAction>(null);
   const [cancelReason, setCancelReason] = useState("");
 
+  /** Ne için gidildiği (ekipler). Birden fazla seçilebilir, boş olabilir */
+  const initialTeamIds = (existing?.teams ?? []).map((t) => t.id);
+  const [teamIds, setTeamIds] = useState<number[]>(initialTeamIds);
+  /** Kullanıcı ekip seçtiyse kişi değişince otomatik seçim yapılmaz */
+  const [teamTouched, setTeamTouched] = useState(!!existing);
+  const teamChanged =
+    [...teamIds].sort((a, b) => a - b).join(",") !==
+    [...initialTeamIds].sort((a, b) => a - b).join(",");
+
   // Form açılınca seçili günün gerçek yönetici notunu getir.
   useEffect(() => {
     if (!existing) return;
@@ -239,6 +249,33 @@ export function AssignmentFormPanel({
     () => people.filter((p) => p.isActive || p.id === existing?.user.id),
     [people, existing],
   );
+
+  /** Ekip seçenekleri: seçili kişinin ekipleri önce, diğerleri ada göre */
+  const teamOptions = useMemo(() => {
+    const all = new Map<number, string>();
+    for (const p of people) {
+      for (const t of p.teams ?? []) all.set(t.id, t.name);
+    }
+    for (const t of existing?.teams ?? []) all.set(t.id, t.name);
+
+    const own = new Set(
+      (people.find((p) => String(p.id) === userId)?.teams ?? []).map((t) => t.id),
+    );
+    return [...all]
+      .map(([id, name]) => ({ id, name, own: own.has(id) }))
+      .sort(
+        (a, b) =>
+          Number(b.own) - Number(a.own) || a.name.localeCompare(b.name, "tr-TR"),
+      );
+  }, [people, userId, existing]);
+
+  // Yeni atamada kişinin tek ekibi varsa o ekip otomatik seçilir
+  useEffect(() => {
+    if (teamTouched) return;
+    const own = people.find((p) => String(p.id) === userId)?.teams ?? [];
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setTeamIds(own.length === 1 ? [own[0].id] : []);
+  }, [userId, people, teamTouched]);
 
   const startIso = startDate && startTime ? toIso(startDate, startTime) : null;
 
@@ -380,6 +417,8 @@ export function AssignmentFormPanel({
             : { userId: Number(userId), startedAt: startIso }),
           // Sabit aracın sahibinde iade zamanı yok
           ...(needsEnd ? { endedAt: endIso } : {}),
+          // Ekipler değiştiyse gönderilir (boş liste = ekipleri kaldır)
+          ...(teamChanged ? { teamIds } : {}),
           // Not değişmediyse genel atama notunu da değiştirme.
           ...(noteChanged
             ? { note: note.trim() || null, noteDate: selectedDate }
@@ -396,6 +435,7 @@ export function AssignmentFormPanel({
         startedAt: startIso,
         endedAt: endIso,
         note: note.trim() || null,
+        teamIds,
       });
 
       const name = person ? fullName(person) : "";
@@ -797,6 +837,50 @@ export function AssignmentFormPanel({
         )}
       </fieldset>
 
+      {teamOptions.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <span id="assign-team-label" className="text-sm font-medium">
+            Ne için{" "}
+            <span className="font-normal text-subtle">
+              (isteğe bağlı, birden fazla seçilebilir)
+            </span>
+          </span>
+          {/* Kişinin ekipleri önce gelir; seçili olana tekrar basınca seçim kalkar */}
+          <div
+            role="group"
+            aria-labelledby="assign-team-label"
+            className="flex flex-wrap gap-2"
+          >
+            {teamOptions.map((t) => {
+              const selected = teamIds.includes(t.id);
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-pressed={selected}
+                  disabled={isEnded}
+                  onClick={() => {
+                    setTeamIds((list) =>
+                      selected ? list.filter((id) => id !== t.id) : [...list, t.id],
+                    );
+                    setTeamTouched(true);
+                  }}
+                  className={cn(
+                    "inline-flex h-9 items-center gap-1.5 rounded-full border px-4 text-sm transition-colors disabled:opacity-50",
+                    selected
+                      ? "border-sidebar bg-sidebar font-semibold text-white"
+                      : "border-border bg-card text-foreground hover:border-ring hover:bg-accent/40",
+                  )}
+                >
+                  {selected && <Check className="size-4" aria-hidden />}
+                  {t.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-col gap-2">
         <Label htmlFor="assign-note">
           Not <span className="font-normal text-subtle">(isteğe bağlı)</span>
@@ -830,7 +914,7 @@ export function AssignmentFormPanel({
       )}
 
       {!isEnded && (
-        <div className="flex justify-center">
+        <div className="sticky bottom-0 z-10 -mx-[22px] flex justify-center border-t border-border bg-card px-[22px] py-3">
           <Button
             type="submit"
             disabled={!canSubmit}

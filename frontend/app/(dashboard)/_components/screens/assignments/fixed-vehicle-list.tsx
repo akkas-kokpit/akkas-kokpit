@@ -38,7 +38,7 @@ interface FixedVehicleListProps {
 
 // Araç geniş (plaka + model + bölge etiketi), açıklama dar: çoğu satırda boş
 const ROW_GRID =
-  "sm:grid sm:grid-cols-[minmax(240px,1.5fr)_minmax(0,1.2fr)_minmax(0,0.7fr)_260px] sm:items-center sm:gap-4";
+  "sm:grid sm:grid-cols-[minmax(240px,1.5fr)_minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,0.7fr)_260px] sm:items-center sm:gap-4";
 
 const BUTTON =
   "h-7 whitespace-nowrap rounded-md border px-2.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50";
@@ -127,6 +127,7 @@ export function FixedVehicleList({
         >
           <span>Araç</span>
           <span>Kişi</span>
+          <span>Ekip</span>
           <span>Açıklama</span>
           <span />
         </div>
@@ -206,6 +207,7 @@ export function FixedVehicleList({
                             now={now}
                             isSelected={selectedAssignmentId === assignment.id}
                             onClick={() => onView(assignment)}
+                            hideTeams
                           />
                           {assignment.kind === "TEMPORARY" &&
                             assignment.owner && (
@@ -216,6 +218,25 @@ export function FixedVehicleList({
                         </li>
                       ))}
                     </ul>
+                  )}
+                </div>
+
+                {/* Ekip: Açıklama gibi aracın o anki atamasına ait */}
+                <div
+                  title={(current?.teams ?? []).map((t) => t.name).join(", ") || undefined}
+                  className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden"
+                >
+                  {current?.teams && current.teams.length > 0 ? (
+                    current.teams.map((t) => (
+                      <span
+                        key={t.id}
+                        className="min-w-0 truncate rounded border border-accent bg-accent/50 px-1.5 text-[11px] leading-[18px] text-primary"
+                      >
+                        {t.name}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="text-xs text-subtle">—</span>
                   )}
                 </div>
 
