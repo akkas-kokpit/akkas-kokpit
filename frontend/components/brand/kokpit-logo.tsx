@@ -14,7 +14,7 @@ export function KokpitLogo({
       src={
         variant === "beyaz"
           ? "/brand/akkas-kokpit-logo-beyaz.png"
-          : "/brand/akkas-kokpit-logo.png"
+          : "/akkas-kokpit-logo.png"
       }
       alt="Akkaş Kokpit"
       width={542}
