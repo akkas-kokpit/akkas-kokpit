@@ -25,7 +25,7 @@ function requireActor(req: Request): Actor {
         throw new Error("Authenticated user information is missing.");
     }
 
-    return { id: user.id, role: user.role };
+    return { id: user.id, role: user.role, permissions: user.permissions };
 }
 
 export class PersonnelController {

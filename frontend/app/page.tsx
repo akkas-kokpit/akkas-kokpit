@@ -11,6 +11,7 @@ export default function Home() {
 
   useEffect(() => {
     const user = getSessionUser();
+
     router.replace(user ? getHomePath(user) : "/login");
   }, [router]);
 
