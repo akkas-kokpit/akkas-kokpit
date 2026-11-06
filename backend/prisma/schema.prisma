@@ -89,42 +89,42 @@ enum SalesVisitDayStatus {
 }
 
 model User {
-  id                   Int                              @id @default(autoincrement())
-  firstName            String
-  lastName             String
-  email                String                           @unique
-  phone                String?
-  passwordHash         String
-  role                 UserRole                         @default(USER)
-  mustChangePassword   Boolean                          @default(true)
-  isActive             Boolean                          @default(true)
-  passwordChangedAt    DateTime?
-  createdAt            DateTime                         @default(now())
-  updatedAt            DateTime                         @updatedAt
-  authSessions         AuthSession[]
-  assignments          VehicleAssignment[]              @relation("AssignedUser")
-  assignmentsMade      VehicleAssignment[]              @relation("AssignedBy")
-  assignmentsEnded     VehicleAssignment[]              @relation("EndedBy")
-  assignmentsCancelled VehicleAssignment[]              @relation("CancelledBy")
-  assignmentEvents     AssignmentEvent[]
-  managerNotesCreated  DailyVehicleManagerNote[]        @relation("ManagerNoteCreatedBy")
-  managerNotesUpdated  DailyVehicleManagerNote[]        @relation("ManagerNoteUpdatedBy")
-  managerNoteHistory   DailyVehicleManagerNoteHistory[] @relation("ManagerNoteHistoryActor")
-  dailyEntries         DailyEntry[]
-  modules              UserModule[]
+  id                     Int                              @id @default(autoincrement())
+  firstName              String
+  lastName               String
+  email                  String                           @unique
+  phone                  String?
+  passwordHash           String
+  role                   UserRole                         @default(USER)
+  mustChangePassword     Boolean                          @default(true)
+  isActive               Boolean                          @default(true)
+  passwordChangedAt      DateTime?
+  createdAt              DateTime                         @default(now())
+  updatedAt              DateTime                         @updatedAt
+  authSessions           AuthSession[]
+  assignments            VehicleAssignment[]              @relation("AssignedUser")
+  assignmentsMade        VehicleAssignment[]              @relation("AssignedBy")
+  assignmentsEnded       VehicleAssignment[]              @relation("EndedBy")
+  assignmentsCancelled   VehicleAssignment[]              @relation("CancelledBy")
+  assignmentEvents       AssignmentEvent[]
+  managerNotesCreated    DailyVehicleManagerNote[]        @relation("ManagerNoteCreatedBy")
+  managerNotesUpdated    DailyVehicleManagerNote[]        @relation("ManagerNoteUpdatedBy")
+  managerNoteHistory     DailyVehicleManagerNoteHistory[] @relation("ManagerNoteHistoryActor")
+  dailyEntries           DailyEntry[]
+  modules                UserModule[]
   // Yetkilendirme: kişinin rolleri ve kişiye özel ek izinleri
-  roleAssignments      UserRoleAssignment[]
-  extraPermissions     UserPermission[]
-  managedTeams         Team[]                           @relation("TeamManager")
-  teamMemberships      TeamMember[]
-  salesVisits          SalesVisit[]                     @relation("SalesVisitRep")
-  salesVisitDays       SalesVisitDay[]                  @relation("SalesVisitDayUser")
+  roleAssignments        UserRoleAssignment[]
+  extraPermissions       UserPermission[]
+  managedTeams           Team[]                           @relation("TeamManager")
+  teamMemberships        TeamMember[]
+  salesVisits            SalesVisit[]                     @relation("SalesVisitRep")
+  salesVisitDays         SalesVisitDay[]                  @relation("SalesVisitDayUser")
   // Günlük rapor: yazdığı raporlar, kendisine gönderilenler ve okudukları
-  dailyReports         DailyReport[]
-  reportRecipients     ReportRecipient[]
-  reportReads          ReportRead[]
-  reportComments         ReportComment[]     @relation("ReportCommentAuthor")
-  reportCommentsReceived ReportComment[]     @relation("ReportCommentTo")
+  dailyReports           DailyReport[]
+  reportRecipients       ReportRecipient[]
+  reportReads            ReportRead[]
+  reportComments         ReportComment[]                  @relation("ReportCommentAuthor")
+  reportCommentsReceived ReportComment[]                  @relation("ReportCommentTo")
   reportCommentsSeen     ReportCommentSeen[]
   // İzinler: kişinin izinleri ve girdiği izinler
   leaves                 UserLeave[]         @relation("UserLeaves")
@@ -136,11 +136,12 @@ model User {
   checkupsCreated Checkup[] @relation("CheckupCreatedBy")
   checkupsUpdated Checkup[] @relation("CheckupUpdatedBy")
 
-  profile           PersonnelProfile?    @relation("UserProfile")
-  profilesUpdated   PersonnelProfile[]   @relation("ProfileUpdatedBy")
-  sensitiveViews    SensitiveAccessLog[] @relation("SensitiveViewer")
-  sensitiveViewedOf SensitiveAccessLog[] @relation("SensitiveTarget")
-  documentsUploaded PersonnelDocument[]  @relation("DocumentUploadedBy")
+  profile              PersonnelProfile?            @relation("UserProfile")
+  profilesUpdated      PersonnelProfile[]           @relation("ProfileUpdatedBy")
+  sensitiveViews       SensitiveAccessLog[]         @relation("SensitiveViewer")
+  sensitiveViewedOf    SensitiveAccessLog[]         @relation("SensitiveTarget")
+  documentsUploaded    PersonnelDocument[]          @relation("DocumentUploadedBy")
+  assignmentPassengers VehicleAssignmentPassenger[]
 }
 
 model AuthSession {
@@ -224,11 +225,39 @@ model VehicleAssignment {
   events             AssignmentEvent[]
   managerNotes       DailyVehicleManagerNote[]
   managerNoteHistory DailyVehicleManagerNoteHistory[]
+  teams              VehicleAssignmentTeam[]
+
+  passengers VehicleAssignmentPassenger[]
 
   @@index([vehicleId])
   @@index([userId])
   @@index([startedAt])
   @@index([cancelledAt])
+}
+
+/// Atamanın ilave kişileri: araçla birlikte giden, aracı almayan kişiler.
+model VehicleAssignmentPassenger {
+  assignmentId Int
+  userId       Int
+  createdAt    DateTime @default(now())
+
+  assignment VehicleAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  user       User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([assignmentId, userId])
+  @@index([userId])
+}
+
+/// Atama ile ekip eşleşmesi: atama hangi ekip(ler)in işi için yapıldı.
+model VehicleAssignmentTeam {
+  assignmentId Int
+  teamId       Int
+
+  assignment VehicleAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  team       Team              @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@id([assignmentId, teamId])
+  @@index([teamId])
 }
 
 model AssignmentEvent {
@@ -322,11 +351,11 @@ model DailyReport {
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
 
-  user        User               @relation(fields: [userId], references: [id])
-  vehicle     Vehicle?           @relation(fields: [vehicleId], references: [id])
-  recipients  ReportRecipient[]
-  attachments ReportAttachment[]
-  reads       ReportRead[]
+  user         User                @relation(fields: [userId], references: [id])
+  vehicle      Vehicle?            @relation(fields: [vehicleId], references: [id])
+  recipients   ReportRecipient[]
+  attachments  ReportAttachment[]
+  reads        ReportRead[]
   comments     ReportComment[]
   commentsSeen ReportCommentSeen[]
 
@@ -414,7 +443,7 @@ model Checkup {
   companyName String
   naceCode    String?
   hazardClass HazardClass?
-  isInOSB Boolean?
+  isInOSB     Boolean?
   address     String?
 
   // Görüşülen kişilerin iletişim bilgileri
@@ -640,8 +669,9 @@ model Team {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  manager User         @relation("TeamManager", fields: [managerId], references: [id], onDelete: Restrict)
-  members TeamMember[]
+  manager            User                    @relation("TeamManager", fields: [managerId], references: [id], onDelete: Restrict)
+  members            TeamMember[]
+  vehicleAssignments VehicleAssignmentTeam[]
 
   @@index([managerId])
 }

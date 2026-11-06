@@ -32,6 +32,10 @@ export type AssignmentItem = {
   endedBy: PersonSummary | null;
   /** Geçici atamada aracın asıl sahibi (iade sonrası araç ona döner) */
   owner: PersonSummary | null;
+  /** Ne için gidildiği: ekipler (OSGB, KVK, Satış…). Seçilmediyse boş liste */
+  teams: { id: number; name: string }[];
+  /** Araçla birlikte giden ilave kişiler. Yoksa boş liste */
+  passengers: PersonSummary[];
   createdAt: string;
   updatedAt: string;
 };
@@ -45,6 +49,8 @@ export type CreateAssignmentInput = {
   note?: string | null;
   location?: VehicleLocationValue | null;
   city?: string | null;
+  teamIds?: number[];
+  passengerIds?: number[];
 };
 
 export type UpdateAssignmentInput = {
@@ -55,6 +61,10 @@ export type UpdateAssignmentInput = {
   noteDate?: string;
   location?: VehicleLocationValue | null;
   city?: string | null;
+  /** Gönderilirse atamanın ekipleri bu listeyle değiştirilir ([] = hepsini kaldır) */
+  teamIds?: number[];
+  /** Gönderilirse ilave kişiler bu listeyle değiştirilir ([] = hepsini kaldır) */
+  passengerIds?: number[];
 };
 
 export type CancelAssignmentInput = {

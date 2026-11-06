@@ -45,6 +45,8 @@ type NoteEditor = {
   plate: string;
   original: string;
   value: string;
+  /** Sabit araçta not güne bağlı değil, her gün geçerli */
+  isFixed: boolean;
 };
 
 type EditNoteHandler = (
@@ -155,6 +157,7 @@ export function DailyReportScreen() {
       plate: vehicle.plate,
       original: segment.note ?? "",
       value: segment.note ?? "",
+      isFixed: "usageType" in vehicle && vehicle.usageType === "FIXED",
     });
   }
 
@@ -358,8 +361,14 @@ export function DailyReportScreen() {
               </button>
             </div>
             <label htmlFor="daily-manager-note" className="mb-2 block text-sm font-medium">
-              Seçilen günün notu
+              {noteEditor.isFixed ? "Bu not her gün geçerli" : "Seçilen günün notu"}
             </label>
+            {noteEditor.isFixed && (
+              <p className="-mt-1 mb-2 text-xs text-muted-foreground">
+                Sabit araç: not atama sürdüğü sürece her gün aynı görünür.
+                Değiştirirsen sonraki günlerde de yeni not görünür.
+              </p>
+            )}
             <textarea
               id="daily-manager-note"
               autoFocus

@@ -186,6 +186,87 @@ export class ReportRepository {
       },
     );
   }
+  /** Notu güncellenecek atamanın araç türü (sabit / değişken) */
+  findAssignmentVehicleUsage(assignmentId: number) {
+    return prisma.vehicleAssignment.findUnique({
+      where: { id: assignmentId },
+      select: { vehicle: { select: { usageType: true } } },
+    });
+  }
+
+  /**
+   * Sabit araçta yönetici notu güne bağlı değildir: not atamanın kendisine
+   * yazılır ve atama geçmişine "not değişti" olarak kaydedilir.
+   */
+  async updateAssignmentNote(
+    assignmentId: number,
+    reportDate: Date,
+    note: string,
+    actorId: number,
+  ) {
+    return prisma.$transaction(async (tx) => {
+      const select = {
+        userId: true,
+        startedAt: true,
+        endedAt: true,
+        note: true,
+        updatedAt: true,
+      } as const;
+      const snap = (item: {
+        userId: number;
+        startedAt: Date;
+        endedAt: Date | null;
+        note: string | null;
+      }) => ({
+        userId: item.userId,
+        startedAt: item.startedAt.toISOString(),
+        endedAt: item.endedAt?.toISOString() ?? null,
+        note: item.note,
+      });
+
+      const before = await tx.vehicleAssignment.findUniqueOrThrow({
+        where: { id: assignmentId },
+        select,
+      });
+      const value = note || null;
+
+      // İçerik değişmemişse kayıt oluşturma
+      if (before.note === value) {
+        return {
+          assignmentId,
+          reportDate,
+          note,
+          updatedById: actorId,
+          updatedAt: before.updatedAt,
+        };
+      }
+
+      const after = await tx.vehicleAssignment.update({
+        where: { id: assignmentId },
+        data: { note: value },
+        select,
+      });
+
+      await tx.assignmentEvent.create({
+        data: {
+          assignmentId,
+          type: "UPDATED",
+          actorId,
+          before: snap(before),
+          after: snap(after),
+        },
+      });
+
+      return {
+        assignmentId,
+        reportDate,
+        note,
+        updatedById: actorId,
+        updatedAt: after.updatedAt,
+      };
+    });
+  }
+
   /** Aralık içinde yapılan işlemler (geçmiş tablosundan) */
   /** Aralık içinde yapılan atama işlemleri */
   findEvents(from: Date, to: Date): Promise<EventRecord[]> {
@@ -215,4 +296,3 @@ export class ReportRepository {
     });
   }
 }
-

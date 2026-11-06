@@ -52,22 +52,24 @@ export function VehicleDayCard({
         isSelected && "border-foreground ring-1 ring-foreground",
       )}
     >
-      {/* Solda plaka, altında model; sağ üstte bölge */}
-      <div className="flex min-w-0 items-start gap-1.5">
-        <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
-          <PlateBadge plate={vehicle.plate} />
-          <span
-            title={vehicle.brandModel}
-            className="max-w-full truncate text-[11px] leading-4 text-muted-foreground"
-          >
-            {vehicle.brandModel}
-          </span>
+      {/* Üstte plaka ve bölge, altında model. Plaka kesilmez; bölge sığmazsa kısalır */}
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <div className="flex min-w-0 items-start justify-between gap-1.5">
+          <div className="shrink-0">
+            <PlateBadge plate={vehicle.plate} />
+          </div>
+          <LocationTag
+            location={vehicle.location}
+            city={vehicle.city}
+            className="mt-0.5 min-w-0 shrink"
+          />
         </div>
-        <LocationTag
-          location={vehicle.location}
-          city={vehicle.city}
-          className="mt-0.5"
-        />
+        <span
+          title={vehicle.brandModel}
+          className="max-w-full truncate text-[11px] leading-4 text-muted-foreground"
+        >
+          {vehicle.brandModel}
+        </span>
       </div>
 
       <div className="flex flex-col leading-tight">
