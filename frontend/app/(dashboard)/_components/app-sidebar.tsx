@@ -215,7 +215,7 @@ function NavParent({
           item={item}
           pathname={pathname}
           className="pr-10"
-          onClick={() => setIsOpen(true)}
+          onClick={() => setIsOpen((previous) => !previous)}
         />
         <button
           type="button"
