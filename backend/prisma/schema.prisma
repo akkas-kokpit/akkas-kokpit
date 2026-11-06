@@ -126,7 +126,12 @@ model User {
   reportComments         ReportComment[]                  @relation("ReportCommentAuthor")
   reportCommentsReceived ReportComment[]                  @relation("ReportCommentTo")
   reportCommentsSeen     ReportCommentSeen[]
-
+  // İzinler: kişinin izinleri ve girdiği izinler
+  leaves                 UserLeave[]         @relation("UserLeaves")
+  leavesCreated          UserLeave[]         @relation("LeavesCreated")
+  leavesDecided          UserLeave[]         @relation("LeavesDecided")
+  leavesManagerApproved  UserLeave[]         @relation("LeavesManagerApproved")
+  leaveAttachmentsUploaded LeaveAttachment[] @relation("LeaveAttachmentUploadedBy")
   // Checkup: oluşturduğu ve son güncellediği firma formları
   checkupsCreated Checkup[] @relation("CheckupCreatedBy")
   checkupsUpdated Checkup[] @relation("CheckupUpdatedBy")
@@ -1068,4 +1073,82 @@ model Customer {
 
   @@index([name])
   @@index([taxNumber])
+}
+
+
+enum LeaveType {
+  ANNUAL // Yıllık izin
+  SICK // Raporlu (hastalık)
+  EXCUSE // Mazeret izni
+  DUTY // Görevli (dış görev)
+  UNPAID // Ücretsiz izin
+  OTHER // Diğer
+}
+
+enum LeavePeriod {
+  FULL_DAY // Tam gün (tarih aralığı olabilir)
+  MORNING // Öğleden önce
+  AFTERNOON // Öğleden sonra
+  HOURS // Saat aralığı
+}
+
+
+enum LeaveStatus {
+  PENDING // Onay bekliyor
+  MANAGER_APPROVED // Yonetici onayladi, son onay bekleniyor
+  APPROVED // Onaylandı
+  REJECTED // Reddedildi
+  CANCELLED // Çalışan iptal etti
+}
+
+/// İzinler. Çalışan talep eder, yöneticisi onaylar ya da reddeder.
+model UserLeave {
+  id           Int         @id @default(autoincrement())
+  userId       Int
+  type         LeaveType?
+  status       LeaveStatus @default(APPROVED)
+  deductAnnual Boolean     @default(false)
+  workDays     Float       @default(0)
+  period       LeavePeriod @default(FULL_DAY)
+  startDate    DateTime    @db.Date
+  endDate      DateTime    @db.Date
+  startTime    String?
+  endTime      String?
+  note         String?
+  createdById  Int
+  decidedById  Int?
+  decidedAt    DateTime?
+  decisionNote String?
+  managerApprovedById Int?
+  managerApprovedAt   DateTime?
+  employeeSeenAt      DateTime?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  user      User  @relation("UserLeaves", fields: [userId], references: [id], onDelete: Cascade)
+  createdBy User  @relation("LeavesCreated", fields: [createdById], references: [id])
+  decidedBy User? @relation("LeavesDecided", fields: [decidedById], references: [id])
+  managerApprovedBy User? @relation("LeavesManagerApproved", fields: [managerApprovedById], references: [id])
+  attachments       LeaveAttachment[]
+
+  @@index([userId, startDate, endDate])
+  @@index([startDate, endDate])
+  @@index([status])
+}
+
+/// Izne eklenen belgeler (saglik raporu vb.). Dosyalar rapor ekleriyle ayni klasorde durur.
+model LeaveAttachment {
+  id           Int      @id @default(autoincrement())
+  leaveId      Int
+  fileName     String
+  storedName   String   @unique
+  mimeType     String
+  size         Int
+  uploadedById Int
+  createdAt    DateTime @default(now())
+
+  leave      UserLeave @relation(fields: [leaveId], references: [id], onDelete: Cascade)
+  uploadedBy User      @relation("LeaveAttachmentUploadedBy", fields: [uploadedById], references: [id])
+
+  @@index([leaveId])
 }
