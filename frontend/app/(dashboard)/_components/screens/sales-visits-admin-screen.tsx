@@ -26,6 +26,7 @@ import {
 } from "@/lib/sales-visits";
 import { cn } from "@/lib/utils";
 
+import { MeetingTypeBadge } from "./sales-visits/meeting-type-badge";
 import { ServiceChips } from "./sales-visits/service-chips";
 import { VisitDetail } from "./sales-visits/visit-detail";
 
@@ -587,10 +588,13 @@ export function SalesVisitsAdminScreen() {
                             )}
                             {visit.firmName}
                           </span>
-                          <span className="text-xs text-muted-foreground">
-                            {visit.contactName}
-                            {visit.employeeCount !== null &&
-                              ` · ${visit.employeeCount} çalışan`}
+                          <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                            <MeetingTypeBadge meetingType={visit.meetingType} />
+                            <span>
+                              {visit.contactName}
+                              {visit.employeeCount !== null &&
+                                ` · ${visit.employeeCount} çalışan`}
+                            </span>
                           </span>
                         </button>
                       </td>

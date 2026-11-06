@@ -14,7 +14,10 @@ import {
   LEAVES_CHANGED_EVENT,
   LEAVES_SEEN_EVENT,
 } from "@/lib/my-teams";
-
+import {
+  fetchUnreadVisitCount,
+  VISITS_CHANGED_EVENT,
+} from "@/lib/sales-visits";
 /** Sayıların yeniden kontrol edilme aralığı */
 const POLL_MS = 60_000;
 
@@ -30,6 +33,7 @@ export function NavBadge({ href }: { href: string }) {
   if (href === "/my-report") return <MyRepliesBadge />;
   if (href === "/izin-talepleri") return <PendingLeavesBadge />;
   if (href === "/izinler") return <LeaveDecisionsBadge />;
+  if (href === "/satis-ziyaretleri") return <NewVisitsBadge />;
   return null;
 }
 
@@ -150,6 +154,23 @@ function PendingLeavesBadge() {
       count={count}
       className="bg-amber-500"
       label="onay bekleyen izin talebi"
+    />
+  );
+}
+async function loadNewVisits(): Promise<number> {
+  // Yönetici değilse ya da hata olursa rozet görünmez
+  return fetchUnreadVisitCount().catch(() => 0);
+}
+
+/** Müşteri ziyaret raporları: yöneticinin henüz açmadığı ziyaretler */
+function NewVisitsBadge() {
+  const count = usePolledCount(loadNewVisits, [VISITS_CHANGED_EVENT]);
+
+  return (
+    <CountBadge
+      count={count}
+      className="bg-sky-500"
+      label="okunmamış müşteri ziyareti"
     />
   );
 }

@@ -1,6 +1,5 @@
 import { prisma } from "../config/env.js";
-import type { Prisma, SalesService } from "../generated/prisma/client.js";
-
+import type { Prisma, SalesService, SalesVisit } from "../generated/prisma/client.js";
 const repSelect = {
   id: true,
   firstName: true,
@@ -24,6 +23,7 @@ type CreateSalesVisitData = {
   repId: number;
   firmName: string;
   address?: string | null;
+  meetingType?: SalesVisit["meetingType"];
   employeeCount?: number | null;
   contactName: string;
   contactTitle?: string | null;
@@ -140,6 +140,14 @@ export class SalesVisitRepository {
       data: { isRead: true },
     });
   }
+  async countUnread(): Promise<number> {
+  const unread = await prisma.salesVisit.findMany({
+    where: { isRead: false },
+    include: visitInclude,
+  });
+
+  return (await this.keepSubmitted(unread)).length;
+}
   /** SATIŞ ekibinin yöneticisi ve üyeleri (yalnızca aktif kullanıcılar) */
   async findSalesTeam() {
     const teams = await prisma.team.findMany({
