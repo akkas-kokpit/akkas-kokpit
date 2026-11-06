@@ -2,30 +2,42 @@
 
 import { useEffect, useState } from "react";
 
-import { fetchUnreadCount, REPORTS_CHANGED_EVENT } from "@/lib/work-reports";
+import {
+  fetchUnreadCount,
+  fetchUnreadReplies,
+  REPLIES_CHANGED_EVENT,
+  REPORTS_CHANGED_EVENT,
+} from "@/lib/work-reports";
 
-/** Okunmamış sayısının yeniden kontrol edilme aralığı */
+/** Sayıların yeniden kontrol edilme aralığı */
 const POLL_MS = 60_000;
 
 /**
  * Menü bağlantısının yanındaki sayı rozeti.
- * Şimdilik yalnızca "Gelen raporlar" için okunmamış rapor sayısını gösterir;
- * diğer menü öğelerinde hiçbir şey göstermez.
+ * - Gelen raporlar: okunmamış raporlar + sana gönderilen raporlardaki yeni cevaplar
+ * - Günlük raporum: kendi raporlarına gelen yeni cevaplar
+ * Diğer menü öğelerinde hiçbir şey göstermez.
  */
 export function NavBadge({ href }: { href: string }) {
-  if (href !== "/reports") return null;
-  return <UnreadReportsBadge />;
+  if (href === "/reports") return <InboxBadge />;
+  if (href === "/my-report") return <MyRepliesBadge />;
+  return null;
 }
 
-function UnreadReportsBadge() {
+/** Görünür sekmede belirli aralıklarla ve verilen olaylarda yenilenen sayı */
+function usePolledCount(
+  load: () => Promise<number>,
+  events: string[],
+): number {
   const [count, setCount] = useState(0);
+  const eventKey = events.join(",");
 
   useEffect(() => {
     let cancelled = false;
 
     async function refresh() {
       try {
-        const value = await fetchUnreadCount();
+        const value = await load();
         if (!cancelled) setCount(value);
       } catch {
         // Sayı alınamazsa rozet eski haliyle kalır, bir sonrakinde denenir.
@@ -36,27 +48,85 @@ function UnreadReportsBadge() {
       if (document.visibilityState === "visible") void refresh();
     }
 
+    const names = eventKey.split(",");
+
     void refresh();
     const timer = window.setInterval(refreshIfVisible, POLL_MS);
     document.addEventListener("visibilitychange", refreshIfVisible);
-    window.addEventListener(REPORTS_CHANGED_EVENT, refreshIfVisible);
+    names.forEach((name) => window.addEventListener(name, refreshIfVisible));
 
     return () => {
       cancelled = true;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", refreshIfVisible);
-      window.removeEventListener(REPORTS_CHANGED_EVENT, refreshIfVisible);
+      names.forEach((name) =>
+        window.removeEventListener(name, refreshIfVisible),
+      );
     };
-  }, []);
+  }, [load, eventKey]);
 
+  return count;
+}
+
+async function loadInboxCount(): Promise<number> {
+  const [unreadReports, replies] = await Promise.all([
+    fetchUnreadCount(),
+    fetchUnreadReplies(),
+  ]);
+  return unreadReports + replies.received;
+}
+
+async function loadMyReplies(): Promise<number> {
+  const replies = await fetchUnreadReplies();
+  return replies.mine;
+}
+
+function InboxBadge() {
+  const count = usePolledCount(loadInboxCount, [
+    REPORTS_CHANGED_EVENT,
+    REPLIES_CHANGED_EVENT,
+  ]);
+
+  return (
+    <CountBadge
+      count={count}
+      className="bg-sky-500"
+      label="okunmamış rapor ve cevap"
+    />
+  );
+}
+
+function MyRepliesBadge() {
+  const count = usePolledCount(loadMyReplies, [REPLIES_CHANGED_EVENT]);
+
+  return (
+    <CountBadge
+      count={count}
+      className="bg-amber-500"
+      label="raporuna yeni cevap"
+    />
+  );
+}
+
+function CountBadge({
+  count,
+  className,
+  label,
+}: {
+  count: number;
+  className: string;
+  label: string;
+}) {
   if (count === 0) return null;
 
   return (
     <span className="ml-auto pl-1.5">
-      <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-sky-500 px-1.5 text-[11px] leading-none font-semibold text-white tabular-nums">
+      <span
+        className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] leading-none font-semibold text-white tabular-nums ${className}`}
+      >
         {count > 99 ? "99+" : count}
       </span>
-      <span className="sr-only"> okunmamış rapor</span>
+      <span className="sr-only"> {label}</span>
     </span>
   );
 }

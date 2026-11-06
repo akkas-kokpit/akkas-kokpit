@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { CircleAlert, X } from "lucide-react";
+import { Check } from "lucide-react";
+import { UserPlus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -182,6 +184,19 @@ export function AssignmentFormPanel({
   const [pendingAction, setPendingAction] = useState<PendingAction>(null);
   const [cancelReason, setCancelReason] = useState("");
 
+  /** Ne için gidildiği (ekipler). Birden fazla seçilebilir, boş olabilir */
+  const initialTeamIds = (existing?.teams ?? []).map((t) => t.id);
+  const [teamIds, setTeamIds] = useState<number[]>(initialTeamIds);
+  /** Kullanıcı ekip seçtiyse kişi değişince otomatik seçim yapılmaz */
+  const [teamTouched, setTeamTouched] = useState(!!existing);
+  const teamChanged =
+    [...teamIds].sort((a, b) => a - b).join(",") !==
+    [...initialTeamIds].sort((a, b) => a - b).join(",");
+
+  /** İlave kişiler: araçla birlikte gidenler. Birden fazla seçilebilir, boş olabilir */
+  const initialPassengerIds = (existing?.passengers ?? []).map((p) => p.id);
+  const [passengerIds, setPassengerIds] = useState<number[]>(initialPassengerIds);
+
   // Form açılınca seçili günün gerçek yönetici notunu getir.
   useEffect(() => {
     if (!existing) return;
@@ -239,6 +254,33 @@ export function AssignmentFormPanel({
     () => people.filter((p) => p.isActive || p.id === existing?.user.id),
     [people, existing],
   );
+
+  /** Ekip seçenekleri: seçili kişinin ekipleri önce, diğerleri ada göre */
+  const teamOptions = useMemo(() => {
+    const all = new Map<number, string>();
+    for (const p of people) {
+      for (const t of p.teams ?? []) all.set(t.id, t.name);
+    }
+    for (const t of existing?.teams ?? []) all.set(t.id, t.name);
+
+    const own = new Set(
+      (people.find((p) => String(p.id) === userId)?.teams ?? []).map((t) => t.id),
+    );
+    return [...all]
+      .map(([id, name]) => ({ id, name, own: own.has(id) }))
+      .sort(
+        (a, b) =>
+          Number(b.own) - Number(a.own) || a.name.localeCompare(b.name, "tr-TR"),
+      );
+  }, [people, userId, existing]);
+
+  // Yeni atamada kişinin tek ekibi varsa o ekip otomatik seçilir
+  useEffect(() => {
+    if (teamTouched) return;
+    const own = people.find((p) => String(p.id) === userId)?.teams ?? [];
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setTeamIds(own.length === 1 ? [own[0].id] : []);
+  }, [userId, people, teamTouched]);
 
   const startIso = startDate && startTime ? toIso(startDate, startTime) : null;
 
@@ -307,6 +349,41 @@ export function AssignmentFormPanel({
     existing?.id,
   );
 
+  /** Aracı alan kişi ilave kişi listesinde olamaz: seçilirse listeden düşer */
+  const selectedPassengerIds = passengerIds.filter((id) => String(id) !== userId);
+  const passengerChanged =
+    [...selectedPassengerIds].sort((a, b) => a - b).join(",") !==
+    [...initialPassengerIds].sort((a, b) => a - b).join(",");
+
+  /** Kişi bu aralıkta başka bir araçta mı (ana kişi ya da ilave kişi olarak) */
+  function findPassengerBusy(personId: number) {
+    if (!startIso) return null;
+    const start = Date.parse(startIso);
+    const end = endIso ? Date.parse(endIso) : Infinity;
+    return (
+      formDayAssignments.find(
+        (a) =>
+          a.id !== existing?.id &&
+          a.vehicle.id !== vehicleId &&
+          (a.user.id === personId ||
+            (a.passengers ?? []).some((p) => p.id === personId)) &&
+          Date.parse(a.startedAt) < end &&
+          (!a.endedAt || Date.parse(a.endedAt) > start),
+      ) ?? null
+    );
+  }
+
+  /** Seçilen ilave kişilerden o saatte başka araçta olan ilk kişi */
+  const passengerConflict =
+    selectedPassengerIds
+      .map((id) => ({ id, busy: findPassengerBusy(id) }))
+      .find((x) => x.busy !== null) ?? null;
+
+  /** İlave kişi listesi: aktif kişiler, aracı alan ve zaten seçilenler hariç */
+  const passengerOptions = activePeople.filter(
+    (p) => String(p.id) !== userId && !selectedPassengerIds.includes(p.id),
+  );
+
   /** Kişi listesinde, o aralıkta meşgul olanların yanına plaka yazmak için */
   const busyPlateByUser = useMemo(() => {
     const map = new Map<number, string>();
@@ -359,6 +436,7 @@ export function AssignmentFormPanel({
     !endsAfterNext &&
     !ownerIsSelected &&
     !personConflict &&
+    !passengerConflict &&
     // Sahibi olan sabit araçta geçici / kalıcı seçimi zorunlu
     (!owner || handoverKind !== null);
 
@@ -380,6 +458,10 @@ export function AssignmentFormPanel({
             : { userId: Number(userId), startedAt: startIso }),
           // Sabit aracın sahibinde iade zamanı yok
           ...(needsEnd ? { endedAt: endIso } : {}),
+          // Ekipler değiştiyse gönderilir (boş liste = ekipleri kaldır)
+          ...(teamChanged ? { teamIds } : {}),
+          // İlave kişiler değiştiyse gönderilir (boş liste = hepsini kaldır)
+          ...(passengerChanged ? { passengerIds: selectedPassengerIds } : {}),
           // Not değişmediyse genel atama notunu da değiştirme.
           ...(noteChanged
             ? { note: note.trim() || null, noteDate: selectedDate }
@@ -396,6 +478,8 @@ export function AssignmentFormPanel({
         startedAt: startIso,
         endedAt: endIso,
         note: note.trim() || null,
+        teamIds,
+        passengerIds: selectedPassengerIds,
       });
 
       const name = person ? fullName(person) : "";
@@ -454,8 +538,7 @@ export function AssignmentFormPanel({
     }
   }
 
-  const inputClass =
-    "h-11 rounded-lg border border-input bg-background px-2.5 text-sm [color-scheme:dark] disabled:opacity-50";
+  const inputClass = "h-9 rounded-lg border border-input bg-background px-2.5 text-sm [color-scheme:dark] disabled:opacity-50"; "h-11 rounded-lg border border-input bg-background px-2.5 text-sm [color-scheme:dark] disabled:opacity-50";
 
   const isFixedOwnerRecord = !!existing && isFixed && !isTemporary;
 
@@ -602,6 +685,106 @@ export function AssignmentFormPanel({
                 : " itibarıyla süresiz"}{" "}
               {personConflict.vehicle.plate} aracında. Saati değiştir ya da
               başka birini seç.
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* İlave kişiler: araçla birlikte gidenler */}
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="assign-passenger">
+          İlave kişi{" "}
+          <span className="font-normal text-subtle">
+            (isteğe bağlı, birden fazla seçilebilir)
+          </span>
+        </Label>
+
+        {selectedPassengerIds.length > 0 && (
+          <ul aria-label="Seçilen ilave kişiler" className="flex flex-wrap gap-1">
+            {selectedPassengerIds.map((id) => {
+              const person = people.find((p) => p.id === id);
+              const fromExisting = existing?.passengers?.find((p) => p.id === id);
+              const name = person
+                ? fullName(person)
+                : fromExisting
+                  ? fullName(fromExisting)
+                  : `#${id}`;
+              const busy = passengerConflict?.id === id;
+              return (
+                <li
+                  key={id}
+                  className={cn(
+                    "inline-flex h-6 items-center gap-0.5 rounded-full border pl-2.5 pr-0.5 text-xs font-medium",
+                    busy
+                      ? "border-warning-border bg-warning-muted text-warning"
+                      : "border-sidebar bg-sidebar text-white",
+                  )}
+                >
+                  {name}
+                  <button
+                    type="button"
+                    disabled={isEnded}
+                    onClick={() =>
+                      setPassengerIds((list) => list.filter((x) => x !== id))
+                    }
+                    aria-label={`${name} ilave kişilerden çıkar`}
+                    className="flex size-[18px] items-center justify-center rounded-full hover:bg-white/20 disabled:opacity-50"
+                  >
+                    <X className="size-3" aria-hidden />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        <div className="relative">
+          <UserPlus
+            className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-subtle"
+            aria-hidden
+          />
+          <select
+            id="assign-passenger"
+            value=""
+            disabled={isEnded || passengerOptions.length === 0}
+            onChange={(e) => {
+              const id = Number(e.target.value);
+              if (id) setPassengerIds((list) => [...list, id]);
+            }}
+            className={cn(inputClass, "w-full pl-9 text-[15px]")}
+          >
+            <option value="" disabled>
+              İlave kişi ekle
+            </option>
+            {passengerOptions.map((p) => {
+              const busy = findPassengerBusy(p.id);
+              return (
+                <option key={p.id} value={p.id}>
+                  {fullName(p)}
+                  {busy ? ` · ${busy.vehicle.plate}'te` : ""}
+                </option>
+              );
+            })}
+          </select>
+        </div>
+
+        {passengerConflict?.busy && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-lg border border-warning-border bg-warning-muted px-3 py-2.5 text-[13px] leading-normal text-warning"
+          >
+            <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <span>
+              {(() => {
+                const p = people.find((x) => x.id === passengerConflict.id);
+                return p ? fullName(p) : "Seçilen kişi";
+              })()}{" "}
+              {formatShort(passengerConflict.busy.startedAt)}
+              {passengerConflict.busy.endedAt
+                ? ` – ${formatShort(passengerConflict.busy.endedAt)}`
+                : " itibarıyla süresiz"}{" "}
+              {passengerConflict.busy.vehicle.plate} aracında. Saati değiştir ya
+              da bu kişiyi çıkar.
             </span>
           </div>
         )}
@@ -797,6 +980,50 @@ export function AssignmentFormPanel({
         )}
       </fieldset>
 
+      {teamOptions.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <span id="assign-team-label" className="text-sm font-medium">
+            Ne için{" "}
+            <span className="font-normal text-subtle">
+              (isteğe bağlı, birden fazla seçilebilir)
+            </span>
+          </span>
+          {/* Kişinin ekipleri önce gelir; seçili olana tekrar basınca seçim kalkar */}
+          <div
+            role="group"
+            aria-labelledby="assign-team-label"
+            className="flex flex-wrap gap-1"
+          >
+            {teamOptions.map((t) => {
+              const selected = teamIds.includes(t.id);
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-pressed={selected}
+                  disabled={isEnded}
+                  onClick={() => {
+                    setTeamIds((list) =>
+                      selected ? list.filter((id) => id !== t.id) : [...list, t.id],
+                    );
+                    setTeamTouched(true);
+                  }}
+                  className={cn(
+                    "inline-flex h-6 items-center gap-1 rounded-full border px-2.5 text-xs transition-colors disabled:opacity-50",
+                    selected
+                      ? "border-sidebar bg-sidebar font-semibold text-white"
+                      : "border-border bg-card text-foreground hover:border-ring hover:bg-accent/40",
+                  )}
+                >
+                  {selected && <Check className="size-3" aria-hidden />}
+                  {t.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-col gap-2">
         <Label htmlFor="assign-note">
           Not <span className="font-normal text-subtle">(isteğe bağlı)</span>
@@ -830,7 +1057,7 @@ export function AssignmentFormPanel({
       )}
 
       {!isEnded && (
-        <div className="flex justify-center">
+        <div className="sticky bottom-0 z-10 -mx-[22px] flex justify-center border-t border-border bg-card px-[22px] py-3">
           <Button
             type="submit"
             disabled={!canSubmit}

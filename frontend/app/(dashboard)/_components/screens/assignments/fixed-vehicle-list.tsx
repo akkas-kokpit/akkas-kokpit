@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import { Eye } from "lucide-react";
 
 import {
@@ -16,6 +17,7 @@ import { AssignmentLine } from "./assignment-line";
 import { PlateBadge } from "./plate-badge";
 import { sinceLabel, timeWith } from "./day-availability";
 import { LocationTag } from "../vehicles/location-tones";
+import { TeamFilterHeader, type TeamFilter } from "@/components/team-filter-header";
 
 interface FixedVehicleListProps {
   vehicles: Vehicle[];
@@ -38,7 +40,7 @@ interface FixedVehicleListProps {
 
 // Araç geniş (plaka + model + bölge etiketi), açıklama dar: çoğu satırda boş
 const ROW_GRID =
-  "sm:grid sm:grid-cols-[minmax(240px,1.5fr)_minmax(0,1.2fr)_minmax(0,0.7fr)_260px] sm:items-center sm:gap-4";
+  "sm:grid sm:grid-cols-[minmax(240px,1.5fr)_minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,0.7fr)_260px] sm:items-center sm:gap-4";
 
 const BUTTON =
   "h-7 whitespace-nowrap rounded-md border px-2.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50";
@@ -103,6 +105,35 @@ export function FixedVehicleList({
   onRequestEnd,
   onRequestCancel,
 }: FixedVehicleListProps) {
+  /** Ekip filtresi: araçlar, o anki atamalarının ekibine göre süzülür */
+  const [teamFilter, setTeamFilter] = useState<TeamFilter>("all");
+
+  /** Filtre seçenekleri: sadece bu listedeki araçların Ekip sütununda görünen ekipler */
+  const teamOptions = useMemo(() => {
+    const byId = new Map<number, string>();
+    for (const vehicle of vehicles) {
+      const list = assignmentsByVehicle.get(vehicle.id) ?? [];
+      if (list.length === 0) continue;
+      for (const t of currentAssignment(list, now).teams ?? []) byId.set(t.id, t.name);
+    }
+    return [...byId]
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name, "tr-TR"));
+  }, [vehicles, assignmentsByVehicle, now]);
+
+  /** Araç seçili ekip filtresine uyuyor mu? (Ekip sütunu gibi o anki atamaya bakar) */
+  function matchesTeam(vehicle: Vehicle) {
+    if (teamFilter === "all") return true;
+    const list = assignmentsByVehicle.get(vehicle.id) ?? [];
+    const teams =
+      (list.length > 0 ? currentAssignment(list, now) : undefined)?.teams ?? [];
+    return teamFilter === "none"
+      ? teams.length === 0
+      : teams.some((t) => t.id === teamFilter);
+  }
+
+  const hasTeamMatch = vehicles.some(matchesTeam);
+
   if (vehicles.length === 0) {
     return (
       <p className="rounded-xl border border-border bg-card px-5 py-6 text-sm text-muted-foreground">
@@ -117,7 +148,6 @@ export function FixedVehicleList({
       <div className="sm:max-h-[calc(100dvh-140px)] sm:min-h-[280px] sm:overflow-auto">
         {/* Sütun başlıkları */}
         <div
-          aria-hidden
           className={cn(
             // Sabit başlık: kaydırırken satırların üstünde kalır.
             // Alt çizgi gölgeyle verildi, çünkü sticky öğede border kayıp gidiyor.
@@ -127,12 +157,18 @@ export function FixedVehicleList({
         >
           <span>Araç</span>
           <span>Kişi</span>
+          <TeamFilterHeader
+            value={teamFilter}
+            options={teamOptions}
+            onChange={setTeamFilter}
+          />
           <span>Açıklama</span>
           <span />
         </div>
 
         <ul>
           {vehicles.map((vehicle) => {
+            if (!matchesTeam(vehicle)) return null;
             const list = assignmentsByVehicle.get(vehicle.id) ?? [];
             const isSelected = selectedVehicleId === vehicle.id;
             const isFixed = vehicle.usageType === "FIXED";
@@ -206,6 +242,7 @@ export function FixedVehicleList({
                             now={now}
                             isSelected={selectedAssignmentId === assignment.id}
                             onClick={() => onView(assignment)}
+                            hideTeams
                           />
                           {assignment.kind === "TEMPORARY" &&
                             assignment.owner && (
@@ -216,6 +253,25 @@ export function FixedVehicleList({
                         </li>
                       ))}
                     </ul>
+                  )}
+                </div>
+
+                {/* Ekip: Açıklama gibi aracın o anki atamasına ait */}
+                <div
+                  title={(current?.teams ?? []).map((t) => t.name).join(", ") || undefined}
+                  className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden"
+                >
+                  {current?.teams && current.teams.length > 0 ? (
+                    current.teams.map((t) => (
+                      <span
+                        key={t.id}
+                        className="min-w-0 truncate rounded border border-accent bg-accent/50 px-1.5 text-[11px] leading-[18px] text-primary"
+                      >
+                        {t.name}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="text-xs text-subtle">—</span>
                   )}
                 </div>
 
@@ -295,6 +351,19 @@ export function FixedVehicleList({
             );
           })}
         </ul>
+
+        {!hasTeamMatch && (
+          <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+            Seçilen ekipte atanmış araç yok.{" "}
+            <button
+              type="button"
+              onClick={() => setTeamFilter("all")}
+              className="font-medium text-foreground underline-offset-2 hover:underline"
+            >
+              Filtreyi kaldır
+            </button>
+          </p>
+        )}
       </div>
     </div>
   );

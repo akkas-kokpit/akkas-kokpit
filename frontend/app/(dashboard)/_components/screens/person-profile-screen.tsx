@@ -265,7 +265,7 @@ export function PersonProfileScreen() {
             ) : (
                 <>
                     {/* ============ Başlık + sekmeler (tek kart, sabit) ============ */}
-                    <div className="z-30 -mx-1 bg-background px-1 pt-1 sm:sticky sm:top-0">
+                    <div className="z-20 -mx-1 bg-background px-1 pt-1 sm:sticky sm:top-0">
                         <div className="rounded-lg border border-border bg-card shadow-sm">
                             <header className="flex flex-wrap items-center gap-x-3.5 gap-y-3 px-4 py-3">
                                 <span

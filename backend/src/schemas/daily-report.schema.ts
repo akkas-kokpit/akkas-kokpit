@@ -38,3 +38,19 @@ export const reportIdSchema = z.object({
     id: z.coerce.number().int().positive("Geçersiz rapor numarası."),
   }),
 });
+
+/** Rapora cevap yazma */
+export const addCommentSchema = z.object({
+  params: z.object({
+    id: z.coerce.number().int().positive("Geçersiz rapor numarası."),
+  }),
+  body: z.object({
+    body: z
+      .string()
+      .trim()
+      .min(1, "Cevap boş olamaz.")
+      .max(2000, "Cevap en fazla 2000 karakter olabilir."),
+    // Cevabın yazıldığı kişi: cevabı yalnızca yazan ve bu kişi görür
+    toUserId: z.number().int().positive("Cevabın kime yazıldığı seçilmeli."),
+  }),
+});
