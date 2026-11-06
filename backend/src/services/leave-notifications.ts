@@ -1,0 +1,348 @@
+import type { DailyReportRepository } from "../repositories/daily-report.repository.js";
+import { appUrl, sendMail } from "../utils/mailer.js";
+
+type Person = { firstName: string; lastName: string };
+
+const TYPE_LABELS: Record<string, string> = {
+  ANNUAL: "Yıllık izin",
+  SICK: "Raporlu",
+  EXCUSE: "Mazeret izni",
+  DUTY: "Görevli",
+  UNPAID: "Ücretsiz izin",
+  OTHER: "Diğer",
+};
+
+const PERIOD_LABELS: Record<string, string> = {
+  FULL_DAY: "",
+  MORNING: "öğleden önce",
+  AFTERNOON: "öğleden sonra",
+};
+
+function fullName(person: Person): string {
+  return `${person.firstName} ${person.lastName}`;
+}
+
+function formatDate(date: Date): string {
+  return date.toLocaleDateString("tr-TR", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+type Tone = "amber" | "sky" | "green" | "red" | "gray";
+
+const TONES: Record<Tone, { bg: string; fg: string; border: string }> = {
+  amber: { bg: "#fef3c7", fg: "#92400e", border: "#f59e0b" },
+  sky: { bg: "#e0f2fe", fg: "#075985", border: "#0ea5e9" },
+  green: { bg: "#dcfce7", fg: "#166534", border: "#22c55e" },
+  red: { bg: "#fee2e2", fg: "#991b1b", border: "#ef4444" },
+  gray: { bg: "#f1f5f9", fg: "#475569", border: "#94a3b8" },
+};
+
+type LeaveForMail = {
+  type: string | null;
+  period: string;
+  startDate: Date;
+  endDate: Date;
+  startTime: string | null;
+  endTime: string | null;
+  workDays: number;
+  note: string | null;
+  deductAnnual: boolean;
+  status: string;
+  user: Person;
+  managerApprovedBy: Person | null;
+  decidedBy: Person | null;
+};
+
+/**
+ * İzin e-posta bildirimleri:
+ * - talep gelince → kişinin yöneticilerine (yöneticisi yoksa son onaycılara)
+ * - yönetici onaylayınca → son onaycılara
+ * - sonuçlanınca (onay / red / yöneticinin iptali) → çalışana
+ * Hepsi arka planda gönderilir; hata işlemi durdurmaz.
+ * Tasarım Outlook uyumludur (tablo düzeni, satır içi stiller).
+ */
+export class LeaveNotifier {
+  constructor(private readonly repository: DailyReportRepository) {}
+
+  /** Arka planda çalıştırır; hata olursa yalnızca kaydeder */
+  private run(task: () => Promise<void>): void {
+    void task().catch((error) => {
+      console.error("[mail] İzin bildirimi hazırlanamadı:", error);
+    });
+  }
+
+  /** Talep oluşturuldu ya da yönetici onayladı: sıradaki onaycılara */
+  notifyApprovers(leaveId: number): void {
+    this.run(async () => {
+      const leave = await this.repository.findLeaveForNotification(leaveId);
+      if (!leave) return;
+
+      const isFinal = leave.status === "MANAGER_APPROVED";
+      if (!isFinal && leave.status !== "PENDING") return;
+
+      const recipients = isFinal
+        ? await this.repository.findFinalApprovers()
+        : await this.repository.findTeamManagersOf(leave.userId);
+
+      const to = recipients
+        .filter((person) => person.id !== leave.userId)
+        .map((person) => person.email);
+
+      const name = fullName(leave.user);
+      const dates = this.dates(leave);
+      const message = isFinal
+        ? leave.managerApprovedBy
+          ? `${fullName(leave.managerApprovedBy)} bu talebi onayladı. İzin, son onayınızla kesinleşecek.`
+          : "Bu kişinin yöneticisi tanımlı olmadığı için talep doğrudan son onayınıza geldi."
+        : "Ekibinizden bir izin talebi geldi. Onayladığınızda talep son onaya gönderilir.";
+
+      const html = this.layout({
+        preheader: `${name} · ${dates} · onayınızı bekliyor`,
+        badge: isFinal ? "SON ONAYINIZI BEKLİYOR" : "ONAYINIZI BEKLİYOR",
+        tone: isFinal ? "sky" : "amber",
+        title: `${name} izin talep etti`,
+        message,
+        leave,
+        button: "Talebi incele ve onayla",
+        link: appUrl("/izin-talepleri"),
+      });
+
+      await sendMail({
+        to,
+        subject: `İzin talebi: ${name} · ${dates}`,
+        text: `${name} izin talep etti.\n${this.textSummary(leave)}\n${message}\n\n${appUrl("/izin-talepleri")}`,
+        html,
+      });
+    });
+  }
+
+  /** İzin sonuçlandı (onay, red ya da yöneticinin iptali): çalışana */
+  notifyEmployee(leaveId: number): void {
+    this.run(async () => {
+      const leave = await this.repository.findLeaveForNotification(leaveId);
+      if (!leave) return;
+
+      const outcome =
+        leave.status === "APPROVED"
+          ? { word: "onaylandı", badge: "ONAYLANDI", tone: "green" as Tone }
+          : leave.status === "REJECTED"
+            ? { word: "reddedildi", badge: "REDDEDİLDİ", tone: "red" as Tone }
+            : leave.status === "CANCELLED"
+              ? { word: "iptal edildi", badge: "İPTAL EDİLDİ", tone: "gray" as Tone }
+              : null;
+      if (!outcome) return;
+
+      const dates = this.dates(leave);
+      const by = leave.decidedBy ? fullName(leave.decidedBy) : null;
+      const message =
+        leave.status === "APPROVED"
+          ? "İznin kesinleşti. İyi dinlenmeler!"
+          : leave.status === "REJECTED"
+            ? leave.decisionNote
+              ? `Red nedeni: ${leave.decisionNote}`
+              : "Ayrıntı için yöneticinle görüşebilirsin."
+            : "İznin iptal edildi. Kayıt İzinlerim sayfasında “İptal edildi” olarak duruyor.";
+
+      const html = this.layout({
+        preheader: `${dates} izin talebin ${outcome.word}`,
+        badge: outcome.badge,
+        tone: outcome.tone,
+        title: `İzin talebin ${outcome.word}`,
+        message,
+        leave,
+        footnote: by ? `Sonuçlandıran: ${by}` : undefined,
+        button: "İzinlerimi aç",
+        link: appUrl("/izinler"),
+      });
+
+      await sendMail({
+        to: [leave.user.email],
+        subject: `İzin talebin ${outcome.word}: ${dates}`,
+        text: `İzin talebin ${outcome.word}${by ? ` (${by})` : ""}.\n${this.textSummary(leave)}\n${message}\n\n${appUrl("/izinler")}`,
+        html,
+      });
+    });
+  }
+
+  private dates(leave: LeaveForMail): string {
+    const sameDay = leave.startDate.getTime() === leave.endDate.getTime();
+    return sameDay
+      ? formatDate(leave.startDate)
+      : `${formatDate(leave.startDate)} – ${formatDate(leave.endDate)}`;
+  }
+
+  private rows(leave: LeaveForMail): [string, string][] {
+    const duration =
+      leave.period === "HOURS"
+        ? `Saatlik (${leave.startTime}–${leave.endTime})`
+        : leave.period === "FULL_DAY"
+          ? `${leave.workDays.toLocaleString("tr-TR")} iş günü`
+          : `Yarım gün (${PERIOD_LABELS[leave.period]})`;
+    const type = leave.type ? TYPE_LABELS[leave.type] ?? "İzin" : "Belirtilmedi";
+
+    const rows: [string, string][] = [
+      ["Çalışan", fullName(leave.user)],
+      ["Tarih", this.dates(leave)],
+      ["Süre", duration],
+      ["Tür", type],
+      ["Yıllık izin", leave.deductAnnual ? "Yıllık izinden düşülecek" : "Düşülmeyecek"],
+    ];
+    if (leave.note) rows.push(["Açıklama", leave.note]);
+    return rows;
+  }
+
+  private textSummary(leave: LeaveForMail): string {
+    return this.rows(leave)
+      .map(([label, value]) => `${label}: ${value}`)
+      .join("\n");
+  }
+
+  /** Talep → Yönetici → Son onay adımları */
+  private steps(leave: LeaveForMail): string {
+    const done = (label: string, who?: string) => ({ label, who, state: "done" as const });
+    const wait = (label: string) => ({ label, who: undefined, state: "wait" as const });
+    const fail = (label: string, who?: string) => ({ label, who, state: "fail" as const });
+    const skip = (label: string) => ({ label, who: undefined, state: "skip" as const });
+
+    const manager = leave.managerApprovedBy
+      ? done("Yönetici", fullName(leave.managerApprovedBy))
+      : leave.status === "PENDING"
+        ? wait("Yönetici")
+        : leave.status === "REJECTED"
+          ? fail("Yönetici", leave.decidedBy ? fullName(leave.decidedBy) : undefined)
+          : skip("Yönetici");
+    const final =
+      leave.status === "APPROVED"
+        ? done("Son onay", leave.decidedBy ? fullName(leave.decidedBy) : undefined)
+        : leave.status === "MANAGER_APPROVED"
+          ? wait("Son onay")
+          : leave.status === "REJECTED" && leave.managerApprovedBy
+            ? fail("Son onay", leave.decidedBy ? fullName(leave.decidedBy) : undefined)
+            : skip("Son onay");
+
+    const items = [done("Talep", fullName(leave.user)), manager, final];
+    const icon = { done: "✓", wait: "…", fail: "✕", skip: "–" };
+    const color = {
+      done: "#16a34a",
+      wait: "#d97706",
+      fail: "#dc2626",
+      skip: "#94a3b8",
+    };
+
+    const cells = items
+      .map(
+        (item, index) => `
+          ${index > 0 ? `<td style="padding:0 6px;color:#cbd5e1;font-size:16px" valign="top">&#8594;</td>` : ""}
+          <td valign="top" style="padding:0">
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+              <td width="22" height="22" align="center" valign="middle" bgcolor="${color[item.state]}" style="width:22px;height:22px;border-radius:11px;color:#ffffff;font-size:12px;font-weight:700;font-family:Segoe UI,Arial,sans-serif">${icon[item.state]}</td>
+              <td style="padding-left:6px;font-family:Segoe UI,Arial,sans-serif;font-size:12px;line-height:15px;color:#0f172a">
+                <b>${escapeHtml(item.label)}</b>${
+                  item.who
+                    ? `<br><span style="color:#64748b">${escapeHtml(item.who)}</span>`
+                    : ""
+                }
+              </td>
+            </tr></table>
+          </td>`,
+      )
+      .join("");
+
+    return `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>${cells}</tr></table>`;
+  }
+
+  private layout(options: {
+    preheader: string;
+    badge: string;
+    tone: Tone;
+    title: string;
+    message: string;
+    leave: LeaveForMail;
+    footnote?: string;
+    button: string;
+    link: string;
+  }): string {
+    const tone = TONES[options.tone];
+    const font = "font-family:Segoe UI,Arial,Helvetica,sans-serif";
+    const rows = this.rows(options.leave)
+      .map(
+        ([label, value]) => `
+        <tr>
+          <td width="110" valign="top" style="${font};font-size:13px;color:#64748b;padding:6px 0">${escapeHtml(label)}</td>
+          <td valign="top" style="${font};font-size:14px;color:#0f172a;font-weight:600;padding:6px 0">${escapeHtml(value)}</td>
+        </tr>`,
+      )
+      .join("");
+
+    return `<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light">
+<title>${escapeHtml(options.title)}</title></head>
+<body style="margin:0;padding:0;background:#eef2f6">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">${escapeHtml(options.preheader)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#eef2f6" style="background:#eef2f6">
+<tr><td align="center" style="padding:28px 12px">
+  <table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0" style="width:560px;max-width:100%;background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden">
+    <!-- Üst bant -->
+    <tr><td bgcolor="#0b3b47" style="background:#0b3b47;padding:18px 28px">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+        <td style="${font};font-size:15px;font-weight:800;letter-spacing:3px;color:#ffffff">AKKAŞ <span style="color:#5eead4">KOKPİT</span></td>
+        <td align="right" style="${font};font-size:12px;color:#99f6e4">İzin bildirimi</td>
+      </tr></table>
+    </td></tr>
+    <!-- Renkli şerit -->
+    <tr><td height="4" bgcolor="${tone.border}" style="height:4px;line-height:4px;font-size:0;background:${tone.border}">&nbsp;</td></tr>
+    <!-- İçerik -->
+    <tr><td style="padding:26px 28px 8px">
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+        <td bgcolor="${tone.bg}" style="background:${tone.bg};border-radius:999px;padding:4px 12px;${font};font-size:11px;font-weight:700;letter-spacing:1px;color:${tone.fg}">${escapeHtml(options.badge)}</td>
+      </tr></table>
+      <h1 style="margin:14px 0 6px;${font};font-size:22px;line-height:28px;color:#0f172a">${escapeHtml(options.title)}</h1>
+      <p style="margin:0;${font};font-size:14px;line-height:21px;color:#334155">${escapeHtml(options.message)}</p>
+    </td></tr>
+    <!-- Bilgi kutusu -->
+    <tr><td style="padding:18px 28px 0">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f8fafc" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px">
+        <tr><td style="padding:10px 18px">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${rows}</table>
+        </td></tr>
+      </table>
+    </td></tr>
+    <!-- Onay adımları -->
+    <tr><td style="padding:18px 28px 0">${this.steps(options.leave)}</td></tr>
+    ${
+      options.footnote
+        ? `<tr><td style="padding:12px 28px 0;${font};font-size:12px;color:#64748b">${escapeHtml(options.footnote)}</td></tr>`
+        : ""
+    }
+    <!-- Düğme -->
+    <tr><td style="padding:24px 28px 28px">
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+        <td bgcolor="#0f766e" style="background:#0f766e;border-radius:8px">
+          <a href="${options.link}" target="_blank" style="display:inline-block;padding:12px 22px;${font};font-size:14px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:8px"><span style="color:#ffffff">${escapeHtml(options.button)} &#8594;</span></a>
+        </td>
+      </tr></table>
+    </td></tr>
+  </table>
+  <table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0" style="width:560px;max-width:100%">
+    <tr><td align="center" style="padding:14px 12px;${font};font-size:11px;line-height:16px;color:#94a3b8">
+      Bu e-posta Akkaş Kokpit tarafından otomatik gönderildi, lütfen yanıtlamayın.
+    </td></tr>
+  </table>
+</td></tr>
+</table>
+</body></html>`;
+  }
+}

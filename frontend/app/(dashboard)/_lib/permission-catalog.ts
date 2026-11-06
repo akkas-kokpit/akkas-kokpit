@@ -39,6 +39,11 @@ const ACTION_PERMISSIONS = {
     group: "Kişiler ve araçlar",
     note: "Poliçe, vergi, bakım, muayene, HGS, yakıt ve lastik kayıtları",
   },
+  "leaves:approve": {
+    label: "İzinlerde son onayı ver",
+    group: "Kayıtlar ve raporlar",
+    note: "Yöneticinin onayladığı izin taleplerini kesinleştirir; herkesin izinlerini görür",
+  },
 } satisfies Record<string, PermissionInfo>;
 
 export type Permission = PagePermission | keyof typeof ACTION_PERMISSIONS;

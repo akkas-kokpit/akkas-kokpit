@@ -3,6 +3,7 @@ import type { NextFunction, Request, Response } from "express";
 import { AppError } from "../errors/app-error.js";
 import type { DailyReportService } from "../services/daily-report.service.js";
 import type { SaveReportInput } from "../types/daily-report.js";
+import type { LeaveInput, LeaveRequestInput } from "../types/my-teams.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 
 function requireUserId(req: Request): number {
@@ -23,6 +24,19 @@ function requireRoleName(req: Request): string {
   }
 
   return role;
+}
+
+/** İzinlerde son onayı verebilme izni (Erkan Bey, Onur Bey...) */
+const LEAVE_FINAL_APPROVE = "leaves:approve";
+
+/**
+ * İzin işlemlerinde kullanılan rol: son onay izni olan kişi izinlerde
+ * Admin gibi davranır (herkesin izinlerini görür, son onayı verir).
+ */
+function leaveRoleName(req: Request): string {
+  const permissions: readonly string[] = req.user?.permissions ?? [];
+  if (permissions.includes(LEAVE_FINAL_APPROVE)) return "ADMIN";
+  return requireRoleName(req);
 }
 
 /** "Gelen raporlar" izni (rolden ya da kişiye özel) */
@@ -216,6 +230,262 @@ export class DailyReportController {
       );
 
       res.status(HTTP_STATUS.OK).json({ canView });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  // ---------- Ekibim ----------
+
+  getMyTeams = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const date =
+        typeof req.query.date === "string" ? req.query.date : undefined;
+      const result = await this.dailyReportService.getMyTeams(
+        requireUserId(req),
+        requireRoleName(req),
+        date,
+      );
+
+      res.status(HTTP_STATUS.OK).json(result);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  listLeaves = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const result = await this.dailyReportService.listLeaves(
+        requireUserId(req),
+        leaveRoleName(req),
+        String(req.query.from),
+        String(req.query.to),
+      );
+
+      res.status(HTTP_STATUS.OK).json(result);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  createLeave = async (
+    req: Request<Record<string, never>, unknown, LeaveInput>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const leave = await this.dailyReportService.createLeave(
+        requireUserId(req),
+        leaveRoleName(req),
+        req.body,
+      );
+
+      res.status(HTTP_STATUS.OK).json({ leave });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  requestLeave = async (
+    req: Request<Record<string, never>, unknown, LeaveRequestInput>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const leave = await this.dailyReportService.requestLeave(
+        requireUserId(req),
+        req.body,
+      );
+
+      res.status(HTTP_STATUS.OK).json({ leave });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  decideLeave = async (
+    req: Request<{ id: string }, unknown, { approve: boolean; note?: string }>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      await this.dailyReportService.decideLeave(
+        requireUserId(req),
+        leaveRoleName(req),
+        Number(req.params.id),
+        req.body.approve === true,
+        req.body.note,
+      );
+
+      res.status(HTTP_STATUS.OK).json({ ok: true });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  cancelOwnLeave = async (
+    req: Request<{ id: string }>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      await this.dailyReportService.cancelOwnLeave(
+        requireUserId(req),
+        Number(req.params.id),
+      );
+
+      res.status(HTTP_STATUS.OK).json({ ok: true });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getMyLeaves = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const result = await this.dailyReportService.getMyLeaves(
+        requireUserId(req),
+      );
+
+      res.status(HTTP_STATUS.OK).json(result);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  uploadLeaveAttachment = async (
+    req: Request<{ id: string }>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      await this.dailyReportService.addLeaveAttachment(
+        requireUserId(req),
+        leaveRoleName(req),
+        Number(req.params.id),
+        req.file as Express.Multer.File,
+      );
+
+      res.status(HTTP_STATUS.OK).json({ ok: true });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  deleteLeaveAttachment = async (
+    req: Request<{ id: string }>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      await this.dailyReportService.deleteLeaveAttachment(
+        requireUserId(req),
+        Number(req.params.id),
+      );
+
+      res.status(HTTP_STATUS.OK).json({ ok: true });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  downloadLeaveAttachment = async (
+    req: Request<{ id: string }>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const token = typeof req.query.token === "string" ? req.query.token : "";
+      const file = await this.dailyReportService.getLeaveAttachmentFile(
+        Number(req.params.id),
+        token,
+      );
+
+      res.setHeader("Content-Type", file.mimeType);
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "private, no-store");
+      res.setHeader(
+        "Content-Disposition",
+        `${file.inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
+      );
+
+      res.sendFile(file.path, (error) => {
+        if (error && !res.headersSent) next(error);
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getLeaveHolidays = async (
+    _req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      res.status(HTTP_STATUS.OK).json(this.dailyReportService.getHolidays());
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getUnseenLeaveDecisionCount = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const count = await this.dailyReportService.getUnseenLeaveDecisionCount(
+        requireUserId(req),
+      );
+
+      res.status(HTTP_STATUS.OK).json({ count });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getPendingLeaveCount = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const count = await this.dailyReportService.getPendingLeaveCount(
+        requireUserId(req),
+        leaveRoleName(req),
+      );
+
+      res.status(HTTP_STATUS.OK).json({ count });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  deleteLeave = async (
+    req: Request<{ id: string }>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      await this.dailyReportService.deleteLeave(
+        requireUserId(req),
+        leaveRoleName(req),
+        Number(req.params.id),
+      );
+
+      res.status(HTTP_STATUS.OK).json({ ok: true });
     } catch (error) {
       next(error);
     }

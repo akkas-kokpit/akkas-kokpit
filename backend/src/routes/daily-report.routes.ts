@@ -11,7 +11,12 @@ import { dailyReportController } from "../modules/daily-report/daily-report.modu
 import {
   addCommentSchema,
   attachmentIdSchema,
+  createLeaveSchema,
+  decideLeaveSchema,
+  leaveIdSchema,
+  listLeavesSchema,
   myReportSchema,
+  requestLeaveSchema,
   reportIdSchema,
   saveReportSchema,
 } from "../schemas/daily-report.schema.js";
@@ -26,6 +31,13 @@ dailyReportRouter.get(
   "/attachments/:id/file",
   validate(attachmentIdSchema),
   dailyReportController.downloadAttachment,
+);
+
+/** İzin belgesini açma (rapor ekleri gibi kısa süreli anahtarla) */
+dailyReportRouter.get(
+  "/leaves/attachments/:id/file",
+  validate(attachmentIdSchema),
+  dailyReportController.downloadLeaveAttachment,
 );
 
 dailyReportRouter.use(authenticate, requirePasswordChanged);
@@ -90,6 +102,84 @@ dailyReportRouter.delete(
   reportWriters,
   validate(attachmentIdSchema),
   dailyReportController.deleteAttachment,
+);
+
+/**
+ * Ekip durumu: yönetici kendi ekiplerini, Admin bütün ekipleri görür
+ * (ekibi olmayan kişi için boş liste döner).
+ */
+dailyReportRouter.get(
+  "/my-teams",
+  validate(myReportSchema),
+  dailyReportController.getMyTeams,
+);
+
+/** İzinlerim: herkes kendi izinlerini görür, talep eder, iptal eder */
+dailyReportRouter.get("/leaves/mine", dailyReportController.getMyLeaves);
+
+/** İzne belge ekle (sağlık raporu vb.) / sil */
+dailyReportRouter.post(
+  "/leaves/:id/attachments",
+  validate(leaveIdSchema),
+  reportFileUpload,
+  dailyReportController.uploadLeaveAttachment,
+);
+
+dailyReportRouter.delete(
+  "/leaves/attachments/:id",
+  validate(attachmentIdSchema),
+  dailyReportController.deleteLeaveAttachment,
+);
+
+/** Resmi tatiller (izin formu ve takvim) */
+dailyReportRouter.get("/leaves/holidays", dailyReportController.getLeaveHolidays);
+
+/** Menü rozeti: sonuçlanmış ama henüz görülmemiş izinlerim */
+dailyReportRouter.get(
+  "/leaves/mine/unseen-count",
+  dailyReportController.getUnseenLeaveDecisionCount,
+);
+
+dailyReportRouter.post(
+  "/leaves/request",
+  validate(requestLeaveSchema),
+  dailyReportController.requestLeave,
+);
+
+dailyReportRouter.post(
+  "/leaves/:id/cancel",
+  validate(leaveIdSchema),
+  dailyReportController.cancelOwnLeave,
+);
+
+/** İzin yönetimi: Admin herkes için, yönetici kendi ekibi için (serviste kontrol edilir) */
+dailyReportRouter.get(
+  "/leaves/pending-count",
+  dailyReportController.getPendingLeaveCount,
+);
+
+dailyReportRouter.post(
+  "/leaves/:id/decide",
+  validate(decideLeaveSchema),
+  dailyReportController.decideLeave,
+);
+
+dailyReportRouter.get(
+  "/leaves",
+  validate(listLeavesSchema),
+  dailyReportController.listLeaves,
+);
+
+dailyReportRouter.post(
+  "/leaves",
+  validate(createLeaveSchema),
+  dailyReportController.createLeave,
+);
+
+dailyReportRouter.delete(
+  "/leaves/:id",
+  validate(leaveIdSchema),
+  dailyReportController.deleteLeave,
 );
 
 /** Menüde "Gelen raporlar"ın görünüp görünmeyeceği (herkes sorabilir) */

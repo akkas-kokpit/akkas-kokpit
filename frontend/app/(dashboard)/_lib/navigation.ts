@@ -1,4 +1,5 @@
 import {
+  CalendarCheck,
   CalendarClock,
   CalendarDays,
   CalendarRange,
@@ -10,6 +11,7 @@ import {
   Handshake,
   House,
   Inbox,
+  ListChecks,
   NotebookPen,
   ShieldCheck,
   Users,
@@ -152,6 +154,22 @@ export const navigationItems = [
     permissionLabel: "Günlük rapor yaz",
     permissionGroup: "Kayıtlar ve raporlar",
     personal: true,
+  },
+  {
+    label: "İzinlerim",
+    href: "/izinler",
+    icon: CalendarCheck,
+    permission: "leaves:view",
+    permissionLabel: "İzinlerim (izin talep et)",
+    permissionGroup: "Kayıtlar ve raporlar",
+  },
+  {
+    label: "İzin talepleri",
+    href: "/izin-talepleri",
+    icon: ListChecks,
+    permission: "leave-requests:view",
+    permissionLabel: "İzin talepleri (ekibin izinlerini onayla)",
+    permissionGroup: "Kayıtlar ve raporlar",
   },
   {
     label: "Günlük Çalışma Raporları",

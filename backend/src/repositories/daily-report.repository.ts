@@ -1,5 +1,11 @@
 import { prisma } from "../config/env.js";
-import type { Prisma, ReportStatus } from "../generated/prisma/client.js";
+import type {
+  LeavePeriod,
+  LeaveStatus,
+  LeaveType,
+  Prisma,
+  ReportStatus,
+} from "../generated/prisma/client.js";
 import { istanbulDayStart } from "../utils/istanbul-date.js";
 
 const vehicleSummarySelect = {
@@ -27,6 +33,21 @@ const commentInclude = {
   author: { select: personSelect },
   toUser: { select: personSelect },
 } satisfies Prisma.ReportCommentInclude;
+
+const leaveListInclude = {
+  user: { select: personSelect },
+  createdBy: { select: personSelect },
+  decidedBy: { select: personSelect },
+  managerApprovedBy: { select: personSelect },
+  attachments: {
+    select: { id: true, fileName: true, size: true, mimeType: true },
+    orderBy: { createdAt: "asc" },
+  },
+} satisfies Prisma.UserLeaveInclude;
+
+export type LeaveWithPeople = Prisma.UserLeaveGetPayload<{
+  include: typeof leaveListInclude;
+}>;
 
 export type ReportCommentWithAuthor = Prisma.ReportCommentGetPayload<{
   include: typeof commentInclude;
@@ -533,5 +554,428 @@ export class DailyReportRepository {
         AND (s."seenAt" IS NULL OR c."createdAt" > s."seenAt")
       GROUP BY c."reportId", r."userId"
     `;
+  }
+
+  // ---------- Ekip durumu (yöneticinin ekipleri) ----------
+
+  /**
+   * Ekipler ve aktif üyeleri (ekip adına, üyeler ada göre).
+   * managerId verilirse yalnızca o kişinin yönettiği ekipler, verilmezse hepsi (Admin).
+   */
+  findTeamsWithMembers(managerId: number | null) {
+    return prisma.team.findMany({
+      where: managerId === null ? {} : { managerId },
+      orderBy: { name: "asc" },
+      select: {
+        id: true,
+        name: true,
+        members: {
+          where: {
+            user: { isActive: true },
+            ...(managerId === null ? {} : { userId: { not: managerId } }),
+          },
+          orderBy: { user: { firstName: "asc" } },
+          select: {
+            user: {
+              select: { ...personSelect, phone: true, email: true },
+            },
+          },
+        },
+      },
+    });
+  }
+
+  /** Verilen kişilerin o gün gönderdiği raporların gönderim saatleri */
+  async findSubmittedTimesForDay(userIds: number[], reportDate: Date) {
+    if (userIds.length === 0) return [];
+
+    return prisma.dailyReport.findMany({
+      where: { userId: { in: userIds }, reportDate, status: "SUBMITTED" },
+      select: { userId: true, submittedAt: true },
+      orderBy: { submittedAt: "asc" },
+    });
+  }
+
+  /** Bütün ekip yöneticileri (Admin'in "Yöneticiler" grubu için) */
+  findAllTeamManagers() {
+    return prisma.user.findMany({
+      where: { isActive: true, managedTeams: { some: {} } },
+      select: { ...personSelect, phone: true, email: true },
+      orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
+    });
+  }
+
+  /** Hiçbir ekibe üye ya da yönetici olmayan aktif kişiler (Admin'in "Ekipsiz" grubu) */
+  findPeopleWithoutTeam() {
+    return prisma.user.findMany({
+      where: {
+        isActive: true,
+        teamMemberships: { none: {} },
+        managedTeams: { none: {} },
+        NOT: { roleAssignments: { some: { role: { isSystem: true } } } },
+      },
+      select: { ...personSelect, phone: true, email: true },
+      orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
+    });
+  }
+
+  /** Kişi en az bir ekibin yöneticisi mi? */
+  async managesAnyTeam(userId: number): Promise<boolean> {
+    const count = await prisma.team.count({ where: { managerId: userId } });
+    return count > 0;
+  }
+
+  /** Kişi, verilen kişinin üyesi olduğu bir ekibin yöneticisi mi? */
+  async isManagerOf(managerId: number, userId: number): Promise<boolean> {
+    const count = await prisma.team.count({
+      where: { managerId, members: { some: { userId } } },
+    });
+    return count > 0;
+  }
+
+  // ---------- İzinler ----------
+
+  /** Verilen kişilerin o güne denk gelen onaylı izinleri */
+  findLeavesForDay(userIds: number[], day: Date) {
+    if (userIds.length === 0) return Promise.resolve([]);
+
+    return prisma.userLeave.findMany({
+      where: {
+        userId: { in: userIds },
+        status: "APPROVED",
+        startDate: { lte: day },
+        endDate: { gte: day },
+      },
+      orderBy: { createdAt: "asc" },
+    });
+  }
+
+  /**
+   * Tarih aralığına denk gelen izinler (başlangıca göre).
+   * userIds null ise herkesinki (Admin).
+   */
+  findLeavesInRange(
+    userIds: number[] | null,
+    from: Date,
+    to: Date,
+    /**
+     * Son onaycı (Admin) için: yönetici aşamasını geçmemiş talepleri gizle.
+     * Yalnızca kendi yönettiği kişilerinkini ve son onaya ulaşmış olanları görür.
+     */
+    finalViewer?: { viewerId: number; managedIds: number[] },
+  ) {
+    if (userIds !== null && userIds.length === 0) return Promise.resolve([]);
+
+    const visibility: Prisma.UserLeaveWhereInput = finalViewer
+      ? {
+          OR: [
+            { status: { in: ["APPROVED", "MANAGER_APPROVED"] } },
+            { managerApprovedById: { not: null } },
+            { decidedById: finalViewer.viewerId },
+            { userId: { in: finalViewer.managedIds } },
+          ],
+        }
+      : {};
+
+    return prisma.userLeave.findMany({
+      where: {
+        ...(userIds === null ? {} : { userId: { in: userIds } }),
+        startDate: { lte: to },
+        endDate: { gte: from },
+        ...visibility,
+      },
+      orderBy: [{ startDate: "asc" }, { createdAt: "asc" }],
+      include: leaveListInclude,
+    });
+  }
+
+  /**
+   * Onayımı bekleyen talepler:
+   * - memberIds: yöneticinin onayını bekleyen (PENDING) kişiler
+   * - finalApproval: true ise son onay bekleyen (MANAGER_APPROVED) bütün talepler
+   */
+  findPendingLeaves(memberIds: number[], finalApproval: boolean) {
+    const where = this.pendingWhere(memberIds, finalApproval);
+    if (!where) return Promise.resolve([]);
+
+    return prisma.userLeave.findMany({
+      where,
+      orderBy: [{ startDate: "asc" }, { createdAt: "asc" }],
+      include: leaveListInclude,
+    });
+  }
+
+  /** Kişinin verilen tarihlerle çakışan açık (bekleyen ya da onaylı) izinleri */
+  findActiveLeavesOverlapping(userId: number, from: Date, to: Date) {
+    return prisma.userLeave.findMany({
+      where: {
+        userId,
+        status: { in: ["PENDING", "MANAGER_APPROVED", "APPROVED"] },
+        startDate: { lte: to },
+        endDate: { gte: from },
+      },
+    });
+  }
+
+  /** Çalışan sonuçlanan izinlerini gördü (bildirim rozeti sıfırlanır) */
+  async markLeavesSeen(ids: number[]): Promise<void> {
+    if (ids.length === 0) return;
+    await prisma.userLeave.updateMany({
+      where: { id: { in: ids } },
+      data: { employeeSeenAt: new Date() },
+    });
+  }
+
+  /** Çalışanın henüz görmediği sonuçlanmış (onay / red / iptal) izinleri */
+  async findUnseenDecisions(userId: number) {
+    const leaves = await prisma.userLeave.findMany({
+      where: {
+        userId,
+        status: { in: ["APPROVED", "REJECTED", "CANCELLED"] },
+        decidedAt: { not: null },
+        decidedById: { not: userId },
+      },
+      select: { id: true, decidedAt: true, employeeSeenAt: true },
+    });
+    return leaves.filter(
+      (leave) =>
+        leave.decidedAt !== null &&
+        (leave.employeeSeenAt === null || leave.employeeSeenAt < leave.decidedAt),
+    );
+  }
+
+  /** Kişinin kendi izinleri (son bir yıl ve sonrası), yeniden eskiye */
+  findOwnLeaves(userId: number, since: Date) {
+    return prisma.userLeave.findMany({
+      where: { userId, endDate: { gte: since } },
+      orderBy: [{ startDate: "desc" }, { createdAt: "desc" }],
+      include: leaveListInclude,
+    });
+  }
+
+  // ---------- İzin belgeleri ----------
+
+  createLeaveAttachment(data: {
+    leaveId: number;
+    fileName: string;
+    storedName: string;
+    mimeType: string;
+    size: number;
+    uploadedById: number;
+  }) {
+    return prisma.leaveAttachment.create({ data });
+  }
+
+  countLeaveAttachments(leaveId: number) {
+    return prisma.leaveAttachment.count({ where: { leaveId } });
+  }
+
+  findLeaveAttachment(id: number) {
+    return prisma.leaveAttachment.findUnique({
+      where: { id },
+      include: { leave: { select: { id: true, userId: true, status: true } } },
+    });
+  }
+
+  async deleteLeaveAttachment(id: number): Promise<void> {
+    await prisma.leaveAttachment.delete({ where: { id } });
+  }
+
+  /** Kişinin (rolden ya da kendisine özel) bu izni var mı? Admin her şeye sahiptir. */
+  async userHasPermission(userId: number, permission: string): Promise<boolean> {
+    const count = await prisma.user.count({
+      where: {
+        id: userId,
+        isActive: true,
+        OR: [
+          { role: "ADMIN" },
+          { extraPermissions: { some: { permission } } },
+          {
+            roleAssignments: {
+              some: { role: { permissions: { some: { permission } } } },
+            },
+          },
+        ],
+      },
+    });
+    return count > 0;
+  }
+
+  // ---------- İzin e-posta bildirimleri ----------
+
+  findLeaveForNotification(id: number) {
+    return prisma.userLeave.findUnique({
+      where: { id },
+      include: {
+        user: { select: { id: true, firstName: true, lastName: true, email: true } },
+        managerApprovedBy: { select: { firstName: true, lastName: true } },
+        decidedBy: { select: { firstName: true, lastName: true } },
+      },
+    });
+  }
+
+  /** Kişinin ekip yöneticileri (kendisi hariç, aktif olanlar) */
+  findTeamManagersOf(userId: number) {
+    return prisma.user.findMany({
+      where: {
+        isActive: true,
+        id: { not: userId },
+        managedTeams: { some: { members: { some: { userId } } } },
+      },
+      select: { id: true, email: true },
+    });
+  }
+
+  /** Son onay verebilenler: Admin ve "İzinlerde son onayı ver" yetkisi olanlar */
+  findFinalApprovers() {
+    const permission = "leaves:approve";
+    return prisma.user.findMany({
+      where: {
+        isActive: true,
+        OR: [
+          { role: "ADMIN" },
+          { extraPermissions: { some: { permission } } },
+          {
+            roleAssignments: {
+              some: { role: { permissions: { some: { permission } } } },
+            },
+          },
+        ],
+      },
+      select: { id: true, email: true },
+    });
+  }
+
+  /** İzin hesabı için kişi kartındaki işe başlama ve doğum tarihleri */
+  async findLeaveProfiles(
+    userIds: number[],
+  ): Promise<Map<number, { startDate: Date | null; birthDate: Date | null }>> {
+    if (userIds.length === 0) return new Map();
+    const profiles = await prisma.personnelProfile.findMany({
+      where: { userId: { in: userIds } },
+      select: {
+        userId: true,
+        officialStartDate: true,
+        actualStartDate: true,
+        birthDate: true,
+      },
+    });
+    return new Map(
+      profiles.map((profile) => [
+        profile.userId,
+        {
+          startDate: profile.officialStartDate ?? profile.actualStartDate,
+          birthDate: profile.birthDate,
+        },
+      ]),
+    );
+  }
+
+  /** Onay bekleyen (yıllıktan düşülecek) iş günü toplamı */
+  async sumPendingAnnualDays(userId: number, from: Date, to: Date): Promise<number> {
+    const result = await prisma.userLeave.aggregate({
+      where: {
+        userId,
+        status: { in: ["PENDING", "MANAGER_APPROVED"] },
+        deductAnnual: true,
+        startDate: { gte: from, lte: to },
+      },
+      _sum: { workDays: true },
+    });
+    return result._sum.workDays ?? 0;
+  }
+
+  /** Kişinin bir yılda kullandığı (onaylı, yıllıktan düşülen) iş günü toplamı */
+  async sumAnnualDays(userId: number, from: Date, to: Date): Promise<number> {
+    const result = await prisma.userLeave.aggregate({
+      where: {
+        userId,
+        status: "APPROVED",
+        deductAnnual: true,
+        startDate: { gte: from, lte: to },
+      },
+      _sum: { workDays: true },
+    });
+    return result._sum.workDays ?? 0;
+  }
+
+  /** Bekleyen talep sayısı (menü rozeti için) */
+  countPendingLeaves(memberIds: number[], finalApproval: boolean) {
+    const where = this.pendingWhere(memberIds, finalApproval);
+    if (!where) return Promise.resolve(0);
+    return prisma.userLeave.count({ where });
+  }
+
+  private pendingWhere(
+    memberIds: number[],
+    finalApproval: boolean,
+  ): Prisma.UserLeaveWhereInput | null {
+    const or: Prisma.UserLeaveWhereInput[] = [];
+    if (memberIds.length > 0) {
+      or.push({ status: "PENDING", userId: { in: memberIds } });
+    }
+    if (finalApproval) or.push({ status: "MANAGER_APPROVED" });
+    return or.length > 0 ? { OR: or } : null;
+  }
+
+  /** Kişinin kendisinden başka bir yöneticisi var mı? (ekip yöneticisi) */
+  async hasManager(userId: number): Promise<boolean> {
+    const count = await prisma.teamMember.count({
+      where: { userId, team: { managerId: { not: userId } } },
+    });
+    return count > 0;
+  }
+
+  updateLeaveStatus(
+    id: number,
+    data: {
+      status: LeaveStatus;
+      decidedById?: number;
+      decidedAt?: Date;
+      decisionNote?: string | null;
+      managerApprovedById?: number;
+      managerApprovedAt?: Date;
+    },
+  ) {
+    return prisma.userLeave.update({ where: { id }, data });
+  }
+
+  /** Yöneticinin yönettiği ekiplerdeki kişilerin id'leri */
+  async findManagedMemberIds(managerId: number): Promise<number[]> {
+    const members = await prisma.teamMember.findMany({
+      where: { team: { managerId }, userId: { not: managerId } },
+      select: { userId: true },
+      distinct: ["userId"],
+    });
+    return members.map((member) => member.userId);
+  }
+
+  findLeave(id: number) {
+    return prisma.userLeave.findUnique({ where: { id } });
+  }
+
+  createLeave(data: {
+    userId: number;
+    type: LeaveType | null;
+    status: LeaveStatus;
+    deductAnnual: boolean;
+    workDays: number;
+    period: LeavePeriod;
+    startDate: Date;
+    endDate: Date;
+    startTime: string | null;
+    endTime: string | null;
+    note: string | null;
+    createdById: number;
+    decidedById?: number;
+    decidedAt?: Date;
+    managerApprovedById?: number;
+    managerApprovedAt?: Date;
+  }) {
+    return prisma.userLeave.create({ data });
+  }
+
+  async deleteLeave(id: number): Promise<void> {
+    await prisma.userLeave.delete({ where: { id } });
   }
 }
