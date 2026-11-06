@@ -13,11 +13,9 @@ import {
 import {
   ArrowDownUp,
   BellRing,
-  CalendarPlus,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Ban,
   CircleAlert,
   Inbox,
   Maximize2,
@@ -50,8 +48,6 @@ import {
   type TeamReport,
 } from "@/lib/work-reports";
 import {
-  createLeave,
-  deleteLeave,
   fetchMyTeams,
   leaveLabel,
   type MyTeamMember,
@@ -59,7 +55,6 @@ import {
 } from "@/lib/my-teams";
 import { cn } from "@/lib/utils";
 
-import { LeaveDialog } from "@/app/(dashboard)/_components/leave-dialog";
 import { ReportReplies } from "@/app/(dashboard)/_components/report-replies";
 import { ReportDetail } from "./reports/report-detail";
 
@@ -258,7 +253,6 @@ function isFullDayLeave(member: MyTeamMember): boolean {
 }
 
 export function ReportsScreen() {
-  const [leaveAction, setLeaveAction] = useState<LeaveAction | null>(null);
   useSessionUser();
   const [data, setData] = useState<ReportsOverview | null>(null);
   const [teamsData, setTeamsData] = useState<MyTeamsOverview | null>(null);
@@ -277,8 +271,6 @@ export function ReportsScreen() {
   const [teamKey, setTeamKey] = useState<string>(ALL_TEAMS);
   /** Soldaki listeden seçilen kişi: sağda yalnızca onun raporları görünür */
   const [personId, setPersonId] = useState<number | null>(null);
-  /** İzin penceresi açık olan kişi */
-  const [leaveFor, setLeaveFor] = useState<MyTeamMember | null>(null);
   const now = useNow();
   const unreadReplies = useUnreadReplies();
   const requestRef = useRef(0);
@@ -316,16 +308,6 @@ export function ReportsScreen() {
       if (requestId === requestRef.current) setIsLoading(false);
     }
   }, []);
-
-  /** Yalnızca ekip listesini yeniler (izin girilince/silinince) */
-  const reloadTeams = useCallback(async () => {
-    if (!data) return;
-    try {
-      setTeamsData(await fetchMyTeams(data.date));
-    } catch {
-      // Liste yenilenemezse eski haliyle kalır.
-    }
-  }, [data]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -575,24 +557,6 @@ export function ReportsScreen() {
     if (next) openReport(next);
   }
 
-  function handleDeleteLeave(member: MyTeamMember) {
-    if (!member.leave) return;
-
-    const leaveId = member.leave.id;
-
-    setLeaveAction({
-      title: "İzni iptal et",
-      message:
-        `${fullName(member)} kişisinin izni iptal edilsin mi?\n` +
-        "Kayıt silinmez, “İptal edildi” olarak kalır.",
-      confirmLabel: "İzni iptal et",
-      onConfirm: async () => {
-        await deleteLeave(leaveId);
-        await reloadTeams();
-      },
-    });
-  }
-
   const emptyMessage =
     data.reports.length === 0
       ? isToday
@@ -608,10 +572,6 @@ export function ReportsScreen() {
 
   return (
     <div className="flex flex-col gap-3">
-      <LeaveConfirmDialog
-        action={leaveAction}
-        onClose={() => setLeaveAction(null)}
-      />
 
       {/* Üst bar: başlık + özet solda, tarih sağda */}
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border pb-3">
@@ -770,10 +730,7 @@ export function ReportsScreen() {
               members={members}
               selectedId={personId}
               isToday={isToday}
-              canManageLeaves={teamsData?.canManageLeaves ?? false}
               onSelect={(id) => setPersonId((current) => (current === id ? null : id))}
-              onAddLeave={setLeaveFor}
-              onDeleteLeave={(member) => void handleDeleteLeave(member)}
             />
           )}
 
@@ -920,22 +877,6 @@ export function ReportsScreen() {
           )}
         </ReportDrawer>
       )}
-
-      {leaveFor && (
-        <LeaveDialog
-          title="İzin gir"
-          subtitle={fullName(leaveFor)}
-          defaultDate={data.date}
-          submitLabel="Kaydet"
-          info="Yöneticinin girdiği izin son onaya (Admin) gider; Admin girerse doğrudan onaylanır."
-          onClose={() => setLeaveFor(null)}
-          onSubmit={async (input) => {
-            await createLeave({ ...input, userId: leaveFor.id });
-            setLeaveFor(null);
-            void reloadTeams();
-          }}
-        />
-      )}
     </div>
   );
 }
@@ -946,18 +887,12 @@ function TeamPanel({
   members,
   selectedId,
   isToday,
-  canManageLeaves,
   onSelect,
-  onAddLeave,
-  onDeleteLeave,
 }: {
   members: MyTeamMember[];
   selectedId: number | null;
   isToday: boolean;
-  canManageLeaves: boolean;
   onSelect: (id: number) => void;
-  onAddLeave: (member: MyTeamMember) => void;
-  onDeleteLeave: (member: MyTeamMember) => void;
 }) {
   // Sıra: göndermeyenler, izinliler, gönderenler; her grup kendi içinde ada göre
   const rank = (member: MyTeamMember) =>
@@ -1028,28 +963,6 @@ function TeamPanel({
                     <Phone className="size-3.5" aria-hidden />
                   </a>
                 )}
-                {canManageLeaves &&
-                  (member.leave ? (
-                    <button
-                      type="button"
-                      onClick={() => onDeleteLeave(member)}
-                      title="İzni iptal et"
-                      aria-label={`${fullName(member)} için izni iptal et`}
-                      className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-destructive"
-                    >
-                      <Ban className="size-3.5" aria-hidden />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => onAddLeave(member)}
-                      title="İzin gir"
-                      aria-label={`${fullName(member)} için izin gir`}
-                      className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground"
-                    >
-                      <CalendarPlus className="size-3.5" aria-hidden />
-                    </button>
-                  ))}
               </span>
             </li>
           ))}
