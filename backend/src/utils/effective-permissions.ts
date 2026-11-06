@@ -3,7 +3,7 @@ import {
   PERMISSIONS,
   type Permission,
 } from "../constants/permissions.js";
-import { adminPermissionsWith } from "../constants/admin-permissions.js";
+import { adminEffectivePermissions } from "../constants/admin-permissions.js";
 
 /**
  * Bir kişinin izinlerini hesaplamak için veritabanından okunacak alanlar.
@@ -47,7 +47,8 @@ type PermissionSourceUser = {
 export function collectPermissions(user: PermissionSourceUser): Permission[] {
   const adminRole = user.roleAssignments.find((item) => item.role.isSystem);
   if (adminRole) {
-    return adminPermissionsWith(
+    // Admin'in izinleri de kutularla belirlenir; "Yetkilendirme" her zaman açık.
+    return adminEffectivePermissions(
       adminRole.role.permissions.map((item) => item.permission),
     );
   }
