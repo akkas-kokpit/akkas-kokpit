@@ -1,5 +1,4 @@
 "use client";
-
 import {
   useCallback,
   useEffect,
@@ -24,7 +23,6 @@ import {
   UserPlus,
   X,
 } from "lucide-react";
-
 import { useSessionUser } from "@/components/auth/route-guard";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -37,10 +35,8 @@ import {
   type Person,
   type PersonTeam,
 } from "@/lib/users";
-
 import { hasPermission } from "../../_lib/permissions";
 import { PersonFormPanel } from "./people/person-form-panel";
-
 type StatusFilter = "active" | "inactive";
 /** "all": tüm ekipler, "none": ekibi olmayanlar, sayı: ekip id */
 type TeamFilter = "all" | "none" | number;
@@ -55,18 +51,14 @@ type Toast = {
   onAction?: () => void;
 };
 type ToastInput = Omit<Toast, "id">;
-
 const TOAST_DURATION = 4000;
-
 const FILTERS: { value: StatusFilter; label: string }[] = [
   { value: "active", label: "Aktif" },
   { value: "inactive", label: "Pasif" },
 ];
-
 function toSearchText(value: string) {
   return value.toLocaleLowerCase("tr-TR").replace(/\s+/g, "");
 }
-
 function initials(person: Person) {
   return fullName(person)
     .split(/\s+/)
@@ -75,14 +67,14 @@ function initials(person: Person) {
     .map((part) => part[0]!.toLocaleUpperCase("tr-TR"))
     .join("");
 }
-
 export function PeopleScreen() {
   const user = useSessionUser();
   const router = useRouter();
   const pathname = usePathname();
   const profileHref = (id: number) => `${pathname.replace(/\/$/, "")}/${id}`;
   const canManage = hasPermission(user, "people:manage");
-
+  const canViewProfile = hasPermission(user, "people:profile:view");
+  const canResetPassword = hasPermission(user, "people:password:reset");
   const [people, setPeople] = useState<Person[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -96,7 +88,6 @@ export function PeopleScreen() {
     id: number;
     action: "toggle" | "reset";
   } | null>(null);
-
   const load = useCallback(async () => {
     try {
       setPeople(await fetchUsers());
@@ -107,14 +98,11 @@ export function PeopleScreen() {
       setIsLoading(false);
     }
   }, []);
-
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
-
   const activeCount = people.filter((p) => p.isActive).length;
-
   /** Filtre seçenekleri: kişilerde geçen ekipler, ada göre sıralı */
   const teamOptions = useMemo(() => {
     const byId = new Map<number, string>();
@@ -125,21 +113,16 @@ export function PeopleScreen() {
       .map(([id, name]) => ({ id, name }))
       .sort((a, b) => a.name.localeCompare(b.name, "tr-TR"));
   }, [people]);
-
   const filtered = useMemo(() => {
     const query = toSearchText(search);
-
     return people.filter((person) => {
       if (person.isActive !== (filter === "active")) return false;
-
       const teams = person.teams ?? [];
       if (teamFilter === "none" && teams.length > 0) return false;
       if (typeof teamFilter === "number" && !teams.some((t) => t.id === teamFilter)) {
         return false;
       }
-
       if (!query) return true;
-
       return [
         fullName(person),
         person.email,
@@ -148,7 +131,6 @@ export function PeopleScreen() {
       ].some((text) => toSearchText(text).includes(query));
     });
   }, [people, search, filter, teamFilter]);
-
   const emptyMessage =
     people.length === 0
       ? "Henüz kişi eklenmedi."
@@ -159,25 +141,20 @@ export function PeopleScreen() {
           : filter === "active"
             ? "Aktif kişi yok."
             : "Pasif kişi yok.";
-
   const selected =
     panel?.mode === "edit"
       ? people.find((p) => p.id === panel.personId)
       : undefined;
-
   const columnCount = 6;
-
   /** Güncelleme yanıtında ekipler gelmez; listedeki ekipler korunur. */
   function mergePerson(updated: Person) {
     setPeople((list) =>
       list.map((p) => (p.id === updated.id ? { ...p, ...updated } : p)),
     );
   }
-
   function dismissToast(id: number) {
     setToasts((list) => list.filter((t) => t.id !== id));
   }
-
   function showToast(input: ToastInput) {
     const id = ++toastId.current;
     setToasts((list) => [
@@ -191,17 +168,14 @@ export function PeopleScreen() {
       setTimeout(() => dismissToast(id), TOAST_DURATION);
     }
   }
-
   async function handleDone(message: string) {
     showToast({ kind: "success", title: message });
     setPanel(null);
     await load();
   }
-
   function openPanel(next: Panel) {
     setPanel(next);
   }
-
   function handleToggleActive(person: Person) {
     if (person.isActive) {
       showToast({
@@ -214,17 +188,14 @@ export function PeopleScreen() {
       });
       return;
     }
-
     void applyActive(person, true);
   }
-
   async function applyActive(person: Person, next: boolean) {
     setBusy({ id: person.id, action: "toggle" });
     // İyimser güncelleme
     setPeople((list) =>
       list.map((p) => (p.id === person.id ? { ...p, isActive: next } : p)),
     );
-
     try {
       const updated = await updateUser(person.id, { isActive: next });
       mergePerson(updated);
@@ -245,7 +216,6 @@ export function PeopleScreen() {
       setBusy(null);
     }
   }
-
   function handleResetPassword(person: Person) {
     showToast({
       kind: "confirm",
@@ -256,10 +226,8 @@ export function PeopleScreen() {
       onAction: () => void applyResetPassword(person),
     });
   }
-
   async function applyResetPassword(person: Person) {
     setBusy({ id: person.id, action: "reset" });
-
     try {
       const updated = await resetUserPassword(person.id);
       mergePerson(updated);
@@ -277,7 +245,6 @@ export function PeopleScreen() {
       setBusy(null);
     }
   }
-
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3 sm:gap-4">
@@ -297,9 +264,7 @@ export function PeopleScreen() {
           </Button>
         )}
       </div>
-
       <Toaster toasts={toasts} onDismiss={dismissToast} />
-
       {loadError && (
         <div
           role="alert"
@@ -309,7 +274,6 @@ export function PeopleScreen() {
           <span>{loadError}</span>
         </div>
       )}
-
       <div className="flex flex-wrap items-start gap-5">
         {/* @container: kart/tablo seçimi pencereye değil, listenin gerçek genişliğine göre */}
         <section className="@container flex min-w-0 flex-[999_1_600px] flex-col gap-3">
@@ -330,7 +294,6 @@ export function PeopleScreen() {
                 className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-subtle"
               />
             </div>
-
             <div
               role="group"
               aria-label="Duruma göre filtrele"
@@ -357,7 +320,6 @@ export function PeopleScreen() {
               ))}
             </div>
           </div>
-
           <div className="overflow-hidden rounded-xl border border-border bg-card">
             {/* ============ Dar alan (telefon, tablet, panel açıkken): kart listesi ============ */}
             <ul className="divide-y divide-secondary @4xl:hidden">
@@ -374,7 +336,6 @@ export function PeopleScreen() {
                 filtered.map((person) => {
                   const isSelf = person.id === user.id;
                   const rowBusy = busy?.id === person.id ? busy.action : null;
-
                   return (
                     <li
                       key={person.id}
@@ -397,20 +358,27 @@ export function PeopleScreen() {
                           {initials(person)}
                         </span>
                         <div className="flex min-w-0 flex-1 flex-col">
-                          <Link
-                            href={profileHref(person.id)}
-                            className={cn(
-                              "truncate text-[14px] font-medium leading-5",
-                              !person.isActive && "text-muted-foreground",
-                            )}
-                          >
-                            {fullName(person)}
-                            {isSelf && (
-                              <span className="ml-1.5 text-xs font-normal text-subtle">
-                                (siz)
-                              </span>
-                            )}
-                          </Link>
+                          {canViewProfile ? (
+                            <Link
+                              href={profileHref(person.id)}
+                              className={cn(
+                                "truncate text-[14px] font-medium leading-5",
+                                !person.isActive && "text-muted-foreground",
+                              )}
+                            >
+                              {fullName(person)}
+                              {isSelf && (
+                                <span className="ml-1.5 text-xs font-normal text-subtle">
+                                  (siz)
+                                </span>
+                              )}
+                            </Link>
+                          ) : (
+                            <span className={cn("truncate text-[14px] font-medium leading-5", !person.isActive && "text-muted-foreground")}>
+                              {fullName(person)}
+                              {isSelf && <span className="ml-1.5 text-xs font-normal text-subtle">(siz)</span>}
+                            </span>
+                          )}
                           {(person.role !== "USER" ||
                             (person.teams?.length ?? 0) > 0) && (
                               <div className="flex min-w-0 items-center gap-1">
@@ -426,39 +394,41 @@ export function PeopleScreen() {
                             )}
                         </div>
                         <div className="flex shrink-0 items-center gap-1.5">
-                          <IconAction
+                          {canViewProfile && (<IconAction
                             label="Kişi kartı"
                             onClick={() => router.push(profileHref(person.id))}
                           >
                             <IdCard className="size-3.5" aria-hidden />
-                          </IconAction>
+                          </IconAction>)}
+                          {canResetPassword && (
+                            <IconAction
+                              label="Şifre sıfırla"
+                              onClick={() => handleResetPassword(person)}
+                              disabled={isSelf || !person.isActive || busy !== null}
+                            >
+                              {rowBusy === "reset" ? (
+                                <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                              ) : (
+                                <KeyRound className="size-3.5" aria-hidden />
+                              )}
+                            </IconAction>
+
+                          )}
+
                           {canManage && (
-                            <>
-                              <IconAction
-                                label="Şifre sıfırla"
-                                onClick={() => handleResetPassword(person)}
-                                disabled={isSelf || !person.isActive || busy !== null}
-                              >
-                                {rowBusy === "reset" ? (
-                                  <Loader2 className="size-3.5 animate-spin" aria-hidden />
-                                ) : (
-                                  <KeyRound className="size-3.5" aria-hidden />
-                                )}
-                              </IconAction>
-                              <IconAction
-                                label="Bilgileri düzenle"
-                                onClick={() =>
-                                  openPanel({ mode: "edit", personId: person.id })
-                                }
-                                active={selected?.id === person.id}
-                              >
-                                <Pencil className="size-3.5" aria-hidden />
-                              </IconAction>
-                            </>
+                            <IconAction
+                              label="Bilgileri düzenle"
+                              onClick={() =>
+                                openPanel({ mode: "edit", personId: person.id })
+                              }
+                              active={selected?.id === person.id}
+                            >
+                              <Pencil className="size-3.5" aria-hidden />
+                            </IconAction>
+
                           )}
                         </div>
                       </div>
-
                       {/* E-posta ve telefon: dokununca e-posta / arama açılır */}
                       <div className="flex flex-col gap-0.5 pl-[42px] text-[13px] text-muted-foreground @md:flex-row @md:gap-4">
                         <a href={`mailto:${person.email}`} className="truncate">
@@ -473,7 +443,6 @@ export function PeopleScreen() {
                           </a>
                         )}
                       </div>
-
                       {/* Durum */}
                       <div className="pl-[42px]">
                         {canManage ? (
@@ -503,7 +472,6 @@ export function PeopleScreen() {
                 })
               )}
             </ul>
-
             {/* ============ Geniş ekran: tablo ============ */}
             {/* Kaydırma bu kutunun içinde: başlık satırı üstte sabit kalır */}
             <div className="hidden max-h-[calc(100dvh-230px)] min-h-[280px] overflow-auto @4xl:block">
@@ -524,7 +492,7 @@ export function PeopleScreen() {
                       />
                     </Th>
                     <Th className="w-[216px]">Durum</Th>
-                    <Th className={cn("text-right", canManage ? "w-[124px]" : "w-[56px]")}>
+                    <Th className={cn("text-right", canManage || canResetPassword ? "w-[124px]" : canViewProfile ? "w-[56px]" : "w-[24px]")}>
                       <span className="sr-only">İşlemler</span>
                     </Th>
                   </tr>
@@ -547,7 +515,6 @@ export function PeopleScreen() {
                       const isSelf = person.id === user.id;
                       const rowBusy =
                         busy?.id === person.id ? busy.action : null;
-
                       return (
                         <tr
                           key={person.id}
@@ -570,21 +537,28 @@ export function PeopleScreen() {
                                 {initials(person)}
                               </span>
                               <div className="flex min-w-0 items-center gap-1.5">
-                                <Link
-                                  href={profileHref(person.id)}
-                                  className={cn(
-                                    "min-w-0 truncate font-medium leading-5 hover:underline",
-                                    !person.isActive && "text-muted-foreground",
-                                  )}
-                                  title={`${fullName(person)}: kişi kartını aç`}
-                                >
-                                  {fullName(person)}
-                                  {isSelf && (
-                                    <span className="ml-1.5 text-xs font-normal text-subtle">
-                                      (siz)
-                                    </span>
-                                  )}
-                                </Link>
+                                {canViewProfile ? (
+                                  <Link
+                                    href={profileHref(person.id)}
+                                    className={cn(
+                                      "min-w-0 truncate font-medium leading-5 hover:underline",
+                                      !person.isActive && "text-muted-foreground",
+                                    )}
+                                    title={`${fullName(person)}: kişi kartını aç`}
+                                  >
+                                    {fullName(person)}
+                                    {isSelf && (
+                                      <span className="ml-1.5 text-xs font-normal text-subtle">
+                                        (siz)
+                                      </span>
+                                    )}
+                                  </Link>
+                                ) : (
+                                  <span className={cn("min-w-0 truncate font-medium leading-5", !person.isActive && "text-muted-foreground")}>
+                                    {fullName(person)}
+                                    {isSelf && <span className="ml-1.5 text-xs font-normal text-subtle">(siz)</span>}
+                                  </span>
+                                )}
                                 {person.role !== "USER" && (
                                   <span className="shrink-0 rounded border border-border px-1 text-[10px] leading-4 text-subtle">
                                     {ROLE_LABELS[person.role]}
@@ -649,43 +623,46 @@ export function PeopleScreen() {
                           </td>
                           <td className="px-3 py-1">
                             <div className="flex items-center justify-end gap-1.5">
-                              <IconAction
+                              {canViewProfile && (<IconAction
                                 label="Kişi kartı"
                                 onClick={() => router.push(profileHref(person.id))}
                               >
                                 <IdCard className="size-3.5" aria-hidden />
-                              </IconAction>
+                              </IconAction>)}
+                              {canResetPassword && (
+                                <IconAction
+                                  label="Şifre sıfırla"
+                                  onClick={() => handleResetPassword(person)}
+                                  disabled={
+                                    isSelf || !person.isActive || busy !== null
+                                  }
+                                >
+                                  {rowBusy === "reset" ? (
+                                    <Loader2
+                                      className="size-3.5 animate-spin"
+                                      aria-hidden
+                                    />
+                                  ) : (
+                                    <KeyRound className="size-3.5" aria-hidden />
+                                  )}
+                                </IconAction>
+
+                              )}
+
                               {canManage && (
-                                <>
-                                  <IconAction
-                                    label="Şifre sıfırla"
-                                    onClick={() => handleResetPassword(person)}
-                                    disabled={
-                                      isSelf || !person.isActive || busy !== null
-                                    }
-                                  >
-                                    {rowBusy === "reset" ? (
-                                      <Loader2
-                                        className="size-3.5 animate-spin"
-                                        aria-hidden
-                                      />
-                                    ) : (
-                                      <KeyRound className="size-3.5" aria-hidden />
-                                    )}
-                                  </IconAction>
-                                  <IconAction
-                                    label="Bilgileri düzenle"
-                                    onClick={() =>
-                                      openPanel({
-                                        mode: "edit",
-                                        personId: person.id,
-                                      })
-                                    }
-                                    active={selected?.id === person.id}
-                                  >
-                                    <Pencil className="size-3.5" aria-hidden />
-                                  </IconAction>
-                                </>
+                                <IconAction
+                                  label="Bilgileri düzenle"
+                                  onClick={() =>
+                                    openPanel({
+                                      mode: "edit",
+                                      personId: person.id,
+                                    })
+                                  }
+                                  active={selected?.id === person.id}
+                                >
+                                  <Pencil className="size-3.5" aria-hidden />
+                                </IconAction>
+
                               )}
                             </div>
                           </td>
@@ -696,7 +673,6 @@ export function PeopleScreen() {
                 </tbody>
               </table>
             </div>
-
             {/* Sayfalama yok: tüm kişiler listede, aşağı kaydırdıkça görünür */}
             {!isLoading && filtered.length > 0 && (
               <p className="border-t border-border px-3 py-1.5 text-xs text-muted-foreground tabular-nums">
@@ -707,7 +683,6 @@ export function PeopleScreen() {
             )}
           </div>
         </section>
-
         {canManage && panel && (
           // Telefonda ve tablette tam ekran açılır; geniş ekranda listenin yanında durur
           <aside className="fixed inset-0 z-40 overflow-y-auto bg-background p-3 sm:p-6 lg:sticky lg:inset-auto lg:top-6 lg:z-auto lg:min-w-0 lg:flex-[1_1_320px] lg:overflow-visible lg:bg-transparent lg:p-0">
@@ -724,7 +699,6 @@ export function PeopleScreen() {
     </div>
   );
 }
-
 function Toaster({
   toasts,
   onDismiss,
@@ -766,7 +740,6 @@ function Toaster({
               aria-hidden
             />
           )}
-
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <p className="font-medium">{toast.title}</p>
             {toast.description && (
@@ -774,7 +747,6 @@ function Toaster({
                 {toast.description}
               </p>
             )}
-
             {toast.kind === "confirm" && (
               <div className="mt-2 flex justify-end gap-2">
                 <Button
@@ -805,7 +777,6 @@ function Toaster({
               </div>
             )}
           </div>
-
           {toast.kind !== "confirm" && (
             <button
               type="button"
@@ -821,7 +792,6 @@ function Toaster({
     </div>
   );
 }
-
 function Th({
   children,
   className,
@@ -843,7 +813,6 @@ function Th({
     </th>
   );
 }
-
 function EmptyRow({
   colSpan,
   children,
@@ -862,7 +831,6 @@ function EmptyRow({
     </tr>
   );
 }
-
 function ActiveSwitch({
   checked,
   pending,
@@ -921,7 +889,6 @@ function ActiveSwitch({
     </button>
   );
 }
-
 function IconAction({
   label,
   onClick,
@@ -965,7 +932,6 @@ function IconAction({
     </div>
   );
 }
-
 /**
  * "Ekip" sütun başlığı + filtre ikonu. Liste, tablonun kaydırma kutusuna
  * takılmasın diye sayfanın üstünde (portal) açılır.
@@ -984,14 +950,12 @@ function TeamFilterHeader({
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const active = value !== "all";
-
   const selectedLabel =
     value === "all"
       ? null
       : value === "none"
         ? "Ekibi olmayanlar"
         : options.find((o) => o.id === value)?.name ?? null;
-
   useLayoutEffect(() => {
     if (!open || !buttonRef.current) return;
     const rect = buttonRef.current.getBoundingClientRect();
@@ -1001,7 +965,6 @@ function TeamFilterHeader({
       left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
     });
   }, [open]);
-
   // Dışarı tıklayınca, Esc'e basınca ya da sayfa kayınca kapanır
   useEffect(() => {
     if (!open) return;
@@ -1031,18 +994,15 @@ function TeamFilterHeader({
       window.removeEventListener("resize", onScroll);
     };
   }, [open]);
-
   function choose(next: TeamFilter) {
     onChange(next);
     setOpen(false);
   }
-
   const items: { value: TeamFilter; label: string }[] = [
     { value: "all", label: "Tüm ekipler" },
     ...options.map((o) => ({ value: o.id as TeamFilter, label: o.name })),
     { value: "none", label: "Ekibi olmayanlar" },
   ];
-
   return (
     <div className="flex min-w-0 items-center gap-1">
       <span className="shrink-0">Ekip</span>
@@ -1068,7 +1028,6 @@ function TeamFilterHeader({
           {selectedLabel}
         </span>
       )}
-
       {open &&
         pos &&
         createPortal(
@@ -1109,7 +1068,6 @@ function TeamFilterHeader({
     </div>
   );
 }
-
 /**
  * Ekip etiketleri. Kişinin yönettiği ekip koyu renkte gösterilir.
  * max verilirse fazlası "+2" gibi tek etikette toplanır, üzerine gelince
@@ -1127,7 +1085,6 @@ function TeamTags({
   const all = teams
     .map((t) => (t.isManager ? `${t.name} (yönetici)` : t.name))
     .join(", ");
-
   // Tek satır: etiketler alt satıra kaymaz, sığmayan ad "..." ile kısalır.
   // Yükseklik rol etiketiyle aynı (16px), satır yüksekliğini artırmaz.
   return (
@@ -1153,7 +1110,6 @@ function TeamTags({
     </div>
   );
 }
-
 function StatusLabel({ person }: { person: Person }) {
   if (!person.isActive) {
     return (
@@ -1163,7 +1119,6 @@ function StatusLabel({ person }: { person: Person }) {
       </span>
     );
   }
-
   return (
     <div className="flex flex-wrap items-center gap-x-2">
       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">

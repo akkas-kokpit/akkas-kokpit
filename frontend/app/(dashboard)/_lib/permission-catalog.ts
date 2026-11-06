@@ -26,18 +26,44 @@ export type PermissionInfo = {
 const ACTION_PERMISSIONS = {
   "people:manage": {
     label: "Kişi ekle, düzenle, pasife al",
-    group: "Kişiler ve araçlar",
-    note: "Kişiler sayfasındaki butonlar",
+    group: "Kişiler",
+    note: "Kişiler listesindeki yönetim işlemleri",
   },
+
+  "people:profile:view": {
+    label: "Kişi kartını görüntüle",
+    group: "Kişi Kartı",
+    note: "Kişi kartındaki bilgileri görüntüleme yetkisi",
+  },
+
+  "people:profile:edit": {
+    label: "Kişi kartını düzenle",
+    group: "Kişi Kartı",
+    note: "Kişi kartı, aile, iletişim ve evrak bilgilerini düzenleme",
+  },
+
+  "people:profile:sensitive": {
+    label: "Hassas bilgileri görüntüle",
+    group: "Kişi Kartı",
+    note: "TC kimlik numarası, IBAN ve Gmail şifresi",
+  },
+
+  "people:password:reset": {
+    label: "Kullanıcı şifresini sıfırla",
+    group: "Kullanıcı İşlemleri",
+    note: "Kullanıcıların giriş şifrelerini sıfırlama yetkisi",
+  },
+
+  "vehicle-records:manage": {
+    label: "Araç kayıtlarını yönet",
+    group: "Araç Yönetimi",
+    note: "Poliçe, vergi, bakım, muayene, HGS, yakıt ve lastik kayıtları",
+  },
+
   "checkup:delete": {
     label: "Check-Up formlarını sil",
     group: "Teşvik Check-Up",
-    note: "Check-Up sayfasındaki sil butonu",
-  },
-  "vehicle-records:manage": {
-    label: "Araç kayıtlarını yönet",
-    group: "Kişiler ve araçlar",
-    note: "Poliçe, vergi, bakım, muayene, HGS, yakıt ve lastik kayıtları",
+    note: "Check-Up sayfasındaki silme işlemleri",
   },
 } satisfies Record<string, PermissionInfo>;
 

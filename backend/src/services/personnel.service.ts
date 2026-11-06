@@ -44,14 +44,18 @@ import {
 import { isUniqueConstraintError } from "../utils/prisma-errors.js";
 import { cleanFileName, isInlineViewable } from "../utils/report-storage.js";
 
-export type Actor = { id: number; role: UserRole };
+import type { Permission } from "../constants/permissions.js";
 
-/** Şimdilik hassas bilgileri sadece Admin (patron) görür. */
-const SENSITIVE_ROLES: readonly UserRole[] = ["ADMIN"];
+export type Actor = {
+    id: number;
+    role: UserRole;
+    permissions: Permission[];
+};
 
-export function canViewSensitive(role: UserRole): boolean {
-    return SENSITIVE_ROLES.includes(role);
+export function canViewSensitive(actor: Actor): boolean {
+    return actor.permissions.includes("people:profile:sensitive");
 }
+
 
 /** Evrak dosyasını açmak için gerekenler (controller dosyayı gönderir). */
 export type DocumentFile = {
@@ -183,7 +187,7 @@ export class PersonnelService {
     async getProfile(actor: Actor, userId: number): Promise<PersonnelProfileItem> {
         await this.findUserOrThrow(userId);
         const profile = await this.personnelRepository.findProfile(userId);
-        return this.serialize(userId, profile, canViewSensitive(actor.role));
+        return this.serialize(userId, profile, canViewSensitive(actor));
     }
 
     async updateProfile(
@@ -251,7 +255,7 @@ export class PersonnelService {
             data,
             logs,
         );
-        return this.serialize(userId, profile, canViewSensitive(actor.role));
+        return this.serialize(userId, profile, canViewSensitive(actor));
     }
 
     /* ------------------------ Göster (açık değer) ------------------------ */
@@ -262,7 +266,7 @@ export class PersonnelService {
         userId: number,
         field: RevealableField,
     ): Promise<string> {
-        if (!canViewSensitive(actor.role)) throw forbidden();
+        if (!canViewSensitive(actor)) throw forbidden();
 
         const secrets = await this.personnelRepository.findSecrets(userId);
         const enc =
@@ -289,7 +293,7 @@ export class PersonnelService {
         userId: number,
         dependentId: number,
     ): Promise<string> {
-        if (!canViewSensitive(actor.role)) throw forbidden();
+        if (!canViewSensitive(actor)) throw forbidden();
 
         const row = await this.findDependentOrThrow(userId, dependentId);
         if (!row.tcNoEnc) {
@@ -311,7 +315,7 @@ export class PersonnelService {
         actor: Actor,
         userId: number,
     ): Promise<SensitiveLogItem[]> {
-        if (!canViewSensitive(actor.role)) throw forbidden();
+        if (!canViewSensitive(actor)) throw forbidden();
         await this.findUserOrThrow(userId);
 
         const rows = await this.personnelRepository.findLogs(userId);
@@ -512,7 +516,7 @@ export class PersonnelService {
         payload: UploadDocumentInput,
     ): Promise<PersonnelDocumentItem> {
         try {
-            if (!canViewSensitive(actor.role)) throw forbidden();
+            if (!actor.permissions.includes("people:profile:edit")) throw forbidden();
             await this.findUserOrThrow(userId);
 
             const input = parseDocumentInput(payload);
@@ -562,7 +566,7 @@ export class PersonnelService {
         userId: number,
         documentId: number,
     ): Promise<void> {
-        if (!canViewSensitive(actor.role)) throw forbidden();
+        if (!actor.permissions.includes("people:profile:edit")) throw forbidden();
         await this.findDocumentOrThrow(userId, documentId);
 
         await this.personnelRepository.softDeleteDocument(documentId, actor.id, {
@@ -581,7 +585,7 @@ export class PersonnelService {
         userId: number,
         documentId: number,
     ): Promise<DocumentFile> {
-        if (!canViewSensitive(actor.role)) throw forbidden();
+        if (!actor.permissions.includes("people:profile:view")) throw forbidden();
         const row = await this.findDocumentOrThrow(userId, documentId);
 
         const filePath = documentFilePath(row.storedName);

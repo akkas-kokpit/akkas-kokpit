@@ -21,7 +21,10 @@ import {
  */
 export const PERMISSION_GROUPS = [
   "Genel",
-  "Kişiler ve araçlar",
+  "Kişiler",
+  "Kişi Kartı",
+  "Kullanıcı İşlemleri",
+  "Araç Yönetimi",
   "Kayıtlar ve raporlar",
   "Teşvik Check-Up",
   "Müşteri ziyaretleri",
@@ -64,7 +67,7 @@ export const navigationItems = [
     icon: Users,
     permission: "people:view",
     permissionLabel: "Kişi listesini görüntüle",
-    permissionGroup: "Kişiler ve araçlar",
+    permissionGroup: "Kişiler",
   },
   /* ---------- Araç Yönetimi ---------- */
   {
@@ -73,7 +76,7 @@ export const navigationItems = [
     icon: Car,
     permission: "vehicles:manage",
     permissionLabel: "Araçları yönet",
-    permissionGroup: "Kişiler ve araçlar",
+    permissionGroup: "Araç Yönetimi",
     group: "vehicles",
   },
 
@@ -83,7 +86,7 @@ export const navigationItems = [
     icon: CalendarClock,
     permission: "vehicle-records:view",
     permissionLabel: "Araç kayıtlarını görüntüle",
-    permissionGroup: "Kişiler ve araçlar",
+    permissionGroup: "Araç Yönetimi",
     group: "vehicles",
   },
   {
@@ -92,7 +95,7 @@ export const navigationItems = [
     icon: Car,
     permission: "vehicle-records:view",
     permissionLabel: "Araç kayıtlarını görüntüle",
-    permissionGroup: "Kişiler ve araçlar",
+    permissionGroup: "Araç Yönetimi",
     group: "vehicles",
   },
   {
@@ -101,7 +104,7 @@ export const navigationItems = [
     icon: CalendarClock,
     permission: "assignments:manage",
     permissionLabel: "Araç atamalarını yönet",
-    permissionGroup: "Kişiler ve araçlar",
+    permissionGroup: "Araç Yönetimi",
     group: "vehicles",
   },
   {
@@ -110,7 +113,7 @@ export const navigationItems = [
     icon: CalendarDays,
     permission: "daily-overview:view",
     permissionLabel: "Günün araç görünümü",
-    permissionGroup: "Kişiler ve araçlar",
+    permissionGroup: "Araç Yönetimi",
     group: "vehicles",
   },
   {
@@ -119,7 +122,7 @@ export const navigationItems = [
     icon: ClipboardList,
     permission: "reports:view",
     permissionLabel: "Araç raporlarını görüntüle",
-    permissionGroup: "Kişiler ve araçlar",
+    permissionGroup: "Araç Yönetimi",
     group: "vehicles",
   },
   {
@@ -128,7 +131,7 @@ export const navigationItems = [
     icon: CalendarRange,
     permission: "reports:view",
     permissionLabel: "Araç raporlarını görüntüle",
-    permissionGroup: "Kişiler ve araçlar",
+    permissionGroup: "Araç Yönetimi",
     group: "vehicles",
   },
   {

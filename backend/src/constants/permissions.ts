@@ -17,8 +17,12 @@ export const PERMISSIONS = [
   "sales-visits:view-all",
   "permissions:manage",
   "people:manage",
-  "checkup:delete",
-  "vehicle-records:manage"
+  "people:profile:view",
+  "people:profile:edit",
+  "people:profile:sensitive",
+  "people:password:reset",
+  "vehicle-records:manage",
+  "checkup:delete"
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

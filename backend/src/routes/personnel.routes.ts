@@ -3,6 +3,7 @@ import { Router } from "express";
 import {
     authenticate,
     requirePasswordChanged,
+    requirePermission,
     requireRole,
 } from "../middlewares/auth.js";
 import { personnelDocumentUpload } from "../middlewares/personnel-document-upload.js";
@@ -24,17 +25,14 @@ import {
 } from "../schemas/personnel.schema.js";
 
 /**
- * Kişi kartı uç noktaları.
- * app.ts'de userRouter'ın yanına bağlanır:
- *   app.use("/users", userRouter);
- *   app.use("/personnel", personnelRouter);   // yeni satır
+ * Kişi kartı yetkilendirmeleri:
  *
- * Yetki (şimdilik):
- *   - Kartı görmek: Admin + Araç yöneticisi (kişi listesini görenler).
- *     Hassas bölüm sadece Admin'e gelir (servis içinde ayrılır).
- *   - Düzenlemek, Gmail şifresi, aile, acil durum, evraklar: sadece Admin.
- *   - TC, IBAN, eş/çocuk TC ve Gmail şifresi standart yanıtta maskeli gelir;
- *     açık hali sadece /reveal uç noktalarından (Admin + kayıt).
+ * Görüntüleme: people:profile:view
+ * Düzenleme: people:profile:view + people:profile:edit
+ * Hassas bilgiler: people:profile:view + people:profile:sensitive
+ *
+ * Firma ve unvan işlemleri mevcut rol kontrollerini kullanır.
+ * Hassas bilgi erişimleri ayrıca kaydedilir.
  */
 export const personnelRouter = Router();
 
@@ -42,6 +40,9 @@ personnelRouter.use(authenticate, requirePasswordChanged);
 
 const admin = requireRole("ADMIN");
 const viewers = requireRole("ADMIN", "VEHICLE_MANAGER");
+const profileView = requirePermission("people:profile:view");
+const profileEdit = requirePermission("people:profile:edit");
+const sensitiveView = requirePermission("people:profile:sensitive");
 
 /* ---------------------------- Firma / unvan ---------------------------- */
 
@@ -65,13 +66,15 @@ personnelRouter.post(
 
 personnelRouter.get(
     "/:id/profile",
-    viewers,
+    profileView,
     validate(profileUserIdSchema),
     c.getProfile,
 );
+
 personnelRouter.patch(
     "/:id/profile",
-    admin,
+    profileView,
+    profileEdit,
     validate(updateProfileSchema),
     c.updateProfile,
 );
@@ -81,40 +84,49 @@ personnelRouter.patch(
 
 personnelRouter.get(
     "/:id/reveal/tc-no",
-    admin,
+    profileView,
+    sensitiveView,
     validate(profileUserIdSchema),
     c.revealTcNo,
 );
+
 personnelRouter.get(
     "/:id/reveal/iban",
-    admin,
+    profileView,
+    sensitiveView,
     validate(profileUserIdSchema),
     c.revealIban,
 );
+
 personnelRouter.get(
     "/:id/reveal/gmail-password",
-    admin,
+    profileView,
+    sensitiveView,
     validate(profileUserIdSchema),
     c.revealGmailPassword,
 );
+
 personnelRouter.get(
     "/:id/dependents/:dependentId/reveal/tc-no",
-    admin,
+    profileView,
+    sensitiveView,
     validate(dependentIdSchema),
     c.revealDependentTcNo,
 );
+
 personnelRouter.get(
     "/:id/sensitive-logs",
-    admin,
+    profileView,
+    sensitiveView,
     validate(profileUserIdSchema),
     c.listSensitiveLogs,
 );
-
 /* ---------------------------- Gmail şifresi ---------------------------- */
 
 personnelRouter.put(
     "/:id/gmail-password",
-    admin,
+    profileView,
+    profileEdit,
     validate(setGmailPasswordSchema),
     c.setGmailPassword,
 );
@@ -123,19 +135,24 @@ personnelRouter.put(
 
 personnelRouter.post(
     "/:id/dependents",
-    admin,
+    profileView,
+    profileEdit,
     validate(createDependentSchema),
     c.addDependent,
 );
+
 personnelRouter.patch(
     "/:id/dependents/:dependentId",
-    admin,
+    profileView,
+    profileEdit,
     validate(updateDependentSchema),
     c.updateDependent,
 );
+
 personnelRouter.delete(
     "/:id/dependents/:dependentId",
-    admin,
+    profileView,
+    profileEdit,
     validate(dependentIdSchema),
     c.deleteDependent,
 );
@@ -144,41 +161,51 @@ personnelRouter.delete(
 
 personnelRouter.post(
     "/:id/emergency-contacts",
-    admin,
+    profileView,
+    profileEdit,
     validate(createEmergencyContactSchema),
     c.addEmergencyContact,
 );
+
 personnelRouter.patch(
     "/:id/emergency-contacts/:contactId",
-    admin,
+    profileView,
+    profileEdit,
     validate(updateEmergencyContactSchema),
     c.updateEmergencyContact,
 );
+
 personnelRouter.delete(
     "/:id/emergency-contacts/:contactId",
-    admin,
+    profileView,
+    profileEdit,
     validate(contactIdSchema),
     c.deleteEmergencyContact,
 );
+
 /* ------------------------------- Evraklar ------------------------------ */
-/* Sıra önemli: yetki ve kişi no kontrolü dosya diske yazılmadan önce yapılır. */
+/* Yetki kontrolü dosya yükleme işleminden önce yapılır. */
 
 personnelRouter.post(
     "/:id/documents",
-    admin,
+    profileView,
+    profileEdit,
     validate(profileUserIdSchema),
     personnelDocumentUpload,
     c.uploadDocument,
 );
+
 personnelRouter.get(
     "/:id/documents/:documentId/file",
-    admin,
+    profileView,
     validate(documentIdSchema),
     c.downloadDocument,
 );
+
 personnelRouter.delete(
     "/:id/documents/:documentId",
-    admin,
+    profileView,
+    profileEdit,
     validate(documentIdSchema),
     c.deleteDocument,
 );
