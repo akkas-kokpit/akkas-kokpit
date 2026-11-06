@@ -64,6 +64,12 @@ salesVisitRouter.get(
 );
 
 salesVisitRouter.get(
+  "/unread-count",
+  requirePermission("sales-visits:view-all"),
+  salesVisitController.getUnreadCount,
+);
+
+salesVisitRouter.get(
   "/search",
   requirePermission("sales-visits:view-all"),
   validate(searchSalesVisitsSchema),

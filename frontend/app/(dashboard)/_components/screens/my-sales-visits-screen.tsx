@@ -31,6 +31,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { ContactLine } from "./sales-visits/contact-line";
+import { MeetingTypeBadge } from "./sales-visits/meeting-type-badge";
 import { ServiceChips } from "./sales-visits/service-chips";
 import { VisitFormPanel } from "./sales-visits/visit-form-panel";
 
@@ -390,6 +391,7 @@ function VisitCard({
           <span className="shrink-0 rounded-md bg-secondary px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums">
             {formatClock(visit.visitedAt)}
           </span>
+          <MeetingTypeBadge meetingType={visit.meetingType} />
           <div className="flex min-w-0 flex-col">
             <h2 className="truncate text-[13px] font-medium">
               {visit.firmName}

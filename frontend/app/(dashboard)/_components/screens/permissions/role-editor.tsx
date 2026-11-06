@@ -22,7 +22,6 @@ import {
 } from "../../../_lib/permission-catalog";
 import {
   BASE_PERMISSIONS,
-  EMPLOYEE_ONLY_PERMISSIONS,
   type Permission,
 } from "../../../_lib/permissions";
 
@@ -202,14 +201,14 @@ function RoleForm({
   const [isSaving, setIsSaving] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
 
+  // Admin rolünü yalnızca Admin düzenler; "Yetkilendirme" her zaman kilitli.
+  // Diğer roller: kendi rolünün izinlerini değiştiremezsin (adını değiştirebilirsin).
   const locked = role?.isSystem ?? false;
-  // Kendi rolünün izinlerini değiştiremez (adını değiştirebilir)
-  const permissionsLocked = locked || isMine;
-  // Admin rolünde sadece çalışan sayfaları değiştirilebilir (Admin tarafından)
-  const personalEditable = locked && canEditAdmin;
-  const isLockedPermission = (permission: Permission) =>
-    permissionsLocked &&
-    !(personalEditable && EMPLOYEE_ONLY_PERMISSIONS.includes(permission));
+  const canEditPermissions = locked ? canEditAdmin : !isMine;
+  const isLockedPermission = (permission: Permission) => {
+    if (!canEditPermissions) return true;
+    return locked && permission === "permissions:manage";
+  };
 
   const nameChanged = name.trim() !== initialName;
   const permissionsChanged = !sameSet(permissions, initialPermissions);
@@ -368,10 +367,9 @@ function RoleForm({
         <div className="flex flex-col gap-1 border-b border-border bg-secondary/40 px-5 py-2.5 text-xs text-muted-foreground">
           {locked && (
             <span>
-              Admin rolünün yönetim izinleri sabittir.{" "}
-              {personalEditable
-                ? "Çalışan sayfalarını (Günlük kayıtlarım, Günlük raporum, Müşteri ziyaret raporum) açıp kapatabilirsin."
-                : "Çalışan sayfalarını sadece Admin açıp kapatabilir."}
+              {canEditAdmin
+                ? "Admin rolünün izinlerini düzenleyebilirsin. Yalnızca “Yetkilendirme” her zaman açık kalır; böylece kendini sistemden kilitleyemezsin."
+                : "Admin rolünü yalnızca Admin yetkisi olan biri düzenleyebilir."}
             </span>
           )}
           {!locked && isMine && (
@@ -458,7 +456,7 @@ function RoleForm({
       </div>
 
       {/* Alt: kaydet */}
-      {(!locked || personalEditable) && (
+      {(!locked || canEditAdmin) && (
         <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-5 py-3">
           <p
             aria-live="polite"

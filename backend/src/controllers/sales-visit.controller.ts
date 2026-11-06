@@ -18,7 +18,7 @@ function requireUserId(req: Request): number {
 }
 
 export class SalesVisitController {
-  constructor(private readonly salesVisitService: SalesVisitService) {}
+  constructor(private readonly salesVisitService: SalesVisitService) { }
 
   getMyDay = async (
     req: Request,
@@ -172,6 +172,20 @@ export class SalesVisitController {
       next(error);
     }
   };
+  getUnreadCount = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const count = await this.salesVisitService.getUnreadCount();
+
+      res.status(HTTP_STATUS.OK).json({ count });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   markRead = async (
     req: Request<{ id: string }>,
     res: Response,

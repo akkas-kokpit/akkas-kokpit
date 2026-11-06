@@ -83,6 +83,13 @@ enum SalesService {
   KARBON
 }
 
+/// Müşteri ziyaretinin nasıl yapıldığı
+enum SalesMeetingType {
+  IN_PERSON // Yüz yüze
+  ONLINE // Online
+  PHONE // Telefon
+}
+
 enum SalesVisitDayStatus {
   DRAFT
   SUBMITTED
@@ -642,6 +649,8 @@ model SalesVisit {
   notes         String?
   potentialJobs String?
   services      SalesService[] @default([])
+  /// Boş: görüşme şekli eklenmeden önce girilen eski kayıtlar
+  meetingType   SalesMeetingType?
   isRead        Boolean        @default(false)
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
