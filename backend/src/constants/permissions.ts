@@ -22,7 +22,8 @@ export const PERMISSIONS = [
   "people:profile:sensitive",
   "people:password:reset",
   "vehicle-records:manage",
-  "checkup:delete"
+  "checkup:delete",
+  "leaves:approve"
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
