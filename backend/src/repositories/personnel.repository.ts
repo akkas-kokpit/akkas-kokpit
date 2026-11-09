@@ -43,6 +43,7 @@ export type SensitiveSecrets = {
     tcNoEnc: string | null;
     ibanEnc: string | null;
     gmailPasswordEnc: string | null;
+    outlookPasswordEnc: string | null;
 };
 
 export class PersonnelRepository {
@@ -58,7 +59,12 @@ export class PersonnelRepository {
     async findSecrets(userId: number): Promise<SensitiveSecrets | null> {
         return prisma.personnelProfile.findUnique({
             where: { userId },
-            select: { tcNoEnc: true, ibanEnc: true, gmailPasswordEnc: true },
+            select: {
+                tcNoEnc: true,
+                ibanEnc: true,
+                gmailPasswordEnc: true,
+                outlookPasswordEnc: true,
+            },
         });
     }
 

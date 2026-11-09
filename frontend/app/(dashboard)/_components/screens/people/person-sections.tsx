@@ -56,6 +56,7 @@ import {
     SENSITIVE_ACTION_LABELS,
     SENSITIVE_FIELD_LABELS,
     setGmailPassword,
+    setOutlookPassword,
     updateDependent,
     updateEmergencyContact,
     updateProfile,
@@ -126,6 +127,8 @@ type Draft = {
     personalPhone: string;
     gmailPassword: string; // boş = değiştirme
     clearGmailPassword: boolean;
+    outlookPassword: string; // boş = değiştirme
+    clearOutlookPassword: boolean;
 
     actualStartDate: string;
     officialStartDate: string;
@@ -212,6 +215,8 @@ function toDraft(p: PersonnelProfile): Draft {
         personalPhone: s?.personalPhone ?? "",
         gmailPassword: "",
         clearGmailPassword: false,
+        outlookPassword: "",
+        clearOutlookPassword: false,
 
         actualStartDate: s?.actualStartDate ?? "",
         officialStartDate: s?.officialStartDate ?? "",
@@ -437,7 +442,9 @@ export function usePersonProfile(userId: number, onNotify: Notify) {
             JSON.stringify(buildPayload(editing, draft)) ===
             JSON.stringify(buildPayload(editing, toDraft(profile))) &&
             !draft.gmailPassword &&
-            !draft.clearGmailPassword;
+            !draft.clearGmailPassword &&
+            !draft.outlookPassword &&
+            !draft.clearOutlookPassword;
         if (unchanged) {
             cancelEdit();
             return;
@@ -453,6 +460,13 @@ export function usePersonProfile(userId: number, onNotify: Notify) {
                     next = await fetchProfile(userId);
                 } else if (draft.gmailPassword) {
                     await setGmailPassword(userId, draft.gmailPassword);
+                    next = await fetchProfile(userId);
+                }
+                if (draft.clearOutlookPassword) {
+                    await setOutlookPassword(userId, null);
+                    next = await fetchProfile(userId);
+                } else if (draft.outlookPassword) {
+                    await setOutlookPassword(userId, draft.outlookPassword);
                     next = await fetchProfile(userId);
                 }
             }
@@ -836,6 +850,9 @@ export function ContactSection({
     const gmailUpdated = profile.gmailPasswordUpdatedAt
         ? `Son güncelleme: ${formatDateTime(profile.gmailPasswordUpdatedAt)}`
         : undefined;
+    const outlookUpdated = profile.outlookPasswordUpdatedAt
+        ? `Son güncelleme: ${formatDateTime(profile.outlookPasswordUpdatedAt)}`
+        : undefined;
 
     return (
         <Section id="pc-contact" title="İletişim" editing={editing} {...edit}>
@@ -845,6 +862,42 @@ export function ContactSection({
                     <ReadonlyField label="Outlook e-posta (giriş)" note="Hesap bilgileri panelinden değişir.">
                         {person.email}
                     </ReadonlyField>
+                    {canSeeSensitive && (
+                        <InputField
+                            label="Outlook şifresi"
+                            hint={
+                                draft.clearOutlookPassword
+                                    ? "Kaydedince silinecek."
+                                    : profile.hasOutlookPassword
+                                        ? "Boş bırakılırsa değişmez."
+                                        : "Kayıtlı şifre yok."
+                            }
+                        >
+                            {({ id }) => (
+                                <div className="flex gap-1.5">
+                                    <TextInput
+                                        id={id}
+                                        type="password"
+                                        autoComplete="new-password"
+                                        maxLength={200}
+                                        placeholder={profile.hasOutlookPassword ? "Yeni şifre" : "Şifre"}
+                                        disabled={draft.clearOutlookPassword}
+                                        value={draft.outlookPassword}
+                                        onChange={(v) => set("outlookPassword", v)}
+                                    />
+                                    {profile.hasOutlookPassword && (
+                                        <ClearToggle
+                                            active={draft.clearOutlookPassword}
+                                            onToggle={() => {
+                                                set("clearOutlookPassword", !draft.clearOutlookPassword);
+                                                set("outlookPassword", "");
+                                            }}
+                                        />
+                                    )}
+                                </div>
+                            )}
+                        </InputField>
+                    )}
                     <ReadonlyField label="Şirket cep" note="Hesap bilgileri panelinden değişir.">
                         {person.phone}
                     </ReadonlyField>
@@ -960,6 +1013,18 @@ export function ContactSection({
                             {person.email}
                         </a>
                     </Field>
+                    {canSeeSensitive && (
+                        <Field label="Outlook şifresi">
+                            <SensitiveValue
+                                label="Outlook şifresi"
+                                masked={profile.hasOutlookPassword ? "••••••••" : null}
+                                canReveal
+                                onReveal={() =>
+                                    revealSensitive(profile.userId, { field: "OUTLOOK_PASSWORD" })
+                                }
+                            />
+                        </Field>
+                    )}
                     <Field label="Şirket cep">
                         {person.phone ? (
                             <a href={`tel:${person.phone.replace(/\s+/g, "")}`} className="tabular-nums hover:underline">
@@ -982,7 +1047,7 @@ export function ContactSection({
                         <Value>{profile.extension}</Value>
                     </Field>
                     {canSeeSensitive && (
-                        <Field label="Gmail şifresi" hint={gmailUpdated} wide>
+                        <Field label="Gmail şifresi">
                             <SensitiveValue
                                 label="Gmail şifresi"
                                 masked={profile.hasGmailPassword ? "••••••••" : null}
@@ -2134,7 +2199,7 @@ export function LogsSection({
                     <span className="flex flex-col">
                         <span className="text-sm font-semibold">Hassas bilgi erişim kaydı</span>
                         <span className="text-xs text-muted-foreground">
-                            TC, IBAN, eş/çocuk TC, Gmail şifresi ve evraklar: kim, ne zaman görüntüledi veya değiştirdi
+                            TC, IBAN, eş/çocuk TC, Gmail/Outlook şifreleri ve evraklar: kim, ne zaman görüntüledi veya değiştirdi
                         </span>
                     </span>
                 </span>

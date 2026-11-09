@@ -145,6 +145,15 @@ export const setGmailPasswordSchema = z.object({
     body: z.object({ password: z.string().max(200).nullable() }).strict(),
 });
 
+/* ----------------------------- Outlook şifresi ----------------------------- */
+
+export const setOutlookPasswordSchema = z.object({
+    params: userParams,
+    body: z.object({
+        password: z.string().min(1).max(200).nullable(),
+    }).strict(),
+});
+
 /* ---------------------------------- Aile ---------------------------------- */
 
 const dependentBody = z

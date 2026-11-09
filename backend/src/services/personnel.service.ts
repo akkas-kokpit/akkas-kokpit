@@ -268,23 +268,34 @@ export class PersonnelService {
     ): Promise<string> {
         if (!canViewSensitive(actor)) throw forbidden();
 
+        await this.findUserOrThrow(userId);
+
         const secrets = await this.personnelRepository.findSecrets(userId);
+
         const enc =
             field === "TC_NO"
                 ? secrets?.tcNoEnc
                 : field === "IBAN"
                     ? secrets?.ibanEnc
-                    : secrets?.gmailPasswordEnc;
+                    : field === "GMAIL_PASSWORD"
+                        ? secrets?.gmailPasswordEnc
+                        : field === "OUTLOOK_PASSWORD"
+                            ? secrets?.outlookPasswordEnc
+                            : null;
 
-        if (!enc) throw notFound("Kayıtlı bilgi yok.", "SENSITIVE_VALUE_NOT_FOUND");
+        if (!enc) {
+            throw notFound("Kayıtlı bilgi yok.", "SENSITIVE_VALUE_NOT_FOUND");
+        }
 
         const value = decrypt(enc);
+
         await this.personnelRepository.log({
             viewerId: actor.id,
             targetUserId: userId,
             field,
             action: "VIEW",
         });
+
         return value;
     }
 
@@ -359,6 +370,42 @@ export class PersonnelService {
                     targetUserId: userId,
                     field: "GMAIL_PASSWORD",
                     action: gmail.action,
+                },
+            ],
+        );
+    }
+
+    /* -------------------------- Outlook şifresi -------------------------- */
+
+    async setOutlookPassword(
+        actor: Actor,
+        userId: number,
+        password: string | null,
+    ): Promise<void> {
+        await this.findUserOrThrow(userId);
+
+        const secrets = await this.personnelRepository.findSecrets(userId);
+
+        const outlook = diffSecret(
+            secrets?.outlookPasswordEnc,
+            password || null,
+        );
+
+        if (!outlook.action) return;
+
+        await this.personnelRepository.saveProfile(
+            userId,
+            {
+                outlookPasswordEnc: outlook.enc,
+                outlookPasswordUpdatedAt: outlook.enc ? new Date() : null,
+                updatedById: actor.id,
+            },
+            [
+                {
+                    viewerId: actor.id,
+                    targetUserId: userId,
+                    field: "OUTLOOK_PASSWORD",
+                    action: outlook.action,
                 },
             ],
         );
@@ -731,6 +778,8 @@ export class PersonnelService {
             extension: p?.extension ?? null,
             hasGmailPassword: Boolean(p?.gmailPasswordEnc),
             gmailPasswordUpdatedAt: p?.gmailPasswordUpdatedAt?.toISOString() ?? null,
+            hasOutlookPassword: Boolean(p?.outlookPasswordEnc),
+            outlookPasswordUpdatedAt: p?.outlookPasswordUpdatedAt?.toISOString() ?? null,
             updatedAt: p?.updatedAt.toISOString() ?? null,
             sensitive: includeSensitive
                 ? {

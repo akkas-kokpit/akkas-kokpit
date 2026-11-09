@@ -114,6 +114,9 @@ export type PersonnelProfile = {
     hasGmailPassword: boolean;
     gmailPasswordUpdatedAt: string | null;
 
+    hasOutlookPassword: boolean;
+    outlookPasswordUpdatedAt: string | null;
+
     /**
      * Hassas bilgiler. Yetkisi olmayan kullanıcıya backend `null` döner
      * (alanlar hiç gönderilmez, sadece ekranda gizlenmez).
@@ -223,6 +226,7 @@ export type DependentInput = {
 
 export type SensitiveField =
     | "GMAIL_PASSWORD"
+    | "OUTLOOK_PASSWORD"
     | "TC_NO"
     | "IBAN"
     | "DEPENDENT_TC_NO"
@@ -231,6 +235,7 @@ export type SensitiveAction = "VIEW" | "UPDATE" | "CLEAR";
 
 export const SENSITIVE_FIELD_LABELS: Record<SensitiveField, string> = {
     GMAIL_PASSWORD: "Gmail şifresi",
+    OUTLOOK_PASSWORD: "Outlook şifresi",
     TC_NO: "TC kimlik no",
     IBAN: "IBAN",
     DEPENDENT_TC_NO: "Eş/çocuk TC",
@@ -281,13 +286,14 @@ export async function updateProfile(
 /* "Göster": açık değer ayrı istekle gelir, her çağrı backend'de kayda geçer */
 
 export type RevealTarget =
-    | { field: "TC_NO" | "IBAN" | "GMAIL_PASSWORD" }
+    | { field: "TC_NO" | "IBAN" | "GMAIL_PASSWORD" | "OUTLOOK_PASSWORD" }
     | { field: "DEPENDENT_TC_NO"; dependentId: number };
 
 const REVEAL_PATH = {
     TC_NO: "tc-no",
     IBAN: "iban",
     GMAIL_PASSWORD: "gmail-password",
+    OUTLOOK_PASSWORD: "outlook-password",
 } as const;
 
 export async function revealSensitive(
@@ -321,6 +327,15 @@ export async function setGmailPassword(
     });
 }
 
+export async function setOutlookPassword(
+    userId: number,
+    password: string | null,
+): Promise<void> {
+    await apiFetch(`${base(userId)}/outlook-password`, {
+        method: "PUT",
+        body: JSON.stringify({ password }),
+    });
+}
 /* Aile */
 
 export async function addDependent(

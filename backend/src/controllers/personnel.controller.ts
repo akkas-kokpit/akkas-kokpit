@@ -5,6 +5,7 @@ import type {
     DependentInput,
     EmergencyContactInput,
     GmailPasswordInput,
+    OutlookPasswordInput,
     GroupCompanyInput,
     JobTitleInput,
     RevealableField,
@@ -96,6 +97,7 @@ export class PersonnelController {
     revealTcNo = this.revealField("TC_NO");
     revealIban = this.revealField("IBAN");
     revealGmailPassword = this.revealField("GMAIL_PASSWORD");
+    revealOutlookPassword = this.revealField("OUTLOOK_PASSWORD");
 
     revealDependentTcNo = async (
         req: Request<DependentParams>,
@@ -143,6 +145,26 @@ export class PersonnelController {
                 Number(req.params.id),
                 req.body.password,
             );
+            res.status(HTTP_STATUS.OK).json({ ok: true });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    /* -------------------------- Outlook şifresi -------------------------- */
+
+    setOutlookPassword = async (
+        req: Request<UserParams, unknown, OutlookPasswordInput>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            await this.personnelService.setOutlookPassword(
+                requireActor(req),
+                Number(req.params.id),
+                req.body.password,
+            );
+
             res.status(HTTP_STATUS.OK).json({ ok: true });
         } catch (error) {
             next(error);

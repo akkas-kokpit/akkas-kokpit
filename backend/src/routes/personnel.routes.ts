@@ -19,6 +19,7 @@ import {
     documentIdSchema,
     profileUserIdSchema,
     setGmailPasswordSchema,
+    setOutlookPasswordSchema,
     updateDependentSchema,
     updateEmergencyContactSchema,
     updateProfileSchema,
@@ -107,6 +108,14 @@ personnelRouter.get(
 );
 
 personnelRouter.get(
+    "/:id/reveal/outlook-password",
+    profileView,
+    sensitiveView,
+    validate(profileUserIdSchema),
+    c.revealOutlookPassword,
+);
+
+personnelRouter.get(
     "/:id/dependents/:dependentId/reveal/tc-no",
     profileView,
     sensitiveView,
@@ -130,6 +139,16 @@ personnelRouter.put(
     validate(setGmailPasswordSchema),
     c.setGmailPassword,
 );
+
+/* --------------------------- Outlook şifresi --------------------------- */
+
+personnelRouter.put(
+    "/:id/outlook-password",
+    profileView,
+    profileEdit,
+    validate(setOutlookPasswordSchema),
+    c.setOutlookPassword,
+);  
 
 /* --------------------------------- Aile -------------------------------- */
 
