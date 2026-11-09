@@ -1,0 +1,113 @@
+"use client";
+
+import type { PersonnelProfile } from "@/lib/personnel";
+import {
+    Field, FieldGrid, formatDate, InputField, Section, seniority,
+    SubHeading, TextInput, TriState, TriStateText, Value,
+} from "../person-card-ui";
+import { DateField } from "./date-field";
+import type { EditProps } from "../person-sections";
+
+export function WorkSection({
+    profile,
+    editing,
+    draft,
+    errors = {},
+    set,
+    ...edit
+}: EditProps & { profile: PersonnelProfile }) {
+    const s = profile.sensitive!;
+    const tenure = seniority(s.actualStartDate, s.leaveDate);
+
+    return (
+        <Section id="pc-work" title="İş bilgileri" editing={editing} {...edit}>
+            {editing && draft ? (
+                <div className="grid grid-cols-1 gap-x-4 gap-y-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                    <SubHeading>Tarihler</SubHeading>
+                    <InputField label="İşe başlama (gerçek)">
+                        {({ id }) => (
+                            <DateField id={id} value={draft.actualStartDate} onChange={(v) => set("actualStartDate", v)} />
+                        )}
+                    </InputField>
+                    <InputField label="İşe başlama (resmi)">
+                        {({ id }) => (
+                            <DateField id={id} value={draft.officialStartDate} onChange={(v) => set("officialStartDate", v)} />
+                        )}
+                    </InputField>
+                    <InputField label="İşten ayrılış" error={errors.leaveDate}>
+                        {({ id, invalid }) => (
+                            <DateField
+                                id={id}
+                                invalid={invalid}
+                                min={draft.actualStartDate || undefined}
+                                value={draft.leaveDate}
+                                onChange={(v) => set("leaveDate", v)}
+                            />
+                        )}
+                    </InputField>
+                    <div className="col-span-full">
+                        <InputField
+                            label="Ayrılış nedeni"
+                            hint={
+                                draft.leaveDate
+                                    ? "Ayrılış tarihi girildiği için çalışma durumu 'Ayrıldı' olacak. Sisteme giriş izni ayrıca kapatılmalı."
+                                    : "Önce ayrılış tarihini girin."
+                            }
+                        >
+                            {({ id }) => (
+                                <TextInput
+                                    id={id}
+                                    disabled={!draft.leaveDate}
+                                    placeholder={draft.leaveDate ? "Örn. İstifa, emeklilik" : ""}
+                                    value={draft.leaveReason}
+                                    onChange={(v) => set("leaveReason", v)}
+                                />
+                            )}
+                        </InputField>
+                    </div>
+
+                    <SubHeading>Haklar</SubHeading>
+                    {(
+                        [
+                            { key: "hasBes", label: "BES" },
+                            { key: "hasIep", label: "İEP" },
+                            { key: "hasMesem", label: "MESEM" },
+                        ] as const
+                    ).map(({ key, label }) => (
+                        <div key={key} className="flex min-w-0 flex-col gap-0.5">
+                            <span className="text-[11px] text-muted-foreground">{label}</span>
+                            <TriState label={label} value={draft[key]} onChange={(v) => set(key, v)} />
+                        </div>
+                    ))}
+                </div>
+            ) : (
+                <FieldGrid>
+                    <Field label="İşe başlama (gerçek)" hint={tenure ? `Kıdem: ${tenure}` : undefined}>
+                        <Value>{formatDate(s.actualStartDate)}</Value>
+                    </Field>
+                    <Field label="İşe başlama (resmi)">
+                        <Value>{formatDate(s.officialStartDate)}</Value>
+                    </Field>
+                    <Field label="İşten ayrılış tarihi">
+                        <Value>{formatDate(s.leaveDate)}</Value>
+                    </Field>
+                    <Field label="Ayrılış nedeni">
+                        <Value>{s.leaveReason}</Value>
+                    </Field>
+                    <div className="contents">
+                        <Field label="BES">
+                            <TriStateText value={s.hasBes} />
+                        </Field>
+                        <Field label="İEP">
+                            <TriStateText value={s.hasIep} />
+                        </Field>
+                        <Field label="MESEM">
+                            <TriStateText value={s.hasMesem} />
+                        </Field>
+                    </div>
+                </FieldGrid>
+            )}
+        </Section>
+    );
+}
+
