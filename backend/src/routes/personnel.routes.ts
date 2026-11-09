@@ -68,6 +68,17 @@ personnelRouter.post(
 
 /* -------------------------------- Profil ------------------------------- */
 
+/**
+ * Kendi kartım (Mail imzam sayfası için). Herkes yalnızca kendi kartını
+ * okur; hassas bilgiler bu yanıtta hiç yoktur. "/:id/profile"dan önce
+ * tanımlanmalı.
+ */
+personnelRouter.get(
+    "/me/profile",
+    requirePermission("home:view"),
+    c.getMyProfile,
+);
+
 personnelRouter.get(
     "/:id/profile",
     profileView,

@@ -51,7 +51,7 @@ import {
     WorkSection,
     type Notify,
 } from "./people/person-sections";
-
+import { EmailSignatureSection } from "./people/email-signature-section";
 /* ------------------------------------------------------------------ */
 /* Sekmeler (adres çubuğunda #ozluk gibi görünür, yenileyince kalır)   */
 /* ------------------------------------------------------------------ */
@@ -438,6 +438,11 @@ export function PersonProfileScreen() {
                                     person={person}
                                     profile={profile}
                                     {...pp.editProps("contact", canEdit)}
+                                />
+                                <EmailSignatureSection
+                                    person={person}
+                                    profile={profile}
+                                    onNotify={notify}
                                 />
                             </>
                         )}

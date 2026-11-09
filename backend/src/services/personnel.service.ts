@@ -194,6 +194,16 @@ export class PersonnelService {
         return this.serialize(userId, profile, canViewSensitive(actor));
     }
 
+    /**
+     * Kişinin kendi kartı. Yetkisi ne olursa olsun hassas bilgiler
+     * (TC, IBAN, aile, şahsi iletişim...) bu yanıtta yer almaz.
+     */
+    async getOwnProfile(actor: Actor): Promise<PersonnelProfileItem> {
+        await this.findUserOrThrow(actor.id);
+        const profile = await this.personnelRepository.findProfile(actor.id);
+        return this.serialize(actor.id, profile, false);
+    }
+
     async updateProfile(
         actor: Actor,
         userId: number,
