@@ -53,6 +53,22 @@ export class PersonnelController {
         }
     };
 
+    /** Giriş yapan kişinin kendi kartı (hassas bilgiler olmadan) */
+    getMyProfile = async (
+        req: Request,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const profile = await this.personnelService.getOwnProfile(
+                requireActor(req),
+            );
+            res.status(HTTP_STATUS.OK).json({ profile });
+        } catch (error) {
+            next(error);
+        }
+    };
+
     updateProfile = async (
         req: Request<UserParams, unknown, UpdateProfileInput>,
         res: Response,

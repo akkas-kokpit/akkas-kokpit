@@ -14,6 +14,7 @@ import {
   ListChecks,
   NotebookPen,
   ShieldCheck,
+  Signature,
   Users,
 } from "lucide-react";
 
@@ -59,6 +60,15 @@ export const navigationItems = [
     label: "Ana sayfa",
     href: "/anasayfa",
     icon: House,
+    permission: "home:view",
+    permissionLabel: "Ana sayfayı görüntüle",
+    permissionGroup: "Genel",
+  },
+  {
+    // Ana sayfayla aynı izin: herkeste açık, yeni bir izin oluşturmaz
+    label: "Mail İmzam",
+    href: "/mail-imzam",
+    icon: Signature,
     permission: "home:view",
     permissionLabel: "Ana sayfayı görüntüle",
     permissionGroup: "Genel",
@@ -150,7 +160,7 @@ export const navigationItems = [
 
   /* ---------- Diğer Menüler ---------- */
   {
-    label: "Günlük raporum",
+    label: "Günlük Raporum",
     href: "/my-report",
     icon: FileText,
     permission: "my-report:write",
@@ -167,7 +177,7 @@ export const navigationItems = [
     permissionGroup: "Kayıtlar ve raporlar",
   },
   {
-    label: "İzin talepleri",
+    label: "İzin Talepleri",
     href: "/izin-talepleri",
     icon: ListChecks,
     permission: "leave-requests:view",
@@ -202,7 +212,7 @@ export const navigationItems = [
     parent: "/checkup",
   },
   {
-    label: "Müşteri ziyaret raporum",
+    label: "Müşteri Ziyaret Raporum",
     href: "/satis-ziyaretlerim",
     icon: Handshake,
     permission: "sales-visits:write",
@@ -211,7 +221,7 @@ export const navigationItems = [
     personal: true,
   },
   {
-    label: "Müşteri ziyaret raporları",
+    label: "Müşteri Ziyaret Raporları",
     href: "/satis-ziyaretleri",
     icon: Handshake,
     permission: "sales-visits:view-all",
