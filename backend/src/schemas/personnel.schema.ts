@@ -145,6 +145,48 @@ export const setGmailPasswordSchema = z.object({
     body: z.object({ password: z.string().max(200).nullable() }).strict(),
 });
 
+/* ----------------------- Çoklu Gmail hesapları ----------------------- */
+
+const gmailAccountParams = z.object({
+    id,
+    accountId: id,
+});
+
+const gmailAccountEmail = z
+    .string()
+    .trim()
+    .min(1, "Gmail adresi zorunludur.")
+    .max(254)
+    .email("Geçerli bir e-posta adresi girin.");
+
+const gmailAccountPassword = z
+    .string()
+    .min(1, "Şifre boş olamaz.")
+    .max(200)
+    .nullable();
+
+export const createGmailAccountSchema = z.object({
+    params: userParams,
+    body: z.object({
+        email: gmailAccountEmail,
+        password: gmailAccountPassword.optional(),
+    }).strict(),
+});
+
+export const updateGmailAccountSchema = z.object({
+    params: gmailAccountParams,
+    body: z.object({
+        email: gmailAccountEmail.optional(),
+        password: gmailAccountPassword.optional(),
+    }).strict().refine(
+        (value) => Object.keys(value).length > 0,
+        "Güncellenecek en az bir alan girilmelidir.",
+    ),
+});
+
+export const gmailAccountIdSchema = z.object({
+    params: gmailAccountParams,
+});
 /* ----------------------------- Outlook şifresi ----------------------------- */
 
 export const setOutlookPasswordSchema = z.object({

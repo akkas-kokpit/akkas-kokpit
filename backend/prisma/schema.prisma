@@ -821,10 +821,29 @@ model PersonnelProfile {
   dependents        Dependent[]
   emergencyContacts EmergencyContact[]
   documents         PersonnelDocument[] // ← YENİ
+  gmailAccounts     PersonnelGmailAccount[]
 
   @@index([companyId])
   @@index([jobTitleId])
   @@index([employmentStatus])
+}
+
+/// Bir personelin birden fazla şirket Gmail hesabı olabilir.
+/// Gmail şifreleri AES-256-GCM ile şifrelenerek saklanır.
+model PersonnelGmailAccount {
+  id                Int       @id @default(autoincrement())
+  userId            Int
+  email             String
+  passwordEnc       String?
+  passwordUpdatedAt DateTime?
+  sortOrder         Int       @default(0)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  profile PersonnelProfile @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@unique([userId, email])
+  @@index([userId, sortOrder])
 }
 
 /// Eş ve çocuklar. Sayı sınırı yok.
@@ -899,15 +918,16 @@ model PersonnelDocument {
 
 /// Gmail şifresi gibi alanların kim tarafından ne zaman görüntülendiği
 model SensitiveAccessLog {
-  id           Int             @id @default(autoincrement())
-  viewerId     Int
-  targetUserId Int
-  field        SensitiveField
-  action       SensitiveAction @default(VIEW)
+  id             Int             @id @default(autoincrement())
+  viewerId       Int
+  targetUserId   Int
+  field          SensitiveField
+  action         SensitiveAction @default(VIEW)
   /// Eş/çocuk TC işlemlerinde ilgili kayıt. Kayıt silinse de log kalsın diye ilişki yok.
-  dependentId  Int?
-  documentId   Int?
-  createdAt    DateTime        @default(now())
+  dependentId    Int?
+  documentId     Int?
+  gmailAccountId Int?
+  createdAt      DateTime        @default(now())
 
   viewer User @relation("SensitiveViewer", fields: [viewerId], references: [id])
   target User @relation("SensitiveTarget", fields: [targetUserId], references: [id])

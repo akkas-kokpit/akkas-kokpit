@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from "express";
 
 import type { Actor, PersonnelService } from "../services/personnel.service.js";
 import type {
+    CreateGmailAccountInput,
     DependentInput,
     EmergencyContactInput,
     GmailPasswordInput,
@@ -9,12 +10,14 @@ import type {
     GroupCompanyInput,
     JobTitleInput,
     RevealableField,
+    UpdateGmailAccountInput,
     UpdateProfileInput,
     UploadDocumentInput,
 } from "../types/personnel.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 
 type UserParams = { id: string };
+type GmailAccountParams = { id: string; accountId: string };
 type DependentParams = { id: string; dependentId: string };
 type ContactParams = { id: string; contactId: string };
 type DocumentParams = { id: string; documentId: string };
@@ -127,6 +130,77 @@ export class PersonnelController {
                 Number(req.params.id),
             );
             res.status(HTTP_STATUS.OK).json({ logs });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    /* ------------------------ Çoklu Gmail hesapları ------------------------ */
+
+    addGmailAccount = async (
+        req: Request<UserParams, unknown, CreateGmailAccountInput>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const account = await this.personnelService.addGmailAccount(
+                requireActor(req),
+                Number(req.params.id),
+                req.body,
+            );
+            res.status(HTTP_STATUS.CREATED).json({ account });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    updateGmailAccount = async (
+        req: Request<GmailAccountParams, unknown, UpdateGmailAccountInput>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const account = await this.personnelService.updateGmailAccount(
+                requireActor(req),
+                Number(req.params.id),
+                Number(req.params.accountId),
+                req.body,
+            );
+            res.status(HTTP_STATUS.OK).json({ account });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    deleteGmailAccount = async (
+        req: Request<GmailAccountParams>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            await this.personnelService.deleteGmailAccount(
+                requireActor(req),
+                Number(req.params.id),
+                Number(req.params.accountId),
+            );
+            res.status(HTTP_STATUS.OK).json({ ok: true });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    revealGmailAccountPassword = async (
+        req: Request<GmailAccountParams>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const value = await this.personnelService.revealGmailAccountPassword(
+                requireActor(req),
+                Number(req.params.id),
+                Number(req.params.accountId),
+            );
+            this.sendSecret(res, value);
         } catch (error) {
             next(error);
         }

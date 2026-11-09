@@ -11,6 +11,9 @@ import { validate } from "../middlewares/validate.js";
 import { personnelController as c } from "../modules/personnel/personnel.module.js";
 import {
     contactIdSchema,
+    createGmailAccountSchema,
+    updateGmailAccountSchema,
+    gmailAccountIdSchema,
     createCompanySchema,
     createDependentSchema,
     createEmergencyContactSchema,
@@ -130,6 +133,44 @@ personnelRouter.get(
     validate(profileUserIdSchema),
     c.listSensitiveLogs,
 );
+
+/* ----------------------- Çoklu Gmail hesapları ----------------------- */
+
+// Yeni Gmail hesabı ekle
+personnelRouter.post(
+    "/:id/gmail-accounts",
+    profileView,
+    profileEdit,
+    validate(createGmailAccountSchema),
+    c.addGmailAccount,
+);
+
+// Gmail hesabını güncelle
+personnelRouter.patch(
+    "/:id/gmail-accounts/:accountId",
+    profileView,
+    profileEdit,
+    validate(updateGmailAccountSchema),
+    c.updateGmailAccount,
+);
+
+// Gmail hesabını sil
+personnelRouter.delete(
+    "/:id/gmail-accounts/:accountId",
+    profileView,
+    profileEdit,
+    validate(gmailAccountIdSchema),
+    c.deleteGmailAccount,
+);
+
+// Gmail hesabının şifresini görüntüle
+personnelRouter.get(
+    "/:id/gmail-accounts/:accountId/reveal/password",
+    profileView,
+    sensitiveView,
+    validate(gmailAccountIdSchema),
+    c.revealGmailAccountPassword,
+);
 /* ---------------------------- Gmail şifresi ---------------------------- */
 
 personnelRouter.put(
@@ -148,7 +189,7 @@ personnelRouter.put(
     profileEdit,
     validate(setOutlookPasswordSchema),
     c.setOutlookPassword,
-);  
+);
 
 /* --------------------------------- Aile -------------------------------- */
 

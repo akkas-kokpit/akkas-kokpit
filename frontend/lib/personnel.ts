@@ -94,6 +94,13 @@ export type JobTitle = { id: number; nameTr: string; nameEn: string | null };
  * Herkesin görebildiği kısım.
  * Not: Outlook e-postası User.email, şirket cebi User.phone'da kalır.
  */
+export type PersonnelGmailAccount = {
+    id: number;
+    email: string;
+    hasPassword: boolean;
+    passwordUpdatedAt: string | null;
+};
+
 export type PersonnelProfile = {
     userId: number;
 
@@ -107,7 +114,8 @@ export type PersonnelProfile = {
     employmentStatus: EmploymentStatus;
 
     // İletişim — şirket
-    companyGmail: string | null;
+    companyGmail: string | null; // Geçiş dönemi için eski alan
+    gmailAccounts: PersonnelGmailAccount[];
     extension: string | null; // dahili
 
     // Gmail şifresi asla bu nesnede gelmez; sadece var mı ve ne zaman güncellendi
@@ -254,6 +262,7 @@ export type SensitiveLog = {
     action: SensitiveAction;
     dependentId: number | null;
     documentId: number | null;
+    gmailAccountId: number | null;
     actor: { id: number; fullName: string };
     createdAt: string;
 };
@@ -315,6 +324,55 @@ export async function fetchSensitiveLogs(
         `${base(userId)}/sensitive-logs`,
     );
     return r.logs;
+}
+
+/* Çoklu Gmail hesapları: listesi fetchProfile().gmailAccounts içinde gelir. */
+export type CreateGmailAccountInput = {
+    email: string;
+    password?: string | null;
+};
+
+export type UpdateGmailAccountInput = {
+    email?: string;
+    password?: string | null; // undefined: değiştirme, null: temizle
+};
+
+export async function addGmailAccount(
+    userId: number,
+    input: CreateGmailAccountInput,
+): Promise<PersonnelGmailAccount> {
+    const r = await apiFetch<{ account: PersonnelGmailAccount }>(
+        `${base(userId)}/gmail-accounts`,
+        { method: "POST", body: JSON.stringify(input) },
+    );
+    return r.account;
+}
+
+export async function updateGmailAccount(
+    userId: number,
+    accountId: number,
+    input: UpdateGmailAccountInput,
+): Promise<PersonnelGmailAccount> {
+    const r = await apiFetch<{ account: PersonnelGmailAccount }>(
+        `${base(userId)}/gmail-accounts/${accountId}`,
+        { method: "PATCH", body: JSON.stringify(input) },
+    );
+    return r.account;
+}
+
+export async function deleteGmailAccount(userId: number, accountId: number): Promise<void> {
+    await apiFetch(`${base(userId)}/gmail-accounts/${accountId}`, { method: "DELETE" });
+}
+
+export async function revealGmailAccountPassword(
+    userId: number,
+    accountId: number,
+): Promise<string> {
+    const r = await apiFetch<{ value: string }>(
+        `${base(userId)}/gmail-accounts/${accountId}/reveal/password`,
+        { cache: "no-store" },
+    );
+    return r.value;
 }
 
 export async function setGmailPassword(

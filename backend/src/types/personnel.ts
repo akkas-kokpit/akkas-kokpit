@@ -49,6 +49,14 @@ export type DependentItem = {
     birthDate: DateString | null;
 };
 
+/** Personelin şirket Gmail hesapları. Şifre açık olarak gönderilmez. */
+export type PersonnelGmailAccountItem = {
+    id: number;
+    email: string;
+    hasPassword: boolean;
+    passwordUpdatedAt: string | null;
+};
+
 export type EmergencyContactItem = {
     id: number;
     fullName: string;
@@ -98,6 +106,7 @@ export type PersonnelProfileItem = {
     jobTitle: JobTitleItem | null;
     employmentStatus: EmploymentStatusValue;
     companyGmail: string | null;
+    gmailAccounts: PersonnelGmailAccountItem[];
     extension: string | null;
     hasGmailPassword: boolean;
     gmailPasswordUpdatedAt: string | null;
@@ -168,8 +177,21 @@ export type SensitiveLogItem = {
     action: "VIEW" | "UPDATE" | "CLEAR";
     dependentId: number | null;
     documentId: number | null;
+    gmailAccountId: number | null;
     actor: { id: number; fullName: string };
     createdAt: string;
+};
+
+/** Yeni şirket Gmail hesabı oluşturma */
+export type CreateGmailAccountInput = {
+    email: string;
+    password?: string | null;
+};
+
+/** Şirket Gmail hesabını güncelleme */
+export type UpdateGmailAccountInput = {
+    email?: string;
+    password?: string | null;
 };
 
 export type GmailPasswordInput = { password: string | null };

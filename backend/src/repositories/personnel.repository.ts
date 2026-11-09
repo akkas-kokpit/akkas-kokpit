@@ -11,6 +11,9 @@ const profileInclude = {
     jobTitle: true,
     dependents: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] },
     emergencyContacts: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] },
+    gmailAccounts: {
+        orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+    },
     documents: {
         where: { deletedAt: null },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -26,6 +29,7 @@ export type ProfileWithRelations = Prisma.PersonnelProfileGetPayload<{
 
 export type DependentRow = ProfileWithRelations["dependents"][number];
 export type DocumentRow = ProfileWithRelations["documents"][number];
+export type GmailAccountRow = ProfileWithRelations["gmailAccounts"][number];
 
 const documentInclude = profileInclude.documents.include;
 
@@ -37,6 +41,7 @@ export type SensitiveLogEntry = {
     action: SensitiveAction;
     dependentId?: number | null;
     documentId?: number | null;
+    gmailAccountId?: number | null;
 };
 
 export type SensitiveSecrets = {
@@ -117,6 +122,122 @@ export class PersonnelRepository {
             include: {
                 viewer: { select: { id: true, firstName: true, lastName: true } },
             },
+        });
+    }
+
+    /* ------------------------ Çoklu Gmail hesapları ------------------------ */
+
+    async findGmailAccount(userId: number, accountId: number) {
+        return prisma.personnelGmailAccount.findFirst({
+            where: { id: accountId, userId },
+        });
+    }
+
+    async createGmailAccount(
+        userId: number,
+        actorId: number,
+        email: string,
+        passwordEnc: string | null,
+    ): Promise<GmailAccountRow> {
+        return prisma.$transaction(async (tx) => {
+            const last = await tx.personnelGmailAccount.findFirst({
+                where: { userId },
+                orderBy: [{ sortOrder: "desc" }, { id: "desc" }],
+                select: { sortOrder: true },
+            });
+
+            const account = await tx.personnelGmailAccount.create({
+                data: {
+                    userId,
+                    email,
+                    passwordEnc,
+                    passwordUpdatedAt: passwordEnc ? new Date() : null,
+                    sortOrder: (last?.sortOrder ?? -1) + 1,
+                },
+            });
+
+            if (passwordEnc) {
+                await tx.sensitiveAccessLog.create({
+                    data: {
+                        viewerId: actorId,
+                        targetUserId: userId,
+                        gmailAccountId: account.id,
+                        field: "GMAIL_PASSWORD",
+                        action: "UPDATE",
+                    },
+                });
+            }
+
+            await tx.personnelProfile.update({
+                where: { userId },
+                data: { updatedById: actorId },
+            });
+
+            return account;
+        });
+    }
+
+    async updateGmailAccount(
+        userId: number,
+        accountId: number,
+        actorId: number,
+        data: Prisma.PersonnelGmailAccountUncheckedUpdateInput,
+        action: SensitiveAction | null,
+    ): Promise<GmailAccountRow> {
+        return prisma.$transaction(async (tx) => {
+            const account = await tx.personnelGmailAccount.update({
+                where: { id: accountId, userId },
+                data,
+            });
+
+            if (action) {
+                await tx.sensitiveAccessLog.create({
+                    data: {
+                        viewerId: actorId,
+                        targetUserId: userId,
+                        gmailAccountId: accountId,
+                        field: "GMAIL_PASSWORD",
+                        action,
+                    },
+                });
+            }
+
+            await tx.personnelProfile.update({
+                where: { userId },
+                data: { updatedById: actorId },
+            });
+
+            return account;
+        });
+    }
+
+    async deleteGmailAccount(
+        userId: number,
+        accountId: number,
+        actorId: number,
+        hadPassword: boolean,
+    ): Promise<void> {
+        await prisma.$transaction(async (tx) => {
+            await tx.personnelGmailAccount.delete({
+                where: { id: accountId, userId },
+            });
+
+            if (hadPassword) {
+                await tx.sensitiveAccessLog.create({
+                    data: {
+                        viewerId: actorId,
+                        targetUserId: userId,
+                        gmailAccountId: accountId,
+                        field: "GMAIL_PASSWORD",
+                        action: "CLEAR",
+                    },
+                });
+            }
+
+            await tx.personnelProfile.update({
+                where: { userId },
+                data: { updatedById: actorId },
+            });
         });
     }
 

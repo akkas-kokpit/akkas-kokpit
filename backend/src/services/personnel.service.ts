@@ -10,6 +10,7 @@ import { AppError } from "../errors/app-error.js";
 import type {
     DependentRow,
     DocumentRow,
+    GmailAccountRow,
     PersonnelRepository,
     ProfileWithRelations,
     SensitiveLogEntry,
@@ -17,6 +18,7 @@ import type {
 import type { UserRepository } from "../repositories/user.repository.js";
 import {
     PERSONNEL_DOCUMENT_TYPES,
+    type CreateGmailAccountInput,
     type DependentInput,
     type DependentItem,
     type EmergencyContactInput,
@@ -26,10 +28,12 @@ import {
     type JobTitleInput,
     type JobTitleItem,
     type PersonnelDocumentItem,
+    type PersonnelGmailAccountItem,
     type PersonnelDocumentTypeValue,
     type PersonnelProfileItem,
     type RevealableField,
     type SensitiveLogItem,
+    type UpdateGmailAccountInput,
     type UpdateProfileInput,
     type UploadDocumentInput,
 } from "../types/personnel.js";
@@ -336,12 +340,138 @@ export class PersonnelService {
             action: r.action,
             dependentId: r.dependentId,
             documentId: r.documentId,
+            gmailAccountId: r.gmailAccountId,
             actor: {
                 id: r.viewer.id,
                 fullName: `${r.viewer.firstName} ${r.viewer.lastName}`,
             },
             createdAt: r.createdAt.toISOString(),
         }));
+    }
+
+    /* ------------------------ Çoklu Gmail hesapları ------------------------ */
+
+    async addGmailAccount(
+        actor: Actor,
+        userId: number,
+        payload: CreateGmailAccountInput,
+    ): Promise<PersonnelGmailAccountItem> {
+        await this.findUserOrThrow(userId);
+        await this.personnelRepository.ensureProfile(userId, actor.id);
+
+        const email = payload.email.trim().toLowerCase();
+        const passwordEnc = payload.password ? encrypt(payload.password) : null;
+
+        try {
+            const account = await this.personnelRepository.createGmailAccount(
+                userId,
+                actor.id,
+                email,
+                passwordEnc,
+            );
+            return this.serializeGmailAccount(account);
+        } catch (error) {
+            if (isUniqueConstraintError(error)) {
+                throw new AppError("Bu Gmail hesabı zaten kayıtlı.", {
+                    statusCode: HTTP_STATUS.CONFLICT,
+                    code: "GMAIL_ACCOUNT_ALREADY_EXISTS",
+                });
+            }
+            throw error;
+        }
+    }
+
+    async updateGmailAccount(
+        actor: Actor,
+        userId: number,
+        accountId: number,
+        payload: UpdateGmailAccountInput,
+    ): Promise<PersonnelGmailAccountItem> {
+        const current = await this.personnelRepository.findGmailAccount(
+            userId,
+            accountId,
+        );
+        if (!current) {
+            throw notFound("Gmail hesabı bulunamadı.", "GMAIL_ACCOUNT_NOT_FOUND");
+        }
+
+        const secret = diffSecret(current.passwordEnc, payload.password);
+        const data: Prisma.PersonnelGmailAccountUncheckedUpdateInput = {
+            email: payload.email?.trim().toLowerCase(),
+            passwordEnc: secret.enc,
+            passwordUpdatedAt: secret.action
+                ? (secret.enc ? new Date() : null)
+                : undefined,
+        };
+
+        try {
+            const account = await this.personnelRepository.updateGmailAccount(
+                userId,
+                accountId,
+                actor.id,
+                data,
+                secret.action,
+            );
+            return this.serializeGmailAccount(account);
+        } catch (error) {
+            if (isUniqueConstraintError(error)) {
+                throw new AppError("Bu Gmail hesabı zaten kayıtlı.", {
+                    statusCode: HTTP_STATUS.CONFLICT,
+                    code: "GMAIL_ACCOUNT_ALREADY_EXISTS",
+                });
+            }
+            throw error;
+        }
+    }
+
+    async deleteGmailAccount(
+        actor: Actor,
+        userId: number,
+        accountId: number,
+    ): Promise<void> {
+        const current = await this.personnelRepository.findGmailAccount(
+            userId,
+            accountId,
+        );
+        if (!current) {
+            throw notFound("Gmail hesabı bulunamadı.", "GMAIL_ACCOUNT_NOT_FOUND");
+        }
+
+        await this.personnelRepository.deleteGmailAccount(
+            userId,
+            accountId,
+            actor.id,
+            Boolean(current.passwordEnc),
+        );
+    }
+
+    async revealGmailAccountPassword(
+        actor: Actor,
+        userId: number,
+        accountId: number,
+    ): Promise<string> {
+        if (!canViewSensitive(actor)) throw forbidden();
+
+        const account = await this.personnelRepository.findGmailAccount(
+            userId,
+            accountId,
+        );
+        if (!account) {
+            throw notFound("Gmail hesabı bulunamadı.", "GMAIL_ACCOUNT_NOT_FOUND");
+        }
+        if (!account.passwordEnc) {
+            throw notFound("Kayıtlı şifre yok.", "SENSITIVE_VALUE_NOT_FOUND");
+        }
+
+        const value = decrypt(account.passwordEnc);
+        await this.personnelRepository.log({
+            viewerId: actor.id,
+            targetUserId: userId,
+            gmailAccountId: accountId,
+            field: "GMAIL_PASSWORD",
+            action: "VIEW",
+        });
+        return value;
     }
 
     /* --------------------------- Gmail şifresi -------------------------- */
@@ -775,6 +905,9 @@ export class PersonnelService {
                 : null,
             employmentStatus: p?.employmentStatus ?? "WORKING",
             companyGmail: p?.companyGmail ?? null,
+            gmailAccounts: (p?.gmailAccounts ?? []).map((account) =>
+                this.serializeGmailAccount(account),
+            ),
             extension: p?.extension ?? null,
             hasGmailPassword: Boolean(p?.gmailPasswordEnc),
             gmailPasswordUpdatedAt: p?.gmailPasswordUpdatedAt?.toISOString() ?? null,
@@ -831,6 +964,17 @@ export class PersonnelService {
             fullName: c.fullName,
             relationship: c.relationship,
             phone: c.phone,
+        };
+    }
+
+    private serializeGmailAccount(
+        account: GmailAccountRow,
+    ): PersonnelGmailAccountItem {
+        return {
+            id: account.id,
+            email: account.email,
+            hasPassword: Boolean(account.passwordEnc),
+            passwordUpdatedAt: account.passwordUpdatedAt?.toISOString() ?? null,
         };
     }
 
