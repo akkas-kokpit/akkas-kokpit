@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { fetchVehicles, fullName, type Vehicle } from "@/lib/vehicles";
 import { useSessionUser } from "@/components/auth/route-guard";
-import { loadVehicleRecords, persistRecord, removeRecord, updateRegistrationOwner } from "@/lib/vehicle-records";
+import { loadUpcomingRecords, loadVehicleRecords, persistRecord, removeRecord, updateRegistrationOwner } from "@/lib/vehicle-records";
 import { fetchAssignments, formatShort, splitIso, statusOf, todayInIstanbul, type Assignment } from "@/lib/assignments";
 import { PlateBadge } from "./assignments/plate-badge";
 import { ALERT_DAYS, isRenewed, VehicleAlertsBell } from "./vehicles/vehicle-alerts-bell";
@@ -115,19 +115,27 @@ export function VehicleRecordsScreen({ vehicleId, upcoming = false }: { vehicleI
     catch (err) { setNotice(err instanceof Error ? err.message : "Firma kaydedilemedi."); }
     finally { operation.current = false; setBusy(false); }
   }
+  // Yaklaşanlar'da seçili araç değişince her şeyi yeniden yüklemeye gerek yok;
+  // yalnızca detay sayfasında seçili araç değişince yüklenir.
+  const detailTarget = upcoming ? null : selected;
   useEffect(() => {
     let active = true;
     fetchVehicles()
       .then(async list => {
-        // Filo takvimi için tüm araçlar; detay için yalnız seçili araç.
-        const targets = upcoming ? list : list.filter(v => v.id === (vehicleId ?? selected ?? list[0]?.id));
-        const loaded = [];
-        for (let offset = 0; offset < targets.length; offset += 4) {
-          loaded.push(...await Promise.all(targets.slice(offset, offset + 4).map(v => loadVehicleRecords(v.id))));
+        if (upcoming) {
+          // Filo takvimi: bütün araçların kayıtları tek istekte
+          const { entries: all, firms: allFirms } = await loadUpcomingRecords();
+          if (!active) return;
+          setEntries(all);
+          setFirms(allFirms);
+        } else {
+          // Detay: yalnız seçili araç
+          const targets = list.filter(v => v.id === (vehicleId ?? detailTarget ?? list[0]?.id));
+          const loaded = await Promise.all(targets.map(v => loadVehicleRecords(v.id)));
+          if (!active) return;
+          setEntries(loaded.flatMap(item => item.entries));
+          setFirms(Object.fromEntries(loaded.map(item => [item.vehicleId, item.registrationOwner])));
         }
-        if (!active) return;
-        setEntries(loaded.flatMap(item => item.entries));
-        setFirms(Object.fromEntries(loaded.map(item => [item.vehicleId, item.registrationOwner])));
         if (!active) return;
         setVehicles(list);
         setError("");
@@ -142,7 +150,7 @@ export function VehicleRecordsScreen({ vehicleId, upcoming = false }: { vehicleI
       })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [vehicleId, selected, upcoming]);
+  }, [vehicleId, detailTarget, upcoming]);
   const vehicle = vehicles.find(v => v.id === selected);
   const detailVehicleId = upcoming ? null : vehicle?.id ?? null;
   useEffect(() => {

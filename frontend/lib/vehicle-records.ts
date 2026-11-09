@@ -77,6 +77,24 @@ export async function loadVehicleRecords(vehicleId: number) {
   });
   return { vehicleId, registrationOwner: (identity as { vehicle: { registrationOwner: string | null } }).vehicle.registrationOwner ?? "", entries };
 }
+/**
+ * Yaklaşanlar sayfası: bütün araçların poliçe, vergi ve muayene kayıtları ve
+ * ruhsat sahibi firmaları tek istekte. (Takvimde yalnızca bu üç türün tarihi var.)
+ * Kayıt kimlikleri loadVehicleRecords ile aynı biçimde üretilir.
+ */
+export async function loadUpcomingRecords() {
+  const data = await apiFetch<{ vehicles: { id: number; registrationOwner: string | null }[]; policies: Row[]; taxes: Row[]; inspections: Row[] }>("/vehicle-records/upcoming");
+  const groups: [Kind, Row[]][] = [["Poliçeler", data.policies], ["Vergiler", data.taxes], ["Muayene", data.inspections]];
+  const entries: Entry[] = [];
+  for (const [kind, rows] of groups) {
+    for (const row of rows) {
+      const vehicleId = Number(row.vehicleId);
+      entries.push({ id: `${vehicleId}:${endpoints[kind]}:${row.id}`, vehicleId, kind, values: decode(row, maps[kind]) });
+    }
+  }
+  const firms = Object.fromEntries(data.vehicles.map(v => [v.id, v.registrationOwner ?? ""])) as Record<number, string>;
+  return { entries, firms };
+}
 export async function updateRegistrationOwner(id: number, firm: string) {
   await apiFetch(base(id), { method: "PATCH", body: JSON.stringify({ registrationOwner: firm || null }) });
 }

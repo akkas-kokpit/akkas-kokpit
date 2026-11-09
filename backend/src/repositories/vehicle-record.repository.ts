@@ -48,6 +48,19 @@ export class VehicleRecordRepository {
       prisma.vehicleInspection.findMany({ where: { validUntil: { lte: until }, vehicle: { isActive: true } }, include: { vehicle } }),
     ]);
   }
+  /**
+   * Yaklaşanlar sayfası: bütün araçların ruhsat sahibi firması ile poliçe, vergi ve
+   * muayene kayıtları. Araç başına ayrı istek yerine tek seferde (4 sorgu) okunur.
+   * Satırlar, araç bazlı liste uçlarıyla aynı biçimdedir.
+   */
+  findUpcomingSources() {
+    return Promise.all([
+      prisma.vehicle.findMany({ select: { id: true, registrationOwner: true } }),
+      prisma.vehiclePolicy.findMany({ orderBy: [{ endDate: "desc" }, { id: "desc" }] }),
+      prisma.vehicleTax.findMany({ orderBy: [{ dueDate: "desc" }, { id: "desc" }] }),
+      prisma.vehicleInspection.findMany({ orderBy: [{ date: "desc" }, { id: "desc" }] }),
+    ]);
+  }
   /** "Yenilendi mi?" kontrolü için bu araçların bütün poliçe ve muayene tarihleri */
   findRenewalDates(vehicleIds: number[]) {
     return Promise.all([
