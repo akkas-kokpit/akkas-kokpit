@@ -1,6 +1,7 @@
 import type { z } from "zod";
 
 import type { checkupBodySchema } from "../schemas/checkup.schema.js";
+import type { CheckupReportSummary } from "./checkup-report.js";
 import type { PersonSummary } from "./vehicle.js";
 
 /** İstemciden gelen ham form gövdesi */
@@ -28,6 +29,8 @@ export type CheckupListItem = {
   updatedBy: PersonSummary;
   /** Formun doluluk oranı (0–100) */
   completionPercent: number;
+  /** Firma analiz raporunun durumu */
+  report: CheckupReportSummary;
 };
 
 /** Form ekranında açılan kaydın tamamı */

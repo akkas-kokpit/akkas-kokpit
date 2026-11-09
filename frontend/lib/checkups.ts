@@ -168,6 +168,12 @@ export type CheckupListItem = {
   updatedBy: Person;
   /** Formun doluluk oranı (0–100) */
   completionPercent: number;
+  /** Firma analiz raporunun durumu */
+  report: {
+    status: "NONE" | "DRAFT" | "APPROVED";
+    /** Onaylı PDF varsa onay tarihi */
+    approvedAt: string | null;
+  };
 };
 
 // ---------------------------------------------------------------

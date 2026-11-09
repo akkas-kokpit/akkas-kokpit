@@ -16,11 +16,30 @@ export type CheckupDetailRow = Prisma.CheckupGetPayload<{
   include: typeof detailInclude;
 }>;
 
+/** Liste: rapor durumunu göstermek için son Word sürümü ve son onay da gelir */
+const listInclude = {
+  ...detailInclude,
+  reportFiles: {
+    select: { id: true },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: 1,
+  },
+  reportApprovals: {
+    select: { sourceFileId: true, approvedAt: true },
+    orderBy: [{ approvedAt: "desc" }, { id: "desc" }],
+    take: 1,
+  },
+} satisfies Prisma.CheckupInclude;
+
+export type CheckupListRow = Prisma.CheckupGetPayload<{
+  include: typeof listInclude;
+}>;
+
 export class CheckupRepository {
   /** Liste için tüm alanlar alınır (doluluk oranı hesaplanabilsin diye) */
-  findAll(): Promise<CheckupDetailRow[]> {
+  findAll(): Promise<CheckupListRow[]> {
     return prisma.checkup.findMany({
-      include: detailInclude,
+      include: listInclude,
       orderBy: { updatedAt: "desc" },
     });
   }

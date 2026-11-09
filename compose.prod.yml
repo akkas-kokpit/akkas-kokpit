@@ -32,6 +32,8 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN}
       INITIAL_PASSWORD: ${INITIAL_PASSWORD}
       REPORT_UPLOAD_DIR: /app/uploads/reports
+      CHECKUP_REPORT_DIR: /app/uploads/checkup-reports
+      GOTENBERG_URL: http://gotenberg:3000
     ports:
       - "127.0.0.1:8091:4001"
     volumes:
@@ -39,6 +41,16 @@ services:
     depends_on:
       database:
         condition: service_healthy
+    networks:
+      - akkas_kokpit_prod_network
+
+  # Word → PDF çevirme servisi (Checkup firma analiz raporu onayı).
+  # Dışarıya port açılmaz; sadece backend ulaşır.
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    container_name: akkas-kokpit-prod-gotenberg
+    restart: unless-stopped
+    command: ["gotenberg", "--api-timeout=180s"]
     networks:
       - akkas_kokpit_prod_network
 

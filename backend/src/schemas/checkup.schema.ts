@@ -256,3 +256,22 @@ export const updateCheckupSchema = z.object({
 export const checkupIdSchema = z.object({
   params: checkupIdParams,
 });
+
+// ---------------------------------------------------------------
+// Firma analiz raporu
+// ---------------------------------------------------------------
+
+export const checkupReportFileSchema = z.object({
+  params: checkupIdParams.extend({
+    fileId: z.coerce.number().int().positive("Geçersiz dosya numarası."),
+  }),
+});
+
+export const approveCheckupReportSchema = z.object({
+  params: checkupIdParams,
+  body: z
+    .object({
+      fileId: z.number().int().positive("Geçersiz dosya numarası."),
+    })
+    .strict(),
+});

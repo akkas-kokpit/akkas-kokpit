@@ -1,0 +1,281 @@
+import { readFile } from "node:fs/promises";
+
+import { AppError } from "../errors/app-error.js";
+import type {
+  CheckupReportRepository,
+  ReportApprovalRow,
+  ReportFileRow,
+} from "../repositories/checkup-report.repository.js";
+import type { CheckupService } from "./checkup.service.js";
+import type {
+  CheckupReportApprovalItem,
+  CheckupReportFileItem,
+  CheckupReportState,
+} from "../types/checkup-report.js";
+import {
+  BRAND_PLACEHOLDER,
+  buildCheckupReportDocx,
+  readDocxText,
+} from "../utils/checkup-report/docx.js";
+import {
+  PdfConverterMissingError,
+  convertDocxToPdf,
+  removeReportFile,
+  reportFilePath,
+  safeFileBaseName,
+  saveReportFile,
+} from "../utils/checkup-report/storage.js";
+import { reportStatusOf } from "../utils/checkup-report/status.js";
+import { HTTP_STATUS } from "../utils/http-status.js";
+import { cleanFileName } from "../utils/report-storage.js";
+
+export type ReportDownload = {
+  path: string;
+  fileName: string;
+  mimeType: string;
+};
+
+/** Büyük/küçük harf, Türkçe karakter, boşluk ve noktalama farklarını yok sayar */
+function normalizeForSearch(text: string): string {
+  return text
+    .toLocaleLowerCase("tr-TR")
+    .replace(/ş/g, "s")
+    .replace(/ı/g, "i")
+    .replace(/ğ/g, "g")
+    .replace(/ü/g, "u")
+    .replace(/ö/g, "o")
+    .replace(/ç/g, "c")
+    .replace(/[^a-z0-9]/g, "");
+}
+
+export class CheckupReportService {
+  constructor(
+    private readonly reportRepository: CheckupReportRepository,
+    private readonly checkupService: CheckupService,
+  ) {}
+
+  async getState(checkupId: number): Promise<CheckupReportState> {
+    await this.checkupService.get(checkupId); // firma yoksa 404
+
+    const [files, approval] = await Promise.all([
+      this.reportRepository.listFiles(checkupId),
+      this.reportRepository.latestApproval(checkupId),
+    ]);
+
+    return {
+      status: reportStatusOf(files[0]?.id ?? null, approval?.sourceFileId ?? null),
+      files: files.map(serializeFile),
+      approval: approval ? serializeApproval(approval) : null,
+    };
+  }
+
+  /** Formdaki güncel bilgilerle yeni bir Word taslağı oluşturur. */
+  async generate(checkupId: number, userId: number): Promise<CheckupReportState> {
+    const checkup = await this.checkupService.get(checkupId);
+    const buffer = await buildCheckupReportDocx(checkup);
+    const { storedName, size } = await saveReportFile(buffer, "docx");
+
+    try {
+      await this.reportRepository.createFile({
+        checkupId,
+        kind: "GENERATED",
+        fileName: `${safeFileBaseName(checkup.companyName)} - Firma Analiz Raporu.docx`,
+        storedName,
+        size,
+        createdById: userId,
+      });
+    } catch (error) {
+      await removeReportFile(storedName);
+      throw error;
+    }
+
+    return this.getState(checkupId);
+  }
+
+  /** Kontrol eden kişinin düzelttiği Word dosyasını yeni sürüm olarak kaydeder. */
+  async upload(
+    checkupId: number,
+    file: Express.Multer.File,
+    force: boolean,
+    userId: number,
+  ): Promise<CheckupReportState> {
+    const checkup = await this.checkupService.get(checkupId);
+    const text = await readDocxText(file.buffer);
+
+    if (text === null) {
+      throw new AppError(
+        "Dosya açılamadı. Geçerli bir Word (.docx) dosyası olduğundan emin olun.",
+        { statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY, code: "INVALID_DOCX" },
+      );
+    }
+
+    // Başka firmanın raporu yanlışlıkla yüklenmesin
+    if (
+      !force &&
+      !normalizeForSearch(text).includes(normalizeForSearch(checkup.companyName))
+    ) {
+      throw new AppError(
+        `Yüklenen dosyada "${checkup.companyName}" firma adı geçmiyor. Başka bir firmanın raporu olabilir.`,
+        {
+          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          code: "REPORT_COMPANY_MISMATCH",
+        },
+      );
+    }
+
+    const { storedName, size } = await saveReportFile(file.buffer, "docx");
+
+    try {
+      await this.reportRepository.createFile({
+        checkupId,
+        kind: "UPLOADED",
+        fileName:
+          safeFileBaseName(cleanFileName(file.originalname).replace(/\.docx$/i, "")) +
+          ".docx",
+        storedName,
+        size,
+        createdById: userId,
+      });
+    } catch (error) {
+      await removeReportFile(storedName);
+      throw error;
+    }
+
+    return this.getState(checkupId);
+  }
+
+  /**
+   * Son Word sürümünü onaylar ve PDF'e çevirir.
+   * fileId, kullanıcının ekranda gördüğü sürümdür; bu arada yeni sürüm
+   * yüklendiyse yanlış dosya onaylanmasın diye işlem durdurulur.
+   */
+  async approve(
+    checkupId: number,
+    fileId: number,
+    userId: number,
+  ): Promise<CheckupReportState> {
+    const checkup = await this.checkupService.get(checkupId);
+    const latest = await this.reportRepository.latestFile(checkupId);
+
+    if (!latest) {
+      throw new AppError("Onaylanacak rapor bulunamadı. Önce rapor oluşturun.", {
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: "REPORT_NOT_FOUND",
+      });
+    }
+
+    if (latest.id !== fileId) {
+      throw new AppError(
+        "Bu arada raporun yeni bir sürümü yüklendi. Sayfayı yenileyip son sürümü kontrol ettikten sonra onaylayın.",
+        { statusCode: HTTP_STATUS.CONFLICT, code: "REPORT_VERSION_CHANGED" },
+      );
+    }
+
+    const current = await this.reportRepository.latestApproval(checkupId);
+    if (current?.sourceFileId === latest.id) {
+      throw new AppError("Bu sürüm zaten onaylandı.", {
+        statusCode: HTTP_STATUS.CONFLICT,
+        code: "REPORT_ALREADY_APPROVED",
+      });
+    }
+
+    const text = await readDocxText(await readFile(reportFilePath(latest.storedName)));
+    if (text?.includes(BRAND_PLACEHOLDER.slice(1, 40))) {
+      throw new AppError(
+        "Raporda \"Marka durum raporu buraya eklenecektir\" yazısı duruyor. Marka durum raporunu ekleyip bu satırı sildikten sonra Word'ü tekrar yükleyin.",
+        {
+          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          code: "REPORT_BRAND_MISSING",
+        },
+      );
+    }
+
+    let pdf: { storedName: string; size: number };
+    try {
+      pdf = await convertDocxToPdf(latest.storedName);
+    } catch (error) {
+      // Asıl sebep backend terminaline yazılır; kullanıcıya sade mesaj gösterilir
+      console.error("[checkup-pdf] PDF'e çevirme başarısız:", error);
+      throw new AppError(
+        error instanceof PdfConverterMissingError
+          ? "PDF servisi (Gotenberg) çalışmıyor. Yerelde \"docker compose up -d\" ile başlatın; sunucudaysa sistem yöneticisine bildirin."
+          : "Rapor PDF'e çevrilemedi. Word dosyasını kontrol edip tekrar deneyin.",
+        {
+          statusCode: HTTP_STATUS.INTERNAL_SERVER_ERROR,
+          code: "REPORT_PDF_FAILED",
+        },
+      );
+    }
+
+    try {
+      await this.reportRepository.createApproval({
+        checkupId,
+        sourceFileId: latest.id,
+        pdfFileName: `${safeFileBaseName(checkup.companyName)} - Firma Analiz Raporu.pdf`,
+        pdfStoredName: pdf.storedName,
+        size: pdf.size,
+        approvedById: userId,
+      });
+    } catch (error) {
+      await removeReportFile(pdf.storedName);
+      throw error;
+    }
+
+    return this.getState(checkupId);
+  }
+
+  async getWordFile(checkupId: number, fileId: number): Promise<ReportDownload> {
+    const file = await this.reportRepository.findFile(checkupId, fileId);
+    if (!file) {
+      throw new AppError("Rapor dosyası bulunamadı.", {
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: "REPORT_FILE_NOT_FOUND",
+      });
+    }
+
+    return {
+      path: reportFilePath(file.storedName),
+      fileName: file.fileName,
+      mimeType:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    };
+  }
+
+  async getApprovedPdf(checkupId: number): Promise<ReportDownload> {
+    const approval = await this.reportRepository.latestApproval(checkupId);
+    if (!approval) {
+      throw new AppError("Bu firmanın onaylanmış raporu yok.", {
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: "REPORT_NOT_APPROVED",
+      });
+    }
+
+    return {
+      path: reportFilePath(approval.pdfStoredName),
+      fileName: approval.pdfFileName,
+      mimeType: "application/pdf",
+    };
+  }
+}
+
+function serializeFile(row: ReportFileRow): CheckupReportFileItem {
+  return {
+    id: row.id,
+    kind: row.kind,
+    fileName: row.fileName,
+    size: row.size,
+    createdAt: row.createdAt.toISOString(),
+    createdBy: row.createdBy,
+  };
+}
+
+function serializeApproval(row: ReportApprovalRow): CheckupReportApprovalItem {
+  return {
+    id: row.id,
+    sourceFileId: row.sourceFileId,
+    pdfFileName: row.pdfFileName,
+    size: row.size,
+    approvedAt: row.approvedAt.toISOString(),
+    approvedBy: row.approvedBy,
+  };
+}

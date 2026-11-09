@@ -548,15 +548,15 @@ export function CheckupFooter({
         variant="outline"
         onClick={onDownloadPdf}
         disabled={isExportingPdf}
-        aria-label="PDF indir"
-        title="PDF indir"
+        aria-label="Taslak formu PDF olarak indir"
+        title="Formda girilen bilgileri PDF olarak indir (rapor değil)"
         className="h-10 gap-2 px-3"
       >
         <FileDown className="size-4" aria-hidden />
-        {/* Telefonda kısa "PDF", bilgisayarda "PDF indir" */}
-        <span className="sm:hidden">{isExportingPdf ? "..." : "PDF"}</span>
+        {/* Telefonda kısa "Form", bilgisayarda "Taslak form" (listedeki adla aynı) */}
+        <span className="sm:hidden">{isExportingPdf ? "..." : "Form"}</span>
         <span className="hidden sm:inline">
-          {isExportingPdf ? "Hazırlanıyor..." : "PDF indir"}
+          {isExportingPdf ? "Hazırlanıyor..." : "Taslak form"}
         </span>
       </Button>
       {/* Telefonda kısa "Liste", bilgisayarda "Listeye dön" */}

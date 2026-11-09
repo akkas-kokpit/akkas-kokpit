@@ -25,6 +25,7 @@ import {
   type SetField,
 } from "./checkup-defaults";
 import { useActiveSection, useUnsavedChangesGuard } from "./checkup-hooks";
+import { CheckupReportPanel } from "./checkup-report-panel";
 import {
   CheckupFooter,
   CheckupHeader,
@@ -248,6 +249,7 @@ export function CheckupForm({
           <DocumentsSection {...sectionProps} />
           <EmploymentSection {...sectionProps} />
           <ProfileSection {...sectionProps} />
+          <CheckupReportPanel checkupId={checkupId} isDirty={isDirty} />
         </div>
       </div>
 

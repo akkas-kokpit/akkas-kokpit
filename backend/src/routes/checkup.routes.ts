@@ -5,10 +5,16 @@ import {
   requirePasswordChanged,
   requirePermission,
 } from "../middlewares/auth.js";
+import { checkupReportUpload } from "../middlewares/checkup-report-upload.js";
 import { validate } from "../middlewares/validate.js";
-import { checkupController } from "../modules/checkup/checkup.module.js";
 import {
+  checkupController,
+  checkupReportController,
+} from "../modules/checkup/checkup.module.js";
+import {
+  approveCheckupReportSchema,
   checkupIdSchema,
+  checkupReportFileSchema,
   createCheckupSchema,
   updateCheckupSchema,
 } from "../schemas/checkup.schema.js";
@@ -51,4 +57,54 @@ checkupRouter.delete(
   requirePermission("checkup:delete"),
   validate(checkupIdSchema),
   checkupController.remove,
+);
+
+// ---------------------------------------------------------------
+// Firma analiz raporu: Word taslağı → kontrol / düzeltme → onay → PDF
+// ---------------------------------------------------------------
+
+checkupRouter.get(
+  "/:id/report",
+  checkupReaders,
+  validate(checkupIdSchema),
+  checkupReportController.state,
+);
+
+// Formdaki güncel bilgilerle yeni Word taslağı oluşturur
+checkupRouter.post(
+  "/:id/report/generate",
+  checkupWriters,
+  validate(checkupIdSchema),
+  checkupReportController.generate,
+);
+
+// Düzeltilmiş Word dosyasını yeni sürüm olarak yükler
+checkupRouter.post(
+  "/:id/report/files",
+  checkupWriters,
+  validate(checkupIdSchema),
+  checkupReportUpload,
+  checkupReportController.upload,
+);
+
+checkupRouter.get(
+  "/:id/report/files/:fileId",
+  checkupReaders,
+  validate(checkupReportFileSchema),
+  checkupReportController.downloadWord,
+);
+
+// Onay ayrı izin: "checkup:approve" (varsayılan: Admin)
+checkupRouter.post(
+  "/:id/report/approve",
+  requirePermission("checkup:approve"),
+  validate(approveCheckupReportSchema),
+  checkupReportController.approve,
+);
+
+checkupRouter.get(
+  "/:id/report/pdf",
+  checkupReaders,
+  validate(checkupIdSchema),
+  checkupReportController.downloadPdf,
 );

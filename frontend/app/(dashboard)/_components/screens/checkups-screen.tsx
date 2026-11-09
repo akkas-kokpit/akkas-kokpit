@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { fetchCheckups, type CheckupListItem } from "@/lib/checkups";
 
 import { CheckupPdfButton } from "./checkup/checkup-pdf-button";
+import { CheckupReportButton } from "./checkup/checkup-report-button";
 
 function toSearchText(value: string) {
   return value.toLocaleLowerCase("tr-TR").replace(/\s+/g, "");
@@ -257,14 +258,17 @@ export function CheckupsScreen() {
                     {formatDate(item.updatedAt)}
                   </span>
 
-                  {/* İşlemler: rapor eklendiğinde "Rapor" düğmesi bunun yanına gelecek */}
-                  <div className="flex gap-2 border-t border-secondary pt-3">
+                  {/* İşlemler */}
+                  <div className="flex items-center gap-2 border-t border-secondary pt-3">
                     <CheckupPdfButton
                       id={item.id}
                       companyName={item.companyName}
                       label="Taslak form"
                       className="flex-1"
                     />
+                    {item.report.approvedAt && (
+                      <CheckupReportButton item={item} className="flex-1" />
+                    )}
                   </div>
                 </article>
               );
@@ -274,7 +278,7 @@ export function CheckupsScreen() {
 
         {/* Bilgisayar: tablo */}
         <div className="hidden overflow-x-auto rounded-xl border border-border bg-card md:block">
-          <table className="w-full min-w-[900px] border-collapse text-sm">
+          <table className="w-full min-w-[1020px] border-collapse text-sm">
             <thead>
               <tr className="text-left text-xs text-subtle">
                 <th
@@ -321,6 +325,12 @@ export function CheckupsScreen() {
                 </th>
                 <th
                   scope="col"
+                  className="w-[120px] border-b border-border px-[18px] py-3.5 font-medium"
+                >
+                  Rapor
+                </th>
+                <th
+                  scope="col"
                   className="w-[80px] border-b border-border px-[18px] py-3.5 text-right font-medium"
                 >
                   <span className="sr-only">İşlem</span>
@@ -331,7 +341,7 @@ export function CheckupsScreen() {
               {isLoading ? (
                 <tr>
                   <td
-                    colSpan={8}
+                    colSpan={9}
                     className="px-[18px] py-10 text-center text-muted-foreground"
                   >
                     Firmalar yükleniyor...
@@ -340,7 +350,7 @@ export function CheckupsScreen() {
               ) : rows.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={8}
+                    colSpan={9}
                     className="px-[18px] py-10 text-center text-muted-foreground"
                   >
                     {checkups.length === 0
@@ -440,6 +450,11 @@ export function CheckupsScreen() {
                         id={item.id}
                         companyName={item.companyName}
                       />
+                    </td>
+
+                    {/* Onaylı rapor */}
+                    <td className="px-[18px] py-2.5">
+                      <CheckupReportButton item={item} />
                     </td>
 
                     {/* İşlem */}
