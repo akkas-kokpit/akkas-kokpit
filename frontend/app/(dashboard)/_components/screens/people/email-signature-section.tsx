@@ -10,7 +10,7 @@
  */
 
 import { useMemo, useRef, useState } from "react";
-import { ChevronDown, CircleAlert, Copy, Download, FileImage, FileText, Signature } from "lucide-react";
+import { CircleAlert, Copy, Download, FileImage, FileText, Signature } from "lucide-react";
 
 import {
     buildEmailSignature,
@@ -24,7 +24,6 @@ import {
     signatureDocument,
 } from "@/lib/email-signature";
 import type { PersonnelProfile } from "@/lib/personnel";
-import { cn } from "@/lib/utils";
 import { fullName, type Person } from "@/lib/users";
 
 import type { Notify } from "./person-sections";
@@ -43,7 +42,6 @@ export function EmailSignatureSection({
     onNotify: Notify;
 }) {
     const iframeRef = useRef<HTMLIFrameElement>(null);
-    const [open, setOpen] = useState(false);
     const [height, setHeight] = useState(560);
     const [busy, setBusy] = useState<null | "copy" | "jpeg" | "legal">(null);
 
@@ -140,19 +138,6 @@ export function EmailSignatureSection({
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1.5">
-                    <button
-                        type="button"
-                        className={headerButtonClass}
-                        onClick={() => setOpen((v) => !v)}
-                        aria-expanded={open}
-                        aria-controls="pc-signature-preview"
-                    >
-                        <ChevronDown
-                            className={cn("size-3.5 transition-transform", open && "rotate-180")}
-                            aria-hidden
-                        />
-                        {open ? "Önizlemeyi gizle" : "Önizle"}
-                    </button>
                 </div>
             </header>
 
@@ -193,11 +178,11 @@ export function EmailSignatureSection({
                         <FileText className="size-3.5" aria-hidden />
                         Alt metni kopyala
                     </button>
-                 
-                   
+
+
                 </div>
 
-                {open && (
+                {open() && (
                     <div id="pc-signature-preview" className="overflow-x-auto">
                         <iframe
                             ref={iframeRef}
