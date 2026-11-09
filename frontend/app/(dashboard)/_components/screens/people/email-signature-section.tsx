@@ -182,22 +182,20 @@ export function EmailSignatureSection({
 
                 </div>
 
-                {open() && (
-                    <div id="pc-signature-preview" className="overflow-x-auto">
-                        <iframe
-                            ref={iframeRef}
-                            title={`${name} e-posta imzası önizlemesi`}
-                            srcDoc={signatureDocument(html)}
-                            sandbox="allow-same-origin"
-                            className="w-[700px] max-w-none rounded-md border border-border bg-white"
-                            style={{ height }}
-                            onLoad={() => {
-                                const doc = iframeRef.current?.contentDocument;
-                                if (doc) setHeight(doc.documentElement.scrollHeight + 4);
-                            }}
-                        />
-                    </div>
-                )}
+                <div id="pc-signature-preview" className="overflow-x-auto">
+                    <iframe
+                        ref={iframeRef}
+                        title={`${name} e-posta imzası önizlemesi`}
+                        srcDoc={signatureDocument(html)}
+                        sandbox="allow-same-origin"
+                        className="w-[700px] max-w-none rounded-md border border-border bg-white"
+                        style={{ height }}
+                        onLoad={() => {
+                            const doc = iframeRef.current?.contentDocument;
+                            if (doc) setHeight(doc.documentElement.scrollHeight + 4);
+                        }}
+                    />
+                </div>
             </div>
         </section>
     );
