@@ -41,6 +41,11 @@ export type CheckupData = {
   naceCode: string | null;
   hazardClass: HazardClass | null;
 
+  /** İl (Türkiye il listesindeki yazımıyla) */
+  city: string | null;
+  /** İlçe */
+  district: string | null;
+  /** Açık adres: mahalle, cadde, sokak, no */
   address: string | null;
   isInOSB: boolean | null;
 

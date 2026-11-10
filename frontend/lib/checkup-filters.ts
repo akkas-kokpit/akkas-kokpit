@@ -7,6 +7,7 @@ import {
   type YesNo,
 } from "@/lib/checkups";
 import { reportBadgeOf, type CheckupReportBadge } from "@/lib/checkup-reports";
+import { CITY_NAMES, toCityName, toDistrictName, TURKEY_LOCATIONS } from "@/lib/turkey-locations";
 import type { CheckupListItem } from "@/lib/checkups";
 
 /**
@@ -53,6 +54,8 @@ export type FilterField =
       label: string;
       options: { value: string; label: string }[];
       read: (row: FilterRow) => string | null;
+      /** Seçenek listesinde olmayan değerin görünen adı */
+      format?: (value: string) => string;
     }
   | {
       id: string;
@@ -123,6 +126,34 @@ export const REPORT_STATUS_FIELD: FilterField = {
   read: (row) => reportBadgeOf(row.report),
 };
 
+/** İl: 81 ilin tamamı */
+const CITY_FIELD: FilterField = {
+  id: "city",
+  kind: "choice",
+  group: "Firma bilgileri",
+  label: "İl",
+  options: CITY_NAMES.map((city) => ({ value: city, label: city })),
+  read: (row) => toCityName(row.answers?.city),
+};
+
+/** İlçe: değer "İl|İlçe" (farklı illerdeki aynı adlı ilçeler karışmasın) */
+const DISTRICT_FIELD: FilterField = {
+  id: "district",
+  kind: "choice",
+  group: "Firma bilgileri",
+  label: "İlçe",
+  options: [],
+  read: (row) => {
+    const city = toCityName(row.answers?.city);
+    const district = toDistrictName(city, row.answers?.district);
+    return city && district ? `${city}|${district}` : null;
+  },
+  format: (value) => {
+    const [city, district] = value.split("|");
+    return district ? `${district} / ${city}` : value;
+  },
+};
+
 /** Yazıyla cevaplanan sorularda "içinde geçen" araması */
 const text = (
   group: string,
@@ -145,7 +176,9 @@ const text = (
 export const FILTER_FIELDS: FilterField[] = [
   // Firma bilgileri
   text("Firma bilgileri", "naceCode", "NACE kodu", "ör. 25.11"),
-  text("Firma bilgileri", "address", "Adres", "il, ilçe, OSB…"),
+  CITY_FIELD,
+  DISTRICT_FIELD,
+  text("Firma bilgileri", "address", "Açık adres", "ör. OSB, mahalle"),
   text("Firma bilgileri", "products", "Üretilen ürünler", "ör. kalıp"),
   count("Firma bilgileri", "employeeCount", "Çalışan sayısı", "kişi"),
   count("Firma bilgileri", "whiteCollarCount", "Beyaz yaka", "kişi"),
@@ -296,7 +329,9 @@ export function displayValue(field: FilterField, row: FilterRow): string {
   }
   const choice = choiceOf(field, row);
   if (choice === EMPTY) return "—";
-  const label = optionsOf(field).find((option) => option.value === choice)?.label ?? choice;
+  const label =
+    optionsOf(field).find((option) => option.value === choice)?.label ??
+    (field.kind === "choice" && field.format ? field.format(choice) : choice);
   // "Var (3 adet)", "Evet (%15)"
   const amount = choice === "yes" ? numberOf(field, row) : null;
   if (amount === null || field.kind !== "yesno") return label;
@@ -343,9 +378,12 @@ export function describeFilter(field: FilterField, value: FilterValue): string {
     if (value.max !== null) return `en çok ${show(value.max)}`;
     return "Tümü";
   }
-  const labels = optionsOf(field)
-    .filter((option) => value.values.includes(option.value))
-    .map((option) => option.label);
+  const options = optionsOf(field);
+  const labels = value.values.map(
+    (item) =>
+      options.find((option) => option.value === item)?.label ??
+      (field.kind === "choice" && field.format ? field.format(item) : item),
+  );
   const text = labels.length ? labels.join(", ") : "Tümü";
   if (!value.minCount || field.kind !== "yesno") return text;
   return field.countUnit === "%"
@@ -365,4 +403,12 @@ export function isFilterSet(value: FilterValue): boolean {
   return value.kind === "range"
     ? value.min !== null || value.max !== null
     : value.values.length > 0;
+}
+
+/** Seçilen ilin bütün ilçeleri (ilçe filtresinin seçenekleri) */
+export function districtOptionsOf(city: string): { value: string; label: string }[] {
+  return (TURKEY_LOCATIONS[city] ?? []).map((district) => ({
+    value: `${city}|${district}`,
+    label: district,
+  }));
 }

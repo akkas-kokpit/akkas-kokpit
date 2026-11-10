@@ -16,6 +16,7 @@ import {
   type FilterRow,
 } from "@/lib/checkup-filters";
 import { fetchCheckupDetails, fetchCheckups } from "@/lib/checkups";
+import { formatAddress } from "@/lib/turkey-locations";
 import { cn } from "@/lib/utils";
 
 import { hasPermission } from "../../_lib/permissions";
@@ -72,6 +73,7 @@ async function exportToExcel(rows: FilterRow[], extraFields: FilterField[]) {
     { header: "Sıra", width: 7, center: true },
     { header: "Firma adı", width: NAME_WIDTH },
     { header: "NACE kodu", width: 13, center: true },
+    { header: "İlçe / İl", width: 24 },
     ...extraFields.map((field) => ({
       header: field.label,
       // Sabit genişlik: her filtre sütunu aynı ölçüde
@@ -110,6 +112,7 @@ async function exportToExcel(rows: FilterRow[], extraFields: FilterField[]) {
       index + 1,
       toDisplayName(item.companyName),
       item.naceCode ?? "",
+      formatAddress(null, item.answers?.district, item.answers?.city),
       ...extraFields.map((field) => {
         // Sayılar Excel'e sayı olarak yazılır (sıralanabilsin, toplanabilsin)
         if (field.kind === "number") {
@@ -137,7 +140,7 @@ async function exportToExcel(rows: FilterRow[], extraFields: FilterField[]) {
         indent: center ? 0 : 1,
       };
       cell.border = border;
-      const field = extraFields[column - 4];
+      const field = extraFields[column - 5];
       if (field?.kind === "number" && field.suffix === "%") cell.numFmt = '"%"0';
       if (index % 2 === 1) {
         cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF2F7F8" } };
@@ -205,7 +208,11 @@ export function CheckupReportScreen() {
     () =>
       filters
         .map((filter) => filterFields.find((field) => field.id === filter.fieldId))
-        .filter((field): field is FilterField => Boolean(field)),
+        // İl / ilçe firma adının altında zaten yazıyor
+        .filter(
+          (field): field is FilterField =>
+            Boolean(field) && field!.id !== "city" && field!.id !== "district",
+        ),
     [filters, filterFields],
   );
 
@@ -224,6 +231,7 @@ export function CheckupReportScreen() {
           [
             item.companyName,
             item.naceCode ?? "",
+            formatAddress(null, item.answers?.district, item.answers?.city),
             ...item.contactPersons.flatMap((person) => [person.fullName, person.phone, person.email]),
           ].some((text) => toSearchText(text).includes(query)),
       )
@@ -252,7 +260,11 @@ export function CheckupReportScreen() {
       )}
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[280px_minmax(0,1fr)]">
-        <CheckupReportFilterPanel fields={filterFields} filters={filters} onChange={setFilters} />
+        <CheckupReportFilterPanel
+          fields={filterFields}
+          filters={filters}
+          onChange={setFilters}
+        />
 
         <div className="flex min-w-0 flex-col gap-5">
         <section className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card">
@@ -329,8 +341,15 @@ export function CheckupReportScreen() {
                           <span className="line-clamp-2" title={item.companyName}>
                             {toDisplayName(item.companyName)}
                           </span>
-                          {item.naceCode && (
-                            <span className="text-xs text-subtle">NACE {item.naceCode}</span>
+                          {(item.naceCode || item.answers?.city) && (
+                            <span className="text-xs text-subtle">
+                              {[
+                                item.naceCode && `NACE ${item.naceCode}`,
+                                formatAddress(null, item.answers?.district, item.answers?.city),
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </span>
                           )}
                         </div>
                       </td>

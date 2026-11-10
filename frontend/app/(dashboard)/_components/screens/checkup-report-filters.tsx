@@ -5,6 +5,8 @@ import { ChevronDown, ChevronRight, X } from "lucide-react";
 
 import {
   describeFilter,
+  districtOptionsOf,
+  EMPTY,
   FILTER_GROUP_ORDER,
   isFilterSet,
   optionsOf,
@@ -62,17 +64,36 @@ export function CheckupReportFilterPanel({
   }
 
   function setValue(fieldId: string, value: FilterValue | null) {
+    let current = filters;
+    // İl değişince başka ile ait ilçe seçimi kalkar
+    if (fieldId === "city") {
+      const district = current.find((filter) => filter.fieldId === "district");
+      const city = value?.kind === "values" ? value.values[0] : undefined;
+      const keep =
+        district?.value.kind === "values" &&
+        city &&
+        district.value.values.every((item) => item.startsWith(`${city}|`));
+      if (!keep) current = current.filter((filter) => filter.fieldId !== "district");
+    }
     if (!value || !isFilterSet(value)) {
-      onChange(filters.filter((filter) => filter.fieldId !== fieldId));
+      onChange(current.filter((filter) => filter.fieldId !== fieldId));
       return;
     }
     // Var olan filtre yerinde güncellenir (sütun sırası kaymasın)
-    const exists = filters.some((filter) => filter.fieldId === fieldId);
+    const exists = current.some((filter) => filter.fieldId === fieldId);
     onChange(
       exists
-        ? filters.map((filter) => (filter.fieldId === fieldId ? { fieldId, value } : filter))
-        : [...filters, { fieldId, value }],
+        ? current.map((filter) => (filter.fieldId === fieldId ? { fieldId, value } : filter))
+        : [...current, { fieldId, value }],
     );
+  }
+
+  // İlçe seçenekleri: seçilen ilin bütün ilçeleri
+  function choiceOptions(field: FilterField) {
+    if (field.id !== "district") return optionsOf(field);
+    const cityFilter = valueOf("city");
+    const city = cityFilter?.kind === "values" ? cityFilter.values[0] : undefined;
+    return city && city !== EMPTY ? districtOptionsOf(city) : [];
   }
 
   return (
@@ -126,6 +147,11 @@ export function CheckupReportFilterPanel({
                     <FieldFilter
                       key={field.id}
                       field={field}
+                      options={choiceOptions(field)}
+                      districtEnabled={Boolean(
+                        valueOf("city")?.kind === "values" &&
+                          (valueOf("city") as { values: string[] }).values.some((v) => v !== EMPTY),
+                      )}
                       value={valueOf(field.id)}
                       onChange={(value) => setValue(field.id, value)}
                     />
@@ -142,10 +168,15 @@ export function CheckupReportFilterPanel({
 
 function FieldFilter({
   field,
+  options,
+  districtEnabled,
   value,
   onChange,
 }: {
   field: FilterField;
+  options: { value: string; label: string }[];
+  /** İlçe listesi sadece il seçiliyken açılır */
+  districtEnabled: boolean;
   value: FilterValue | null;
   onChange: (value: FilterValue | null) => void;
 }) {
@@ -246,13 +277,45 @@ function FieldFilter({
     );
   }
 
+  // İl / ilçe: tek satır açılır liste (ilçe, il seçilince açılır)
+  if (field.id === "city" || field.id === "district") {
+    const current = value?.kind === "values" ? (value.values[0] ?? "") : "";
+    const choices = options.filter((option) => option.value !== EMPTY);
+    const disabled = field.id === "district" && !districtEnabled;
+    return (
+      <div className="flex items-center justify-between gap-3 py-1.5">
+        <span className="text-[13px] leading-snug text-foreground">{field.label}</span>
+        <select
+          aria-label={field.label}
+          value={current}
+          disabled={disabled}
+          onChange={(event) =>
+            onChange(event.target.value ? { kind: "values", values: [event.target.value] } : null)
+          }
+          className="h-7 w-[160px] shrink-0 rounded-md border border-input bg-transparent px-2 text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+        >
+          <option value="">{disabled ? "Önce il seçin" : "Tümü"}</option>
+          {choices.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+          <option value={EMPTY}>Cevaplanmamış</option>
+        </select>
+      </div>
+    );
+  }
+
   // Seçenekler (ciro aralıkları vb.): birden fazla işaretlenebilir
   const selected = value?.kind === "values" ? value.values : [];
   return (
     <div>
       {label}
-      <div className="flex flex-col gap-0.5">
-        {optionsOf(field).map((option) => {
+      <div className="flex max-h-56 flex-col gap-0.5 overflow-y-auto">
+        {options.length <= 1 && (
+          <p className="px-2 py-1 text-xs text-muted-foreground">Kayıtlı firmalarda bilgi yok.</p>
+        )}
+        {options.map((option) => {
           const checked = selected.includes(option.value);
           return (
             <label

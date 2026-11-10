@@ -442,7 +442,9 @@ model Checkup {
   naceCode    String?
   hazardClass HazardClass?
   isInOSB     Boolean?
-  address     String?
+  city        String? // İl
+  district    String? // İlçe
+  address     String? // Açık adres (mahalle, sokak, no)
 
   // Görüşülen kişilerin iletişim bilgileri
   // [{ fullName, role, phone, email }]

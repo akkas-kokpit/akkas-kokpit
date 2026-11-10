@@ -124,6 +124,8 @@ export const checkupBodySchema = z.object({
   naceCode: optionalText(50),
   hazardClass,
   isInOSB: yesNo,
+  city: optionalText(100),
+  district: optionalText(100),
   address: optionalText(500),
 
   // Bir firmayla görüşülen kişiler

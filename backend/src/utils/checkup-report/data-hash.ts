@@ -11,6 +11,9 @@ const META_KEYS = new Set([
   "updatedBy",
   "reportFiles",
   "reportApprovals",
+  // Analiz raporunda kullanılmıyor; il / ilçe sonradan eklendi, eski raporları "güncelleme gerekli" yapmasın
+  "city",
+  "district",
 ]);
 
 /** Anahtar sırasından bağımsız JSON */

@@ -31,6 +31,8 @@ export const EMPTY_CHECKUP: CheckupData = {
   companyName: "",
   naceCode: null,
   hazardClass: null,
+  city: null,
+  district: null,
   address: null,
   isInOSB: null,
   contactPersons: [],
