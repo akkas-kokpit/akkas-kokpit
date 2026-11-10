@@ -827,10 +827,59 @@ model PersonnelProfile {
   emergencyContacts EmergencyContact[]
   documents         PersonnelDocument[] // ← YENİ
   gmailAccounts     PersonnelGmailAccount[]
+  assets            PersonnelAsset[]
 
   @@index([companyId])
   @@index([jobTitleId])
   @@index([employmentStatus])
+}
+
+/// Zimmetlenen demirbaşın türü
+enum AssetCategory {
+  DESKTOP // Masaüstü bilgisayar
+  NOTEBOOK // Dizüstü bilgisayar
+  TABLET // Tablet
+  MONITOR // Monitör
+  PROJECTOR // Projeksiyon
+  MOBILE_PHONE // Cep telefonu
+  DESK_PHONE // Masa telefonu
+  USB_DRIVE // USB disk
+  HEADSET // Kulaklık
+  OTHER // Diğer
+}
+
+/// Personel demirbaş zimmetleri ve geçmiş kayıtları.
+model PersonnelAsset {
+  id     Int @id @default(autoincrement())
+  userId Int
+
+  // Demirbaş bilgileri (pcBrand / pcModel adları eski kaldı; tüm demirbaşların marka / modeli)
+  category       AssetCategory @default(NOTEBOOK)
+  pcBrand        String
+  pcModel        String
+  specifications String?       @db.Text
+
+  // Teslim bilgileri
+  receivedAt DateTime  @db.Date
+  returnedAt DateTime? @db.Date
+
+  // Değişim ve arıza bilgileri
+  isChanged    Boolean @default(false)
+  hasFault     Boolean @default(false)
+  changeReason String? @db.Text
+
+  // Zimmet tutanağı
+  reportFileName String?
+  reportFilePath String?
+
+  // Kayıt bilgileri
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  profile PersonnelProfile @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([category])
 }
 
 /// Bir personelin birden fazla şirket Gmail hesabı olabilir.

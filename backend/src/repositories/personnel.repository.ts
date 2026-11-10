@@ -398,4 +398,80 @@ export class PersonnelRepository {
     async createJobTitle(nameTr: string, nameEn: string | null) {
         return prisma.jobTitle.create({ data: { nameTr, nameEn } });
     }
+
+
+    /* -------------------------- Zimmet Bilgileri -------------------------- */
+
+    /** Tüm personelin zimmet kayıtlarını listeler. */
+    async findAllAssets() {
+        const assets = await prisma.personnelAsset.findMany({
+            orderBy: [
+                { receivedAt: "desc" },
+                { id: "desc" },
+            ],
+        });
+
+        const userIds = [...new Set(assets.map((asset) => asset.userId))];
+
+        const users = await prisma.user.findMany({
+            where: { id: { in: userIds } },
+            select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+            },
+        });
+
+        const userMap = new Map(users.map((user) => [user.id, user]));
+
+        return assets.map((asset) => ({
+            asset,
+            person: userMap.get(asset.userId) ?? null,
+        }));
+    }
+
+
+    /** Personele ait tüm zimmetleri listeler. */
+    async findAssets(userId: number) {
+        return prisma.personnelAsset.findMany({
+            where: { userId },
+            orderBy: [
+                { receivedAt: "desc" },
+                { id: "desc" },
+            ],
+        });
+    }
+
+    /** Belirli bir zimmet kaydını bulur. */
+    async findAsset(userId: number, assetId: number) {
+        return prisma.personnelAsset.findFirst({
+            where: {
+                id: assetId,
+                userId,
+            },
+        });
+    }
+
+    /** Yeni zimmet kaydı oluşturur. */
+    async createAsset(
+        data: Prisma.PersonnelAssetUncheckedCreateInput,
+    ) {
+        return prisma.personnelAsset.create({ data });
+    }
+
+    /** Zimmet bilgilerini günceller. */
+    async updateAsset(
+        userId: number,
+        assetId: number,
+        data: Prisma.PersonnelAssetUncheckedUpdateInput,
+    ) {
+        return prisma.personnelAsset.update({
+            where: {
+                id: assetId,
+                userId,
+            },
+            data,
+        });
+    }
+
 }
