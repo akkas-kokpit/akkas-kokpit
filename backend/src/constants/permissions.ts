@@ -19,8 +19,9 @@ export const PERMISSIONS = [
   "sales-visits:write",
   "sales-visits:view-all",
   "permissions:manage",
+    "pdks:manage",
   "assets:edit",
-  "people:manage",
+ "people:manage",
   "people:profile:view",
   "people:profile:edit",
   "people:profile:sensitive",
@@ -41,7 +42,8 @@ export const BASE_PERMISSIONS: readonly Permission[] = [
 export const EMPLOYEE_ONLY_PERMISSIONS: readonly Permission[] = [
   "my-entries:manage",
   "my-report:write",
-  "sales-visits:write"
+  "sales-visits:write",
+  "pdks:manage"
 ];
 
 export function isPermission(value: string): value is Permission {

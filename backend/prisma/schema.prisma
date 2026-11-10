@@ -147,8 +147,12 @@ model User {
   profilesUpdated      PersonnelProfile[]           @relation("ProfileUpdatedBy")
   sensitiveViews       SensitiveAccessLog[]         @relation("SensitiveViewer")
   sensitiveViewedOf    SensitiveAccessLog[]         @relation("SensitiveTarget")
-  documentsUploaded    PersonnelDocument[]          @relation("DocumentUploadedBy")
+  documentsUploaded    PersonnelDocument[] @relation("DocumentUploadedBy")
   assignmentPassengers VehicleAssignmentPassenger[]
+
+  // PDKS ilişkileri
+  pdksWorkSessions PdksWorkSession[]
+  pdksWorkSchedule PdksWorkSchedule?
 }
 
 model AuthSession {
@@ -577,6 +581,7 @@ model Module {
   isActive Boolean      @default(true)
   users    UserModule[]
 }
+
 
 model UserModule {
   userId   Int
@@ -1231,4 +1236,54 @@ model LeaveAttachment {
   uploadedBy User      @relation("LeaveAttachmentUploadedBy", fields: [uploadedById], references: [id])
 
   @@index([leaveId])
+}
+
+enum PdksEventType {
+  CLOCK_IN
+  BREAK_START
+  BREAK_END
+  CLOCK_OUT
+}
+
+enum PdksSessionStatus {
+  ACTIVE
+  COMPLETED
+}
+
+model PdksWorkSession {
+  id        Int               @id @default(autoincrement())
+  userId    Int
+  startedAt DateTime
+  endedAt   DateTime?
+  status    PdksSessionStatus @default(ACTIVE)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user   User        @relation(fields: [userId], references: [id])
+  events PdksEvent[]
+
+  @@index([userId, startedAt])
+}
+
+model PdksEvent {
+  id        Int           @id @default(autoincrement())
+  sessionId Int
+  type      PdksEventType
+  occurredAt DateTime     @default(now())
+
+  session PdksWorkSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, occurredAt])
+}
+
+model PdksWorkSchedule {
+  id                  Int @id @default(autoincrement())
+  userId              Int @unique
+  dailyTargetMinutes  Int @default(480)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id])
 }
