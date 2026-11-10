@@ -15,6 +15,7 @@ import {
   NotebookPen,
   ShieldCheck,
   Signature,
+  Timer,
   Users,
   Laptop,
   Package,
@@ -34,6 +35,7 @@ export const PERMISSION_GROUPS = [
   "Kayıtlar ve raporlar",
   "Teşvik Check-Up",
   "Müşteri ziyaretleri",
+  "PDKS",
   "Yönetim",
 ] as const;
 
@@ -250,6 +252,15 @@ export const navigationItems = [
     permissionLabel: "Rol izinlerini değiştir",
     permissionGroup: "Yönetim",
   },
+  {
+  label: "PDKS",
+  href: "/pdks",
+  icon: Timer,
+  permission: "pdks:manage",
+  permissionLabel: "Kendi mesai ve mola kayıtlarını yönet",
+  permissionGroup: "PDKS",
+  personal: true,
+},
 ] satisfies Array<{
   label: string;
   href: string;
