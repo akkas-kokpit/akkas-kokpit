@@ -3,6 +3,7 @@
 export const PERMISSIONS = [
   "home:view",
   "people:view",
+  "assets:view",
   "vehicles:manage",
   "vehicle-records:view",
   "assignments:manage",
@@ -18,6 +19,7 @@ export const PERMISSIONS = [
   "sales-visits:write",
   "sales-visits:view-all",
   "permissions:manage",
+  "assets:edit",
   "people:manage",
   "people:profile:view",
   "people:profile:edit",
