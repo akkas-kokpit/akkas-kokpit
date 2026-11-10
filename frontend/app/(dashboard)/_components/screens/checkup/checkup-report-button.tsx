@@ -1,15 +1,18 @@
 "use client";
 
 import { useState, type MouseEvent } from "react";
-import { FileCheck2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { FileDown } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { downloadCheckupReportPdf } from "@/lib/checkup-reports";
+import { downloadCheckupReportPdf, reportBadgeOf } from "@/lib/checkup-reports";
 import type { CheckupListItem } from "@/lib/checkups";
 
+import { ReportStatusBadge } from "./checkup-report-panel";
+
 /**
- * Firma listesindeki "Rapor" sütunu: onaylı PDF varsa indirme butonu,
- * yoksa raporun durumu.
+ * Firma listesindeki "Analiz raporu" sütunu: raporun durumu (tıklayınca firmanın
+ * rapor sekmesi açılır) ve onaylı PDF varsa indirme butonu.
  */
 export function CheckupReportButton({
   item,
@@ -18,18 +21,17 @@ export function CheckupReportButton({
   item: Pick<CheckupListItem, "id" | "companyName" | "report">;
   className?: string;
 }) {
+  const router = useRouter();
   const [isBusy, setIsBusy] = useState(false);
 
-  if (!item.report.approvedAt) {
-    return (
-      <span className="text-xs text-subtle">
-        {item.report.status === "DRAFT" ? "Onay bekliyor" : "—"}
-      </span>
-    );
+  function openReport(event: MouseEvent) {
+    // Satıra tıklanınca form açılıyor; burada rapor sekmesi açılsın
+    event.preventDefault();
+    event.stopPropagation();
+    router.push(`/checkup/${item.id}?sekme=rapor`);
   }
 
-  async function handleClick(event: MouseEvent) {
-    // Satıra tıklanınca firma açılıyor; buton bunu tetiklemesin
+  async function downloadPdf(event: MouseEvent) {
     event.preventDefault();
     event.stopPropagation();
 
@@ -37,31 +39,40 @@ export function CheckupReportButton({
     try {
       await downloadCheckupReportPdf(item.id);
     } catch (error) {
-      window.alert(
-        error instanceof Error ? error.message : "Rapor indirilemedi.",
-      );
+      window.alert(error instanceof Error ? error.message : "Rapor indirilemedi.");
     } finally {
       setIsBusy(false);
     }
   }
 
   return (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      onClick={handleClick}
-      disabled={isBusy}
-      aria-label={`${item.companyName} onaylı raporunu PDF olarak indir`}
-      title={
-        item.report.status === "DRAFT"
-          ? "Son onaylı rapor. Yeni sürüm onay bekliyor."
-          : undefined
-      }
-      className={`h-9 gap-1.5 ${className}`}
-    >
-      <FileCheck2 className="size-4" aria-hidden />
-      {isBusy ? "İndiriliyor..." : "Rapor"}
-    </Button>
+    <div className={`flex items-center gap-1.5 ${className}`}>
+      <button
+        type="button"
+        onClick={openReport}
+        title="Analiz raporunu aç"
+        className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <ReportStatusBadge status={reportBadgeOf(item.report)} className="hover:opacity-80" />
+      </button>
+
+      {item.report.approvedAt && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          onClick={downloadPdf}
+          disabled={isBusy}
+          aria-label={`${item.companyName} onaylı raporunu PDF olarak indir`}
+          title={
+            item.report.status === "DRAFT"
+              ? "Son onaylı raporu indir (yeni sürüm onay bekliyor)"
+              : "Onaylı raporu indir (PDF)"
+          }
+        >
+          <FileDown aria-hidden />
+        </Button>
+      )}
+    </div>
   );
 }

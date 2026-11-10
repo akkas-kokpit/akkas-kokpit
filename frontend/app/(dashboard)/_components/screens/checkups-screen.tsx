@@ -4,9 +4,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CircleAlert, Plus, Search, X } from "lucide-react";
 
+import { useSessionUser } from "@/components/auth/route-guard";
 import { Button } from "@/components/ui/button";
 import { fetchCheckups, type CheckupListItem } from "@/lib/checkups";
 
+import { hasPermission } from "../../_lib/permissions";
 import { CheckupPdfButton } from "./checkup/checkup-pdf-button";
 import { CheckupReportButton } from "./checkup/checkup-report-button";
 
@@ -51,6 +53,10 @@ function formatDate(value: string) {
 
 export function CheckupsScreen() {
   const router = useRouter();
+  const user = useSessionUser();
+  // Analiz raporu sütunu sadece raporu yükleyen ya da onaylayanlara görünür
+  const canSeeReport =
+    hasPermission(user, "checkup:report-upload") || hasPermission(user, "checkup:approve");
   const [checkups, setCheckups] = useState<CheckupListItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -263,11 +269,11 @@ export function CheckupsScreen() {
                     <CheckupPdfButton
                       id={item.id}
                       companyName={item.companyName}
-                      label="Taslak form"
+                      label="Form çıktısı"
                       className="flex-1"
                     />
-                    {item.report.approvedAt && (
-                      <CheckupReportButton item={item} className="flex-1" />
+                    {canSeeReport && (
+                      <CheckupReportButton item={item} className="flex-1 justify-end" />
                     )}
                   </div>
                 </article>
@@ -278,7 +284,7 @@ export function CheckupsScreen() {
 
         {/* Bilgisayar: tablo */}
         <div className="hidden overflow-x-auto rounded-xl border border-border bg-card md:block">
-          <table className="w-full min-w-[1020px] border-collapse text-sm">
+          <table className="w-full min-w-[900px] border-collapse text-sm">
             <thead>
               <tr className="text-left text-xs text-subtle">
                 <th
@@ -321,14 +327,16 @@ export function CheckupsScreen() {
                   scope="col"
                   className="w-[110px] border-b border-border px-[18px] py-3.5 font-medium"
                 >
-                  Taslak form
+                  Form çıktısı
                 </th>
-                <th
-                  scope="col"
-                  className="w-[120px] border-b border-border px-[18px] py-3.5 font-medium"
-                >
-                  Rapor
-                </th>
+                {canSeeReport && (
+                  <th
+                    scope="col"
+                    className="w-[160px] border-b border-border px-[18px] py-3.5 font-medium"
+                  >
+                    Analiz raporu
+                  </th>
+                )}
                 <th
                   scope="col"
                   className="w-[80px] border-b border-border px-[18px] py-3.5 text-right font-medium"
@@ -341,7 +349,7 @@ export function CheckupsScreen() {
               {isLoading ? (
                 <tr>
                   <td
-                    colSpan={9}
+                    colSpan={canSeeReport ? 9 : 8}
                     className="px-[18px] py-10 text-center text-muted-foreground"
                   >
                     Firmalar yükleniyor...
@@ -350,7 +358,7 @@ export function CheckupsScreen() {
               ) : rows.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={9}
+                    colSpan={canSeeReport ? 9 : 8}
                     className="px-[18px] py-10 text-center text-muted-foreground"
                   >
                     {checkups.length === 0
@@ -444,7 +452,7 @@ export function CheckupsScreen() {
                       </div>
                     </td>
 
-                    {/* Taslak form */}
+                    {/* Form çıktısı */}
                     <td className="px-[18px] py-2.5">
                       <CheckupPdfButton
                         id={item.id}
@@ -452,10 +460,12 @@ export function CheckupsScreen() {
                       />
                     </td>
 
-                    {/* Onaylı rapor */}
-                    <td className="px-[18px] py-2.5">
-                      <CheckupReportButton item={item} />
-                    </td>
+                    {/* Analiz raporu */}
+                    {canSeeReport && (
+                      <td className="px-[18px] py-2.5">
+                        <CheckupReportButton item={item} />
+                      </td>
+                    )}
 
                     {/* İşlem */}
                     <td className="px-[18px] py-2.5 text-right">

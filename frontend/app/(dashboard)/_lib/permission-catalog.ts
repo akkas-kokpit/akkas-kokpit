@@ -34,6 +34,11 @@ const ACTION_PERMISSIONS = {
     group: "Teşvik Check-Up",
     note: "Check-Up sayfasındaki sil butonu",
   },
+  "checkup:report-upload": {
+    label: "Analiz raporunu yükle",
+    group: "Teşvik Check-Up",
+    note: "Hazırlanan Word raporunu yükleme",
+  },
   "checkup:approve": {
     label: "Firma analiz raporunu onayla",
     group: "Teşvik Check-Up",

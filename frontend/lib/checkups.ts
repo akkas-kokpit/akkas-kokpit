@@ -173,6 +173,8 @@ export type CheckupListItem = {
     status: "NONE" | "DRAFT" | "APPROVED";
     /** Onaylı PDF varsa onay tarihi */
     approvedAt: string | null;
+    /** Son rapor yüklendikten sonra firma bilgileri değişti mi */
+    isOutdated: boolean;
   };
 };
 

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
+  Building2,
   CircleAlert,
   CircleCheck,
   FileDown,
+  FileText,
   PanelLeftClose,
   PanelLeftOpen,
   Trash2,
@@ -12,10 +14,12 @@ import {
 
 import { Button } from "@/components/ui/button";
 import type { CheckupData } from "@/lib/checkups";
+import type { CheckupReportBadge } from "@/lib/checkup-reports";
 import { CHECKUP_SECTIONS, getSectionProgress } from "@/lib/checkup-completion";
 import { cn } from "@/lib/utils";
 
 import type { Completion } from "./checkup-defaults";
+import { REPORT_STATUS } from "./checkup-report-panel";
 
 // ===============================================================
 // Üst başlık + doluluk çubuğu
@@ -66,6 +70,69 @@ export function CheckupHeader({
           />
         </div>
       </div>
+    </div>
+  );
+}
+
+// ===============================================================
+// Sekmeler: Firma bilgileri / Analiz raporu
+// ===============================================================
+
+export type CheckupTab = "form" | "rapor";
+
+export function CheckupTabs({
+  tab,
+  reportStatus,
+  onChange,
+}: {
+  tab: CheckupTab;
+  /** Rapor durumu (yüklenene kadar null) */
+  reportStatus: CheckupReportBadge | null;
+  onChange: (tab: CheckupTab) => void;
+}) {
+  const items = [
+    { id: "form" as const, label: "Firma bilgileri", icon: Building2, panel: "sekme-form" },
+    { id: "rapor" as const, label: "Analiz raporu", icon: FileText, panel: "sekme-rapor" },
+  ];
+
+  return (
+    <div role="tablist" aria-label="Firma sayfası" className="flex gap-1 border-b border-border">
+      {items.map((item) => {
+        const isActive = tab === item.id;
+        const Icon = item.icon;
+        const badge =
+          item.id === "rapor" && reportStatus ? REPORT_STATUS[reportStatus] : null;
+
+        return (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            aria-controls={item.panel}
+            onClick={() => onChange(item.id)}
+            className={cn(
+              "-mb-px flex items-center gap-2 border-b-2 px-3 py-2.5 text-sm transition-colors sm:px-4",
+              isActive
+                ? "border-primary font-semibold text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Icon className="size-4" aria-hidden />
+            {item.label}
+            {badge && (
+              <span
+                className={cn(
+                  "hidden rounded-full px-2 py-0.5 text-[11px] font-medium sm:inline",
+                  badge.className,
+                )}
+              >
+                {badge.label}
+              </span>
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -548,15 +615,15 @@ export function CheckupFooter({
         variant="outline"
         onClick={onDownloadPdf}
         disabled={isExportingPdf}
-        aria-label="Taslak formu PDF olarak indir"
+        aria-label="Form çıktısını PDF olarak indir"
         title="Formda girilen bilgileri PDF olarak indir (rapor değil)"
         className="h-10 gap-2 px-3"
       >
         <FileDown className="size-4" aria-hidden />
-        {/* Telefonda kısa "Form", bilgisayarda "Taslak form" (listedeki adla aynı) */}
+        {/* Telefonda kısa "Form", bilgisayarda "Form çıktısı" (listedeki adla aynı) */}
         <span className="sm:hidden">{isExportingPdf ? "..." : "Form"}</span>
         <span className="hidden sm:inline">
-          {isExportingPdf ? "Hazırlanıyor..." : "Taslak form"}
+          {isExportingPdf ? "Hazırlanıyor..." : "Form çıktısı"}
         </span>
       </Button>
       {/* Telefonda kısa "Liste", bilgisayarda "Listeye dön" */}

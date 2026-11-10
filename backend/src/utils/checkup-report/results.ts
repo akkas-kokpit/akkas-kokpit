@@ -399,10 +399,6 @@ function occupationalSafety(v: Values): string[] {
     );
   }
 
-  items.push(
-    "İş sağlığı ve güvenliği hizmetleri Akkaş OSGB tarafından sağlanabilmektedir (6. bölüm).",
-  );
-
   return items;
 }
 

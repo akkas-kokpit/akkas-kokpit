@@ -31,6 +31,8 @@ export type CheckupReportState = {
   files: CheckupReportFileItem[];
   /** En son onay (yeni taslak varken de eski onaylı PDF indirilebilir) */
   approval: CheckupReportApprovalItem | null;
+  /** Son rapor yüklendikten sonra firma bilgileri değişti mi */
+  isOutdated: boolean;
 };
 
 /** Liste ekranındaki özet */
@@ -38,4 +40,6 @@ export type CheckupReportSummary = {
   status: CheckupReportStatus;
   /** Onaylı PDF varsa onay tarihi */
   approvedAt: string | null;
+  /** Son rapor yüklendikten sonra firma bilgileri değişti mi */
+  isOutdated: boolean;
 };

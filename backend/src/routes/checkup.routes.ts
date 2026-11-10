@@ -25,6 +25,8 @@ export const checkupRouter = Router();
 const checkupWriters = requirePermission("checkup:manage");
 /** Formları görebilenler: dolduranlar ve Check-up raporu izni olanlar */
 const checkupReaders = requirePermission("checkup:manage", "checkup:report");
+/** Firma analiz raporunu görebilenler: raporu yükleyenler ve onaylayanlar */
+const analysisReportUsers = requirePermission("checkup:report-upload", "checkup:approve");
 
 checkupRouter.use(authenticate, requirePasswordChanged);
 
@@ -65,23 +67,24 @@ checkupRouter.delete(
 
 checkupRouter.get(
   "/:id/report",
-  checkupReaders,
+  analysisReportUsers,
   validate(checkupIdSchema),
   checkupReportController.state,
 );
 
-// Formdaki güncel bilgilerle yeni Word taslağı oluşturur
-checkupRouter.post(
-  "/:id/report/generate",
-  checkupWriters,
+// Kayıtlı firma bilgilerinden anında hazırlanan Word (saklanmaz)
+checkupRouter.get(
+  "/:id/report/draft",
+  analysisReportUsers,
   validate(checkupIdSchema),
-  checkupReportController.generate,
+  checkupReportController.downloadDraft,
 );
 
-// Düzeltilmiş Word dosyasını yeni sürüm olarak yükler
+// Marka durum raporu eklenmiş Word'ü yeni sürüm olarak yükler.
+// Ayrı izin: "checkup:report-upload" (markacılar; varsayılan: Admin)
 checkupRouter.post(
   "/:id/report/files",
-  checkupWriters,
+  requirePermission("checkup:report-upload"),
   validate(checkupIdSchema),
   checkupReportUpload,
   checkupReportController.upload,
@@ -89,7 +92,7 @@ checkupRouter.post(
 
 checkupRouter.get(
   "/:id/report/files/:fileId",
-  checkupReaders,
+  analysisReportUsers,
   validate(checkupReportFileSchema),
   checkupReportController.downloadWord,
 );
@@ -104,7 +107,7 @@ checkupRouter.post(
 
 checkupRouter.get(
   "/:id/report/pdf",
-  checkupReaders,
+  analysisReportUsers,
   validate(checkupIdSchema),
   checkupReportController.downloadPdf,
 );

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 
 import { useSessionUser } from "@/components/auth/route-guard";
@@ -24,6 +24,8 @@ import {
   type SectionProps,
   type SetField,
 } from "./checkup-defaults";
+import type { CheckupReportBadge } from "@/lib/checkup-reports";
+
 import { useActiveSection, useUnsavedChangesGuard } from "./checkup-hooks";
 import { CheckupReportPanel } from "./checkup-report-panel";
 import {
@@ -31,7 +33,9 @@ import {
   CheckupHeader,
   CheckupMobileSections,
   CheckupSidebar,
+  CheckupTabs,
   ShowSectionsButton,
+  type CheckupTab,
   useSidebarCollapsed,
   FormAlert,
   SaveToast,
@@ -65,6 +69,9 @@ export function CheckupForm({
   const router = useRouter();
   const user = useSessionUser();
   const canDelete = hasPermission(user, "checkup:delete");
+  // Analiz raporu sekmesi sadece raporu yükleyen ya da onaylayanlara görünür
+  const canSeeReport =
+    hasPermission(user, "checkup:report-upload") || hasPermission(user, "checkup:approve");
 
   // Form verisi
   const [checkupId, setCheckupId] = useState<number | null>(initialId);
@@ -86,6 +93,29 @@ export function CheckupForm({
   /** null değilse "kaydetmeden çık" diyaloğu açık */
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   const [similarNames, setSimilarNames] = useState<string[]>([]);
+
+  // Sekmeler: "Firma bilgileri" (form) ve "Analiz raporu"
+  const [tab, setTab] = useState<CheckupTab>("form");
+  const [reportStatus, setReportStatus] = useState<CheckupReportBadge | null>(null);
+
+  // Listeden "?sekme=rapor" ile gelindiyse rapor sekmesi açılsın
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (initialId !== null && canSeeReport && params.get("sekme") === "rapor") {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setTab("rapor");
+    }
+  }, [initialId, canSeeReport]);
+
+  const changeTab = useCallback((next: CheckupTab) => {
+    setTab(next);
+    // Adres çubuğu sekmeyi göstersin (yenileyince aynı sekme açılsın)
+    const url = new URL(window.location.href);
+    if (next === "rapor") url.searchParams.set("sekme", "rapor");
+    else url.searchParams.delete("sekme");
+    window.history.replaceState(null, "", url);
+    window.scrollTo({ top: 0 });
+  }, []);
 
   const completion = getCompletion(values);
   const activeSection = useActiveSection();
@@ -226,6 +256,29 @@ export function CheckupForm({
 
       {error && <FormAlert message={error} onClose={() => setError(null)} />}
 
+      {/* Sekmeler: firma kaydedildikten sonra, rapor yetkisi olanlara görünür */}
+      {checkupId !== null && canSeeReport && (
+        <CheckupTabs tab={tab} reportStatus={reportStatus} onChange={changeTab} />
+      )}
+
+      {/* Analiz raporu sekmesi. Form gizlenir ama silinmez; yazılanlar kaybolmaz. */}
+      {checkupId !== null && canSeeReport && (
+        <div role="tabpanel" id="sekme-rapor" hidden={tab !== "rapor"}>
+          <CheckupReportPanel
+            checkupId={checkupId}
+            isDirty={isDirty}
+            onStatusChange={setReportStatus}
+            onGoToForm={() => changeTab("form")}
+          />
+        </div>
+      )}
+
+      <div
+        role="tabpanel"
+        id="sekme-form"
+        hidden={canSeeReport && tab !== "form"}
+        className="flex flex-col gap-6"
+      >
       {/* Telefonda bölüm şeridi (bilgisayarda soldaki menü kullanılır) */}
       <CheckupMobileSections values={values} activeSection={activeSection} />
 
@@ -249,7 +302,6 @@ export function CheckupForm({
           <DocumentsSection {...sectionProps} />
           <EmploymentSection {...sectionProps} />
           <ProfileSection {...sectionProps} />
-          <CheckupReportPanel checkupId={checkupId} isDirty={isDirty} />
         </div>
       </div>
 
@@ -264,6 +316,7 @@ export function CheckupForm({
         onDownloadPdf={() => void handleDownloadPdf()}
         onBack={() => goToList()}
       />
+      </div>
 
       <ConfirmDialog
         open={isDeleteOpen}

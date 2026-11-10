@@ -4,8 +4,8 @@ import { clearSession, getAccessToken } from "@/lib/auth-storage";
 /**
  * Firma analiz raporu: Word taslağı → kontrol / düzeltme → onay → PDF
  *
- * NONE: henüz rapor oluşturulmadı
- * DRAFT: son Word sürümü onay bekliyor
+ * NONE: henüz marka eklenmiş rapor yüklenmedi
+ * DRAFT: yüklenen son Word sürümü onay bekliyor
  * APPROVED: son Word sürümü onaylandı, PDF hazır
  */
 export type CheckupReportStatus = "NONE" | "DRAFT" | "APPROVED";
@@ -37,7 +37,19 @@ export type CheckupReport = {
   files: CheckupReportFile[];
   /** En son onay. Yeni taslak varken de eski onaylı PDF indirilebilir. */
   approval: CheckupReportApproval | null;
+  /** Son rapor yüklendikten sonra firma bilgileri değişti mi */
+  isOutdated: boolean;
 };
+
+/** Ekranda gösterilen durum: bilgiler değiştiyse "güncelleme gerekli" */
+export type CheckupReportBadge = CheckupReportStatus | "OUTDATED";
+
+export function reportBadgeOf(report: {
+  status: CheckupReportStatus;
+  isOutdated: boolean;
+}): CheckupReportBadge {
+  return report.isOutdated && report.status !== "NONE" ? "OUTDATED" : report.status;
+}
 
 const base = (checkupId: number) => `/checkups/${checkupId}/report`;
 
@@ -46,18 +58,8 @@ export async function fetchCheckupReport(checkupId: number): Promise<CheckupRepo
   return data.report;
 }
 
-export async function generateCheckupReport(
-  checkupId: number,
-): Promise<CheckupReport> {
-  const data = await apiFetch<{ report: CheckupReport }>(
-    `${base(checkupId)}/generate`,
-    { method: "POST" },
-  );
-  return data.report;
-}
-
 /**
- * Düzeltilmiş Word dosyasını yükler.
+ * Marka durum raporu eklenmiş Word dosyasını yükler.
  * force: dosyada firma adı geçmese de yükle (kullanıcı onayladıysa)
  */
 export async function uploadCheckupReport(
@@ -91,7 +93,7 @@ export async function approveCheckupReport(
  * Dosyayı giriş bilgisiyle indirir.
  * Düz link kullanılamaz: giriş, Authorization başlığıyla yapılıyor.
  */
-async function downloadFile(path: string, fallbackName: string): Promise<void> {
+async function downloadFile(path: string, fallbackName: string): Promise<Headers> {
   let response: Response;
   try {
     const token = getAccessToken();
@@ -133,15 +135,29 @@ async function downloadFile(path: string, fallbackName: string): Promise<void> {
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
+  return response.headers;
 }
 
-export function downloadCheckupReportWord(
+export async function downloadCheckupReportWord(
   checkupId: number,
   file: Pick<CheckupReportFile, "id" | "fileName">,
 ): Promise<void> {
-  return downloadFile(`${base(checkupId)}/files/${file.id}`, file.fileName);
+  await downloadFile(`${base(checkupId)}/files/${file.id}`, file.fileName);
 }
 
-export function downloadCheckupReportPdf(checkupId: number): Promise<void> {
-  return downloadFile(`${base(checkupId)}/pdf`, "Firma Analiz Raporu.pdf");
+/**
+ * Kayıtlı firma bilgilerinden anında hazırlanan Word raporu.
+ * Daha önce yüklenmiş bir sürüm varsa marka bölümü oradan taşınır.
+ * Dönüş: carried (taşındı), missing (taşınamadı), none (önceki sürüm yok)
+ */
+export async function downloadCheckupReportDraft(
+  checkupId: number,
+): Promise<"carried" | "missing" | "none"> {
+  const headers = await downloadFile(`${base(checkupId)}/draft`, "Firma Analiz Raporu.docx");
+  const value = headers.get("X-Brand-Section");
+  return value === "carried" || value === "missing" ? value : "none";
+}
+
+export async function downloadCheckupReportPdf(checkupId: number): Promise<void> {
+  await downloadFile(`${base(checkupId)}/pdf`, "Firma Analiz Raporu.pdf");
 }

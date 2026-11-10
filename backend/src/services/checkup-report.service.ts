@@ -12,12 +12,16 @@ import type {
   CheckupReportFileItem,
   CheckupReportState,
 } from "../types/checkup-report.js";
+import { checkupDataHash, isCheckupDataChanged } from "../utils/checkup-report/data-hash.js";
 import {
   BRAND_PLACEHOLDER,
   buildCheckupReportDocx,
+  extractBrandSection,
+  isBrandSectionEmpty,
   readDocxText,
 } from "../utils/checkup-report/docx.js";
 import {
+  DOCX_MIME,
   PdfConverterMissingError,
   convertDocxToPdf,
   removeReportFile,
@@ -55,44 +59,55 @@ export class CheckupReportService {
   ) {}
 
   async getState(checkupId: number): Promise<CheckupReportState> {
-    await this.checkupService.get(checkupId); // firma yoksa 404
+    const checkup = await this.checkupService.get(checkupId); // firma yoksa 404
 
     const [files, approval] = await Promise.all([
       this.reportRepository.listFiles(checkupId),
       this.reportRepository.latestApproval(checkupId),
     ]);
+    const latestHash = files[0]?.sourceDataHash ?? null;
 
     return {
       status: reportStatusOf(files[0]?.id ?? null, approval?.sourceFileId ?? null),
       files: files.map(serializeFile),
       approval: approval ? serializeApproval(approval) : null,
+      isOutdated: isCheckupDataChanged(latestHash, checkup),
     };
   }
 
-  /** Formdaki güncel bilgilerle yeni bir Word taslağı oluşturur. */
-  async generate(checkupId: number, userId: number): Promise<CheckupReportState> {
+  /**
+   * Kayıtlı firma bilgilerinden Word raporu hazırlar (saklanmaz).
+   * Markacı bunu indirir, sonuna marka durum raporunu ekleyip yükler.
+   */
+  async buildDraft(checkupId: number): Promise<{
+    buffer: Buffer;
+    fileName: string;
+    mimeType: string;
+    /** carried: önceki sürümün marka bölümü taşındı; missing: taşınamadı; none: önceki sürüm yok */
+    brandSection: "carried" | "missing" | "none";
+  }> {
     const checkup = await this.checkupService.get(checkupId);
-    const buffer = await buildCheckupReportDocx(checkup);
-    const { storedName, size } = await saveReportFile(buffer, "docx");
 
-    try {
-      await this.reportRepository.createFile({
-        checkupId,
-        kind: "GENERATED",
-        fileName: `${safeFileBaseName(checkup.companyName)} - Firma Analiz Raporu.docx`,
-        storedName,
-        size,
-        createdById: userId,
-      });
-    } catch (error) {
-      await removeReportFile(storedName);
-      throw error;
+    // Daha önce yüklenmiş bir sürüm varsa marka bölümü oradan taşınır
+    const latest = await this.reportRepository.latestFile(checkupId);
+    let brand = null;
+    if (latest) {
+      try {
+        brand = await extractBrandSection(await readFile(reportFilePath(latest.storedName)));
+      } catch {
+        brand = null;
+      }
     }
 
-    return this.getState(checkupId);
+    return {
+      buffer: await buildCheckupReportDocx(checkup, new Date(), brand),
+      fileName: `${safeFileBaseName(checkup.companyName)} - Firma Analiz Raporu.docx`,
+      mimeType: DOCX_MIME,
+      brandSection: !latest ? "none" : brand ? "carried" : "missing",
+    };
   }
 
-  /** Kontrol eden kişinin düzelttiği Word dosyasını yeni sürüm olarak kaydeder. */
+  /** Marka durum raporu eklenmiş Word dosyasını yeni sürüm olarak kaydeder. */
   async upload(
     checkupId: number,
     file: Express.Multer.File,
@@ -106,6 +121,28 @@ export class CheckupReportService {
       throw new AppError(
         "Dosya açılamadı. Geçerli bir Word (.docx) dosyası olduğundan emin olun.",
         { statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY, code: "INVALID_DOCX" },
+      );
+    }
+
+    // Marka durum bölümü doldurulmadan yüklenmesin (sarı satır duruyorsa)
+    if (text.includes(BRAND_PLACEHOLDER.slice(1, 40))) {
+      throw new AppError(
+        "Yüklediğiniz Word'de marka durum bölümü doldurulmamış: sondaki sarı \"Marka durum raporu buraya eklenecektir\" satırı duruyor. Marka durum bölümünü doldurup bu satırı sildikten sonra tekrar yükleyin.",
+        {
+          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          code: "REPORT_BRAND_MISSING",
+        },
+      );
+    }
+
+    // Sarı satır silinmiş ama yerine marka bölümü eklenmemişse
+    if (await isBrandSectionEmpty(file.buffer)) {
+      throw new AppError(
+        "Yüklediğiniz Word'de \"MARKA DURUM RAPORU\" başlığının altı boş. Marka durum bölümünü ekledikten sonra tekrar yükleyin.",
+        {
+          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          code: "REPORT_BRAND_MISSING",
+        },
       );
     }
 
@@ -129,6 +166,7 @@ export class CheckupReportService {
       await this.reportRepository.createFile({
         checkupId,
         kind: "UPLOADED",
+        sourceDataHash: checkupDataHash(checkup),
         fileName:
           safeFileBaseName(cleanFileName(file.originalname).replace(/\.docx$/i, "")) +
           ".docx",
@@ -158,7 +196,7 @@ export class CheckupReportService {
     const latest = await this.reportRepository.latestFile(checkupId);
 
     if (!latest) {
-      throw new AppError("Onaylanacak rapor bulunamadı. Önce rapor oluşturun.", {
+      throw new AppError("Onaylanacak rapor bulunamadı. Önce hazırlanan raporu yükleyin.", {
         statusCode: HTTP_STATUS.NOT_FOUND,
         code: "REPORT_NOT_FOUND",
       });
@@ -168,6 +206,14 @@ export class CheckupReportService {
       throw new AppError(
         "Bu arada raporun yeni bir sürümü yüklendi. Sayfayı yenileyip son sürümü kontrol ettikten sonra onaylayın.",
         { statusCode: HTTP_STATUS.CONFLICT, code: "REPORT_VERSION_CHANGED" },
+      );
+    }
+
+    // Rapor yüklendikten sonra firma bilgileri değiştiyse eski bilgilerle PDF çıkmasın
+    if (isCheckupDataChanged(latest.sourceDataHash, checkup)) {
+      throw new AppError(
+        "Rapor yüklendikten sonra firma bilgileri değişti. Raporu güncel bilgilerle yeniden hazırlayıp yükledikten sonra onaylayın.",
+        { statusCode: HTTP_STATUS.CONFLICT, code: "REPORT_OUTDATED" },
       );
     }
 
@@ -182,7 +228,7 @@ export class CheckupReportService {
     const text = await readDocxText(await readFile(reportFilePath(latest.storedName)));
     if (text?.includes(BRAND_PLACEHOLDER.slice(1, 40))) {
       throw new AppError(
-        "Raporda \"Marka durum raporu buraya eklenecektir\" yazısı duruyor. Marka durum raporunu ekleyip bu satırı sildikten sonra Word'ü tekrar yükleyin.",
+        "Raporda \"Marka durum raporu buraya eklenecektir\" yazısı duruyor. Marka durum raporu eklenip bu satır silindikten sonra Word tekrar yüklenmeli.",
         {
           statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
           code: "REPORT_BRAND_MISSING",
@@ -236,8 +282,7 @@ export class CheckupReportService {
     return {
       path: reportFilePath(file.storedName),
       fileName: file.fileName,
-      mimeType:
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      mimeType: DOCX_MIME,
     };
   }
 

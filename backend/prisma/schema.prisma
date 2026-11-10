@@ -1089,6 +1089,8 @@ model CheckupReportFile {
   fileName    String
   storedName  String                @unique
   size        Int
+  /// Yükleme anındaki firma bilgilerinin özeti; bilgiler sonradan değişti mi diye bakılır
+  sourceDataHash String?
   createdById Int
   createdAt   DateTime              @default(now())
 

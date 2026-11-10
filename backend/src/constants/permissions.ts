@@ -18,6 +18,7 @@ export const PERMISSIONS = [
   "permissions:manage",
   "people:manage",
   "checkup:delete",
+  "checkup:report-upload",
   "checkup:approve",
   "vehicle-records:manage"
 ] as const;

@@ -20,7 +20,7 @@ export type CheckupDetailRow = Prisma.CheckupGetPayload<{
 const listInclude = {
   ...detailInclude,
   reportFiles: {
-    select: { id: true },
+    select: { id: true, sourceDataHash: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: 1,
   },
