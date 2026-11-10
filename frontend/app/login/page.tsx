@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { getHomePath, login } from "@/lib/auth";
 import { getSessionUser } from "@/lib/auth-storage";
 import { KokpitLogo } from "@/components/brand/kokpit-logo";
+import Image from "next/image";
 
 /**
  * Panele tam sayfa yenilemeyle geçilir. Böylece Next.js'in hafızasındaki eski
@@ -84,7 +85,18 @@ export default function LoginPage() {
           className="flex w-full max-w-[380px] flex-col gap-7"
           noValidate
         >
-          <KokpitLogo className="w-40 md:hidden" />
+  
+<div className="w-full md:hidden">
+  <Image
+    src="/brand/akkas-kokpit-mobile.png?v=6"
+    alt="Akkaş Kokpit"
+    width={2172}
+    height={724}
+    priority
+    unoptimized
+    className="block h-auto w-full rounded-lg object-contain"
+  />
+</div>
 
           <div className="flex flex-col gap-2">
             <h1 className="text-[28px] font-semibold tracking-tight">
