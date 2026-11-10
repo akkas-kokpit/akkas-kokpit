@@ -15,6 +15,8 @@ import {
   NotebookPen,
   ShieldCheck,
   Users,
+  Laptop,
+  Package,
 } from "lucide-react";
 
 /**
@@ -26,6 +28,7 @@ export const PERMISSION_GROUPS = [
   "Kişiler",
   "Kişi Kartı",
   "Kullanıcı İşlemleri",
+  "Demirbaş Yönetimi",
   "Araç Yönetimi",
   "Kayıtlar ve raporlar",
   "Teşvik Check-Up",
@@ -37,6 +40,7 @@ export type PermissionGroup = (typeof PERMISSION_GROUPS)[number];
 
 /** Menüdeki başlıklı gruplar */
 export const NAVIGATION_GROUPS = {
+  assets: "Demirbaş Yönetimi",
   vehicles: "Araç Yönetimi",
 } as const;
 
@@ -70,6 +74,16 @@ export const navigationItems = [
     permission: "people:view",
     permissionLabel: "Kişi listesini görüntüle",
     permissionGroup: "Kişiler",
+  },
+  /* ---------- Demirbaş Yönetimi ---------- */
+  {
+    label: "Zimmet",
+    href: "/demirbas/zimmet",
+    icon: Laptop,
+    permission: "assets:view",
+    permissionLabel: "Zimmet bilgilerini görüntüle",
+    permissionGroup: "Demirbaş Yönetimi",
+    group: "assets",
   },
   /* ---------- Araç Yönetimi ---------- */
   {

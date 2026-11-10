@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   CarFront,
+  Package,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -171,7 +172,11 @@ function NavGroup({
           // seçili sayfa vurgusu sadece içindeki maddede olur
           className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm text-sidebar-foreground/75 transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none"
         >
-          <CarFront className="size-4 shrink-0" aria-hidden />
+          {title === "Demirbaş Yönetimi" ? (
+            <Package className="size-4 shrink-0" aria-hidden />
+          ) : (
+            <CarFront className="size-4 shrink-0" aria-hidden />
+          )}
 
           <span className="min-w-0 flex-1 truncate">
             {title}
@@ -455,41 +460,41 @@ export function AppSidebar() {
           ) : (
             <div key={`items-${index}`} className="flex flex-col gap-1">
 
-{section.items
-  .filter((item) => !isCheckupChild(item))
-  .map((item) =>
-    item.href === CHECKUP_HREF && checkupChildren.length > 0 ? (
-      collapsed ? (
-        <NavLink
-          key={item.href}
-          item={item}
-          pathname={pathname}
-          collapsed={collapsed}
-        />
-      ) : (
-        <NavParent
-          key={item.href}
-          item={item}
-          childItems={checkupChildren}
-          pathname={pathname}
-        />
-      )
-    ) : "parent" in item && item.parent && !collapsed ? (
-      <div
-        key={item.href}
-        className="ml-[21px] border-l border-sidebar-border pl-2"
-      >
-        <NavLink item={item} pathname={pathname} />
-      </div>
-    ) : (
-      <NavLink
-        key={item.href}
-        item={item}
-        pathname={pathname}
-        collapsed={collapsed}
-      />
-    ),
-  )}
+              {section.items
+                .filter((item) => !isCheckupChild(item))
+                .map((item) =>
+                  item.href === CHECKUP_HREF && checkupChildren.length > 0 ? (
+                    collapsed ? (
+                      <NavLink
+                        key={item.href}
+                        item={item}
+                        pathname={pathname}
+                        collapsed={collapsed}
+                      />
+                    ) : (
+                      <NavParent
+                        key={item.href}
+                        item={item}
+                        childItems={checkupChildren}
+                        pathname={pathname}
+                      />
+                    )
+                  ) : "parent" in item && item.parent && !collapsed ? (
+                    <div
+                      key={item.href}
+                      className="ml-[21px] border-l border-sidebar-border pl-2"
+                    >
+                      <NavLink item={item} pathname={pathname} />
+                    </div>
+                  ) : (
+                    <NavLink
+                      key={item.href}
+                      item={item}
+                      pathname={pathname}
+                      collapsed={collapsed}
+                    />
+                  ),
+                )}
 
             </div>
           ),

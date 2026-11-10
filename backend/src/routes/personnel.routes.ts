@@ -10,6 +10,9 @@ import { personnelDocumentUpload } from "../middlewares/personnel-document-uploa
 import { validate } from "../middlewares/validate.js";
 import { personnelController as c } from "../modules/personnel/personnel.module.js";
 import {
+    listPersonnelAssetsSchema,
+    createPersonnelAssetSchema,
+    updatePersonnelAssetSchema,
     contactIdSchema,
     createGmailAccountSchema,
     updateGmailAccountSchema,
@@ -26,18 +29,9 @@ import {
     updateDependentSchema,
     updateEmergencyContactSchema,
     updateProfileSchema,
+    personnelAssetReportSchema,
 } from "../schemas/personnel.schema.js";
 
-/**
- * Kişi kartı yetkilendirmeleri:
- *
- * Görüntüleme: people:profile:view
- * Düzenleme: people:profile:view + people:profile:edit
- * Hassas bilgiler: people:profile:view + people:profile:sensitive
- *
- * Firma ve unvan işlemleri mevcut rol kontrollerini kullanır.
- * Hassas bilgi erişimleri ayrıca kaydedilir.
- */
 export const personnelRouter = Router();
 
 personnelRouter.use(authenticate, requirePasswordChanged);
@@ -47,6 +41,9 @@ const viewers = requireRole("ADMIN", "VEHICLE_MANAGER");
 const profileView = requirePermission("people:profile:view");
 const profileEdit = requirePermission("people:profile:edit");
 const sensitiveView = requirePermission("people:profile:sensitive");
+
+const assetsView = requirePermission("assets:view");
+const assetsEdit = requirePermission("assets:edit");
 
 /* ---------------------------- Firma / unvan ---------------------------- */
 
@@ -242,6 +239,61 @@ personnelRouter.delete(
     validate(contactIdSchema),
     c.deleteEmergencyContact,
 );
+
+
+/* --------------------------- Zimmet Bilgileri --------------------------- */
+
+// Tüm personelin zimmetlerini listele
+personnelRouter.get(
+    "/assets",
+    assetsView,
+    c.listAllAssets,
+);
+
+// Personelin zimmet kayıtlarını listele
+personnelRouter.get(
+    "/:id/assets",
+    assetsView,
+    validate(listPersonnelAssetsSchema),
+    c.listAssets,
+);
+
+// Yeni zimmet kaydı ekle
+personnelRouter.post(
+    "/:id/assets",
+    assetsView,
+    assetsEdit,
+    validate(createPersonnelAssetSchema),
+    c.addAsset,
+);
+
+// Zimmet kaydını güncelle
+personnelRouter.patch(
+    "/:id/assets/:assetId",
+    assetsView,
+    assetsEdit,
+    validate(updatePersonnelAssetSchema),
+    c.updateAsset,
+);
+
+// Zimmet tutanağı yükle veya güncelle
+personnelRouter.post(
+    "/:id/assets/:assetId/report",
+    assetsView,
+    assetsEdit,
+    validate(personnelAssetReportSchema),
+    personnelDocumentUpload,
+    c.uploadAssetReport,
+);
+
+// Zimmet tutanağını görüntüle veya indir
+personnelRouter.get(
+    "/:id/assets/:assetId/report",
+    assetsView,
+    validate(personnelAssetReportSchema),
+    c.downloadAssetReport,
+);
+
 
 /* ------------------------------- Evraklar ------------------------------ */
 /* Yetki kontrolü dosya yükleme işleminden önce yapılır. */

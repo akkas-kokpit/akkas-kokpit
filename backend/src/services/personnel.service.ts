@@ -1,6 +1,7 @@
 import { access } from "node:fs/promises";
 
 import type {
+    AssetCategory,
     Prisma,
     SensitiveAction,
     UserRole,
@@ -49,6 +50,21 @@ import { isUniqueConstraintError } from "../utils/prisma-errors.js";
 import { cleanFileName, isInlineViewable } from "../utils/report-storage.js";
 
 import type { Permission } from "../constants/permissions.js";
+
+export type PersonnelAssetInput = {
+    category: AssetCategory;
+    pcBrand: string;
+    pcModel: string;
+    specifications?: string | null;
+    receivedAt: string;
+    returnedAt?: string | null;
+    isChanged?: boolean;
+    hasFault?: boolean;
+    changeReason?: string | null;
+};
+
+export type UpdatePersonnelAssetInput =
+    Partial<PersonnelAssetInput>;
 
 export type Actor = {
     id: number;
@@ -787,6 +803,381 @@ export class PersonnelService {
             inline: isInlineViewable(row.mimeType),
         };
     }
+
+
+    /* -------------------------- Zimmet Bilgileri -------------------------- */
+
+    /** Demirbaş Yönetimi ekranı için tüm zimmetleri getirir. */
+    async listAllAssets(actor: Actor) {
+        if (!actor.permissions.includes("assets:view")) {
+            throw forbidden();
+        }
+
+        const rows = await this.personnelRepository.findAllAssets();
+
+        return rows.map(({ asset, person }) => ({
+            id: asset.id,
+            userId: asset.userId,
+            category: asset.category,
+            person: person
+                ? {
+                    id: person.id,
+                    fullName: `${person.firstName} ${person.lastName}`.trim(),
+                }
+                : null,
+            pcBrand: asset.pcBrand,
+            pcModel: asset.pcModel,
+            specifications: asset.specifications,
+            receivedAt: fromDate(asset.receivedAt),
+            returnedAt: fromDate(asset.returnedAt),
+            isChanged: asset.isChanged,
+            hasFault: asset.hasFault,
+            changeReason: asset.changeReason,
+            reportFileName: asset.reportFileName,
+        }));
+    }
+
+
+
+    async listAssets(actor: Actor, userId: number) {
+        if (!actor.permissions.includes("assets:view")) {
+            throw forbidden();
+        }
+        await this.findUserOrThrow(userId);
+
+        const rows = await this.personnelRepository.findAssets(userId);
+
+        return rows.map((asset) => ({
+            ...asset,
+            receivedAt: fromDate(asset.receivedAt),
+            returnedAt: fromDate(asset.returnedAt),
+        }));
+    }
+
+    async addAsset(
+        actor: Actor,
+        userId: number,
+        payload: PersonnelAssetInput,
+
+    ) {
+        if (
+            !actor.permissions.includes("assets:view") ||
+            !actor.permissions.includes("assets:edit")
+        ) {
+            throw forbidden();
+        }
+        await this.findUserOrThrow(userId);
+
+        const pcBrand = payload.pcBrand?.trim();
+        const pcModel = payload.pcModel?.trim();
+
+        if (!pcBrand || !pcModel) {
+            throw invalid(
+                "Marka ve model alanları zorunludur.",
+                "ASSET_REQUIRED_FIELDS",
+            );
+        }
+
+        if (!isValidDateString(payload.receivedAt)) {
+            throw invalid(
+                "Teslim alış tarihi geçersiz.",
+                "ASSET_INVALID_RECEIVED_DATE",
+            );
+        }
+
+        if (
+            payload.returnedAt &&
+            !isValidDateString(payload.returnedAt)
+        ) {
+            throw invalid(
+                "Teslim veriş tarihi geçersiz.",
+                "ASSET_INVALID_RETURNED_DATE",
+            );
+        }
+
+        if (
+            payload.returnedAt &&
+            payload.returnedAt < payload.receivedAt
+        ) {
+            throw invalid(
+                "Teslim veriş tarihi, teslim alış tarihinden önce olamaz.",
+                "ASSET_DATE_ORDER",
+            );
+        }
+
+        await this.personnelRepository.ensureProfile(
+            userId,
+            actor.id,
+        );
+
+        const asset = await this.personnelRepository.createAsset({
+            userId,
+            category: payload.category,
+            pcBrand,
+            pcModel,
+            specifications: text(payload.specifications) ?? null,
+            receivedAt: toDate(payload.receivedAt)!,
+            returnedAt: toDate(payload.returnedAt) ?? null,
+            isChanged: payload.isChanged ?? false,
+            hasFault: payload.hasFault ?? false,
+            changeReason: text(payload.changeReason) ?? null,
+        });
+
+        await this.personnelRepository.touchProfile(
+            userId,
+            actor.id,
+        );
+
+        return {
+            ...asset,
+            receivedAt: fromDate(asset.receivedAt),
+            returnedAt: fromDate(asset.returnedAt),
+        };
+    }
+
+    async updateAsset(
+        actor: Actor,
+        userId: number,
+        assetId: number,
+        payload: UpdatePersonnelAssetInput,
+    ) {
+        if (
+            !actor.permissions.includes("assets:view") ||
+            !actor.permissions.includes("assets:edit")
+        ) {
+            throw forbidden();
+        }
+
+        const current = await this.personnelRepository.findAsset(
+            userId,
+            assetId,
+        );
+
+        if (!current) {
+            throw notFound(
+                "Zimmet kaydı bulunamadı.",
+                "ASSET_NOT_FOUND",
+            );
+        }
+
+        const receivedAt =
+            payload.receivedAt ?? fromDate(current.receivedAt)!;
+
+        const returnedAt =
+            payload.returnedAt === undefined
+                ? fromDate(current.returnedAt)
+                : payload.returnedAt;
+
+        if (!isValidDateString(receivedAt)) {
+            throw invalid(
+                "Teslim alış tarihi geçersiz.",
+                "ASSET_INVALID_RECEIVED_DATE",
+            );
+        }
+
+        if (returnedAt && !isValidDateString(returnedAt)) {
+            throw invalid(
+                "Teslim veriş tarihi geçersiz.",
+                "ASSET_INVALID_RETURNED_DATE",
+            );
+        }
+
+        if (returnedAt && returnedAt < receivedAt) {
+            throw invalid(
+                "Teslim veriş tarihi, teslim alış tarihinden önce olamaz.",
+                "ASSET_DATE_ORDER",
+            );
+        }
+
+        if (
+            payload.pcBrand !== undefined &&
+            !payload.pcBrand.trim()
+        ) {
+            throw invalid(
+                "Marka alanı boş bırakılamaz.",
+                "ASSET_BRAND_REQUIRED",
+            );
+        }
+
+        if (
+            payload.pcModel !== undefined &&
+            !payload.pcModel.trim()
+        ) {
+            throw invalid(
+                "Model alanı boş bırakılamaz.",
+                "ASSET_MODEL_REQUIRED",
+            );
+        }
+
+        const asset = await this.personnelRepository.updateAsset(
+            userId,
+            assetId,
+            {
+                category: payload.category,
+                pcBrand: payload.pcBrand?.trim(),
+                pcModel: payload.pcModel?.trim(),
+                specifications: text(payload.specifications),
+                receivedAt:
+                    payload.receivedAt !== undefined
+                        ? toDate(payload.receivedAt)!
+                        : undefined,
+                returnedAt: toDate(payload.returnedAt),
+                isChanged: payload.isChanged,
+                hasFault: payload.hasFault,
+                changeReason: text(payload.changeReason),
+            },
+        );
+
+        await this.personnelRepository.touchProfile(
+            userId,
+            actor.id,
+        );
+
+        return {
+            ...asset,
+            receivedAt: fromDate(asset.receivedAt),
+            returnedAt: fromDate(asset.returnedAt),
+        };
+    }
+
+
+    /** Zimmet kaydına tutanak yükler veya mevcut tutanağı değiştirir. */
+    async uploadAssetReport(
+        actor: Actor,
+        userId: number,
+        assetId: number,
+        file: Express.Multer.File,
+    ) {
+        let reportSaved = false;
+        try {
+            if (
+                !actor.permissions.includes("assets:view") ||
+                !actor.permissions.includes("assets:edit")
+            ) {
+                throw forbidden();
+            }
+
+            const current = await this.personnelRepository.findAsset(
+                userId,
+                assetId,
+            );
+
+            if (!current) {
+                throw notFound(
+                    "Zimmet kaydı bulunamadı.",
+                    "ASSET_NOT_FOUND",
+                );
+            }
+
+            if (!file) {
+                throw invalid(
+                    "Tutanak dosyası seçilmedi.",
+                    "ASSET_REPORT_REQUIRED",
+                );
+            }
+
+            const fileName = cleanFileName(file.originalname);
+            const mimeType = documentMimeFor(file.filename);
+
+            if (!mimeType) {
+                throw invalid(
+                    "Yalnızca PDF, Word ve görsel dosyaları yüklenebilir.",
+                    "INVALID_FILE_TYPE",
+                );
+            }
+
+            const asset = await this.personnelRepository.updateAsset(
+                userId,
+                assetId,
+                {
+                    reportFileName: fileName,
+                    reportFilePath: file.filename,
+                },
+            );
+            reportSaved = true;
+
+            await this.personnelRepository.touchProfile(
+                userId,
+                actor.id,
+            );
+
+            // Yeni dosya kaydedildikten sonra eski tutanağı temizle.
+            if (
+                current.reportFilePath &&
+                current.reportFilePath !== file.filename
+            ) {
+                await removeDocumentFile(current.reportFilePath);
+            }
+
+            return {
+                ...asset,
+                receivedAt: fromDate(asset.receivedAt),
+                returnedAt: fromDate(asset.returnedAt),
+            };
+        } catch (error) {
+            if (!reportSaved && file?.filename) {
+                await removeDocumentFile(file.filename);
+            }
+            throw error;
+        }
+    }
+
+    /** Yetkili kullanıcının zimmet tutanağını açmasını sağlar. */
+    async getAssetReportFile(
+        actor: Actor,
+        userId: number,
+        assetId: number,
+    ): Promise<DocumentFile> {
+        if (!actor.permissions.includes("assets:view")) {
+            throw forbidden();
+        }
+
+        const asset = await this.personnelRepository.findAsset(
+            userId,
+            assetId,
+        );
+
+        if (!asset) {
+            throw notFound(
+                "Zimmet kaydı bulunamadı.",
+                "ASSET_NOT_FOUND",
+            );
+        }
+
+        if (!asset.reportFilePath || !asset.reportFileName) {
+            throw notFound(
+                "Bu zimmete ait tutanak bulunamadı.",
+                "ASSET_REPORT_NOT_FOUND",
+            );
+        }
+
+        const filePath = documentFilePath(asset.reportFilePath);
+        const mimeType = documentMimeFor(asset.reportFilePath);
+
+        if (!mimeType) {
+            throw invalid(
+                "Tutanak dosya türü desteklenmiyor.",
+                "INVALID_FILE_TYPE",
+            );
+        }
+
+        try {
+            await access(filePath);
+        } catch {
+            throw notFound(
+                "Tutanak dosyası bulunamadı.",
+                "ASSET_REPORT_FILE_NOT_FOUND",
+            );
+        }
+
+        return {
+            path: filePath,
+            fileName: asset.reportFileName,
+            mimeType,
+            inline: isInlineViewable(mimeType),
+        };
+    }
+
 
     /* -------------------------- Firma / unvan --------------------------- */
 
