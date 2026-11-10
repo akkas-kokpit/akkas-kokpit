@@ -27,6 +27,14 @@ export class CheckupService {
     return rows.map(serializeCheckupListItem);
   }
 
+  /** Raporlar sayfasının filtreleri için tüm firmaların bütün form cevapları */
+  async listDetails(): Promise<CheckupDetail[]> {
+    const rows = await this.checkupRepository.findAll();
+    return rows.map(({ reportFiles: _files, reportApprovals: _approvals, ...row }) =>
+      serializeCheckup(row),
+    );
+  }
+
   async get(id: number): Promise<CheckupDetail> {
     const row = await this.checkupRepository.findById(id);
 

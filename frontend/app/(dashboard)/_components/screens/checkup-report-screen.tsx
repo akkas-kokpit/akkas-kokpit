@@ -1,21 +1,25 @@
 "use client";
 
-import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  Building2,
-  CircleAlert,
-  ClipboardCheck,
-  Download,
-  Gauge,
-  Search,
-  Users,
-} from "lucide-react";
+import { CircleAlert, Download, Search } from "lucide-react";
 
+import { useSessionUser } from "@/components/auth/route-guard";
 import { Button } from "@/components/ui/button";
-import { fetchCheckups, type CheckupListItem } from "@/lib/checkups";
+import {
+  displayValue,
+  FILTER_FIELDS,
+  matchesFilter,
+  REPORT_STATUS_FIELD,
+  type ActiveFilter,
+  type FilterField,
+  type FilterRow,
+} from "@/lib/checkup-filters";
+import { fetchCheckupDetails, fetchCheckups } from "@/lib/checkups";
 import { cn } from "@/lib/utils";
+
+import { hasPermission } from "../../_lib/permissions";
+import { ActiveFilterChips, CheckupReportFilterPanel } from "./checkup-report-filters";
 
 // ---------------------------------------------------------------------------
 // Yardımcılar
@@ -23,7 +27,7 @@ import { cn } from "@/lib/utils";
 
 const LOWERCASE_WORDS = new Set(["ve", "ile", "veya"]);
 
-/** Listedeki gibi: "METAROLLER MAKİNA VE ..." → "Metaroller Makina ve ..." */
+/** "METAROLLER MAKİNA VE ..." → "Metaroller Makina ve ..." */
 function toDisplayName(name: string) {
   return name
     .trim()
@@ -38,107 +42,117 @@ function toDisplayName(name: string) {
 }
 
 function toSearchText(value: string) {
-  return value.toLocaleLowerCase("tr-TR").replace(/\s+/g, "");
+  return value.toLocaleLowerCase("tr-TR").replace(/ı/g, "i").replace(/\s+/g, "");
 }
-
-function formatDate(value: string) {
-  return new Date(value).toLocaleDateString("tr-TR", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
-}
-
-function formatShortDate(value: string) {
-  return new Date(value).toLocaleDateString("tr-TR");
-}
-
-function average(values: number[]) {
-  if (values.length === 0) return 0;
-  return Math.round(values.reduce((sum, v) => sum + v, 0) / values.length);
-}
-
-function fullName(person: { firstName: string; lastName: string }) {
-  return `${person.firstName} ${person.lastName}`;
-}
-
-// ---------------------------------------------------------------------------
-// Dönem seçimi (son güncelleme tarihine göre)
-// ---------------------------------------------------------------------------
-
-type Period = "today" | "week" | "month" | "all";
-
-const PERIODS: { value: Period; label: string }[] = [
-  { value: "today", label: "Bugün" },
-  { value: "week", label: "Bu hafta" },
-  { value: "month", label: "Bu ay" },
-  { value: "all", label: "Tümü" },
-];
-
-function periodStart(period: Period): Date | null {
-  const now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  if (period === "today") return start;
-  if (period === "week") {
-    const day = (start.getDay() + 6) % 7; // Pazartesi = 0
-    start.setDate(start.getDate() - day);
-    return start;
-  }
-  if (period === "month") return new Date(now.getFullYear(), now.getMonth(), 1);
-  return null;
-}
-
-const PERIOD_TEXT: Record<Period, string> = {
-  today: "Bugün güncellenen",
-  week: "Bu hafta güncellenen",
-  month: "Bu ay güncellenen",
-  all: "Toplam",
-};
 
 // ---------------------------------------------------------------------------
 // Excel'e aktarma (Türkçe Excel'in doğrudan açtığı ; ayraçlı CSV)
 // ---------------------------------------------------------------------------
 
-function exportToExcel(rows: CheckupListItem[]) {
-  const header = [
-    "Firma adı",
-    "NACE kodu",
-    "Çalışan sayısı",
-    "Görüşülen kişiler",
-    "Görevleri",
-    "Telefonlar",
-    "E-postalar",
-    "Form doluluğu (%)",
-    "Formu dolduran",
-    "Son güncelleme",
-    "Güncelleyen",
+/** Excel'de firma adı sütununun genişliği (karakter) */
+const NAME_WIDTH = 55;
+
+async function exportToExcel(rows: FilterRow[], extraFields: FilterField[]) {
+  const { default: ExcelJS } = await import("exceljs");
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet("Firma raporu", {
+    // Normal Excel görünümü (ızgara çizgileri açık), başlık satırı sabit
+    views: [{ state: "frozen", ySplit: 1 }],
+    pageSetup: {
+      paperSize: 9,
+      orientation: "landscape",
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 0,
+      printTitlesRow: "1:1",
+    },
+  });
+
+  const columns = [
+    { header: "Sıra", width: 7, center: true },
+    { header: "Firma adı", width: NAME_WIDTH },
+    { header: "NACE kodu", width: 13, center: true },
+    ...extraFields.map((field) => ({
+      header: field.label,
+      // Sabit genişlik: her filtre sütunu aynı ölçüde
+      width: 20,
+      center: field.kind !== "choice" && field.kind !== "text",
+    })),
+    { header: "Görüşülen kişi", width: 24 },
+    { header: "Telefon", width: 18 },
+    { header: "E-posta", width: 32 },
   ];
+  sheet.columns = columns.map((column) => ({ width: column.width }));
 
-  const lines = rows.map((item) => [
-    item.companyName,
-    item.naceCode ?? "",
-    item.employeeCount ?? "",
-    item.contactPersons.map((person) => person.fullName).join(" | "),
-    item.contactPersons.map((person) => person.role).join(" | "),
-    item.contactPersons.map((person) => person.phone).join(" | "),
-    item.contactPersons.map((person) => person.email).join(" | "),
-    item.completionPercent,
-    fullName(item.createdBy),
-    formatShortDate(item.updatedAt),
-    fullName(item.updatedBy),
-  ]);
-  const escape = (value: string | number) =>
-    `"${String(value).replace(/"/g, '""')}"`;
-  const csv = [header, ...lines]
-    .map((line) => line.map(escape).join(";"))
-    .join("\r\n");
+  const BRAND = "FF164D5B";
+  const LINE = { style: "thin" as const, color: { argb: "FFC9D6DA" } };
+  const border = { top: LINE, left: LINE, bottom: LINE, right: LINE };
 
-  // Başa eklenen BOM sayesinde Excel Türkçe karakterleri doğru gösterir
-  const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
+  // Başlık satırı
+  const header = sheet.addRow(columns.map((column) => column.header));
+  header.height = 32;
+  header.eachCell((cell, index) => {
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: BRAND } };
+    cell.font = { name: "Calibri", size: 11, bold: true, color: { argb: "FFFFFFFF" } };
+    cell.alignment = {
+      vertical: "middle",
+      horizontal: columns[index - 1].center ? "center" : "left",
+      wrapText: true,
+      indent: columns[index - 1].center ? 0 : 1,
+    };
+    cell.border = border;
+  });
+
+  // Firmalar
+  rows.forEach((item, index) => {
+    const contacts = item.contactPersons.filter((person) => person.fullName.trim());
+    const row = sheet.addRow([
+      index + 1,
+      toDisplayName(item.companyName),
+      item.naceCode ?? "",
+      ...extraFields.map((field) => {
+        // Sayılar Excel'e sayı olarak yazılır (sıralanabilsin, toplanabilsin)
+        if (field.kind === "number") {
+          const number = item.answers?.[field.key];
+          return typeof number === "number" ? number : "";
+        }
+        const value = displayValue(field, item);
+        return value === "—" ? "" : value;
+      }),
+      contacts.map((person) => person.fullName).join("\n"),
+      contacts.map((person) => person.phone).join("\n"),
+      contacts.map((person) => person.email).join("\n"),
+    ]);
+    // Uzun firma adı ya da birden fazla görüşülen kişi varsa satır yüksekliği artar
+    const nameLines = Math.ceil(toDisplayName(item.companyName).length / (NAME_WIDTH - 6));
+    const lines = Math.max(1, contacts.length, nameLines);
+    row.height = lines === 1 ? 22 : lines * 15 + 7;
+    row.eachCell({ includeEmpty: true }, (cell, column) => {
+      const center = columns[column - 1].center;
+      cell.font = { name: "Calibri", size: 11, color: { argb: "FF1F2D33" } };
+      cell.alignment = {
+        vertical: "middle",
+        horizontal: center ? "center" : "left",
+        wrapText: true,
+        indent: center ? 0 : 1,
+      };
+      cell.border = border;
+      const field = extraFields[column - 4];
+      if (field?.kind === "number" && field.suffix === "%") cell.numFmt = '"%"0';
+      if (index % 2 === 1) {
+        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF2F7F8" } };
+      }
+    });
+  });
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `tesvik-checkup-raporu-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.download = `Firma raporu ${new Date().toLocaleDateString("tr-TR")}.xlsx`;
   link.click();
   URL.revokeObjectURL(url);
 }
@@ -147,25 +161,32 @@ function exportToExcel(rows: CheckupListItem[]) {
 // Ekran
 // ---------------------------------------------------------------------------
 
-const COMPLETION_BANDS = [
-  { label: "%0 – 24", min: 0, max: 24 },
-  { label: "%25 – 49", min: 25, max: 49 },
-  { label: "%50 – 74", min: 50, max: 74 },
-  { label: "%75 – 100", min: 75, max: 100 },
-];
-
+/**
+ * Yöneticilerin firmaları Check-Up formundaki cevaplara göre sorguladığı sayfa.
+ * Ör. "cirosu 50–100 milyon TL olan ve ISO 9001 belgesi olmayan firmalar".
+ */
 export function CheckupReportScreen() {
   const router = useRouter();
-  const [checkups, setCheckups] = useState<CheckupListItem[]>([]);
+  const user = useSessionUser();
+  // Analiz raporu durumu sadece raporu yükleyen ya da onaylayanlara görünür
+  const canSeeReport =
+    hasPermission(user, "checkup:report-upload") || hasPermission(user, "checkup:approve");
+  const filterFields = useMemo(
+    () => (canSeeReport ? [...FILTER_FIELDS, REPORT_STATUS_FIELD] : FILTER_FIELDS),
+    [canSeeReport],
+  );
+
+  const [rows, setRows] = useState<FilterRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [period, setPeriod] = useState<Period>("all");
   const [search, setSearch] = useState("");
-  const [creatorId, setCreatorId] = useState<number | "all">("all");
+  const [filters, setFilters] = useState<ActiveFilter[]>([]);
 
   const load = useCallback(async () => {
     try {
-      setCheckups(await fetchCheckups());
+      const [list, details] = await Promise.all([fetchCheckups(), fetchCheckupDetails()]);
+      const answersById = new Map(details.map((detail) => [detail.id, detail]));
+      setRows(list.map((item) => ({ ...item, answers: answersById.get(item.id) ?? null })));
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Veriler yüklenemedi.");
@@ -179,164 +200,45 @@ export function CheckupReportScreen() {
     void load();
   }, [load]);
 
-  // Seçilen döneme giren kayıtlar (özet kutuları ve paneller bunu kullanır)
-  const inPeriod = useMemo(() => {
-    const start = periodStart(period);
-    if (!start) return checkups;
-    return checkups.filter((item) => new Date(item.updatedAt) >= start);
-  }, [checkups, period]);
+  // Filtrelenen sorulardan tabloya sütun olarak eklenecekler
+  const extraFields = useMemo(
+    () =>
+      filters
+        .map((filter) => filterFields.find((field) => field.id === filter.fieldId))
+        .filter((field): field is FilterField => Boolean(field)),
+    [filters, filterFields],
+  );
 
-  // Tablo ve Excel: döneme ek olarak arama ve kişi filtresi
- const tableRows = useMemo(() => {
-  const query = toSearchText(search);
-
-  return inPeriod
-    .filter((item) => {
-      if (creatorId !== "all" && item.createdBy.id !== creatorId) {
-        return false;
-      }
-
-      if (!query) return true;
-
-      return [
-        item.companyName,
-        item.naceCode ?? "",
-        ...item.contactPersons.flatMap((person) => [
-          person.fullName,
-          person.role,
-          person.phone,
-          person.email,
-        ]),
-      ].some((text) => toSearchText(text).includes(query));
-    })
-    .sort(
-      (a, b) =>
-        new Date(b.updatedAt).getTime() -
-        new Date(a.updatedAt).getTime(),
-    );
-}, [inPeriod, search, creatorId]);
-
-  const creatorOptions = useMemo(() => {
-    const map = new Map<number, string>();
-    checkups.forEach((item) =>
-      map.set(item.createdBy.id, fullName(item.createdBy)),
-    );
-    return Array.from(map, ([id, name]) => ({ id, name })).sort((a, b) =>
-      a.name.localeCompare(b.name, "tr"),
-    );
-  }, [checkups]);
-
-  const stats = useMemo(() => {
-    const completions = inPeriod.map((item) => item.completionPercent);
-
-    const bands = COMPLETION_BANDS.map((band) => ({
-      ...band,
-      count: inPeriod.filter(
+  const results = useMemo(() => {
+    const query = toSearchText(search);
+    return rows
+      .filter((item) =>
+        filters.every((filter) => {
+          const field = filterFields.find((f) => f.id === filter.fieldId);
+          return !field || matchesFilter(field, filter.value, item);
+        }),
+      )
+      .filter(
         (item) =>
-          item.completionPercent >= band.min &&
-          item.completionPercent <= band.max,
-      ).length,
-    }));
+          !query ||
+          [
+            item.companyName,
+            item.naceCode ?? "",
+            ...item.contactPersons.flatMap((person) => [person.fullName, person.phone, person.email]),
+          ].some((text) => toSearchText(text).includes(query)),
+      )
+      .sort((a, b) => a.companyName.localeCompare(b.companyName, "tr"));
+  }, [rows, filters, filterFields, search]);
 
-    const creatorMap = new Map<
-      number,
-      { name: string; count: number; completions: number[] }
-    >();
-    inPeriod.forEach((item) => {
-      const entry = creatorMap.get(item.createdBy.id) ?? {
-        name: fullName(item.createdBy),
-        count: 0,
-        completions: [],
-      };
-      entry.count += 1;
-      entry.completions.push(item.completionPercent);
-      creatorMap.set(item.createdBy.id, entry);
-    });
-    const creators = Array.from(creatorMap.values())
-      .map((c) => ({ ...c, average: average(c.completions) }))
-      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "tr"));
-
-    return {
-      total: inPeriod.length,
-      averageCompletion: average(completions),
-      highlyComplete: completions.filter((v) => v >= 75).length,
-      bands,
-      creators,
-      missing: [
-        {
-          label: "NACE kodu girilmemiş",
-          count: inPeriod.filter((item) => !item.naceCode).length,
-        },
-        {
-          label: "Çalışan sayısı girilmemiş",
-          count: inPeriod.filter((item) => item.employeeCount == null).length,
-        },
-        {
-          label: "Görüşülen kişi bilgisi eksik",
-          count: inPeriod.filter(
-            (item) =>
-              item.contactPersons.length === 0 ||
-              item.contactPersons.some(
-                (person) =>
-                  !person.fullName.trim() ||
-                  !person.role.trim() ||
-                  !person.phone.trim() ||
-                  !person.email.trim(),
-              ),
-          ).length,
-        },
-      ],
-    };
-  }, [inPeriod]);
-
-  const maxBand = Math.max(1, ...stats.bands.map((band) => band.count));
+  const isFiltered = filters.length > 0 || search.trim() !== "";
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Başlık, dönem seçimi ve Excel */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex flex-col gap-1.5">
-          <h1 className="text-[26px] font-semibold tracking-tight">
-            Teşvik Check-Up raporu
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            {PERIOD_TEXT[period]} {stats.total} firma, {stats.creators.length}{" "}
-            kişi
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div
-            role="group"
-            aria-label="Dönem"
-            className="flex rounded-lg border border-border bg-card p-1"
-          >
-            {PERIODS.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                onClick={() => setPeriod(option.value)}
-                aria-pressed={period === option.value}
-                className={cn(
-                  "rounded-md px-3 py-1.5 text-xs transition-colors",
-                  period === option.value
-                    ? "bg-secondary font-medium text-foreground"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-          <Button
-            onClick={() => exportToExcel(tableRows)}
-            disabled={tableRows.length === 0}
-            className="h-10 gap-2"
-          >
-            <Download className="size-4" aria-hidden />
-            Excel&apos;e aktar
-          </Button>
-        </div>
+      <div className="flex flex-col gap-1">
+        <h1 className="text-[26px] font-semibold tracking-tight">Firma raporu</h1>
+        <p className="text-sm text-muted-foreground">
+          Teşvik Check-Up kayıtlarına göre firma sorgulama
+        </p>
       </div>
 
       {error && (
@@ -349,311 +251,132 @@ export function CheckupReportScreen() {
         </div>
       )}
 
-      {isLoading ? (
-        <div className="rounded-xl border border-border bg-card px-6 py-16 text-center text-sm text-muted-foreground">
-          Rapor hazırlanıyor...
-        </div>
-      ) : (
-        <>
-          {/* Özet kutuları */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard
-              icon={Building2}
-              label={period === "all" ? "Kayıtlı firma" : PERIOD_TEXT[period]}
-              value={String(stats.total)}
-            />
-            <StatCard
-              icon={Gauge}
-              label="Ortalama form doluluğu"
-              value={`%${stats.averageCompletion}`}
-              progress={stats.averageCompletion}
-            />
-            <StatCard
-              icon={ClipboardCheck}
-              label="%75 ve üzeri dolu"
-              value={String(stats.highlyComplete)}
-              hint={`${stats.total} firmadan`}
-            />
-            <StatCard
-              icon={Users}
-              label="Formu dolduran kişi"
-              value={String(stats.creators.length)}
-            />
-          </div>
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[280px_minmax(0,1fr)]">
+        <CheckupReportFilterPanel fields={filterFields} filters={filters} onChange={setFilters} />
 
-          {stats.total > 0 && (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-              <Panel title="Form doluluğu dağılımı">
-                <div className="flex flex-col gap-3.5">
-                  {stats.bands.map((band) => (
-                    <div key={band.label} className="flex items-center gap-3">
-                      <span className="w-[72px] shrink-0 text-xs tabular-nums text-muted-foreground">
-                        {band.label}
-                      </span>
-                      <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-secondary">
-                        <div
-                          className="h-full rounded-full bg-primary"
-                          style={{
-                            width: `${(band.count / maxBand) * 100}%`,
-                          }}
-                        />
-                      </div>
-                      <span className="w-6 shrink-0 text-right text-sm tabular-nums">
-                        {band.count}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </Panel>
-
-              <Panel title="Eksik bilgiler">
-                <ul className="flex flex-col divide-y divide-secondary">
-                  {stats.missing.map((row) => (
-                    <li
-                      key={row.label}
-                      className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
-                    >
-                      <span className="text-sm text-muted-foreground">
-                        {row.label}
-                      </span>
-                      <span
-                        className={cn(
-                          "shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium tabular-nums",
-                          row.count > 0
-                            ? "bg-warning-muted text-warning"
-                            : "bg-secondary text-muted-foreground",
-                        )}
-                      >
-                        {row.count} firma
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </Panel>
-
-              <Panel title="Formu dolduranlar">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="text-left text-xs text-subtle">
-                      <th scope="col" className="pb-2 font-medium">
-                        Kişi
-                      </th>
-                      <th scope="col" className="pb-2 text-center font-medium">
-                        Firma
-                      </th>
-                      <th scope="col" className="pb-2 text-right font-medium">
-                        Ort.
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {stats.creators.map((creator) => (
-                      <tr
-                        key={creator.name}
-                        className="border-t border-secondary"
-                      >
-                        <td className="py-2">{creator.name}</td>
-                        <td className="py-2 text-center tabular-nums text-muted-foreground">
-                          {creator.count}
-                        </td>
-                        <td className="py-2 text-right tabular-nums text-muted-foreground">
-                          %{creator.average}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </Panel>
-            </div>
-          )}
-
-          {/* Arama + kişi filtresi */}
-          <div className="flex flex-wrap gap-2.5">
-            <div className="flex h-11 min-w-[240px] flex-1 items-center gap-2.5 rounded-lg border border-input bg-popover px-3.5">
-              <Search className="size-4 text-subtle" aria-hidden />
-              <label htmlFor="report-search" className="sr-only">
-                Firma, kişi, telefon veya NACE kodu ara
-              </label>
+        <div className="flex min-w-0 flex-col gap-5">
+        <section className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card">
+          <div className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-3.5">
+            <p className="mr-auto text-sm">
+              {isLoading ? (
+                <span className="text-muted-foreground">Firmalar yükleniyor...</span>
+              ) : (
+                <>
+                  <span className="font-semibold tabular-nums">{results.length}</span>{" "}
+                  <span className="text-muted-foreground">
+                    {isFiltered ? `firma listeleniyor · toplam ${rows.length}` : "firma"}
+                  </span>
+                </>
+              )}
+            </p>
+            <div className="flex h-9 w-[260px] items-center gap-2 rounded-lg border border-input px-3">
+              <Search className="size-4 shrink-0 text-subtle" aria-hidden />
               <input
-                id="report-search"
                 type="search"
-                placeholder="Firma, kişi, telefon veya NACE kodu ara"
+                aria-label="Firma adı, NACE kodu veya görüşülen kişi ara"
+                placeholder="Firma ara"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-subtle"
               />
             </div>
-            <label htmlFor="report-creator" className="sr-only">
-              Formu dolduran kişiye göre filtrele
-            </label>
-            <select
-              id="report-creator"
-              value={creatorId}
-              onChange={(event) =>
-                setCreatorId(
-                  event.target.value === "all"
-                    ? "all"
-                    : Number(event.target.value),
-                )
-              }
-              className="h-11 min-w-[200px] rounded-lg border border-input bg-popover px-3 text-sm"
+            <Button
+              variant="outline"
+              onClick={() => void exportToExcel(results, extraFields)}
+              disabled={isLoading || results.length === 0}
+              className="h-9 gap-2"
             >
-              <option value="all">Formu dolduran: Tümü</option>
-              {creatorOptions.map((creator) => (
-                <option key={creator.id} value={creator.id}>
-                  {creator.name}
-                </option>
-              ))}
-            </select>
+              <Download className="size-4" aria-hidden />
+              Excel&apos;e aktar
+            </Button>
           </div>
 
-          {/* Firma tablosu */}
-          <div className="overflow-x-auto rounded-xl border border-border bg-card">
-            <table className="w-full min-w-[760px] border-collapse text-sm">
+          <ActiveFilterChips fields={filterFields} filters={filters} onChange={setFilters} />
+
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-sm">
               <thead>
-                <tr className="text-left text-xs text-subtle">
-                  <th
-                    scope="col"
-                    className="border-b border-border px-[18px] py-3.5 font-medium"
-                  >
-                    Firma
-                  </th>
-                  <th
-                    scope="col"
-                    className="w-[90px] border-b border-border px-[18px] py-3.5 text-center font-medium"
-                  >
-                    Çalışan
-                  </th>
-                  <th
-                    scope="col"
-                    className="w-[150px] border-b border-border px-[18px] py-3.5 font-medium"
-                  >
-                    Form doluluğu
-                  </th>
-                  <th
-                    scope="col"
-                    className="w-[180px] border-b border-border px-[18px] py-3.5 font-medium"
-                  >
-                    Formu dolduran
-                  </th>
-                  <th
-                    scope="col"
-                    className="w-[150px] border-b border-border px-[18px] py-3.5 font-medium"
-                  >
-                    Son güncelleme
-                  </th>
+                <tr className="bg-secondary/50 text-left text-[11px] uppercase tracking-wide text-subtle">
+                  <Th>Firma</Th>
+                  {extraFields.map((field) => (
+                    <Th key={field.id} className="whitespace-nowrap">
+                      {field.label}
+                    </Th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
-                {tableRows.length === 0 ? (
+                {!isLoading && results.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={5}
-                      className="px-[18px] py-10 text-center text-muted-foreground"
+                      colSpan={1 + extraFields.length}
+                      className="px-5 py-12 text-center text-muted-foreground"
                     >
-                      {inPeriod.length === 0
-                        ? "Bu dönemde güncellenen firma yok."
-                        : "Arama ya da filtreye uygun firma bulunamadı."}
+                      {rows.length === 0
+                        ? "Henüz kayıtlı firma yok."
+                        : "Seçilen filtrelere uyan firma bulunamadı."}
                     </td>
                   </tr>
                 ) : (
-                  tableRows.map((item) => (
+                  results.map((item) => (
                     <tr
                       key={item.id}
                       onClick={() => router.push(`/checkup/${item.id}`)}
-                      className="cursor-pointer border-b border-secondary transition-colors last:border-b-0 hover:bg-secondary/60"
+                      className="cursor-pointer border-t border-secondary transition-colors hover:bg-secondary/60"
                     >
-                      <td className="px-[18px] py-3">
+                      <td className="px-5 py-3">
                         <div className="flex min-w-[240px] flex-col gap-0.5">
-                          <span
-                            className="line-clamp-2 font-medium"
-                            title={item.companyName}
-                          >
+                          <span className="line-clamp-2" title={item.companyName}>
                             {toDisplayName(item.companyName)}
                           </span>
-                          <span className="text-xs text-subtle">
-                            {item.naceCode
-                              ? `NACE ${item.naceCode}`
-                              : "NACE kodu girilmedi"}
-                          </span>
+                          {item.naceCode && (
+                            <span className="text-xs text-subtle">NACE {item.naceCode}</span>
+                          )}
                         </div>
                       </td>
-                      <td className="px-[18px] py-3 text-center tabular-nums text-muted-foreground">
-                        {item.employeeCount ?? "—"}
-                      </td>
-                      <td className="px-[18px] py-3">
-                        <div className="flex items-center gap-2.5">
-                          <div className="h-1.5 w-16 overflow-hidden rounded-full bg-secondary">
-                            <div
-                              className="h-full rounded-full bg-primary"
-                              style={{ width: `${item.completionPercent}%` }}
-                            />
-                          </div>
-                          <span className="text-xs tabular-nums text-muted-foreground">
-                            %{item.completionPercent}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="px-[18px] py-3 text-muted-foreground">
-                        {fullName(item.createdBy)}
-                      </td>
-                      <td className="whitespace-nowrap px-[18px] py-3">
-                        {formatDate(item.updatedAt)}
-                      </td>
+                      {extraFields.map((field) => {
+                        const tone = toneOf(field, item);
+                        return (
+                          <td
+                            key={field.id}
+                            title={field.kind === "text" ? displayValue(field, item) : undefined}
+                            className={cn(
+                              "whitespace-nowrap px-5 py-3",
+                              field.kind === "text" && "max-w-[280px] truncate",
+                              tone === "positive" && "text-emerald-700",
+                              tone === "negative" && "text-red-700",
+                              tone === "empty" && "text-subtle",
+                            )}
+                          >
+                            {displayValue(field, item)}
+                          </td>
+                        );
+                      })}
                     </tr>
                   ))
                 )}
               </tbody>
             </table>
           </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-function StatCard({
-  icon: Icon,
-  label,
-  value,
-  hint,
-  progress,
-}: {
-  icon: typeof Building2;
-  label: string;
-  value: string;
-  hint?: string;
-  progress?: number;
-}) {
-  return (
-    <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5">
-      <div className="flex items-center gap-2 text-xs text-subtle">
-        <Icon className="size-4" aria-hidden />
-        {label}
-      </div>
-      <div className="flex items-baseline gap-2">
-        <span className="text-[28px] font-semibold tabular-nums tracking-tight">
-          {value}
-        </span>
-        {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
-      </div>
-      {progress !== undefined && (
-        <div className="h-1.5 overflow-hidden rounded-full bg-secondary">
-          <div
-            className="h-full rounded-full bg-primary"
-            style={{ width: `${progress}%` }}
-          />
+        </section>
         </div>
-      )}
+      </div>
     </div>
   );
 }
 
-function Panel({ title, children }: { title: string; children: ReactNode }) {
+/** Var / Evet yeşil, Yok / Hayır kırmızı, boş soluk */
+function toneOf(field: FilterField, row: FilterRow): "positive" | "negative" | "empty" | null {
+  const text = displayValue(field, row);
+  if (text === "—") return "empty";
+  if (field.kind !== "yesno" && field.kind !== "certificate") return null;
+  return text.startsWith("Var") || text.startsWith("Evet") ? "positive" : "negative";
+}
+
+function Th({ children, className = "" }: { children: React.ReactNode; className?: string }) {
   return (
-    <section className="flex flex-col gap-4 rounded-xl border border-border bg-card p-5">
-      <h2 className="text-sm font-semibold">{title}</h2>
+    <th scope="col" className={`px-5 py-3 font-medium ${className}`}>
       {children}
-    </section>
+    </th>
   );
 }

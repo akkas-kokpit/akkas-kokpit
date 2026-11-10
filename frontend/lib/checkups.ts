@@ -233,6 +233,12 @@ export async function fetchCheckups(): Promise<CheckupListItem[]> {
   return data.checkups;
 }
 
+/** Raporlar sayfası: tüm firmaların bütün form cevapları (filtreler için) */
+export async function fetchCheckupDetails(): Promise<Checkup[]> {
+  const data = await apiFetch<{ checkups: Checkup[] }>("/checkups/details");
+  return data.checkups;
+}
+
 export async function fetchCheckup(id: number): Promise<Checkup> {
   const data = await apiFetch<{ checkup: Checkup }>(`/checkups/${id}`);
   return data.checkup;

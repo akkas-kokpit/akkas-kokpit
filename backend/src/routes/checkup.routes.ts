@@ -32,6 +32,9 @@ checkupRouter.use(authenticate, requirePasswordChanged);
 
 checkupRouter.get("/", checkupReaders, checkupController.list);
 
+// Raporlar sayfası: filtreleme için tüm form cevapları ("/:id"den önce olmalı)
+checkupRouter.get("/details", checkupReaders, checkupController.listDetails);
+
 checkupRouter.get(
   "/:id",
   checkupReaders,
