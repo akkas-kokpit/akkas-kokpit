@@ -4,11 +4,11 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  CarFront,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   LogOut,
+  type LucideIcon,
 } from "lucide-react";
 
 import { useSessionUser } from "@/components/auth/route-guard";
@@ -133,11 +133,13 @@ function NavLink({
 
 function NavGroup({
   title,
+  icon: GroupIcon,
   items,
   pathname,
   collapsed,
 }: {
   title: string;
+  icon: LucideIcon;
   items: NavigationItem[];
   pathname: string;
   collapsed: boolean;
@@ -146,32 +148,37 @@ function NavGroup({
     isActivePath(pathname, item.href),
   );
 
-  // İçindeki bir sayfadaysak grup açık gelir; böylece seçili sayfa görünür
-  const [open, setIsOpen] = useState(hasActive);
-
-  // Başka bir sayfadan grubun içindeki sayfaya geçilince de açılsın
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (hasActive) setIsOpen(true);
-  }, [hasActive]);
+  // Grup her zaman kapalı başlar; kullanıcı açıp kapatır.
+  // İçindeki bir sayfadaysak başlık vurgulanır, böylece kapalıyken de yer belli olur.
+  const [open, setIsOpen] = useState(false);
 
   const listId = `nav-group-${title
     .toLocaleLowerCase("tr-TR")
     .replace(/\s+/g, "-")}`;
 
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col">
       {!collapsed && (
         <button
           type="button"
           onClick={() => setIsOpen((value) => !value)}
           aria-expanded={open}
           aria-controls={listId}
-          // Grup başlığı diğer menü maddeleriyle aynı görünür;
-          // seçili sayfa vurgusu sadece içindeki maddede olur
-          className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm text-sidebar-foreground/75 transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none"
+          className={cn(
+            "flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none",
+            // Kapalı grubun içindeki sayfadaysak başlık seçili görünür
+            hasActive && !open
+              ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+              : "text-sidebar-foreground/75",
+          )}
         >
-          <CarFront className="size-4 shrink-0" aria-hidden />
+          <GroupIcon
+            className={cn(
+              "size-4 shrink-0",
+              hasActive && "text-sidebar-primary",
+            )}
+            aria-hidden
+          />
 
           <span className="min-w-0 flex-1 truncate">
             {title}
@@ -199,21 +206,30 @@ function NavGroup({
           ))}
         </div>
       ) : (
-        open && (
-          <div
-            id={listId}
-            className="ml-[1.375rem] flex flex-col gap-0.5 border-l border-sidebar-border pl-2.5"
-          >
-            {items.map((item) => (
-              <NavLink
-                key={item.href}
-                item={item}
-                pathname={pathname}
-                nested
-              />
-            ))}
+        // Yumuşak açılıp kapanma: yükseklik 0 ile içerik boyu arasında kayar.
+        // Kapalıyken "invisible": linkler Tab ile seçilmez, ekran okuyucu okumaz.
+        <div
+          id={listId}
+          className={cn(
+            "grid transition-[grid-template-rows,opacity,visibility] duration-200 ease-in-out motion-reduce:transition-none",
+            open
+              ? "visible grid-rows-[1fr] opacity-100"
+              : "invisible grid-rows-[0fr] opacity-0",
+          )}
+        >
+          <div className="min-h-0 overflow-hidden">
+            <div className="mt-1 ml-[1.375rem] flex flex-col gap-0.5 border-l border-sidebar-border pl-2.5">
+              {items.map((item) => (
+                <NavLink
+                  key={item.href}
+                  item={item}
+                  pathname={pathname}
+                  nested
+                />
+              ))}
+            </div>
           </div>
-        )
+        </div>
       )}
     </div>
   );
@@ -444,10 +460,11 @@ export function AppSidebar() {
         )}
       >
         {sections.map((section, index) =>
-          section.title ? (
+          section.title && section.icon ? (
             <NavGroup
               key={section.title}
               title={section.title}
+              icon={section.icon}
               items={section.items}
               pathname={pathname}
               collapsed={collapsed}
