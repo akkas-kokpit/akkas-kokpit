@@ -40,23 +40,20 @@ export function CheckupReportFilterPanel({
     return Array.from(map).sort(([a], [b]) => rank(a) - rank(b));
   }, [fields]);
 
-  // Başta kapalı; filtresi olan bölüm açık başlar
-  const [openGroups, setOpenGroups] = useState<Set<string>>(
-    () =>
-      new Set(
-        fields
-          .filter((field) => filters.some((filter) => filter.fieldId === field.id))
-          .map((field) => field.group),
-      ),
-  );
+  // Bölümler başta kapalı; filtresi olan bölüm (yazılı aramayla eklenen dahil) açık görünür.
+  // Kullanıcının açıp kapattığı ayrıca tutulur.
+  const [opened, setOpened] = useState<Set<string>>(new Set());
+  const [closed, setClosed] = useState<Set<string>>(new Set());
 
-  function toggleGroup(group: string) {
-    setOpenGroups((current) => {
-      const next = new Set(current);
-      if (next.has(group)) next.delete(group);
-      else next.add(group);
-      return next;
-    });
+  function isGroupOpen(group: string, activeCount: number) {
+    return opened.has(group) || (activeCount > 0 && !closed.has(group));
+  }
+
+  function toggleGroup(group: string, activeCount: number) {
+    const open = isGroupOpen(group, activeCount);
+    const without = (set: Set<string>) => new Set([...set].filter((item) => item !== group));
+    setOpened(open ? without(opened) : new Set([...opened, group]));
+    setClosed(open ? new Set([...closed, group]) : without(closed));
   }
 
   function valueOf(fieldId: string): FilterValue | null {
@@ -113,13 +110,13 @@ export function CheckupReportFilterPanel({
 
       <div className="flex-1 overflow-y-auto">
         {groups.map(([group, items]) => {
-          const isOpen = openGroups.has(group);
           const activeCount = items.filter((field) => valueOf(field.id)).length;
+          const isOpen = isGroupOpen(group, activeCount);
           return (
             <section key={group} className="border-b border-border last:border-b-0">
               <button
                 type="button"
-                onClick={() => toggleGroup(group)}
+                onClick={() => toggleGroup(group, activeCount)}
                 aria-expanded={isOpen}
                 className={cn(
                   "flex w-full items-center justify-between gap-2 px-[18px] py-3.5 text-left transition-colors hover:bg-secondary/50",

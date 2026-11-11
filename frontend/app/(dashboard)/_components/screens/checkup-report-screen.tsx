@@ -21,6 +21,7 @@ import { cn } from "@/lib/utils";
 
 import { hasPermission } from "../../_lib/permissions";
 import { ActiveFilterChips, CheckupReportFilterPanel } from "./checkup-report-filters";
+import { CheckupReportQuery } from "./checkup-report-query";
 
 // ---------------------------------------------------------------------------
 // Yardımcılar
@@ -258,6 +259,8 @@ export function CheckupReportScreen() {
           <span className="flex-1">{error}</span>
         </div>
       )}
+
+      <CheckupReportQuery onApply={setFilters} />
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[280px_minmax(0,1fr)]">
         <CheckupReportFilterPanel
