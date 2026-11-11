@@ -53,6 +53,8 @@ import type { Permission } from "../constants/permissions.js";
 
 export type PersonnelAssetInput = {
     category: AssetCategory;
+    /** Kategori OTHER ise zorunlu: demirbaşın ne olduğu */
+    categoryOther?: string | null;
     pcBrand: string;
     pcModel: string;
     specifications?: string | null;
@@ -138,6 +140,25 @@ function invalid(message: string, code: string): AppError {
         statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
         code,
     });
+}
+
+/**
+ * Zimmet kategorisi "Diğer" ise açıklama zorunludur; diğer kategorilerde
+ * açıklama tutulmaz (null). Kayıtta saklanacak değeri döndürür.
+ */
+function assetCategoryOther(
+    category: AssetCategory,
+    value: string | null | undefined,
+): string | null {
+    if (category !== "OTHER") return null;
+    const other = text(value) ?? null;
+    if (!other) {
+        throw invalid(
+            "\"Diğer\" seçildiğinde demirbaşın ne olduğu yazılmalı.",
+            "ASSET_CATEGORY_OTHER_REQUIRED",
+        );
+    }
+    return other;
 }
 
 /** Geçerli bir "YYYY-MM-DD" tarihi mi? (2026-02-30 gibi tarihler reddedilir) */
@@ -819,6 +840,7 @@ export class PersonnelService {
             id: asset.id,
             userId: asset.userId,
             category: asset.category,
+            categoryOther: asset.categoryOther,
             person: person
                 ? {
                     id: person.id,
@@ -905,6 +927,11 @@ export class PersonnelService {
             );
         }
 
+        const categoryOther = assetCategoryOther(
+            payload.category,
+            payload.categoryOther,
+        );
+
         await this.personnelRepository.ensureProfile(
             userId,
             actor.id,
@@ -913,6 +940,7 @@ export class PersonnelService {
         const asset = await this.personnelRepository.createAsset({
             userId,
             category: payload.category,
+            categoryOther,
             pcBrand,
             pcModel,
             specifications: text(payload.specifications) ?? null,
@@ -1009,11 +1037,23 @@ export class PersonnelService {
             );
         }
 
+        // Kategori ya da "Diğer" açıklaması gönderildiyse birlikte yeniden hesaplanır
+        const categoryOther =
+            payload.category !== undefined || payload.categoryOther !== undefined
+                ? assetCategoryOther(
+                    payload.category ?? current.category,
+                    payload.categoryOther !== undefined
+                        ? payload.categoryOther
+                        : current.categoryOther,
+                )
+                : undefined;
+
         const asset = await this.personnelRepository.updateAsset(
             userId,
             assetId,
             {
                 category: payload.category,
+                categoryOther,
                 pcBrand: payload.pcBrand?.trim(),
                 pcModel: payload.pcModel?.trim(),
                 specifications: text(payload.specifications),

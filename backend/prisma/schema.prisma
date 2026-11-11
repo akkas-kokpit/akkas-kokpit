@@ -850,6 +850,7 @@ model PersonnelAsset {
 
   // Demirbaş bilgileri (pcBrand / pcModel adları eski kaldı; tüm demirbaşların marka / modeli)
   category       AssetCategory @default(NOTEBOOK)
+  categoryOther  String?
   pcBrand        String
   pcModel        String
   specifications String?       @db.Text
