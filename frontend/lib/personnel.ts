@@ -623,10 +623,21 @@ export const ASSET_CATEGORY_LABELS: Record<AssetCategory, string> = {
 
 export const ASSET_CATEGORIES = Object.keys(ASSET_CATEGORY_LABELS) as AssetCategory[];
 
+/** Ekranda görünen kategori: "Diğer" ise yazılan açıklama (ör. "Yazıcı") */
+export function assetCategoryLabel(asset: {
+    category: AssetCategory;
+    categoryOther?: string | null;
+}): string {
+    if (asset.category === "OTHER" && asset.categoryOther) return asset.categoryOther;
+    return ASSET_CATEGORY_LABELS[asset.category];
+}
+
 export type PersonnelAsset = {
     id: number;
     userId: number;
     category: AssetCategory;
+    /** Kategori "Diğer" ise ne olduğu */
+    categoryOther: string | null;
     pcBrand: string;
     pcModel: string;
     specifications: string | null;
@@ -644,6 +655,7 @@ export type PersonnelAsset = {
 export type PersonnelAssetInput = {
     /** Yeni zimmette zorunlu (backend kontrol eder); kişi kartındaki eski bölüm göndermiyor */
     category?: AssetCategory;
+    categoryOther?: string | null;
     pcBrand: string;
     pcModel: string;
     specifications?: string | null;

@@ -300,6 +300,8 @@ export const ASSET_CATEGORIES = [
 
 const assetFieldsSchema = z.object({
     category: z.enum(ASSET_CATEGORIES),
+    /** "Diğer" seçildiğinde ne olduğu; zorunluluğu serviste kontrol edilir */
+    categoryOther: z.string().trim().max(100).nullable().optional(),
     pcBrand: z.string().trim().min(1, "Marka zorunludur.").max(100),
     pcModel: z.string().trim().min(1, "Model zorunludur.").max(150),
     specifications: z.string().trim().max(2000).nullable().optional(),
