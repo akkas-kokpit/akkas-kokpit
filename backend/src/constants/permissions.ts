@@ -11,9 +11,9 @@ export const PERMISSIONS = [
   "reports:view",
   "my-entries:manage",
   "my-report:write",
+  "work-reports:view",
   "leaves:view",
   "leave-requests:view",
-  "work-reports:view",
   "checkup:manage",
   "checkup:report",
   "sales-visits:write",
@@ -28,7 +28,8 @@ export const PERMISSIONS = [
   "people:password:reset",
   "vehicle-records:manage",
   "checkup:delete",
-  "leaves:approve"
+  "leaves:approve",
+  "companies:suggest"
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

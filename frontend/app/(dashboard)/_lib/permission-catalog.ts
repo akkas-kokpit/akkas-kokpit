@@ -70,10 +70,17 @@ const ACTION_PERMISSIONS = {
     group: "Teşvik Check-Up",
     note: "Check-Up sayfasındaki silme işlemleri",
   },
+
   "leaves:approve": {
     label: "İzinlerde son onayı ver",
-    group: "Kayıtlar ve raporlar",
+    group: "İzinler",
     note: "Yöneticinin onayladığı izin taleplerini kesinleştirir; herkesin izinlerini görür",
+  },
+
+  "companies:suggest": {
+    label: "Firma adı önerilerini görüntüle",
+    group: "Genel",
+    note: "Firma adı yazılırken çıkan firma listesi (il, ilçe, VKN). Öneri çıkan tüm sayfalarda geçerli",
   },
 } satisfies Record<string, PermissionInfo>;
 

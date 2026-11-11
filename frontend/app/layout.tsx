@@ -27,6 +27,8 @@ export const metadata: Metadata = {
     title: "Akkaş Kokpit",
   },
   icons: {
+    // Tarayıcı sekmesindeki ikon: menüdeki "A" logosu
+    icon: "/brand/akkas-a-mark.png?v=1",
     apple: "/icons/apple-touch-icon.png?v=3",
   },
 

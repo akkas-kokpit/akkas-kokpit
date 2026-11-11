@@ -22,7 +22,7 @@ customerRouter.use(authenticate, requirePasswordChanged);
  */
 customerRouter.get(
   "/search",
-  requirePermission("sales-visits:write", "sales-visits:view-all", "checkup:manage"),
+  requirePermission("companies:suggest"),
   async (req, res, next) => {
     try {
       const q = normalizeSearch(String(req.query.q ?? "")).slice(0, 100);
