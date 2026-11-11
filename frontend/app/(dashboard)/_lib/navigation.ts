@@ -16,7 +16,10 @@ import {
   NotebookPen,
   ShieldCheck,
   Signature,
+  Timer,
   Users,
+  Laptop,
+  Package,
   type LucideIcon,
 } from "lucide-react";
 
@@ -29,11 +32,13 @@ export const PERMISSION_GROUPS = [
   "Kişiler",
   "Kişi Kartı",
   "Kullanıcı İşlemleri",
+  "Demirbaş Yönetimi",
   "Araç Yönetimi",
   "Günlük raporlar",
   "İzinler",
   "Teşvik Check-Up",
   "Müşteri ziyaretleri",
+  "PDKS",
   "Yönetim",
 ] as const;
 
@@ -45,9 +50,11 @@ export type PermissionGroup = (typeof PERMISSION_GROUPS)[number];
  * Gruplar ilk açılışta kapalı gelir (içindeki bir sayfadaysan açık gelir).
  */
 export const NAVIGATION_GROUPS = {
+  assets: { title: "Demirbaş Yönetimi", icon: Package },
   vehicles: { title: "Araç Yönetimi", icon: CarFront },
   reports: { title: "Günlük Raporlar", icon: FileText },
   leaves: { title: "İzinler", icon: CalendarCheck },
+  checkup: { title: "Teşvik Check-Up", icon: ClipboardCheck },
   visits: { title: "Müşteri Ziyaretleri", icon: Handshake },
 } as const satisfies Record<string, { title: string; icon: LucideIcon }>;
 
@@ -90,6 +97,16 @@ export const navigationItems = [
     permission: "people:view",
     permissionLabel: "Kişi listesini görüntüle",
     permissionGroup: "Kişiler",
+  },
+  /* ---------- Demirbaş Yönetimi ---------- */
+  {
+    label: "Zimmet",
+    href: "/demirbas/zimmet",
+    icon: Laptop,
+    permission: "assets:view",
+    permissionLabel: "Zimmet bilgilerini görüntüle",
+    permissionGroup: "Demirbaş Yönetimi",
+    group: "assets",
   },
   /* ---------- Araç Yönetimi ---------- */
   {
@@ -209,26 +226,28 @@ export const navigationItems = [
     group: "leaves",
   },
 
-  /* ---------- Diğer Menüler ---------- */
+  /* ---------- Teşvik Check-Up ---------- */
   {
-    label: "Teşvik Check-Up",
+    label: "Check-Up Formu",
     href: "/checkup",
     icon: ClipboardCheck,
     permission: "checkup:manage",
     permissionLabel: "Check-Up formlarını doldur",
     permissionGroup: "Teşvik Check-Up",
+    group: "checkup",
   },
   {
     // Ayrı adres: "/checkup/..." altına konursa Check-Up izniyle açılırdı.
-    // parent: menüde Teşvik Check-Up'ın altında girintili gösterilir.
-    label: "Raporlar",
+    label: "Check-Up Raporu",
     href: "/checkup-raporu",
     icon: FileSpreadsheet,
     permission: "checkup:report",
     permissionLabel: "Check-Up raporlarını görüntüle",
     permissionGroup: "Teşvik Check-Up",
-    parent: "/checkup",
+    group: "checkup",
   },
+
+  /* ---------- Müşteri Ziyaretleri ---------- */
   {
     label: "Müşteri Ziyaret Raporum",
     href: "/satis-ziyaretlerim",
@@ -255,6 +274,15 @@ export const navigationItems = [
     permission: "permissions:manage",
     permissionLabel: "Rol izinlerini değiştir",
     permissionGroup: "Yönetim",
+  },
+  {
+    label: "PDKS",
+    href: "/pdks",
+    icon: Timer,
+    permission: "pdks:manage",
+    permissionLabel: "Kendi mesai ve mola kayıtlarını yönet",
+    permissionGroup: "PDKS",
+    personal: true,
   },
 ] satisfies Array<{
   label: string;
@@ -287,8 +315,8 @@ export type NavigationSection = {
 /**
  * Maddeleri sırasını bozmadan bölümlere ayırır.
  * Art arda gelen aynı gruptaki maddeler tek bölüm oluşturur.
- * Yetkiye göre filtrelenmiş listeyle çağrılır. Kullanıcının bir gruptan
- * yalnızca tek sayfası açıksa o sayfa grup başlığı olmadan, düz görünür.
+ * Yetkiye göre filtrelenmiş listeyle çağrılır. Kullanıcının çok sayfalı bir
+ * gruptan yalnızca tek sayfası açıksa o sayfa grup başlığı olmadan, düz görünür.
  */
 export function groupNavigation(
   items: NavigationItem[],
@@ -315,11 +343,15 @@ export function groupNavigation(
     }
   }
 
-  return sections.map(({ title, icon, items }) =>
-    // Tek maddelik grup başlıksız gösterilir; tek sayfa için açılır menü gereksiz
-    items.length > 1
-      ? { title, icon, items }
-      : { title: null, icon: null, items },
+  // Yetkisi yüzünden bir gruptan tek sayfası kalan kişide grup başlıksız gösterilir.
+  // Grubun kendisi tek sayfalıysa (ör. şimdilik sadece Zimmet) grup olarak kalır.
+  const groupSize = (key: string) =>
+    navigationItems.filter((item) => "group" in item && item.group === key).length;
+
+  return sections.map(({ key, title, icon, items }) =>
+    key && items.length === 1 && groupSize(key) > 1
+      ? { title: null, icon: null, items }
+      : { title, icon, items },
   );
 }
 

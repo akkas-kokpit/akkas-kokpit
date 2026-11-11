@@ -593,3 +593,175 @@ export function maskedName(person: { firstName: string; lastName: string }) {
             .join(" ");
     return `${mask(person.firstName)} ${mask(person.lastName)}`;
 }
+/* ------------------------- Zimmet Bilgileri ------------------------- */
+
+/* Zimmet kategorileri (backend: AssetCategory). Açılır listedeki sıra da budur. */
+export type AssetCategory =
+    | "DESKTOP"
+    | "NOTEBOOK"
+    | "TABLET"
+    | "MONITOR"
+    | "PROJECTOR"
+    | "MOBILE_PHONE"
+    | "DESK_PHONE"
+    | "USB_DRIVE"
+    | "HEADSET"
+    | "OTHER";
+
+export const ASSET_CATEGORY_LABELS: Record<AssetCategory, string> = {
+    DESKTOP: "Masaüstü bilgisayar",
+    NOTEBOOK: "Dizüstü bilgisayar",
+    TABLET: "Tablet",
+    MONITOR: "Monitör",
+    PROJECTOR: "Projeksiyon",
+    MOBILE_PHONE: "Cep telefonu",
+    DESK_PHONE: "Masa telefonu",
+    USB_DRIVE: "USB disk",
+    HEADSET: "Kulaklık",
+    OTHER: "Diğer",
+};
+
+export const ASSET_CATEGORIES = Object.keys(ASSET_CATEGORY_LABELS) as AssetCategory[];
+
+/** Ekranda görünen kategori: "Diğer" ise yazılan açıklama (ör. "Yazıcı") */
+export function assetCategoryLabel(asset: {
+    category: AssetCategory;
+    categoryOther?: string | null;
+}): string {
+    if (asset.category === "OTHER" && asset.categoryOther) return asset.categoryOther;
+    return ASSET_CATEGORY_LABELS[asset.category];
+}
+
+export type PersonnelAsset = {
+    id: number;
+    userId: number;
+    category: AssetCategory;
+    /** Kategori "Diğer" ise ne olduğu */
+    categoryOther: string | null;
+    pcBrand: string;
+    pcModel: string;
+    specifications: string | null;
+    receivedAt: string;
+    returnedAt: string | null;
+    isChanged: boolean;
+    hasFault: boolean;
+    changeReason: string | null;
+    reportFileName: string | null;
+    reportFilePath: string | null;
+    createdAt: string;
+    updatedAt: string;
+};
+
+export type PersonnelAssetInput = {
+    /** Yeni zimmette zorunlu (backend kontrol eder); kişi kartındaki eski bölüm göndermiyor */
+    category?: AssetCategory;
+    categoryOther?: string | null;
+    pcBrand: string;
+    pcModel: string;
+    specifications?: string | null;
+    receivedAt: string;
+    returnedAt?: string | null;
+    isChanged?: boolean;
+    hasFault?: boolean;
+    changeReason?: string | null;
+};
+
+export async function fetchPersonnelAssets(userId: number): Promise<PersonnelAsset[]> {
+    const result = await apiFetch<{ assets: PersonnelAsset[] }>(`${base(userId)}/assets`);
+    return result.assets;
+}
+
+export async function addPersonnelAsset(
+    userId: number,
+    input: PersonnelAssetInput,
+): Promise<PersonnelAsset> {
+    const result = await apiFetch<{ asset: PersonnelAsset }>(`${base(userId)}/assets`, {
+        method: "POST",
+        body: JSON.stringify(input),
+    });
+    return result.asset;
+}
+
+export async function updatePersonnelAsset(
+    userId: number,
+    assetId: number,
+    input: Partial<PersonnelAssetInput>,
+): Promise<PersonnelAsset> {
+    const result = await apiFetch<{ asset: PersonnelAsset }>(
+        `${base(userId)}/assets/${assetId}`,
+        { method: "PATCH", body: JSON.stringify(input) },
+    );
+    return result.asset;
+}
+
+export async function uploadPersonnelAssetReport(
+    userId: number,
+    assetId: number,
+    file: File,
+): Promise<PersonnelAsset> {
+    const form = new FormData();
+    form.append("file", file);
+    const result = await apiFetch<{ asset: PersonnelAsset }>(
+        `${base(userId)}/assets/${assetId}/report`,
+        { method: "POST", body: form },
+    );
+    return result.asset;
+}
+
+export async function fetchPersonnelAssetReport(
+    userId: number,
+    assetId: number,
+): Promise<Blob> {
+    let response: Response;
+    try {
+        const token = getAccessToken();
+        response = await fetch(`${API_URL}${base(userId)}/assets/${assetId}/report`, {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+            cache: "no-store",
+        });
+    } catch {
+        throw new ApiError(
+            "Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.",
+            0,
+            "NETWORK_ERROR",
+        );
+    }
+
+    if (response.status === 401) {
+        clearSession();
+        window.location.replace("/login");
+    }
+    if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new ApiError(
+            data?.message ?? "Zimmet tutanağı açılamadı.",
+            response.status,
+            data?.code,
+        );
+    }
+    return response.blob();
+}
+
+/* ------------------- Tüm personelin zimmetleri ------------------- */
+/* Demirbaş Yönetimi → Zimmet ekranı: GET /personnel/assets          */
+
+export type AssetPerson = {
+    id: number;
+    fullName: string;
+};
+
+/** listAllAssets yanıtı: dosya yolu (reportFilePath) backend'de ayıklanır. */
+export type PersonnelAssetWithPerson = Omit<
+    PersonnelAsset,
+    "reportFilePath" | "createdAt" | "updatedAt"
+> & {
+    person: AssetPerson | null;
+};
+
+export async function fetchAllPersonnelAssets(): Promise<PersonnelAssetWithPerson[]> {
+    const result = await apiFetch<{ assets: PersonnelAssetWithPerson[] }>(
+        "/personnel/assets",
+        { cache: "no-store" },
+    );
+    return result.assets;
+}

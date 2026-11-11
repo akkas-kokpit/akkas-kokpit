@@ -24,6 +24,11 @@ export type PermissionInfo = {
  * buraya yazılmaz; navigation.ts'teki menü listesinden kendiliğinden gelir.
  */
 const ACTION_PERMISSIONS = {
+  "assets:edit": {
+    label: "Zimmet bilgilerini düzenle",
+    group: "Demirbaş Yönetimi",
+    note: "Bilgisayar zimmeti ekleme, düzenleme ve zimmet tutanağı yükleme",
+  },
   "people:manage": {
     label: "Kişi ekle, düzenle, pasife al",
     group: "Kişiler",

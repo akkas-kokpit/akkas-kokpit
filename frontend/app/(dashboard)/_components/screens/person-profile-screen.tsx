@@ -88,6 +88,7 @@ const TABS: {
             sensitive: true,
             icon: IdCard,
         },
+
         {
             id: "aile",
             label: "Aile",
