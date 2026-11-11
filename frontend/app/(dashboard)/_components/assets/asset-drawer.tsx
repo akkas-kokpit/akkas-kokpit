@@ -4,8 +4,8 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { FileText, Loader2, Pencil, Upload, X } from "lucide-react";
 
 import {
-    ASSET_CATEGORY_LABELS,
     DOCUMENT_ACCEPT,
+    assetCategoryLabel,
     updatePersonnelAsset,
     type PersonnelAssetWithPerson,
 } from "@/lib/personnel";
@@ -154,7 +154,7 @@ export function AssetDrawer({
                             {asset.pcBrand} {asset.pcModel}
                         </h2>
                         <p className="text-sm text-muted-foreground">
-                            {ASSET_CATEGORY_LABELS[asset.category]} · {asset.person?.fullName ?? "Bilinmeyen personel"}
+                            {assetCategoryLabel(asset)} · {asset.person?.fullName ?? "Bilinmeyen personel"}
                         </p>
                     </div>
                     <button
@@ -257,7 +257,7 @@ export function AssetDrawer({
                                         >
                                             <span className="min-w-0">
                                                 <span className="block truncate font-medium">{o.pcBrand} {o.pcModel}</span>
-                                                <span className="block text-xs text-muted-foreground">{ASSET_CATEGORY_LABELS[o.category]}</span>
+                                                <span className="block text-xs text-muted-foreground">{assetCategoryLabel(o)}</span>
                                                 <span className="block text-xs text-muted-foreground">
                                                     {dateLabel(o.receivedAt)} – {o.returnedAt ? dateLabel(o.returnedAt) : "devam ediyor"}
                                                 </span>

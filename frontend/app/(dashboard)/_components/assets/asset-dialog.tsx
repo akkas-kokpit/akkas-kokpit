@@ -31,6 +31,7 @@ type Props = {
 type AssetForm = {
     userId: string;
     category: AssetCategory | "";
+    categoryOther: string;
     pcBrand: string;
     pcModel: string;
     specifications: string;
@@ -64,6 +65,7 @@ function initialForm(mode: AssetDialogMode): AssetForm {
         return {
             userId: "",
             category: "",
+            categoryOther: "",
             pcBrand: "",
             pcModel: "",
             specifications: "",
@@ -78,6 +80,7 @@ function initialForm(mode: AssetDialogMode): AssetForm {
     return {
         userId: String(a.userId),
         category: a.category,
+        categoryOther: a.categoryOther ?? "",
         pcBrand: a.pcBrand,
         pcModel: a.pcModel,
         specifications: a.specifications ?? "",
@@ -148,6 +151,10 @@ export function AssetDialog({ mode, onClose, onSaved }: Props) {
             setError("Kategori seçilmedi.");
             return;
         }
+        if (form.category === "OTHER" && !form.categoryOther.trim()) {
+            setError("\"Diğer\" seçildiğinde demirbaşın ne olduğunu yazın.");
+            return;
+        }
         if (!form.pcBrand.trim() || !form.pcModel.trim() || !form.receivedAt) {
             setError("Marka, model ve teslim tarihi zorunludur.");
             return;
@@ -163,6 +170,7 @@ export function AssetDialog({ mode, onClose, onSaved }: Props) {
 
         const input: PersonnelAssetInput = {
             category: form.category,
+            categoryOther: form.category === "OTHER" ? form.categoryOther.trim() : null,
             pcBrand: form.pcBrand.trim(),
             pcModel: form.pcModel.trim(),
             specifications: form.specifications.trim() || null,
@@ -278,6 +286,21 @@ export function AssetDialog({ mode, onClose, onSaved }: Props) {
                             ))}
                         </select>
                     </label>
+
+                    {form.category === "OTHER" && (
+                        <label className="block space-y-1 text-xs font-medium">
+                            Demirbaş nedir? *
+                            <input
+                                autoFocus
+                                required
+                                className={inputClass}
+                                maxLength={100}
+                                value={form.categoryOther}
+                                onChange={(e) => setField("categoryOther", e.target.value)}
+                                placeholder="ör. Yazıcı, Klavye-mouse seti, Harici disk"
+                            />
+                        </label>
+                    )}
 
                     <div className="grid gap-3 sm:grid-cols-2">
                         <label className="space-y-1 text-xs font-medium">

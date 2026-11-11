@@ -7,6 +7,7 @@ import {
     ASSET_CATEGORIES,
     ASSET_CATEGORY_LABELS,
     DOCUMENT_ACCEPT,
+    assetCategoryLabel,
     DOCUMENT_MAX_SIZE,
     fetchAllPersonnelAssets,
     fetchPersonnelAssetReport,
@@ -202,7 +203,7 @@ export function AssetsScreen() {
             if (!matchesFilter(a, filter)) return false;
             if (category !== "all" && a.category !== category) return false;
             if (!q) return true;
-            const haystack = `${personName(a)} ${ASSET_CATEGORY_LABELS[a.category]} ${a.pcBrand} ${a.pcModel} ${a.specifications ?? ""}`;
+            const haystack = `${personName(a)} ${ASSET_CATEGORY_LABELS[a.category]} ${a.categoryOther ?? ""} ${a.pcBrand} ${a.pcModel} ${a.specifications ?? ""}`;
             return haystack.toLocaleLowerCase("tr").includes(q);
         });
     }, [assets, query, filter, category]);
@@ -326,37 +327,37 @@ export function AssetsScreen() {
                     </div>
                 ) : (
                     <div className="overflow-x-auto">
-                        <table className="w-full min-w-[960px] text-sm">
+                        <table className="w-full min-w-[1040px] text-sm">
                             <thead>
-                                <tr className="bg-secondary/40 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
-                                    <th className="px-3 py-2 font-semibold">Personel</th>
-                                    <th className="px-3 py-2 font-semibold">Kategori</th>
-                                    <th className="px-3 py-2 font-semibold">Demirbaş</th>
-                                    <th className="px-3 py-2 font-semibold">Teslim Tarihi</th>
-                                    <th className="px-3 py-2 font-semibold">İade Tarihi</th>
-                                    <th className="px-3 py-2 font-semibold">Durum</th>
-                                    <th className="px-3 py-2 font-semibold">Tutanak</th>
-                                    <th className="w-20 px-3 py-2">
+                                <tr className="whitespace-nowrap bg-secondary/40 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
+                                    <th className="px-3 py-1.5 font-semibold">Personel</th>
+                                    <th className="px-3 py-1.5 font-semibold">Kategori</th>
+                                    <th className="px-3 py-1.5 font-semibold">Demirbaş</th>
+                                    <th className="px-3 py-1.5 font-semibold">Teslim Tarihi</th>
+                                    <th className="px-3 py-1.5 font-semibold">İade Tarihi</th>
+                                    <th className="px-3 py-1.5 font-semibold">Durum</th>
+                                    <th className="px-3 py-1.5 font-semibold">Tutanak</th>
+                                    <th className="w-16 px-2 py-1.5">
                                         <span className="sr-only">İşlemler</span>
                                     </th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {rows.map((a) => (
-                                    <tr key={a.id} className="border-t border-border hover:bg-secondary/40">
-                                        <td className="px-3 py-1.5">
+                                    <tr key={a.id} className="h-9 border-t border-border hover:bg-secondary/40">
+                                        <td className="px-3 py-1">
                                             <div className="flex items-center gap-2">
-                                                <div aria-hidden className="flex size-6 shrink-0 items-center justify-center rounded-full bg-secondary text-[10px] font-semibold">
+                                                <div aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded-full bg-secondary text-[9px] font-semibold">
                                                     {initials(a)}
                                                 </div>
                                                 <span className="whitespace-nowrap font-medium">{personName(a)}</span>
                                             </div>
                                         </td>
-                                        <td className="whitespace-nowrap px-3 py-1.5 text-xs text-muted-foreground">
-                                            {ASSET_CATEGORY_LABELS[a.category]}
+                                        <td className="whitespace-nowrap px-3 py-1 text-xs text-muted-foreground">
+                                            {assetCategoryLabel(a)}
                                         </td>
-                                        <td className="px-3 py-1.5">
-                                            <div className="flex max-w-md items-baseline gap-1.5">
+                                        <td className="px-3 py-1">
+                                            <div className="flex max-w-sm items-baseline gap-1.5">
                                                 <span className="shrink-0 font-medium">{a.pcBrand} {a.pcModel}</span>
                                                 {a.specifications && (
                                                     <span className="truncate text-xs text-muted-foreground" title={a.specifications}>
@@ -365,10 +366,10 @@ export function AssetsScreen() {
                                                 )}
                                             </div>
                                         </td>
-                                        <td className="whitespace-nowrap px-3 py-1.5 tabular-nums">{dateLabel(a.receivedAt)}</td>
-                                        <td className="whitespace-nowrap px-3 py-1.5 tabular-nums">{dateLabel(a.returnedAt)}</td>
-                                        <td className="px-3 py-1.5">
-                                            <div className="flex flex-wrap gap-1">
+                                        <td className="whitespace-nowrap px-3 py-1 tabular-nums">{dateLabel(a.receivedAt)}</td>
+                                        <td className="whitespace-nowrap px-3 py-1 tabular-nums">{dateLabel(a.returnedAt)}</td>
+                                        <td className="px-3 py-1">
+                                            <div className="flex gap-1">
                                                 {a.returnedAt ? (
                                                     <Badge className="bg-secondary text-foreground">İade edildi</Badge>
                                                 ) : (
@@ -387,19 +388,19 @@ export function AssetsScreen() {
                                                 )}
                                             </div>
                                         </td>
-                                        <td className="px-3 py-1.5">
+                                        <td className="px-3 py-1">
                                             {busyReportId === a.id ? (
                                                 <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="İşleniyor" />
                                             ) : a.reportFileName ? (
                                                 <button
                                                     type="button"
                                                     onClick={() => void openReport(a)}
-                                                    className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline dark:text-blue-400"
+                                                    className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-blue-700 hover:underline dark:text-blue-400"
                                                 >
                                                     <FileText className="size-3.5" aria-hidden /> Görüntüle
                                                 </button>
                                             ) : canEdit ? (
-                                                <label className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-amber-100 px-2 text-[11px] font-semibold leading-5 text-amber-800 hover:bg-amber-200 dark:bg-amber-950 dark:text-amber-300">
+                                                <label className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full bg-amber-100 px-2 text-[11px] font-semibold leading-5 text-amber-800 hover:bg-amber-200 dark:bg-amber-950 dark:text-amber-300">
                                                     <Upload className="size-3" aria-hidden /> Eksik · Yükle
                                                     <input
                                                         type="file"
@@ -415,7 +416,7 @@ export function AssetsScreen() {
                                                 <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">Eksik</Badge>
                                             )}
                                         </td>
-                                        <td className="px-3 py-1 text-right">
+                                        <td className="px-2 py-0.5 text-right">
                                             <div className="inline-flex items-center gap-0.5">
                                                 {canEdit && (
                                                     <IconButton
