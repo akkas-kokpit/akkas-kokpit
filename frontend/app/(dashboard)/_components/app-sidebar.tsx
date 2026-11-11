@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   CarFront,
+  ClipboardCheck,
   Package,
   ChevronDown,
   ChevronLeft,
@@ -156,6 +157,8 @@ function NavGroup({
     if (hasActive) setIsOpen(true);
   }, [hasActive]);
 
+  const GroupIcon = GROUP_ICONS[title] ?? CarFront;
+
   const listId = `nav-group-${title
     .toLocaleLowerCase("tr-TR")
     .replace(/\s+/g, "-")}`;
@@ -172,11 +175,7 @@ function NavGroup({
           // seçili sayfa vurgusu sadece içindeki maddede olur
           className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm text-sidebar-foreground/75 transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none"
         >
-          {title === "Demirbaş Yönetimi" ? (
-            <Package className="size-4 shrink-0" aria-hidden />
-          ) : (
-            <CarFront className="size-4 shrink-0" aria-hidden />
-          )}
+          <GroupIcon className="size-4 shrink-0" aria-hidden />
 
           <span className="min-w-0 flex-1 truncate">
             {title}
@@ -224,82 +223,12 @@ function NavGroup({
   );
 }
 
-/**
- * Teşvik Check-Up ve altındaki "Raporlar". Adına basınca kendi sayfasına
- * gider ve alt menü açılır; sağdaki ok alt menüyü açıp kapatır.
- * Check-Up sayfalarındayken açık gelir.
- */
-function NavParent({
-  item,
-  childItems,
-  pathname,
-}: {
-  item: NavigationItem;
-  childItems: NavigationItem[];
-  pathname: string;
-}) {
-  // Check-Up'ın kendi sayfasında ya da alt sayfasındayken alt menü açık
-  const isInside =
-    isActivePath(pathname, item.href) ||
-    childItems.some((child) => isActivePath(pathname, child.href));
-  const [open, setIsOpen] = useState(isInside);
-
-  // Başka bir sayfadan Check-Up'a ya da Raporlar'a geçilince açılsın
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (isInside) setIsOpen(true);
-  }, [isInside]);
-
-  const listId = `nav-children-${item.href.replace(/\W+/g, "-")}`;
-
-  return (
-    <div className="flex flex-col gap-1">
-      <div className="relative">
-        {/* Adına basınca sayfasına gider ve alt menü (Raporlar) açılır */}
-        <NavLink
-          item={item}
-          pathname={pathname}
-          className="pr-10"
-          onClick={() => setIsOpen((previous) => !previous)}
-        />
-        <button
-          type="button"
-          onClick={() => setIsOpen((value) => !value)}
-          aria-expanded={open}
-          aria-controls={listId}
-          aria-label={`${item.label} alt menüsünü ${open ? "kapat" : "aç"}`}
-          className="absolute top-1/2 right-1 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-sidebar-foreground/60 transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none"
-        >
-          <ChevronDown
-            className={cn(
-              "size-4 shrink-0 transition-transform duration-200",
-              !open && "-rotate-90",
-            )}
-            aria-hidden
-          />
-        </button>
-      </div>
-
-      {open && (
-        <div
-          id={listId}
-          // Araç Yönetimi ile aynı çizgi ve girinti
-          className="ml-[1.375rem] flex flex-col gap-0.5 border-l border-sidebar-border pl-2.5"
-        >
-          {childItems.map((child) => (
-            <NavLink key={child.href} item={child} pathname={pathname} nested />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-const parentOf = (item: NavigationItem) =>
-  "parent" in item && item.parent ? item.parent : null;
-
-/** Sadece Teşvik Check-Up'ın alt maddeleri açılır/kapanır menüde gösterilir */
-const CHECKUP_HREF = "/checkup";
+/** Menüdeki başlıklı grupların ikonları */
+const GROUP_ICONS: Record<string, typeof CarFront> = {
+  "Demirbaş Yönetimi": Package,
+  "Araç Yönetimi": CarFront,
+  "Teşvik Check-Up": ClipboardCheck,
+};
 
 export function AppSidebar() {
   const user = useSessionUser();
@@ -358,15 +287,6 @@ export function AppSidebar() {
   );
 
   const sections = groupNavigation(visibleItems);
-
-  // Teşvik Check-Up'ın alt maddeleri (Raporlar) açılır/kapanır listede durur.
-  // Check-Up'a yetkisi olmayan kullanıcıda Raporlar eskisi gibi görünür.
-  const hasCheckup = visibleItems.some((item) => item.href === CHECKUP_HREF);
-  const checkupChildren = visibleItems.filter(
-    (item) => parentOf(item) === CHECKUP_HREF,
-  );
-  const isCheckupChild = (item: NavigationItem) =>
-    hasCheckup && parentOf(item) === CHECKUP_HREF;
 
   async function handleLogout() {
     if (isLoggingOut) return;
@@ -460,41 +380,14 @@ export function AppSidebar() {
           ) : (
             <div key={`items-${index}`} className="flex flex-col gap-1">
 
-              {section.items
-                .filter((item) => !isCheckupChild(item))
-                .map((item) =>
-                  item.href === CHECKUP_HREF && checkupChildren.length > 0 ? (
-                    collapsed ? (
-                      <NavLink
-                        key={item.href}
-                        item={item}
-                        pathname={pathname}
-                        collapsed={collapsed}
-                      />
-                    ) : (
-                      <NavParent
-                        key={item.href}
-                        item={item}
-                        childItems={checkupChildren}
-                        pathname={pathname}
-                      />
-                    )
-                  ) : "parent" in item && item.parent && !collapsed ? (
-                    <div
-                      key={item.href}
-                      className="ml-[21px] border-l border-sidebar-border pl-2"
-                    >
-                      <NavLink item={item} pathname={pathname} />
-                    </div>
-                  ) : (
-                    <NavLink
-                      key={item.href}
-                      item={item}
-                      pathname={pathname}
-                      collapsed={collapsed}
-                    />
-                  ),
-                )}
+              {section.items.map((item) => (
+                <NavLink
+                  key={item.href}
+                  item={item}
+                  pathname={pathname}
+                  collapsed={collapsed}
+                />
+              ))}
 
             </div>
           ),

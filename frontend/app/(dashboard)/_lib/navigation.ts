@@ -45,6 +45,7 @@ export type PermissionGroup = (typeof PERMISSION_GROUPS)[number];
 export const NAVIGATION_GROUPS = {
   assets: "Demirbaş Yönetimi",
   vehicles: "Araç Yönetimi",
+  checkup: "Teşvik Check-Up",
 } as const;
 
 export type NavigationGroup = keyof typeof NAVIGATION_GROUPS;
@@ -208,24 +209,25 @@ export const navigationItems = [
     permissionLabel: "Çalışanların raporlarını oku",
     permissionGroup: "Kayıtlar ve raporlar",
   },
+  /* ---------- Teşvik Check-Up ---------- */
   {
-    label: "Teşvik Check-Up",
+    label: "Check-Up Formu",
     href: "/checkup",
     icon: ClipboardCheck,
     permission: "checkup:manage",
     permissionLabel: "Check-Up formlarını doldur",
     permissionGroup: "Teşvik Check-Up",
+    group: "checkup",
   },
   {
     // Ayrı adres: "/checkup/..." altına konursa Check-Up izniyle açılırdı.
-    // parent: menüde Teşvik Check-Up'ın altında girintili gösterilir.
-    label: "Raporlar",
+    label: "Check-Up Raporu",
     href: "/checkup-raporu",
     icon: FileSpreadsheet,
     permission: "checkup:report",
     permissionLabel: "Check-Up raporlarını görüntüle",
     permissionGroup: "Teşvik Check-Up",
-    parent: "/checkup",
+    group: "checkup",
   },
   {
     label: "Müşteri Ziyaret Raporum",
