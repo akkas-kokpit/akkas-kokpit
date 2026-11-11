@@ -27,8 +27,9 @@ export const metadata: Metadata = {
     title: "Akkaş Kokpit",
   },
   icons: {
-  apple: "/icons/apple-touch-icon.png",
-},
+    apple: "/icons/apple-touch-icon.png?v=3",
+  },
+
 };
 
 export default function RootLayout({
