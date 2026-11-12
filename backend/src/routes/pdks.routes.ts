@@ -6,32 +6,79 @@ import {
   requirePasswordChanged,
   requirePermission,
 } from "../middlewares/auth.js";
-
 import { pdksController } from "../modules/pdks/pdks.module.js";
 
 export const pdksRouter = Router();
 
-// Kullanıcı giriş ve yetki kontrolü
+// ==========================================
+// ORTAK KİMLİK DOĞRULAMA
+// ==========================================
+
+// Tüm PDKS API isteklerinde kullanıcı oturumu
+// ve parola değişikliği kontrol edilir.
 pdksRouter.use(
   authenticate,
   requirePasswordChanged,
+);
+
+// ==========================================
+// PDKS ADMIN ENDPOINT'LERİ
+// ==========================================
+
+// Admin: Personellerin günlük mesai durumları
+// Sadece pdks:admin yetkisi olanlar erişebilir.
+pdksRouter.get(
+  "/admin/employees",
+  requirePermission("pdks:admin"),
+  pdksController.getAdminEmployees,
+);
+
+// ==========================================
+// PERSONEL PDKS YETKİ KONTROLÜ
+// ==========================================
+
+// Aşağıdaki tüm personel endpoint'leri
+// pdks:manage yetkisi gerektirir.
+pdksRouter.use(
   requirePermission("pdks:manage"),
 );
 
+// ==========================================
+// PERSONEL PDKS ENDPOINT'LERİ
+// ==========================================
+
 // Mesai başlat
-pdksRouter.post("/clock-in", pdksController.clockIn);
+pdksRouter.post(
+  "/clock-in",
+  pdksController.clockIn,
+);
 
 // Molaya çık
-pdksRouter.post("/break-start", pdksController.startBreak);
+pdksRouter.post(
+  "/break-start",
+  pdksController.startBreak,
+);
 
 // Moladan dön
-pdksRouter.post("/break-end", pdksController.endBreak);
+pdksRouter.post(
+  "/break-end",
+  pdksController.endBreak,
+);
 
 // Mesai bitir
-pdksRouter.post("/clock-out", pdksController.clockOut);
+pdksRouter.post(
+  "/clock-out",
+  pdksController.clockOut,
+);
 
 // Günlük çalışma ve mola özeti
-pdksRouter.get("/today", pdksController.getToday);
+pdksRouter.get(
+  "/today",
+  pdksController.getToday,
+);
 
 // Geçmiş mesai kayıtları
-pdksRouter.get("/history", pdksController.getHistory);
+pdksRouter.get(
+  "/history",
+  pdksController.getHistory,
+);
