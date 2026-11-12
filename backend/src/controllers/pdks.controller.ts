@@ -27,6 +27,10 @@ export class PdksController {
     private readonly pdksService: PdksService,
   ) {}
 
+  // ==========================================
+  // PERSONEL PDKS İŞLEMLERİ
+  // ==========================================
+
   // Mesai başlat
   clockIn = async (
     req: Request,
@@ -95,7 +99,7 @@ export class PdksController {
     }
   };
 
-  // Günlük mesai özeti
+  // Günlük çalışma ve mola özeti
   getToday = async (
     req: Request,
     res: Response,
@@ -133,6 +137,31 @@ export class PdksController {
         page,
         limit,
       );
+
+      res.status(200).json({ data: result });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  // ==========================================
+  // PDKS ADMIN İŞLEMLERİ
+  // ==========================================
+
+  // Admin: Personellerin günlük mesai durumları
+  getAdminEmployees = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const date =
+        typeof req.query.date === "string"
+          ? req.query.date
+          : undefined;
+
+      const result =
+        await this.pdksService.getAdminEmployees(date);
 
       res.status(200).json({ data: result });
     } catch (error) {

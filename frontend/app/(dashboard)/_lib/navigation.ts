@@ -284,6 +284,14 @@ export const navigationItems = [
     permissionGroup: "PDKS",
     personal: true,
   },
+  {
+  label: "Personel Takibi",
+  href: "/pdks/personel-takibi",
+  icon: Timer,
+  permission: "pdks:admin",
+  permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
+  permissionGroup: "PDKS",
+},
 ] satisfies Array<{
   label: string;
   href: string;
@@ -366,7 +374,8 @@ export function isActivePath(
 }
 
 export function findNavigationItem(pathname: string) {
-  return navigationItems.find((item) =>
-    isActivePath(pathname, item.href),
-  );
+  return navigationItems
+    .filter((item) => isActivePath(pathname, item.href))
+    .sort((a, b) => b.href.length - a.href.length)[0];
+
 }

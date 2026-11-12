@@ -186,8 +186,10 @@ export class PdksService {
 
       const lastEvent = getLastEvent(session);
 
-      if (lastEvent?.type !== "CLOCK_IN" &&
-          lastEvent?.type !== "BREAK_END") {
+      if (
+        lastEvent?.type !== "CLOCK_IN" &&
+        lastEvent?.type !== "BREAK_END"
+      ) {
         throw new AppError(
           "Zaten moladasınız veya işlem sırası geçersiz.",
           {
@@ -389,6 +391,98 @@ export class PdksService {
       page: safePage,
       limit: safeLimit,
       totalPages: Math.ceil(total / safeLimit),
+    };
+  }
+
+  // Admin: Personellerin günlük mesai durumları
+  async getAdminEmployees(requestedDate?: string) {
+    const now = new Date();
+    const date = requestedDate ?? getIstanbulDate(now);
+    const { start, end } = getDayRange(date);
+
+    const [employees, sessions] = await Promise.all([
+      this.repository.findAdminEmployees(),
+      this.repository.findAdminSessionsByDateRange(
+        start,
+        end,
+      ),
+    ]);
+
+    const calculationEnd =
+      now.getTime() < end.getTime() ? now : end;
+
+    const sessionsByUser = new Map<
+      number,
+      typeof sessions
+    >();
+
+    for (const session of sessions) {
+      const userSessions =
+        sessionsByUser.get(session.userId) ?? [];
+
+      userSessions.push(session);
+      sessionsByUser.set(session.userId, userSessions);
+    }
+
+    const items = employees.map((employee) => {
+      const userSessions =
+        sessionsByUser.get(employee.id) ?? [];
+
+      let grossSeconds = 0;
+      let breakSeconds = 0;
+      let netSeconds = 0;
+
+      for (const session of userSessions) {
+        const result = calculateSession(
+          session,
+          calculationEnd,
+          start,
+          end,
+        );
+
+        grossSeconds += result.grossSeconds;
+        breakSeconds += result.breakSeconds;
+        netSeconds += result.netSeconds;
+      }
+
+      const activeSession = userSessions.find(
+        (session) =>
+          session.status === "ACTIVE" &&
+          session.endedAt === null,
+      );
+
+      const status = activeSession
+        ? getLastEvent(activeSession)?.type === "BREAK_START"
+          ? "ON_BREAK"
+          : "WORKING"
+        : userSessions.length > 0
+          ? "COMPLETED"
+          : "NOT_STARTED";
+
+      const firstSession = userSessions[0];
+      const lastSession =
+        userSessions[userSessions.length - 1];
+
+      return {
+        userId: employee.id,
+        firstName: employee.firstName,
+        lastName: employee.lastName,
+        status,
+        firstClockIn: firstSession?.startedAt ?? null,
+        lastClockOut: activeSession
+          ? null
+          : lastSession?.endedAt ?? null,
+        grossSeconds,
+        breakSeconds,
+        netSeconds,
+      };
+    });
+
+    return {
+      date,
+      serverTime: now,
+      total: items.length,
+      items,
     };
   }
 }
