@@ -1,7 +1,8 @@
+
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { CircleAlert } from "lucide-react";
+import { CircleAlert, Eye, EyeOff } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { getHomePath, login } from "@/lib/auth";
 import { getSessionUser } from "@/lib/auth-storage";
 import { KokpitLogo } from "@/components/brand/kokpit-logo";
+import Image from "next/image";
 
 /**
  * Panele tam sayfa yenilemeyle geçilir. Böylece Next.js'in hafızasındaki eski
@@ -21,6 +23,7 @@ function goTo(path: string) {
 export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -82,7 +85,18 @@ export default function LoginPage() {
           className="flex w-full max-w-[380px] flex-col gap-7"
           noValidate
         >
-          <KokpitLogo className="w-40 md:hidden" />
+  
+<div className="w-full md:hidden">
+  <Image
+    src="/brand/akkas-kokpit-mobile.png?v=6"
+    alt="Akkaş Kokpit"
+    width={2172}
+    height={724}
+    priority
+    unoptimized
+    className="block h-auto w-full rounded-lg object-contain"
+  />
+</div>
 
           <div className="flex flex-col gap-2">
             <h1 className="text-[28px] font-semibold tracking-tight">
@@ -110,16 +124,35 @@ export default function LoginPage() {
 
             <div className="flex flex-col gap-2">
               <Label htmlFor="password">Şifre</Label>
-              <Input
-                id="password"
-                type="password"
-                autoComplete="current-password"
-                placeholder="••••••••"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                required
-                className="h-12 bg-popover px-3.5 text-[15px]"
-              />
+
+              <div className="relative">
+                <Input
+                  id="password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  placeholder="••••••••"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  required
+                  className="h-12 bg-popover px-3.5 pr-12 text-[15px]"
+                />
+
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={
+                    showPassword ? "Şifreyi gizle" : "Şifreyi göster"
+                  }
+                  aria-pressed={showPassword}
+                  className="absolute right-3 top-1/2 flex -translate-y-1/2 items-center justify-center text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  {showPassword ? (
+                    <EyeOff className="size-5" aria-hidden="true" />
+                  ) : (
+                    <Eye className="size-5" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
             </div>
           </div>
 

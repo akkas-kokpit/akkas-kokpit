@@ -145,6 +145,57 @@ export const setGmailPasswordSchema = z.object({
     body: z.object({ password: z.string().max(200).nullable() }).strict(),
 });
 
+/* ----------------------- Çoklu Gmail hesapları ----------------------- */
+
+const gmailAccountParams = z.object({
+    id,
+    accountId: id,
+});
+
+const gmailAccountEmail = z
+    .string()
+    .trim()
+    .min(1, "Gmail adresi zorunludur.")
+    .max(254)
+    .email("Geçerli bir e-posta adresi girin.");
+
+const gmailAccountPassword = z
+    .string()
+    .min(1, "Şifre boş olamaz.")
+    .max(200)
+    .nullable();
+
+export const createGmailAccountSchema = z.object({
+    params: userParams,
+    body: z.object({
+        email: gmailAccountEmail,
+        password: gmailAccountPassword.optional(),
+    }).strict(),
+});
+
+export const updateGmailAccountSchema = z.object({
+    params: gmailAccountParams,
+    body: z.object({
+        email: gmailAccountEmail.optional(),
+        password: gmailAccountPassword.optional(),
+    }).strict().refine(
+        (value) => Object.keys(value).length > 0,
+        "Güncellenecek en az bir alan girilmelidir.",
+    ),
+});
+
+export const gmailAccountIdSchema = z.object({
+    params: gmailAccountParams,
+});
+/* ----------------------------- Outlook şifresi ----------------------------- */
+
+export const setOutlookPasswordSchema = z.object({
+    params: userParams,
+    body: z.object({
+        password: z.string().min(1).max(200).nullable(),
+    }).strict(),
+});
+
 /* ---------------------------------- Aile ---------------------------------- */
 
 const dependentBody = z
@@ -217,4 +268,82 @@ export const createJobTitleSchema = z.object({
             nameEn: optionalText(150),
         })
         .strict(),
+});
+
+
+/* ------------------------- Zimmet Bilgileri ------------------------- */
+
+const assetDateSchema = z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Tarih YYYY-AA-GG biçiminde olmalıdır.")
+    .refine((value) => {
+        const date = new Date(`${value}T00:00:00.000Z`);
+        return (
+            !Number.isNaN(date.getTime()) &&
+            date.toISOString().slice(0, 10) === value
+        );
+    }, "Geçerli bir tarih giriniz.");
+
+/** Prisma'daki AssetCategory enum'u ile aynı sırada */
+export const ASSET_CATEGORIES = [
+    "DESKTOP",
+    "NOTEBOOK",
+    "TABLET",
+    "MONITOR",
+    "PROJECTOR",
+    "MOBILE_PHONE",
+    "DESK_PHONE",
+    "USB_DRIVE",
+    "HEADSET",
+    "OTHER",
+] as const;
+
+const assetFieldsSchema = z.object({
+    category: z.enum(ASSET_CATEGORIES),
+    /** "Diğer" seçildiğinde ne olduğu; zorunluluğu serviste kontrol edilir */
+    categoryOther: z.string().trim().max(100).nullable().optional(),
+    pcBrand: z.string().trim().min(1, "Marka zorunludur.").max(100),
+    pcModel: z.string().trim().min(1, "Model zorunludur.").max(150),
+    specifications: z.string().trim().max(2000).nullable().optional(),
+    receivedAt: assetDateSchema,
+    returnedAt: assetDateSchema.nullable().optional(),
+    isChanged: z.boolean().optional(),
+    hasFault: z.boolean().optional(),
+    changeReason: z.string().trim().max(2000).nullable().optional(),
+});
+
+const assetUserParamsSchema = z.object({
+    id: z.coerce.number().int().positive(),
+});
+
+const assetIdParamsSchema = assetUserParamsSchema.extend({
+    assetId: z.coerce.number().int().positive(),
+});
+
+export const listPersonnelAssetsSchema = z.object({
+    params: assetUserParamsSchema,
+});
+
+export const createPersonnelAssetSchema = z.object({
+    params: assetUserParamsSchema,
+    body: assetFieldsSchema.refine(
+        (data) => !data.returnedAt || data.returnedAt >= data.receivedAt,
+        {
+            message: "Teslim veriş tarihi, teslim alış tarihinden önce olamaz.",
+            path: ["returnedAt"],
+        },
+    ),
+});
+
+export const updatePersonnelAssetSchema = z.object({
+    params: assetIdParamsSchema,
+    body: assetFieldsSchema.partial().refine(
+        (data) => Object.keys(data).length > 0,
+        "Güncellenecek en az bir alan gönderilmelidir.",
+    ),
+});
+
+// Zimmet tutanağı yükleme ve görüntüleme için parametre kontrolü
+export const personnelAssetReportSchema = z.object({
+    params: assetIdParamsSchema,
 });

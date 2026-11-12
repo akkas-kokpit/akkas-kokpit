@@ -18,7 +18,7 @@ import {
 } from "../utils/istanbul-date.js";
 
 export class SalesVisitService {
-  constructor(private readonly salesVisitRepository: SalesVisitRepository) {}
+  constructor(private readonly salesVisitRepository: SalesVisitRepository) { }
 
   async getMyDay(userId: number, date?: string): Promise<MySalesVisitDay> {
     const day = date ?? todayInIstanbul();
@@ -50,6 +50,7 @@ export class SalesVisitService {
       repId: userId,
       firmName: input.firmName.trim(),
       address: input.address,
+      meetingType: input.meetingType,
       employeeCount: input.employeeCount,
       contactName: input.contactName.trim(),
       contactTitle: input.contactTitle,
@@ -80,6 +81,7 @@ export class SalesVisitService {
       visitedAt: this.toVisitedAt(input.date, input.time),
       firmName: input.firmName.trim(),
       address: input.address,
+      meetingType: input.meetingType,
       employeeCount: input.employeeCount,
       contactName: input.contactName.trim(),
       contactTitle: input.contactTitle,
@@ -162,6 +164,7 @@ export class SalesVisitService {
       rep: visit.rep,
       firmName: visit.firmName,
       address: visit.address,
+      meetingType: visit.meetingType,
       employeeCount: visit.employeeCount,
       contactName: visit.contactName,
       contactTitle: visit.contactTitle,
@@ -245,6 +248,9 @@ export class SalesVisitService {
       };
     });
   }
+  async getUnreadCount(): Promise<number> {
+  return this.salesVisitRepository.countUnread();
+}
   async markRead(visitId: number): Promise<void> {
     const visit = await this.salesVisitRepository.findById(visitId);
 

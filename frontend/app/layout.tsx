@@ -18,7 +18,20 @@ const plexMono = IBM_Plex_Mono({
 
 export const metadata: Metadata = {
   title: "Akkaş Kokpit",
+  applicationName: "Akkaş Kokpit",
   description: "Akkaş Group iç yönetim paneli.",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "Akkaş Kokpit",
+  },
+  icons: {
+    // Tarayıcı sekmesindeki ikon: menüdeki "A" logosu
+    icon: "/brand/akkas-a-mark.png?v=1",
+    apple: "/icons/apple-touch-icon.png?v=3",
+  },
+
 };
 
 export default function RootLayout({

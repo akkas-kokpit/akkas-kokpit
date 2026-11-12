@@ -5,8 +5,8 @@ import {
   type Permission,
 } from "../constants/permissions.js";
 import {
-  adminPermissionsWith,
-  EMPLOYEE_ONLY_PERMISSIONS,
+  adminEffectivePermissions,
+  ADMIN_LOCKED_PERMISSION,
 } from "../constants/admin-permissions.js";
 import { AppError } from "../errors/app-error.js";
 import type { UserRole } from "../generated/prisma/client.js";
@@ -85,8 +85,10 @@ export class RoleService {
   }
 
   /**
-   * Admin rolünün adı ve yönetim izinleri sabittir; sadece çalışan sayfaları
-   * (Günlük raporum vb.) açılıp kapatılabilir. Bunu yalnızca Admin yapar.
+   * Admin rolü: adı değiştirilemez ve yalnızca Admin düzenleyebilir.
+   * İzinleri artık kutularla serbestçe açılıp kapatılabilir; tek istisna
+   * "Yetkilendirme" (permissions:manage) her zaman korunur, böylece Admin
+   * kendini sistemden kilitleyemez.
    */
   private async updateAdminRole(
     actorId: number,
@@ -97,7 +99,7 @@ export class RoleService {
 
     if (renames || !(await this.actorHasRole(actorId, role.id))) {
       throw new AppError(
-        "Admin rolünde sadece çalışan sayfaları değiştirilebilir; bunu da yalnızca Admin yapabilir.",
+        "Admin rolünün adı değiştirilemez; izinlerini de yalnızca Admin düzenleyebilir.",
         {
           statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
           code: "SYSTEM_ROLE_LOCKED",
@@ -107,11 +109,13 @@ export class RoleService {
 
     if (!payload.permissions) return this.serializeRole(role);
 
-    const updated = await this.roleRepository.update(role.id, {
-      permissions: unique(payload.permissions).filter((permission) =>
-        EMPLOYEE_ONLY_PERMISSIONS.includes(permission),
-      ),
-    });
+    // "Yetkilendirme" yetkisi her zaman kalır (kilit)
+    const permissions = unique(payload.permissions).filter(isPermission);
+    if (!permissions.includes(ADMIN_LOCKED_PERMISSION)) {
+      permissions.push(ADMIN_LOCKED_PERMISSION);
+    }
+
+    const updated = await this.roleRepository.update(role.id, { permissions });
     return this.serializeRole(updated);
   }
 
@@ -239,7 +243,9 @@ export class RoleService {
       if (!role) continue;
       if (role.isSystem) {
         return new Set(
-          adminPermissionsWith(role.permissions.map((item) => item.permission)),
+          adminEffectivePermissions(
+            role.permissions.map((item) => item.permission),
+          ),
         );
       }
       for (const { permission } of role.permissions) set.add(permission);
@@ -267,7 +273,9 @@ export class RoleService {
       isSystem: role.isSystem,
       userCount: role._count.users,
       permissions: role.isSystem
-        ? adminPermissionsWith(role.permissions.map((item) => item.permission))
+        ? adminEffectivePermissions(
+            role.permissions.map((item) => item.permission),
+          )
         : role.permissions
             .map((item) => item.permission)
             .filter((p): p is Permission => isPermission(p)),

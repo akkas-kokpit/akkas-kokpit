@@ -8,6 +8,13 @@ export class VehicleRecordController {
  alerts = async(req:Request,res:Response,next:NextFunction):Promise<void> => {
   try {const {days}=alertsQuery.parse(req.query);const alerts=await this.service.alerts(days);res.status(200).json({days,alerts});}catch(error){next(error);}
  };
+ /** GET /vehicle-records/upcoming — Yaklaşanlar sayfası için tek istek */
+ upcoming = async(_req:Request,res:Response,next:NextFunction):Promise<void> => {
+  try {
+   const [vehicles,policies,taxes,inspections]=await this.service.run(()=>this.service.repository.findUpcomingSources());
+   res.status(200).json({vehicles,policies,taxes,inspections});
+  }catch(error){next(error);}
+ };
  checkVehicle = async(req:Request,res:Response,next:NextFunction):Promise<void> => {
   try {const {vehicleId}=vehicleParams.parse(req.params); await this.service.requireVehicle(vehicleId); next();} catch(error){next(error);}
  };

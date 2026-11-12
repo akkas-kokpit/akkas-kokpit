@@ -1,6 +1,7 @@
 import { access } from "node:fs/promises";
 
 import type {
+    AssetCategory,
     Prisma,
     SensitiveAction,
     UserRole,
@@ -10,6 +11,7 @@ import { AppError } from "../errors/app-error.js";
 import type {
     DependentRow,
     DocumentRow,
+    GmailAccountRow,
     PersonnelRepository,
     ProfileWithRelations,
     SensitiveLogEntry,
@@ -17,6 +19,7 @@ import type {
 import type { UserRepository } from "../repositories/user.repository.js";
 import {
     PERSONNEL_DOCUMENT_TYPES,
+    type CreateGmailAccountInput,
     type DependentInput,
     type DependentItem,
     type EmergencyContactInput,
@@ -26,10 +29,12 @@ import {
     type JobTitleInput,
     type JobTitleItem,
     type PersonnelDocumentItem,
+    type PersonnelGmailAccountItem,
     type PersonnelDocumentTypeValue,
     type PersonnelProfileItem,
     type RevealableField,
     type SensitiveLogItem,
+    type UpdateGmailAccountInput,
     type UpdateProfileInput,
     type UploadDocumentInput,
 } from "../types/personnel.js";
@@ -44,14 +49,35 @@ import {
 import { isUniqueConstraintError } from "../utils/prisma-errors.js";
 import { cleanFileName, isInlineViewable } from "../utils/report-storage.js";
 
-export type Actor = { id: number; role: UserRole };
+import type { Permission } from "../constants/permissions.js";
 
-/** Şimdilik hassas bilgileri sadece Admin (patron) görür. */
-const SENSITIVE_ROLES: readonly UserRole[] = ["ADMIN"];
+export type PersonnelAssetInput = {
+    category: AssetCategory;
+    /** Kategori OTHER ise zorunlu: demirbaşın ne olduğu */
+    categoryOther?: string | null;
+    pcBrand: string;
+    pcModel: string;
+    specifications?: string | null;
+    receivedAt: string;
+    returnedAt?: string | null;
+    isChanged?: boolean;
+    hasFault?: boolean;
+    changeReason?: string | null;
+};
 
-export function canViewSensitive(role: UserRole): boolean {
-    return SENSITIVE_ROLES.includes(role);
+export type UpdatePersonnelAssetInput =
+    Partial<PersonnelAssetInput>;
+
+export type Actor = {
+    id: number;
+    role: UserRole;
+    permissions: Permission[];
+};
+
+export function canViewSensitive(actor: Actor): boolean {
+    return actor.permissions.includes("people:profile:sensitive");
 }
+
 
 /** Evrak dosyasını açmak için gerekenler (controller dosyayı gönderir). */
 export type DocumentFile = {
@@ -114,6 +140,25 @@ function invalid(message: string, code: string): AppError {
         statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
         code,
     });
+}
+
+/**
+ * Zimmet kategorisi "Diğer" ise açıklama zorunludur; diğer kategorilerde
+ * açıklama tutulmaz (null). Kayıtta saklanacak değeri döndürür.
+ */
+function assetCategoryOther(
+    category: AssetCategory,
+    value: string | null | undefined,
+): string | null {
+    if (category !== "OTHER") return null;
+    const other = text(value) ?? null;
+    if (!other) {
+        throw invalid(
+            "\"Diğer\" seçildiğinde demirbaşın ne olduğu yazılmalı.",
+            "ASSET_CATEGORY_OTHER_REQUIRED",
+        );
+    }
+    return other;
 }
 
 /** Geçerli bir "YYYY-MM-DD" tarihi mi? (2026-02-30 gibi tarihler reddedilir) */
@@ -183,7 +228,17 @@ export class PersonnelService {
     async getProfile(actor: Actor, userId: number): Promise<PersonnelProfileItem> {
         await this.findUserOrThrow(userId);
         const profile = await this.personnelRepository.findProfile(userId);
-        return this.serialize(userId, profile, canViewSensitive(actor.role));
+        return this.serialize(userId, profile, canViewSensitive(actor));
+    }
+
+    /**
+     * Kişinin kendi kartı. Yetkisi ne olursa olsun hassas bilgiler
+     * (TC, IBAN, aile, şahsi iletişim...) bu yanıtta yer almaz.
+     */
+    async getOwnProfile(actor: Actor): Promise<PersonnelProfileItem> {
+        await this.findUserOrThrow(actor.id);
+        const profile = await this.personnelRepository.findProfile(actor.id);
+        return this.serialize(actor.id, profile, false);
     }
 
     async updateProfile(
@@ -251,7 +306,7 @@ export class PersonnelService {
             data,
             logs,
         );
-        return this.serialize(userId, profile, canViewSensitive(actor.role));
+        return this.serialize(userId, profile, canViewSensitive(actor));
     }
 
     /* ------------------------ Göster (açık değer) ------------------------ */
@@ -262,25 +317,36 @@ export class PersonnelService {
         userId: number,
         field: RevealableField,
     ): Promise<string> {
-        if (!canViewSensitive(actor.role)) throw forbidden();
+        if (!canViewSensitive(actor)) throw forbidden();
+
+        await this.findUserOrThrow(userId);
 
         const secrets = await this.personnelRepository.findSecrets(userId);
+
         const enc =
             field === "TC_NO"
                 ? secrets?.tcNoEnc
                 : field === "IBAN"
                     ? secrets?.ibanEnc
-                    : secrets?.gmailPasswordEnc;
+                    : field === "GMAIL_PASSWORD"
+                        ? secrets?.gmailPasswordEnc
+                        : field === "OUTLOOK_PASSWORD"
+                            ? secrets?.outlookPasswordEnc
+                            : null;
 
-        if (!enc) throw notFound("Kayıtlı bilgi yok.", "SENSITIVE_VALUE_NOT_FOUND");
+        if (!enc) {
+            throw notFound("Kayıtlı bilgi yok.", "SENSITIVE_VALUE_NOT_FOUND");
+        }
 
         const value = decrypt(enc);
+
         await this.personnelRepository.log({
             viewerId: actor.id,
             targetUserId: userId,
             field,
             action: "VIEW",
         });
+
         return value;
     }
 
@@ -289,7 +355,7 @@ export class PersonnelService {
         userId: number,
         dependentId: number,
     ): Promise<string> {
-        if (!canViewSensitive(actor.role)) throw forbidden();
+        if (!canViewSensitive(actor)) throw forbidden();
 
         const row = await this.findDependentOrThrow(userId, dependentId);
         if (!row.tcNoEnc) {
@@ -311,7 +377,7 @@ export class PersonnelService {
         actor: Actor,
         userId: number,
     ): Promise<SensitiveLogItem[]> {
-        if (!canViewSensitive(actor.role)) throw forbidden();
+        if (!canViewSensitive(actor)) throw forbidden();
         await this.findUserOrThrow(userId);
 
         const rows = await this.personnelRepository.findLogs(userId);
@@ -321,12 +387,138 @@ export class PersonnelService {
             action: r.action,
             dependentId: r.dependentId,
             documentId: r.documentId,
+            gmailAccountId: r.gmailAccountId,
             actor: {
                 id: r.viewer.id,
                 fullName: `${r.viewer.firstName} ${r.viewer.lastName}`,
             },
             createdAt: r.createdAt.toISOString(),
         }));
+    }
+
+    /* ------------------------ Çoklu Gmail hesapları ------------------------ */
+
+    async addGmailAccount(
+        actor: Actor,
+        userId: number,
+        payload: CreateGmailAccountInput,
+    ): Promise<PersonnelGmailAccountItem> {
+        await this.findUserOrThrow(userId);
+        await this.personnelRepository.ensureProfile(userId, actor.id);
+
+        const email = payload.email.trim().toLowerCase();
+        const passwordEnc = payload.password ? encrypt(payload.password) : null;
+
+        try {
+            const account = await this.personnelRepository.createGmailAccount(
+                userId,
+                actor.id,
+                email,
+                passwordEnc,
+            );
+            return this.serializeGmailAccount(account);
+        } catch (error) {
+            if (isUniqueConstraintError(error)) {
+                throw new AppError("Bu Gmail hesabı zaten kayıtlı.", {
+                    statusCode: HTTP_STATUS.CONFLICT,
+                    code: "GMAIL_ACCOUNT_ALREADY_EXISTS",
+                });
+            }
+            throw error;
+        }
+    }
+
+    async updateGmailAccount(
+        actor: Actor,
+        userId: number,
+        accountId: number,
+        payload: UpdateGmailAccountInput,
+    ): Promise<PersonnelGmailAccountItem> {
+        const current = await this.personnelRepository.findGmailAccount(
+            userId,
+            accountId,
+        );
+        if (!current) {
+            throw notFound("Gmail hesabı bulunamadı.", "GMAIL_ACCOUNT_NOT_FOUND");
+        }
+
+        const secret = diffSecret(current.passwordEnc, payload.password);
+        const data: Prisma.PersonnelGmailAccountUncheckedUpdateInput = {
+            email: payload.email?.trim().toLowerCase(),
+            passwordEnc: secret.enc,
+            passwordUpdatedAt: secret.action
+                ? (secret.enc ? new Date() : null)
+                : undefined,
+        };
+
+        try {
+            const account = await this.personnelRepository.updateGmailAccount(
+                userId,
+                accountId,
+                actor.id,
+                data,
+                secret.action,
+            );
+            return this.serializeGmailAccount(account);
+        } catch (error) {
+            if (isUniqueConstraintError(error)) {
+                throw new AppError("Bu Gmail hesabı zaten kayıtlı.", {
+                    statusCode: HTTP_STATUS.CONFLICT,
+                    code: "GMAIL_ACCOUNT_ALREADY_EXISTS",
+                });
+            }
+            throw error;
+        }
+    }
+
+    async deleteGmailAccount(
+        actor: Actor,
+        userId: number,
+        accountId: number,
+    ): Promise<void> {
+        const current = await this.personnelRepository.findGmailAccount(
+            userId,
+            accountId,
+        );
+        if (!current) {
+            throw notFound("Gmail hesabı bulunamadı.", "GMAIL_ACCOUNT_NOT_FOUND");
+        }
+
+        await this.personnelRepository.deleteGmailAccount(
+            userId,
+            accountId,
+            actor.id,
+            Boolean(current.passwordEnc),
+        );
+    }
+
+    async revealGmailAccountPassword(
+        actor: Actor,
+        userId: number,
+        accountId: number,
+    ): Promise<string> {
+        if (!canViewSensitive(actor)) throw forbidden();
+
+        const account = await this.personnelRepository.findGmailAccount(
+            userId,
+            accountId,
+        );
+        if (!account) {
+            throw notFound("Gmail hesabı bulunamadı.", "GMAIL_ACCOUNT_NOT_FOUND");
+        }
+        if (!account.passwordEnc) {
+            throw notFound("Kayıtlı şifre yok.", "SENSITIVE_VALUE_NOT_FOUND");
+        }
+
+        const value = decrypt(account.passwordEnc);
+        await this.personnelRepository.log({
+            viewerId: actor.id,
+            targetUserId: userId,
+            gmailAccountId: accountId,
+            field: "GMAIL_PASSWORD",
+            action: "VIEW",
+        });
+        return value;
     }
 
     /* --------------------------- Gmail şifresi -------------------------- */
@@ -355,6 +547,42 @@ export class PersonnelService {
                     targetUserId: userId,
                     field: "GMAIL_PASSWORD",
                     action: gmail.action,
+                },
+            ],
+        );
+    }
+
+    /* -------------------------- Outlook şifresi -------------------------- */
+
+    async setOutlookPassword(
+        actor: Actor,
+        userId: number,
+        password: string | null,
+    ): Promise<void> {
+        await this.findUserOrThrow(userId);
+
+        const secrets = await this.personnelRepository.findSecrets(userId);
+
+        const outlook = diffSecret(
+            secrets?.outlookPasswordEnc,
+            password || null,
+        );
+
+        if (!outlook.action) return;
+
+        await this.personnelRepository.saveProfile(
+            userId,
+            {
+                outlookPasswordEnc: outlook.enc,
+                outlookPasswordUpdatedAt: outlook.enc ? new Date() : null,
+                updatedById: actor.id,
+            },
+            [
+                {
+                    viewerId: actor.id,
+                    targetUserId: userId,
+                    field: "OUTLOOK_PASSWORD",
+                    action: outlook.action,
                 },
             ],
         );
@@ -512,7 +740,7 @@ export class PersonnelService {
         payload: UploadDocumentInput,
     ): Promise<PersonnelDocumentItem> {
         try {
-            if (!canViewSensitive(actor.role)) throw forbidden();
+            if (!actor.permissions.includes("people:profile:edit")) throw forbidden();
             await this.findUserOrThrow(userId);
 
             const input = parseDocumentInput(payload);
@@ -562,7 +790,7 @@ export class PersonnelService {
         userId: number,
         documentId: number,
     ): Promise<void> {
-        if (!canViewSensitive(actor.role)) throw forbidden();
+        if (!actor.permissions.includes("people:profile:edit")) throw forbidden();
         await this.findDocumentOrThrow(userId, documentId);
 
         await this.personnelRepository.softDeleteDocument(documentId, actor.id, {
@@ -581,7 +809,7 @@ export class PersonnelService {
         userId: number,
         documentId: number,
     ): Promise<DocumentFile> {
-        if (!canViewSensitive(actor.role)) throw forbidden();
+        if (!actor.permissions.includes("people:profile:view")) throw forbidden();
         const row = await this.findDocumentOrThrow(userId, documentId);
 
         const filePath = documentFilePath(row.storedName);
@@ -606,6 +834,400 @@ export class PersonnelService {
             inline: isInlineViewable(row.mimeType),
         };
     }
+
+
+    /* -------------------------- Zimmet Bilgileri -------------------------- */
+
+    /** Demirbaş Yönetimi ekranı için tüm zimmetleri getirir. */
+    async listAllAssets(actor: Actor) {
+        if (!actor.permissions.includes("assets:view")) {
+            throw forbidden();
+        }
+
+        const rows = await this.personnelRepository.findAllAssets();
+
+        return rows.map(({ asset, person }) => ({
+            id: asset.id,
+            userId: asset.userId,
+            category: asset.category,
+            categoryOther: asset.categoryOther,
+            person: person
+                ? {
+                    id: person.id,
+                    fullName: `${person.firstName} ${person.lastName}`.trim(),
+                }
+                : null,
+            pcBrand: asset.pcBrand,
+            pcModel: asset.pcModel,
+            specifications: asset.specifications,
+            receivedAt: fromDate(asset.receivedAt),
+            returnedAt: fromDate(asset.returnedAt),
+            isChanged: asset.isChanged,
+            hasFault: asset.hasFault,
+            changeReason: asset.changeReason,
+            reportFileName: asset.reportFileName,
+        }));
+    }
+
+
+
+    async listAssets(actor: Actor, userId: number) {
+        if (!actor.permissions.includes("assets:view")) {
+            throw forbidden();
+        }
+        await this.findUserOrThrow(userId);
+
+        const rows = await this.personnelRepository.findAssets(userId);
+
+        return rows.map((asset) => ({
+            ...asset,
+            receivedAt: fromDate(asset.receivedAt),
+            returnedAt: fromDate(asset.returnedAt),
+        }));
+    }
+
+    async addAsset(
+        actor: Actor,
+        userId: number,
+        payload: PersonnelAssetInput,
+
+    ) {
+        if (
+            !actor.permissions.includes("assets:view") ||
+            !actor.permissions.includes("assets:edit")
+        ) {
+            throw forbidden();
+        }
+        await this.findUserOrThrow(userId);
+
+        const pcBrand = payload.pcBrand?.trim();
+        const pcModel = payload.pcModel?.trim();
+
+        if (!pcBrand || !pcModel) {
+            throw invalid(
+                "Marka ve model alanları zorunludur.",
+                "ASSET_REQUIRED_FIELDS",
+            );
+        }
+
+        if (!isValidDateString(payload.receivedAt)) {
+            throw invalid(
+                "Teslim alış tarihi geçersiz.",
+                "ASSET_INVALID_RECEIVED_DATE",
+            );
+        }
+
+        if (
+            payload.returnedAt &&
+            !isValidDateString(payload.returnedAt)
+        ) {
+            throw invalid(
+                "Teslim veriş tarihi geçersiz.",
+                "ASSET_INVALID_RETURNED_DATE",
+            );
+        }
+
+        if (
+            payload.returnedAt &&
+            payload.returnedAt < payload.receivedAt
+        ) {
+            throw invalid(
+                "Teslim veriş tarihi, teslim alış tarihinden önce olamaz.",
+                "ASSET_DATE_ORDER",
+            );
+        }
+
+        const categoryOther = assetCategoryOther(
+            payload.category,
+            payload.categoryOther,
+        );
+
+        await this.personnelRepository.ensureProfile(
+            userId,
+            actor.id,
+        );
+
+        const asset = await this.personnelRepository.createAsset({
+            userId,
+            category: payload.category,
+            categoryOther,
+            pcBrand,
+            pcModel,
+            specifications: text(payload.specifications) ?? null,
+            receivedAt: toDate(payload.receivedAt)!,
+            returnedAt: toDate(payload.returnedAt) ?? null,
+            isChanged: payload.isChanged ?? false,
+            hasFault: payload.hasFault ?? false,
+            changeReason: text(payload.changeReason) ?? null,
+        });
+
+        await this.personnelRepository.touchProfile(
+            userId,
+            actor.id,
+        );
+
+        return {
+            ...asset,
+            receivedAt: fromDate(asset.receivedAt),
+            returnedAt: fromDate(asset.returnedAt),
+        };
+    }
+
+    async updateAsset(
+        actor: Actor,
+        userId: number,
+        assetId: number,
+        payload: UpdatePersonnelAssetInput,
+    ) {
+        if (
+            !actor.permissions.includes("assets:view") ||
+            !actor.permissions.includes("assets:edit")
+        ) {
+            throw forbidden();
+        }
+
+        const current = await this.personnelRepository.findAsset(
+            userId,
+            assetId,
+        );
+
+        if (!current) {
+            throw notFound(
+                "Zimmet kaydı bulunamadı.",
+                "ASSET_NOT_FOUND",
+            );
+        }
+
+        const receivedAt =
+            payload.receivedAt ?? fromDate(current.receivedAt)!;
+
+        const returnedAt =
+            payload.returnedAt === undefined
+                ? fromDate(current.returnedAt)
+                : payload.returnedAt;
+
+        if (!isValidDateString(receivedAt)) {
+            throw invalid(
+                "Teslim alış tarihi geçersiz.",
+                "ASSET_INVALID_RECEIVED_DATE",
+            );
+        }
+
+        if (returnedAt && !isValidDateString(returnedAt)) {
+            throw invalid(
+                "Teslim veriş tarihi geçersiz.",
+                "ASSET_INVALID_RETURNED_DATE",
+            );
+        }
+
+        if (returnedAt && returnedAt < receivedAt) {
+            throw invalid(
+                "Teslim veriş tarihi, teslim alış tarihinden önce olamaz.",
+                "ASSET_DATE_ORDER",
+            );
+        }
+
+        if (
+            payload.pcBrand !== undefined &&
+            !payload.pcBrand.trim()
+        ) {
+            throw invalid(
+                "Marka alanı boş bırakılamaz.",
+                "ASSET_BRAND_REQUIRED",
+            );
+        }
+
+        if (
+            payload.pcModel !== undefined &&
+            !payload.pcModel.trim()
+        ) {
+            throw invalid(
+                "Model alanı boş bırakılamaz.",
+                "ASSET_MODEL_REQUIRED",
+            );
+        }
+
+        // Kategori ya da "Diğer" açıklaması gönderildiyse birlikte yeniden hesaplanır
+        const categoryOther =
+            payload.category !== undefined || payload.categoryOther !== undefined
+                ? assetCategoryOther(
+                    payload.category ?? current.category,
+                    payload.categoryOther !== undefined
+                        ? payload.categoryOther
+                        : current.categoryOther,
+                )
+                : undefined;
+
+        const asset = await this.personnelRepository.updateAsset(
+            userId,
+            assetId,
+            {
+                category: payload.category,
+                categoryOther,
+                pcBrand: payload.pcBrand?.trim(),
+                pcModel: payload.pcModel?.trim(),
+                specifications: text(payload.specifications),
+                receivedAt:
+                    payload.receivedAt !== undefined
+                        ? toDate(payload.receivedAt)!
+                        : undefined,
+                returnedAt: toDate(payload.returnedAt),
+                isChanged: payload.isChanged,
+                hasFault: payload.hasFault,
+                changeReason: text(payload.changeReason),
+            },
+        );
+
+        await this.personnelRepository.touchProfile(
+            userId,
+            actor.id,
+        );
+
+        return {
+            ...asset,
+            receivedAt: fromDate(asset.receivedAt),
+            returnedAt: fromDate(asset.returnedAt),
+        };
+    }
+
+
+    /** Zimmet kaydına tutanak yükler veya mevcut tutanağı değiştirir. */
+    async uploadAssetReport(
+        actor: Actor,
+        userId: number,
+        assetId: number,
+        file: Express.Multer.File,
+    ) {
+        let reportSaved = false;
+        try {
+            if (
+                !actor.permissions.includes("assets:view") ||
+                !actor.permissions.includes("assets:edit")
+            ) {
+                throw forbidden();
+            }
+
+            const current = await this.personnelRepository.findAsset(
+                userId,
+                assetId,
+            );
+
+            if (!current) {
+                throw notFound(
+                    "Zimmet kaydı bulunamadı.",
+                    "ASSET_NOT_FOUND",
+                );
+            }
+
+            if (!file) {
+                throw invalid(
+                    "Tutanak dosyası seçilmedi.",
+                    "ASSET_REPORT_REQUIRED",
+                );
+            }
+
+            const fileName = cleanFileName(file.originalname);
+            const mimeType = documentMimeFor(file.filename);
+
+            if (!mimeType) {
+                throw invalid(
+                    "Yalnızca PDF, Word ve görsel dosyaları yüklenebilir.",
+                    "INVALID_FILE_TYPE",
+                );
+            }
+
+            const asset = await this.personnelRepository.updateAsset(
+                userId,
+                assetId,
+                {
+                    reportFileName: fileName,
+                    reportFilePath: file.filename,
+                },
+            );
+            reportSaved = true;
+
+            await this.personnelRepository.touchProfile(
+                userId,
+                actor.id,
+            );
+
+            // Yeni dosya kaydedildikten sonra eski tutanağı temizle.
+            if (
+                current.reportFilePath &&
+                current.reportFilePath !== file.filename
+            ) {
+                await removeDocumentFile(current.reportFilePath);
+            }
+
+            return {
+                ...asset,
+                receivedAt: fromDate(asset.receivedAt),
+                returnedAt: fromDate(asset.returnedAt),
+            };
+        } catch (error) {
+            if (!reportSaved && file?.filename) {
+                await removeDocumentFile(file.filename);
+            }
+            throw error;
+        }
+    }
+
+    /** Yetkili kullanıcının zimmet tutanağını açmasını sağlar. */
+    async getAssetReportFile(
+        actor: Actor,
+        userId: number,
+        assetId: number,
+    ): Promise<DocumentFile> {
+        if (!actor.permissions.includes("assets:view")) {
+            throw forbidden();
+        }
+
+        const asset = await this.personnelRepository.findAsset(
+            userId,
+            assetId,
+        );
+
+        if (!asset) {
+            throw notFound(
+                "Zimmet kaydı bulunamadı.",
+                "ASSET_NOT_FOUND",
+            );
+        }
+
+        if (!asset.reportFilePath || !asset.reportFileName) {
+            throw notFound(
+                "Bu zimmete ait tutanak bulunamadı.",
+                "ASSET_REPORT_NOT_FOUND",
+            );
+        }
+
+        const filePath = documentFilePath(asset.reportFilePath);
+        const mimeType = documentMimeFor(asset.reportFilePath);
+
+        if (!mimeType) {
+            throw invalid(
+                "Tutanak dosya türü desteklenmiyor.",
+                "INVALID_FILE_TYPE",
+            );
+        }
+
+        try {
+            await access(filePath);
+        } catch {
+            throw notFound(
+                "Tutanak dosyası bulunamadı.",
+                "ASSET_REPORT_FILE_NOT_FOUND",
+            );
+        }
+
+        return {
+            path: filePath,
+            fileName: asset.reportFileName,
+            mimeType,
+            inline: isInlineViewable(mimeType),
+        };
+    }
+
 
     /* -------------------------- Firma / unvan --------------------------- */
 
@@ -724,9 +1346,14 @@ export class PersonnelService {
                 : null,
             employmentStatus: p?.employmentStatus ?? "WORKING",
             companyGmail: p?.companyGmail ?? null,
+            gmailAccounts: (p?.gmailAccounts ?? []).map((account) =>
+                this.serializeGmailAccount(account),
+            ),
             extension: p?.extension ?? null,
             hasGmailPassword: Boolean(p?.gmailPasswordEnc),
             gmailPasswordUpdatedAt: p?.gmailPasswordUpdatedAt?.toISOString() ?? null,
+            hasOutlookPassword: Boolean(p?.outlookPasswordEnc),
+            outlookPasswordUpdatedAt: p?.outlookPasswordUpdatedAt?.toISOString() ?? null,
             updatedAt: p?.updatedAt.toISOString() ?? null,
             sensitive: includeSensitive
                 ? {
@@ -778,6 +1405,17 @@ export class PersonnelService {
             fullName: c.fullName,
             relationship: c.relationship,
             phone: c.phone,
+        };
+    }
+
+    private serializeGmailAccount(
+        account: GmailAccountRow,
+    ): PersonnelGmailAccountItem {
+        return {
+            id: account.id,
+            email: account.email,
+            hasPassword: Boolean(account.passwordEnc),
+            passwordUpdatedAt: account.passwordUpdatedAt?.toISOString() ?? null,
         };
     }
 

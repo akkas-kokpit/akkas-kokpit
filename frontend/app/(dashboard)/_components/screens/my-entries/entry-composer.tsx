@@ -21,8 +21,6 @@ export function EntryComposer({ date, onCreated }: EntryComposerProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-
-
   const trimmed = text.trim();
   const isTooLong = text.length > MAX_LENGTH;
   const canSubmit = trimmed.length > 0 && !isTooLong && !isSubmitting;
@@ -63,40 +61,40 @@ export function EntryComposer({ date, onCreated }: EntryComposerProps) {
   return (
     <form
       onSubmit={handleSubmit}
-      className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 transition-colors focus-within:border-ring sm:p-6"
+      className="flex flex-col gap-2.5 rounded-xl border border-border bg-card px-4 py-3.5 transition-colors focus-within:border-ring"
     >
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-1.5">
         <label htmlFor="entry-text" className="text-sm font-medium">
           Günün işi
         </label>
         <textarea
           id="entry-text"
           ref={textareaRef}
-          rows={3}
+          rows={2}
           value={text}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={handleKeyDown}
           placeholder="Nereye gidiyorsun, ne iş yapıyorsun? Örneğin: Dudullu şantiyesi, ekipman kontrolü."
           aria-invalid={isTooLong}
-          className="w-full resize-y rounded-xl border border-input bg-background px-4 py-3 text-[15px] leading-relaxed outline-none placeholder:text-subtle focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
+          className="w-full resize-y rounded-lg border border-input bg-background px-3 py-2 text-sm leading-relaxed outline-none placeholder:text-subtle focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
         />
       </div>
 
       {error && (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-lg border border-warning-border bg-warning-muted px-3.5 py-3 text-[13px] leading-normal text-warning"
+          className="flex items-start gap-2 rounded-md border border-warning-border bg-warning-muted px-3 py-2 text-xs leading-normal text-warning"
         >
-          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
           <span>{error}</span>
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="hidden text-xs text-subtle sm:inline">
           Ctrl + Enter ile de kaydedebilirsin
         </span>
-        <div className="ml-auto flex items-center gap-3">
+        <div className="ml-auto flex items-center gap-2.5">
           <span
             className={cn(
               "text-xs tabular-nums",
@@ -107,8 +105,9 @@ export function EntryComposer({ date, onCreated }: EntryComposerProps) {
           </span>
           <Button
             type="submit"
+            size="sm"
             disabled={!canSubmit}
-            className="h-10 px-5 font-semibold"
+            className="h-8 px-4 text-sm font-semibold"
           >
             {isSubmitting ? "Kaydediliyor..." : "Kaydet"}
           </Button>

@@ -4,6 +4,13 @@ import { ApiError, apiFetch } from "@/lib/api";
 const USE_MOCK = false;
 
 /* ---------- Tipler ---------- */
+export type MeetingType = "IN_PERSON" | "ONLINE" | "PHONE";
+
+export const MEETING_TYPE_LABELS: Record<MeetingType, string> = {
+  IN_PERSON: "Yüz yüze",
+  ONLINE: "Online",
+  PHONE: "Telefon",
+};
 
 export const SALES_SERVICES = [
   "YTB",
@@ -45,6 +52,7 @@ export type SalesVisit = {
   visitedAt: string;
   rep: PersonSummary;
   firmName: string;
+  meetingType?: MeetingType | null;
   address: string | null;
   employeeCount: number | null;
   contactName: string;
@@ -69,6 +77,7 @@ export type VisitInput = {
   contactTitle: string | null;
   phone: string | null;
   email: string | null;
+  meetingType?: MeetingType | null;
   notes: string | null;
   potentialJobs: string | null;
   services: SalesService[];
@@ -88,6 +97,20 @@ export type TeamMemberDay = {
   visitCount: number;
   submittedAt: string | null;
 };
+
+
+export const VISITS_CHANGED_EVENT = "sales-visits:changed";
+
+/** Yönetici: henüz açılmamış ziyaret sayısı (menü rozeti) */
+export async function fetchUnreadVisitCount(): Promise<number> {
+  if (USE_MOCK) return mock.unreadCount();
+  const result = await apiFetch<{ count: number }>(
+    "/sales-visits/unread-count",
+  );
+  return result.count;
+}
+
+
 
 /* ---------- API ---------- */
 
@@ -156,8 +179,9 @@ export async function fetchTeamDay(date: string): Promise<TeamMemberDay[]> {
 }
 
 export async function markVisitRead(id: number): Promise<void> {
-  if (USE_MOCK) return mock.markRead(id);
-  await apiFetch<null>(`/sales-visits/${id}/read`, { method: "POST" });
+  if (USE_MOCK) await mock.markRead(id);
+  else await apiFetch<null>(`/sales-visits/${id}/read`, { method: "POST" });
+  window.dispatchEvent(new Event(VISITS_CHANGED_EVENT));
 }
 
 /** Yönetici: tarih sınırı olmadan firma, kişi ve notlarda arar */
@@ -707,6 +731,11 @@ const mock = (() => {
           .sort((a, b) => byTime(b, a)),
       );
     },
+
+        async unreadCount(): Promise<number> {
+      return visits.filter((v) => !v.isRead).length;
+    },
+
     async markRead(id: number): Promise<void> {
       const visit = visits.find((v) => v.id === id);
       if (visit) visit.isRead = true;

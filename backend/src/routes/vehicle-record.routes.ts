@@ -12,6 +12,8 @@ vehicleRecordRouter.use(authenticate, requirePasswordChanged);
 vehicleRecordRouter.use(read);
 // Bildirimler: "/:vehicleId" kontrolünden ÖNCE olmalı, yoksa "alerts" araç numarası sanılır.
 vehicleRecordRouter.get("/alerts", controller.alerts);
+// Yaklaşanlar sayfası: bütün araçların poliçe, vergi ve muayeneleri tek istekte
+vehicleRecordRouter.get("/upcoming", controller.upcoming);
 vehicleRecordRouter.use("/:vehicleId", controller.checkVehicle);
 vehicleRecordRouter.get("/:vehicleId", controller.identity);
 vehicleRecordRouter.patch("/:vehicleId", write, controller.updateIdentity);

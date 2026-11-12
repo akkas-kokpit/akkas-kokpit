@@ -1,23 +1,32 @@
 import type { NextFunction, Request, Response } from "express";
 
-import type { Actor, PersonnelService } from "../services/personnel.service.js";
 import type {
+    Actor,
+    PersonnelService,
+    PersonnelAssetInput,
+    UpdatePersonnelAssetInput,
+} from "../services/personnel.service.js";
+import type {
+    CreateGmailAccountInput,
     DependentInput,
     EmergencyContactInput,
     GmailPasswordInput,
+    OutlookPasswordInput,
     GroupCompanyInput,
     JobTitleInput,
     RevealableField,
+    UpdateGmailAccountInput,
     UpdateProfileInput,
     UploadDocumentInput,
 } from "../types/personnel.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 
 type UserParams = { id: string };
+type GmailAccountParams = { id: string; accountId: string };
 type DependentParams = { id: string; dependentId: string };
 type ContactParams = { id: string; contactId: string };
 type DocumentParams = { id: string; documentId: string };
-
+type AssetParams = { id: string; assetId: string };
 function requireActor(req: Request): Actor {
     const user = req.user;
 
@@ -25,7 +34,7 @@ function requireActor(req: Request): Actor {
         throw new Error("Authenticated user information is missing.");
     }
 
-    return { id: user.id, role: user.role };
+    return { id: user.id, role: user.role, permissions: user.permissions };
 }
 
 export class PersonnelController {
@@ -42,6 +51,22 @@ export class PersonnelController {
             const profile = await this.personnelService.getProfile(
                 requireActor(req),
                 Number(req.params.id),
+            );
+            res.status(HTTP_STATUS.OK).json({ profile });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    /** Giriş yapan kişinin kendi kartı (hassas bilgiler olmadan) */
+    getMyProfile = async (
+        req: Request,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const profile = await this.personnelService.getOwnProfile(
+                requireActor(req),
             );
             res.status(HTTP_STATUS.OK).json({ profile });
         } catch (error) {
@@ -96,6 +121,7 @@ export class PersonnelController {
     revealTcNo = this.revealField("TC_NO");
     revealIban = this.revealField("IBAN");
     revealGmailPassword = this.revealField("GMAIL_PASSWORD");
+    revealOutlookPassword = this.revealField("OUTLOOK_PASSWORD");
 
     revealDependentTcNo = async (
         req: Request<DependentParams>,
@@ -130,6 +156,77 @@ export class PersonnelController {
         }
     };
 
+    /* ------------------------ Çoklu Gmail hesapları ------------------------ */
+
+    addGmailAccount = async (
+        req: Request<UserParams, unknown, CreateGmailAccountInput>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const account = await this.personnelService.addGmailAccount(
+                requireActor(req),
+                Number(req.params.id),
+                req.body,
+            );
+            res.status(HTTP_STATUS.CREATED).json({ account });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    updateGmailAccount = async (
+        req: Request<GmailAccountParams, unknown, UpdateGmailAccountInput>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const account = await this.personnelService.updateGmailAccount(
+                requireActor(req),
+                Number(req.params.id),
+                Number(req.params.accountId),
+                req.body,
+            );
+            res.status(HTTP_STATUS.OK).json({ account });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    deleteGmailAccount = async (
+        req: Request<GmailAccountParams>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            await this.personnelService.deleteGmailAccount(
+                requireActor(req),
+                Number(req.params.id),
+                Number(req.params.accountId),
+            );
+            res.status(HTTP_STATUS.OK).json({ ok: true });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    revealGmailAccountPassword = async (
+        req: Request<GmailAccountParams>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const value = await this.personnelService.revealGmailAccountPassword(
+                requireActor(req),
+                Number(req.params.id),
+                Number(req.params.accountId),
+            );
+            this.sendSecret(res, value);
+        } catch (error) {
+            next(error);
+        }
+    };
+
     /* --------------------------- Gmail şifresi -------------------------- */
 
     setGmailPassword = async (
@@ -143,6 +240,26 @@ export class PersonnelController {
                 Number(req.params.id),
                 req.body.password,
             );
+            res.status(HTTP_STATUS.OK).json({ ok: true });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    /* -------------------------- Outlook şifresi -------------------------- */
+
+    setOutlookPassword = async (
+        req: Request<UserParams, unknown, OutlookPasswordInput>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            await this.personnelService.setOutlookPassword(
+                requireActor(req),
+                Number(req.params.id),
+                req.body.password,
+            );
+
             res.status(HTTP_STATUS.OK).json({ ok: true });
         } catch (error) {
             next(error);
@@ -252,6 +369,133 @@ export class PersonnelController {
                 Number(req.params.contactId),
             );
             res.status(HTTP_STATUS.OK).json({ ok: true });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+
+    /* -------------------------- Zimmet Bilgileri -------------------------- */
+
+    // Tüm personelin zimmetlerini listele
+    listAllAssets = async (
+        req: Request,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const assets = await this.personnelService.listAllAssets(
+                requireActor(req),
+            );
+
+            res.setHeader("Cache-Control", "private, no-store");
+            res.status(HTTP_STATUS.OK).json({ assets });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    // Tek personelin zimmetlerini listele
+
+
+    listAssets = async (
+        req: Request<UserParams>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const assets = await this.personnelService.listAssets(
+                requireActor(req),
+                Number(req.params.id),
+            );
+
+            res.status(HTTP_STATUS.OK).json({ assets });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    addAsset = async (
+        req: Request<UserParams, unknown, PersonnelAssetInput>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const asset = await this.personnelService.addAsset(
+                requireActor(req),
+                Number(req.params.id),
+                req.body,
+            );
+
+            res.status(HTTP_STATUS.CREATED).json({ asset });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    updateAsset = async (
+        req: Request<AssetParams, unknown, UpdatePersonnelAssetInput>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const asset = await this.personnelService.updateAsset(
+                requireActor(req),
+                Number(req.params.id),
+                Number(req.params.assetId),
+                req.body,
+            );
+
+            res.status(HTTP_STATUS.OK).json({ asset });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    /** Zimmet kaydına PDF, Word veya görsel tutanak yükler. */
+    uploadAssetReport = async (
+        req: Request<AssetParams>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const asset = await this.personnelService.uploadAssetReport(
+                requireActor(req),
+                Number(req.params.id),
+                Number(req.params.assetId),
+                req.file as Express.Multer.File,
+            );
+
+            res.status(HTTP_STATUS.OK).json({ asset });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    /** Zimmet tutanağını yetki kontrolünden sonra görüntüler veya indirir. */
+    downloadAssetReport = async (
+        req: Request<AssetParams>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const file = await this.personnelService.getAssetReportFile(
+                requireActor(req),
+                Number(req.params.id),
+                Number(req.params.assetId),
+            );
+
+            res.setHeader("Content-Type", file.mimeType);
+            res.setHeader("X-Content-Type-Options", "nosniff");
+            res.setHeader("Cache-Control", "private, no-store");
+            res.setHeader(
+                "Content-Disposition",
+                `${file.inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
+            );
+
+            res.sendFile(file.path, (error) => {
+                if (error && !res.headersSent) next(error);
+            });
         } catch (error) {
             next(error);
         }

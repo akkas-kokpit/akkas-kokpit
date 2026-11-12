@@ -94,6 +94,13 @@ export type JobTitle = { id: number; nameTr: string; nameEn: string | null };
  * Herkesin görebildiği kısım.
  * Not: Outlook e-postası User.email, şirket cebi User.phone'da kalır.
  */
+export type PersonnelGmailAccount = {
+    id: number;
+    email: string;
+    hasPassword: boolean;
+    passwordUpdatedAt: string | null;
+};
+
 export type PersonnelProfile = {
     userId: number;
 
@@ -107,12 +114,16 @@ export type PersonnelProfile = {
     employmentStatus: EmploymentStatus;
 
     // İletişim — şirket
-    companyGmail: string | null;
+    companyGmail: string | null; // Geçiş dönemi için eski alan
+    gmailAccounts: PersonnelGmailAccount[];
     extension: string | null; // dahili
 
     // Gmail şifresi asla bu nesnede gelmez; sadece var mı ve ne zaman güncellendi
     hasGmailPassword: boolean;
     gmailPasswordUpdatedAt: string | null;
+
+    hasOutlookPassword: boolean;
+    outlookPasswordUpdatedAt: string | null;
 
     /**
      * Hassas bilgiler. Yetkisi olmayan kullanıcıya backend `null` döner
@@ -223,6 +234,7 @@ export type DependentInput = {
 
 export type SensitiveField =
     | "GMAIL_PASSWORD"
+    | "OUTLOOK_PASSWORD"
     | "TC_NO"
     | "IBAN"
     | "DEPENDENT_TC_NO"
@@ -231,6 +243,7 @@ export type SensitiveAction = "VIEW" | "UPDATE" | "CLEAR";
 
 export const SENSITIVE_FIELD_LABELS: Record<SensitiveField, string> = {
     GMAIL_PASSWORD: "Gmail şifresi",
+    OUTLOOK_PASSWORD: "Outlook şifresi",
     TC_NO: "TC kimlik no",
     IBAN: "IBAN",
     DEPENDENT_TC_NO: "Eş/çocuk TC",
@@ -249,6 +262,7 @@ export type SensitiveLog = {
     action: SensitiveAction;
     dependentId: number | null;
     documentId: number | null;
+    gmailAccountId: number | null;
     actor: { id: number; fullName: string };
     createdAt: string;
 };
@@ -281,13 +295,14 @@ export async function updateProfile(
 /* "Göster": açık değer ayrı istekle gelir, her çağrı backend'de kayda geçer */
 
 export type RevealTarget =
-    | { field: "TC_NO" | "IBAN" | "GMAIL_PASSWORD" }
+    | { field: "TC_NO" | "IBAN" | "GMAIL_PASSWORD" | "OUTLOOK_PASSWORD" }
     | { field: "DEPENDENT_TC_NO"; dependentId: number };
 
 const REVEAL_PATH = {
     TC_NO: "tc-no",
     IBAN: "iban",
     GMAIL_PASSWORD: "gmail-password",
+    OUTLOOK_PASSWORD: "outlook-password",
 } as const;
 
 export async function revealSensitive(
@@ -311,6 +326,55 @@ export async function fetchSensitiveLogs(
     return r.logs;
 }
 
+/* Çoklu Gmail hesapları: listesi fetchProfile().gmailAccounts içinde gelir. */
+export type CreateGmailAccountInput = {
+    email: string;
+    password?: string | null;
+};
+
+export type UpdateGmailAccountInput = {
+    email?: string;
+    password?: string | null; // undefined: değiştirme, null: temizle
+};
+
+export async function addGmailAccount(
+    userId: number,
+    input: CreateGmailAccountInput,
+): Promise<PersonnelGmailAccount> {
+    const r = await apiFetch<{ account: PersonnelGmailAccount }>(
+        `${base(userId)}/gmail-accounts`,
+        { method: "POST", body: JSON.stringify(input) },
+    );
+    return r.account;
+}
+
+export async function updateGmailAccount(
+    userId: number,
+    accountId: number,
+    input: UpdateGmailAccountInput,
+): Promise<PersonnelGmailAccount> {
+    const r = await apiFetch<{ account: PersonnelGmailAccount }>(
+        `${base(userId)}/gmail-accounts/${accountId}`,
+        { method: "PATCH", body: JSON.stringify(input) },
+    );
+    return r.account;
+}
+
+export async function deleteGmailAccount(userId: number, accountId: number): Promise<void> {
+    await apiFetch(`${base(userId)}/gmail-accounts/${accountId}`, { method: "DELETE" });
+}
+
+export async function revealGmailAccountPassword(
+    userId: number,
+    accountId: number,
+): Promise<string> {
+    const r = await apiFetch<{ value: string }>(
+        `${base(userId)}/gmail-accounts/${accountId}/reveal/password`,
+        { cache: "no-store" },
+    );
+    return r.value;
+}
+
 export async function setGmailPassword(
     userId: number,
     password: string | null, // null = sil
@@ -321,6 +385,15 @@ export async function setGmailPassword(
     });
 }
 
+export async function setOutlookPassword(
+    userId: number,
+    password: string | null,
+): Promise<void> {
+    await apiFetch(`${base(userId)}/outlook-password`, {
+        method: "PUT",
+        body: JSON.stringify({ password }),
+    });
+}
 /* Aile */
 
 export async function addDependent(
@@ -519,4 +592,176 @@ export function maskedName(person: { firstName: string; lastName: string }) {
             .map((w) => w[0] + "**")
             .join(" ");
     return `${mask(person.firstName)} ${mask(person.lastName)}`;
+}
+/* ------------------------- Zimmet Bilgileri ------------------------- */
+
+/* Zimmet kategorileri (backend: AssetCategory). Açılır listedeki sıra da budur. */
+export type AssetCategory =
+    | "DESKTOP"
+    | "NOTEBOOK"
+    | "TABLET"
+    | "MONITOR"
+    | "PROJECTOR"
+    | "MOBILE_PHONE"
+    | "DESK_PHONE"
+    | "USB_DRIVE"
+    | "HEADSET"
+    | "OTHER";
+
+export const ASSET_CATEGORY_LABELS: Record<AssetCategory, string> = {
+    DESKTOP: "Masaüstü bilgisayar",
+    NOTEBOOK: "Dizüstü bilgisayar",
+    TABLET: "Tablet",
+    MONITOR: "Monitör",
+    PROJECTOR: "Projeksiyon",
+    MOBILE_PHONE: "Cep telefonu",
+    DESK_PHONE: "Masa telefonu",
+    USB_DRIVE: "USB disk",
+    HEADSET: "Kulaklık",
+    OTHER: "Diğer",
+};
+
+export const ASSET_CATEGORIES = Object.keys(ASSET_CATEGORY_LABELS) as AssetCategory[];
+
+/** Ekranda görünen kategori: "Diğer" ise yazılan açıklama (ör. "Yazıcı") */
+export function assetCategoryLabel(asset: {
+    category: AssetCategory;
+    categoryOther?: string | null;
+}): string {
+    if (asset.category === "OTHER" && asset.categoryOther) return asset.categoryOther;
+    return ASSET_CATEGORY_LABELS[asset.category];
+}
+
+export type PersonnelAsset = {
+    id: number;
+    userId: number;
+    category: AssetCategory;
+    /** Kategori "Diğer" ise ne olduğu */
+    categoryOther: string | null;
+    pcBrand: string;
+    pcModel: string;
+    specifications: string | null;
+    receivedAt: string;
+    returnedAt: string | null;
+    isChanged: boolean;
+    hasFault: boolean;
+    changeReason: string | null;
+    reportFileName: string | null;
+    reportFilePath: string | null;
+    createdAt: string;
+    updatedAt: string;
+};
+
+export type PersonnelAssetInput = {
+    /** Yeni zimmette zorunlu (backend kontrol eder); kişi kartındaki eski bölüm göndermiyor */
+    category?: AssetCategory;
+    categoryOther?: string | null;
+    pcBrand: string;
+    pcModel: string;
+    specifications?: string | null;
+    receivedAt: string;
+    returnedAt?: string | null;
+    isChanged?: boolean;
+    hasFault?: boolean;
+    changeReason?: string | null;
+};
+
+export async function fetchPersonnelAssets(userId: number): Promise<PersonnelAsset[]> {
+    const result = await apiFetch<{ assets: PersonnelAsset[] }>(`${base(userId)}/assets`);
+    return result.assets;
+}
+
+export async function addPersonnelAsset(
+    userId: number,
+    input: PersonnelAssetInput,
+): Promise<PersonnelAsset> {
+    const result = await apiFetch<{ asset: PersonnelAsset }>(`${base(userId)}/assets`, {
+        method: "POST",
+        body: JSON.stringify(input),
+    });
+    return result.asset;
+}
+
+export async function updatePersonnelAsset(
+    userId: number,
+    assetId: number,
+    input: Partial<PersonnelAssetInput>,
+): Promise<PersonnelAsset> {
+    const result = await apiFetch<{ asset: PersonnelAsset }>(
+        `${base(userId)}/assets/${assetId}`,
+        { method: "PATCH", body: JSON.stringify(input) },
+    );
+    return result.asset;
+}
+
+export async function uploadPersonnelAssetReport(
+    userId: number,
+    assetId: number,
+    file: File,
+): Promise<PersonnelAsset> {
+    const form = new FormData();
+    form.append("file", file);
+    const result = await apiFetch<{ asset: PersonnelAsset }>(
+        `${base(userId)}/assets/${assetId}/report`,
+        { method: "POST", body: form },
+    );
+    return result.asset;
+}
+
+export async function fetchPersonnelAssetReport(
+    userId: number,
+    assetId: number,
+): Promise<Blob> {
+    let response: Response;
+    try {
+        const token = getAccessToken();
+        response = await fetch(`${API_URL}${base(userId)}/assets/${assetId}/report`, {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+            cache: "no-store",
+        });
+    } catch {
+        throw new ApiError(
+            "Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.",
+            0,
+            "NETWORK_ERROR",
+        );
+    }
+
+    if (response.status === 401) {
+        clearSession();
+        window.location.replace("/login");
+    }
+    if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new ApiError(
+            data?.message ?? "Zimmet tutanağı açılamadı.",
+            response.status,
+            data?.code,
+        );
+    }
+    return response.blob();
+}
+
+/* ------------------- Tüm personelin zimmetleri ------------------- */
+/* Demirbaş Yönetimi → Zimmet ekranı: GET /personnel/assets          */
+
+export type AssetPerson = {
+    id: number;
+    fullName: string;
+};
+
+/** listAllAssets yanıtı: dosya yolu (reportFilePath) backend'de ayıklanır. */
+export type PersonnelAssetWithPerson = Omit<
+    PersonnelAsset,
+    "reportFilePath" | "createdAt" | "updatedAt"
+> & {
+    person: AssetPerson | null;
+};
+
+export async function fetchAllPersonnelAssets(): Promise<PersonnelAssetWithPerson[]> {
+    const result = await apiFetch<{ assets: PersonnelAssetWithPerson[] }>(
+        "/personnel/assets",
+        { cache: "no-store" },
+    );
+    return result.assets;
 }

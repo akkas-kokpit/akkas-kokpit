@@ -11,6 +11,9 @@ const profileInclude = {
     jobTitle: true,
     dependents: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] },
     emergencyContacts: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] },
+    gmailAccounts: {
+        orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+    },
     documents: {
         where: { deletedAt: null },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -26,6 +29,7 @@ export type ProfileWithRelations = Prisma.PersonnelProfileGetPayload<{
 
 export type DependentRow = ProfileWithRelations["dependents"][number];
 export type DocumentRow = ProfileWithRelations["documents"][number];
+export type GmailAccountRow = ProfileWithRelations["gmailAccounts"][number];
 
 const documentInclude = profileInclude.documents.include;
 
@@ -37,12 +41,14 @@ export type SensitiveLogEntry = {
     action: SensitiveAction;
     dependentId?: number | null;
     documentId?: number | null;
+    gmailAccountId?: number | null;
 };
 
 export type SensitiveSecrets = {
     tcNoEnc: string | null;
     ibanEnc: string | null;
     gmailPasswordEnc: string | null;
+    outlookPasswordEnc: string | null;
 };
 
 export class PersonnelRepository {
@@ -58,7 +64,12 @@ export class PersonnelRepository {
     async findSecrets(userId: number): Promise<SensitiveSecrets | null> {
         return prisma.personnelProfile.findUnique({
             where: { userId },
-            select: { tcNoEnc: true, ibanEnc: true, gmailPasswordEnc: true },
+            select: {
+                tcNoEnc: true,
+                ibanEnc: true,
+                gmailPasswordEnc: true,
+                outlookPasswordEnc: true,
+            },
         });
     }
 
@@ -111,6 +122,122 @@ export class PersonnelRepository {
             include: {
                 viewer: { select: { id: true, firstName: true, lastName: true } },
             },
+        });
+    }
+
+    /* ------------------------ Çoklu Gmail hesapları ------------------------ */
+
+    async findGmailAccount(userId: number, accountId: number) {
+        return prisma.personnelGmailAccount.findFirst({
+            where: { id: accountId, userId },
+        });
+    }
+
+    async createGmailAccount(
+        userId: number,
+        actorId: number,
+        email: string,
+        passwordEnc: string | null,
+    ): Promise<GmailAccountRow> {
+        return prisma.$transaction(async (tx) => {
+            const last = await tx.personnelGmailAccount.findFirst({
+                where: { userId },
+                orderBy: [{ sortOrder: "desc" }, { id: "desc" }],
+                select: { sortOrder: true },
+            });
+
+            const account = await tx.personnelGmailAccount.create({
+                data: {
+                    userId,
+                    email,
+                    passwordEnc,
+                    passwordUpdatedAt: passwordEnc ? new Date() : null,
+                    sortOrder: (last?.sortOrder ?? -1) + 1,
+                },
+            });
+
+            if (passwordEnc) {
+                await tx.sensitiveAccessLog.create({
+                    data: {
+                        viewerId: actorId,
+                        targetUserId: userId,
+                        gmailAccountId: account.id,
+                        field: "GMAIL_PASSWORD",
+                        action: "UPDATE",
+                    },
+                });
+            }
+
+            await tx.personnelProfile.update({
+                where: { userId },
+                data: { updatedById: actorId },
+            });
+
+            return account;
+        });
+    }
+
+    async updateGmailAccount(
+        userId: number,
+        accountId: number,
+        actorId: number,
+        data: Prisma.PersonnelGmailAccountUncheckedUpdateInput,
+        action: SensitiveAction | null,
+    ): Promise<GmailAccountRow> {
+        return prisma.$transaction(async (tx) => {
+            const account = await tx.personnelGmailAccount.update({
+                where: { id: accountId, userId },
+                data,
+            });
+
+            if (action) {
+                await tx.sensitiveAccessLog.create({
+                    data: {
+                        viewerId: actorId,
+                        targetUserId: userId,
+                        gmailAccountId: accountId,
+                        field: "GMAIL_PASSWORD",
+                        action,
+                    },
+                });
+            }
+
+            await tx.personnelProfile.update({
+                where: { userId },
+                data: { updatedById: actorId },
+            });
+
+            return account;
+        });
+    }
+
+    async deleteGmailAccount(
+        userId: number,
+        accountId: number,
+        actorId: number,
+        hadPassword: boolean,
+    ): Promise<void> {
+        await prisma.$transaction(async (tx) => {
+            await tx.personnelGmailAccount.delete({
+                where: { id: accountId, userId },
+            });
+
+            if (hadPassword) {
+                await tx.sensitiveAccessLog.create({
+                    data: {
+                        viewerId: actorId,
+                        targetUserId: userId,
+                        gmailAccountId: accountId,
+                        field: "GMAIL_PASSWORD",
+                        action: "CLEAR",
+                    },
+                });
+            }
+
+            await tx.personnelProfile.update({
+                where: { userId },
+                data: { updatedById: actorId },
+            });
         });
     }
 
@@ -271,4 +398,80 @@ export class PersonnelRepository {
     async createJobTitle(nameTr: string, nameEn: string | null) {
         return prisma.jobTitle.create({ data: { nameTr, nameEn } });
     }
+
+
+    /* -------------------------- Zimmet Bilgileri -------------------------- */
+
+    /** Tüm personelin zimmet kayıtlarını listeler. */
+    async findAllAssets() {
+        const assets = await prisma.personnelAsset.findMany({
+            orderBy: [
+                { receivedAt: "desc" },
+                { id: "desc" },
+            ],
+        });
+
+        const userIds = [...new Set(assets.map((asset) => asset.userId))];
+
+        const users = await prisma.user.findMany({
+            where: { id: { in: userIds } },
+            select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+            },
+        });
+
+        const userMap = new Map(users.map((user) => [user.id, user]));
+
+        return assets.map((asset) => ({
+            asset,
+            person: userMap.get(asset.userId) ?? null,
+        }));
+    }
+
+
+    /** Personele ait tüm zimmetleri listeler. */
+    async findAssets(userId: number) {
+        return prisma.personnelAsset.findMany({
+            where: { userId },
+            orderBy: [
+                { receivedAt: "desc" },
+                { id: "desc" },
+            ],
+        });
+    }
+
+    /** Belirli bir zimmet kaydını bulur. */
+    async findAsset(userId: number, assetId: number) {
+        return prisma.personnelAsset.findFirst({
+            where: {
+                id: assetId,
+                userId,
+            },
+        });
+    }
+
+    /** Yeni zimmet kaydı oluşturur. */
+    async createAsset(
+        data: Prisma.PersonnelAssetUncheckedCreateInput,
+    ) {
+        return prisma.personnelAsset.create({ data });
+    }
+
+    /** Zimmet bilgilerini günceller. */
+    async updateAsset(
+        userId: number,
+        assetId: number,
+        data: Prisma.PersonnelAssetUncheckedUpdateInput,
+    ) {
+        return prisma.personnelAsset.update({
+            where: {
+                id: assetId,
+                userId,
+            },
+            data,
+        });
+    }
+
 }

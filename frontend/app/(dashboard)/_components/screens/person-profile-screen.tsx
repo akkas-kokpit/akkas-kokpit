@@ -51,7 +51,7 @@ import {
     WorkSection,
     type Notify,
 } from "./people/person-sections";
-
+import { EmailSignatureSection } from "./people/email-signature-section";
 /* ------------------------------------------------------------------ */
 /* Sekmeler (adres çubuğunda #ozluk gibi görünür, yenileyince kalır)   */
 /* ------------------------------------------------------------------ */
@@ -88,6 +88,7 @@ const TABS: {
             sensitive: true,
             icon: IdCard,
         },
+
         {
             id: "aile",
             label: "Aile",
@@ -159,7 +160,9 @@ export function PersonProfileScreen() {
     const backHref = pathname.replace(/\/[^/]+\/?$/, "") || "/";
 
     const user = useSessionUser();
-    const canEdit = hasPermission(user, "people:manage");
+    const canViewProfile = hasPermission(user, "people:profile:view");
+    const canEdit = hasPermission(user, "people:profile:edit");
+    const canManageAccount = hasPermission(user, "people:manage");
 
     const { toasts, notify, dismiss } = useToasts();
 
@@ -225,6 +228,20 @@ export function PersonProfileScreen() {
     const activeMeta = TABS.find((t) => t.id === activeTab) ?? TABS[0];
 
     const loadError = personError ?? pp.loadError;
+
+    if (!canViewProfile) {
+        return (
+            <div className="rounded-lg border border-border bg-card p-6 text-center">
+                <h2 className="text-lg font-semibold">Erişim yetkiniz bulunmuyor</h2>
+                <p className="mt-2 text-sm text-muted-foreground">
+                    Kişi kartını görüntülemek için yetkiniz bulunmuyor.
+                </p>
+                <Link href={backHref} className="mt-4 inline-block text-sm underline">
+                    Kişiler listesine dön
+                </Link>
+            </div>
+        );
+    }
 
     return (
         <div className="flex flex-col gap-4">
@@ -345,7 +362,7 @@ export function PersonProfileScreen() {
                                         <Mail className="size-3.5" aria-hidden />
                                         <span className="hidden xl:inline">{person.email}</span>
                                     </a>
-                                    {canEdit && (
+                                    {canManageAccount && (
                                         <Button
                                             type="button"
                                             variant="outline"
@@ -423,6 +440,11 @@ export function PersonProfileScreen() {
                                     profile={profile}
                                     {...pp.editProps("contact", canEdit)}
                                 />
+                                <EmailSignatureSection
+                                    person={person}
+                                    profile={profile}
+                                    onNotify={notify}
+                                />
                             </>
                         )}
 
@@ -481,7 +503,7 @@ export function PersonProfileScreen() {
             )}
 
             {/* Hesap bilgileri: mevcut düzenleme paneli, pencere içinde */}
-            {canEdit && accountOpen && person && (
+            {canManageAccount && accountOpen && person && (
                 <div
                     role="dialog"
                     aria-modal="true"

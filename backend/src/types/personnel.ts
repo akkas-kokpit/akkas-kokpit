@@ -49,6 +49,14 @@ export type DependentItem = {
     birthDate: DateString | null;
 };
 
+/** Personelin şirket Gmail hesapları. Şifre açık olarak gönderilmez. */
+export type PersonnelGmailAccountItem = {
+    id: number;
+    email: string;
+    hasPassword: boolean;
+    passwordUpdatedAt: string | null;
+};
+
 export type EmergencyContactItem = {
     id: number;
     fullName: string;
@@ -98,9 +106,12 @@ export type PersonnelProfileItem = {
     jobTitle: JobTitleItem | null;
     employmentStatus: EmploymentStatusValue;
     companyGmail: string | null;
+    gmailAccounts: PersonnelGmailAccountItem[];
     extension: string | null;
     hasGmailPassword: boolean;
     gmailPasswordUpdatedAt: string | null;
+    hasOutlookPassword: boolean;
+    outlookPasswordUpdatedAt: string | null;
     /** Yetkisi olmayana null döner; alanlar hiç gönderilmez. */
     sensitive: PersonnelSensitiveItem | null;
     updatedAt: string | null;
@@ -148,20 +159,46 @@ export type EmergencyContactInput = {
     relationship: string;
     phone: string;
 };
-
-export type RevealableField = "TC_NO" | "IBAN" | "GMAIL_PASSWORD";
+export type RevealableField =
+    | "TC_NO"
+    | "IBAN"
+    | "GMAIL_PASSWORD"
+    | "OUTLOOK_PASSWORD";
 
 export type SensitiveLogItem = {
     id: number;
-    field: "GMAIL_PASSWORD" | "TC_NO" | "IBAN" | "DEPENDENT_TC_NO" | "DOCUMENT";
+    field:
+    | "GMAIL_PASSWORD"
+    | "OUTLOOK_PASSWORD"
+    | "TC_NO"
+    | "IBAN"
+    | "DEPENDENT_TC_NO"
+    | "DOCUMENT";
     action: "VIEW" | "UPDATE" | "CLEAR";
     dependentId: number | null;
     documentId: number | null;
+    gmailAccountId: number | null;
     actor: { id: number; fullName: string };
     createdAt: string;
 };
 
+/** Yeni şirket Gmail hesabı oluşturma */
+export type CreateGmailAccountInput = {
+    email: string;
+    password?: string | null;
+};
+
+/** Şirket Gmail hesabını güncelleme */
+export type UpdateGmailAccountInput = {
+    email?: string;
+    password?: string | null;
+};
+
 export type GmailPasswordInput = { password: string | null };
+
+export type OutlookPasswordInput = {
+    password: string | null;
+};
 
 /** Evrak yüklemede dosyanın yanında form alanı olarak gelir (multipart). */
 export type UploadDocumentInput = {

@@ -1,29 +1,35 @@
+
 import cors from "cors";
 import express from "express";
 
 import { env } from "./config/env.js";
 import { errorHandler } from "./middlewares/error-handler.js";
+
 import { assignmentRouter } from "./routes/assignment.routes.js";
 import { authRouter } from "./routes/auth.routes.js";
 import { checkupRouter } from "./routes/checkup.routes.js";
-import { dailyEntryRouter } from "./routes/daily-entry.routes.js";
-import { dailyOverviewRouter } from "./routes/daily-overview.routes.js"; // yeni
-import { reportRouter } from "./routes/report.routes.js";
-import { roleRouter } from "./routes/role.routes.js";
-import { teamRouter } from "./routes/team.routes.js";
-import { userRouter } from "./routes/user.routes.js";
-import { vehicleRouter } from "./routes/vehicle.routes.js";
-import { dailyReportRouter } from "./routes/daily-report.routes.js";
-import { salesVisitRouter } from "./routes/sales-visit.routes.js";
-import { personnelRouter } from "./routes/personnel.routes.js"; // personel kartı
-import { vehicleRecordRouter } from "./routes/vehicle-record.routes.js";
 import { cityRouter } from "./routes/city.routes.js";
 import { customerRouter } from "./routes/customer.routes.js";
+import { dailyEntryRouter } from "./routes/daily-entry.routes.js";
+import { dailyOverviewRouter } from "./routes/daily-overview.routes.js";
+import { dailyReportRouter } from "./routes/daily-report.routes.js";
+import { pdksRouter } from "./routes/pdks.routes.js";
+import { personnelRouter } from "./routes/personnel.routes.js";
+import { reportRouter } from "./routes/report.routes.js";
+import { roleRouter } from "./routes/role.routes.js";
+import { salesVisitRouter } from "./routes/sales-visit.routes.js";
+import { teamRouter } from "./routes/team.routes.js";
+import { userRouter } from "./routes/user.routes.js";
+import { vehicleRecordRouter } from "./routes/vehicle-record.routes.js";
+import { vehicleRouter } from "./routes/vehicle.routes.js";
+
 export const app = express();
 
+// Middleware
 app.use(cors({ origin: env.corsOrigin }));
 app.use(express.json({ limit: "1mb" }));
 
+// Sağlık kontrolü
 app.get("/api/health", (_req, res) => {
   res.status(200).json({
     success: true,
@@ -31,20 +37,38 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
+// Kullanıcı ve personel
 app.use("/api/auth", authRouter);
 app.use("/api/users", userRouter);
-app.use("/api/personnel", personnelRouter); // personel kartı
+app.use("/api/personnel", personnelRouter);
+
+// Araç yönetimi
 app.use("/api/vehicles", vehicleRouter);
 app.use("/api/assignments", assignmentRouter);
+app.use("/api/vehicle-records", vehicleRecordRouter);
+
+// Günlük işlemler ve raporlar
 app.use("/api/daily-entries", dailyEntryRouter);
-app.use("/api/daily-reports", dailyReportRouter); // yeni
-app.use("/api/daily-overview", dailyOverviewRouter); // yeni
+app.use("/api/daily-reports", dailyReportRouter);
+app.use("/api/daily-overview", dailyOverviewRouter);
 app.use("/api/reports", reportRouter);
+
+// PDKS - Personel Devam Kontrol Sistemi
+app.use("/api/pdks", pdksRouter);
+
+// Teşvik Check-Up
 app.use("/api/checkups", checkupRouter);
+
+// Satış ziyaretleri
 app.use("/api/sales-visits", salesVisitRouter);
+
+// Yetkilendirme ve ekipler
 app.use("/api/roles", roleRouter);
 app.use("/api/teams", teamRouter);
-app.use("/api/vehicle-records", vehicleRecordRouter);
-app.use("/api/customers", customerRouter);   // app.use(errorHandler) satırının üstüne
-app.use(errorHandler);
+
+// Müşteriler ve şehirler
+app.use("/api/customers", customerRouter);
 app.use("/api/cities", cityRouter);
+
+// Hata yönetimi her zaman en sonda
+app.use(errorHandler);

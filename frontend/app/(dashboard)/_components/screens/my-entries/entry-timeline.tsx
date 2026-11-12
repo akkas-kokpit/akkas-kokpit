@@ -12,6 +12,18 @@ import {
 } from "@/lib/daily-entries";
 import { cn } from "@/lib/utils";
 
+/** İstanbul saatine göre bugünün tarihi (YYYY-AA-GG). */
+function todayInIstanbul(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Istanbul",
+  }).format(new Date());
+}
+
+/** Kayıt bugünden önceki bir güne aitse değiştirilemez. */
+function isPastEntry(entry: DailyEntry): boolean {
+  return entry.entryDate < todayInIstanbul();
+}
+
 interface EntryTimelineProps {
   entries: DailyEntry[];
   isLocked: boolean;
@@ -29,7 +41,7 @@ export function EntryTimeline({
 }: EntryTimelineProps) {
   if (entries.length === 0) {
     return (
-      <div className="rounded-2xl border border-dashed border-border px-6 py-10 text-center text-sm leading-relaxed text-muted-foreground">
+      <div className="rounded-xl border border-dashed border-border px-5 py-6 text-center text-sm leading-relaxed text-muted-foreground">
         {emptyText}
       </div>
     );
@@ -38,7 +50,7 @@ export function EntryTimeline({
   return (
     <ol
       aria-label="Günün kayıtları"
-      className="relative flex flex-col gap-3 before:absolute before:top-5 before:bottom-5 before:left-[11px] before:w-px before:bg-border"
+      className="relative flex flex-col gap-2 before:absolute before:top-4 before:bottom-4 before:left-[11px] before:w-px before:bg-border"
     >
       {entries.map((entry) => (
         <EntryItem
@@ -69,8 +81,17 @@ function EntryItem({ entry, isLocked, isNew, onChanged }: EntryItemProps) {
   const [error, setError] = useState<string | null>(null);
 
   const draftTrimmed = draft.trim();
+  // Sunucu kilitlemese bile geçmiş günün kaydı asla değiştirilemez.
+  const readOnly = isLocked || isPastEntry(entry);
 
   async function run(action: () => Promise<unknown>) {
+    // Düzenleme gece yarısından önce açılıp sonra kaydedilirse diye son kontrol.
+    if (isPastEntry(entry)) {
+      setMode("view");
+      setError("Geçmiş günlerin kayıtları değiştirilemez.");
+      return;
+    }
+
     setIsBusy(true);
     setError(null);
 
@@ -86,6 +107,7 @@ function EntryItem({ entry, isLocked, isNew, onChanged }: EntryItemProps) {
   }
 
   function startEdit() {
+    if (readOnly) return;
     setDraft(entry.description);
     setError(null);
     setMode("edit");
@@ -119,17 +141,17 @@ function EntryItem({ entry, isLocked, isNew, onChanged }: EntryItemProps) {
     >
       <span
         aria-hidden
-        className="absolute top-[22px] left-[5px] size-[13px] rounded-full border-2 border-foreground bg-foreground"
+        className="absolute top-[17px] left-[6px] size-[11px] rounded-full border-2 border-foreground bg-foreground"
       />
 
       <article
         className={cn(
-          "flex flex-col gap-3 rounded-xl border bg-card px-5 py-4",
+          "flex flex-col gap-1 rounded-xl border bg-card px-4 py-2.5",
           isNew ? "border-ring" : "border-border",
         )}
       >
         <header className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px]">
             <span className="font-medium text-foreground tabular-nums">
               {formatTime(entry.createdAt)}
             </span>
@@ -138,31 +160,31 @@ function EntryItem({ entry, isLocked, isNew, onChanged }: EntryItemProps) {
             </span>
           </div>
 
-          {!isLocked && mode === "view" && (
-            <div className="flex items-center gap-1">
+          {!readOnly && mode === "view" && (
+            <div className="flex items-center gap-0.5">
               <Button
                 variant="ghost"
                 size="sm"
                 aria-label="Kaydı düzenle"
                 onClick={startEdit}
-                className="h-8 w-8 p-0 text-muted-foreground"
+                className="h-7 w-7 p-0 text-muted-foreground"
               >
-                <Pencil className="size-4" aria-hidden />
+                <Pencil className="size-3.5" aria-hidden />
               </Button>
               <Button
                 variant="ghost"
                 size="sm"
                 aria-label="Kaydı sil"
                 onClick={() => setMode("confirm-delete")}
-                className="h-8 w-8 p-0 text-muted-foreground"
+                className="h-7 w-7 p-0 text-muted-foreground"
               >
-                <Trash2 className="size-4" aria-hidden />
+                <Trash2 className="size-3.5" aria-hidden />
               </Button>
             </div>
           )}
         </header>
 
-        {mode === "edit" ? (
+        {mode === "edit" && !readOnly ? (
           <div className="flex flex-col gap-3">
             <label htmlFor={`edit-${entry.id}`} className="sr-only">
               Açıklamayı düzenle
@@ -197,12 +219,12 @@ function EntryItem({ entry, isLocked, isNew, onChanged }: EntryItemProps) {
             </div>
           </div>
         ) : (
-          <p className="text-[15px] leading-relaxed whitespace-pre-line text-foreground/90">
+          <p className="text-sm leading-relaxed whitespace-pre-line text-foreground/90">
             {entry.description}
           </p>
         )}
 
-        {mode === "confirm-delete" && (
+        {mode === "confirm-delete" && !readOnly && (
           <div
             role="alertdialog"
             aria-label="Silme onayı"

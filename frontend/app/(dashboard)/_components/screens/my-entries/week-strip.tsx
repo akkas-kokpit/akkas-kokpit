@@ -32,19 +32,19 @@ export function WeekStrip({
   );
 
   return (
-    <nav aria-label="Gün seçimi" className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <nav aria-label="Gün seçimi" className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">
           {formatWeekRange(weekStart)}
         </p>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1">
           <Button
             variant="ghost"
             size="sm"
             aria-label="Önceki hafta"
             onClick={() => onSelect(addDays(selected, -7))}
-            className="h-9 w-9 p-0"
+            className="h-8 w-8 p-0"
           >
             <ChevronLeft className="size-4" aria-hidden />
           </Button>
@@ -53,7 +53,7 @@ export function WeekStrip({
             size="sm"
             onClick={() => onSelect(today)}
             disabled={selected === today}
-            className="h-9"
+            className="h-8 px-3"
           >
             Bugün
           </Button>
@@ -62,7 +62,7 @@ export function WeekStrip({
             size="sm"
             aria-label="Sonraki hafta"
             onClick={() => onSelect(addDays(selected, 7))}
-            className="h-9 w-9 p-0"
+            className="h-8 w-8 p-0"
           >
             <ChevronRight className="size-4" aria-hidden />
           </Button>
@@ -77,12 +77,12 @@ export function WeekStrip({
             onChange={(event) => {
               if (event.target.value) onSelect(event.target.value);
             }}
-            className="h-9 rounded-lg border border-input bg-popover px-2.5 text-sm [color-scheme:dark]"
+            className="h-8 rounded-lg border border-input bg-popover px-2 text-sm [color-scheme:dark]"
           />
         </div>
       </div>
 
-      <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
+      <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
         {days.map((date) => {
           const isSelected = date === selected;
           const isToday = date === today;
@@ -106,7 +106,7 @@ export function WeekStrip({
               aria-pressed={isSelected}
               aria-label={description}
               className={cn(
-                "flex flex-col items-center gap-1 rounded-xl border px-1 py-3 transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                "flex flex-col items-center gap-0.5 rounded-lg border px-1 py-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                 isSelected
                   ? "border-primary bg-primary text-primary-foreground"
                   : isToday
@@ -115,15 +115,15 @@ export function WeekStrip({
                 isPast && !isSelected && "text-muted-foreground",
               )}
             >
-              <span className="text-xs capitalize">
+              <span className="text-[11px] capitalize">
                 {formatWeekdayShort(date)}
               </span>
-              <span className="text-lg leading-none font-semibold tabular-nums">
+              <span className="text-base leading-tight font-semibold tabular-nums">
                 {dayOfMonth(date)}
               </span>
-              <span className="flex h-3 items-center" aria-hidden>
+              <span className="flex h-2.5 items-center" aria-hidden>
                 {isPast ? (
-                  <Lock className="size-3 opacity-60" />
+                  <Lock className="size-2.5 opacity-60" />
                 ) : hasPlan ? (
                   <span className="size-1.5 rounded-full bg-current" />
                 ) : null}

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { CarFront, LogOut, Menu, X } from "lucide-react";
+import { ChevronDown, LogOut, Menu, X, type LucideIcon } from "lucide-react";
 
 import { useSessionUser } from "@/components/auth/route-guard";
 import { logout } from "@/lib/auth";
@@ -49,8 +49,8 @@ function MobileNavLink({
       href={item.href}
       aria-current={isActive ? "page" : undefined}
       className={cn(
-        "flex min-h-11 items-center gap-3 rounded-lg px-3 text-[15px] transition-colors",
-        nested && "min-h-10 text-sm",
+        "flex min-h-11 items-center gap-3 rounded-lg px-3 py-1.5 text-[15px] transition-colors",
+        nested && "min-h-10 gap-2.5 px-2.5 text-sm",
         isActive
           ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
           : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
@@ -60,9 +60,87 @@ function MobileNavLink({
         className={cn("size-4 shrink-0", isActive && "text-sidebar-primary")}
         aria-hidden
       />
-      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+      <span className="min-w-0 flex-1 leading-snug break-words">{item.label}</span>
       <NavBadge href={item.href} />
     </Link>
+  );
+}
+
+/**
+ * Telefondaki menüde açılır/kapanır grup (Araç Yönetimi, İzinler…).
+ * Menü her açıldığında gruplar kapalı başlar; kullanıcı açıp kapatır.
+ * İçindeki bir sayfadaysak kapalıyken başlık vurgulanır.
+ */
+function MobileNavGroup({
+  title,
+  icon: GroupIcon,
+  items,
+  pathname,
+}: {
+  title: string;
+  icon: LucideIcon;
+  items: NavigationItem[];
+  pathname: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const hasActive = items.some((item) => isActivePath(pathname, item.href));
+
+  const listId = `mobile-nav-group-${title
+    .toLocaleLowerCase("tr-TR")
+    .replace(/\s+/g, "-")}`;
+
+  return (
+    <div className="flex flex-col">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        aria-controls={listId}
+        className={cn(
+          "flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-[15px] transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none",
+          hasActive && !open
+            ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+            : "text-sidebar-foreground/80",
+        )}
+      >
+        <GroupIcon
+          className={cn("size-4 shrink-0", hasActive && "text-sidebar-primary")}
+          aria-hidden
+        />
+        <span className="min-w-0 flex-1 leading-snug break-words">{title}</span>
+        <ChevronDown
+          className={cn(
+            "size-4 shrink-0 text-sidebar-foreground/60 transition-transform duration-200",
+            !open && "-rotate-90",
+          )}
+          aria-hidden
+        />
+      </button>
+
+      {/* Yumuşak açılıp kapanma; kapalıyken linkler Tab ile seçilmez */}
+      <div
+        id={listId}
+        className={cn(
+          "grid transition-[grid-template-rows,opacity,visibility] duration-200 ease-in-out motion-reduce:transition-none",
+          open
+            ? "visible grid-rows-[1fr] opacity-100"
+            : "invisible grid-rows-[0fr] opacity-0",
+        )}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <div className="mt-0.5 ml-[1.375rem] flex flex-col gap-0.5 border-l border-sidebar-border pl-2.5">
+            {items.map((item) => (
+              <MobileNavLink
+                key={item.href}
+                item={item}
+                pathname={pathname}
+                nested
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -188,7 +266,7 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
           />
           <nav
             aria-label="Ana menü"
-            className="absolute inset-y-0 left-0 flex w-[min(300px,85vw)] flex-col bg-sidebar text-sidebar-foreground shadow-2xl animate-in slide-in-from-left"
+            className="absolute inset-y-0 left-0 flex w-[min(320px,88vw)] flex-col bg-sidebar text-sidebar-foreground shadow-2xl animate-in slide-in-from-left"
           >
             <div className="flex h-14 shrink-0 items-center justify-between border-b border-sidebar-border px-3">
               <BrandMark className="w-20" />
@@ -204,23 +282,14 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
 
             <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-3">
               {sections.map((section, index) =>
-                section.title ? (
-                  <div key={section.title} className="flex flex-col gap-0.5">
-                    <span className="flex items-center gap-3 px-3 pt-2 pb-1 text-[11px] font-semibold tracking-[0.08em] text-sidebar-foreground/55 uppercase">
-                      <CarFront className="size-3.5" aria-hidden />
-                      {section.title}
-                    </span>
-                    <div className="ml-[1.375rem] flex flex-col gap-0.5 border-l border-sidebar-border pl-2.5">
-                      {section.items.map((item) => (
-                        <MobileNavLink
-                          key={item.href}
-                          item={item}
-                          pathname={pathname}
-                          nested
-                        />
-                      ))}
-                    </div>
-                  </div>
+                section.title && section.icon ? (
+                  <MobileNavGroup
+                    key={section.title}
+                    title={section.title}
+                    icon={section.icon}
+                    items={section.items}
+                    pathname={pathname}
+                  />
                 ) : (
                   <div key={`items-${index}`} className="flex flex-col gap-1">
                     {section.items.map((item) =>

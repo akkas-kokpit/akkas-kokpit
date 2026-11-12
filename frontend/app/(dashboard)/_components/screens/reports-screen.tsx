@@ -4,6 +4,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -12,7 +13,6 @@ import {
 import {
   ArrowDownUp,
   BellRing,
-  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -23,9 +23,7 @@ import {
   Paperclip,
   Phone,
   Search,
-  UserRound,
   Users,
-  UserX,
   X,
 } from "lucide-react";
 
@@ -49,6 +47,12 @@ import {
   type ReportsOverview,
   type TeamReport,
 } from "@/lib/work-reports";
+import {
+  fetchMyTeams,
+  leaveLabel,
+  type MyTeamMember,
+  type MyTeamsOverview,
+} from "@/lib/my-teams";
 import { cn } from "@/lib/utils";
 
 import { ReportReplies } from "@/app/(dashboard)/_components/report-replies";
@@ -163,8 +167,6 @@ function teamsOf(person: ReportAuthor): ReportTeam[] {
   return person.teams ?? [];
 }
 
-const NO_TEAM = "none";
-
 function fullName(author: ReportAuthor): string {
   return `${author.firstName} ${author.lastName}`;
 }
@@ -234,9 +236,26 @@ function Segmented<T extends string>({
   );
 }
 
+
+/** Ekip listesindeki "Tümü" ve "Diğer" seçimleri */
+const ALL_TEAMS = "all";
+const OTHER = "other";
+
+/** Ekip seçimi (sekme) için: raporun yazanı bu ekipte mi? (gönderildiği andaki ekipler) */
+function reportInTeam(report: TeamReport, teamId: number): boolean {
+  const teams = teamsOf(report.author);
+  if (teamId === -2) return teams.length === 0;
+  return teams.some((team) => team.id === teamId);
+}
+
+function isFullDayLeave(member: MyTeamMember): boolean {
+  return member.leave?.period === "FULL_DAY";
+}
+
 export function ReportsScreen() {
   useSessionUser();
   const [data, setData] = useState<ReportsOverview | null>(null);
+  const [teamsData, setTeamsData] = useState<MyTeamsOverview | null>(null);
   const [pending, setPending] = useState<ReportsOverview | null>(null);
   const [newIds, setNewIds] = useState<Set<number>>(() => new Set());
   const [expandedIds, setExpandedIds] = useState<Set<number>>(() => new Set());
@@ -248,11 +267,10 @@ export function ReportsScreen() {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<SortKey>("newest");
-  // "all" = tüm ekipler, "none" = ekipsizler, aksi halde ekip id'si
-  const [teamKey, setTeamKey] = useState<string>("all");
-  // Gün değişse de seçili kişi korunur: aynı kişiyi günler arasında takip etmek için.
-  const [person, setPerson] = useState<ReportAuthor | null>(null);
-  const personId = person?.id ?? null;
+  /** "all" = tüm ekipler, "other" = ekip dışından gelenler, aksi halde ekip id'si */
+  const [teamKey, setTeamKey] = useState<string>(ALL_TEAMS);
+  /** Soldaki listeden seçilen kişi: sağda yalnızca onun raporları görünür */
+  const [personId, setPersonId] = useState<number | null>(null);
   const now = useNow();
   const unreadReplies = useUnreadReplies();
   const requestRef = useRef(0);
@@ -262,28 +280,21 @@ export function ReportsScreen() {
     dataRef.current = data;
   }, [data]);
 
-  /** Seçili ekibe giren kişi mi? */
-  const inTeam = useCallback(
-    (person: ReportAuthor) => {
-      if (teamKey === "all") return true;
-      const teams = teamsOf(person);
-      if (teamKey === NO_TEAM) return teams.length === 0;
-      return teams.some((team) => String(team.id) === teamKey);
-    },
-    [teamKey],
-  );
-
   const load = useCallback(async (date?: string) => {
     const requestId = ++requestRef.current;
     setIsLoading(true);
 
     try {
-      const result = await fetchReports(date);
+      const [result, teams] = await Promise.all([
+        fetchReports(date),
+        fetchMyTeams(date).catch(() => null),
+      ]);
 
       // Kullanıcı hızlıca başka bir güne geçtiyse eski cevabı yok say.
       if (requestId !== requestRef.current) return;
 
       setData(result);
+      setTeamsData(teams);
       setPending(null);
       setNewIds(new Set());
       setExpandedIds(new Set());
@@ -316,10 +327,16 @@ export function ReportsScreen() {
       if (document.visibilityState !== "visible") return;
 
       try {
-        const result = await fetchReports(viewedDate);
+        const [result, teams] = await Promise.all([
+          fetchReports(viewedDate),
+          fetchMyTeams(viewedDate).catch(() => null),
+        ]);
         const current = dataRef.current;
 
         if (cancelled || !current || current.date !== result.date) return;
+
+        // Ekip durumu (kim gönderdi) her kontrolde güncellenir.
+        if (teams) setTeamsData(teams);
 
         const known = new Set(current.reports.map((report) => report.id));
         const hasNew = result.reports.some((report) => !known.has(report.id));
@@ -344,6 +361,29 @@ export function ReportsScreen() {
     };
   }, [viewedDate, today]);
 
+  const teams = teamsData?.teams ?? [];
+  const hasTeams = teams.length > 0;
+
+  /** Seçili sekmedeki kişiler (aynı kişi birden fazla ekipteyse bir kez) */
+  const members = useMemo(() => {
+    const source =
+      teamKey === ALL_TEAMS
+        ? teams
+        : teams.filter((team) => String(team.id) === teamKey);
+    const map = new Map<number, MyTeamMember>();
+    source.forEach((team) =>
+      team.members.forEach((member) => map.set(member.id, member)),
+    );
+    return [...map.values()];
+  }, [teams, teamKey]);
+
+  /** Ekiplerimden birindeki kişiler (ekip dışı raporları bulmak için) */
+  const teamMemberIds = useMemo(
+    () =>
+      new Set(teams.flatMap((team) => team.members.map((member) => member.id))),
+    [teams],
+  );
+
   const visibleReports = useMemo(() => {
     if (!data) return [];
 
@@ -351,7 +391,14 @@ export function ReportsScreen() {
 
     const filtered = data.reports.filter((report) => {
       if (personId !== null && report.author.id !== personId) return false;
-      if (!inTeam(report.author)) return false;
+      if (teamKey === OTHER && teamMemberIds.has(report.author.id)) return false;
+      if (
+        teamKey !== ALL_TEAMS &&
+        teamKey !== OTHER &&
+        !reportInTeam(report, Number(teamKey))
+      ) {
+        return false;
+      }
       if (filter === "unread" && report.isReadByMe) return false;
       if (filter === "read" && !report.isReadByMe) return false;
       if (!search) return true;
@@ -381,62 +428,12 @@ export function ReportsScreen() {
           return time(b) - time(a);
       }
     });
-  }, [data, query, filter, personId, sort, inTeam]);
+  }, [data, query, filter, personId, sort, teamKey, teamMemberIds]);
 
-  /** Bu gün rapor gönderen kişiler (rapor sayılarıyla) */
-  const authors = useMemo(() => {
-    if (!data) return [];
-
-    const map = new Map<number, { author: ReportAuthor; count: number }>();
-    for (const report of data.reports) {
-      if (!inTeam(report.author)) continue;
-      const entry = map.get(report.author.id);
-      if (entry) entry.count += 1;
-      else map.set(report.author.id, { author: report.author, count: 1 });
-    }
-
-    return [...map.values()].sort((a, b) =>
-      fullName(a.author).localeCompare(fullName(b.author), "tr"),
-    );
-  }, [data, inTeam]);
-
-  /** Bu günün raporlarında ve göndermeyenlerde geçen ekipler */
-  const teamOptions = useMemo(() => {
-    if (!data) return [];
-
-    const map = new Map<number, string>();
-    let hasNoTeam = false;
-    for (const person of [
-      ...data.reports.map((report) => report.author),
-      ...data.missing,
-    ]) {
-      const teams = teamsOf(person);
-      if (teams.length === 0) hasNoTeam = true;
-      teams.forEach((team) => map.set(team.id, team.name));
-    }
-
-    const options = [...map]
-      .map(([id, name]) => ({ value: String(id), label: name }))
-      .sort((a, b) => a.label.localeCompare(b.label, "tr"));
-    if (options.length === 0) return [];
-
-    return [
-      { value: "all", label: "Tüm ekipler" },
-      ...options,
-      ...(hasNoTeam ? [{ value: NO_TEAM, label: "Ekipsiz" }] : []),
-    ];
-  }, [data]);
-
-  /**
-   * Raporlar tek liste halinde, seçili sıralamaya göre (varsayılan: en yeni önce).
-   * Ekip başlıklarıyla gruplanmaz: birden fazla ekipteki kişinin raporu
-   * her ekibin altında tekrar etmesin diye. Ekibe göre bakmak için üstteki
-   * ekip seçici kullanılır.
-   */
-  const groups = useMemo(
-    () => [{ key: "all", label: null as string | null, reports: visibleReports }],
-    [visibleReports],
-  );
+  /** Ekiplerim dışından bana gönderilmiş raporlar var mı? ("Diğer" sekmesi) */
+  const hasOtherReports =
+    hasTeams &&
+    (data?.reports ?? []).some((report) => !teamMemberIds.has(report.author.id));
 
   const closeDrawer = useCallback(() => setSelectedId(null), []);
 
@@ -458,14 +455,9 @@ export function ReportsScreen() {
     return (
       <div className="flex flex-col gap-3" aria-busy="true">
         <div className="h-10 rounded-lg bg-card motion-safe:animate-pulse" />
-        <div className="h-10 rounded-lg bg-card motion-safe:animate-pulse" />
-        <div className="flex flex-col gap-px overflow-hidden rounded-xl">
-          {Array.from({ length: 4 }).map((_, index) => (
-            <div
-              key={index}
-              className="h-28 bg-card motion-safe:animate-pulse"
-            />
-          ))}
+        <div className="grid gap-3 lg:grid-cols-[280px_1fr]">
+          <div className="h-80 rounded-xl bg-card motion-safe:animate-pulse" />
+          <div className="h-80 rounded-xl bg-card motion-safe:animate-pulse" />
         </div>
       </div>
     );
@@ -476,17 +468,25 @@ export function ReportsScreen() {
   const unreadCount = data.reports.filter(
     (report) => !report.isReadByMe,
   ).length;
-  // Kişi bazlı sayım: aynı kişinin birden fazla raporu tek kişi sayılır.
-  const missing = data.missing.filter((person) => inTeam(person));
-  const senderCount = authors.length;
-  const totalPeople = senderCount + missing.length;
-  const percent =
-    totalPeople > 0 ? Math.round((senderCount / totalPeople) * 100) : 0;
   const isToday = data.date === data.today;
   const relative = relativeDayLabel(data.date, data.today);
   const hasNextUnread = data.reports.some(
     (report) => !report.isReadByMe && report.id !== selectedId,
   );
+
+  // Özet: tam gün izinliler rapor yazması beklenenlere sayılmaz.
+  const expected = members.filter((member) => !isFullDayLeave(member));
+  const sentCount = expected.filter((member) => member.reportCount > 0).length;
+  const percent =
+    expected.length > 0 ? Math.round((sentCount / expected.length) * 100) : 0;
+  const selectedPerson =
+    members.find((member) => member.id === personId) ?? null;
+
+  const teamTabs = [
+    ...(teams.length > 1 ? [{ value: ALL_TEAMS, label: "Tümü" }] : []),
+    ...teams.map((team) => ({ value: String(team.id), label: team.name })),
+    ...(hasOtherReports ? [{ value: OTHER, label: "Diğer" }] : []),
+  ];
 
   const knownIds = new Set(data.reports.map((report) => report.id));
   const pendingNew = pending
@@ -512,11 +512,11 @@ export function ReportsScreen() {
       setData((current) =>
         current
           ? {
-              ...current,
-              reports: current.reports.map((item) =>
-                item.id === updated.id ? updated : item,
-              ),
-            }
+            ...current,
+            reports: current.reports.map((item) =>
+              item.id === updated.id ? updated : item,
+            ),
+          }
           : current,
       );
     } catch {
@@ -557,9 +557,23 @@ export function ReportsScreen() {
     if (next) openReport(next);
   }
 
+  const emptyMessage =
+    data.reports.length === 0
+      ? isToday
+        ? "Henüz rapor gelmedi. Geldikçe burada görünecek."
+        : "Bu gün için gelen rapor yok."
+      : selectedPerson
+        ? selectedPerson.reportCount > 0
+          ? `${fullName(selectedPerson)} rapor gönderdi ama sana göndermedi.`
+          : `${fullName(selectedPerson)} bu gün rapor göndermedi.`
+        : teamKey !== ALL_TEAMS
+          ? "Bu ekipten sana gelen rapor yok."
+          : "Aramana uygun rapor yok.";
+
   return (
     <div className="flex flex-col gap-3">
-      {/* Üst bar: başlık + özet solda, göndermeyenler ve tarih sağda */}
+
+      {/* Üst bar: başlık + özet solda, tarih sağda */}
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border pb-3">
         <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5">
           <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
@@ -574,34 +588,29 @@ export function ReportsScreen() {
           </h1>
 
           <div className="flex items-center gap-2.5 text-sm">
-            <span
-              className="tabular-nums"
-              title={`${data.reports.length} rapor, ${senderCount} kişiden`}
-            >
-              <span className="font-semibold">{senderCount}</span>
-              <span className="text-muted-foreground">
-                /{totalPeople} kişi gönderdi
-              </span>
-              {data.reports.length > senderCount && (
-                <span className="text-subtle">
-                  {" "}
-                  · {data.reports.length} rapor
+            {hasTeams && (
+              <>
+                <span className="tabular-nums">
+                  <span className="font-semibold">{sentCount}</span>
+                  <span className="text-muted-foreground">
+                    /{expected.length} kişi gönderdi
+                  </span>
                 </span>
-              )}
-            </span>
-            <div
-              className="h-1.5 w-20 overflow-hidden rounded-full bg-border sm:w-28"
-              role="progressbar"
-              aria-valuenow={percent}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-label="Rapor gönderenlerin oranı"
-            >
-              <div
-                className="h-full rounded-full bg-teal-500 transition-[width] duration-500"
-                style={{ width: `${percent}%` }}
-              />
-            </div>
+                <div
+                  className="h-1.5 w-20 overflow-hidden rounded-full bg-border sm:w-28"
+                  role="progressbar"
+                  aria-valuenow={percent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label="Rapor gönderenlerin oranı"
+                >
+                  <div
+                    className="h-full rounded-full bg-teal-500 transition-[width] duration-500"
+                    style={{ width: `${percent}%` }}
+                  />
+                </div>
+              </>
+            )}
             {unreadCount > 0 ? (
               <span className="rounded-md bg-teal-500/10 px-1.5 py-0.5 text-xs font-medium text-teal-700 tabular-nums dark:text-teal-300">
                 {unreadCount} okunmamış
@@ -616,193 +625,188 @@ export function ReportsScreen() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <MissingMenu people={missing} isToday={isToday} />
-
-          <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1">
+          <Button
+            variant="outline"
+            aria-label="Önceki gün"
+            onClick={() => void load(addDays(data.date, -1))}
+            className="size-10 sm:size-8"
+          >
+            <ChevronLeft aria-hidden />
+          </Button>
+          <DatePicker
+            value={data.date}
+            max={data.today}
+            label={formatDayLong(data.date)}
+            sublabel={relative}
+            onSelect={(date) => void load(date)}
+          />
+          <Button
+            variant="outline"
+            aria-label="Sonraki gün"
+            disabled={isToday}
+            onClick={() => void load(addDays(data.date, 1))}
+            className="size-10 sm:size-8"
+          >
+            <ChevronRight aria-hidden />
+          </Button>
+          {!isToday && (
             <Button
               variant="outline"
-              aria-label="Önceki gün"
-              onClick={() => void load(addDays(data.date, -1))}
-              className="size-10 sm:size-8"
+              onClick={() => void load()}
+              className="h-10 px-3 sm:h-8"
             >
-              <ChevronLeft aria-hidden />
+              Bugün
             </Button>
-            <DatePicker
-              value={data.date}
-              max={data.today}
-              label={formatDayLong(data.date)}
-              sublabel={relative}
-              onSelect={(date) => void load(date)}
-            />
-            <Button
-              variant="outline"
-              aria-label="Sonraki gün"
-              disabled={isToday}
-              onClick={() => void load(addDays(data.date, 1))}
-              className="size-10 sm:size-8"
-            >
-              <ChevronRight aria-hidden />
-            </Button>
-            {!isToday && (
-              <Button
-                variant="outline"
-                onClick={() => void load()}
-                className="h-10 px-3 sm:h-8"
-              >
-                Bugün
-              </Button>
-            )}
-          </div>
+          )}
         </div>
       </header>
 
-      {/* Ekip seçimi */}
-      {teamOptions.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 text-xs text-subtle">
-            <Users className="size-3.5" aria-hidden />
-            Ekip
-          </span>
-          <Segmented
-            label="Ekip"
-            value={teamKey}
-            options={teamOptions}
-            onChange={(value) => {
-              setTeamKey(value);
-              setPerson(null);
-            }}
-          />
-        </div>
-      )}
-
-      {/* Araç çubuğu */}
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="flex min-w-[200px] flex-1 items-center gap-2 rounded-lg border border-input bg-background px-3 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40 sm:max-w-sm">
-          <Search className="size-4 shrink-0 text-subtle" aria-hidden />
-          <span className="sr-only">Raporlarda ara</span>
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Kişi, başlık, içerik veya plaka"
-            className="h-10 w-full min-w-0 bg-transparent text-base outline-none placeholder:text-subtle sm:h-8 sm:text-sm"
-          />
-        </label>
-
-        <PersonPicker
-          authors={authors}
-          selected={person}
-          onSelect={setPerson}
-        />
-
-        <label className="relative inline-flex h-10 shrink-0 items-center rounded-lg border border-input bg-background pr-2 pl-2.5 text-xs focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40 sm:h-8">
-          <ArrowDownUp className="size-3.5 text-subtle" aria-hidden />
-          <span className="sr-only">Sıralama</span>
-          <select
-            value={sort}
-            onChange={(event) => setSort(event.target.value as SortKey)}
-            className="h-full cursor-pointer appearance-none bg-transparent pr-5 pl-1.5 font-medium outline-none"
-          >
-            {SORTS.map((item) => (
-              <option key={item.value} value={item.value}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-          <ChevronDown
-            className="pointer-events-none absolute right-2 size-3.5 text-subtle"
-            aria-hidden
-          />
-        </label>
-
-        <Segmented
-          label="Okunma durumu"
-          value={filter}
-          options={FILTERS}
-          onChange={setFilter}
-        />
-
-        <span className="ml-auto text-xs text-subtle tabular-nums">
-          {visibleReports.length} rapor
-        </span>
-      </div>
-
-      {pendingNew.length > 0 && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-teal-500/40 bg-teal-500/10 px-3 py-2"
-        >
-          <p className="flex items-center gap-2.5 text-sm">
-            <BellRing className="size-4 shrink-0 text-teal-500" aria-hidden />
-            <span>
-              <span className="font-medium">
-                {pendingNew.length} yeni rapor geldi
-              </span>
-              <span className="text-muted-foreground">
-                {" · "}
-                {pendingNew.map((report) => fullName(report.author)).join(", ")}
-              </span>
+      <>
+        {/* Ekip sekmeleri: yalnızca birden fazla seçenek varsa */}
+        {teamTabs.length > 1 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs text-subtle">
+              <Users className="size-3.5" aria-hidden />
+              Ekip
             </span>
-          </p>
-          <Button
-            onClick={showPending}
-            className="h-10 w-full px-4 font-semibold sm:h-8 sm:w-auto"
+            <Segmented
+              label="Ekip"
+              value={teamKey}
+              options={teamTabs}
+              onChange={(value) => {
+                setTeamKey(value);
+                setPersonId(null);
+              }}
+            />
+          </div>
+        )}
+
+        {pendingNew.length > 0 && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-teal-500/40 bg-teal-500/10 px-3 py-2"
           >
-            Listeyi güncelle
-          </Button>
-        </div>
-      )}
-
-      {error && (
-        <div
-          role="alert"
-          className="flex items-start gap-2.5 rounded-lg border border-warning-border bg-warning-muted px-3 py-2 text-sm text-warning"
-        >
-          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {/* Raporlar: tam genişlikte, alt alta uzun satırlar */}
-      {visibleReports.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border px-4 py-16 text-center text-sm text-muted-foreground">
-          <Inbox className="size-7 text-subtle" aria-hidden />
-          {data.reports.length === 0
-            ? isToday
-              ? "Henüz rapor gelmedi. Geldikçe burada görünecek."
-              : "Bu gün için gelen rapor yok."
-            : person
-              ? `${fullName(person)} bu gün için rapor göndermemiş ya da filtreye uymuyor.`
-              : teamKey !== "all"
-                ? "Bu ekipten uygun rapor yok."
-                : "Aramana uygun rapor yok."}
-        </div>
-      ) : (
-        <div className="flex flex-col gap-3">
-          {groups.map((group) => (
-            <section
-              key={group.key}
-              aria-label={group.label ?? "Raporlar"}
-              className="flex flex-col gap-1"
+            <p className="flex items-center gap-2.5 text-sm">
+              <BellRing className="size-4 shrink-0 text-teal-500" aria-hidden />
+              <span>
+                <span className="font-medium">
+                  {pendingNew.length} yeni rapor geldi
+                </span>
+                <span className="text-muted-foreground">
+                  {" · "}
+                  {pendingNew.map((report) => fullName(report.author)).join(", ")}
+                </span>
+              </span>
+            </p>
+            <Button
+              onClick={showPending}
+              className="h-10 w-full px-4 font-semibold sm:h-8 sm:w-auto"
             >
-              {group.label && (
-                <h2 className="flex items-center gap-2 px-1 text-xs font-semibold text-muted-foreground">
-                  {group.label}
-                  <span className="font-normal text-subtle tabular-nums">
-                    {group.reports.length} rapor
-                  </span>
-                </h2>
+              Listeyi güncelle
+            </Button>
+          </div>
+        )}
+
+        {error && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-lg border border-warning-border bg-warning-muted px-3 py-2 text-sm text-warning"
+          >
+            <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div
+          className={cn(
+            "grid items-start gap-3",
+            hasTeams && teamKey !== OTHER && "lg:grid-cols-[280px_minmax(0,1fr)]",
+          )}
+        >
+          {/* Sol: ekip üyeleri ve durumları */}
+          {hasTeams && teamKey !== OTHER && (
+            <TeamPanel
+              members={members}
+              selectedId={personId}
+              isToday={isToday}
+              onSelect={(id) => setPersonId((current) => (current === id ? null : id))}
+            />
+          )}
+
+          {/* Sağ: raporlar */}
+          <div className="flex min-w-0 flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex min-w-[180px] flex-1 items-center gap-2 rounded-lg border border-input bg-background px-3 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40 sm:max-w-sm">
+                <Search className="size-4 shrink-0 text-subtle" aria-hidden />
+                <span className="sr-only">Raporlarda ara</span>
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="Kişi, başlık, içerik veya plaka"
+                  className="h-10 w-full min-w-0 bg-transparent text-base outline-none placeholder:text-subtle sm:h-8 sm:text-sm"
+                />
+              </label>
+
+              {selectedPerson && (
+                <button
+                  type="button"
+                  onClick={() => setPersonId(null)}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-teal-500/50 bg-teal-500/5 px-2.5 text-xs font-medium sm:h-8"
+                >
+                  {fullName(selectedPerson)}
+                  <X className="size-3.5 text-subtle" aria-label="Kişi filtresini kaldır" />
+                </button>
               )}
+
+              <label className="relative inline-flex h-10 shrink-0 items-center rounded-lg border border-input bg-background pr-2 pl-2.5 text-xs focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40 sm:h-8">
+                <ArrowDownUp className="size-3.5 text-subtle" aria-hidden />
+                <span className="sr-only">Sıralama</span>
+                <select
+                  value={sort}
+                  onChange={(event) => setSort(event.target.value as SortKey)}
+                  className="h-full cursor-pointer appearance-none bg-transparent pr-5 pl-1.5 font-medium outline-none"
+                >
+                  {SORTS.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown
+                  className="pointer-events-none absolute right-2 size-3.5 text-subtle"
+                  aria-hidden
+                />
+              </label>
+
+              <Segmented
+                label="Okunma durumu"
+                value={filter}
+                options={FILTERS}
+                onChange={setFilter}
+              />
+
+              <span className="ml-auto text-xs text-subtle tabular-nums">
+                {visibleReports.length} rapor
+              </span>
+            </div>
+
+            {visibleReports.length === 0 ? (
+              <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border px-4 py-16 text-center text-sm text-muted-foreground">
+                <Inbox className="size-7 text-subtle" aria-hidden />
+                {emptyMessage}
+              </div>
+            ) : (
               <ul
                 aria-busy={isLoading}
-                aria-label={group.label ?? "Raporlar"}
+                aria-label="Raporlar"
                 className={cn(
                   "divide-y divide-border overflow-hidden rounded-xl border border-border bg-card transition-opacity",
                   isLoading && "opacity-60",
                 )}
               >
-                {group.reports.map((report) => (
+                {visibleReports.map((report) => (
                   <li key={report.id}>
                     <ReportRow
                       report={report}
@@ -818,10 +822,11 @@ export function ReportsScreen() {
                   </li>
                 ))}
               </ul>
-            </section>
-          ))}
+            )}
+          </div>
         </div>
-      )}
+
+      </>
 
       {selected && (
         <ReportDrawer reportId={selected.id} onClose={closeDrawer}>
@@ -876,6 +881,130 @@ export function ReportsScreen() {
   );
 }
 
+/* ---------- Sol panel: ekip üyeleri ---------- */
+
+function TeamPanel({
+  members,
+  selectedId,
+  isToday,
+  onSelect,
+}: {
+  members: MyTeamMember[];
+  selectedId: number | null;
+  isToday: boolean;
+  onSelect: (id: number) => void;
+}) {
+  // Sıra: göndermeyenler, izinliler, gönderenler; her grup kendi içinde ada göre
+  const rank = (member: MyTeamMember) =>
+    isFullDayLeave(member) ? 1 : member.reportCount > 0 ? 2 : 0;
+  const sorted = [...members].sort(
+    (a, b) =>
+      rank(a) - rank(b) || fullName(a).localeCompare(fullName(b), "tr"),
+  );
+
+  return (
+    <section
+      aria-label="Ekip"
+      className="flex flex-col overflow-hidden rounded-xl border border-border bg-card lg:sticky lg:top-3"
+    >
+      <h2 className="flex items-center justify-between border-b border-border px-3 py-2 text-xs font-semibold text-muted-foreground">
+        <span className="flex items-center gap-1.5">
+          <Users className="size-3.5" aria-hidden />
+          Ekip ({members.length})
+        </span>
+        {selectedId !== null && (
+          <button
+            type="button"
+            onClick={() => onSelect(selectedId)}
+            className="font-medium text-teal-700 hover:underline dark:text-teal-300"
+          >
+            Tüm kişiler
+          </button>
+        )}
+      </h2>
+
+      {sorted.length === 0 ? (
+        <p className="px-3 py-6 text-sm text-muted-foreground">
+          Bu ekipte üye yok.
+        </p>
+      ) : (
+        <ul className="max-h-[70vh] divide-y divide-border overflow-y-auto">
+          {sorted.map((member) => (
+            <li
+              key={member.id}
+              className={cn(
+                "group flex items-center gap-2 px-3 py-1.5",
+                member.id === selectedId && "bg-secondary/60",
+              )}
+            >
+              <button
+                type="button"
+                onClick={() => onSelect(member.id)}
+                aria-pressed={member.id === selectedId}
+                className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-none"
+              >
+                <Avatar author={{ ...member, teams: [] }} size="xs" />
+                <span className="flex min-w-0 flex-1 flex-col leading-tight">
+                  <span className="truncate text-sm font-medium">
+                    {fullName(member)}
+                  </span>
+                  <MemberStatus member={member} isToday={isToday} />
+                </span>
+              </button>
+
+              <span className="flex shrink-0 items-center opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100">
+                {member.phone && (
+                  <a
+                    href={`tel:${member.phone}`}
+                    aria-label={`${fullName(member)} kişisini ara`}
+                    title={member.phone}
+                    className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground"
+                  >
+                    <Phone className="size-3.5" aria-hidden />
+                  </a>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function MemberStatus({
+  member,
+  isToday,
+}: {
+  member: MyTeamMember;
+  isToday: boolean;
+}) {
+  const leave = member.leave;
+
+  return (
+    <span className="flex flex-wrap items-center gap-1 text-[11px]">
+      {member.reportCount > 0 ? (
+        <span className="font-medium text-emerald-700 tabular-nums dark:text-emerald-300">
+          ✓ {formatTime(member.lastSubmittedAt!)}
+          {member.reportCount > 1 && ` · ${member.reportCount} rapor`}
+        </span>
+      ) : !isFullDayLeave(member) ? (
+        <span className="font-medium text-warning">
+          {isToday ? "Henüz göndermedi" : "Göndermedi"}
+        </span>
+      ) : null}
+      {leave && (
+        <span
+          className="rounded bg-sky-500/10 px-1 font-medium text-sky-700 dark:text-sky-300"
+          title={leave.note ?? undefined}
+        >
+          {leaveLabel(leave)}
+        </span>
+      )}
+    </span>
+  );
+}
+
 function Avatar({
   author,
   size = "md",
@@ -899,293 +1028,6 @@ function Avatar({
   );
 }
 
-/** Kişi seçici: aranabilir açılır liste, tek kişinin raporlarını gösterir */
-function PersonPicker({
-  authors,
-  selected,
-  onSelect,
-}: {
-  authors: { author: ReportAuthor; count: number }[];
-  selected: ReportAuthor | null;
-  onSelect: (author: ReportAuthor | null) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [search, setSearch] = useState("");
-  const [active, setActive] = useState(0);
-  const ref = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  const results = useMemo(() => {
-    const term = search.trim().toLocaleLowerCase("tr-TR");
-    if (!term) return authors;
-    return authors.filter(({ author }) =>
-      fullName(author).toLocaleLowerCase("tr-TR").includes(term),
-    );
-  }, [authors, search]);
-
-  useEffect(() => {
-    if (!open) return;
-
-    inputRef.current?.focus();
-
-    function handlePointer(event: MouseEvent) {
-      if (!ref.current?.contains(event.target as Node)) setOpen(false);
-    }
-
-    document.addEventListener("mousedown", handlePointer);
-    return () => document.removeEventListener("mousedown", handlePointer);
-  }, [open]);
-
-  function choose(author: ReportAuthor | null) {
-    onSelect(author);
-    setOpen(false);
-    setSearch("");
-    setActive(0);
-  }
-
-  function handleKey(event: React.KeyboardEvent) {
-    if (event.key === "Escape") {
-      setOpen(false);
-    } else if (event.key === "ArrowDown") {
-      event.preventDefault();
-      setActive((index) => Math.min(index + 1, results.length - 1));
-    } else if (event.key === "ArrowUp") {
-      event.preventDefault();
-      setActive((index) => Math.max(index - 1, 0));
-    } else if (event.key === "Enter" && results[active]) {
-      event.preventDefault();
-      choose(results[active].author);
-    }
-  }
-
-  return (
-    <div ref={ref} className="relative shrink-0">
-      <div
-        className={cn(
-          "inline-flex h-10 items-center rounded-lg border bg-background text-xs sm:h-8",
-          selected ? "border-teal-500/50 bg-teal-500/5" : "border-input",
-        )}
-      >
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-haspopup="listbox"
-          onClick={() => setOpen((value) => !value)}
-          className="inline-flex h-full items-center gap-1.5 rounded-lg pr-2 pl-2.5 font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-        >
-          {selected ? (
-            <>
-              <Avatar author={selected} size="xs" />
-              <span className="max-w-[140px] truncate">
-                {fullName(selected)}
-              </span>
-            </>
-          ) : (
-            <>
-              <UserRound className="size-3.5 text-subtle" aria-hidden />
-              Tüm kişiler
-            </>
-          )}
-          <ChevronDown
-            className={cn(
-              "size-3.5 text-subtle transition-transform",
-              open && "rotate-180",
-            )}
-            aria-hidden
-          />
-        </button>
-        {selected && (
-          <button
-            type="button"
-            onClick={() => choose(null)}
-            aria-label="Kişi filtresini kaldır"
-            className="mr-1 flex size-6 items-center justify-center rounded-md text-subtle hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          >
-            <X className="size-3.5" aria-hidden />
-          </button>
-        )}
-      </div>
-
-      {open && (
-        <div
-          className="absolute left-0 top-full z-30 mt-2 flex w-72 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-border bg-card shadow-lg"
-          onKeyDown={handleKey}
-        >
-          <div className="flex items-center gap-2 border-b border-border px-3">
-            <Search className="size-4 shrink-0 text-subtle" aria-hidden />
-            <input
-              ref={inputRef}
-              value={search}
-              onChange={(event) => {
-                setSearch(event.target.value);
-                setActive(0);
-              }}
-              placeholder="Kişi ara"
-              aria-label="Kişi ara"
-              className="h-10 w-full min-w-0 bg-transparent text-base outline-none placeholder:text-subtle sm:text-sm"
-            />
-          </div>
-
-          <ul
-            role="listbox"
-            className="max-h-72 overflow-y-auto overscroll-contain py-1"
-          >
-            {!search && (
-              <li>
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={!selected}
-                  onClick={() => choose(null)}
-                  className="flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-sm hover:bg-secondary"
-                >
-                  <span className="flex size-6 items-center justify-center rounded-full bg-secondary">
-                    <UserRound className="size-3.5 text-subtle" aria-hidden />
-                  </span>
-                  <span className="flex-1">Tüm kişiler</span>
-                  {!selected && (
-                    <Check className="size-4 text-teal-600" aria-hidden />
-                  )}
-                </button>
-              </li>
-            )}
-            {results.length === 0 ? (
-              <li className="px-3 py-4 text-center text-sm text-muted-foreground">
-                Bu isimde rapor gönderen yok.
-              </li>
-            ) : (
-              results.map(({ author, count }, index) => (
-                <li key={author.id}>
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={selected?.id === author.id}
-                    onClick={() => choose(author)}
-                    onMouseEnter={() => setActive(index)}
-                    className={cn(
-                      "flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-sm",
-                      index === active && "bg-secondary",
-                    )}
-                  >
-                    <Avatar author={author} size="xs" />
-                    <span className="min-w-0 flex-1 truncate">
-                      {fullName(author)}
-                    </span>
-                    <span className="text-xs text-subtle tabular-nums">
-                      {count}
-                    </span>
-                    {selected?.id === author.id && (
-                      <Check className="size-4 text-teal-600" aria-hidden />
-                    )}
-                  </button>
-                </li>
-              ))
-            )}
-          </ul>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** Göndermeyenler: başlıktaki rozet, tıklayınca açılan liste */
-function MissingMenu({
-  people,
-  isToday,
-}: {
-  people: ReportsOverview["missing"];
-  isToday: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-
-    function handlePointer(event: MouseEvent) {
-      if (!ref.current?.contains(event.target as Node)) setOpen(false);
-    }
-
-    function handleKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
-    }
-
-    document.addEventListener("mousedown", handlePointer);
-    document.addEventListener("keydown", handleKey);
-
-    return () => {
-      document.removeEventListener("mousedown", handlePointer);
-      document.removeEventListener("keydown", handleKey);
-    };
-  }, [open]);
-
-  if (people.length === 0) {
-    return (
-      <span className="text-sm font-medium text-teal-700 dark:text-teal-300">
-        Herkes gönderdi
-      </span>
-    );
-  }
-
-  return (
-    <div ref={ref} className="relative">
-      <Button
-        variant="outline"
-        aria-expanded={open}
-        aria-haspopup="true"
-        onClick={() => setOpen((value) => !value)}
-        className="h-10 gap-1.5 border-warning-border px-2.5 text-warning hover:text-warning sm:h-8"
-      >
-        <UserX className="size-4" aria-hidden />
-        <span className="tabular-nums">{people.length} göndermedi</span>
-        <ChevronDown
-          className={cn("size-4 transition-transform", open && "rotate-180")}
-          aria-hidden
-        />
-      </Button>
-
-      {open && (
-        <div className="absolute right-0 top-full z-30 mt-2 flex w-80 max-w-[calc(100vw-2rem)] flex-col rounded-xl border border-border bg-card shadow-lg">
-          <div className="border-b border-border px-4 py-3">
-            <p className="text-sm font-semibold">
-              Rapor göndermeyenler
-              <span className="ml-1.5 font-normal text-subtle">
-                ({people.length})
-              </span>
-            </p>
-            {isToday && (
-              <p className="text-xs text-subtle">
-                Gün sonuna kadar gönderebilirler.
-              </p>
-            )}
-          </div>
-          <ul className="max-h-80 overflow-y-auto overscroll-contain py-1">
-            {people.map((person) => (
-              <li
-                key={person.id}
-                className="flex items-center gap-2.5 px-4 py-1.5 text-sm"
-              >
-                <Avatar author={person} size="sm" />
-                <span className="min-w-0 flex-1 truncate">
-                  {fullName(person)}
-                </span>
-                {person.phone && (
-                  <a
-                    href={`tel:${person.phone}`}
-                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md px-2 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:h-7"
-                  >
-                    <Phone className="size-3.5" aria-hidden />
-                    Ara
-                  </a>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </div>
-  );
-}
 
 /**
  * Uzun rapor satırı: solda kişi ve meta bilgiler, sağda başlık ve
@@ -1501,5 +1343,125 @@ function ReportDrawer({
         {children(close)}
       </div>
     </div>
+  );
+}
+
+export type LeaveAction = {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  askReason?: boolean;
+  onConfirm: (reason?: string) => Promise<void>;
+};
+
+export function LeaveConfirmDialog({
+  action,
+  onClose,
+}: {
+  action: LeaveAction | null;
+  onClose: () => void;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const busyRef = useRef(false);
+  const titleId = useId();
+
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    if (action && !dialog.open) dialog.showModal();
+    if (!action && dialog.open) dialog.close();
+  }, [action]);
+
+  function close() {
+    if (busyRef.current) return;
+    setReason("");
+    setError(null);
+    onClose();
+  }
+
+  async function submit() {
+    if (!action || busyRef.current) return;
+
+    busyRef.current = true;
+    setBusy(true);
+    setError(null);
+
+    try {
+      await action.onConfirm(reason.trim() || undefined);
+      busyRef.current = false;
+      close();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "İşlem tamamlanamadı.",
+      );
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
+      className="m-auto w-[calc(100%-32px)] max-w-md rounded-2xl border border-border bg-card p-6 text-foreground shadow-xl backdrop:bg-black/40"
+    >
+      <h2 id={titleId} className="text-lg font-semibold">
+        {action?.title}
+      </h2>
+
+      <p className="mt-3 whitespace-pre-line text-sm text-muted-foreground">
+        {action?.message}
+      </p>
+
+      {action?.askReason && (
+        <label className="mt-4 flex flex-col gap-2 text-sm">
+          Ret nedeni (isteğe bağlı)
+          <textarea
+            rows={3}
+            maxLength={2000}
+            value={reason}
+            disabled={busy}
+            onChange={(event) => setReason(event.target.value)}
+            className="w-full rounded-lg border border-input bg-background p-3"
+          />
+        </label>
+      )}
+
+      {error && (
+        <p role="alert" className="mt-3 text-sm text-destructive">
+          {error}
+        </p>
+      )}
+
+      <div className="mt-6 flex justify-end gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy}
+          onClick={close}
+          autoFocus
+        >
+          Vazgeç
+        </Button>
+
+        <Button
+          type="button"
+          disabled={busy}
+          onClick={() => void submit()}
+        >
+          {busy ? "İşleniyor…" : action?.confirmLabel}
+        </Button>
+      </div>
+    </dialog>
   );
 }

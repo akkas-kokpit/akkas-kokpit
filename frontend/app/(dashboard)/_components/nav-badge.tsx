@@ -8,19 +8,32 @@ import {
   REPLIES_CHANGED_EVENT,
   REPORTS_CHANGED_EVENT,
 } from "@/lib/work-reports";
-
+import {
+  fetchPendingLeaveCount,
+  fetchUnseenLeaveDecisions,
+  LEAVES_CHANGED_EVENT,
+  LEAVES_SEEN_EVENT,
+} from "@/lib/my-teams";
+import {
+  fetchUnreadVisitCount,
+  VISITS_CHANGED_EVENT,
+} from "@/lib/sales-visits";
 /** Sayıların yeniden kontrol edilme aralığı */
 const POLL_MS = 60_000;
 
 /**
  * Menü bağlantısının yanındaki sayı rozeti.
  * - Gelen raporlar: okunmamış raporlar + sana gönderilen raporlardaki yeni cevaplar
+ * - İzinler: onayını bekleyen izin talepleri
  * - Günlük raporum: kendi raporlarına gelen yeni cevaplar
  * Diğer menü öğelerinde hiçbir şey göstermez.
  */
 export function NavBadge({ href }: { href: string }) {
   if (href === "/reports") return <InboxBadge />;
   if (href === "/my-report") return <MyRepliesBadge />;
+  if (href === "/izin-talepleri") return <PendingLeavesBadge />;
+  if (href === "/izinler") return <LeaveDecisionsBadge />;
+  if (href === "/satis-ziyaretleri") return <NewVisitsBadge />;
   return null;
 }
 
@@ -104,6 +117,60 @@ function MyRepliesBadge() {
       count={count}
       className="bg-amber-500"
       label="raporuna yeni cevap"
+    />
+  );
+}
+
+async function loadPendingLeaves(): Promise<number> {
+  // Yönetici değilse 0 döner; hata olursa rozet görünmez
+  return fetchPendingLeaveCount().catch(() => 0);
+}
+
+async function loadLeaveDecisions(): Promise<number> {
+  return fetchUnseenLeaveDecisions().catch(() => 0);
+}
+
+/** İzinlerim: onaylanan / reddedilen ama henüz görülmemiş izinler */
+function LeaveDecisionsBadge() {
+  const count = usePolledCount(loadLeaveDecisions, [
+    LEAVES_CHANGED_EVENT,
+    LEAVES_SEEN_EVENT,
+  ]);
+
+  return (
+    <CountBadge
+      count={count}
+      className="bg-emerald-500"
+      label="sonuçlanan izin talebi"
+    />
+  );
+}
+
+function PendingLeavesBadge() {
+  const count = usePolledCount(loadPendingLeaves, [LEAVES_CHANGED_EVENT]);
+
+  return (
+    <CountBadge
+      count={count}
+      className="bg-amber-500"
+      label="onay bekleyen izin talebi"
+    />
+  );
+}
+async function loadNewVisits(): Promise<number> {
+  // Yönetici değilse ya da hata olursa rozet görünmez
+  return fetchUnreadVisitCount().catch(() => 0);
+}
+
+/** Müşteri ziyaret raporları: yöneticinin henüz açmadığı ziyaretler */
+function NewVisitsBadge() {
+  const count = usePolledCount(loadNewVisits, [VISITS_CHANGED_EVENT]);
+
+  return (
+    <CountBadge
+      count={count}
+      className="bg-sky-500"
+      label="okunmamış müşteri ziyareti"
     />
   );
 }

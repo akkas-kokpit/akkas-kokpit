@@ -1,3 +1,5 @@
+import type { SalesVisit } from "../generated/prisma/client.js";
+
 export type SalesService =
   | "YTB"
   | "STS"
@@ -15,6 +17,7 @@ export type SalesVisitInput = {
   time: string;
   firmName: string;
   address: string | null;
+  meetingType: SalesVisit["meetingType"];
   employeeCount: number | null;
   contactName: string;
   contactTitle: string | null;
@@ -38,6 +41,7 @@ export type SalesVisitItem = {
   rep: PersonSummary;
   firmName: string;
   address: string | null;
+  meetingType: SalesVisit["meetingType"];
   employeeCount: number | null;
   contactName: string;
   contactTitle: string | null;

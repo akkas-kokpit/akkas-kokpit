@@ -24,15 +24,51 @@ export type PermissionInfo = {
  * buraya yazılmaz; navigation.ts'teki menü listesinden kendiliğinden gelir.
  */
 const ACTION_PERMISSIONS = {
+  "assets:edit": {
+    label: "Zimmet bilgilerini düzenle",
+    group: "Demirbaş Yönetimi",
+    note: "Bilgisayar zimmeti ekleme, düzenleme ve zimmet tutanağı yükleme",
+  },
   "people:manage": {
     label: "Kişi ekle, düzenle, pasife al",
-    group: "Kişiler ve araçlar",
-    note: "Kişiler sayfasındaki butonlar",
+    group: "Kişiler",
+    note: "Kişiler listesindeki yönetim işlemleri",
   },
+
+  "people:profile:view": {
+    label: "Kişi kartını görüntüle",
+    group: "Kişi Kartı",
+    note: "Kişi kartındaki bilgileri görüntüleme yetkisi",
+  },
+
+  "people:profile:edit": {
+    label: "Kişi kartını düzenle",
+    group: "Kişi Kartı",
+    note: "Kişi kartı, aile, iletişim ve evrak bilgilerini düzenleme",
+  },
+
+  "people:profile:sensitive": {
+    label: "Hassas bilgileri görüntüle",
+    group: "Kişi Kartı",
+    note: "TC kimlik numarası, IBAN ve Gmail şifresi",
+  },
+
+  "people:password:reset": {
+    label: "Kullanıcı şifresini sıfırla",
+    group: "Kullanıcı İşlemleri",
+    note: "Kullanıcıların giriş şifrelerini sıfırlama yetkisi",
+  },
+
+  "vehicle-records:manage": {
+    label: "Araç kayıtlarını yönet",
+    group: "Araç Yönetimi",
+    note: "Poliçe, vergi, bakım, muayene, HGS, yakıt ve lastik kayıtları",
+  },
+
   "checkup:delete": {
     label: "Check-Up formlarını sil",
     group: "Teşvik Check-Up",
-    note: "Check-Up sayfasındaki sil butonu",
+    note: "Check-Up sayfasındaki silme işlemleri",
   },
   "checkup:report-upload": {
     label: "Analiz raporunu yükle",
@@ -44,10 +80,17 @@ const ACTION_PERMISSIONS = {
     group: "Teşvik Check-Up",
     note: "Onaylanan Word raporu PDF'e çevrilir",
   },
-  "vehicle-records:manage": {
-    label: "Araç kayıtlarını yönet",
-    group: "Kişiler ve araçlar",
-    note: "Poliçe, vergi, bakım, muayene, HGS, yakıt ve lastik kayıtları",
+
+  "leaves:approve": {
+    label: "İzinlerde son onayı ver",
+    group: "İzinler",
+    note: "Yöneticinin onayladığı izin taleplerini kesinleştirir; herkesin izinlerini görür",
+  },
+
+  "companies:suggest": {
+    label: "Firma adı önerilerini görüntüle",
+    group: "Genel",
+    note: "Firma adı yazılırken çıkan firma listesi (il, ilçe, VKN). Öneri çıkan tüm sayfalarda geçerli",
   },
 } satisfies Record<string, PermissionInfo>;
 

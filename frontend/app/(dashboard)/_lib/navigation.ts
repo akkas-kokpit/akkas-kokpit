@@ -1,8 +1,10 @@
 import {
+  CalendarCheck,
   CalendarClock,
   CalendarDays,
   CalendarRange,
   Car,
+  CarFront,
   ClipboardCheck,
   ClipboardList,
   FileSpreadsheet,
@@ -10,9 +12,15 @@ import {
   Handshake,
   House,
   Inbox,
+  ListChecks,
   NotebookPen,
   ShieldCheck,
+  Signature,
+  Timer,
   Users,
+  Laptop,
+  Package,
+  type LucideIcon,
 } from "lucide-react";
 
 /**
@@ -21,19 +29,34 @@ import {
  */
 export const PERMISSION_GROUPS = [
   "Genel",
-  "Kişiler ve araçlar",
-  "Kayıtlar ve raporlar",
+  "Kişiler",
+  "Kişi Kartı",
+  "Kullanıcı İşlemleri",
+  "Demirbaş Yönetimi",
+  "Araç Yönetimi",
+  "Günlük raporlar",
+  "İzinler",
   "Teşvik Check-Up",
   "Müşteri ziyaretleri",
+  "PDKS",
   "Yönetim",
 ] as const;
 
 export type PermissionGroup = (typeof PERMISSION_GROUPS)[number];
 
-/** Menüdeki başlıklı gruplar */
+/**
+ * Menüdeki açılır/kapanır başlıklı gruplar. Bir gruba madde eklemek için
+ * maddeye `group: "..."` yaz; aynı gruptaki maddeler listede art arda durmalı.
+ * Gruplar ilk açılışta kapalı gelir (içindeki bir sayfadaysan açık gelir).
+ */
 export const NAVIGATION_GROUPS = {
-  vehicles: "Araç Yönetimi",
-} as const;
+  assets: { title: "Demirbaş Yönetimi", icon: Package },
+  vehicles: { title: "Araç Yönetimi", icon: CarFront },
+  reports: { title: "Günlük Raporlar", icon: FileText },
+  leaves: { title: "İzinler", icon: CalendarCheck },
+  checkup: { title: "Teşvik Check-Up", icon: ClipboardCheck },
+  visits: { title: "Müşteri Ziyaretleri", icon: Handshake },
+} as const satisfies Record<string, { title: string; icon: LucideIcon }>;
 
 export type NavigationGroup = keyof typeof NAVIGATION_GROUPS;
 
@@ -59,12 +82,31 @@ export const navigationItems = [
     permissionGroup: "Genel",
   },
   {
+    // Ana sayfayla aynı izin: herkeste açık, yeni bir izin oluşturmaz
+    label: "Mail İmzam",
+    href: "/mail-imzam",
+    icon: Signature,
+    permission: "home:view",
+    permissionLabel: "Ana sayfayı görüntüle",
+    permissionGroup: "Genel",
+  },
+  {
     label: "Kişiler",
     href: "/kisiler",
     icon: Users,
     permission: "people:view",
     permissionLabel: "Kişi listesini görüntüle",
-    permissionGroup: "Kişiler ve araçlar",
+    permissionGroup: "Kişiler",
+  },
+  /* ---------- Demirbaş Yönetimi ---------- */
+  {
+    label: "Zimmet",
+    href: "/demirbas/zimmet",
+    icon: Laptop,
+    permission: "assets:view",
+    permissionLabel: "Zimmet bilgilerini görüntüle",
+    permissionGroup: "Demirbaş Yönetimi",
+    group: "assets",
   },
   /* ---------- Araç Yönetimi ---------- */
   {
@@ -73,7 +115,7 @@ export const navigationItems = [
     icon: Car,
     permission: "vehicles:manage",
     permissionLabel: "Araçları yönet",
-    permissionGroup: "Kişiler ve araçlar",
+    permissionGroup: "Araç Yönetimi",
     group: "vehicles",
   },
 
@@ -83,7 +125,7 @@ export const navigationItems = [
     icon: CalendarClock,
     permission: "vehicle-records:view",
     permissionLabel: "Araç kayıtlarını görüntüle",
-    permissionGroup: "Kişiler ve araçlar",
+    permissionGroup: "Araç Yönetimi",
     group: "vehicles",
   },
   {
@@ -92,7 +134,7 @@ export const navigationItems = [
     icon: Car,
     permission: "vehicle-records:view",
     permissionLabel: "Araç kayıtlarını görüntüle",
-    permissionGroup: "Kişiler ve araçlar",
+    permissionGroup: "Araç Yönetimi",
     group: "vehicles",
   },
   {
@@ -101,7 +143,7 @@ export const navigationItems = [
     icon: CalendarClock,
     permission: "assignments:manage",
     permissionLabel: "Araç atamalarını yönet",
-    permissionGroup: "Kişiler ve araçlar",
+    permissionGroup: "Araç Yönetimi",
     group: "vehicles",
   },
   {
@@ -110,7 +152,7 @@ export const navigationItems = [
     icon: CalendarDays,
     permission: "daily-overview:view",
     permissionLabel: "Günün araç görünümü",
-    permissionGroup: "Kişiler ve araçlar",
+    permissionGroup: "Araç Yönetimi",
     group: "vehicles",
   },
   {
@@ -119,7 +161,7 @@ export const navigationItems = [
     icon: ClipboardList,
     permission: "reports:view",
     permissionLabel: "Araç raporlarını görüntüle",
-    permissionGroup: "Kişiler ve araçlar",
+    permissionGroup: "Araç Yönetimi",
     group: "vehicles",
   },
   {
@@ -128,7 +170,7 @@ export const navigationItems = [
     icon: CalendarRange,
     permission: "reports:view",
     permissionLabel: "Araç raporlarını görüntüle",
-    permissionGroup: "Kişiler ve araçlar",
+    permissionGroup: "Araç Yönetimi",
     group: "vehicles",
   },
   {
@@ -138,20 +180,21 @@ export const navigationItems = [
     icon: NotebookPen,
     permission: "my-entries:manage",
     permissionLabel: "Kendi günlük kayıtlarını gir",
-    permissionGroup: "Kayıtlar ve raporlar",
+    permissionGroup: "Araç Yönetimi",
     personal: true,
     group: "vehicles",
   },
 
-  /* ---------- Diğer Menüler ---------- */
+  /* ---------- Günlük Raporlar ---------- */
   {
-    label: "Günlük raporum",
+    label: "Günlük Raporum",
     href: "/my-report",
     icon: FileText,
     permission: "my-report:write",
     permissionLabel: "Günlük rapor yaz",
-    permissionGroup: "Kayıtlar ve raporlar",
+    permissionGroup: "Günlük raporlar",
     personal: true,
+    group: "reports",
   },
   {
     label: "Günlük Çalışma Raporları",
@@ -159,43 +202,70 @@ export const navigationItems = [
     icon: Inbox,
     permission: "work-reports:view",
     permissionLabel: "Çalışanların raporlarını oku",
-    permissionGroup: "Kayıtlar ve raporlar",
+    permissionGroup: "Günlük raporlar",
+    group: "reports",
+  },
+
+  /* ---------- İzinler ---------- */
+  {
+    label: "İzinlerim",
+    href: "/izinler",
+    icon: CalendarCheck,
+    permission: "leaves:view",
+    permissionLabel: "İzinlerim (izin talep et)",
+    permissionGroup: "İzinler",
+    group: "leaves",
   },
   {
-    label: "Teşvik Check-Up",
+    label: "İzin Talepleri",
+    href: "/izin-talepleri",
+    icon: ListChecks,
+    permission: "leave-requests:view",
+    permissionLabel: "İzin talepleri (ekibin izinlerini onayla)",
+    permissionGroup: "İzinler",
+    group: "leaves",
+  },
+
+  /* ---------- Teşvik Check-Up ---------- */
+  {
+    label: "Check-Up Formu",
     href: "/checkup",
     icon: ClipboardCheck,
     permission: "checkup:manage",
     permissionLabel: "Check-Up formlarını doldur",
     permissionGroup: "Teşvik Check-Up",
+    group: "checkup",
   },
   {
     // Ayrı adres: "/checkup/..." altına konursa Check-Up izniyle açılırdı.
-    // parent: menüde Teşvik Check-Up'ın altında girintili gösterilir.
-    label: "Raporlar",
+    label: "Check-Up Raporu",
     href: "/checkup-raporu",
     icon: FileSpreadsheet,
     permission: "checkup:report",
     permissionLabel: "Check-Up raporlarını görüntüle",
     permissionGroup: "Teşvik Check-Up",
-    parent: "/checkup",
+    group: "checkup",
   },
+
+  /* ---------- Müşteri Ziyaretleri ---------- */
   {
-    label: "Müşteri ziyaret raporum",
+    label: "Müşteri Ziyaret Raporum",
     href: "/satis-ziyaretlerim",
     icon: Handshake,
     permission: "sales-visits:write",
     permissionLabel: "Kendi ziyaretlerini gir",
     permissionGroup: "Müşteri ziyaretleri",
     personal: true,
+    group: "visits",
   },
   {
-    label: "Müşteri ziyaret raporları",
+    label: "Müşteri Ziyaret Raporları",
     href: "/satis-ziyaretleri",
     icon: Handshake,
     permission: "sales-visits:view-all",
     permissionLabel: "Tüm ziyaret raporlarını görüntüle",
     permissionGroup: "Müşteri ziyaretleri",
+    group: "visits",
   },
   {
     label: "Yetkilendirme",
@@ -204,6 +274,15 @@ export const navigationItems = [
     permission: "permissions:manage",
     permissionLabel: "Rol izinlerini değiştir",
     permissionGroup: "Yönetim",
+  },
+  {
+    label: "PDKS",
+    href: "/pdks",
+    icon: Timer,
+    permission: "pdks:manage",
+    permissionLabel: "Kendi mesai ve mola kayıtlarını yönet",
+    permissionGroup: "PDKS",
+    personal: true,
   },
 ] satisfies Array<{
   label: string;
@@ -229,13 +308,15 @@ export type NavigationItem = (typeof navigationItems)[number];
 
 export type NavigationSection = {
   title: string | null;
+  icon: LucideIcon | null;
   items: NavigationItem[];
 };
 
 /**
  * Maddeleri sırasını bozmadan bölümlere ayırır.
  * Art arda gelen aynı gruptaki maddeler tek bölüm oluşturur.
- * Yetkiye göre filtrelenmiş listeyle çağrılır.
+ * Yetkiye göre filtrelenmiş listeyle çağrılır. Kullanıcının çok sayfalı bir
+ * gruptan yalnızca tek sayfası açıksa o sayfa grup başlığı olmadan, düz görünür.
  */
 export function groupNavigation(
   items: NavigationItem[],
@@ -255,16 +336,23 @@ export function groupNavigation(
     } else {
       sections.push({
         key,
-        title: key ? NAVIGATION_GROUPS[key] : null,
+        title: key ? NAVIGATION_GROUPS[key].title : null,
+        icon: key ? NAVIGATION_GROUPS[key].icon : null,
         items: [item],
       });
     }
   }
 
-  return sections.map(({ title, items }) => ({
-    title,
-    items,
-  }));
+  // Yetkisi yüzünden bir gruptan tek sayfası kalan kişide grup başlıksız gösterilir.
+  // Grubun kendisi tek sayfalıysa (ör. şimdilik sadece Zimmet) grup olarak kalır.
+  const groupSize = (key: string) =>
+    navigationItems.filter((item) => "group" in item && item.group === key).length;
+
+  return sections.map(({ key, title, icon, items }) =>
+    key && items.length === 1 && groupSize(key) > 1
+      ? { title: null, icon: null, items }
+      : { title, icon, items },
+  );
 }
 
 export function isActivePath(
