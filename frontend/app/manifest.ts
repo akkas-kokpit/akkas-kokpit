@@ -10,7 +10,7 @@ export default function manifest(): MetadataRoute.Manifest {
     scope: "/",
     display: "standalone",
     orientation: "portrait",
-    background_color: "#ffffff",
+    background_color: "#000000",
     theme_color: "#36b8c8",
     icons: [
       {
@@ -20,10 +20,10 @@ export default function manifest(): MetadataRoute.Manifest {
         purpose: "any",
       },
       {
-        src: "/icons/icon-512.png",
-        sizes: "512x512",
-        type: "image/png",
-        purpose: "any",
+  src: "/icons/icon-512.png",
+  sizes: "512x512",
+  type: "image/png",
+  purpose: "maskable",
       },
     ],
   };
