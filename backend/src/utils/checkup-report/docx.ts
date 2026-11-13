@@ -30,7 +30,7 @@ export const BRAND_PLACEHOLDER =
 const FONT = "Times New Roman";
 /** A4, 2,5 cm kenar boşluğu: yazı alanı genişliği (twip) */
 const TEXT_WIDTH = 9072;
-const TOPIC_WIDTH = 2400;
+const TOPIC_WIDTH = 2700;
 
 function escapeXml(text: string): string {
   return text
@@ -162,12 +162,6 @@ function coverLogoXml(widthCm: number, aspect: number): string {
   );
 }
 
-const HAZARD_TEXT = {
-  LESS_HAZARDOUS: "Az tehlikeli",
-  HAZARDOUS: "Tehlikeli",
-  VERY_HAZARDOUS: "Çok tehlikeli",
-} as const;
-
 /**
  * Kapak: solda kurumsal renkte dikey şerit, sağda logo, başlık, firma adı ve
  * rapor bilgileri. Tek satırlı, sabit yükseklikte bir tablo olarak kurulur;
@@ -180,9 +174,6 @@ function coverXml(checkup: CheckupDetail, date: Date, logoAspect: number | null)
   const infoRows: [string, string][] = [
     ["Rapor tarihi", formatDate(date)],
     ...(checkup.naceCode ? ([["NACE kodu", checkup.naceCode]] as [string, string][]) : []),
-    ...(checkup.hazardClass
-      ? ([["Tehlike sınıfı", HAZARD_TEXT[checkup.hazardClass]]] as [string, string][])
-      : []),
     ["Hazırlayan", "Akkaş Group"],
   ];
 
