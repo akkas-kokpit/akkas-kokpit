@@ -1,21 +1,25 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
+  Building2,
   CircleAlert,
   CircleCheck,
   FileDown,
-  PanelLeftClose,
-  PanelLeftOpen,
+  FileText,
+  ChevronLeft,
+  ChevronRight,
   Trash2,
   X,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import type { CheckupData } from "@/lib/checkups";
+import type { CheckupReportBadge } from "@/lib/checkup-reports";
 import { CHECKUP_SECTIONS, getSectionProgress } from "@/lib/checkup-completion";
 import { cn } from "@/lib/utils";
 
 import type { Completion } from "./checkup-defaults";
+import { REPORT_STATUS } from "./checkup-report-panel";
 
 // ===============================================================
 // Üst başlık + doluluk çubuğu
@@ -66,6 +70,69 @@ export function CheckupHeader({
           />
         </div>
       </div>
+    </div>
+  );
+}
+
+// ===============================================================
+// Sekmeler: Firma bilgileri / Analiz raporu
+// ===============================================================
+
+export type CheckupTab = "form" | "rapor";
+
+export function CheckupTabs({
+  tab,
+  reportStatus,
+  onChange,
+}: {
+  tab: CheckupTab;
+  /** Rapor durumu (yüklenene kadar null) */
+  reportStatus: CheckupReportBadge | null;
+  onChange: (tab: CheckupTab) => void;
+}) {
+  const items = [
+    { id: "form" as const, label: "Firma bilgileri", icon: Building2, panel: "sekme-form" },
+    { id: "rapor" as const, label: "Analiz raporu", icon: FileText, panel: "sekme-rapor" },
+  ];
+
+  return (
+    <div role="tablist" aria-label="Firma sayfası" className="flex gap-1 border-b border-border">
+      {items.map((item) => {
+        const isActive = tab === item.id;
+        const Icon = item.icon;
+        const badge =
+          item.id === "rapor" && reportStatus ? REPORT_STATUS[reportStatus] : null;
+
+        return (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            aria-controls={item.panel}
+            onClick={() => onChange(item.id)}
+            className={cn(
+              "-mb-px flex items-center gap-2 border-b-2 px-3 py-2.5 text-sm transition-colors sm:px-4",
+              isActive
+                ? "border-primary font-semibold text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Icon className="size-4" aria-hidden />
+            {item.label}
+            {badge && (
+              <span
+                className={cn(
+                  "hidden rounded-full px-2 py-0.5 text-[11px] font-medium sm:inline",
+                  badge.className,
+                )}
+              >
+                {badge.label}
+              </span>
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -167,19 +234,50 @@ export function useSidebarCollapsed() {
   return [isCollapsed, toggle] as const;
 }
 
-/** Menü kapalıyken formun üstünde duran "Bölümler" düğmesi (sol sütun yer kaplamaz) */
-export function ShowSectionsButton({ onClick }: { onClick: () => void }) {
+/** Ana menüdeki gibi kenarda duran yuvarlak aç/kapat düğmesi */
+export function PanelEdgeToggle({
+  isOpen,
+  onClick,
+  openLabel,
+  closeLabel,
+  className,
+}: {
+  isOpen: boolean;
+  onClick: () => void;
+  openLabel: string;
+  closeLabel: string;
+  className?: string;
+}) {
+  const label = isOpen ? closeLabel : openLabel;
   return (
-    <div className="hidden lg:block">
-      <button
-        type="button"
-        onClick={onClick}
-        title="Bölüm menüsünü göster"
-        className="flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-3 text-[13px] font-medium text-muted-foreground shadow-sm transition-colors hover:bg-secondary hover:text-foreground"
-      >
-        <PanelLeftOpen className="size-4" aria-hidden />
-        Bölümler
-      </button>
+    <button
+      type="button"
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      aria-expanded={isOpen}
+      className={cn(
+        "z-20 flex size-[30px] items-center justify-center rounded-full border border-primary bg-background text-ring shadow-md transition-all duration-200",
+        "hover:bg-primary hover:text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+        className,
+      )}
+    >
+      {isOpen ? <ChevronLeft className="size-4" aria-hidden /> : <ChevronRight className="size-4" aria-hidden />}
+    </button>
+  );
+}
+
+/** Menü kapalıyken solda kalan ince şerit; ortasında menüyü açan düğme */
+function CollapsedSidebar({ onToggle }: { onToggle: () => void }) {
+  return (
+    <div className="sticky top-[40vh] hidden w-4 shrink-0 lg:block">
+      <PanelEdgeToggle
+        isOpen={false}
+        onClick={onToggle}
+        openLabel="Bölüm menüsünü göster"
+        closeLabel="Bölüm menüsünü gizle"
+        className="-ml-[15px]"
+      />
     </div>
   );
 }
@@ -294,7 +392,7 @@ export function CheckupSidebar({
   isCollapsed: boolean;
   onToggle: () => void;
 }) {
-  if (isCollapsed) return null;
+  if (isCollapsed) return <CollapsedSidebar onToggle={onToggle} />;
   return (
     <SidebarPanel
       values={values}
@@ -331,22 +429,21 @@ function SidebarPanel({
           ? { top: layout.top, maxHeight: layout.maxHeight }
           : { top: 16, maxHeight: "70vh" }
       }
-      className="sticky hidden w-[230px] shrink-0 flex-col gap-1 overflow-hidden rounded-xl border border-border bg-card p-2 lg:flex"
+      className="sticky hidden w-[230px] shrink-0 flex-col gap-1 rounded-xl border border-border bg-card p-2 lg:flex"
     >
-      {/* Menünün kapatılabildiği açıkça görünsün */}
-      <div className="flex shrink-0 items-center justify-between gap-2 px-3 pt-1">
+      {/* Kapatma düğmesi: ana menüdeki gibi sağ kenarın ortasında */}
+      <PanelEdgeToggle
+        isOpen
+        onClick={onToggle}
+        openLabel="Bölüm menüsünü göster"
+        closeLabel="Bölüm menüsünü gizle"
+        className="absolute top-1/2 -right-[15px] -translate-y-1/2"
+      />
+
+      <div className="flex shrink-0 items-center gap-2 px-3 pt-1">
         <span className="text-[11px] font-semibold uppercase tracking-wide text-subtle">
           Bölümler
         </span>
-        <button
-          type="button"
-          onClick={onToggle}
-          title="Bölüm menüsünü gizle"
-          className="-mr-1.5 flex h-7 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-        >
-          <PanelLeftClose className="size-3.5" aria-hidden />
-          Gizle
-        </button>
       </div>
 
       <div className="mb-1 flex shrink-0 flex-col gap-2 border-b border-border px-3 pb-3 pt-1">
@@ -367,7 +464,7 @@ function SidebarPanel({
         )}
       </div>
 
-      {/* Ekrana sığmazsa sadece bölüm listesi kayar; üstteki başlık ve Gizle hep görünür */}
+      {/* Ekrana sığmazsa sadece bölüm listesi kayar; üstteki başlık hep görünür */}
       <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
         <SectionLinks values={values} activeSection={activeSection} />
       </div>
@@ -548,15 +645,15 @@ export function CheckupFooter({
         variant="outline"
         onClick={onDownloadPdf}
         disabled={isExportingPdf}
-        aria-label="PDF indir"
-        title="PDF indir"
+        aria-label="Form çıktısını PDF olarak indir"
+        title="Formda girilen bilgileri PDF olarak indir (rapor değil)"
         className="h-10 gap-2 px-3"
       >
         <FileDown className="size-4" aria-hidden />
-        {/* Telefonda kısa "PDF", bilgisayarda "PDF indir" */}
-        <span className="sm:hidden">{isExportingPdf ? "..." : "PDF"}</span>
+        {/* Telefonda kısa "Form", bilgisayarda "Form çıktısı" (listedeki adla aynı) */}
+        <span className="sm:hidden">{isExportingPdf ? "..." : "Form"}</span>
         <span className="hidden sm:inline">
-          {isExportingPdf ? "Hazırlanıyor..." : "PDF indir"}
+          {isExportingPdf ? "Hazırlanıyor..." : "Form çıktısı"}
         </span>
       </Button>
       {/* Telefonda kısa "Liste", bilgisayarda "Listeye dön" */}

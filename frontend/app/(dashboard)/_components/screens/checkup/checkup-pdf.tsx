@@ -15,6 +15,7 @@ import {
   annualRevenueLabel,
   type CheckupData,
 } from "@/lib/checkups";
+import { formatAddress } from "@/lib/turkey-locations";
 
 import {
   DOCUMENT_QUESTIONS,
@@ -633,7 +634,10 @@ function CheckupPdfDocument({ values }: { values: CheckupData }) {
           label="Tehlike sınıfı"
           value={values.hazardClass ? HAZARD_LABELS[values.hazardClass] : EMPTY}
         />
-        <FieldRow label="Adres" value={text(values.address)} />
+        <FieldRow
+          label="Adres"
+          value={text(formatAddress(values.address, values.district, values.city) || null)}
+        />
 
         <ListTable
           title="İşletme ortakları"

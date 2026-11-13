@@ -9,6 +9,12 @@ import {
   type HazardClass,
   type QualityCertificate,
 } from "@/lib/checkups";
+import {
+  CITY_NAMES,
+  toCityName,
+  toDistrictName,
+  TURKEY_LOCATIONS,
+} from "@/lib/turkey-locations";
 import { cn } from "@/lib/utils";
 
 import {
@@ -125,6 +131,73 @@ function QuestionList({
 // Firma bilgileri
 // ===============================================================
 
+const SELECT_CLASS =
+  "h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm disabled:opacity-50";
+
+/** İl ve ilçe: listeden seçilir. İlçe listesi seçilen ile göre gelir. */
+function LocationFields({
+  city,
+  district,
+  onChange,
+}: {
+  city: string | null;
+  district: string | null;
+  onChange: (city: string | null, district: string | null) => void;
+}) {
+  // Eski kayıtlarda "İSTANBUL" gibi yazılmış olabilir: listedeki yazımla gösterilir
+  const cityValue = toCityName(city);
+  const districtValue = toDistrictName(cityValue, district);
+  const districts = cityValue ? (TURKEY_LOCATIONS[cityValue] ?? []) : [];
+
+  return (
+    <>
+      <div className="flex min-w-0 flex-col gap-1">
+        <label htmlFor="city" className="text-sm font-medium">
+          İl
+        </label>
+        <select
+          id="city"
+          value={cityValue ?? ""}
+          onChange={(event) => onChange(event.target.value || null, null)}
+          className={SELECT_CLASS}
+        >
+          <option value="">Seçiniz</option>
+          {cityValue && !CITY_NAMES.includes(cityValue) && (
+            <option value={cityValue}>{cityValue}</option>
+          )}
+          {CITY_NAMES.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="flex min-w-0 flex-col gap-1">
+        <label htmlFor="district" className="text-sm font-medium">
+          İlçe
+        </label>
+        <select
+          id="district"
+          value={districtValue ?? ""}
+          onChange={(event) => onChange(cityValue, event.target.value || null)}
+          disabled={!cityValue}
+          className={SELECT_CLASS}
+        >
+          <option value="">{cityValue ? "Seçiniz" : "Önce il seçin"}</option>
+          {districtValue && !districts.includes(districtValue) && (
+            <option value={districtValue}>{districtValue}</option>
+          )}
+          {districts.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </div>
+    </>
+  );
+}
+
 const COUNT_FIELDS = [
   { key: "employeeCount", label: "Çalışan sayısı" },
   { key: "whiteCollarCount", label: "Beyaz yaka" },
@@ -147,7 +220,14 @@ export function CompanySection({ values, set, fieldErrors }: SectionProps) {
             onChange={(next) => set("companyName", next)}
             onSelectCustomer={(customer) => {
               set("companyName", customer.name);
-              set("address", customer.fullAddress ?? "");
+              // Firma listesindeki il / ilçe resmi yazımına çevrilir, açık adres ayrı yazılır
+              const city = toCityName(customer.city);
+              set("city", city);
+              set("district", toDistrictName(city, customer.district));
+              set(
+                "address",
+                [customer.address1, customer.address2].filter(Boolean).join(" ") || null,
+              );
             }}
             placeholder="Firma adını yazın veya listeden seçin"
             aria-invalid={Boolean(fieldErrors.companyName)}
@@ -190,12 +270,21 @@ export function CompanySection({ values, set, fieldErrors }: SectionProps) {
             ))}
           </select>
         </div>
+        <LocationFields
+          city={values.city}
+          district={values.district}
+          onChange={(city, district) => {
+            set("city", city);
+            set("district", district);
+          }}
+        />
         <TextField
           id="address"
-          label="Adres"
+          label="Açık adres"
           multiline
           value={values.address}
           onChange={(next) => set("address", next)}
+          placeholder="Mahalle, cadde / sokak, no"
           error={fieldErrors.address}
           className="md:col-span-2"
         />

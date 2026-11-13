@@ -71,6 +71,22 @@ const ACTION_PERMISSIONS = {
     group: "Teşvik Check-Up",
     note: "Check-Up sayfasındaki silme işlemleri",
   },
+  "checkup:report-upload": {
+    label: "Analiz raporunu yükle",
+    group: "Teşvik Check-Up",
+    note: "Hazırlanan Word raporunu yükleme",
+  },
+  "checkup:approve": {
+    label: "Firma analiz raporunu onayla",
+    group: "Teşvik Check-Up",
+    note: "Onaylanan Word raporu PDF'e çevrilir",
+  },
+
+    "checkup:report-export": {
+    label: "Check-Up raporunu Excel'e aktar",
+    group: "Teşvik Check-Up",
+    note: "Check-Up Raporu sayfasındaki Excel'e aktar butonu (firma iletişim bilgileri dahil)",
+  },
 
   "leaves:approve": {
     label: "İzinlerde son onayı ver",

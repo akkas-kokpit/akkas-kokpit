@@ -18,5 +18,13 @@ services:
       timeout: 5s
       retries: 10
 
+  # Word → PDF çevirme servisi (Checkup firma analiz raporu onayı)
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    restart: unless-stopped
+    command: ["gotenberg", "--api-timeout=180s"]
+    ports:
+      - "127.0.0.1:3005:3000"
+
 volumes:
   kokpit_postgres_data:

@@ -22,6 +22,19 @@ export class CheckupController {
     }
   };
 
+  listDetails = async (
+    _req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const checkups = await this.checkupService.listDetails();
+      res.status(HTTP_STATUS.OK).json({ checkups });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   get = async (
     req: Request<CheckupParams>,
     res: Response,
