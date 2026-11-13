@@ -20,7 +20,7 @@ export const metadata: Metadata = {
   applicationName: "Akkaş Kokpit",
   description: "Akkaş Group iç yönetim paneli.",
   manifest: "/manifest.webmanifest",
- appleWebApp: {
+appleWebApp: {
   capable: true,
   statusBarStyle: "default",
   title: "Akkaş Kokpit",
@@ -35,7 +35,7 @@ export const metadata: Metadata = {
   icons: {
     // Tarayıcı sekmesindeki ikon: menüdeki "A" logosu
     icon: "/brand/akkas-a-mark.png?v=1",
-   apple: "/icons/icon-512.png?v=ios1",
+    apple: "/icons/apple-touch-icon-ios.png",
   },
 
 };

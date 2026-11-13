@@ -34,6 +34,7 @@ services:
       REPORT_UPLOAD_DIR: /app/uploads/reports
       CHECKUP_REPORT_DIR: /app/uploads/checkup-reports
       GOTENBERG_URL: http://gotenberg:3000
+      PERSONNEL_ENCRYPTION_KEY: ${PERSONNEL_ENCRYPTION_KEY}
     ports:
       - "127.0.0.1:8091:4001"
     volumes:
