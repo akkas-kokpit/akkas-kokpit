@@ -56,6 +56,7 @@ export const NAVIGATION_GROUPS = {
   leaves: { title: "İzinler", icon: CalendarCheck },
   checkup: { title: "Teşvik Check-Up", icon: ClipboardCheck },
   visits: { title: "Müşteri Ziyaretleri", icon: Handshake },
+  pdks: { title: "PDKS", icon: Timer },
 } as const satisfies Record<string, { title: string; icon: LucideIcon }>;
 
 export type NavigationGroup = keyof typeof NAVIGATION_GROUPS;
@@ -98,6 +99,7 @@ export const navigationItems = [
     permissionLabel: "Kişi listesini görüntüle",
     permissionGroup: "Kişiler",
   },
+
   /* ---------- Demirbaş Yönetimi ---------- */
   {
     label: "Zimmet",
@@ -108,6 +110,7 @@ export const navigationItems = [
     permissionGroup: "Demirbaş Yönetimi",
     group: "assets",
   },
+
   /* ---------- Araç Yönetimi ---------- */
   {
     label: "Araçlar",
@@ -118,7 +121,6 @@ export const navigationItems = [
     permissionGroup: "Araç Yönetimi",
     group: "vehicles",
   },
-
   {
     label: "Yaklaşanlar",
     href: "/arac-yaklasanlar",
@@ -276,21 +278,23 @@ export const navigationItems = [
     permissionGroup: "Yönetim",
   },
   {
-    label: "PDKS",
+    label: "Mesai Takibim",
     href: "/pdks",
     icon: Timer,
     permission: "pdks:manage",
     permissionLabel: "Kendi mesai ve mola kayıtlarını yönet",
     permissionGroup: "PDKS",
+    group: "pdks",
     personal: true,
   },
   {
-    label: "Personel Takibi",
+    label: "Tüm Personel PDKS",
     href: "/pdks/personel-takibi",
     icon: Timer,
     permission: "pdks:admin",
     permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
     permissionGroup: "PDKS",
+    group: "pdks",
   },
 ] satisfies Array<{
   label: string;
@@ -354,8 +358,8 @@ export function groupNavigation(items: NavigationItem[]): NavigationSection[] {
     navigationItems.filter((item) => "group" in item && item.group === key)
       .length;
 
-  // Teşvik Check-Up tek sayfası kalsa da her zaman grup olarak görünür.
-  const alwaysGrouped: string[] = ["checkup"];
+  // Bu gruplar tek sayfa kalsa da başlıklarıyla görünür.
+  const alwaysGrouped: string[] = ["checkup", "pdks"];
 
   return sections.map(({ key, title, icon, items }) =>
     key &&
