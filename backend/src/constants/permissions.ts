@@ -31,6 +31,7 @@ export const PERMISSIONS = [
   "checkup:delete",
   "checkup:report-upload",
   "checkup:approve",
+  "checkup:report-export",
   "leaves:approve",
   "companies:suggest"
 ] as const;

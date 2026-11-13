@@ -22,6 +22,8 @@ type KeysOfType<T> = {
 
 type YesNoKey = KeysOfType<YesNo>;
 type NumberKey = KeysOfType<number | null>;
+/** Tarih soruları (YYYY-AA-GG) */
+type DateKey = "capacityReportExpiresAt";
 
 /** Filtrelenen satır: liste bilgisi + formun bütün cevapları */
 export type FilterRow = CheckupListItem & { answers: Checkup | null };
@@ -73,6 +75,13 @@ export type FilterField =
       label: string;
       key: NumberKey;
       suffix?: string;
+    }
+  | {
+      id: string;
+      kind: "date";
+      group: string;
+      label: string;
+      key: DateKey;
     };
 
 export type FilterValue =
@@ -83,7 +92,9 @@ export type FilterValue =
       minCount?: number | null;
     }
   | { kind: "range"; min: number | null; max: number | null }
-  | { kind: "text"; text: string };
+  | { kind: "text"; text: string }
+  /** Tarih aralığı, YYYY-AA-GG (iki uç da dahil) */
+  | { kind: "dateRange"; from: string | null; to: string | null };
 
 export type ActiveFilter = { fieldId: string; value: FilterValue };
 
@@ -234,6 +245,13 @@ export const FILTER_FIELDS: FilterField[] = [
 
   // Belgeler
   yesNo("Belgeler", "hasCapacityReport", "Kapasite raporu", true),
+  {
+    id: "capacityReportExpiresAt",
+    kind: "date",
+    group: "Belgeler",
+    label: "Kapasite raporu bitiş tarihi",
+    key: "capacityReportExpiresAt",
+  },
   yesNo("Belgeler", "hasIndustryRegistry", "Sanayi sicil belgesi", true),
   yesNo("Belgeler", "hasInvestmentIncentive", "Yatırım teşvik belgesi", true),
 
@@ -291,6 +309,7 @@ export function optionsOf(field: FilterField): { value: string; label: string }[
       return [...field.options, { value: EMPTY, label: "Cevaplanmamış" }];
     case "number":
     case "text":
+    case "date":
       return [];
   }
 }
@@ -308,6 +327,7 @@ function choiceOf(field: FilterField, row: FilterRow): string {
       return field.read(row) ?? EMPTY;
     case "number":
     case "text":
+    case "date":
       return EMPTY;
   }
 }
@@ -319,8 +339,23 @@ function numberOf(field: FilterField, row: FilterRow): number | null {
   return typeof value === "number" ? value : null;
 }
 
+function dateOf(field: FilterField, row: FilterRow): string | null {
+  if (field.kind !== "date") return null;
+  return row.answers?.[field.key] ?? null;
+}
+
+/** "2027-01-28" → "28.01.2027" */
+export function formatDateValue(value: string): string {
+  const [year, month, day] = value.split("-");
+  return `${day}.${month}.${year}`;
+}
+
 /** Tabloda ve Excel'de gösterilen cevap */
 export function displayValue(field: FilterField, row: FilterRow): string {
+  if (field.kind === "date") {
+    const date = dateOf(field, row);
+    return date ? formatDateValue(date) : "—";
+  }
   if (field.kind === "text") return field.read(row)?.trim() || "—";
   if (field.kind === "number") {
     const value = numberOf(field, row);
@@ -344,6 +379,14 @@ function normalizeText(value: string): string {
 }
 
 export function matchesFilter(field: FilterField, value: FilterValue, row: FilterRow): boolean {
+  if (value.kind === "dateRange") {
+    if (!value.from && !value.to) return true;
+    const date = dateOf(field, row);
+    if (!date) return false;
+    if (value.from && date < value.from) return false;
+    if (value.to && date > value.to) return false;
+    return true;
+  }
   if (value.kind === "text") {
     if (field.kind !== "text") return true;
     const query = normalizeText(value.text);
@@ -367,6 +410,12 @@ export function matchesFilter(field: FilterField, value: FilterValue, row: Filte
 
 /** Etiketteki kısa açıklama: "Var", "50–100 milyon TL, 100–250 milyon TL", "en az 50 kişi" */
 export function describeFilter(field: FilterField, value: FilterValue): string {
+  if (value.kind === "dateRange") {
+    if (value.from && value.to) return `${formatDateValue(value.from)} – ${formatDateValue(value.to)}`;
+    if (value.from) return `${formatDateValue(value.from)} ve sonrası`;
+    if (value.to) return `${formatDateValue(value.to)} ve öncesi`;
+    return "Tümü";
+  }
   if (value.kind === "text") return `"${value.text.trim()}"`;
   if (value.kind === "range") {
     const unit = field.kind === "number" && field.suffix && field.suffix !== "%" ? ` ${field.suffix}` : "";
@@ -392,6 +441,7 @@ export function describeFilter(field: FilterField, value: FilterValue): string {
 }
 
 export function emptyValueOf(field: FilterField): FilterValue {
+  if (field.kind === "date") return { kind: "dateRange", from: null, to: null };
   if (field.kind === "text") return { kind: "text", text: "" };
   return field.kind === "number"
     ? { kind: "range", min: null, max: null }
@@ -399,6 +449,7 @@ export function emptyValueOf(field: FilterField): FilterValue {
 }
 
 export function isFilterSet(value: FilterValue): boolean {
+  if (value.kind === "dateRange") return Boolean(value.from || value.to);
   if (value.kind === "text") return value.text.trim() !== "";
   return value.kind === "range"
     ? value.min !== null || value.max !== null

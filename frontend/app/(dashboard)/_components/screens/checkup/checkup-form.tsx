@@ -34,7 +34,6 @@ import {
   CheckupMobileSections,
   CheckupSidebar,
   CheckupTabs,
-  ShowSectionsButton,
   type CheckupTab,
   useSidebarCollapsed,
   FormAlert,
@@ -293,7 +292,6 @@ export function CheckupForm({
         />
 
         <div className="flex min-w-0 flex-1 flex-col gap-6">
-          {isSidebarCollapsed && <ShowSectionsButton onClick={toggleSidebar} />}
           <CompanySection {...sectionProps} />
           <KosgebSection {...sectionProps} />
           <IntellectualPropertySection {...sectionProps} />

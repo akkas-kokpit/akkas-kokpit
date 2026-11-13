@@ -82,6 +82,12 @@ const ACTION_PERMISSIONS = {
     note: "Onaylanan Word raporu PDF'e çevrilir",
   },
 
+    "checkup:report-export": {
+    label: "Check-Up raporunu Excel'e aktar",
+    group: "Teşvik Check-Up",
+    note: "Check-Up Raporu sayfasındaki Excel'e aktar butonu (firma iletişim bilgileri dahil)",
+  },
+
   "leaves:approve": {
     label: "İzinlerde son onayı ver",
     group: "İzinler",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, X } from "lucide-react";
 
 import {
@@ -49,11 +49,24 @@ export function CheckupReportFilterPanel({
     return opened.has(group) || (activeCount > 0 && !closed.has(group));
   }
 
+  // Açılan bölüm, panelin en üstüne kaydırılır (sorular hemen görünsün)
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const sectionRefs = useRef(new Map<string, HTMLElement>());
+
   function toggleGroup(group: string, activeCount: number) {
     const open = isGroupOpen(group, activeCount);
     const without = (set: Set<string>) => new Set([...set].filter((item) => item !== group));
     setOpened(open ? without(opened) : new Set([...opened, group]));
     setClosed(open ? new Set([...closed, group]) : without(closed));
+    if (!open) {
+      requestAnimationFrame(() => {
+        const container = scrollRef.current;
+        const section = sectionRefs.current.get(group);
+        if (container && section) {
+          container.scrollTo({ top: section.offsetTop, behavior: "smooth" });
+        }
+      });
+    }
   }
 
   function valueOf(fieldId: string): FilterValue | null {
@@ -94,7 +107,7 @@ export function CheckupReportFilterPanel({
   }
 
   return (
-    <aside className="flex flex-col overflow-hidden rounded-xl border border-border bg-card lg:sticky lg:top-6 lg:max-h-[calc(100vh-150px)]">
+    <aside className="flex flex-col overflow-hidden rounded-xl border border-border bg-card lg:max-h-[calc(125vh-190px)]">
       <div className="flex items-center justify-between border-b border-border px-[18px] py-3.5">
         <h2 className="text-base font-semibold">Filtreler</h2>
         {filters.length > 0 && (
@@ -108,12 +121,19 @@ export function CheckupReportFilterPanel({
         )}
       </div>
 
-      <div className="flex-1 overflow-y-auto">
+      <div ref={scrollRef} className="relative flex-1 overflow-y-auto">
         {groups.map(([group, items]) => {
           const activeCount = items.filter((field) => valueOf(field.id)).length;
           const isOpen = isGroupOpen(group, activeCount);
           return (
-            <section key={group} className="border-b border-border last:border-b-0">
+            <section
+              key={group}
+              ref={(element) => {
+                if (element) sectionRefs.current.set(group, element);
+                else sectionRefs.current.delete(group);
+              }}
+              className="border-b border-border last:border-b-0"
+            >
               <button
                 type="button"
                 onClick={() => toggleGroup(group, activeCount)}
@@ -253,6 +273,41 @@ function FieldFilter({
           onChange={(event) => onChange({ kind: "text", text: event.target.value })}
           className="h-7 w-[124px] shrink-0 rounded-md border border-input bg-transparent px-2 text-[12px] outline-none placeholder:text-subtle focus-visible:ring-2 focus-visible:ring-ring"
         />
+      </div>
+    );
+  }
+
+  // Tarih: başlık üstte, altında "başlangıç – bitiş"
+  if (field.kind === "date") {
+    const range = value?.kind === "dateRange" ? value : { kind: "dateRange" as const, from: null, to: null };
+    const update = (key: "from" | "to", text: string) => {
+      const next = { ...range, [key]: text || null };
+      onChange(next.from || next.to ? next : null);
+    };
+    const inputClass =
+      "h-7 min-w-0 flex-1 rounded-md border border-input bg-transparent px-1.5 text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-ring";
+    return (
+      <div className="py-1.5">
+        <span className="text-[13px] leading-snug text-foreground">{field.label}</span>
+        <div className="mt-1.5 flex items-center gap-1">
+          <input
+            type="date"
+            aria-label={`${field.label}: başlangıç`}
+            value={range.from ?? ""}
+            max={range.to ?? undefined}
+            onChange={(event) => update("from", event.target.value)}
+            className={inputClass}
+          />
+          <span className="text-foreground/50">–</span>
+          <input
+            type="date"
+            aria-label={`${field.label}: bitiş`}
+            value={range.to ?? ""}
+            min={range.from ?? undefined}
+            onChange={(event) => update("to", event.target.value)}
+            className={inputClass}
+          />
+        </div>
       </div>
     );
   }

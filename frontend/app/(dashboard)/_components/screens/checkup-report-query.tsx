@@ -1,17 +1,11 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { CircleAlert, Sparkles } from "lucide-react";
+import { CircleAlert, Sparkles, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import type { ActiveFilter } from "@/lib/checkup-filters";
 import { parseCheckupQuery } from "@/lib/checkup-query";
-
-const EXAMPLES = [
-  "İstanbul'da ISO 9001 belgesi olmayan, cirosu 50-100 milyon olan firmalar",
-  "Kapasite raporu olmayan ihracatçılar",
-  "50'den fazla çalışanı olan, KOSGEB üyesi olmayan firmalar",
-];
 
 /**
  * Yazıyla arama: cümle, soldaki filtrelere çevrilip uygulanır.
@@ -43,6 +37,13 @@ export function CheckupReportQuery({
     );
   }
 
+  /** Yazıyı ve bu aramayla gelen filtreleri temizler */
+  function clear() {
+    setText("");
+    setMessage(null);
+    onApply([]);
+  }
+
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     search(text);
@@ -57,38 +58,32 @@ export function CheckupReportQuery({
             type="text"
             value={text}
             onChange={(event) => setText(event.target.value)}
-            aria-label="Aradığınız firmaları cümleyle yazın"
-            placeholder="Aradığınız firmaları yazın: ör. İstanbul'da ISO 9001 belgesi olmayan, cirosu 50-100 milyon olan firmalar"
+            aria-label="Arama kriterleri"
+            placeholder="Arama kriterlerini yazın (ör. İstanbul, ihracat yapan, ISO 9001 belgesi olmayan)"
             className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-subtle"
           />
+          {text && (
+            <button
+              type="button"
+              onClick={clear}
+              title="Aramayı temizle"
+              aria-label="Aramayı temizle"
+              className="-mr-1.5 flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+            >
+              <X className="size-4" aria-hidden />
+            </button>
+          )}
         </div>
         <Button type="submit" className="h-11 px-5" disabled={!text.trim()}>
           Listele
         </Button>
       </form>
 
-      {message ? (
+      {message && (
         <p className="flex items-start gap-2 text-xs text-warning">
           <CircleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
           {message}
         </p>
-      ) : (
-        <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-          <span>Örnek:</span>
-          {EXAMPLES.map((example) => (
-            <button
-              key={example}
-              type="button"
-              onClick={() => {
-                setText(example);
-                search(example);
-              }}
-              className="rounded-full border border-border px-2.5 py-0.5 text-foreground/75 hover:border-primary/50 hover:text-foreground"
-            >
-              {example}
-            </button>
-          ))}
-        </div>
       )}
     </section>
   );

@@ -22,6 +22,28 @@ import { cn } from "@/lib/utils";
 import { hasPermission } from "../../_lib/permissions";
 import { ActiveFilterChips, CheckupReportFilterPanel } from "./checkup-report-filters";
 import { CheckupReportQuery } from "./checkup-report-query";
+import { PanelEdgeToggle } from "./checkup/checkup-layout";
+
+/** Firma formuna gidip dönünce filtreler kaybolmasın (sekme kapanınca silinir) */
+const STATE_KEY = "checkup-report-state";
+/** Filtre panelinin açık/kapalı tercihi (tarayıcıda kalıcı) */
+const PANEL_KEY = "checkup-report-filters-collapsed";
+
+type SavedState = { filters: ActiveFilter[]; search: string };
+
+function readSavedState(): SavedState | null {
+  try {
+    const raw = window.sessionStorage.getItem(STATE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedState>;
+    return {
+      filters: Array.isArray(parsed.filters) ? parsed.filters : [],
+      search: typeof parsed.search === "string" ? parsed.search : "",
+    };
+  } catch {
+    return null;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Yardımcılar
@@ -57,7 +79,7 @@ const NAME_WIDTH = 55;
 async function exportToExcel(rows: FilterRow[], extraFields: FilterField[]) {
   const { default: ExcelJS } = await import("exceljs");
   const workbook = new ExcelJS.Workbook();
-  const sheet = workbook.addWorksheet("Firma raporu", {
+  const sheet = workbook.addWorksheet("Check-Up Raporu", {
     // Normal Excel görünümü (ızgara çizgileri açık), başlık satırı sabit
     views: [{ state: "frozen", ySplit: 1 }],
     pageSetup: {
@@ -156,7 +178,7 @@ async function exportToExcel(rows: FilterRow[], extraFields: FilterField[]) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `Firma raporu ${new Date().toLocaleDateString("tr-TR")}.xlsx`;
+  link.download = `Check-Up Raporu ${new Date().toLocaleDateString("tr-TR")}.xlsx`;
   link.click();
   URL.revokeObjectURL(url);
 }
@@ -175,6 +197,7 @@ export function CheckupReportScreen() {
   // Analiz raporu durumu sadece raporu yükleyen ya da onaylayanlara görünür
   const canSeeReport =
     hasPermission(user, "checkup:report-upload") || hasPermission(user, "checkup:approve");
+  const canExport = hasPermission(user, "checkup:report-export");
   const filterFields = useMemo(
     () => (canSeeReport ? [...FILTER_FIELDS, REPORT_STATUS_FIELD] : FILTER_FIELDS),
     [canSeeReport],
@@ -185,6 +208,47 @@ export function CheckupReportScreen() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<ActiveFilter[]>([]);
+  const [isPanelCollapsed, setIsPanelCollapsed] = useState(false);
+  // Kayıtlı durum okunmadan boş durum kaydedilmesin
+  const [isRestored, setIsRestored] = useState(false);
+
+  // Sayfa açılınca: son filtreler ve panel tercihi
+  useEffect(() => {
+    const saved = readSavedState();
+    if (saved) {
+      const known = new Set(FILTER_FIELDS.map((field) => field.id).concat(REPORT_STATUS_FIELD.id));
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setFilters(saved.filters.filter((filter) => known.has(filter.fieldId)));
+      setSearch(saved.search);
+    }
+    try {
+      setIsPanelCollapsed(window.localStorage.getItem(PANEL_KEY) === "1");
+    } catch {
+      // Depolama kapalıysa panel açık başlar
+    }
+    setIsRestored(true);
+  }, []);
+
+  useEffect(() => {
+    if (!isRestored) return;
+    try {
+      window.sessionStorage.setItem(STATE_KEY, JSON.stringify({ filters, search }));
+    } catch {
+      // Kaydedilemezse sadece geri dönünce filtreler sıfırlanır
+    }
+  }, [filters, search, isRestored]);
+
+  function togglePanel() {
+    setIsPanelCollapsed((current) => {
+      const next = !current;
+      try {
+        window.localStorage.setItem(PANEL_KEY, next ? "1" : "0");
+      } catch {
+        // Tercih kaydedilemezse sadece bu sayfada geçerli olur
+      }
+      return next;
+    });
+  }
 
   const load = useCallback(async () => {
     try {
@@ -242,9 +306,9 @@ export function CheckupReportScreen() {
   const isFiltered = filters.length > 0 || search.trim() !== "";
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6 lg:[zoom:0.8]">
       <div className="flex flex-col gap-1">
-        <h1 className="text-[26px] font-semibold tracking-tight">Firma raporu</h1>
+        <h1 className="text-[26px] font-semibold tracking-tight">Check-Up Raporu</h1>
         <p className="text-sm text-muted-foreground">
           Teşvik Check-Up kayıtlarına göre firma sorgulama
         </p>
@@ -262,12 +326,39 @@ export function CheckupReportScreen() {
 
       <CheckupReportQuery onApply={setFilters} />
 
-      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[280px_minmax(0,1fr)]">
-        <CheckupReportFilterPanel
-          fields={filterFields}
-          filters={filters}
-          onChange={setFilters}
-        />
+      <div
+        className={cn(
+          "grid grid-cols-1 items-start gap-5",
+          isPanelCollapsed ? "lg:grid-cols-[16px_minmax(0,1fr)]" : "lg:grid-cols-[280px_minmax(0,1fr)]",
+        )}
+      >
+        {isPanelCollapsed ? (
+          // Kapalıyken: solda ince şerit, ortasında paneli açan düğme
+          <div className="sticky top-[40vh] hidden lg:block">
+            <PanelEdgeToggle
+              isOpen={false}
+              onClick={togglePanel}
+              openLabel={filters.length ? `Filtreleri göster (${filters.length})` : "Filtreleri göster"}
+              closeLabel="Filtreleri gizle"
+              className="-ml-[15px]"
+            />
+          </div>
+        ) : (
+          <div className="relative self-start lg:sticky lg:top-6">
+            <CheckupReportFilterPanel
+              fields={filterFields}
+              filters={filters}
+              onChange={setFilters}
+            />
+            <PanelEdgeToggle
+              isOpen
+              onClick={togglePanel}
+              openLabel="Filtreleri göster"
+              closeLabel="Filtreleri gizle"
+              className="absolute top-1/2 -right-[15px] hidden -translate-y-1/2 lg:flex"
+            />
+          </div>
+        )}
 
         <div className="flex min-w-0 flex-col gap-5">
         <section className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card">
@@ -295,6 +386,7 @@ export function CheckupReportScreen() {
                 className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-subtle"
               />
             </div>
+            {canExport && (
             <Button
               variant="outline"
               onClick={() => void exportToExcel(results, extraFields)}
@@ -304,6 +396,7 @@ export function CheckupReportScreen() {
               <Download className="size-4" aria-hidden />
               Excel&apos;e aktar
             </Button>
+            )}
           </div>
 
           <ActiveFilterChips fields={filterFields} filters={filters} onChange={setFilters} />

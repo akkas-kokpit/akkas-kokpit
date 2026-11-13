@@ -6,8 +6,8 @@ import {
   CircleCheck,
   FileDown,
   FileText,
-  PanelLeftClose,
-  PanelLeftOpen,
+  ChevronLeft,
+  ChevronRight,
   Trash2,
   X,
 } from "lucide-react";
@@ -234,19 +234,50 @@ export function useSidebarCollapsed() {
   return [isCollapsed, toggle] as const;
 }
 
-/** Menü kapalıyken formun üstünde duran "Bölümler" düğmesi (sol sütun yer kaplamaz) */
-export function ShowSectionsButton({ onClick }: { onClick: () => void }) {
+/** Ana menüdeki gibi kenarda duran yuvarlak aç/kapat düğmesi */
+export function PanelEdgeToggle({
+  isOpen,
+  onClick,
+  openLabel,
+  closeLabel,
+  className,
+}: {
+  isOpen: boolean;
+  onClick: () => void;
+  openLabel: string;
+  closeLabel: string;
+  className?: string;
+}) {
+  const label = isOpen ? closeLabel : openLabel;
   return (
-    <div className="hidden lg:block">
-      <button
-        type="button"
-        onClick={onClick}
-        title="Bölüm menüsünü göster"
-        className="flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-3 text-[13px] font-medium text-muted-foreground shadow-sm transition-colors hover:bg-secondary hover:text-foreground"
-      >
-        <PanelLeftOpen className="size-4" aria-hidden />
-        Bölümler
-      </button>
+    <button
+      type="button"
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      aria-expanded={isOpen}
+      className={cn(
+        "z-20 flex size-[30px] items-center justify-center rounded-full border border-primary bg-background text-ring shadow-md transition-all duration-200",
+        "hover:bg-primary hover:text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+        className,
+      )}
+    >
+      {isOpen ? <ChevronLeft className="size-4" aria-hidden /> : <ChevronRight className="size-4" aria-hidden />}
+    </button>
+  );
+}
+
+/** Menü kapalıyken solda kalan ince şerit; ortasında menüyü açan düğme */
+function CollapsedSidebar({ onToggle }: { onToggle: () => void }) {
+  return (
+    <div className="sticky top-[40vh] hidden w-4 shrink-0 lg:block">
+      <PanelEdgeToggle
+        isOpen={false}
+        onClick={onToggle}
+        openLabel="Bölüm menüsünü göster"
+        closeLabel="Bölüm menüsünü gizle"
+        className="-ml-[15px]"
+      />
     </div>
   );
 }
@@ -361,7 +392,7 @@ export function CheckupSidebar({
   isCollapsed: boolean;
   onToggle: () => void;
 }) {
-  if (isCollapsed) return null;
+  if (isCollapsed) return <CollapsedSidebar onToggle={onToggle} />;
   return (
     <SidebarPanel
       values={values}
@@ -398,22 +429,21 @@ function SidebarPanel({
           ? { top: layout.top, maxHeight: layout.maxHeight }
           : { top: 16, maxHeight: "70vh" }
       }
-      className="sticky hidden w-[230px] shrink-0 flex-col gap-1 overflow-hidden rounded-xl border border-border bg-card p-2 lg:flex"
+      className="sticky hidden w-[230px] shrink-0 flex-col gap-1 rounded-xl border border-border bg-card p-2 lg:flex"
     >
-      {/* Menünün kapatılabildiği açıkça görünsün */}
-      <div className="flex shrink-0 items-center justify-between gap-2 px-3 pt-1">
+      {/* Kapatma düğmesi: ana menüdeki gibi sağ kenarın ortasında */}
+      <PanelEdgeToggle
+        isOpen
+        onClick={onToggle}
+        openLabel="Bölüm menüsünü göster"
+        closeLabel="Bölüm menüsünü gizle"
+        className="absolute top-1/2 -right-[15px] -translate-y-1/2"
+      />
+
+      <div className="flex shrink-0 items-center gap-2 px-3 pt-1">
         <span className="text-[11px] font-semibold uppercase tracking-wide text-subtle">
           Bölümler
         </span>
-        <button
-          type="button"
-          onClick={onToggle}
-          title="Bölüm menüsünü gizle"
-          className="-mr-1.5 flex h-7 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-        >
-          <PanelLeftClose className="size-3.5" aria-hidden />
-          Gizle
-        </button>
       </div>
 
       <div className="mb-1 flex shrink-0 flex-col gap-2 border-b border-border px-3 pb-3 pt-1">
@@ -434,7 +464,7 @@ function SidebarPanel({
         )}
       </div>
 
-      {/* Ekrana sığmazsa sadece bölüm listesi kayar; üstteki başlık ve Gizle hep görünür */}
+      {/* Ekrana sığmazsa sadece bölüm listesi kayar; üstteki başlık hep görünür */}
       <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
         <SectionLinks values={values} activeSection={activeSection} />
       </div>
