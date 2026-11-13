@@ -303,11 +303,36 @@ export class AssignmentService {
       );
     }
 
+    if (existing.startedAt < istanbulDayStart(todayInIstanbul())) {
+      throw unprocessable(
+        "Geçmiş günlere ait atamalar değiştirilemez.",
+        "ASSIGNMENT_PAST_LOCKED",
+      );
+    }
+
     const changesUser =
       payload.userId !== undefined && payload.userId !== existing.userId;
+
     const changesStart =
       payload.startedAt !== undefined &&
       new Date(payload.startedAt).getTime() !== existing.startedAt.getTime();
+
+    // Araç teslim edildikten sonra ana kişi değiştirilemez.
+    if (status === "ACTIVE" && changesUser) {
+      throw unprocessable(
+        "Araç teslim edildikten sonra ana kişi değiştirilemez.",
+        "ASSIGNMENT_USER_LOCKED",
+      );
+    }
+
+    // Atama başladıktan sonra teslim tarihi ve saati değiştirilemez.
+    if (status === "ACTIVE" && changesStart) {
+      throw unprocessable(
+        "Atama başladıktan sonra teslim tarihi ve saati değiştirilemez.",
+        "ASSIGNMENT_START_LOCKED",
+      );
+    }
+
     const note =
       payload.note === undefined ? existing.note : normalizeText(payload.note);
 
@@ -376,11 +401,15 @@ export class AssignmentService {
     try {
       // Geçici atamada sadece iade zamanı ve not değişir
       if (existing.kind === "TEMPORARY") {
-        if (changesUser || changesStart) {
+        if (changesStart) {
           throw unprocessable(
-            "Geçici atamada sadece iade zamanı ve not değiştirilebilir. Kişi ya da teslim zamanı için atamayı iptal edip yeniden yapın.",
-            "TEMPORARY_LOCKED",
+            "Geçici atamanın teslim saatini değiştirmek için araç sahibinin kayıtları da güncellenmelidir.",
+            "TEMPORARY_START_LOCKED",
           );
+        }
+
+        if (changesUser && payload.userId !== undefined) {
+          await this.assertActiveUser(payload.userId);
         }
 
         const endedAt = payload.endedAt
@@ -393,11 +422,12 @@ export class AssignmentService {
           );
         }
 
-        this.validateWindow(existing.startedAt, endedAt, false);
+        this.validateWindow(existing.startedAt, endedAt, true, true);
 
         const updated = await this.assignmentRepository.updateTemporary(
           existing,
           {
+            userId: payload.userId ?? existing.userId,
             endedAt,
             note,
             ...locationData,
@@ -408,13 +438,6 @@ export class AssignmentService {
           payload.noteDate,
         );
         return this.serialize(updated, new Date());
-      }
-
-      if (status === "ACTIVE" && (changesUser || changesStart)) {
-        throw unprocessable(
-          "Başlamış bir atamada kişi ve teslim zamanı değiştirilemez. Sadece iade zamanı ve not değiştirilebilir.",
-          "ASSIGNMENT_STARTED",
-        );
       }
 
       if (existing.resumedFromId && (changesUser || changesStart)) {
@@ -468,7 +491,8 @@ export class AssignmentService {
       this.validateWindow(
         next.startedAt,
         next.endedAt,
-        status === "UPCOMING" && changesStart,
+        true,
+        true,
       );
 
       const updated = await this.assignmentRepository.update(
@@ -609,8 +633,17 @@ export class AssignmentService {
     startedAt: Date,
     endedAt: Date | null,
     checkStart: boolean,
+    allowTodayPastEnd = false,
   ): void {
     const now = new Date();
+    const todayStart = istanbulDayStart(todayInIstanbul());
+
+    if (
+      !Number.isFinite(startedAt.getTime()) ||
+      (endedAt && !Number.isFinite(endedAt.getTime()))
+    ) {
+      throw unprocessable("Geçersiz tarih veya saat.", "INVALID_DATE");
+    }
 
     if (endedAt && endedAt <= startedAt) {
       throw unprocessable(
@@ -620,10 +653,15 @@ export class AssignmentService {
     }
 
     if (endedAt && endedAt <= now) {
-      throw unprocessable("İade zamanı geçmişte olamaz.", "END_IN_PAST");
+      if (!allowTodayPastEnd || endedAt < todayStart) {
+        throw unprocessable(
+          "İade zamanı geçmiş günlere ait olamaz.",
+          "END_IN_PAST",
+        );
+      }
     }
 
-    if (checkStart && startedAt < istanbulDayStart(todayInIstanbul())) {
+    if (checkStart && startedAt < todayStart) {
       throw unprocessable(
         "Teslim zamanı bugünden önce olamaz.",
         "START_IN_PAST",
