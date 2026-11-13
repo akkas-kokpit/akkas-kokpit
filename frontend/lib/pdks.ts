@@ -1,0 +1,215 @@
+
+import { apiFetch } from "./api";
+
+// PDKS hareket türleri
+export type PdksEventType =
+  | "CLOCK_IN"
+  | "BREAK_START"
+  | "BREAK_END"
+  | "CLOCK_OUT";
+
+// Mesai durumu
+export type PdksStatus =
+  | "NOT_WORKING"
+  | "WORKING"
+  | "ON_BREAK";
+
+// Mesai oturumu durumu
+export type PdksSessionStatus =
+  | "ACTIVE"
+  | "COMPLETED";
+
+// Tek bir mesai veya mola hareketi
+export type PdksEvent = {
+  id: number;
+  sessionId: number;
+  type: PdksEventType;
+  occurredAt: string;
+};
+
+// Mesai oturumu
+export type PdksSession = {
+  id: number;
+  userId: number;
+  startedAt: string;
+  endedAt: string | null;
+  status: PdksSessionStatus;
+  createdAt: string;
+  updatedAt: string;
+  events: PdksEvent[];
+};
+
+// Günlük PDKS özeti
+export type PdksToday = {
+  date: string;
+  serverTime: string;
+  status: PdksStatus;
+  activeSessionId: number | null;
+  dailyTargetMinutes: number;
+  grossSeconds: number;
+  breakSeconds: number;
+  netSeconds: number;
+  remainingSeconds: number;
+  overtimeSeconds: number;
+  events: PdksEvent[];
+};
+
+// Geçmiş mesai kaydı
+export type PdksHistoryItem = PdksSession & {
+  grossSeconds: number;
+  breakSeconds: number;
+  netSeconds: number;
+};
+
+// Sayfalı geçmiş kayıt yanıtı
+export type PdksHistory = {
+  items: PdksHistoryItem[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+};
+
+// Backend yanıt formatı
+type ApiResponse<T> = {
+  data: T;
+};
+
+// Günlük PDKS bilgilerini getir
+export async function getPdksToday(
+  date?: string,
+): Promise<PdksToday> {
+  const query = date
+    ? `?date=${encodeURIComponent(date)}`
+    : "";
+
+  const response = await apiFetch<ApiResponse<PdksToday>>(
+    `/pdks/today${query}`,
+  );
+
+  return response.data;
+}
+
+// Mesai başlat
+export async function pdksClockIn(): Promise<PdksSession> {
+  const response = await apiFetch<ApiResponse<PdksSession>>(
+    "/pdks/clock-in",
+    {
+      method: "POST",
+    },
+  );
+
+  return response.data;
+}
+
+// Molaya çık
+export async function pdksBreakStart(): Promise<PdksEvent> {
+  const response = await apiFetch<ApiResponse<PdksEvent>>(
+    "/pdks/break-start",
+    {
+      method: "POST",
+    },
+  );
+
+  return response.data;
+}
+
+// Moladan dön
+export async function pdksBreakEnd(): Promise<PdksEvent> {
+  const response = await apiFetch<ApiResponse<PdksEvent>>(
+    "/pdks/break-end",
+    {
+      method: "POST",
+    },
+  );
+
+  return response.data;
+}
+
+// Mesai bitir
+export async function pdksClockOut(): Promise<PdksSession> {
+  const response = await apiFetch<ApiResponse<PdksSession>>(
+    "/pdks/clock-out",
+    {
+      method: "POST",
+    },
+  );
+
+  return response.data;
+}
+
+// Geçmiş mesai kayıtlarını getir
+export async function getPdksHistory(
+  page = 1,
+  limit = 30,
+): Promise<PdksHistory> {
+  const params = new URLSearchParams({
+    page: String(page),
+    limit: String(limit),
+  });
+
+  const response = await apiFetch<ApiResponse<PdksHistory>>(
+    `/pdks/history?${params.toString()}`,
+  );
+
+  return response.data;
+}
+
+// Saniyeyi saat:dakika:saniye formatına çevir
+export function formatPdksDuration(
+  totalSeconds: number,
+): string {
+  const seconds = Math.max(0, Math.floor(totalSeconds));
+
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const remainingSeconds = seconds % 60;
+
+  return [
+    hours,
+    minutes,
+    remainingSeconds,
+  ]
+    .map((value) => String(value).padStart(2, "0"))
+    .join(":");
+}
+
+// ISO tarihini Türkiye saatine çevir
+export function formatPdksTime(
+  value: string | null | undefined,
+): string {
+  if (!value) return "—";
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "—";
+  }
+
+  return date.toLocaleTimeString("tr-TR", {
+    timeZone: "Europe/Istanbul",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+}
+
+// ISO tarihini Türkiye tarihine çevir
+export function formatPdksDate(
+  value: string | null | undefined,
+): string {
+  if (!value) return "—";
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "—";
+  }
+
+  return date.toLocaleDateString("tr-TR", {
+    timeZone: "Europe/Istanbul",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+}

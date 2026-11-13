@@ -219,5 +219,58 @@ export class PdksRepository {
       return operation(tx);
     });
   }
-}
 
+  // ==========================================
+  // PDKS ADMIN - PERSONEL TAKİBİ
+  // ==========================================
+
+  // Admin: Sistemdeki aktif kullanıcıları listele
+  findAdminEmployees() {
+    return prisma.user.findMany({
+      where: {
+        isActive: true,
+      },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+      },
+      orderBy: [
+        { firstName: "asc" },
+        { lastName: "asc" },
+      ],
+    });
+  }
+
+  // Admin: Belirtilen tarihle kesişen
+  // tüm personellerin mesai kayıtlarını getir
+  // Gece yarısını aşan mesaileri de kapsar
+  findAdminSessionsByDateRange(
+    start: Date,
+    end: Date,
+  ) {
+    return prisma.pdksWorkSession.findMany({
+      where: {
+        startedAt: {
+          lt: end,
+        },
+        OR: [
+          { endedAt: null },
+          { endedAt: { gt: start } },
+        ],
+      },
+      include: {
+        events: {
+          orderBy: [
+            { occurredAt: "asc" },
+            { id: "asc" },
+          ],
+        },
+      },
+      orderBy: [
+        { startedAt: "asc" },
+        { id: "asc" },
+      ],
+    });
+  }
+}

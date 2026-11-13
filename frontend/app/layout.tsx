@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
-
 import "./globals.css";
 
 const plexSans = IBM_Plex_Sans({
@@ -21,15 +20,22 @@ export const metadata: Metadata = {
   applicationName: "Akkaş Kokpit",
   description: "Akkaş Group iç yönetim paneli.",
   manifest: "/manifest.webmanifest",
-  appleWebApp: {
-    capable: true,
-    statusBarStyle: "default",
-    title: "Akkaş Kokpit",
-  },
+ appleWebApp: {
+  capable: true,
+  statusBarStyle: "default",
+  title: "Akkaş Kokpit",
+  startupImage: [
+    {
+      url: "/icons/ios-startup-1170x2532.png",
+      media:
+        "(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)",
+    },
+  ],
+},
   icons: {
     // Tarayıcı sekmesindeki ikon: menüdeki "A" logosu
     icon: "/brand/akkas-a-mark.png?v=1",
-    apple: "/icons/apple-touch-icon.png?v=3",
+   apple: "/icons/icon-512.png?v=ios1",
   },
 
 };
@@ -41,7 +47,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="tr" className={`${plexSans.variable} ${plexMono.variable}`}>
-      <body>{children}</body>
+<body>{children}</body>
     </html>
   );
 }

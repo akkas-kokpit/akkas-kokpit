@@ -20,6 +20,7 @@ export const PERMISSIONS = [
   "sales-visits:view-all",
   "permissions:manage",
   "pdks:manage",
+  "pdks:admin",
   "assets:edit",
   "people:manage",
   "people:profile:view",
