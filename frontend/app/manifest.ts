@@ -14,7 +14,7 @@ background_color: "#013745",
 theme_color: "#013745",
     icons: [
       {
-        src: "/icons/icon-192.png",
+        src:"/icons/icon-192-v2.png",
         sizes: "192x192",
         type: "image/png",
         purpose: "any",
