@@ -285,13 +285,13 @@ export const navigationItems = [
     personal: true,
   },
   {
-  label: "Personel Takibi",
-  href: "/pdks/personel-takibi",
-  icon: Timer,
-  permission: "pdks:admin",
-  permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
-  permissionGroup: "PDKS",
-},
+    label: "Personel Takibi",
+    href: "/pdks/personel-takibi",
+    icon: Timer,
+    permission: "pdks:admin",
+    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
+    permissionGroup: "PDKS",
+  },
 ] satisfies Array<{
   label: string;
   href: string;
@@ -326,16 +326,13 @@ export type NavigationSection = {
  * Yetkiye göre filtrelenmiş listeyle çağrılır. Kullanıcının çok sayfalı bir
  * gruptan yalnızca tek sayfası açıksa o sayfa grup başlığı olmadan, düz görünür.
  */
-export function groupNavigation(
-  items: NavigationItem[],
-): NavigationSection[] {
+export function groupNavigation(items: NavigationItem[]): NavigationSection[] {
   const sections: (NavigationSection & {
     key: string | null;
   })[] = [];
 
   for (const item of items) {
-    const key =
-      ("group" in item ? item.group : undefined) ?? null;
+    const key = ("group" in item ? item.group : undefined) ?? null;
 
     const last = sections.at(-1);
 
@@ -354,28 +351,28 @@ export function groupNavigation(
   // Yetkisi yüzünden bir gruptan tek sayfası kalan kişide grup başlıksız gösterilir.
   // Grubun kendisi tek sayfalıysa (ör. şimdilik sadece Zimmet) grup olarak kalır.
   const groupSize = (key: string) =>
-    navigationItems.filter((item) => "group" in item && item.group === key).length;
+    navigationItems.filter((item) => "group" in item && item.group === key)
+      .length;
+
+  // Teşvik Check-Up tek sayfası kalsa da her zaman grup olarak görünür.
+  const alwaysGrouped: string[] = ["checkup"];
 
   return sections.map(({ key, title, icon, items }) =>
-    key && items.length === 1 && groupSize(key) > 1
+    key &&
+    items.length === 1 &&
+    groupSize(key) > 1 &&
+    !alwaysGrouped.includes(key)
       ? { title: null, icon: null, items }
       : { title, icon, items },
   );
 }
 
-export function isActivePath(
-  pathname: string,
-  href: string,
-): boolean {
-  return (
-    pathname === href ||
-    pathname.startsWith(`${href}/`)
-  );
+export function isActivePath(pathname: string, href: string): boolean {
+  return pathname === href || pathname.startsWith(`${href}/`);
 }
 
 export function findNavigationItem(pathname: string) {
   return navigationItems
     .filter((item) => isActivePath(pathname, item.href))
     .sort((a, b) => b.href.length - a.href.length)[0];
-
 }
