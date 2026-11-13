@@ -1,5 +1,6 @@
 import { AppError } from "../errors/app-error.js";
 import type { Prisma } from "../generated/prisma/client.js";
+import type { CheckupReportRepository } from "../repositories/checkup-report.repository.js";
 import type { CheckupRepository } from "../repositories/checkup.repository.js";
 import { checkupBodySchema } from "../schemas/checkup.schema.js";
 import type {
@@ -8,6 +9,7 @@ import type {
   CheckupInput,
   CheckupListItem,
 } from "../types/checkup.js";
+import { removeReportFile } from "../utils/checkup-report/storage.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import {
   serializeCheckup,
@@ -17,11 +19,20 @@ import {
 export class CheckupService {
   constructor(
     private readonly checkupRepository: CheckupRepository,
+    private readonly reportRepository: CheckupReportRepository,
   ) {}
 
   async list(): Promise<CheckupListItem[]> {
     const rows = await this.checkupRepository.findAll();
     return rows.map(serializeCheckupListItem);
+  }
+
+  /** Raporlar sayfasının filtreleri için tüm firmaların bütün form cevapları */
+  async listDetails(): Promise<CheckupDetail[]> {
+    const rows = await this.checkupRepository.findAll();
+    return rows.map(({ reportFiles: _files, reportApprovals: _approvals, ...row }) =>
+      serializeCheckup(row),
+    );
   }
 
   async get(id: number): Promise<CheckupDetail> {
@@ -75,7 +86,10 @@ export class CheckupService {
       throw this.createNotFoundError();
     }
 
+    // Rapor kayıtları veritabanında firmayla birlikte silinir; dosyaları da temizle
+    const storedNames = await this.reportRepository.storedNames(id);
     await this.checkupRepository.delete(id);
+    await Promise.all(storedNames.map(removeReportFile));
   }
 
   /** Boşlukları kırpar, boş metinleri null yapar (validate sonrası güvenli) */

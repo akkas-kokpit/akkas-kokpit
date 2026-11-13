@@ -41,6 +41,11 @@ export type CheckupData = {
   naceCode: string | null;
   hazardClass: HazardClass | null;
 
+  /** İl (Türkiye il listesindeki yazımıyla) */
+  city: string | null;
+  /** İlçe */
+  district: string | null;
+  /** Açık adres: mahalle, cadde, sokak, no */
   address: string | null;
   isInOSB: boolean | null;
 
@@ -168,6 +173,14 @@ export type CheckupListItem = {
   updatedBy: Person;
   /** Formun doluluk oranı (0–100) */
   completionPercent: number;
+  /** Firma analiz raporunun durumu */
+  report: {
+    status: "NONE" | "DRAFT" | "APPROVED";
+    /** Onaylı PDF varsa onay tarihi */
+    approvedAt: string | null;
+    /** Son rapor yüklendikten sonra firma bilgileri değişti mi */
+    isOutdated: boolean;
+  };
 };
 
 // ---------------------------------------------------------------
@@ -222,6 +235,12 @@ export function annualRevenueLabel(value: string | null): string | null {
 
 export async function fetchCheckups(): Promise<CheckupListItem[]> {
   const data = await apiFetch<{ checkups: CheckupListItem[] }>("/checkups");
+  return data.checkups;
+}
+
+/** Raporlar sayfası: tüm firmaların bütün form cevapları (filtreler için) */
+export async function fetchCheckupDetails(): Promise<Checkup[]> {
+  const data = await apiFetch<{ checkups: Checkup[] }>("/checkups/details");
   return data.checkups;
 }
 

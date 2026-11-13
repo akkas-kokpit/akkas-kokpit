@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { fetchCheckup } from "@/lib/checkups";
 
 /**
- * Firma listesindeki "taslak form" PDF butonu.
+ * Firma listesindeki "form çıktısı" PDF butonu.
  * Firmanın formda girilen bilgilerini sunucudan çeker ve PDF olarak indirir.
  */
 export function CheckupPdfButton({
@@ -18,7 +18,7 @@ export function CheckupPdfButton({
 }: {
   id: number;
   companyName: string;
-  /** Düğme yazısı (tabloda "PDF", telefondaki kartta "Taslak form") */
+  /** Düğme yazısı (tabloda "PDF", telefondaki kartta "Form çıktısı") */
   label?: string;
   className?: string;
 }) {
@@ -50,7 +50,7 @@ export function CheckupPdfButton({
       size="sm"
       onClick={handleClick}
       disabled={isBusy}
-      aria-label={`${companyName} taslak formunu PDF olarak indir`}
+      aria-label={`${companyName} form çıktısını PDF olarak indir`}
       className={`h-9 gap-1.5 ${className}`}
     >
       <FileDown className="size-4" aria-hidden />

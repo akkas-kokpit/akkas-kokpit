@@ -1,4 +1,9 @@
-import type { CheckupDetailRow } from "../repositories/checkup.repository.js";
+import type {
+  CheckupDetailRow,
+  CheckupListRow,
+} from "../repositories/checkup.repository.js";
+import { isCheckupDataChanged } from "./checkup-report/data-hash.js";
+import { reportStatusOf } from "./checkup-report/status.js";
 import type {
   CheckupDetail,
   CheckupListItem,
@@ -25,8 +30,13 @@ function toAnnualRevenue(value: string | null) {
 }
 
 export function serializeCheckupListItem(
-  row: CheckupDetailRow,
+  row: CheckupListRow,
 ): CheckupListItem {
+  const latestFile = row.reportFiles[0] ?? null;
+  const approval = row.reportApprovals[0] ?? null;
+  // Rapor alanları firma bilgisi değildir; özete girerse her rapor "güncelleme gerekli" görünür
+  const { reportFiles: _files, reportApprovals: _approvals, ...detailRow } = row;
+
   return {
     id: row.id,
     companyName: row.companyName,
@@ -43,6 +53,14 @@ export function serializeCheckupListItem(
     createdBy: row.createdBy,
     updatedBy: row.updatedBy,
     completionPercent: getCheckupCompletionPercent(row),
+    report: {
+      status: reportStatusOf(latestFile?.id ?? null, approval?.sourceFileId ?? null),
+      approvedAt: approval?.approvedAt.toISOString() ?? null,
+      isOutdated: isCheckupDataChanged(
+        latestFile?.sourceDataHash,
+        serializeCheckup(detailRow),
+      ),
+    },
   };
 }
 

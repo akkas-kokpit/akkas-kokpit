@@ -4,10 +4,15 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CircleAlert, Plus, Search, X } from "lucide-react";
 
+import { useSessionUser } from "@/components/auth/route-guard";
 import { Button } from "@/components/ui/button";
+import { reportBadgeOf } from "@/lib/checkup-reports";
 import { fetchCheckups, type CheckupListItem } from "@/lib/checkups";
+import { cn } from "@/lib/utils";
 
+import { hasPermission } from "../../_lib/permissions";
 import { CheckupPdfButton } from "./checkup/checkup-pdf-button";
+import { CheckupReportButton } from "./checkup/checkup-report-button";
 
 function toSearchText(value: string) {
   return value.toLocaleLowerCase("tr-TR").replace(/\s+/g, "");
@@ -40,6 +45,44 @@ function toDisplayName(name: string) {
     .join(" ");
 }
 
+/**
+ * İşin aşaması. Her firma tek bir aşamada sayılır; sekmelerdeki sayıların
+ * toplamı firma sayısına eşittir.
+ */
+type Stage =
+  | "FORM_INCOMPLETE"
+  | "REPORT_PENDING"
+  | "AWAITING_APPROVAL"
+  | "OUTDATED"
+  | "APPROVED";
+
+function stageOf(item: CheckupListItem): Stage {
+  const badge = reportBadgeOf(item.report);
+  if (badge === "APPROVED") return "APPROVED";
+  if (badge === "OUTDATED") return "OUTDATED";
+  if (badge === "DRAFT") return "AWAITING_APPROVAL";
+  return item.completionPercent < 100 ? "FORM_INCOMPLETE" : "REPORT_PENDING";
+}
+
+/** Rapor yetkisi olanların gördüğü sekmeler */
+const REPORT_TABS: { stage: Stage; label: string; hint: string; dot: string }[] = [
+  { stage: "FORM_INCOMPLETE", label: "Formu eksik", hint: "Soruları tamamlanacak", dot: "bg-slate-400" },
+  { stage: "REPORT_PENDING", label: "Rapor hazırlanacak", hint: "Form tamam, rapor oluşturulacak", dot: "bg-sky-500" },
+  { stage: "AWAITING_APPROVAL", label: "Onay bekliyor", hint: "Raporu kontrol edilecek", dot: "bg-amber-500" },
+  { stage: "OUTDATED", label: "Güncelleme gerekli", hint: "Firma bilgileri değişti", dot: "bg-orange-500" },
+  { stage: "APPROVED", label: "Onaylandı", hint: "Rapor firmaya hazır", dot: "bg-emerald-500" },
+];
+
+type Tab = "all" | Stage | "FORM_OPEN" | "FORM_COMPLETE";
+
+/** Rapor yetkisi olmayanlar sadece form durumunu görür */
+function matchesTab(item: CheckupListItem, tab: Tab): boolean {
+  if (tab === "all") return true;
+  if (tab === "FORM_OPEN") return item.completionPercent < 100;
+  if (tab === "FORM_COMPLETE") return item.completionPercent >= 100;
+  return stageOf(item) === tab;
+}
+
 function formatDate(value: string) {
   return new Date(value).toLocaleDateString("tr-TR", {
     day: "numeric",
@@ -50,11 +93,16 @@ function formatDate(value: string) {
 
 export function CheckupsScreen() {
   const router = useRouter();
+  const user = useSessionUser();
+  // Analiz raporu sütunu sadece raporu yükleyen ya da onaylayanlara görünür
+  const canSeeReport =
+    hasPermission(user, "checkup:report-upload") || hasPermission(user, "checkup:approve");
   const [checkups, setCheckups] = useState<CheckupListItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [creatorId, setCreatorId] = useState<number | "all">("all");
+  const [tab, setTab] = useState<Tab>("all");
 
   const load = useCallback(async () => {
     try {
@@ -86,7 +134,8 @@ export function CheckupsScreen() {
     );
   }, [checkups]);
 
-  const rows = useMemo(() => {
+  // Arama ve kişi filtresi; sekme sayıları bunun üzerinden hesaplanır
+  const searched = useMemo(() => {
     const query = toSearchText(search);
 
     return checkups.filter((item) => {
@@ -109,6 +158,24 @@ export function CheckupsScreen() {
     });
   }, [checkups, search, creatorId]);
 
+  const rows = useMemo(
+    () => searched.filter((item) => matchesTab(item, tab)),
+    [searched, tab],
+  );
+
+  const tabs = useMemo(() => {
+    const count = (value: Tab) => searched.filter((item) => matchesTab(item, value)).length;
+    const list: { value: Tab; label: string; hint: string; dot: string }[] = canSeeReport
+      ? REPORT_TABS.map(({ stage, ...rest }) => ({ value: stage, ...rest }))
+      : [
+          { value: "FORM_OPEN", label: "Formu eksik", hint: "Soruları tamamlanacak", dot: "bg-slate-400" },
+          { value: "FORM_COMPLETE", label: "Formu tamamlanan", hint: "Bütün sorular cevaplandı", dot: "bg-emerald-500" },
+        ];
+    return list.map((item) => ({ ...item, count: count(item.value) }));
+  }, [searched, canSeeReport]);
+
+  const activeTab = tabs.find((item) => item.value === tab);
+
   // Bilgisayarda liste %90 boyutunda görünsün (lg:[zoom:0.8]); telefon etkilenmez
   return (
     <div className="flex flex-col gap-6 lg:[zoom:0.8]">
@@ -119,6 +186,21 @@ export function CheckupsScreen() {
           </h1>
           <p className="text-sm text-muted-foreground">
             {checkups.length} firma kayıtlı
+            {activeTab && (
+              <>
+                {" · "}
+                <span className="text-foreground">
+                  {activeTab.label}: {rows.length} firma
+                </span>{" "}
+                <button
+                  type="button"
+                  onClick={() => setTab("all")}
+                  className="font-medium text-primary underline underline-offset-2"
+                >
+                  Tümünü göster
+                </button>
+              </>
+            )}
           </p>
         </div>
         <Button
@@ -148,6 +230,46 @@ export function CheckupsScreen() {
       )}
 
       <section className="flex min-w-0 flex-col gap-3.5">
+        {/* İş takibi: aşamaya göre süzen kartlar. Seçili karta tekrar basmak filtreyi kaldırır. */}
+        <div
+          role="group"
+          aria-label="Firmaları aşamaya göre süz"
+          className={cn(
+            "grid grid-cols-2 gap-3",
+            tabs.length > 2 ? "sm:grid-cols-3 xl:grid-cols-5" : "sm:max-w-xl",
+          )}
+        >
+          {tabs.map((item) => {
+            const isActive = tab === item.value;
+            const isEmpty = item.count === 0 && !isActive;
+            return (
+              <button
+                key={item.value}
+                type="button"
+                aria-pressed={isActive}
+                onClick={() => setTab(isActive ? "all" : item.value)}
+                title={isActive ? "Filtreyi kaldır" : `${item.label} firmaları göster`}
+                className={cn(
+                  "flex flex-col items-start gap-1 rounded-xl border bg-card px-4 py-3.5 text-left transition-colors",
+                  isActive
+                    ? "border-primary ring-1 ring-primary"
+                    : "border-border hover:border-primary/40 hover:bg-secondary/40",
+                  isEmpty && "opacity-55",
+                )}
+              >
+                <span className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                  <span className={cn("size-2 rounded-full", item.dot)} aria-hidden />
+                  {item.label}
+                </span>
+                <span className="text-2xl font-semibold tabular-nums tracking-tight">
+                  {item.count}
+                </span>
+                <span className="text-xs text-subtle">{item.hint}</span>
+              </button>
+            );
+          })}
+        </div>
+
         <div className="flex flex-wrap gap-2.5">
           <div className="flex h-11 w-full items-center sm:w-auto sm:min-w-[240px] sm:max-w-[480px] sm:flex-1 gap-2.5 rounded-lg border border-input bg-popover px-3.5">
             <Search className="size-4 text-subtle" aria-hidden />
@@ -197,7 +319,7 @@ export function CheckupsScreen() {
             <p className="rounded-xl border border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
               {checkups.length === 0
                 ? 'Henüz firma eklenmedi. "Yeni firma" ile ilk kaydı oluşturun.'
-                : "Arama ya da filtreye uygun firma bulunamadı."}
+                : "Bu aşamada ya da aramaya uygun firma bulunamadı."}
             </p>
           ) : (
             rows.map((item) => {
@@ -257,14 +379,17 @@ export function CheckupsScreen() {
                     {formatDate(item.updatedAt)}
                   </span>
 
-                  {/* İşlemler: rapor eklendiğinde "Rapor" düğmesi bunun yanına gelecek */}
-                  <div className="flex gap-2 border-t border-secondary pt-3">
+                  {/* İşlemler */}
+                  <div className="flex items-center gap-2 border-t border-secondary pt-3">
                     <CheckupPdfButton
                       id={item.id}
                       companyName={item.companyName}
-                      label="Taslak form"
+                      label="Form çıktısı"
                       className="flex-1"
                     />
+                    {canSeeReport && (
+                      <CheckupReportButton item={item} className="flex-1 justify-end" />
+                    )}
                   </div>
                 </article>
               );
@@ -317,8 +442,16 @@ export function CheckupsScreen() {
                   scope="col"
                   className="w-[110px] border-b border-border px-[18px] py-3.5 font-medium"
                 >
-                  Taslak form
+                  Form çıktısı
                 </th>
+                {canSeeReport && (
+                  <th
+                    scope="col"
+                    className="w-[160px] border-b border-border px-[18px] py-3.5 font-medium"
+                  >
+                    Analiz raporu
+                  </th>
+                )}
                 <th
                   scope="col"
                   className="w-[80px] border-b border-border px-[18px] py-3.5 text-right font-medium"
@@ -331,7 +464,7 @@ export function CheckupsScreen() {
               {isLoading ? (
                 <tr>
                   <td
-                    colSpan={8}
+                    colSpan={canSeeReport ? 9 : 8}
                     className="px-[18px] py-10 text-center text-muted-foreground"
                   >
                     Firmalar yükleniyor...
@@ -340,12 +473,12 @@ export function CheckupsScreen() {
               ) : rows.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={8}
+                    colSpan={canSeeReport ? 9 : 8}
                     className="px-[18px] py-10 text-center text-muted-foreground"
                   >
                     {checkups.length === 0
                       ? 'Henüz firma eklenmedi. "Yeni firma" ile ilk kaydı oluşturun.'
-                      : "Arama ya da filtreye uygun firma bulunamadı."}
+                      : "Bu aşamada ya da aramaya uygun firma bulunamadı."}
                   </td>
                 </tr>
               ) : (
@@ -434,13 +567,20 @@ export function CheckupsScreen() {
                       </div>
                     </td>
 
-                    {/* Taslak form */}
+                    {/* Form çıktısı */}
                     <td className="px-[18px] py-2.5">
                       <CheckupPdfButton
                         id={item.id}
                         companyName={item.companyName}
                       />
                     </td>
+
+                    {/* Analiz raporu */}
+                    {canSeeReport && (
+                      <td className="px-[18px] py-2.5">
+                        <CheckupReportButton item={item} />
+                      </td>
+                    )}
 
                     {/* İşlem */}
                     <td className="px-[18px] py-2.5 text-right">

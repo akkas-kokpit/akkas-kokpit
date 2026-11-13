@@ -124,6 +124,8 @@ export const checkupBodySchema = z.object({
   naceCode: optionalText(50),
   hazardClass,
   isInOSB: yesNo,
+  city: optionalText(100),
+  district: optionalText(100),
   address: optionalText(500),
 
   // Bir firmayla görüşülen kişiler
@@ -255,4 +257,23 @@ export const updateCheckupSchema = z.object({
 
 export const checkupIdSchema = z.object({
   params: checkupIdParams,
+});
+
+// ---------------------------------------------------------------
+// Firma analiz raporu
+// ---------------------------------------------------------------
+
+export const checkupReportFileSchema = z.object({
+  params: checkupIdParams.extend({
+    fileId: z.coerce.number().int().positive("Geçersiz dosya numarası."),
+  }),
+});
+
+export const approveCheckupReportSchema = z.object({
+  params: checkupIdParams,
+  body: z
+    .object({
+      fileId: z.number().int().positive("Geçersiz dosya numarası."),
+    })
+    .strict(),
 });

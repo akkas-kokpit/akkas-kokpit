@@ -142,13 +142,15 @@ model User {
   // Checkup: oluşturduğu ve son güncellediği firma formları
   checkupsCreated          Checkup[]                        @relation("CheckupCreatedBy")
   checkupsUpdated          Checkup[]                        @relation("CheckupUpdatedBy")
-
-  profile              PersonnelProfile?            @relation("UserProfile")
-  profilesUpdated      PersonnelProfile[]           @relation("ProfileUpdatedBy")
-  sensitiveViews       SensitiveAccessLog[]         @relation("SensitiveViewer")
-  sensitiveViewedOf    SensitiveAccessLog[]         @relation("SensitiveTarget")
-  documentsUploaded    PersonnelDocument[] @relation("DocumentUploadedBy")
-  assignmentPassengers VehicleAssignmentPassenger[]
+  // Checkup raporu: oluşturduğu / yüklediği Word sürümleri ve verdiği onaylar
+  checkupReportFiles       CheckupReportFile[]              @relation("CheckupReportFileCreatedBy")
+  checkupReportApprovals   CheckupReportApproval[]          @relation("CheckupReportApprovedBy")
+  profile                  PersonnelProfile?                @relation("UserProfile")
+  profilesUpdated          PersonnelProfile[]               @relation("ProfileUpdatedBy")
+  sensitiveViews           SensitiveAccessLog[]             @relation("SensitiveViewer")
+  sensitiveViewedOf        SensitiveAccessLog[]             @relation("SensitiveTarget")
+  documentsUploaded        PersonnelDocument[]              @relation("DocumentUploadedBy")
+  assignmentPassengers     VehicleAssignmentPassenger[]
 
   // PDKS ilişkileri
   pdksWorkSessions PdksWorkSession[]
@@ -455,7 +457,9 @@ model Checkup {
   naceCode    String?
   hazardClass HazardClass?
   isInOSB     Boolean?
-  address     String?
+  city        String? // İl
+  district    String? // İlçe
+  address     String? // Açık adres (mahalle, sokak, no)
 
   // Görüşülen kişilerin iletişim bilgileri
   // [{ fullName, role, phone, email }]
@@ -570,6 +574,9 @@ model Checkup {
   createdBy User @relation("CheckupCreatedBy", fields: [createdById], references: [id])
   updatedBy User @relation("CheckupUpdatedBy", fields: [updatedById], references: [id])
 
+  reportFiles     CheckupReportFile[]
+  reportApprovals CheckupReportApproval[]
+
   @@index([companyName])
   @@index([updatedAt])
 }
@@ -581,7 +588,6 @@ model Module {
   isActive Boolean      @default(true)
   users    UserModule[]
 }
-
 
 model UserModule {
   userId   Int
@@ -1163,6 +1169,49 @@ model Customer {
   @@index([taxNumber])
 }
 
+enum CheckupReportFileKind {
+  GENERATED // Sistem formdan oluşturdu
+  UPLOADED // Kontrol eden kişi düzeltip yükledi
+}
+
+/// Firma analiz raporunun Word sürümleri. En son kayıt geçerli taslaktır.
+model CheckupReportFile {
+  id             Int                   @id @default(autoincrement())
+  checkupId      Int
+  kind           CheckupReportFileKind
+  fileName       String
+  storedName     String                @unique
+  size           Int
+  /// Yükleme anındaki firma bilgilerinin özeti; bilgiler sonradan değişti mi diye bakılır
+  sourceDataHash String?
+  createdById    Int
+  createdAt      DateTime              @default(now())
+
+  checkup   Checkup                 @relation(fields: [checkupId], references: [id], onDelete: Cascade)
+  createdBy User                    @relation("CheckupReportFileCreatedBy", fields: [createdById], references: [id])
+  approvals CheckupReportApproval[]
+
+  @@index([checkupId, createdAt])
+}
+
+/// Onaylanan rapor: onaylanan Word sürümünden üretilen PDF. En son kayıt geçerlidir.
+model CheckupReportApproval {
+  id            Int      @id @default(autoincrement())
+  checkupId     Int
+  sourceFileId  Int
+  pdfFileName   String
+  pdfStoredName String   @unique
+  size          Int
+  approvedById  Int
+  approvedAt    DateTime @default(now())
+
+  checkup    Checkup           @relation(fields: [checkupId], references: [id], onDelete: Cascade)
+  sourceFile CheckupReportFile @relation(fields: [sourceFileId], references: [id], onDelete: Cascade)
+  approvedBy User              @relation("CheckupReportApprovedBy", fields: [approvedById], references: [id])
+
+  @@index([checkupId, approvedAt])
+}
+
 enum LeaveType {
   ANNUAL // Yıllık izin
   SICK // Raporlu (hastalık)
@@ -1268,10 +1317,10 @@ model PdksWorkSession {
 }
 
 model PdksEvent {
-  id        Int           @id @default(autoincrement())
-  sessionId Int
-  type      PdksEventType
-  occurredAt DateTime     @default(now())
+  id         Int           @id @default(autoincrement())
+  sessionId  Int
+  type       PdksEventType
+  occurredAt DateTime      @default(now())
 
   session PdksWorkSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
@@ -1279,9 +1328,9 @@ model PdksEvent {
 }
 
 model PdksWorkSchedule {
-  id                  Int @id @default(autoincrement())
-  userId              Int @unique
-  dailyTargetMinutes  Int @default(480)
+  id                 Int @id @default(autoincrement())
+  userId             Int @unique
+  dailyTargetMinutes Int @default(480)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

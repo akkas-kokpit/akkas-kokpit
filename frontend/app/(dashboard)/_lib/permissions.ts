@@ -32,6 +32,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "work-reports:view",
     "checkup:manage",
     "checkup:delete",
+    "checkup:report-upload",
+    "checkup:approve",
     // Check-Up raporu şimdilik sadece admin; yetki matrisiyle güncellenecek.
     "checkup:report",
     "sales-visits:view-all",

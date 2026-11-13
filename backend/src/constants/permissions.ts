@@ -29,6 +29,9 @@ export const PERMISSIONS = [
   "people:password:reset",
   "vehicle-records:manage",
   "checkup:delete",
+  "checkup:report-upload",
+  "checkup:approve",
+  "checkup:report-export",
   "leaves:approve",
   "companies:suggest"
 ] as const;
