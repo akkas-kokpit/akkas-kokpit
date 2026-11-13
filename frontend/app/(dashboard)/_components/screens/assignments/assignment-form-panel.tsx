@@ -138,6 +138,11 @@ export function AssignmentFormPanel({
   const isEnded = status === "ENDED";
   const isActive = status === "ACTIVE";
   const isTemporary = existing?.kind === "TEMPORARY";
+  const isPastAssignment =
+    !!existing &&
+    splitIso(existing.startedAt).date < todayInIstanbul();
+
+  const isReadOnly = isEnded || isPastAssignment;
 
   const initialStart = existing
     ? splitIso(existing.startedAt)
@@ -290,16 +295,26 @@ export function AssignmentFormPanel({
     const start = Date.parse(startIso);
     return (
       formDayAssignments
-        .filter(
-          (a) =>
+        .filter((a) => {
+          const isOwnerReturn =
+            isTemporary &&
+            !!existing?.owner &&
+            !!existing.endedAt &&
+            a.vehicle.id === vehicleId &&
+            a.user.id === existing.owner.id &&
+            a.startedAt === existing.endedAt;
+
+          return (
             a.vehicle.id === vehicleId &&
             a.id !== existing?.id &&
-            Date.parse(a.startedAt) > start,
-        )
+            !isOwnerReturn &&
+            Date.parse(a.startedAt) > start
+          );
+        })
         .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt))[0] ??
       null
     );
-  }, [formDayAssignments, vehicleId, startIso, existing]);
+  }, [formDayAssignments, vehicleId, startIso, existing, isTemporary]);
 
   const limitIso = nextAssignment?.startedAt ?? null;
 
@@ -424,7 +439,7 @@ export function AssignmentFormPanel({
   ];
 
   const canSubmit =
-    !isEnded &&
+    !isReadOnly &&
     !isSubmitting &&
     !isNoteLoading &&
     !noteLoadError &&
@@ -442,7 +457,7 @@ export function AssignmentFormPanel({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canSubmit || !startIso) return;
+    if (isReadOnly || !canSubmit || !startIso) return;
 
     setError(null);
     setIsSubmitting(true);
@@ -453,9 +468,8 @@ export function AssignmentFormPanel({
       if (existing) {
         await updateAssignment(existing.id, {
           // Başlamış ya da geçici atamada kişi ve teslim değişmez
-          ...(isActive || isTemporary
-            ? {}
-            : { userId: Number(userId), startedAt: startIso }),
+          userId: Number(userId),
+          startedAt: startIso,
           // Sabit aracın sahibinde iade zamanı yok
           ...(needsEnd ? { endedAt: endIso } : {}),
           // Ekipler değiştiyse gönderilir (boş liste = ekipleri kaldır)
@@ -549,7 +563,7 @@ export function AssignmentFormPanel({
     title: string;
     confirm: string;
   }[] =
-    !existing || isEnded
+    !existing || isReadOnly
       ? []
       : !isActive
         ? [
@@ -654,7 +668,7 @@ export function AssignmentFormPanel({
         <select
           id="assign-user"
           value={userId}
-          disabled={isEnded || isActive || isTemporary}
+          disabled={isReadOnly || isActive}
           onChange={(e) => setUserId(e.target.value)}
           className={cn(inputClass, "text-[15px]")}
         >
@@ -723,7 +737,7 @@ export function AssignmentFormPanel({
                   {name}
                   <button
                     type="button"
-                    disabled={isEnded}
+                    disabled={isReadOnly}
                     onClick={() =>
                       setPassengerIds((list) => list.filter((x) => x !== id))
                     }
@@ -746,7 +760,7 @@ export function AssignmentFormPanel({
           <select
             id="assign-passenger"
             value=""
-            disabled={isEnded || passengerOptions.length === 0}
+            disabled={isReadOnly || passengerOptions.length === 0}
             onChange={(e) => {
               const id = Number(e.target.value);
               if (id) setPassengerIds((list) => [...list, id]);
@@ -789,10 +803,9 @@ export function AssignmentFormPanel({
           </div>
         )}
       </div>
-
       <fieldset
         className="flex flex-col gap-2"
-        disabled={isEnded || isActive || isTemporary}
+        disabled={isReadOnly || isActive || isTemporary}
       >
         <legend className="mb-2 text-sm font-medium">Teslim</legend>
         <div className="flex gap-2">
@@ -815,15 +828,9 @@ export function AssignmentFormPanel({
             className={cn(inputClass, "w-[104px]")}
           />
         </div>
-        {isActive && !isTemporary && (
+        {isReadOnly && existing && (
           <p className="text-xs text-subtle">
-            Atama başladığı için kişi ve teslim zamanı değiştirilemez.
-          </p>
-        )}
-        {isTemporary && (
-          <p className="text-xs text-subtle">
-            Geçici atamada sadece iade zamanı ve not değişir. Kişi ya da teslim
-            için atamayı iptal edip yeniden yap.
+            Bu atama geçmiş veya tamamlanmış olduğu için düzenlenemez.
           </p>
         )}
       </fieldset>
@@ -882,7 +889,7 @@ export function AssignmentFormPanel({
         </fieldset>
       )}
 
-      <fieldset className="flex flex-col gap-2" disabled={isEnded}>
+      <fieldset className="flex flex-col gap-2" disabled={isReadOnly}>
         <legend className="mb-2 text-sm font-medium">İade</legend>
 
         {!needsEnd ? (
@@ -1001,7 +1008,7 @@ export function AssignmentFormPanel({
                   key={t.id}
                   type="button"
                   aria-pressed={selected}
-                  disabled={isEnded}
+                  disabled={isReadOnly}
                   onClick={() => {
                     setTeamIds((list) =>
                       selected ? list.filter((id) => id !== t.id) : [...list, t.id],
@@ -1033,7 +1040,7 @@ export function AssignmentFormPanel({
           rows={2}
           maxLength={500}
           value={note}
-          disabled={isEnded || isNoteLoading || noteLoadError || isPastNote}
+          disabled={isReadOnly || isNoteLoading || noteLoadError || isPastNote}
           onChange={(e) => setNote(e.target.value)}
           placeholder={
             isNoteLoading
@@ -1056,7 +1063,7 @@ export function AssignmentFormPanel({
         </div>
       )}
 
-      {!isEnded && (
+      {!isReadOnly && (
         <div className="sticky bottom-0 z-10 -mx-[22px] flex justify-center border-t border-border bg-card px-[22px] py-3">
           <Button
             type="submit"

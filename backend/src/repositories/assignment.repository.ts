@@ -756,6 +756,8 @@ export class AssignmentRepository {
         tx,
         item,
         {
+          userId: data.userId,
+          startedAt: data.startedAt,
           endedAt: data.endedAt,
           note: noteDate !== undefined ? item.note : data.note,
           location: data.location,
@@ -807,6 +809,7 @@ export class AssignmentRepository {
   updateTemporary(
     item: AssignmentWithRelations,
     data: {
+      userId: number;
       endedAt: Date;
       note: string | null;
       location: VehicleLocation | null;
@@ -820,6 +823,13 @@ export class AssignmentRepository {
     return prisma.$transaction(async (tx) => {
       const resume = await findResumeOf(tx, item);
 
+      if (item.lentFrom?.user.id === data.userId) {
+        throw new AssignmentRuleError(
+          "SAME_USER",
+          "Araç zaten bu kişinin sabit kullanımında.",
+        );
+      }
+
       if (resume?.endedAt && data.endedAt >= resume.endedAt) {
         throw new AssignmentRuleError(
           "RESUME_TOO_SHORT",
@@ -832,7 +842,7 @@ export class AssignmentRepository {
         tx,
         {
           vehicleId: item.vehicleId,
-          userId: item.userId,
+          userId: data.userId,
           startedAt: item.startedAt,
           endedAt: data.endedAt,
           passengerIds:
@@ -867,6 +877,7 @@ export class AssignmentRepository {
         tx,
         item,
         {
+          userId: data.userId,
           endedAt: data.endedAt,
           note: data.note,
           location: data.location,
