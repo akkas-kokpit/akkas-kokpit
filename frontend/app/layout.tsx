@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
-import AndroidSplash from "./android-splash";
 import "./globals.css";
 
 const plexSans = IBM_Plex_Sans({
@@ -41,10 +40,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="tr" className={`${plexSans.variable} ${plexMono.variable}`}>
-     <body>
-  <AndroidSplash />
-  {children}
-</body>
+<body>{children}</body>
     </html>
   );
 }
