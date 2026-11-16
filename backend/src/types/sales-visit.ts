@@ -11,6 +11,8 @@ export type SalesService =
   | "KVKK"
   | "KOSGEB"
   | "KARBON"
+  | "PROJE"
+  | "PATENT"
   | "DIGER";
 
 export type SalesVisitInput = {

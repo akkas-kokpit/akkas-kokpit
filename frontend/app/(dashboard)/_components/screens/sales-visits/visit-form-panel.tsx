@@ -584,6 +584,8 @@ export function VisitFormPanel({
                     "flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-1 text-[13px] transition-colors hover:bg-secondary/60",
                     "focus-within:ring-2 focus-within:ring-ring/50",
                     isOn && "font-medium",
+                    // Uzun ad: satırdaki boş sütunu da kullanır, kırpılmaz
+                    service === "PATENT" && "col-span-2",
                   )}
                 >
                   <input
@@ -610,16 +612,19 @@ export function VisitFormPanel({
                 </label>
               );
 
-              if (service !== "DIGER" || !hasOther) return box;
+              if (service !== "DIGER") return box;
 
-              // "Diğer" seçiliyken yazı alanı aynı satırda, seçeneğin devamı olarak durur
+              // "Diğer" kendi satırında durur; seçilince yazı alanı aynı satırda,
+              // seçeneğin devamı olarak açılır (diğer seçenekler yerinden oynamaz)
               return (
                 <div
                   key={service}
-                  className="col-span-2 flex min-w-0 flex-col sm:col-span-3"
+                  className="col-span-2 flex min-w-0 flex-col sm:col-span-4"
                 >
                   <div className="flex min-w-0 items-center gap-1">
                     <div className="shrink-0">{box}</div>
+                    {hasOther && (
+                      <>
                     <label htmlFor="other-service" className="sr-only">
                       Diğer hizmet
                     </label>
@@ -641,6 +646,8 @@ export function VisitFormPanel({
                           : "border-input",
                       )}
                     />
+                      </>
+                    )}
                   </div>
                   {fieldErrors.otherService && (
                     <p className="pl-7 text-xs text-warning">

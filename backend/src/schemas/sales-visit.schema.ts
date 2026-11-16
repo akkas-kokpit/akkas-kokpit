@@ -125,6 +125,8 @@ const salesService = z.enum(
     "KVKK",
     "KOSGEB",
     "KARBON",
+    "PROJE",
+    "PATENT",
     "DIGER",
   ],
   { error: "Geçerli bir hizmet seçilmelidir." },
