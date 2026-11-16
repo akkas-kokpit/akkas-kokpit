@@ -19,12 +19,14 @@ import { Toaster, useToasts } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import {
   deleteVisit,
+  deleteVisitAttachment,
   fetchMyDay,
   formatClock,
   formatDayLabel,
   shiftDate,
   submitDay,
   todayIstanbul,
+  uploadVisitAttachment,
   type MyDay,
   type SalesVisit,
 } from "@/lib/sales-visits";
@@ -33,6 +35,7 @@ import { cn } from "@/lib/utils";
 import { ContactLine } from "./sales-visits/contact-line";
 import { MeetingTypeBadge } from "./sales-visits/meeting-type-badge";
 import { ServiceChips } from "./sales-visits/service-chips";
+import { VisitAttachments } from "./sales-visits/visit-attachments";
 import { VisitFormPanel } from "./sales-visits/visit-form-panel";
 
 type Panel = { mode: "create" } | { mode: "edit"; visitId: number } | null;
@@ -306,6 +309,7 @@ export function MySalesVisitsScreen() {
               isDeleting={deletingId === visit.id}
               onEdit={() => setPanel({ mode: "edit", visitId: visit.id })}
               onDelete={() => setConfirmAction({ kind: "delete", visit })}
+              onFilesChanged={load}
             />
           ))
         )}
@@ -360,6 +364,8 @@ interface VisitCardProps {
   isDeleting: boolean;
   onEdit: () => void;
   onDelete: () => void;
+  /** Dosya eklenince / silinince listeyi yenilemek için */
+  onFilesChanged: () => void | Promise<void>;
 }
 
 function VisitCard({
@@ -369,6 +375,7 @@ function VisitCard({
   isDeleting,
   onEdit,
   onDelete,
+  onFilesChanged,
 }: VisitCardProps) {
   const meta = [
     visit.contactName,
@@ -473,7 +480,26 @@ function VisitCard({
           </div>
         )}
 
-        <ServiceChips services={visit.services} />
+        <ServiceChips
+          services={visit.services}
+          otherService={visit.otherService}
+        />
+
+        {/* Dosya her zaman eklenebilir (teklif sonradan hazırlanabilir); silme yalnızca taslakta */}
+        <VisitAttachments
+          attachments={visit.attachments ?? []}
+          onUpload={async (file) => {
+            await uploadVisitAttachment(visit.id, file);
+          }}
+          onDelete={
+            canEdit
+              ? async (id) => {
+                  await deleteVisitAttachment(id);
+                }
+              : undefined
+          }
+          onChanged={onFilesChanged}
+        />
       </div>
     </article>
   );

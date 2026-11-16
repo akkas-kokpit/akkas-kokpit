@@ -10,17 +10,22 @@ import { Label } from "@/components/ui/label";
 import { getFieldErrors } from "@/lib/api";
 import {
   createVisit,
+  deleteVisitAttachment,
   formatClock,
   MEETING_TYPE_LABELS,
   nowClock,
   SALES_SERVICES,
   SERVICE_LABELS,
   updateVisit,
+  uploadVisitAttachment,
+  validateVisitFile,
   type MeetingType,
   type SalesService,
   type SalesVisit,
 } from "@/lib/sales-visits";
 import { cn } from "@/lib/utils";
+
+import { AddFileButton, FileChips, toChipItems } from "./visit-attachments";
 
 const MEETING_TYPES: MeetingType[] = ["IN_PERSON", "ONLINE", "PHONE"];
 
@@ -42,6 +47,29 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
  * Telefonu "05xx xxx xx xx" biçimine getirir. Geçersizse null.
  * Kabul edilenler: 05321234567, 5321234567, +90 532 123 45 67, 0212 123 45 67
  */
+/** Türkiye sabit hat alan kodları (baştaki 0 olmadan; 392: KKTC) */
+const AREA_CODES = new Set([
+  "212", "216", "222", "224", "226", "228", "232", "236", "242", "246",
+  "248", "252", "256", "258", "262", "264", "266", "272", "274", "276",
+  "282", "284", "286", "288", "312", "318", "322", "324", "326", "328",
+  "332", "338", "342", "344", "346", "348", "352", "354", "356", "358",
+  "362", "364", "366", "368", "370", "372", "374", "376", "378", "380",
+  "382", "384", "386", "388", "392", "412", "414", "416", "422", "424",
+  "426", "428", "432", "434", "436", "438", "442", "446", "452", "454",
+  "456", "458", "462", "464", "466", "472", "474", "476", "478", "482",
+  "484", "486", "488",
+]);
+
+/** Cep (050x-055x, 0561), sabit hat alan kodu ya da 0850 mi? */
+function isKnownPrefix(digits: string): boolean {
+  const code = digits.slice(1, 4);
+  return (
+    /^5(?:0[1-7]|[345][0-9]|61)$/.test(code) ||
+    code === "850" ||
+    AREA_CODES.has(code)
+  );
+}
+
 type PhoneResult = { value: string } | { error: string };
 
 /** Backend'deki parsePhone ile aynı kurallar */
@@ -76,9 +104,17 @@ function parsePhone(input: string): PhoneResult {
     };
   }
 
-  if (!/^0[2-5]\d{9}$/.test(digits)) {
+  if (!/^0[0-9]{10}$/.test(digits) || !isKnownPrefix(digits)) {
     return {
-      error: "Geçerli bir alan veya operatör kodu giriniz. Örnek: 0532 123 45 67",
+      error:
+        "Geçerli bir alan veya operatör kodu giriniz. Örnek: 0532 123 45 67 veya 0212 123 45 67",
+    };
+  }
+
+  // 0532 333 33 33 gibi bütün rakamları aynı numaralar
+  if (/^([0-9])\1{6}$/.test(digits.slice(4))) {
+    return {
+      error: "Telefon numarası geçerli görünmüyor. Örnek: 0532 123 45 67",
     };
   }
 
@@ -150,6 +186,8 @@ export function VisitFormPanel({
   const [services, setServices] = useState<SalesService[]>(
     visit?.services ?? [],
   );
+  const [otherService, setOtherService] = useState(visit?.otherService ?? "");
+  const hasOther = services.includes("DIGER");
   // Yeni ziyarette "Yüz yüze" seçili gelir
   const [meetingType, setMeetingType] = useState<MeetingType>(
     visit?.meetingType ?? "IN_PERSON",
@@ -158,6 +196,12 @@ export function VisitFormPanel({
   const [potentialJobs, setPotentialJobs] = useState(
     visit?.potentialJobs ?? "",
   );
+
+  // Dosyalar: kayıtlılar hemen silinir, yeniler ziyaret kaydedilince yüklenir
+  const [savedFiles, setSavedFiles] = useState(visit?.attachments ?? []);
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [removingFile, setRemovingFile] = useState<string | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
@@ -191,11 +235,47 @@ export function VisitFormPanel({
       const result = parsePhone(phone);
       if ("error" in result) errors.phone = result.error;
     }
-    if (email.trim() === "") errors.email = "E-posta zorunludur.";
-    else if (!EMAIL_RE.test(email.trim()))
+    // E-posta zorunlu değil; yazıldıysa biçimi doğru olmalı
+    if (email.trim() !== "" && !EMAIL_RE.test(email.trim()))
       errors.email = "E-posta ad@firma.com biçiminde olmalıdır.";
     if (notes.trim() === "") errors.notes = "Ziyaret notları zorunludur.";
+    if (hasOther && otherService.trim() === "")
+      errors.otherService = "Diğer hizmeti yazın.";
     return errors;
+  }
+
+  function addFiles(files: File[]) {
+    setFileError(null);
+    const accepted: File[] = [];
+    for (const file of files) {
+      const problem = validateVisitFile(file);
+      if (problem) {
+        setFileError(problem);
+        continue;
+      }
+      accepted.push(file);
+    }
+    if (accepted.length > 0) {
+      setPendingFiles((current) => [...current, ...accepted]);
+    }
+  }
+
+  async function removeFile(key: string) {
+    setFileError(null);
+    if (key.startsWith("yeni-")) {
+      const index = Number(key.slice(5));
+      setPendingFiles((current) => current.filter((_, i) => i !== index));
+      return;
+    }
+    setRemovingFile(key);
+    try {
+      const updated = await deleteVisitAttachment(Number(key));
+      setSavedFiles(updated.attachments ?? []);
+    } catch (err) {
+      setFileError(err instanceof Error ? err.message : "Dosya silinemedi.");
+    } finally {
+      setRemovingFile(null);
+    }
   }
 
   function toggleService(service: SalesService) {
@@ -230,27 +310,54 @@ export function VisitFormPanel({
       contactName: contactName.trim(),
       contactTitle: orNull(contactTitle),
       phone: formatPhone(phone) ?? phone.trim(),
-      email: email.trim(),
+      email: orNull(email),
       notes: notes.trim(),
       potentialJobs: orNull(potentialJobs),
       services,
+      otherService: hasOther ? otherService.trim() : null,
       meetingType,
     };
 
+    let saved: SalesVisit;
     try {
-      if (visit) {
-        const updated = await updateVisit(visit.id, input);
-        await onDone(`${updated.firmName} ziyareti güncellendi.`);
-      } else {
-        const created = await createVisit(input);
-        await onDone(`${created.firmName} ziyareti eklendi.`);
-      }
+      saved = visit
+        ? await updateVisit(visit.id, input)
+        : await createVisit(input);
     } catch (err) {
       setFieldErrors(getFieldErrors(err));
       setError(err instanceof Error ? err.message : "Kaydedilemedi.");
       setIsSubmitting(false);
+      return;
     }
+
+    // Ziyaret kaydedildi; bekleyen dosyalar şimdi yüklenir
+    const failed: string[] = [];
+    for (const file of pendingFiles) {
+      try {
+        await uploadVisitAttachment(saved.id, file);
+      } catch {
+        failed.push(file.name);
+      }
+    }
+
+    const message = visit
+      ? `${saved.firmName} ziyareti güncellendi.`
+      : `${saved.firmName} ziyareti eklendi.`;
+    await onDone(
+      failed.length > 0
+        ? `${message} Yüklenemeyen dosya: ${failed.join(", ")}. Karttaki "Dosya ekle" ile tekrar deneyebilirsin.`
+        : message,
+    );
   }
+
+  const fileItems = [
+    ...toChipItems(savedFiles),
+    ...pendingFiles.map((file, index) => ({
+      key: `yeni-${index}`,
+      name: file.name,
+      size: file.size,
+    })),
+  ];
 
   const allSelected = services.length === SALES_SERVICES.length;
 
@@ -430,7 +537,7 @@ export function VisitFormPanel({
                 className={INPUT_CLASS}
               />
             </Field>
-            <Field id="email" label="E-posta *" error={fieldErrors.email}>
+            <Field id="email" label="E-posta" error={fieldErrors.email}>
               <Input
                 id="email"
                 type="email"
@@ -470,7 +577,7 @@ export function VisitFormPanel({
           <div className="grid grid-cols-2 gap-x-2 sm:grid-cols-4">
             {SALES_SERVICES.map((service) => {
               const isOn = services.includes(service);
-              return (
+              const box = (
                 <label
                   key={service}
                   className={cn(
@@ -498,8 +605,49 @@ export function VisitFormPanel({
                   </span>
                   <span className="min-w-0 truncate">
                     {SERVICE_LABELS[service]}
+                    {service === "DIGER" && isOn && ":"}
                   </span>
                 </label>
+              );
+
+              if (service !== "DIGER" || !hasOther) return box;
+
+              // "Diğer" seçiliyken yazı alanı aynı satırda, seçeneğin devamı olarak durur
+              return (
+                <div
+                  key={service}
+                  className="col-span-2 flex min-w-0 flex-col sm:col-span-3"
+                >
+                  <div className="flex min-w-0 items-center gap-1">
+                    <div className="shrink-0">{box}</div>
+                    <label htmlFor="other-service" className="sr-only">
+                      Diğer hizmet
+                    </label>
+                    <input
+                      id="other-service"
+                      placeholder="ne olduğunu yazın, örn. Enerji verimliliği"
+                      value={otherService}
+                      onChange={(e) => {
+                        setOtherService(e.target.value);
+                        clearError("otherService");
+                      }}
+                      aria-invalid={!!fieldErrors.otherService}
+                      maxLength={300}
+                      autoFocus={!otherService}
+                      className={cn(
+                        "h-7 min-w-0 flex-1 border-0 border-b bg-transparent px-1 text-[13px] outline-none transition-colors placeholder:text-subtle focus:border-primary",
+                        fieldErrors.otherService
+                          ? "border-warning"
+                          : "border-input",
+                      )}
+                    />
+                  </div>
+                  {fieldErrors.otherService && (
+                    <p className="pl-7 text-xs text-warning">
+                      {fieldErrors.otherService}
+                    </p>
+                  )}
+                </div>
               );
             })}
           </div>
@@ -515,7 +663,7 @@ export function VisitFormPanel({
             >
               <textarea
                 id="notes"
-                rows={3}
+                rows={2}
                 placeholder="Ne konuşuldu, firmanın ihtiyacı ne?"
                 value={notes}
                 onChange={(e) => {
@@ -536,13 +684,42 @@ export function VisitFormPanel({
             >
               <textarea
                 id="potential-jobs"
-                rows={3}
+                rows={2}
                 placeholder="Teklif verilebilecek işler"
                 value={potentialJobs}
                 onChange={(e) => setPotentialJobs(e.target.value)}
                 className={TEXTAREA_CLASS}
               />
             </Field>
+          </div>
+
+          {/* Dosyalar (teklif vb.): düğme sabit, eklenen dosyalar altına sıralanır.
+              Yeni seçilenler ziyaret kaydedilince yüklenir. */}
+          <div className="flex flex-col gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-muted-foreground">
+                Dosyalar
+              </span>
+              <AddFileButton
+                onFiles={addFiles}
+                className="border border-dashed border-input"
+              />
+              {pendingFiles.length > 0 && (
+                <span className="text-[11px] text-subtle">
+                  Kesik çizgili dosyalar &quot;kaydet&quot;e basınca yüklenir.
+                </span>
+              )}
+            </div>
+            <FileChips
+              items={fileItems}
+              onRemove={(key) => void removeFile(key)}
+              removingKey={removingFile}
+            />
+            {fileError && (
+              <p role="alert" className="text-xs text-warning">
+                {fileError}
+              </p>
+            )}
           </div>
         </Section>
 
