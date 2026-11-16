@@ -81,6 +81,8 @@ enum SalesService {
   KVKK
   KOSGEB
   KARBON
+  PROJE
+  PATENT // Patent / faydalı model
   DIGER
 }
 

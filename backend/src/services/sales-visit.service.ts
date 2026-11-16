@@ -346,6 +346,8 @@ export class SalesVisitService {
       KVKK: "KVKK",
       KOSGEB: "KOSGEB",
       KARBON: "KARBON",
+      PROJE: "PROJE",
+      PATENT: "PATENT",
       DIGER: "DIGER",
     };
 
@@ -354,6 +356,8 @@ export class SalesVisitService {
       "ce-tse": "CE_TSE",
       "yurt disi marka": "YURT_DISI_MARKA",
       "diğer": "DIGER",
+      "faydalı model": "PATENT",
+      "faydali model": "PATENT",
       "diger": "DIGER",
     };
 
