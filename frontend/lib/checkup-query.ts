@@ -48,10 +48,27 @@ function tokenize(sentence: string): Token[] {
     .filter((token) => token.norm !== "");
 }
 
+/**
+ * Ünsüz yumuşaması: "destek" → "desteği", "renk" → "rengi", "kitap" → "kitabı".
+ * Kökün son harfi k/p/t ise ek alınca g/b/d olabilir; ikisi de aynı kök sayılır.
+ * Kısa köklerde (kvk, osb…) uygulanmaz.
+ */
+const SOFTENED: Record<string, string> = { k: "g", p: "b", t: "d" };
+
+function stemVariants(stem: string): string[] {
+  const soft = SOFTENED[stem.slice(-1)];
+  return soft && stem.length >= 4 ? [stem, stem.slice(0, -1) + soft] : [stem];
+}
+
+/** Kelime bu kökle (ya da yumuşamış haliyle) başlıyor mu? */
+function startsWithStem(word: string, stem: string): boolean {
+  return stemVariants(stem).some((variant) => word.startsWith(variant));
+}
+
 /** "raporu" kelimesi "rapor" ile başlar; ek en fazla 8 harf olabilir ("desteklerinden") */
 function wordMatches(word: string, stem: string): boolean {
   if (/^\d+$/.test(stem)) return word === stem || word.startsWith(stem);
-  return word.startsWith(stem) && word.length - stem.length <= 8;
+  return startsWithStem(word, stem) && word.length - stem.length <= 8;
 }
 
 /** Yer adlarına gelebilen ekler: İstanbul'da, Tuzla'daki, Denizli'den, Bursalı… */
@@ -145,8 +162,12 @@ const NEGATIVE_STEMS = [
   "harici",
 ];
 
-/** "yaptırmayan", "katılmamış", "yararlanmadığı" gibi olumsuz fiil ekleri */
-const NEGATIVE_SUFFIXES = ["mayan", "meyen", "mamis", "memis", "madig", "medig", "maz", "mez"];
+/** "yaptırmayan", "katılmamış", "yararlanmadığı", "katılmıyor" gibi olumsuz fiil ekleri */
+const NEGATIVE_SUFFIXES = [
+  "mayan", "meyen", "mamis", "memis", "madig", "medig", "maz", "mez",
+  // Şimdiki zaman: "katılmıyor", "yapmıyor", "almıyor", "üretmiyor"
+  "miyor", "muyor",
+];
 
 const isNegative = (word: string) =>
   NEGATIVE_STEMS.some((stem) => word.startsWith(stem)) ||
@@ -249,6 +270,19 @@ const STOP_WORDS = [
   "urunleri",
   "urunlerine",
   "olanlari",
+  // "desteği alan", "desteğinden yararlanan": soru adının yanında geçen genel kelimeler
+  "destek",
+  "yararlan",
+  "faydalan",
+  // Şimdiki zaman: "desteği alıyor", "ihracat yapıyor"
+  "aliyor",
+  "alir",
+  "yapiyor",
+  "yapar",
+  "kullaniyor",
+  "katiliyor",
+  "bulunuyor",
+  "mevcut",
 ];
 
 // ---------------------------------------------------------------------------
@@ -270,7 +304,7 @@ const YES_NO_TERMS: Record<string, string[]> = {
   hasTechnogirisimBadge: ["teknogirisim", "tekno girisim"],
   kosgebSupport: ["kosgeb destek", "kosgeb yararlan"],
   kosgebProject: ["kosgeb proje"],
-  kosgebMember: ["kosgeb uye", "kosgeb kayit", "kosgeb"],
+  kosgebMember: ["kosgeb uye", "kosgeb kayit", "kosgeb kayd", "kosgeb"],
   tubitakProject: ["tubitak"],
   developmentAgencyProject: ["kalkinma ajans", "ajans proje", "ajans destek"],
   hasDesignRegistration: ["tasarim tescil", "endustriyel tasarim", "tasarim belge"],
@@ -534,12 +568,15 @@ export function parseCheckupQuery(sentence: string): QueryResult {
     );
     let negative = false;
     let explicit = false;
-    for (let i = hit.at + hit.length; i < end; i++) {
+    // İfadenin kendi kelimeleri de bakılır: "kosgeb desteğinden yararlanmamış"
+    // cümlesinde "yararlanmamış" ifadenin bir parçası olarak eşleşmiş olabilir.
+    for (let i = hit.at + 1; i < end; i++) {
       if (isNegative(tokens[i].norm)) {
         negative = true;
+        explicit = true;
         tokens[i].used = true;
       }
-      if (!CONNECTORS.includes(tokens[i].norm)) explicit = true;
+      if (i >= hit.at + hit.length && !CONNECTORS.includes(tokens[i].norm)) explicit = true;
     }
     return { negative, explicit, end };
   });
@@ -605,7 +642,7 @@ export function parseCheckupQuery(sentence: string): QueryResult {
         !isNegative(t.norm) &&
         !/^\d/.test(t.norm) &&
         t.norm.length > 1 &&
-        !STOP_WORDS.some((stop) => t.norm === stop || (stop.length > 3 && t.norm.startsWith(stop))),
+        !STOP_WORDS.some((stop) => t.norm === stop || (stop.length > 3 && startsWithStem(t.norm, stop))),
     )
     .map((t) => t.raw);
 
