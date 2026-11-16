@@ -1,3 +1,4 @@
+﻿import path from "node:path";
 import type { NextConfig } from "next";
 
 // Sadece sunucuda (Docker) tanımlı; yerelde boş olduğu için hiçbir şey değişmez.
@@ -12,6 +13,9 @@ const nextConfig: NextConfig = {
     },
   },
   turbopack: {
+    // Sadece frontend klasörünü izle (kökteki package-lock.json yüzünden
+    // backend değişiklikleri de sayfayı yeniden yüklüyordu)
+    root: path.join(__dirname),
     rules: {
       "*.css": {
         loaders: ["@tailwindcss/turbopack"],

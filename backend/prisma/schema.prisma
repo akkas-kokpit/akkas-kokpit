@@ -152,6 +152,14 @@ model User {
   documentsUploaded        PersonnelDocument[]              @relation("DocumentUploadedBy")
   assignmentPassengers     VehicleAssignmentPassenger[]
 
+  // Talepler: açtığı, kendisine atanan, yazdığı, yüklediği ve takip ettiği talepler
+  requestsCreated          Request[]                        @relation("RequestRequester")
+  requestsAssigned         Request[]                        @relation("RequestAssignee")
+  requestComments          RequestComment[]                 @relation("RequestCommentAuthor")
+  requestAttachments       RequestAttachment[]              @relation("RequestAttachmentUploadedBy")
+  requestFollows           RequestFollower[]                @relation("RequestFollowerUser")
+  requestEvents            RequestEvent[]                   @relation("RequestEventActor")
+
   // PDKS ilişkileri
   pdksWorkSessions PdksWorkSession[]
   pdksWorkSchedule PdksWorkSchedule?
@@ -1336,4 +1344,129 @@ model PdksWorkSchedule {
   updatedAt DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id])
+}
+
+// ============================================================
+// Talepler: şirket içi her türlü istek, öneri ve sorun bildirimi
+// ============================================================
+
+enum RequestStatus {
+  NEW // Yeni: henüz işleme alınmadı
+  IN_PROGRESS // İşlemde
+  DONE // Çözüldü
+  REJECTED // Reddedildi (gerekçe zorunlu)
+  CANCELLED // Talep eden geri çekti
+}
+
+enum RequestPriority {
+  LOW // Düşük: hedef 7 iş günü
+  NORMAL // Normal: hedef 3 iş günü
+  HIGH // Yüksek: hedef 1 iş günü
+}
+
+enum RequestEventType {
+  CREATED
+  STATUS_CHANGED
+  ASSIGNED
+  PRIORITY_CHANGED
+  FOLLOWER_ADDED
+  FOLLOWER_REMOVED
+  ATTACHMENT_ADDED
+  ATTACHMENT_REMOVED
+}
+
+/// Talep. Numarası ekranda TLP-YIL-ID olarak gösterilir (ör. TLP-2026-0147).
+model Request {
+  id              Int             @id @default(autoincrement())
+  title           String
+  description     String
+  priority        RequestPriority @default(NORMAL)
+  status          RequestStatus   @default(NEW)
+  requesterId     Int
+  assigneeId      Int?
+  /// İleride talepleri bölümlere ayırmak için (şimdilik boş)
+  department      String?
+  /// Hedef sonuçlanma zamanı: aciliyete göre iş günü eklenerek hesaplanır
+  dueAt           DateTime
+  /// Hatırlatma e-postaları (bir kez gönderilir)
+  dueSoonMailedAt DateTime?
+  overdueMailedAt DateTime?
+  closedAt        DateTime?
+  lastActivityAt  DateTime        @default(now())
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  requester   User                @relation("RequestRequester", fields: [requesterId], references: [id])
+  assignee    User?               @relation("RequestAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  comments    RequestComment[]
+  attachments RequestAttachment[]
+  followers   RequestFollower[]
+  events      RequestEvent[]
+
+  @@index([status])
+  @@index([requesterId])
+  @@index([assigneeId, status])
+  @@index([dueAt])
+}
+
+/// Talebe yazılan yanıtlar. isInternal = true ise iç nottur; talep eden göremez.
+model RequestComment {
+  id         Int      @id @default(autoincrement())
+  requestId  Int
+  authorId   Int
+  body       String
+  isInternal Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  request Request @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  author  User    @relation("RequestCommentAuthor", fields: [authorId], references: [id])
+
+  @@index([requestId, createdAt])
+}
+
+/// Talebe eklenen dosyalar. Dosyalar rapor ekleriyle aynı klasörde durur.
+model RequestAttachment {
+  id           Int      @id @default(autoincrement())
+  requestId    Int
+  fileName     String
+  storedName   String   @unique
+  mimeType     String
+  size         Int
+  uploadedById Int
+  createdAt    DateTime @default(now())
+
+  request    Request @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  uploadedBy User    @relation("RequestAttachmentUploadedBy", fields: [uploadedById], references: [id])
+
+  @@index([requestId])
+}
+
+/// Talebi takip edenler: talebi görür, gelişmeleri e-postayla alır.
+/// Talebi başkasına devreden kişi otomatik takipçi olur.
+model RequestFollower {
+  requestId Int
+  userId    Int
+  createdAt DateTime @default(now())
+
+  request Request @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  user    User    @relation("RequestFollowerUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([requestId, userId])
+  @@index([userId])
+}
+
+/// Talebin hareket geçmişi (durum, atama, aciliyet, takipçi, dosya değişiklikleri)
+model RequestEvent {
+  id        Int              @id @default(autoincrement())
+  requestId Int
+  actorId   Int?
+  type      RequestEventType
+  fromValue String?
+  toValue   String?
+  createdAt DateTime         @default(now())
+
+  request Request @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  actor   User?   @relation("RequestEventActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([requestId, createdAt])
 }

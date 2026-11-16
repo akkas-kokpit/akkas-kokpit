@@ -112,3 +112,14 @@ Sonra tarayıcıda:
 **Yeni eklenen kişinin rolü ne olur?** Kişiler formunda seçilen role göre otomatik verilir (Çalışan / Araç yöneticisi / Admin). Sonra Yetkilendirme'den değiştirilebilir.
 
 **Bir sayfayı menüden kaldırırsam ne olur?** İzni de listeden kalkar. Rollerde kayıtlı eski izin yok sayılır, bir şey bozulmaz.
+
+## Talepler
+
+- **Talepler** sayfası herkese açıktır: Mail İmzam gibi Ana sayfa iznini (`home:view`) kullanır, Yetkilendirme'de ayrı kutusu yoktur.
+- **Talep açan kişi talebi kime göndereceğini seçer.** Bilmiyorsa boş bırakır; talep "Talepleri yönet" izni olanlara düşer, onlar yönlendirir.
+- **Talebin gönderildiği kişi** (izni olmasa da) talebi işleme alır, çözer ya da gerekçesiyle reddeder, iç not yazar, başkasına devreder. Devreden kişi talebi görmeye devam eder.
+- **Talep eden** talep açıkken geri çekebilir.
+- **Durumlar:** Yeni → İşlemde → Çözüldü (ya da Reddedildi / Geri çekildi). Çözülen ya da reddedilen talep yeniden açılabilir.
+- **Talepleri yönet** (`requests:manage`, Yetkilendirme → Talepler): tüm talepleri, atanmamış ve hedef süresi geçmiş talepleri görür, herkese atar, Excel'e aktarır. Migration bu izni Admin rolüne ekler. Yetkilendirme → Talepler başlığındaki tek kutu budur.
+- **Hedef süreler** (yalnızca talebi karşılayana ve yöneticiye görünür): Yüksek 1, Normal 3, Düşük 7 iş günü; hafta sonu ve resmi tatiller sayılmaz (`backend/src/utils/request-sla.ts`).
+- **Hatırlatmalar:** Hedefe 24 saatten az kalınca ve hedef geçince atanan kişiye (yoksa yöneticilere) birer kez e-posta gider. `.env`'de `REQUEST_REMINDERS=off` kapatır.
