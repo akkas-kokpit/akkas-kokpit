@@ -125,8 +125,11 @@ function SignatureCard({ person, profile }: { person: Person; profile: Personnel
     if (!titleTr) missing.push("Unvan");
     if (titleTr && !titleEn) missing.push("Title (EN)");
     if (!person.phone) missing.push("Şirket cep");
+    // Eksik bilgi varken imza indirilemez / kopyalanamaz
+    const hasMissing = missing.length > 0;
 
     async function onCopy() {
+        if (hasMissing) return;
         setCopying(true);
         try {
             await copySignatureHtml(html);
@@ -145,6 +148,7 @@ function SignatureCard({ person, profile }: { person: Person; profile: Personnel
     }
 
     async function onJpeg() {
+        if (hasMissing) return;
         setCopying(true);
         try {
             await downloadSignatureJpeg(
@@ -196,7 +200,10 @@ function SignatureCard({ person, profile }: { person: Person; profile: Personnel
                         güncellenir.
                     </p>
                 </div>
-                <Button type="button" size="sm" className="h-8 gap-1.5" onClick={() => void onJpeg()} disabled={copying}>
+                <Button type="button" size="sm" className="h-8 gap-1.5" onClick={() => void onJpeg()}
+                    disabled={copying || hasMissing}
+                    title={hasMissing ? "Eksik bilgiler tamamlanmadan imza indirilemez" : undefined}
+                >
                     <FileImage className="size-3.5" aria-hidden />
                     JPEG indir
                 </Button>
@@ -211,7 +218,8 @@ function SignatureCard({ person, profile }: { person: Person; profile: Personnel
                     size="sm"
                     className="h-8 gap-1.5"
                     onClick={() => void onCopy()}
-                    disabled={copying}
+                    disabled={copying || hasMissing}
+                    title={hasMissing ? "Eksik bilgiler tamamlanmadan imza kopyalanamaz" : undefined}
                 >
                     <Copy className="size-3.5" aria-hidden />
                     İmzayı kopyala
@@ -236,8 +244,8 @@ function SignatureCard({ person, profile }: { person: Person; profile: Personnel
                 <p className="mx-4 mt-3 flex items-start gap-2 rounded-md border border-warning-border bg-warning-muted px-3 py-2 text-[13px] text-warning">
                     <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
                     <span>
-                        Kartta eksik bilgi var: <strong>{missing.join(", ")}</strong>. Bu satırlar
-                        imzada görünmez. Kişi kartından doldurabilirsiniz.
+                        Kartta eksik bilgi var: <strong>{missing.join(", ")}</strong>. Bilgiler
+                        tamamlanmadan imza indirilemez. Kişi kartından doldurabilirsiniz.
                     </span>
                 </p>
             )}
