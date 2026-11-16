@@ -98,12 +98,12 @@ function NavLink({
       aria-label={collapsed ? item.label : undefined}
       aria-current={isActive ? "page" : undefined}
       className={cn(
-        "relative flex min-h-10 items-center rounded-lg text-sm transition-colors",
+        "relative flex min-h-8 items-center rounded-lg text-sm transition-colors",
         collapsed
-          ? "justify-center px-2 py-2.5"
+          ? "justify-center px-2 py-1.5"
           : nested
             ? "gap-2 px-2 py-1.5"
-            : "gap-3 px-3 py-2.5",
+            : "gap-3 px-3 py-1.5",
         isActive
           ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
           : "text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
@@ -171,7 +171,7 @@ function NavGroup({
           aria-expanded={open}
           aria-controls={listId}
           className={cn(
-            "flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none",
+            "flex min-h-8 w-full items-center gap-3 rounded-lg px-3 py-1.5 text-left text-sm transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none",
             // Kapalı grubun içindeki sayfadaysak başlık seçili görünür
             hasActive && !open
               ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
@@ -198,7 +198,7 @@ function NavGroup({
       )}
 
       {collapsed ? (
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-px">
           {items.map((item) => (
             <NavLink
               key={item.href}
@@ -372,7 +372,7 @@ export function AppSidebar() {
       <nav
         aria-label="Ana menü"
         className={cn(
-          "flex min-h-0 flex-1 flex-col gap-1 overflow-x-hidden overflow-y-auto",
+          "flex min-h-0 flex-1 flex-col gap-px overflow-x-hidden overflow-y-auto",
           collapsed ? "p-2" : "p-3",
         )}
       >
@@ -387,7 +387,7 @@ export function AppSidebar() {
               collapsed={collapsed}
             />
           ) : (
-            <div key={`items-${index}`} className="flex flex-col gap-1">
+            <div key={`items-${index}`} className="flex flex-col gap-px">
 
               {section.items.map((item) => (
                 <NavLink
