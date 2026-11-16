@@ -33,6 +33,7 @@ export const PERMISSIONS = [
   "checkup:approve",
   "checkup:report-export",
   "leaves:approve",
+  "requests:manage",
   "companies:suggest"
 ] as const;
 

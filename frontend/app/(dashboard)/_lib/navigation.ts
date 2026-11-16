@@ -19,6 +19,7 @@ import {
   Timer,
   Users,
   Laptop,
+  MessageSquareText,
   Package,
   type LucideIcon,
 } from "lucide-react";
@@ -36,6 +37,7 @@ export const PERMISSION_GROUPS = [
   "Araç Yönetimi",
   "Günlük raporlar",
   "İzinler",
+  "Talepler",
   "Teşvik Check-Up",
   "Müşteri ziyaretleri",
   "PDKS",
@@ -87,6 +89,18 @@ export const navigationItems = [
     label: "Mail İmzam",
     href: "/mail-imzam",
     icon: Signature,
+    permission: "home:view",
+    permissionLabel: "Ana sayfayı görüntüle",
+    permissionGroup: "Genel",
+  },
+  {
+    // Ana sayfayla aynı izin: herkese açık, Yetkilendirme'de ayrı kutusu yok.
+    // Herkes talep açar, kendi taleplerini ve kendine gelenleri görür.
+    // Tüm talepleri görmek ve yönetmek ayrı izin: "requests:manage"
+    // (permission-catalog.ts).
+    label: "Talepler",
+    href: "/talepler",
+    icon: MessageSquareText,
     permission: "home:view",
     permissionLabel: "Ana sayfayı görüntüle",
     permissionGroup: "Genel",

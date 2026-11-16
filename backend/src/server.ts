@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { app } from "./app.js";
 import { prisma } from "./config/env.js";
+import { startRequestJobs } from "./modules/request/request.module.js";
 
 const port = Number(process.env.PORT ?? 4001);
 
@@ -17,6 +18,9 @@ async function startServer() {
   const server = app.listen(port, () => {
     console.log(`Akkaş Kokpit backend: http://localhost:${port}`);
   });
+
+  // Talepler: hedef süre hatırlatmaları
+  startRequestJobs();
 
   server.on("error", (error) => {
     console.error("Sunucu başlatılamadı:", error.message);
