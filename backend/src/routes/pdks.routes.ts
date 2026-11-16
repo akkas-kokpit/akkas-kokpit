@@ -47,6 +47,8 @@ pdksRouter.use(
 // PERSONEL PDKS ENDPOINT'LERİ
 // ==========================================
 
+pdksRouter.post("/qr-scan", pdksController.scanQr);
+
 // Mesai başlat
 pdksRouter.post(
   "/clock-in",

@@ -25,6 +25,7 @@ export type PdksEvent = {
   sessionId: number;
   type: PdksEventType;
   occurredAt: string;
+  locationStatus?: PdksLocationStatus | null;
 };
 
 // Mesai oturumu
@@ -130,8 +131,34 @@ export async function pdksBreakEnd(): Promise<PdksEvent> {
 export async function pdksClockOut(): Promise<PdksSession> {
   const response = await apiFetch<ApiResponse<PdksSession>>(
     "/pdks/clock-out",
+    { method: "POST" },
+  );
+
+  return response.data;
+}
+
+export type PdksLocationStatus = "INSIDE" | "OUTSIDE" | "UNVERIFIED";
+
+export type PdksQrScanResult = {
+  action: "CLOCK_IN" | "CLOCK_OUT";
+  locationStatus: PdksLocationStatus;
+  warning: string | null;
+  session: PdksSession;
+};
+
+export async function pdksScanQr(input: {
+  qrCode: string;
+  expectedSessionId: number | null;
+  latitude?: number;
+  longitude?: number;
+  accuracy?: number;
+}): Promise<PdksQrScanResult> {
+  const response = await apiFetch<ApiResponse<PdksQrScanResult>>(
+    "/pdks/qr-scan",
     {
       method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
     },
   );
 

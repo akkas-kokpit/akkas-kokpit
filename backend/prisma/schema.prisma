@@ -1325,6 +1325,14 @@ model PdksEvent {
   session PdksWorkSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([sessionId, occurredAt])
+
+  locationStatus PdksLocationStatus?
+}
+
+enum PdksLocationStatus {
+  INSIDE
+  OUTSIDE
+  UNVERIFIED
 }
 
 model PdksWorkSchedule {

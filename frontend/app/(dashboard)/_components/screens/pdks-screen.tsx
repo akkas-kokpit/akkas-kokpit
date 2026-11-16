@@ -25,6 +25,7 @@ import {
   getPdksHistory,
   getPdksToday,
   pdksClockIn,
+  pdksScanQr,
   pdksClockOut,
   pdksBreakStart,
   pdksBreakEnd,
@@ -33,7 +34,7 @@ import {
   type PdksToday,
 } from "@/lib/pdks";
 
-type Action = "clock-in" | "clock-out" | "break-start" | "break-end";
+type Action = "clock-in" | "clock-out" | "break-start" | "break-end" | "qr-scan";
 
 const EVENT_LABELS: Record<PdksEventType, string> = {
   CLOCK_IN: "Giriş yaptınız",
@@ -299,6 +300,143 @@ export function PdksScreen() {
     }
   }
 
+  const qrVideo = useRef<HTMLVideoElement>(null);
+  const qrScan = useRef<AbortController | null>(null);
+  const [readingQr, setReadingQr] = useState(false);
+
+  useEffect(() => () => qrScan.current?.abort(), []);
+
+  async function handleQrScan() {
+    const video = qrVideo.current;
+    if (!today || !video || loading || actionLock.current) return;
+
+    const scan = new AbortController();
+    qrScan.current = scan;
+    actionLock.current = true;
+    todayRequest.current += 1;
+    setAction("qr-scan");
+    setReadingQr(true);
+    setError(null);
+    setSuccess(null);
+
+    let stream: MediaStream | undefined;
+    const stopCamera = () => {
+      stream?.getTracks().forEach((track) => track.stop());
+      video.srcObject = null;
+    };
+    scan.signal.addEventListener("abort", stopCamera, { once: true });
+
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error("Kamerayı kullanmak için Kokpit’i HTTPS üzerinden açın.");
+      }
+
+      const { default: decodeQr } = await import("jsqr");
+      if (scan.signal.aborted) return;
+
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" } },
+        audio: false,
+      });
+
+      if (scan.signal.aborted) return;
+      video.srcObject = stream;
+      await video.play();
+
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      if (!context) throw new Error("QR okuyucu açılamadı.");
+
+      const deadline = Date.now() + 30_000;
+      let qrCode: string | undefined;
+
+      while (!qrCode && !scan.signal.aborted && Date.now() < deadline) {
+        if (video.videoWidth && video.videoHeight) {
+          const width = Math.min(640, video.videoWidth);
+          const height = Math.max(1, Math.round(video.videoHeight * width / video.videoWidth));
+          if (canvas.width !== width) canvas.width = width;
+          if (canvas.height !== height) canvas.height = height;
+          context.drawImage(video, 0, 0, width, height);
+          const frame = context.getImageData(0, 0, width, height);
+          qrCode = decodeQr(frame.data, width, height)?.data;
+        }
+
+        if (!qrCode) {
+          await new Promise<void>((resolve) => window.setTimeout(resolve, 120));
+        }
+      }
+
+      stopCamera();
+      if (scan.signal.aborted) return;
+      if (!qrCode) throw new Error("QR kod okunamadı. Tekrar deneyin.");
+      setReadingQr(false);
+
+      const coordinates = await new Promise<{
+        latitude?: number;
+        longitude?: number;
+        accuracy?: number;
+      }>((resolve) => {
+        if (!navigator.geolocation) {
+          resolve({});
+          return;
+        }
+
+        const timeout = window.setTimeout(() => resolve({}), 8_000);
+navigator.geolocation.getCurrentPosition(
+  ({ coords }) => {
+    window.clearTimeout(timeout);
+    resolve({
+      latitude: coords.latitude,
+      longitude: coords.longitude,
+      accuracy: coords.accuracy,
+    });
+  },
+  () => {
+    window.clearTimeout(timeout);
+    resolve({});
+  },
+  { enableHighAccuracy: true, timeout: 8_000, maximumAge: 0 },
+);
+      });
+
+      if (scan.signal.aborted) return;
+      const result = await pdksScanQr({
+        qrCode,
+        expectedSessionId: today.activeSessionId,
+        ...coordinates,
+      });
+
+      if (scan.signal.aborted) return;
+      const message = result.action === "CLOCK_IN" ? "Giriş kaydedildi." : "Çıkış kaydedildi.";
+      const note =
+  result.locationStatus === "INSIDE"
+    ? "QR kod ofis içinde okutuldu."
+    : result.warning;
+
+setSuccess(note ? `${message} ${note}` : message);
+      await loadToday();
+      setPage(1);
+      await loadHistory(1);
+    } catch (err) {
+      if (!scan.signal.aborted) {
+        stopCamera();
+        await loadToday();
+        setError(
+          err instanceof DOMException && err.name === "NotAllowedError"
+            ? "Kamera izni verilmedi. Tarayıcı ayarlarından kamera iznini açın."
+            : getError(err),
+        );
+      }
+    } finally {
+      scan.signal.removeEventListener("abort", stopCamera);
+      stopCamera();
+      qrScan.current = null;
+      actionLock.current = false;
+      setReadingQr(false);
+      setAction(null);
+    }
+  }
+
   const working = today?.status === "WORKING";
   const onBreak = today?.status === "ON_BREAK";
   const outside = today?.status === "NOT_WORKING";
@@ -448,6 +586,35 @@ export function PdksScreen() {
           </div>
 
           <div className="grid grid-cols-2 gap-1.5">
+            <div className="col-span-2">
+              <button
+                type="button"
+                className="w-full rounded-md bg-[#142a45] px-3 py-2 text-sm text-white disabled:opacity-50"
+                disabled={!today || loading || busy || onBreak}
+                onClick={() => void handleQrScan()}
+              >
+                {action === "qr-scan" && !readingQr ? "QR işleniyor…" : "QR Okut"}
+              </button>
+              <div className={readingQr ? "mt-2 space-y-2" : "hidden"}>
+                <video
+                  ref={qrVideo}
+                  autoPlay
+                  muted
+                  playsInline
+                  className="max-h-64 w-full rounded-md bg-black object-contain"
+                />
+                <button
+                  type="button"
+                  className="rounded-md border px-3 py-1.5 text-sm"
+                  onClick={() => {
+                    qrScan.current?.abort();
+                    setReadingQr(false);
+                  }}
+                >
+                  Okutmayı İptal Et
+                </button>
+              </div>
+            </div>
             <ActionButton
               label="Giriş Yap"
               icon={LogIn}

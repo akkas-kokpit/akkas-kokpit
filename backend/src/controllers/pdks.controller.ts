@@ -31,6 +31,20 @@ export class PdksController {
   // PERSONEL PDKS İŞLEMLERİ
   // ==========================================
 
+  scanQr = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const data = await this.pdksService.scanQr(requireUserId(req), req.body);
+      res.status(200).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+
   // Mesai başlat
   clockIn = async (
     req: Request,

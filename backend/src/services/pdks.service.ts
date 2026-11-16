@@ -148,6 +148,140 @@ export class PdksService {
     private readonly repository: PdksRepository,
   ) {}
 
+  async scanQr(userId: number, body: unknown) {
+    const input = body as Record<string, unknown> | undefined;
+    const qrCode = input?.qrCode;
+    const expectedSessionId = input?.expectedSessionId;
+    const latitude = input?.latitude;
+    const longitude = input?.longitude;
+
+    const validCoordinate = (value: unknown, max: number): value is number =>
+      typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= max;
+
+    const hasCoordinates =
+      validCoordinate(latitude, 90) && validCoordinate(longitude, 180);
+
+    if (
+      typeof qrCode !== "string" ||
+      qrCode.length === 0 ||
+      (expectedSessionId !== null &&
+        (typeof expectedSessionId !== "number" ||
+          !Number.isSafeInteger(expectedSessionId) ||
+          expectedSessionId < 1)) ||
+      (!hasCoordinates && (latitude !== undefined || longitude !== undefined))
+    ) {
+      throw new AppError("QR okutma bilgileri geçersiz.", {
+        statusCode: 400,
+        code: "PDKS_INVALID_QR_INPUT",
+      });
+    }
+
+    const companyCode = process.env.PDKS_QR_CODE?.trim();
+    const exitCode = process.env.PDKS_QR_OUT_CODE?.trim();
+    const officeLatitude = Number(process.env.PDKS_OFFICE_LATITUDE?.trim() || NaN);
+    const officeLongitude = Number(process.env.PDKS_OFFICE_LONGITUDE?.trim() || NaN);
+    const radius = Number(process.env.PDKS_OFFICE_RADIUS_METERS);
+
+    if (
+      !companyCode ||
+      !exitCode ||
+companyCode === exitCode ||
+      !validCoordinate(officeLatitude, 90) ||
+      !validCoordinate(officeLongitude, 180) ||
+      !Number.isFinite(radius) ||
+      radius <= 0
+    ) {
+      throw new AppError("PDKS QR ayarları eksik veya geçersiz.", {
+        statusCode: 503,
+        code: "PDKS_QR_NOT_CONFIGURED",
+      });
+    }
+
+const action =
+  qrCode === companyCode
+    ? "CLOCK_IN"
+    : qrCode === exitCode
+      ? "CLOCK_OUT"
+      : null;
+
+if (!action) {
+  throw new AppError("Geçersiz PDKS QR kodu.", {
+    statusCode: 400,
+    code: "PDKS_INVALID_QR_CODE",
+  });
+}
+
+    console.info("[PDKS QR]", {
+  koordinatGeldi: hasCoordinates,
+  dogrulukMetre: input?.accuracy,
+});
+
+
+    if (!hasCoordinates) {
+      throw new AppError("Konum alınamadı. Konum iznini açıp tekrar deneyin.", {
+        statusCode: 400,
+        code: "PDKS_LOCATION_REQUIRED",
+      });
+    }
+
+    const radians = (degrees: number) => (degrees * Math.PI) / 180;
+    const latitudeDifference = radians(latitude - officeLatitude);
+    const longitudeDifference = radians(longitude - officeLongitude);
+    const a =
+      Math.sin(latitudeDifference / 2) ** 2 +
+      Math.cos(radians(officeLatitude)) *
+        Math.cos(radians(latitude)) *
+        Math.sin(longitudeDifference / 2) ** 2;
+    const distance = 2 * 6_371_000 * Math.asin(Math.sqrt(Math.min(1, a)));
+
+    const locationStatus = distance <= radius ? "INSIDE" : "OUTSIDE";
+
+    return this.repository.withUserLock(userId, async (tx) => {
+      const active = await this.repository.findActiveSession(userId, tx);
+
+      if ((active?.id ?? null) !== expectedSessionId) {
+        throw new AppError("Mesai durumu değişti. Ekranı yenileyip tekrar okutun.", {
+          statusCode: 409,
+          code: "PDKS_QR_SESSION_CHANGED",
+        });
+      }
+
+      if (action === "CLOCK_IN" && active) {
+  throw new AppError("Zaten aktif bir mesainiz var.", {
+    statusCode: 409,
+    code: "PDKS_ALREADY_ACTIVE",
+  });
+}
+
+if (action === "CLOCK_OUT" && !active) {
+  throw new AppError("Çıkış için aktif mesai bulunamadı.", {
+    statusCode: 409,
+    code: "PDKS_NO_ACTIVE_SESSION",
+  });
+}
+
+      if (active && getLastEvent(active)?.type === "BREAK_START") {
+        throw new AppError("Mesaiyi bitirmeden önce moladan dönmelisiniz.", {
+          statusCode: 409,
+          code: "PDKS_BREAK_ACTIVE",
+        });
+      }
+
+      const now = new Date();
+      const session = active
+        ? await this.repository.completeSession(active.id, now, tx, locationStatus)
+        : await this.repository.createSession(userId, now, tx, locationStatus);
+
+      const warning =
+        locationStatus === "OUTSIDE"
+          ? "QR kod şirket konumu dışında okutuldu."
+          : null;
+
+      return { action, locationStatus, warning, session };
+    });
+  }
+
+
   // Mesai başlat
   async clockIn(userId: number) {
     return this.repository.withUserLock(userId, async (tx) => {
@@ -164,7 +298,6 @@ export class PdksService {
       }
 
       const now = new Date();
-
       return this.repository.createSession(userId, now, tx);
     });
   }
