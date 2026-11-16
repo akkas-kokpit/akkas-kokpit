@@ -25,6 +25,8 @@ export const ALL_SALES_SERVICES = [
   "KVKK",
   "KOSGEB",
   "KARBON",
+  "PROJE",
+  "PATENT",
   "DIGER",
 ] as const;
 
@@ -45,6 +47,8 @@ export const SALES_SERVICES: SalesService[] = [
   "KVKK",
   "KOSGEB",
   "KARBON",
+  "PROJE",
+  "PATENT",
   "DIGER",
 ];
 
@@ -59,6 +63,8 @@ export const SERVICE_LABELS: Record<SalesService, string> = {
   KVKK: "KVKK",
   KOSGEB: "KOSGEB",
   KARBON: "Karbon",
+  PROJE: "Proje",
+  PATENT: "Patent / faydalı model",
   DIGER: "Diğer",
 };
 
@@ -377,6 +383,8 @@ const EXCEL_COLUMNS: { header: string; width: number; red?: boolean }[] = [
   { header: "KVKK", width: 6, red: true },
   { header: "KOSGEB", width: 6, red: true },
   { header: "KARBON", width: 6, red: true },
+  { header: "PROJE", width: 6, red: true },
+  { header: "PATENT / F. MODEL", width: 7, red: true },
   { header: "DİĞER", width: 18, red: true },
   { header: "Çıkabilecek İşler", width: 24, red: true },
   { header: "TARİH", width: 12 },
@@ -484,7 +492,7 @@ export async function downloadVisitsExcel(
 
       row.eachCell({ includeEmpty: true }, (cell, index) => {
         // Ç. sayı ve hizmet işaretleri ortalı; "Diğer" açıklaması sola dayalı
-        const isCentered = index >= 7 && index <= 16;
+        const isCentered = index >= 7 && index <= 18;
         cell.font = { name: "Calibri", size: 11 };
         cell.alignment = {
           vertical: "top",
