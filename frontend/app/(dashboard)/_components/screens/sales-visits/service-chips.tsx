@@ -3,6 +3,8 @@ import { SERVICE_LABELS, type SalesService } from "@/lib/sales-visits";
 
 interface ServiceChipsProps {
   services: SalesService[];
+  /** "Diğer" seçildiyse yazılan açıklama */
+  otherService?: string | null;
   size?: "sm" | "md";
   className?: string;
 }
@@ -10,6 +12,7 @@ interface ServiceChipsProps {
 /** Ziyarette işaretlenen hizmetleri küçük etiketler olarak gösterir. */
 export function ServiceChips({
   services,
+  otherService,
   size = "md",
   className,
 }: ServiceChipsProps) {
@@ -27,7 +30,9 @@ export function ServiceChips({
             size === "sm" ? "px-2 py-0.5 text-[11px]" : "px-2.5 py-1 text-xs",
           )}
         >
-          {SERVICE_LABELS[service]}
+          {service === "DIGER" && otherService
+            ? `Diğer: ${otherService}`
+            : SERVICE_LABELS[service]}
         </li>
       ))}
     </ul>

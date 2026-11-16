@@ -11,6 +11,17 @@ const SALES_TEAM_NAME = "SATIŞ";
 
 const visitInclude = {
   rep: { select: repSelect },
+  attachments: {
+    select: {
+      id: true,
+      fileName: true,
+      storedName: true,
+      size: true,
+      mimeType: true,
+      createdAt: true,
+    },
+    orderBy: { createdAt: "asc" },
+  },
 } satisfies Prisma.SalesVisitInclude;
 
 export type SalesVisitWithRep = Prisma.SalesVisitGetPayload<{
@@ -32,6 +43,7 @@ type CreateSalesVisitData = {
   notes?: string | null;
   potentialJobs?: string | null;
   services: SalesService[];
+  otherService?: string | null;
 };
 
 type UpdateSalesVisitData = Partial<Omit<CreateSalesVisitData, "repId">>;
@@ -110,6 +122,7 @@ export class SalesVisitRepository {
       { address: { contains: query, mode: "insensitive" } },
       { notes: { contains: query, mode: "insensitive" } },
       { potentialJobs: { contains: query, mode: "insensitive" } },
+      { otherService: { contains: query, mode: "insensitive" } },
     ];
 
     if (service) {
@@ -191,6 +204,51 @@ export class SalesVisitRepository {
   }
   async delete(id: number): Promise<void> {
     await prisma.salesVisit.delete({ where: { id } });
+  }
+
+  // ---------- Dosyalar (teklif vb.) ----------
+
+  createAttachment(data: {
+    visitId: number;
+    fileName: string;
+    storedName: string;
+    mimeType: string;
+    size: number;
+    uploadedById: number;
+  }) {
+    return prisma.salesVisitAttachment.create({ data });
+  }
+
+  /** Dosya ve ait olduğu ziyaret (sahibi ve günü) */
+  findAttachment(id: number) {
+    return prisma.salesVisitAttachment.findUnique({
+      where: { id },
+      include: { visit: { select: { id: true, repId: true, date: true } } },
+    });
+  }
+
+  async deleteAttachment(id: number): Promise<void> {
+    await prisma.salesVisitAttachment.delete({ where: { id } });
+  }
+
+  /** Kişinin (rolden ya da kendisine özel) bu izni var mı? Admin her şeye sahiptir. */
+  async userHasPermission(userId: number, permission: string): Promise<boolean> {
+    const count = await prisma.user.count({
+      where: {
+        id: userId,
+        isActive: true,
+        OR: [
+          { role: "ADMIN" },
+          { extraPermissions: { some: { permission } } },
+          {
+            roleAssignments: {
+              some: { role: { permissions: { some: { permission } } } },
+            },
+          },
+        ],
+      },
+    });
+    return count > 0;
   }
   
   /** Satışçının "Gönder"e bastığı günlere ait ziyaretleri bırakır, taslakları çıkarır */

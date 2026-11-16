@@ -10,7 +10,9 @@ import {
 
 import { ContactLine } from "./contact-line";
 import { FirmHistory } from "./firm-history";
+import { MeetingTypeBadge } from "./meeting-type-badge";
 import { ServiceChips } from "./service-chips";
+import { FileChips, toChipItems } from "./visit-attachments";
 
 interface VisitDetailProps {
   visit: SalesVisit;
@@ -34,7 +36,10 @@ export function VisitDetail({ visit, onClose }: VisitDetailProps) {
             {personName(visit.rep)}
           </p>
           <h2 className="text-lg font-semibold">{visit.firmName}</h2>
-          <p className="text-sm text-muted-foreground">{meta.join(" · ")}</p>
+          <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            <MeetingTypeBadge meetingType={visit.meetingType} />
+            {meta.join(" · ")}
+          </p>
         </div>
         <Button
           variant="ghost"
@@ -66,8 +71,18 @@ export function VisitDetail({ visit, onClose }: VisitDetailProps) {
         <h3 className="text-xs font-semibold text-subtle">
           İlgilenilen hizmetler
         </h3>
-        <ServiceChips services={visit.services} />
+        <ServiceChips
+          services={visit.services}
+          otherService={visit.otherService}
+        />
       </section>
+
+      {(visit.attachments?.length ?? 0) > 0 && (
+        <section className="flex flex-col gap-2">
+          <h3 className="text-xs font-semibold text-subtle">Dosyalar</h3>
+          <FileChips items={toChipItems(visit.attachments ?? [])} />
+        </section>
+      )}
 
       <FirmHistory firmName={visit.firmName} currentId={visit.id} />
     </article>

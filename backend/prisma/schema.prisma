@@ -81,6 +81,7 @@ enum SalesService {
   KVKK
   KOSGEB
   KARBON
+  DIGER
 }
 
 /// Müşteri ziyaretinin nasıl yapıldığı
@@ -126,6 +127,7 @@ model User {
   teamMemberships          TeamMember[]
   salesVisits              SalesVisit[]                     @relation("SalesVisitRep")
   salesVisitDays           SalesVisitDay[]                  @relation("SalesVisitDayUser")
+  salesVisitAttachments    SalesVisitAttachment[]           @relation("SalesVisitAttachmentUploadedBy")
   // Günlük rapor: yazdığı raporlar, kendisine gönderilenler ve okudukları
   dailyReports             DailyReport[]
   reportRecipients         ReportRecipient[]
@@ -660,15 +662,34 @@ model SalesVisit {
   notes         String?
   potentialJobs String?
   services      SalesService[]    @default([])
+  otherService  String?
   /// Boş: görüşme şekli eklenmeden önce girilen eski kayıtlar
   meetingType   SalesMeetingType?
   isRead        Boolean           @default(false)
   createdAt     DateTime          @default(now())
   updatedAt     DateTime          @updatedAt
+  attachments   SalesVisitAttachment[]
 
   @@index([repId, date])
   @@index([date])
   @@index([firmName])
+}
+
+/// Ziyarete eklenen dosyalar (teklif vb.). Dosyalar rapor ekleriyle aynı klasörde durur.
+model SalesVisitAttachment {
+  id           Int      @id @default(autoincrement())
+  visitId      Int
+  fileName     String
+  storedName   String   @unique
+  mimeType     String
+  size         Int
+  uploadedById Int
+  createdAt    DateTime @default(now())
+
+  visit      SalesVisit @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  uploadedBy User       @relation("SalesVisitAttachmentUploadedBy", fields: [uploadedById], references: [id])
+
+  @@index([visitId])
 }
 
 model SalesVisitDay {
