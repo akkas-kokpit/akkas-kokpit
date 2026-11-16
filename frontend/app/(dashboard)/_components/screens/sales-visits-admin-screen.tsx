@@ -1,7 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, CircleAlert, Download, Search, X } from "lucide-react";
+import {
+  ChevronDown,
+  CircleAlert,
+  Download,
+  Paperclip,
+  Search,
+  X,
+} from "lucide-react";
 
 import { SidePanel } from "@/components/side-panel";
 import { Button } from "@/components/ui/button";
@@ -587,6 +594,15 @@ export function SalesVisitsAdminScreen() {
                               />
                             )}
                             {visit.firmName}
+                            {(visit.attachments?.length ?? 0) > 0 && (
+                              <span
+                                className="inline-flex items-center gap-0.5 text-xs font-normal text-subtle"
+                                title={`${visit.attachments?.length} dosya`}
+                              >
+                                <Paperclip className="size-3" aria-hidden />
+                                {visit.attachments?.length}
+                              </span>
+                            )}
                           </span>
                           <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                             <MeetingTypeBadge meetingType={visit.meetingType} />
@@ -599,7 +615,11 @@ export function SalesVisitsAdminScreen() {
                         </button>
                       </td>
                       <td className="px-3.5 py-1.5">
-                        <ServiceChips services={visit.services} size="sm" />
+                        <ServiceChips
+                          services={visit.services}
+                          otherService={visit.otherService}
+                          size="sm"
+                        />
                       </td>
                     </tr>
                   );

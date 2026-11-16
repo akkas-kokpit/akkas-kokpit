@@ -1,4 +1,5 @@
 import { ApiError, apiFetch } from "@/lib/api";
+import { validateAttachment } from "@/lib/work-reports";
 
 
 const USE_MOCK = false;
@@ -12,7 +13,8 @@ export const MEETING_TYPE_LABELS: Record<MeetingType, string> = {
   PHONE: "Telefon",
 };
 
-export const SALES_SERVICES = [
+/** Veritabanındaki bütün hizmetler (eski kayıtlarda görünenler dahil) */
+export const ALL_SALES_SERVICES = [
   "YTB",
   "STS",
   "OSGB",
@@ -23,9 +25,28 @@ export const SALES_SERVICES = [
   "KVKK",
   "KOSGEB",
   "KARBON",
+  "DIGER",
 ] as const;
 
-export type SalesService = (typeof SALES_SERVICES)[number];
+export type SalesService = (typeof ALL_SALES_SERVICES)[number];
+
+/**
+ * Formda seçilebilen hizmetler, ekrandaki sırasıyla.
+ * CE-TSE artık seçilmiyor; eski ziyaretlerde etiketi görünmeye devam eder.
+ * "Diğer" seçilince ne olduğu otherService alanına yazılır.
+ */
+export const SALES_SERVICES: SalesService[] = [
+  "YTB",
+  "STS",
+  "OSGB",
+  "MARKA",
+  "YURT_DISI_MARKA",
+  "ISO",
+  "KVKK",
+  "KOSGEB",
+  "KARBON",
+  "DIGER",
+];
 
 export const SERVICE_LABELS: Record<SalesService, string> = {
   YTB: "YTB",
@@ -38,7 +59,27 @@ export const SERVICE_LABELS: Record<SalesService, string> = {
   KVKK: "KVKK",
   KOSGEB: "KOSGEB",
   KARBON: "Karbon",
+  DIGER: "Diğer",
 };
+
+/** Ziyarete eklenen dosya (teklif vb.) */
+export type SalesVisitAttachment = {
+  id: number;
+  fileName: string;
+  size: number;
+  mimeType: string;
+  /** Kısa süreli indirme adresi */
+  url: string;
+  uploadedAt: string;
+};
+
+/**
+ * Dosya eklenemiyorsa nedenini, eklenebiliyorsa null döner.
+ * Sayı sınırı yok; tür ve boyut kuralları rapor ekleriyle aynı (10 MB, program dosyası yok).
+ */
+export function validateVisitFile(file: File): string | null {
+  return validateAttachment(file, 0);
+}
 
 export type PersonSummary = { id: number; firstName: string; lastName: string };
 
@@ -62,6 +103,10 @@ export type SalesVisit = {
   notes: string | null;
   potentialJobs: string | null;
   services: SalesService[];
+  /** "Diğer" hizmet seçildiyse yazılan açıklama */
+  otherService?: string | null;
+  /** Eklenen dosyalar (teklif vb.) */
+  attachments?: SalesVisitAttachment[];
   /** Yönetici ziyareti açtı mı */
   isRead: boolean;
 };
@@ -81,6 +126,7 @@ export type VisitInput = {
   notes: string | null;
   potentialJobs: string | null;
   services: SalesService[];
+  otherService?: string | null;
 };
 
 export type MyDay = {
@@ -146,6 +192,29 @@ export async function updateVisit(
 export async function deleteVisit(id: number): Promise<void> {
   if (USE_MOCK) return mock.remove(id);
   await apiFetch<null>(`/sales-visits/${id}`, { method: "DELETE" });
+}
+
+/** Ziyarete dosya ekler, güncel ziyareti döner. */
+export async function uploadVisitAttachment(
+  visitId: number,
+  file: File,
+): Promise<SalesVisit> {
+  const form = new FormData();
+  form.append("file", file);
+  const result = await apiFetch<{ visit: SalesVisit }>(
+    `/sales-visits/${visitId}/attachments`,
+    { method: "POST", body: form },
+  );
+  return result.visit;
+}
+
+/** Dosyayı siler (gün gönderilmeden önce), güncel ziyareti döner. */
+export async function deleteVisitAttachment(id: number): Promise<SalesVisit> {
+  const result = await apiFetch<{ visit: SalesVisit }>(
+    `/sales-visits/attachments/${id}`,
+    { method: "DELETE" },
+  );
+  return result.visit;
 }
 
 export async function submitDay(date: string): Promise<MyDay> {
@@ -305,10 +374,10 @@ const EXCEL_COLUMNS: { header: string; width: number; red?: boolean }[] = [
   { header: "MARKA", width: 7, red: true },
   { header: "Y.DIŞI MARKA", width: 7, red: true },
   { header: "İSO", width: 6, red: true },
-  { header: "CE-TSE", width: 6, red: true },
   { header: "KVKK", width: 6, red: true },
   { header: "KOSGEB", width: 6, red: true },
   { header: "KARBON", width: 6, red: true },
+  { header: "DİĞER", width: 18, red: true },
   { header: "Çıkabilecek İşler", width: 24, red: true },
   { header: "TARİH", width: 12 },
 ];
@@ -401,15 +470,21 @@ export async function downloadVisitsExcel(
         visit.email ?? "",
         visit.notes ?? "",
         visit.employeeCount ?? "",
+        // Excel sütunlarıyla aynı sıra; "Diğer" sütununa yazılan açıklama gelir
         ...SALES_SERVICES.map((service) =>
-          visit.services.includes(service) ? "X" : "",
+          !visit.services.includes(service)
+            ? ""
+            : service === "DIGER"
+              ? visit.otherService || "X"
+              : "X",
         ),
         visit.potentialJobs ?? "",
         `${formatShortDate(visit.date)}.${visit.date.slice(0, 4)}`,
       ]);
 
       row.eachCell({ includeEmpty: true }, (cell, index) => {
-        const isCentered = index >= 7 && index <= 17;
+        // Ç. sayı ve hizmet işaretleri ortalı; "Diğer" açıklaması sola dayalı
+        const isCentered = index >= 7 && index <= 16;
         cell.font = { name: "Calibri", size: 11 };
         cell.alignment = {
           vertical: "top",

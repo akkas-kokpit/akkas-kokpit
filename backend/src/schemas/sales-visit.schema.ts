@@ -18,6 +18,29 @@ const optionalText = (max: number) =>
     z.string().trim().max(max).nullable(),
   );
 
+/** Türkiye sabit hat alan kodları (baştaki 0 olmadan; 392: KKTC) */
+const AREA_CODES = new Set([
+  "212", "216", "222", "224", "226", "228", "232", "236", "242", "246",
+  "248", "252", "256", "258", "262", "264", "266", "272", "274", "276",
+  "282", "284", "286", "288", "312", "318", "322", "324", "326", "328",
+  "332", "338", "342", "344", "346", "348", "352", "354", "356", "358",
+  "362", "364", "366", "368", "370", "372", "374", "376", "378", "380",
+  "382", "384", "386", "388", "392", "412", "414", "416", "422", "424",
+  "426", "428", "432", "434", "436", "438", "442", "446", "452", "454",
+  "456", "458", "462", "464", "466", "472", "474", "476", "478", "482",
+  "484", "486", "488",
+]);
+
+/** Cep (050x-055x, 0561), sabit hat alan kodu ya da 0850 mi? */
+function isKnownPrefix(digits: string): boolean {
+  const code = digits.slice(1, 4);
+  return (
+    /^5(?:0[1-7]|[345][0-9]|61)$/.test(code) ||
+    code === "850" ||
+    AREA_CODES.has(code)
+  );
+}
+
 type PhoneResult = { value: string } | { error: string };
 
 function parsePhone(input: string): PhoneResult {
@@ -52,10 +75,17 @@ function parsePhone(input: string): PhoneResult {
     };
   }
 
-  if (!/^0[2-5][0-9]{9}$/.test(digits)) {
+  if (!/^0[0-9]{10}$/.test(digits) || !isKnownPrefix(digits)) {
     return {
       error:
-        "Geçerli bir alan veya operatör kodu giriniz. Örnek: 0532 123 45 67",
+        "Geçerli bir alan veya operatör kodu giriniz. Örnek: 0532 123 45 67 veya 0212 123 45 67",
+    };
+  }
+
+  // 0532 333 33 33 gibi bütün rakamları aynı numaralar
+  if (/^([0-9])\1{6}$/.test(digits.slice(4))) {
+    return {
+      error: "Telefon numarası geçerli görünmüyor. Örnek: 0532 123 45 67",
     };
   }
 
@@ -95,6 +125,7 @@ const salesService = z.enum(
     "KVKK",
     "KOSGEB",
     "KARBON",
+    "DIGER",
   ],
   { error: "Geçerli bir hizmet seçilmelidir." },
 );
@@ -129,12 +160,20 @@ const visitInput = z.object({
     .max(150, "Görüşülen kişi en fazla 150 karakter olabilir."),
   contactTitle: optionalText(150),
   phone: requiredPhone,
-  email: z
-    .string({ error: "E-posta zorunludur." })
-    .trim()
-    .min(1, "E-posta zorunludur.")
-    .email("Geçerli bir e-posta adresi giriniz. Örnek: ad@firma.com")
-    .max(254, "E-posta en fazla 254 karakter olabilir."),
+  // Zorunlu değil; yazıldıysa geçerli olmalı
+  email: z.preprocess(
+    (value) =>
+      value === undefined ||
+      (typeof value === "string" && value.trim() === "")
+        ? null
+        : value,
+    z
+      .string()
+      .trim()
+      .email("Geçerli bir e-posta adresi giriniz. Örnek: ad@firma.com")
+      .max(254, "E-posta en fazla 254 karakter olabilir.")
+      .nullable(),
+  ),
   notes: z
     .string({ error: "Ziyaret notları zorunludur." })
     .trim()
@@ -142,8 +181,18 @@ const visitInput = z.object({
     .max(5000, "Ziyaret notları en fazla 5000 karakter olabilir."),
   potentialJobs: optionalText(5000),
   services: z.array(salesService),
+  /** "Diğer" seçildiyse ne olduğu */
+  otherService: optionalText(300).optional(),
   // Gönderilmezse değiştirilmez (eski sürüm ekranlar alanı bilmiyor)
   meetingType: meetingType.nullable().optional(),
+}).superRefine((data, ctx) => {
+  if (data.services.includes("DIGER") && !data.otherService) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Diğer hizmeti yazın.",
+      path: ["otherService"],
+    });
+  }
 });
 
 export const mySalesVisitDaySchema = z.object({
@@ -169,6 +218,12 @@ export const submitSalesVisitDaySchema = z.object({
 
 export const salesVisitIdSchema = z.object({
   params: visitIdParams,
+});
+
+export const salesVisitAttachmentIdSchema = z.object({
+  params: z.object({
+    id: z.coerce.number().int().positive("Geçersiz dosya numarası."),
+  }),
 });
 
 export const listSalesVisitsSchema = z.object({
