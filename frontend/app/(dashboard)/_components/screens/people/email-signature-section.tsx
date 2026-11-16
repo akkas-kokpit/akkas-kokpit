@@ -62,6 +62,8 @@ export function EmailSignatureSection({
     if (!titleTr) missing.push("Unvan");
     if (titleTr && !titleEn) missing.push("Title (EN)");
     if (!person.phone) missing.push("Şirket cep");
+    // Eksik bilgi varken imza indirilemez / kopyalanamaz
+    const hasMissing = missing.length > 0;
 
     async function run(kind: "copy" | "jpeg" | "legal", action: () => Promise<void>, ok: { title: string; description?: string }, failTitle: string) {
         setBusy(kind);
@@ -91,8 +93,9 @@ export function EmailSignatureSection({
             "İmza kopyalanamadı",
         );
 
-    const onJpeg = () =>
-        run(
+    const onJpeg = () => {
+        if (hasMissing) return;
+        return run(
             "jpeg",
             () =>
                 downloadSignatureJpeg(
@@ -106,6 +109,7 @@ export function EmailSignatureSection({
             },
             "JPEG oluşturulamadı",
         );
+    };
 
     const onLegal = () =>
         run(
@@ -146,8 +150,8 @@ export function EmailSignatureSection({
                     <p className="flex items-start gap-2 rounded-md border border-warning-border bg-warning-muted px-3 py-2 text-[12px] text-warning">
                         <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
                         <span>
-                            Kartta eksik bilgi var: <strong>{missing.join(", ")}</strong>. Bu
-                            satırlar imzada görünmez.
+                            Kartta eksik bilgi var: <strong>{missing.join(", ")}</strong>.
+                            Bilgiler tamamlanmadan imza indirilemez.
                         </span>
                     </p>
                 ) : (
@@ -164,7 +168,8 @@ export function EmailSignatureSection({
                         type="button"
                         className={headerButtonClass}
                         onClick={() => void onJpeg()}
-                        disabled={busy !== null}
+                        disabled={busy !== null || hasMissing}
+                        title={hasMissing ? "Eksik bilgiler tamamlanmadan imza indirilemez" : undefined}
                     >
                         <FileImage className="size-3.5" aria-hidden />
                         {busy === "jpeg" ? "Hazırlanıyor…" : "JPEG indir"}
