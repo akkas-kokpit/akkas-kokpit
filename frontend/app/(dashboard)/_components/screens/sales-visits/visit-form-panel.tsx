@@ -367,13 +367,14 @@ export function VisitFormPanel({
       noValidate
       className="flex min-h-full flex-col rounded-xl border border-ring/60 bg-card"
     >
-      <div className="flex flex-1 flex-col gap-4 p-4 sm:p-5">
+      <div className="flex flex-1 flex-col gap-3 p-4">
         <h2 className="pr-10 text-base font-semibold">
           {isEdit ? "Ziyareti düzenle" : "Yeni ziyaret"}
         </h2>
 
         {/* Firma */}
-        <Section title="Firma">
+        {/* "Firma" başlığı gizli: hemen altında "Firma adı" yazıyor */}
+        <Section title="Firma" hideTitle>
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_110px_96px]">
             <Field
               id="firm-name"
@@ -581,7 +582,7 @@ export function VisitFormPanel({
                 <label
                   key={service}
                   className={cn(
-                    "flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-1 text-[13px] transition-colors hover:bg-secondary/60",
+                    "flex min-h-7 cursor-pointer items-center gap-2 rounded-md px-1 text-[13px] transition-colors hover:bg-secondary/60",
                     "focus-within:ring-2 focus-within:ring-ring/50",
                     isOn && "font-medium",
                     // Uzun ad: satırdaki boş sütunu da kullanır, kırpılmaz
@@ -768,10 +769,23 @@ export function VisitFormPanel({
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({
+  title,
+  hideTitle = false,
+  children,
+}: {
+  title: string;
+  /** Başlık yalnızca ekran okuyucular için kalır */
+  hideTitle?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <fieldset className="flex flex-col gap-2.5">
-      <legend className="mb-1 text-[13px] font-semibold">{title}</legend>
+    <fieldset className="flex flex-col gap-2">
+      <legend
+        className={hideTitle ? "sr-only" : "mb-0.5 text-[13px] font-semibold"}
+      >
+        {title}
+      </legend>
       {children}
     </fieldset>
   );
