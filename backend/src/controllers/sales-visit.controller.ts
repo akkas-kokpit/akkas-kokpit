@@ -122,6 +122,7 @@ export class SalesVisitController {
       const visits = await this.salesVisitService.list(
         req.query.from,
         req.query.to,
+        requireUserId(req),
       );
 
       res.status(HTTP_STATUS.OK).json({ visits });
@@ -136,7 +137,10 @@ export class SalesVisitController {
     next: NextFunction,
   ): Promise<void> => {
     try {
-      const visits = await this.salesVisitService.search(req.query.q);
+      const visits = await this.salesVisitService.search(
+        req.query.q,
+        requireUserId(req),
+      );
 
       res.status(HTTP_STATUS.OK).json({ visits });
     } catch (error) {
@@ -152,6 +156,7 @@ export class SalesVisitController {
     try {
       const visits = await this.salesVisitService.firmHistory(
         req.query.firmName,
+        requireUserId(req),
       );
 
       res.status(HTTP_STATUS.OK).json({ visits });
@@ -195,6 +200,72 @@ export class SalesVisitController {
       await this.salesVisitService.markRead(Number(req.params.id));
 
       res.status(HTTP_STATUS.NO_CONTENT).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  // ---------- Dosyalar (teklif vb.) ----------
+
+  uploadAttachment = async (
+    req: Request<VisitParams>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const visit = await this.salesVisitService.addAttachment(
+        requireUserId(req),
+        Number(req.params.id),
+        req.file as Express.Multer.File,
+      );
+
+      res.status(HTTP_STATUS.OK).json({ visit });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  deleteAttachment = async (
+    req: Request<VisitParams>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const visit = await this.salesVisitService.deleteAttachment(
+        requireUserId(req),
+        Number(req.params.id),
+      );
+
+      res.status(HTTP_STATUS.OK).json({ visit });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** Dosyayı açar: PDF ve görseller tarayıcıda gösterilir, diğerleri indirilir. */
+  downloadAttachment = async (
+    req: Request<VisitParams>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const token = typeof req.query.token === "string" ? req.query.token : "";
+      const file = await this.salesVisitService.getAttachmentFile(
+        Number(req.params.id),
+        token,
+      );
+
+      res.setHeader("Content-Type", file.mimeType);
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "private, no-store");
+      res.setHeader(
+        "Content-Disposition",
+        `${file.inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
+      );
+
+      res.sendFile(file.path, (error) => {
+        if (error && !res.headersSent) next(error);
+      });
     } catch (error) {
       next(error);
     }

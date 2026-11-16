@@ -12,6 +12,17 @@ import type {
 } from "../types/sales-visit.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import {
+  cleanFileName,
+  isInlineViewable,
+  mimeForFile,
+  removeStoredFile,
+  storedFilePath,
+} from "../utils/report-storage.js";
+import {
+  createSalesVisitAttachmentUrl,
+  verifySalesVisitAttachmentToken,
+} from "../utils/sales-visit-attachment-url.js";
+import {
   fromDateOnly,
   toDateOnly,
   todayInIstanbul,
@@ -33,7 +44,7 @@ export class SalesVisitService {
       date: day,
       status: dayStatus?.status ?? "DRAFT",
       submittedAt: dayStatus?.submittedAt?.toISOString() ?? null,
-      visits: visits.map((visit) => this.serialize(visit)),
+      visits: visits.map((visit) => this.serialize(visit, userId)),
     };
   }
 
@@ -59,9 +70,13 @@ export class SalesVisitService {
       notes: input.notes,
       potentialJobs: input.potentialJobs,
       services: input.services,
+      // "Diğer" seçili değilse açıklama tutulmaz
+      otherService: input.services.includes("DIGER")
+        ? (input.otherService ?? null)
+        : null,
     });
 
-    return this.serialize(visit);
+    return this.serialize(visit, userId);
   }
 
   async update(
@@ -90,9 +105,13 @@ export class SalesVisitService {
       notes: input.notes,
       potentialJobs: input.potentialJobs,
       services: input.services,
+      // "Diğer" seçili değilse açıklama tutulmaz
+      otherService: input.services.includes("DIGER")
+        ? (input.otherService ?? null)
+        : null,
     });
 
-    return this.serialize(updated);
+    return this.serialize(updated, userId);
   }
 
   async remove(userId: number, visitId: number): Promise<void> {
@@ -103,6 +122,117 @@ export class SalesVisitService {
     );
 
     await this.salesVisitRepository.delete(visitId);
+    // Dosya kayıtları ziyaretle birlikte silinir; dosyalar da diskten kaldırılır
+    await Promise.all(
+      visit.attachments.map((file) => removeStoredFile(file.storedName)),
+    );
+  }
+
+  // ---------- Dosyalar (teklif vb.) ----------
+
+  /**
+   * Ziyarete dosya ekler. Yalnızca ziyareti giren satışçı ekler;
+   * gün gönderildikten sonra da eklenebilir (teklif sonradan hazırlanabilir).
+   */
+  async addAttachment(
+    userId: number,
+    visitId: number,
+    file: Express.Multer.File,
+  ): Promise<SalesVisitItem> {
+    try {
+      // Sayı sınırı yok; boyut (10 MB) ve tür kontrolü yükleme sırasında yapılır
+      await this.findOwnedVisitOrThrow(userId, visitId);
+
+      const fileName = cleanFileName(file.originalname);
+      await this.salesVisitRepository.createAttachment({
+        visitId,
+        fileName,
+        storedName: file.filename,
+        mimeType: mimeForFile(fileName) ?? "application/octet-stream",
+        size: file.size,
+        uploadedById: userId,
+      });
+
+      const updated = await this.salesVisitRepository.findById(visitId);
+      return this.serialize(updated!, userId);
+    } catch (error) {
+      // Kayıt başarısız olursa diske yazılmış dosya da silinir.
+      await removeStoredFile(file.filename);
+      throw error;
+    }
+  }
+
+  /** Dosyayı siler: yalnızca ziyaretin sahibi, gün henüz gönderilmemişken */
+  async deleteAttachment(
+    userId: number,
+    attachmentId: number,
+  ): Promise<SalesVisitItem> {
+    const attachment =
+      await this.salesVisitRepository.findAttachment(attachmentId);
+
+    if (!attachment || attachment.visit.repId !== userId) {
+      throw new AppError("Dosya bulunamadı.", {
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: "ATTACHMENT_NOT_FOUND",
+      });
+    }
+
+    const day = await this.salesVisitRepository.findDayStatus(
+      userId,
+      attachment.visit.date,
+    );
+    if (day?.status === "SUBMITTED") {
+      throw new AppError("Gönderilmiş ziyaretin dosyası silinemez.", {
+        statusCode: HTTP_STATUS.CONFLICT,
+        code: "SALES_VISIT_DAY_SUBMITTED",
+      });
+    }
+
+    await this.salesVisitRepository.deleteAttachment(attachmentId);
+    await removeStoredFile(attachment.storedName);
+
+    const visit = await this.salesVisitRepository.findById(attachment.visit.id);
+    return this.serialize(visit!, userId);
+  }
+
+  /**
+   * Bağlantıdaki anahtarı ve yetkiyi kontrol eder. Görebilenler: ziyareti
+   * giren satışçı ve bütün ziyaretleri görebilenler (sales-visits:view-all).
+   */
+  async getAttachmentFile(attachmentId: number, token: string) {
+    const viewerId = verifySalesVisitAttachmentToken(token, attachmentId);
+
+    if (!viewerId) {
+      throw new AppError(
+        "Dosya bağlantısının süresi dolmuş. Sayfayı yenileyip tekrar dene.",
+        { statusCode: HTTP_STATUS.FORBIDDEN, code: "FILE_LINK_EXPIRED" },
+      );
+    }
+
+    const attachment =
+      await this.salesVisitRepository.findAttachment(attachmentId);
+    const canView =
+      !!attachment &&
+      (attachment.visit.repId === viewerId ||
+        (await this.salesVisitRepository.userHasPermission(
+          viewerId,
+          "sales-visits:view-all",
+        )));
+
+    // Yetkisi olmayana dosyanın varlığı bile belli edilmez.
+    if (!attachment || !canView) {
+      throw new AppError("Dosya bulunamadı.", {
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: "ATTACHMENT_NOT_FOUND",
+      });
+    }
+
+    return {
+      path: storedFilePath(attachment.storedName),
+      fileName: attachment.fileName,
+      mimeType: attachment.mimeType,
+      inline: isInlineViewable(attachment.mimeType),
+    };
   }
   async submitDay(userId: number, date: string): Promise<MySalesVisitDay> {
     const dbDate = toDateOnly(date);
@@ -156,7 +286,11 @@ export class SalesVisitService {
     return new Date(`${date}T${time}:00+03:00`);
   }
 
-  private serialize(visit: SalesVisitWithRep): SalesVisitItem {
+  /** viewerId: dosya bağlantıları bu kişi için üretilir */
+  private serialize(
+    visit: SalesVisitWithRep,
+    viewerId: number,
+  ): SalesVisitItem {
     return {
       id: visit.id,
       date: fromDateOnly(visit.date),
@@ -173,19 +307,32 @@ export class SalesVisitService {
       notes: visit.notes,
       potentialJobs: visit.potentialJobs,
       services: visit.services,
+      otherService: visit.otherService,
+      attachments: visit.attachments.map((file) => ({
+        id: file.id,
+        fileName: file.fileName,
+        size: file.size,
+        mimeType: file.mimeType,
+        url: createSalesVisitAttachmentUrl(file.id, viewerId),
+        uploadedAt: file.createdAt.toISOString(),
+      })),
       isRead: visit.isRead,
     };
   }
-  async list(from: string, to: string): Promise<SalesVisitItem[]> {
+  async list(
+    from: string,
+    to: string,
+    viewerId: number,
+  ): Promise<SalesVisitItem[]> {
     const visits = await this.salesVisitRepository.findBetweenDates(
       toDateOnly(from),
       toDateOnly(to),
     );
 
-    return visits.map((visit) => this.serialize(visit));
+    return visits.map((visit) => this.serialize(visit, viewerId));
   }
 
-  async search(query: string): Promise<SalesVisitItem[]> {
+  async search(query: string, viewerId: number): Promise<SalesVisitItem[]> {
     const normalizedQuery = query.trim();
 
     const serviceByCode: Record<string, SalesService> = {
@@ -199,12 +346,19 @@ export class SalesVisitService {
       KVKK: "KVKK",
       KOSGEB: "KOSGEB",
       KARBON: "KARBON",
+      PROJE: "PROJE",
+      PATENT: "PATENT",
+      DIGER: "DIGER",
     };
 
     const serviceByLabel: Record<string, SalesService> = {
       "yurt dışı marka": "YURT_DISI_MARKA",
       "ce-tse": "CE_TSE",
       "yurt disi marka": "YURT_DISI_MARKA",
+      "diğer": "DIGER",
+      "faydalı model": "PATENT",
+      "faydali model": "PATENT",
+      "diger": "DIGER",
     };
 
     const service =
@@ -216,13 +370,16 @@ export class SalesVisitService {
       service,
     );
 
-    return visits.map((visit) => this.serialize(visit));
+    return visits.map((visit) => this.serialize(visit, viewerId));
   }
 
-  async firmHistory(firmName: string): Promise<SalesVisitItem[]> {
+  async firmHistory(
+    firmName: string,
+    viewerId: number,
+  ): Promise<SalesVisitItem[]> {
     const visits = await this.salesVisitRepository.findByFirmName(firmName);
 
-    return visits.map((visit) => this.serialize(visit));
+    return visits.map((visit) => this.serialize(visit, viewerId));
   }
   async getTeamDay(date: string): Promise<TeamMemberDay[]> {
     const dbDate = toDateOnly(date);

@@ -56,7 +56,7 @@ export function RecipientPicker({
   }, [options, selectedIds, query]);
 
   const active = Math.min(activeIndex, Math.max(matches.length - 1, 0));
-  const showList = isOpen && !disabled;
+  const showList = isOpen && !disabled && query.trim().length > 0;
 
   function add(person: PersonItem) {
     onChange([...value, person]);
@@ -199,7 +199,7 @@ export function RecipientPicker({
         )}
       </div>
 
-   
+      
     </div>
   );
 }

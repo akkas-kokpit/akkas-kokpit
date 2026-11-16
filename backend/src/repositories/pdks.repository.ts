@@ -1,8 +1,8 @@
-
 import { prisma } from "../config/env.js";
 
 import type {
   PdksEventType,
+  PdksLocationStatus,
   Prisma,
 } from "../generated/prisma/client.js";
 
@@ -42,6 +42,7 @@ export class PdksRepository {
     userId: number,
     now: Date,
     tx: PdksDatabase = prisma,
+    locationStatus?: PdksLocationStatus,
   ) {
     return tx.pdksWorkSession.create({
       data: {
@@ -52,6 +53,7 @@ export class PdksRepository {
           create: {
             type: "CLOCK_IN",
             occurredAt: now,
+            ...(locationStatus !== undefined ? { locationStatus } : {}),
           },
         },
       },
@@ -82,6 +84,7 @@ export class PdksRepository {
     sessionId: number,
     now: Date,
     tx: PdksDatabase = prisma,
+    locationStatus?: PdksLocationStatus,
   ) {
     return tx.pdksWorkSession.update({
       where: {
@@ -94,6 +97,7 @@ export class PdksRepository {
           create: {
             type: "CLOCK_OUT",
             occurredAt: now,
+            ...(locationStatus !== undefined ? { locationStatus } : {}),
           },
         },
       },
@@ -220,10 +224,6 @@ export class PdksRepository {
     });
   }
 
-  // ==========================================
-  // PDKS ADMIN - PERSONEL TAKİBİ
-  // ==========================================
-
   // Admin: Sistemdeki aktif kullanıcıları listele
   findAdminEmployees() {
     return prisma.user.findMany({
@@ -242,8 +242,7 @@ export class PdksRepository {
     });
   }
 
-  // Admin: Belirtilen tarihle kesişen
-  // tüm personellerin mesai kayıtlarını getir
+  // Admin: Belirtilen tarihle kesişen tüm personel mesailerini getir
   // Gece yarısını aşan mesaileri de kapsar
   findAdminSessionsByDateRange(
     start: Date,

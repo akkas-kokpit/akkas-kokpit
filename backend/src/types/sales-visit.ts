@@ -10,7 +10,10 @@ export type SalesService =
   | "CE_TSE"
   | "KVKK"
   | "KOSGEB"
-  | "KARBON";
+  | "KARBON"
+  | "PROJE"
+  | "PATENT"
+  | "DIGER";
 
 export type SalesVisitInput = {
   date: string;
@@ -26,12 +29,25 @@ export type SalesVisitInput = {
   notes: string | null;
   potentialJobs: string | null;
   services: SalesService[];
+  /** "Diğer" seçildiyse ne olduğu */
+  otherService?: string | null;
 };
 
 export type PersonSummary = {
   id: number;
   firstName: string;
   lastName: string;
+};
+
+/** Ziyarete eklenen dosya (teklif vb.) */
+export type SalesVisitAttachmentItem = {
+  id: number;
+  fileName: string;
+  size: number;
+  mimeType: string;
+  /** Kısa süreli indirme adresi */
+  url: string;
+  uploadedAt: string;
 };
 
 export type SalesVisitItem = {
@@ -50,6 +66,8 @@ export type SalesVisitItem = {
   notes: string | null;
   potentialJobs: string | null;
   services: SalesService[];
+  otherService: string | null;
+  attachments: SalesVisitAttachmentItem[];
   isRead: boolean;
 };
 

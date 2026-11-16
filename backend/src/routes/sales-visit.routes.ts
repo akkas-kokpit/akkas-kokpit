@@ -5,11 +5,13 @@ import {
   requirePasswordChanged,
   requirePermission,
 } from "../middlewares/auth.js";
+import { reportFileUpload } from "../middlewares/report-upload.js";
 import { validate } from "../middlewares/validate.js";
 import { salesVisitController } from "../modules/sales-visit/sales-visit.module.js";
 import {
   createSalesVisitSchema,
   mySalesVisitDaySchema,
+  salesVisitAttachmentIdSchema,
   salesVisitIdSchema,
   submitSalesVisitDaySchema,
   updateSalesVisitSchema,
@@ -20,7 +22,33 @@ import {
 } from "../schemas/sales-visit.schema.js";
 export const salesVisitRouter = Router();
 
+/**
+ * Dosyayı açma: tarayıcı bağlantısı oturum başlığı taşıyamadığı için
+ * oturum kontrolünden ÖNCE tanımlıdır; bağlantıdaki kısa süreli anahtar kontrol edilir.
+ */
+salesVisitRouter.get(
+  "/attachments/:id/file",
+  validate(salesVisitAttachmentIdSchema),
+  salesVisitController.downloadAttachment,
+);
+
 salesVisitRouter.use(authenticate, requirePasswordChanged);
+
+/** Ziyarete dosya ekle (teklif vb.) / sil */
+salesVisitRouter.post(
+  "/:id/attachments",
+  requirePermission("sales-visits:write"),
+  validate(salesVisitIdSchema),
+  reportFileUpload,
+  salesVisitController.uploadAttachment,
+);
+
+salesVisitRouter.delete(
+  "/attachments/:id",
+  requirePermission("sales-visits:write"),
+  validate(salesVisitAttachmentIdSchema),
+  salesVisitController.deleteAttachment,
+);
 
 salesVisitRouter.get(
   "/my-day",
