@@ -785,6 +785,10 @@ export function AssignmentsScreen() {
               onView={openDetail}
               onRequestEnd={requestEnd}
               onRequestCancel={requestCancel}
+              onNoteSaved={() => {
+                showToast({ kind: "success", title: "Not kaydedildi." });
+                void refresh();
+              }}
             />
           </section>
         </div>

@@ -15,6 +15,7 @@ import type { Vehicle } from "@/lib/vehicles";
 
 import { AssignmentLine } from "./assignment-line";
 import { PlateBadge } from "./plate-badge";
+import { NoteEditButton, NoteHistoryButton } from "../note-history-dialog";
 import { sinceLabel, timeWith } from "./day-availability";
 import { LocationTag } from "../vehicles/location-tones";
 import { TeamFilterHeader, type TeamFilter } from "@/components/team-filter-header";
@@ -36,6 +37,8 @@ interface FixedVehicleListProps {
   onRequestEnd: (assignment: Assignment) => void;
   /** "İptal et" (başlamamış atama): onay toast'ını açar */
   onRequestCancel: (assignment: Assignment) => void;
+  /** Not kaydedildikten sonra: listeyi yeniler */
+  onNoteSaved: () => void;
 }
 
 // Araç geniş (plaka + model + bölge etiketi), açıklama dar: çoğu satırda boş
@@ -104,6 +107,7 @@ export function FixedVehicleList({
   onView,
   onRequestEnd,
   onRequestCancel,
+  onNoteSaved,
 }: FixedVehicleListProps) {
   /** Ekip filtresi: araçlar, o anki atamalarının ekibine göre süzülür */
   const [teamFilter, setTeamFilter] = useState<TeamFilter>("all");
@@ -275,16 +279,34 @@ export function FixedVehicleList({
                   )}
                 </div>
 
-                <span
-                  title={current?.note ?? undefined}
-                  className="min-w-0 truncate text-xs text-muted-foreground"
-                >
-                  {current?.note ? (
-                    current.note
-                  ) : (
-                    <span className="text-subtle">—</span>
-                  )}
-                </span>
+                <div className="flex min-w-0 items-center gap-1">
+                  {/* Not solda, ikonlar sütunun sağında: her satırda aynı hizada */}
+                  <span
+                    title={current?.note ?? undefined}
+                    className="min-w-0 flex-1 truncate text-xs text-muted-foreground"
+                  >
+                    {current?.note ? (
+                      current.note
+                    ) : (
+                      <span className="text-subtle">—</span>
+                    )}
+                  </span>
+                  <NoteHistoryButton vehicle={vehicle} className="p-1" />
+                  {/* Not değiştirme: geçmiş günlerde ve bitmiş atamada yok */}
+                  {!readOnly &&
+                    current &&
+                    statusOf(current, now) !== "ENDED" && (
+                      <NoteEditButton
+                        assignmentId={current.id}
+                        date={date}
+                        vehicle={vehicle}
+                        personName={fullName(current.user)}
+                        currentNote={current.note}
+                        onSaved={onNoteSaved}
+                        className="p-1"
+                      />
+                    )}
+                </div>
 
                 {readOnly ? (
                   // Geçmiş gün: sadece detay

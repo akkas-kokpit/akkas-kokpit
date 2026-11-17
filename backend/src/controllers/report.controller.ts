@@ -79,6 +79,22 @@ export class ReportController {
     }
   };
 
+  /** Aracın tüm yönetici notları, en yeni üstte */
+  noteHistory = async (
+    req: Request<{ vehicleId: string }>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const items = await this.reportService.noteHistory(
+        Number(req.params.vehicleId),
+      );
+      res.status(HTTP_STATUS.OK).json({ items });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   weekly = async (
     req: Request,
     res: Response,

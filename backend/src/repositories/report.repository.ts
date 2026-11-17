@@ -38,6 +38,24 @@ const managerNoteEventInclude = {
   },
 } satisfies Prisma.DailyVehicleManagerNoteHistoryInclude;
 
+const noteHistoryInclude = {
+  actor: { select: personSelect },
+  assignment: {
+    select: {
+      id: true,
+      kind: true,
+      startedAt: true,
+      endedAt: true,
+      user: { select: personSelect },
+    },
+  },
+} satisfies Prisma.DailyVehicleManagerNoteHistoryInclude;
+
+export type NoteHistoryRecord =
+  Prisma.DailyVehicleManagerNoteHistoryGetPayload<{
+    include: typeof noteHistoryInclude;
+  }>;
+
 export type ManagerNoteEventRecord =
   Prisma.DailyVehicleManagerNoteHistoryGetPayload<{
     include: typeof managerNoteEventInclude;
@@ -257,6 +275,18 @@ export class ReportRepository {
         },
       });
 
+      // Not geçmişine de yaz: yeni not girilince eski not kaybolmasın
+      await tx.dailyVehicleManagerNoteHistory.create({
+        data: {
+          assignmentId,
+          reportDate,
+          action: !value ? "CLEARED" : before.note ? "UPDATED" : "CREATED",
+          oldNote: before.note,
+          newNote: value ?? "",
+          actorId,
+        },
+      });
+
       return {
         assignmentId,
         reportDate,
@@ -292,6 +322,34 @@ export class ReportRepository {
       include: managerNoteEventInclude,
       orderBy: {
         createdAt: "asc",
+      },
+    });
+  }
+
+  /** Aracın tüm yönetici notu kayıtları, en yeni üstte (iptal edilen atamalar hariç) */
+  findVehicleNoteHistory(vehicleId: number): Promise<NoteHistoryRecord[]> {
+    return prisma.dailyVehicleManagerNoteHistory.findMany({
+      where: { assignment: { vehicleId, cancelledAt: null } },
+      include: noteHistoryInclude,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 300,
+    });
+  }
+
+  /** Aracın türü ve şu an süren atamaları (güncel notu bulmak için) */
+  findVehicleWithActiveAssignments(vehicleId: number, now: Date) {
+    return prisma.vehicle.findUnique({
+      where: { id: vehicleId },
+      select: {
+        usageType: true,
+        assignments: {
+          where: {
+            cancelledAt: null,
+            startedAt: { lte: now },
+            OR: [{ endedAt: null }, { endedAt: { gt: now } }],
+          },
+          select: { id: true, note: true },
+        },
       },
     });
   }
