@@ -386,9 +386,21 @@ export class DailyReportRepository {
   // ---------- Müşteri ziyaretleri (rapora otomatik eklenir) ----------
 
   /** Kişilerin o günkü müşteri ziyaretleri, saat sırasıyla */
-  findSalesVisitsOfDay(userIds: number[], date: Date) {
+  /**
+   * O günün müşteri ziyaretleri: yalnızca satışçının "Günü kapat ve gönder"
+   * dediği günler. Taslaktaki ziyaretler rapora gelmez (ziyaret ekranıyla aynı kural).
+   */
+  async findSalesVisitsOfDay(userIds: number[], date: Date) {
+    if (userIds.length === 0) return [];
+
+    const submittedDays = await prisma.salesVisitDay.findMany({
+      where: { userId: { in: userIds }, date, status: "SUBMITTED" },
+      select: { userId: true },
+    });
+    if (submittedDays.length === 0) return [];
+
     return prisma.salesVisit.findMany({
-      where: { repId: { in: userIds }, date },
+      where: { repId: { in: submittedDays.map((day) => day.userId) }, date },
       orderBy: { visitedAt: "asc" },
       select: {
         id: true,
