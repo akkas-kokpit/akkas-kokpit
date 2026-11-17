@@ -16,6 +16,7 @@ import { dailyReportRouter } from "./routes/daily-report.routes.js";
 import { pdksRouter } from "./routes/pdks.routes.js";
 import { personnelRouter } from "./routes/personnel.routes.js";
 import { reportRouter } from "./routes/report.routes.js";
+import { requestRouter } from "./routes/request.routes.js";
 import { roleRouter } from "./routes/role.routes.js";
 import { salesVisitRouter } from "./routes/sales-visit.routes.js";
 import { teamRouter } from "./routes/team.routes.js";
@@ -61,6 +62,9 @@ app.use("/api/checkups", checkupRouter);
 
 // Satış ziyaretleri
 app.use("/api/sales-visits", salesVisitRouter);
+
+// Talepler
+app.use("/api/requests", requestRouter);
 
 // Yetkilendirme ve ekipler
 app.use("/api/roles", roleRouter);

@@ -15,6 +15,10 @@ import {
   LEAVES_SEEN_EVENT,
 } from "@/lib/my-teams";
 import {
+  fetchRequestBadgeCount,
+  REQUESTS_CHANGED_EVENT,
+} from "@/lib/requests";
+import {
   fetchUnreadVisitCount,
   VISITS_CHANGED_EVENT,
 } from "@/lib/sales-visits";
@@ -26,6 +30,7 @@ const POLL_MS = 60_000;
  * - Gelen raporlar: okunmamış raporlar + sana gönderilen raporlardaki yeni cevaplar
  * - İzinler: onayını bekleyen izin talepleri
  * - Günlük raporum: kendi raporlarına gelen yeni cevaplar
+ * - Talepler: bana atanmış açık talepler (+ yöneticiye atanmamış yeni talepler)
  * Diğer menü öğelerinde hiçbir şey göstermez.
  */
 export function NavBadge({ href }: { href: string }) {
@@ -34,6 +39,7 @@ export function NavBadge({ href }: { href: string }) {
   if (href === "/izin-talepleri") return <PendingLeavesBadge />;
   if (href === "/izinler") return <LeaveDecisionsBadge />;
   if (href === "/satis-ziyaretleri") return <NewVisitsBadge />;
+  if (href === "/talepler") return <RequestsBadge />;
   return null;
 }
 
@@ -171,6 +177,23 @@ function NewVisitsBadge() {
       count={count}
       className="bg-sky-500"
       label="okunmamış müşteri ziyareti"
+    />
+  );
+}
+
+async function loadRequests(): Promise<number> {
+  return fetchRequestBadgeCount().catch(() => 0);
+}
+
+/** Talepler: bana atanmış açık talepler ve (yöneticiye) atanmamış yeni talepler */
+function RequestsBadge() {
+  const count = usePolledCount(loadRequests, [REQUESTS_CHANGED_EVENT]);
+
+  return (
+    <CountBadge
+      count={count}
+      className="bg-sky-500"
+      label="ilgilenmeniz gereken talep"
     />
   );
 }

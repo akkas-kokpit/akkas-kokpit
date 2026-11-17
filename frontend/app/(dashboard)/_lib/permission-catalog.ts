@@ -94,6 +94,12 @@ const ACTION_PERMISSIONS = {
     note: "Yöneticinin onayladığı izin taleplerini kesinleştirir; herkesin izinlerini görür",
   },
 
+  "requests:manage": {
+    label: "Talepleri yönet",
+    group: "Talepler",
+    note: "Tüm talepleri görür; kişiye atar, durumunu ve aciliyetini değiştirir, iç not yazar, Excel'e aktarır. Kimseye gönderilmeyen talepler bu kişilere düşer ve e-postayla bildirilir",
+  },
+
   "companies:suggest": {
     label: "Firma adı önerilerini görüntüle",
     group: "Genel",
