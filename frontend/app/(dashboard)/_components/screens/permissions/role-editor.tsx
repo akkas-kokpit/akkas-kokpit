@@ -307,10 +307,10 @@ function RoleForm({
   return (
     <section
       aria-label={isNew ? "Yeni rol" : `${role.name} rolü`}
-      className="min-w-0 flex-[3_1_460px] overflow-hidden rounded-xl border border-border bg-card"
+      className="min-w-0 flex-[3_1_320px] overflow-hidden rounded-xl border border-border bg-card"
     >
       {/* Üst: ad ve durum */}
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border px-5 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border px-4 sm:px-5 py-2.5">
         <div className="flex min-w-0 flex-[1_1_240px] items-center gap-2.5">
           <label htmlFor="role-name" className="shrink-0 text-xs font-medium text-muted-foreground">
             Rol adı
@@ -361,13 +361,13 @@ function RoleForm({
       </div>
 
       {nameError && (
-        <div className="border-b border-border px-5 py-1.5 text-xs text-destructive">
+        <div className="border-b border-border px-4 sm:px-5 py-1.5 text-xs text-destructive">
           {nameError}
         </div>
       )}
 
       {(locked || isMine || permissions.includes("permissions:manage")) && (
-        <div className="flex flex-col gap-0.5 border-b border-border bg-secondary/40 px-5 py-1.5 text-xs text-muted-foreground">
+        <div className="flex flex-col gap-0.5 border-b border-border bg-secondary/40 px-4 sm:px-5 py-1.5 text-xs text-muted-foreground">
           {locked && (
             <span>
               {canEditAdmin
@@ -388,7 +388,7 @@ function RoleForm({
 
       {/* İzinler */}
       {/* İzinler: sıkı aralıklı liste, sayfa çok uzamasın */}
-      <div className="px-5 pt-0.5 pb-3">
+      <div className="px-4 sm:px-5 pt-0.5 pb-3">
         {GROUPS.map((group) => (
           <fieldset key={group.title} className="border-0 p-0">
             <legend className="pt-3 pb-0.5 text-xs font-semibold text-muted-foreground">
@@ -461,7 +461,7 @@ function RoleForm({
 
       {/* Alt: kaydet */}
       {(!locked || canEditAdmin) && (
-        <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-5 py-3">
+        <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-4 sm:px-5 py-3">
           <p
             aria-live="polite"
             className={cn(

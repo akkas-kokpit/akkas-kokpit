@@ -100,7 +100,7 @@ export function TeamEditor({
   }
 
   return (
-    <div className="flex flex-wrap items-start gap-5">
+    <div className="flex flex-wrap items-start gap-3 sm:gap-5">
       {/* Ekip listesi */}
       <section
         aria-label="Ekipler"
@@ -156,7 +156,7 @@ export function TeamEditor({
 
       {/* Seçili ekip */}
       {selected === null ? (
-        <section className="flex min-h-[240px] min-w-0 flex-[3_1_460px] flex-col items-center justify-center gap-2 rounded-xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">
+        <section className="flex min-h-[240px] min-w-0 flex-[3_1_320px] flex-col items-center justify-center gap-2 rounded-xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">
           <Users className="size-6 text-subtle" aria-hidden />
           Ekip kurmak için &quot;Yeni ekip&quot;e bas.
         </section>
@@ -334,10 +334,10 @@ function TeamForm({
   return (
     <section
       aria-label={isNew ? "Yeni ekip" : `${team.name} ekibi`}
-      className="min-w-0 flex-[3_1_460px] overflow-hidden rounded-xl border border-border bg-card"
+      className="min-w-0 flex-[3_1_320px] overflow-hidden rounded-xl border border-border bg-card"
     >
       {/* Üst: ad */}
-      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border px-5 py-4">
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border px-4 sm:px-5 py-4">
         <div className="flex min-w-0 flex-[1_1_240px] flex-col gap-1.5">
           <label htmlFor="team-name" className="text-xs font-medium text-muted-foreground">
             Ekip adı
@@ -371,7 +371,7 @@ function TeamForm({
       </div>
 
       {/* Yönetici */}
-      <div className="flex flex-col gap-2.5 border-b border-border px-5 py-4">
+      <div className="flex flex-col gap-2.5 border-b border-border px-4 sm:px-5 py-4">
         <div className="flex flex-col gap-0.5">
           <label htmlFor="team-manager" className="text-[13px] font-semibold">
             Ekip yöneticisi
@@ -401,11 +401,11 @@ function TeamForm({
       </div>
 
       {/* Üyeler */}
-      <div className="flex flex-wrap items-baseline justify-between gap-2 px-5 pt-4 pb-1">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 px-4 sm:px-5 pt-4 pb-1">
         <h3 className="text-[13px] font-semibold">Üyeler · {members.length}</h3>
         <span className="text-xs text-subtle">Bir kişi birden fazla ekipte olabilir</span>
       </div>
-      <ul className="flex flex-col px-5">
+      <ul className="flex flex-col px-4 sm:px-5">
         {members.length === 0 && (
           <li className="py-4 text-sm text-muted-foreground">Henüz üye yok.</li>
         )}
@@ -447,7 +447,7 @@ function TeamForm({
         })}
       </ul>
 
-      <div className="flex flex-wrap items-end gap-2.5 px-5 pt-3 pb-5">
+      <div className="flex flex-wrap items-end gap-2.5 px-4 sm:px-5 pt-3 pb-5">
         <div className="flex min-w-0 flex-[1_1_240px] flex-col gap-1.5">
           <label htmlFor="team-add-member" className="text-xs font-medium text-muted-foreground">
             Üye ekle
@@ -479,7 +479,7 @@ function TeamForm({
       </div>
 
       {/* Alt: kaydet */}
-      <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-5 py-3">
+      <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-4 sm:px-5 py-3">
         <p
           aria-live="polite"
           className={cn(

@@ -256,10 +256,11 @@ export function SalesVisitsAdminScreen() {
   }
 
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-[26px] font-semibold tracking-tight">
+    <div className="flex min-w-0 flex-col gap-5">
+      {/* Başlık: dar ekranda dönem ve Excel alta iner, tam genişlik olur */}
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-4 sm:px-6">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
             Müşteri Ziyaret Raporları
           </h1>
           <p className="text-sm text-muted-foreground">
@@ -269,11 +270,11 @@ export function SalesVisitsAdminScreen() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex w-full flex-wrap items-center gap-2.5 sm:w-auto">
           <div
             role="group"
             aria-label="Dönem"
-            className="flex rounded-lg border border-border bg-popover p-1"
+            className="flex flex-1 rounded-lg border border-border bg-popover p-1 sm:flex-none"
           >
             {PERIODS.map((item) => (
               <button
@@ -282,7 +283,7 @@ export function SalesVisitsAdminScreen() {
                 aria-pressed={!isSearching && period === item}
                 onClick={() => changePeriod(item)}
                 className={cn(
-                  "h-8 rounded-md px-3 text-[13px] transition-colors",
+                  "h-8 flex-1 whitespace-nowrap rounded-md px-3 text-[13px] transition-colors sm:flex-none",
                   !isSearching && period === item
                     ? "bg-accent font-medium text-accent-foreground"
                     : "text-muted-foreground hover:text-foreground",
@@ -292,13 +293,13 @@ export function SalesVisitsAdminScreen() {
               </button>
             ))}
           </div>
-          <div ref={exportMenuRef} className="relative">
+          <div ref={exportMenuRef} className="relative flex-1 sm:flex-none">
             <Button
               onClick={() => setIsExportOpen((open) => !open)}
               disabled={exportRows.length === 0 || isExporting}
               aria-haspopup="menu"
               aria-expanded={isExportOpen}
-              className="h-9 gap-2"
+              className="h-9 w-full gap-2 sm:w-auto"
             >
               <Download className="size-4" aria-hidden />
               {isExporting ? "Hazırlanıyor..." : "Excel'e aktar"}
@@ -344,7 +345,7 @@ export function SalesVisitsAdminScreen() {
             )}
           </div>
         </div>
-      </div>
+      </header>
 
       {error && (
         <div
@@ -480,7 +481,7 @@ export function SalesVisitsAdminScreen() {
         className="flex min-w-0 flex-col gap-3"
       >
         <div className="flex flex-wrap gap-2">
-          <div className="flex h-10 min-w-[240px] flex-1 items-center gap-2.5 rounded-lg border border-input bg-popover px-3 focus-within:border-ring">
+          <div className="flex h-10 min-w-0 flex-[1_1_240px] items-center gap-2.5 rounded-lg border border-input bg-popover px-3 focus-within:border-ring">
             <Search className="size-4 text-subtle" aria-hidden />
             <label htmlFor="visit-search" className="sr-only">
               Firma, kişi veya not ara
@@ -488,7 +489,8 @@ export function SalesVisitsAdminScreen() {
             <input
               id="visit-search"
               type="search"
-              placeholder="Firma, kişi veya not ara (tüm tarihler)"
+              placeholder="Firma, kişi veya not ara"
+              title="Firma, kişi veya not ara (tüm tarihler)"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-subtle"
@@ -510,8 +512,77 @@ export function SalesVisitsAdminScreen() {
           )}
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-border bg-card">
-          <table className="w-full min-w-[720px] border-collapse text-[13px]">
+        {/* Dar ekran (telefon): her ziyaret bir kart */}
+        <ul className="flex flex-col gap-2 md:hidden">
+          {isLoading ? (
+            <li className="rounded-xl border border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
+              Ziyaretler yükleniyor...
+            </li>
+          ) : rows.length === 0 ? (
+            <li className="rounded-xl border border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
+              {visits.length === 0
+                ? isSearching
+                  ? `“${query}” ile eşleşen ziyaret yok.`
+                  : "Bu dönemde ziyaret girilmedi."
+                : "Süzgece uygun ziyaret bulunamadı."}
+            </li>
+          ) : (
+            rows.map((visit) => (
+              <li key={visit.id}>
+                <button
+                  type="button"
+                  aria-expanded={selectedId === visit.id}
+                  onClick={() => selectVisit(visit)}
+                  className={cn(
+                    "flex w-full flex-col gap-1.5 rounded-xl border bg-card px-3.5 py-2.5 text-left transition-colors",
+                    selectedId === visit.id
+                      ? "border-ring bg-secondary"
+                      : "border-border hover:bg-secondary/40",
+                  )}
+                >
+                  <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span className="truncate">{personName(visit.rep)}</span>
+                    <span className="shrink-0 font-mono">
+                      {formatShortDate(visit.date)} {formatClock(visit.visitedAt)}
+                    </span>
+                  </span>
+                  <span className="flex min-w-0 items-center gap-2 text-[13px] font-medium">
+                    {!visit.isRead && (
+                      <span
+                        className="size-2 shrink-0 rounded-full bg-sky-500"
+                        aria-label="Yeni"
+                      />
+                    )}
+                    <span className="min-w-0 break-words">{visit.firmName}</span>
+                    {(visit.attachments?.length ?? 0) > 0 && (
+                      <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-normal text-subtle">
+                        <Paperclip className="size-3" aria-hidden />
+                        {visit.attachments?.length}
+                      </span>
+                    )}
+                  </span>
+                  <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                    <MeetingTypeBadge meetingType={visit.meetingType} />
+                    <span>
+                      {visit.contactName}
+                      {visit.employeeCount !== null &&
+                        ` · ${visit.employeeCount} çalışan`}
+                    </span>
+                  </span>
+                  <ServiceChips
+                    services={visit.services}
+                    otherService={visit.otherService}
+                    size="sm"
+                  />
+                </button>
+              </li>
+            ))
+          )}
+        </ul>
+
+        {/* Orta ve geniş ekran: tablo */}
+        <div className="hidden overflow-x-auto rounded-xl border border-border bg-card md:block">
+          <table className="w-full min-w-[680px] border-collapse text-[13px]">
             <thead>
               <tr className="text-left text-xs text-subtle">
                 <th
@@ -534,7 +605,7 @@ export function SalesVisitsAdminScreen() {
                 </th>
                 <th
                   scope="col"
-                  className="w-[300px] border-b border-border px-3.5 py-2.5 font-medium"
+                  className="w-[34%] border-b border-border px-3.5 py-2.5 font-medium"
                 >
                   Hizmetler
                 </th>

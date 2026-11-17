@@ -156,14 +156,14 @@ export function MySalesVisitsScreen() {
   }
 
   return (
-    <div className="flex flex-col gap-5">
-      {/* Başlık */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-[26px] font-semibold tracking-tight">
+    <div className="flex min-w-0 flex-col gap-5">
+      {/* Başlık: dar ekranda düğmeler alta iner ve tam genişlik olur */}
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-4 sm:px-6">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
             Müşteri Ziyaret Raporum
           </h1>
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
             {formatDayLabel(date)}
             {!isLoading && ` · ${visits.length} ziyaret`}
             {day && !isDraft && (
@@ -174,11 +174,11 @@ export function MySalesVisitsScreen() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <div
             role="group"
             aria-label="Gün seç"
-            className="flex h-9 items-center rounded-lg border border-border bg-popover p-0.5"
+            className="flex h-9 flex-1 items-center justify-between rounded-lg border border-border bg-popover p-0.5 sm:flex-none"
           >
             <button
               type="button"
@@ -193,7 +193,7 @@ export function MySalesVisitsScreen() {
               onClick={() => changeDate(today)}
               disabled={isToday}
               className={cn(
-                "h-8 min-w-[84px] rounded-md px-2 text-[13px] transition-colors",
+                "h-8 min-w-[84px] flex-1 rounded-md px-2 text-[13px] transition-colors sm:flex-none",
                 isToday
                   ? "bg-accent font-medium text-accent-foreground"
                   : "text-muted-foreground hover:text-foreground",
@@ -215,14 +215,14 @@ export function MySalesVisitsScreen() {
           {isDraft && (
             <Button
               onClick={() => setPanel({ mode: "create" })}
-              className="h-9 gap-2"
+              className="h-9 flex-1 gap-2 sm:flex-none"
             >
               <Plus className="size-4" aria-hidden />
               Ziyaret ekle
             </Button>
           )}
         </div>
-      </div>
+      </header>
 
       <Toaster toasts={toasts} onDismiss={dismissToast} />
 
@@ -277,7 +277,7 @@ export function MySalesVisitsScreen() {
               variant="outline"
               onClick={() => setConfirmAction({ kind: "send" })}
               disabled={visits.length === 0 || isSending}
-              className="h-8 gap-2 text-xs"
+              className="h-8 w-full gap-2 text-xs sm:w-auto"
             >
               {isSending ? (
                 <Loader2 className="size-4 animate-spin" aria-hidden />
@@ -426,13 +426,13 @@ function VisitCard({
         isSelected ? "border-ring ring-1 ring-ring" : "border-border",
       )}
     >
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-2">
-        <div className="flex min-w-0 items-center gap-3">
+      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-border px-3 py-2 sm:px-4">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
           <span className="shrink-0 rounded-md bg-secondary px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums">
             {formatClock(visit.visitedAt)}
           </span>
           <MeetingTypeBadge meetingType={visit.meetingType} />
-          <div className="flex min-w-0 flex-col">
+          <div className="flex min-w-0 basis-full flex-col sm:flex-1 sm:basis-auto">
             <h2 className="truncate text-[13px] font-medium">
               {visit.firmName}
             </h2>
@@ -444,7 +444,7 @@ function VisitCard({
           </div>
         </div>
 
-        <div className="flex items-center gap-0.5">
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
           <Button
             variant="ghost"
             className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
@@ -489,7 +489,7 @@ function VisitCard({
         </div>
       </header>
 
-      <div id={detailsId} className="flex flex-col gap-2 px-4 py-2 text-xs">
+      <div id={detailsId} className="flex flex-col gap-2 px-3 py-2 text-xs sm:px-4">
         {isExpanded && <ContactLine visit={visit} />}
 
         {hasText && (
