@@ -259,7 +259,15 @@ export const salesVisitFirmHistorySchema = z.object({
 });
 
 export const teamSalesVisitDaySchema = z.object({
-  query: z.object({
-    date: dateString,
-  }),
+  query: z
+    .object({
+      date: dateString,
+      /** Verilirse kişi başına bu aralıktaki (gönderilmiş) ziyaret sayısı da döner */
+      from: dateString.optional(),
+      to: dateString.optional(),
+    })
+    .refine((data) => !data.from || !data.to || data.from <= data.to, {
+      message: "Başlangıç tarihi bitiş tarihinden sonra olamaz.",
+      path: ["to"],
+    }),
 });

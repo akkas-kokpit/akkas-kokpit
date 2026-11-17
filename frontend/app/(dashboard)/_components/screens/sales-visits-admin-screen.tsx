@@ -101,7 +101,8 @@ export function SalesVisitsAdminScreen() {
       const [nextVisits, nextTeam] = await Promise.all([
         // Arama varken dönem süzgeci yok: firmanın bütün geçmişi gelir
         isSearching ? searchVisits(query) : fetchVisits(range.from, range.to),
-        fetchTeamDay(today),
+        // Kartlar seçili döneme uyar; "Bugün" seçiliyken günün durumu gösterilir
+        fetchTeamDay(today, period === "today" ? undefined : range),
       ]);
       setVisits(nextVisits);
       setTeam(nextTeam);
@@ -111,7 +112,7 @@ export function SalesVisitsAdminScreen() {
     } finally {
       setIsLoading(false);
     }
-  }, [isSearching, query, range, today]);
+  }, [isSearching, query, range, today, period]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -364,7 +365,7 @@ export function SalesVisitsAdminScreen() {
 
       <section aria-labelledby="team-heading" className="flex flex-col gap-2">
         <h2 id="team-heading" className="text-sm font-semibold">
-          Bugün ekip durumu
+          {PERIOD_LABELS[period]} ekip durumu
         </h2>
         {team.length === 0 ? (
           <p className="text-sm text-muted-foreground">
@@ -374,6 +375,11 @@ export function SalesVisitsAdminScreen() {
           <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {team.map((member) => {
               const status = STATUS_STYLES[member.status];
+              const isToday = period === "today";
+              // Hafta / ay: listeyle aynı kural, yalnızca gönderilmiş günler sayılır
+              const count = isToday
+                ? member.visitCount
+                : (member.periodVisitCount ?? 0);
               return (
                 <li
                   key={member.user.id}
@@ -383,29 +389,35 @@ export function SalesVisitsAdminScreen() {
                     <span className="truncate text-sm font-medium">
                       {personName(member.user)}
                     </span>
-                    <span
-                      className={cn(
-                        "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold",
-                        status.className,
-                      )}
-                    >
-                      {status.label}
-                    </span>
+                    {isToday && (
+                      <span
+                        className={cn(
+                          "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                          status.className,
+                        )}
+                      >
+                        {status.label}
+                      </span>
+                    )}
                   </div>
                   <p className="flex items-baseline gap-1.5">
                     <span className="text-xl font-semibold tabular-nums">
-                      {member.visitCount}
+                      {count}
                     </span>
                     <span className="text-sm text-muted-foreground">
                       ziyaret
                     </span>
                   </p>
                   <p className="text-xs text-subtle">
-                    {member.status === "SUBMITTED" && member.submittedAt
-                      ? `${formatClock(member.submittedAt)} saatinde gönderildi`
-                      : member.status === "DRAFT"
-                        ? "Gün henüz kapatılmadı"
-                        : "Bugün ziyaret girilmedi"}
+                    {!isToday
+                      ? member.lastVisitDate
+                        ? `Son ziyaret ${formatShortDate(member.lastVisitDate)}`
+                        : `${PERIOD_LABELS[period]} gönderilmiş ziyaret yok`
+                      : member.status === "SUBMITTED" && member.submittedAt
+                        ? `${formatClock(member.submittedAt)} saatinde gönderildi`
+                        : member.status === "DRAFT"
+                          ? "Gün henüz kapatılmadı"
+                          : "Bugün ziyaret girilmedi"}
                   </p>
                 </li>
               );
@@ -423,7 +435,7 @@ export function SalesVisitsAdminScreen() {
             Hizmet ilgisi
           </h2>
           <p className="text-xs text-subtle">
-            İlgilenen firma sayısı. Bir hizmete tıklayınca liste süzülür.
+            Hizmetin geçtiği ziyaret sayısı. Bir hizmete tıklayınca liste süzülür.
           </p>
         </div>
         <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 sm:grid-cols-3 lg:grid-cols-5">
