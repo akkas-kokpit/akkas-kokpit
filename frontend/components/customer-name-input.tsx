@@ -108,6 +108,9 @@ export function CustomerNameInput({
       event.preventDefault();
       pick(options[active]);
     } else if (event.key === "Escape") {
+      // Yalnızca öneri listesi kapansın, içinde bulunulan panel değil
+      event.preventDefault();
+      event.stopPropagation();
       setIsOpen(false);
     }
   };

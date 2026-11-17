@@ -1,6 +1,12 @@
 "use client";
 
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { Check, CircleAlert } from "lucide-react";
 
 import { CustomerNameInput } from "@/components/customer-name-input";
@@ -39,6 +45,8 @@ interface VisitFormPanelProps {
   visit: SalesVisit | null;
   onCancel: () => void;
   onDone: (message: string) => void | Promise<void>;
+  /** Formda kaydedilmemiş değişiklik olup olmadığını bildirir */
+  onDirtyChange?: (isDirty: boolean) => void;
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -154,6 +162,11 @@ function maskPhone(raw: string): string {
     .join(" ");
 }
 
+/** En az iki kelime (ad ve soyad), her biri en az 2 harf. Backend'deki kuralla aynı. */
+function hasFullName(value: string): boolean {
+  return value.trim().split(/\s+/).filter((word) => word.length >= 2).length >= 2;
+}
+
 /** Boş bırakılan metin alanları null olarak gider. */
 function orNull(value: string): string | null {
   const trimmed = value.trim();
@@ -165,6 +178,7 @@ export function VisitFormPanel({
   visit,
   onCancel,
   onDone,
+  onDirtyChange,
 }: VisitFormPanelProps) {
   const isEdit = visit !== null;
 
@@ -209,6 +223,30 @@ export function VisitFormPanel({
 
   const canSubmit = !isSubmitting;
 
+  // Kaydedilmemiş değişiklik: alanlar açılıştaki halinden farklıysa ya da bekleyen dosya varsa
+  const snapshot = JSON.stringify([
+    time, firmName, address, employeeCount, contactName, contactTitle, phone,
+    email, services, otherService, meetingType, notes, potentialJobs,
+  ]);
+  const [initialSnapshot] = useState(snapshot);
+  const isDirty =
+    !isSubmitting && (snapshot !== initialSnapshot || pendingFiles.length > 0);
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  // Sayfa yenilenir ya da sekme kapanırsa tarayıcı da uyarsın
+  useEffect(() => {
+    if (!isDirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [isDirty]);
+
   /** Yazmaya başlayınca o alanın uyarısı kalkar */
   function clearError(key: string) {
     setFieldErrors((current) => {
@@ -230,6 +268,8 @@ export function VisitFormPanel({
         "Adres en az 10 karakter olmalıdır (mahalle, cadde/sokak, ilçe/il).";
     if (contactName.trim() === "")
       errors.contactName = "Görüşülen kişi zorunludur.";
+    else if (!hasFullName(contactName))
+      errors.contactName = "Ad ve soyadı birlikte yazın (örn. Nazlı Yılmaz).";
     if (phone.trim() === "") errors.phone = "Telefon zorunludur.";
     else {
       const result = parsePhone(phone);
@@ -501,6 +541,7 @@ export function VisitFormPanel({
             >
               <Input
                 id="contact-name"
+                placeholder="Örn. Nazlı Yılmaz"
                 value={contactName}
                 onChange={(e) => {
                   setContactName(e.target.value);

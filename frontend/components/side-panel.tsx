@@ -19,7 +19,7 @@ interface SidePanelProps {
 
 /**
  * Sağdan açılan standart panel. Arka plan kararır; Esc, dışarı tıklama ya da
- * X düğmesi kapatır. Formlar, ayrıntılar ve kayıt düzenleme hep bununla açılır.
+ * X düğmesi kapatır. Kaydedilmemiş değişiklik soruları onClose içinde yapılır. Formlar, ayrıntılar ve kayıt düzenleme hep bununla açılır.
  *
  * İçindeki kartın kendi çerçevesi ve köşe yuvarlaklığı otomatik kaldırılır,
  * böylece mevcut kart bileşenleri değiştirilmeden kullanılabilir.
@@ -32,6 +32,8 @@ export function SidePanel({
   size = "md",
 }: SidePanelProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  // Tıklama gri alanda mı başladı? (Yazı seçerken fare dışarıda bırakılırsa panel kapanmasın)
+  const pressedOnBackdrop = useRef(false);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -52,8 +54,15 @@ export function SidePanel({
         event.preventDefault();
         onClose();
       }}
+      onMouseDown={(event) => {
+        pressedOnBackdrop.current = event.target === ref.current;
+      }}
       onClick={(event) => {
-        if (event.target === ref.current) onClose();
+        // Yalnızca gri alanda başlayıp gri alanda biten tıklama kapatır
+        if (event.target === ref.current && pressedOnBackdrop.current) {
+          onClose();
+        }
+        pressedOnBackdrop.current = false;
       }}
       className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none bg-transparent p-0 text-foreground backdrop:bg-foreground/30"
     >

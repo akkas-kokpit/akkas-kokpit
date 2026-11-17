@@ -26,6 +26,7 @@ import type {
   MyReportDayResponse,
   MyReportSummaryItem,
   PersonItem,
+  ReportSalesVisitItem,
   ReportsInboxResponse,
   SaveReportInput,
   TeamRef,
@@ -148,6 +149,40 @@ type DayAssignments = Awaited<
   ReturnType<DailyReportRepository["findAssignmentsForDay"]>
 >;
 
+type DaySalesVisit = Awaited<
+  ReturnType<DailyReportRepository["findSalesVisitsOfDay"]>
+>[number];
+
+function toReportSalesVisit(visit: DaySalesVisit): ReportSalesVisitItem {
+  return {
+    id: visit.id,
+    visitedAt: visit.visitedAt.toISOString(),
+    createdAt: visit.createdAt.toISOString(),
+    firmName: visit.firmName,
+    meetingType: visit.meetingType,
+    contactName: visit.contactName,
+    contactTitle: visit.contactTitle,
+    services: visit.services,
+    otherService: visit.otherService,
+    notes: visit.notes,
+    potentialJobs: visit.potentialJobs,
+  };
+}
+
+/** Ziyaretleri satışçıya göre gruplar */
+function groupVisitsByRep(
+  visits: DaySalesVisit[],
+): Map<number, ReportSalesVisitItem[]> {
+  const byRep = new Map<number, ReportSalesVisitItem[]>();
+  for (const visit of visits) {
+    byRep.set(visit.repId, [
+      ...(byRep.get(visit.repId) ?? []),
+      toReportSalesVisit(visit),
+    ]);
+  }
+  return byRep;
+}
+
 export class DailyReportService {
   constructor(private readonly dailyReportRepository: DailyReportRepository) {}
   /** Bir günün taslağı ve o gün gönderilen raporlar */
@@ -156,7 +191,7 @@ export class DailyReportService {
     const day = date ?? today;
     const dayDate = toDateOnly(day);
 
-    const [draft, sent, dayAssignments, entries] = await Promise.all([
+    const [draft, sent, dayAssignments, entries, salesVisits] = await Promise.all([
       this.dailyReportRepository.findDraft(userId, dayDate),
       this.dailyReportRepository.findSentOfDay(userId, dayDate),
       this.dailyReportRepository.findAssignmentsForDay(userId, day),
@@ -164,6 +199,8 @@ export class DailyReportService {
       day === today
         ? this.dailyReportRepository.findDoneEntriesOfDay(userId, dayDate)
         : Promise.resolve([]),
+      // O günün müşteri ziyaretleri rapora otomatik eklenir
+      this.dailyReportRepository.findSalesVisitsOfDay([userId], dayDate),
     ]);
 
     // Yeni rapora başlarken ekip yöneticileri ve son gönderilen kişiler önerilir.
@@ -187,6 +224,7 @@ export class DailyReportService {
         createdAt: entry.createdAt.toISOString(),
         vehiclePlate: entry.vehicle?.plate ?? null,
       })),
+      salesVisits: salesVisits.map(toReportSalesVisit),
     };
   }
 
@@ -278,16 +316,26 @@ export class DailyReportService {
     );
 
     // Ekranda ekiplere göre ayırabilmek için herkesin ekipleri tek sorguda alınır.
-    const teamsByUser = await this.dailyReportRepository.findTeamsOfUsers([
-      ...writerIds,
-      ...missing.map((person) => person.id),
+    // Rapor yazanların o günkü müşteri ziyaretleri raporun altında gösterilir.
+    const [teamsByUser, dayVisits] = await Promise.all([
+      this.dailyReportRepository.findTeamsOfUsers([
+        ...writerIds,
+        ...missing.map((person) => person.id),
+      ]),
+      this.dailyReportRepository.findSalesVisitsOfDay([...writerIds], dayDate),
     ]);
+    const visitsByRep = groupVisitsByRep(dayVisits);
 
     return {
       date: day,
       today,
       reports: reports.map((report) =>
-        this.serializeTeam(report, viewerId, this.teamsOf(report, teamsByUser)),
+        this.serializeTeam(
+          report,
+          viewerId,
+          this.teamsOf(report, teamsByUser),
+          visitsByRep.get(report.userId) ?? [],
+        ),
       ),
       missing: missing.map((person) => ({
         ...person,
@@ -325,14 +373,19 @@ export class DailyReportService {
     }
 
     // Okundu işaretlenen rapor ekranda aynı ekip grubunda kalsın diye ekipler de gönderilir.
-    const teamsByUser = await this.dailyReportRepository.findTeamsOfUsers([
-      report!.userId,
+    const [teamsByUser, dayVisits] = await Promise.all([
+      this.dailyReportRepository.findTeamsOfUsers([report!.userId]),
+      this.dailyReportRepository.findSalesVisitsOfDay(
+        [report!.userId],
+        report!.reportDate,
+      ),
     ]);
 
     return this.serializeTeam(
       report!,
       viewerId,
       this.teamsOf(report!, teamsByUser),
+      dayVisits.map(toReportSalesVisit),
     );
   }
 
@@ -1462,11 +1515,13 @@ export class DailyReportService {
     report: TeamReportWithRelations,
     viewerId: number,
     teams: TeamRef[] = [],
+    salesVisits: ReportSalesVisitItem[] = [],
   ): TeamReportItem {
     return {
       ...this.serialize(report, viewerId),
       author: { ...report.user, phone: null, teams },
       isReadByMe: report.reads.some((read) => read.userId === viewerId),
+      salesVisits,
     };
   }
 
