@@ -1,4 +1,9 @@
 import { apiFetch } from "@/lib/api";
+import {
+  SERVICE_LABELS,
+  type MeetingType,
+  type SalesService,
+} from "@/lib/sales-visits";
 
 export type ReportStatus = "DRAFT" | "SUBMITTED";
 
@@ -26,6 +31,22 @@ export type ReportAttachment = {
   mimeType: string;
   url: string;
   uploadedAt: string;
+};
+
+/** O günün müşteri ziyareti (günlük rapora otomatik eklenir) */
+export type ReportSalesVisit = {
+  id: number;
+  visitedAt: string;
+  /** Ziyaretin sisteme girildiği an */
+  createdAt: string;
+  firmName: string;
+  meetingType: MeetingType | null;
+  contactName: string;
+  contactTitle: string | null;
+  services: SalesService[];
+  otherService: string | null;
+  notes: string | null;
+  potentialJobs: string | null;
 };
 
 export type DailyReport = {
@@ -59,6 +80,8 @@ export type MyReportDay = {
   /** O gün gönderilen raporlar, yeniden eskiye */
   sent: DailyReport[];
   entries?: ReportDayEntry[];
+  /** O gün girilen müşteri ziyaretleri */
+  salesVisits?: ReportSalesVisit[];
   /** Taslak yoksa: en son gönderilen raporun alıcıları */
   suggestedRecipients: PersonItem[];
 };
@@ -148,9 +171,23 @@ export function formatFileSize(bytes: number): string {
 export function htmlToPlainText(html: string): string {
   if (!html) return "";
   if (typeof window === "undefined") return html.replace(/<[^>]*>/g, " ");
-  return (
-    new DOMParser().parseFromString(html, "text/html").body.textContent ?? ""
-  );
+  const body = new DOMParser().parseFromString(html, "text/html").body;
+
+  // Paragraflar ve maddeler ayrı satırda kalsın (önizleme raporun düzenine benzesin)
+  body.querySelectorAll("br").forEach((br) => br.replaceWith("\n"));
+  body.querySelectorAll("li").forEach((li) => {
+    const list = li.parentElement;
+    const marker =
+      list?.tagName === "OL"
+        ? `${Array.from(list.children).indexOf(li) + 1}. `
+        : "• ";
+    li.insertAdjacentText("afterbegin", marker);
+  });
+  body
+    .querySelectorAll("p, li")
+    .forEach((element) => element.insertAdjacentText("beforeend", "\n"));
+
+  return (body.textContent ?? "").replace(/\n{2,}/g, "\n");
 }
 
 /* ---------- Günlük raporum ---------- */
@@ -245,6 +282,8 @@ export type ReportAuthor = PersonItem & {
 };
 
 export type TeamReport = DailyReport & {
+  /** Yazanın rapor günündeki müşteri ziyaretleri */
+  salesVisits?: ReportSalesVisit[];
   author: ReportAuthor;
   isReadByMe: boolean;
 };
@@ -363,6 +402,174 @@ function escapeHtml(text: string): string {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");
+}
+
+/** "A", "A ve B", "A, B ve C" */
+function joinTr(items: string[]): string {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} ve ${items[items.length - 1]}`;
+}
+
+/**
+ * Küçük harfle yazılmış kelimelerin baş harfini büyütür ("nazlı yılmaz" → "Nazlı Yılmaz").
+ * İçinde büyük harf olan kelimelere dokunmaz ("ABC", "A.Ş.", "YILMAZ" olduğu gibi kalır).
+ */
+function capitalizeWords(text: string): string {
+  return text
+    .trim()
+    .split(/\s+/)
+    .map((word) =>
+      word === word.toLocaleLowerCase("tr-TR")
+        ? word.charAt(0).toLocaleUpperCase("tr-TR") + word.slice(1)
+        : word,
+    )
+    .join(" ");
+}
+
+/** Tamamen küçük harfle yazılmışsa yalnızca ilk harfi büyütür ("genel müdür" → "Genel müdür"). */
+function capitalizeFirst(text: string): string {
+  const value = text.trim();
+  if (value !== value.toLocaleLowerCase("tr-TR")) return value;
+  return value.charAt(0).toLocaleUpperCase("tr-TR") + value.slice(1);
+}
+
+/** Bir ziyareti raporda insan yazmış gibi duran bir cümleye çevirir. */
+function visitSentence(visit: ReportSalesVisit): string {
+  const name = capitalizeWords(visit.contactName);
+  const who = visit.contactTitle
+    ? `${name} (${capitalizeFirst(visit.contactTitle)})`
+    : name;
+
+  const how =
+    visit.meetingType === "IN_PERSON"
+      ? "yüz yüze görüştüm"
+      : visit.meetingType === "ONLINE"
+        ? "online görüştüm"
+        : visit.meetingType === "PHONE"
+          ? "telefonda görüştüm"
+          : "görüştüm";
+
+  const sentences = [`${who} ile ${how}.`];
+
+  const services = visit.services.map((service) =>
+    service === "DIGER"
+      ? visit.otherService?.trim() || "diğer"
+      : SERVICE_LABELS[service],
+  );
+  if (services.length > 0) {
+    sentences.push(
+      `${joinTr(services)} ${services.length > 1 ? "hizmetleriyle" : "hizmetiyle"} ilgileniyorlar.`,
+    );
+  }
+
+  const jobs = visit.potentialJobs?.replace(/\s+/g, " ").trim();
+  if (jobs) {
+    sentences.push(`Çıkabilecek işler: ${jobs}${/[.!?]$/.test(jobs) ? "" : "."}`);
+  }
+
+  return sentences.join(" ");
+}
+
+/** Bir ziyaretin rapordaki madde satırı */
+function visitItemHtml(visit: ReportSalesVisit): string {
+  return `<li><p><strong>${escapeHtml(capitalizeWords(visit.firmName))}</strong> firmasından ${escapeHtml(visitSentence(visit))}</p></li>`;
+}
+
+/**
+ * Müşteri ziyaretlerini rapor editörü için madde madde, akıcı bir metne çevirir.
+ * Satışçı metni dilediği gibi değiştirebilir.
+ */
+export function salesVisitsToHtml(visits: ReportSalesVisit[]): string {
+  if (visits.length === 0) return "";
+  const items = visits.map(visitItemHtml).join("");
+  return `<p>Bugün ${visits.length} müşteri görüşmesi yaptım:</p><ul>${items}</ul>`;
+}
+
+const ENTRIES_INTRO = "Günün işleri:";
+const VISITS_INTRO = "müşteri görüşmesi yaptım:";
+
+/** Metindeki başlığın ardından gelen ilk listenin sonuna maddeleri ekler; başlık yoksa null. */
+function insertIntoListAfter(
+  html: string,
+  marker: string,
+  items: string,
+): string | null {
+  const start = html.indexOf(marker);
+  if (start === -1) return null;
+  const end = html.indexOf("</ul>", start);
+  if (end === -1) return null;
+  return html.slice(0, end) + items + html.slice(end);
+}
+
+/** Metinde (büyük/küçük harf farkı gözetmeden) geçiyor mu? */
+function containsText(html: string, value: string): boolean {
+  return htmlToPlainText(html)
+    .toLocaleLowerCase("tr-TR")
+    .includes(value.toLocaleLowerCase("tr-TR"));
+}
+
+/**
+ * Rapor metninde henüz geçmeyen ziyaretleri (firma adına bakarak) ziyaret listesine ekler.
+ * Kullanıcının yazdıkları korunur; "Bugün X müşteri görüşmesi" sayısı güncellenir.
+ */
+export function mergeVisitsIntoHtml(
+  html: string,
+  visits: ReportSalesVisit[],
+): string {
+  if (visits.length === 0) return html;
+  if (htmlToPlainText(html).trim() === "") return salesVisitsToHtml(visits);
+
+  const missing = visits.filter(
+    (visit) => !containsText(html, capitalizeWords(visit.firmName)),
+  );
+  if (missing.length === 0) return html;
+
+  const items = missing.map(visitItemHtml).join("");
+  const inserted = insertIntoListAfter(html, VISITS_INTRO, items);
+  if (!inserted) return html + salesVisitsToHtml(missing);
+
+  return inserted.replace(
+    /Bugün (\d+) müşteri görüşmesi yaptım/,
+    (_match, count: string) =>
+      `Bugün ${Number(count) + missing.length} müşteri görüşmesi yaptım`,
+  );
+}
+
+/** Araç Planı'ndaki "Günün işi" kayıtlarının satırları */
+function entryLines(entries: ReportDayEntry[]): string[] {
+  return entries.flatMap((entry) =>
+    entry.description
+      .split("\n")
+      .map((line) => capitalizeFirst(line))
+      .filter(Boolean),
+  );
+}
+
+/**
+ * Rapora otomatik gelen içerik: önce Araç Planı kayıtları ("Günün işleri"),
+ * sonra müşteri ziyaretleri. Metinde zaten geçenler tekrar eklenmez,
+ * kullanıcının yazdıkları korunur.
+ */
+export function mergeReportAutoContent(
+  html: string,
+  entries: ReportDayEntry[],
+  visits: ReportSalesVisit[],
+): string {
+  let next = html;
+
+  const missingLines = entryLines(entries).filter(
+    (line) => !containsText(next, line),
+  );
+  if (missingLines.length > 0) {
+    const items = missingLines
+      .map((line) => `<li><p>${escapeHtml(line)}</p></li>`)
+      .join("");
+    next =
+      insertIntoListAfter(next, ENTRIES_INTRO, items) ??
+      `<p>${ENTRIES_INTRO}</p><ul>${items}</ul>${next}`;
+  }
+
+  return mergeVisitsIntoHtml(next, visits);
 }
 
 /** Günlük kayıtları rapor editörü için madde listesine çevirir. */

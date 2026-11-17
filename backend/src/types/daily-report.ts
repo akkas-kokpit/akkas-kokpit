@@ -23,6 +23,22 @@ export type ReportDayEntryItem = {
   vehiclePlate: string | null;
 };
 
+/** O günün müşteri ziyareti (günlük rapora otomatik eklenir) */
+export type ReportSalesVisitItem = {
+  id: number;
+  visitedAt: string;
+  /** Ziyaretin sisteme girildiği an (henüz rapora yazılmamış olanları bulmak için) */
+  createdAt: string;
+  firmName: string;
+  meetingType: "IN_PERSON" | "ONLINE" | "PHONE" | null;
+  contactName: string;
+  contactTitle: string | null;
+  services: string[];
+  otherService: string | null;
+  notes: string | null;
+  potentialJobs: string | null;
+};
+
 export type ReportReaderItem = {
   userId: number;
   fullName: string;
@@ -65,6 +81,8 @@ export type MyReportDayResponse = {
   suggestedRecipients: PersonItem[];
   /** O günün "Yapıldı" kayıtları. Yalnızca bugün için dolu gelir. */
   entries: ReportDayEntryItem[];
+  /** O gün girilen müşteri ziyaretleri */
+  salesVisits: ReportSalesVisitItem[];
 };
 
 export type MyReportSummaryItem = {
@@ -94,6 +112,8 @@ export type ReportAuthorItem = PersonItem & {
 export type TeamReportItem = DailyReportItem & {
   author: ReportAuthorItem;
   isReadByMe: boolean;
+  /** Yazanın rapor günündeki müşteri ziyaretleri */
+  salesVisits?: ReportSalesVisitItem[];
 };
 
 export type ReportsInboxResponse = {

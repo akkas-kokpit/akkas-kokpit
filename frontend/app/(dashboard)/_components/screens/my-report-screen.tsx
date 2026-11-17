@@ -24,6 +24,7 @@ import {
   fetchMyReport,
   fetchRecipientOptions,
   htmlToPlainText,
+  mergeReportAutoContent,
   saveMyReport,
   submitMyReport,
   uploadReportAttachment,
@@ -44,6 +45,33 @@ import { ReportContent, ReportEditor } from "./my-report/report-editor";
 import { ReportDrawer, SentReports } from "./my-report/sent-reports";
 
 const TITLE_MAX = 120;
+
+/** O gün en son gönderilen raporun saati */
+function lastSentAt(day: MyReportDay): string | null {
+  return day.sent.reduce<string | null>(
+    (latest, report) =>
+      report.submittedAt && (!latest || report.submittedAt > latest)
+        ? report.submittedAt
+        : latest,
+    null,
+  );
+}
+
+/**
+ * Rapora otomatik eklenecek, henüz raporlanmamış içerik: o gün rapor
+ * gönderildiyse yalnızca son rapordan sonra girilen kayıtlar ve ziyaretler
+ * (aynı şey iki rapora girmesin).
+ */
+function autoContent(day: MyReportDay, html: string): string {
+  const since = lastSentAt(day);
+  const entries = (day.entries ?? []).filter(
+    (entry) => !since || entry.createdAt > since,
+  );
+  const visits = (day.salesVisits ?? []).filter(
+    (visit) => !since || visit.createdAt > since,
+  );
+  return mergeReportAutoContent(html, entries, visits);
+}
 
 const fieldClass =
   "w-full rounded-xl border border-input bg-background px-4 py-3 text-base leading-relaxed outline-none placeholder:text-subtle focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40 sm:text-[15px]";
@@ -97,8 +125,10 @@ export function MyReportScreen() {
 
       setDay(result);
       setTitle(result.draft?.title ?? "");
-      // Rapor her zaman boş açılır; yalnızca kaydedilmiş taslak varsa o gelir.
-      setBody(result.draft?.body ?? "");
+      // Kaydedilmiş taslak varsa o gelir. Yazılabilir bir günde, metinde henüz
+      // geçmeyen müşteri ziyaretleri madde madde eklenir (değiştirilebilir).
+      const savedBody = result.draft?.body ?? "";
+      setBody(result.isLocked ? savedBody : autoContent(result, savedBody));
       setRecipients(result.draft?.recipients ?? result.suggestedRecipients);
       setIsSuggested(!result.draft && result.suggestedRecipients.length > 0);
       setIsDirty(false);
@@ -112,12 +142,68 @@ export function MyReportScreen() {
     }
   }, []);
 
+  // Açık olan gün (sayfa başka sayfadan dönüldüğünde durumunu koruyor)
+  const dayRef = useRef<MyReportDay | null>(null);
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void load();
+    dayRef.current = day;
+  }, [day]);
+
+  /**
+   * Yeni girilen günlük kayıtları ve müşteri ziyaretlerini, yazılan metni
+   * bozmadan rapora ekler. Başka sayfadan / sekmeden dönüldüğünde çalışır.
+   */
+  const refreshVisits = useCallback(async () => {
+    const current = dayRef.current;
+    if (!current || current.isLocked) return;
+
+    try {
+      const fresh = await fetchMyReport(current.date);
+      if (dayRef.current?.date !== fresh.date) return;
+
+      setDay((existing) =>
+        existing
+          ? {
+              ...existing,
+              salesVisits: fresh.salesVisits,
+              entries: fresh.entries,
+              sent: fresh.sent,
+            }
+          : existing,
+      );
+      setBody((text) => autoContent(fresh, text));
+    } catch {
+      // Yenilenemezse ekrandaki rapor olduğu gibi kalır.
+    }
+  }, []);
+
+  useEffect(() => {
+    // İlk açılışta gün yüklenir. Başka sayfadan dönüldüğünde (durum korunuyor)
+    // yazılanlar silinmez, yalnızca yeni ziyaretler eklenir.
+    if (dayRef.current) {
+      void refreshVisits();
+    } else {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      void load();
+    }
     void loadRecent();
     void loadOptions();
-  }, [load, loadRecent, loadOptions]);
+  }, [load, loadRecent, loadOptions, refreshVisits]);
+
+  // Başka sekmede ziyaret girip bu sekmeye dönülünce de güncellensin
+  useEffect(() => {
+    function onFocus() {
+      void refreshVisits();
+    }
+    function onVisible() {
+      if (document.visibilityState === "visible") void refreshVisits();
+    }
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [refreshVisits]);
 
   const draft = day?.draft ?? null;
   const attachments = draft?.attachments ?? [];

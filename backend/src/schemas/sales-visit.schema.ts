@@ -159,7 +159,13 @@ const visitInput = z.object({
     .string()
     .trim()
     .min(1, "Görüşülen kişi zorunludur.")
-    .max(150, "Görüşülen kişi en fazla 150 karakter olabilir."),
+    .max(150, "Görüşülen kişi en fazla 150 karakter olabilir.")
+    // En az iki kelime (ad ve soyad), her biri en az 2 harf
+    .refine(
+      (value) =>
+        value.split(/\s+/).filter((word) => word.length >= 2).length >= 2,
+      "Ad ve soyadı birlikte yazın (örn. Nazlı Yılmaz).",
+    ),
   contactTitle: optionalText(150),
   phone: requiredPhone,
   // Zorunlu değil; yazıldıysa geçerli olmalı

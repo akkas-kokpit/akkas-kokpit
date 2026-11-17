@@ -50,8 +50,13 @@ export function MySalesVisitsScreen() {
   const [isSending, setIsSending] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [confirmAction, setConfirmAction] = useState<
-    { kind: "send" } | { kind: "delete"; visit: SalesVisit } | null
+    | { kind: "send" }
+    | { kind: "delete"; visit: SalesVisit }
+    | { kind: "discard" }
+    | null
   >(null);
+  /** Açık formda kaydedilmemiş değişiklik var mı */
+  const [isFormDirty, setIsFormDirty] = useState(false);
   const { toasts, showToast, dismissToast } = useToasts();
 
   const load = useCallback(async () => {
@@ -81,18 +86,29 @@ export function MySalesVisitsScreen() {
       ? visits.find((visit) => visit.id === panel.visitId)
       : undefined;
 
+  function closePanel() {
+    setPanel(null);
+    setIsFormDirty(false);
+  }
+
+  /** Kaydedilmemiş değişiklik varsa önce sorar */
+  function requestClosePanel() {
+    if (isFormDirty) setConfirmAction({ kind: "discard" });
+    else closePanel();
+  }
+
   function changeDate(next: string) {
     if (next > today) return;
     setDate(next);
     setDay(null);
     setIsLoading(true);
-    setPanel(null);
+    closePanel();
     setLoadError(null);
   }
 
   async function handleDone(message: string) {
     showToast({ kind: "success", title: message });
-    setPanel(null);
+    closePanel();
     await load();
   }
 
@@ -101,7 +117,7 @@ export function MySalesVisitsScreen() {
 
     try {
       await deleteVisit(visit.id);
-      if (panel?.mode === "edit" && panel.visitId === visit.id) setPanel(null);
+      if (panel?.mode === "edit" && panel.visitId === visit.id) closePanel();
       showToast({
         kind: "success",
         title: `${visit.firmName} ziyareti silindi.`,
@@ -123,7 +139,7 @@ export function MySalesVisitsScreen() {
 
     try {
       setDay(await submitDay(date));
-      setPanel(null);
+      closePanel();
       showToast({
         kind: "success",
         title: "Günlük ziyaret raporun gönderildi.",
@@ -319,14 +335,15 @@ export function MySalesVisitsScreen() {
         <SidePanel
           size="lg"
           label={panel.mode === "edit" ? "Ziyareti düzenle" : "Yeni ziyaret"}
-          onClose={() => setPanel(null)}
+          onClose={requestClosePanel}
         >
           <VisitFormPanel
             key={panel.mode === "edit" ? panel.visitId : "create"}
             date={date}
             visit={selected ?? null}
-            onCancel={() => setPanel(null)}
+            onCancel={requestClosePanel}
             onDone={handleDone}
+            onDirtyChange={setIsFormDirty}
           />
         </SidePanel>
       )}
@@ -336,21 +353,37 @@ export function MySalesVisitsScreen() {
         title={
           confirmAction?.kind === "delete"
             ? "Ziyaret silinsin mi?"
-            : "Rapor gönderilsin mi?"
+            : confirmAction?.kind === "discard"
+              ? "Kaydedilmemiş değişiklikler var"
+              : "Rapor gönderilsin mi?"
         }
         description={
           confirmAction?.kind === "delete"
             ? `${confirmAction.visit.firmName} ziyareti kalıcı olarak silinecek.`
-            : `${visits.length} ziyaret yöneticine gönderilecek. Gönderdikten sonra bu günün ziyaretlerini değiştiremezsin.`
+            : confirmAction?.kind === "discard"
+              ? "Bu formda kaydetmediğin bilgiler var. Çıkarsan yazdıkların kaybolacak."
+              : `${visits.length} ziyaret yöneticine gönderilecek. Gönderdikten sonra bu günün ziyaretlerini değiştiremezsin.`
         }
-        confirmLabel={confirmAction?.kind === "delete" ? "Sil" : "Gönder"}
-        destructive={confirmAction?.kind === "delete"}
+        confirmLabel={
+          confirmAction?.kind === "delete"
+            ? "Sil"
+            : confirmAction?.kind === "discard"
+              ? "Kaydetmeden çık"
+              : "Gönder"
+        }
+        cancelLabel={
+          confirmAction?.kind === "discard" ? "Forma dön" : undefined
+        }
+        destructive={
+          confirmAction?.kind === "delete" || confirmAction?.kind === "discard"
+        }
         onCancel={() => setConfirmAction(null)}
         onConfirm={() => {
           const action = confirmAction;
           setConfirmAction(null);
           if (action?.kind === "delete") void handleDelete(action.visit);
           if (action?.kind === "send") void handleSend();
+          if (action?.kind === "discard") closePanel();
         }}
       />
     </div>
