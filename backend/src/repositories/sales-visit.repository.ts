@@ -191,6 +191,47 @@ export class SalesVisitRepository {
     });
   }
 
+  /**
+   * Tarih aralığında, satışçının "Gönder" dediği günlerin ziyaretleri:
+   * kişi başına ziyaret sayısı ve son ziyaret günü (listeyle aynı kural).
+   */
+  async submittedVisitStatsByRep(
+    from: Date,
+    to: Date,
+  ): Promise<Array<{ repId: number; count: number; lastDate: Date }>> {
+    const visits = await prisma.salesVisit.findMany({
+      where: { date: { gte: from, lte: to } },
+      select: { repId: true, date: true },
+    });
+    if (visits.length === 0) return [];
+
+    const days = await prisma.salesVisitDay.findMany({
+      where: {
+        status: "SUBMITTED",
+        userId: { in: [...new Set(visits.map((visit) => visit.repId))] },
+        date: { gte: from, lte: to },
+      },
+      select: { userId: true, date: true },
+    });
+    const submitted = new Set(
+      days.map((day) => `${day.userId}|${day.date.toISOString()}`),
+    );
+
+    const stats = new Map<number, { count: number; lastDate: Date }>();
+    for (const visit of visits) {
+      if (!submitted.has(`${visit.repId}|${visit.date.toISOString()}`)) continue;
+      const current = stats.get(visit.repId);
+      if (!current) {
+        stats.set(visit.repId, { count: 1, lastDate: visit.date });
+      } else {
+        current.count += 1;
+        if (visit.date > current.lastDate) current.lastDate = visit.date;
+      }
+    }
+
+    return [...stats].map(([repId, value]) => ({ repId, ...value }));
+  }
+
   async countVisitsByRepForDate(
     date: Date,
   ): Promise<Array<{ repId: number; count: number }>> {

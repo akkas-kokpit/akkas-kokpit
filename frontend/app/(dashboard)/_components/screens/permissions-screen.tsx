@@ -68,10 +68,11 @@ export function PermissionsScreen() {
   const iAmAdmin = roles.some((r) => r.isSystem && myRoleIds.includes(r.id));
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-col gap-0.5">
-          <h1 className="text-[22px] leading-tight font-semibold tracking-tight">
+    <div className="flex min-w-0 flex-col gap-4">
+      {/* Başlık: dar ekranda sekmeler alta iner, tam genişlik olur */}
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-4 sm:px-6">
+        <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-0.5">
+          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
             Yetkilendirme
           </h1>
           <p className="text-sm text-muted-foreground">
@@ -86,7 +87,7 @@ export function PermissionsScreen() {
         <div
           role="tablist"
           aria-label="Yetkilendirme görünümü"
-          className="flex rounded-lg border border-border bg-popover p-1"
+          className="flex w-full overflow-x-auto rounded-lg border border-border bg-popover p-1 sm:w-auto"
         >
           {TABS.map((item) => (
             <button
@@ -96,7 +97,7 @@ export function PermissionsScreen() {
               aria-selected={tab === item.value}
               onClick={() => setTab(item.value)}
               className={cn(
-                "h-8 rounded-md px-3 text-[13px] transition-colors",
+                "h-8 flex-1 whitespace-nowrap rounded-md px-3 text-[13px] transition-colors sm:flex-none",
                 tab === item.value
                   ? "bg-accent font-medium text-accent-foreground"
                   : "text-muted-foreground hover:text-foreground",
@@ -106,7 +107,7 @@ export function PermissionsScreen() {
             </button>
           ))}
         </div>
-      </div>
+      </header>
 
       <Toaster toasts={toasts} onDismiss={dismissToast} />
 

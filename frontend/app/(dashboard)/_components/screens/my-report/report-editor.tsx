@@ -98,6 +98,16 @@ export function ReportEditor({
     },
   });
 
+  // Dışarıdan gelen değişiklikleri (ör. yeni müşteri ziyaretleri) editöre yansıt.
+  // Kullanıcı yazarken değer zaten editörden geldiği için burası bir şey yapmaz.
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    const current = editor.isEmpty ? "" : editor.getHTML();
+    if (current !== value) {
+      editor.commands.setContent(value, { emitUpdate: false });
+    }
+  }, [editor, value]);
+
   return (
     <div
       className={cn(

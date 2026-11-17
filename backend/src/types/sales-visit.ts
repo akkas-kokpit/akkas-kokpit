@@ -85,4 +85,8 @@ export type TeamMemberDay = {
   status: SalesVisitDayStatus | "NONE";
   visitCount: number;
   submittedAt: string | null;
+  /** Aralık istendiyse: bu aralıkta gönderilmiş ziyaret sayısı */
+  periodVisitCount?: number;
+  /** Aralık istendiyse: bu aralıktaki son ziyaret günü */
+  lastVisitDate?: string | null;
 };

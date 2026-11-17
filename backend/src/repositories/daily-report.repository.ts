@@ -100,10 +100,14 @@ export class DailyReportRepository {
     });
   }
 
-  /** Bir günün "Yapıldı" kayıtları (Günlük kayıtlarım) */
+  /**
+   * Bir günün Araç Planı kayıtları ("Günün işi"). Kayıtlar "PLANNED" olarak
+   * girildiği ve "DONE"a hiç geçmediği için tür filtrelenmez; yarının planı
+   * zaten başka tarihte durduğu için karışmaz.
+   */
   findDoneEntriesOfDay(userId: number, date: Date) {
     return prisma.dailyEntry.findMany({
-      where: { userId, entryDate: date, type: "DONE" },
+      where: { userId, entryDate: date },
       orderBy: { createdAt: "asc" },
       select: {
         id: true,
@@ -376,6 +380,42 @@ export class DailyReportRepository {
     return prisma.user.findUnique({
       where: { id: userId },
       select: { id: true, role: true, isActive: true },
+    });
+  }
+
+  // ---------- Müşteri ziyaretleri (rapora otomatik eklenir) ----------
+
+  /** Kişilerin o günkü müşteri ziyaretleri, saat sırasıyla */
+  /**
+   * O günün müşteri ziyaretleri: yalnızca satışçının "Günü kapat ve gönder"
+   * dediği günler. Taslaktaki ziyaretler rapora gelmez (ziyaret ekranıyla aynı kural).
+   */
+  async findSalesVisitsOfDay(userIds: number[], date: Date) {
+    if (userIds.length === 0) return [];
+
+    const submittedDays = await prisma.salesVisitDay.findMany({
+      where: { userId: { in: userIds }, date, status: "SUBMITTED" },
+      select: { userId: true },
+    });
+    if (submittedDays.length === 0) return [];
+
+    return prisma.salesVisit.findMany({
+      where: { repId: { in: submittedDays.map((day) => day.userId) }, date },
+      orderBy: { visitedAt: "asc" },
+      select: {
+        id: true,
+        repId: true,
+        visitedAt: true,
+        firmName: true,
+        meetingType: true,
+        contactName: true,
+        contactTitle: true,
+        services: true,
+        otherService: true,
+        notes: true,
+        potentialJobs: true,
+        createdAt: true,
+      },
     });
   }
 

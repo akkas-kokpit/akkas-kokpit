@@ -148,6 +148,10 @@ export type TeamMemberDay = {
   status: DayStatus | "NONE";
   visitCount: number;
   submittedAt: string | null;
+  /** Aralık istendiyse: bu aralıkta gönderilmiş ziyaret sayısı */
+  periodVisitCount?: number;
+  /** Aralık istendiyse: bu aralıktaki son ziyaret günü */
+  lastVisitDate?: string | null;
 };
 
 
@@ -244,11 +248,17 @@ export async function fetchVisits(
   return result.visits;
 }
 
-/** Yönetici: satış ekibinin o günkü rapor durumu */
-export async function fetchTeamDay(date: string): Promise<TeamMemberDay[]> {
+/**
+ * Yönetici: satış ekibinin o günkü rapor durumu. range verilirse kişi başına
+ * o aralıkta gönderilmiş ziyaret sayısı da gelir.
+ */
+export async function fetchTeamDay(
+  date: string,
+  range?: { from: string; to: string },
+): Promise<TeamMemberDay[]> {
   if (USE_MOCK) return mock.team(date);
   const result = await apiFetch<{ team: TeamMemberDay[] }>(
-    `/sales-visits/team?${new URLSearchParams({ date })}`,
+    `/sales-visits/team?${new URLSearchParams({ date, ...range })}`,
   );
   return result.team;
 }

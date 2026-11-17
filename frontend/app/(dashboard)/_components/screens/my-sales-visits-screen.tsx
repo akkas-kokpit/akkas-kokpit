@@ -50,8 +50,13 @@ export function MySalesVisitsScreen() {
   const [isSending, setIsSending] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [confirmAction, setConfirmAction] = useState<
-    { kind: "send" } | { kind: "delete"; visit: SalesVisit } | null
+    | { kind: "send" }
+    | { kind: "delete"; visit: SalesVisit }
+    | { kind: "discard" }
+    | null
   >(null);
+  /** Açık formda kaydedilmemiş değişiklik var mı */
+  const [isFormDirty, setIsFormDirty] = useState(false);
   const { toasts, showToast, dismissToast } = useToasts();
 
   const load = useCallback(async () => {
@@ -81,18 +86,29 @@ export function MySalesVisitsScreen() {
       ? visits.find((visit) => visit.id === panel.visitId)
       : undefined;
 
+  function closePanel() {
+    setPanel(null);
+    setIsFormDirty(false);
+  }
+
+  /** Kaydedilmemiş değişiklik varsa önce sorar */
+  function requestClosePanel() {
+    if (isFormDirty) setConfirmAction({ kind: "discard" });
+    else closePanel();
+  }
+
   function changeDate(next: string) {
     if (next > today) return;
     setDate(next);
     setDay(null);
     setIsLoading(true);
-    setPanel(null);
+    closePanel();
     setLoadError(null);
   }
 
   async function handleDone(message: string) {
     showToast({ kind: "success", title: message });
-    setPanel(null);
+    closePanel();
     await load();
   }
 
@@ -101,7 +117,7 @@ export function MySalesVisitsScreen() {
 
     try {
       await deleteVisit(visit.id);
-      if (panel?.mode === "edit" && panel.visitId === visit.id) setPanel(null);
+      if (panel?.mode === "edit" && panel.visitId === visit.id) closePanel();
       showToast({
         kind: "success",
         title: `${visit.firmName} ziyareti silindi.`,
@@ -123,7 +139,7 @@ export function MySalesVisitsScreen() {
 
     try {
       setDay(await submitDay(date));
-      setPanel(null);
+      closePanel();
       showToast({
         kind: "success",
         title: "Günlük ziyaret raporun gönderildi.",
@@ -140,14 +156,14 @@ export function MySalesVisitsScreen() {
   }
 
   return (
-    <div className="flex flex-col gap-5">
-      {/* Başlık */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-[26px] font-semibold tracking-tight">
+    <div className="flex min-w-0 flex-col gap-5">
+      {/* Başlık: dar ekranda düğmeler alta iner ve tam genişlik olur */}
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-4 sm:px-6">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
             Müşteri Ziyaret Raporum
           </h1>
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
             {formatDayLabel(date)}
             {!isLoading && ` · ${visits.length} ziyaret`}
             {day && !isDraft && (
@@ -158,11 +174,11 @@ export function MySalesVisitsScreen() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <div
             role="group"
             aria-label="Gün seç"
-            className="flex h-9 items-center rounded-lg border border-border bg-popover p-0.5"
+            className="flex h-9 flex-1 items-center justify-between rounded-lg border border-border bg-popover p-0.5 sm:flex-none"
           >
             <button
               type="button"
@@ -177,7 +193,7 @@ export function MySalesVisitsScreen() {
               onClick={() => changeDate(today)}
               disabled={isToday}
               className={cn(
-                "h-8 min-w-[84px] rounded-md px-2 text-[13px] transition-colors",
+                "h-8 min-w-[84px] flex-1 rounded-md px-2 text-[13px] transition-colors sm:flex-none",
                 isToday
                   ? "bg-accent font-medium text-accent-foreground"
                   : "text-muted-foreground hover:text-foreground",
@@ -199,14 +215,14 @@ export function MySalesVisitsScreen() {
           {isDraft && (
             <Button
               onClick={() => setPanel({ mode: "create" })}
-              className="h-9 gap-2"
+              className="h-9 flex-1 gap-2 sm:flex-none"
             >
               <Plus className="size-4" aria-hidden />
               Ziyaret ekle
             </Button>
           )}
         </div>
-      </div>
+      </header>
 
       <Toaster toasts={toasts} onDismiss={dismissToast} />
 
@@ -261,7 +277,7 @@ export function MySalesVisitsScreen() {
               variant="outline"
               onClick={() => setConfirmAction({ kind: "send" })}
               disabled={visits.length === 0 || isSending}
-              className="h-8 gap-2 text-xs"
+              className="h-8 w-full gap-2 text-xs sm:w-auto"
             >
               {isSending ? (
                 <Loader2 className="size-4 animate-spin" aria-hidden />
@@ -319,14 +335,15 @@ export function MySalesVisitsScreen() {
         <SidePanel
           size="lg"
           label={panel.mode === "edit" ? "Ziyareti düzenle" : "Yeni ziyaret"}
-          onClose={() => setPanel(null)}
+          onClose={requestClosePanel}
         >
           <VisitFormPanel
             key={panel.mode === "edit" ? panel.visitId : "create"}
             date={date}
             visit={selected ?? null}
-            onCancel={() => setPanel(null)}
+            onCancel={requestClosePanel}
             onDone={handleDone}
+            onDirtyChange={setIsFormDirty}
           />
         </SidePanel>
       )}
@@ -336,21 +353,37 @@ export function MySalesVisitsScreen() {
         title={
           confirmAction?.kind === "delete"
             ? "Ziyaret silinsin mi?"
-            : "Rapor gönderilsin mi?"
+            : confirmAction?.kind === "discard"
+              ? "Kaydedilmemiş değişiklikler var"
+              : "Rapor gönderilsin mi?"
         }
         description={
           confirmAction?.kind === "delete"
             ? `${confirmAction.visit.firmName} ziyareti kalıcı olarak silinecek.`
-            : `${visits.length} ziyaret yöneticine gönderilecek. Gönderdikten sonra bu günün ziyaretlerini değiştiremezsin.`
+            : confirmAction?.kind === "discard"
+              ? "Bu formda kaydetmediğin bilgiler var. Çıkarsan yazdıkların kaybolacak."
+              : `${visits.length} ziyaret yöneticine gönderilecek. Gönderdikten sonra bu günün ziyaretlerini değiştiremezsin.`
         }
-        confirmLabel={confirmAction?.kind === "delete" ? "Sil" : "Gönder"}
-        destructive={confirmAction?.kind === "delete"}
+        confirmLabel={
+          confirmAction?.kind === "delete"
+            ? "Sil"
+            : confirmAction?.kind === "discard"
+              ? "Kaydetmeden çık"
+              : "Gönder"
+        }
+        cancelLabel={
+          confirmAction?.kind === "discard" ? "Forma dön" : undefined
+        }
+        destructive={
+          confirmAction?.kind === "delete" || confirmAction?.kind === "discard"
+        }
         onCancel={() => setConfirmAction(null)}
         onConfirm={() => {
           const action = confirmAction;
           setConfirmAction(null);
           if (action?.kind === "delete") void handleDelete(action.visit);
           if (action?.kind === "send") void handleSend();
+          if (action?.kind === "discard") closePanel();
         }}
       />
     </div>
@@ -393,13 +426,13 @@ function VisitCard({
         isSelected ? "border-ring ring-1 ring-ring" : "border-border",
       )}
     >
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-2">
-        <div className="flex min-w-0 items-center gap-3">
+      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-border px-3 py-2 sm:px-4">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
           <span className="shrink-0 rounded-md bg-secondary px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums">
             {formatClock(visit.visitedAt)}
           </span>
           <MeetingTypeBadge meetingType={visit.meetingType} />
-          <div className="flex min-w-0 flex-col">
+          <div className="flex min-w-0 basis-full flex-col sm:flex-1 sm:basis-auto">
             <h2 className="truncate text-[13px] font-medium">
               {visit.firmName}
             </h2>
@@ -411,7 +444,7 @@ function VisitCard({
           </div>
         </div>
 
-        <div className="flex items-center gap-0.5">
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
           <Button
             variant="ghost"
             className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
@@ -456,7 +489,7 @@ function VisitCard({
         </div>
       </header>
 
-      <div id={detailsId} className="flex flex-col gap-2 px-4 py-2 text-xs">
+      <div id={detailsId} className="flex flex-col gap-2 px-3 py-2 text-xs sm:px-4">
         {isExpanded && <ContactLine visit={visit} />}
 
         {hasText && (

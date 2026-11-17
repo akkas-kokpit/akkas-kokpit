@@ -381,17 +381,35 @@ export class SalesVisitService {
 
     return visits.map((visit) => this.serialize(visit, viewerId));
   }
-  async getTeamDay(date: string): Promise<TeamMemberDay[]> {
+  /**
+   * Ekip durumu: o günün durumu ve ziyaret sayısı. range verilirse ayrıca
+   * kişi başına o aralıkta gönderilmiş ziyaret sayısı ve son ziyaret günü.
+   */
+  async getTeamDay(
+    date: string,
+    range?: { from: string; to: string },
+  ): Promise<TeamMemberDay[]> {
     const dbDate = toDateOnly(date);
 
-    const [members, dayStatuses, visitCounts] = await Promise.all([
+    const [members, dayStatuses, visitCounts, periodStats] = await Promise.all([
       this.salesVisitRepository.findSalesTeam(),
       this.salesVisitRepository.findDayStatusesByDate(dbDate),
       this.salesVisitRepository.countVisitsByRepForDate(dbDate),
+      range
+        ? this.salesVisitRepository.submittedVisitStatsByRep(
+            toDateOnly(range.from),
+            toDateOnly(range.to),
+          )
+        : Promise.resolve(
+            [] as Awaited<
+              ReturnType<SalesVisitRepository["submittedVisitStatsByRep"]>
+            >,
+          ),
     ]);
 
     const statusByRep = new Map(dayStatuses.map((d) => [d.userId, d]));
     const countByRep = new Map(visitCounts.map((c) => [c.repId, c.count]));
+    const periodByRep = new Map(periodStats.map((s) => [s.repId, s]));
 
     return members.map((user) => {
       const dayStatus = statusByRep.get(user.id);
@@ -402,6 +420,12 @@ export class SalesVisitService {
         status: dayStatus?.status ?? (visitCount > 0 ? "DRAFT" : "NONE"),
         visitCount,
         submittedAt: dayStatus?.submittedAt?.toISOString() ?? null,
+        ...(range && {
+          periodVisitCount: periodByRep.get(user.id)?.count ?? 0,
+          lastVisitDate: periodByRep.has(user.id)
+            ? fromDateOnly(periodByRep.get(user.id)!.lastDate)
+            : null,
+        }),
       };
     });
   }

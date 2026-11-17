@@ -165,12 +165,21 @@ export class SalesVisitController {
     }
   };
   getTeamDay = async (
-    req: Request<Record<string, never>, unknown, unknown, { date: string }>,
+    req: Request<
+      Record<string, never>,
+      unknown,
+      unknown,
+      { date: string; from?: string; to?: string }
+    >,
     res: Response,
     next: NextFunction,
   ): Promise<void> => {
     try {
-      const team = await this.salesVisitService.getTeamDay(req.query.date);
+      const { date, from, to } = req.query;
+      const team = await this.salesVisitService.getTeamDay(
+        date,
+        from && to ? { from, to } : undefined,
+      );
 
       res.status(HTTP_STATUS.OK).json({ team });
     } catch (error) {

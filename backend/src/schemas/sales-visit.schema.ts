@@ -159,7 +159,13 @@ const visitInput = z.object({
     .string()
     .trim()
     .min(1, "Görüşülen kişi zorunludur.")
-    .max(150, "Görüşülen kişi en fazla 150 karakter olabilir."),
+    .max(150, "Görüşülen kişi en fazla 150 karakter olabilir.")
+    // En az iki kelime (ad ve soyad), her biri en az 2 harf
+    .refine(
+      (value) =>
+        value.split(/\s+/).filter((word) => word.length >= 2).length >= 2,
+      "Ad ve soyadı birlikte yazın (örn. Nazlı Yılmaz).",
+    ),
   contactTitle: optionalText(150),
   phone: requiredPhone,
   // Zorunlu değil; yazıldıysa geçerli olmalı
@@ -253,7 +259,15 @@ export const salesVisitFirmHistorySchema = z.object({
 });
 
 export const teamSalesVisitDaySchema = z.object({
-  query: z.object({
-    date: dateString,
-  }),
+  query: z
+    .object({
+      date: dateString,
+      /** Verilirse kişi başına bu aralıktaki (gönderilmiş) ziyaret sayısı da döner */
+      from: dateString.optional(),
+      to: dateString.optional(),
+    })
+    .refine((data) => !data.from || !data.to || data.from <= data.to, {
+      message: "Başlangıç tarihi bitiş tarihinden sonra olamaz.",
+      path: ["to"],
+    }),
 });
