@@ -1,6 +1,8 @@
 import type { NextFunction, Request, Response } from "express";
 
 import type { UserService } from "../services/user.service.js";
+import { auditLogService } from "../services/audit-log.service.js";
+import { AuditAction, AuditModule } from "../generated/prisma/client.js";
 import type { CreateUserInput, UpdateUserInput } from "../types/user.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 
@@ -17,7 +19,17 @@ function requireActorId(req: Request): number {
 }
 
 export class UserController {
-  constructor(private readonly userService: UserService) {}
+  constructor(private readonly userService: UserService) { }
+
+  private async writeAuditLog(
+    input: Parameters<typeof auditLogService.create>[0],
+  ): Promise<void> {
+    try {
+      await auditLogService.create(input);
+    } catch (error) {
+      console.error("Kullanıcı yönetimi audit log kaydedilemedi:", error);
+    }
+  }
 
   list = async (
     _req: Request,
@@ -39,6 +51,14 @@ export class UserController {
   ): Promise<void> => {
     try {
       const user = await this.userService.create(req.body);
+      await this.writeAuditLog({
+        userId: requireActorId(req),
+        action: AuditAction.CREATE,
+        module: AuditModule.USER,
+        entityId: user.id,
+        details: "Yeni kullanıcı oluşturuldu",
+        ipAddress: req.ip,
+      });
       res.status(HTTP_STATUS.CREATED).json({ user });
     } catch (error) {
       next(error);
@@ -56,7 +76,16 @@ export class UserController {
         Number(req.params.id),
         req.body,
       );
+      await this.writeAuditLog({
+        userId: requireActorId(req),
+        action: AuditAction.UPDATE,
+        module: AuditModule.USER,
+        entityId: user.id,
+        details: "Kullanıcı bilgileri güncellendi",
+        ipAddress: req.ip,
+      });
       res.status(HTTP_STATUS.OK).json({ user });
+
     } catch (error) {
       next(error);
     }
@@ -72,6 +101,14 @@ export class UserController {
         requireActorId(req),
         Number(req.params.id),
       );
+      await this.writeAuditLog({
+        userId: requireActorId(req),
+        action: AuditAction.UPDATE,
+        module: AuditModule.USER,
+        entityId: user.id,
+        details: "Yönetici tarafından kullanıcı şifresi sıfırlandı",
+        ipAddress: req.ip,
+      });
       res.status(HTTP_STATUS.OK).json({ user });
     } catch (error) {
       next(error);

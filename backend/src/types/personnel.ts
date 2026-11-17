@@ -179,6 +179,7 @@ export type SensitiveLogItem = {
     documentId: number | null;
     gmailAccountId: number | null;
     actor: { id: number; fullName: string };
+    description: string | null;
     createdAt: string;
 };
 

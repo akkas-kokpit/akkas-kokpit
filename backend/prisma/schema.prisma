@@ -155,6 +155,7 @@ model User {
   // PDKS ilişkileri
   pdksWorkSessions PdksWorkSession[]
   pdksWorkSchedule PdksWorkSchedule?
+  auditLogs        AuditLog[]
 }
 
 model AuthSession {
@@ -1336,4 +1337,47 @@ model PdksWorkSchedule {
   updatedAt DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id])
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  CANCEL
+  LOGIN
+  LOGIN_FAILED
+  LOGOUT
+  CLOCK_IN
+  CLOCK_OUT
+  BREAK_START
+  BREAK_END
+}
+
+enum AuditModule {
+  USER
+  PERMISSION
+  VEHICLE
+  VEHICLE_ASSIGNMENT
+  PDKS
+  PERSONNEL
+  SALES_VISIT
+  AUTH
+}
+
+model AuditLog {
+  id        Int         @id @default(autoincrement())
+  userId    Int?
+  action    AuditAction
+  module    AuditModule
+  entityId  String?
+  details   String?     @db.Text
+  ipAddress String?
+  createdAt DateTime    @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([module, createdAt])
+  @@index([action, createdAt])
+  @@index([createdAt])
 }
