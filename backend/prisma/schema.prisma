@@ -157,16 +157,17 @@ model User {
   assignmentPassengers     VehicleAssignmentPassenger[]
 
   // Talepler: açtığı, kendisine atanan, yazdığı, yüklediği ve takip ettiği talepler
-  requestsCreated          Request[]                        @relation("RequestRequester")
-  requestsAssigned         Request[]                        @relation("RequestAssignee")
-  requestComments          RequestComment[]                 @relation("RequestCommentAuthor")
-  requestAttachments       RequestAttachment[]              @relation("RequestAttachmentUploadedBy")
-  requestFollows           RequestFollower[]                @relation("RequestFollowerUser")
-  requestEvents            RequestEvent[]                   @relation("RequestEventActor")
+  requestsCreated    Request[]           @relation("RequestRequester")
+  requestsAssigned   Request[]           @relation("RequestAssignee")
+  requestComments    RequestComment[]    @relation("RequestCommentAuthor")
+  requestAttachments RequestAttachment[] @relation("RequestAttachmentUploadedBy")
+  requestFollows     RequestFollower[]   @relation("RequestFollowerUser")
+  requestEvents      RequestEvent[]      @relation("RequestEventActor")
 
   // PDKS ilişkileri
   pdksWorkSessions PdksWorkSession[]
   pdksWorkSchedule PdksWorkSchedule?
+  auditLogs        AuditLog[]
 }
 
 model AuthSession {
@@ -657,11 +658,11 @@ model UserPermission {
 }
 
 model SalesVisit {
-  id            Int               @id @default(autoincrement())
-  date          DateTime          @db.Date
+  id            Int                    @id @default(autoincrement())
+  date          DateTime               @db.Date
   visitedAt     DateTime
   repId         Int
-  rep           User              @relation("SalesVisitRep", fields: [repId], references: [id], onDelete: Restrict)
+  rep           User                   @relation("SalesVisitRep", fields: [repId], references: [id], onDelete: Restrict)
   firmName      String
   address       String?
   employeeCount Int?
@@ -671,13 +672,13 @@ model SalesVisit {
   email         String?
   notes         String?
   potentialJobs String?
-  services      SalesService[]    @default([])
+  services      SalesService[]         @default([])
   otherService  String?
   /// Boş: görüşme şekli eklenmeden önce girilen eski kayıtlar
   meetingType   SalesMeetingType?
-  isRead        Boolean           @default(false)
-  createdAt     DateTime          @default(now())
-  updatedAt     DateTime          @updatedAt
+  isRead        Boolean                @default(false)
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
   attachments   SalesVisitAttachment[]
 
   @@index([repId, date])
@@ -1355,9 +1356,9 @@ model PdksEvent {
 
   session PdksWorkSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
-  @@index([sessionId, occurredAt])
-
   locationStatus PdksLocationStatus?
+
+  @@index([sessionId, occurredAt])
 }
 
 enum PdksLocationStatus {
@@ -1500,4 +1501,47 @@ model RequestEvent {
   actor   User?   @relation("RequestEventActor", fields: [actorId], references: [id], onDelete: SetNull)
 
   @@index([requestId, createdAt])
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  CANCEL
+  LOGIN
+  LOGIN_FAILED
+  LOGOUT
+  CLOCK_IN
+  CLOCK_OUT
+  BREAK_START
+  BREAK_END
+}
+
+enum AuditModule {
+  USER
+  PERMISSION
+  VEHICLE
+  VEHICLE_ASSIGNMENT
+  PDKS
+  PERSONNEL
+  SALES_VISIT
+  AUTH
+}
+
+model AuditLog {
+  id        Int         @id @default(autoincrement())
+  userId    Int?
+  action    AuditAction
+  module    AuditModule
+  entityId  String?
+  details   String?     @db.Text
+  ipAddress String?
+  createdAt DateTime    @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([module, createdAt])
+  @@index([action, createdAt])
+  @@index([createdAt])
 }

@@ -6,6 +6,8 @@ import type {
     PersonnelAssetInput,
     UpdatePersonnelAssetInput,
 } from "../services/personnel.service.js";
+import { auditLogService } from "../services/audit-log.service.js";
+import { AuditAction, AuditModule } from "../generated/prisma/client.js";
 import type {
     CreateGmailAccountInput,
     DependentInput,
@@ -39,6 +41,32 @@ function requireActor(req: Request): Actor {
 
 export class PersonnelController {
     constructor(private readonly personnelService: PersonnelService) { }
+
+    private async writeAuditLog(
+        input: Parameters<typeof auditLogService.create>[0],
+    ): Promise<void> {
+        try {
+            await auditLogService.create(input);
+        } catch (error) {
+            console.error("Personel audit log kaydedilemedi:", error);
+        }
+    }
+
+    private async logPersonnelChange(
+        req: Request,
+        action: AuditAction,
+        section: string,
+        description: string,
+    ): Promise<void> {
+        await this.writeAuditLog({
+            userId: requireActor(req).id,
+            action,
+            module: AuditModule.PERSONNEL,
+            entityId: Number(req.params.id),
+            details: `${section}: ${description}`,
+            ipAddress: req.ip,
+        });
+    }
 
     /* ------------------------------ Profil ------------------------------ */
 
@@ -84,7 +112,9 @@ export class PersonnelController {
                 requireActor(req),
                 Number(req.params.id),
                 req.body,
+                req.ip,
             );
+
             res.status(HTTP_STATUS.OK).json({ profile });
         } catch (error) {
             next(error);
@@ -169,6 +199,15 @@ export class PersonnelController {
                 Number(req.params.id),
                 req.body,
             );
+
+            await this.logPersonnelChange(
+                req, AuditAction.CREATE, "Gmail Hesapları",
+                `Yeni Gmail hesabı oluşturuldu. ` +
+                `E-posta adresi: ${account.email}. ` +
+                `Şifre: ${account.hasPassword ? "Şifre kaydedildi" : "Şifre girilmedi"}. ` +
+                `Hesap ID: ${account.id}.`,
+            );
+
             res.status(HTTP_STATUS.CREATED).json({ account });
         } catch (error) {
             next(error);
@@ -181,12 +220,32 @@ export class PersonnelController {
         next: NextFunction,
     ): Promise<void> => {
         try {
+            const previousProfile = await this.personnelService.getProfile(
+                requireActor(req),
+                Number(req.params.id),
+            );
+
+            const previousAccount = previousProfile.gmailAccounts.find(
+                (item) => item.id === Number(req.params.accountId),
+            );
+
             const account = await this.personnelService.updateGmailAccount(
                 requireActor(req),
                 Number(req.params.id),
                 Number(req.params.accountId),
                 req.body,
             );
+
+            if (previousAccount && previousAccount.email !== account.email) {
+                await this.logPersonnelChange(
+                    req,
+                    AuditAction.UPDATE,
+                    "Gmail Hesapları",
+                    `Hesap ID: ${account.id}. E-posta adresi değiştirildi. ` +
+                    `Önceki: ${previousAccount.email} → Yeni: ${account.email}.`,
+                );
+            }
+
             res.status(HTTP_STATUS.OK).json({ account });
         } catch (error) {
             next(error);
@@ -204,6 +263,12 @@ export class PersonnelController {
                 Number(req.params.id),
                 Number(req.params.accountId),
             );
+
+            await this.logPersonnelChange(
+                req, AuditAction.DELETE, "Gmail Hesapları",
+                `Gmail hesabı silindi. Hesap ID: ${req.params.accountId}.`,
+            );
+
             res.status(HTTP_STATUS.OK).json({ ok: true });
         } catch (error) {
             next(error);
@@ -279,6 +344,12 @@ export class PersonnelController {
                 Number(req.params.id),
                 req.body,
             );
+
+            await this.logPersonnelChange(
+                req, AuditAction.CREATE, "Aile Bilgileri",
+                `Aile üyesi eklendi. Kayıt ID: ${dependent.id}.`,
+            );
+
             res.status(HTTP_STATUS.CREATED).json({ dependent });
         } catch (error) {
             next(error);
@@ -297,6 +368,12 @@ export class PersonnelController {
                 Number(req.params.dependentId),
                 req.body,
             );
+
+            await this.logPersonnelChange(
+                req, AuditAction.UPDATE, "Aile Bilgileri",
+                `Aile üyesi güncellendi. Kayıt ID: ${dependent.id}.`,
+            );
+
             res.status(HTTP_STATUS.OK).json({ dependent });
         } catch (error) {
             next(error);
@@ -314,6 +391,12 @@ export class PersonnelController {
                 Number(req.params.id),
                 Number(req.params.dependentId),
             );
+
+            await this.logPersonnelChange(
+                req, AuditAction.DELETE, "Aile Bilgileri",
+                `Aile üyesi silindi. Kayıt ID: ${req.params.dependentId}.`,
+            );
+
             res.status(HTTP_STATUS.OK).json({ ok: true });
         } catch (error) {
             next(error);
@@ -333,6 +416,12 @@ export class PersonnelController {
                 Number(req.params.id),
                 req.body,
             );
+
+            await this.logPersonnelChange(
+                req, AuditAction.CREATE, "Acil Durum Kişileri",
+                `Acil durum kişisi eklendi. Kayıt ID: ${contact.id}.`,
+            );
+
             res.status(HTTP_STATUS.CREATED).json({ contact });
         } catch (error) {
             next(error);
@@ -351,6 +440,12 @@ export class PersonnelController {
                 Number(req.params.contactId),
                 req.body,
             );
+
+            await this.logPersonnelChange(
+                req, AuditAction.UPDATE, "Acil Durum Kişileri",
+                `Acil durum kişisi güncellendi. Kayıt ID: ${contact.id}.`,
+            );
+
             res.status(HTTP_STATUS.OK).json({ contact });
         } catch (error) {
             next(error);
@@ -368,6 +463,12 @@ export class PersonnelController {
                 Number(req.params.id),
                 Number(req.params.contactId),
             );
+
+            await this.logPersonnelChange(
+                req, AuditAction.DELETE, "Acil Durum Kişileri",
+                `Acil durum kişisi silindi. Kayıt ID: ${req.params.contactId}.`,
+            );
+
             res.status(HTTP_STATUS.OK).json({ ok: true });
         } catch (error) {
             next(error);
@@ -427,6 +528,11 @@ export class PersonnelController {
                 req.body,
             );
 
+            await this.logPersonnelChange(
+                req, AuditAction.CREATE, "Zimmet Bilgileri",
+                `Yeni zimmet eklendi. Zimmet ID: ${asset.id}.`,
+            );
+
             res.status(HTTP_STATUS.CREATED).json({ asset });
         } catch (error) {
             next(error);
@@ -444,6 +550,11 @@ export class PersonnelController {
                 Number(req.params.id),
                 Number(req.params.assetId),
                 req.body,
+            );
+
+            await this.logPersonnelChange(
+                req, AuditAction.UPDATE, "Zimmet Bilgileri",
+                `Zimmet güncellendi. Zimmet ID: ${asset.id}.`,
             );
 
             res.status(HTTP_STATUS.OK).json({ asset });
@@ -464,6 +575,11 @@ export class PersonnelController {
                 Number(req.params.id),
                 Number(req.params.assetId),
                 req.file as Express.Multer.File,
+            );
+
+            await this.logPersonnelChange(
+                req, AuditAction.UPDATE, "Zimmet Bilgileri",
+                `Zimmet tutanağı yüklendi veya değiştirildi. Zimmet ID: ${asset.id}.`,
             );
 
             res.status(HTTP_STATUS.OK).json({ asset });
@@ -516,6 +632,12 @@ export class PersonnelController {
                 req.file as Express.Multer.File,
                 req.body ?? {},
             );
+
+            await this.logPersonnelChange(
+                req, AuditAction.CREATE, "Personel Evrakları",
+                `Yeni evrak yüklendi. Evrak ID: ${document.id}.`,
+            );
+
             res.status(HTTP_STATUS.CREATED).json({ document });
         } catch (error) {
             next(error);
@@ -533,6 +655,12 @@ export class PersonnelController {
                 Number(req.params.id),
                 Number(req.params.documentId),
             );
+
+            await this.logPersonnelChange(
+                req, AuditAction.DELETE, "Personel Evrakları",
+                `Evrak silindi. Evrak ID: ${req.params.documentId}.`,
+            );
+
             res.status(HTTP_STATUS.OK).json({ ok: true });
         } catch (error) {
             next(error);

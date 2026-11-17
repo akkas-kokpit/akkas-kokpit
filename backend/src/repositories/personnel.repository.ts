@@ -78,8 +78,16 @@ export class PersonnelRepository {
         userId: number,
         data: Prisma.PersonnelProfileUncheckedUpdateInput,
         logs: SensitiveLogEntry[],
+        audit?: { actorId: number; ipAddress?: string },
     ): Promise<ProfileWithRelations> {
         return prisma.$transaction(async (tx) => {
+            const before = await tx.personnelProfile.findUnique({
+                where: { userId },
+                include: {
+                    company: true,
+                    jobTitle: true,
+                },
+            });
             const profile = await tx.personnelProfile.upsert({
                 where: { userId },
                 create: {
@@ -90,6 +98,120 @@ export class PersonnelRepository {
                 include: profileInclude,
             });
             if (logs.length) await tx.sensitiveAccessLog.createMany({ data: logs });
+
+            if (audit) {
+
+                const fields = [
+                    // Genel Bilgiler
+                    { key: "maidenName", label: "Kızlık soyadı", section: "Genel Bilgiler", sensitive: true },
+                    { key: "birthDate", label: "Doğum tarihi", section: "Genel Bilgiler", sensitive: true },
+                    { key: "gender", label: "Cinsiyet", section: "Genel Bilgiler", sensitive: true },
+                    { key: "maritalStatus", label: "Medeni durum", section: "Genel Bilgiler", sensitive: true },
+                    { key: "bloodType", label: "Kan grubu", section: "Genel Bilgiler", sensitive: true },
+
+                    // Kurum Bilgileri
+                    { key: "companyId", label: "Şirket", section: "Kurum Bilgileri", sensitive: false },
+                    { key: "jobTitleId", label: "Unvan", section: "Kurum Bilgileri", sensitive: false },
+                    { key: "employmentStatus", label: "Çalışma durumu", section: "Kurum Bilgileri", sensitive: false },
+
+                    { key: "companyGmail", label: "Şirket Gmail", section: "İletişim Bilgileri", sensitive: false },
+                    { key: "extension", label: "Dahili telefon", section: "İletişim Bilgileri", sensitive: false },
+                    { key: "personalEmail", label: "Şahsi e-posta", section: "İletişim Bilgileri", sensitive: false },
+                    { key: "personalPhone", label: "Şahsi telefon", section: "İletişim Bilgileri", sensitive: false },
+
+                    // İş Bilgileri
+                    { key: "actualStartDate", label: "Fiilî işe giriş tarihi", section: "İş Bilgileri", sensitive: false },
+                    { key: "officialStartDate", label: "Resmî işe giriş tarihi", section: "İş Bilgileri", sensitive: false },
+                    { key: "leaveDate", label: "İşten ayrılış tarihi", section: "İş Bilgileri", sensitive: false },
+                    { key: "leaveReason", label: "İşten ayrılış nedeni", section: "İş Bilgileri", sensitive: true },
+                    { key: "hasBes", label: "BES", section: "İş Bilgileri", sensitive: false },
+                    { key: "hasIep", label: "İEP", section: "İş Bilgileri", sensitive: false },
+                    { key: "hasMesem", label: "MESEM", section: "İş Bilgileri", sensitive: false },
+
+                    // Özlük Bilgileri
+                    { key: "address", label: "Adres", section: "Özlük Bilgileri", sensitive: true },
+                ] as const;
+
+
+                const formatValue = (value: unknown): string | null => {
+                    if (value == null) return null;
+                    if (value instanceof Date) {
+                        return value.toISOString().slice(0, 10);
+                    }
+                    return String(value);
+                };
+
+                const labels: Record<string, string> = {
+                    MALE: "Erkek",
+                    FEMALE: "Kadın",
+                    SINGLE: "Bekâr",
+                    MARRIED: "Evli",
+                    AB_POS: "AB Rh (+)",
+                    AB_NEG: "AB Rh (-)",
+                    A_POS: "A Rh (+)",
+                    A_NEG: "A Rh (-)",
+                    B_POS: "B Rh (+)",
+                    B_NEG: "B Rh (-)",
+                    O_POS: "0 Rh (+)",
+                    O_NEG: "0 Rh (-)",
+                    WORKING: "Çalışıyor",
+                    LEFT: "İşten ayrıldı",
+                    true: "Evet",
+                    false: "Hayır",
+                };
+
+                const formatLogValue = (value: string | null): string =>
+                    value === null ? "Boş" : (labels[value] ?? value);
+
+                const changes = fields.flatMap(({ key, label, section }) => {
+                    let oldValue = formatValue(before?.[key]);
+                    let newValue = formatValue(profile[key]);
+
+                    if (key === "companyId") {
+                        oldValue = before?.company?.name ?? null;
+                        newValue = profile.company?.name ?? null;
+                    }
+
+                    if (key === "jobTitleId") {
+                        oldValue = before?.jobTitle?.nameTr ?? null;
+                        newValue = profile.jobTitle?.nameTr ?? null;
+                    }
+
+                    if (oldValue === newValue) return [];
+
+                    return [{
+                        section,
+                        field: label,
+                        old: oldValue,
+                        new: newValue,
+                    }];
+                });
+
+
+                if (changes.length > 0) {
+                    const description = changes
+                        .map((change) => {
+                            const oldValue = formatLogValue(change.old);
+                            const newValue = formatLogValue(change.new);
+
+                            return `${change.section}: ${change.field} (${oldValue} → ${newValue}) olarak güncellendi.`;
+                        })
+                        .join(" ");
+
+                    await tx.auditLog.create({
+                        data: {
+                            userId: audit.actorId,
+                            action: "UPDATE",
+                            module: "PERSONNEL",
+                            entityId: String(userId),
+                            details: description,
+                            ipAddress: audit.ipAddress ?? null,
+                        },
+                    });
+                }
+
+            }
+
             return profile;
         });
     }
@@ -115,14 +237,49 @@ export class PersonnelRepository {
     }
 
     async findLogs(targetUserId: number, take = 100) {
-        return prisma.sensitiveAccessLog.findMany({
+        const rows = await prisma.sensitiveAccessLog.findMany({
             where: { targetUserId },
             orderBy: [{ createdAt: "desc" }, { id: "desc" }],
             take,
             include: {
-                viewer: { select: { id: true, firstName: true, lastName: true } },
+                viewer: {
+                    select: { id: true, firstName: true, lastName: true },
+                },
             },
         });
+
+        const targetUser = await prisma.user.findUnique({
+            where: { id: targetUserId },
+            select: { id: true, firstName: true, lastName: true },
+        });
+
+        const accountIds = [
+            ...new Set(
+                rows
+                    .map((r) => r.gmailAccountId)
+                    .filter((id): id is number => id !== null)
+            ),
+        ];
+
+        const accounts = await prisma.personnelGmailAccount.findMany({
+            where: {
+                id: { in: accountIds },
+                userId: targetUserId,
+            },
+            select: { id: true, email: true },
+        });
+
+        const accountMap = new Map(
+            accounts.map((account) => [account.id, account])
+        );
+
+        return rows.map((row) => ({
+            ...row,
+            targetUser,
+            gmailAccount: row.gmailAccountId !== null
+                ? accountMap.get(row.gmailAccountId) ?? null
+                : null,
+        }));
     }
 
     /* ------------------------ Çoklu Gmail hesapları ------------------------ */

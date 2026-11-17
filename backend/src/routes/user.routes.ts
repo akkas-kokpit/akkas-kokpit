@@ -25,6 +25,13 @@ userRouter.get(
 );
 
 // Ekleme, düzenleme, şifre sıfırlama
+
+userRouter.post(
+  "/",
+  requirePermission("people:manage"),
+  validate(createUserSchema),
+  userController.create,
+);
 userRouter.post(
   "/:id/reset-password",
   requirePermission("people:password:reset"),

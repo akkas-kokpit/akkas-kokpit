@@ -2,6 +2,7 @@ import type {
   CancelledRecord,
   EventRecord,
   ManagerNoteEventRecord,
+  NoteHistoryRecord,
   ReportRepository,
   UsageRecord,
 } from "../repositories/report.repository.js";
@@ -193,6 +194,41 @@ function describeEvent(event: EventRecord): string {
     }
   }
 }
+
+/**
+ * Sabit araçta sadece notu değişen atama kaydı. Aynı değişiklik not geçmişinden
+ * "Yönetici notu değiştirildi" olarak geldiği için işlemler listesinde iki kez görünmesin.
+ */
+function isFixedNoteOnlyChange(event: EventRecord): boolean {
+  if (event.type !== "UPDATED") return false;
+  if (event.assignment.vehicle.usageType !== "FIXED") return false;
+  const before = asSnapshot(event.before);
+  const after = asSnapshot(event.after);
+  return (
+    (before.note ?? null) !== (after.note ?? null) &&
+    before.userId === after.userId &&
+    before.startedAt === after.startedAt &&
+    before.endedAt === after.endedAt
+  );
+}
+
+/** Not geçmişi penceresindeki bir kayıt */
+export type NoteHistoryItem = {
+  id: number;
+  reportDate: string;
+  at: string;
+  action: NoteHistoryRecord["action"];
+  note: string;
+  isCurrent: boolean;
+  actor: NoteHistoryRecord["actor"];
+  assignment: {
+    id: number;
+    kind: NoteHistoryRecord["assignment"]["kind"];
+    user: NoteHistoryRecord["assignment"]["user"];
+    startedAt: string;
+    endedAt: string | null;
+  };
+};
 
 function toActivity(event: EventRecord): ActivityItem {
   return {
@@ -392,6 +428,89 @@ export class ReportService {
       normalizedNote,
       actorId,
     );
+  }
+
+  /**
+   * Aracın tüm yönetici notları, en yeni üstte.
+   * - Sabit araç: şu an süren atamanın notuyla aynı olan en yeni kayıt "güncel".
+   * - Değişken araç: şu an süren atamanın bugünkü son notu "güncel".
+   *   Atama bitince araç boşa düşer, notları geçmişte kalır.
+   */
+  async noteHistory(vehicleId: number): Promise<NoteHistoryItem[]> {
+    if (!Number.isInteger(vehicleId) || vehicleId <= 0) {
+      throw new AppError("Geçersiz araç bilgisi.", {
+        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        code: "INVALID_VEHICLE_ID",
+      });
+    }
+
+    const now = new Date();
+    const [vehicle, records] = await Promise.all([
+      this.reportRepository.findVehicleWithActiveAssignments(vehicleId, now),
+      this.reportRepository.findVehicleNoteHistory(vehicleId),
+    ]);
+
+    if (!vehicle) {
+      throw new AppError("Araç bulunamadı.", {
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: "VEHICLE_NOT_FOUND",
+      });
+    }
+
+    const today = todayInIstanbul();
+    const activeIds = new Set(vehicle.assignments.map((a) => a.id));
+    const activeNotes = new Set(
+      vehicle.assignments
+        .map((a) => a.note?.trim())
+        .filter((note): note is string => !!note),
+    );
+
+    let fixedCurrentFound = false;
+    /** Değişken araçta her atama + gün için sadece en son kayıt geçerli */
+    const seenDays = new Set<string>();
+
+    return records.map((record) => {
+      const reportDate = record.reportDate.toISOString().slice(0, 10);
+      const hasNote = record.action !== "CLEARED" && !!record.newNote.trim();
+      let isCurrent = false;
+
+      if (vehicle.usageType === "FIXED") {
+        if (
+          !fixedCurrentFound &&
+          hasNote &&
+          activeNotes.has(record.newNote.trim())
+        ) {
+          isCurrent = true;
+          fixedCurrentFound = true;
+        }
+      } else {
+        const key = `${record.assignmentId}|${reportDate}`;
+        const isLatestOfDay = !seenDays.has(key);
+        seenDays.add(key);
+        isCurrent =
+          isLatestOfDay &&
+          hasNote &&
+          reportDate === today &&
+          activeIds.has(record.assignmentId);
+      }
+
+      return {
+        id: record.id,
+        reportDate,
+        at: record.createdAt.toISOString(),
+        action: record.action,
+        note: record.newNote,
+        isCurrent,
+        actor: record.actor,
+        assignment: {
+          id: record.assignment.id,
+          kind: record.assignment.kind,
+          user: record.assignment.user,
+          startedAt: record.assignment.startedAt.toISOString(),
+          endedAt: record.assignment.endedAt?.toISOString() ?? null,
+        },
+      };
+    });
   }
 
   async weekly(anyDay: string): Promise<WeeklyVehicleReport> {
@@ -597,7 +716,9 @@ export class ReportService {
     unused.sort(byUsageThenPlate);
 
     const activity = [
-      ...events.map(toActivity),
+      ...events
+        .filter((event) => !isFixedNoteOnlyChange(event))
+        .map(toActivity),
       ...managerNoteEvents.map(toManagerNoteActivity),
     ].sort(
       (a, b) =>

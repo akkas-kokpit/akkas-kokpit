@@ -245,6 +245,7 @@ export class PersonnelService {
         actor: Actor,
         userId: number,
         payload: UpdateProfileInput,
+        ipAddress?: string,
     ): Promise<PersonnelProfileItem> {
         await this.findUserOrThrow(userId);
 
@@ -305,6 +306,7 @@ export class PersonnelService {
             userId,
             data,
             logs,
+            { actorId: actor.id, ipAddress },
         );
         return this.serialize(userId, profile, canViewSensitive(actor));
     }
@@ -392,6 +394,17 @@ export class PersonnelService {
                 id: r.viewer.id,
                 fullName: `${r.viewer.firstName} ${r.viewer.lastName}`,
             },
+            description:
+                r.field === "GMAIL_PASSWORD"
+                    ? `${r.targetUser
+                        ? `${r.targetUser.firstName} ${r.targetUser.lastName}`
+                        : "Bilinmeyen"} adlı personelin ` +
+                    `${r.gmailAccount?.email ?? "Gmail"} hesabının şifresi ` +
+                    `${r.action === "VIEW" ? "görüntülendi" :
+                        r.action === "CLEAR" ? "kaldırıldı" :
+                            "güncellendi"
+                    }. İşlemi yapan: ${r.viewer.firstName} ${r.viewer.lastName}.`
+                    : null,
             createdAt: r.createdAt.toISOString(),
         }));
     }

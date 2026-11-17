@@ -117,6 +117,39 @@ export type DailyManagerNote = {
   updatedAt: string;
 };
 
+/** Aracın not geçmişindeki bir kayıt */
+export type NoteHistoryItem = {
+  id: number;
+  /** Notun ait olduğu gün (YYYY-MM-DD) */
+  reportDate: string;
+  /** Notun yazıldığı an */
+  at: string;
+  action: "CREATED" | "UPDATED" | "CLEARED";
+  note: string;
+  /** Aracın şu an geçerli notu mu? */
+  isCurrent: boolean;
+  /** Notu yazan */
+  actor: PersonSummary;
+  /** Notun ait olduğu atama */
+  assignment: {
+    id: number;
+    kind: AssignmentKind;
+    user: PersonSummary;
+    startedAt: string;
+    endedAt: string | null;
+  };
+};
+
+/** Aracın tüm yönetici notları, en yeni üstte */
+export async function fetchVehicleNoteHistory(
+  vehicleId: number,
+): Promise<NoteHistoryItem[]> {
+  const result = await apiFetch<{ items: NoteHistoryItem[] }>(
+    `/reports/vehicles/${vehicleId}/note-history`,
+  );
+  return result.items;
+}
+
 /**
  * Yönetici notu ekler, günceller veya boşaltır.
  * Bugün ve gelecek tarihlerde kullanılabilir.
