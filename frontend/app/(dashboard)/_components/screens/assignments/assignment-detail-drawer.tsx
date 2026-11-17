@@ -26,6 +26,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { PlateBadge } from "./plate-badge";
+import { NoteHistoryButton } from "../note-history-dialog";
 
 const STATUS_STYLES: Record<
   AssignmentStatus,
@@ -350,7 +351,10 @@ export function AssignmentDetailDrawer({
           </div>
 
           <section className="flex flex-col gap-2">
-            <h3 className="text-xs text-muted-foreground">Açıklama (Bölge)</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs text-muted-foreground">Açıklama (Bölge)</h3>
+              <NoteHistoryButton vehicle={assignment.vehicle} />
+            </div>
             <div className="rounded-lg border border-border bg-background px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap">
               {assignment.note || (
                 <span className="text-subtle">Açıklama girilmemiş.</span>

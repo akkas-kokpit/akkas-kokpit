@@ -89,6 +89,34 @@ async function saveDailyManagerNote(
   });
 }
 
+/**
+ * Sabit araçta not atamanın kendisinde durur. Not değişince eskisi
+ * kaybolmasın diye not geçmişine yazılır (bugünün tarihiyle).
+ */
+async function logFixedNoteChange(
+  tx: Tx,
+  item: AssignmentWithRelations,
+  nextNote: string | null,
+  actorId: number,
+): Promise<void> {
+  if (item.vehicle.usageType !== "FIXED") return;
+
+  const oldNote = item.note?.trim() || null;
+  const newNote = nextNote?.trim() || null;
+  if (oldNote === newNote) return;
+
+  await tx.dailyVehicleManagerNoteHistory.create({
+    data: {
+      assignmentId: item.id,
+      reportDate: assignmentReportDate(new Date()),
+      action: !newNote ? "CLEARED" : oldNote ? "UPDATED" : "CREATED",
+      oldNote,
+      newNote: newNote ?? "",
+      actorId,
+    },
+  });
+}
+
 /** Atamanın başladığı günü İstanbul saatine göre belirler. */
 function assignmentReportDate(startedAt: Date): Date {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -768,6 +796,11 @@ export class AssignmentRepository {
         actorId,
       );
 
+      // Sabit araçta not formdan değiştiyse eski not geçmişte kalsın
+      if (noteDate === undefined) {
+        await logFixedNoteChange(tx, item, data.note, actorId);
+      }
+
       if (!movesEarlier) {
         for (const previous of handedOver) {
           await updateWith(tx, previous, { endedAt: data.startedAt }, actorId);
@@ -887,6 +920,11 @@ export class AssignmentRepository {
         },
         actorId,
       );
+
+      // Sabit araçta not formdan değiştiyse eski not geçmişte kalsın
+      if (noteDate === undefined) {
+        await logFixedNoteChange(tx, item, data.note, actorId);
+      }
 
       if (resume && !isExtending) {
         await updateWith(tx, resume, { startedAt: data.endedAt }, actorId);

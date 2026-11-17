@@ -7,7 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Loader2,
-  Pencil,
+  MessageSquarePlus,
   Trash2,
   X,
 } from "lucide-react";
@@ -26,6 +26,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { PlateBadge } from "./assignments/plate-badge";
+import { NoteHistoryButton } from "./note-history-dialog";
 import {
   ActivityList,
   CancellationsTable,
@@ -156,7 +157,8 @@ export function DailyReportScreen() {
       personName,
       plate: vehicle.plate,
       original: segment.note ?? "",
-      value: segment.note ?? "",
+      // Kutu boş açılır: yazılan her not yeni nottur, şu anki not geçmişe iner
+      value: "",
       isFixed: "usageType" in vehicle && vehicle.usageType === "FIXED",
     });
   }
@@ -344,7 +346,7 @@ export function DailyReportScreen() {
             <div className="mb-4 flex items-start justify-between gap-3">
               <div>
                 <h2 id="manager-note-title" className="text-lg font-semibold">
-                  Yönetici notu
+                  Yeni not
                 </h2>
                 <p className="mt-1 text-xs text-muted-foreground">
                   {noteEditor.personName} · {noteEditor.plate} · {formatDayLong(noteEditor.reportDate)}
@@ -360,15 +362,27 @@ export function DailyReportScreen() {
                 <X className="size-4" aria-hidden />
               </button>
             </div>
+            {noteEditor.original.trim() ? (
+              <div className="mb-3 rounded-lg border border-border bg-muted/50 px-3 py-2">
+                <p className="text-[11px] font-medium text-muted-foreground">
+                  Şu anki not
+                </p>
+                <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-muted-foreground">
+                  {noteEditor.original}
+                </p>
+              </div>
+            ) : null}
             <label htmlFor="daily-manager-note" className="mb-2 block text-sm font-medium">
-              {noteEditor.isFixed ? "Bu not her gün geçerli" : "Seçilen günün notu"}
+              Yeni not
             </label>
-            {noteEditor.isFixed && (
-              <p className="-mt-1 mb-2 text-xs text-muted-foreground">
-                Sabit araç: not atama sürdüğü sürece her gün aynı görünür.
-                Değiştirirsen sonraki günlerde de yeni not görünür.
-              </p>
-            )}
+            <p className="-mt-1 mb-2 text-xs text-muted-foreground">
+              {noteEditor.original.trim()
+                ? "Kaydedince şu anki not geçmişe iner. "
+                : ""}
+              {noteEditor.isFixed
+                ? "Yeni not girilene kadar her gün bu not görünür."
+                : "Not seçilen güne ait olur."}
+            </p>
             <textarea
               id="daily-manager-note"
               autoFocus
@@ -381,7 +395,7 @@ export function DailyReportScreen() {
                   current ? { ...current, value: event.target.value } : current,
                 )
               }
-              placeholder="Yönetici notu girin..."
+              placeholder="Yeni notu yazın..."
               className="w-full resize-y rounded-lg border border-input bg-background p-3 text-sm outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
             />
             <p className="mt-1 text-right text-xs text-muted-foreground">
@@ -401,7 +415,7 @@ export function DailyReportScreen() {
                 className="gap-2 text-red-600 dark:text-red-400"
               >
                 <Trash2 className="size-4" aria-hidden />
-                Notu sil
+                Notu kaldır
               </Button>
               <div className="flex gap-2">
                 <Button
@@ -416,6 +430,7 @@ export function DailyReportScreen() {
                   type="button"
                   disabled={
                     isSavingNote ||
+                    !noteEditor.value.trim() ||
                     noteEditor.value.trim() === noteEditor.original.trim()
                   }
                   onClick={() => saveNote(noteEditor.value)}
@@ -632,15 +647,16 @@ function PersonRows({
                     </span>
                   )}
                 </span>
+                <NoteHistoryButton vehicle={vehicle} className="ml-auto" />
                 {canEdit && (
                   <button
                     type="button"
-                    aria-label={`${vehicle.plate} için yönetici notunu düzenle`}
-                    title={segment.note?.trim() ? "Notu düzenle" : "Not ekle"}
+                    aria-label={`${vehicle.plate} için yeni not ekle`}
+                    title="Yeni not ekle"
                     onClick={() => onEditNote(segment, vehicle, person.name)}
                     className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground"
                   >
-                    <Pencil className="size-3.5" aria-hidden />
+                    <MessageSquarePlus className="size-3.5" aria-hidden />
                   </button>
                 )}
               </div>
@@ -725,14 +741,15 @@ function PersonCard({
                   <p className="text-[11px] font-medium text-muted-foreground">
                     Yönetici Notu
                   </p>
+                  <NoteHistoryButton vehicle={vehicle} className="ml-auto" />
                   {canEdit && (
                     <button
                       type="button"
-                      aria-label={`${vehicle.plate} için yönetici notunu düzenle`}
+                      aria-label={`${vehicle.plate} için yeni not ekle`}
                       onClick={() => onEditNote(segment, vehicle, person.name)}
                       className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground"
                     >
-                      <Pencil className="size-3.5" aria-hidden />
+                      <MessageSquarePlus className="size-3.5" aria-hidden />
                     </button>
                   )}
                 </div>

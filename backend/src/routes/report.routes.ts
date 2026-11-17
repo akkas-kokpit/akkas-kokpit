@@ -42,6 +42,12 @@ reportRouter.patch(
   reportController.updateManagerNote,
 );
 
+// GET /api/reports/vehicles/12/note-history: aracın tüm yönetici notları, en yeni üstte
+reportRouter.get(
+  "/vehicles/:vehicleId/note-history",
+  reportController.noteHistory,
+);
+
 // GET /api/reports/vehicles/weekly?start=2026-10-12 (haftanın herhangi bir günü olabilir)
 reportRouter.get(
   "/vehicles/weekly",
