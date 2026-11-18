@@ -29,8 +29,11 @@ export type UsageSegment = {
   endReason: AssignmentEndReason | null;
   endedBy: PersonSummary | null;
   owner: PersonSummary | null;
-  /** Araçla birlikte giden ilave kişiler (sabit araçta o güne ait olanlar dahil) */
-  passengers?: PersonSummary[];
+  /**
+   * Araçla birlikte giden ilave kişiler (sabit araçta o güne ait olanlar dahil).
+   * until doluysa kişi o ana kadar araçtaydı, sonra çıkarıldı.
+   */
+  passengers?: (PersonSummary & { until?: string | null })[];
   note: string | null;
   description: string | null;
 };
@@ -238,6 +241,16 @@ export async function downloadReport(
 }
 
 /* ---------- Biçimlendirme ---------- */
+
+/** İlave kişi: "Ayşe Yılmaz", çıkarıldıysa "Ayşe Yılmaz (çıkış 11:30)" */
+export function passengerLabel(person: {
+  firstName: string;
+  lastName: string;
+  until?: string | null;
+}): string {
+  const name = `${person.firstName} ${person.lastName}`;
+  return person.until ? `${name} (çıkış ${formatClock(person.until)})` : name;
+}
 
 const timeFormatter = new Intl.DateTimeFormat("tr-TR", {
   timeZone: "Europe/Istanbul",

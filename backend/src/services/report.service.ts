@@ -93,7 +93,10 @@ function toSegment(
     endReason: record.endReason,
     endedBy: record.endedBy,
     owner: record.lentFrom?.user ?? null,
-    passengers: record.passengers.map((p) => p.user),
+    // Rapor aralığında araçta bulunmuş ilave kişiler; çıkarılanlar çıkış saatiyle
+    passengers: record.passengers
+      .filter((p) => !p.removedAt || p.removedAt.getTime() > segFrom)
+      .map((p) => ({ ...p.user, until: p.removedAt?.toISOString() ?? null })),
     note: record.note,
     description: null,
   };
@@ -101,22 +104,37 @@ function toSegment(
 
 
 type Person = { id: number; firstName: string; lastName: string };
+/** İlave kişi; until doluysa o ana kadar araçtaydı, sonra çıkarıldı */
+type Passenger = Person & { until?: string | null };
 
-/** Atama → o güne ait ilave kişiler (sabit araç) */
+/** Atama → o güne ait ilave kişiler (sabit araç), çıkarılanlar çıkış saatiyle */
 function groupDayPassengers(
-  rows: { assignmentId: number; user: Person }[],
-): Map<number, Person[]> {
-  const map = new Map<number, Person[]>();
+  rows: { assignmentId: number; removedAt: Date | null; user: Person }[],
+): Map<number, Passenger[]> {
+  const map = new Map<number, Passenger[]>();
   for (const row of rows) {
     const list = map.get(row.assignmentId) ?? [];
-    list.push(row.user);
+    list.push({ ...row.user, until: row.removedAt?.toISOString() ?? null });
     map.set(row.assignmentId, list);
   }
   return map;
 }
 
+/**
+ * Çıkış saati sadece kişinin o dönem içinde çıkarıldığı günde gösterilir:
+ * 18'inde çıkarılan kişi 17'sinde bütün gün araçtaydı.
+ */
+function untilWithin(passengers: Passenger[], endMs: number): Passenger[] {
+  return passengers.map((p) =>
+    p.until && Date.parse(p.until) >= endMs ? { ...p, until: null } : p,
+  );
+}
+
 /** Atamanın ilave kişilerine o güne ait olanları ekler (aynı kişi iki kez yazılmaz) */
-function withDayPassengers(passengers: Person[], dayList: Person[] = []) {
+function withDayPassengers(
+  passengers: Passenger[],
+  dayList: Passenger[] = [],
+): Passenger[] {
   const known = new Set(passengers.map((p) => p.id));
   return [...passengers, ...dayList.filter((p) => !known.has(p.id))];
 }
@@ -132,6 +150,59 @@ function describeDay(
   return descriptions.length > 0
     ? descriptions.join(" - ")
     : null;
+}
+
+/** Kişi → o gün sürücü ya da ilave kişi olarak bulunduğu araçlar */
+function collectDayVehicles(
+  usages: { vehicleId: number; userIds: number[] }[],
+): Map<number, Set<number>> {
+  const map = new Map<number, Set<number>>();
+  for (const usage of usages) {
+    for (const userId of usage.userIds) {
+      const set = map.get(userId) ?? new Set<number>();
+      set.add(usage.vehicleId);
+      map.set(userId, set);
+    }
+  }
+  return map;
+}
+
+/**
+ * Satırın açıklaması: sürücünün bu araçla yazdıkları, ardından ilave kişilerin
+ * bu araçla yazdıkları ("Ayşe Yılmaz: Tuzla ziyareti").
+ *
+ * Kayıt, yazıldığı araca göre ayrılır: kişi gün içinde iki araç kullandıysa
+ * her araç kendi notlarını gösterir. Bağlı olduğu araç kişinin o günkü
+ * araçlarından biri değilse (eski kayıt) not kişinin bütün satırlarında görünür.
+ */
+function describeWithPassengers(
+  driverEntries: { vehicleId: number; description: string }[],
+  passengers: Person[],
+  entriesByUser: Map<number, { vehicleId: number; description: string }[]>,
+  vehicleId: number,
+  driverDayVehicles: Set<number> | undefined,
+): string | null {
+  const parts = [
+    describeDay(
+      driverEntries.filter(
+        (entry) =>
+          entry.vehicleId === vehicleId ||
+          !driverDayVehicles?.has(entry.vehicleId),
+      ),
+    ),
+  ];
+
+  for (const person of passengers) {
+    const text = describeDay(
+      (entriesByUser.get(person.id) ?? []).filter(
+        (entry) => entry.vehicleId === vehicleId,
+      ),
+    );
+    if (text) parts.push(`${person.firstName} ${person.lastName}: ${text}`);
+  }
+
+  const result = parts.filter(Boolean).join(" - ");
+  return result || null;
 }
 
 function toCancelled(record: CancelledRecord): CancelledItem {
@@ -331,17 +402,38 @@ export class ReportService {
       managerNotes.map((item) => [item.assignmentId, item.note]),
     );
 
+    // İlave kişiler: atamanınkiler + sabit araçta o güne ait olanlar
     for (const row of rows) {
       for (const segment of row.segments) {
-        // Personelin günlük açıklaması
-        segment.description = describeDay(
-          entriesByUser.get(segment.user.id) ?? [],
+        segment.passengers = untilWithin(
+          withDayPassengers(
+            segment.passengers,
+            dayPassengers.get(segment.assignmentId),
+          ),
+          Date.parse(segment.to),
         );
+      }
+    }
 
-        // İlave kişiler: atamanınkiler + sabit araçta o güne ait olanlar
-        segment.passengers = withDayPassengers(
+    // Kişi → o gün bulunduğu araçlar (notları araca göre ayırmak için)
+    const dayVehicles = collectDayVehicles(
+      rows.flatMap((row) =>
+        row.segments.map((segment) => ({
+          vehicleId: row.vehicle.id,
+          userIds: [segment.user.id, ...segment.passengers.map((p) => p.id)],
+        })),
+      ),
+    );
+
+    for (const row of rows) {
+      for (const segment of row.segments) {
+        // Personelin bu araçla yazdıkları + ilave kişilerin bu araçla yazdıkları
+        segment.description = describeWithPassengers(
+          entriesByUser.get(segment.user.id) ?? [],
           segment.passengers,
-          dayPassengers.get(segment.assignmentId),
+          entriesByUser,
+          row.vehicle.id,
+          dayVehicles.get(segment.user.id),
         );
 
         // Yöneticinin seçilen güne ait notu (sabit ve değişken araçta aynı)
@@ -575,6 +667,37 @@ export class ReportService {
       ] as const),
     );
 
+    // Gün → kişi → o gün bulunduğu araçlar (notları araca göre ayırmak için)
+    const dayVehiclesByDay = new Map(
+      days.map((day) => {
+        const dayFrom = istanbulDayStart(day).getTime();
+        const dayTo = istanbulDayStart(addDays(day, 1)).getTime();
+        return [
+          day,
+          collectDayVehicles(
+            rows.flatMap((row) =>
+              row.segments
+                .filter(
+                  (s) => Date.parse(s.from) < dayTo && Date.parse(s.to) > dayFrom,
+                )
+                .map((s) => ({
+                  vehicleId: row.vehicle.id,
+                  userIds: [
+                    s.user.id,
+                    ...withDayPassengers(
+                      s.passengers,
+                      dayPassengersByDayAndAssignment
+                        .get(day)
+                        ?.get(s.assignmentId),
+                    ).map((p) => p.id),
+                  ],
+                })),
+            ),
+          ),
+        ] as const;
+      }),
+    );
+
     const vehicles: WeeklyVehicleRow[] = rows.map((row) => ({
       ...row,
       days: days.map((day) => {
@@ -587,6 +710,17 @@ export class ReportService {
               Date.parse(s.to) > dayFrom.getTime(),
           )
           .map((s) => {
+            // İlave kişiler: atamanınkiler (o günden önce çıkarılanlar hariç)
+            // + sabit araçta o güne ait olanlar
+            const passengers = untilWithin(
+              withDayPassengers(
+                s.passengers.filter(
+                  (p) => !p.until || Date.parse(p.until) > dayFrom.getTime(),
+                ),
+                dayPassengersByDayAndAssignment.get(day)?.get(s.assignmentId),
+              ),
+              Math.min(Date.parse(s.to), dayTo.getTime()),
+            );
             const segFrom = Math.max(Date.parse(s.from), dayFrom.getTime());
             const segTo = Math.min(Date.parse(s.to), dayTo.getTime());
             const usedUntil = Math.min(segTo, now.getTime());
@@ -596,16 +730,16 @@ export class ReportService {
               to: new Date(segTo).toISOString(),
               usedMinutes: Math.max(0, usedUntil - segFrom) / MINUTE_MS,
 
-              // Personelin günlük açıklaması
-              description: describeDay(
+              // Personelin günlük açıklaması + ilave kişilerin bu araçla yazdıkları
+              description: describeWithPassengers(
                 entriesByDayAndUser.get(day)?.get(s.user.id) ?? [],
+                passengers,
+                entriesByDayAndUser.get(day) ?? new Map(),
+                row.vehicle.id,
+                dayVehiclesByDay.get(day)?.get(s.user.id),
               ),
 
-              // İlave kişiler: atamanınkiler + sabit araçta o güne ait olanlar
-              passengers: withDayPassengers(
-                s.passengers,
-                dayPassengersByDayAndAssignment.get(day)?.get(s.assignmentId),
-              ),
+              passengers,
 
               // O güne ait yönetici notu (sabit ve değişken araçta aynı)
               note:

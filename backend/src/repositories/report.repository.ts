@@ -8,9 +8,10 @@ const usageInclude = {
   user: { select: personSelect },
   endedBy: { select: personSelect },
   lentFrom: { select: { user: { select: personSelect } } },
-  // Atamanın ilave kişileri (araçla birlikte gidenler)
+  // Atamanın ilave kişileri (araçla birlikte gidenler). Çıkarılanlar da gelir:
+  // removedAt dolu, o ana kadar araçtaydılar.
   passengers: {
-    select: { user: { select: personSelect } },
+    select: { user: { select: personSelect }, removedAt: true },
     orderBy: { user: { firstName: "asc" } },
   },
 } satisfies Prisma.VehicleAssignmentInclude;
@@ -119,7 +120,7 @@ export class ReportRepository {
   findEntries(entryDate: Date) {
     return prisma.dailyEntry.findMany({
       where: { entryDate },
-      select: { userId: true, type: true, description: true },
+      select: { userId: true, vehicleId: true, type: true, description: true },
       orderBy: { createdAt: "asc" },
     });
   }
@@ -128,7 +129,11 @@ export class ReportRepository {
   findDayPassengers(date: Date) {
     return prisma.assignmentDayPassenger.findMany({
       where: { date, assignment: { cancelledAt: null } },
-      select: { assignmentId: true, user: { select: personSelect } },
+      select: {
+        assignmentId: true,
+        removedAt: true,
+        user: { select: personSelect },
+      },
       orderBy: { user: { firstName: "asc" } },
     });
   }

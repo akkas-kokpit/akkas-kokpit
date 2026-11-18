@@ -41,6 +41,11 @@ export type AssignmentItem = {
    * Tek günlük listede doldurulur, diğer durumlarda boş liste.
    */
   dayPassengerIds: number[];
+  /**
+   * Seçili günde araçta bulunmuş ama sonra çıkarılmış ilave kişiler ve çıkış anı.
+   * Tek günlük listede doldurulur, diğer durumlarda boş liste.
+   */
+  pastPassengers: (PersonSummary & { until: string })[];
   createdAt: string;
   updatedAt: string;
 };

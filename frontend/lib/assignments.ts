@@ -52,6 +52,8 @@ export type Assignment = {
   passengers?: PersonSummary[];
   /** Sabit araçta sadece seçili güne ait ilave kişiler (passengers içinde de var) */
   dayPassengerIds?: number[];
+  /** Seçili günde araçta bulunmuş ama sonra çıkarılmış ilave kişiler ve çıkış anı */
+  pastPassengers?: (PersonSummary & { until: string })[];
   createdAt: string;
   updatedAt: string;
 };

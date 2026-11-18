@@ -252,6 +252,14 @@ export function AssignmentFormPanel({
     };
   }, [existing?.id, selectedDate]);
 
+  // Kullanıcı bir şeyi değiştirince eski kayıt hatası kalkar (not yükleme hatası hariç)
+  const passengerKey = passengerIds.join(",");
+  useEffect(() => {
+    if (noteLoadError) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setError(null);
+  }, [vehicleId, userId, startDate, startTime, endDate, endTime, passengerKey, handoverKind, noteLoadError]);
+
   /** Formda seçilen teslim gününün atamaları (ekrandaki günden farklı olabilir) */
   const [formDayAssignments, setFormDayAssignments] =
     useState<Assignment[]>(dayAssignments);
@@ -378,6 +386,21 @@ export function AssignmentFormPanel({
     needsEnd && endDate && endTime ? toIso(endDate, endTime) : null;
   const endsAfterNext = needsEnd && exceedsLimit(endDate, endTime);
 
+  /**
+   * Yeni atamada araç teslim saatinde başkasında mı? (Teslimden sonra başlayanlar
+   * nextAssignment ile ayrıca kontrol ediliyor.) Sahibi olan sabit araçta
+   * geçici / kalıcı seçimi devreye girdiği için bakılmaz.
+   */
+  const vehicleBusy =
+    !existing && !owner && vehicleId > 0 && startIso
+      ? (formDayAssignments.find(
+        (a) =>
+          a.vehicle.id === vehicleId &&
+          Date.parse(a.startedAt) <= Date.parse(startIso) &&
+          (!a.endedAt || Date.parse(a.endedAt) > Date.parse(startIso)),
+      ) ?? null)
+      : null;
+
   // Kişi bu aralıkta başka bir araçta mı (kaydetmeden önce göstermek için).
   // Geçmişte başlamış sabit atamada kişi değişmediği için bakılmaz.
   const personConflict = isDayOnly
@@ -502,6 +525,7 @@ export function AssignmentFormPanel({
     !!startIso &&
     (!needsEnd || !!endIso) &&
     !endsAfterNext &&
+    !vehicleBusy &&
     !ownerIsSelected &&
     !personConflict &&
     !passengerConflict &&
@@ -925,6 +949,49 @@ export function AssignmentFormPanel({
         )}
       </fieldset>
 
+      {vehicleBusy && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg border border-warning-border bg-warning-muted px-3 py-2.5 text-[13px] leading-normal text-warning"
+        >
+          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span className="flex flex-col gap-1">
+            <span>
+              Araç bu saatte {fullName(vehicleBusy.user)} adına atanmış (
+              {formatShort(vehicleBusy.startedAt)}
+              {vehicleBusy.endedAt
+                ? ` – ${formatShort(vehicleBusy.endedAt)}`
+                : ", süresiz"}
+              ).
+            </span>
+            <span className="flex flex-wrap gap-x-3 gap-y-1">
+              {vehicleBusy.endedAt && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const end = splitIso(vehicleBusy.endedAt!);
+                    setStartDate(end.date);
+                    setStartTime(end.time);
+                  }}
+                  className="font-semibold underline-offset-2 hover:underline"
+                >
+                  Teslimi {timeWith(splitIso(vehicleBusy.endedAt).time, "to")} al
+                </button>
+              )}
+              {onOpenAssignment && (
+                <button
+                  type="button"
+                  onClick={() => onOpenAssignment(vehicleBusy)}
+                  className="font-semibold underline-offset-2 hover:underline"
+                >
+                  Atamayı aç →
+                </button>
+              )}
+            </span>
+          </span>
+        </div>
+      )}
+
       {ownerIsSelected && (
         <p className="text-sm text-muted-foreground">
           Araç bu saatte zaten bu kişide.
@@ -1143,7 +1210,7 @@ export function AssignmentFormPanel({
         />
       </div>
 
-      {error && !pending && (
+      {error && !pending && isReadOnly && (
         <div
           role="alert"
           className="flex items-start gap-2.5 rounded-lg border border-warning-border bg-warning-muted px-3.5 py-3 text-[13px] leading-normal text-warning"
@@ -1154,7 +1221,25 @@ export function AssignmentFormPanel({
       )}
 
       {!isReadOnly && (
-        <div className="sticky bottom-0 z-10 -mx-[22px] flex justify-center border-t border-border bg-card px-[22px] py-3">
+        <div className="sticky bottom-0 z-10 -mx-[22px] flex flex-col items-center gap-2.5 border-t border-border bg-card px-[22px] py-3">
+          {/* Kayıt hatası butonun hemen üstünde: kullanıcı aşağı kaydırmadan görür */}
+          {error && !pending && (
+            <div
+              role="alert"
+              className="flex w-full items-start gap-2.5 rounded-lg border border-warning-border bg-warning-muted px-3.5 py-3 text-[13px] leading-normal text-warning animate-in fade-in slide-in-from-bottom-1"
+            >
+              <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <span className="min-w-0 flex-1">{error}</span>
+              <button
+                type="button"
+                onClick={() => setError(null)}
+                aria-label="Uyarıyı kapat"
+                className="-m-1 rounded p-1 opacity-70 hover:opacity-100"
+              >
+                <X className="size-3.5" aria-hidden />
+              </button>
+            </div>
+          )}
           <Button
             type="submit"
             disabled={!canSubmit}

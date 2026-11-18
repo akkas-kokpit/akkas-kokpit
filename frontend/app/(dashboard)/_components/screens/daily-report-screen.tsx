@@ -19,6 +19,7 @@ import { fullName, todayInIstanbul } from "@/lib/assignments";
 import { addDays, formatDayLong, relativeDayLabel } from "@/lib/daily-entries";
 import {
   fetchDailyReport,
+  passengerLabel,
   updateDailyManagerNote,
   type DailyReport,
   type ReportVehicle,
@@ -96,7 +97,7 @@ function runsIntoEvening(segment: UsageSegment, date: string) {
 
 /** Araçla birlikte giden ilave kişiler: "+ Ayşe Yılmaz, Ali Kaya" */
 function PassengerLine({ segment }: { segment: UsageSegment }) {
-  const names = (segment.passengers ?? []).map(fullName).join(", ");
+  const names = (segment.passengers ?? []).map(passengerLabel).join(", ");
   if (!names) return null;
   return (
     <span

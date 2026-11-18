@@ -25,6 +25,7 @@ import {
 import {
   fetchWeeklyReport,
   formatMinutes,
+  passengerLabel,
   rangeInDay,
   type ReportVehicle,
   type UsageSegment,
@@ -575,7 +576,9 @@ function DayCell({ usages, date }: { usages: DayUsage[]; date: string }) {
   return (
     <ul className="flex flex-col gap-1">
       {usages.map(({ vehicle, segment }) => {
-        const passengers = (segment.passengers ?? []).map(fullName).join(", ");
+        const passengers = (segment.passengers ?? [])
+          .map(passengerLabel)
+          .join(", ");
         const managerNote = segment.note?.trim() ?? "";
         return (
           <li

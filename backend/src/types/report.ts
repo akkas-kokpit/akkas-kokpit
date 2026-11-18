@@ -36,7 +36,10 @@ export type UsageSegment = {
    * Araçla birlikte giden ilave kişiler. Günlük raporda ve haftalık raporun
    * günlerinde sabit araçta o güne ait ilave kişiler de eklenir.
    */
-  passengers: PersonSummary[];
+  passengers: (PersonSummary & {
+    /** Doluysa kişi bu ana kadar araçtaydı, sonra çıkarıldı */
+    until?: string | null;
+  })[];
   note: string | null;
   description: string | null;
 };

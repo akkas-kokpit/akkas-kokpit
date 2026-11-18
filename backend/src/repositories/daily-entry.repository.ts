@@ -48,16 +48,34 @@ export class DailyEntryRepository {
     });
   }
 
-  /** Kişinin o güne (İstanbul saatiyle) denk gelen atamaları, teslim sırasına göre */
+  /**
+   * Kişinin o güne (İstanbul saatiyle) denk gelen atamaları, teslim sırasına göre.
+   * Kişi aracı süren de olabilir, ilave kişi de: atamanın ilave kişisi ya da
+   * sabit araçta sadece o güne eklenmiş ilave kişi.
+   */
   findAssignmentsForDay(userId: number, date: string) {
     const dayStart = istanbulDayStart(date);
     const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
 
     return prisma.vehicleAssignment.findMany({
       where: {
-        userId,
+        // İptal edilen (hiç başlamamış) atama araç vermez
+        cancelledAt: null,
         startedAt: { lt: dayEnd },
-        OR: [{ endedAt: null }, { endedAt: { gt: dayStart } }],
+        AND: [
+          { OR: [{ endedAt: null }, { endedAt: { gt: dayStart } }] },
+          {
+            OR: [
+              { userId },
+              { passengers: { some: { userId } } },
+              {
+                dayPassengers: {
+                  some: { userId, date: new Date(`${date}T00:00:00.000Z`) },
+                },
+              },
+            ],
+          },
+        ],
       },
       orderBy: { startedAt: "asc" },
       select: {

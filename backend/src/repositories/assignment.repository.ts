@@ -27,7 +27,9 @@ const assignmentInclude = {
     select: { team: { select: { id: true, name: true } } },
     orderBy: { team: { name: "asc" } },
   },
+  // Şu an araçta olan ilave kişiler. Çıkarılanlar (removedAt dolu) ayrıca okunur.
   passengers: {
+    where: { removedAt: null },
     select: { user: { select: personSelect } },
     orderBy: { user: { firstName: "asc" } },
   },
@@ -122,8 +124,61 @@ function dayWindow(date: string): { start: Date; end: Date } {
   return { start, end: new Date(start.getTime() + 24 * 60 * 60 * 1000) };
 }
 
+/**
+ * Günlük ilave kişinin araçta sayıldığı süre: o günün tamamı, ama atama
+ * bittiyse bittiği ana kadar. Atama 10:24'te bittiyse kişi 10:24'ten sonra boştadır.
+ */
+function seatWindow(seat: {
+  date: Date;
+  removedAt: Date | null;
+  assignment: { startedAt: Date; endedAt: Date | null };
+}): { start: number; end: number } {
+  const day = dayWindow(seat.date.toISOString().slice(0, 10));
+  return {
+    start: Math.max(day.start.getTime(), seat.assignment.startedAt.getTime()),
+    end: Math.min(
+      day.end.getTime(),
+      seat.assignment.endedAt?.getTime() ?? Infinity,
+      // Kişi gün içinde çıkarıldıysa çıkarıldığı ana kadar
+      seat.removedAt?.getTime() ?? Infinity,
+    ),
+  };
+}
+
+/** [start, end) aralıkları kesişiyor mu? */
+function intersects(
+  a: { start: number; end: number },
+  b: { start: number; end: number },
+): boolean {
+  return a.start < b.end && b.start < a.end && a.start < a.end;
+}
+
 /** Sabit araçta o güne ait ilave kişiler */
 export type DayPassengersInput = { date: string; userIds: number[] };
+
+/** İlave kişi kaydı: removedAt doluysa kişi o ana kadar araçtaydı */
+export type PassengerRow = {
+  id: number;
+  firstName: string;
+  lastName: string;
+  removedAt: Date | null;
+};
+
+function groupPassengerRows(
+  rows: {
+    assignmentId: number;
+    removedAt: Date | null;
+    user: { id: number; firstName: string; lastName: string };
+  }[],
+): Map<number, PassengerRow[]> {
+  const map = new Map<number, PassengerRow[]>();
+  for (const row of rows) {
+    const list = map.get(row.assignmentId) ?? [];
+    list.push({ ...row.user, removedAt: row.removedAt });
+    map.set(row.assignmentId, list);
+  }
+  return map;
+}
 
 /** Bir araçta sürücü dışında en fazla bu kadar ilave kişi olabilir */
 export const MAX_PASSENGERS = 4;
@@ -165,11 +220,56 @@ export function passengersCreate(userIds: number[]) {
   return { create: userIds.map((userId) => ({ userId })) };
 }
 
-/** İlave kişi listesini değiştirir: eskiler silinir, yeniler eklenir */
-function passengersReplace(userIds: number[] | undefined) {
-  return userIds === undefined
-    ? undefined
-    : { deleteMany: {}, create: userIds.map((userId) => ({ userId })) };
+/**
+ * İlave kişi listesini değiştirir. Çıkarılan kişi silinmez: çıkarıldığı an
+ * yazılır, o ana kadar araçta sayılır. Atama henüz başlamadıysa kişi hiç
+ * araçta olmadığı için kayıt silinir. Tekrar eklenen kişinin işareti kalkar.
+ */
+async function syncPassengers(
+  tx: Tx,
+  item: { id: number; startedAt: Date },
+  userIds: number[] | undefined,
+  actorId: number,
+): Promise<void> {
+  if (userIds === undefined) return;
+
+  const ids = [...new Set(userIds)];
+  const rows = await tx.vehicleAssignmentPassenger.findMany({
+    where: { assignmentId: item.id },
+    select: { userId: true, removedAt: true },
+  });
+  const known = new Set(rows.map((row) => row.userId));
+  const active = rows.filter((row) => !row.removedAt).map((row) => row.userId);
+  const now = new Date();
+
+  const removed = active.filter((id) => !ids.includes(id));
+  if (removed.length > 0) {
+    if (item.startedAt > now) {
+      await tx.vehicleAssignmentPassenger.deleteMany({
+        where: { assignmentId: item.id, userId: { in: removed } },
+      });
+    } else {
+      await tx.vehicleAssignmentPassenger.updateMany({
+        where: { assignmentId: item.id, userId: { in: removed } },
+        data: { removedAt: now, removedById: actorId },
+      });
+    }
+  }
+
+  const readded = ids.filter((id) => known.has(id) && !active.includes(id));
+  if (readded.length > 0) {
+    await tx.vehicleAssignmentPassenger.updateMany({
+      where: { assignmentId: item.id, userId: { in: readded } },
+      data: { removedAt: null, removedById: null },
+    });
+  }
+
+  const added = ids.filter((id) => !known.has(id));
+  if (added.length > 0) {
+    await tx.vehicleAssignmentPassenger.createMany({
+      data: added.map((userId) => ({ assignmentId: item.id, userId })),
+    });
+  }
 }
 
 /** Ekip listesini, atama oluştururken kullanılan biçime çevirir */
@@ -306,7 +406,18 @@ async function assertNoOverlap(
         {
           OR: [
             ...(passengerIds.length ? [{ userId: { in: passengerIds } }] : []),
-            { passengers: { some: { userId: { in: people } } } },
+            // Çıkarılan ilave kişi çıkarıldığı ana kadar araçta sayılır
+            {
+              passengers: {
+                some: {
+                  userId: { in: people },
+                  OR: [
+                    { removedAt: null },
+                    { removedAt: { gt: window.startedAt } },
+                  ],
+                },
+              },
+            },
           ],
         },
       ],
@@ -326,14 +437,19 @@ async function assertNoOverlap(
     );
   }
 
-  // Günlük ilave kişiler (sabit araç): kişi o gün başka bir araçta ilave kişiyse
-  // bu aralıkta sürücü ya da ilave kişi olamaz. Günlük kayıt tüm günü kapsar.
+  // Günlük ilave kişiler (sabit araç): kişi o saatlerde başka bir araçta ilave
+  // kişiyse bu aralıkta sürücü ya da ilave kişi olamaz. Günlük kayıt o günün
+  // tamamını kapsar, atama bittiyse bittiği ana kadar.
   const firstDay = istanbulDate(window.startedAt);
   const lastDay = window.endedAt
     ? istanbulDate(new Date(window.endedAt.getTime() - 1))
     : null;
+  const range = {
+    start: window.startedAt.getTime(),
+    end: window.endedAt?.getTime() ?? Infinity,
+  };
 
-  const daySeat = await tx.assignmentDayPassenger.findFirst({
+  const daySeats = await tx.assignmentDayPassenger.findMany({
     where: {
       userId: { in: people },
       date: lastDay
@@ -350,6 +466,9 @@ async function assertNoOverlap(
     },
     orderBy: { date: "asc" },
   });
+  const daySeat = daySeats.find((seat) =>
+    intersects(seatWindow(seat), range),
+  );
 
   if (daySeat) {
     throw new AssignmentConflictError(
@@ -376,10 +495,11 @@ async function assertDayPassengersFree(
 ): Promise<void> {
   if (userIds.length === 0) return;
 
-  // Atamanın o güne düşen kısmı
+  // Kişinin bu araçta sayılacağı süre: o günün tamamı (atamanın o güne düşen kısmı)
   const day = dayWindow(date);
   const start = item.startedAt > day.start ? item.startedAt : day.start;
   const end = item.endedAt && item.endedAt < day.end ? item.endedAt : day.end;
+  if (start >= end) return;
 
   const other = await tx.vehicleAssignment.findFirst({
     where: {
@@ -391,7 +511,14 @@ async function assertDayPassengersFree(
         {
           OR: [
             { userId: { in: userIds } },
-            { passengers: { some: { userId: { in: userIds } } } },
+            {
+              passengers: {
+                some: {
+                  userId: { in: userIds },
+                  OR: [{ removedAt: null }, { removedAt: { gt: start } }],
+                },
+              },
+            },
           ],
         },
       ],
@@ -411,7 +538,7 @@ async function assertDayPassengersFree(
     );
   }
 
-  const seat = await tx.assignmentDayPassenger.findFirst({
+  const seats = await tx.assignmentDayPassenger.findMany({
     where: {
       date: dayValue(date),
       userId: { in: userIds },
@@ -423,6 +550,13 @@ async function assertDayPassengersFree(
       user: { select: personSelect },
     },
   });
+  // Diğer araçtaki günlük kayıt sadece kişinin orada olduğu saatlerde engeller
+  const seat = seats.find((s) =>
+    intersects(seatWindow(s), {
+      start: start.getTime(),
+      end: end.getTime(),
+    }),
+  );
 
   if (seat) {
     throw new AssignmentConflictError("passenger", seat.assignment, seat.userId, {
@@ -444,7 +578,7 @@ async function replaceDayPassengers(
 
   // Sınır o günün toplamı için: atamanın kendi ilave kişileri + o güne eklenenler
   const everyDay = await tx.vehicleAssignmentPassenger.count({
-    where: { assignmentId: item.id, userId: { notIn: ids } },
+    where: { assignmentId: item.id, userId: { notIn: ids }, removedAt: null },
   });
   if (everyDay + ids.length > MAX_PASSENGERS) {
     throw new AssignmentRuleError(
@@ -453,15 +587,51 @@ async function replaceDayPassengers(
     );
   }
 
-  await assertDayPassengersFree(tx, item, date, ids);
-
-  await tx.assignmentDayPassenger.deleteMany({
+  // Var olan kişiler aynen kalır; yeni eklenenler kontrol edilip yazılır.
+  // Çıkarılan kişi silinmez, çıkarıldığı an yazılır (o ana kadar araçta sayılır).
+  // İleri bir günden çıkarılan kişi hiç araçta olmadığı için silinir.
+  const rows = await tx.assignmentDayPassenger.findMany({
     where: { assignmentId: item.id, date: dayValue(date) },
+    select: { userId: true, removedAt: true },
   });
+  const known = new Set(rows.map((row) => row.userId));
+  const active = rows.filter((row) => !row.removedAt).map((row) => row.userId);
+  const readded = ids.filter((id) => known.has(id) && !active.includes(id));
+  const added = ids.filter((id) => !known.has(id));
+  const removed = active.filter((id) => !ids.includes(id));
 
-  if (ids.length > 0) {
+  await assertDayPassengersFree(tx, item, date, [...added, ...readded]);
+
+  if (removed.length > 0) {
+    const where = {
+      assignmentId: item.id,
+      date: dayValue(date),
+      userId: { in: removed },
+    };
+    if (date > istanbulDate(new Date())) {
+      await tx.assignmentDayPassenger.deleteMany({ where });
+    } else {
+      await tx.assignmentDayPassenger.updateMany({
+        where,
+        data: { removedAt: new Date(), removedById: actorId },
+      });
+    }
+  }
+
+  if (readded.length > 0) {
+    await tx.assignmentDayPassenger.updateMany({
+      where: {
+        assignmentId: item.id,
+        date: dayValue(date),
+        userId: { in: readded },
+      },
+      data: { removedAt: null, removedById: null },
+    });
+  }
+
+  if (added.length > 0) {
     await tx.assignmentDayPassenger.createMany({
-      data: ids.map((userId) => ({
+      data: added.map((userId) => ({
         assignmentId: item.id,
         date: dayValue(date),
         userId,
@@ -609,29 +779,46 @@ export class AssignmentRepository {
     );
   }
 
-  /** Seçili günün günlük ilave kişilerini (sabit araç) topluca getirir. */
+  /**
+   * Seçili günün günlük ilave kişileri (sabit araç). Gün içinde çıkarılanlar da
+   * gelir: removedAt dolu, o ana kadar araçtaydılar.
+   */
   async findDayPassengers(
     assignmentIds: number[],
     date: string,
-  ): Promise<Map<number, { id: number; firstName: string; lastName: string }[]>> {
+  ): Promise<Map<number, PassengerRow[]>> {
     if (assignmentIds.length === 0) return new Map();
 
     const rows = await prisma.assignmentDayPassenger.findMany({
       where: { assignmentId: { in: assignmentIds }, date: dayValue(date) },
-      select: { assignmentId: true, user: { select: personSelect } },
+      select: {
+        assignmentId: true,
+        removedAt: true,
+        user: { select: personSelect },
+      },
       orderBy: { user: { firstName: "asc" } },
     });
 
-    const map = new Map<
-      number,
-      { id: number; firstName: string; lastName: string }[]
-    >();
-    for (const row of rows) {
-      const list = map.get(row.assignmentId) ?? [];
-      list.push(row.user);
-      map.set(row.assignmentId, list);
-    }
-    return map;
+    return groupPassengerRows(rows);
+  }
+
+  /** Atamalardan çıkarılmış ilave kişiler (çıkarıldıkları anla) */
+  async findRemovedPassengers(
+    assignmentIds: number[],
+  ): Promise<Map<number, PassengerRow[]>> {
+    if (assignmentIds.length === 0) return new Map();
+
+    const rows = await prisma.vehicleAssignmentPassenger.findMany({
+      where: { assignmentId: { in: assignmentIds }, removedAt: { not: null } },
+      select: {
+        assignmentId: true,
+        removedAt: true,
+        user: { select: personSelect },
+      },
+      orderBy: { removedAt: "asc" },
+    });
+
+    return groupPassengerRows(rows);
   }
 
   /**
@@ -1002,6 +1189,9 @@ export class AssignmentRepository {
         }
       }
 
+      // İlave kişiler: çıkarılan silinmez, çıkarıldığı an yazılır
+      await syncPassengers(tx, item, data.passengerIds, actorId);
+
       const updated = await updateWith(
         tx,
         item,
@@ -1013,7 +1203,6 @@ export class AssignmentRepository {
           location: data.location,
           city: data.city,
           teams: teamsReplace(data.teamIds),
-          passengers: passengersReplace(data.passengerIds),
         },
         actorId,
       );
@@ -1134,6 +1323,9 @@ export class AssignmentRepository {
         await updateWith(tx, resume, { startedAt: data.endedAt }, actorId);
       }
 
+      // İlave kişiler: çıkarılan silinmez, çıkarıldığı an yazılır
+      await syncPassengers(tx, item, data.passengerIds, actorId);
+
       const updated = await updateWith(
         tx,
         item,
@@ -1144,7 +1336,6 @@ export class AssignmentRepository {
           location: data.location,
           city: data.city,
           teams: teamsReplace(data.teamIds),
-          passengers: passengersReplace(data.passengerIds),
         },
         actorId,
       );

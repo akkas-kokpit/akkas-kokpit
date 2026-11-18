@@ -257,7 +257,9 @@ model VehicleAssignment {
 model VehicleAssignmentPassenger {
   assignmentId Int
   userId       Int
-  createdAt    DateTime @default(now())
+  createdAt    DateTime  @default(now())
+  removedAt    DateTime?
+  removedById  Int?
 
   assignment VehicleAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
   user       User              @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -270,10 +272,12 @@ model VehicleAssignmentPassenger {
 /// ilave kişi atamaya değil güne bağlanır: 18'inde eklenen kişi sadece 18'inde araçtadır.
 model AssignmentDayPassenger {
   assignmentId Int
-  date         DateTime @db.Date
+  date         DateTime  @db.Date
   userId       Int
   createdById  Int
-  createdAt    DateTime @default(now())
+  removedAt    DateTime?
+  removedById  Int?
+  createdAt    DateTime  @default(now())
 
   assignment VehicleAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
   user       User              @relation("DayPassenger", fields: [userId], references: [id], onDelete: Cascade)

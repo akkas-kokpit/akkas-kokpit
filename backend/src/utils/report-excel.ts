@@ -43,9 +43,16 @@ function rangeInDay(segment: UsageSegment, date: string): string {
   return `${start}–${end}`;
 }
 
-/** İlave kişilerin adları: "Ayşe Yılmaz, Ali Kaya" (yoksa boş) */
+/** İlave kişi: "Ayşe Yılmaz", çıkarıldıysa "Ayşe Yılmaz (çıkış 11:30)" */
+function passengerLabel(person: UsageSegment["passengers"][number]): string {
+  return person.until
+    ? `${fullName(person)} (çıkış ${timeFormatter.format(new Date(person.until))})`
+    : fullName(person);
+}
+
+/** İlave kişilerin adları: "Ayşe Yılmaz, Ali Kaya (çıkış 11:30)" (yoksa boş) */
 function passengerNames(segment: UsageSegment): string {
-  return (segment.passengers ?? []).map(fullName).join(", ");
+  return (segment.passengers ?? []).map(passengerLabel).join(", ");
 }
 
 /** "2026-11-18" → "18.11" */
@@ -131,7 +138,7 @@ function addUsageSheet(workbook: ExcelJS.Workbook, rows: WeeklyVehicleRow[]) {
       const passengers = [
         ...new Set(
           [segment, ...daySegments.map((d) => d.segment)].flatMap((s) =>
-            (s.passengers ?? []).map(fullName),
+            (s.passengers ?? []).map(passengerLabel),
           ),
         ),
       ];

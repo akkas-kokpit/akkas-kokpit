@@ -128,25 +128,47 @@ export class AssignmentService {
     }
 
     const ids = items.map((item) => item.id);
-    const [dailyNotes, dayPassengers] = await Promise.all([
+    const [dailyNotes, dayPassengers, removedPassengers] = await Promise.all([
       this.assignmentRepository.findDailyManagerNotes(ids, dayLabel),
-      // Sabit araçta sadece o güne ait ilave kişiler
+      // Sabit araçta sadece o güne ait ilave kişiler (gün içinde çıkarılanlar dahil)
       this.assignmentRepository.findDayPassengers(ids, dayLabel),
+      // Atamadan çıkarılmış ilave kişiler
+      this.assignmentRepository.findRemovedPassengers(ids),
     ]);
 
+    const person = (p: { id: number; firstName: string; lastName: string }) => ({
+      id: p.id,
+      firstName: p.firstName,
+      lastName: p.lastName,
+    });
+
     return items.map((item) => {
-      const dayList = dayPassengers.get(item.id) ?? [];
+      const dayRows = dayPassengers.get(item.id) ?? [];
+      const dayActive = dayRows.filter((p) => !p.removedAt);
       const known = new Set(item.passengers.map((p) => p.id));
+
+      // Seçili günde araçta bulunmuş ama sonra çıkarılmış kişiler, çıkış saatiyle
+      const past = [
+        ...(removedPassengers.get(item.id) ?? []).filter(
+          (p) => p.removedAt!.getTime() > dayStart.getTime(),
+        ),
+        ...dayRows.filter((p) => p.removedAt),
+      ];
+
       return {
         ...item,
         // Sabit ve değişken araçta not güne bağlı: sadece o günün notu
         note: dailyNotes.get(item.id) ?? null,
-        // Atamanın ilave kişileri + o güne ait ilave kişiler
+        // Şu an araçta olanlar: atamanın ilave kişileri + o güne ait ilave kişiler
         passengers: [
           ...item.passengers,
-          ...dayList.filter((p) => !known.has(p.id)),
+          ...dayActive.filter((p) => !known.has(p.id)).map(person),
         ],
-        dayPassengerIds: dayList.map((p) => p.id),
+        dayPassengerIds: dayActive.map((p) => p.id),
+        pastPassengers: past.map((p) => ({
+          ...person(p),
+          until: p.removedAt!.toISOString(),
+        })),
       };
     });
   }
@@ -918,6 +940,7 @@ export class AssignmentService {
       passengers: item.passengers.map((p) => p.user),
       // Tek günlük listede doldurulur (sabit araçta o güne ait ilave kişiler)
       dayPassengerIds: [],
+      pastPassengers: [],
       createdAt: item.createdAt.toISOString(),
       updatedAt: item.updatedAt.toISOString(),
     };
