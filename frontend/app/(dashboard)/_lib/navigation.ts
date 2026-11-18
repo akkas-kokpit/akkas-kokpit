@@ -311,7 +311,7 @@ export const navigationItems = [
     group: "pdks",
   },
   {
-    label: "Mesai Takibi",
+    label: "Mesai Takip Raporu",
     href: "/pdks/personel-takibi/mesai-takibi",
     icon: Timer,
     permission: "pdks:admin",
