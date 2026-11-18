@@ -50,6 +50,10 @@ export type Assignment = {
   teams?: { id: number; name: string }[];
   /** Araçla birlikte giden ilave kişiler */
   passengers?: PersonSummary[];
+  /** Sabit araçta sadece seçili güne ait ilave kişiler (passengers içinde de var) */
+  dayPassengerIds?: number[];
+  /** Seçili günde araçta bulunmuş ama sonra çıkarılmış ilave kişiler ve çıkış anı */
+  pastPassengers?: (PersonSummary & { until: string })[];
   createdAt: string;
   updatedAt: string;
 };
@@ -116,6 +120,8 @@ export type UpdateAssignmentInput = Partial<
   Omit<AssignmentInput, "vehicleId" | "kind">
 > & {
   noteDate?: string;
+  /** Sabit araçta: o güne ait ilave kişiler bu listeyle değiştirilir */
+  dayPassengers?: { date: string; userIds: number[] };
 };
 
 export async function updateAssignment(

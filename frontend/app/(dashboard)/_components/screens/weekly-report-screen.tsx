@@ -8,6 +8,8 @@ import {
   ChevronRight,
   Loader2,
   Search,
+  StickyNote,
+  UserPlus,
 } from "lucide-react";
 
 import { paginate, Pagination } from "@/components/data-table";
@@ -23,6 +25,7 @@ import {
 import {
   fetchWeeklyReport,
   formatMinutes,
+  passengerLabel,
   rangeInDay,
   type ReportVehicle,
   type UsageSegment,
@@ -561,7 +564,10 @@ function PersonWeekCard({
   );
 }
 
-/** Bir kişinin bir günü: kullandığı araç(lar) ve saat. Açıklama üzerine gelince */
+/**
+ * Bir kişinin bir günü: kullandığı araç(lar), saat, açıklama, ilave kişiler
+ * ve o güne ait yönetici notu. Uzun yazılar kesilir, tamamı üzerine gelince.
+ */
 function DayCell({ usages, date }: { usages: DayUsage[]; date: string }) {
   if (usages.length === 0) {
     return <span className="text-xs text-subtle">—</span>;
@@ -569,40 +575,65 @@ function DayCell({ usages, date }: { usages: DayUsage[]; date: string }) {
 
   return (
     <ul className="flex flex-col gap-1">
-      {usages.map(({ vehicle, segment }) => (
-        <li
-          key={`${segment.assignmentId}-${segment.from}`}
-          title={
-            [vehicle.brandModel, segment.description ?? "Kayıt girilmedi"].join(
-              "\n",
-            ) || undefined
-          }
-          className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5"
-        >
-          <PlateBadge plate={vehicle.plate} />
-          <span className="flex flex-wrap items-center gap-1">
-            <span className="whitespace-nowrap font-mono text-[11px] text-muted-foreground">
-              {rangeInDay(segment, date)}
+      {usages.map(({ vehicle, segment }) => {
+        const passengers = (segment.passengers ?? [])
+          .map(passengerLabel)
+          .join(", ");
+        const managerNote = segment.note?.trim() ?? "";
+        return (
+          <li
+            key={`${segment.assignmentId}-${segment.from}`}
+            title={
+              [
+                vehicle.brandModel,
+                segment.description ?? "Kayıt girilmedi",
+                passengers ? `İlave kişi: ${passengers}` : null,
+                managerNote ? `Yönetici notu: ${managerNote}` : null,
+              ]
+                .filter(Boolean)
+                .join("\n") || undefined
+            }
+            className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5"
+          >
+            <PlateBadge plate={vehicle.plate} />
+            <span className="flex flex-wrap items-center gap-1">
+              <span className="whitespace-nowrap font-mono text-[11px] text-muted-foreground">
+                {rangeInDay(segment, date)}
+              </span>
+              {vehicle.usageType === "POOL" && runsIntoEvening(segment, date) && (
+                <span className="rounded bg-violet-100 px-1 text-[10px] leading-4 text-violet-800 dark:bg-violet-950 dark:text-violet-300">
+                  akşam
+                </span>
+              )}
+              {segment.kind === "TEMPORARY" && (
+                <span className="rounded border border-border px-1 text-[10px] leading-4 text-subtle">
+                  geçici
+                </span>
+              )}
             </span>
-            {vehicle.usageType === "POOL" && runsIntoEvening(segment, date) && (
-              <span className="rounded bg-violet-100 px-1 text-[10px] leading-4 text-violet-800 dark:bg-violet-950 dark:text-violet-300">
-                akşam
+            {/* Açıklama (bölge): tek satırda kesilir, tamamı üzerine gelince */}
+            {segment.description && (
+              <span className="w-full truncate text-[11px] leading-4 text-foreground/80">
+                {segment.description}
               </span>
             )}
-            {segment.kind === "TEMPORARY" && (
-              <span className="rounded border border-border px-1 text-[10px] leading-4 text-subtle">
-                geçici
+            {/* Araçla birlikte gidenler */}
+            {passengers && (
+              <span className="flex w-full min-w-0 items-center gap-1 text-[11px] font-medium leading-4 text-primary">
+                <UserPlus className="size-3 shrink-0" aria-hidden />
+                <span className="truncate">{passengers}</span>
               </span>
             )}
-          </span>
-          {/* Açıklama (bölge): tek satırda kesilir, tamamı üzerine gelince */}
-          {segment.description && (
-            <span className="w-full truncate text-[11px] leading-4 text-foreground/80">
-              {segment.description}
-            </span>
-          )}
-        </li>
-      ))}
+            {/* O güne ait yönetici notu */}
+            {managerNote && (
+              <span className="flex w-full min-w-0 items-center gap-1 text-[11px] italic leading-4 text-muted-foreground">
+                <StickyNote className="size-3 shrink-0 not-italic" aria-hidden />
+                <span className="truncate">{managerNote}</span>
+              </span>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }

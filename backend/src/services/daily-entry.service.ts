@@ -116,8 +116,10 @@ export class DailyEntryService {
   }
 
   /**
-   * Gün içinde birden fazla araç varsa:
-   * bugün için şu an elinde olanı, diğer günler için günün ilk aracını seçer.
+   * Gün içinde birden fazla araç varsa kaydın bağlanacağı araç:
+   * - Bugün: şu an elinde olan araç; yoksa en son bıraktığı araç
+   *   (12:30'da yazılan not sabah kullandığı araca); hiç kullanmadıysa sıradaki.
+   * - Diğer günler (önceden yazılan plan): günün ilk aracı.
    */
   private pickVehicle(assignments: DayAssignments, isToday: boolean) {
     if (assignments.length === 0) {
@@ -133,6 +135,15 @@ export class DailyEntryService {
 
       if (active) {
         return active.vehicle;
+      }
+
+      // Elinde araç yok: en son bıraktığı araç
+      const lastReturned = assignments
+        .filter((item) => item.endedAt && item.endedAt <= now)
+        .sort((a, b) => b.endedAt!.getTime() - a.endedAt!.getTime())[0];
+
+      if (lastReturned) {
+        return lastReturned.vehicle;
       }
     }
 

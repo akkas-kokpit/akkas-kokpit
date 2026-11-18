@@ -36,6 +36,16 @@ export type AssignmentItem = {
   teams: { id: number; name: string }[];
   /** Araçla birlikte giden ilave kişiler. Yoksa boş liste */
   passengers: PersonSummary[];
+  /**
+   * Sabit araçta sadece seçili güne ait ilave kişiler (passengers içinde de var).
+   * Tek günlük listede doldurulur, diğer durumlarda boş liste.
+   */
+  dayPassengerIds: number[];
+  /**
+   * Seçili günde araçta bulunmuş ama sonra çıkarılmış ilave kişiler ve çıkış anı.
+   * Tek günlük listede doldurulur, diğer durumlarda boş liste.
+   */
+  pastPassengers: (PersonSummary & { until: string })[];
   createdAt: string;
   updatedAt: string;
 };
@@ -65,6 +75,8 @@ export type UpdateAssignmentInput = {
   teamIds?: number[];
   /** Gönderilirse ilave kişiler bu listeyle değiştirilir ([] = hepsini kaldır) */
   passengerIds?: number[];
+  /** Sabit araçta: verilen güne ait ilave kişiler bu listeyle değiştirilir ([] = hepsini kaldır) */
+  dayPassengers?: { date: string; userIds: number[] };
 };
 
 export type CancelAssignmentInput = {

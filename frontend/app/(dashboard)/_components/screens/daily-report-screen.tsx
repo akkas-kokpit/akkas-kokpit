@@ -9,6 +9,7 @@ import {
   Loader2,
   MessageSquarePlus,
   Trash2,
+  UserPlus,
   X,
 } from "lucide-react";
 
@@ -18,6 +19,7 @@ import { fullName, todayInIstanbul } from "@/lib/assignments";
 import { addDays, formatDayLong, relativeDayLabel } from "@/lib/daily-entries";
 import {
   fetchDailyReport,
+  passengerLabel,
   updateDailyManagerNote,
   type DailyReport,
   type ReportVehicle,
@@ -46,7 +48,7 @@ type NoteEditor = {
   plate: string;
   original: string;
   value: string;
-  /** Sabit araçta not güne bağlı değil, her gün geçerli */
+  /** Sabit araç mı (not her iki türde de sadece o güne ait) */
   isFixed: boolean;
 };
 
@@ -91,6 +93,21 @@ function runsIntoEvening(segment: UsageSegment, date: string) {
   const to = Date.parse(segment.to);
   const isAllDay = from <= dayStart && to >= dayStart + DAY_MS;
   return !isAllDay && to > dayStart + WORK_END_HOUR * HOUR_MS;
+}
+
+/** Araçla birlikte giden ilave kişiler: "+ Ayşe Yılmaz, Ali Kaya" */
+function PassengerLine({ segment }: { segment: UsageSegment }) {
+  const names = (segment.passengers ?? []).map(passengerLabel).join(", ");
+  if (!names) return null;
+  return (
+    <span
+      title={`İlave kişi: ${names}`}
+      className="flex min-w-0 items-center gap-1 text-[11px] font-medium text-primary"
+    >
+      <UserPlus className="size-3 shrink-0" aria-hidden />
+      <span className="truncate">{names}</span>
+    </span>
+  );
 }
 
 function initials(name: string) {
@@ -379,9 +396,7 @@ export function DailyReportScreen() {
               {noteEditor.original.trim()
                 ? "Kaydedince şu anki not geçmişe iner. "
                 : ""}
-              {noteEditor.isFixed
-                ? "Yeni not girilene kadar her gün bu not görünür."
-                : "Not seçilen güne ait olur."}
+              Not sadece bu güne ait olur, diğer günlerde görünmez.
             </p>
             <textarea
               id="daily-manager-note"
@@ -610,6 +625,8 @@ function PersonRows({
                   {vehicle.brandModel}
                 </span>
               </div>
+              {/* Araçla birlikte gidenler: plakanın altında */}
+              <PassengerLine segment={segment} />
             </td>
 
             <td className="px-3 py-1">
@@ -722,6 +739,7 @@ function PersonCard({
             <span className="truncate text-[11px] text-muted-foreground">
               {vehicle.brandModel}
             </span>
+            <PassengerLine segment={segment} />
             <div className="grid gap-2 pt-1">
               <div>
                 <p className="text-[11px] font-medium text-muted-foreground">
@@ -778,30 +796,31 @@ function Collapsible({
   count: number;
   children: React.ReactNode;
 }) {
+  // Haftalık rapordaki gibi küçük: ikincil bilgi, dikkat çekmesin
   if (count === 0) {
     return (
-      <div className="flex items-center justify-between rounded-xl border border-border bg-card px-4 py-2.5 text-sm text-muted-foreground">
+      <div className="flex items-center justify-between rounded-lg border border-border bg-card px-3 py-1 text-xs text-muted-foreground">
         {title}
-        <span className="text-xs">Yok</span>
+        <span className="text-[11px]">Yok</span>
       </div>
     );
   }
 
   return (
-    <details className="group rounded-xl border border-border bg-card">
-      <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-2.5 text-sm font-medium [&::-webkit-details-marker]:hidden">
+    <details className="group rounded-lg border border-border bg-card">
+      <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-1 text-xs font-medium [&::-webkit-details-marker]:hidden">
         {title}
-        <span className="flex items-center gap-2 text-muted-foreground">
-          <span className="rounded-full bg-secondary px-2 text-xs tabular-nums">
+        <span className="flex items-center gap-1.5 text-muted-foreground">
+          <span className="rounded-full bg-secondary px-1.5 text-[11px] leading-4 tabular-nums">
             {count}
           </span>
           <ChevronDown
-            className="size-4 transition-transform group-open:rotate-180"
+            className="size-3.5 transition-transform group-open:rotate-180"
             aria-hidden
           />
         </span>
       </summary>
-      <div className="border-t border-border p-3">{children}</div>
+      <div className="border-t border-border p-2">{children}</div>
     </details>
   );
 }
