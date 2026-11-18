@@ -534,17 +534,27 @@ export class DailyReportRepository {
 
   /**
    * Raporun bu kişinin görebileceği cevapları, eskiden yeniye.
-   * Cevaplar kişiye özeldir: yalnızca yazan ve yazıldığı kişi görür.
+   * Normalde yalnızca kişinin yazdığı ve kendisine yazılan cevaplar gelir.
+   * all = true (Admin): raporun bütün cevapları.
    */
   findComments(
     reportId: number,
     viewerId: number,
+    all = false,
   ): Promise<ReportCommentWithAuthor[]> {
     return prisma.reportComment.findMany({
-      where: {
-        reportId,
-        OR: [{ authorId: viewerId }, { toUserId: viewerId }],
-      },
+      where: all
+        ? // Admin: kendisinden gizlenenler hariç bütün mesajlar
+          { reportId, NOT: { hiddenFromIds: { has: viewerId } } }
+        : {
+            reportId,
+            // Ortak mesajlar ve kişinin taraf olduğu eski özel mesajlar
+            OR: [
+              { isShared: true, NOT: { hiddenFromIds: { has: viewerId } } },
+              { authorId: viewerId },
+              { toUserId: viewerId },
+            ],
+          },
       include: commentInclude,
       orderBy: { createdAt: "asc" },
     });
@@ -554,9 +564,51 @@ export class DailyReportRepository {
     reportId: number;
     authorId: number;
     body: string;
-    toUserId: number;
+    toUserId: number | null;
+    isShared?: boolean;
+    hiddenFromIds?: number[];
   }): Promise<void> {
     await prisma.reportComment.create({ data });
+  }
+
+  /**
+   * Raporlardaki yazışma mesajı sayıları (rapor id → sayı).
+   * Normalde kişinin taraf olduğu mesajlar; all = true (Admin) ise hepsi.
+   */
+  async countCommentsByReport(
+    reportIds: number[],
+    viewerId: number,
+    all = false,
+  ): Promise<Map<number, number>> {
+    if (reportIds.length === 0) return new Map();
+
+    const rows = await prisma.reportComment.groupBy({
+      by: ["reportId"],
+      where: {
+        reportId: { in: reportIds },
+        ...(all
+          ? { NOT: { hiddenFromIds: { has: viewerId } } }
+          : {
+              OR: [
+                { isShared: true, NOT: { hiddenFromIds: { has: viewerId } } },
+                { authorId: viewerId },
+                { toUserId: viewerId },
+              ],
+            }),
+      },
+      _count: { _all: true },
+    });
+
+    return new Map(rows.map((row) => [row.reportId, row._count._all]));
+  }
+
+  /** Admin kullanıcılar (Erkan Bey): yazışmada "Kime" listesinde gösterilir */
+  findAdmins() {
+    return prisma.user.findMany({
+      where: { role: "ADMIN", isActive: true },
+      select: { id: true, firstName: true, lastName: true },
+      orderBy: { id: "asc" },
+    });
   }
 
   /** Kişinin bu raporun cevaplarını şimdi gördüğünü kaydeder. */
@@ -577,6 +629,7 @@ export class DailyReportRepository {
    */
   async countUnreadComments(
     userId: number,
+    isAdmin = false,
   ): Promise<{ reportId: number; count: number; isMine: boolean }[]> {
     return prisma.$queryRaw<
       { reportId: number; count: number; isMine: boolean }[]
@@ -589,7 +642,23 @@ export class DailyReportRepository {
       JOIN "DailyReport" r ON r."id" = c."reportId"
       LEFT JOIN "ReportCommentSeen" s
         ON s."reportId" = c."reportId" AND s."userId" = ${userId}
-      WHERE c."toUserId" = ${userId}
+      WHERE (
+          c."toUserId" = ${userId}
+          -- Ortak yazışma: raporun sahibi, alıcıları ve Admin için (kendi yazdıkları hariç)
+          OR (
+            c."isShared" = true
+            AND c."authorId" <> ${userId}
+            AND NOT (${userId} = ANY(c."hiddenFromIds"))
+            AND (
+              r."userId" = ${userId}
+              OR ${isAdmin}::boolean
+              OR EXISTS (
+                SELECT 1 FROM "ReportRecipient" rr
+                WHERE rr."reportId" = r."id" AND rr."userId" = ${userId}
+              )
+            )
+          )
+        )
         AND r."status" = 'SUBMITTED'
         AND (s."seenAt" IS NULL OR c."createdAt" > s."seenAt")
       GROUP BY c."reportId", r."userId"

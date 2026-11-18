@@ -6,6 +6,10 @@ export interface ReportCommentItem {
   author: { id: number; fullName: string };
   /** Cevabı ekrana bakan kişi mi yazdı? (sağa/sola hizalamak için) */
   isMine: boolean;
+  /** Ortak mesaj mı? false: eski özel mesaj (yalnızca taraflar ve Admin görür) */
+  isShared: boolean;
+  /** Mesajı göremeyen kişiler ("Kime" satırından çıkarılanlar) */
+  hiddenFromIds: number[];
   /** Cevabın yazıldığı kişi. Cevabı yalnızca yazan ve bu kişi görür. */
   toUser: { id: number; fullName: string } | null;
 }
