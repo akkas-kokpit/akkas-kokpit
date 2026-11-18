@@ -55,6 +55,8 @@ export type DailyReport = {
   title: string;
   body: string;
   status: ReportStatus;
+  /** Yazan "Önemli" olarak işaretledi */
+  isImportant?: boolean;
   submittedAt: string | null;
   updatedAt: string;
   vehicle: ReportVehicle | null;
@@ -91,6 +93,8 @@ export type ReportInput = {
   title: string;
   body: string;
   recipientIds: number[];
+  /** "Önemli" olarak işaretle */
+  isImportant?: boolean;
 };
 
 export function personName(person: PersonItem): string {
@@ -257,6 +261,7 @@ export type MyReportSummary = {
   submittedAt: string | null;
   readCount: number;
   attachmentCount: number;
+  isImportant?: boolean;
   /** Rapordaki yazışma mesajı sayısı */
   commentCount?: number;
 };

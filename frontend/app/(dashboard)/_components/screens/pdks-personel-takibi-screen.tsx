@@ -135,7 +135,7 @@ function SummaryCard({
 export function PdksPersonelTakibiScreen({
   missedOnly = false,
 }: { missedOnly?: boolean } = {}) {
-  const title = missedOnly ? "Mesai Takibi" : "Personel Takibi";
+  const title = missedOnly ? "Mesai Takip Raporu" : "Personel Takibi";
   const [date, setDate] = useState(getIstanbulToday);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [serverDate, setServerDate] = useState("");
@@ -292,7 +292,7 @@ export function PdksPersonelTakibiScreen({
             href={missedOnly ? "/pdks/personel-takibi" : "/pdks/personel-takibi/mesai-takibi"}
             className="rounded-lg border border-[#07616a] px-3 py-2 text-xs font-semibold text-[#07616a] hover:bg-[#e5f3f4]"
           >
-            {missedOnly ? "Personel Takibi" : "Mesai Takibi"}
+            {missedOnly ? "Personel Takibi" : "Mesai Takip Raporu"}
           </Link>
           <button
             type="button"

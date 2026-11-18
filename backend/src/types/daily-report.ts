@@ -8,6 +8,8 @@ export type SaveReportInput = {
   body: string;
   /** Raporun gönderileceği kişiler */
   recipientIds: number[];
+  /** Yazan "Önemli" olarak işaretledi */
+  isImportant?: boolean;
 };
 
 export type PersonItem = {
@@ -60,6 +62,8 @@ export type DailyReportItem = {
   title: string;
   body: string;
   status: ReportStatusValue;
+  /** Yazan "Önemli" olarak işaretledi */
+  isImportant: boolean;
   submittedAt: string | null;
   updatedAt: string;
   vehicle: VehicleSummary | null;
@@ -93,6 +97,7 @@ export type MyReportSummaryItem = {
   submittedAt: string | null;
   readCount: number;
   attachmentCount: number;
+  isImportant: boolean;
 };
 
 /** Kişinin üyesi olduğu ekip (Yetkilendirme > Ekipler) */
