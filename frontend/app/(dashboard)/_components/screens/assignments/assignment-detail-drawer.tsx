@@ -18,6 +18,7 @@ import {
 
 import {
   END_REASON_LABELS,
+  formatShort,
   fullName,
   statusOf,
   type Assignment,
@@ -336,11 +337,26 @@ export function AssignmentDetailDrawer({
             </Field>
 
             <Field icon={UserPlus} label="İlave kişi">
-              {assignment.passengers && assignment.passengers.length > 0 ? (
+              {(assignment.passengers?.length ?? 0) +
+                (assignment.pastPassengers?.length ?? 0) >
+                0 ? (
                 <div className="flex flex-col">
-                  {assignment.passengers.map((p) => (
+                  {(assignment.passengers ?? []).map((p) => (
                     <p key={p.id} className="truncate">
                       {fullName(p)}
+                    </p>
+                  ))}
+                  {/* Çıkarılan ilave kişiler: araçta bulundukları saat silinmez */}
+                  {(assignment.pastPassengers ?? []).map((p) => (
+                    <p
+                      key={`past-${p.id}-${p.until}`}
+                      className="truncate text-muted-foreground"
+                      title={`${formatShort(p.until)} itibarıyla araçtan çıkarıldı`}
+                    >
+                      {fullName(p)}
+                      <span className="ml-1.5 text-xs">
+                        çıkış {formatShort(p.until)}
+                      </span>
                     </p>
                   ))}
                 </div>

@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 
 import { fullName } from "@/lib/assignments";
+import { formatDayLong } from "@/lib/daily-entries";
 import {
     fetchVehicleNoteHistory,
     formatClock,
@@ -70,9 +71,8 @@ export function NoteHistoryButton({
 
 /**
  * Yeni not ikonu (atamalar ekranı için).
- * Kaydedince günlük rapordaki notla aynı yere yazılır:
- * sabit araçta atamanın notu, değişken araçta o günün notu.
- * Eski not silinmez, not geçmişine iner.
+ * Not sadece seçilen güne yazılır (sabit ve değişken araçta aynı),
+ * günlük raporda da sadece o gün görünür. Eski not silinmez, geçmişe iner.
  */
 export function NoteEditButton({
     assignmentId,
@@ -147,7 +147,6 @@ function NoteEditDialog({
     const [value, setValue] = useState("");
     const [isSaving, setIsSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const isFixed = vehicle.usageType === "FIXED";
 
     async function save(next: string) {
         if (isSaving) return;
@@ -190,7 +189,7 @@ function NoteEditDialog({
                             Yeni not
                         </h2>
                         <p className="mt-1 text-xs text-muted-foreground">
-                            {personName} · {vehicle.plate}
+                            {personName} · {vehicle.plate} · {formatDayLong(date)}
                         </p>
                     </div>
                     <button
@@ -223,9 +222,7 @@ function NoteEditDialog({
                 </label>
                 <p className="-mt-1 mb-2 text-xs text-muted-foreground">
                     {currentNote.trim() ? "Kaydedince şu anki not geçmişe iner. " : ""}
-                    {isFixed
-                        ? "Yeni not girilene kadar her gün bu not görünür."
-                        : "Not seçilen güne ait olur."}
+                    Not sadece bu güne ait olur, diğer günlerde görünmez.
                 </p>
                 <textarea
                     id="assignment-manager-note"

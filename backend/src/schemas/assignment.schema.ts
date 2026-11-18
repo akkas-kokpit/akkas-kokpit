@@ -41,9 +41,10 @@ const MAX_RANGE_MS = 62 * 24 * 60 * 60 * 1000;
 
 /** Ne için gidildiği: ekipler. Boş liste = ekip seçilmedi */
 const teamIds = z.array(id("Ekip")).max(20, "En fazla 20 ekip seçilebilir.");
+/** Bir araçta sürücü dışında en fazla 4 ilave kişi olabilir */
 const passengerIds = z
   .array(id("İlave kişi"))
-  .max(10, "En fazla 10 ilave kişi seçilebilir.");
+  .max(4, "Bir araca en fazla 4 ilave kişi eklenebilir.");
 
 export const listAssignmentsSchema = z.object({
   query: z
@@ -98,6 +99,10 @@ export const updateAssignmentSchema = z.object({
       city: city.optional(),
       teamIds: teamIds.optional(),
       passengerIds: passengerIds.optional(),
+      // Sabit araçta sadece o güne ait ilave kişiler
+      dayPassengers: z
+        .object({ date: noteDate, userIds: passengerIds })
+        .optional(),
     })
     .refine(
       (data) => Object.values(data).some((value) => value !== undefined),
