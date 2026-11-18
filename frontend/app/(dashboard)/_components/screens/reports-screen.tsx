@@ -17,6 +17,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleAlert,
+  Flag,
   Inbox,
   Maximize2,
   MessageSquare,
@@ -74,7 +75,7 @@ const useIsomorphicLayoutEffect =
 /** "… dk önce" yazılarının yenilenme aralığı */
 const CLOCK_MS = 30_000;
 
-type Filter = "all" | "unread" | "read";
+type Filter = "all" | "unread" | "read" | "important";
 type SortKey = "newest" | "oldest" | "name" | "longest";
 
 const SORTS: { value: SortKey; label: string }[] = [
@@ -146,6 +147,7 @@ const FILTERS: { value: Filter; label: string }[] = [
   { value: "all", label: "Tümü" },
   { value: "unread", label: "Okunmamış" },
   { value: "read", label: "Okunmuş" },
+  { value: "important", label: "Önemli" },
 ];
 
 /** Her raporda gösterilecek önizleme satırı sayısı (satırlar dar kalsın diye 1) */
@@ -401,6 +403,7 @@ export function ReportsScreen() {
       }
       if (filter === "unread" && report.isReadByMe) return false;
       if (filter === "read" && !report.isReadByMe) return false;
+      if (filter === "important" && !report.isImportant) return false;
       if (!search) return true;
 
       const text =
@@ -414,6 +417,10 @@ export function ReportsScreen() {
     const time = (report: TeamReport) => new Date(sentAtOf(report)).getTime();
 
     return filtered.sort((a, b) => {
+      // Önemli raporlar her sıralamada en üstte
+      const flag = Number(!!b.isImportant) - Number(!!a.isImportant);
+      if (flag !== 0) return flag;
+
       switch (sort) {
         case "oldest":
           return time(a) - time(b);
@@ -1113,9 +1120,11 @@ function ReportRow({
       <span
         className={cn(
           "absolute inset-y-0 left-0 w-[3px] transition-colors",
-          isUnread
-            ? "bg-teal-500"
-            : isExpanded
+          report.isImportant
+            ? "bg-violet-500"
+            : isUnread
+              ? "bg-teal-500"
+              : isExpanded
               ? "bg-border"
               : "bg-transparent",
         )}
@@ -1146,6 +1155,12 @@ function ReportRow({
 
           {/* Durum rozetleri: isim ve saatle aynı hizada, sıkı */}
           <div className="mt-0.5 flex flex-wrap items-center gap-1">
+            {report.isImportant && (
+              <span className="inline-flex items-center gap-1 rounded bg-violet-500/15 px-1.5 py-px text-[11px] font-semibold text-violet-700 dark:text-violet-300">
+                <Flag className="size-3 fill-current" aria-hidden />
+                Önemli
+              </span>
+            )}
             {isNew && (
               <span className="rounded bg-teal-500 px-1.5 py-px text-[10px] font-bold tracking-wide text-white">
                 YENİ

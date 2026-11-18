@@ -24,6 +24,8 @@ export const saveReportSchema = z.object({
     recipientIds: z
       .array(z.number().int().positive())
       .max(20, "En fazla 20 kişi seçilebilir."),
+    // Yazan "Önemli" olarak işaretledi
+    isImportant: z.boolean().optional(),
   }),
 });
 

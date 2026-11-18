@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MessageSquare } from "lucide-react";
+import { Flag, MessageSquare } from "lucide-react";
 
 import { formatDayLong, relativeDayLabel } from "@/lib/daily-entries";
 import {
@@ -133,6 +133,12 @@ export function RecentReports({
                   </span>
                   <span className="flex items-center justify-between gap-2">
                     <span className="line-clamp-1 min-w-0 text-[13px] text-muted-foreground">
+                      {report.isImportant && (
+                        <Flag
+                          className="mr-1 inline size-3.5 fill-current align-[-2px] text-violet-500"
+                          aria-label="Önemli"
+                        />
+                      )}
                       {report.title || "Başlıksız"}
                     </span>
                     {newReplies > 0 ? (

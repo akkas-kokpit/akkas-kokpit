@@ -264,6 +264,7 @@ export class DailyReportService {
       title: report.title,
       status: report.status,
       submittedAt: report.submittedAt?.toISOString() ?? null,
+      isImportant: report.isImportant,
       readCount: report._count.reads,
       attachmentCount: report._count.attachments,
     }, { commentCount: commentCounts.get(report.id) ?? 0 }));
@@ -1532,6 +1533,7 @@ export class DailyReportService {
       title: report.title,
       body: report.body,
       status: report.status,
+      isImportant: report.isImportant,
       submittedAt: report.submittedAt?.toISOString() ?? null,
       updatedAt: report.updatedAt.toISOString(),
       vehicle: report.vehicle,
@@ -1638,6 +1640,7 @@ export class DailyReportService {
       status: action,
       submittedAt: action === "SUBMITTED" ? new Date() : null,
       recipientIds,
+      isImportant: input.isImportant ?? false,
       authorTeams,
     });
 

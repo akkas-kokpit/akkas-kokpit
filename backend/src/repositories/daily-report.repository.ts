@@ -143,6 +143,7 @@ export class DailyReportRepository {
     status: ReportStatus;
     submittedAt: Date | null;
     recipientIds: number[];
+    isImportant: boolean;
     /** Gönderilirken: yazanın o anki ekipleri */
     authorTeams?: Prisma.InputJsonValue;
   }): Promise<DailyReportWithRelations> {
@@ -288,6 +289,7 @@ export class DailyReportRepository {
         title: true,
         status: true,
         submittedAt: true,
+        isImportant: true,
         _count: { select: { attachments: true, reads: true } },
       },
     });

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronRight, Paperclip, Send, Users, X } from "lucide-react";
+import { ChevronRight, Flag, Paperclip, Send, Users, X } from "lucide-react";
 
 import { formatDayLong, formatTime } from "@/lib/daily-entries";
 import {
@@ -76,6 +76,12 @@ export function SentReports({ reports, title }: SentReportsProps) {
 
                 <span className="flex min-w-0 flex-1 flex-col gap-1">
                   <span className="truncate font-medium">
+                    {report.isImportant && (
+                      <Flag
+                        className="mr-1.5 inline size-4 fill-current align-[-3px] text-violet-500"
+                        aria-label="Önemli"
+                      />
+                    )}
                     {report.title || "Başlıksız"}
                   </span>
                   {preview && (
