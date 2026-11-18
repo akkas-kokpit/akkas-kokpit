@@ -43,10 +43,12 @@ export class PdksRepository {
     now: Date,
     tx: PdksDatabase = prisma,
     locationStatus?: PdksLocationStatus,
+    isRemote = false,
   ) {
     return tx.pdksWorkSession.create({
       data: {
         userId,
+        isRemote,
         startedAt: now,
         status: "ACTIVE",
         events: {
@@ -61,6 +63,14 @@ export class PdksRepository {
         events: true,
       },
     });
+  }
+
+  updatePresence(
+    sessionId: number,
+    data: Pick<Prisma.PdksWorkSessionUpdateInput, "presenceRequestedAt" | "presenceConfirmedAt" | "missedPresenceRequests">,
+    tx: PdksTransaction,
+  ) {
+    return tx.pdksWorkSession.update({ where: { id: sessionId }, data });
   }
 
   // Giriş, çıkış ve mola hareketlerini kaydet
