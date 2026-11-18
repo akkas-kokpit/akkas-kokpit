@@ -453,14 +453,18 @@ model ReportRecipient {
   @@index([userId])
 }
 
-/// Rapora yazılan cevaplar. Kişiye özeldir: yalnızca yazan (author)
-/// ve yazıldığı kişi (toUser) görür. Admin dahil başka kimse görmez.
+/// Rapora yazılan cevaplar.
+/// isShared = true: ortak yazışma; raporun sahibi, alıcıları ve Admin görür.
+/// isShared = false: eski özel mesaj; yalnızca yazan, yazıldığı kişi (toUser) ve Admin görür.
 model ReportComment {
   id        Int      @id @default(autoincrement())
   reportId  Int
   authorId  Int
   toUserId  Int?
   body      String
+  isShared  Boolean  @default(false)
+  /// Ortak mesajı göremeyecek kişiler (yazan "Kime" satırından çıkarır; Admin dahil)
+  hiddenFromIds Int[] @default([])
   createdAt DateTime @default(now())
 
   report DailyReport @relation(fields: [reportId], references: [id], onDelete: Cascade)

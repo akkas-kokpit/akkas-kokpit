@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import {
   fetchUnreadCount,
@@ -22,24 +22,184 @@ import {
   fetchUnreadVisitCount,
   VISITS_CHANGED_EVENT,
 } from "@/lib/sales-visits";
+
 /** Sayıların yeniden kontrol edilme aralığı */
 const POLL_MS = 60_000;
 
+async function loadInboxCount(): Promise<number> {
+  const [unreadReports, replies] = await Promise.all([
+    fetchUnreadCount(),
+    fetchUnreadReplies(),
+  ]);
+  return unreadReports + replies.received;
+}
+
+async function loadMyReplies(): Promise<number> {
+  const replies = await fetchUnreadReplies();
+  return replies.mine;
+}
+
+/** Yönetici değilse 0 döner; hata olursa rozet görünmez */
+async function loadPendingLeaves(): Promise<number> {
+  return fetchPendingLeaveCount().catch(() => 0);
+}
+
+async function loadLeaveDecisions(): Promise<number> {
+  return fetchUnseenLeaveDecisions().catch(() => 0);
+}
+
+async function loadNewVisits(): Promise<number> {
+  return fetchUnreadVisitCount().catch(() => 0);
+}
+
+async function loadRequests(): Promise<number> {
+  return fetchRequestBadgeCount().catch(() => 0);
+}
+
+type BadgeDef = {
+  load: () => Promise<number>;
+  /** Bu olaylardan biri olunca sayı hemen yenilenir */
+  events: string[];
+  className: string;
+  /** Ekran okuyucu için: "3 okunmamış rapor ve cevap" */
+  label: string;
+};
+
 /**
- * Menü bağlantısının yanındaki sayı rozeti.
+ * Hangi menü bağlantısında hangi sayı gösterilir.
  * - Gelen raporlar: okunmamış raporlar + sana gönderilen raporlardaki yeni cevaplar
- * - İzinler: onayını bekleyen izin talepleri
  * - Günlük raporum: kendi raporlarına gelen yeni cevaplar
+ * - İzin talepleri: onayını bekleyen izin talepleri
+ * - İzinlerim: sonuçlanmış ama henüz görülmemiş izinler
+ * - Müşteri ziyaret raporları: yöneticinin henüz açmadığı ziyaretler
  * - Talepler: bana atanmış açık talepler (+ yöneticiye atanmamış yeni talepler)
- * Diğer menü öğelerinde hiçbir şey göstermez.
  */
-export function NavBadge({ href }: { href: string }) {
-  if (href === "/reports") return <InboxBadge />;
-  if (href === "/my-report") return <MyRepliesBadge />;
-  if (href === "/izin-talepleri") return <PendingLeavesBadge />;
-  if (href === "/izinler") return <LeaveDecisionsBadge />;
-  if (href === "/satis-ziyaretleri") return <NewVisitsBadge />;
-  if (href === "/talepler") return <RequestsBadge />;
+const BADGES: Record<string, BadgeDef> = {
+  "/reports": {
+    load: loadInboxCount,
+    events: [REPORTS_CHANGED_EVENT, REPLIES_CHANGED_EVENT],
+    className: "bg-sky-500",
+    label: "okunmamış rapor ve cevap",
+  },
+  "/my-report": {
+    load: loadMyReplies,
+    events: [REPLIES_CHANGED_EVENT],
+    className: "bg-amber-500",
+    label: "raporuna yeni cevap",
+  },
+  "/izin-talepleri": {
+    load: loadPendingLeaves,
+    events: [LEAVES_CHANGED_EVENT],
+    className: "bg-amber-500",
+    label: "onay bekleyen izin talebi",
+  },
+  "/izinler": {
+    load: loadLeaveDecisions,
+    events: [LEAVES_CHANGED_EVENT, LEAVES_SEEN_EVENT],
+    className: "bg-emerald-500",
+    label: "sonuçlanan izin talebi",
+  },
+  "/satis-ziyaretleri": {
+    load: loadNewVisits,
+    events: [VISITS_CHANGED_EVENT],
+    className: "bg-sky-500",
+    label: "okunmamış müşteri ziyareti",
+  },
+  "/talepler": {
+    load: loadRequests,
+    events: [REQUESTS_CHANGED_EVENT],
+    className: "bg-sky-500",
+    label: "ilgilenmeniz gereken talep",
+  },
+};
+
+/**
+ * Menü bağlantısının yanındaki sayı rozeti. Sayısı olmayan bağlantılarda
+ * hiçbir şey göstermez. compact: dar menüde simgenin köşesindeki nokta.
+ */
+export function NavBadge({
+  href,
+  compact = false,
+}: {
+  href: string;
+  compact?: boolean;
+}) {
+  const def = BADGES[href];
+  if (!def) return null;
+  return <PolledBadge def={def} compact={compact} />;
+}
+
+function PolledBadge({ def, compact }: { def: BadgeDef; compact: boolean }) {
+  const count = usePolledCount(def.load, def.events);
+
+  return (
+    <CountBadge
+      count={count}
+      className={def.className}
+      label={def.label}
+      compact={compact}
+    />
+  );
+}
+
+/**
+ * Kapalı menü grubunun ("Günlük Raporlar", "İzinler") başlığındaki rozet:
+ * içindeki sayfaların sayılarının toplamı. Böylece grup kapalıyken de
+ * yeni bir şey olduğu görünür.
+ */
+export function NavGroupBadge({ hrefs }: { hrefs: string[] }) {
+  const defs = hrefs.filter((href) => BADGES[href]);
+  const [counts, setCounts] = useState<Record<string, number>>({});
+
+  const total = defs.reduce((sum, href) => sum + (counts[href] ?? 0), 0);
+  // Rozetin rengi: sayısı olan ilk sayfanın rengi
+  const firstWithCount = defs.find((href) => (counts[href] ?? 0) > 0);
+
+  // Sabit fonksiyon: her çizimde yeniden oluşmaz, böylece sonsuz döngü olmaz
+  const report = useCallback((href: string, count: number) => {
+    setCounts((current) =>
+      current[href] === count ? current : { ...current, [href]: count },
+    );
+  }, []);
+
+  return (
+    <>
+      {defs.map((href) => (
+        <CountReporter
+          key={href}
+          href={href}
+          def={BADGES[href]}
+          onCount={report}
+        />
+      ))}
+      <CountBadge
+        count={total}
+        className={
+          firstWithCount ? BADGES[firstWithCount].className : "bg-amber-500"
+        }
+        label="yeni bildirim"
+      />
+    </>
+  );
+}
+
+/** Ekrana bir şey çizmez; sayıyı üstteki gruba bildirir */
+function CountReporter({
+  href,
+  def,
+  onCount,
+}: {
+  href: string;
+  def: BadgeDef;
+  onCount: (href: string, count: number) => void;
+}) {
+  const count = usePolledCount(def.load, def.events);
+
+  // Yalnızca sayı değişince bildirir
+  useEffect(() => {
+    onCount(href, count);
+  }, [href, count, onCount]);
+
   return null;
 }
 
@@ -87,127 +247,31 @@ function usePolledCount(
   return count;
 }
 
-async function loadInboxCount(): Promise<number> {
-  const [unreadReports, replies] = await Promise.all([
-    fetchUnreadCount(),
-    fetchUnreadReplies(),
-  ]);
-  return unreadReports + replies.received;
-}
-
-async function loadMyReplies(): Promise<number> {
-  const replies = await fetchUnreadReplies();
-  return replies.mine;
-}
-
-function InboxBadge() {
-  const count = usePolledCount(loadInboxCount, [
-    REPORTS_CHANGED_EVENT,
-    REPLIES_CHANGED_EVENT,
-  ]);
-
-  return (
-    <CountBadge
-      count={count}
-      className="bg-sky-500"
-      label="okunmamış rapor ve cevap"
-    />
-  );
-}
-
-function MyRepliesBadge() {
-  const count = usePolledCount(loadMyReplies, [REPLIES_CHANGED_EVENT]);
-
-  return (
-    <CountBadge
-      count={count}
-      className="bg-amber-500"
-      label="raporuna yeni cevap"
-    />
-  );
-}
-
-async function loadPendingLeaves(): Promise<number> {
-  // Yönetici değilse 0 döner; hata olursa rozet görünmez
-  return fetchPendingLeaveCount().catch(() => 0);
-}
-
-async function loadLeaveDecisions(): Promise<number> {
-  return fetchUnseenLeaveDecisions().catch(() => 0);
-}
-
-/** İzinlerim: onaylanan / reddedilen ama henüz görülmemiş izinler */
-function LeaveDecisionsBadge() {
-  const count = usePolledCount(loadLeaveDecisions, [
-    LEAVES_CHANGED_EVENT,
-    LEAVES_SEEN_EVENT,
-  ]);
-
-  return (
-    <CountBadge
-      count={count}
-      className="bg-emerald-500"
-      label="sonuçlanan izin talebi"
-    />
-  );
-}
-
-function PendingLeavesBadge() {
-  const count = usePolledCount(loadPendingLeaves, [LEAVES_CHANGED_EVENT]);
-
-  return (
-    <CountBadge
-      count={count}
-      className="bg-amber-500"
-      label="onay bekleyen izin talebi"
-    />
-  );
-}
-async function loadNewVisits(): Promise<number> {
-  // Yönetici değilse ya da hata olursa rozet görünmez
-  return fetchUnreadVisitCount().catch(() => 0);
-}
-
-/** Müşteri ziyaret raporları: yöneticinin henüz açmadığı ziyaretler */
-function NewVisitsBadge() {
-  const count = usePolledCount(loadNewVisits, [VISITS_CHANGED_EVENT]);
-
-  return (
-    <CountBadge
-      count={count}
-      className="bg-sky-500"
-      label="okunmamış müşteri ziyareti"
-    />
-  );
-}
-
-async function loadRequests(): Promise<number> {
-  return fetchRequestBadgeCount().catch(() => 0);
-}
-
-/** Talepler: bana atanmış açık talepler ve (yöneticiye) atanmamış yeni talepler */
-function RequestsBadge() {
-  const count = usePolledCount(loadRequests, [REQUESTS_CHANGED_EVENT]);
-
-  return (
-    <CountBadge
-      count={count}
-      className="bg-sky-500"
-      label="ilgilenmeniz gereken talep"
-    />
-  );
-}
-
 function CountBadge({
   count,
   className,
   label,
+  compact = false,
 }: {
   count: number;
   className: string;
   label: string;
+  compact?: boolean;
 }) {
   if (count === 0) return null;
+
+  if (compact) {
+    return (
+      <span
+        className={`absolute top-1 right-1 size-2 rounded-full ring-2 ring-sidebar ${className}`}
+      >
+        <span className="sr-only">
+          {" "}
+          {count} {label}
+        </span>
+      </span>
+    );
+  }
 
   return (
     <span className="ml-auto pl-1.5">

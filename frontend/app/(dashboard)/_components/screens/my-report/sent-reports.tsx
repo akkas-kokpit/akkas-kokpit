@@ -12,7 +12,10 @@ import {
   type PersonItem,
 } from "@/lib/work-reports";
 
-import { ReportReplies } from "@/app/(dashboard)/_components/report-replies";
+import {
+  ReportRecipientsLine,
+  ReportReplies,
+} from "@/app/(dashboard)/_components/report-replies";
 
 import { ReportAttachments } from "./report-attachments";
 import { ReportContent } from "./report-editor";
@@ -195,6 +198,13 @@ export function ReportDrawer({
             >
               {report.title || "Başlıksız"}
             </h2>
+            {/* E-postadaki gibi: raporun kimlere gönderildiği */}
+            <ReportRecipientsLine
+              recipients={report.recipients.map((person) => ({
+                id: person.id,
+                fullName: personName(person),
+              }))}
+            />
             {report.vehicle && (
               <p className="flex items-center gap-2 text-xs text-muted-foreground">
                 <span className="rounded border border-border bg-background px-1.5 py-px font-mono text-[11px] text-foreground">

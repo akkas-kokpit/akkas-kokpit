@@ -514,7 +514,9 @@ export function ReportsScreen() {
           ? {
             ...current,
             reports: current.reports.map((item) =>
-              item.id === updated.id ? updated : item,
+              item.id === updated.id
+                ? { ...updated, commentCount: item.commentCount }
+                : item,
             ),
           }
           : current,
@@ -871,6 +873,10 @@ export function ReportsScreen() {
                     id: selected.author.id,
                     fullName: fullName(selected.author),
                   }}
+                  recipients={selected.recipients.map((person) => ({
+                    id: person.id,
+                    fullName: `${person.firstName} ${person.lastName}`,
+                  }))}
                 />
               </div>
             </>
@@ -1161,6 +1167,16 @@ function ReportRow({
                 {newReplies} yeni cevap
               </span>
             )}
+            {/* Raporda yazışma varsa (yeni cevap olmasa da) belli olsun */}
+            {newReplies === 0 && (report.commentCount ?? 0) > 0 && (
+              <span
+                title="Bu raporda yazışma var"
+                className="inline-flex items-center gap-1 rounded border border-teal-500/40 bg-teal-500/10 px-1.5 py-px text-[11px] font-medium text-teal-700 tabular-nums dark:text-teal-300"
+              >
+                <MessageSquare className="size-3" aria-hidden />
+                {report.commentCount} mesaj
+              </span>
+            )}
             {report.attachments.length > 0 && (
               <span className="inline-flex items-center gap-1 rounded border border-border px-1.5 py-px text-[11px] text-muted-foreground">
                 <Paperclip className="size-3" aria-hidden />
@@ -1204,7 +1220,9 @@ function ReportRow({
               className="inline-flex h-9 items-center gap-1.5 rounded-md border border-teal-500/40 bg-teal-500/10 px-2.5 text-xs font-medium text-teal-700 transition-colors hover:bg-teal-500/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:h-7 dark:text-teal-300"
             >
               <MessageSquare className="size-3.5" aria-hidden />
-              Cevapla
+              {(report.commentCount ?? 0) > 0
+                ? `Yazışma (${report.commentCount})`
+                : "Cevapla"}
             </button>
           </div>
         </div>
