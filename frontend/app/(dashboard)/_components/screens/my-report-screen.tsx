@@ -276,7 +276,7 @@ export function MyReportScreen() {
     }
 
     if (!window.matchMedia("(min-width: 1024px)").matches) {
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      scrollPageToTop();
     }
 
     setJustSent(null);
@@ -289,7 +289,7 @@ export function MyReportScreen() {
 
     // Bugünün taslağı zaten yazma alanında: oraya kaydır.
     if (day.draft?.id === id && !day.isLocked) {
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      scrollPageToTop();
       return;
     }
 
@@ -622,4 +622,10 @@ export function MyReportScreen() {
       <ReportDrawer report={openReport} onClose={closeReport} />
     </div>
   );
+}
+
+/** Telefonda pencereyi, geniş ekranda içerik alanını (main) en üste kaydırır. */
+function scrollPageToTop() {
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  document.querySelector("main")?.scrollTo({ top: 0, behavior: "smooth" });
 }
