@@ -1,0 +1,2 @@
+ALTER TABLE "PdksWorkSession"
+ADD COLUMN "missedPresenceRequests" TIMESTAMP(3)[] NOT NULL DEFAULT ARRAY[]::TIMESTAMP(3)[];

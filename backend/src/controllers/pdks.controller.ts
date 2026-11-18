@@ -62,6 +62,19 @@ export class PdksController {
     }
   };
 
+  recordPresence = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const data = await this.pdksService.recordPresence(requireUserId(req), req.body);
+      res.status(200).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   // Molaya çık
   startBreak = async (
     req: Request,

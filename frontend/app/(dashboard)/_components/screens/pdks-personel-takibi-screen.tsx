@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CalendarDays,
@@ -15,7 +16,7 @@ import {
 } from "lucide-react";
 
 import { apiFetch } from "@/lib/api";
-import { formatPdksDuration, formatPdksTime } from "@/lib/pdks";
+import { formatPdksDuration, formatPdksTime, type PdksPresence } from "@/lib/pdks";
 
 type EmployeeStatus = "NOT_STARTED" | "WORKING" | "ON_BREAK" | "COMPLETED";
 
@@ -24,6 +25,8 @@ type Employee = {
   firstName: string;
   lastName: string;
   status: EmployeeStatus;
+  presence: PdksPresence | null;
+  missedPresences?: PdksPresence[];
   firstClockIn: string | null;
   lastClockOut: string | null;
   grossSeconds: number;
@@ -129,7 +132,10 @@ function SummaryCard({
   );
 }
 
-export function PdksPersonelTakibiScreen() {
+export function PdksPersonelTakibiScreen({
+  missedOnly = false,
+}: { missedOnly?: boolean } = {}) {
+  const title = missedOnly ? "Mesai Takibi" : "Personel Takibi";
   const [date, setDate] = useState(getIstanbulToday);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [serverDate, setServerDate] = useState("");
@@ -236,7 +242,7 @@ export function PdksPersonelTakibiScreen() {
   const filteredEmployees = useMemo(() => {
     const query = search.trim().toLocaleLowerCase("tr-TR");
 
-    return liveEmployees.filter((employee) => {
+    const matchingEmployees = liveEmployees.filter((employee) => {
       const fullName = `${employee.firstName} ${employee.lastName}`
         .toLocaleLowerCase("tr-TR");
 
@@ -246,7 +252,16 @@ export function PdksPersonelTakibiScreen() {
 
       return matchesSearch && matchesStatus;
     });
-  }, [liveEmployees, search, statusFilter]);
+    if (!missedOnly) return matchingEmployees;
+
+    return matchingEmployees
+      .flatMap((employee) => (employee.missedPresences ?? []).map(
+        (presence) => ({ ...employee, presence }),
+      ))
+      .sort((a, b) => b.presence.expiresAt.localeCompare(a.presence.expiresAt));
+  }, [liveEmployees, missedOnly, search, statusFilter]);
+
+  const missedCount = employees.reduce((total, employee) => total + (employee.missedPresences?.length ?? 0), 0);
 
   return (
     <main className="w-full min-w-0 space-y-2.5 pb-4 text-[#142b43]">
@@ -255,22 +270,30 @@ export function PdksPersonelTakibiScreen() {
           <div className="mb-1 flex items-center gap-1.5 text-xs text-[#718398]">
             <span>PDKS</span>
             <span>/</span>
-            <span className="font-medium text-[#1b495b]">Personel Takibi</span>
+            <span className="font-medium text-[#1b495b]">{title}</span>
           </div>
 
           <div className="flex items-center gap-2">
             <Users className="h-6 w-6 text-[#103f51]" strokeWidth={1.8} />
             <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
-              Personel Takibi
+              {title}
             </h1>
           </div>
 
           <p className="mt-1 text-xs text-[#60748b]">
-            Tüm personellerin günlük mesai, giriş-çıkış ve mola durumlarını takip edin.
+            {missedOnly
+              ? "Seçili tarihte teyit alınamayan uzaktan mesailer."
+              : "Tüm personellerin günlük mesai, giriş-çıkış ve mola durumlarını takip edin."}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-end">
+          <Link
+            href={missedOnly ? "/pdks/personel-takibi" : "/pdks/personel-takibi/mesai-takibi"}
+            className="rounded-lg border border-[#07616a] px-3 py-2 text-xs font-semibold text-[#07616a] hover:bg-[#e5f3f4]"
+          >
+            {missedOnly ? "Personel Takibi" : "Mesai Takibi"}
+          </Link>
           <button
             type="button"
             disabled={loading || refreshing}
@@ -302,18 +325,25 @@ export function PdksPersonelTakibiScreen() {
         </div>
       )}
 
-      <section className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-        <SummaryCard title="Toplam Personel" value={totals.total} icon={Users} tone="blue" />
-        <SummaryCard title="Çalışan" value={totals.working} icon={Play} tone="green" />
-        <SummaryCard title="Molada" value={totals.onBreak} icon={Coffee} tone="orange" />
-        <SummaryCard
-          title="Mesaisi Tamamlanan"
-          value={totals.completed}
-          icon={CheckCircle2}
-          tone="teal"
-        />
-        <SummaryCard title="Başlamayan" value={totals.notStarted} icon={XCircle} tone="red" />
-      </section>
+      {missedOnly ? (
+        <section className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950">
+          <p className="text-xs font-semibold">Teyit Alınamayan Denemeler</p>
+          <p className="mt-1 text-xl font-semibold tabular-nums">{loading || error ? "—" : missedCount}</p>
+        </section>
+      ) : (
+        <section className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+          <SummaryCard title="Toplam Personel" value={totals.total} icon={Users} tone="blue" />
+          <SummaryCard title="Çalışan" value={totals.working} icon={Play} tone="green" />
+          <SummaryCard title="Molada" value={totals.onBreak} icon={Coffee} tone="orange" />
+          <SummaryCard
+            title="Mesaisi Tamamlanan"
+            value={totals.completed}
+            icon={CheckCircle2}
+            tone="teal"
+          />
+          <SummaryCard title="Başlamayan" value={totals.notStarted} icon={XCircle} tone="red" />
+        </section>
+      )}
 
       <section className="min-w-0 overflow-hidden rounded-xl border border-[#dce6eb] bg-white shadow-sm">
         <div className="grid gap-2 border-b border-[#e7edf1] p-2.5 md:grid-cols-[150px_minmax(0,1fr)_145px]">
@@ -357,12 +387,13 @@ export function PdksPersonelTakibiScreen() {
         <table className="w-full table-fixed text-left text-[10px] sm:text-[11px] lg:text-xs">
           <colgroup>
             <col className="w-[5%]" />
-            <col className="w-[21%]" />
-            <col className="w-[14%]" />
+            <col className="w-[19%]" />
+            <col className="w-[13%]" />
             <col className="w-[11%]" />
             <col className="w-[11%]" />
             <col className="w-[13%]" />
-            <col className="w-[12%]" />
+            <col className="w-[9%]" />
+            <col className="w-[10%]" />
             <col className="w-[13%]" />
           </colgroup>
 
@@ -376,27 +407,30 @@ export function PdksPersonelTakibiScreen() {
               <th scope="col">Çalışma Süresi</th>
               <th scope="col">Mola Süresi</th>
               <th scope="col">Toplam Süre</th>
+              <th scope="col">Mesai Teyidi</th>
             </tr>
           </thead>
 
           <tbody className="divide-y divide-[#e8eef2] [&_td]:px-1 [&_td]:[overflow-wrap:anywhere] sm:[&_td]:px-2">
             {loading ? (
               <tr>
-                <td colSpan={8} className="py-8 text-center text-[#71859a]">
+                <td colSpan={9} className="py-8 text-center text-[#71859a]">
                   <Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin" />
                   Personel kayıtları yükleniyor...
                 </td>
               </tr>
             ) : filteredEmployees.length === 0 ? (
               <tr>
-                <td colSpan={8} className="py-8 text-center text-[#71859a]">
-                  Bu filtrelere uygun personel bulunamadı.
+                <td colSpan={9} className="py-8 text-center text-[#71859a]">
+                  {missedOnly
+                    ? "Bu tarihte ve filtrelerde teyit alınamayan personel yok."
+                    : "Bu filtrelere uygun personel bulunamadı."}
                 </td>
               </tr>
             ) : (
               filteredEmployees.map((employee, index) => (
                 <tr
-                  key={employee.userId}
+                  key={missedOnly ? `${employee.userId}-${employee.presence?.requestedAt}` : employee.userId}
                   className="transition-colors hover:bg-[#f7fafb] [&_td]:py-1.5"
                 >
                   <td className="text-[#718398]">{index + 1}</td>
@@ -438,6 +472,24 @@ export function PdksPersonelTakibiScreen() {
                   <td className="font-medium tabular-nums text-[#203b52]">
                     {formatSeconds(employee.grossSeconds)}
                   </td>
+                  <td className="tabular-nums text-[#465e75]">
+                    {employee.presence && employee.presence.status !== "CONFIRMED" && (
+                      <>
+                        <p className="font-semibold text-amber-800">
+                          {clockTime(new Date(Date.parse(employee.presence.requestedAt) - 5 * 60_000).toISOString())} itibarıyla pasif
+                        </p>
+                        <p>
+                          {employee.presence.status === "MISSED"
+                            ? `Teyit alınamadı · ${clockTime(employee.presence.expiresAt)}`
+                            : "Teyit bekleniyor"}
+                        </p>
+                      </>
+                    )}
+                    {employee.presence?.status === "CONFIRMED" && (
+                      <p>Teyit edildi · {clockTime(employee.presence.confirmedAt)}</p>
+                    )}
+                    {!employee.presence && "—"}
+                  </td>
                 </tr>
               ))
             )}
@@ -445,7 +497,7 @@ export function PdksPersonelTakibiScreen() {
         </table>
 
         <p className="border-t border-[#e8eef2] px-3 py-1.5 text-xs text-[#61758a]">
-          Toplam {filteredEmployees.length} personel
+          Toplam {filteredEmployees.length} {missedOnly ? "teyit uyarısı" : "personel"}
         </p>
       </section>
 

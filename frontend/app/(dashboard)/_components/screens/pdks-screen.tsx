@@ -25,6 +25,7 @@ import {
   getPdksHistory,
   getPdksToday,
   pdksClockIn,
+  recordPdksPresence,
   pdksScanQr,
   pdksClockOut,
   pdksBreakStart,
@@ -154,6 +155,22 @@ function ActionButton({
   );
 }
 
+type PdksIdleDetector = EventTarget & {
+  userState: "active" | "idle" | null;
+  start(options: { threshold: number; signal: AbortSignal }): Promise<void>;
+};
+
+type PdksIdleDetectorConstructor = {
+  new (): PdksIdleDetector;
+  requestPermission(): Promise<PermissionState>;
+};
+
+const IDLE_THRESHOLD_MS = 5 * 60 * 1000;
+
+function getIdleDetector() {
+  return (window as Window & { IdleDetector?: PdksIdleDetectorConstructor }).IdleDetector;
+}
+
 export function PdksScreen() {
   const [today, setToday] = useState<PdksToday | null>(null);
   const [history, setHistory] = useState<PdksHistory | null>(null);
@@ -166,6 +183,11 @@ export function PdksScreen() {
   const [now, setNow] = useState(() => Date.now());
   const [snapshotAt, setSnapshotAt] = useState(() => Date.now());
 
+  const [idleEnabled, setIdleEnabled] = useState(false);
+  const [presenceMessage, setPresenceMessage] = useState<string | null>(null);
+  const [confirmingPresence, setConfirmingPresence] = useState(false);
+
+  const presenceDialog = useRef<HTMLDialogElement>(null);
   const actionLock = useRef(false);
   const todayRequest = useRef(0);
   const historyRequest = useRef(0);
@@ -442,6 +464,153 @@ setSuccess(note ? `${message} ${note}` : message);
   const outside = today?.status === "NOT_WORKING";
   const busy = action !== null;
 
+  const remoteSessionId = today?.activeSessionIsRemote ? today.activeSessionId : null;
+  const remoteWorking = remoteSessionId != null && today?.status === "WORKING";
+  const presence = today?.presence;
+  const estimatedServerNow = today
+    ? Date.parse(today.serverTime) + Math.max(0, now - snapshotAt)
+    : 0;
+  const pendingPresence = remoteWorking && presence?.status === "PENDING" &&
+    Date.parse(presence.expiresAt) > estimatedServerNow ? presence : null;
+
+  const presenceDialogOpen = pendingPresence != null;
+  const presenceSecondsLeft = pendingPresence
+    ? Math.ceil((Date.parse(pendingPresence.expiresAt) - estimatedServerNow) / 1000)
+    : 0;
+
+  useEffect(() => {
+    const dialog = presenceDialog.current;
+    if (presenceDialogOpen && dialog && !dialog.open) dialog.showModal();
+  }, [presenceDialogOpen]);
+
+  useEffect(() => {
+    if (remoteSessionId == null || !getIdleDetector()) return;
+
+    let disposed = false;
+    let permission: PermissionStatus | undefined;
+    const syncPermission = () => {
+      if (!disposed && permission) setIdleEnabled(permission.state === "granted");
+    };
+
+    void navigator.permissions.query({ name: "idle-detection" as PermissionName }).then(
+      (status) => {
+        if (disposed) return;
+        permission = status;
+        syncPermission();
+        status.addEventListener("change", syncPermission);
+      },
+      () => {
+        // The permission button is available when the browser requires a click.
+      },
+    );
+
+    return () => {
+      disposed = true;
+      permission?.removeEventListener("change", syncPermission);
+    };
+  }, [remoteSessionId]);
+
+  async function enablePresenceMonitoring() {
+    const detector = getIdleDetector();
+    if (!detector) {
+      setPresenceMessage("Hareketsizlik teyidi için Kokpit’i Chrome’da açın.");
+      return;
+    }
+
+    try {
+      const permission = await detector.requestPermission();
+      if (permission !== "granted") {
+        setPresenceMessage("Hareketsizlik izni verilmedi. Chrome site ayarlarını kontrol edin.");
+        return;
+      }
+
+      setIdleEnabled(true);
+      setPresenceMessage(null);
+    } catch {
+      setPresenceMessage("Hareketsizlik izni alınamadı. Tekrar deneyin.");
+    }
+  }
+
+  useEffect(() => {
+    if (!remoteWorking || remoteSessionId == null || !idleEnabled) return;
+
+    const Detector = getIdleDetector();
+    if (!Detector) return;
+
+    const controller = new AbortController();
+    const detector = new Detector();
+    let wasActive = false;
+
+    const onChange = () => {
+      if (detector.userState === "active") {
+        wasActive = true;
+        return;
+      }
+      if (detector.userState !== "idle" || !wasActive) return;
+
+      wasActive = false;
+      let retryDelay = 5000;
+      const requestPresence = async () => {
+        if (controller.signal.aborted || detector.userState !== "idle") return;
+        try {
+          const result = await recordPdksPresence(remoteSessionId);
+          if (controller.signal.aborted) return;
+          setPresenceMessage(null);
+          await loadToday();
+          if (result?.status === "PENDING" && (document.hidden || !document.hasFocus()) &&
+              typeof Notification !== "undefined" && Notification.permission === "granted") {
+            try {
+              const notification = new Notification("Mesaiye devam ediyor musunuz?", {
+                body: "Teyit vermek için Kokpit sekmesine dönün.",
+                tag: `pdks-presence-${remoteSessionId}`,
+              });
+              notification.onclick = () => window.focus();
+            } catch {
+              // Sekme içindeki teyit düğmesi kullanılabilir.
+            }
+          }
+        } catch (err) {
+          if (controller.signal.aborted) return;
+          setPresenceMessage(getError(err));
+          if (retryDelay <= 20000) {
+            const retry = window.setTimeout(() => void requestPresence(), retryDelay);
+            controller.signal.addEventListener("abort", () => window.clearTimeout(retry), { once: true });
+            retryDelay *= 2;
+          }
+        }
+      };
+      void requestPresence();
+    };
+
+    detector.addEventListener("change", onChange, { signal: controller.signal });
+    void detector.start({ threshold: IDLE_THRESHOLD_MS, signal: controller.signal }).then(
+      onChange,
+      () => {
+        if (!controller.signal.aborted) {
+          setIdleEnabled(false);
+          setPresenceMessage("Hareketsizlik algılama başlatılamadı. Chrome site izinlerini kontrol edin.");
+        }
+      },
+    );
+
+    return () => controller.abort();
+  }, [idleEnabled, loadToday, remoteSessionId, remoteWorking]);
+
+  async function confirmPresence() {
+    if (!pendingPresence || remoteSessionId == null || confirmingPresence) return;
+
+    setConfirmingPresence(true);
+    try {
+      await recordPdksPresence(remoteSessionId, pendingPresence.requestedAt);
+      setPresenceMessage(null);
+    } catch (err) {
+      setPresenceMessage(getError(err));
+    } finally {
+      await loadToday();
+      setConfirmingPresence(false);
+    }
+  }
+
   const elapsed = today
     ? Math.max(0, Math.floor((now - snapshotAt) / 1000))
     : 0;
@@ -585,12 +754,69 @@ setSuccess(note ? `${message} ${note}` : message);
             </p>
           </div>
 
+          {remoteSessionId != null && (
+            <div className="mb-2 space-y-2 rounded-md border p-2 text-sm">
+              <p>Uzaktan Mesai</p>
+              <p className="text-slate-600">Hareketsizlik teyidi için Kokpit sekmesini açık tutun.</p>
+              {!idleEnabled && (
+                <button type="button" className="rounded-md border px-2 py-1" onClick={() => void enablePresenceMonitoring()}>
+                  Hareketsizlik Algılamayı Aç
+                </button>
+              )}
+              {pendingPresence && (
+                <dialog
+                  ref={presenceDialog}
+                  aria-labelledby="pdks-presence-title"
+                  aria-describedby="pdks-presence-description"
+                  onCancel={(event) => event.preventDefault()}
+                  className="fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-amber-200 bg-white p-6 text-slate-900 shadow-2xl backdrop:bg-transparent"
+                >
+                  <div className="space-y-4">
+                    <h2 id="pdks-presence-title" className="text-xl font-semibold">
+                      Mesaiye devam ediyor musunuz?
+                    </h2>
+                    <p id="pdks-presence-description" className="text-sm text-slate-600">
+                      Uzaktan mesainizi teyit etmek için aşağıdaki düğmeye basın.
+                    </p>
+                    <p className="rounded-md bg-amber-50 px-3 py-2 font-semibold text-amber-900">
+                      Kalan süre: {presenceSecondsLeft} saniye
+                    </p>
+                    <button
+                      type="button"
+                      className="w-full rounded-md bg-[#142a45] px-4 py-3 font-semibold text-white disabled:opacity-50"
+                      disabled={confirmingPresence}
+                      onClick={() => void confirmPresence()}
+                    >
+                      {confirmingPresence ? "Kaydediliyor…" : "Devam ediyorum"}
+                    </button>
+                    {presenceMessage && <p role="status">{presenceMessage}</p>}
+                  </div>
+                </dialog>
+              )}
+              {idleEnabled && typeof Notification !== "undefined" && Notification.permission === "default" && (
+                <button
+                  type="button"
+                  className="rounded-md border px-2 py-1"
+                  onClick={() => {
+                    void Notification.requestPermission().then((permission) => {
+                      setPresenceMessage(permission === "granted"
+                        ? "Masaüstü bildirimleri açıldı."
+                        : "Teyit uyarısı Kokpit sekmesinde gösterilecek.");
+                    }, () => setPresenceMessage("Masaüstü bildirim izni alınamadı."));
+                  }}
+                >
+                  Masaüstü Bildirimlerini Aç
+                </button>
+              )}
+              {presenceMessage && <p role="status">{presenceMessage}</p>}
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-1.5">
-            <div className="col-span-2">
+            {remoteSessionId == null && <div className="col-span-2">
               <button
                 type="button"
                 className="w-full rounded-md bg-[#142a45] px-3 py-2 text-sm text-white disabled:opacity-50"
-                disabled={!today || loading || busy || onBreak}
+                disabled={!today || loading || busy || onBreak || remoteSessionId != null}
                 onClick={() => void handleQrScan()}
               >
                 {action === "qr-scan" && !readingQr ? "QR işleniyor…" : "QR Okut"}
@@ -614,17 +840,20 @@ setSuccess(note ? `${message} ${note}` : message);
                   Okutmayı İptal Et
                 </button>
               </div>
-            </div>
+            </div>}
             <ActionButton
-              label="Giriş Yap"
+              label="Uzaktan Mesaiye Başla"
               icon={LogIn}
               variant="entry"
               disabled={!outside || loading || busy}
               loading={action === "clock-in"}
-              onClick={() => void handleAction("clock-in")}
+              onClick={() => {
+                void enablePresenceMonitoring();
+                void handleAction("clock-in");
+              }}
             />
             <ActionButton
-              label="Çıkış Yap"
+              label={remoteSessionId != null ? "Mesaiyi Bitir" : "Çıkış Yap"}
               icon={LogOut}
               variant="exit"
               disabled={!working || loading || busy}

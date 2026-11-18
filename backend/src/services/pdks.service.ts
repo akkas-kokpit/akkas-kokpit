@@ -143,6 +143,25 @@ function calculateSession(
   };
 }
 
+const PRESENCE_WINDOW_MS = 60 * 1000;
+
+function getPresence(
+  session: { presenceRequestedAt: Date | null; presenceConfirmedAt: Date | null },
+  now: Date,
+) {
+  const { presenceRequestedAt: requestedAt, presenceConfirmedAt: confirmedAt } = session;
+  if (!requestedAt) return null;
+
+  const expiresAt = new Date(requestedAt.getTime() + PRESENCE_WINDOW_MS);
+  const status = confirmedAt && confirmedAt >= requestedAt
+    ? "CONFIRMED"
+    : now >= expiresAt
+      ? "MISSED"
+      : "PENDING";
+
+  return { requestedAt, expiresAt, confirmedAt, status };
+}
+
 export class PdksService {
   constructor(
     private readonly repository: PdksRepository,
@@ -260,6 +279,13 @@ if (action === "CLOCK_OUT" && !active) {
   });
 }
 
+      if (active?.isRemote) {
+        throw new AppError("Uzaktan mesaiyi ekrandaki Mesaiyi Bitir düğmesiyle kapatın.", {
+          statusCode: 409,
+          code: "PDKS_REMOTE_QR_NOT_ALLOWED",
+        });
+      }
+
       if (active && getLastEvent(active)?.type === "BREAK_START") {
         throw new AppError("Mesaiyi bitirmeden önce moladan dönmelisiniz.", {
           statusCode: 409,
@@ -298,7 +324,64 @@ if (action === "CLOCK_OUT" && !active) {
       }
 
       const now = new Date();
-      return this.repository.createSession(userId, now, tx);
+      return this.repository.createSession(userId, now, tx, undefined, true);
+    });
+  }
+
+  async recordPresence(userId: number, body: unknown) {
+    const input = body as Record<string, unknown> | undefined;
+    const sessionId = input?.sessionId;
+    const requestedAt = input?.requestedAt;
+
+    if (
+      typeof sessionId !== "number" || !Number.isSafeInteger(sessionId) || sessionId < 1 ||
+      (requestedAt !== undefined && typeof requestedAt !== "string")
+    ) {
+      throw new AppError("Teyit bilgileri geçersiz.", {
+        statusCode: 400,
+        code: "PDKS_INVALID_PRESENCE_INPUT",
+      });
+    }
+
+    return this.repository.withUserLock(userId, async (tx) => {
+      const session = await this.repository.findActiveSession(userId, tx);
+      if (!session || session.id !== sessionId || !session.isRemote ||
+          getLastEvent(session)?.type === "BREAK_START") {
+        throw new AppError("Teyit için aktif uzaktan mesai bulunamadı.", {
+          statusCode: 409,
+          code: "PDKS_PRESENCE_SESSION_CHANGED",
+        });
+      }
+
+      const now = new Date();
+      const currentRequest = session.presenceRequestedAt;
+      const presence = getPresence(session, now);
+
+      if (requestedAt === undefined) {
+        if (currentRequest && now.getTime() - currentRequest.getTime() < PRESENCE_WINDOW_MS) {
+          return presence;
+        }
+        const updated = await this.repository.updatePresence(session.id, {
+          presenceRequestedAt: now,
+          ...(currentRequest && presence?.status === "MISSED"
+            ? { missedPresenceRequests: { push: currentRequest } }
+            : {}),
+        }, tx);
+        return getPresence(updated, now);
+      }
+
+      if (currentRequest?.toISOString() !== requestedAt || presence?.status === "MISSED") {
+        throw new AppError("Teyit süresi doldu veya teyit değişti.", {
+          statusCode: 409,
+          code: "PDKS_PRESENCE_EXPIRED",
+        });
+      }
+
+      if (presence?.status === "CONFIRMED") return presence;
+      const updated = await this.repository.updatePresence(session.id, {
+        presenceConfirmedAt: now,
+      }, tx);
+      return getPresence(updated, now);
     });
   }
 
@@ -486,6 +569,8 @@ if (action === "CLOCK_OUT" && !active) {
       serverTime: now,
       status: currentStatus,
       activeSessionId: activeSession?.id ?? null,
+      activeSessionIsRemote: activeSession?.isRemote ?? false,
+      presence: activeSession?.isRemote ? getPresence(activeSession, now) : null,
       dailyTargetMinutes: targetMinutes,
       grossSeconds,
       breakSeconds,
@@ -596,7 +681,33 @@ if (action === "CLOCK_OUT" && !active) {
       const lastSession =
         userSessions[userSessions.length - 1];
 
+      const presenceSession = activeSession ?? lastSession;
+      const presence = presenceSession?.isRemote
+        ? getPresence(presenceSession, presenceSession.endedAt ?? calculationEnd)
+        : null;
+
+      const missedPresences = userSessions.flatMap((session) => {
+        const currentPresence = getPresence(session, session.endedAt ?? now);
+        const archived = session.missedPresenceRequests.map((requestedAt) => ({
+          requestedAt,
+          expiresAt: new Date(requestedAt.getTime() + PRESENCE_WINDOW_MS),
+          confirmedAt: null,
+          status: "MISSED" as const,
+        }));
+
+        if (currentPresence?.status === "MISSED") archived.push({
+          requestedAt: currentPresence.requestedAt,
+          expiresAt: currentPresence.expiresAt,
+          confirmedAt: null,
+          status: "MISSED",
+        });
+
+        return archived.filter(({ expiresAt }) => expiresAt >= start && expiresAt < end);
+      });
+
       return {
+        presence,
+        missedPresences,
         userId: employee.id,
         firstName: employee.firstName,
         lastName: employee.lastName,
