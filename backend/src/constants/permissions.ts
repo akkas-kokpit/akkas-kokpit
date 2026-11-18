@@ -26,6 +26,7 @@ export const PERMISSIONS = [
   "people:profile:view",
   "people:profile:edit",
   "people:profile:sensitive",
+  "people:profile:logs",
   "people:password:reset",
   "vehicle-records:manage",
   "checkup:delete",

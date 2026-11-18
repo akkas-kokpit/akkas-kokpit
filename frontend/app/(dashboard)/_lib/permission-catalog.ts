@@ -54,6 +54,12 @@ const ACTION_PERMISSIONS = {
     note: "TC kimlik numarası, IBAN ve Gmail şifresi",
   },
 
+  "people:profile:logs": {
+    label: "Erişim kaydını görüntüle",
+    group: "Kişi Kartı",
+    note: "Kişi kartındaki hassas bilgileri kimin, ne zaman görüntülediği veya değiştirdiği",
+  },
+
   "people:password:reset": {
     label: "Kullanıcı şifresini sıfırla",
     group: "Kullanıcı İşlemleri",
@@ -82,7 +88,7 @@ const ACTION_PERMISSIONS = {
     note: "Onaylanan Word raporu PDF'e çevrilir",
   },
 
-    "checkup:report-export": {
+  "checkup:report-export": {
     label: "Check-Up raporunu Excel'e aktar",
     group: "Teşvik Check-Up",
     note: "Check-Up Raporu sayfasındaki Excel'e aktar butonu (firma iletişim bilgileri dahil)",

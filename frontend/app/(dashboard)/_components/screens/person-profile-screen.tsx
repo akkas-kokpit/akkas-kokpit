@@ -65,6 +65,8 @@ const TABS: {
     label: string;
     description: string;
     sensitive: boolean;
+    /** Sadece "Erişim kaydını görüntüle" izni olanlar görür */
+    logs?: boolean;
     icon: IconType;
 }[] = [
         {
@@ -107,7 +109,8 @@ const TABS: {
             id: "kayit",
             label: "Erişim kaydı",
             description: "Bu karta kimin, ne zaman eriştiği",
-            sensitive: true,
+            sensitive: false,
+            logs: true,
             icon: History,
         },
     ];
@@ -163,6 +166,7 @@ export function PersonProfileScreen() {
     const canViewProfile = hasPermission(user, "people:profile:view");
     const canEdit = hasPermission(user, "people:profile:edit");
     const canManageAccount = hasPermission(user, "people:manage");
+    const canViewLogs = hasPermission(user, "people:profile:logs");
 
     const { toasts, notify, dismiss } = useToasts();
 
@@ -220,11 +224,16 @@ export function PersonProfileScreen() {
         setTab(id);
     }
 
-    // Yetkisi olmayan hassas sekme adresiyle gelirse Genel'e düş
+    // Kişinin görebildiği sekmeler: hassas sekmeler hassas bilgi iznine,
+    // erişim kaydı ayrı izne bağlı
+    const visibleTabs = TABS.filter((t) =>
+        t.logs ? canViewLogs : !t.sensitive || !!sensitive,
+    );
+    const hasTabs = visibleTabs.length > 1;
+
+    // Yetkisi olmayan sekme adresiyle gelirse Genel'e düş
     const activeTab: TabId =
-        profile && !sensitive && TABS.find((t) => t.id === tab)?.sensitive
-            ? "genel"
-            : tab;
+        profile && !visibleTabs.some((t) => t.id === tab) ? "genel" : tab;
     const activeMeta = TABS.find((t) => t.id === activeTab) ?? TABS[0];
 
     const loadError = personError ?? pp.loadError;
@@ -379,16 +388,20 @@ export function PersonProfileScreen() {
                                 </div>
                             </header>
 
-                            {sensitive && (
+                            {hasTabs && (
                                 <div className="border-t border-border px-2">
                                     <TabBar
-                                        tabs={TABS}
+                                        tabs={visibleTabs}
                                         active={activeTab}
                                         onSelect={openTab}
-                                        counts={{
-                                            aile: sensitive.dependents.length,
-                                            acil: sensitive.emergencyContacts.length,
-                                        }}
+                                        counts={
+                                            sensitive
+                                                ? {
+                                                    aile: sensitive.dependents.length,
+                                                    acil: sensitive.emergencyContacts.length,
+                                                }
+                                                : {}
+                                        }
                                     />
                                 </div>
                             )}
@@ -406,11 +419,11 @@ export function PersonProfileScreen() {
                     {/* ======================= İçerik ======================= */}
                     <div
                         id={`panel-${activeTab}`}
-                        role={sensitive ? "tabpanel" : undefined}
-                        aria-labelledby={sensitive ? `tab-${activeTab}` : undefined}
+                        role={hasTabs ? "tabpanel" : undefined}
+                        aria-labelledby={hasTabs ? `tab-${activeTab}` : undefined}
                         className="flex min-w-0 flex-col gap-4"
                     >
-                        {sensitive && (
+                        {hasTabs && (
                             <SectionHeading
                                 icon={activeMeta.icon}
                                 title={activeMeta.label}
@@ -495,7 +508,7 @@ export function PersonProfileScreen() {
                             />
                         )}
 
-                        {sensitive && activeTab === "kayit" && (
+                        {canViewLogs && activeTab === "kayit" && (
                             <LogsSection userId={userId} defaultOpen />
                         )}
                     </div>
