@@ -41,6 +41,9 @@ const viewers = requireRole("ADMIN", "VEHICLE_MANAGER");
 const profileView = requirePermission("people:profile:view");
 const profileEdit = requirePermission("people:profile:edit");
 const sensitiveView = requirePermission("people:profile:sensitive");
+const logsView = requirePermission("people:profile:logs");
+// Erişim kaydı ayrı izin: hassas bilgileri görmeden de kaydı denetleyebilir
+
 
 const assetsView = requirePermission("assets:view");
 const assetsEdit = requirePermission("assets:edit");
@@ -137,7 +140,7 @@ personnelRouter.get(
 personnelRouter.get(
     "/:id/sensitive-logs",
     profileView,
-    sensitiveView,
+    logsView,
     validate(profileUserIdSchema),
     c.listSensitiveLogs,
 );
