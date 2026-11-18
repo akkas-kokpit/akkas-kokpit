@@ -1338,6 +1338,10 @@ model PdksWorkSession {
   startedAt DateTime
   endedAt   DateTime?
   status    PdksSessionStatus @default(ACTIVE)
+  isRemote              Boolean   @default(false)
+  presenceRequestedAt   DateTime?
+  presenceConfirmedAt   DateTime?
+  missedPresenceRequests DateTime[] @default([])
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

@@ -55,6 +55,8 @@ pdksRouter.post(
   pdksController.clockIn,
 );
 
+pdksRouter.post("/presence", pdksController.recordPresence);
+
 // Molaya çık
 pdksRouter.post(
   "/break-start",

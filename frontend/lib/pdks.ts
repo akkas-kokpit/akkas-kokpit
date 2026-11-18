@@ -46,6 +46,8 @@ export type PdksToday = {
   serverTime: string;
   status: PdksStatus;
   activeSessionId: number | null;
+  activeSessionIsRemote: boolean;
+  presence: PdksPresence | null;
   dailyTargetMinutes: number;
   grossSeconds: number;
   breakSeconds: number;
@@ -88,6 +90,25 @@ export async function getPdksToday(
     `/pdks/today${query}`,
   );
 
+  return response.data;
+}
+
+export type PdksPresence = {
+  requestedAt: string;
+  expiresAt: string;
+  confirmedAt: string | null;
+  status: "PENDING" | "CONFIRMED" | "MISSED";
+};
+
+export async function recordPdksPresence(
+  sessionId: number,
+  requestedAt?: string,
+): Promise<PdksPresence | null> {
+  const response = await apiFetch<ApiResponse<PdksPresence | null>>("/pdks/presence", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sessionId, requestedAt }),
+  });
   return response.data;
 }
 
