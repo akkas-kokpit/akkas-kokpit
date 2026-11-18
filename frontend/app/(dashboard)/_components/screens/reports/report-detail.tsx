@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, CheckCheck, ChevronRight } from "lucide-react";
+import { ArrowLeft, CheckCheck, ChevronRight, Flag } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { formatDayLong, formatTime } from "@/lib/daily-entries";
@@ -58,6 +58,12 @@ export function ReportDetail({
         {report.recipients.length > 0 && (
           <p className="text-xs text-subtle">
             Kime: {report.recipients.map(personName).join(", ")}
+          </p>
+        )}
+        {report.isImportant && (
+          <p className="mt-2 inline-flex w-fit items-center gap-1.5 rounded-md bg-violet-500/10 px-2 py-0.5 text-xs font-semibold text-violet-600 dark:text-violet-400">
+            <Flag className="size-3.5 fill-current" aria-hidden />
+            Önemli
           </p>
         )}
         <h2 className="mt-2 text-xl font-semibold tracking-tight break-words sm:text-2xl">

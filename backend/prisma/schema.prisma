@@ -398,6 +398,8 @@ model DailyReport {
   title       String       @default("")
   body        String       @default("")
   status      ReportStatus @default(DRAFT)
+  /// Yazan "Önemli" olarak işaretledi (e-postadaki "Yüksek önem" gibi)
+  isImportant Boolean      @default(false)
   submittedAt DateTime?
   authorTeams Json?
   createdAt   DateTime     @default(now())
