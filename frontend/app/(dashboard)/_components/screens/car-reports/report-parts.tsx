@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { CircleAlert, Download } from "lucide-react";
+import { CircleAlert, Download, UserPlus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { END_REASON_LABELS, formatShort, fullName } from "@/lib/assignments";
@@ -149,6 +149,9 @@ export function SegmentList({
                 segment.endedBy
                   ? `Bitiren: ${fullName(segment.endedBy)}`
                   : null,
+                segment.passengers?.length
+                  ? `İlave kişi: ${segment.passengers.map(fullName).join(", ")}`
+                  : null,
                 segment.note ? `Not: ${segment.note}` : null,
               ]
                 .filter(Boolean)
@@ -160,6 +163,13 @@ export function SegmentList({
             )}
           >
             <span className="font-medium">{fullName(segment.user)}</span>
+            {/* Araçla birlikte gidenler */}
+            {segment.passengers && segment.passengers.length > 0 && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-primary">
+                <UserPlus className="size-3 shrink-0" aria-hidden />
+                {segment.passengers.map(fullName).join(", ")}
+              </span>
+            )}
             <span className="font-mono text-xs text-muted-foreground">
               {rangeInDay(segment, date)}
             </span>

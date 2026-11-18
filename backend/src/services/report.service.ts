@@ -93,11 +93,33 @@ function toSegment(
     endReason: record.endReason,
     endedBy: record.endedBy,
     owner: record.lentFrom?.user ?? null,
+    passengers: record.passengers.map((p) => p.user),
     note: record.note,
     description: null,
   };
 }
 
+
+type Person = { id: number; firstName: string; lastName: string };
+
+/** Atama → o güne ait ilave kişiler (sabit araç) */
+function groupDayPassengers(
+  rows: { assignmentId: number; user: Person }[],
+): Map<number, Person[]> {
+  const map = new Map<number, Person[]>();
+  for (const row of rows) {
+    const list = map.get(row.assignmentId) ?? [];
+    list.push(row.user);
+    map.set(row.assignmentId, list);
+  }
+  return map;
+}
+
+/** Atamanın ilave kişilerine o güne ait olanları ekler (aynı kişi iki kez yazılmaz) */
+function withDayPassengers(passengers: Person[], dayList: Person[] = []) {
+  const known = new Set(passengers.map((p) => p.id));
+  return [...passengers, ...dayList.filter((p) => !known.has(p.id))];
+}
 
 /** Personelin o gün girdiği günlük açıklamalar */
 function describeDay(
@@ -284,12 +306,18 @@ export class ReportService {
 
 
 
-    const [{ rows, unused, cancellations, activity }, entries, managerNotes] =
-      await Promise.all([
-        this.collect(from, to, [date], now),
-        this.reportRepository.findEntries(toDateOnly(date)),
-        this.reportRepository.findManagerNotes(toDateOnly(date)),
-      ]);
+    const [
+      { rows, unused, cancellations, activity },
+      entries,
+      managerNotes,
+      dayPassengerRows,
+    ] = await Promise.all([
+      this.collect(from, to, [date], now),
+      this.reportRepository.findEntries(toDateOnly(date)),
+      this.reportRepository.findManagerNotes(toDateOnly(date)),
+      this.reportRepository.findDayPassengers(toDateOnly(date)),
+    ]);
+    const dayPassengers = groupDayPassengers(dayPassengerRows);
 
     // Her kullanım satırına kişinin o günkü kayıtlarını açıklama olarak ekle
     const entriesByUser = new Map<number, typeof entries>();
@@ -310,10 +338,13 @@ export class ReportService {
           entriesByUser.get(segment.user.id) ?? [],
         );
 
-        // Sabit araçta atamanın notu her gün geçerli: güne bağlı nota bakılmaz
-        if (row.vehicle.usageType === "FIXED") continue;
+        // İlave kişiler: atamanınkiler + sabit araçta o güne ait olanlar
+        segment.passengers = withDayPassengers(
+          segment.passengers,
+          dayPassengers.get(segment.assignmentId),
+        );
 
-        // Yöneticinin seçilen güne ait notu
+        // Yöneticinin seçilen güne ait notu (sabit ve değişken araçta aynı)
         segment.note =
           managerNotesByAssignment.get(segment.assignmentId) ?? null;
       }
@@ -410,18 +441,7 @@ export class ReportService {
       );
     }
 
-    // Sabit araçta not her gün geçerli: güne değil atamanın kendisine yazılır
-    const target =
-      await this.reportRepository.findAssignmentVehicleUsage(assignmentId);
-    if (target?.vehicle.usageType === "FIXED") {
-      return this.reportRepository.updateAssignmentNote(
-        assignmentId,
-        toDateOnly(date),
-        normalizedNote,
-        actorId,
-      );
-    }
-
+    // Not sadece seçilen güne yazılır (sabit ve değişken araçta aynı)
     return this.reportRepository.upsertManagerNote(
       assignmentId,
       toDateOnly(date),
@@ -432,9 +452,8 @@ export class ReportService {
 
   /**
    * Aracın tüm yönetici notları, en yeni üstte.
-   * - Sabit araç: şu an süren atamanın notuyla aynı olan en yeni kayıt "güncel".
-   * - Değişken araç: şu an süren atamanın bugünkü son notu "güncel".
-   *   Atama bitince araç boşa düşer, notları geçmişte kalır.
+   * Not güne bağlı: şu an süren atamanın bugünkü son notu "güncel".
+   * Diğer günlerin notları ve biten atamaların notları geçmişte kalır.
    */
   async noteHistory(vehicleId: number): Promise<NoteHistoryItem[]> {
     if (!Number.isInteger(vehicleId) || vehicleId <= 0) {
@@ -459,40 +478,22 @@ export class ReportService {
 
     const today = todayInIstanbul();
     const activeIds = new Set(vehicle.assignments.map((a) => a.id));
-    const activeNotes = new Set(
-      vehicle.assignments
-        .map((a) => a.note?.trim())
-        .filter((note): note is string => !!note),
-    );
 
-    let fixedCurrentFound = false;
-    /** Değişken araçta her atama + gün için sadece en son kayıt geçerli */
+    /** Her atama + gün için sadece en son kayıt geçerli */
     const seenDays = new Set<string>();
 
     return records.map((record) => {
       const reportDate = record.reportDate.toISOString().slice(0, 10);
       const hasNote = record.action !== "CLEARED" && !!record.newNote.trim();
-      let isCurrent = false;
 
-      if (vehicle.usageType === "FIXED") {
-        if (
-          !fixedCurrentFound &&
-          hasNote &&
-          activeNotes.has(record.newNote.trim())
-        ) {
-          isCurrent = true;
-          fixedCurrentFound = true;
-        }
-      } else {
-        const key = `${record.assignmentId}|${reportDate}`;
-        const isLatestOfDay = !seenDays.has(key);
-        seenDays.add(key);
-        isCurrent =
-          isLatestOfDay &&
-          hasNote &&
-          reportDate === today &&
-          activeIds.has(record.assignmentId);
-      }
+      const key = `${record.assignmentId}|${reportDate}`;
+      const isLatestOfDay = !seenDays.has(key);
+      seenDays.add(key);
+      const isCurrent =
+        isLatestOfDay &&
+        hasNote &&
+        reportDate === today &&
+        activeIds.has(record.assignmentId);
 
       return {
         id: record.id,
@@ -524,6 +525,7 @@ export class ReportService {
       { rows, unused, cancellations, activity },
       entriesByDay,
       managerNotesByDay,
+      dayPassengersByDay,
     ] = await Promise.all([
       this.collect(from, to, days, now),
       Promise.all(
@@ -532,7 +534,20 @@ export class ReportService {
       Promise.all(
         days.map((day) => this.reportRepository.findManagerNotes(toDateOnly(day))),
       ),
+      Promise.all(
+        days.map((day) =>
+          this.reportRepository.findDayPassengers(toDateOnly(day)),
+        ),
+      ),
     ]);
+
+    // Gün → atama → o güne ait ilave kişiler (sabit araç)
+    const dayPassengersByDayAndAssignment = new Map(
+      days.map(
+        (day, index) =>
+          [day, groupDayPassengers(dayPassengersByDay[index] ?? [])] as const,
+      ),
+    );
 
     // Gün → kişi → o gün girdiği kayıtlar (açıklama için)
     const entriesByDayAndUser = new Map(
@@ -586,12 +601,16 @@ export class ReportService {
                 entriesByDayAndUser.get(day)?.get(s.user.id) ?? [],
               ),
 
-              // O güne ait yönetici notu
-              // (sabit araçta atamanın notu her gün geçerli)
+              // İlave kişiler: atamanınkiler + sabit araçta o güne ait olanlar
+              passengers: withDayPassengers(
+                s.passengers,
+                dayPassengersByDayAndAssignment.get(day)?.get(s.assignmentId),
+              ),
+
+              // O güne ait yönetici notu (sabit ve değişken araçta aynı)
               note:
-                row.vehicle.usageType === "FIXED"
-                  ? s.note
-                  : (managerNotesByDayAndAssignment.get(day)?.get(s.assignmentId) ?? null),
+                managerNotesByDayAndAssignment.get(day)?.get(s.assignmentId) ??
+                null,
             };
           });
 

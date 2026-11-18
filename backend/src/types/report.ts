@@ -32,6 +32,11 @@ export type UsageSegment = {
   endedBy: PersonSummary | null;
   /** Geçici atamada aracın asıl sahibi */
   owner: PersonSummary | null;
+  /**
+   * Araçla birlikte giden ilave kişiler. Günlük raporda ve haftalık raporun
+   * günlerinde sabit araçta o güne ait ilave kişiler de eklenir.
+   */
+  passengers: PersonSummary[];
   note: string | null;
   description: string | null;
 };

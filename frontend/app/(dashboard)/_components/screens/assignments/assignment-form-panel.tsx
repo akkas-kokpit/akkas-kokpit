@@ -63,6 +63,9 @@ interface AssignmentFormPanelProps {
 
 type PendingAction = "cancel" | "end-now" | "for-day" | "permanent" | null;
 
+/** Bir araçta sürücü dışında en fazla bu kadar ilave kişi olabilir */
+const MAX_PASSENGERS = 4;
+
 function addMinutes(date: string, time: string, minutes: number) {
   const shifted = new Date(Date.parse(toIso(date, time)) + minutes * 60_000);
   return splitIso(shifted);
@@ -142,7 +145,17 @@ export function AssignmentFormPanel({
     !!existing &&
     splitIso(existing.startedAt).date < todayInIstanbul();
 
-  const isReadOnly = isEnded || isPastAssignment;
+  /** Sabit aracın asıl sahibi: not ve ilave kişi ekranda seçili güne ait */
+  const isFixedOwnerEdit =
+    !!existing && existing.vehicle.usageType === "FIXED" && !isTemporary;
+  /**
+   * Geçmişte başlamış ama süren sabit atama (3 Kasım'dan beri süren gibi):
+   * sadece seçili günün notu ve ilave kişileri değiştirilebilir, geri alma
+   * butonları da çalışır. Kişi, teslim ve ekipler kilitli kalır.
+   */
+  const isDayOnly = isPastAssignment && isFixedOwnerEdit && !isEnded;
+
+  const isReadOnly = isEnded || (isPastAssignment && !isDayOnly);
 
   const initialStart = existing
     ? splitIso(existing.startedAt)
@@ -198,8 +211,19 @@ export function AssignmentFormPanel({
     [...teamIds].sort((a, b) => a - b).join(",") !==
     [...initialTeamIds].sort((a, b) => a - b).join(",");
 
-  /** İlave kişiler: araçla birlikte gidenler. Birden fazla seçilebilir, boş olabilir */
-  const initialPassengerIds = (existing?.passengers ?? []).map((p) => p.id);
+  /**
+   * İlave kişiler: araçla birlikte gidenler. Birden fazla seçilebilir, boş olabilir.
+   * Sabit atamada sadece seçili güne ait ilave kişiler düzenlenir.
+   */
+  const initialPassengerIds = isFixedOwnerEdit
+    ? (existing?.dayPassengerIds ?? [])
+    : (existing?.passengers ?? []).map((p) => p.id);
+  /** Sabit atamada atamanın tamamına ait (eskiden eklenmiş) ilave kişiler: sadece gösterilir */
+  const everyDayPassengers = isFixedOwnerEdit
+    ? (existing?.passengers ?? []).filter(
+      (p) => !(existing?.dayPassengerIds ?? []).includes(p.id),
+    )
+    : [];
   const [passengerIds, setPassengerIds] = useState<number[]>(initialPassengerIds);
 
   // Form açılınca seçili günün gerçek yönetici notunu getir.
@@ -354,15 +378,18 @@ export function AssignmentFormPanel({
     needsEnd && endDate && endTime ? toIso(endDate, endTime) : null;
   const endsAfterNext = needsEnd && exceedsLimit(endDate, endTime);
 
-  // Kişi bu aralıkta başka bir araçta mı (kaydetmeden önce göstermek için)
-  const personConflict = findPersonConflict(
-    formDayAssignments,
-    userId,
-    vehicleId,
-    startIso,
-    endIso,
-    existing?.id,
-  );
+  // Kişi bu aralıkta başka bir araçta mı (kaydetmeden önce göstermek için).
+  // Geçmişte başlamış sabit atamada kişi değişmediği için bakılmaz.
+  const personConflict = isDayOnly
+    ? null
+    : findPersonConflict(
+      formDayAssignments,
+      userId,
+      vehicleId,
+      startIso,
+      endIso,
+      existing?.id,
+    );
 
   /** Aracı alan kişi ilave kişi listesinde olamaz: seçilirse listeden düşer */
   const selectedPassengerIds = passengerIds.filter((id) => String(id) !== userId);
@@ -370,13 +397,30 @@ export function AssignmentFormPanel({
     [...selectedPassengerIds].sort((a, b) => a - b).join(",") !==
     [...initialPassengerIds].sort((a, b) => a - b).join(",");
 
+  /**
+   * Sabit araçta ilave kişi sadece bir güne ait: düzenlemede ekranda seçili gün,
+   * yeni atamada teslim günü. Değişken araçta atamanın tüm aralığı.
+   */
+  const passengerDay = isFixedOwnerEdit
+    ? selectedDate
+    : !existing && isFixed && kind === "REGULAR" && startDate
+      ? startDate
+      : null;
+
   /** Kişi bu aralıkta başka bir araçta mı (ana kişi ya da ilave kişi olarak) */
   function findPassengerBusy(personId: number) {
-    if (!startIso) return null;
-    const start = Date.parse(startIso);
-    const end = endIso ? Date.parse(endIso) : Infinity;
+    const range = passengerDay
+      ? dayRange(passengerDay)
+      : startIso
+        ? { from: startIso, to: endIso }
+        : null;
+    if (!range) return null;
+    const start = Date.parse(range.from);
+    const end = range.to ? Date.parse(range.to) : Infinity;
+    // Düzenlemede seçili günün listesi, ekrandaki günle aynı
+    const source = isFixedOwnerEdit ? dayAssignments : formDayAssignments;
     return (
-      formDayAssignments.find(
+      source.find(
         (a) =>
           a.id !== existing?.id &&
           a.vehicle.id !== vehicleId &&
@@ -393,6 +437,10 @@ export function AssignmentFormPanel({
     selectedPassengerIds
       .map((id) => ({ id, busy: findPassengerBusy(id) }))
       .find((x) => x.busy !== null) ?? null;
+
+  /** Araçtaki ilave kişi sayısı sınıra ulaştı mı (sabit atamada her gün olanlar da sayılır) */
+  const passengerLimitReached =
+    selectedPassengerIds.length + everyDayPassengers.length >= MAX_PASSENGERS;
 
   /** İlave kişi listesi: aktif kişiler, aracı alan ve zaten seçilenler hariç */
   const passengerOptions = activePeople.filter(
@@ -438,8 +486,13 @@ export function AssignmentFormPanel({
     },
   ];
 
+  /** Sabit atamada seçili günün ilave kişilerini değiştirmek mümkün mü */
+  const passengersLocked = isReadOnly || (isFixedOwnerEdit && isPastNote);
+
   const canSubmit =
     !isReadOnly &&
+    // Geçmişte başlamış sabit atamada not ya da ilave kişi değişmiş olmalı
+    !(isDayOnly && !noteChanged && !passengerChanged) &&
     !isSubmitting &&
     !isNoteLoading &&
     !noteLoadError &&
@@ -467,15 +520,30 @@ export function AssignmentFormPanel({
 
       if (existing) {
         await updateAssignment(existing.id, {
-          // Başlamış ya da geçici atamada kişi ve teslim değişmez
-          userId: Number(userId),
-          startedAt: startIso,
-          // Sabit aracın sahibinde iade zamanı yok
-          ...(needsEnd ? { endedAt: endIso } : {}),
-          // Ekipler değiştiyse gönderilir (boş liste = ekipleri kaldır)
-          ...(teamChanged ? { teamIds } : {}),
-          // İlave kişiler değiştiyse gönderilir (boş liste = hepsini kaldır)
-          ...(passengerChanged ? { passengerIds: selectedPassengerIds } : {}),
+          // Geçmişte başlamış sabit atamada sadece güne ait alanlar gönderilir
+          ...(isDayOnly
+            ? {}
+            : {
+              // Başlamış ya da geçici atamada kişi ve teslim değişmez
+              userId: Number(userId),
+              startedAt: startIso,
+              // Sabit aracın sahibinde iade zamanı yok
+              ...(needsEnd ? { endedAt: endIso } : {}),
+              // Ekipler değiştiyse gönderilir (boş liste = ekipleri kaldır)
+              ...(teamChanged ? { teamIds } : {}),
+            }),
+          // İlave kişiler değiştiyse gönderilir (boş liste = hepsini kaldır).
+          // Sabit atamada sadece seçili güne ait.
+          ...(passengerChanged
+            ? isFixedOwnerEdit
+              ? {
+                dayPassengers: {
+                  date: selectedDate,
+                  userIds: selectedPassengerIds,
+                },
+              }
+              : { passengerIds: selectedPassengerIds }
+            : {}),
           // Not değişmediyse genel atama notunu da değiştirme.
           ...(noteChanged
             ? { note: note.trim() || null, noteDate: selectedDate }
@@ -640,6 +708,14 @@ export function AssignmentFormPanel({
         )}
       </div>
 
+      {isDayOnly && existing && (
+        <p className="rounded-lg border border-border bg-background px-3 py-2.5 text-[13px] leading-normal text-muted-foreground">
+          Bu atama {formatShort(existing.startedAt).split(" ")[0]} tarihinden
+          beri sürüyor. Seçili günün notunu ve ilave kişilerini
+          değiştirebilirsin.
+        </p>
+      )}
+
       <div className="flex flex-col gap-2">
         <Label htmlFor="assign-vehicle">Araç</Label>
         <select
@@ -709,9 +785,17 @@ export function AssignmentFormPanel({
         <Label htmlFor="assign-passenger">
           İlave kişi{" "}
           <span className="font-normal text-subtle">
-            (isteğe bağlı, birden fazla seçilebilir)
+            {passengerDay
+              ? `(sadece bu gün, en fazla ${MAX_PASSENGERS})`
+              : `(isteğe bağlı, en fazla ${MAX_PASSENGERS})`}
           </span>
         </Label>
+
+        {everyDayPassengers.length > 0 && (
+          <p className="text-xs text-subtle">
+            Her gün: {everyDayPassengers.map(fullName).join(", ")}
+          </p>
+        )}
 
         {selectedPassengerIds.length > 0 && (
           <ul aria-label="Seçilen ilave kişiler" className="flex flex-wrap gap-1">
@@ -737,7 +821,7 @@ export function AssignmentFormPanel({
                   {name}
                   <button
                     type="button"
-                    disabled={isReadOnly}
+                    disabled={passengersLocked}
                     onClick={() =>
                       setPassengerIds((list) => list.filter((x) => x !== id))
                     }
@@ -760,7 +844,11 @@ export function AssignmentFormPanel({
           <select
             id="assign-passenger"
             value=""
-            disabled={isReadOnly || passengerOptions.length === 0}
+            disabled={
+              passengersLocked ||
+              passengerLimitReached ||
+              passengerOptions.length === 0
+            }
             onChange={(e) => {
               const id = Number(e.target.value);
               if (id) setPassengerIds((list) => [...list, id]);
@@ -768,7 +856,9 @@ export function AssignmentFormPanel({
             className={cn(inputClass, "w-full pl-9 text-[15px]")}
           >
             <option value="" disabled>
-              İlave kişi ekle
+              {passengerLimitReached
+                ? `En fazla ${MAX_PASSENGERS} ilave kişi eklenebilir`
+                : "İlave kişi ekle"}
             </option>
             {passengerOptions.map((p) => {
               const busy = findPassengerBusy(p.id);
@@ -1008,7 +1098,7 @@ export function AssignmentFormPanel({
                   key={t.id}
                   type="button"
                   aria-pressed={selected}
-                  disabled={isReadOnly}
+                  disabled={isReadOnly || isDayOnly}
                   onClick={() => {
                     setTeamIds((list) =>
                       selected ? list.filter((id) => id !== t.id) : [...list, t.id],

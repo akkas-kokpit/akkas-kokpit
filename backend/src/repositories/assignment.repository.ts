@@ -89,34 +89,6 @@ async function saveDailyManagerNote(
   });
 }
 
-/**
- * Sabit araçta not atamanın kendisinde durur. Not değişince eskisi
- * kaybolmasın diye not geçmişine yazılır (bugünün tarihiyle).
- */
-async function logFixedNoteChange(
-  tx: Tx,
-  item: AssignmentWithRelations,
-  nextNote: string | null,
-  actorId: number,
-): Promise<void> {
-  if (item.vehicle.usageType !== "FIXED") return;
-
-  const oldNote = item.note?.trim() || null;
-  const newNote = nextNote?.trim() || null;
-  if (oldNote === newNote) return;
-
-  await tx.dailyVehicleManagerNoteHistory.create({
-    data: {
-      assignmentId: item.id,
-      reportDate: assignmentReportDate(new Date()),
-      action: !newNote ? "CLEARED" : oldNote ? "UPDATED" : "CREATED",
-      oldNote,
-      newNote: newNote ?? "",
-      actorId,
-    },
-  });
-}
-
 /** Atamanın başladığı günü İstanbul saatine göre belirler. */
 function assignmentReportDate(startedAt: Date): Date {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -133,6 +105,28 @@ function assignmentReportDate(startedAt: Date): Date {
     Date.UTC(get("year"), get("month") - 1, get("day")),
   );
 }
+
+/** Verilen anın İstanbul'a göre günü: "2026-11-18" */
+function istanbulDate(at: Date): string {
+  return assignmentReportDate(at).toISOString().slice(0, 10);
+}
+
+/** "2026-11-18" → @db.Date alanına yazılan gün */
+function dayValue(date: string): Date {
+  return new Date(`${date}T00:00:00.000Z`);
+}
+
+/** "2026-11-18" gününün İstanbul'a göre başlangıç ve bitiş anı */
+function dayWindow(date: string): { start: Date; end: Date } {
+  const start = new Date(`${date}T00:00:00+03:00`);
+  return { start, end: new Date(start.getTime() + 24 * 60 * 60 * 1000) };
+}
+
+/** Sabit araçta o güne ait ilave kişiler */
+export type DayPassengersInput = { date: string; userIds: number[] };
+
+/** Bir araçta sürücü dışında en fazla bu kadar ilave kişi olabilir */
+export const MAX_PASSENGERS = 4;
 
 type AssignmentWindow = {
   vehicleId: number;
@@ -197,6 +191,8 @@ export class AssignmentConflictError extends Error {
     readonly assignment: AssignmentWithRelations,
     /** "passenger": çakışan kişi (ana kişi ya da ilave kişi) */
     readonly personId?: number,
+    /** Çakışma başka bir sabit araçtaki günlük ilave kişi kaydından geliyorsa */
+    readonly daySeat?: { date: string; personName: string },
   ) {
     super("Assignment conflict");
     this.name = "AssignmentConflictError";
@@ -328,6 +324,150 @@ async function assertNoOverlap(
       passengerConflict,
       people.find((id) => busy.has(id)),
     );
+  }
+
+  // Günlük ilave kişiler (sabit araç): kişi o gün başka bir araçta ilave kişiyse
+  // bu aralıkta sürücü ya da ilave kişi olamaz. Günlük kayıt tüm günü kapsar.
+  const firstDay = istanbulDate(window.startedAt);
+  const lastDay = window.endedAt
+    ? istanbulDate(new Date(window.endedAt.getTime() - 1))
+    : null;
+
+  const daySeat = await tx.assignmentDayPassenger.findFirst({
+    where: {
+      userId: { in: people },
+      date: lastDay
+        ? { gte: dayValue(firstDay), lte: dayValue(lastDay) }
+        : { gte: dayValue(firstDay) },
+      assignment: {
+        ...notCancelled,
+        ...(excludeIds.length ? { id: { notIn: excludeIds } } : {}),
+      },
+    },
+    include: {
+      assignment: { include: assignmentInclude },
+      user: { select: personSelect },
+    },
+    orderBy: { date: "asc" },
+  });
+
+  if (daySeat) {
+    throw new AssignmentConflictError(
+      "passenger",
+      daySeat.assignment,
+      daySeat.userId,
+      {
+        date: daySeat.date.toISOString().slice(0, 10),
+        personName: `${daySeat.user.firstName} ${daySeat.user.lastName}`,
+      },
+    );
+  }
+}
+
+/**
+ * Günlük ilave kişiler o gün başka bir araçta olamaz: ne sürücü, ne ilave kişi,
+ * ne de başka bir sabit araçta günlük ilave kişi olarak.
+ */
+async function assertDayPassengersFree(
+  tx: Tx,
+  item: { id: number; startedAt: Date; endedAt: Date | null },
+  date: string,
+  userIds: number[],
+): Promise<void> {
+  if (userIds.length === 0) return;
+
+  // Atamanın o güne düşen kısmı
+  const day = dayWindow(date);
+  const start = item.startedAt > day.start ? item.startedAt : day.start;
+  const end = item.endedAt && item.endedAt < day.end ? item.endedAt : day.end;
+
+  const other = await tx.vehicleAssignment.findFirst({
+    where: {
+      ...notCancelled,
+      id: { not: item.id },
+      startedAt: { lt: end },
+      OR: [{ endedAt: null }, { endedAt: { gt: start } }],
+      AND: [
+        {
+          OR: [
+            { userId: { in: userIds } },
+            { passengers: { some: { userId: { in: userIds } } } },
+          ],
+        },
+      ],
+    },
+    include: assignmentInclude,
+  });
+
+  if (other) {
+    const busy = new Set([
+      other.userId,
+      ...other.passengers.map((p) => p.user.id),
+    ]);
+    throw new AssignmentConflictError(
+      "passenger",
+      other,
+      userIds.find((id) => busy.has(id)),
+    );
+  }
+
+  const seat = await tx.assignmentDayPassenger.findFirst({
+    where: {
+      date: dayValue(date),
+      userId: { in: userIds },
+      assignmentId: { not: item.id },
+      assignment: notCancelled,
+    },
+    include: {
+      assignment: { include: assignmentInclude },
+      user: { select: personSelect },
+    },
+  });
+
+  if (seat) {
+    throw new AssignmentConflictError("passenger", seat.assignment, seat.userId, {
+      date,
+      personName: `${seat.user.firstName} ${seat.user.lastName}`,
+    });
+  }
+}
+
+/** Atamanın o güne ait ilave kişilerini verilen listeyle değiştirir ([] = hepsini kaldır) */
+async function replaceDayPassengers(
+  tx: Tx,
+  item: { id: number; userId: number; startedAt: Date; endedAt: Date | null },
+  date: string,
+  userIds: number[],
+  actorId: number,
+): Promise<void> {
+  const ids = [...new Set(userIds)].filter((id) => id !== item.userId);
+
+  // Sınır o günün toplamı için: atamanın kendi ilave kişileri + o güne eklenenler
+  const everyDay = await tx.vehicleAssignmentPassenger.count({
+    where: { assignmentId: item.id, userId: { notIn: ids } },
+  });
+  if (everyDay + ids.length > MAX_PASSENGERS) {
+    throw new AssignmentRuleError(
+      "PASSENGER_LIMIT",
+      `Bir araca en fazla ${MAX_PASSENGERS} ilave kişi eklenebilir.`,
+    );
+  }
+
+  await assertDayPassengersFree(tx, item, date, ids);
+
+  await tx.assignmentDayPassenger.deleteMany({
+    where: { assignmentId: item.id, date: dayValue(date) },
+  });
+
+  if (ids.length > 0) {
+    await tx.assignmentDayPassenger.createMany({
+      data: ids.map((userId) => ({
+        assignmentId: item.id,
+        date: dayValue(date),
+        userId,
+        createdById: actorId,
+      })),
+    });
   }
 }
 
@@ -469,6 +609,72 @@ export class AssignmentRepository {
     );
   }
 
+  /** Seçili günün günlük ilave kişilerini (sabit araç) topluca getirir. */
+  async findDayPassengers(
+    assignmentIds: number[],
+    date: string,
+  ): Promise<Map<number, { id: number; firstName: string; lastName: string }[]>> {
+    if (assignmentIds.length === 0) return new Map();
+
+    const rows = await prisma.assignmentDayPassenger.findMany({
+      where: { assignmentId: { in: assignmentIds }, date: dayValue(date) },
+      select: { assignmentId: true, user: { select: personSelect } },
+      orderBy: { user: { firstName: "asc" } },
+    });
+
+    const map = new Map<
+      number,
+      { id: number; firstName: string; lastName: string }[]
+    >();
+    for (const row of rows) {
+      const list = map.get(row.assignmentId) ?? [];
+      list.push(row.user);
+      map.set(row.assignmentId, list);
+    }
+    return map;
+  }
+
+  /**
+   * Geçmişte başlamış sabit atamada sadece o güne ait alanları kaydeder:
+   * seçilen günün notu ve ilave kişileri. Atamanın kendisi değişmez.
+   */
+  updateDayFields(
+    item: AssignmentWithRelations,
+    data: {
+      note: string | null;
+      noteDate?: string;
+      dayPassengers?: DayPassengersInput;
+    },
+    actorId: number,
+  ): Promise<AssignmentWithRelations> {
+    return prisma.$transaction(async (tx) => {
+      if (data.dayPassengers) {
+        await replaceDayPassengers(
+          tx,
+          item,
+          data.dayPassengers.date,
+          data.dayPassengers.userIds,
+          actorId,
+        );
+      }
+
+      if (data.noteDate !== undefined) {
+        await saveDailyManagerNote(
+          tx,
+          item.id,
+          dayValue(data.noteDate),
+          data.note ?? "",
+          actorId,
+        );
+      }
+
+      return tx.vehicleAssignment.findUniqueOrThrow({
+        where: { id: item.id },
+        include: assignmentInclude,
+      });
+    });
+  }
+
   /** Belirli bir güne ait yönetici notunu getirir. */
   async findDailyManagerNote(
     assignmentId: number,
@@ -497,7 +703,11 @@ export class AssignmentRepository {
    */
   createRegular(
     data: NewAssignment,
-    options: { handOver: boolean },
+    options: {
+      handOver: boolean;
+      /** Sabit araçta ilave kişiler atamaya değil teslim gününe yazılır */
+      dayPassengerIds?: number[];
+    },
   ): Promise<{
     assignment: AssignmentWithRelations;
     released: AssignmentWithRelations[];
@@ -572,6 +782,17 @@ export class AssignmentRepository {
           assignment.id,
           assignmentReportDate(assignment.startedAt),
           data.note.trim(),
+          data.assignedById,
+        );
+      }
+
+      // Sabit araçta ilave kişiler sadece teslim gününe ait
+      if (options.dayPassengerIds?.length) {
+        await replaceDayPassengers(
+          tx,
+          assignment,
+          istanbulDate(assignment.startedAt),
+          options.dayPassengerIds,
           data.assignedById,
         );
       }
@@ -749,6 +970,7 @@ export class AssignmentRepository {
     },
     actorId: number,
     noteDate?: string,
+    dayPassengers?: DayPassengersInput,
   ): Promise<AssignmentWithRelations> {
     return prisma.$transaction(async (tx) => {
       const startChanged =
@@ -796,11 +1018,6 @@ export class AssignmentRepository {
         actorId,
       );
 
-      // Sabit araçta not formdan değiştiyse eski not geçmişte kalsın
-      if (noteDate === undefined) {
-        await logFixedNoteChange(tx, item, data.note, actorId);
-      }
-
       if (!movesEarlier) {
         for (const previous of handedOver) {
           await updateWith(tx, previous, { endedAt: data.startedAt }, actorId);
@@ -827,6 +1044,17 @@ export class AssignmentRepository {
           updated.id,
           reportDate,
           data.note ?? "",
+          actorId,
+        );
+      }
+
+      // Sabit araçta seçilen güne ait ilave kişiler
+      if (dayPassengers) {
+        await replaceDayPassengers(
+          tx,
+          updated,
+          dayPassengers.date,
+          dayPassengers.userIds,
           actorId,
         );
       }
@@ -920,11 +1148,6 @@ export class AssignmentRepository {
         },
         actorId,
       );
-
-      // Sabit araçta not formdan değiştiyse eski not geçmişte kalsın
-      if (noteDate === undefined) {
-        await logFixedNoteChange(tx, item, data.note, actorId);
-      }
 
       if (resume && !isExtending) {
         await updateWith(tx, resume, { startedAt: data.endedAt }, actorId);

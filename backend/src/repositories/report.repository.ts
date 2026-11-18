@@ -8,6 +8,11 @@ const usageInclude = {
   user: { select: personSelect },
   endedBy: { select: personSelect },
   lentFrom: { select: { user: { select: personSelect } } },
+  // Atamanın ilave kişileri (araçla birlikte gidenler)
+  passengers: {
+    select: { user: { select: personSelect } },
+    orderBy: { user: { firstName: "asc" } },
+  },
 } satisfies Prisma.VehicleAssignmentInclude;
 
 const cancelledInclude = {
@@ -116,6 +121,15 @@ export class ReportRepository {
       where: { entryDate },
       select: { userId: true, type: true, description: true },
       orderBy: { createdAt: "asc" },
+    });
+  }
+
+  /** Sabit araçta belirtilen güne ait ilave kişiler */
+  findDayPassengers(date: Date) {
+    return prisma.assignmentDayPassenger.findMany({
+      where: { date, assignment: { cancelledAt: null } },
+      select: { assignmentId: true, user: { select: personSelect } },
+      orderBy: { user: { firstName: "asc" } },
     });
   }
 

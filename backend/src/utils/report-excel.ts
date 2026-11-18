@@ -5,8 +5,8 @@ import type {
   CancelledItem,
   DailyVehicleReport,
   UsageSegment,
-  VehicleUsageRow,
   WeeklyVehicleReport,
+  WeeklyVehicleRow,
 } from "../types/report.js";
 import {
   END_REASON_LABELS,
@@ -41,6 +41,16 @@ function rangeInDay(segment: UsageSegment, date: string): string {
     from === dayStart ? "00:00" : timeFormatter.format(new Date(from));
   const end = to === dayEnd ? "24:00" : timeFormatter.format(new Date(to));
   return `${start}–${end}`;
+}
+
+/** İlave kişilerin adları: "Ayşe Yılmaz, Ali Kaya" (yoksa boş) */
+function passengerNames(segment: UsageSegment): string {
+  return (segment.passengers ?? []).map(fullName).join(", ");
+}
+
+/** "2026-11-18" → "18.11" */
+function shortDay(date: string): string {
+  return `${date.slice(8, 10)}.${date.slice(5, 7)}`;
 }
 
 function addSheet(
@@ -91,7 +101,7 @@ function statusOf(segment: UsageSegment): string {
   return segment.endReason ? END_REASON_LABELS[segment.endReason] : "Bitti";
 }
 
-function addUsageSheet(workbook: ExcelJS.Workbook, rows: VehicleUsageRow[]) {
+function addUsageSheet(workbook: ExcelJS.Workbook, rows: WeeklyVehicleRow[]) {
   const sheet = addSheet(workbook, "Kullanım", [
     { header: "Plaka", key: "plate", width: 14 },
     { header: "Model", key: "model", width: 20 },
@@ -103,11 +113,29 @@ function addUsageSheet(workbook: ExcelJS.Workbook, rows: VehicleUsageRow[]) {
     { header: "Durum", key: "status", width: 24 },
     { header: "Bitiren", key: "endedBy", width: 20 },
     { header: "Asıl sahibi", key: "owner", width: 20 },
-    { header: "Not", key: "note", width: 36 },
+    { header: "İlave kişi", key: "passengers", width: 24 },
+    { header: "Yönetici notları", key: "note", width: 40 },
   ]);
 
   for (const row of rows) {
     for (const segment of row.segments) {
+      // Not ve günlük ilave kişiler güne bağlı: haftanın günlerinden toplanır
+      const daySegments = row.days.flatMap((day) =>
+        day.segments
+          .filter((s) => s.assignmentId === segment.assignmentId)
+          .map((s) => ({ date: day.date, segment: s })),
+      );
+      const notes = daySegments
+        .filter(({ segment: s }) => !!s.note?.trim())
+        .map(({ date, segment: s }) => `${shortDay(date)}: ${s.note!.trim()}`);
+      const passengers = [
+        ...new Set(
+          [segment, ...daySegments.map((d) => d.segment)].flatMap((s) =>
+            (s.passengers ?? []).map(fullName),
+          ),
+        ),
+      ];
+
       sheet.addRow({
         plate: row.vehicle.plate,
         model: row.vehicle.brandModel,
@@ -121,7 +149,8 @@ function addUsageSheet(workbook: ExcelJS.Workbook, rows: VehicleUsageRow[]) {
         status: statusOf(segment),
         endedBy: segment.endedBy ? fullName(segment.endedBy) : "",
         owner: segment.owner ? fullName(segment.owner) : "",
-        note: segment.note ?? "",
+        passengers: passengers.join(", "),
+        note: notes.join("\n"),
       });
     }
   }
@@ -301,11 +330,12 @@ function addDailyStatusSheet(
     { key: "vehicle", width: 30 },
     { key: "user", width: 26 },
     { key: "time", width: 16 },
-    { key: "description", width: 62 },
+    { key: "description", width: 50 },
+    { key: "managerNote", width: 40 },
   ];
 
   // 1. satır: gün (haftalık rapordaki gün bandı gibi)
-  sheet.mergeCells("A1:D1");
+  sheet.mergeCells("A1:E1");
   const title = sheet.getCell("A1");
   title.value = longDateFormatter.format(new Date(`${report.date}T12:00:00Z`));
   title.font = { bold: true, size: 11, color: { argb: "FFFFFFFF" } };
@@ -316,7 +346,13 @@ function addDailyStatusSheet(
 
   // 2. satır: sütun adları
   const header = sheet.getRow(2);
-  header.values = ["ARAÇ", "KİŞİ", "SAAT", "AÇIKLAMA (BÖLGE)"];
+  header.values = [
+    "ARAÇ",
+    "KİŞİ",
+    "SAAT",
+    "AÇIKLAMA (BÖLGE)",
+    "YÖNETİCİ NOTU",
+  ];
   header.height = 20;
   header.eachCell((cell, col) => {
     cell.font = { bold: true, size: 10, color: { argb: "FFFFFFFF" } };
@@ -360,44 +396,53 @@ function addDailyStatusSheet(
     time: string,
     description: ExcelJS.CellValue,
     isIdle: boolean,
+    managerNote = "",
+    personLines = 1,
   ) => {
     const colors = typeColors(vehicle.usageType);
     const row = sheet.addRow([
       isFirstOfVehicle
         ? {
-            richText: [
-              {
-                text: vehicle.plate,
-                font: {
-                  bold: true,
-                  size: 10,
-                  color: { argb: colors?.text ?? "FF000000" },
-                },
+          richText: [
+            {
+              text: vehicle.plate,
+              font: {
+                bold: true,
+                size: 10,
+                color: { argb: colors?.text ?? "FF000000" },
               },
-              {
-                text: `  ${vehicle.brandModel}`,
-                font: { size: 9, color: { argb: WEEK.muted } },
-              },
-            ],
-          }
+            },
+            {
+              text: `  ${vehicle.brandModel}`,
+              font: { size: 9, color: { argb: WEEK.muted } },
+            },
+          ],
+        }
         : {
-            richText: [
-              {
-                text: vehicle.plate,
-                font: { size: 9, color: { argb: colors?.text ?? "FFB0BAC0" } },
-              },
-            ],
-          },
+          richText: [
+            {
+              text: vehicle.plate,
+              font: { size: 9, color: { argb: colors?.text ?? "FFB0BAC0" } },
+            },
+          ],
+        },
       person,
       time,
       description,
+      managerNote,
     ]);
 
     const descriptionLength =
       typeof description === "string" ? description.length : 0;
-    row.height = Math.max(20, Math.ceil(descriptionLength / 70) * 14 + 6);
+    // Satır yüksekliği en uzun hücreye göre: açıklama, yönetici notu, kişi + ilave kişi
+    const lines = Math.max(
+      Math.ceil(descriptionLength / 56),
+      Math.ceil(managerNote.length / 44),
+      personLines,
+    );
+    row.height = Math.max(20, lines * 14 + 6);
 
-    for (let col = 1; col <= 4; col++) {
+    for (let col = 1; col <= 5; col++) {
       const cell = row.getCell(col);
       if (zebra) cell.fill = solid(WEEK.zebra);
       cell.border = WEEK_BORDER;
@@ -422,6 +467,7 @@ function addDailyStatusSheet(
     } else {
       row.getCell(4).font = { size: 10 };
     }
+    row.getCell(5).font = { size: 10 };
   };
 
   lines.forEach((line, index) => {
@@ -439,28 +485,32 @@ function addDailyStatusSheet(
       }
 
       const { segment } = item;
-      const person: ExcelJS.CellValue =
-        segment.kind === "TEMPORARY"
-          ? {
-              richText: [
-                {
-                  text: fullName(segment.user),
-                  font: { bold: true, size: 10 },
-                },
-                {
-                  text: "  geçici",
-                  font: { size: 9, italic: true, color: { argb: WEEK.muted } },
-                },
-              ],
-            }
-          : {
-              richText: [
-                {
-                  text: fullName(segment.user),
-                  font: { bold: true, size: 10 },
-                },
-              ],
-            };
+      const passengers = passengerNames(segment);
+      const person: ExcelJS.CellValue = {
+        richText: [
+          {
+            text: fullName(segment.user),
+            font: { bold: true, size: 10 },
+          },
+          ...(segment.kind === "TEMPORARY"
+            ? [
+              {
+                text: "  geçici",
+                font: { size: 9, italic: true, color: { argb: WEEK.muted } },
+              },
+            ]
+            : []),
+          // Araçla birlikte gidenler: adın altında
+          ...(passengers
+            ? [
+              {
+                text: `\n+ ${passengers}`,
+                font: { size: 9, color: { argb: WEEK.header } },
+              },
+            ]
+            : []),
+        ],
+      };
 
       addLine(
         line.vehicle,
@@ -470,6 +520,8 @@ function addDailyStatusSheet(
         item.label,
         segment.description ?? "",
         false,
+        segment.note?.trim() ?? "",
+        passengers ? 1 + Math.ceil((passengers.length + 2) / 30) : 1,
       );
     });
   });
@@ -577,7 +629,13 @@ const DAY_SPAN = 2;
 
 /** Hücrede alt alta kayıtlar: kalın ana bilgi, altında gri saat */
 function stackedCell(
-  items: { main: string; detail: string; mainColor?: string }[],
+  items: {
+    main: string;
+    detail: string;
+    mainColor?: string;
+    /** İlave kişiler: saatin altında "+ Ayşe Yılmaz" */
+    extra?: string;
+  }[],
 ): {
   value: ExcelJS.CellValue;
   lines: number;
@@ -599,9 +657,20 @@ function stackedCell(
       text: `\n${item.detail}`,
       font: { size: 9, color: { argb: WEEK.muted } },
     });
+    if (item.extra) {
+      parts.push({
+        text: `\n+ ${item.extra}`,
+        font: { size: 9, color: { argb: WEEK.header } },
+      });
+    }
   });
 
-  return { value: { richText: parts }, lines: items.length * 2 };
+  const extraLines = items.reduce(
+    (sum, item) =>
+      sum + (item.extra ? Math.ceil((item.extra.length + 2) / 18) : 0),
+    0,
+  );
+  return { value: { richText: parts }, lines: items.length * 2 + extraLines };
 }
 
 /**
@@ -611,6 +680,8 @@ function stackedCell(
 function noteCell(
   notes: { who: string; text: string | null }[],
   labelWho: boolean,
+  /** O güne ait yönetici notları: açıklamanın altında "Yönetici notu:" ile */
+  managerNotes: { who: string; text: string | null }[] = [],
 ): {
   value: ExcelJS.CellValue;
   lines: number;
@@ -618,8 +689,13 @@ function noteCell(
   const unique = notes
     .filter((n): n is { who: string; text: string } => !!n.text?.trim())
     .filter((n, i, list) => list.findIndex((m) => m.text === n.text) === i);
+  const uniqueManager = managerNotes
+    .filter((n): n is { who: string; text: string } => !!n.text?.trim())
+    .filter((n, i, list) => list.findIndex((m) => m.text === n.text) === i);
 
-  if (unique.length === 0) return { value: "", lines: 1 };
+  if (unique.length === 0 && uniqueManager.length === 0) {
+    return { value: "", lines: 1 };
+  }
 
   // Gün içinde birden fazla kişi varsa kimin açıklaması olduğu yazılır
   const showWho = labelWho && new Set(notes.map((n) => n.who)).size > 1;
@@ -634,6 +710,25 @@ function noteCell(
     parts.push({ text: note.text, font: { size: 9 } });
     const length = note.text.length + (showWho ? note.who.length + 2 : 0);
     lines += Math.max(1, Math.ceil(length / NOTE_CHARS_PER_LINE));
+  });
+
+  // Yönetici notları personelin açıklamasından sonra, ayrı renkte
+  const showManagerWho =
+    labelWho && new Set(managerNotes.map((n) => n.who)).size > 1;
+  uniqueManager.forEach((note) => {
+    if (parts.length > 0) parts.push({ text: "\n" });
+    const label = showManagerWho
+      ? `Yönetici notu (${note.who}): `
+      : "Yönetici notu: ";
+    parts.push({
+      text: label,
+      font: { bold: true, size: 9, color: { argb: WEEK.header } },
+    });
+    parts.push({ text: note.text, font: { size: 9, italic: true } });
+    lines += Math.max(
+      1,
+      Math.ceil((label.length + note.text.length) / NOTE_CHARS_PER_LINE),
+    );
   });
 
   return { value: { richText: parts }, lines };
@@ -833,11 +928,13 @@ function addWeeklyPeopleSheet(
           main: u.plate,
           detail: rangeWithKind(u.segment, date),
           mainColor: typeColors(u.usageType)?.text,
+          extra: passengerNames(u.segment) || undefined,
         })),
       );
       const note = noteCell(
         usages.map((u) => ({ who: u.plate, text: u.segment.description })),
         false,
+        usages.map((u) => ({ who: u.plate, text: u.segment.note })),
       );
       lines = Math.max(lines, usage.lines, note.lines);
       return [usage.value, note.value];
@@ -890,6 +987,7 @@ function addWeeklyVehiclesSheet(
         segments.map((segment) => ({
           main: fullName(segment.user),
           detail: rangeWithKind(segment, day.date),
+          extra: passengerNames(segment) || undefined,
         })),
       );
       const note = noteCell(
@@ -898,6 +996,10 @@ function addWeeklyVehiclesSheet(
           text: segment.description,
         })),
         true,
+        segments.map((segment) => ({
+          who: fullName(segment.user),
+          text: segment.note,
+        })),
       );
       lines = Math.max(lines, usage.lines, note.lines);
       return [usage.value, note.value];

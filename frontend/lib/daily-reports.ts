@@ -29,6 +29,8 @@ export type UsageSegment = {
   endReason: AssignmentEndReason | null;
   endedBy: PersonSummary | null;
   owner: PersonSummary | null;
+  /** Araçla birlikte giden ilave kişiler (sabit araçta o güne ait olanlar dahil) */
+  passengers?: PersonSummary[];
   note: string | null;
   description: string | null;
 };
