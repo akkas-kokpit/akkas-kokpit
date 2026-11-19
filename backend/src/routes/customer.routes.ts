@@ -18,11 +18,12 @@ customerRouter.use(authenticate, requirePasswordChanged);
 /**
  * GET /api/customers/search?q=akk&limit=10
  * Ad, ünvan, vergi no, ilçe ve şehirde arar. Büyük/küçük harf ve Türkçe karakter fark etmez.
- * TC Kimlik No döndürülmez.
+ * TC Kimlik No döndürülmez. Teklif hazırlama izni olanlar da kullanır.
  */
 customerRouter.get(
   "/search",
-  requirePermission("companies:suggest"),
+  // Teklif hazırlayan da firma seçebilsin
+  requirePermission("companies:suggest", "offers:create"),
   async (req, res, next) => {
     try {
       const q = normalizeSearch(String(req.query.q ?? "")).slice(0, 100);

@@ -102,8 +102,19 @@ const ACTION_PERMISSIONS = {
 
   "requests:manage": {
     label: "Talepleri yönet",
-    group: "Talepler",
+    group: "Yazılım Talepleri",
     note: "Tüm talepleri görür; kişiye atar, durumunu ve aciliyetini değiştirir, iç not yazar, Excel'e aktarır. Kimseye gönderilmeyen talepler bu kişilere düşer ve e-postayla bildirilir",
+  },
+
+  "offers:view-all": {
+    label: "Tüm teklifleri görüntüle",
+    group: "Müşteri ziyaretleri",
+    note: "Herkesin hazırladığı teklifleri ve sözleşmeleri görür; olmayan kişi sadece kendi tekliflerini görür",
+  },
+  "offers:manage-areas": {
+    label: "Teklif alanlarını ve şablonlarını yönet",
+    group: "Müşteri ziyaretleri",
+    note: "Teklif alanı ve teklif türü ekler, Word şablonlarını yükler, teklif numarası ayarlarını değiştirir",
   },
 
   "companies:suggest": {

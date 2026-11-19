@@ -123,3 +123,16 @@ Sonra tarayıcıda:
 - **Talepleri yönet** (`requests:manage`, Yetkilendirme → Talepler): tüm talepleri, atanmamış ve hedef süresi geçmiş talepleri görür, herkese atar, Excel'e aktarır. Migration bu izni Admin rolüne ekler. Yetkilendirme → Talepler başlığındaki tek kutu budur.
 - **Hedef süreler** (yalnızca talebi karşılayana ve yöneticiye görünür): Yüksek 1, Normal 3, Düşük 7 iş günü; hafta sonu ve resmi tatiller sayılmaz (`backend/src/utils/request-sla.ts`).
 - **Hatırlatmalar:** Hedefe 24 saatten az kalınca ve hedef geçince atanan kişiye (yoksa yöneticilere) birer kez e-posta gider. `.env`'de `REQUEST_REMINDERS=off` kapatır.
+
+## Teklifler
+
+- **Teklifler** sayfası (`/teklifler`, menüde Müşteri Ziyaretleri altında) **Teklif hazırla ve gönder** (`offers:create`) iznine bağlıdır. Bu izni olan kişi teklif hazırlar, Word/PDF indirir, e-posta ve WhatsApp ile gönderir, sözleşme oluşturur. Kendi tekliflerini görür.
+- **Tüm teklifleri görüntüle** (`offers:view-all`): herkesin teklif ve sözleşmelerini görür, düzenler.
+- **Teklif alanlarını ve şablonlarını yönet** (`offers:manage-areas`): `/teklifler/alanlar` ekranında alan (KVKK, OSGB…), teklif türü, teklif no ayarları ve Word şablonlarını yönetir.
+- Üç izin de Yetkilendirme → Müşteri ziyaretleri başlığındadır. Migration üçünü de Admin rolüne ekler; satışçıların rolüne `offers:create` elle verilmelidir.
+- **Durumlar kendiliğinden belirlenir:** Hazırlandı → (e-posta ya da WhatsApp) Gönderildi → (sözleşme oluşturulunca) Sözleşme yapıldı. Sözleşmesi yapılan teklif düzenlenemez.
+- **Teklif no:** yıl + alan kodu + sıra (2026KVK10000). Sıra yıl değişince sıfırlanmaz. Elle değiştirilebilir; kullanılmış numara girilemez, elle girilen numaralar otomatik sırada atlanır.
+- **Şablonlar:** Word'de `{teklif_no}`, `{musteri_unvani}`, `{teklif_tarihi}`, `{teklif_tarihi_nokta}`, `{fiyat}`, `{fiyat_yaziyla}`, `{musteri_adresi}`, `{sozlesme_tarihi}` yazan yerler doldurulur. Yeni şablon yüklenince eski teklifler eski şablonla kalır. Kodla gelen hazır KVKK şablonları `backend/assets/offer-templates` klasöründedir.
+- **Dosyalar** `OFFER_FILE_DIR` klasöründe (varsayılan `uploads/offers`) durur. PDF, Check-Up raporundaki gibi Gotenberg ile oluşturulur.
+- **E-posta Kokpit'ten gitmez:** satışçının kendi e-posta programı (o an açık olan hesabı) alıcı, konu ve mesaj hazır şekilde açılır; PDF iner ve satışçı ekleyip gönderir. Bilgisayarında Outlook programı olanlar "Outlook'ta ekli taslak" ile PDF'i hazır ekli açabilir. Kokpit yalnızca gönderimi kaydeder. SMTP ayarı gerekmez.
+- Elle yazılan firmalar cari listesine (Customer) eklenmez: o liste muhasebe Excel'inden aktarılıyor ve bir sonraki aktarımda pasife düşerdi. Firma bilgisi teklifin üzerinde saklanır.

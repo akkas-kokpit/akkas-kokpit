@@ -7,6 +7,7 @@ import {
   CarFront,
   ClipboardCheck,
   ClipboardList,
+  FileSignature,
   FileSpreadsheet,
   FileText,
   Handshake,
@@ -37,7 +38,7 @@ export const PERMISSION_GROUPS = [
   "Araç Yönetimi",
   "Günlük raporlar",
   "İzinler",
-  "Talepler",
+  "Yazılım Talepleri",
   "Teşvik Check-Up",
   "Müşteri ziyaretleri",
   "PDKS",
@@ -98,7 +99,7 @@ export const navigationItems = [
     // Herkes talep açar, kendi taleplerini ve kendine gelenleri görür.
     // Tüm talepleri görmek ve yönetmek ayrı izin: "requests:manage"
     // (permission-catalog.ts).
-    label: "Talepler",
+    label: "Yazılım Talepleri",
     href: "/talepler",
     icon: MessageSquareText,
     permission: "home:view",
@@ -272,6 +273,18 @@ export const navigationItems = [
     permissionLabel: "Kendi ziyaretlerini gir",
     permissionGroup: "Müşteri ziyaretleri",
     personal: true,
+    group: "visits",
+  },
+  {
+    // Teklif hazırlama; tüm teklifleri görmek ve teklif alanlarını yönetmek
+    // ayrı izinler (permission-catalog.ts). Adres ziyaretlerden bağımsız:
+    // menüde yeri değişse de adres ve izin aynı kalır.
+    label: "Teklifler",
+    href: "/teklifler",
+    icon: FileSignature,
+    permission: "offers:create",
+    permissionLabel: "Teklif hazırla ve gönder",
+    permissionGroup: "Müşteri ziyaretleri",
     group: "visits",
   },
   {
