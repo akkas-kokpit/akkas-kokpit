@@ -7,23 +7,30 @@ import {
   CalendarPlus,
   BellRing,
   Check,
+  ChevronDown,
   Clock3,
+  FileWarning,
   Hourglass,
+  Paperclip,
   X,
 } from "lucide-react";
 
 import { LeaveDialog } from "@/app/(dashboard)/_components/leave-dialog";
 import { LeaveFiles } from "@/app/(dashboard)/_components/leave-files";
+import { ExcuseBalanceList, LeaveLedger } from "./people/person-card/leave-section";
 import { Button } from "@/components/ui/button";
 import {
   cancelLeave,
   fetchMyLeaves,
-  LEAVE_STATUS_LABELS,
   LEAVES_CHANGED_EVENT,
   LEAVES_SEEN_EVENT,
+  annualDeductionNote,
+  leaveStatusText,
   leaveDateRange,
   leaveDuration,
   leaveTypeLabel,
+  leaveTypeFullLabel,
+  missingDocument,
   requestLeave,
   uploadLeaveAttachment,
   type LeaveListItem,
@@ -117,6 +124,20 @@ export function LeavesScreen() {
     window.addEventListener(LEAVES_CHANGED_EVENT, reload);
     return () => window.removeEventListener(LEAVES_CHANGED_EVENT, reload);
   }, [load]);
+
+  /** Doktor raporunu sonradan yükle */
+  async function uploadReport(leave: LeaveListItem, file: File) {
+    if (file.size > 10 * 1024 * 1024) {
+      setError("Dosya 10 MB'tan büyük olamaz.");
+      return;
+    }
+    try {
+      await uploadLeaveAttachment(leave.id, file);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Rapor yüklenemedi.");
+    }
+  }
 
   function handleCancel(leave: LeaveListItem) {
     setCancelError(null);
@@ -284,7 +305,7 @@ export function LeavesScreen() {
           tone="amber"
           label="Onay bekleyen talebim"
           value={data ? String(waitingCount) : "…"}
-          hint={waitingCount > 0 ? "Yönetici ya da son onayda" : "Bekleyen talep yok"}
+          hint={waitingCount > 0 ? "Onay bekliyor" : "Bekleyen talep yok"}
         />
         <StatCard
           active={filter === "approved"}
@@ -300,6 +321,49 @@ export function LeavesScreen() {
           }
         />
       </section>
+
+      {/* Mazeret izni haklarım */}
+      {data && data.excuseBalances.length > 0 && (
+        <details className="group rounded-2xl border border-border bg-card p-4 sm:p-5">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden">
+            <span className="flex flex-col gap-0.5">
+              <span className="text-base font-semibold">Mazeret izni haklarım</span>
+              <span className="text-xs text-muted-foreground">
+                Evlilik, vefat, babalık, evlat edinme ve engelli / süreğen hastalıklı çocuk
+                izinlerinde kalan hakkın (ücretli, yıllık izinden düşmez)
+              </span>
+            </span>
+            <ChevronDown
+              className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180"
+              aria-hidden
+            />
+          </summary>
+          <div className="mt-3">
+            <ExcuseBalanceList items={data.excuseBalances} />
+          </div>
+        </details>
+      )}
+
+      {/* Kalan iznim nasıl hesaplandı: hareket dökümü */}
+      {data && data.ledger.length > 0 && (
+        <details className="group rounded-2xl border border-border bg-card p-4 sm:p-5">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden">
+            <span className="flex flex-col gap-0.5">
+              <span className="text-base font-semibold">Kalan iznim nasıl hesaplandı?</span>
+              <span className="text-xs text-muted-foreground">
+                Devir, yıldönümünde eklenen haklar ve düşülen izinler: ne zaman, neden, kaç gün
+              </span>
+            </span>
+            <ChevronDown
+              className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180"
+              aria-hidden
+            />
+          </summary>
+          <div className="mt-3">
+            <LeaveLedger data={data} />
+          </div>
+        </details>
+      )}
 
       {/* İzinlerim */}
       <section
@@ -361,6 +425,7 @@ export function LeavesScreen() {
                 key={leave.id}
                 leave={leave}
                 onCancel={() => void handleCancel(leave)}
+                onUpload={(file) => void uploadReport(leave, file)}
               />
             ))}
           </ul>
@@ -373,8 +438,10 @@ export function LeavesScreen() {
           title="İzin talep et"
           defaultDate={data.today}
           submitLabel="Talep gönder"
-          info="Talebin önce yöneticine, onaylarsa son onaya gider."
-          annualRemaining={data.balance.remaining}
+          info="Talebin yöneticine gider; yöneticin onaylayınca izin kesinleşir."
+          advanceNotice
+          annualRemaining={data.balance.available ?? data.balance.remaining}
+          excuseBalances={data.excuseBalances}
           onClose={() => setIsDialogOpen(false)}
           onSubmit={async (input, file) => {
             const created = await requestLeave(input);
@@ -401,6 +468,19 @@ export function LeavesScreen() {
 function annualHint(data: MyLeaves | null): string {
   if (!data) return "";
   const balance = data.balance;
+  if (balance.opening) {
+    const days = (value: number) => value.toLocaleString("tr-TR");
+    return (
+      `Devir ${days(balance.opening.days)}` +
+      (balance.entitled ? ` + Hak ${days(balance.entitled)}` : "") +
+      ` · Kullanılan ${days(balance.used)}` +
+      (balance.pending > 0 ? ` · Bekleyen ${days(balance.pending)}` : "") +
+      (balance.planned > 0 ? ` · Planlanan ${days(balance.planned)}` : "")
+    );
+  }
+  if (!balance.opening) {
+    return "Kalan iznin henüz İK tarafından girilmedi";
+  }
   if (!balance.startDate) {
     return "İşe başlama tarihin kişi kartına girilmemiş";
   }
@@ -412,7 +492,8 @@ function annualHint(data: MyLeaves | null): string {
   const format = (value: number) => value.toLocaleString("tr-TR");
   return (
     `Hak ${format(balance.entitled ?? 0)} · Kullanılan ${format(balance.used)}` +
-    (balance.pending > 0 ? ` · Bekleyen ${format(balance.pending)}` : "")
+    (balance.pending > 0 ? ` · Bekleyen ${format(balance.pending)}` : "") +
+    (balance.planned > 0 ? ` · Planlanan ${format(balance.planned)}` : "")
   );
 }
 
@@ -468,12 +549,29 @@ function StatCard({
   );
 }
 
+const DEDUCTION_TONES = {
+  done: "text-teal-700 dark:text-teal-300",
+  planned: "text-muted-foreground",
+  check: "text-amber-700 dark:text-amber-300",
+  returned: "text-sky-700 dark:text-sky-300",
+} as const;
+
+/** Yıllık izinden ne zaman ve neden düşüldü (ya da ne zaman düşülecek) */
+function DeductionNote({ leave }: { leave: LeaveListItem }) {
+  const note = annualDeductionNote(leave);
+  if (!note) return null;
+  return <span className={cn("mt-0.5 text-xs", DEDUCTION_TONES[note.tone])}>{note.text}</span>;
+}
+
 function LeaveRow({
   leave,
   onCancel,
+  onUpload,
 }: {
   leave: LeaveListItem;
   onCancel: () => void;
+  /** Doktor raporunu sonradan yüklemek için */
+  onUpload: (file: File) => void;
 }) {
   const start = dateParts(leave.startDate);
   const muted = leave.status === "CANCELLED" || leave.status === "REJECTED";
@@ -497,7 +595,7 @@ function LeaveRow({
       {/* Bilgi */}
       <div className="flex min-w-[180px] flex-1 flex-col gap-0.5">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">{leaveTypeLabel(leave.type)}</span>
+          <span className="font-medium">{leaveTypeFullLabel(leave)}</span>
           {leave.isNew && (
             <span className="rounded bg-teal-500 px-1.5 text-[11px] font-semibold text-white">
               Yeni
@@ -511,6 +609,11 @@ function LeaveRow({
               Yıllıktan düşer
             </span>
           )}
+          {leave.isDoctorVisit && (
+            <span className="rounded bg-sky-500/10 px-1.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
+              Doktor randevusu
+            </span>
+          )}
         </div>
         <span className="text-sm tabular-nums text-muted-foreground">
           {leaveDateRange(leave)}
@@ -521,7 +624,30 @@ function LeaveRow({
             Red nedeni: {leave.decisionNote}
           </span>
         )}
+        <DeductionNote leave={leave} />
         <LeaveFiles leave={leave} />
+        {missingDocument(leave) && (
+          <span className="mt-1 flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200">
+              <FileWarning className="size-3" aria-hidden />
+              {missingDocument(leave)} bekleniyor
+            </span>
+            <label className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-md border border-dashed border-border px-2 text-xs font-medium hover:border-ring hover:text-foreground sm:h-7">
+              <Paperclip className="size-3.5" aria-hidden />
+              {missingDocument(leave) === "Rapor" ? "Raporu yükle" : "Belgeyi yükle"}
+              <input
+                type="file"
+                accept=".pdf,.doc,.docx,.xls,.xlsx,image/*"
+                className="sr-only"
+                onChange={(event) => {
+                  const picked = event.target.files?.[0];
+                  event.target.value = "";
+                  if (picked) onUpload(picked);
+                }}
+              />
+            </label>
+          </span>
+        )}
       </div>
 
       {/* Onay adımları */}
@@ -535,7 +661,7 @@ function LeaveRow({
             STATUS_STYLES[leave.status],
           )}
         >
-          {LEAVE_STATUS_LABELS[leave.status]}
+          {leaveStatusText(leave)}
         </span>
         {isWaiting(leave.status) && (
           <button
@@ -553,39 +679,29 @@ function LeaveRow({
 
 type StepState = "done" | "current" | "upcoming" | "rejected" | "skipped";
 
-/** Talep → Yönetici → Son onay */
+/** Talep → Onay (yönetici; yöneticisi olmayanlarda Admin) */
 function ApprovalSteps({ leave }: { leave: LeaveListItem }) {
   const { status, managerApprovedBy, decidedBy } = leave;
-  const rejectedByManager = status === "REJECTED" && !managerApprovedBy;
+  const approver = decidedBy?.fullName ?? managerApprovedBy?.fullName;
 
-  const managerState: StepState = managerApprovedBy
-    ? "done"
-    : status === "PENDING"
-      ? "current"
-      : rejectedByManager
-        ? "rejected"
-        : "skipped";
-
-  const finalState: StepState =
+  const approvalState: StepState =
     status === "APPROVED"
       ? "done"
-      : status === "MANAGER_APPROVED"
-        ? "current"
-        : status === "REJECTED" && managerApprovedBy
-          ? "rejected"
-          : "upcoming";
+      : status === "REJECTED"
+        ? "rejected"
+        : status === "CANCELLED"
+          ? "skipped"
+          : "current";
 
   const steps: { label: string; who?: string; state: StepState }[] = [
     { label: "Talep", state: "done" },
     {
-      label: "Yönetici",
-      who: managerApprovedBy?.fullName ?? (rejectedByManager ? decidedBy?.fullName : undefined),
-      state: status === "CANCELLED" && managerState === "current" ? "upcoming" : managerState,
-    },
-    {
-      label: "Son onay",
-      who: finalState === "done" || finalState === "rejected" ? decidedBy?.fullName : undefined,
-      state: status === "CANCELLED" && finalState === "current" ? "upcoming" : finalState,
+      label: status === "MANAGER_APPROVED" ? "Admin onayı" : "Yönetici onayı",
+      who:
+        approvalState === "done" || approvalState === "rejected"
+          ? approver
+          : undefined,
+      state: approvalState,
     },
   ];
 

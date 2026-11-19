@@ -79,6 +79,12 @@ const leaveFields = {
   note: z.string().trim().max(300, "Açıklama en fazla 300 karakter olabilir.").optional(),
   /** İşaretliyse iş günü sayısı yıllık izinden düşülür */
   deductAnnual: z.boolean().optional(),
+  /** Mazeret izninde doktor randevusu (doktor raporu sonradan yüklenir) */
+  isDoctorVisit: z.boolean().optional(),
+  /** Mazeret izninin nedeni */
+  excuseReason: z
+    .enum(["MARRIAGE", "DEATH", "PATERNITY", "ADOPTION", "CHILD_CARE", "OTHER"])
+    .optional(),
 };
 
 /** Yönetici / Admin izin girer */
@@ -108,6 +114,40 @@ export const decideLeaveSchema = z.object({
 export const leaveIdSchema = z.object({
   params: z.object({
     id: z.coerce.number().int().positive("Geçersiz izin numarası."),
+  }),
+});
+
+/** İzinli günde PDKS kaydı: yönetici kararı */
+export const attendanceDecisionSchema = z.object({
+  params: z.object({
+    id: z.coerce.number().int().positive("Geçersiz izin numarası."),
+  }),
+  body: z.object({
+    decision: z.enum(["VALID", "WORKED"]),
+  }),
+});
+
+/** Kişi kartı › İzinler */
+const personIdParams = z.object({
+  id: z.coerce.number().int().positive("Geçersiz kişi numarası."),
+});
+
+export const personLeavesSchema = z.object({
+  params: personIdParams,
+});
+
+/** Kişi kartı › İzinler: Excel'den devir (days null → devir kaldırılır) */
+export const leaveOpeningSchema = z.object({
+  params: personIdParams,
+  body: z.object({
+    days: z
+      .number()
+      .min(-60, "Gün sayısı -60'tan küçük olamaz.")
+      .max(400, "Gün sayısı 400'den büyük olamaz.")
+      .refine((value) => Number.isInteger(value * 2), "Gün sayısı tam ya da yarım gün olmalıdır.")
+      .nullable(),
+    date: dateString.nullable().optional(),
+    note: z.string().trim().max(300, "Not en fazla 300 karakter olabilir.").nullable().optional(),
   }),
 });
 

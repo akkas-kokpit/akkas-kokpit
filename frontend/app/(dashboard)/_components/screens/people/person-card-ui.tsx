@@ -62,6 +62,9 @@ const SECTION_ICONS: Record<string, LucideIcon> = {
     Evraklar: FolderOpen,
     Aile: Users,
     "Acil durum": PhoneCall,
+    "Yıllık izin": CalendarCheck,
+    "İzin hareketleri": History,
+    "Kullandığı izinler": CalendarDays,
     "Erişim kaydı": History,
 };
 

@@ -14,6 +14,7 @@ import {
     ArrowLeft,
     Briefcase,
     Building2,
+    CalendarDays,
     CircleAlert,
     CircleCheck,
     History,
@@ -52,11 +53,12 @@ import {
     type Notify,
 } from "./people/person-sections";
 import { EmailSignatureSection } from "./people/email-signature-section";
+import { LeaveSection } from "./people/person-card/leave-section";
 /* ------------------------------------------------------------------ */
 /* Sekmeler (adres çubuğunda #ozluk gibi görünür, yenileyince kalır)   */
 /* ------------------------------------------------------------------ */
 
-type TabId = "genel" | "is" | "ozluk" | "aile" | "acil" | "kayit";
+type TabId = "genel" | "is" | "ozluk" | "aile" | "acil" | "izin" | "kayit";
 
 type IconType = ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
 
@@ -104,6 +106,13 @@ const TABS: {
             description: "Acil bir durumda ulaşılacak kişiler",
             sensitive: true,
             icon: PhoneCall,
+        },
+        {
+            id: "izin",
+            label: "İzinler",
+            description: "Yıllık izin bakiyesi ve kullandığı izinler",
+            sensitive: true,
+            icon: CalendarDays,
         },
         {
             id: "kayit",
@@ -508,6 +517,10 @@ export function PersonProfileScreen() {
                             />
                         )}
 
+                        {sensitive && activeTab === "izin" && (
+                            <LeaveSection userId={userId} canEdit={canEdit} onNotify={notify} />
+                        )}
+
                         {canViewLogs && activeTab === "kayit" && (
                             <LogsSection userId={userId} defaultOpen />
                         )}
@@ -606,28 +619,29 @@ function TabBar({
                         tabIndex={isActive ? 0 : -1}
                         onClick={() => onSelect(t.id)}
                         className={cn(
-                            "group inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                            "group my-1 inline-flex shrink-0 items-center gap-2 rounded-lg border-b-[3px] px-3 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                             isActive
-                                ? "border-foreground font-semibold text-foreground"
-                                : "border-transparent font-medium text-muted-foreground hover:text-foreground",
+                                ? "border-teal-600 bg-teal-500/10 font-semibold text-teal-900 shadow-sm dark:text-teal-100"
+                                : "border-transparent font-medium text-muted-foreground hover:bg-secondary hover:text-foreground",
                         )}
                     >
-                        <Icon
+                        <span
                             className={cn(
-                                "size-4 shrink-0",
+                                "flex size-6 shrink-0 items-center justify-center rounded-md transition-colors",
                                 isActive
-                                    ? "text-foreground"
+                                    ? "bg-teal-600 text-white"
                                     : "text-subtle group-hover:text-foreground",
                             )}
-                            aria-hidden
-                        />
+                        >
+                            <Icon className="size-3.5" aria-hidden />
+                        </span>
                         <span className="whitespace-nowrap">{t.label}</span>
                         {count !== undefined && count > 0 && (
                             <span
                                 className={cn(
                                     "rounded-full px-1.5 text-[11px] font-medium leading-[18px] tabular-nums",
                                     isActive
-                                        ? "bg-foreground text-background"
+                                        ? "bg-teal-600 text-white"
                                         : "bg-secondary text-muted-foreground",
                                 )}
                             >
@@ -650,6 +664,7 @@ function SectionHeading({
     title: string;
     description: string;
 }) {
+    // Sade başlık: hangi sekmede olunduğunu sekme çubuğu gösteriyor
     return (
         <div className="flex items-center gap-2.5 px-0.5">
             <Icon className="size-4 shrink-0 text-subtle" aria-hidden />
