@@ -279,13 +279,6 @@ if (action === "CLOCK_OUT" && !active) {
   });
 }
 
-      if (active?.isRemote) {
-        throw new AppError("Uzaktan mesaiyi ekrandaki Mesaiyi Bitir düğmesiyle kapatın.", {
-          statusCode: 409,
-          code: "PDKS_REMOTE_QR_NOT_ALLOWED",
-        });
-      }
-
       if (active && getLastEvent(active)?.type === "BREAK_START") {
         throw new AppError("Mesaiyi bitirmeden önce moladan dönmelisiniz.", {
           statusCode: 409,
