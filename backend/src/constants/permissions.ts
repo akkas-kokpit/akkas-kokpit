@@ -17,6 +17,7 @@ export const PERMISSIONS = [
   "checkup:manage",
   "checkup:report",
   "sales-visits:write",
+  "offers:create",
   "sales-visits:view-all",
   "permissions:manage",
   "pdks:manage",
@@ -35,6 +36,8 @@ export const PERMISSIONS = [
   "checkup:report-export",
   "leaves:approve",
   "requests:manage",
+  "offers:view-all",
+  "offers:manage-areas",
   "companies:suggest"
 ] as const;
 

@@ -273,7 +273,7 @@ export function RequestsScreen() {
 
       <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6">
         <div className="flex flex-col gap-0.5">
-          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Talepler</h1>
+          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Yazılım Talepleri</h1>
           <p className="text-sm text-muted-foreground">
             İhtiyacınızı ilgili kişiye iletin, durumunu buradan takip edin.
           </p>

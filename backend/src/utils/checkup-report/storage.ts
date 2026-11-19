@@ -82,9 +82,16 @@ export async function convertDocxToPdf(
   docxStoredName: string,
 ): Promise<{ storedName: string; size: number }> {
   const docx = await readFile(reportFilePath(docxStoredName));
+  return saveReportFile(await convertDocxBufferToPdf(docx), "pdf");
+}
 
+/**
+ * Word dosyasını (bellekteki haliyle) Gotenberg ile PDF'e çevirir.
+ * Teklifler de bunu kullanır. Servis çalışmıyorsa PdfConverterMissingError fırlatır.
+ */
+export async function convertDocxBufferToPdf(docx: Buffer): Promise<Buffer> {
   const form = new FormData();
-  form.append("files", new Blob([docx], { type: DOCX_MIME }), "rapor.docx");
+  form.append("files", new Blob([new Uint8Array(docx)], { type: DOCX_MIME }), "rapor.docx");
 
   let response: Response;
   try {
@@ -113,5 +120,5 @@ export async function convertDocxToPdf(
     throw new Error("PDF servisinden gelen dosya PDF değil.");
   }
 
-  return saveReportFile(pdf, "pdf");
+  return pdf;
 }

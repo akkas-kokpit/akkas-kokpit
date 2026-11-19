@@ -167,6 +167,12 @@ model User {
   requestFollows     RequestFollower[]   @relation("RequestFollowerUser")
   requestEvents      RequestEvent[]      @relation("RequestEventActor")
 
+  // Teklifler: hazırladığı teklifler, sözleşmeler, yüklediği şablonlar ve hareketleri
+  offersCreated  Offer[]         @relation("OfferCreatedBy")
+  offerContracts OfferContract[] @relation("OfferContractCreatedBy")
+  offerTemplates OfferTemplate[] @relation("OfferTemplateUploadedBy")
+  offerEvents    OfferEvent[]    @relation("OfferEventActor")
+
   // PDKS ilişkileri
   pdksWorkSessions PdksWorkSession[]
   pdksWorkSchedule PdksWorkSchedule?
@@ -715,6 +721,8 @@ model SalesVisit {
   createdAt     DateTime               @default(now())
   updatedAt     DateTime               @updatedAt
   attachments   SalesVisitAttachment[]
+  /// Bu ziyaretle ilişkilendirilen teklifler
+  offers        Offer[]
 
   @@index([repId, date])
   @@index([date])
@@ -1278,6 +1286,7 @@ model Customer {
   isActive   Boolean  @default(true)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
+  offers     Offer[]
 
   @@index([name])
   @@index([taxNumber])
@@ -1631,4 +1640,191 @@ model AuditLog {
   @@index([module, createdAt])
   @@index([action, createdAt])
   @@index([createdAt])
+}
+
+// ============================================================
+// Teklifler: satışçının alan + teklif türü + firma seçip fiyat girerek
+// Word şablonundan hazırladığı teklifler ve isteğe bağlı sözleşmeleri
+// ============================================================
+
+/// Teklif alanı (KVKK, OSGB, Marka...). Teklif no: YIL + kod + sıra (2026KVK10000).
+/// Sıra yıl değişince sıfırlanmaz; elle girilmiş numaralar atlanır.
+model OfferArea {
+  id          Int         @id @default(autoincrement())
+  name        String      @unique
+  /// Teklif numarasındaki kod (KVK)
+  code        String      @unique
+  /// İlk teklifin sıra numarası
+  startNumber Int         @default(10000)
+  /// Sıradaki teklifin sıra numarası
+  nextNumber  Int         @default(10000)
+  isActive    Boolean     @default(true)
+  sortOrder   Int         @default(0)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  types       OfferType[]
+  offers      Offer[]
+}
+
+/// Fiyatın teklifte nasıl yazıldığı
+enum OfferPriceUnit {
+  MONTHLY // Aylık
+  ONE_TIME // Tek seferlik
+}
+
+/// Bir alanın altındaki teklif türü (ProKVK Aylık Üyelik, KVKK Danışmanlık...)
+model OfferType {
+  id        Int            @id @default(autoincrement())
+  areaId    Int
+  name      String
+  priceUnit OfferPriceUnit @default(ONE_TIME)
+  isActive  Boolean        @default(true)
+  sortOrder Int            @default(0)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  area      OfferArea       @relation(fields: [areaId], references: [id], onDelete: Restrict)
+  templates OfferTemplate[]
+  offers    Offer[]
+
+  @@unique([areaId, name])
+}
+
+/// Sözleşmede iki seçenek olabilir; ekranda görünen adları şablonun label alanındadır
+/// (KVKK: Yeni firma / Mevcut firma, OSGB: Sözleşme / Sözleşme + Mail Order formu).
+enum OfferTemplateKind {
+  OFFER // Teklif
+  CONTRACT_NEW // Sözleşme: 1. seçenek
+  CONTRACT_EXISTING // Sözleşme: 2. seçenek
+  EXTRA // Ek belge (ör. Mail Order formu): teklif sayfasından indirilir
+}
+
+/// Word şablonları. Her tür ve çeşit için en son yüklenen geçerlidir; eskiler
+/// silinmez, böylece eski teklifler hangi şablonla hazırlandıysa o kalır.
+/// storedName "asset:" ile başlıyorsa şablon kodla gelen hazır dosyadır.
+model OfferTemplate {
+  id           Int               @id @default(autoincrement())
+  typeId       Int
+  kind         OfferTemplateKind
+  /// Ekranda görünen ad (sözleşme seçenekleri ve ek belgeler için)
+  label        String?
+  /// Şablondaki {etiket}ler; ek form alanları bunlara göre gösterilir
+  tags         String[]          @default([])
+  fileName     String
+  storedName   String            @unique
+  size         Int
+  uploadedById Int?
+  createdAt    DateTime          @default(now())
+
+  type       OfferType       @relation(fields: [typeId], references: [id], onDelete: Cascade)
+  uploadedBy User?           @relation("OfferTemplateUploadedBy", fields: [uploadedById], references: [id], onDelete: SetNull)
+  offers     Offer[]
+  contracts  OfferContract[]
+
+  @@index([typeId, kind, createdAt])
+}
+
+enum OfferStatus {
+  PREPARED // Hazırlandı
+  SENT // E-posta ya da WhatsApp ile gönderildi
+  CONTRACTED // Sözleşme yapıldı
+}
+
+model Offer {
+  id              Int            @id @default(autoincrement())
+  /// 2026KVK10000. Elle değiştirilebilir, tekrar edemez.
+  number          String         @unique
+  areaId          Int
+  typeId          Int
+  templateId      Int
+  /// Firma listesinden seçildiyse; elle girilen firmada boş
+  customerId      Int?
+  customerName    String
+  customerAddress String?
+  offerDate       DateTime       @db.Date
+  /// Tutar (TL, KDV hariç). OSGB'de kişi aralığının taban fiyatı.
+  price           Int
+  /// Hesaplanan toplam (OSGB: taban + ilave kişi × kişi başı fiyat)
+  totalPrice      Int?
+  /// Şablona göre girilen ek bilgiler (tehlike sınıfı, çalışan sayısı, kişi aralığı, ilave kişi başı fiyat)
+  details         Json?
+  priceUnit       OfferPriceUnit
+  status          OfferStatus    @default(PREPARED)
+  salesVisitId    Int?
+  /// Oluşturulan Word dosyası ve (istenince üretilen) PDF'i
+  docxStoredName  String         @unique
+  pdfStoredName   String?        @unique
+  createdById     Int
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  area       OfferArea      @relation(fields: [areaId], references: [id], onDelete: Restrict)
+  type       OfferType      @relation(fields: [typeId], references: [id], onDelete: Restrict)
+  template   OfferTemplate  @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  customer   Customer?      @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  salesVisit SalesVisit?    @relation(fields: [salesVisitId], references: [id], onDelete: SetNull)
+  createdBy  User           @relation("OfferCreatedBy", fields: [createdById], references: [id])
+  contract   OfferContract?
+  events     OfferEvent[]
+
+  @@index([createdById, createdAt])
+  @@index([status])
+  @@index([offerDate])
+}
+
+enum OfferContractKind {
+  NEW_CUSTOMER // Yeni (sıfır) firma
+  EXISTING_CUSTOMER // Mevcut firma
+}
+
+/// Tekliften oluşturulan sözleşme (teklif başına bir tane; yeniden oluşturulabilir)
+model OfferContract {
+  id              Int               @id @default(autoincrement())
+  offerId         Int               @unique
+  kind            OfferContractKind
+  templateId      Int
+  customerName    String
+  customerAddress String
+  price           Int
+  /// Sözleşmedeki ek bilgiler (kişi aralığı, ilave kişi başı fiyat)
+  details         Json?
+  contractDate    DateTime          @db.Date
+  docxStoredName  String            @unique
+  pdfStoredName   String?           @unique
+  createdById     Int
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  offer     Offer         @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  template  OfferTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  createdBy User          @relation("OfferContractCreatedBy", fields: [createdById], references: [id])
+}
+
+enum OfferEventType {
+  CREATED
+  UPDATED
+  WORD_DOWNLOADED
+  PDF_DOWNLOADED
+  EMAILED
+  WHATSAPP_SHARED
+  CONTRACT_CREATED
+  CONTRACT_UPDATED
+}
+
+/// Teklifin hareket geçmişi (oluşturma, indirme, gönderim, sözleşme)
+model OfferEvent {
+  id        Int            @id @default(autoincrement())
+  offerId   Int
+  actorId   Int?
+  type      OfferEventType
+  /// Teklif mi sözleşme mi (indirme ve gönderimlerde)
+  document  String?
+  /// Alıcılar, telefon vb. kısa bilgi
+  detail    String?
+  createdAt DateTime       @default(now())
+
+  offer Offer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  actor User? @relation("OfferEventActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([offerId, createdAt])
 }
