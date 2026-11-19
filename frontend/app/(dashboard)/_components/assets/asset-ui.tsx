@@ -98,6 +98,10 @@ const STATUS_CLASS: Record<AssetStatus, { badge: string; dot: string }> = {
         badge: "bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300",
         dot: "bg-orange-600",
     },
+    DISPOSED: {
+        badge: "bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300",
+        dot: "bg-zinc-500",
+    },
 };
 
 /** Durum filtresi ve özet kartlarında kullanılan yazı renkleri */
@@ -106,6 +110,7 @@ export const STATUS_TEXT_CLASS: Record<AssetStatus, string> = {
     IN_STOCK: "text-emerald-700 dark:text-emerald-400",
     FAULTY: "text-red-700 dark:text-red-400",
     IN_SERVICE: "text-orange-700 dark:text-orange-400",
+    DISPOSED: "text-zinc-600 dark:text-zinc-400",
 };
 
 export function StatusBadge({ status }: { status: AssetStatus }) {
