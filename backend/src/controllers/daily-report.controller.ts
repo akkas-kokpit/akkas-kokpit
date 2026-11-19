@@ -504,15 +504,20 @@ export class DailyReportController {
         requireRoleName(req),
         Number(req.params.id),
       );
+      const admins = await this.dailyReportService.getAdmins();
 
-      res.status(HTTP_STATUS.OK).json({ comments });
+      res.status(HTTP_STATUS.OK).json({ comments, admins });
     } catch (error) {
       next(error);
     }
   };
 
   addComment = async (
-    req: Request<{ id: string }, unknown, { body: string; toUserId: number }>,
+    req: Request<
+      { id: string },
+      unknown,
+      { body: string; toUserId: number; hiddenFromIds?: number[] }
+    >,
     res: Response,
     next: NextFunction,
   ): Promise<void> => {
@@ -523,9 +528,11 @@ export class DailyReportController {
         Number(req.params.id),
         typeof req.body?.body === "string" ? req.body.body : "",
         Number(req.body?.toUserId),
+        Array.isArray(req.body?.hiddenFromIds) ? req.body.hiddenFromIds : [],
       );
+      const admins = await this.dailyReportService.getAdmins();
 
-      res.status(HTTP_STATUS.OK).json({ comments });
+      res.status(HTTP_STATUS.OK).json({ comments, admins });
     } catch (error) {
       next(error);
     }
@@ -539,6 +546,7 @@ export class DailyReportController {
     try {
       const result = await this.dailyReportService.getUnreadReplies(
         requireUserId(req),
+        requireRoleName(req),
       );
 
       res.status(HTTP_STATUS.OK).json(result);

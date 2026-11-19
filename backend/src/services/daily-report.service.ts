@@ -251,16 +251,23 @@ export class DailyReportService {
     const today = todayInIstanbul();
     const since = new Date(toDateOnly(today).getTime() - RECENT_DAYS * DAY_MS);
     const reports = await this.dailyReportRepository.findRecent(userId, since);
+    // Listede yazışması olan raporlar belli olsun diye mesaj sayıları
+    const commentCounts =
+      await this.dailyReportRepository.countCommentsByReport(
+        reports.map((report) => report.id),
+        userId,
+      );
 
-    return reports.map((report) => ({
+    return reports.map((report) => Object.assign({
       id: report.id,
       reportDate: fromDateOnly(report.reportDate),
       title: report.title,
       status: report.status,
       submittedAt: report.submittedAt?.toISOString() ?? null,
+      isImportant: report.isImportant,
       readCount: report._count.reads,
       attachmentCount: report._count.attachments,
-    }));
+    }, { commentCount: commentCounts.get(report.id) ?? 0 }));
   }
 
   /** Taslağı kaydeder (yoksa oluşturur). */
@@ -317,12 +324,19 @@ export class DailyReportService {
 
     // Ekranda ekiplere göre ayırabilmek için herkesin ekipleri tek sorguda alınır.
     // Rapor yazanların o günkü müşteri ziyaretleri raporun altında gösterilir.
-    const [teamsByUser, dayVisits] = await Promise.all([
+    const [teamsByUser, dayVisits, commentCounts] = await Promise.all([
       this.dailyReportRepository.findTeamsOfUsers([
         ...writerIds,
         ...missing.map((person) => person.id),
       ]),
       this.dailyReportRepository.findSalesVisitsOfDay([...writerIds], dayDate),
+      // Listede yazışması olan raporlar belli olsun diye mesaj sayıları
+      // (Admin için bütün yazışmalar)
+      this.dailyReportRepository.countCommentsByReport(
+        reports.map((report) => report.id),
+        viewerId,
+        isAdmin,
+      ),
     ]);
     const visitsByRep = groupVisitsByRep(dayVisits);
 
@@ -330,11 +344,14 @@ export class DailyReportService {
       date: day,
       today,
       reports: reports.map((report) =>
-        this.serializeTeam(
-          report,
-          viewerId,
-          this.teamsOf(report, teamsByUser),
-          visitsByRep.get(report.userId) ?? [],
+        Object.assign(
+          this.serializeTeam(
+            report,
+            viewerId,
+            this.teamsOf(report, teamsByUser),
+            visitsByRep.get(report.userId) ?? [],
+          ),
+          { commentCount: commentCounts.get(report.id) ?? 0 },
         ),
       ),
       missing: missing.map((person) => ({
@@ -1201,20 +1218,22 @@ export class DailyReportService {
   ): Promise<ReportCommentItem[]> {
     await this.assertCanSeeReport(viewerId, role, reportId);
 
+    // Admin (Erkan Bey) raporun bütün yazışmalarını görür
     const comments = await this.dailyReportRepository.findComments(
       reportId,
       viewerId,
+      role === "ADMIN",
     );
     await this.dailyReportRepository.markCommentsSeen(reportId, viewerId);
 
     return comments.map((comment) =>
-      this.serializeComment(comment, viewerId),
+      this.serializeComment(comment, viewerId, role === "ADMIN"),
     );
   }
 
   /**
-   * Rapora cevap yazar. Cevaplar kişiye özeldir: yalnızca yazan ve
-   * yazıldığı kişi görür (Admin dahil başka kimse görmez).
+   * Rapora cevap yazar. Yazışma ortaktır ("Tümünü yanıtla" gibi): raporun
+   * sahibi, alıcıları ve Admin (Erkan Bey) bütün mesajları görür.
    * - Raporu alan kişi yalnızca raporun sahibine yazabilir.
    * - Raporun sahibi alıcılardan birine ya da kendisine cevap yazmış birine yazabilir.
    */
@@ -1224,23 +1243,25 @@ export class DailyReportService {
     reportId: number,
     rawBody: string,
     toUserId: number,
+    hiddenFromIds: number[] = [],
   ): Promise<ReportCommentItem[]> {
     const report = await this.assertCanSeeReport(viewerId, role, reportId);
 
-    const isOwner = report.userId === viewerId;
-    const allowed = isOwner
-      ? new Set([
-          ...report.recipients.map((item) => item.userId),
-          ...report.comments.map((item) => item.authorId),
-        ])
-      : new Set([report.userId]);
+    // Yeni mesajlar ortaktır: raporu görebilen herkes (sahibi, alıcıları, Admin)
+    // görür ve yazabilir. toUserId eski istemcilerle uyum için alınır, kullanılmaz.
+    void toUserId;
 
-    if (toUserId === viewerId || !allowed.has(toUserId)) {
-      throw new AppError("Bu kişiye cevap yazılamıyor.", {
-        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
-        code: "INVALID_COMMENT_TARGET",
-      });
-    }
+    // Çıkarılabilecek kişiler: raporun sahibi, alıcıları ve Admin
+    // (yazan kendini çıkaramaz).
+    const admins = await this.dailyReportRepository.findAdmins();
+    const participants = new Set([
+      report.userId,
+      ...report.recipients.map((item) => item.userId),
+      ...admins.map((admin) => admin.id),
+    ]);
+    const hidden = [...new Set(hiddenFromIds)].filter(
+      (id) => id !== viewerId && participants.has(id),
+    );
 
     const body = rawBody.trim();
 
@@ -1265,16 +1286,33 @@ export class DailyReportService {
       reportId,
       authorId: viewerId,
       body,
-      toUserId,
+      toUserId: null,
+      isShared: true,
+      hiddenFromIds: hidden,
     });
 
     return this.getComments(viewerId, role, reportId);
   }
 
+  /** Admin kullanıcılar: yazışmadaki "Kime" listesi için */
+  async getAdmins(): Promise<{ id: number; fullName: string }[]> {
+    const admins = await this.dailyReportRepository.findAdmins();
+    return admins.map((admin) => ({
+      id: admin.id,
+      fullName: `${admin.firstName} ${admin.lastName}`,
+    }));
+  }
+
   /** Menü rozeti ve rapor listeleri için: görülmemiş cevaplar */
-  async getUnreadReplies(userId: number): Promise<UnreadRepliesResponse> {
+  async getUnreadReplies(
+    userId: number,
+    role = "",
+  ): Promise<UnreadRepliesResponse> {
     const reports =
-      await this.dailyReportRepository.countUnreadComments(userId);
+      await this.dailyReportRepository.countUnreadComments(
+        userId,
+        role === "ADMIN",
+      );
 
     const sum = (items: typeof reports) =>
       items.reduce((total, item) => total + item.count, 0);
@@ -1316,7 +1354,9 @@ export class DailyReportService {
   private serializeComment(
     comment: ReportCommentWithAuthor,
     viewerId: number,
+    isAdmin = false,
   ): ReportCommentItem {
+    void isAdmin;
     return {
       id: comment.id,
       body: comment.body,
@@ -1326,6 +1366,9 @@ export class DailyReportService {
         fullName: `${comment.author.firstName} ${comment.author.lastName}`,
       },
       isMine: comment.authorId === viewerId,
+      isShared: comment.isShared,
+      // Mesajın kimlere gittiği (e-postadaki "Kime" gibi) bundan hesaplanır
+      hiddenFromIds: comment.hiddenFromIds,
       toUser: comment.toUser
         ? {
             id: comment.toUser.id,
@@ -1490,6 +1533,7 @@ export class DailyReportService {
       title: report.title,
       body: report.body,
       status: report.status,
+      isImportant: report.isImportant,
       submittedAt: report.submittedAt?.toISOString() ?? null,
       updatedAt: report.updatedAt.toISOString(),
       vehicle: report.vehicle,
@@ -1596,6 +1640,7 @@ export class DailyReportService {
       status: action,
       submittedAt: action === "SUBMITTED" ? new Date() : null,
       recipientIds,
+      isImportant: input.isImportant ?? false,
       authorTeams,
     });
 

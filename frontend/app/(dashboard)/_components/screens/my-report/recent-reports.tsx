@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MessageSquare } from "lucide-react";
+import { Flag, MessageSquare } from "lucide-react";
 
 import { formatDayLong, relativeDayLabel } from "@/lib/daily-entries";
 import {
@@ -133,14 +133,29 @@ export function RecentReports({
                   </span>
                   <span className="flex items-center justify-between gap-2">
                     <span className="line-clamp-1 min-w-0 text-[13px] text-muted-foreground">
+                      {report.isImportant && (
+                        <Flag
+                          className="mr-1 inline size-3.5 fill-current align-[-2px] text-violet-500"
+                          aria-label="Önemli"
+                        />
+                      )}
                       {report.title || "Başlıksız"}
                     </span>
-                    {newReplies > 0 && (
+                    {newReplies > 0 ? (
                       <span className="inline-flex shrink-0 items-center gap-1 rounded bg-amber-500/15 px-1.5 py-px text-[11px] font-medium text-amber-800 tabular-nums dark:text-amber-200">
                         <MessageSquare className="size-3" aria-hidden />
                         {newReplies} yeni cevap
                       </span>
-                    )}
+                    ) : (report.commentCount ?? 0) > 0 ? (
+                      // Yazışma varsa (yeni cevap olmasa da) belli olsun
+                      <span
+                        title="Bu raporda yazışma var"
+                        className="inline-flex shrink-0 items-center gap-1 rounded border border-teal-500/40 bg-teal-500/10 px-1.5 py-px text-[11px] font-medium text-teal-700 tabular-nums dark:text-teal-300"
+                      >
+                        <MessageSquare className="size-3" aria-hidden />
+                        {report.commentCount} mesaj
+                      </span>
+                    ) : null}
                   </span>
                 </button>
               </li>

@@ -323,6 +323,15 @@ export const navigationItems = [
     permissionGroup: "PDKS",
     group: "pdks",
   },
+  {
+    label: "Mesai Takip Raporu",
+    href: "/pdks/personel-takibi/mesai-takibi",
+    icon: Timer,
+    permission: "pdks:admin",
+    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
+    permissionGroup: "PDKS",
+    group: "pdks",
+  },
 ] satisfies Array<{
   label: string;
   href: string;

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronRight, Paperclip, Send, Users, X } from "lucide-react";
+import { ChevronRight, Flag, Paperclip, Send, Users, X } from "lucide-react";
 
 import { formatDayLong, formatTime } from "@/lib/daily-entries";
 import {
@@ -12,7 +12,10 @@ import {
   type PersonItem,
 } from "@/lib/work-reports";
 
-import { ReportReplies } from "@/app/(dashboard)/_components/report-replies";
+import {
+  ReportRecipientsLine,
+  ReportReplies,
+} from "@/app/(dashboard)/_components/report-replies";
 
 import { ReportAttachments } from "./report-attachments";
 import { ReportContent } from "./report-editor";
@@ -73,6 +76,12 @@ export function SentReports({ reports, title }: SentReportsProps) {
 
                 <span className="flex min-w-0 flex-1 flex-col gap-1">
                   <span className="truncate font-medium">
+                    {report.isImportant && (
+                      <Flag
+                        className="mr-1.5 inline size-4 fill-current align-[-3px] text-violet-500"
+                        aria-label="Önemli"
+                      />
+                    )}
                     {report.title || "Başlıksız"}
                   </span>
                   {preview && (
@@ -195,6 +204,13 @@ export function ReportDrawer({
             >
               {report.title || "Başlıksız"}
             </h2>
+            {/* E-postadaki gibi: raporun kimlere gönderildiği */}
+            <ReportRecipientsLine
+              recipients={report.recipients.map((person) => ({
+                id: person.id,
+                fullName: personName(person),
+              }))}
+            />
             {report.vehicle && (
               <p className="flex items-center gap-2 text-xs text-muted-foreground">
                 <span className="rounded border border-border bg-background px-1.5 py-px font-mono text-[11px] text-foreground">

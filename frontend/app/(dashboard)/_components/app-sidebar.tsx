@@ -24,7 +24,7 @@ import {
 } from "../_lib/navigation";
 import { hasPermission } from "../_lib/permissions";
 import { BrandMark } from "./brand-mark";
-import { NavBadge } from "./nav-badge";
+import { NavBadge, NavGroupBadge } from "./nav-badge";
 
 const SIDEBAR_STORAGE_KEY = "akkas-sidebar-collapsed";
 const INBOX_PERMISSION = "work-reports:view";
@@ -133,6 +133,9 @@ function NavLink({
           <NavBadge href={item.href} />
         </>
       )}
+
+      {/* Dar menüde: bildirim varsa simgenin köşesinde nokta */}
+      {collapsed && <NavBadge href={item.href} compact />}
     </Link>
   );
 }
@@ -186,6 +189,9 @@ function NavGroup({
           <span className="min-w-0 flex-1 leading-snug break-words">
             {title}
           </span>
+
+          {/* Grup kapalıyken içindeki sayfaların bildirimleri burada toplanır */}
+          {!open && <NavGroupBadge hrefs={items.map((item) => item.href)} />}
 
           <ChevronDown
             className={cn(

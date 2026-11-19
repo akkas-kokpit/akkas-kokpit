@@ -7,7 +7,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import { ArrowLeft, CircleAlert, CircleCheck, Lock } from "lucide-react";
+import { ArrowLeft, CircleAlert, CircleCheck, Flag, Lock } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -83,6 +83,8 @@ export function MyReportScreen() {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [recipients, setRecipients] = useState<PersonItem[]>([]);
+  /** "Önemli" işareti (e-postadaki "Yüksek önem" gibi) */
+  const [isImportant, setIsImportant] = useState(false);
   const [isSuggested, setIsSuggested] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -130,6 +132,7 @@ export function MyReportScreen() {
       const savedBody = result.draft?.body ?? "";
       setBody(result.isLocked ? savedBody : autoContent(result, savedBody));
       setRecipients(result.draft?.recipients ?? result.suggestedRecipients);
+      setIsImportant(result.draft?.isImportant ?? false);
       setIsSuggested(!result.draft && result.suggestedRecipients.length > 0);
       setIsDirty(false);
       setError(null);
@@ -276,7 +279,7 @@ export function MyReportScreen() {
     }
 
     if (!window.matchMedia("(min-width: 1024px)").matches) {
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      scrollPageToTop();
     }
 
     setJustSent(null);
@@ -289,7 +292,7 @@ export function MyReportScreen() {
 
     // Bugünün taslağı zaten yazma alanında: oraya kaydır.
     if (day.draft?.id === id && !day.isLocked) {
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      scrollPageToTop();
       return;
     }
 
@@ -323,6 +326,7 @@ export function MyReportScreen() {
         title: trimmedTitle,
         body: bodyText.length > 0 ? body : "",
         recipientIds: recipients.map((person) => person.id),
+        isImportant,
       };
 
       if (action === "save") {
@@ -583,7 +587,33 @@ export function MyReportScreen() {
                       ? "Kimseyi seçmedin. Raporun yalnızca Erkan Bey'e gidecek."
                       : "Gönderilen rapor değiştirilemez. Gün içinde istediğin kadar rapor gönderebilirsin."}
                   </p>
-                  <div className="flex gap-3">
+                  <div className="flex flex-wrap gap-3">
+                    {/* E-postadaki "Yüksek önem" gibi: alanlar raporu bayrakla görür */}
+                    <button
+                      type="button"
+                      aria-pressed={isImportant}
+                      onClick={() => {
+                        setIsImportant((value) => !value);
+                        markEdited();
+                      }}
+                      title={
+                        isImportant
+                          ? "Önemli işaretini kaldır"
+                          : "Raporu önemli olarak işaretle"
+                      }
+                      className={cn(
+                        "inline-flex h-11 items-center gap-1.5 rounded-lg border px-3.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:h-10",
+                        isImportant
+                          ? "border-violet-500/50 bg-violet-500/10 text-violet-600 dark:text-violet-400"
+                          : "border-border text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      <Flag
+                        className={cn("size-4", isImportant && "fill-current")}
+                        aria-hidden
+                      />
+                      Önemli
+                    </button>
                     <Button
                       type="button"
                       variant="outline"
@@ -622,4 +652,10 @@ export function MyReportScreen() {
       <ReportDrawer report={openReport} onClose={closeReport} />
     </div>
   );
+}
+
+/** Telefonda pencereyi, geniş ekranda içerik alanını (main) en üste kaydırır. */
+function scrollPageToTop() {
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  document.querySelector("main")?.scrollTo({ top: 0, behavior: "smooth" });
 }

@@ -1,113 +1,122 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
-import { Loader2, Upload, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Loader2, Plus, Upload } from "lucide-react";
 
 import {
-    ASSET_CATEGORIES,
-    ASSET_CATEGORY_LABELS,
     DOCUMENT_ACCEPT,
     DOCUMENT_MAX_SIZE,
-    addPersonnelAsset,
-    updatePersonnelAsset,
-    uploadPersonnelAssetReport,
-    type AssetCategory,
-    type PersonnelAssetInput,
-    type PersonnelAssetWithPerson,
+    createAsset,
+    createAssetCategory,
+    fetchAssetCategories,
+    updateAsset,
+    uploadAssetEventReport,
+    type AssetCategoryItem,
+    type AssetDetail,
+    type AssetListItem,
+    type AssetRef,
 } from "@/lib/personnel";
 import { fetchUsers, fullName, type Person } from "@/lib/users";
 
+import {
+    FormError,
+    Modal,
+    buttonClass,
+    inputClass,
+    primaryButtonClass,
+    readableError,
+    textAreaClass,
+    today,
+} from "./asset-ui";
+
+/** Personel seçimindeki "kimseye verme" seçeneği */
+const STOCK = "stock";
+const NEW_CATEGORY = "new";
+
 export type AssetDialogMode =
-    | { kind: "create" }
-    | { kind: "edit"; asset: PersonnelAssetWithPerson };
+    | {
+        kind: "create";
+        /** Kişi kartından açıldıysa personel sabit */
+        userId?: number;
+        userName?: string;
+        /** Arızalı iade edilen cihazın yerine veriliyorsa */
+        replaces?: AssetRef;
+    }
+    | { kind: "edit"; asset: AssetListItem };
 
 type Props = {
     mode: AssetDialogMode;
     onClose: () => void;
-    /** Kayıt başarılı; liste yenilenir. warning: zimmet kaydedildi ama tutanak yüklenemedi. */
-    onSaved: (message: string, warning?: string) => void;
+    /** Kayıt başarılı. warning: cihaz kaydedildi ama tutanak yüklenemedi. */
+    onSaved: (message: string, asset: AssetDetail, warning?: string) => void;
 };
 
-type AssetForm = {
+type Form = {
     userId: string;
-    category: AssetCategory | "";
-    categoryOther: string;
-    pcBrand: string;
-    pcModel: string;
+    categoryId: string;
+    brand: string;
+    model: string;
+    serialNumber: string;
     specifications: string;
-    receivedAt: string;
-    returnedAt: string;
-    isChanged: boolean;
-    hasFault: boolean;
-    changeReason: string;
+    assignedAt: string;
 };
 
-const inputClass =
-    "h-9 w-full rounded-md border border-input bg-background px-3 text-sm font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60";
-const textAreaClass =
-    "min-h-20 w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60";
-const buttonClass =
-    "inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium transition-colors hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-60";
-const primaryButtonClass =
-    "inline-flex h-9 items-center justify-center gap-1.5 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60";
-
-/** Bugünün tarihi, yerel saatle "YYYY-MM-DD" */
-function today(): string {
-    return new Date().toLocaleDateString("sv-SE");
-}
-
-function readableError(error: unknown): string {
-    return error instanceof Error ? error.message : "İşlem tamamlanamadı.";
-}
-
-function initialForm(mode: AssetDialogMode): AssetForm {
+function initialForm(mode: AssetDialogMode): Form {
     if (mode.kind === "create") {
         return {
-            userId: "",
-            category: "",
-            categoryOther: "",
-            pcBrand: "",
-            pcModel: "",
+            userId: mode.userId ? String(mode.userId) : "",
+            categoryId: "",
+            brand: "",
+            model: "",
+            serialNumber: "",
             specifications: "",
-            receivedAt: today(),
-            returnedAt: "",
-            isChanged: false,
-            hasFault: false,
-            changeReason: "",
+            assignedAt: today(),
         };
     }
     const a = mode.asset;
     return {
-        userId: String(a.userId),
-        category: a.category,
-        categoryOther: a.categoryOther ?? "",
-        pcBrand: a.pcBrand,
-        pcModel: a.pcModel,
+        userId: a.holder ? String(a.holder.id) : STOCK,
+        categoryId: String(a.category.id),
+        brand: a.brand,
+        model: a.model,
+        serialNumber: a.serialNumber ?? "",
         specifications: a.specifications ?? "",
-        receivedAt: a.receivedAt,
-        returnedAt: a.returnedAt ?? "",
-        isChanged: a.isChanged,
-        hasFault: a.hasFault,
-        changeReason: a.changeReason ?? "",
+        assignedAt: a.assignedAt ?? today(),
     };
 }
 
+/** Yeni zimmet / depoya cihaz ekleme ve cihaz bilgilerini düzenleme */
 export function AssetDialog({ mode, onClose, onSaved }: Props) {
     const isCreate = mode.kind === "create";
-    const editingAsset = mode.kind === "edit" ? mode.asset : null;
+    const editing = mode.kind === "edit" ? mode.asset : null;
+    const fixedUser = mode.kind === "create" && mode.userId ? mode.userName ?? "Personel" : null;
+    const replaces = mode.kind === "create" ? mode.replaces : undefined;
 
-    const [form, setForm] = useState<AssetForm>(() => initialForm(mode));
+    const [form, setForm] = useState<Form>(() => initialForm(mode));
     const [file, setFile] = useState<File | null>(null);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
-    const [people, setPeople] = useState<Person[]>([]);
-    const [peopleLoading, setPeopleLoading] = useState(isCreate);
-    const [peopleError, setPeopleError] = useState<string | null>(null);
+    const [categories, setCategories] = useState<AssetCategoryItem[]>([]);
+    const [newCategory, setNewCategory] = useState("");
+    const [addingCategory, setAddingCategory] = useState(false);
 
-    // Personel listesi yalnızca yeni zimmette gerekir
+    const [people, setPeople] = useState<Person[]>([]);
+    const needsPeople = isCreate && !fixedUser;
+    const [peopleLoading, setPeopleLoading] = useState(needsPeople);
+
     useEffect(() => {
-        if (!isCreate) return;
+        let cancelled = false;
+        fetchAssetCategories()
+            .then((rows) => !cancelled && setCategories(rows))
+            .catch((e) => !cancelled && setError(readableError(e)));
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    useEffect(() => {
+        if (!needsPeople) return;
         let cancelled = false;
         fetchUsers()
             .then((users) => {
@@ -118,87 +127,89 @@ export function AssetDialog({ mode, onClose, onSaved }: Props) {
                         .sort((a, b) => fullName(a).localeCompare(fullName(b), "tr")),
                 );
             })
-            .catch((e) => !cancelled && setPeopleError(readableError(e)))
+            .catch((e) => !cancelled && setError(readableError(e)))
             .finally(() => !cancelled && setPeopleLoading(false));
         return () => {
             cancelled = true;
         };
-    }, [isCreate]);
+    }, [needsPeople]);
 
-    // Esc ile kapat (kaydederken değil)
-    useEffect(() => {
-        function onKey(e: KeyboardEvent) {
-            if (e.key === "Escape" && !saving) onClose();
-        }
-        document.addEventListener("keydown", onKey);
-        return () => document.removeEventListener("keydown", onKey);
-    }, [onClose, saving]);
-
-    function setField<K extends keyof AssetForm>(field: K, value: AssetForm[K]) {
+    function setField<K extends keyof Form>(field: K, value: Form[K]) {
         setForm((prev) => ({ ...prev, [field]: value }));
     }
 
-    async function save(event: FormEvent<HTMLFormElement>) {
-        event.preventDefault();
+    const toPerson = isCreate && form.userId !== "" && form.userId !== STOCK;
+    const showAssignedAt = toPerson || editing?.status === "ASSIGNED";
+
+    async function addCategory() {
+        const name = newCategory.trim();
+        if (!name || addingCategory) return;
+        setAddingCategory(true);
+        setError(null);
+        try {
+            const created = await createAssetCategory(name);
+            setCategories((prev) =>
+                [...prev, created].sort((a, b) => a.name.localeCompare(b.name, "tr")),
+            );
+            setField("categoryId", String(created.id));
+            setNewCategory("");
+        } catch (e) {
+            setError(readableError(e));
+        } finally {
+            setAddingCategory(false);
+        }
+    }
+
+    async function save() {
         if (saving) return;
         setError(null);
 
-        if (isCreate && !form.userId) {
-            setError("Personel seçilmedi.");
-            return;
-        }
-        if (!form.category) {
-            setError("Kategori seçilmedi.");
-            return;
-        }
-        if (form.category === "OTHER" && !form.categoryOther.trim()) {
-            setError("\"Diğer\" seçildiğinde demirbaşın ne olduğunu yazın.");
-            return;
-        }
-        if (!form.pcBrand.trim() || !form.pcModel.trim() || !form.receivedAt) {
-            setError("Marka, model ve teslim tarihi zorunludur.");
-            return;
-        }
-        if (form.returnedAt && form.returnedAt < form.receivedAt) {
-            setError("İade tarihi teslim tarihinden önce olamaz.");
-            return;
-        }
-        if (file && file.size > DOCUMENT_MAX_SIZE) {
-            setError("Tutanak dosyası 10 MB'tan büyük olamaz.");
-            return;
-        }
+        if (isCreate && !form.userId) return setError("Personel seçin ya da \"Depoya al\" deyin.");
+        if (!form.categoryId || form.categoryId === NEW_CATEGORY) return setError("Kategori seçilmedi.");
+        if (!form.brand.trim() || !form.model.trim()) return setError("Marka ve model zorunludur.");
+        if (showAssignedAt && !form.assignedAt) return setError("Teslim tarihi zorunludur.");
+        if (file && file.size > DOCUMENT_MAX_SIZE) return setError("Tutanak dosyası 10 MB'tan büyük olamaz.");
 
-        const input: PersonnelAssetInput = {
-            category: form.category,
-            categoryOther: form.category === "OTHER" ? form.categoryOther.trim() : null,
-            pcBrand: form.pcBrand.trim(),
-            pcModel: form.pcModel.trim(),
+        const common = {
+            categoryId: Number(form.categoryId),
+            brand: form.brand.trim(),
+            model: form.model.trim(),
+            serialNumber: form.serialNumber.trim() || null,
             specifications: form.specifications.trim() || null,
-            receivedAt: form.receivedAt,
-            returnedAt: form.returnedAt || null,
-            isChanged: form.isChanged,
-            hasFault: form.hasFault,
-            changeReason: form.changeReason.trim() || null,
         };
 
         setSaving(true);
         try {
-            const userId = editingAsset ? editingAsset.userId : Number(form.userId);
-            const saved = editingAsset
-                ? await updatePersonnelAsset(userId, editingAsset.id, input)
-                : await addPersonnelAsset(userId, input);
+            let saved: AssetDetail;
+            if (editing) {
+                saved = await updateAsset(editing.id, {
+                    ...common,
+                    ...(editing.status === "ASSIGNED" && form.assignedAt !== editing.assignedAt
+                        ? { assignedAt: form.assignedAt }
+                        : {}),
+                });
+                onSaved("Cihaz bilgileri güncellendi.", saved);
+                return;
+            }
 
-            const message = isCreate ? "Zimmet kaydı oluşturuldu." : "Zimmet kaydı güncellendi.";
+            saved = await createAsset({
+                ...common,
+                userId: toPerson ? Number(form.userId) : null,
+                assignedAt: toPerson ? form.assignedAt : null,
+                replacesAssetId: toPerson ? replaces?.id ?? null : null,
+            });
+            const message = toPerson ? "Zimmet kaydı oluşturuldu." : "Cihaz depoya eklendi.";
 
-            if (file) {
+            const eventId = saved.currentAssignment?.eventId;
+            if (file && eventId) {
                 try {
-                    await uploadPersonnelAssetReport(userId, saved.id, file);
+                    saved = await uploadAssetEventReport(saved.id, eventId, file);
                 } catch (e) {
-                    onSaved(message, `Tutanak yüklenemedi: ${readableError(e)}`);
+                    onSaved(message, saved, `Tutanak yüklenemedi: ${readableError(e)}`);
                     return;
                 }
             }
-            onSaved(message);
+            onSaved(message, saved);
         } catch (e) {
             setError(readableError(e));
         } finally {
@@ -206,187 +217,144 @@ export function AssetDialog({ mode, onClose, onSaved }: Props) {
         }
     }
 
+    const title = editing ? "Cihaz Bilgilerini Düzenle" : "Yeni Zimmet";
+    const subtitle = editing
+        ? `${editing.brand} ${editing.model}`
+        : replaces
+            ? `${replaces.label} cihazının yerine verilecek cihaz`
+            : fixedUser
+                ? `${fixedUser} adlı personele cihaz teslim edin.`
+                : "Bir cihazı personele teslim edin ya da depoya ekleyin.";
+
     return (
-        <div
-            className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-4 sm:p-8"
-            onMouseDown={(e) => {
-                if (e.target === e.currentTarget && !saving) onClose();
-            }}
-        >
-            <form
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="asset-dialog-title"
-                onSubmit={(e) => void save(e)}
-                className="w-full max-w-xl rounded-lg border border-border bg-card shadow-xl"
-            >
-                <div className="flex items-start justify-between gap-3 border-b border-border p-5">
-                    <div>
-                        <h2 id="asset-dialog-title" className="text-lg font-semibold">
-                            {isCreate ? "Yeni Zimmet" : "Zimmeti Düzenle"}
-                        </h2>
-                        <p className="text-sm text-muted-foreground">
-                            {isCreate
-                                ? "Bir demirbaşı personele teslim edin."
-                                : `${editingAsset?.person?.fullName ?? "Personel"} · ${editingAsset?.pcBrand} ${editingAsset?.pcModel}`}
-                        </p>
-                    </div>
-                    <button
-                        type="button"
-                        aria-label="Kapat"
-                        disabled={saving}
-                        onClick={onClose}
-                        className="rounded-md p-2 text-muted-foreground hover:bg-secondary"
-                    >
-                        <X className="size-4" />
-                    </button>
-                </div>
-
-                <div className="space-y-4 p-5">
-                    {isCreate && (
-                        <label className="block space-y-1 text-xs font-medium">
-                            Personel *
-                            <select
-                                autoFocus
-                                required
-                                className={inputClass}
-                                value={form.userId}
-                                disabled={peopleLoading || !!peopleError}
-                                onChange={(e) => setField("userId", e.target.value)}
-                            >
-                                <option value="">
-                                    {peopleLoading ? "Personel listesi yükleniyor..." : "Personel seçin…"}
-                                </option>
-                                {people.map((p) => (
-                                    <option key={p.id} value={p.id}>
-                                        {fullName(p)}
-                                    </option>
-                                ))}
-                            </select>
-                            {peopleError && (
-                                <span className="block font-normal text-destructive">{peopleError}</span>
-                            )}
-                        </label>
-                    )}
-
-                    <label className="block space-y-1 text-xs font-medium">
-                        Kategori *
-                        <select
-                            required
-                            autoFocus={!isCreate}
-                            className={inputClass}
-                            value={form.category}
-                            onChange={(e) => setField("category", e.target.value as AssetCategory | "")}
-                        >
-                            <option value="">Kategori seçin…</option>
-                            {ASSET_CATEGORIES.map((c) => (
-                                <option key={c} value={c}>
-                                    {ASSET_CATEGORY_LABELS[c]}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
-
-                    {form.category === "OTHER" && (
-                        <label className="block space-y-1 text-xs font-medium">
-                            Demirbaş nedir? *
-                            <input
-                                autoFocus
-                                required
-                                className={inputClass}
-                                maxLength={100}
-                                value={form.categoryOther}
-                                onChange={(e) => setField("categoryOther", e.target.value)}
-                                placeholder="ör. Yazıcı, Klavye-mouse seti, Harici disk"
-                            />
-                        </label>
-                    )}
-
-                    <div className="grid gap-3 sm:grid-cols-2">
-                        <label className="space-y-1 text-xs font-medium">
-                            Marka *
-                            <input className={inputClass} maxLength={100} required value={form.pcBrand} onChange={(e) => setField("pcBrand", e.target.value)} placeholder="ör. Lenovo, Samsung, Epson" />
-                        </label>
-                        <label className="space-y-1 text-xs font-medium">
-                            Model *
-                            <input className={inputClass} maxLength={150} required value={form.pcModel} onChange={(e) => setField("pcModel", e.target.value)} placeholder="ör. ThinkPad E14, Galaxy A55" />
-                        </label>
-                        <label className="space-y-1 text-xs font-medium">
-                            Teslim tarihi *
-                            <input type="date" className={inputClass} required value={form.receivedAt} onChange={(e) => setField("receivedAt", e.target.value)} />
-                        </label>
-                        <label className="space-y-1 text-xs font-medium">
-                            İade tarihi
-                            <input type="date" className={inputClass} min={form.receivedAt || undefined} value={form.returnedAt} onChange={(e) => setField("returnedAt", e.target.value)} />
-                            <span className="block font-normal text-muted-foreground">
-                                Cihaz geri alındığında doldurun.
-                            </span>
-                        </label>
-                    </div>
-
-                    <label className="block space-y-1 text-xs font-medium">
-                        Özellikler / seri numarası
-                        <textarea className={textAreaClass} maxLength={2000} value={form.specifications} onChange={(e) => setField("specifications", e.target.value)} placeholder="Seri numarası, işlemci, RAM, renk, aksesuarlar vb." />
-                    </label>
-
-                    <div className="flex flex-wrap gap-5 text-sm">
-                        <label className="inline-flex items-center gap-2">
-                            <input type="checkbox" checked={form.isChanged} onChange={(e) => setField("isChanged", e.target.checked)} /> Cihaz değiştirildi
-                        </label>
-                        <label className="inline-flex items-center gap-2">
-                            <input type="checkbox" checked={form.hasFault} onChange={(e) => setField("hasFault", e.target.checked)} /> Arıza mevcut
-                        </label>
-                    </div>
-
-                    {(form.isChanged || form.hasFault || form.changeReason) && (
-                        <label className="block space-y-1 text-xs font-medium">
-                            Değişim / arıza açıklaması
-                            <textarea className={textAreaClass} maxLength={2000} value={form.changeReason} onChange={(e) => setField("changeReason", e.target.value)} />
-                        </label>
-                    )}
-
-                    <div className="space-y-1 text-xs font-medium">
-                        Zimmet tutanağı
-                        <label className="flex cursor-pointer flex-col items-center gap-1 rounded-md border border-dashed border-border bg-secondary/30 px-4 py-5 text-center hover:bg-secondary/60">
-                            <Upload className="size-5 text-muted-foreground" aria-hidden />
-                            <span className="text-sm font-medium">
-                                {file
-                                    ? file.name
-                                    : editingAsset?.reportFileName
-                                        ? "Tutanağı değiştirmek için dosya seçin"
-                                        : "Dosya seçin"}
-                            </span>
-                            <span className="font-normal text-muted-foreground">
-                                {editingAsset?.reportFileName && !file
-                                    ? `Mevcut: ${editingAsset.reportFileName}`
-                                    : "PDF, Word veya görsel · en fazla 10 MB · sonradan da yüklenebilir"}
-                            </span>
-                            <input
-                                type="file"
-                                className="sr-only"
-                                accept={DOCUMENT_ACCEPT}
-                                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-                            />
-                        </label>
-                    </div>
-
-                    {error && (
-                        <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-                            {error}
-                        </p>
-                    )}
-                </div>
-
-                <div className="flex justify-end gap-2 border-t border-border bg-secondary/30 p-4">
+        <Modal
+            title={title}
+            subtitle={subtitle}
+            busy={saving}
+            onClose={onClose}
+            onSubmit={() => void save()}
+            footer={
+                <>
                     <button type="button" className={buttonClass} disabled={saving} onClick={onClose}>
                         Vazgeç
                     </button>
                     <button type="submit" className={primaryButtonClass} disabled={saving}>
                         {saving && <Loader2 className="size-4 animate-spin" aria-hidden />}
-                        {isCreate ? "Zimmeti Kaydet" : "Değişiklikleri Kaydet"}
+                        {editing ? "Değişiklikleri Kaydet" : form.userId === STOCK ? "Depoya Ekle" : "Zimmeti Kaydet"}
                     </button>
+                </>
+            }
+        >
+            {isCreate && !fixedUser && (
+                <label className="block space-y-1 text-xs font-medium">
+                    Personel *
+                    <select
+                        autoFocus
+                        className={inputClass}
+                        value={form.userId}
+                        disabled={peopleLoading}
+                        onChange={(e) => setField("userId", e.target.value)}
+                    >
+                        <option value="">{peopleLoading ? "Personel listesi yükleniyor..." : "Personel seçin…"}</option>
+                        <option value={STOCK}>— Kimseye verme, depoya al</option>
+                        {people.map((p) => (
+                            <option key={p.id} value={p.id}>
+                                {fullName(p)}
+                            </option>
+                        ))}
+                    </select>
+                </label>
+            )}
+
+            <div className="space-y-2">
+                <label className="block space-y-1 text-xs font-medium">
+                    Kategori *
+                    <select
+                        className={inputClass}
+                        value={form.categoryId}
+                        onChange={(e) => setField("categoryId", e.target.value)}
+                    >
+                        <option value="">Kategori seçin…</option>
+                        {categories.map((c) => (
+                            <option key={c.id} value={c.id}>
+                                {c.name}
+                            </option>
+                        ))}
+                        <option value={NEW_CATEGORY}>+ Yeni kategori ekle…</option>
+                    </select>
+                </label>
+                {form.categoryId === NEW_CATEGORY && (
+                    <div className="flex items-center gap-2 rounded-md bg-secondary/50 p-2">
+                        <label className="sr-only" htmlFor="new-asset-category">Yeni kategori adı</label>
+                        <input
+                            id="new-asset-category"
+                            autoFocus
+                            className={inputClass}
+                            maxLength={100}
+                            value={newCategory}
+                            placeholder="ör. Yazıcı, Kulaklık"
+                            onChange={(e) => setNewCategory(e.target.value)}
+                            onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    void addCategory();
+                                }
+                            }}
+                        />
+                        <button
+                            type="button"
+                            className={primaryButtonClass}
+                            disabled={!newCategory.trim() || addingCategory}
+                            onClick={() => void addCategory()}
+                        >
+                            {addingCategory ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Plus className="size-4" aria-hidden />}
+                            Ekle
+                        </button>
+                    </div>
+                )}
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+                <label className="space-y-1 text-xs font-medium">
+                    Marka *
+                    <input className={inputClass} maxLength={100} value={form.brand} onChange={(e) => setField("brand", e.target.value)} placeholder="ör. Lenovo, Samsung" />
+                </label>
+                <label className="space-y-1 text-xs font-medium">
+                    Model *
+                    <input className={inputClass} maxLength={150} value={form.model} onChange={(e) => setField("model", e.target.value)} placeholder="ör. ThinkPad E14" />
+                </label>
+                <label className="space-y-1 text-xs font-medium">
+                    Seri numarası
+                    <input className={inputClass} maxLength={100} value={form.serialNumber} onChange={(e) => setField("serialNumber", e.target.value)} placeholder="ör. PF3K2A9X" />
+                </label>
+                {showAssignedAt && (
+                    <label className="space-y-1 text-xs font-medium">
+                        Teslim tarihi *
+                        <input type="date" className={inputClass} max={today()} value={form.assignedAt} onChange={(e) => setField("assignedAt", e.target.value)} />
+                    </label>
+                )}
+            </div>
+
+            <label className="block space-y-1 text-xs font-medium">
+                Özellikler / aksesuarlar
+                <textarea className={textAreaClass} maxLength={2000} value={form.specifications} onChange={(e) => setField("specifications", e.target.value)} placeholder="İşlemci, RAM, renk, şarj aleti, çanta vb." />
+            </label>
+
+            {isCreate && toPerson && (
+                <div className="space-y-1 text-xs font-medium">
+                    Zimmet tutanağı
+                    <label className="flex cursor-pointer flex-col items-center gap-1 rounded-md border border-dashed border-border bg-secondary/30 px-4 py-5 text-center hover:bg-secondary/60">
+                        <Upload className="size-5 text-muted-foreground" aria-hidden />
+                        <span className="text-sm font-medium">{file ? file.name : "Dosya seçin"}</span>
+                        <span className="font-normal text-muted-foreground">
+                            PDF, Word veya görsel · en fazla 10 MB · sonradan da yüklenebilir
+                        </span>
+                        <input type="file" className="sr-only" accept={DOCUMENT_ACCEPT} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+                    </label>
                 </div>
-            </form>
-        </div>
+            )}
+
+            <FormError message={error} />
+        </Modal>
     );
 }

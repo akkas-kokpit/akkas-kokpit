@@ -24,6 +24,8 @@ export const saveReportSchema = z.object({
     recipientIds: z
       .array(z.number().int().positive())
       .max(20, "En fazla 20 kişi seçilebilir."),
+    // Yazan "Önemli" olarak işaretledi
+    isImportant: z.boolean().optional(),
   }),
 });
 
@@ -50,8 +52,13 @@ export const addCommentSchema = z.object({
       .trim()
       .min(1, "Cevap boş olamaz.")
       .max(2000, "Cevap en fazla 2000 karakter olabilir."),
-    // Cevabın yazıldığı kişi: cevabı yalnızca yazan ve bu kişi görür
+    // Eski sürümle uyum için alınır; yeni mesajlar ortaktır
     toUserId: z.number().int().positive("Cevabın kime yazıldığı seçilmeli."),
+    // Mesajı göremeyecek kişiler (yazan seçer)
+    hiddenFromIds: z
+      .array(z.number().int().positive())
+      .max(50, "En fazla 50 kişi seçilebilir.")
+      .optional(),
   }),
 });
 

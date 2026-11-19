@@ -9,6 +9,7 @@ import {
   AssignmentRuleError,
   type AssignmentRepository,
   type AssignmentWithRelations,
+  type DayPassengersInput,
 } from "../repositories/assignment.repository.js";
 import { teamsCreate } from "../repositories/assignment.repository.js";
 import { passengersCreate } from "../repositories/assignment.repository.js";
@@ -126,19 +127,50 @@ export class AssignmentService {
       return items;
     }
 
-    const dailyNotes = await this.assignmentRepository.findDailyManagerNotes(
-      items.map((item) => item.id),
-      dayLabel,
-    );
+    const ids = items.map((item) => item.id);
+    const [dailyNotes, dayPassengers, removedPassengers] = await Promise.all([
+      this.assignmentRepository.findDailyManagerNotes(ids, dayLabel),
+      // Sabit araçta sadece o güne ait ilave kişiler (gün içinde çıkarılanlar dahil)
+      this.assignmentRepository.findDayPassengers(ids, dayLabel),
+      // Atamadan çıkarılmış ilave kişiler
+      this.assignmentRepository.findRemovedPassengers(ids),
+    ]);
 
-    return items.map((item) => ({
-      ...item,
-      // Sabit araçta atamanın notu her gün geçerli; değişken araçta sadece o günün notu
-      note:
-        item.vehicle.usageType === "FIXED"
-          ? item.note
-          : (dailyNotes.get(item.id) ?? null),
-    }));
+    const person = (p: { id: number; firstName: string; lastName: string }) => ({
+      id: p.id,
+      firstName: p.firstName,
+      lastName: p.lastName,
+    });
+
+    return items.map((item) => {
+      const dayRows = dayPassengers.get(item.id) ?? [];
+      const dayActive = dayRows.filter((p) => !p.removedAt);
+      const known = new Set(item.passengers.map((p) => p.id));
+
+      // Seçili günde araçta bulunmuş ama sonra çıkarılmış kişiler, çıkış saatiyle
+      const past = [
+        ...(removedPassengers.get(item.id) ?? []).filter(
+          (p) => p.removedAt!.getTime() > dayStart.getTime(),
+        ),
+        ...dayRows.filter((p) => p.removedAt),
+      ];
+
+      return {
+        ...item,
+        // Sabit ve değişken araçta not güne bağlı: sadece o günün notu
+        note: dailyNotes.get(item.id) ?? null,
+        // Şu an araçta olanlar: atamanın ilave kişileri + o güne ait ilave kişiler
+        passengers: [
+          ...item.passengers,
+          ...dayActive.filter((p) => !known.has(p.id)).map(person),
+        ],
+        dayPassengerIds: dayActive.map((p) => p.id),
+        pastPassengers: past.map((p) => ({
+          ...person(p),
+          until: p.removedAt!.toISOString(),
+        })),
+      };
+    });
   }
 
   /** Seçilen güne ait yönetici notunu getirir. */
@@ -151,11 +183,6 @@ export class AssignmentService {
     note: string | null;
   }> {
     const assignment = await this.findOrThrow(assignmentId);
-
-    // Sabit araçta not güne bağlı değil: atamanın kendi notu döner
-    if (assignment.vehicle.usageType === "FIXED") {
-      return { assignmentId, date, note: assignment.note };
-    }
 
     const dayStart = istanbulDayStart(date);
     const dayEnd = new Date(dayStart.getTime() + DAY_MS);
@@ -252,6 +279,9 @@ export class AssignmentService {
       payload.city,
     );
 
+    // Sabit araca kalıcı atamada ilave kişi atamaya değil teslim gününe yazılır
+    const isFixedRegular = vehicle.usageType === "FIXED" && kind === "REGULAR";
+
     const data = {
       vehicleId: vehicle.id,
       userId: payload.userId,
@@ -261,7 +291,7 @@ export class AssignmentService {
       note: normalizeText(payload.note),
       ...locationData,
       teams: teamsCreate(teamIds),
-      passengers: passengersCreate(passengerIds),
+      passengers: passengersCreate(isFixedRegular ? [] : passengerIds),
     };
 
     try {
@@ -274,6 +304,7 @@ export class AssignmentService {
           : await this.assignmentRepository.createRegular(data, {
             // Sabit araca kalıcı atama = "aracı bu kişiye devret"
             handOver: vehicle.usageType === "FIXED",
+            dayPassengerIds: isFixedRegular ? passengerIds : undefined,
           });
 
       const now = new Date();
@@ -303,12 +334,12 @@ export class AssignmentService {
       );
     }
 
-    if (existing.startedAt < istanbulDayStart(todayInIstanbul())) {
-      throw unprocessable(
-        "Geçmiş günlere ait atamalar değiştirilemez.",
-        "ASSIGNMENT_PAST_LOCKED",
-      );
-    }
+    /** Sabit aracın asıl sahibi: not ve ilave kişi güne bağlı */
+    const isFixedOwner =
+      existing.vehicle.usageType === "FIXED" && existing.kind === "REGULAR";
+    /** Bugünden önce başlamış atama: sabit araçta sadece güne ait alanlar değişir */
+    const startedBeforeToday =
+      existing.startedAt < istanbulDayStart(todayInIstanbul());
 
     const changesUser =
       payload.userId !== undefined && payload.userId !== existing.userId;
@@ -335,12 +366,6 @@ export class AssignmentService {
 
     const note =
       payload.note === undefined ? existing.note : normalizeText(payload.note);
-
-    // Sabit araçta not her gün aynı kalır: güne bağlı not yerine
-    // atamanın kendi notu güncellenir (gün bilgisi dikkate alınmaz).
-    if (existing.vehicle.usageType === "FIXED" && payload.noteDate !== undefined) {
-      payload = { ...payload, noteDate: undefined };
-    }
 
     // Yönetici notu için seçilen tarihin kontrolü
     if (payload.noteDate !== undefined) {
@@ -370,6 +395,52 @@ export class AssignmentService {
           "Seçilen tarihte bu araca ait geçerli bir atama bulunamadı.",
           "MANAGER_NOTE_INVALID_DATE",
         );
+      }
+    }
+
+    if (payload.dayPassengers !== undefined) {
+      await this.assertDayPassengers(
+        existing,
+        isFixedOwner,
+        payload.dayPassengers,
+      );
+    }
+
+    // Geçmişte başlamış atama değiştirilemez. Tek istisna: süren sabit atamada
+    // seçilen güne ait not ve ilave kişiler (3 Kasım'dan beri süren atamaya 18'i notu gibi).
+    if (startedBeforeToday) {
+      const onlyDayFields =
+        isFixedOwner &&
+        !changesUser &&
+        !changesStart &&
+        payload.endedAt === undefined &&
+        payload.location === undefined &&
+        payload.city === undefined &&
+        payload.teamIds === undefined &&
+        payload.passengerIds === undefined &&
+        (payload.noteDate !== undefined ||
+          payload.dayPassengers !== undefined);
+
+      if (!onlyDayFields) {
+        throw unprocessable(
+          "Geçmiş günlere ait atamalar değiştirilemez.",
+          "ASSIGNMENT_PAST_LOCKED",
+        );
+      }
+
+      try {
+        const updated = await this.assignmentRepository.updateDayFields(
+          existing,
+          {
+            note,
+            noteDate: payload.noteDate,
+            dayPassengers: payload.dayPassengers,
+          },
+          actorId,
+        );
+        return this.serialize(updated, new Date());
+      } catch (error) {
+        throw this.mapError(error);
       }
     }
 
@@ -500,6 +571,7 @@ export class AssignmentService {
         next,
         actorId,
         payload.noteDate,
+        payload.dayPassengers,
       );
       return this.serialize(updated, new Date());
     } catch (error) {
@@ -669,6 +741,44 @@ export class AssignmentService {
     }
   }
 
+  /** Günlük ilave kişi: sadece sabit araçta, bugün ya da sonrası, atamanın sürdüğü gün */
+  private async assertDayPassengers(
+    existing: AssignmentWithRelations,
+    isFixedOwner: boolean,
+    dayPassengers: DayPassengersInput,
+  ): Promise<void> {
+    if (!isFixedOwner) {
+      throw unprocessable(
+        "Güne ait ilave kişi sadece sabit araçta eklenir.",
+        "DAY_PASSENGERS_ONLY_FIXED",
+      );
+    }
+
+    if (dayPassengers.date < todayInIstanbul()) {
+      throw unprocessable(
+        "Geçmiş günlerin ilave kişileri değiştirilemez.",
+        "DAY_PASSENGERS_DATE_LOCKED",
+      );
+    }
+
+    const dayStart = istanbulDayStart(dayPassengers.date);
+    const dayEnd = new Date(dayStart.getTime() + DAY_MS);
+    if (
+      existing.startedAt >= dayEnd ||
+      (existing.endedAt && existing.endedAt <= dayStart)
+    ) {
+      throw unprocessable(
+        "Seçilen tarihte bu atama geçerli değil.",
+        "DAY_PASSENGERS_INVALID_DATE",
+      );
+    }
+
+    await this.assertPassengers(
+      [...new Set(dayPassengers.userIds)],
+      existing.userId,
+    );
+  }
+
   /** Seçilen ekiplerin hepsi gerçekten var mı? (boş liste = ekip seçilmedi) */
   private async assertTeams(teamIds: number[]): Promise<void> {
     if (!(await this.assignmentRepository.teamsExist(teamIds))) {
@@ -756,6 +866,18 @@ export class AssignmentService {
       const range = `${formatIstanbulDateTime(other.startedAt)} – ${other.endedAt ? formatIstanbulDateTime(other.endedAt) : "süresiz"
         }`;
 
+      // Kişi o gün başka bir sabit araçta günlük ilave kişi
+      if (error.daySeat) {
+        const [y, m, d] = error.daySeat.date.split("-");
+        return new AppError(
+          `${error.daySeat.personName} ${d}.${m}.${y} günü ${other.vehicle.plate} plakalı araçta ilave kişi.`,
+          {
+            statusCode: HTTP_STATUS.CONFLICT,
+            code: "PASSENGER_TIME_CONFLICT",
+          },
+        );
+      }
+
       // İlave kişi çakışması: kişi o saatte başka bir araçta
       if (error.kind === "passenger") {
         const busy = [other.user, ...other.passengers.map((p) => p.user)].find(
@@ -816,6 +938,9 @@ export class AssignmentService {
       owner: item.lentFrom?.user ?? null,
       teams: item.teams.map((t) => t.team),
       passengers: item.passengers.map((p) => p.user),
+      // Tek günlük listede doldurulur (sabit araçta o güne ait ilave kişiler)
+      dayPassengerIds: [],
+      pastPassengers: [],
       createdAt: item.createdAt.toISOString(),
       updatedAt: item.updatedAt.toISOString(),
     };

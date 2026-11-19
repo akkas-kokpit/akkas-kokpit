@@ -55,6 +55,8 @@ export type DailyReport = {
   title: string;
   body: string;
   status: ReportStatus;
+  /** Yazan "Önemli" olarak işaretledi */
+  isImportant?: boolean;
   submittedAt: string | null;
   updatedAt: string;
   vehicle: ReportVehicle | null;
@@ -91,6 +93,8 @@ export type ReportInput = {
   title: string;
   body: string;
   recipientIds: number[];
+  /** "Önemli" olarak işaretle */
+  isImportant?: boolean;
 };
 
 export function personName(person: PersonItem): string {
@@ -257,6 +261,9 @@ export type MyReportSummary = {
   submittedAt: string | null;
   readCount: number;
   attachmentCount: number;
+  isImportant?: boolean;
+  /** Rapordaki yazışma mesajı sayısı */
+  commentCount?: number;
 };
 
 /** Son 30 günün raporları, yeniden eskiye. */
@@ -282,6 +289,8 @@ export type ReportAuthor = PersonItem & {
 };
 
 export type TeamReport = DailyReport & {
+  /** Rapordaki yazışma mesajı sayısı (Admin için bütün yazışmalar) */
+  commentCount?: number;
   /** Yazanın rapor günündeki müşteri ziyaretleri */
   salesVisits?: ReportSalesVisit[];
   author: ReportAuthor;
@@ -347,6 +356,10 @@ export type ReportComment = {
   author: { id: number; fullName: string };
   /** Cevabı ekrana bakan kişi mi yazdı? */
   isMine: boolean;
+  /** Ortak mesaj mı? false: eski özel mesaj (yalnızca taraflar ve Admin görür) */
+  isShared: boolean;
+  /** Mesajı göremeyen kişiler ("Kime" satırından çıkarılanlar) */
+  hiddenFromIds: number[];
   /** Cevabın yazıldığı kişi. Cevabı yalnızca yazan ve bu kişi görür. */
   toUser: { id: number; fullName: string } | null;
 };
@@ -384,13 +397,51 @@ export async function addReportComment(
   reportId: number,
   body: string,
   toUserId: number,
+  /** Bu mesajı göremeyecek kişiler */
+  hiddenFromIds: number[] = [],
 ): Promise<ReportComment[]> {
   const result = await apiFetch<{ comments: ReportComment[] }>(
     `/daily-reports/${reportId}/comments`,
-    { method: "POST", body: JSON.stringify({ body, toUserId }) },
+    {
+      method: "POST",
+      body: JSON.stringify({ body, toUserId, hiddenFromIds }),
+    },
   );
   window.dispatchEvent(new Event(REPLIES_CHANGED_EVENT));
   return result.comments;
+}
+
+/** Yazışma: mesajlar ve "Kime" listesi için Admin kullanıcılar */
+export type ReportThread = {
+  comments: ReportComment[];
+  admins: { id: number; fullName: string }[];
+};
+
+/** Raporun yazışması, eskiden yeniye. Açınca mesajlar "görüldü" sayılır. */
+export async function fetchReportThread(reportId: number): Promise<ReportThread> {
+  const result = await apiFetch<Partial<ReportThread>>(
+    `/daily-reports/${reportId}/comments`,
+  );
+  window.dispatchEvent(new Event(REPLIES_CHANGED_EVENT));
+  return { comments: result.comments ?? [], admins: result.admins ?? [] };
+}
+
+/** Yazışmaya mesaj yazar. hiddenFromIds: "Kime" satırından çıkarılanlar. */
+export async function sendReportMessage(
+  reportId: number,
+  body: string,
+  toUserId: number,
+  hiddenFromIds: number[],
+): Promise<ReportThread> {
+  const result = await apiFetch<Partial<ReportThread>>(
+    `/daily-reports/${reportId}/comments`,
+    {
+      method: "POST",
+      body: JSON.stringify({ body, toUserId, hiddenFromIds }),
+    },
+  );
+  window.dispatchEvent(new Event(REPLIES_CHANGED_EVENT));
+  return { comments: result.comments ?? [], admins: result.admins ?? [] };
 }
 
 export async function fetchUnreadReplies(): Promise<UnreadReplies> {
