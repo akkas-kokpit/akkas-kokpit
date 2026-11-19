@@ -1,0 +1,775 @@
+import { access } from "node:fs/promises";
+
+import type { AssetStatus } from "../generated/prisma/client.js";
+
+import type { Permission } from "../constants/permissions.js";
+import { AppError } from "../errors/app-error.js";
+import type {
+    AssetDetailRow,
+    AssetEventRow,
+    AssetListRow,
+    AssetRepository,
+} from "../repositories/asset.repository.js";
+import type {
+    AssetCategoryItem,
+    AssetDetail,
+    AssetEventItem,
+    AssetListItem,
+    AssetPersonRef,
+    AssetRef,
+    AssignAssetInput,
+    CreateAssetCategoryInput,
+    CreateAssetInput,
+    ReturnAssetInput,
+    ReturnFromServiceInput,
+    SendToServiceInput,
+    UpdateAssetInput,
+} from "../types/asset.js";
+import { HTTP_STATUS } from "../utils/http-status.js";
+import {
+    documentFilePath,
+    documentMimeFor,
+    removeDocumentFile,
+} from "../utils/personnel-document-storage.js";
+import { isUniqueConstraintError } from "../utils/prisma-errors.js";
+import { cleanFileName, isInlineViewable } from "../utils/report-storage.js";
+
+/** İşlemi yapan kişi (personnel.service'teki Actor ile aynı yapı) */
+export type AssetActor = {
+    id: number;
+    permissions: Permission[];
+};
+
+/** Tutanak dosyasını açmak için gerekenler (controller dosyayı gönderir) */
+export type AssetReportFile = {
+    path: string;
+    fileName: string;
+    mimeType: string;
+    inline: boolean;
+};
+
+/* ------------------------------ Yardımcılar ------------------------------ */
+
+/** undefined = dokunma, boş metin = null */
+function text(value: string | null | undefined): string | null | undefined {
+    if (value === undefined) return undefined;
+    const trimmed = value?.trim();
+    return trimmed ? trimmed : null;
+}
+
+/** "YYYY-MM-DD" → Date (UTC gece yarısı) */
+function toDate(value: string): Date {
+    return new Date(`${value}T00:00:00.000Z`);
+}
+
+function fromDate(value: Date): string;
+function fromDate(value: Date | null): string | null;
+function fromDate(value: Date | null): string | null {
+    return value ? value.toISOString().slice(0, 10) : null;
+}
+
+/** Türkiye saatine göre bugünün tarihi: "YYYY-MM-DD" */
+function today(): string {
+    return new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Europe/Istanbul",
+    }).format(new Date());
+}
+
+/** "2026-11-19" → "19.11.2026" (hata mesajları için) */
+function trDate(value: string): string {
+    const [y, m, d] = value.split("-");
+    return `${d}.${m}.${y}`;
+}
+
+function isValidDateString(value: string): boolean {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const date = new Date(`${value}T00:00:00.000Z`);
+    return !Number.isNaN(date.getTime()) && fromDate(date) === value;
+}
+
+function fullName(p: { firstName: string; lastName: string }): string {
+    return `${p.firstName} ${p.lastName}`.trim();
+}
+
+function personRef(
+    p: { id: number; firstName: string; lastName: string } | null,
+): AssetPersonRef | null {
+    return p ? { id: p.id, fullName: fullName(p) } : null;
+}
+
+function assetRef(
+    a: { id: number; brand: string; modelName: string } | null,
+): AssetRef | null {
+    return a ? { id: a.id, label: `${a.brand} ${a.modelName}`.trim() } : null;
+}
+
+function forbidden(): AppError {
+    return new AppError("Bu işlem için yetkiniz yok.", {
+        statusCode: 403,
+        code: "ASSET_FORBIDDEN",
+    });
+}
+
+function notFound(message: string, code: string): AppError {
+    return new AppError(message, { statusCode: HTTP_STATUS.NOT_FOUND, code });
+}
+
+function invalid(message: string, code: string): AppError {
+    return new AppError(message, {
+        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        code,
+    });
+}
+
+function conflict(message: string, code: string): AppError {
+    return new AppError(message, { statusCode: HTTP_STATUS.CONFLICT, code });
+}
+
+const STATUS_LABELS: Record<AssetStatus, string> = {
+    ASSIGNED: "zimmette",
+    IN_STOCK: "depoda",
+    FAULTY: "arızalı",
+    IN_SERVICE: "serviste",
+};
+
+/** Cihaz istenen durumda değilse anlaşılır bir hata */
+function wrongStatus(current: AssetStatus, action: string): AppError {
+    return conflict(
+        `Cihaz şu an ${STATUS_LABELS[current]}; ${action} yapılamaz.`,
+        "ASSET_INVALID_STATUS",
+    );
+}
+
+/** Ekran güncel değilken başka biri cihazı değiştirdiyse */
+function changedMeanwhile(): AppError {
+    return conflict(
+        "Cihazın durumu bu arada değişti. Sayfayı yenileyip tekrar deneyin.",
+        "ASSET_STATUS_CHANGED",
+    );
+}
+
+/* -------------------------------- Servis -------------------------------- */
+
+export class AssetService {
+    constructor(private readonly assetRepository: AssetRepository) { }
+
+    /* ----------------------------- Kategoriler ----------------------------- */
+
+    async listCategories(actor: AssetActor): Promise<AssetCategoryItem[]> {
+        this.requireView(actor);
+        const rows = await this.assetRepository.findCategories();
+        return rows.sort((a, b) => a.name.localeCompare(b.name, "tr"));
+    }
+
+    /**
+     * Yeni kategori. Aynı ad (büyük/küçük harf fark etmeden) varsa hata verir;
+     * pasife alınmış aynı adlı kategori varsa onu yeniden açar.
+     */
+    async createCategory(
+        actor: AssetActor,
+        payload: CreateAssetCategoryInput,
+    ): Promise<AssetCategoryItem> {
+        this.requireEdit(actor);
+
+        const name = text(payload.name);
+        if (!name) throw invalid("Kategori adı zorunludur.", "ASSET_CATEGORY_NAME_REQUIRED");
+
+        const existing = await this.assetRepository.findCategoryByName(name);
+        if (existing?.isActive) {
+            throw conflict(`"${existing.name}" kategorisi zaten var.`, "ASSET_CATEGORY_EXISTS");
+        }
+        if (existing) return this.assetRepository.reactivateCategory(existing.id);
+
+        try {
+            return await this.assetRepository.createCategory(name);
+        } catch (error) {
+            if (isUniqueConstraintError(error)) {
+                throw conflict(`"${name}" kategorisi zaten var.`, "ASSET_CATEGORY_EXISTS");
+            }
+            throw error;
+        }
+    }
+
+    /* ------------------------------- Okuma ------------------------------- */
+
+    async list(actor: AssetActor): Promise<AssetListItem[]> {
+        this.requireView(actor);
+        const rows = await this.assetRepository.findAll();
+        return rows.map((row) => this.serialize(row));
+    }
+
+    async get(actor: AssetActor, assetId: number): Promise<AssetDetail> {
+        this.requireView(actor);
+        return this.detail(assetId);
+    }
+
+    /* ---------------------------- Oluştur / düzenle ---------------------------- */
+
+    /**
+     * Yeni cihaz. Personel seçildiyse doğrudan zimmetlenir, seçilmediyse depoya girer.
+     */
+    async create(actor: AssetActor, payload: CreateAssetInput): Promise<AssetDetail> {
+        this.requireEdit(actor);
+
+        const brand = text(payload.brand);
+        const model = text(payload.model);
+        if (!brand || !model) {
+            throw invalid("Marka ve model alanları zorunludur.", "ASSET_REQUIRED_FIELDS");
+        }
+
+        await this.findActiveCategoryOrThrow(payload.categoryId);
+
+        const serialNumber = text(payload.serialNumber) ?? null;
+        if (serialNumber) await this.ensureSerialIsFree(serialNumber);
+
+        const userId = payload.userId ?? null;
+        const assignedAt = text(payload.assignedAt) ?? today();
+        this.checkDate(assignedAt, "Zimmet tarihi");
+
+        if (userId) await this.findActiveUserOrThrow(userId);
+
+        const replacesAssetId = userId
+            ? await this.findReplacedAssetOrThrow(payload.replacesAssetId)
+            : null;
+
+        const note = text(payload.note) ?? null;
+        const date = toDate(assignedAt);
+
+        const assetId = await this.assetRepository.create(
+            {
+                categoryId: payload.categoryId,
+                brand,
+                modelName: model,
+                serialNumber,
+                specifications: text(payload.specifications) ?? null,
+                status: userId ? "ASSIGNED" : "IN_STOCK",
+                userId,
+                assignedAt: userId ? date : null,
+            },
+            [
+                {
+                    type: "CREATED",
+                    date,
+                    statusAfter: "IN_STOCK",
+                    actorId: actor.id,
+                    note: userId ? null : note,
+                },
+                ...(userId
+                    ? [{
+                        type: "ASSIGNED" as const,
+                        date,
+                        statusAfter: "ASSIGNED" as const,
+                        userId,
+                        relatedAssetId: replacesAssetId,
+                        note,
+                        actorId: actor.id,
+                    }]
+                    : []),
+            ],
+            replacesAssetId,
+        );
+
+        return this.detail(assetId);
+    }
+
+    /** Cihaz bilgilerini düzeltir. Durum değişiklikleri için ayrı işlemler var. */
+    async update(
+        actor: AssetActor,
+        assetId: number,
+        payload: UpdateAssetInput,
+    ): Promise<AssetDetail> {
+        this.requireEdit(actor);
+        const current = await this.findAssetOrThrow(assetId);
+
+        if (payload.brand !== undefined && !text(payload.brand)) {
+            throw invalid("Marka alanı boş bırakılamaz.", "ASSET_BRAND_REQUIRED");
+        }
+        if (payload.model !== undefined && !text(payload.model)) {
+            throw invalid("Model alanı boş bırakılamaz.", "ASSET_MODEL_REQUIRED");
+        }
+        if (payload.categoryId !== undefined && payload.categoryId !== current.categoryId) {
+            await this.findActiveCategoryOrThrow(payload.categoryId);
+        }
+
+        const serialNumber = text(payload.serialNumber);
+        if (serialNumber) await this.ensureSerialIsFree(serialNumber, assetId);
+
+        // Zimmet tarihi sadece zimmetteki cihazda düzeltilebilir
+        let assignmentEvent: { id: number; date: Date } | undefined;
+        if (payload.assignedAt !== undefined) {
+            if (current.status !== "ASSIGNED") {
+                throw wrongStatus(current.status, "zimmet tarihi değişikliği");
+            }
+            this.checkDate(payload.assignedAt, "Zimmet tarihi");
+            const event = await this.assetRepository.findCurrentAssignmentEvent(assetId);
+            if (event) {
+                const before = await this.assetRepository.findDateBeforeEvent(assetId, event.id);
+                const beforeStr = before ? fromDate(before) : null;
+                if (beforeStr && payload.assignedAt < beforeStr) {
+                    throw invalid(
+                        `Zimmet tarihi, cihazın bir önceki hareketinden (${trDate(beforeStr)}) önce olamaz.`,
+                        "ASSET_DATE_ORDER",
+                    );
+                }
+                assignmentEvent = { id: event.id, date: toDate(payload.assignedAt) };
+            }
+        }
+
+        await this.assetRepository.update(
+            assetId,
+            {
+                categoryId: payload.categoryId,
+                brand: text(payload.brand) ?? undefined,
+                modelName: text(payload.model) ?? undefined,
+                serialNumber,
+                specifications: text(payload.specifications),
+                assignedAt: assignmentEvent?.date,
+            },
+            assignmentEvent,
+        );
+
+        return this.detail(assetId);
+    }
+
+    /* ------------------------------ Hareketler ------------------------------ */
+
+    /** Depodaki cihazı personele zimmetler. */
+    async assign(
+        actor: AssetActor,
+        assetId: number,
+        payload: AssignAssetInput,
+    ): Promise<AssetDetail> {
+        this.requireEdit(actor);
+        const current = await this.findAssetOrThrow(assetId);
+        if (current.status !== "IN_STOCK") throw wrongStatus(current.status, "zimmet");
+
+        await this.findActiveUserOrThrow(payload.userId);
+        await this.checkMovementDate(assetId, payload.date, "Zimmet tarihi");
+
+        const replacesAssetId = await this.findReplacedAssetOrThrow(
+            payload.replacesAssetId,
+            assetId,
+        );
+
+        const date = toDate(payload.date);
+        const ok = await this.assetRepository.transition(
+            assetId,
+            ["IN_STOCK"],
+            { status: "ASSIGNED", userId: payload.userId, assignedAt: date },
+            {
+                type: "ASSIGNED",
+                date,
+                statusAfter: "ASSIGNED",
+                userId: payload.userId,
+                relatedAssetId: replacesAssetId,
+                note: text(payload.note) ?? null,
+                actorId: actor.id,
+            },
+            replacesAssetId,
+        );
+        if (!ok) throw changedMeanwhile();
+
+        return this.detail(assetId);
+    }
+
+    /** Personelden iade alır: sağlamsa depoya, arızalıysa "Arızalı"ya. */
+    async returnAsset(
+        actor: AssetActor,
+        assetId: number,
+        payload: ReturnAssetInput,
+    ): Promise<AssetDetail> {
+        this.requireEdit(actor);
+        const current = await this.findAssetOrThrow(assetId);
+        if (current.status !== "ASSIGNED") throw wrongStatus(current.status, "iade");
+
+        await this.checkMovementDate(assetId, payload.date, "İade tarihi");
+
+        const note = text(payload.note) ?? null;
+        const statusAfter: AssetStatus = payload.faulty ? "FAULTY" : "IN_STOCK";
+
+        const ok = await this.assetRepository.transition(
+            assetId,
+            ["ASSIGNED"],
+            {
+                status: statusAfter,
+                userId: null,
+                assignedAt: null,
+                faultNote: payload.faulty ? note : null,
+            },
+            {
+                type: "RETURNED",
+                date: toDate(payload.date),
+                statusAfter,
+                userId: current.userId,
+                note,
+                actorId: actor.id,
+            },
+        );
+        if (!ok) throw changedMeanwhile();
+
+        return this.detail(assetId);
+    }
+
+    /** Arızalı (ya da depodaki) cihazı servise gönderir. */
+    async sendToService(
+        actor: AssetActor,
+        assetId: number,
+        payload: SendToServiceInput,
+    ): Promise<AssetDetail> {
+        this.requireEdit(actor);
+        const current = await this.findAssetOrThrow(assetId);
+        if (current.status !== "FAULTY" && current.status !== "IN_STOCK") {
+            throw wrongStatus(current.status, "servise gönderme");
+        }
+
+        const vendor = text(payload.vendor);
+        if (!vendor) throw invalid("Servis firması zorunludur.", "ASSET_SERVICE_VENDOR_REQUIRED");
+
+        await this.checkMovementDate(assetId, payload.date, "Gönderim tarihi");
+
+        const expectedAt = text(payload.expectedAt) ?? null;
+        if (expectedAt) {
+            if (!isValidDateString(expectedAt)) {
+                throw invalid("Tahmini dönüş tarihi geçersiz.", "ASSET_INVALID_DATE");
+            }
+            if (expectedAt < payload.date) {
+                throw invalid(
+                    "Tahmini dönüş tarihi, gönderim tarihinden önce olamaz.",
+                    "ASSET_DATE_ORDER",
+                );
+            }
+        }
+
+        // Açıklama girilmediyse iadede yazılan arıza açıklaması korunur
+        const note = text(payload.note) ?? null;
+        const faultNote = note ?? current.faultNote;
+
+        const date = toDate(payload.date);
+        const ok = await this.assetRepository.transition(
+            assetId,
+            ["FAULTY", "IN_STOCK"],
+            {
+                status: "IN_SERVICE",
+                faultNote,
+                serviceVendor: vendor,
+                serviceSentAt: date,
+                serviceExpectedAt: expectedAt ? toDate(expectedAt) : null,
+                serviceTicketNo: text(payload.ticketNo) ?? null,
+            },
+            {
+                type: "SENT_TO_SERVICE",
+                date,
+                statusAfter: "IN_SERVICE",
+                serviceVendor: vendor,
+                note: faultNote,
+                actorId: actor.id,
+            },
+        );
+        if (!ok) throw changedMeanwhile();
+
+        return this.detail(assetId);
+    }
+
+    /** Servisten dönen cihaz: tamir edildiyse depoya, edilmediyse "Arızalı"ya. */
+    async returnFromService(
+        actor: AssetActor,
+        assetId: number,
+        payload: ReturnFromServiceInput,
+    ): Promise<AssetDetail> {
+        this.requireEdit(actor);
+        const current = await this.findAssetOrThrow(assetId);
+        if (current.status !== "IN_SERVICE") {
+            throw wrongStatus(current.status, "servisten alma");
+        }
+
+        await this.checkMovementDate(assetId, payload.date, "Dönüş tarihi");
+
+        const note = text(payload.note) ?? null;
+        const statusAfter: AssetStatus = payload.fixed ? "IN_STOCK" : "FAULTY";
+
+        const ok = await this.assetRepository.transition(
+            assetId,
+            ["IN_SERVICE"],
+            {
+                status: statusAfter,
+                faultNote: payload.fixed ? null : (note ?? current.faultNote),
+                serviceVendor: null,
+                serviceSentAt: null,
+                serviceExpectedAt: null,
+                serviceTicketNo: null,
+            },
+            {
+                type: "RETURNED_FROM_SERVICE",
+                date: toDate(payload.date),
+                statusAfter,
+                serviceVendor: current.serviceVendor,
+                note,
+                actorId: actor.id,
+            },
+        );
+        if (!ok) throw changedMeanwhile();
+
+        return this.detail(assetId);
+    }
+
+    /* ------------------------------ Tutanaklar ------------------------------ */
+
+    /**
+     * Zimmet ya da iade hareketine tutanak yükler (varsa değiştirir).
+     * Dosya bu noktada diske yazılmış durumda; kayıt yapılamazsa silinir.
+     */
+    async uploadEventReport(
+        actor: AssetActor,
+        assetId: number,
+        eventId: number,
+        file: Express.Multer.File | undefined,
+    ): Promise<AssetDetail> {
+        let saved = false;
+        try {
+            this.requireEdit(actor);
+
+            if (!file) throw invalid("Tutanak dosyası seçilmedi.", "ASSET_REPORT_REQUIRED");
+
+            const event = await this.findReportEventOrThrow(assetId, eventId);
+
+            const mimeType = documentMimeFor(file.filename);
+            if (!mimeType) {
+                throw invalid(
+                    "Yalnızca PDF, Word ve görsel dosyaları yüklenebilir.",
+                    "INVALID_FILE_TYPE",
+                );
+            }
+
+            await this.assetRepository.setEventReport(
+                eventId,
+                cleanFileName(file.originalname),
+                file.filename,
+            );
+            saved = true;
+
+            // Yeni dosya kaydedildikten sonra eski tutanağı temizle
+            if (event.reportFilePath && event.reportFilePath !== file.filename) {
+                await removeDocumentFile(event.reportFilePath);
+            }
+
+            return this.detail(assetId);
+        } catch (error) {
+            if (!saved && file?.filename) await removeDocumentFile(file.filename);
+            throw error;
+        }
+    }
+
+    async getEventReportFile(
+        actor: AssetActor,
+        assetId: number,
+        eventId: number,
+    ): Promise<AssetReportFile> {
+        this.requireView(actor);
+
+        const event = await this.findReportEventOrThrow(assetId, eventId);
+        if (!event.reportFilePath || !event.reportFileName) {
+            throw notFound("Bu harekete ait tutanak yok.", "ASSET_REPORT_NOT_FOUND");
+        }
+
+        const mimeType = documentMimeFor(event.reportFilePath);
+        if (!mimeType) {
+            throw invalid("Tutanak dosya türü desteklenmiyor.", "INVALID_FILE_TYPE");
+        }
+
+        const filePath = documentFilePath(event.reportFilePath);
+        try {
+            await access(filePath);
+        } catch {
+            throw notFound("Tutanak dosyası bulunamadı.", "ASSET_REPORT_FILE_NOT_FOUND");
+        }
+
+        return {
+            path: filePath,
+            fileName: event.reportFileName,
+            mimeType,
+            inline: isInlineViewable(mimeType),
+        };
+    }
+
+    /* ------------------------------ Kontroller ------------------------------ */
+
+    private requireView(actor: AssetActor): void {
+        if (!actor.permissions.includes("assets:view")) throw forbidden();
+    }
+
+    private requireEdit(actor: AssetActor): void {
+        if (
+            !actor.permissions.includes("assets:view") ||
+            !actor.permissions.includes("assets:edit")
+        ) {
+            throw forbidden();
+        }
+    }
+
+    private async findAssetOrThrow(assetId: number) {
+        const asset = await this.assetRepository.findPlain(assetId);
+        if (!asset) throw notFound("Cihaz bulunamadı.", "ASSET_NOT_FOUND");
+        return asset;
+    }
+
+    private async findActiveCategoryOrThrow(categoryId: number): Promise<void> {
+        const category = await this.assetRepository.findCategoryById(categoryId);
+        if (!category || !category.isActive) {
+            throw invalid("Kategori bulunamadı.", "ASSET_CATEGORY_NOT_FOUND");
+        }
+    }
+
+    private async findActiveUserOrThrow(userId: number): Promise<void> {
+        const user = await this.assetRepository.findUser(userId);
+        if (!user) throw notFound("Personel bulunamadı.", "USER_NOT_FOUND");
+        if (!user.isActive) {
+            throw invalid(
+                `${fullName(user)} pasif durumda; zimmet yapılamaz.`,
+                "USER_INACTIVE",
+            );
+        }
+    }
+
+    /** Değişimde yerine verilen (arızalı iade edilmiş) cihaz */
+    private async findReplacedAssetOrThrow(
+        replacesAssetId: number | null | undefined,
+        selfId?: number,
+    ): Promise<number | null> {
+        if (!replacesAssetId) return null;
+        if (replacesAssetId === selfId) {
+            throw invalid("Cihaz kendi yerine verilemez.", "ASSET_REPLACES_SELF");
+        }
+        const replaced = await this.assetRepository.findPlain(replacesAssetId);
+        if (!replaced) {
+            throw notFound("Yerine verilen cihaz bulunamadı.", "ASSET_NOT_FOUND");
+        }
+        return replacesAssetId;
+    }
+
+    private async ensureSerialIsFree(serialNumber: string, exceptId?: number): Promise<void> {
+        const other = await this.assetRepository.findBySerialNumber(serialNumber, exceptId);
+        if (other) {
+            throw conflict(
+                `Bu seri numarası başka bir cihazda kayıtlı: ${other.brand} ${other.modelName}.`,
+                "ASSET_SERIAL_EXISTS",
+            );
+        }
+    }
+
+    /** Geçerli bir tarih ve bugünden sonra değil */
+    private checkDate(value: string, label: string): void {
+        if (!isValidDateString(value)) {
+            throw invalid(`${label} geçersiz.`, "ASSET_INVALID_DATE");
+        }
+        if (value > today()) {
+            throw invalid(`${label} bugünden sonra olamaz.`, "ASSET_FUTURE_DATE");
+        }
+    }
+
+    /** Yeni hareket, cihazın son hareketinden önceki bir tarihe yazılamaz */
+    private async checkMovementDate(
+        assetId: number,
+        value: string,
+        label: string,
+    ): Promise<void> {
+        this.checkDate(value, label);
+        const last = await this.assetRepository.findLastEventDate(assetId);
+        const lastStr = last ? fromDate(last) : null;
+        if (lastStr && value < lastStr) {
+            throw invalid(
+                `${label}, cihazın son hareketinden (${trDate(lastStr)}) önce olamaz.`,
+                "ASSET_DATE_ORDER",
+            );
+        }
+    }
+
+    private async findReportEventOrThrow(assetId: number, eventId: number) {
+        const event = await this.assetRepository.findEvent(assetId, eventId);
+        if (!event) throw notFound("Hareket bulunamadı.", "ASSET_EVENT_NOT_FOUND");
+        if (event.type !== "ASSIGNED" && event.type !== "RETURNED") {
+            throw invalid(
+                "Tutanak sadece zimmet ve iade hareketlerine eklenebilir.",
+                "ASSET_REPORT_EVENT_TYPE",
+            );
+        }
+        return event;
+    }
+
+    /* ----------------------------- Serileştirme ----------------------------- */
+
+    private async detail(assetId: number): Promise<AssetDetail> {
+        const row = await this.assetRepository.findById(assetId);
+        if (!row) throw notFound("Cihaz bulunamadı.", "ASSET_NOT_FOUND");
+        return this.serializeDetail(row);
+    }
+
+    private serialize(row: AssetListRow): AssetListItem {
+        const lastHolderEvent = row.events[0] ?? null;
+        const isAssigned = row.status === "ASSIGNED";
+        const assignment =
+            isAssigned && lastHolderEvent?.type === "ASSIGNED" ? lastHolderEvent : null;
+        const lastReturn =
+            !isAssigned && lastHolderEvent?.type === "RETURNED" ? lastHolderEvent : null;
+
+        return {
+            id: row.id,
+            category: row.category,
+            brand: row.brand,
+            model: row.modelName,
+            serialNumber: row.serialNumber,
+            specifications: row.specifications,
+            status: row.status,
+
+            holder: isAssigned ? personRef(row.user) : null,
+            assignedAt: isAssigned ? fromDate(row.assignedAt) : null,
+
+            lastHolder: lastReturn ? personRef(lastReturn.user) : null,
+            returnedAt: lastReturn ? fromDate(lastReturn.date) : null,
+
+            faultNote: row.faultNote,
+            service:
+                row.status === "IN_SERVICE"
+                    ? {
+                        vendor: row.serviceVendor,
+                        sentAt: fromDate(row.serviceSentAt),
+                        expectedAt: fromDate(row.serviceExpectedAt),
+                        ticketNo: row.serviceTicketNo,
+                    }
+                    : null,
+
+            currentAssignment: assignment
+                ? {
+                    eventId: assignment.id,
+                    reportFileName: assignment.reportFileName,
+                    replacedAsset: assetRef(assignment.relatedAsset),
+                }
+                : null,
+
+            createdAt: row.createdAt.toISOString(),
+            updatedAt: row.updatedAt.toISOString(),
+        };
+    }
+
+    private serializeDetail(row: AssetDetailRow): AssetDetail {
+        return {
+            ...this.serialize(row),
+            events: row.history.map((e) => this.serializeEvent(e)),
+        };
+    }
+
+    private serializeEvent(e: AssetEventRow): AssetEventItem {
+        return {
+            id: e.id,
+            type: e.type,
+            date: fromDate(e.date),
+            statusAfter: e.statusAfter,
+            person: personRef(e.user),
+            relatedAsset: assetRef(e.relatedAsset),
+            serviceVendor: e.serviceVendor,
+            note: e.note,
+            reportFileName: e.reportFileName,
+            actor: personRef(e.actor),
+            createdAt: e.createdAt.toISOString(),
+        };
+    }
+}

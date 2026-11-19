@@ -593,129 +593,247 @@ export function maskedName(person: { firstName: string; lastName: string }) {
             .join(" ");
     return `${mask(person.firstName)} ${mask(person.lastName)}`;
 }
-/* ------------------------- Zimmet Bilgileri ------------------------- */
+/* ------------------------- Zimmet (demirbaş) ------------------------- */
+/* Backend: /personnel/assets/... (asset.routes.ts). Tarihler "YYYY-MM-DD". */
 
-/* Zimmet kategorileri (backend: AssetCategory). Açılır listedeki sıra da budur. */
-export type AssetCategory =
-    | "DESKTOP"
-    | "NOTEBOOK"
-    | "TABLET"
-    | "MONITOR"
-    | "PROJECTOR"
-    | "MOBILE_PHONE"
-    | "DESK_PHONE"
-    | "USB_DRIVE"
-    | "HEADSET"
-    | "OTHER";
+export type AssetStatus = "ASSIGNED" | "IN_STOCK" | "FAULTY" | "IN_SERVICE";
 
-export const ASSET_CATEGORY_LABELS: Record<AssetCategory, string> = {
-    DESKTOP: "Masaüstü bilgisayar",
-    NOTEBOOK: "Dizüstü bilgisayar",
-    TABLET: "Tablet",
-    MONITOR: "Monitör",
-    PROJECTOR: "Projeksiyon",
-    MOBILE_PHONE: "Cep telefonu",
-    DESK_PHONE: "Masa telefonu",
-    USB_DRIVE: "USB disk",
-    HEADSET: "Kulaklık",
-    OTHER: "Diğer",
+export const ASSET_STATUS_LABELS: Record<AssetStatus, string> = {
+    ASSIGNED: "Zimmette",
+    IN_STOCK: "Depoda",
+    FAULTY: "Arızalı",
+    IN_SERVICE: "Serviste",
 };
 
-export const ASSET_CATEGORIES = Object.keys(ASSET_CATEGORY_LABELS) as AssetCategory[];
+export type AssetEventType =
+    | "CREATED"
+    | "ASSIGNED"
+    | "RETURNED"
+    | "SENT_TO_SERVICE"
+    | "RETURNED_FROM_SERVICE";
 
-/** Ekranda görünen kategori: "Diğer" ise yazılan açıklama (ör. "Yazıcı") */
-export function assetCategoryLabel(asset: {
-    category: AssetCategory;
-    categoryOther?: string | null;
-}): string {
-    if (asset.category === "OTHER" && asset.categoryOther) return asset.categoryOther;
-    return ASSET_CATEGORY_LABELS[asset.category];
-}
+export const ASSET_EVENT_LABELS: Record<AssetEventType, string> = {
+    CREATED: "Envantere eklendi",
+    ASSIGNED: "Zimmetlendi",
+    RETURNED: "İade alındı",
+    SENT_TO_SERVICE: "Servise gönderildi",
+    RETURNED_FROM_SERVICE: "Servisten döndü",
+};
 
-export type PersonnelAsset = {
+export type AssetCategoryItem = { id: number; name: string };
+export type AssetPerson = { id: number; fullName: string };
+/** Değişimde diğer cihaz */
+export type AssetRef = { id: number; label: string };
+
+/** Liste satırı: cihaz ve şu an nerede olduğu */
+export type AssetListItem = {
     id: number;
-    userId: number;
-    category: AssetCategory;
-    /** Kategori "Diğer" ise ne olduğu */
-    categoryOther: string | null;
-    pcBrand: string;
-    pcModel: string;
+    category: AssetCategoryItem;
+    brand: string;
+    model: string;
+    serialNumber: string | null;
     specifications: string | null;
-    receivedAt: string;
+    status: AssetStatus;
+    /** Zimmette ise kimde ve hangi tarihten beri */
+    holder: AssetPerson | null;
+    assignedAt: string | null;
+    /** Zimmette değilse son kullanan ve iade tarihi */
+    lastHolder: AssetPerson | null;
     returnedAt: string | null;
-    isChanged: boolean;
-    hasFault: boolean;
-    changeReason: string | null;
-    reportFileName: string | null;
-    reportFilePath: string | null;
+    faultNote: string | null;
+    service: {
+        vendor: string | null;
+        sentAt: string | null;
+        expectedAt: string | null;
+        ticketNo: string | null;
+    } | null;
+    /** Zimmette ise geçerli zimmet: tutanak ve değişim bilgisi */
+    currentAssignment: {
+        eventId: number;
+        reportFileName: string | null;
+        replacedAsset: AssetRef | null;
+    } | null;
     createdAt: string;
     updatedAt: string;
 };
 
-export type PersonnelAssetInput = {
-    /** Yeni zimmette zorunlu (backend kontrol eder); kişi kartındaki eski bölüm göndermiyor */
-    category?: AssetCategory;
-    categoryOther?: string | null;
-    pcBrand: string;
-    pcModel: string;
-    specifications?: string | null;
-    receivedAt: string;
-    returnedAt?: string | null;
-    isChanged?: boolean;
-    hasFault?: boolean;
-    changeReason?: string | null;
+export type AssetEvent = {
+    id: number;
+    type: AssetEventType;
+    date: string;
+    statusAfter: AssetStatus;
+    person: AssetPerson | null;
+    relatedAsset: AssetRef | null;
+    serviceVendor: string | null;
+    note: string | null;
+    reportFileName: string | null;
+    actor: AssetPerson | null;
+    createdAt: string;
 };
 
-export async function fetchPersonnelAssets(userId: number): Promise<PersonnelAsset[]> {
-    const result = await apiFetch<{ assets: PersonnelAsset[] }>(`${base(userId)}/assets`);
-    return result.assets;
+export type AssetDetail = AssetListItem & { events: AssetEvent[] };
+
+/** Kişi kartı: bir cihazın bu kişiye verilişi ve (varsa) iadesi */
+export type PersonAssetPeriod = {
+    asset: {
+        id: number;
+        brand: string;
+        model: string;
+        serialNumber: string | null;
+        category: AssetCategoryItem;
+        status: AssetStatus;
+    };
+    isCurrent: boolean;
+    assignment: {
+        eventId: number;
+        date: string;
+        note: string | null;
+        reportFileName: string | null;
+        replacedAsset: AssetRef | null;
+    };
+    return: {
+        eventId: number;
+        date: string;
+        faulty: boolean;
+        note: string | null;
+        reportFileName: string | null;
+        replacementAsset: AssetRef | null;
+    } | null;
+};
+
+/* İstekler */
+
+export type CreateAssetInput = {
+    categoryId: number;
+    brand: string;
+    model: string;
+    serialNumber?: string | null;
+    specifications?: string | null;
+    /** Doluysa doğrudan zimmetlenir, boşsa depoya girer */
+    userId?: number | null;
+    assignedAt?: string | null;
+    note?: string | null;
+    /** Arızalı iade edilen bir cihazın yerine veriliyorsa */
+    replacesAssetId?: number | null;
+};
+
+export type UpdateAssetInput = Partial<{
+    categoryId: number;
+    brand: string;
+    model: string;
+    serialNumber: string | null;
+    specifications: string | null;
+    /** Sadece zimmetteki cihazda */
+    assignedAt: string;
+}>;
+
+export type AssignAssetInput = {
+    userId: number;
+    date: string;
+    note?: string | null;
+    replacesAssetId?: number | null;
+};
+
+export type ReturnAssetInput = { date: string; faulty: boolean; note?: string | null };
+
+export type SendToServiceInput = {
+    date: string;
+    vendor: string;
+    expectedAt?: string | null;
+    ticketNo?: string | null;
+    note?: string | null;
+};
+
+export type ReturnFromServiceInput = { date: string; fixed: boolean; note?: string | null };
+
+/* API */
+
+const assetsBase = "/personnel/assets";
+
+export async function fetchAssets(): Promise<AssetListItem[]> {
+    const r = await apiFetch<{ assets: AssetListItem[] }>(assetsBase, { cache: "no-store" });
+    return r.assets;
 }
 
-export async function addPersonnelAsset(
-    userId: number,
-    input: PersonnelAssetInput,
-): Promise<PersonnelAsset> {
-    const result = await apiFetch<{ asset: PersonnelAsset }>(`${base(userId)}/assets`, {
+export async function fetchAsset(assetId: number): Promise<AssetDetail> {
+    const r = await apiFetch<{ asset: AssetDetail }>(`${assetsBase}/${assetId}`, { cache: "no-store" });
+    return r.asset;
+}
+
+export async function fetchPersonAssets(userId: number): Promise<PersonAssetPeriod[]> {
+    const r = await apiFetch<{ periods: PersonAssetPeriod[] }>(`${assetsBase}/people/${userId}`, {
+        cache: "no-store",
+    });
+    return r.periods;
+}
+
+export async function fetchAssetCategories(): Promise<AssetCategoryItem[]> {
+    const r = await apiFetch<{ categories: AssetCategoryItem[] }>(`${assetsBase}/categories`);
+    return r.categories;
+}
+
+export async function createAssetCategory(name: string): Promise<AssetCategoryItem> {
+    const r = await apiFetch<{ category: AssetCategoryItem }>(`${assetsBase}/categories`, {
+        method: "POST",
+        body: JSON.stringify({ name }),
+    });
+    return r.category;
+}
+
+export async function createAsset(input: CreateAssetInput): Promise<AssetDetail> {
+    const r = await apiFetch<{ asset: AssetDetail }>(assetsBase, {
         method: "POST",
         body: JSON.stringify(input),
     });
-    return result.asset;
+    return r.asset;
 }
 
-export async function updatePersonnelAsset(
-    userId: number,
-    assetId: number,
-    input: Partial<PersonnelAssetInput>,
-): Promise<PersonnelAsset> {
-    const result = await apiFetch<{ asset: PersonnelAsset }>(
-        `${base(userId)}/assets/${assetId}`,
-        { method: "PATCH", body: JSON.stringify(input) },
-    );
-    return result.asset;
+export async function updateAsset(assetId: number, input: UpdateAssetInput): Promise<AssetDetail> {
+    const r = await apiFetch<{ asset: AssetDetail }>(`${assetsBase}/${assetId}`, {
+        method: "PATCH",
+        body: JSON.stringify(input),
+    });
+    return r.asset;
 }
 
-export async function uploadPersonnelAssetReport(
-    userId: number,
+async function assetAction<T>(assetId: number, action: string, input: T): Promise<AssetDetail> {
+    const r = await apiFetch<{ asset: AssetDetail }>(`${assetsBase}/${assetId}/${action}`, {
+        method: "POST",
+        body: JSON.stringify(input),
+    });
+    return r.asset;
+}
+
+export const assignAsset = (assetId: number, input: AssignAssetInput) =>
+    assetAction(assetId, "assign", input);
+export const returnAsset = (assetId: number, input: ReturnAssetInput) =>
+    assetAction(assetId, "return", input);
+export const sendAssetToService = (assetId: number, input: SendToServiceInput) =>
+    assetAction(assetId, "service", input);
+export const returnAssetFromService = (assetId: number, input: ReturnFromServiceInput) =>
+    assetAction(assetId, "service-return", input);
+
+/** Zimmet ya da iade hareketine tutanak yükler (varsa değiştirir). */
+export async function uploadAssetEventReport(
     assetId: number,
+    eventId: number,
     file: File,
-): Promise<PersonnelAsset> {
+): Promise<AssetDetail> {
     const form = new FormData();
     form.append("file", file);
-    const result = await apiFetch<{ asset: PersonnelAsset }>(
-        `${base(userId)}/assets/${assetId}/report`,
+    const r = await apiFetch<{ asset: AssetDetail }>(
+        `${assetsBase}/${assetId}/events/${eventId}/report`,
         { method: "POST", body: form },
     );
-    return result.asset;
+    return r.asset;
 }
 
-export async function fetchPersonnelAssetReport(
-    userId: number,
-    assetId: number,
-): Promise<Blob> {
+/** Tutanağı giriş bilgisiyle indirir (düz link Authorization başlığı taşıyamaz). */
+export async function fetchAssetEventReport(assetId: number, eventId: number): Promise<Blob> {
     let response: Response;
     try {
         const token = getAccessToken();
-        response = await fetch(`${API_URL}${base(userId)}/assets/${assetId}/report`, {
+        response = await fetch(`${API_URL}${assetsBase}/${assetId}/events/${eventId}/report`, {
             headers: token ? { Authorization: `Bearer ${token}` } : {},
             cache: "no-store",
         });
@@ -733,35 +851,7 @@ export async function fetchPersonnelAssetReport(
     }
     if (!response.ok) {
         const data = await response.json().catch(() => null);
-        throw new ApiError(
-            data?.message ?? "Zimmet tutanağı açılamadı.",
-            response.status,
-            data?.code,
-        );
+        throw new ApiError(data?.message ?? "Tutanak açılamadı.", response.status, data?.code);
     }
     return response.blob();
-}
-
-/* ------------------- Tüm personelin zimmetleri ------------------- */
-/* Demirbaş Yönetimi → Zimmet ekranı: GET /personnel/assets          */
-
-export type AssetPerson = {
-    id: number;
-    fullName: string;
-};
-
-/** listAllAssets yanıtı: dosya yolu (reportFilePath) backend'de ayıklanır. */
-export type PersonnelAssetWithPerson = Omit<
-    PersonnelAsset,
-    "reportFilePath" | "createdAt" | "updatedAt"
-> & {
-    person: AssetPerson | null;
-};
-
-export async function fetchAllPersonnelAssets(): Promise<PersonnelAssetWithPerson[]> {
-    const result = await apiFetch<{ assets: PersonnelAssetWithPerson[] }>(
-        "/personnel/assets",
-        { cache: "no-store" },
-    );
-    return result.assets;
 }

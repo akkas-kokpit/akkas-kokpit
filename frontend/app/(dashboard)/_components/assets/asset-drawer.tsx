@@ -1,300 +1,365 @@
 "use client";
 
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { FileText, Loader2, Pencil, Upload, X } from "lucide-react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { FileText, Loader2, Package, Pencil, User, Wrench, X } from "lucide-react";
 
 import {
-    DOCUMENT_ACCEPT,
-    assetCategoryLabel,
-    updatePersonnelAsset,
-    type PersonnelAssetWithPerson,
+    ASSET_EVENT_LABELS,
+    DOCUMENT_MAX_SIZE,
+    fetchAsset,
+    uploadAssetEventReport,
+    type AssetDetail,
+    type AssetEvent,
+    type AssetEventType,
 } from "@/lib/personnel";
 
+import type { AssetActionKind } from "./asset-action-dialog";
+import {
+    StatusBadge,
+    SwapBadge,
+    UploadButton,
+    buttonClass,
+    dateLabel,
+    daysSince,
+    openAssetReport,
+    primaryButtonClass,
+    readableError,
+} from "./asset-ui";
+
 type Props = {
-    asset: PersonnelAssetWithPerson;
-    /** Aynı personelin diğer zimmetleri (yeniden eskiye) */
-    otherAssets: PersonnelAssetWithPerson[];
+    assetId: number;
     canEdit: boolean;
-    reportBusy: boolean;
+    /** Değiştikçe panel veriyi yeniden çeker (işlem sonrası) */
+    refreshKey: number;
     onClose: () => void;
-    onSelect: (assetId: number) => void;
-    onEdit: (asset: PersonnelAssetWithPerson) => void;
-    onOpenReport: (asset: PersonnelAssetWithPerson) => void;
-    onUploadReport: (asset: PersonnelAssetWithPerson, file: File | undefined) => void;
-    /** Panelden yapılan değişiklik kaydedildi; liste yenilenir. */
+    onAction: (kind: AssetActionKind, asset: AssetDetail) => void;
+    onEdit: (asset: AssetDetail) => void;
+    /** Panelden yapılan değişiklik (tutanak yükleme) kaydedildi */
     onChanged: (message: string) => void;
+    onError: (message: string) => void;
 };
 
-const inputClass =
-    "h-9 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60";
-const buttonClass =
-    "inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium transition-colors hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-60";
-const primaryButtonClass =
-    "inline-flex h-9 items-center justify-center gap-1.5 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60";
+/** Zaman çizelgesindeki noktanın rengi: çerçeve ve (en son hareket için) dolgu */
+const EVENT_DOT: Record<AssetEventType, { border: string; fill: string }> = {
+    CREATED: { border: "border-muted-foreground", fill: "bg-muted-foreground" },
+    ASSIGNED: { border: "border-blue-600", fill: "bg-blue-600" },
+    RETURNED: { border: "border-red-600", fill: "bg-red-600" },
+    SENT_TO_SERVICE: { border: "border-orange-600", fill: "bg-orange-600" },
+    RETURNED_FROM_SERVICE: { border: "border-emerald-600", fill: "bg-emerald-600" },
+};
 
-/* ----------------------------- Yardımcılar ----------------------------- */
+/** Cihaz detayı: şu an nerede, bilgiler, hareket geçmişi ve tutanaklar */
+export function AssetDrawer({ assetId, canEdit, refreshKey, onClose, onAction, onEdit, onChanged, onError }: Props) {
+    const [asset, setAsset] = useState<AssetDetail | null>(null);
+    const [loadError, setLoadError] = useState<string | null>(null);
+    const [busyEventId, setBusyEventId] = useState<number | null>(null);
 
-function today(): string {
-    return new Date().toLocaleDateString("sv-SE");
-}
+    const load = useCallback(async () => {
+        setLoadError(null);
+        try {
+            setAsset(await fetchAsset(assetId));
+        } catch (e) {
+            setLoadError(readableError(e));
+        }
+    }, [assetId]);
 
-function dateLabel(value: string | null): string {
-    if (!value) return "—";
-    const [year, month, day] = value.slice(0, 10).split("-");
-    return `${day}.${month}.${year}`;
-}
-
-function daysBetween(from: string, to: string): number {
-    const a = Date.parse(`${from.slice(0, 10)}T00:00:00Z`);
-    const b = Date.parse(`${to.slice(0, 10)}T00:00:00Z`);
-    return Math.max(0, Math.round((b - a) / 86_400_000));
-}
-
-function durationText(asset: PersonnelAssetWithPerson): string {
-    const days = daysBetween(asset.receivedAt, asset.returnedAt ?? today());
-    if (asset.returnedAt) return `${days} gün zimmette kaldı`;
-    return days === 0 ? "Bugün teslim edildi" : `${days} gündür zimmette`;
-}
-
-function readableError(error: unknown): string {
-    return error instanceof Error ? error.message : "İşlem tamamlanamadı.";
-}
-
-/* -------------------------------- Panel -------------------------------- */
-
-export function AssetDrawer({
-    asset,
-    otherAssets,
-    canEdit,
-    reportBusy,
-    onClose,
-    onSelect,
-    onEdit,
-    onOpenReport,
-    onUploadReport,
-    onChanged,
-}: Props) {
-    const [returnDate, setReturnDate] = useState(today());
-    const [returnFault, setReturnFault] = useState(asset.hasFault);
-    const [saving, setSaving] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+    useEffect(() => {
+        void load();
+    }, [load, refreshKey]);
 
     useEffect(() => {
         function onKey(e: KeyboardEvent) {
-            if (e.key === "Escape" && !saving) onClose();
+            if (e.key === "Escape") onClose();
         }
         document.addEventListener("keydown", onKey);
         return () => document.removeEventListener("keydown", onKey);
-    }, [onClose, saving]);
+    }, [onClose]);
 
-    async function saveReturn(event: FormEvent<HTMLFormElement>) {
-        event.preventDefault();
-        if (saving) return;
-        setError(null);
-        if (!returnDate) {
-            setError("İade tarihi seçilmedi.");
-            return;
-        }
-        if (returnDate < asset.receivedAt) {
-            setError("İade tarihi teslim tarihinden önce olamaz.");
-            return;
-        }
-        setSaving(true);
+    async function upload(event: AssetEvent, file: File | undefined) {
+        if (!file || !asset) return;
+        if (file.size > DOCUMENT_MAX_SIZE) return onError("Dosya 10 MB'tan büyük olamaz.");
+        setBusyEventId(event.id);
         try {
-            await updatePersonnelAsset(asset.userId, asset.id, {
-                returnedAt: returnDate,
-                hasFault: returnFault,
-            });
-            onChanged("İade kaydedildi.");
+            setAsset(await uploadAssetEventReport(asset.id, event.id, file));
+            onChanged(event.type === "RETURNED" ? "İade tutanağı yüklendi." : "Zimmet tutanağı yüklendi.");
         } catch (e) {
-            setError(readableError(e));
+            onError(`Tutanak yüklenemedi: ${readableError(e)}`);
         } finally {
-            setSaving(false);
+            setBusyEventId(null);
         }
     }
 
-    const isActive = !asset.returnedAt;
+    async function open(event: AssetEvent) {
+        if (!asset) return;
+        setBusyEventId(event.id);
+        try {
+            await openAssetReport(asset.id, event.id, event.reportFileName);
+        } catch (e) {
+            onError(`Tutanak açılamadı: ${readableError(e)}`);
+        } finally {
+            setBusyEventId(null);
+        }
+    }
 
     return (
         <div
-            className="fixed inset-0 z-50 flex justify-end bg-black/40"
+            className="fixed inset-0 z-40 flex justify-end bg-black/40"
             onMouseDown={(e) => {
-                if (e.target === e.currentTarget && !saving) onClose();
+                if (e.target === e.currentTarget) onClose();
             }}
         >
             <aside
                 role="dialog"
                 aria-modal="true"
-                aria-labelledby="asset-drawer-title"
+                aria-label="Cihaz detayı"
                 className="flex h-full w-full max-w-md flex-col border-l border-border bg-card shadow-xl"
             >
-                {/* Başlık */}
-                <div className="flex items-start justify-between gap-3 border-b border-border p-5">
-                    <div className="min-w-0 space-y-2">
-                        <div className="flex flex-wrap gap-1.5">
-                            {isActive ? (
-                                <Badge className="bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">
-                                    <span aria-hidden className="size-1.5 rounded-full bg-blue-600" />
-                                    Zimmette
-                                </Badge>
-                            ) : (
-                                <Badge className="bg-secondary text-foreground">İade edildi</Badge>
-                            )}
-                            {!asset.reportFileName && (
-                                <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">Tutanak eksik</Badge>
-                            )}
-                            {asset.hasFault && (
-                                <Badge className="bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300">Arızalı</Badge>
-                            )}
-                            {asset.isChanged && (
-                                <Badge className="bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300">Değiştirildi</Badge>
-                            )}
-                        </div>
-                        <h2 id="asset-drawer-title" className="text-lg font-semibold">
-                            {asset.pcBrand} {asset.pcModel}
-                        </h2>
-                        <p className="text-sm text-muted-foreground">
-                            {assetCategoryLabel(asset)} · {asset.person?.fullName ?? "Bilinmeyen personel"}
-                        </p>
-                    </div>
-                    <button
-                        type="button"
-                        aria-label="Paneli kapat"
-                        disabled={saving}
-                        onClick={onClose}
-                        className="rounded-md p-2 text-muted-foreground hover:bg-secondary"
-                    >
-                        <X className="size-4" />
-                    </button>
-                </div>
-
-                <div className="flex-1 space-y-6 overflow-y-auto p-5">
-                    {/* Bilgiler */}
-                    <Section title="Zimmet bilgileri">
-                        <dl className="grid grid-cols-2 gap-x-5 gap-y-4 text-sm">
-                            <Field label="Teslim tarihi">{dateLabel(asset.receivedAt)}</Field>
-                            <Field label="İade tarihi">{dateLabel(asset.returnedAt)}</Field>
-                            <Field label="Süre" wide>{durationText(asset)}</Field>
-                            {asset.specifications && (
-                                <Field label="Özellikler / seri numarası" wide>
-                                    <span className="whitespace-pre-wrap font-normal">{asset.specifications}</span>
-                                </Field>
-                            )}
-                            {asset.changeReason && (
-                                <Field label="Değişim / arıza açıklaması" wide>
-                                    <span className="whitespace-pre-wrap font-normal">{asset.changeReason}</span>
-                                </Field>
-                            )}
-                        </dl>
-                    </Section>
-
-                    {/* Tutanak */}
-                    <Section title="Zimmet tutanağı">
-                        {asset.reportFileName ? (
-                            <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border p-3">
-                                <div className="flex min-w-0 items-center gap-2 text-sm">
-                                    <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                                    <span className="break-all">{asset.reportFileName}</span>
-                                </div>
-                                <div className="flex gap-2">
-                                    <button type="button" className={buttonClass} disabled={reportBusy} onClick={() => onOpenReport(asset)}>
-                                        {reportBusy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <FileText className="size-4" aria-hidden />}
-                                        Aç
-                                    </button>
-                                    {canEdit && <UploadButton label="Değiştir" disabled={reportBusy} onFile={(f) => onUploadReport(asset, f)} />}
-                                </div>
-                            </div>
+                {!asset ? (
+                    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-sm text-muted-foreground">
+                        {loadError ? (
+                            <>
+                                <p className="text-destructive">{loadError}</p>
+                                <button type="button" className={buttonClass} onClick={() => void load()}>
+                                    Tekrar dene
+                                </button>
+                            </>
                         ) : (
-                            <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950">
-                                <div className="text-sm">
-                                    <p className="font-medium text-amber-900 dark:text-amber-200">İmzalı tutanak yüklenmedi</p>
-                                    <p className="text-xs text-amber-800 dark:text-amber-300">PDF, Word veya görsel · en fazla 10 MB</p>
-                                </div>
-                                {canEdit && <UploadButton label="Tutanak yükle" disabled={reportBusy} onFile={(f) => onUploadReport(asset, f)} />}
+                            <>
+                                <Loader2 className="size-5 animate-spin" aria-hidden /> Yükleniyor...
+                            </>
+                        )}
+                    </div>
+                ) : (
+                    <>
+                        {/* Başlık */}
+                        <div className="flex items-start justify-between gap-3 border-b border-border p-5">
+                            <div className="min-w-0 space-y-1">
+                                <p className="text-xs text-muted-foreground">{asset.category.name}</p>
+                                <h2 className="text-lg font-semibold">
+                                    {asset.brand} {asset.model}
+                                </h2>
+                                {asset.serialNumber && (
+                                    <p className="font-mono text-xs text-muted-foreground">SN {asset.serialNumber}</p>
+                                )}
+                            </div>
+                            <button type="button" aria-label="Paneli kapat" onClick={onClose} className="rounded-md p-2 text-muted-foreground hover:bg-secondary">
+                                <X className="size-4" />
+                            </button>
+                        </div>
+
+                        <div className="flex-1 space-y-6 overflow-y-auto p-5">
+                            <WhereNow asset={asset} canEdit={canEdit} onAction={(kind) => onAction(kind, asset)} />
+
+                            {/* Bilgiler */}
+                            <dl className="grid grid-cols-2 gap-x-5 gap-y-4 text-sm">
+                                {asset.holder ? (
+                                    <Field label="Teslim tarihi">{dateLabel(asset.assignedAt)}</Field>
+                                ) : asset.lastHolder ? (
+                                    <>
+                                        <Field label="Son kullanan">{asset.lastHolder.fullName}</Field>
+                                        <Field label="İade tarihi">{dateLabel(asset.returnedAt)}</Field>
+                                    </>
+                                ) : null}
+                                {asset.currentAssignment?.replacedAsset && (
+                                    <Field label="Değişim" wide>
+                                        {asset.currentAssignment.replacedAsset.label} cihazının yerine verildi
+                                    </Field>
+                                )}
+                                {asset.faultNote && (asset.status === "FAULTY" || asset.status === "IN_SERVICE") && (
+                                    <Field label="Arıza açıklaması" wide>
+                                        <span className="whitespace-pre-wrap font-normal">{asset.faultNote}</span>
+                                    </Field>
+                                )}
+                                {asset.service?.ticketNo && <Field label="Servis fiş no">{asset.service.ticketNo}</Field>}
+                                {asset.specifications && (
+                                    <Field label="Özellikler / aksesuarlar" wide>
+                                        <span className="whitespace-pre-wrap font-normal">{asset.specifications}</span>
+                                    </Field>
+                                )}
+                            </dl>
+
+                            {/* Hareket geçmişi */}
+                            <section className="space-y-3">
+                                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Hareket geçmişi</h3>
+                                <ol>
+                                    {asset.events.map((e, i) => (
+                                        <li key={e.id} className="flex gap-3">
+                                            <div className="flex w-3 shrink-0 flex-col items-center">
+                                                <span
+                                                    aria-hidden
+                                                    className={`mt-1 size-3 rounded-full border-[3px] ${EVENT_DOT[e.type].border} ${i === 0 ? EVENT_DOT[e.type].fill : "bg-card"}`}
+                                                />
+                                                {i < asset.events.length - 1 && <span aria-hidden className="my-1 w-0.5 flex-1 bg-border" />}
+                                            </div>
+                                            <div className="min-w-0 flex-1 space-y-1 pb-5">
+                                                <p className="text-xs text-muted-foreground">{dateLabel(e.date)}</p>
+                                                <p className="text-sm font-semibold">{ASSET_EVENT_LABELS[e.type]}</p>
+                                                <EventDetail event={e} />
+                                                {(e.type === "ASSIGNED" || e.type === "RETURNED") && (
+                                                    <ReportRow
+                                                        event={e}
+                                                        canEdit={canEdit}
+                                                        busy={busyEventId === e.id}
+                                                        onOpen={() => void open(e)}
+                                                        onUpload={(f) => void upload(e, f)}
+                                                    />
+                                                )}
+                                            </div>
+                                        </li>
+                                    ))}
+                                </ol>
+                            </section>
+                        </div>
+
+                        {canEdit && (
+                            <div className="flex justify-end gap-2 border-t border-border bg-secondary/30 p-4">
+                                <button type="button" className={buttonClass} onClick={() => onEdit(asset)}>
+                                    <Pencil className="size-4" aria-hidden /> Bilgileri düzenle
+                                </button>
                             </div>
                         )}
-                    </Section>
-
-                    {/* İade al */}
-                    {isActive && canEdit && (
-                        <Section title="İade al">
-                            <form onSubmit={(e) => void saveReturn(e)} className="space-y-3 rounded-md border border-border bg-secondary/30 p-4">
-                                <label className="block space-y-1 text-xs font-medium">
-                                    İade tarihi
-                                    <input
-                                        type="date"
-                                        className={inputClass}
-                                        min={asset.receivedAt}
-                                        value={returnDate}
-                                        onChange={(e) => setReturnDate(e.target.value)}
-                                    />
-                                </label>
-                                <label className="inline-flex items-center gap-2 text-sm">
-                                    <input type="checkbox" checked={returnFault} onChange={(e) => setReturnFault(e.target.checked)} />
-                                    Cihaz arızalı teslim edildi
-                                </label>
-                                {error && (
-                                    <p role="alert" className="text-sm text-destructive">{error}</p>
-                                )}
-                                <button type="submit" className={primaryButtonClass} disabled={saving}>
-                                    {saving && <Loader2 className="size-4 animate-spin" aria-hidden />}
-                                    İadeyi kaydet
-                                </button>
-                            </form>
-                        </Section>
-                    )}
-
-                    {/* Personelin diğer zimmetleri */}
-                    {otherAssets.length > 0 && (
-                        <Section title={`${asset.person?.fullName ?? "Personelin"} diğer zimmetleri`}>
-                            <ul className="divide-y divide-border rounded-md border border-border">
-                                {otherAssets.map((o) => (
-                                    <li key={o.id}>
-                                        <button
-                                            type="button"
-                                            onClick={() => onSelect(o.id)}
-                                            className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left text-sm hover:bg-secondary/50"
-                                        >
-                                            <span className="min-w-0">
-                                                <span className="block truncate font-medium">{o.pcBrand} {o.pcModel}</span>
-                                                <span className="block text-xs text-muted-foreground">{assetCategoryLabel(o)}</span>
-                                                <span className="block text-xs text-muted-foreground">
-                                                    {dateLabel(o.receivedAt)} – {o.returnedAt ? dateLabel(o.returnedAt) : "devam ediyor"}
-                                                </span>
-                                            </span>
-                                            {o.returnedAt ? (
-                                                <Badge className="shrink-0 bg-secondary text-foreground">İade edildi</Badge>
-                                            ) : (
-                                                <Badge className="shrink-0 bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">Zimmette</Badge>
-                                            )}
-                                        </button>
-                                    </li>
-                                ))}
-                            </ul>
-                        </Section>
-                    )}
-                </div>
-
-                {canEdit && (
-                    <div className="flex justify-end gap-2 border-t border-border bg-secondary/30 p-4">
-                        <button type="button" className={buttonClass} disabled={saving} onClick={() => onEdit(asset)}>
-                            <Pencil className="size-4" aria-hidden /> Bilgileri düzenle
-                        </button>
-                    </div>
+                    </>
                 )}
             </aside>
         </div>
     );
 }
 
-/* ----------------------------- Bileşenler ----------------------------- */
+/** "Şu an nerede" kutusu ve duruma göre ana işlem */
+function WhereNow({
+    asset,
+    canEdit,
+    onAction,
+}: {
+    asset: AssetDetail;
+    canEdit: boolean;
+    onAction: (kind: AssetActionKind) => void;
+}) {
+    let icon = <Package className="size-4" aria-hidden />;
+    let title = "Depoda";
+    let detail = "Kullanıma hazır";
+    let tone = "border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/40";
+    let actions: { kind: AssetActionKind; label: string }[] = [
+        { kind: "assign", label: "Zimmetle" },
+        { kind: "service", label: "Servise gönder" },
+    ];
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+    if (asset.status === "ASSIGNED" && asset.holder) {
+        icon = <User className="size-4" aria-hidden />;
+        title = asset.holder.fullName;
+        const days = asset.assignedAt ? daysSince(asset.assignedAt) : 0;
+        detail = days === 0 ? "Bugün teslim edildi" : `${dateLabel(asset.assignedAt)}'den beri · ${days} gün`;
+        tone = "border-blue-200 bg-blue-50 dark:border-blue-900 dark:bg-blue-950/40";
+        actions = [{ kind: "return", label: "İade al" }];
+    } else if (asset.status === "IN_SERVICE") {
+        icon = <Wrench className="size-4" aria-hidden />;
+        title = asset.service?.vendor ?? "Serviste";
+        const sent = asset.service?.sentAt;
+        detail = sent ? `${dateLabel(sent)}'den beri · ${daysSince(sent)} gün` : "Serviste";
+        if (asset.service?.expectedAt) detail += ` · tahmini dönüş ${dateLabel(asset.service.expectedAt)}`;
+        tone = "border-orange-200 bg-orange-50 dark:border-orange-900 dark:bg-orange-950/40";
+        actions = [{ kind: "serviceReturn", label: "Servisten al" }];
+    } else if (asset.status === "FAULTY") {
+        icon = <Wrench className="size-4" aria-hidden />;
+        title = "Arızalı · depoda bekliyor";
+        detail = "Kullanılamaz · servise gönderilebilir";
+        tone = "border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/40";
+        actions = [{ kind: "service", label: "Servise gönder" }];
+    }
+
     return (
-        <section className="space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>
-            {children}
-        </section>
+        <div className={`space-y-3 rounded-lg border p-4 ${tone}`}>
+            <div className="flex items-start gap-3">
+                <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-background">{icon}</span>
+                <div className="min-w-0 flex-1">
+                    <div className="mb-1 flex flex-wrap gap-1">
+                        <StatusBadge status={asset.status} />
+                        {asset.currentAssignment?.replacedAsset && <SwapBadge label={asset.currentAssignment.replacedAsset.label} />}
+                    </div>
+                    <p className="font-semibold">{title}</p>
+                    <p className="text-xs text-muted-foreground">{detail}</p>
+                </div>
+            </div>
+            {canEdit && (
+                <div className="flex flex-wrap gap-2">
+                    {actions.map((a, i) => (
+                        <button key={a.kind} type="button" className={i === 0 ? primaryButtonClass : buttonClass} onClick={() => onAction(a.kind)}>
+                            {a.label}
+                        </button>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
+}
+
+function EventDetail({ event: e }: { event: AssetEvent }) {
+    const parts: string[] = [];
+    if (e.type === "ASSIGNED" && e.person) parts.push(e.person.fullName);
+    if (e.type === "RETURNED" && e.person) {
+        parts.push(`${e.person.fullName} adlı personelden`);
+        parts.push(e.statusAfter === "FAULTY" ? "arızalı" : "sağlam");
+    }
+    if (e.serviceVendor) parts.push(e.serviceVendor);
+    if (e.type === "RETURNED_FROM_SERVICE") parts.push(e.statusAfter === "IN_STOCK" ? "tamir edildi" : "tamir edilemedi");
+
+    const related =
+        e.relatedAsset &&
+        (e.type === "ASSIGNED"
+            ? `${e.relatedAsset.label} cihazının yerine verildi`
+            : e.type === "RETURNED"
+                ? `Yerine ${e.relatedAsset.label} verildi`
+                : null);
+
+    return (
+        <div className="space-y-0.5 text-xs text-muted-foreground">
+            {parts.length > 0 && <p>{parts.join(" · ")}</p>}
+            {related && <p className="text-violet-700 dark:text-violet-400">{related}</p>}
+            {e.note && <p className="whitespace-pre-wrap text-foreground/80">{e.note}</p>}
+            {e.actor && <p>İşlemi yapan: {e.actor.fullName}</p>}
+        </div>
+    );
+}
+
+function ReportRow({
+    event,
+    canEdit,
+    busy,
+    onOpen,
+    onUpload,
+}: {
+    event: AssetEvent;
+    canEdit: boolean;
+    busy: boolean;
+    onOpen: () => void;
+    onUpload: (file: File | undefined) => void;
+}) {
+    const name = event.type === "RETURNED" ? "İade tutanağı" : "Zimmet tutanağı";
+    const small = "inline-flex h-7 items-center gap-1 rounded-md border border-border bg-background px-2 text-xs font-medium hover:bg-secondary";
+
+    if (event.reportFileName) {
+        return (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <button type="button" className={small} disabled={busy} onClick={onOpen}>
+                    {busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <FileText className="size-3.5" aria-hidden />}
+                    {name}
+                </button>
+                {canEdit && <UploadButton label="Değiştir" disabled={busy} onFile={onUpload} className={small} />}
+            </div>
+        );
+    }
+    return (
+        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            <span className="text-xs font-medium text-amber-700 dark:text-amber-400">{name} eksik</span>
+            {canEdit && (
+                <UploadButton
+                    label="Yükle"
+                    disabled={busy}
+                    onFile={onUpload}
+                    className="inline-flex h-7 items-center gap-1 rounded-md bg-amber-100 px-2 text-xs font-semibold text-amber-800 hover:bg-amber-200 dark:bg-amber-950 dark:text-amber-300"
+                />
+            )}
+        </div>
     );
 }
 
@@ -304,31 +369,5 @@ function Field({ label, children, wide }: { label: string; children: ReactNode; 
             <dt className="mb-0.5 text-xs text-muted-foreground">{label}</dt>
             <dd className="font-medium">{children}</dd>
         </div>
-    );
-}
-
-function UploadButton({ label, disabled, onFile }: { label: string; disabled: boolean; onFile: (file: File | undefined) => void }) {
-    return (
-        <label className={`${buttonClass} cursor-pointer ${disabled ? "pointer-events-none opacity-60" : ""}`}>
-            <Upload className="size-4" aria-hidden /> {label}
-            <input
-                type="file"
-                className="sr-only"
-                accept={DOCUMENT_ACCEPT}
-                disabled={disabled}
-                onChange={(e) => {
-                    onFile(e.target.files?.[0]);
-                    e.target.value = "";
-                }}
-            />
-        </label>
-    );
-}
-
-function Badge({ children, className }: { children: ReactNode; className: string }) {
-    return (
-        <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold ${className}`}>
-            {children}
-        </span>
     );
 }

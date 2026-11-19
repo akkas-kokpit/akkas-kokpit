@@ -171,6 +171,9 @@ model User {
   pdksWorkSessions PdksWorkSession[]
   pdksWorkSchedule PdksWorkSchedule?
   auditLogs        AuditLog[]
+  assetsHeld       Asset[]           @relation("AssetHolder")
+  assetEvents      AssetEvent[]      @relation("AssetEventUser")
+  assetEventsActed AssetEvent[]      @relation("AssetEventActor")
 }
 
 model AuthSession {
@@ -459,15 +462,15 @@ model ReportRecipient {
 /// isShared = true: ortak yazışma; raporun sahibi, alıcıları ve Admin görür.
 /// isShared = false: eski özel mesaj; yalnızca yazan, yazıldığı kişi (toUser) ve Admin görür.
 model ReportComment {
-  id        Int      @id @default(autoincrement())
-  reportId  Int
-  authorId  Int
-  toUserId  Int?
-  body      String
-  isShared  Boolean  @default(false)
+  id            Int      @id @default(autoincrement())
+  reportId      Int
+  authorId      Int
+  toUserId      Int?
+  body          String
+  isShared      Boolean  @default(false)
   /// Ortak mesajı göremeyecek kişiler (yazan "Kime" satırından çıkarır; Admin dahil)
-  hiddenFromIds Int[] @default([])
-  createdAt DateTime @default(now())
+  hiddenFromIds Int[]    @default([])
+  createdAt     DateTime @default(now())
 
   report DailyReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
   author User        @relation("ReportCommentAuthor", fields: [authorId], references: [id])
@@ -895,62 +898,108 @@ model PersonnelProfile {
 
   dependents        Dependent[]
   emergencyContacts EmergencyContact[]
-  documents         PersonnelDocument[] // ← YENİ
+  documents         PersonnelDocument[]
   gmailAccounts     PersonnelGmailAccount[]
-  assets            PersonnelAsset[]
 
   @@index([companyId])
   @@index([jobTitleId])
   @@index([employmentStatus])
 }
 
-/// Zimmetlenen demirbaşın türü
-enum AssetCategory {
-  DESKTOP // Masaüstü bilgisayar
-  NOTEBOOK // Dizüstü bilgisayar
-  TABLET // Tablet
-  MONITOR // Monitör
-  PROJECTOR // Projeksiyon
-  MOBILE_PHONE // Cep telefonu
-  DESK_PHONE // Masa telefonu
-  USB_DRIVE // USB disk
-  HEADSET // Kulaklık
-  OTHER // Diğer
+/// Demirbaşın şu anki durumu
+enum AssetStatus {
+  ASSIGNED // Zimmette: bir personelde
+  IN_STOCK // Depoda: verilebilir
+  FAULTY // Arızalı: kullanılamaz, depoda bekliyor
+  IN_SERVICE // Serviste
 }
 
-/// Personel demirbaş zimmetleri ve geçmiş kayıtları.
-model PersonnelAsset {
-  id     Int @id @default(autoincrement())
-  userId Int
+/// Demirbaş hareketleri
+enum AssetEventType {
+  CREATED // Envantere eklendi
+  ASSIGNED // Personele zimmetlendi
+  RETURNED // Personelden iade alındı
+  SENT_TO_SERVICE // Servise gönderildi
+  RETURNED_FROM_SERVICE // Servisten döndü
+}
 
-  // Demirbaş bilgileri (pcBrand / pcModel adları eski kaldı; tüm demirbaşların marka / modeli)
-  category       AssetCategory @default(NOTEBOOK)
-  categoryOther  String?
-  pcBrand        String
-  pcModel        String
-  specifications String?       @db.Text
+/// Demirbaş kategorileri (Dizüstü bilgisayar, Monitör...). Ekrandan eklenebilir.
+model AssetCategory {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
 
-  // Teslim bilgileri
-  receivedAt DateTime  @db.Date
-  returnedAt DateTime? @db.Date
+  assets Asset[]
+}
 
-  // Değişim ve arıza bilgileri
-  isChanged    Boolean @default(false)
-  hasFault     Boolean @default(false)
-  changeReason String? @db.Text
+/// Demirbaş (cihaz). Şu an kimde / nerede olduğu burada, geçmişi AssetEvent'te.
+/// Tablo adı eski kaldı: PersonnelAsset.
+model Asset {
+  id             Int         @id @default(autoincrement())
+  categoryId     Int
+  brand          String      @map("pcBrand")
+  modelName      String      @map("pcModel")
+  serialNumber   String?
+  specifications String?     @db.Text
+  status         AssetStatus @default(IN_STOCK)
 
-  // Zimmet tutanağı
-  reportFileName String?
-  reportFilePath String?
+  // Zimmette ise: kimde ve hangi tarihten beri
+  userId     Int?
+  assignedAt DateTime? @map("receivedAt") @db.Date
 
-  // Kayıt bilgileri
+  // Arızalı ya da serviste ise
+  faultNote         String?   @db.Text
+  serviceVendor     String?
+  serviceSentAt     DateTime? @db.Date
+  serviceExpectedAt DateTime? @db.Date
+  serviceTicketNo   String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  profile PersonnelProfile @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  category      AssetCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  user          User?         @relation("AssetHolder", fields: [userId], references: [id], onDelete: Restrict)
+  events        AssetEvent[]  @relation("AssetEvents")
+  relatedEvents AssetEvent[]  @relation("AssetEventRelated")
 
   @@index([userId])
-  @@index([category])
+  @@index([categoryId])
+  @@index([status])
+  @@map("PersonnelAsset")
+}
+
+/// Demirbaşın hareket geçmişi. Kayıtlar silinmez.
+model AssetEvent {
+  id          Int            @id @default(autoincrement())
+  assetId     Int
+  type        AssetEventType
+  date        DateTime       @db.Date
+  /// Hareketten sonraki durum
+  statusAfter AssetStatus
+
+  /// Zimmet ve iadede ilgili personel
+  userId         Int?
+  /// Cihaz değişiminde diğer cihaz (iade edilenin yerine verilen ya da tersi)
+  relatedAssetId Int?
+  serviceVendor  String?
+  note           String? @db.Text
+
+  /// Zimmet ve iade tutanağı
+  reportFileName String?
+  reportFilePath String?
+
+  /// İşlemi yapan (eski kayıtlardan taşınanlarda boş)
+  actorId   Int?
+  createdAt DateTime @default(now())
+
+  asset        Asset  @relation("AssetEvents", fields: [assetId], references: [id], onDelete: Cascade)
+  relatedAsset Asset? @relation("AssetEventRelated", fields: [relatedAssetId], references: [id], onDelete: SetNull)
+  user         User?  @relation("AssetEventUser", fields: [userId], references: [id], onDelete: SetNull)
+  actor        User?  @relation("AssetEventActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([assetId, date])
+  @@index([userId])
 }
 
 /// Bir personelin birden fazla şirket Gmail hesabı olabilir.
@@ -1365,15 +1414,15 @@ enum PdksSessionStatus {
 }
 
 model PdksWorkSession {
-  id        Int               @id @default(autoincrement())
-  userId    Int
-  startedAt DateTime
-  endedAt   DateTime?
-  status    PdksSessionStatus @default(ACTIVE)
-  isRemote              Boolean   @default(false)
-  presenceRequestedAt   DateTime?
-  presenceConfirmedAt   DateTime?
-  missedPresenceRequests DateTime[] @default([])
+  id                     Int               @id @default(autoincrement())
+  userId                 Int
+  startedAt              DateTime
+  endedAt                DateTime?
+  status                 PdksSessionStatus @default(ACTIVE)
+  isRemote               Boolean           @default(false)
+  presenceRequestedAt    DateTime?
+  presenceConfirmedAt    DateTime?
+  missedPresenceRequests DateTime[]        @default([])
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1562,6 +1611,7 @@ enum AuditModule {
   PERSONNEL
   SALES_VISIT
   AUTH
+  ASSET
 }
 
 model AuditLog {
