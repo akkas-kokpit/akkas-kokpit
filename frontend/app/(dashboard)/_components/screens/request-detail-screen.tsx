@@ -140,7 +140,7 @@ export function RequestDetailScreen() {
         <p className="font-medium">Talep bulunamadı</p>
         <p className="max-w-sm text-sm text-muted-foreground">Bu talebi görme yetkiniz olmayabilir.</p>
         <Link href="/talepler" className="text-sm font-semibold text-primary hover:underline">
-          Taleplere dön
+          Yazılım Taleplerine dön
         </Link>
       </div>
     );
@@ -278,7 +278,7 @@ export function RequestDetailScreen() {
 
       <Link href="/talepler" className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft className="size-4" aria-hidden />
-        Talepler
+        Yazılım Talepleri
       </Link>
 
       {/* Başlık ve işlemler */}
