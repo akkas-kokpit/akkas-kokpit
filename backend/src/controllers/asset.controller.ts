@@ -8,6 +8,7 @@ import type {
     AssignAssetInput,
     CreateAssetCategoryInput,
     CreateAssetInput,
+    DisposeAssetInput,
     ReturnAssetInput,
     ReturnFromServiceInput,
     SendToServiceInput,
@@ -16,6 +17,7 @@ import type {
 import { HTTP_STATUS } from "../utils/http-status.js";
 
 type AssetParams = { assetId: string };
+type PersonParams = { userId: string };
 type EventParams = { assetId: string; eventId: string };
 
 function requireActor(req: Request): AssetActor {
@@ -105,6 +107,24 @@ export class AssetController {
             const asset = await this.assetService.get(requireActor(req), Number(req.params.assetId));
             res.setHeader("Cache-Control", "private, no-store");
             res.status(HTTP_STATUS.OK).json({ asset });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    /** Kişi kartı: personelin zimmet dönemleri */
+    listForPerson = async (
+        req: Request<PersonParams>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const periods = await this.assetService.listForPerson(
+                requireActor(req),
+                Number(req.params.userId),
+            );
+            res.setHeader("Cache-Control", "private, no-store");
+            res.status(HTTP_STATUS.OK).json({ periods });
         } catch (error) {
             next(error);
         }
@@ -245,6 +265,29 @@ export class AssetController {
                 asset.id,
                 `${label(asset)} servisten döndü (${trDate(req.body.date)}, ` +
                 `${asset.status === "IN_STOCK" ? "tamir edildi, depoya alındı" : "tamir edilemedi, arızalı"}).`,
+            );
+            res.status(HTTP_STATUS.OK).json({ asset });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    dispose = async (
+        req: Request<AssetParams, unknown, DisposeAssetInput>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const asset = await this.assetService.dispose(
+                requireActor(req),
+                Number(req.params.assetId),
+                req.body,
+            );
+            await this.log(
+                req,
+                AuditAction.UPDATE,
+                asset.id,
+                `${label(asset)} imha edildi (${trDate(req.body.date)}). Sebep: ${req.body.reason.trim()}`,
             );
             res.status(HTTP_STATUS.OK).json({ asset });
         } catch (error) {

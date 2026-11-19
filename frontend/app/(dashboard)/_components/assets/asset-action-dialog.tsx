@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2, Upload } from "lucide-react";
+import { AlertTriangle, Loader2, Upload } from "lucide-react";
 
 import {
     DOCUMENT_ACCEPT,
     DOCUMENT_MAX_SIZE,
     assignAsset,
+    disposeAsset,
     returnAsset,
     returnAssetFromService,
     sendAssetToService,
@@ -28,7 +29,7 @@ import {
     today,
 } from "./asset-ui";
 
-export type AssetActionKind = "assign" | "return" | "service" | "serviceReturn";
+export type AssetActionKind = "assign" | "return" | "service" | "serviceReturn" | "dispose";
 
 type Props = {
     kind: AssetActionKind;
@@ -45,11 +46,16 @@ type Props = {
     ) => void;
 };
 
+/** İmha butonu: kırmızı, geri alınamaz işlem */
+const dangerButtonClass =
+    "inline-flex h-9 items-center justify-center gap-1.5 rounded-md bg-red-600 px-4 text-sm font-medium text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60";
+
 const TITLES: Record<AssetActionKind, string> = {
     assign: "Zimmetle",
     return: "İade Al",
     service: "Servise Gönder",
     serviceReturn: "Servisten Al",
+    dispose: "İmha Et",
 };
 
 const SUBMIT: Record<AssetActionKind, string> = {
@@ -57,12 +63,13 @@ const SUBMIT: Record<AssetActionKind, string> = {
     return: "İadeyi Kaydet",
     service: "Servise Gönder",
     serviceReturn: "Kaydet",
+    dispose: "İmha Et",
 };
 
-/** Cihazın durumunu değiştiren işlemler: zimmetle, iade al, servise gönder, servisten al */
+/** Cihazın durumunu değiştiren işlemler: zimmetle, iade al, servise gönder, servisten al, imha et */
 export function AssetActionDialog({ kind, asset, onClose, onDone }: Props) {
     const [date, setDate] = useState(today());
-    const [note, setNote] = useState(kind === "service" ? asset.faultNote ?? "" : "");
+    const [note, setNote] = useState(kind === "service" || kind === "dispose" ? asset.faultNote ?? "" : "");
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -74,6 +81,8 @@ export function AssetActionDialog({ kind, asset, onClose, onDone }: Props) {
     // İade al
     const [faulty, setFaulty] = useState(false);
     const [replace, setReplace] = useState(false);
+
+    // İade ve imha tutanağı (isteğe bağlı)
     const [file, setFile] = useState<File | null>(null);
 
     // Servis
@@ -115,6 +124,7 @@ export function AssetActionDialog({ kind, asset, onClose, onDone }: Props) {
         if (!date) return setError("Tarih seçilmedi.");
 
         const trimmedNote = note.trim() || null;
+        if (file && file.size > DOCUMENT_MAX_SIZE) return setError("Tutanak dosyası 10 MB'tan büyük olamaz.");
         setSaving(true);
         try {
             if (kind === "assign") {
@@ -122,7 +132,6 @@ export function AssetActionDialog({ kind, asset, onClose, onDone }: Props) {
                 const saved = await assignAsset(asset.id, { userId: Number(userId), date, note: trimmedNote });
                 onDone(`${label} zimmetlendi.`, saved);
             } else if (kind === "return") {
-                if (file && file.size > DOCUMENT_MAX_SIZE) return setError("Tutanak dosyası 10 MB'tan büyük olamaz.");
                 const holder = asset.holder;
                 let saved = await returnAsset(asset.id, { date, faulty, note: trimmedNote });
                 let warning: string | undefined;
@@ -149,9 +158,22 @@ export function AssetActionDialog({ kind, asset, onClose, onDone }: Props) {
                     note: trimmedNote,
                 });
                 onDone(`${label} servise gönderildi.`, saved);
-            } else {
+            } else if (kind === "serviceReturn") {
                 const saved = await returnAssetFromService(asset.id, { date, fixed, note: trimmedNote });
                 onDone(fixed ? `${label} servisten döndü, depoya girdi.` : `${label} servisten döndü, hâlâ arızalı.`, saved);
+            } else {
+                if (!trimmedNote) return setError("İmha sebebi zorunludur.");
+                let saved = await disposeAsset(asset.id, { date, reason: trimmedNote });
+                let warning: string | undefined;
+                const disposeEvent = saved.events.find((e) => e.type === "DISPOSED");
+                if (file && disposeEvent) {
+                    try {
+                        saved = await uploadAssetEventReport(saved.id, disposeEvent.id, file);
+                    } catch (e) {
+                        warning = `İmha tutanağı yüklenemedi: ${readableError(e)}`;
+                    }
+                }
+                onDone(`${label} imha edildi.`, saved, { warning });
             }
         } catch (e) {
             setError(readableError(e));
@@ -161,7 +183,22 @@ export function AssetActionDialog({ kind, asset, onClose, onDone }: Props) {
     }
 
     const dateLabelText =
-        kind === "assign" ? "Teslim tarihi" : kind === "return" ? "İade tarihi" : kind === "service" ? "Gönderim tarihi" : "Dönüş tarihi";
+        kind === "assign"
+            ? "Teslim tarihi"
+            : kind === "return"
+                ? "İade tarihi"
+                : kind === "service"
+                    ? "Gönderim tarihi"
+                    : kind === "dispose"
+                        ? "İmha tarihi"
+                        : "Dönüş tarihi";
+
+    const noteLabel =
+        kind === "dispose"
+            ? "İmha sebebi *"
+            : (kind === "return" && faulty) || kind === "service"
+                ? "Arıza açıklaması"
+                : "Not";
 
     return (
         <Modal
@@ -175,7 +212,11 @@ export function AssetActionDialog({ kind, asset, onClose, onDone }: Props) {
                     <button type="button" className={buttonClass} disabled={saving} onClick={onClose}>
                         Vazgeç
                     </button>
-                    <button type="submit" className={primaryButtonClass} disabled={saving}>
+                    <button
+                        type="submit"
+                        className={kind === "dispose" ? dangerButtonClass : primaryButtonClass}
+                        disabled={saving}
+                    >
                         {saving && <Loader2 className="size-4 animate-spin" aria-hidden />}
                         {SUBMIT[kind]}
                     </button>
@@ -256,9 +297,25 @@ export function AssetActionDialog({ kind, asset, onClose, onDone }: Props) {
                 </label>
             )}
 
+            {kind === "dispose" && (
+                <div className="flex items-start gap-2.5 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
+                    <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+                    <span>
+                        Cihaz kullanımdan tamamen çıkar ve bu işlem geri alınamaz. Kayıt silinmez: cihaz
+                        &quot;İmha edilenler&quot; filtresinde, tüm geçmişiyle birlikte görünmeye devam eder.
+                    </span>
+                </div>
+            )}
+
             <label className="block space-y-1 text-xs font-medium">
-                {kind === "return" && faulty ? "Arıza açıklaması" : kind === "service" ? "Arıza açıklaması" : "Not"}
-                <textarea className={textAreaClass} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
+                {noteLabel}
+                <textarea
+                    className={textAreaClass}
+                    maxLength={2000}
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    placeholder={kind === "dispose" ? "ör. Anakart arızası, tamiri ekonomik değil" : undefined}
+                />
             </label>
 
             {kind === "return" && (
@@ -272,20 +329,29 @@ export function AssetActionDialog({ kind, asset, onClose, onDone }: Props) {
                             </span>
                         </span>
                     </label>
-                    <div className="space-y-1 text-xs font-medium">
-                        İade tutanağı
-                        <label className="flex cursor-pointer items-center gap-3 rounded-md border border-dashed border-border bg-secondary/30 px-4 py-3 hover:bg-secondary/60">
-                            <Upload className="size-4 text-muted-foreground" aria-hidden />
-                            <span className="text-sm font-medium">{file ? file.name : "Dosya seçin"}</span>
-                            <span className="font-normal text-muted-foreground">İsteğe bağlı · sonradan da yüklenebilir</span>
-                            <input type="file" className="sr-only" accept={DOCUMENT_ACCEPT} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-                        </label>
-                    </div>
+                    <ReportPicker label="İade tutanağı" file={file} onChange={setFile} />
                 </>
             )}
 
+            {kind === "dispose" && <ReportPicker label="İmha tutanağı" file={file} onChange={setFile} />}
+
             <FormError message={error} />
         </Modal>
+    );
+}
+
+/** Kaydederken birlikte yüklenecek tutanak (isteğe bağlı) */
+function ReportPicker({ label, file, onChange }: { label: string; file: File | null; onChange: (file: File | null) => void }) {
+    return (
+        <div className="space-y-1 text-xs font-medium">
+            {label}
+            <label className="flex cursor-pointer items-center gap-3 rounded-md border border-dashed border-border bg-secondary/30 px-4 py-3 hover:bg-secondary/60">
+                <Upload className="size-4 text-muted-foreground" aria-hidden />
+                <span className="text-sm font-medium">{file ? file.name : "Dosya seçin"}</span>
+                <span className="font-normal text-muted-foreground">İsteğe bağlı · sonradan da yüklenebilir</span>
+                <input type="file" className="sr-only" accept={DOCUMENT_ACCEPT} onChange={(e) => onChange(e.target.files?.[0] ?? null)} />
+            </label>
+        </div>
     );
 }
 

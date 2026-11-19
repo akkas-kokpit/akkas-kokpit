@@ -26,7 +26,7 @@ const listInclude = {
     category: { select: { id: true, name: true } },
     user: { select: personSelect },
     events: {
-        where: { type: { in: ["ASSIGNED", "RETURNED"] } },
+        where: { type: { in: ["ASSIGNED", "RETURNED", "DISPOSED"] } },
         orderBy: [{ date: "desc" }, { id: "desc" }],
         take: 1,
         include: {
@@ -41,6 +41,25 @@ const eventInclude = {
     actor: { select: personSelect },
     relatedAsset: { select: assetRefSelect },
 } satisfies Prisma.AssetEventInclude;
+
+
+/** Kişi kartı için: hareket ve ilgili cihazın özeti */
+const personEventInclude = {
+    asset: {
+        select: {
+            id: true,
+            brand: true,
+            modelName: true,
+            serialNumber: true,
+            status: true,
+            userId: true,
+            category: { select: { id: true, name: true } },
+        },
+    },
+    relatedAsset: { select: assetRefSelect },
+} satisfies Prisma.AssetEventInclude;
+
+export type PersonAssetEventRow = Prisma.AssetEventGetPayload<{ include: typeof personEventInclude }>;
 
 export type AssetListRow = Prisma.AssetGetPayload<{ include: typeof listInclude }>;
 export type AssetEventRow = Prisma.AssetEventGetPayload<{ include: typeof eventInclude }>;
@@ -131,6 +150,16 @@ export class AssetRepository {
         });
 
         return { ...asset, history };
+    }
+
+
+    /** Kişi kartı: personelin tüm zimmet ve iade hareketleri (eskiden yeniye) */
+    async findPersonEvents(userId: number): Promise<PersonAssetEventRow[]> {
+        return prisma.assetEvent.findMany({
+            where: { userId, type: { in: ["ASSIGNED", "RETURNED"] } },
+            orderBy: [{ assetId: "asc" }, { date: "asc" }, { id: "asc" }],
+            include: personEventInclude,
+        });
     }
 
     /** Durum ve tarih kontrolleri için yalın kayıt */

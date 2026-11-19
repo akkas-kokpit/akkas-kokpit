@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { FileText, Loader2, Package, Pencil, User, Wrench, X } from "lucide-react";
+import { FileText, Loader2, Package, Pencil, Trash2, User, Wrench, X } from "lucide-react";
 
 import {
     ASSET_EVENT_LABELS,
@@ -46,6 +46,14 @@ const EVENT_DOT: Record<AssetEventType, { border: string; fill: string }> = {
     RETURNED: { border: "border-red-600", fill: "bg-red-600" },
     SENT_TO_SERVICE: { border: "border-orange-600", fill: "bg-orange-600" },
     RETURNED_FROM_SERVICE: { border: "border-emerald-600", fill: "bg-emerald-600" },
+    DISPOSED: { border: "border-zinc-500", fill: "bg-zinc-500" },
+};
+
+/** Tutanak eklenebilen hareketler */
+const REPORT_NAMES: Partial<Record<AssetEventType, string>> = {
+    ASSIGNED: "Zimmet tutanağı",
+    RETURNED: "İade tutanağı",
+    DISPOSED: "İmha tutanağı",
 };
 
 /** Cihaz detayı: şu an nerede, bilgiler, hareket geçmişi ve tutanaklar */
@@ -81,7 +89,7 @@ export function AssetDrawer({ assetId, canEdit, refreshKey, onClose, onAction, o
         setBusyEventId(event.id);
         try {
             setAsset(await uploadAssetEventReport(asset.id, event.id, file));
-            onChanged(event.type === "RETURNED" ? "İade tutanağı yüklendi." : "Zimmet tutanağı yüklendi.");
+            onChanged(`${REPORT_NAMES[event.type] ?? "Tutanak"} yüklendi.`);
         } catch (e) {
             onError(`Tutanak yüklenemedi: ${readableError(e)}`);
         } finally {

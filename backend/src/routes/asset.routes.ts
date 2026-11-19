@@ -10,6 +10,8 @@ import {
     assignAssetSchema,
     createAssetCategorySchema,
     createAssetSchema,
+    disposeAssetSchema,
+    personAssetsSchema,
     returnAssetSchema,
     returnFromServiceSchema,
     sendToServiceSchema,
@@ -40,6 +42,8 @@ assetRouter.post(
 /* -------------------------------- Cihazlar ------------------------------- */
 
 assetRouter.get("/", view, c.list);
+// Kişi kartı: personelin zimmet dönemleri ("/:assetId"den önce olmalı)
+assetRouter.get("/people/:userId", view, validate(personAssetsSchema), c.listForPerson);
 assetRouter.post("/", view, edit, validate(createAssetSchema), c.create);
 assetRouter.get("/:assetId", view, validate(assetIdSchema), c.get);
 assetRouter.patch("/:assetId", view, edit, validate(updateAssetSchema), c.update);
@@ -56,6 +60,7 @@ assetRouter.post(
     validate(returnFromServiceSchema),
     c.returnFromService,
 );
+assetRouter.post("/:assetId/dispose", view, edit, validate(disposeAssetSchema), c.dispose);
 
 /* ------------------------------- Tutanaklar ------------------------------ */
 /* Yetki ve parametre kontrolü dosya yüklemeden önce yapılır. */

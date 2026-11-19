@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import {
+    AlertTriangle,
     Eye,
     FileText,
     Loader2,
@@ -10,6 +11,7 @@ import {
     Pencil,
     Plus,
     Search,
+    Trash2,
     User,
     Wrench,
     X,
@@ -43,10 +45,13 @@ import {
 } from "@/app/(dashboard)/_components/assets/asset-ui";
 import { hasPermission } from "@/app/(dashboard)/_lib/permissions";
 
-/** Özet kartları aynı zamanda filtre */
-type Filter = "all" | "ASSIGNED" | "IN_STOCK" | "BROKEN" | "MISSING";
+/** Özet kartları aynı zamanda filtre. İmha edilenler "Tümü"nde görünmez, ayrı filtrede. */
+type Filter = "all" | "ASSIGNED" | "IN_STOCK" | "FAULTY" | "IN_SERVICE" | "MISSING" | "DISPOSED";
 
 type Notice = { kind: "success" | "error" | "warning"; text: string };
+
+/** Açık "⋯" menüsü: hangi satır ve ekrandaki konumu (tablo kaymasın diye sabit konumda açılır) */
+type MenuState = { id: number; right: number; top?: number; bottom?: number };
 
 const NOTICE_CLASS: Record<Notice["kind"], string> = {
     success: "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200",
@@ -63,14 +68,27 @@ function matchesFilter(a: AssetListItem, filter: Filter): boolean {
     switch (filter) {
         case "ASSIGNED":
         case "IN_STOCK":
+        case "FAULTY":
+        case "IN_SERVICE":
             return a.status === filter;
-        case "BROKEN":
-            return a.status === "FAULTY" || a.status === "IN_SERVICE";
         case "MISSING":
             return missingReport(a);
+        case "DISPOSED":
+            return a.status === "DISPOSED";
         default:
-            return true;
+            return a.status !== "DISPOSED";
     }
+}
+
+/** Tabloda gösterilen tutanak: zimmetteki cihazda zimmet, imha edilmişte imha tutanağı */
+function reportOf(a: AssetListItem): { eventId: number; fileName: string | null; name: string } | null {
+    if (a.status === "ASSIGNED" && a.currentAssignment) {
+        return { eventId: a.currentAssignment.eventId, fileName: a.currentAssignment.reportFileName, name: "Zimmet tutanağı" };
+    }
+    if (a.status === "DISPOSED" && a.disposal) {
+        return { eventId: a.disposal.eventId, fileName: a.disposal.reportFileName, name: "İmha tutanağı" };
+    }
+    return null;
 }
 
 /** Kimde / nerede sütunu: personel, servis firması ya da depo */
@@ -80,6 +98,12 @@ function whereText(a: AssetListItem): { title: string; sub: string } {
         return {
             title: a.service?.vendor ?? "Serviste",
             sub: a.lastHolder ? `Son kullanan: ${a.lastHolder.fullName}` : "Serviste",
+        };
+    }
+    if (a.status === "DISPOSED") {
+        return {
+            title: "İmha edildi",
+            sub: a.disposal ? dateLabel(a.disposal.date) : "Kullanımdan çıkarıldı",
         };
     }
     return {
@@ -99,6 +123,7 @@ function statusNote(a: AssetListItem): string | null {
         return d === 0 ? "Bugün gönderildi" : `${d} gündür serviste`;
     }
     if (a.status === "FAULTY" && a.returnedAt) return `${dateLabel(a.returnedAt)} iade`;
+    if (a.status === "DISPOSED" && a.disposal?.reason) return a.disposal.reason;
     return null;
 }
 
@@ -120,7 +145,7 @@ export function AssetsScreen() {
     const [action, setAction] = useState<{ kind: AssetActionKind; asset: AssetListItem } | null>(null);
     const [selectedId, setSelectedId] = useState<number | null>(null);
     const [drawerKey, setDrawerKey] = useState(0);
-    const [menuId, setMenuId] = useState<number | null>(null);
+    const [menu, setMenu] = useState<MenuState | null>(null);
 
     // Düzenleme butonları yalnızca "assets:edit" iznine sahip kişilere görünür; backend de kontrol eder.
     const user = useSessionUser();
@@ -162,8 +187,23 @@ export function AssetsScreen() {
     const closeAction = useCallback(() => setAction(null), []);
     const closeDrawer = useCallback(() => setSelectedId(null), []);
 
+    const closeMenu = useCallback(() => setMenu(null), []);
+
+    /** Menüyü butonun altında açar; ekranın altına sığmıyorsa üstünde */
+    function toggleMenu(id: number, e: ReactMouseEvent<HTMLButtonElement>) {
+        if (menu?.id === id) return setMenu(null);
+        const r = e.currentTarget.getBoundingClientRect();
+        const right = window.innerWidth - r.right;
+        const roomBelow = window.innerHeight - r.bottom;
+        setMenu(
+            roomBelow > 200
+                ? { id, right, top: r.bottom + 4 }
+                : { id, right, bottom: window.innerHeight - r.top + 4 },
+        );
+    }
+
     function openAction(kind: AssetActionKind, asset: AssetListItem) {
-        setMenuId(null);
+        setMenu(null);
         setAction({ kind, asset });
     }
 
@@ -184,11 +224,11 @@ export function AssetsScreen() {
     }
 
     async function openReport(a: AssetListItem) {
-        const eventId = a.currentAssignment?.eventId;
-        if (!eventId) return;
+        const report = reportOf(a);
+        if (!report) return;
         setBusyId(a.id);
         try {
-            await openAssetReport(a.id, eventId, a.currentAssignment?.reportFileName ?? null);
+            await openAssetReport(a.id, report.eventId, report.fileName);
         } catch (error) {
             setNotice({ kind: "error", text: `Tutanak açılamadı: ${readableError(error)}` });
         } finally {
@@ -197,16 +237,16 @@ export function AssetsScreen() {
     }
 
     async function uploadReport(a: AssetListItem, file: File | undefined) {
-        const eventId = a.currentAssignment?.eventId;
-        if (!file || !eventId) return;
+        const report = reportOf(a);
+        if (!file || !report) return;
         if (file.size > DOCUMENT_MAX_SIZE) {
             setNotice({ kind: "error", text: "Dosya 10 MB'tan büyük olamaz." });
             return;
         }
         setBusyId(a.id);
         try {
-            await uploadAssetEventReport(a.id, eventId, file);
-            refresh("Zimmet tutanağı yüklendi.");
+            await uploadAssetEventReport(a.id, report.eventId, file);
+            refresh(`${report.name} yüklendi.`);
         } catch (error) {
             setNotice({ kind: "error", text: `Tutanak yüklenemedi: ${readableError(error)}` });
         } finally {
@@ -216,12 +256,13 @@ export function AssetsScreen() {
 
     const stats = useMemo(
         () => ({
-            all: assets.length,
+            all: assets.filter((a) => a.status !== "DISPOSED").length,
             ASSIGNED: assets.filter((a) => a.status === "ASSIGNED").length,
             IN_STOCK: assets.filter((a) => a.status === "IN_STOCK").length,
             FAULTY: assets.filter((a) => a.status === "FAULTY").length,
             IN_SERVICE: assets.filter((a) => a.status === "IN_SERVICE").length,
             MISSING: assets.filter(missingReport).length,
+            DISPOSED: assets.filter((a) => a.status === "DISPOSED").length,
         }),
         [assets],
     );
@@ -254,6 +295,7 @@ export function AssetsScreen() {
                     a.serialNumber,
                     a.specifications,
                     a.service?.vendor,
+                    a.disposal?.reason,
                 ]
                     .filter(Boolean)
                     .join(" ");
@@ -286,7 +328,7 @@ export function AssetsScreen() {
             </div>
 
             {/* Özet kartları = durum filtresi */}
-            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
                 <StatCard
                     label="Zimmette"
                     hint="personelde"
@@ -308,14 +350,24 @@ export function AssetsScreen() {
                     onClick={() => toggleFilter("IN_STOCK")}
                 />
                 <StatCard
-                    label="Arızalı · Serviste"
-                    hint={`${stats.FAULTY} arızalı · ${stats.IN_SERVICE} serviste`}
-                    value={stats.FAULTY + stats.IN_SERVICE}
+                    label="Arızalı"
+                    hint="depoda bekliyor"
+                    value={stats.FAULTY}
                     tone={STATUS_TEXT_CLASS.FAULTY}
-                    icon={<Wrench className="size-4" aria-hidden />}
-                    active={filter === "BROKEN"}
+                    icon={<AlertTriangle className="size-4" aria-hidden />}
+                    active={filter === "FAULTY"}
                     loading={loading}
-                    onClick={() => toggleFilter("BROKEN")}
+                    onClick={() => toggleFilter("FAULTY")}
+                />
+                <StatCard
+                    label="Serviste"
+                    hint="tamirde"
+                    value={stats.IN_SERVICE}
+                    tone={STATUS_TEXT_CLASS.IN_SERVICE}
+                    icon={<Wrench className="size-4" aria-hidden />}
+                    active={filter === "IN_SERVICE"}
+                    loading={loading}
+                    onClick={() => toggleFilter("IN_SERVICE")}
                 />
                 <StatCard
                     label="Tutanağı Eksik"
@@ -375,6 +427,17 @@ export function AssetsScreen() {
                         Tüm durumlar
                         <span className="rounded-full bg-background px-1.5 tabular-nums">{stats.all}</span>
                     </button>
+                    {stats.DISPOSED > 0 && (
+                        <button
+                            type="button"
+                            onClick={() => toggleFilter("DISPOSED")}
+                            aria-pressed={filter === "DISPOSED"}
+                            className={`inline-flex h-8 items-center gap-2 rounded-full px-3 text-xs font-semibold ${filter === "DISPOSED" ? "bg-secondary text-foreground" : "text-muted-foreground hover:bg-secondary"}`}
+                        >
+                            <Trash2 className="size-3.5" aria-hidden /> İmha edilenler
+                            <span className="rounded-full bg-background px-1.5 tabular-nums">{stats.DISPOSED}</span>
+                        </button>
+                    )}
                 </div>
 
                 {loading ? (
@@ -415,7 +478,7 @@ export function AssetsScreen() {
                                     const note = statusNote(a);
                                     const label = `${a.brand} ${a.model}`;
                                     return (
-                                        <tr key={a.id} className="border-t border-border hover:bg-secondary/40">
+                                        <tr key={a.id} className={`border-t border-border hover:bg-secondary/40 ${a.status === "DISPOSED" ? "text-muted-foreground" : ""}`}>
                                             <td className="px-3 py-2">
                                                 <div className="flex items-center gap-2.5">
                                                     <WhereAvatar asset={a} />
@@ -457,19 +520,20 @@ export function AssetsScreen() {
                                                     {canEdit && (
                                                         <IconButton
                                                             label="Diğer işlemler"
-                                                            active={menuId === a.id}
-                                                            onClick={() => setMenuId((id) => (id === a.id ? null : a.id))}
+                                                            active={menu?.id === a.id}
+                                                            onClick={(e) => toggleMenu(a.id, e)}
                                                         >
                                                             <MoreHorizontal className="size-4" aria-hidden />
                                                         </IconButton>
                                                     )}
-                                                    {menuId === a.id && (
+                                                    {menu?.id === a.id && (
                                                         <RowMenu
                                                             status={a.status}
-                                                            onClose={() => setMenuId(null)}
+                                                            position={menu}
+                                                            onClose={closeMenu}
                                                             onAction={(kind) => openAction(kind, a)}
                                                             onEdit={() => {
-                                                                setMenuId(null);
+                                                                setMenu(null);
                                                                 setDialog({ kind: "edit", asset: a });
                                                             }}
                                                         />
@@ -542,7 +606,14 @@ function WhereAvatar({ asset }: { asset: AssetListItem }) {
             </span>
         );
     }
-    const tone: Record<Exclude<AssetStatus, "ASSIGNED" | "IN_SERVICE">, string> = {
+    if (asset.status === "DISPOSED") {
+        return (
+            <span aria-hidden className={`${base} bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400`}>
+                <Trash2 className="size-4" />
+            </span>
+        );
+    }
+    const tone: Record<"IN_STOCK" | "FAULTY", string> = {
         IN_STOCK: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
         FAULTY: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300",
     };
@@ -566,11 +637,10 @@ function ReportCell({
     onOpen: () => void;
     onUpload: (file: File | undefined) => void;
 }) {
-    if (asset.status !== "ASSIGNED" || !asset.currentAssignment) {
-        return <span className="text-xs text-muted-foreground">—</span>;
-    }
+    const report = reportOf(asset);
+    if (!report) return <span className="text-xs text-muted-foreground">—</span>;
     if (busy) return <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="İşleniyor" />;
-    if (asset.currentAssignment.reportFileName) {
+    if (report.fileName) {
         return (
             <button type="button" onClick={onOpen} className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-blue-700 hover:underline dark:text-blue-400">
                 <FileText className="size-3.5" aria-hidden /> Görüntüle
@@ -592,11 +662,13 @@ function ReportCell({
 /** Satırdaki "⋯" menüsü: duruma göre yapılabilecek işlemler */
 function RowMenu({
     status,
+    position,
     onClose,
     onAction,
     onEdit,
 }: {
     status: AssetStatus;
+    position: MenuState;
     onClose: () => void;
     onAction: (kind: AssetActionKind) => void;
     onEdit: () => void;
@@ -606,41 +678,67 @@ function RowMenu({
     // Dışarı tıklayınca ya da Esc ile kapanır
     useEffect(() => {
         function onDown(e: MouseEvent) {
-            if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+            const target = e.target as Element;
+            // Menüyü açan "⋯" butonuna tıklanırsa kapatma işini buton yapar
+            if (target.closest?.('[aria-expanded="true"]')) return;
+            if (ref.current && !ref.current.contains(target)) onClose();
         }
         function onKey(e: KeyboardEvent) {
             if (e.key === "Escape") onClose();
         }
+        // Sayfa ya da tablo kayarsa menü butondan kopmasın diye kapanır
+        function onScroll() {
+            onClose();
+        }
         document.addEventListener("mousedown", onDown);
         document.addEventListener("keydown", onKey);
+        window.addEventListener("scroll", onScroll, true);
+        window.addEventListener("resize", onScroll);
         return () => {
             document.removeEventListener("mousedown", onDown);
             document.removeEventListener("keydown", onKey);
+            window.removeEventListener("scroll", onScroll, true);
+            window.removeEventListener("resize", onScroll);
         };
     }, [onClose]);
 
-    const items: { kind: AssetActionKind; label: string }[] =
-        status === "ASSIGNED"
-            ? [{ kind: "return", label: "İade al" }]
-            : status === "IN_STOCK"
-                ? [
-                    { kind: "assign", label: "Zimmetle" },
-                    { kind: "service", label: "Servise gönder" },
-                ]
-                : status === "FAULTY"
-                    ? [{ kind: "service", label: "Servise gönder" }]
-                    : [{ kind: "serviceReturn", label: "Servisten al" }];
+    const ITEMS: Record<AssetStatus, { kind: AssetActionKind; label: string }[]> = {
+        ASSIGNED: [{ kind: "return", label: "İade al" }],
+        IN_STOCK: [
+            { kind: "assign", label: "Zimmetle" },
+            { kind: "service", label: "Servise gönder" },
+            { kind: "dispose", label: "İmha et" },
+        ],
+        FAULTY: [
+            { kind: "service", label: "Servise gönder" },
+            { kind: "dispose", label: "İmha et" },
+        ],
+        IN_SERVICE: [{ kind: "serviceReturn", label: "Servisten al" }],
+        DISPOSED: [],
+    };
+    const items = ITEMS[status];
 
     const itemClass = "flex h-9 w-full items-center gap-2 rounded px-2.5 text-left text-sm hover:bg-secondary";
 
     return (
-        <div ref={ref} role="menu" className="absolute right-0 top-full z-30 mt-1 w-48 rounded-md border border-border bg-card p-1 text-left shadow-lg">
+        <div
+            ref={ref}
+            role="menu"
+            style={{ top: position.top, bottom: position.bottom, right: position.right }}
+            className="fixed z-50 w-48 rounded-md border border-border bg-card p-1 text-left shadow-lg"
+        >
             {items.map((item) => (
-                <button key={item.kind} type="button" role="menuitem" className={itemClass} onClick={() => onAction(item.kind)}>
+                <button
+                    key={item.kind}
+                    type="button"
+                    role="menuitem"
+                    className={item.kind === "dispose" ? `${itemClass} text-red-700 dark:text-red-400` : itemClass}
+                    onClick={() => onAction(item.kind)}
+                >
                     {item.label}
                 </button>
             ))}
-            <div className="my-1 h-px bg-border" />
+            {items.length > 0 && <div className="my-1 h-px bg-border" />}
             <button type="button" role="menuitem" className={itemClass} onClick={onEdit}>
                 <Pencil className="size-3.5" aria-hidden /> Bilgileri düzenle
             </button>
@@ -657,7 +755,7 @@ function IconButton({
 }: {
     label: string;
     active?: boolean;
-    onClick: () => void;
+    onClick: (e: ReactMouseEvent<HTMLButtonElement>) => void;
     children: ReactNode;
 }) {
     return (

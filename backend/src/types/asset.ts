@@ -7,6 +7,7 @@ export const ASSET_STATUSES = [
     "IN_STOCK", // Depoda
     "FAULTY", // Arızalı
     "IN_SERVICE", // Serviste
+    "DISPOSED", // İmha edildi                       // ← YENİ
 ] as const;
 
 export type AssetStatusValue = (typeof ASSET_STATUSES)[number];
@@ -17,6 +18,7 @@ export const ASSET_EVENT_TYPES = [
     "RETURNED",
     "SENT_TO_SERVICE",
     "RETURNED_FROM_SERVICE",
+    "DISPOSED",                                         // ← YENİ
 ] as const;
 
 export type AssetEventTypeValue = (typeof ASSET_EVENT_TYPES)[number];
@@ -73,6 +75,15 @@ export type AssetListItem = {
         replacedAsset: AssetRef | null;
     } | null;
 
+    // ← YENİ: imha bilgisi
+    /** İmha edildiyse: tarih, sebep ve imha tutanağı */
+    disposal: {
+        eventId: number;
+        date: string;
+        reason: string | null;
+        reportFileName: string | null;
+    } | null;
+
     createdAt: string;
     updatedAt: string;
 };
@@ -89,6 +100,42 @@ export type AssetEventItem = {
     reportFileName: string | null;
     actor: AssetPersonRef | null;
     createdAt: string;
+};
+
+
+/**
+ * Kişi kartı: bir personelin zimmet dönemleri. Her dönem bir cihazın
+ * bu personele verilişi ve (varsa) iadesidir.
+ */
+export type PersonAssetPeriod = {
+    asset: {
+        id: number;
+        brand: string;
+        model: string;
+        serialNumber: string | null;
+        category: AssetCategoryItem;
+        /** Cihazın bugünkü durumu (kimde olursa olsun) */
+        status: AssetStatusValue;
+    };
+    /** Cihaz hâlâ bu kişide mi? */
+    isCurrent: boolean;
+    assignment: {
+        eventId: number;
+        date: string;
+        note: string | null;
+        reportFileName: string | null;
+        /** Arızalı bir cihazın yerine verildiyse o cihaz */
+        replacedAsset: AssetRef | null;
+    };
+    return: {
+        eventId: number;
+        date: string;
+        faulty: boolean;
+        note: string | null;
+        reportFileName: string | null;
+        /** Yerine verilen cihaz */
+        replacementAsset: AssetRef | null;
+    } | null;
 };
 
 export type AssetDetail = AssetListItem & {
@@ -154,4 +201,11 @@ export type ReturnFromServiceInput = {
     /** true: Depoya alınır, false: Arızalı olarak kalır */
     fixed: boolean;
     note?: string | null;
+};
+
+// ← YENİ: imha isteği
+export type DisposeAssetInput = {
+    date: string;
+    /** İmha sebebi (ör. "Anakart arızası, tamiri ekonomik değil") */
+    reason: string;
 };

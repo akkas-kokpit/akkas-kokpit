@@ -38,6 +38,9 @@ export const createAssetCategorySchema = z.object({
 
 export const assetIdSchema = z.object({ params: assetParams });
 
+// ← YENİ: kişi kartı (personelin zimmetleri)
+export const personAssetsSchema = z.object({ params: z.object({ userId: id }) });
+
 export const createAssetSchema = z.object({
     body: z
         .object({
@@ -117,6 +120,17 @@ export const returnFromServiceSchema = z.object({
             date: dateString,
             fixed: z.boolean(),
             note: optionalText(2000),
+        })
+        .strict(),
+});
+
+// ← YENİ: imha
+export const disposeAssetSchema = z.object({
+    params: assetParams,
+    body: z
+        .object({
+            date: dateString,
+            reason: z.string().trim().min(1, "İmha sebebi zorunludur.").max(2000),
         })
         .strict(),
 });

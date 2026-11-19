@@ -593,16 +593,17 @@ export function maskedName(person: { firstName: string; lastName: string }) {
             .join(" ");
     return `${mask(person.firstName)} ${mask(person.lastName)}`;
 }
-/* ------------------------- Zimmet (demirbaş) ------------------------- */
+/* ------------------------- Zimmet (demirbaş) ------------------------- *//* ------------------------- Zimmet (demirbaş) ------------------------- */
 /* Backend: /personnel/assets/... (asset.routes.ts). Tarihler "YYYY-MM-DD". */
 
-export type AssetStatus = "ASSIGNED" | "IN_STOCK" | "FAULTY" | "IN_SERVICE";
+export type AssetStatus = "ASSIGNED" | "IN_STOCK" | "FAULTY" | "IN_SERVICE" | "DISPOSED";
 
 export const ASSET_STATUS_LABELS: Record<AssetStatus, string> = {
     ASSIGNED: "Zimmette",
     IN_STOCK: "Depoda",
     FAULTY: "Arızalı",
     IN_SERVICE: "Serviste",
+    DISPOSED: "İmha edildi",
 };
 
 export type AssetEventType =
@@ -610,7 +611,8 @@ export type AssetEventType =
     | "ASSIGNED"
     | "RETURNED"
     | "SENT_TO_SERVICE"
-    | "RETURNED_FROM_SERVICE";
+    | "RETURNED_FROM_SERVICE"
+    | "DISPOSED";
 
 export const ASSET_EVENT_LABELS: Record<AssetEventType, string> = {
     CREATED: "Envantere eklendi",
@@ -618,6 +620,7 @@ export const ASSET_EVENT_LABELS: Record<AssetEventType, string> = {
     RETURNED: "İade alındı",
     SENT_TO_SERVICE: "Servise gönderildi",
     RETURNED_FROM_SERVICE: "Servisten döndü",
+    DISPOSED: "İmha edildi",
 };
 
 export type AssetCategoryItem = { id: number; name: string };
@@ -652,6 +655,13 @@ export type AssetListItem = {
         eventId: number;
         reportFileName: string | null;
         replacedAsset: AssetRef | null;
+    } | null;
+    /** İmha edildiyse: tarih, sebep ve imha tutanağı */
+    disposal: {
+        eventId: number;
+        date: string;
+        reason: string | null;
+        reportFileName: string | null;
     } | null;
     createdAt: string;
     updatedAt: string;
@@ -746,6 +756,8 @@ export type SendToServiceInput = {
 
 export type ReturnFromServiceInput = { date: string; fixed: boolean; note?: string | null };
 
+export type DisposeAssetInput = { date: string; reason: string };
+
 /* API */
 
 const assetsBase = "/personnel/assets";
@@ -812,8 +824,10 @@ export const sendAssetToService = (assetId: number, input: SendToServiceInput) =
     assetAction(assetId, "service", input);
 export const returnAssetFromService = (assetId: number, input: ReturnFromServiceInput) =>
     assetAction(assetId, "service-return", input);
+export const disposeAsset = (assetId: number, input: DisposeAssetInput) =>
+    assetAction(assetId, "dispose", input);
 
-/** Zimmet ya da iade hareketine tutanak yükler (varsa değiştirir). */
+/** Zimmet, iade ya da imha hareketine tutanak yükler (varsa değiştirir). */
 export async function uploadAssetEventReport(
     assetId: number,
     eventId: number,

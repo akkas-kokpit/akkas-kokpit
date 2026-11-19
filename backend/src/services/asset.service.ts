@@ -9,6 +9,7 @@ import type {
     AssetEventRow,
     AssetListRow,
     AssetRepository,
+    PersonAssetEventRow,
 } from "../repositories/asset.repository.js";
 import type {
     AssetCategoryItem,
@@ -20,6 +21,8 @@ import type {
     AssignAssetInput,
     CreateAssetCategoryInput,
     CreateAssetInput,
+    DisposeAssetInput,
+    PersonAssetPeriod,
     ReturnAssetInput,
     ReturnFromServiceInput,
     SendToServiceInput,
@@ -130,6 +133,7 @@ const STATUS_LABELS: Record<AssetStatus, string> = {
     IN_STOCK: "depoda",
     FAULTY: "arızalı",
     IN_SERVICE: "serviste",
+    DISPOSED: "imha edilmiş",
 };
 
 /** Cihaz istenen durumda değilse anlaşılır bir hata */
@@ -201,6 +205,78 @@ export class AssetService {
     async get(actor: AssetActor, assetId: number): Promise<AssetDetail> {
         this.requireView(actor);
         return this.detail(assetId);
+    }
+
+    /**
+     * Kişi kartı: personelin zimmet dönemleri. Üzerindekiler önce,
+     * sonra iade ettikleri (yeniden eskiye).
+     */
+    async listForPerson(actor: AssetActor, userId: number): Promise<PersonAssetPeriod[]> {
+        this.requireView(actor);
+        const user = await this.assetRepository.findUser(userId);
+        if (!user) throw notFound("Personel bulunamadı.", "USER_NOT_FOUND");
+
+        const events = await this.assetRepository.findPersonEvents(userId);
+        const periods: PersonAssetPeriod[] = [];
+        let open: PersonAssetEventRow | null = null;
+
+        const close = (assigned: PersonAssetEventRow, returned: PersonAssetEventRow | null) => {
+            const isCurrent =
+                !returned &&
+                assigned.asset.status === "ASSIGNED" &&
+                assigned.asset.userId === userId;
+            periods.push({
+                asset: {
+                    id: assigned.asset.id,
+                    brand: assigned.asset.brand,
+                    model: assigned.asset.modelName,
+                    serialNumber: assigned.asset.serialNumber,
+                    category: assigned.asset.category,
+                    status: assigned.asset.status,
+                },
+                isCurrent,
+                assignment: {
+                    eventId: assigned.id,
+                    date: fromDate(assigned.date),
+                    note: assigned.note,
+                    reportFileName: assigned.reportFileName,
+                    replacedAsset: assetRef(assigned.relatedAsset),
+                },
+                return: returned
+                    ? {
+                        eventId: returned.id,
+                        date: fromDate(returned.date),
+                        faulty: returned.statusAfter === "FAULTY",
+                        note: returned.note,
+                        reportFileName: returned.reportFileName,
+                        replacementAsset: assetRef(returned.relatedAsset),
+                    }
+                    : null,
+            });
+        };
+
+        // Hareketler cihaz cihaz ve tarih sırasında: her "zimmetlendi" bir dönem açar,
+        // aynı cihazın sonraki "iade alındı" kaydı o dönemi kapatır.
+        for (const event of events) {
+            if (open && open.assetId !== event.assetId) {
+                close(open, null);
+                open = null;
+            }
+            if (event.type === "ASSIGNED") {
+                if (open) close(open, null);
+                open = event;
+            } else if (open) {
+                close(open, event);
+                open = null;
+            }
+        }
+        if (open) close(open, null);
+
+        return periods.sort((a, b) => {
+            if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
+            return b.assignment.date.localeCompare(a.assignment.date) ||
+                b.assignment.eventId - a.assignment.eventId;
+        });
     }
 
     /* ---------------------------- Oluştur / düzenle ---------------------------- */
@@ -512,10 +588,48 @@ export class AssetService {
         return this.detail(assetId);
     }
 
+    /**
+     * Depodaki ya da arızalı cihazı imha eder. Kayıt silinmez; cihaz
+     * "İmha edildi" durumuna geçer ve bundan sonra hiçbir işlem yapılamaz.
+     * Zimmetteki cihaz önce iade alınmalı, servisteki önce servisten alınmalı.
+     */
+    async dispose(
+        actor: AssetActor,
+        assetId: number,
+        payload: DisposeAssetInput,
+    ): Promise<AssetDetail> {
+        this.requireEdit(actor);
+        const current = await this.findAssetOrThrow(assetId);
+        if (current.status !== "IN_STOCK" && current.status !== "FAULTY") {
+            throw wrongStatus(current.status, "imha");
+        }
+
+        const reason = text(payload.reason);
+        if (!reason) throw invalid("İmha sebebi zorunludur.", "ASSET_DISPOSAL_REASON_REQUIRED");
+
+        await this.checkMovementDate(assetId, payload.date, "İmha tarihi");
+
+        const ok = await this.assetRepository.transition(
+            assetId,
+            ["IN_STOCK", "FAULTY"],
+            { status: "DISPOSED" },
+            {
+                type: "DISPOSED",
+                date: toDate(payload.date),
+                statusAfter: "DISPOSED",
+                note: reason,
+                actorId: actor.id,
+            },
+        );
+        if (!ok) throw changedMeanwhile();
+
+        return this.detail(assetId);
+    }
+
     /* ------------------------------ Tutanaklar ------------------------------ */
 
     /**
-     * Zimmet ya da iade hareketine tutanak yükler (varsa değiştirir).
+     * Zimmet, iade ya da imha hareketine tutanak yükler (varsa değiştirir).
      * Dosya bu noktada diske yazılmış durumda; kayıt yapılamazsa silinir.
      */
     async uploadEventReport(
@@ -686,9 +800,9 @@ export class AssetService {
     private async findReportEventOrThrow(assetId: number, eventId: number) {
         const event = await this.assetRepository.findEvent(assetId, eventId);
         if (!event) throw notFound("Hareket bulunamadı.", "ASSET_EVENT_NOT_FOUND");
-        if (event.type !== "ASSIGNED" && event.type !== "RETURNED") {
+        if (event.type !== "ASSIGNED" && event.type !== "RETURNED" && event.type !== "DISPOSED") {
             throw invalid(
-                "Tutanak sadece zimmet ve iade hareketlerine eklenebilir.",
+                "Tutanak sadece zimmet, iade ve imha hareketlerine eklenebilir.",
                 "ASSET_REPORT_EVENT_TYPE",
             );
         }
@@ -710,6 +824,8 @@ export class AssetService {
             isAssigned && lastHolderEvent?.type === "ASSIGNED" ? lastHolderEvent : null;
         const lastReturn =
             !isAssigned && lastHolderEvent?.type === "RETURNED" ? lastHolderEvent : null;
+        const disposal =
+            row.status === "DISPOSED" && lastHolderEvent?.type === "DISPOSED" ? lastHolderEvent : null;
 
         return {
             id: row.id,
@@ -742,6 +858,15 @@ export class AssetService {
                     eventId: assignment.id,
                     reportFileName: assignment.reportFileName,
                     replacedAsset: assetRef(assignment.relatedAsset),
+                }
+                : null,
+
+            disposal: disposal
+                ? {
+                    eventId: disposal.id,
+                    date: fromDate(disposal.date),
+                    reason: disposal.note,
+                    reportFileName: disposal.reportFileName,
                 }
                 : null,
 

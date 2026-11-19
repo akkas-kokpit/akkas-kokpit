@@ -906,12 +906,12 @@ model PersonnelProfile {
   @@index([employmentStatus])
 }
 
-/// Demirbaşın şu anki durumu
 enum AssetStatus {
   ASSIGNED // Zimmette: bir personelde
   IN_STOCK // Depoda: verilebilir
   FAULTY // Arızalı: kullanılamaz, depoda bekliyor
   IN_SERVICE // Serviste
+  DISPOSED // İmha edildi: kullanımdan tamamen çıktı (kayıt silinmez)
 }
 
 /// Demirbaş hareketleri
@@ -921,6 +921,7 @@ enum AssetEventType {
   RETURNED // Personelden iade alındı
   SENT_TO_SERVICE // Servise gönderildi
   RETURNED_FROM_SERVICE // Servisten döndü
+  DISPOSED //imha
 }
 
 /// Demirbaş kategorileri (Dizüstü bilgisayar, Monitör...). Ekrandan eklenebilir.
