@@ -269,3 +269,33 @@ export const createJobTitleSchema = z.object({
         })
         .strict(),
 });
+
+/* ----------------------------- Mail İmzaları ----------------------------- */
+
+/** Mail İmzaları sayfasından eksik bilgileri doldurma: unvan ve şirket cebi */
+export const updateSignatureSchema = z.object({
+    params: userParams,
+    body: z
+        .object({
+            jobTitleId: id.optional(),
+            phone: z
+                .string()
+                .trim()
+                .min(1, "Şirket cep boş olamaz.")
+                .max(20, "Telefon en fazla 20 karakter olabilir.")
+                .regex(
+                    /^[0-9+()\s-]*$/,
+                    "Telefon sadece rakam, boşluk ve + ( ) - içerebilir.",
+                )
+                .refine((v) => {
+                    let d = v.replace(/\D/g, "");
+                    if (d.startsWith("90") && d.length > 11) d = d.slice(2);
+                    return /^0?5\d{9}$/.test(d);
+                }, "Cep numarası 05 ile başlamalı ve 11 haneli olmalı.")
+                .optional(),
+        })
+        .refine(
+            (data) => data.jobTitleId !== undefined || data.phone !== undefined,
+            "Değiştirilecek bir alan gönderilmelidir.",
+        ),
+});

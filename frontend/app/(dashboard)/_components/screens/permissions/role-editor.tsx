@@ -462,6 +462,10 @@ function RoleForm({
                   />
                   <span className="flex min-w-0 flex-[1_1_200px] flex-col">
                     <span className="text-sm font-medium">{info.label}</span>
+                    {/* Sayfa izinlerinde açıklama sağdaki sayfa adının yerine burada görünür */}
+                    {pages.length > 0 && info.note && (
+                      <span className="text-xs text-subtle">{info.note}</span>
+                    )}
                   </span>
                   <span className="flex flex-wrap gap-1">
                     {isBase && (

@@ -17,6 +17,7 @@ import {
   NotebookPen,
   ShieldCheck,
   Signature,
+  SquareUserRound,
   Timer,
   Users,
   Laptop,
@@ -34,6 +35,7 @@ export const PERMISSION_GROUPS = [
   "Kişiler",
   "Kişi Kartı",
   "Kullanıcı İşlemleri",
+  "Mail İmzası",
   "Demirbaş Yönetimi",
   "Araç Yönetimi",
   "Günlük raporlar",
@@ -60,6 +62,7 @@ export const NAVIGATION_GROUPS = {
   checkup: { title: "Teşvik Check-Up", icon: ClipboardCheck },
   visits: { title: "Müşteri Ziyaretleri", icon: Handshake },
   pdks: { title: "PDKS", icon: Timer },
+  signatures: { title: "Mail İmzası", icon: Signature },
 } as const satisfies Record<string, { title: string; icon: LucideIcon }>;
 
 export type NavigationGroup = keyof typeof NAVIGATION_GROUPS;
@@ -311,6 +314,17 @@ export const navigationItems = [
     permission: "home:view",
     permissionLabel: "Ana sayfayı görüntüle",
     permissionGroup: "Genel",
+    group: "signatures",
+  },
+  {
+    // Herkesin imzası, kişi kartlarından otomatik. Yalnızca izin verilenler görür.
+    label: "Mail İmzaları",
+    href: "/mail-imzalari",
+    icon: SquareUserRound,
+    permission: "signatures:view-all",
+    permissionLabel: "Tüm çalışanların mail imzalarını görüntüle",
+    permissionGroup: "Mail İmzası",
+    group: "signatures",
   },
   {
     // Ana sayfayla aynı izin: herkese açık, Yetkilendirme'de ayrı kutusu yok.

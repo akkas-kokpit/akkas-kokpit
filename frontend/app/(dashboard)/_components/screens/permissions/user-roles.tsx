@@ -385,7 +385,11 @@ function PersonAccess({
                     className="size-5 shrink-0 cursor-pointer accent-amber-600 disabled:cursor-default"
                   />
                 )}
-                <label htmlFor={viaRole ? undefined : id} className="flex-[1_1_180px] text-sm">
+                <label
+                  htmlFor={viaRole ? undefined : id}
+                  title={PERMISSION_CATALOG[permission].note}
+                  className="flex-[1_1_180px] text-sm"
+                >
                   {PERMISSION_CATALOG[permission].label}
                 </label>
                 {viaRole ? (

@@ -33,6 +33,25 @@ export type GmailAccountRow = ProfileWithRelations["gmailAccounts"][number];
 
 const documentInclude = profileInclude.documents.include;
 
+/** Mail İmzaları: imzada görünen alanlar (hassas bilgi yok) */
+const signatureSelect = {
+    id: true,
+    firstName: true,
+    lastName: true,
+    email: true,
+    phone: true,
+    profile: {
+        select: {
+            jobTitle: { select: { id: true, nameTr: true, nameEn: true } },
+            company: { select: { name: true } },
+        },
+    },
+} satisfies Prisma.UserSelect;
+
+export type SignaturePersonRow = Prisma.UserGetPayload<{
+    select: typeof signatureSelect;
+}>;
+
 /** Hassas alan kaydı. Değerin kendisi asla yazılmaz. */
 export type SensitiveLogEntry = {
     viewerId: number;
@@ -58,6 +77,32 @@ export class PersonnelRepository {
         return prisma.personnelProfile.findUnique({
             where: { userId },
             include: profileInclude,
+        });
+    }
+
+    /**
+     * Mail İmzaları: aktif ve işten ayrılmamış kişiler (kartı hiç
+     * doldurulmamış olanlar dahil). Yalnızca imza alanları seçilir.
+     */
+    async findSignaturePeople(): Promise<SignaturePersonRow[]> {
+        return prisma.user.findMany({
+            where: {
+                isActive: true,
+                OR: [
+                    { profile: { is: null } },
+                    { profile: { is: { employmentStatus: "WORKING" } } },
+                ],
+            },
+            select: signatureSelect,
+            orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
+        });
+    }
+
+    /** Mail İmzaları: tek kişinin imza alanları (kaydettikten sonra) */
+    async findSignaturePerson(userId: number): Promise<SignaturePersonRow | null> {
+        return prisma.user.findUnique({
+            where: { id: userId },
+            select: signatureSelect,
         });
     }
 

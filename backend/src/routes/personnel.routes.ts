@@ -23,6 +23,7 @@ import {
     documentIdSchema,
     profileUserIdSchema,
     setGmailPasswordSchema,
+    updateSignatureSchema,
     setOutlookPasswordSchema,
     updateDependentSchema,
     updateEmergencyContactSchema,
@@ -74,6 +75,33 @@ personnelRouter.get(
     "/me/profile",
     requirePermission("home:view"),
     c.getMyProfile,
+);
+
+/**
+ * Mail İmzaları sayfası: çalışan herkesin imza bilgileri (ad, unvan,
+ * şirket cebi, Outlook e-postası). Hassas bilgi içermez.
+ * "/:id/..." uçlarından önce tanımlanmalı.
+ */
+const signaturesView = requirePermission("signatures:view-all");
+const signaturesEdit = requirePermission("signatures:edit");
+
+personnelRouter.get("/signatures", signaturesView, c.listSignatures);
+
+/* Unvan / şirket cebini bu sayfadan doldurmak ayrı izin: "Mail imzası
+   bilgilerini düzenle". Değerler kişi kartına yazılır. */
+personnelRouter.get(
+    "/signatures/job-titles",
+    signaturesView,
+    signaturesEdit,
+    c.listJobTitles,
+);
+
+personnelRouter.patch(
+    "/signatures/:id",
+    signaturesView,
+    signaturesEdit,
+    validate(updateSignatureSchema),
+    c.updateSignature,
 );
 
 personnelRouter.get(
@@ -276,4 +304,4 @@ personnelRouter.delete(
     profileEdit,
     validate(documentIdSchema),
     c.deleteDocument,
-);
+);

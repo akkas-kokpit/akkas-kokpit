@@ -878,6 +878,14 @@ export class DailyReportService {
     const now = new Date();
     const decisionNote = note?.trim() || null;
 
+    // Kimse kendi izin talebini onaylayamaz / reddedemez
+    if (leave.userId === viewerId) {
+      throw new AppError("Kendi izin talebini onaylayamaz ya da reddedemezsin.", {
+        statusCode: HTTP_STATUS.FORBIDDEN,
+        code: "FORBIDDEN",
+      });
+    }
+
     // Kanuni süreyi aşan mazeret izni onaylanamaz (eski talepler için de)
     if (approve) await this.assertExcuseLimits(leave.userId, leave, leave.id);
 
@@ -1495,6 +1503,8 @@ export class DailyReportService {
   async getLeaveReport(
     viewerId: number,
     role: string,
+    /** Mazeret hakları (vefat, engelli çocuk vb.) hassas bilgi: yalnızca yetkisi olana */
+    includeExcuses: boolean,
   ): Promise<{ today: string; rows: LeaveReportRow[] }> {
     const scope = await this.leaveScope(viewerId, role);
     if (scope !== null && scope.length === 0) {
@@ -1514,7 +1524,7 @@ export class DailyReportService {
     const rows: LeaveReportRow[] = [];
     for (const user of users) {
       const balance = balances.get(user.id)!;
-      const excuses = await this.getExcuseBalances(user.id);
+      const excuses = includeExcuses ? await this.getExcuseBalances(user.id) : [];
       let nextAnniversary: string | null = null;
       if (balance.periodEnd) {
         const next = new Date(`${balance.periodEnd}T00:00:00Z`);
@@ -1725,6 +1735,12 @@ export class DailyReportService {
     const leave = await this.findLeaveOrFail(leaveId);
     if (leave.status !== "APPROVED" || leave.attendanceStatus !== "CONFLICT") {
       throw this.leaveError("Bu izin için bekleyen bir kontrol yok.");
+    }
+    if (leave.userId === viewerId) {
+      throw new AppError("Kendi izninle ilgili PDKS kararını veremezsin.", {
+        statusCode: HTTP_STATUS.FORBIDDEN,
+        code: "FORBIDDEN",
+      });
     }
     await this.assertCanManageLeave(viewerId, role, leave.userId);
     const now = new Date();

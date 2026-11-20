@@ -14,6 +14,7 @@ import type {
     PersonnelRepository,
     ProfileWithRelations,
     SensitiveLogEntry,
+    SignaturePersonRow,
 } from "../repositories/personnel.repository.js";
 import type { UserRepository } from "../repositories/user.repository.js";
 import {
@@ -61,6 +62,48 @@ export function canViewSensitive(actor: Actor): boolean {
     return actor.permissions.includes("people:profile:sensitive");
 }
 
+
+/**
+ * Mail İmzaları sayfasındaki bir kişi. Yalnızca imzada görünen bilgiler;
+ * hassas hiçbir alan yok.
+ */
+export type SignaturePersonItem = {
+    userId: number;
+    fullName: string;
+    /** Outlook e-postası */
+    email: string;
+    /** Şirket cebi */
+    phone: string | null;
+    jobTitleId: number | null;
+    titleTr: string | null;
+    titleEn: string | null;
+    company: string | null;
+};
+
+/** Mail İmzaları sayfasından doldurulabilen alanlar */
+export type UpdateSignatureInput = {
+    jobTitleId?: number;
+    phone?: string;
+};
+
+/** Şirket cebi değiştiyse eski ve yeni değer (kayıt geçmişi için) */
+export type SignatureUpdateResult = {
+    person: SignaturePersonItem;
+    phoneChange: { from: string | null; to: string } | null;
+};
+
+function toSignatureItem(u: SignaturePersonRow): SignaturePersonItem {
+    return {
+        userId: u.id,
+        fullName: `${u.firstName} ${u.lastName}`.trim(),
+        email: u.email,
+        phone: u.phone,
+        jobTitleId: u.profile?.jobTitle?.id ?? null,
+        titleTr: u.profile?.jobTitle?.nameTr ?? null,
+        titleEn: u.profile?.jobTitle?.nameEn ?? null,
+        company: u.profile?.company?.name ?? null,
+    };
+}
 
 /** Evrak dosyasını açmak için gerekenler (controller dosyayı gönderir). */
 export type DocumentFile = {
@@ -205,6 +248,57 @@ export class PersonnelService {
         await this.findUserOrThrow(actor.id);
         const profile = await this.personnelRepository.findProfile(actor.id);
         return this.serialize(actor.id, profile, false);
+    }
+
+    /**
+     * Mail İmzaları sayfası: sisteme girebilen ve işten ayrılmamış herkes.
+     * Kişi kartı açılan her yeni çalışan listeye kendiliğinden girer.
+     */
+    async listSignatures(
+        actor: Actor,
+    ): Promise<{ people: SignaturePersonItem[]; canEdit: boolean }> {
+        const rows = await this.personnelRepository.findSignaturePeople();
+        return {
+            people: rows.map(toSignatureItem),
+            // Eksikleri bu sayfadan doldurmak ayrı izin: "Mail imzası bilgilerini düzenle"
+            canEdit: actor.permissions.includes("signatures:edit"),
+        };
+    }
+
+    /**
+     * Mail İmzaları sayfasından unvan ve şirket cebi. Değerler kişi kartındaki
+     * alanların kendisine yazılır: kart ve imza aynı anda güncellenir.
+     * Unvan değişikliği kişi kartı kaydıyla aynı şekilde geçmişe düşer.
+     */
+    async updateSignature(
+        actor: Actor,
+        userId: number,
+        payload: UpdateSignatureInput,
+        ipAddress?: string,
+    ): Promise<SignatureUpdateResult> {
+        const user = await this.userRepository.findById(userId);
+        if (!user) throw notFound("Kişi bulunamadı.", "USER_NOT_FOUND");
+
+        if (payload.jobTitleId !== undefined) {
+            await this.findJobTitleOrThrow(payload.jobTitleId);
+            await this.personnelRepository.saveProfile(
+                userId,
+                { jobTitleId: payload.jobTitleId, updatedById: actor.id },
+                [],
+                { actorId: actor.id, ipAddress },
+            );
+        }
+
+        let phoneChange: SignatureUpdateResult["phoneChange"] = null;
+        const phone = payload.phone?.trim();
+        if (phone && phone !== user.phone) {
+            await this.userRepository.update(userId, { phone });
+            phoneChange = { from: user.phone, to: phone };
+        }
+
+        const row = await this.personnelRepository.findSignaturePerson(userId);
+        if (!row) throw notFound("Kişi bulunamadı.", "USER_NOT_FOUND");
+        return { person: toSignatureItem(row), phoneChange };
     }
 
     async updateProfile(
@@ -1022,4 +1116,4 @@ export class PersonnelService {
             createdAt: d.createdAt.toISOString(),
         };
     }
-}
+}

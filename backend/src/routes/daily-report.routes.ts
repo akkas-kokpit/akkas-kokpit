@@ -1,4 +1,8 @@
 import { Router } from "express";
+import type { NextFunction, Request, Response } from "express";
+
+import { AppError } from "../errors/app-error.js";
+import { HTTP_STATUS } from "../utils/http-status.js";
 
 import {
   authenticate,
@@ -25,6 +29,46 @@ import {
 } from "../schemas/daily-report.schema.js";
 
 export const dailyReportRouter = Router();
+
+/* ---------- İzin yetkileri (menüdeki izinlerle aynı) ---------- */
+
+/** "İzinlerim" sayfasının izni: kendi izinlerini görme ve talep etme */
+const LEAVES_VIEW = "leaves:view";
+/** "İzin Talepleri" sayfasının izni: ekibin izinlerini görme ve onaylama */
+const LEAVE_REQUESTS_VIEW = "leave-requests:view";
+
+/** Bu izinlerden biri yoksa 403 (kimin izni olduğu ayrıca serviste kontrol edilir) */
+function requireAnyLeavePermission(...permissions: string[]) {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    const own: readonly string[] = req.user?.permissions ?? [];
+    if (permissions.some((permission) => own.includes(permission))) {
+      next();
+      return;
+    }
+    next(
+      new AppError("Bu işlem için yetkiniz bulunmuyor.", {
+        statusCode: HTTP_STATUS.FORBIDDEN,
+        code: "FORBIDDEN",
+      }),
+    );
+  };
+}
+
+/** Menü rozetleri: izni yoksa hata yerine 0 döner (menü sessizce boş kalır) */
+function countOrZero(permission: string) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const own: readonly string[] = req.user?.permissions ?? [];
+    if (own.includes(permission)) {
+      next();
+      return;
+    }
+    res.status(HTTP_STATUS.OK).json({ count: 0 });
+  };
+}
+
+const leavesView = requireAnyLeavePermission(LEAVES_VIEW);
+const leaveRequestsView = requireAnyLeavePermission(LEAVE_REQUESTS_VIEW);
+const anyLeaveView = requireAnyLeavePermission(LEAVES_VIEW, LEAVE_REQUESTS_VIEW);
 
 /**
  * Ek dosyasını açma. Tarayıcı bağlantıları oturum başlığı taşıyamadığı için
@@ -118,10 +162,14 @@ dailyReportRouter.get(
 );
 
 /** İzinlerim: herkes kendi izinlerini görür, talep eder, iptal eder */
-dailyReportRouter.get("/leaves/mine", dailyReportController.getMyLeaves);
+dailyReportRouter.get("/leaves/mine", leavesView, dailyReportController.getMyLeaves);
 
 /** İzin durumu raporu (Excel): yetki serviste (Admin herkes, yönetici ekibi) */
-dailyReportRouter.get("/leaves/report.xlsx", dailyReportController.downloadLeaveReport);
+dailyReportRouter.get(
+  "/leaves/report.xlsx",
+  leaveRequestsView,
+  dailyReportController.downloadLeaveReport,
+);
 
 /**
  * Kişi kartı › İzinler: hassas bilgileri görebilenler görür,
@@ -147,6 +195,7 @@ dailyReportRouter.put(
 /** İzne belge ekle (sağlık raporu vb.) / sil */
 dailyReportRouter.post(
   "/leaves/:id/attachments",
+  anyLeaveView,
   validate(leaveIdSchema),
   reportFileUpload,
   dailyReportController.uploadLeaveAttachment,
@@ -154,6 +203,7 @@ dailyReportRouter.post(
 
 dailyReportRouter.delete(
   "/leaves/attachments/:id",
+  anyLeaveView,
   validate(attachmentIdSchema),
   dailyReportController.deleteLeaveAttachment,
 );
@@ -164,17 +214,20 @@ dailyReportRouter.get("/leaves/holidays", dailyReportController.getLeaveHolidays
 /** Menü rozeti: sonuçlanmış ama henüz görülmemiş izinlerim */
 dailyReportRouter.get(
   "/leaves/mine/unseen-count",
+  countOrZero(LEAVES_VIEW),
   dailyReportController.getUnseenLeaveDecisionCount,
 );
 
 dailyReportRouter.post(
   "/leaves/request",
+  leavesView,
   validate(requestLeaveSchema),
   dailyReportController.requestLeave,
 );
 
 dailyReportRouter.post(
   "/leaves/:id/cancel",
+  leavesView,
   validate(leaveIdSchema),
   dailyReportController.cancelOwnLeave,
 );
@@ -182,36 +235,42 @@ dailyReportRouter.post(
 /** İzin yönetimi: Admin herkes için, yönetici kendi ekibi için (serviste kontrol edilir) */
 dailyReportRouter.get(
   "/leaves/pending-count",
+  countOrZero(LEAVE_REQUESTS_VIEW),
   dailyReportController.getPendingLeaveCount,
 );
 
 /** İzinli günde PDKS kaydı çıkan izin için karar (yetki serviste) */
 dailyReportRouter.post(
   "/leaves/:id/attendance",
+  leaveRequestsView,
   validate(attendanceDecisionSchema),
   dailyReportController.resolveAttendance,
 );
 
 dailyReportRouter.post(
   "/leaves/:id/decide",
+  leaveRequestsView,
   validate(decideLeaveSchema),
   dailyReportController.decideLeave,
 );
 
 dailyReportRouter.get(
   "/leaves",
+  leaveRequestsView,
   validate(listLeavesSchema),
   dailyReportController.listLeaves,
 );
 
 dailyReportRouter.post(
   "/leaves",
+  leaveRequestsView,
   validate(createLeaveSchema),
   dailyReportController.createLeave,
 );
 
 dailyReportRouter.delete(
   "/leaves/:id",
+  leaveRequestsView,
   validate(leaveIdSchema),
   dailyReportController.deleteLeave,
 );
