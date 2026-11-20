@@ -14,7 +14,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
         </div>
 
         <main className="relative flex-1 px-4 py-6 sm:px-8 sm:py-8 md:min-h-0 md:overflow-y-auto">
-          <div className="mx-auto w-full max-w-[1240px]">{children}</div>
+          <div className="mx-auto w-full max-w-[1920px]">{children}</div>
         </main>
       </div>
     </div>

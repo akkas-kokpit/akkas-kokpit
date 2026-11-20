@@ -10,11 +10,14 @@ import { validate } from "../middlewares/validate.js";
 import { dailyReportController } from "../modules/daily-report/daily-report.module.js";
 import {
   addCommentSchema,
+  attendanceDecisionSchema,
   attachmentIdSchema,
   createLeaveSchema,
   decideLeaveSchema,
   leaveIdSchema,
+  leaveOpeningSchema,
   listLeavesSchema,
+  personLeavesSchema,
   myReportSchema,
   requestLeaveSchema,
   reportIdSchema,
@@ -117,6 +120,30 @@ dailyReportRouter.get(
 /** İzinlerim: herkes kendi izinlerini görür, talep eder, iptal eder */
 dailyReportRouter.get("/leaves/mine", dailyReportController.getMyLeaves);
 
+/** İzin durumu raporu (Excel): yetki serviste (Admin herkes, yönetici ekibi) */
+dailyReportRouter.get("/leaves/report.xlsx", dailyReportController.downloadLeaveReport);
+
+/**
+ * Kişi kartı › İzinler: hassas bilgileri görebilenler görür,
+ * kişi kartını düzenleyebilenler devir girer.
+ */
+dailyReportRouter.get(
+  "/leaves/person/:id",
+  requirePermission("people:profile:view"),
+  requirePermission("people:profile:sensitive"),
+  validate(personLeavesSchema),
+  dailyReportController.getPersonLeaves,
+);
+
+dailyReportRouter.put(
+  "/leaves/person/:id/opening",
+  requirePermission("people:profile:view"),
+  requirePermission("people:profile:sensitive"),
+  requirePermission("people:profile:edit"),
+  validate(leaveOpeningSchema),
+  dailyReportController.setLeaveOpening,
+);
+
 /** İzne belge ekle (sağlık raporu vb.) / sil */
 dailyReportRouter.post(
   "/leaves/:id/attachments",
@@ -156,6 +183,13 @@ dailyReportRouter.post(
 dailyReportRouter.get(
   "/leaves/pending-count",
   dailyReportController.getPendingLeaveCount,
+);
+
+/** İzinli günde PDKS kaydı çıkan izin için karar (yetki serviste) */
+dailyReportRouter.post(
+  "/leaves/:id/attendance",
+  validate(attendanceDecisionSchema),
+  dailyReportController.resolveAttendance,
 );
 
 dailyReportRouter.post(

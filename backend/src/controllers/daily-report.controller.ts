@@ -3,8 +3,16 @@ import type { NextFunction, Request, Response } from "express";
 import { AppError } from "../errors/app-error.js";
 import type { DailyReportService } from "../services/daily-report.service.js";
 import type { SaveReportInput } from "../types/daily-report.js";
-import type { LeaveInput, LeaveRequestInput } from "../types/my-teams.js";
+import type {
+  AttendanceDecisionInput,
+  LeaveInput,
+  LeaveOpeningInput,
+  LeaveRequestInput,
+} from "../types/my-teams.js";
+import { auditLogService } from "../services/audit-log.service.js";
+import { AuditAction, AuditModule } from "../generated/prisma/client.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
+import { buildLeaveExcel } from "../utils/leave-excel.js";
 
 function requireUserId(req: Request): number {
   const userId = req.user?.id;
@@ -359,6 +367,103 @@ export class DailyReportController {
       );
 
       res.status(HTTP_STATUS.OK).json(result);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** İzinli günde PDKS kaydı: izin geçerli ya da çalıştı */
+  resolveAttendance = async (
+    req: Request<{ id: string }, unknown, AttendanceDecisionInput>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      await this.dailyReportService.resolveAttendance(
+        requireUserId(req),
+        leaveRoleName(req),
+        Number(req.params.id),
+        req.body,
+      );
+      res.status(HTTP_STATUS.OK).json({ ok: true });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** İzin durumu raporu (.xlsx): Admin herkes, yönetici ekibi */
+  downloadLeaveReport = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { today, rows } = await this.dailyReportService.getLeaveReport(
+        requireUserId(req),
+        leaveRoleName(req),
+      );
+      const buffer = await buildLeaveExcel(rows, today);
+      res.setHeader(
+        "Content-Type",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+      res.setHeader("Content-Disposition", `attachment; filename="izin-durumu-${today}.xlsx"`);
+      res.setHeader("Cache-Control", "no-store");
+      res.status(HTTP_STATUS.OK).send(buffer);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** Kişi kartı › İzinler */
+  getPersonLeaves = async (
+    req: Request<{ id: string }>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const result = await this.dailyReportService.getPersonLeaves(
+        requireUserId(req),
+        Number(req.params.id),
+      );
+      res.status(HTTP_STATUS.OK).json(result);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** Kişi kartı › İzinler: Excel'den devir */
+  setLeaveOpening = async (
+    req: Request<{ id: string }, unknown, LeaveOpeningInput>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const actorId = requireUserId(req);
+      const userId = Number(req.params.id);
+      const balance = await this.dailyReportService.setLeaveOpening(
+        actorId,
+        userId,
+        req.body,
+      );
+
+      try {
+        await auditLogService.create({
+          userId: actorId,
+          action: AuditAction.UPDATE,
+          module: AuditModule.PERSONNEL,
+          entityId: userId,
+          details:
+            req.body.days === null
+              ? "İzinler: yıllık izin devri kaldırıldı"
+              : `İzinler: yıllık izin devri ${req.body.days} gün (${req.body.date})`,
+          ipAddress: req.ip,
+        });
+      } catch (error) {
+        console.error("İzin devri audit log kaydedilemedi:", error);
+      }
+
+      res.status(HTTP_STATUS.OK).json({ balance });
     } catch (error) {
       next(error);
     }

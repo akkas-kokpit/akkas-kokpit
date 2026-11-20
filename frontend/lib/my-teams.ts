@@ -1,4 +1,5 @@
-import { apiFetch } from "@/lib/api";
+import { API_URL, ApiError, apiFetch } from "@/lib/api";
+import { clearSession, getAccessToken } from "@/lib/auth-storage";
 
 export type LeaveType = "ANNUAL" | "SICK" | "EXCUSE" | "DUTY" | "UNPAID" | "OTHER";
 export type LeavePeriod = "FULL_DAY" | "MORNING" | "AFTERNOON" | "HOURS";
@@ -19,7 +20,46 @@ export const LEAVE_PERIODS: { value: LeavePeriod; label: string }[] = [
   { value: "HOURS", label: "Saat aralığı" },
 ];
 
-/** PENDING: yöneticide, MANAGER_APPROVED: son onayda (Admin) */
+/** Mazeret izninin nedeni */
+export type ExcuseReason =
+  | "MARRIAGE"
+  | "DEATH"
+  | "PATERNITY"
+  | "ADOPTION"
+  | "CHILD_CARE"
+  | "OTHER";
+
+/**
+ * Mazeret izni nedenleri. days: kanundaki gün (4857 s. İş Kanunu Ek Madde 2).
+ * "Diğer" dışındakiler ücretli izindir ve yıllık izinden düşülmez.
+ */
+export const EXCUSE_REASONS: {
+  value: ExcuseReason;
+  label: string;
+  days: number | null;
+  hint?: string;
+  /** Artık seçilemez; yalnızca eski kayıtlarda adı görünsün diye duruyor */
+  legacy?: boolean;
+}[] = [
+  { value: "MARRIAGE", label: "Evlilik", days: 3 },
+  { value: "DEATH", label: "Yakın vefatı", days: 3, hint: "anne, baba, eş, kardeş, çocuk" },
+  { value: "PATERNITY", label: "Babalık (eşin doğumu)", days: 10 },
+  { value: "ADOPTION", label: "Evlat edinme", days: 3 },
+  {
+    value: "CHILD_CARE",
+    label: "Engelli / süreğen hastalıklı çocuk",
+    days: null,
+    hint: "yılda toplam 10 güne kadar",
+  },
+  // Kanunda sayılmayan mazeret ücretli mazeret izni değildir: Ücretsiz izin / Diğer türü seçilir
+  { value: "OTHER", label: "Diğer", days: null, legacy: true },
+];
+
+export function excuseReasonLabel(reason: ExcuseReason | null | undefined): string {
+  return EXCUSE_REASONS.find((item) => item.value === reason)?.label ?? "";
+}
+
+/** PENDING: yöneticide, MANAGER_APPROVED: yöneticisi olmayanlarda Admin onayında */
 export type LeaveStatus =
   | "PENDING"
   | "MANAGER_APPROVED"
@@ -29,7 +69,7 @@ export type LeaveStatus =
 
 export const LEAVE_STATUS_LABELS: Record<LeaveStatus, string> = {
   PENDING: "Yönetici onayında",
-  MANAGER_APPROVED: "Son onayda",
+  MANAGER_APPROVED: "Admin onayında",
   APPROVED: "Onaylandı",
   REJECTED: "Reddedildi",
   CANCELLED: "İptal edildi",
@@ -51,6 +91,10 @@ export type LeaveItem = {
   startTime: string | null;
   endTime: string | null;
   note: string | null;
+  /** Doktor randevusu: hastane / muayene belgesi yüklenmesi beklenir */
+  isDoctorVisit?: boolean;
+  /** Mazeret izninin nedeni */
+  excuseReason?: ExcuseReason | null;
 };
 
 /** Çalışanın kendi izin talebi */
@@ -63,6 +107,10 @@ export type LeaveRequestInput = {
   endTime?: string;
   note?: string;
   deductAnnual?: boolean;
+  /** Doktor randevusu (raporlu hariç her izinde) */
+  isDoctorVisit?: boolean;
+  /** Mazeret izninin nedeni */
+  excuseReason?: ExcuseReason;
 };
 
 /** Yöneticinin doğrudan izin girmesi */
@@ -166,6 +214,13 @@ export type LeaveListItem = LeaveItem & {
   isNew?: boolean;
   /** Onay bekleyenlerde: kişinin kalan yıllık izni (hesaplanamazsa null) */
   annualRemaining?: number | null;
+  /** Onay bekleyen mazeret izninde: bu talep hariç kullanılan ve kalan hak */
+  excuseInfo?: ExcuseBalance | null;
+  /** Gün sonu kontrolünden geçti, yıllık izinden düşüldü */
+  realizedAt?: string | null;
+  /** OK / CONFLICT / VALID / WORKED */
+  attendanceStatus?: string | null;
+  attendanceDetail?: string | null;
 };
 
 export type LeaveList = {
@@ -177,6 +232,8 @@ export type LeaveList = {
   leaves: LeaveListItem[];
   /** Tarihten bağımsız, onay bekleyen bütün talepler */
   pending: LeaveListItem[];
+  /** İzinli günde PDKS kaydı çıkan, kararımı bekleyen izinler */
+  attendanceConflicts?: LeaveListItem[];
 };
 
 /** Yıllık izin durumu (izin yılı işe giriş yıldönümünden başlar) */
@@ -187,9 +244,53 @@ export type AnnualBalance = {
   entitled: number | null;
   used: number;
   pending: number;
+  /** Onaylı ama günü henüz geçmemiş (kullanılan sayılmayan) */
+  planned: number;
+  /** Yeni talepte bakılan: kalan − planlanan */
+  available: number | null;
   remaining: number | null;
   periodStart: string | null;
   periodEnd: string | null;
+  /** Excel'den devir; varsa hak / kullanılan bu tarihten sonrası içindir */
+  opening: { days: number; date: string; note: string | null } | null;
+};
+
+/** Kişi kartı › İzinler */
+/** İzin hareketi: devir, eklenen kanuni hak, düşülen izin */
+export type LeaveLedgerEntry = {
+  date: string;
+  kind: "OPENING" | "PERIOD" | "GRANT" | "LEAVE";
+  title: string;
+  /** Nasıl hesaplandığı */
+  detail: string;
+  change: number;
+  /** Bu satırdan sonraki bakiye */
+  balance: number;
+  /** İleri tarihli onaylı izin */
+  upcoming: boolean;
+};
+
+/** Kanuni mazeret izni hakkı: kullanılan ve kalan */
+export type ExcuseBalance = {
+  reason: string;
+  label: string;
+  /** EVENT: olay başına (takvim günü) · YEARLY: yılda toplam (iş günü) */
+  kind: "EVENT" | "YEARLY";
+  limit: number;
+  used: number;
+  remaining: number;
+  note: string;
+};
+
+export type PersonLeaves = {
+  today: string;
+  balance: AnnualBalance;
+  leaves: LeaveListItem[];
+  /** Eskiden yeniye; son bakiye = kalan izin */
+  ledger: LeaveLedgerEntry[];
+  nextGrant: { date: string; days: number; title: string; detail: string } | null;
+  /** Kanuni mazeret izni hakları */
+  excuseBalances: ExcuseBalance[];
 };
 
 export type MyLeaves = {
@@ -199,6 +300,11 @@ export type MyLeaves = {
   usedAnnualDays: number;
   balance: AnnualBalance;
   leaves: LeaveListItem[];
+  /** Kalan iznin hareket dökümü (eskiden yeniye) */
+  ledger: LeaveLedgerEntry[];
+  nextGrant: PersonLeaves["nextGrant"];
+  /** Kanuni mazeret izni hakları */
+  excuseBalances: ExcuseBalance[];
 };
 
 /* ---------- Resmi tatiller ---------- */
@@ -286,6 +392,13 @@ export function leaveTypeLabel(type: LeaveType | null): string {
   return LEAVE_TYPES.find((item) => item.value === type)?.label ?? "İzin";
 }
 
+/** "Mazeret izni · Evlilik" gibi; nedeni yoksa yalnızca tür */
+export function leaveTypeFullLabel(leave: LeaveItem): string {
+  const reason =
+    leave.type === "EXCUSE" ? excuseReasonLabel(leave.excuseReason) : "";
+  return reason ? `${leaveTypeLabel(leave.type)} · ${reason}` : leaveTypeLabel(leave.type);
+}
+
 /** "3 iş günü", "Yarım gün", "14:00–16:00" */
 export function leaveDuration(leave: LeaveItem): string {
   if (leave.period === "HOURS") return `${leave.startTime}–${leave.endTime}`;
@@ -293,10 +406,48 @@ export function leaveDuration(leave: LeaveItem): string {
   return `${leave.workDays.toLocaleString("tr-TR")} iş günü`;
 }
 
+/** İzin talebinin en az kaç gün önceden yapılması beklenir (yalnızca uyarı) */
+export const LEAVE_ADVANCE_DAYS = 2;
+
+/**
+ * Beklenen ama henüz yüklenmemiş belge: raporlu izinde istirahat raporu,
+ * doktor randevusunda hastane / muayene belgesi. Beklenen bir şey yoksa null.
+ */
+export function missingDocument(leave: LeaveListItem): "Rapor" | "Belge" | null {
+  if (leave.status === "CANCELLED" || leave.status === "REJECTED") return null;
+  if ((leave.attachments?.length ?? 0) > 0) return null;
+  if (leave.type === "SICK") return "Rapor";
+  if (leave.isDoctorVisit) return "Belge";
+  return null;
+}
+
+/** Belge bekleniyor mu? */
+export function needsDoctorReport(leave: LeaveListItem): boolean {
+  return missingDocument(leave) !== null;
+}
+
 /* ---------- İzinlerim (çalışan) ---------- */
 
 export async function fetchMyLeaves(): Promise<MyLeaves> {
   return apiFetch<MyLeaves>("/daily-reports/leaves/mine");
+}
+
+/* ---------- Kişi kartı › İzinler ---------- */
+
+export async function fetchPersonLeaves(userId: number): Promise<PersonLeaves> {
+  return apiFetch<PersonLeaves>(`/daily-reports/leaves/person/${userId}`);
+}
+
+/** Excel'den devir; days null → devir kaldırılır */
+export async function saveLeaveOpening(
+  userId: number,
+  input: { days: number | null; date: string | null; note: string | null },
+): Promise<AnnualBalance> {
+  const result = await apiFetch<{ balance: AnnualBalance }>(
+    `/daily-reports/leaves/person/${userId}/opening`,
+    { method: "PUT", body: JSON.stringify(input) },
+  );
+  return result.balance;
 }
 
 /** Kendin için izin talep et: yöneticin onaylayınca geçerli olur */
@@ -328,6 +479,109 @@ export async function decideLeave(
     body: JSON.stringify({ approve, ...(note ? { note } : {}) }),
   });
   notifyLeavesChanged();
+}
+
+/** İzin durumu raporunu (.xlsx) indirir: Admin herkes, yönetici ekibi */
+export async function downloadLeaveReport(): Promise<void> {
+  let response: Response;
+  try {
+    const token = getAccessToken();
+    response = await fetch(`${API_URL}/daily-reports/leaves/report.xlsx`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+  } catch {
+    throw new ApiError(
+      "Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.",
+      0,
+      "NETWORK_ERROR",
+    );
+  }
+
+  if (response.status === 401) {
+    clearSession();
+    window.location.replace("/login");
+    return;
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw new ApiError(data?.message ?? "Rapor indirilemedi.", response.status, data?.code);
+  }
+
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `izin-durumu-${new Date().toISOString().slice(0, 10)}.xlsx`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+/** İzinli günde PDKS kaydı: izin geçerli ya da çalıştı (izin iptal) */
+export async function resolveAttendance(
+  id: number,
+  decision: "VALID" | "WORKED",
+): Promise<void> {
+  await apiFetch<{ ok: true }>(`/daily-reports/leaves/${id}/attendance`, {
+    method: "POST",
+    body: JSON.stringify({ decision }),
+  });
+  notifyLeavesChanged();
+}
+
+/**
+ * Yıllık izinden ne zaman ve neden düşüldü (ya da ne zaman düşülecek).
+ * Yıllık izinden düşmeyen izinler için null.
+ */
+export function annualDeductionNote(
+  leave: LeaveListItem,
+): { tone: "done" | "planned" | "check" | "returned"; text: string } | null {
+  if (!leave.deductAnnual) return null;
+  const days = `${leave.workDays.toLocaleString("tr-TR")} iş günü`;
+  const date = (value: string) => {
+    const [year, month, day] = value.slice(0, 10).split("-");
+    return `${day}.${month}.${year}`;
+  };
+
+  if (leave.status === "CANCELLED" && leave.attendanceStatus === "WORKED") {
+    return {
+      tone: "returned",
+      text: `PDKS kaydına göre o gün çalıştığın için izin iptal edildi; ${days} yıllık iznine iade edildi.`,
+    };
+  }
+  if (leave.status !== "APPROVED") return null;
+
+  if (leave.attendanceStatus === "CONFLICT") {
+    return {
+      tone: "check",
+      text: "Kontrolde: izinli görünen günde PDKS kaydın var. Yöneticin karar verene kadar yıllık izninden düşülmedi.",
+    };
+  }
+
+  if (leave.realizedAt) {
+    const when = new Date(leave.realizedAt).toLocaleDateString("tr-TR");
+    const why =
+      leave.attendanceStatus === "VALID"
+        ? "İzin günlerinde PDKS kaydın vardı; yöneticin izni geçerli saydı."
+        : leave.attendanceDetail
+          ? "İzin günü geçti (gün sonu kontrolü kurulmadan önceki izin)."
+          : "İzin günü geçti ve o günlerde PDKS giriş kaydın bulunmadı.";
+    return { tone: "done", text: `${when} tarihinde ${days} yıllık izninden düşüldü. ${why}` };
+  }
+
+  return {
+    tone: "planned",
+    text: `Planlı: ${date(leave.endDate)} geçip PDKS kontrolünden sonra ${days} yıllık izninden düşülecek. Şimdilik yalnızca kullanılabilir izninden ayrıldı.`,
+  };
+}
+
+/** Durum yazısı: onaylı izinlerde planlı / kullanıldı / kontrolde ayrımı */
+export function leaveStatusText(leave: LeaveListItem): string {
+  if (leave.status !== "APPROVED") return LEAVE_STATUS_LABELS[leave.status];
+  if (leave.attendanceStatus === "CONFLICT") return "Onaylandı · kontrolde";
+  if (leave.realizedAt) return leave.deductAnnual ? "Kullanıldı" : "Gerçekleşti";
+  return "Onaylandı · planlı";
 }
 
 /** Onayımı bekleyen izin talebi sayısı (menü rozeti) */

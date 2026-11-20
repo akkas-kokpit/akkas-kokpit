@@ -11,6 +11,11 @@ import nodemailer, { type Transporter } from "nodemailer";
  *   SMTP_PASS=********
  *   SMTP_FROM="Akkaş Kokpit <bildirim@sirket.com.tr>"
  *   APP_PUBLIC_URL=https://kokpit.sirket.com.tr
+ *
+ * Aç / kapat:
+ *   MAIL_ENABLED=false   → hiçbir e-posta gitmez (ne gideceği yalnızca kayda düşer)
+ *   MAIL_TEST_TO=adres   → e-postalar yalnızca bu adrese gider (test modu)
+ *   İkisi de yoksa bütün e-postalar normal gider.
  */
 let transporter: Transporter | null | undefined;
 
@@ -55,6 +60,14 @@ export async function sendMail(message: {
 }): Promise<void> {
   const realTo = [...new Set(message.to.filter(Boolean))];
   if (realTo.length === 0) return;
+
+  // KAPALI: .env'de MAIL_ENABLED=false ise hiçbir e-posta gitmez; ne gideceği kayda düşer.
+  if (process.env.MAIL_ENABLED?.trim().toLowerCase() === "false") {
+    console.info(
+      `[mail] Gönderim kapalı (MAIL_ENABLED=false); gitmedi → ${realTo.join(", ")} | ${message.subject}`,
+    );
+    return;
+  }
 
   const mailer = getTransporter();
   if (!mailer) return;
