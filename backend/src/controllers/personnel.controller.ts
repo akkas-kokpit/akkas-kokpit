@@ -3,6 +3,7 @@ import type { NextFunction, Request, Response } from "express";
 import type {
     Actor,
     PersonnelService,
+    UpdateSignatureInput,
 } from "../services/personnel.service.js"; 
 import { auditLogService } from "../services/audit-log.service.js";
 import { AuditAction, AuditModule } from "../generated/prisma/client.js";
@@ -94,6 +95,54 @@ export class PersonnelController {
                 requireActor(req),
             );
             res.status(HTTP_STATUS.OK).json({ profile });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    /** Mail İmzaları sayfası: çalışan herkesin imza bilgileri */
+    listSignatures = async (
+        req: Request,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const result = await this.personnelService.listSignatures(
+                requireActor(req),
+            );
+            res.setHeader("Cache-Control", "no-store");
+            res.status(HTTP_STATUS.OK).json(result);
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    /** Mail İmzaları: eksik unvan / şirket cebini doldurma (kişi kartına yazılır) */
+    updateSignature = async (
+        req: Request<UserParams, unknown, UpdateSignatureInput>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const { person, phoneChange } =
+                await this.personnelService.updateSignature(
+                    requireActor(req),
+                    Number(req.params.id),
+                    req.body,
+                    req.ip,
+                );
+
+            if (phoneChange) {
+                await this.logPersonnelChange(
+                    req,
+                    AuditAction.UPDATE,
+                    "İletişim Bilgileri",
+                    `Şirket cep (${phoneChange.from ?? "Boş"} → ${phoneChange.to}) ` +
+                    `olarak güncellendi (Mail İmzaları sayfasından).`,
+                );
+            }
+
+            res.status(HTTP_STATUS.OK).json({ person });
         } catch (error) {
             next(error);
         }
@@ -603,4 +652,4 @@ export class PersonnelController {
             next(error);
         }
     };
-}
+}

@@ -60,6 +60,12 @@ const ACTION_PERMISSIONS = {
     note: "Kişi kartındaki hassas bilgileri kimin, ne zaman görüntülediği veya değiştirdiği",
   },
 
+  "signatures:edit": {
+    label: "Mail imzası bilgilerini düzenle",
+    group: "Mail İmzası",
+    note: "Mail İmzaları sayfasında unvanı ve şirket cep numarasını doldurur; kaydedilenler kişi kartına da yazılır. Sayfayı görmek için \"Tüm çalışanların mail imzalarını görüntüle\" izni de gerekir",
+  },
+
   "people:password:reset": {
     label: "Kullanıcı şifresini sıfırla",
     group: "Kullanıcı İşlemleri",
@@ -196,4 +202,4 @@ export function groupedPermissions(): CatalogGroup[] {
       (permission) => PERMISSION_CATALOG[permission].group === title,
     ),
   })).filter((group) => group.permissions.length > 0);
-}
+}

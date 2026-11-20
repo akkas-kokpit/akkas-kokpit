@@ -157,8 +157,19 @@ export function MySignatureScreen() {
 /**
  * Solda imza resmi (ekrana sığacak kadar büyük), sağda adım adım
  * yapılacaklar: resmi indir, KVKK metnini kopyala, Outlook'a ekle.
+ * Mail İmzaları sayfası da kullanır: orada adımlar resmin altında durur (stacked).
  */
-function SignatureCard({ imageUrl, fileName }: { imageUrl: string; fileName: string }) {
+export function SignatureCard({
+    imageUrl,
+    fileName,
+    alt = "E-posta imzam",
+    stacked = false,
+}: {
+    imageUrl: string;
+    fileName: string;
+    alt?: string;
+    stacked?: boolean;
+}) {
     const [copied, setCopied] = useState(false);
     const [failed, setFailed] = useState(false);
 
@@ -174,13 +185,19 @@ function SignatureCard({ imageUrl, fileName }: { imageUrl: string; fileName: str
     }
 
     return (
-        <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <div
+            className={
+                stacked
+                    ? "flex flex-col gap-4"
+                    : "grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px]"
+            }
+        >
             {/* İmza */}
             <section className="flex justify-center rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-6">
                 {/* eslint-disable-next-line @next/next/no-img-element -- data: adresli, üretilmiş resim */}
                 <img
                     src={imageUrl}
-                    alt="E-posta imzam"
+                    alt={alt}
                     width={700}
                     className="block h-auto rounded-md bg-white shadow-md ring-1 ring-border"
                     // Ekran yüksekliğine göre büyür/küçülür: sayfa aşağı kaymaz
@@ -189,7 +206,11 @@ function SignatureCard({ imageUrl, fileName }: { imageUrl: string; fileName: str
             </section>
 
             {/* Adımlar */}
-            <aside className="flex flex-col gap-3">
+            <aside
+                className={
+                    stacked ? "grid items-start gap-3 lg:grid-cols-3" : "flex flex-col gap-3"
+                }
+            >
                 <Step number={1} title="İmza resmini indirin">
                     <Button
                         type="button"
