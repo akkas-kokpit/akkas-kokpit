@@ -2,6 +2,7 @@ import "dotenv/config";
 import { app } from "./app.js";
 import { prisma } from "./config/env.js";
 import { startRequestJobs } from "./modules/request/request.module.js";
+import { startDailyReportJobs } from "./modules/daily-report/daily-report.module.js";
 
 const port = Number(process.env.PORT ?? 4001);
 
@@ -21,6 +22,9 @@ async function startServer() {
 
   // Talepler: hedef süre hatırlatmaları
   startRequestJobs();
+
+  // İzinler: gün sonu PDKS kontrolü ve "yıllık izninizden düşüldü" bildirimi
+  startDailyReportJobs();
 
   server.on("error", (error) => {
     console.error("Sunucu başlatılamadı:", error.message);

@@ -9,10 +9,13 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleAlert,
+  Download,
+  FileWarning,
   Hourglass,
   Inbox,
   LayoutGrid,
   List,
+  Loader2,
   PartyPopper,
   Sun,
   Users,
@@ -24,6 +27,7 @@ import { addDays, formatDayLong } from "@/lib/daily-entries";
 import {
   decideLeave,
   deleteLeave,
+  downloadLeaveReport,
   fetchHolidays,
   fetchLeaves,
   LEAVE_STATUS_LABELS,
@@ -32,6 +36,9 @@ import {
   leaveDateRange,
   leaveDuration,
   leaveTypeLabel,
+  leaveTypeFullLabel,
+  missingDocument,
+  resolveAttendance,
   type LeaveHoliday,
   type LeaveList,
   type LeaveListItem,
@@ -131,6 +138,32 @@ function initialsOf(leave: LeaveListItem): string {
   );
 }
 
+/** Ekip renkleri: her ekip kendi kimliğine göre hep aynı rengi alır */
+const TEAM_COLORS = [
+  "#0d9488", // turkuaz
+  "#2563eb", // mavi
+  "#d97706", // turuncu
+  "#7c3aed", // mor
+  "#db2777", // pembe
+  "#16a34a", // yeşil
+  "#dc2626", // kırmızı
+  "#0891b2", // camgöbeği
+  "#ca8a04", // hardal
+  "#4f46e5", // lacivert
+  "#c026d3", // fuşya
+  "#65a30d", // fıstık yeşili
+];
+const NO_TEAM_COLOR = "#64748b";
+
+function primaryTeam(leave: LeaveListItem): { id: number; name: string } | null {
+  return leave.teams.find((team) => team.id > 0) ?? null;
+}
+
+function teamColor(teamId: number | null | undefined): string {
+  if (!teamId || teamId <= 0) return NO_TEAM_COLOR;
+  return TEAM_COLORS[(teamId - 1) % TEAM_COLORS.length];
+}
+
 function teamNames(leave: LeaveListItem): string {
   return leave.teams
     .filter((team) => team.id > 0)
@@ -182,6 +215,18 @@ export function LeaveRequestsScreen() {
   const [data, setData] = useState<LeaveList | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
+
+  async function exportExcel() {
+    setIsExporting(true);
+    try {
+      await downloadLeaveReport();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Rapor indirilemedi.");
+    } finally {
+      setIsExporting(false);
+    }
+  }
   const [action, setAction] = useState<LeaveAction | null>(null);
   /** "Bugün izinde" kartına basınca tablo yalnızca bugün izinde olanları gösterir */
   const [onlyToday, setOnlyToday] = useState(false);
@@ -220,6 +265,7 @@ export function LeaveRequestsScreen() {
 
   const leaves = useMemo(() => data?.leaves ?? [], [data]);
   const pending = data?.pending ?? [];
+  const conflicts = data?.attendanceConflicts ?? [];
 
   const teamOptions = useMemo(() => {
     const map = new Map<number, string>();
@@ -304,15 +350,12 @@ export function LeaveRequestsScreen() {
   }
 
   function askDecision(leave: LeaveListItem, approve: boolean) {
-    const isFinal = leave.status === "MANAGER_APPROVED";
     setAction({
       title: approve ? "İzin talebini onayla" : "İzin talebini reddet",
       message:
         `${personName(leave)}\n${leaveDateRange(leave)} · ${leaveDuration(leave)} · ${leaveTypeLabel(leave.type)}\n\n` +
         (approve
-          ? isFinal
-            ? "Bu son onaydır; izin kesinleşecek. Onaylıyor musunuz?"
-            : "Onayınızdan sonra talep son onaya gönderilecek. Onaylıyor musunuz?"
+          ? "Onayınızla izin kesinleşecek. Onaylıyor musunuz?"
           : "Bu izin talebini reddetmek istiyor musunuz?"),
       confirmLabel: approve ? "Onayla" : "Talebi reddet",
       askReason: !approve,
@@ -337,6 +380,23 @@ export function LeaveRequestsScreen() {
     });
   }
 
+  function askAttendance(leave: LeaveListItem, decision: "VALID" | "WORKED") {
+    setAction({
+      title: decision === "VALID" ? "İzin geçerli sayılsın" : "Çalıştı, izni iptal et",
+      message:
+        `${personName(leave)}\n${leaveDateRange(leave)} · ${leaveDuration(leave)} · ${leaveTypeLabel(leave.type)}\n` +
+        `${leave.attendanceDetail ?? ""}\n\n` +
+        (decision === "VALID"
+          ? "İzin geçerli sayılacak ve yıllık izinden düşülecek; çalışana bildirim gidecek."
+          : "İzin iptal edilecek, gün yıllık izinden düşülmeyecek; çalışana bildirim gidecek."),
+      confirmLabel: decision === "VALID" ? "İzin geçerli" : "İzni iptal et",
+      onConfirm: async () => {
+        await resolveAttendance(leave.id, decision);
+        await load(range.from, range.to);
+      },
+    });
+  }
+
   const noAccess = data !== null && !data.canManage && pending.length === 0;
 
   const fieldClass =
@@ -356,6 +416,23 @@ export function LeaveRequestsScreen() {
             Ekibinin izin taleplerini onayla, kimin ne zaman izinde olduğunu gör.
           </p>
         </div>
+        {data?.canManage && (
+          <Button
+            type="button"
+            variant="outline"
+            className="gap-1.5"
+            disabled={isExporting}
+            onClick={() => void exportExcel()}
+            title="Her çalışan için kalan, kullanılan, planlanan yıllık izin ve mazeret hakları"
+          >
+            {isExporting ? (
+              <Loader2 className="size-4 animate-spin" aria-hidden />
+            ) : (
+              <Download className="size-4" aria-hidden />
+            )}
+            Excel&apos;e aktar
+          </Button>
+        )}
       </header>
 
       {error && (
@@ -443,6 +520,53 @@ export function LeaveRequestsScreen() {
               </ul>
             )}
           </section>
+
+          {/* İzinliyken PDKS kaydı çıkanlar */}
+          {conflicts.length > 0 && (
+            <section className="flex flex-col gap-3">
+              <SectionTitle
+                title="İzinliyken PDKS kaydı olanlar"
+                count={conflicts.length}
+                tone="amber"
+              />
+              <p className="-mt-1 text-xs text-muted-foreground">
+                İzinli görünen günde giriş ya da uzaktan mesai kaydı bulundu. Karar verilene kadar
+                izin yıllık izinden düşülmez.
+              </p>
+              <ul className="divide-y divide-border overflow-hidden rounded-xl border border-amber-500/40 bg-card">
+                {conflicts.map((leave) => (
+                  <li
+                    key={leave.id}
+                    className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-3 py-2 text-sm"
+                  >
+                    <span className="min-w-[140px] font-medium">{personName(leave)}</span>
+                    <span className="whitespace-nowrap tabular-nums">{leaveDateRange(leave)}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {leaveDuration(leave)} · {leaveTypeLabel(leave.type)}
+                    </span>
+                    <span className="ml-auto flex gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => askAttendance(leave, "WORKED")}
+                      >
+                        Çalıştı, izni iptal et
+                      </Button>
+                      <Button type="button" size="sm" onClick={() => askAttendance(leave, "VALID")}>
+                        İzin geçerli
+                      </Button>
+                    </span>
+                    {leave.attendanceDetail && (
+                      <span className="basis-full text-xs text-amber-800 dark:text-amber-200">
+                        {leave.attendanceDetail}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {/* Bugün izinde */}
           {onLeaveToday.length > 0 && (
@@ -748,7 +872,7 @@ export function LeaveRequestsScreen() {
                             {leaveDuration(leave)}
                           </td>
                           <td className="px-3 py-2.5 whitespace-nowrap">
-                            {leaveTypeLabel(leave.type)}
+                            {leaveTypeFullLabel(leave)}
                             {leave.deductAnnual && (
                               <span className="ml-1 text-[11px] text-muted-foreground">
                                 (yıllık)
@@ -757,6 +881,15 @@ export function LeaveRequestsScreen() {
                             <span className="ml-1.5 inline-flex align-middle">
                               <LeaveFiles leave={leave} compact />
                             </span>
+                            {missingDocument(leave) && (
+                              <span
+                                className="ml-1.5 inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200"
+                                title="Beklenen belge henüz yüklenmedi"
+                              >
+                                <FileWarning className="size-3" aria-hidden />
+                                {missingDocument(leave)} bekleniyor
+                              </span>
+                            )}
                           </td>
                           <td className="px-3 py-2.5">
                             <span
@@ -771,9 +904,11 @@ export function LeaveRequestsScreen() {
                           <td className="px-3 py-2.5 text-xs whitespace-nowrap text-muted-foreground">
                             {leave.status === "CANCELLED"
                               ? `İptal: ${leave.decidedBy?.fullName ?? "kendisi"}`
-                              : [leave.managerApprovedBy?.fullName, leave.decidedBy?.fullName]
-                                  .filter(Boolean)
-                                  .join(" → ") || "—"}
+                              : [
+                                  ...new Set(
+                                    [leave.managerApprovedBy?.fullName, leave.decidedBy?.fullName].filter(Boolean),
+                                  ),
+                                ].join(" → ") || "—"}
                           </td>
                           <td className="px-1 py-1">
                             {!isClosed && data?.canManage && (
@@ -937,11 +1072,11 @@ function PendingRow({
           isFinal
             ? leave.managerApprovedBy
               ? `${leave.managerApprovedBy.fullName} onayladı`
-              : "Yöneticisi yok, doğrudan son onaya geldi"
+              : "Yöneticisi yok, doğrudan Admin onayına geldi"
             : undefined
         }
       >
-        {isFinal ? "Son onay" : "Yönetici onayı"}
+        {isFinal ? "Admin onayı" : "Yönetici onayı"}
       </span>
 
       {/* İzin bilgisi */}
@@ -955,7 +1090,7 @@ function PendingRow({
         {leaveDateRange(leave)}
       </button>
       <span className="whitespace-nowrap text-muted-foreground">
-        {leaveDuration(leave)} · {leaveTypeLabel(leave.type)}
+        {leaveDuration(leave)} · {leaveTypeFullLabel(leave)}
         {leave.deductAnnual && " · yıllıktan"}
       </span>
       {leave.deductAnnual &&
@@ -973,6 +1108,29 @@ function PendingRow({
             Kalan yıllık: {leave.annualRemaining.toLocaleString("tr-TR")} gün
           </span>
         )}
+      {leave.excuseInfo && (
+        <span
+          className={cn(
+            "rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap",
+            leave.excuseInfo.remaining <
+              (leave.excuseInfo.kind === "YEARLY"
+                ? leave.workDays
+                : leave.period === "FULL_DAY"
+                  ? Math.round(
+                      (Date.parse(leave.endDate) - Date.parse(leave.startDate)) / 86400000,
+                    ) + 1
+                  : leave.period === "HOURS"
+                    ? 0
+                    : 0.5)
+              ? "bg-destructive/10 text-destructive"
+              : "bg-teal-500/10 text-teal-800 dark:text-teal-200",
+          )}
+          title={`${leave.excuseInfo.label}: ${leave.excuseInfo.note} (bu talep hariç)`}
+        >
+          Kalan mazeret hakkı: {leave.excuseInfo.remaining.toLocaleString("tr-TR")} /{" "}
+          {leave.excuseInfo.limit} gün
+        </span>
+      )}
       {isFinal && leave.managerApprovedBy && (
         <span className="flex items-center gap-1 text-xs whitespace-nowrap text-muted-foreground">
           <Check className="size-3 text-emerald-600" aria-hidden />
@@ -988,6 +1146,17 @@ function PendingRow({
         </span>
       )}
       <LeaveFiles leave={leave} />
+      {leave.isDoctorVisit && (
+        <span className="rounded-full bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-sky-700 dark:text-sky-300">
+          Doktor randevusu
+        </span>
+      )}
+      {missingDocument(leave) && (
+        <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-amber-800 dark:text-amber-200">
+          <FileWarning className="size-3" aria-hidden />
+          {missingDocument(leave)} bekleniyor
+        </span>
+      )}
 
       {/* İşlemler */}
       <div className="ml-auto flex shrink-0 gap-1.5">
@@ -1170,6 +1339,18 @@ function LeaveCalendar({
 
   const selectedLeaves = selectedDay ? onDay(selectedDay) : [];
 
+  // Bu ay takvimde görünen ekipler (renk açıklaması için)
+  const monthTeams = new Map<number, string>();
+  active
+    .filter((leave) => leave.startDate <= to && leave.endDate >= from)
+    .forEach((leave) => {
+      const team = primaryTeam(leave);
+      monthTeams.set(team?.id ?? 0, team?.name ?? "Ekipsiz");
+    });
+  const legendTeams = [...monthTeams.entries()].sort((a, b) =>
+    a[1].localeCompare(b[1], "tr-TR"),
+  );
+
   return (
     <div className="flex flex-col gap-3">
       <div className="overflow-hidden rounded-xl border border-border">
@@ -1231,20 +1412,27 @@ function LeaveCalendar({
                 )}
                 {people.length > 0 && (
                   <span className="flex flex-wrap gap-0.5">
-                    {people.slice(0, 3).map((leave) => (
-                      <span
-                        key={leave.id}
-                        title={`${personName(leave)} · ${leaveDuration(leave)}`}
-                        className={cn(
-                          "rounded px-1 text-[10px] font-semibold",
-                          leave.status === "APPROVED"
-                            ? "bg-teal-500/15 text-teal-800 dark:text-teal-200"
-                            : "bg-amber-500/15 text-amber-800 dark:text-amber-200",
-                        )}
-                      >
-                        {initialsOf(leave)}
-                      </span>
-                    ))}
+                    {people.slice(0, 3).map((leave) => {
+                      const color = teamColor(primaryTeam(leave)?.id);
+                      const approved = leave.status === "APPROVED";
+                      return (
+                        <span
+                          key={leave.id}
+                          title={`${personName(leave)} · ${teamNames(leave) || "Ekipsiz"} · ${leaveDuration(leave)}${approved ? "" : " · onay bekliyor"}`}
+                          className={cn(
+                            "rounded border px-1 text-[10px] font-semibold",
+                            !approved && "border-dashed",
+                          )}
+                          style={{
+                            color,
+                            borderColor: approved ? `${color}55` : color,
+                            backgroundColor: approved ? `${color}26` : "transparent",
+                          }}
+                        >
+                          {initialsOf(leave)}
+                        </span>
+                      );
+                    })}
                     {people.length > 3 && (
                       <span className="rounded bg-secondary px-1 text-[10px] font-semibold text-muted-foreground">
                         +{people.length - 3}
@@ -1259,11 +1447,18 @@ function LeaveCalendar({
       </div>
 
       <p className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+        {legendTeams.map(([id, name]) => (
+          <span key={id} className="flex items-center gap-1">
+            <span
+              className="size-2.5 rounded-sm"
+              style={{ backgroundColor: teamColor(id) }}
+            />
+            {name}
+          </span>
+        ))}
         <span className="flex items-center gap-1">
-          <span className="size-2.5 rounded-sm bg-teal-500/40" /> Onaylı
-        </span>
-        <span className="flex items-center gap-1">
-          <span className="size-2.5 rounded-sm bg-amber-500/40" /> Onay bekliyor
+          <span className="size-2.5 rounded-sm border border-dashed border-muted-foreground" />
+          Onay bekliyor
         </span>
         <span className="flex items-center gap-1">
           <span className="size-2.5 rounded-sm bg-rose-500/30" /> Resmi tatil
@@ -1294,7 +1489,11 @@ function LeaveCalendar({
                 >
                   <Initials leave={leave} size="sm" />
                   <span className="min-w-[140px] font-medium">{personName(leave)}</span>
-                  <span className="text-xs text-muted-foreground">
+                  <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                    <span
+                      className="size-2 rounded-full"
+                      style={{ backgroundColor: teamColor(primaryTeam(leave)?.id) }}
+                    />
                     {teamNames(leave) || "Ekipsiz"}
                   </span>
                   <span className="whitespace-nowrap tabular-nums">

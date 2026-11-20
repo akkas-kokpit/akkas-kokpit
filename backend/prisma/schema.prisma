@@ -889,6 +889,13 @@ model PersonnelProfile {
   hasIep            Boolean?
   hasMesem          Boolean?
 
+  // --- Yıllık izin devri (Excel'den açılış bakiyesi) ---
+  leaveOpeningDays Float? // Bu tarih itibarıyla kalan yıllık izin (gün)
+  leaveOpeningDate DateTime? @db.Date
+  leaveOpeningNote String?
+  /// Bu yıldönümüne kadar "yıllık izin hakkınız eklendi" bildirimi gönderildi
+  leaveGrantNotifiedFor DateTime? @db.Date
+
   // --- Özlük ---
   tcNoEnc String? // şifreli
   ibanEnc String? // şifreli
@@ -1373,6 +1380,10 @@ model UserLeave {
   startTime           String?
   endTime             String?
   note                String?
+  /// Mazeret izninde doktor randevusu: doktor raporu (belge) yüklenmesi beklenir
+  isDoctorVisit       Boolean     @default(false)
+  /// Mazeret izninin nedeni: MARRIAGE, DEATH, PATERNITY, ADOPTION, CHILD_CARE, OTHER
+  excuseReason        String?
   createdById         Int
   decidedById         Int?
   decidedAt           DateTime?
@@ -1380,6 +1391,19 @@ model UserLeave {
   managerApprovedById Int?
   managerApprovedAt   DateTime?
   employeeSeenAt      DateTime?
+  /// Gün sonu kontrolü: izin günleri geçince PDKS kayıtlarıyla karşılaştırıldı
+  attendanceCheckedAt    DateTime?
+  /// OK: uyumsuzluk yok · CONFLICT: izinli günde PDKS kaydı var, yönetici kararı bekler
+  /// VALID: yönetici izni geçerli saydı · WORKED: çalıştığı için izin iptal edildi
+  attendanceStatus       String?
+  /// Uyumsuzluğun ayrıntısı (hangi gün, hangi saatler)
+  attendanceDetail       String?
+  attendanceResolvedById Int?
+  attendanceResolvedAt   DateTime?
+  /// İzin gerçekleşti: yıllık izinden "kullanılan" olarak düşüldü
+  realizedAt             DateTime?
+  /// Onay bekleyen talep için yöneticiye hatırlatma gönderildi
+  reminderSentAt         DateTime?
   createdAt           DateTime    @default(now())
   updatedAt           DateTime    @updatedAt
 

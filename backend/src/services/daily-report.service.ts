@@ -14,6 +14,11 @@ import type {
   LeaveRequestInput,
   MyLeavesResponse,
   AnnualBalance,
+  AttendanceDecisionInput,
+  ExcuseBalance,
+  LeaveLedgerEntry,
+  LeaveOpeningInput,
+  PersonLeavesResponse,
   LeaveHolidaysResponse,
   MyTeamsResponse,
 } from "../types/my-teams.js";
@@ -43,6 +48,7 @@ import {
   verifyLeaveAttachmentToken,
 } from "../utils/leave-attachment-url.js";
 import { LeaveNotifier } from "./leave-notifications.js";
+import type { LeaveReportRow } from "../utils/leave-excel.js";
 
 /** Bir izne eklenebilecek en fazla belge */
 const LEAVE_ATTACHMENT_MAX = 3;
@@ -143,6 +149,252 @@ function annualEntitlement(
   }
 
   return { entitled, serviceYears, periodStart, periodEnd };
+}
+
+/* ---------- Kanuni mazeret izni süreleri (4857 sayılı İş Kanunu Ek Madde 2) ---------- */
+
+/** Olay başına en fazla (takvim günü) */
+const EXCUSE_EVENT_LIMITS: Record<string, { label: string; days: number }> = {
+  MARRIAGE: { label: "Evlilik", days: 3 },
+  DEATH: { label: "Yakın vefatı", days: 3 },
+  ADOPTION: { label: "Evlat edinme", days: 3 },
+  PATERNITY: { label: "Babalık", days: 10 },
+};
+/** Onay bekleyen talep bu kadar gün sonra onaycılara hatırlatılır */
+const LEAVE_REMINDER_AFTER_DAYS = 2;
+
+/** Engelli / süreğen hastalıklı çocuk: yılda toplam en fazla */
+const CHILD_CARE_YEARLY_DAYS = 10;
+/** Olay başına haklarda aynı nedenle bu kadar gün içindeki izinler aynı olay sayılır */
+const EXCUSE_EVENT_WINDOW_DAYS = 30;
+
+const EXCUSE_LABELS: Record<string, string> = {
+  MARRIAGE: "Evlilik",
+  DEATH: "Yakın vefatı",
+  ADOPTION: "Evlat edinme",
+  PATERNITY: "Babalık",
+  CHILD_CARE: "Engelli / süreğen hastalıklı çocuk",
+};
+
+/** Mazeret izninde sayılan gün: tam günde takvim günü, yarım gün 0,5, saatlik 0 */
+function excuseDaysOf(leave: { startDate: Date; endDate: Date; period: string }): number {
+  if (leave.period === "HOURS") return 0;
+  if (leave.period !== "FULL_DAY") return 0.5;
+  return Math.round((leave.endDate.getTime() - leave.startDate.getTime()) / DAY_MS) + 1;
+}
+
+/* ---------- İzin hareketleri (kişi kartı) ---------- */
+
+const LEDGER_TYPE_LABELS: Record<string, string> = {
+  ANNUAL: "Yıllık izin",
+  SICK: "Raporlu",
+  EXCUSE: "Mazeret izni",
+  DUTY: "Görevli",
+  UNPAID: "Ücretsiz izin",
+  OTHER: "Diğer izin",
+};
+
+/** "2026-11-05" → "05.11.2026" */
+function trDate(date: string): string {
+  const [year, month, day] = date.split("-");
+  return `${day}.${month}.${year}`;
+}
+
+function trDays(value: number): string {
+  return value.toLocaleString("tr-TR", { maximumFractionDigits: 1 });
+}
+
+/** Kanuni hak ve nasıl hesaplandığı (kıdem dilimi, yaş kuralı) */
+function explainEntitlement(
+  startDate: string,
+  birthDate: string | null,
+  onDate: string,
+): { days: number; serviceYears: number; detail: string } {
+  const { entitled, serviceYears } = annualEntitlement(startDate, birthDate, onDate);
+  if (serviceYears < 1) {
+    return {
+      days: 0,
+      serviceYears,
+      detail: `İşe giriş ${trDate(startDate)}. İlk yıl dolmadan yıllık izin hakkı yoktur.`,
+    };
+  }
+
+  const base = serviceYears < 5 ? 14 : serviceYears < 15 ? 20 : 26;
+  const band =
+    serviceYears < 5
+      ? "1–5 yıl arası kıdem"
+      : serviceYears < 15
+        ? "5–15 yıl arası kıdem"
+        : "15 yıl ve üzeri kıdem";
+  let detail = `İşe giriş ${trDate(startDate)}, ${serviceYears} yıl kıdem. ${band}: ${base} gün.`;
+
+  if (entitled > base && birthDate) {
+    const age = fullYearsBetween(birthDate, onDate);
+    detail += ` ${age} yaşında (${age <= 18 ? "18 yaş ve altı" : "50 yaş ve üstü"}) olduğu için en az 20 gün.`;
+  }
+  return { days: entitled, serviceYears, detail };
+}
+
+/** Düşülen iznin başlığı ve gün hesabı */
+function explainLeave(leave: LeaveListItem): { title: string; detail: string } {
+  const type = LEDGER_TYPE_LABELS[leave.type ?? ""] ?? "İzin";
+  const range =
+    leave.startDate === leave.endDate
+      ? trDate(leave.startDate)
+      : `${trDate(leave.startDate)} – ${trDate(leave.endDate)}`;
+
+  let how: string;
+  if (leave.period === "MORNING" || leave.period === "AFTERNOON") {
+    how = `Yarım gün (${leave.period === "MORNING" ? "öğleden önce" : "öğleden sonra"}) = 0,5 gün.`;
+  } else if (leave.period === "HOURS") {
+    how = `Saatlik izin (${leave.startTime}–${leave.endTime}) = ${trDays(leave.workDays)} gün.`;
+  } else if (leave.startDate === leave.endDate) {
+    how = `Tam gün = ${trDays(leave.workDays)} iş günü.`;
+  } else {
+    how = `${range} arası ${trDays(leave.workDays)} iş günü; hafta sonu ve resmi tatiller sayılmaz.`;
+  }
+
+  const approver = leave.decidedBy?.fullName ?? leave.managerApprovedBy?.fullName;
+  return {
+    title: `${type} · ${range}`,
+    detail: how + (approver ? ` Onaylayan: ${approver}.` : ""),
+  };
+}
+
+/**
+ * Kalan yıllık iznin hareket dökümü. Bakiye hesabıyla (getAnnualBalances)
+ * aynı kuralları kullanır; son satırın bakiyesi kalan izne eşittir.
+ */
+function buildLeaveLedger(
+  balance: AnnualBalance,
+  birthDate: string | null,
+  leaves: LeaveListItem[],
+  today: string,
+): {
+  ledger: LeaveLedgerEntry[];
+  nextGrant: PersonLeavesResponse["nextGrant"];
+} {
+  const start = balance.startDate;
+  const entries: Omit<LeaveLedgerEntry, "balance">[] = [];
+  let from: string;
+  let to: string;
+
+  if (balance.opening) {
+    const { opening } = balance;
+    from = opening.date;
+    to = "2100-12-31";
+    entries.push({
+      date: from,
+      kind: "OPENING",
+      title: "Devir (açılış bakiyesi)",
+      detail:
+        `${trDate(from)} itibarıyla girilen kalan yıllık izin.` +
+        (opening.note ? ` Not: ${opening.note}.` : "") +
+        " Bu tarihten önceki haklar ve kullanılan izinler bu sayının içinde kabul edilir.",
+      change: opening.days,
+      upcoming: false,
+    });
+
+    if (start) {
+      for (let year = 1; year <= 80; year++) {
+        const anniversary = addYears(start, year);
+        if (anniversary > today) break;
+        if (anniversary <= from) continue;
+        const grant = explainEntitlement(start, birthDate, anniversary);
+        entries.push({
+          date: anniversary,
+          kind: "GRANT",
+          title: `Kanuni hak eklendi (${grant.serviceYears}. yıl)`,
+          detail: grant.detail + " İşe giriş yıldönümünde kendiliğinden eklendi.",
+          change: grant.days,
+          upcoming: false,
+        });
+      }
+    }
+  } else if (start && balance.periodStart && balance.periodEnd && balance.remaining !== null) {
+    from = balance.periodStart;
+    to = balance.periodEnd;
+    const grant = explainEntitlement(start, birthDate, today);
+    entries.push({
+      date: from,
+      kind: "PERIOD",
+      title: `İzin yılı başladı (${trDate(from)} – ${trDate(to)})`,
+      detail:
+        grant.detail +
+        " Önceki yıllardan kalan izin bu hesaba dahil değil; devir girilirse dahil edilir.",
+      change: balance.entitled ?? grant.days,
+      upcoming: false,
+    });
+  } else {
+    return { ledger: [], nextGrant: null };
+  }
+
+  for (const leave of leaves) {
+    // Yalnızca gerçekleşen (günü geçmiş, kontrolden geçmiş) izinler düşülür
+    if (leave.status !== "APPROVED" || !leave.deductAnnual || leave.workDays <= 0) continue;
+    if (!leave.realizedAt) continue;
+    if (leave.startDate < from || leave.startDate > to) continue;
+    const { title, detail } = explainLeave(leave);
+    entries.push({
+      date: leave.startDate,
+      kind: "LEAVE",
+      title,
+      detail,
+      change: -leave.workDays,
+      upcoming: leave.startDate > today,
+    });
+  }
+
+  const rank = { OPENING: 0, PERIOD: 0, GRANT: 1, LEAVE: 2 } as const;
+  entries.sort((a, b) => a.date.localeCompare(b.date) || rank[a.kind] - rank[b.kind]);
+
+  let running = 0;
+  const ledger = entries.map((entry) => {
+    running = Math.round((running + entry.change) * 10) / 10;
+    return { ...entry, balance: running };
+  });
+
+  let nextGrant: PersonLeavesResponse["nextGrant"] = null;
+  if (start) {
+    for (let year = 1; year <= 80; year++) {
+      const anniversary = addYears(start, year);
+      if (anniversary <= today) continue;
+      const grant = explainEntitlement(start, birthDate, anniversary);
+      nextGrant = {
+        date: anniversary,
+        days: grant.days,
+        title: balance.opening
+          ? `${grant.serviceYears}. yıl hakkı eklenecek`
+          : `Yeni izin yılı başlayacak (${grant.serviceYears}. yıl)`,
+        detail: balance.opening
+          ? grant.detail + " Bu gün kalan izne eklenir."
+          : grant.detail + " Bu gün yeni izin yılı başlar ve hesap yeni hakla yeniden yapılır.",
+      };
+      break;
+    }
+  }
+
+  return { ledger, nextGrant };
+}
+
+/**
+ * Devir tarihinden sonra (bugüne kadar) dolan işe giriş yıldönümlerinde
+ * kazanılan kanuni yıllık izin toplamı.
+ */
+function grantedSince(
+  startDate: string,
+  birthDate: string | null,
+  since: string,
+  today: string,
+): number {
+  let total = 0;
+  for (let year = 1; year <= 80; year++) {
+    const anniversary = addYears(startDate, year);
+    if (anniversary > today) break;
+    if (anniversary <= since) continue;
+    total += annualEntitlement(startDate, birthDate, anniversary).entitled;
+  }
+  return total;
 }
 
 type DayAssignments = Awaited<
@@ -557,23 +809,26 @@ export class DailyReportService {
 
     const prepared = this.prepareLeave(input);
     await this.assertNoOverlap(input.userId, prepared);
+    await this.assertExcuseLimits(input.userId, prepared);
 
     const now = new Date();
     const leave = await this.dailyReportRepository.createLeave({
       ...prepared,
       userId: input.userId,
       createdById: viewerId,
+      // Yöneticinin (ya da yöneticisi olmayan kişi için Admin'in) girdiği izin
+      // doğrudan kesinleşir; ikinci bir onay adımı yoktur.
+      status: "APPROVED" as const,
+      decidedById: viewerId,
+      decidedAt: now,
       ...(role === "ADMIN"
-        ? { status: "APPROVED" as const, decidedById: viewerId, decidedAt: now }
-        : {
-            status: "MANAGER_APPROVED" as const,
-            managerApprovedById: viewerId,
-            managerApprovedAt: now,
-          }),
+        ? {}
+        : { managerApprovedById: viewerId, managerApprovedAt: now }),
     });
 
-    if (leave.status === "APPROVED") this.notifier.notifyEmployee(leave.id);
-    else this.notifier.notifyApprovers(leave.id);
+    this.notifier.notifyEmployee(leave.id);
+    // Erkan Bey ve bilgilendirme yetkisi olanlara: bilgi amaçlı
+    this.notifier.notifyInfo(leave.id);
 
     return this.serializeLeave(leave);
   }
@@ -589,6 +844,7 @@ export class DailyReportService {
   ): Promise<LeaveItem> {
     const prepared = this.prepareLeave(input);
     await this.assertNoOverlap(userId, prepared);
+    await this.assertExcuseLimits(userId, prepared);
 
     const hasManager = await this.dailyReportRepository.hasManager(userId);
     const leave = await this.dailyReportRepository.createLeave({
@@ -622,6 +878,9 @@ export class DailyReportService {
     const now = new Date();
     const decisionNote = note?.trim() || null;
 
+    // Kanuni süreyi aşan mazeret izni onaylanamaz (eski talepler için de)
+    if (approve) await this.assertExcuseLimits(leave.userId, leave, leave.id);
+
     if (leave.status === "MANAGER_APPROVED") {
       if (!isAdmin) {
         throw new AppError("Bu talep son onayda; yalnızca Admin sonuçlandırabilir.", {
@@ -632,13 +891,18 @@ export class DailyReportService {
     } else if (leave.status === "PENDING") {
       await this.assertCanManageLeave(viewerId, role, leave.userId);
 
-      if (approve && !isAdmin) {
+      // Yönetici onayı yeterli: izin kesinleşir, Admin'lere yalnızca bilgi gider
+      if (approve) {
         await this.dailyReportRepository.updateLeaveStatus(leaveId, {
-          status: "MANAGER_APPROVED",
+          status: "APPROVED",
           managerApprovedById: viewerId,
           managerApprovedAt: now,
+          decidedById: viewerId,
+          decidedAt: now,
+          decisionNote,
         });
-        this.notifier.notifyApprovers(leaveId);
+        this.notifier.notifyEmployee(leaveId);
+        this.notifier.notifyInfo(leaveId);
         return;
       }
     } else {
@@ -721,6 +985,19 @@ export class DailyReportService {
       this.getAnnualBalances([userId]).then((map) => map.get(userId)!),
     ]);
 
+    // Kalan iznin hareket dökümü (devir, eklenen haklar, düşülen izinler)
+    const [allRows, profiles] = await Promise.all([
+      this.dailyReportRepository.findOwnLeaves(userId, new Date(0)),
+      this.dailyReportRepository.findLeaveProfiles([userId]),
+    ]);
+    const birth = profiles.get(userId)?.birthDate;
+    const { ledger, nextGrant } = buildLeaveLedger(
+      balance,
+      birth ? fromDateOnly(birth) : null,
+      allRows.map((leave) => this.serializeLeaveRow(leave, [])),
+      today,
+    );
+
     // Yeni sonuçlananlar bu açılışta "Yeni" etiketiyle gösterilir, sonra görüldü sayılır
     const unseenIds = new Set(unseen.map((leave) => leave.id));
     await this.dailyReportRepository.markLeavesSeen([...unseenIds]);
@@ -730,11 +1007,71 @@ export class DailyReportService {
       year: Number(year),
       usedAnnualDays,
       balance,
+      ledger,
+      nextGrant,
+      excuseBalances: await this.getExcuseBalances(userId),
       leaves: leaves.map((leave) => ({
         ...this.serializeLeaveRow(leave, [], userId),
         isNew: unseenIds.has(leave.id),
       })),
     };
+  }
+
+  /** Kişi kartı › İzinler: yıllık izin durumu ve kişinin bütün izinleri */
+  async getPersonLeaves(viewerId: number, userId: number): Promise<PersonLeavesResponse> {
+    await this.assertPersonExists(userId);
+    const today = todayInIstanbul();
+    const [rows, balances, profiles] = await Promise.all([
+      this.dailyReportRepository.findOwnLeaves(userId, new Date(0)),
+      this.getAnnualBalances([userId]),
+      this.dailyReportRepository.findLeaveProfiles([userId]),
+    ]);
+
+    const balance = balances.get(userId)!;
+    const leaves = rows.map((leave) => this.serializeLeaveRow(leave, [], viewerId));
+    const birth = profiles.get(userId)?.birthDate;
+    const { ledger, nextGrant } = buildLeaveLedger(
+      balance,
+      birth ? fromDateOnly(birth) : null,
+      leaves,
+      today,
+    );
+
+    const excuseBalances = await this.getExcuseBalances(userId);
+
+    return { today, balance, leaves, ledger, nextGrant, excuseBalances };
+  }
+
+  /** Kişi kartı › İzinler: Excel'den devir (gün boş → devir kaldırılır) */
+  async setLeaveOpening(
+    actorId: number,
+    userId: number,
+    input: LeaveOpeningInput,
+  ): Promise<AnnualBalance> {
+    await this.assertPersonExists(userId);
+    const days = input.days ?? null;
+    if (days !== null && !input.date) {
+      throw this.leaveError("Bakiyenin hangi tarihe ait olduğunu seçin.");
+    }
+
+    await this.dailyReportRepository.setLeaveOpening(userId, {
+      days,
+      date: days === null || !input.date ? null : toDateOnly(input.date),
+      note: days === null ? null : input.note?.trim() || null,
+      updatedById: actorId,
+    });
+
+    const balances = await this.getAnnualBalances([userId]);
+    return balances.get(userId)!;
+  }
+
+  private async assertPersonExists(userId: number): Promise<void> {
+    if (!(await this.dailyReportRepository.personExists(userId))) {
+      throw new AppError("Kişi bulunamadı.", {
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: "PERSON_NOT_FOUND",
+      });
+    }
   }
 
   private get notifier(): LeaveNotifier {
@@ -868,6 +1205,67 @@ export class DailyReportService {
       userIds.map(async (userId) => {
         const profile = profiles.get(userId);
         const start = profile?.startDate ? fromDateOnly(profile.startDate) : null;
+        const birth = profile?.birthDate ? fromDateOnly(profile.birthDate) : null;
+        const opening =
+          profile?.openingDays !== null &&
+          profile?.openingDays !== undefined &&
+          profile.openingDate
+            ? {
+                days: profile.openingDays,
+                date: fromDateOnly(profile.openingDate),
+                note: profile.openingNote,
+              }
+            : null;
+
+        // Devir girilmişse: devir + o tarihten sonra dolan kanuni haklar
+        // − o tarihte ve sonrasında başlayan yıllık izinler
+        if (opening) {
+          const from = toDateOnly(opening.date);
+          const until = toDateOnly("2100-12-31");
+          const [used, pending, planned] = await Promise.all([
+            this.dailyReportRepository.sumAnnualDays(userId, from, until),
+            this.dailyReportRepository.sumPendingAnnualDays(userId, from, until),
+            this.dailyReportRepository.sumPlannedAnnualDays(userId, from, until),
+          ]);
+          const current = start ? annualEntitlement(start, birth, today) : null;
+          const entitled = start ? grantedSince(start, birth, opening.date, today) : 0;
+
+          result.set(userId, {
+            startDate: start,
+            serviceYears: current?.serviceYears ?? null,
+            entitled,
+            used,
+            pending,
+            remaining: Math.round((opening.days + entitled - used) * 10) / 10,
+            planned,
+            available: Math.round((opening.days + entitled - used - planned) * 10) / 10,
+            periodStart: current?.periodStart ?? null,
+            periodEnd: current?.periodEnd ?? null,
+            opening,
+          });
+          return;
+        }
+
+        // Kalan izin elle girilmeden (devir) hesap yapılmaz: işe giriş tarihi
+        // olsa bile önce İK kişinin şu anki kalan iznini girer, yıldönümlerinde
+        // kanuni hak bundan sonra kendiliğinden eklenir.
+        if (!opening) {
+          const current = start ? annualEntitlement(start, birth, today) : null;
+          result.set(userId, {
+            startDate: start,
+            serviceYears: current?.serviceYears ?? null,
+            entitled: null,
+            used: 0,
+            pending: 0,
+            remaining: null,
+            planned: 0,
+            available: null,
+            periodStart: current?.periodStart ?? null,
+            periodEnd: current?.periodEnd ?? null,
+            opening: null,
+          });
+          return;
+        }
 
         if (!start) {
           result.set(userId, {
@@ -879,20 +1277,27 @@ export class DailyReportService {
             remaining: null,
             periodStart: null,
             periodEnd: null,
+            planned: 0,
+            available: null,
+            opening: null,
           });
           return;
         }
 
-        const birth = profile?.birthDate ? fromDateOnly(profile.birthDate) : null;
         const { entitled, serviceYears, periodStart, periodEnd } =
           annualEntitlement(start, birth, today);
-        const [used, pending] = await Promise.all([
+        const [used, pending, planned] = await Promise.all([
           this.dailyReportRepository.sumAnnualDays(
             userId,
             toDateOnly(periodStart),
             toDateOnly(periodEnd),
           ),
           this.dailyReportRepository.sumPendingAnnualDays(
+            userId,
+            toDateOnly(periodStart),
+            toDateOnly(periodEnd),
+          ),
+          this.dailyReportRepository.sumPlannedAnnualDays(
             userId,
             toDateOnly(periodStart),
             toDateOnly(periodEnd),
@@ -906,8 +1311,11 @@ export class DailyReportService {
           used,
           pending,
           remaining: entitled - used,
+          planned,
+          available: entitled - used - planned,
           periodStart,
           periodEnd,
+          opening: null,
         });
       }),
     );
@@ -1009,9 +1417,12 @@ export class DailyReportService {
       this.dailyReportRepository.findPendingLeaves(managed, role === "ADMIN"),
     ]);
 
+    const conflicts = await this.visibleAttendanceConflicts(role, managed);
+
     const teamsByUser = await this.dailyReportRepository.findTeamsOfUsers([
       ...leaves.map((leave) => leave.userId),
       ...pending.map((leave) => leave.userId),
+      ...conflicts.map((leave) => leave.userId),
     ]);
     const row = (leave: LeaveWithPeople) =>
       this.serializeLeaveRow(leave, teamsByUser.get(leave.userId) ?? [], viewerId);
@@ -1020,9 +1431,25 @@ export class DailyReportService {
     const balances = await this.getAnnualBalances([
       ...new Set(pending.map((leave) => leave.userId)),
     ]);
+    // Onay bekleyen mazeret izinlerinde: bu talep hariç kullanılan / kalan hak
+    const excuseInfo = new Map<number, ExcuseBalance | null>();
+    for (const leave of pending) {
+      if (leave.excuseReason) {
+        excuseInfo.set(
+          leave.id,
+          await this.excuseUsage(
+            leave.userId,
+            leave.excuseReason,
+            fromDateOnly(leave.startDate),
+            leave.id,
+          ),
+        );
+      }
+    }
     const pendingRow = (leave: LeaveWithPeople) => ({
       ...row(leave),
-      annualRemaining: balances.get(leave.userId)?.remaining ?? null,
+      annualRemaining: balances.get(leave.userId)?.available ?? null,
+      excuseInfo: excuseInfo.get(leave.id) ?? null,
     });
 
     return {
@@ -1032,13 +1459,300 @@ export class DailyReportService {
       canManage: userIds === null || userIds.length > 0,
       leaves: leaves.map(row),
       pending: pending.map(pendingRow),
+      attendanceConflicts: conflicts.map(row),
     };
   }
 
   /** Menü rozeti için: onayımı bekleyen izin talebi sayısı */
   async getPendingLeaveCount(viewerId: number, role: string): Promise<number> {
     const managed = await this.dailyReportRepository.findManagedMemberIds(viewerId);
-    return this.dailyReportRepository.countPendingLeaves(managed, role === "ADMIN");
+    const [count, conflicts] = await Promise.all([
+      this.dailyReportRepository.countPendingLeaves(managed, role === "ADMIN"),
+      this.visibleAttendanceConflicts(role, managed),
+    ]);
+    return count + conflicts.length;
+  }
+
+  /**
+   * Kararımı bekleyen uyumsuzluklar: ekibimdekiler; Admin için ayrıca
+   * yöneticisi olmayanlar (izinlerini yönetebildiği kişiler).
+   */
+  private async visibleAttendanceConflicts(role: string, managed: number[]) {
+    const all = await this.dailyReportRepository.findAttendanceConflicts();
+    const visible: typeof all = [];
+    for (const leave of all) {
+      if (managed.includes(leave.userId)) visible.push(leave);
+      else if (role === "ADMIN" && !(await this.dailyReportRepository.hasManager(leave.userId))) {
+        visible.push(leave);
+      }
+    }
+    return visible;
+  }
+
+  // ---------- İzin durumu raporu (Excel) ----------
+
+  /** Admin: herkes; yönetici: ekibi. Her çalışan için yıllık izin ve mazeret hakları */
+  async getLeaveReport(
+    viewerId: number,
+    role: string,
+  ): Promise<{ today: string; rows: LeaveReportRow[] }> {
+    const scope = await this.leaveScope(viewerId, role);
+    if (scope !== null && scope.length === 0) {
+      throw new AppError("İzin raporu için yetkin yok.", {
+        statusCode: HTTP_STATUS.FORBIDDEN,
+        code: "FORBIDDEN",
+      });
+    }
+
+    const users = await this.dailyReportRepository.findReportUsers(scope);
+    const ids = users.map((user) => user.id);
+    const [balances, teams] = await Promise.all([
+      this.getAnnualBalances(ids),
+      this.dailyReportRepository.findTeamsOfUsers(ids),
+    ]);
+
+    const rows: LeaveReportRow[] = [];
+    for (const user of users) {
+      const balance = balances.get(user.id)!;
+      const excuses = await this.getExcuseBalances(user.id);
+      let nextAnniversary: string | null = null;
+      if (balance.periodEnd) {
+        const next = new Date(`${balance.periodEnd}T00:00:00Z`);
+        next.setUTCDate(next.getUTCDate() + 1);
+        nextAnniversary = next.toISOString().slice(0, 10);
+      }
+
+      rows.push({
+        name: `${user.firstName} ${user.lastName}`,
+        email: user.email,
+        teams: (teams.get(user.id) ?? [])
+          .filter((team) => team.id > 0)
+          .map((team) => team.name)
+          .join(", "),
+        startDate: balance.startDate,
+        serviceYears: balance.serviceYears,
+        openingDate: balance.opening?.date ?? null,
+        openingDays: balance.opening?.days ?? null,
+        entitled: balance.opening ? balance.entitled : null,
+        used: balance.used,
+        planned: balance.planned,
+        pending: balance.pending,
+        remaining: balance.remaining,
+        available: balance.available,
+        nextAnniversary,
+        excuses: Object.fromEntries(excuses.map((item) => [item.reason, item.remaining])),
+      });
+    }
+
+    return { today: todayInIstanbul(), rows };
+  }
+
+  // ---------- Hatırlatma ve yıldönümü bildirimleri ----------
+
+  /** 2 günden uzun süredir onay bekleyen taleplerde onaycılara bir kez hatırlatma */
+  async processPendingReminders(): Promise<void> {
+    const before = new Date(Date.now() - LEAVE_REMINDER_AFTER_DAYS * DAY_MS);
+    const due = await this.dailyReportRepository.findLeavesNeedingReminder(before);
+    for (const { id } of due) {
+      if (await this.dailyReportRepository.claimLeaveReminder(id)) {
+        this.notifier.notifyApprovers(id, true);
+      }
+    }
+  }
+
+  /**
+   * İşe giriş yıldönümünde kanuni hak eklenince çalışana bildirim.
+   * Yalnızca kalan izni (devir) girilmiş kişiler; son 7 gündeki yıldönümleri
+   * için mail gider, daha eskiler sessizce "bildirildi" sayılır.
+   */
+  async processGrantNotices(): Promise<void> {
+    const today = todayInIstanbul();
+    const recentFrom = new Date(toDateOnly(today).getTime() - 7 * DAY_MS)
+      .toISOString()
+      .slice(0, 10);
+    const profiles = await this.dailyReportRepository.findOpeningProfiles();
+
+    for (const profile of profiles) {
+      const startDate = profile.officialStartDate ?? profile.actualStartDate;
+      if (!startDate || !profile.leaveOpeningDate) continue;
+      const start = fromDateOnly(startDate);
+      const birth = profile.birthDate ? fromDateOnly(profile.birthDate) : null;
+      const after = fromDateOnly(profile.leaveGrantNotifiedFor ?? profile.leaveOpeningDate);
+
+      // Bugüne kadar dolan en son yıldönümü
+      let latest: string | null = null;
+      for (let year = 1; year <= 80; year++) {
+        const anniversary = addYears(start, year);
+        if (anniversary > today) break;
+        latest = anniversary;
+      }
+      if (!latest || latest <= after) continue;
+
+      await this.dailyReportRepository.setGrantNotified(profile.userId, toDateOnly(latest));
+      if (latest < recentFrom) continue;
+
+      const grant = explainEntitlement(start, birth, latest);
+      if (grant.days <= 0) continue;
+      const balance = (await this.getAnnualBalances([profile.userId])).get(profile.userId);
+      this.notifier.notifyGrant(profile.user, {
+        date: latest,
+        days: grant.days,
+        detail: grant.detail,
+        remaining: balance?.remaining ?? null,
+      });
+    }
+  }
+
+  // ---------- Gün sonu kontrolü ----------
+
+  /**
+   * Günleri geçen onaylı izinleri işler (zamanlayıcı çağırır):
+   * PDKS'de o günlere ait kayıt yoksa izin "kullanıldı" sayılır ve çalışana
+   * bildirim gider; kayıt varsa yöneticiye uyarı gider, karar beklenir.
+   * 3 günden eski izinler (ilk açılış) sessizce kullanıldı sayılır.
+   */
+  async processFinishedLeaves(): Promise<void> {
+    const today = todayInIstanbul();
+    const quietBefore = new Date(toDateOnly(today).getTime() - 3 * DAY_MS);
+    const due = await this.dailyReportRepository.findLeavesToCheck(toDateOnly(today));
+
+    for (const leave of due) {
+      if (!(await this.dailyReportRepository.claimAttendanceCheck(leave.id))) continue;
+
+      if (leave.endDate < quietBefore) {
+        await this.dailyReportRepository.setAttendance(leave.id, {
+          attendanceStatus: "OK",
+          attendanceDetail: "Gün sonu kontrolü kurulmadan önce biten izin; PDKS kontrolü yapılmadı.",
+          realizedAt: new Date(),
+        });
+        continue;
+      }
+
+      // Yarım gün ve saatlik izinlerde o gün giriş olması normaldir
+      const conflict =
+        leave.period === "FULL_DAY" ? await this.findAttendanceConflict(leave) : null;
+
+      if (conflict) {
+        await this.dailyReportRepository.setAttendance(leave.id, {
+          attendanceStatus: "CONFLICT",
+          attendanceDetail: conflict,
+        });
+        this.notifier.notifyAttendanceConflict(leave.id);
+        continue;
+      }
+
+      await this.dailyReportRepository.setAttendance(leave.id, {
+        attendanceStatus: "OK",
+        realizedAt: new Date(),
+      });
+      if (leave.deductAnnual) await this.sendRealizedNotice(leave.id, leave.userId);
+    }
+  }
+
+  /** İzinli iş günlerine düşen PDKS kayıtları; yoksa null */
+  private async findAttendanceConflict(leave: {
+    userId: number;
+    startDate: Date;
+    endDate: Date;
+  }): Promise<string | null> {
+    const from = fromDateOnly(leave.startDate);
+    const to = fromDateOnly(leave.endDate);
+    const start = new Date(`${from}T00:00:00+03:00`);
+    const end = new Date(new Date(`${to}T00:00:00+03:00`).getTime() + DAY_MS);
+
+    const sessions = await this.dailyReportRepository.findPdksSessionsBetween(
+      leave.userId,
+      start,
+      end,
+    );
+    const istanbulDay = (date: Date) =>
+      new Date(date.getTime() + 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const time = (date: Date) =>
+      date.toLocaleTimeString("tr-TR", {
+        timeZone: "Europe/Istanbul",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+
+    const lines = sessions
+      .filter((session) => {
+        const day = istanbulDay(session.startedAt);
+        return day >= from && day <= to && workValueOf(day) > 0;
+      })
+      .map(
+        (session) =>
+          `${trDate(istanbulDay(session.startedAt))} ${time(session.startedAt)}–${
+            session.endedAt ? time(session.endedAt) : "devam ediyor"
+          } (${session.isRemote ? "uzaktan mesai" : "ofis girişi"})`,
+      );
+    if (lines.length === 0) return null;
+
+    const reports = await this.dailyReportRepository.findSubmittedReportDates(
+      leave.userId,
+      leave.startDate,
+      leave.endDate,
+    );
+    const reportText =
+      reports.length > 0
+        ? ` · Günlük rapor da var: ${reports.map((date) => trDate(fromDateOnly(date))).join(", ")}`
+        : "";
+
+    return `PDKS kaydı: ${lines.join("; ")}${reportText}`;
+  }
+
+  /** "Yıllık izninizden düşüldü" bildirimi (kalan ve planlanan ile) */
+  private async sendRealizedNotice(leaveId: number, userId: number): Promise<void> {
+    const balance = (await this.getAnnualBalances([userId])).get(userId);
+    const days = (value: number) =>
+      `${value.toLocaleString("tr-TR", { maximumFractionDigits: 1 })} gün`;
+    let summary = "";
+    if (balance && balance.remaining !== null) {
+      summary = `Kalan yıllık izniniz: ${days(balance.remaining)}.`;
+      if (balance.planned > 0 && balance.available !== null) {
+        summary += ` Planlanan ${days(balance.planned)} düşülünce kullanılabilir: ${days(balance.available)}.`;
+      }
+    }
+    this.notifier.notifyRealized(leaveId, summary);
+  }
+
+  /** Uyumsuzluk kararı: izin geçerli (düşülür) ya da çalıştı (izin iptal) */
+  async resolveAttendance(
+    viewerId: number,
+    role: string,
+    leaveId: number,
+    input: AttendanceDecisionInput,
+  ): Promise<void> {
+    const leave = await this.findLeaveOrFail(leaveId);
+    if (leave.status !== "APPROVED" || leave.attendanceStatus !== "CONFLICT") {
+      throw this.leaveError("Bu izin için bekleyen bir kontrol yok.");
+    }
+    await this.assertCanManageLeave(viewerId, role, leave.userId);
+    const now = new Date();
+
+    if (input.decision === "VALID") {
+      await this.dailyReportRepository.setAttendance(leaveId, {
+        attendanceStatus: "VALID",
+        attendanceResolvedById: viewerId,
+        attendanceResolvedAt: now,
+        realizedAt: now,
+      });
+      if (leave.deductAnnual) await this.sendRealizedNotice(leaveId, leave.userId);
+      return;
+    }
+
+    await this.dailyReportRepository.updateLeaveStatus(leaveId, {
+      status: "CANCELLED",
+      decidedById: viewerId,
+      decidedAt: now,
+      decisionNote: "PDKS kaydına göre o gün çalıştığı için izin iptal edildi; gün iade edildi.",
+    });
+    await this.dailyReportRepository.setAttendance(leaveId, {
+      attendanceStatus: "WORKED",
+      attendanceResolvedById: viewerId,
+      attendanceResolvedAt: now,
+      realizedAt: null,
+    });
+    this.notifier.notifyEmployee(leaveId);
   }
 
   /** İzinlerini görebileceğim kişiler: Admin için herkes (null), yöneticiye ekibi */
@@ -1068,6 +1782,29 @@ export class DailyReportService {
 
     if (endDate < startDate) {
       throw this.leaveError("Bitiş tarihi başlangıçtan önce olamaz.");
+    }
+
+    const excuseReason =
+      input.type === "EXCUSE" ? (input.excuseReason ?? null) : null;
+    const isLegalExcuse = !!excuseReason && excuseReason !== "OTHER";
+
+    // Mazeret izni yalnızca kanunda sayılan (ücretli) nedenlerle alınır
+    if (input.type === "EXCUSE" && !isLegalExcuse) {
+      throw this.leaveError(
+        "Mazeret nedenini seçin. Listede olmayan mazeretler için Ücretsiz izin ya da Diğer türünü seçin.",
+      );
+    }
+
+    // Nedeni kendinden belli olmayan izinlerde açıklama zorunlu
+    // (çalışan da yönetici de girse)
+    const isNoteRequired =
+      !input.type ||
+      input.type === "UNPAID" ||
+      input.type === "DUTY" ||
+      input.type === "OTHER" ||
+      (input.type === "EXCUSE" && !isLegalExcuse);
+    if (isNoteRequired && !input.note?.trim()) {
+      throw this.leaveError("Bu izin türünde açıklama yazmak zorunludur.");
     }
 
     let startTime: string | null = null;
@@ -1114,9 +1851,124 @@ export class DailyReportService {
       startTime,
       endTime,
       note: input.note?.trim() || null,
-      deductAnnual: input.deductAnnual ?? false,
+      // Kanuni mazeret izinleri (evlilik, vefat...) yıllık izinden düşülmez
+      // Kanuni mazeret, raporlu ve ücretsiz izin yıllık izinden düşülmez
+      deductAnnual:
+        isLegalExcuse || input.type === "SICK" || input.type === "UNPAID"
+          ? false
+          : (input.deductAnnual ?? false),
+      // Doktor randevusu raporlu hariç her izinde işaretlenebilir
+      isDoctorVisit: input.type !== "SICK" && !!input.isDoctorVisit,
+      excuseReason,
       workDays,
     };
+  }
+
+  /**
+   * Bir mazeret nedeninde kullanım ve kalan hak.
+   * Engelli / süreğen hastalıklı çocuk: takvim yılında toplam 10 iş günü.
+   * Diğerleri olay başına (evlilik, vefat, evlat edinme 3; babalık 10 takvim
+   * günü): aynı nedenle ±30 gün içindeki izinler aynı olayın parçası sayılır,
+   * hak bölünerek kullanılabilir. Bekleyen ve onaylı talepler birlikte sayılır.
+   */
+  private async excuseUsage(
+    userId: number,
+    reason: string,
+    around: string,
+    excludeLeaveId?: number,
+  ): Promise<ExcuseBalance | null> {
+    if (reason === "CHILD_CARE") {
+      const year = around.slice(0, 4);
+      const used = await this.dailyReportRepository.sumExcuseDays(
+        userId,
+        "CHILD_CARE",
+        toDateOnly(`${year}-01-01`),
+        toDateOnly(`${year}-12-31`),
+        excludeLeaveId,
+      );
+      return {
+        reason,
+        label: EXCUSE_LABELS.CHILD_CARE,
+        kind: "YEARLY",
+        limit: CHILD_CARE_YEARLY_DAYS,
+        used,
+        remaining: Math.max(0, CHILD_CARE_YEARLY_DAYS - used),
+        note: `${year} yılı (iş günü)`,
+      };
+    }
+
+    const event = EXCUSE_EVENT_LIMITS[reason];
+    if (!event) return null;
+
+    const center = toDateOnly(around).getTime();
+    const leaves = await this.dailyReportRepository.findExcuseLeaves(
+      userId,
+      reason,
+      new Date(center - EXCUSE_EVENT_WINDOW_DAYS * DAY_MS),
+      new Date(center + EXCUSE_EVENT_WINDOW_DAYS * DAY_MS),
+      excludeLeaveId,
+    );
+    const used = leaves.reduce((sum, leave) => sum + excuseDaysOf(leave), 0);
+    return {
+      reason,
+      label: event.label,
+      kind: "EVENT",
+      limit: event.days,
+      used,
+      remaining: Math.max(0, event.days - used),
+      note:
+        used > 0
+          ? `Olay başına (takvim günü); ${trDate(fromDateOnly(leaves[0].startDate))} tarihli izinle birlikte`
+          : "Olay başına (takvim günü)",
+    };
+  }
+
+  /** Kişinin bütün kanuni mazeret haklarının bugünkü durumu */
+  private async getExcuseBalances(userId: number): Promise<ExcuseBalance[]> {
+    const today = todayInIstanbul();
+    const reasons = [...Object.keys(EXCUSE_EVENT_LIMITS), "CHILD_CARE"];
+    const list = await Promise.all(
+      reasons.map((reason) => this.excuseUsage(userId, reason, today)),
+    );
+    return list.filter((item): item is ExcuseBalance => item !== null);
+  }
+
+  /** Kanuni mazeret hakkı aşılıyorsa (ya da dolduysa) talep / onay engellenir */
+  private async assertExcuseLimits(
+    userId: number,
+    leave: {
+      excuseReason: string | null;
+      startDate: Date;
+      endDate: Date;
+      workDays: number;
+      period: string;
+    },
+    excludeLeaveId?: number,
+  ): Promise<void> {
+    const reason = leave.excuseReason;
+    if (!reason) return;
+    const from = fromDateOnly(leave.startDate);
+    const to = fromDateOnly(leave.endDate);
+
+    if (reason === "CHILD_CARE" && to.slice(0, 4) !== from.slice(0, 4)) {
+      throw this.leaveError("Bu izni yıl sonunu aşmayacak şekilde iki ayrı talep olarak gir.");
+    }
+
+    const usage = await this.excuseUsage(userId, reason, from, excludeLeaveId);
+    if (!usage) return;
+
+    const requested = usage.kind === "YEARLY" ? leave.workDays : excuseDaysOf(leave);
+    if (requested <= usage.remaining) return;
+
+    const scope = usage.kind === "YEARLY" ? `${from.slice(0, 4)} yılında` : "bu olay için";
+    throw this.leaveError(
+      usage.remaining === 0
+        ? `${usage.label} izni hakkı ${scope} dolmuş (${trDays(usage.limit)} günün ${trDays(usage.used)} günü kullanıldı ya da talep edildi). ` +
+            "Gerekirse yıllık izin ya da ücretsiz izin talep edilmeli."
+        : `${usage.label} izninde ${scope} kalan hak ${trDays(usage.remaining)} gün ` +
+            `(${trDays(usage.limit)} günün ${trDays(usage.used)} günü kullanıldı ya da talep edildi); ` +
+            `seçilen ${trDays(requested)} gün. Fazlası için yıllık izin ya da ücretsiz izin talep edilmeli.`,
+    );
   }
 
   private async assertCanManageLeave(
@@ -1124,10 +1976,14 @@ export class DailyReportService {
     role: string,
     userId: number,
   ): Promise<void> {
+    // İzinleri kişinin yöneticisi yönetir (onay, red, iptal, izin girme).
+    // Admin (Erkan Bey) yalnızca yöneticisi olmayan kişilerin izinlerini yönetir;
+    // yöneticisi olanların izinlerine müdahale etmez, sadece bilgilendirilir.
     const allowed =
-      role === "ADMIN" ||
       (userId !== viewerId &&
-        (await this.dailyReportRepository.isManagerOf(viewerId, userId)));
+        (await this.dailyReportRepository.isManagerOf(viewerId, userId))) ||
+      (role === "ADMIN" &&
+        !(await this.dailyReportRepository.hasManager(userId)));
 
     if (!allowed) {
       throw new AppError("Bu kişinin izinleri üzerinde yetkin yok.", {
@@ -1156,6 +2012,8 @@ export class DailyReportService {
     startTime: string | null;
     endTime: string | null;
     note: string | null;
+    isDoctorVisit: boolean;
+    excuseReason: string | null;
   }): LeaveItem {
     return {
       id: leave.id,
@@ -1169,6 +2027,8 @@ export class DailyReportService {
       startTime: leave.startTime,
       endTime: leave.endTime,
       note: leave.note,
+      isDoctorVisit: leave.isDoctorVisit,
+      excuseReason: leave.excuseReason as LeaveItem["excuseReason"],
     };
   }
 
@@ -1196,6 +2056,9 @@ export class DailyReportService {
         : null,
       decisionNote: leave.decisionNote,
       decidedAt: leave.decidedAt ? leave.decidedAt.toISOString() : null,
+      realizedAt: leave.realizedAt ? leave.realizedAt.toISOString() : null,
+      attendanceStatus: leave.attendanceStatus,
+      attendanceDetail: leave.attendanceDetail,
       attachments:
         viewerId === undefined
           ? []

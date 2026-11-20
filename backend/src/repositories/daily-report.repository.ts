@@ -842,17 +842,34 @@ export class DailyReportRepository {
     const leaves = await prisma.userLeave.findMany({
       where: {
         userId,
-        status: { in: ["APPROVED", "REJECTED", "CANCELLED"] },
-        decidedAt: { not: null },
-        decidedById: { not: userId },
+        OR: [
+          {
+            status: { in: ["APPROVED", "REJECTED", "CANCELLED"] },
+            decidedAt: { not: null },
+            decidedById: { not: userId },
+          },
+          // Yıllık izinden düşüldü bildirimi
+          { status: "APPROVED", deductAnnual: true, realizedAt: { not: null } },
+        ],
       },
-      select: { id: true, decidedAt: true, employeeSeenAt: true },
+      select: {
+        id: true,
+        decidedAt: true,
+        decidedById: true,
+        deductAnnual: true,
+        realizedAt: true,
+        employeeSeenAt: true,
+      },
     });
-    return leaves.filter(
-      (leave) =>
-        leave.decidedAt !== null &&
-        (leave.employeeSeenAt === null || leave.employeeSeenAt < leave.decidedAt),
-    );
+    return leaves.filter((leave) => {
+      const marks = [
+        leave.decidedById !== userId ? leave.decidedAt : null,
+        leave.deductAnnual ? leave.realizedAt : null,
+      ].filter((mark): mark is Date => mark !== null);
+      return marks.some(
+        (mark) => leave.employeeSeenAt === null || leave.employeeSeenAt < mark,
+      );
+    });
   }
 
   /** Kişinin kendi izinleri (son bir yıl ve sonrası), yeniden eskiye */
@@ -958,9 +975,18 @@ export class DailyReportRepository {
   }
 
   /** İzin hesabı için kişi kartındaki işe başlama ve doğum tarihleri */
-  async findLeaveProfiles(
-    userIds: number[],
-  ): Promise<Map<number, { startDate: Date | null; birthDate: Date | null }>> {
+  async findLeaveProfiles(userIds: number[]): Promise<
+    Map<
+      number,
+      {
+        startDate: Date | null;
+        birthDate: Date | null;
+        openingDays: number | null;
+        openingDate: Date | null;
+        openingNote: string | null;
+      }
+    >
+  > {
     if (userIds.length === 0) return new Map();
     const profiles = await prisma.personnelProfile.findMany({
       where: { userId: { in: userIds } },
@@ -969,6 +995,9 @@ export class DailyReportRepository {
         officialStartDate: true,
         actualStartDate: true,
         birthDate: true,
+        leaveOpeningDays: true,
+        leaveOpeningDate: true,
+        leaveOpeningNote: true,
       },
     });
     return new Map(
@@ -977,9 +1006,145 @@ export class DailyReportRepository {
         {
           startDate: profile.officialStartDate ?? profile.actualStartDate,
           birthDate: profile.birthDate,
+          openingDays: profile.leaveOpeningDays,
+          openingDate: profile.leaveOpeningDate,
+          openingNote: profile.leaveOpeningNote,
         },
       ]),
     );
+  }
+
+  /** İzin raporu: aktif çalışanlar (ids null → herkes) */
+  findReportUsers(ids: number[] | null) {
+    return prisma.user.findMany({
+      where: { isActive: true, ...(ids ? { id: { in: ids } } : {}) },
+      select: { id: true, firstName: true, lastName: true, email: true },
+      orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
+    });
+  }
+
+  // ---------- Hatırlatma ve yıldönümü bildirimleri ----------
+
+  /** Bu tarihten önce oluşturulmuş, hâlâ onay bekleyen, hatırlatılmamış talepler */
+  findLeavesNeedingReminder(before: Date) {
+    return prisma.userLeave.findMany({
+      where: {
+        status: { in: ["PENDING", "MANAGER_APPROVED"] },
+        reminderSentAt: null,
+        createdAt: { lt: before },
+      },
+      select: { id: true },
+      take: 200,
+    });
+  }
+
+  /** Aynı talebe iki kez hatırlatma gitmesin (true → bu çağrı gönderir) */
+  async claimLeaveReminder(id: number): Promise<boolean> {
+    const result = await prisma.userLeave.updateMany({
+      where: { id, reminderSentAt: null },
+      data: { reminderSentAt: new Date() },
+    });
+    return result.count === 1;
+  }
+
+  /** Kalan izni (devir) girilmiş aktif çalışanlar: yıldönümü bildirimi için */
+  findOpeningProfiles() {
+    return prisma.personnelProfile.findMany({
+      where: {
+        leaveOpeningDays: { not: null },
+        leaveOpeningDate: { not: null },
+        user: { isActive: true },
+      },
+      select: {
+        userId: true,
+        officialStartDate: true,
+        actualStartDate: true,
+        birthDate: true,
+        leaveOpeningDate: true,
+        leaveGrantNotifiedFor: true,
+        user: { select: { email: true, firstName: true, lastName: true } },
+      },
+    });
+  }
+
+  setGrantNotified(userId: number, date: Date) {
+    return prisma.personnelProfile.update({
+      where: { userId },
+      data: { leaveGrantNotifiedFor: date },
+    });
+  }
+
+  /** Kişi kartı › İzinler: yıllık izin devrini (açılış bakiyesi) kaydeder */
+  setLeaveOpening(
+    userId: number,
+    data: {
+      days: number | null;
+      date: Date | null;
+      note: string | null;
+      updatedById: number;
+    },
+  ) {
+    const fields = {
+      leaveOpeningDays: data.days,
+      leaveOpeningDate: data.date,
+      leaveOpeningNote: data.note,
+      updatedById: data.updatedById,
+    };
+    return prisma.personnelProfile.upsert({
+      where: { userId },
+      create: { userId, ...fields },
+      update: fields,
+    });
+  }
+
+  async personExists(userId: number): Promise<boolean> {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true },
+    });
+    return !!user;
+  }
+
+  /** Bir mazeret nedeniyle bu aralıkta başlayan izinler (iptal ve red hariç) */
+  findExcuseLeaves(
+    userId: number,
+    excuseReason: string,
+    from: Date,
+    to: Date,
+    excludeLeaveId?: number,
+  ) {
+    return prisma.userLeave.findMany({
+      where: {
+        userId,
+        excuseReason,
+        status: { in: ["PENDING", "MANAGER_APPROVED", "APPROVED"] },
+        startDate: { gte: from, lte: to },
+        ...(excludeLeaveId ? { id: { not: excludeLeaveId } } : {}),
+      },
+      select: { startDate: true, endDate: true, period: true, workDays: true },
+      orderBy: { startDate: "asc" },
+    });
+  }
+
+  /** Bir mazeret nedeniyle alınan / talep edilen iş günü toplamı (iptal ve red hariç) */
+  async sumExcuseDays(
+    userId: number,
+    excuseReason: string,
+    from: Date,
+    to: Date,
+    excludeLeaveId?: number,
+  ): Promise<number> {
+    const result = await prisma.userLeave.aggregate({
+      where: {
+        userId,
+        excuseReason,
+        status: { in: ["PENDING", "MANAGER_APPROVED", "APPROVED"] },
+        startDate: { gte: from, lte: to },
+        ...(excludeLeaveId ? { id: { not: excludeLeaveId } } : {}),
+      },
+      _sum: { workDays: true },
+    });
+    return result._sum.workDays ?? 0;
   }
 
   /** Onay bekleyen (yıllıktan düşülecek) iş günü toplamı */
@@ -997,12 +1162,107 @@ export class DailyReportRepository {
   }
 
   /** Kişinin bir yılda kullandığı (onaylı, yıllıktan düşülen) iş günü toplamı */
+  /** Planlanan: onaylı ama günü henüz geçmemiş (kullanılan sayılmayan) yıllık izin */
+  async sumPlannedAnnualDays(userId: number, from: Date, to: Date): Promise<number> {
+    const result = await prisma.userLeave.aggregate({
+      where: {
+        userId,
+        status: "APPROVED",
+        deductAnnual: true,
+        realizedAt: null,
+        startDate: { gte: from, lte: to },
+      },
+      _sum: { workDays: true },
+    });
+    return result._sum.workDays ?? 0;
+  }
+
+  // ---------- Gün sonu kontrolü (izin gerçekleşti mi?) ----------
+
+  /** Günleri geçmiş, henüz kontrol edilmemiş onaylı izinler */
+  findLeavesToCheck(today: Date) {
+    return prisma.userLeave.findMany({
+      where: {
+        status: "APPROVED",
+        realizedAt: null,
+        attendanceCheckedAt: null,
+        endDate: { lt: today },
+      },
+      select: {
+        id: true,
+        userId: true,
+        startDate: true,
+        endDate: true,
+        period: true,
+        deductAnnual: true,
+      },
+      orderBy: { endDate: "asc" },
+      take: 200,
+    });
+  }
+
+  /** Aynı izni iki kez işlememek için: kontrolü üstlen (true → bu çağrı işler) */
+  async claimAttendanceCheck(id: number): Promise<boolean> {
+    const result = await prisma.userLeave.updateMany({
+      where: { id, attendanceCheckedAt: null },
+      data: { attendanceCheckedAt: new Date() },
+    });
+    return result.count === 1;
+  }
+
+  setAttendance(
+    id: number,
+    data: {
+      attendanceStatus: string;
+      attendanceDetail?: string | null;
+      attendanceResolvedById?: number;
+      attendanceResolvedAt?: Date;
+      realizedAt?: Date | null;
+    },
+  ) {
+    return prisma.userLeave.update({ where: { id }, data });
+  }
+
+  /** Kişinin bu aralıkla kesişen PDKS mesaileri */
+  findPdksSessionsBetween(userId: number, start: Date, end: Date) {
+    return prisma.pdksWorkSession.findMany({
+      where: {
+        userId,
+        startedAt: { lt: end },
+        OR: [{ endedAt: null }, { endedAt: { gt: start } }],
+      },
+      select: { startedAt: true, endedAt: true, isRemote: true },
+      orderBy: { startedAt: "asc" },
+    });
+  }
+
+  /** Kişinin bu aralıkta gönderdiği günlük raporların tarihleri */
+  async findSubmittedReportDates(userId: number, from: Date, to: Date): Promise<Date[]> {
+    const reports = await prisma.dailyReport.findMany({
+      where: { userId, reportDate: { gte: from, lte: to }, submittedAt: { not: null } },
+      select: { reportDate: true },
+      orderBy: { reportDate: "asc" },
+    });
+    return reports.map((report) => report.reportDate);
+  }
+
+  /** Yönetici kararı bekleyen uyumsuzluklar (izinli günde PDKS kaydı) */
+  findAttendanceConflicts() {
+    return prisma.userLeave.findMany({
+      where: { status: "APPROVED", attendanceStatus: "CONFLICT" },
+      orderBy: [{ startDate: "asc" }, { id: "asc" }],
+      include: leaveListInclude,
+    });
+  }
+
   async sumAnnualDays(userId: number, from: Date, to: Date): Promise<number> {
     const result = await prisma.userLeave.aggregate({
       where: {
         userId,
         status: "APPROVED",
         deductAnnual: true,
+        // Kullanılan: günü geçmiş ve gün sonu kontrolünden geçmiş izinler
+        realizedAt: { not: null },
         startDate: { gte: from, lte: to },
       },
       _sum: { workDays: true },
@@ -1077,6 +1337,8 @@ export class DailyReportRepository {
     startTime: string | null;
     endTime: string | null;
     note: string | null;
+    isDoctorVisit?: boolean;
+    excuseReason?: string | null;
     createdById: number;
     decidedById?: number;
     decidedAt?: Date;
