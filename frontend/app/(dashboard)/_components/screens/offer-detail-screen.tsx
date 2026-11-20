@@ -274,7 +274,7 @@ export function OfferDetailScreen() {
                 <dt className="text-muted-foreground">Toplam</dt>
                 <dd>
                   <span className="font-semibold">{formatPrice(offer.totalPrice ?? offer.price)}</span>{" "}
-                  <span className="text-muted-foreground">· {priceUnitHint(offer.priceUnit)}</span>
+                  <span className="text-muted-foreground">· {priceUnitHint(offer.priceUnit, offer.details?.odeme_donemi)}</span>
                 </dd>
               </>
             ) : (
@@ -284,7 +284,7 @@ export function OfferDetailScreen() {
                   <span className="font-semibold">{formatPrice(offer.price)}</span>{" "}
                   <span className="text-muted-foreground">
                     · {offer.details?.pricing === "fixed" ? "sabit fiyat · " : ""}
-                    {priceUnitHint(offer.priceUnit)}
+                    {priceUnitHint(offer.priceUnit, offer.details?.odeme_donemi)}
                   </span>
                 </dd>
               </>
@@ -323,7 +323,7 @@ export function OfferDetailScreen() {
                   <dd>
                     {offer.contract.details?.pricing === "per_person"
                       ? `${offer.contract.details.kisi_araligi} kişi için ${formatPrice(offer.contract.price)}, ilave kişi başı ${formatPrice(offer.contract.details.ilave_kisi_fiyati ?? 0)}`
-                      : `${formatPrice(offer.contract.price)} · ${priceUnitHint(offer.priceUnit)}`}
+                      : `${formatPrice(offer.contract.price)} · ${priceUnitHint(offer.priceUnit, offer.details?.odeme_donemi)}`}
                   </dd>
                   <dt className="text-muted-foreground">Tarih</dt>
                   <dd>{formatDay(offer.contract.contractDate)}</dd>

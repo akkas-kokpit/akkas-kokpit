@@ -47,6 +47,7 @@ const email = z.string().trim().email("Geçersiz e-posta adresi.");
 const details = z
   .object({
     pricing: z.enum(["per_person", "fixed"]).optional(),
+    odeme_donemi: z.string().trim().max(20).nullable().optional(),
     tehlike_sinifi: z.string().trim().max(40).nullable().optional(),
     calisan_sayisi: z.number().int().nullable().optional(),
     kisi_araligi: z.string().trim().max(20).nullable().optional(),
