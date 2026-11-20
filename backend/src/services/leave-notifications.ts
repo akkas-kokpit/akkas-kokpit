@@ -67,9 +67,10 @@ type LeaveForMail = {
 
 /**
  * İzin e-posta bildirimleri:
- * - talep gelince → kişinin yöneticilerine (yöneticisi yoksa son onaycılara)
- * - yönetici onaylayınca → son onaycılara
- * - sonuçlanınca (onay / red / yöneticinin iptali) → çalışana
+ * - talep gelince → kişinin yöneticilerine (yöneticisi yoksa Admin'lere)
+ * - onaylanınca → çalışana; ayrıca Erkan Bey ve bilgilendirme yetkisi
+ *   olanlara bilgi amaçlı (onay beklenmez)
+ * - red / iptal → çalışana
  * Hepsi arka planda gönderilir; hata işlemi durdurmaz.
  * Tasarım Outlook uyumludur (tablo düzeni, satır içi stiller).
  */
@@ -84,7 +85,7 @@ export class LeaveNotifier {
   }
 
   /** Talep oluşturuldu ya da yönetici onayladı: sıradaki onaycılara */
-  notifyApprovers(leaveId: number): void {
+  notifyApprovers(leaveId: number, reminder = false): void {
     this.run(async () => {
       const leave = await this.repository.findLeaveForNotification(leaveId);
       if (!leave) return;
@@ -104,15 +105,17 @@ export class LeaveNotifier {
       const dates = this.dates(leave);
       const message = isFinal
         ? leave.managerApprovedBy
-          ? `${fullName(leave.managerApprovedBy)} bu talebi onayladı. İzin, son onayınızla kesinleşecek.`
-          : "Bu kişinin yöneticisi tanımlı olmadığı için talep doğrudan son onayınıza geldi."
-        : "Ekibinizden bir izin talebi geldi. Onayladığınızda talep son onaya gönderilir.";
+          ? `${fullName(leave.managerApprovedBy)} bu talebi onayladı. İzin, onayınızla kesinleşecek.`
+          : "Bu kişinin yöneticisi tanımlı olmadığı için talep onayınıza geldi."
+        : "Ekibinizden bir izin talebi geldi. Onayladığınızda izin kesinleşir.";
 
       const html = this.layout({
         preheader: `${name} · ${dates} · onayınızı bekliyor`,
-        badge: isFinal ? "SON ONAYINIZI BEKLİYOR" : "ONAYINIZI BEKLİYOR",
+        badge: reminder ? "HATIRLATMA · ONAYINIZI BEKLİYOR" : "ONAYINIZI BEKLİYOR",
         tone: isFinal ? "sky" : "amber",
-        title: `${name} izin talep etti`,
+        title: reminder
+          ? `${name} izin talebi 2 gündür onayınızı bekliyor`
+          : `${name} izin talep etti`,
         message,
         leave,
         button: "Talebi incele ve onayla",
@@ -121,7 +124,7 @@ export class LeaveNotifier {
 
       await sendMail({
         to,
-        subject: `İzin talebi: ${name} · ${dates}`,
+        subject: `${reminder ? "Hatırlatma: " : ""}İzin talebi: ${name} · ${dates}`,
         text: `${name} izin talep etti.\n${this.textSummary(leave)}\n${message}\n\n${appUrl("/izin-talepleri")}`,
         html,
       });
@@ -176,6 +179,165 @@ export class LeaveNotifier {
     });
   }
 
+  /**
+   * İzin onaylandı: Erkan Bey ve bilgilendirme yetkisi olanlara bilgi amaçlı.
+   * Onaylayan kişiye ve izni alan kişiye gönderilmez.
+   */
+  notifyInfo(leaveId: number): void {
+    this.run(async () => {
+      const leave = await this.repository.findLeaveForNotification(leaveId);
+      if (!leave || leave.status !== "APPROVED") return;
+
+      const recipients = await this.repository.findFinalApprovers();
+      const to = recipients
+        .filter(
+          (person) =>
+            person.id !== leave.userId && person.id !== leave.decidedById,
+        )
+        .map((person) => person.email);
+
+      const name = fullName(leave.user);
+      const dates = this.dates(leave);
+      const by = leave.decidedBy ? fullName(leave.decidedBy) : null;
+      const message = `${by ? `${by} onayladı. ` : ""}Bu e-posta bilgi amaçlıdır, sizden bir işlem beklenmiyor.`;
+
+      const html = this.layout({
+        preheader: `${name} · ${dates} · izinli`,
+        badge: "BİLGİ",
+        tone: "sky",
+        title: `${name} izinli`,
+        message,
+        leave,
+        button: "İzinleri görüntüle",
+        link: appUrl("/izin-talepleri"),
+      });
+
+      await sendMail({
+        to,
+        subject: `Bilgi: ${name} izinli · ${dates}`,
+        text: `${name} izinli.\n${this.textSummary(leave)}\n${message}\n\n${appUrl("/izin-talepleri")}`,
+        html,
+      });
+    });
+  }
+
+  /** İzin günleri geçti, yıllık izinden düşüldü: çalışana */
+  notifyRealized(leaveId: number, balanceSummary: string): void {
+    this.run(async () => {
+      const leave = await this.repository.findLeaveForNotification(leaveId);
+      if (!leave || leave.status !== "APPROVED") return;
+
+      const dates = this.dates(leave);
+      const amount = `${leave.workDays.toLocaleString("tr-TR")} iş günü`;
+      const message = `İzniniz doğrultusunda ${amount} yıllık izninizden düşüldü. ${balanceSummary}`.trim();
+
+      const html = this.layout({
+        preheader: `${dates} · ${amount} yıllık izninizden düşüldü`,
+        badge: "YILLIK İZİNDEN DÜŞÜLDÜ",
+        tone: "sky",
+        title: "Yıllık izniniz kullanıldı",
+        message,
+        leave,
+        button: "İzinlerimi aç",
+        link: appUrl("/izinler"),
+      });
+
+      await sendMail({
+        to: [leave.user.email],
+        subject: `Yıllık izninizden düşüldü: ${dates}`,
+        text: `${message}\n${this.textSummary(leave)}\n\n${appUrl("/izinler")}`,
+        html,
+      });
+    });
+  }
+
+  /** İzinli günde PDKS kaydı var: yöneticilere ve İK'ya (son onaycılar) */
+  notifyAttendanceConflict(leaveId: number): void {
+    this.run(async () => {
+      const leave = await this.repository.findLeaveForNotification(leaveId);
+      if (!leave) return;
+
+      const [managers, approvers] = await Promise.all([
+        this.repository.findTeamManagersOf(leave.userId),
+        this.repository.findFinalApprovers(),
+      ]);
+      const to = [
+        ...new Set(
+          [...managers, ...approvers]
+            .filter((person) => person.id !== leave.userId)
+            .map((person) => person.email),
+        ),
+      ];
+
+      const name = fullName(leave.user);
+      const dates = this.dates(leave);
+      const message =
+        `${leave.attendanceDetail ?? "İzinli görünen günde PDKS kaydı bulundu."} ` +
+        "Karar verilene kadar izin yıllık izinden düşülmez. İzin talepleri sayfasından " +
+        "“İzin geçerli” ya da “Çalıştı, izni iptal et” seçin.";
+
+      const html = this.layout({
+        preheader: `${name} · ${dates} · izinliyken PDKS kaydı var`,
+        badge: "KONTROL GEREKİYOR",
+        tone: "amber",
+        title: `${name}: izinli görünen günde giriş kaydı var`,
+        message,
+        leave,
+        button: "İzin taleplerini aç",
+        link: appUrl("/izin-talepleri"),
+      });
+
+      await sendMail({
+        to,
+        subject: `Kontrol: ${name} izinliyken PDKS kaydı · ${dates}`,
+        text: `${name}: ${message}\n${this.textSummary(leave)}\n\n${appUrl("/izin-talepleri")}`,
+        html,
+      });
+    });
+  }
+
+  /** İşe giriş yıldönümünde kanuni hak eklendi: çalışana */
+  notifyGrant(
+    user: { email: string; firstName: string; lastName: string },
+    info: { date: string; days: number; detail: string; remaining: number | null },
+  ): void {
+    this.run(async () => {
+      const [year, month, day] = info.date.split("-");
+      const when = `${day}.${month}.${year}`;
+      const days = `${info.days.toLocaleString("tr-TR")} gün`;
+      const remaining =
+        info.remaining !== null ? `${info.remaining.toLocaleString("tr-TR")} gün` : null;
+      const message =
+        `Merhaba ${user.firstName}, işe giriş yıldönümünüz nedeniyle ${when} itibarıyla ${days} yıllık izin hakkınız eklendi.` +
+        (remaining ? ` Güncel kalan yıllık izniniz: ${remaining}.` : "");
+
+      const rows: [string, string][] = [
+        ["Tarih", when],
+        ["Eklenen hak", days],
+        ["Nasıl hesaplandı", info.detail],
+      ];
+      if (remaining) rows.push(["Kalan yıllık izin", remaining]);
+
+      const html = this.layout({
+        preheader: `+${days} yıllık izin hakkı eklendi`,
+        badge: "YILLIK İZİN HAKKI EKLENDİ",
+        tone: "green",
+        title: `Yıllık izin hakkınız eklendi: +${days}`,
+        message,
+        rows,
+        button: "İzinlerimi aç",
+        link: appUrl("/izinler"),
+      });
+
+      await sendMail({
+        to: [user.email],
+        subject: `Yıllık izin hakkınız eklendi: +${days}`,
+        text: `${message}\n${info.detail}\n\n${appUrl("/izinler")}`,
+        html,
+      });
+    });
+  }
+
   private dates(leave: LeaveForMail): string {
     const sameDay = leave.startDate.getTime() === leave.endDate.getTime();
     return sameDay
@@ -209,30 +371,28 @@ export class LeaveNotifier {
       .join("\n");
   }
 
-  /** Talep → Yönetici → Son onay adımları */
+  /** Talep → Onay adımları */
   private steps(leave: LeaveForMail): string {
     const done = (label: string, who?: string) => ({ label, who, state: "done" as const });
     const wait = (label: string) => ({ label, who: undefined, state: "wait" as const });
     const fail = (label: string, who?: string) => ({ label, who, state: "fail" as const });
     const skip = (label: string) => ({ label, who: undefined, state: "skip" as const });
 
-    const manager = leave.managerApprovedBy
-      ? done("Yönetici", fullName(leave.managerApprovedBy))
-      : leave.status === "PENDING"
-        ? wait("Yönetici")
-        : leave.status === "REJECTED"
-          ? fail("Yönetici", leave.decidedBy ? fullName(leave.decidedBy) : undefined)
-          : skip("Yönetici");
-    const final =
+    const approver = leave.decidedBy
+      ? fullName(leave.decidedBy)
+      : leave.managerApprovedBy
+        ? fullName(leave.managerApprovedBy)
+        : undefined;
+    const approval =
       leave.status === "APPROVED"
-        ? done("Son onay", leave.decidedBy ? fullName(leave.decidedBy) : undefined)
-        : leave.status === "MANAGER_APPROVED"
-          ? wait("Son onay")
-          : leave.status === "REJECTED" && leave.managerApprovedBy
-            ? fail("Son onay", leave.decidedBy ? fullName(leave.decidedBy) : undefined)
-            : skip("Son onay");
+        ? done("Onay", approver)
+        : leave.status === "PENDING" || leave.status === "MANAGER_APPROVED"
+          ? wait("Onay")
+          : leave.status === "REJECTED"
+            ? fail("Onay", approver)
+            : skip("Onay");
 
-    const items = [done("Talep", fullName(leave.user)), manager, final];
+    const items = [done("Talep", fullName(leave.user)), approval];
     const icon = { done: "✓", wait: "…", fail: "✕", skip: "–" };
     const color = {
       done: "#16a34a",
@@ -269,14 +429,17 @@ export class LeaveNotifier {
     tone: Tone;
     title: string;
     message: string;
-    leave: LeaveForMail;
+    /** İzinle ilgili maillerde ayrıntı tablosu ve onay adımları için */
+    leave?: LeaveForMail;
+    /** İzin dışı maillerde (ör. hak eklendi) ayrıntı tablosu */
+    rows?: [string, string][];
     footnote?: string;
     button: string;
     link: string;
   }): string {
     const tone = TONES[options.tone];
     const font = "font-family:Segoe UI,Arial,Helvetica,sans-serif";
-    const rows = this.rows(options.leave)
+    const rows = (options.rows ?? (options.leave ? this.rows(options.leave) : []))
       .map(
         ([label, value]) => `
         <tr>
@@ -313,15 +476,19 @@ export class LeaveNotifier {
       <p style="margin:0;${font};font-size:14px;line-height:21px;color:#334155">${escapeHtml(options.message)}</p>
     </td></tr>
     <!-- Bilgi kutusu -->
-    <tr><td style="padding:18px 28px 0">
+    ${
+      rows
+        ? `<tr><td style="padding:18px 28px 0">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f8fafc" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px">
         <tr><td style="padding:10px 18px">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${rows}</table>
         </td></tr>
       </table>
-    </td></tr>
+    </td></tr>`
+        : ""
+    }
     <!-- Onay adımları -->
-    <tr><td style="padding:18px 28px 0">${this.steps(options.leave)}</td></tr>
+    ${options.leave ? `<tr><td style="padding:18px 28px 0">${this.steps(options.leave)}</td></tr>` : ""}
     ${
       options.footnote
         ? `<tr><td style="padding:12px 28px 0;${font};font-size:12px;color:#64748b">${escapeHtml(options.footnote)}</td></tr>`

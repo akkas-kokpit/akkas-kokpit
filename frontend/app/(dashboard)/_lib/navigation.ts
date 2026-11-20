@@ -86,27 +86,6 @@ export const navigationItems = [
     permissionGroup: "Genel",
   },
   {
-    // Ana sayfayla aynı izin: herkeste açık, yeni bir izin oluşturmaz
-    label: "Mail İmzam",
-    href: "/mail-imzam",
-    icon: Signature,
-    permission: "home:view",
-    permissionLabel: "Ana sayfayı görüntüle",
-    permissionGroup: "Genel",
-  },
-  {
-    // Ana sayfayla aynı izin: herkese açık, Yetkilendirme'de ayrı kutusu yok.
-    // Herkes talep açar, kendi taleplerini ve kendine gelenleri görür.
-    // Tüm talepleri görmek ve yönetmek ayrı izin: "requests:manage"
-    // (permission-catalog.ts).
-    label: "Yazılım Talepleri",
-    href: "/talepler",
-    icon: MessageSquareText,
-    permission: "home:view",
-    permissionLabel: "Ana sayfayı görüntüle",
-    permissionGroup: "Genel",
-  },
-  {
     label: "Kişiler",
     href: "/kisiler",
     icon: Users,
@@ -297,14 +276,6 @@ export const navigationItems = [
     group: "visits",
   },
   {
-    label: "Yetkilendirme",
-    href: "/yetkilendirme",
-    icon: ShieldCheck,
-    permission: "permissions:manage",
-    permissionLabel: "Rol izinlerini değiştir",
-    permissionGroup: "Yönetim",
-  },
-  {
     label: "Mesai Takibim",
     href: "/pdks",
     icon: Timer,
@@ -331,6 +302,35 @@ export const navigationItems = [
     permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
     permissionGroup: "PDKS",
     group: "pdks",
+  },
+  {
+    // Ana sayfayla aynı izin: herkeste açık, yeni bir izin oluşturmaz
+    label: "Mail İmzam",
+    href: "/mail-imzam",
+    icon: Signature,
+    permission: "home:view",
+    permissionLabel: "Ana sayfayı görüntüle",
+    permissionGroup: "Genel",
+  },
+  {
+    // Ana sayfayla aynı izin: herkese açık, Yetkilendirme'de ayrı kutusu yok.
+    // Herkes talep açar, kendi taleplerini ve kendine gelenleri görür.
+    // Tüm talepleri görmek ve yönetmek ayrı izin: "requests:manage"
+    // (permission-catalog.ts).
+    label: "Yazılım Talepleri",
+    href: "/talepler",
+    icon: MessageSquareText,
+    permission: "home:view",
+    permissionLabel: "Ana sayfayı görüntüle",
+    permissionGroup: "Genel",
+  },
+  {
+    label: "Yetkilendirme",
+    href: "/yetkilendirme",
+    icon: ShieldCheck,
+    permission: "permissions:manage",
+    permissionLabel: "Rol izinlerini değiştir",
+    permissionGroup: "Yönetim",
   },
 ] satisfies Array<{
   label: string;
@@ -399,9 +399,9 @@ export function groupNavigation(items: NavigationItem[]): NavigationSection[] {
 
   return sections.map(({ key, title, icon, items }) =>
     key &&
-    items.length === 1 &&
-    groupSize(key) > 1 &&
-    !alwaysGrouped.includes(key)
+      items.length === 1 &&
+      groupSize(key) > 1 &&
+      !alwaysGrouped.includes(key)
       ? { title: null, icon: null, items }
       : { title, icon, items },
   );
