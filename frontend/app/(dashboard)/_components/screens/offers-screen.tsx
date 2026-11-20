@@ -342,7 +342,7 @@ export function OffersScreen() {
                     </td>
                     <td className="px-3 py-2.5 text-right whitespace-nowrap">
                       <div className="font-semibold tabular-nums">{formatPrice(item.totalPrice ?? item.price)}</div>
-                      <div className="text-xs text-muted-foreground">{priceUnitHint(item.priceUnit)}</div>
+                      <div className="text-xs text-muted-foreground">{priceUnitHint(item.priceUnit, item.paymentPeriod)}</div>
                     </td>
                     <td className="px-3 py-2.5 whitespace-nowrap">{formatDay(item.offerDate)}</td>
                     {showOwner && <td className="px-3 py-2.5 whitespace-nowrap">{item.createdBy.name}</td>}

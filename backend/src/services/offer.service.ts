@@ -78,6 +78,7 @@ export const TEMPLATE_TAGS: { tag: string; label: string; example: string; contr
   { tag: "musteri_adresi", label: "Müşteri adresi", example: "ATATÜRK MAH. … İSTANBUL" },
   { tag: "sozlesme_tarihi", label: "Sözleşme tarihi", example: "18/11/2026", contractOnly: true },
   { tag: "sozlesme_tarihi_nokta", label: "Sözleşme tarihi (noktalı)", example: "18.11.2026", contractOnly: true },
+  { tag: "odeme_donemi", label: "Ödeme dönemi: Aylık / Yıllık (formda sorulur)", example: "Aylık" },
   { tag: "tehlike_sinifi", label: "Tehlike sınıfı (formda sorulur)", example: "ÇOK TEHLİKELİ" },
   { tag: "calisan_sayisi", label: "Çalışan sayısı (formda sorulur)", example: "10" },
   { tag: "kisi_araligi", label: "Kişi aralığı (formda sorulur)", example: "1-5" },
@@ -204,6 +205,8 @@ export class OfferService {
         price: row.price,
         totalPrice: row.totalPrice,
         priceUnit: row.priceUnit,
+        // ProKVK: aylık ya da yıllık (teklifte seçilir)
+        paymentPeriod: (row.details as OfferDetails | null)?.odeme_donemi ?? null,
         offerDate: fromDateOnly(row.offerDate),
         status: row.status,
         contractKind: row.contract?.kind ?? null,

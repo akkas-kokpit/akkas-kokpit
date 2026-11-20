@@ -7,7 +7,11 @@ import { formatAmount } from "./format.js";
  */
 export const HAZARD_CLASSES = ["AZ TEHLİKELİ", "TEHLİKELİ", "ÇOK TEHLİKELİ"] as const;
 
+/** Fiyatın dönemi (ProKVK: aylık ya da yıllık üyelik) */
+export const PAYMENT_PERIODS = ["Aylık", "Yıllık"] as const;
+
 export const DETAIL_TAGS = [
+  "odeme_donemi",
   "tehlike_sinifi",
   "calisan_sayisi",
   "kisi_araligi",
@@ -24,6 +28,7 @@ export type PricingMode = "per_person" | "fixed";
 
 export type OfferDetails = {
   pricing?: PricingMode;
+  odeme_donemi?: string;
   tehlike_sinifi?: string;
   calisan_sayisi?: number;
   kisi_araligi?: string;
@@ -32,6 +37,7 @@ export type OfferDetails = {
 
 export type DetailsInput = {
   pricing?: PricingMode;
+  odeme_donemi?: string | null;
   tehlike_sinifi?: string | null;
   calisan_sayisi?: number | null;
   kisi_araligi?: string | null;
@@ -76,6 +82,13 @@ export function normalizeDetails(
   const perPerson = hasPerPersonPricing(tags);
   const pricing: PricingMode = perPerson && raw.pricing !== "fixed" ? "per_person" : "fixed";
   if (perPerson) details.pricing = pricing;
+
+  if (fields.includes("odeme_donemi")) {
+    const value = (raw.odeme_donemi ?? "").trim().toLocaleLowerCase("tr-TR");
+    const period = PAYMENT_PERIODS.find((item) => item.toLocaleLowerCase("tr-TR") === value);
+    if (!period) errors.push({ field: "details.odeme_donemi", message: "Aylık ya da yıllık seçin." });
+    else details.odeme_donemi = period;
+  }
 
   if (fields.includes("tehlike_sinifi")) {
     const value = (raw.tehlike_sinifi ?? "").trim().toLocaleUpperCase("tr-TR");
@@ -132,6 +145,7 @@ export function detailValues(
   const fixed = details.pricing !== "per_person";
   const employees = details.calisan_sayisi;
   return {
+    odeme_donemi: details.odeme_donemi ?? "",
     tehlike_sinifi: details.tehlike_sinifi ?? "",
     calisan_sayisi: employees ? String(employees) : "",
     // Sabit fiyatta aralık yerine çalışan sayısı yazılır: "1-10 KİŞİ"

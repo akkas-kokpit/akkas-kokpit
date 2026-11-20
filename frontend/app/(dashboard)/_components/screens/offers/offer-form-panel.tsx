@@ -20,6 +20,7 @@ import {
   type OfferDetail,
   formatPrice,
   HAZARD_CLASSES,
+  PAYMENT_PERIODS,
   rangeUpper,
   type DetailField,
   type OfferDetails,
@@ -73,6 +74,8 @@ export function OfferFormPanel({
   // Şablona göre sorulan ek bilgiler (OSGB)
   // Sabit fiyat seçeneği şimdilik kapalı: OSGB teklifleri kişi sayısına göre hazırlanır
   const pricing: PricingMode = "per_person";
+  /** ProKVK: fiyat aylık mı yıllık mı (teklifte seçilen yazar) */
+  const [period, setPeriod] = useState(offer?.details?.odeme_donemi ?? "Aylık");
   const [hazard, setHazard] = useState(offer?.details?.tehlike_sinifi ?? "");
   const [employeesText, setEmployeesText] = useState(
     offer?.details?.calisan_sayisi ? String(offer.details.calisan_sayisi) : "",
@@ -113,6 +116,7 @@ export function OfferFormPanel({
   /** Teklif no belgede yazmıyorsa sorulmaz; Kokpit sıradaki numarayı kendisi verir */
   const showNumber = offer?.usesNumber ?? type?.usesNumber ?? true;
   const perPerson = perPersonPricing && pricing === "per_person";
+  const askPeriod = fields.includes("odeme_donemi");
 
   // Alan değişince: tek tür varsa o seçilsin, sıradaki numara gelsin
   useEffect(() => {
@@ -175,6 +179,7 @@ export function OfferFormPanel({
       ? undefined
       : {
           ...(perPersonPricing ? { pricing } : {}),
+          ...(askPeriod ? { odeme_donemi: period } : {}),
           ...(fields.includes("tehlike_sinifi") ? { tehlike_sinifi: hazard } : {}),
           ...(fields.includes("calisan_sayisi") && employees ? { calisan_sayisi: employees } : {}),
           ...(perPerson && fields.includes("kisi_araligi") ? { kisi_araligi: rangeText.trim() } : {}),
@@ -340,7 +345,10 @@ export function OfferFormPanel({
                         <SelectedMark selected={typeId === item.id} />
                         <span className="text-sm font-semibold">{item.name}</span>
                         <span className="text-xs text-muted-foreground">
-                          {priceUnitHint(item.priceUnit)}
+                          {priceUnitHint(
+                            item.priceUnit,
+                            item.fields.includes("odeme_donemi") ? "Aylık / Yıllık" : null,
+                          )}
                           {item.hasContract ? " · sözleşme yapılabilir" : ""}
                         </span>
                       </button>
@@ -437,7 +445,7 @@ export function OfferFormPanel({
           </div>
 
           {/* Şablona göre ek bilgiler (OSGB) */}
-          {fields.length > 0 && (
+          {fields.some((field) => field !== "odeme_donemi") && (
             <div className="flex flex-col gap-4 rounded-xl border border-border bg-secondary/30 p-4">
               <div className="grid gap-4 sm:grid-cols-2">
                 {fields.includes("tehlike_sinifi") && (
@@ -566,7 +574,7 @@ export function OfferFormPanel({
                 perPerson && total !== null
                   ? `Toplam: ${formatPrice(total)} (${employees ?? 0} kişi)`
                   : price
-                    ? `Yazıyla: ${amountInWords(price)} TL`
+                    ? `Yazıyla: ${amountInWords(price)} TL${askPeriod ? ` · teklifte "${period}" yazar` : ""}`
                     : "Teklifte ve sözleşmede bu tutar kullanılır."
               }
             >
@@ -588,9 +596,34 @@ export function OfferFormPanel({
                   placeholder="Tutarı girin"
                   className="h-full min-w-0 flex-1 bg-transparent px-3 text-base font-semibold outline-none"
                 />
-                <span className="px-3 text-sm whitespace-nowrap text-muted-foreground">
-                  TL{priceUnit ? ` · ${priceUnitHint(priceUnit)}` : ""}
-                </span>
+                {askPeriod ? (
+                  <div className="flex items-center gap-2 pr-1.5">
+                    <span className="text-sm text-muted-foreground">TL</span>
+                    <div role="radiogroup" aria-label="Ödeme dönemi" className="flex rounded-md bg-secondary p-0.5">
+                      {PAYMENT_PERIODS.map((item) => (
+                        <button
+                          key={item}
+                          type="button"
+                          role="radio"
+                          aria-checked={period === item}
+                          onClick={() => setPeriod(item)}
+                          className={cn(
+                            "h-8 rounded px-3 text-sm font-medium transition-colors",
+                            period === item
+                              ? "bg-primary font-semibold text-primary-foreground shadow-sm"
+                              : "text-muted-foreground hover:bg-background/70 hover:text-foreground",
+                          )}
+                        >
+                          {item}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <span className="px-3 text-sm whitespace-nowrap text-muted-foreground">
+                    TL{priceUnit ? ` · ${priceUnitHint(priceUnit)}` : ""}
+                  </span>
+                )}
               </div>
             </Field>
           )}
