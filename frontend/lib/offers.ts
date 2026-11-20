@@ -11,16 +11,23 @@ export type OfferContractKind = "NEW_CUSTOMER" | "EXISTING_CUSTOMER";
 export type OfferDocument = "offer" | "contract";
 export type OfferTemplateKind = "OFFER" | "CONTRACT_NEW" | "CONTRACT_EXISTING" | "EXTRA";
 
-/** Şablona göre sorulan ek bilgiler (OSGB) */
-export type DetailField = "tehlike_sinifi" | "calisan_sayisi" | "kisi_araligi" | "ilave_kisi_fiyati";
+/** Şablona göre sorulan ek bilgiler (ProKVK: ödeme dönemi, OSGB: kişi sayısı ve fiyatları) */
+export type DetailField =
+  | "odeme_donemi"
+  | "tehlike_sinifi"
+  | "calisan_sayisi"
+  | "kisi_araligi"
+  | "ilave_kisi_fiyati";
 export type PricingMode = "per_person" | "fixed";
 export type OfferDetails = {
   pricing?: PricingMode;
+  odeme_donemi?: string;
   tehlike_sinifi?: string;
   calisan_sayisi?: number;
   kisi_araligi?: string;
   ilave_kisi_fiyati?: number;
 };
+export const PAYMENT_PERIODS = ["Aylık", "Yıllık"] as const;
 export const HAZARD_CLASSES = ["AZ TEHLİKELİ", "TEHLİKELİ", "ÇOK TEHLİKELİ"] as const;
 
 /** "1-5" → üst sınır 5 */
@@ -57,6 +64,8 @@ export type OfferListItem = {
   price: number;
   totalPrice: number | null;
   priceUnit: OfferPriceUnit;
+  /** ProKVK: teklifte seçilen dönem (Aylık / Yıllık) */
+  paymentPeriod: string | null;
   offerDate: string;
   status: OfferStatus;
   contractKind: OfferContractKind | null;
@@ -248,9 +257,10 @@ export function formatPrice(price: number): string {
   return `${new Intl.NumberFormat("tr-TR").format(price)} TL`;
 }
 
-/** "Aylık · KDV hariç" */
-export function priceUnitHint(unit: OfferPriceUnit): string {
-  return `${unit === "MONTHLY" ? "aylık" : "tek seferlik"} · KDV hariç`;
+/** "aylık · KDV hariç"; teklifte dönem seçildiyse (ProKVK) o yazılır */
+export function priceUnitHint(unit: OfferPriceUnit, period?: string | null): string {
+  const label = period ? period.toLocaleLowerCase("tr-TR") : unit === "MONTHLY" ? "aylık" : "tek seferlik";
+  return `${label} · KDV hariç`;
 }
 
 /** "2026-11-18" → "18.11.2026" */
