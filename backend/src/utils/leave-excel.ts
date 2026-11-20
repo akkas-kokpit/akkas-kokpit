@@ -39,7 +39,13 @@ function trDate(value: string | null): string {
  * İzin durumu raporu (.xlsx): her çalışan için yıllık izin bakiyesi ve
  * kanuni mazeret hakları. İkinci sayfada sütunların açıklaması var.
  */
-export async function buildLeaveExcel(rows: LeaveReportRow[], today: string): Promise<Buffer> {
+export async function buildLeaveExcel(
+  rows: LeaveReportRow[],
+  today: string,
+  /** false → mazeret sütunları rapora eklenmez (hassas bilgi yetkisi yok) */
+  includeExcuses = true,
+): Promise<Buffer> {
+  const excuseColumns = includeExcuses ? EXCUSE_COLUMNS : [];
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "Akkaş Kokpit";
   workbook.created = new Date();
@@ -63,7 +69,7 @@ export async function buildLeaveExcel(rows: LeaveReportRow[], today: string): Pr
     { header: "Kalan", key: "remaining", width: 10 },
     { header: "Kullanılabilir", key: "available", width: 13 },
     { header: "Sonraki yıldönümü", key: "nextAnniversary", width: 17 },
-    ...EXCUSE_COLUMNS.map((column) => ({ header: column.header, key: column.key, width: 16 })),
+    ...excuseColumns.map((column) => ({ header: column.header, key: column.key, width: 16 })),
   ];
 
   for (const row of rows) {
@@ -82,7 +88,7 @@ export async function buildLeaveExcel(rows: LeaveReportRow[], today: string): Pr
       remaining: row.remaining ?? "",
       available: row.available ?? "",
       nextAnniversary: trDate(row.nextAnniversary),
-      ...Object.fromEntries(EXCUSE_COLUMNS.map((column) => [column.key, row.excuses[column.key] ?? ""])),
+      ...Object.fromEntries(excuseColumns.map((column) => [column.key, row.excuses[column.key] ?? ""])),
     });
   }
 
@@ -127,7 +133,12 @@ export async function buildLeaveExcel(rows: LeaveReportRow[], today: string): Pr
     ["Onay bekleyen", "Yıllık izinden düşülecek, henüz onaylanmamış talepler."],
     ["Kalan", "Devir + eklenen hak − kullanılan."],
     ["Kullanılabilir", "Kalan − planlanan. Yeni talepte bu sayıya bakılır."],
-    ["Mazeret sütunları", "Kanuni ücretli mazeret izinlerinde bugün itibarıyla kalan hak (İş Kanunu Ek Madde 2). Yıllık izinden düşmez."],
+    [
+      "Mazeret sütunları",
+      includeExcuses
+        ? "Kanuni ücretli mazeret izinlerinde bugün itibarıyla kalan hak (İş Kanunu Ek Madde 2). Yıllık izinden düşmez."
+        : "Mazeret hakları hassas bilgi olduğu için bu raporda yok (kişi kartı hassas bilgi yetkisi gerekir).",
+    ],
   ];
   meanings.forEach(([column, meaning]) => notes.addRow({ column, meaning }));
   notes.getRow(1).font = { bold: true };

@@ -398,11 +398,15 @@ export class DailyReportController {
     next: NextFunction,
   ): Promise<void> => {
     try {
+      // Mazeret sütunları kişi kartındaki gibi yalnızca hassas bilgi yetkisi olana
+      const includeExcuses =
+        req.user?.permissions.includes("people:profile:sensitive") ?? false;
       const { today, rows } = await this.dailyReportService.getLeaveReport(
         requireUserId(req),
         leaveRoleName(req),
+        includeExcuses,
       );
-      const buffer = await buildLeaveExcel(rows, today);
+      const buffer = await buildLeaveExcel(rows, today, includeExcuses);
       res.setHeader(
         "Content-Type",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
