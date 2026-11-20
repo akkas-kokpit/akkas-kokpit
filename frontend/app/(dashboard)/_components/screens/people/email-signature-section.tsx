@@ -50,8 +50,16 @@ export function EmailSignatureSection({
     const titleEn = profile.jobTitle?.nameEn ?? null;
 
     const signaturePerson = useMemo(
-        () => ({ fullName: name, titleTr, titleEn, mobile: person.phone, email: person.email }),
-        [name, titleTr, titleEn, person.phone, person.email],
+        () => ({
+            fullName: name,
+            // Soyadı alanının tamamı imzada büyük yazılır ("Bulan Tuncer" -> "BULAN TUNCER")
+            lastName: person.lastName,
+            titleTr,
+            titleEn,
+            mobile: person.phone,
+            email: person.email,
+        }),
+        [name, person.lastName, titleTr, titleEn, person.phone, person.email],
     );
     const html = useMemo(
         () => buildEmailSignature(signaturePerson, { assetBaseUrl: signatureAssetBaseUrl() }),

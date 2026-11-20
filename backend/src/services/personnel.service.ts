@@ -70,6 +70,8 @@ export function canViewSensitive(actor: Actor): boolean {
 export type SignaturePersonItem = {
     userId: number;
     fullName: string;
+    /** İmzada tamamı büyük yazılır (iki kelimelik soyadları için) */
+    lastName: string;
     /** Outlook e-postası */
     email: string;
     /** Şirket cebi */
@@ -96,6 +98,7 @@ function toSignatureItem(u: SignaturePersonRow): SignaturePersonItem {
     return {
         userId: u.id,
         fullName: `${u.firstName} ${u.lastName}`.trim(),
+        lastName: u.lastName,
         email: u.email,
         phone: u.phone,
         jobTitleId: u.profile?.jobTitle?.id ?? null,

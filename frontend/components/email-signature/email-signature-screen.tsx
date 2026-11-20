@@ -113,10 +113,17 @@ function SignatureCard({ person, profile }: { person: Person; profile: Personnel
     const html = useMemo(
         () =>
             buildEmailSignature(
-                { fullName: name, titleTr, titleEn, mobile: person.phone, email: person.email },
+                {
+                    fullName: name,
+                    lastName: person.lastName,
+                    titleTr,
+                    titleEn,
+                    mobile: person.phone,
+                    email: person.email,
+                },
                 { assetBaseUrl: signatureAssetBaseUrl() },
             ),
-        [name, titleTr, titleEn, person.phone, person.email],
+        [name, person.lastName, titleTr, titleEn, person.phone, person.email],
     );
 
     const previewDoc = signatureDocument(html);
@@ -153,7 +160,14 @@ function SignatureCard({ person, profile }: { person: Person; profile: Personnel
         try {
             await downloadSignatureJpeg(
                 buildSignatureForJpeg(
-                    { fullName: name, titleTr, titleEn, mobile: person.phone, email: person.email },
+                    {
+                        fullName: name,
+                        lastName: person.lastName,
+                        titleTr,
+                        titleEn,
+                        mobile: person.phone,
+                        email: person.email,
+                    },
                     signatureAssetBaseUrl(),
                 ),
                 name,

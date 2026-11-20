@@ -8,6 +8,8 @@ import type { JobTitle } from "@/lib/personnel";
 export type SignaturePersonRow = {
   userId: number;
   fullName: string;
+  /** İmzada tamamı büyük yazılır (iki kelimelik soyadları için) */
+  lastName: string;
   /** Outlook e-postası */
   email: string;
   /** Şirket cebi */

@@ -905,6 +905,7 @@ function PreviewCard({
                 buildSignatureForJpeg(
                     {
                         fullName: person.fullName,
+                        lastName: person.lastName,
                         titleTr: person.titleTr,
                         titleEn: person.titleEn,
                         mobile: person.phone,

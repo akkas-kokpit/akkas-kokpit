@@ -83,7 +83,14 @@ export function MySignatureScreen() {
 
             const imageUrl = await renderSignatureJpeg(
                 buildSignatureForJpeg(
-                    { fullName: name, titleTr, titleEn, mobile: user.phone, email: user.email },
+                    {
+                        fullName: name,
+                        lastName: user.lastName,
+                        titleTr,
+                        titleEn,
+                        mobile: user.phone,
+                        email: user.email,
+                    },
                     signatureAssetBaseUrl(),
                 ),
             );
