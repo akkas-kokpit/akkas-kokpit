@@ -324,6 +324,7 @@ export function PdksScreen() {
   }
 
   const qrVideo = useRef<HTMLVideoElement>(null);
+  const qrDialog = useRef<HTMLDialogElement>(null);
   const qrScan = useRef<AbortController | null>(null);
   const [readingQr, setReadingQr] = useState(false);
 
@@ -331,7 +332,8 @@ export function PdksScreen() {
 
   async function handleQrScan() {
     const video = qrVideo.current;
-    if (!today || !video || loading || actionLock.current) return;
+    const dialog = qrDialog.current;
+    if (!today || !video || !dialog || loading || actionLock.current) return;
 
     const scan = new AbortController();
     qrScan.current = scan;
@@ -350,6 +352,7 @@ export function PdksScreen() {
     scan.signal.addEventListener("abort", stopCamera, { once: true });
 
     try {
+      dialog.showModal();
       if (!navigator.mediaDevices?.getUserMedia) {
         throw new Error("Kamerayı kullanmak için Kokpit’i HTTPS üzerinden açın.");
       }
@@ -365,7 +368,14 @@ export function PdksScreen() {
       if (scan.signal.aborted) return;
       video.srcObject = stream;
       await video.play();
-      await new Promise<void>((resolve) => window.setTimeout(resolve, 500));
+      const track = stream.getVideoTracks()[0];
+      const focusModes = (track?.getCapabilities?.() as
+        (MediaTrackCapabilities & { focusMode?: string[] }) | undefined)?.focusMode;
+      if (focusModes?.includes("continuous")) {
+        const focus: MediaTrackConstraintSet & { focusMode: string } = { focusMode: "continuous" };
+        await track.applyConstraints({ advanced: [focus] }).catch(() => undefined);
+      }
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 750));
       if (scan.signal.aborted) return;
 
       const canvas = document.createElement("canvas");
@@ -374,26 +384,36 @@ export function PdksScreen() {
 
       const deadline = Date.now() + 30_000;
       let qrCode: string | undefined;
+      let candidate: string | undefined;
+      let candidateSince = 0;
 
       while (!qrCode && !scan.signal.aborted && Date.now() < deadline) {
         if (video.videoWidth && video.videoHeight) {
-          const width = Math.min(640, video.videoWidth);
+          const width = Math.min(960, video.videoWidth);
           const height = Math.max(1, Math.round(video.videoHeight * width / video.videoWidth));
           if (canvas.width !== width) canvas.width = width;
           if (canvas.height !== height) canvas.height = height;
           context.drawImage(video, 0, 0, width, height);
           const frame = context.getImageData(0, 0, width, height);
-          qrCode = decodeQr(frame.data, width, height)?.data;
+          const decoded = decodeQr(frame.data, width, height)?.data;
+          const now = performance.now();
+          if (decoded !== candidate) {
+            candidate = decoded;
+            candidateSince = now;
+          } else if (decoded && now - candidateSince >= 750) {
+            qrCode = decoded;
+          }
         }
 
         if (!qrCode) {
-          await new Promise<void>((resolve) => window.setTimeout(resolve, 120));
+          await new Promise<void>((resolve) => window.setTimeout(resolve, 150));
         }
       }
 
       stopCamera();
       if (scan.signal.aborted) return;
       if (!qrCode) throw new Error("QR kod okunamadı. Tekrar deneyin.");
+      dialog.close();
       setReadingQr(false);
       await new Promise<void>((resolve) => window.setTimeout(resolve, 800));
       if (scan.signal.aborted) return;
@@ -453,6 +473,7 @@ navigator.geolocation.getCurrentPosition(
     } finally {
       scan.signal.removeEventListener("abort", stopCamera);
       stopCamera();
+      dialog.close();
       qrScan.current = null;
       actionLock.current = false;
       setReadingQr(false);
@@ -681,10 +702,12 @@ navigator.geolocation.getCurrentPosition(
           <div className="pointer-events-auto flex aspect-square max-h-[calc(100dvh-2rem)] w-full max-w-[19rem] flex-col items-center gap-3 overflow-y-auto rounded-2xl border border-emerald-200 bg-white p-4 text-center text-slate-900 shadow-2xl sm:p-6">
             <div role="status" className={`${qrReadPending ? "my-auto" : "mt-auto"} flex w-full shrink-0 flex-col items-center gap-3 break-words`}>
               <span className="grid h-14 w-14 place-items-center rounded-full bg-emerald-100 text-emerald-700">
-                <CheckCircle2 className="h-8 w-8" aria-hidden="true" />
+                {qrReadPending
+                  ? <Loader2 className="h-8 w-8 animate-spin" aria-hidden="true" />
+                  : <CheckCircle2 className="h-8 w-8" aria-hidden="true" />}
               </span>
-              <p className="text-lg font-semibold">{qrReadPending ? "QR okundu" : success}</p>
-              {qrReadPending && <p className="text-sm text-slate-600">Mesai işlemi tamamlanıyor…</p>}
+              <p className="text-lg font-semibold">{qrReadPending ? "Konum doğrulanıyor" : success}</p>
+              {qrReadPending && <p className="text-sm text-slate-600">Konum onaylanınca mesai işlemi kaydedilecek.</p>}
             </div>
             {success && (
               <button
@@ -838,25 +861,47 @@ navigator.geolocation.getCurrentPosition(
               >
                 {readingQr ? "QR okutuluyor…" : remoteSessionId != null ? "Çıkış QR Kodunu Okut" : "QR Okut"}
               </button>
-              <div className={readingQr ? "mt-2 space-y-2" : "hidden"}>
-                <video
-                  ref={qrVideo}
-                  autoPlay
-                  muted
-                  playsInline
-                  className="max-h-64 w-full rounded-md bg-black object-contain"
-                />
-                <button
-                  type="button"
-                  className="rounded-md border px-3 py-1.5 text-sm"
-                  onClick={() => {
-                    qrScan.current?.abort();
-                    setReadingQr(false);
-                  }}
-                >
-                  Okutmayı İptal Et
-                </button>
-              </div>
+              <dialog
+                ref={qrDialog}
+                aria-labelledby="pdks-qr-title"
+                onCancel={(event) => {
+                  event.preventDefault();
+                  qrScan.current?.abort();
+                  event.currentTarget.close();
+                }}
+                className="fixed inset-0 m-auto h-[100dvh] max-h-none w-full max-w-none bg-[#081522] p-0 text-white backdrop:bg-slate-950/70 sm:h-[min(90dvh,48rem)] sm:max-w-3xl sm:rounded-2xl"
+              >
+                <div className="flex h-full min-h-0 flex-col">
+                  <header className="flex shrink-0 items-center justify-between gap-3 px-4 py-3">
+                    <h2 id="pdks-qr-title" className="text-lg font-semibold">QR Kod Okut</h2>
+                    <button
+                      type="button"
+                      className="min-h-11 shrink-0 rounded-lg border border-white/40 px-3 text-sm font-semibold"
+                      onClick={() => {
+                        qrScan.current?.abort();
+                        qrDialog.current?.close();
+                      }}
+                    >
+                      İptal Et
+                    </button>
+                  </header>
+                  <div className="relative min-h-0 flex-1 overflow-hidden bg-black">
+                    <video
+                      ref={qrVideo}
+                      autoPlay
+                      muted
+                      playsInline
+                      className="absolute inset-0 h-full w-full object-contain"
+                    />
+                    <div aria-hidden="true" className="pointer-events-none absolute inset-0 grid place-items-center">
+                      <div className="aspect-square w-[min(76vw,40dvh,21rem)] rounded-2xl border-2 border-emerald-300 shadow-lg" />
+                    </div>
+                  </div>
+                  <p className="shrink-0 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] text-center text-sm">
+                    QR kodu çerçevenin içinde sabit tutun.
+                  </p>
+                </div>
+              </dialog>
             </div>
             <ActionButton
               label="Uzaktan Mesaiye Başla"
