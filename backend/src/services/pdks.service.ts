@@ -253,7 +253,14 @@ if (!action) {
         Math.sin(longitudeDifference / 2) ** 2;
     const distance = 2 * 6_371_000 * Math.asin(Math.sqrt(Math.min(1, a)));
 
-    const locationStatus = distance <= radius ? "INSIDE" : "OUTSIDE";
+    if (distance > radius) {
+      throw new AppError("Ofis dışındasınız.", {
+        statusCode: 403,
+        code: "PDKS_OUTSIDE_OFFICE",
+      });
+    }
+
+    const locationStatus = "INSIDE";
 
     return this.repository.withUserLock(userId, async (tx) => {
       const active = await this.repository.findActiveSession(userId, tx);
@@ -291,12 +298,7 @@ if (action === "CLOCK_OUT" && !active) {
         ? await this.repository.completeSession(active.id, now, tx, locationStatus)
         : await this.repository.createSession(userId, now, tx, locationStatus);
 
-      const warning =
-        locationStatus === "OUTSIDE"
-          ? "QR kod şirket konumu dışında okutuldu."
-          : null;
-
-      return { action, locationStatus, warning, session };
+      return { action, locationStatus, warning: null, session };
     });
   }
 
