@@ -63,7 +63,7 @@ const ACTION_PERMISSIONS = {
   "signatures:edit": {
     label: "Mail imzası bilgilerini düzenle",
     group: "Mail İmzası",
-    note: "Mail İmzaları sayfasında unvanı ve şirket cep numarasını doldurur; kaydedilenler kişi kartına da yazılır. Sayfayı görmek için \"Tüm çalışanların mail imzalarını görüntüle\" izni de gerekir",
+    note: "Mail İmzaları sayfasında unvanı ve şirket cep numarasını doldurur, listede olmayan unvanı ekler; kaydedilenler kişi kartına da yazılır. Sayfayı görmek için \"Tüm çalışanların mail imzalarını görüntüle\" izni de gerekir",
   },
 
   "people:password:reset": {
