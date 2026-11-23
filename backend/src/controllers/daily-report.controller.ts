@@ -162,6 +162,35 @@ export class DailyReportController {
     }
   };
 
+  /** Önceki günlerin raporları: ?before=YYYY-AA-GG&authorId= */
+  getInboxHistory = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const text = (value: unknown) =>
+        typeof value === "string" ? value : undefined;
+      const positive = (value: unknown) => {
+        const number = Number(text(value));
+        return Number.isInteger(number) && number > 0 ? number : undefined;
+      };
+
+      const result = await this.dailyReportService.getInboxHistory(
+        requireUserId(req),
+        requireRoleName(req),
+        {
+          before: text(req.query.before),
+          authorId: positive(req.query.authorId),
+        },
+      );
+
+      res.status(HTTP_STATUS.OK).json(result);
+    } catch (error) {
+      next(error);
+    }
+  };
+
   markRead = async (
     req: Request<{ id: string }>,
     res: Response,

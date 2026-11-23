@@ -312,6 +312,28 @@ export async function fetchReports(date?: string): Promise<ReportsOverview> {
   return apiFetch<ReportsOverview>(`/daily-reports${query}`);
 }
 
+export type ReportsHistory = {
+  /** Bu günden (hariç) önceki raporlar */
+  before: string;
+  /** Yeniden eskiye; içindeki her günün raporlarının tamamı */
+  reports: TeamReport[];
+  /** Devamı için bir sonraki istekte "before" olacak gün; devamı yoksa null */
+  nextBefore: string | null;
+};
+
+/**
+ * Bu günden önceki raporlar. Her seferde en az 20 rapor gelir,
+ * ama bir gün asla yarıda bölünmez.
+ */
+export async function fetchReportHistory(options: {
+  before: string;
+  authorId?: number | null;
+}): Promise<ReportsHistory> {
+  const params = new URLSearchParams({ before: options.before });
+  if (options.authorId) params.set("authorId", String(options.authorId));
+  return apiFetch<ReportsHistory>(`/daily-reports/history?${params}`);
+}
+
 /** Raporu okundu olarak işaretler ve güncel halini döner. */
 export async function markReportRead(id: number): Promise<TeamReport> {
   const result = await apiFetch<{ report: TeamReport }>(

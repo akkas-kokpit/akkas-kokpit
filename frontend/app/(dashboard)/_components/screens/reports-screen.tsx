@@ -18,7 +18,6 @@ import {
   ChevronRight,
   CircleAlert,
   Flag,
-  Inbox,
   Maximize2,
   MessageSquare,
   Paperclip,
@@ -38,6 +37,7 @@ import {
 } from "@/lib/daily-entries";
 import { DatePicker } from "./date-picker";
 import {
+  fetchReportHistory,
   fetchReports,
   fetchUnreadReplies,
   htmlToPlainText,
@@ -87,6 +87,26 @@ const SORTS: { value: SortKey; label: string }[] = [
 
 function sentAtOf(report: TeamReport): string {
   return report.submittedAt ?? report.updatedAt;
+}
+
+const SHORT_DATE = new Intl.DateTimeFormat("tr-TR", {
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+});
+const SHORT_DATE_YEAR = new Intl.DateTimeFormat("tr-TR", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+/** Raporun günü kısa haliyle: "20 Kas" (başka yıldansa "20 Kas 2025") */
+function shortDate(day: string, today?: string): string {
+  const date = new Date(`${day.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return "";
+  const sameYear = !today || today.slice(0, 4) === day.slice(0, 4);
+  return (sameYear ? SHORT_DATE : SHORT_DATE_YEAR).format(date);
 }
 
 function wordCount(report: TeamReport): number {
@@ -149,6 +169,11 @@ const FILTERS: { value: Filter; label: string }[] = [
   { value: "read", label: "Okunmuş" },
   { value: "important", label: "Önemli" },
 ];
+
+/** Filtre uygulanınca en az bu kadar eski rapor görünsün diye otomatik yükleme yapılır */
+const HISTORY_MIN_VISIBLE = 15;
+/** Bir filtre için kendiliğinden yüklenecek en fazla sayfa */
+const AUTO_PAGES = 8;
 
 /** Her raporda gösterilecek önizleme satırı sayısı (satırlar dar kalsın diye 1) */
 const PREVIEW_LINES = 1;
@@ -278,6 +303,16 @@ export function ReportsScreen() {
   const requestRef = useRef(0);
   const dataRef = useRef<ReportsOverview | null>(null);
 
+  /* "Önceki raporlar": seçili günden önceki raporlar, sayfa sayfa */
+  const [history, setHistory] = useState<TeamReport[]>([]);
+  /** Devamı için yüklenecek günden önceki gün; devamı yoksa null */
+  const [historyCursor, setHistoryCursor] = useState<string | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const historyRequestRef = useRef(0);
+  /** Yüklü listenin hangi gün ve kişiye ait olduğu ("gün|kişi") */
+  const [historyKey, setHistoryKey] = useState<string | null>(null);
+
   useEffect(() => {
     dataRef.current = data;
   }, [data]);
@@ -363,6 +398,48 @@ export function ReportsScreen() {
     };
   }, [viewedDate, today]);
 
+  const loadHistory = useCallback(
+    /** before: seçili gün; cursor: devamı yükleniyorsa bir önceki sayfanın en eski günü */
+    async (before: string, authorId: number | null, cursor: string | null) => {
+      const requestId = ++historyRequestRef.current;
+      setHistoryLoading(true);
+      setHistoryError(null);
+
+      try {
+        const result = await fetchReportHistory({
+          before: cursor ?? before,
+          authorId,
+        });
+        // Gün ya da kişi değiştiyse eski cevabı yok say.
+        if (requestId !== historyRequestRef.current) return;
+
+        setHistory((current) =>
+          cursor ? [...current, ...result.reports] : result.reports,
+        );
+        setHistoryCursor(result.nextBefore);
+        setHistoryKey(`${before}|${authorId ?? ""}`);
+      } catch (err) {
+        if (requestId === historyRequestRef.current) {
+          setHistoryError(
+            err instanceof Error ? err.message : "Önceki raporlar yüklenemedi.",
+          );
+        }
+      } finally {
+        if (requestId === historyRequestRef.current) setHistoryLoading(false);
+      }
+    },
+    [],
+  );
+
+  // Gün ya da seçili kişi değişince önceki raporlar baştan yüklenir.
+  useEffect(() => {
+    if (!viewedDate) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setHistory([]);
+    setHistoryCursor(null);
+    void loadHistory(viewedDate, personId, null);
+  }, [viewedDate, personId, loadHistory]);
+
   const teams = teamsData?.teams ?? [];
   const hasTeams = teams.length > 0;
 
@@ -386,12 +463,10 @@ export function ReportsScreen() {
     [teams],
   );
 
-  const visibleReports = useMemo(() => {
-    if (!data) return [];
-
-    const search = query.trim().toLocaleLowerCase("tr-TR");
-
-    const filtered = data.reports.filter((report) => {
+  /** Ekip, kişi, okunma ve arama filtreleri (günün listesi ve önceki raporlar için ortak) */
+  const matchesFilters = useCallback(
+    (report: TeamReport) => {
+      const search = query.trim().toLocaleLowerCase("tr-TR");
       if (personId !== null && report.author.id !== personId) return false;
       if (teamKey === OTHER && teamMemberIds.has(report.author.id)) return false;
       if (
@@ -412,12 +487,14 @@ export function ReportsScreen() {
         )} ${report.vehicle?.plate ?? ""}`.toLocaleLowerCase("tr-TR");
 
       return text.includes(search);
-    });
+    },
+    [query, filter, personId, teamKey, teamMemberIds],
+  );
 
-    const time = (report: TeamReport) => new Date(sentAtOf(report)).getTime();
-
-    return filtered.sort((a, b) => {
-      // Önemli raporlar her sıralamada en üstte
+  /** Seçili sıralama (her gün kendi içinde sıralanır; önemli raporlar hep üstte) */
+  const compareReports = useCallback(
+    (a: TeamReport, b: TeamReport) => {
+      const time = (report: TeamReport) => new Date(sentAtOf(report)).getTime();
       const flag = Number(!!b.isImportant) - Number(!!a.isImportant);
       if (flag !== 0) return flag;
 
@@ -434,13 +511,97 @@ export function ReportsScreen() {
         default:
           return time(b) - time(a);
       }
-    });
-  }, [data, query, filter, personId, sort, teamKey, teamMemberIds]);
+    },
+    [sort],
+  );
+
+  const visibleReports = useMemo(
+    () => (data ? data.reports.filter(matchesFilters).sort(compareReports) : []),
+    [data, matchesFilters, compareReports],
+  );
+
+  /** Önceki günlerin raporları, gün gün (günler yeniden eskiye) */
+  const historyGroups = useMemo(() => {
+    const groups: { date: string; reports: TeamReport[] }[] = [];
+    for (const report of history) {
+      if (!matchesFilters(report)) continue;
+      const date = report.reportDate.slice(0, 10);
+      const last = groups[groups.length - 1];
+      if (last && last.date === date) last.reports.push(report);
+      else groups.push({ date, reports: [report] });
+    }
+    groups.forEach((group) => group.reports.sort(compareReports));
+    return groups;
+  }, [history, matchesFilters, compareReports]);
+
+  const historyMatchCount = historyGroups.reduce(
+    (sum, group) => sum + group.reports.length,
+    0,
+  );
+
+  /*
+   * Filtre uygulanınca eşleşen eski rapor azsa, kullanıcı beklemesin diye
+   * birkaç sayfa daha kendiliğinden yüklenir (her filtre değişiminde en fazla AUTO_PAGES).
+   */
+  const autoPagesRef = useRef(0);
+  /** Devam bilgisi şu an görünen gün ve kişiye mi ait? (gün değişirken eskisi kullanılmasın) */
+  const historyIsCurrent = historyKey === `${viewedDate}|${personId ?? ""}`;
+  useEffect(() => {
+    autoPagesRef.current = 0;
+  }, [query, filter, teamKey, personId, viewedDate]);
+
+  useEffect(() => {
+    if (!viewedDate || !historyIsCurrent) return;
+    if (historyLoading || historyError || !historyCursor) return;
+    if (historyMatchCount >= HISTORY_MIN_VISIBLE) return;
+    if (autoPagesRef.current >= AUTO_PAGES) return;
+
+    autoPagesRef.current += 1;
+    void loadHistory(viewedDate, personId, historyCursor);
+  }, [
+    viewedDate,
+    personId,
+    historyCursor,
+    historyLoading,
+    historyError,
+    historyMatchCount,
+    historyIsCurrent,
+    loadHistory,
+  ]);
+
+  /* Listenin sonuna gelince devamı kendiliğinden yüklenir */
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = sentinelRef.current;
+    if (!element || !viewedDate || !historyIsCurrent) return;
+    if (!historyCursor || historyLoading || historyError) return;
+
+    const observer = new IntersectionObserver(
+      (items) => {
+        if (items.some((item) => item.isIntersecting)) {
+          void loadHistory(viewedDate, personId, historyCursor);
+        }
+      },
+      { rootMargin: "400px 0px" },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [
+    viewedDate,
+    personId,
+    historyCursor,
+    historyLoading,
+    historyError,
+    historyIsCurrent,
+    loadHistory,
+  ]);
 
   /** Ekiplerim dışından bana gönderilmiş raporlar var mı? ("Diğer" sekmesi) */
   const hasOtherReports =
     hasTeams &&
-    (data?.reports ?? []).some((report) => !teamMemberIds.has(report.author.id));
+    [...(data?.reports ?? []), ...history].some(
+      (report) => !teamMemberIds.has(report.author.id),
+    );
 
   const closeDrawer = useCallback(() => setSelectedId(null), []);
 
@@ -471,7 +632,9 @@ export function ReportsScreen() {
   }
 
   const selected =
-    data.reports.find((report) => report.id === selectedId) ?? null;
+    data.reports.find((report) => report.id === selectedId) ??
+    history.find((report) => report.id === selectedId) ??
+    null;
   const unreadCount = data.reports.filter(
     (report) => !report.isReadByMe,
   ).length;
@@ -527,6 +690,13 @@ export function ReportsScreen() {
             ),
           }
           : current,
+      );
+      setHistory((current) =>
+        current.map((item) =>
+          item.id === updated.id
+            ? { ...updated, commentCount: item.commentCount }
+            : item,
+        ),
       );
     } catch {
       // Okundu bilgisi kaydedilemese de rapor gösterilmeye devam eder.
@@ -797,41 +967,128 @@ export function ReportsScreen() {
               />
 
               <span className="ml-auto text-xs text-subtle tabular-nums">
-                {visibleReports.length} rapor
+                {visibleReports.length + historyMatchCount} rapor
               </span>
             </div>
 
-            {visibleReports.length === 0 ? (
-              <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border px-4 py-16 text-center text-sm text-muted-foreground">
-                <Inbox className="size-7 text-subtle" aria-hidden />
-                {emptyMessage}
-              </div>
-            ) : (
-              <ul
-                aria-busy={isLoading}
-                aria-label="Raporlar"
-                className={cn(
-                  "divide-y divide-border overflow-hidden rounded-xl border border-border bg-card transition-opacity",
-                  isLoading && "opacity-60",
+            {/*
+              Tek zaman akışı: seçili gün en üstte, altında önceki günler.
+              Her gün kendi başlığıyla; filtreler ve sıralama hepsinde aynı.
+            */}
+            <div
+              aria-busy={isLoading}
+              className={cn(
+                "flex flex-col gap-3 transition-opacity",
+                isLoading && "opacity-60",
+              )}
+            >
+              {/*
+                Seçili gün boşsa büyük kutu yerine yalnızca tek satırlık başlık:
+                bugünse "henüz gelmedi", geçmiş bir günse hiç gösterilmez
+                (önceki günler hemen başlar). Hiç rapor yoksa açıklama yazılır.
+              */}
+              {(visibleReports.length > 0 ||
+                isToday ||
+                (!historyLoading && !historyCursor && historyGroups.length === 0)) && (
+                <DayGroup
+                  date={data.date}
+                  today={data.today}
+                  count={visibleReports.length}
+                  emptyText={visibleReports.length === 0 ? emptyMessage : null}
+                >
+                  {visibleReports.map((report) => (
+                    <li key={report.id}>
+                      <ReportRow
+                        report={report}
+                        now={now}
+                        today={data.today}
+                        isExpanded={expandedIds.has(report.id)}
+                        isSelected={report.id === selectedId}
+                        isNew={newIds.has(report.id) && !report.isReadByMe}
+                        newReplies={unreadReplies.get(report.id) ?? 0}
+                        onToggle={() => toggleExpanded(report)}
+                        onOpen={() => openReport(report)}
+                        onReply={() => openReport(report, true)}
+                      />
+                    </li>
+                  ))}
+                </DayGroup>
+              )}
+
+              {historyGroups.map((group) => (
+                <DayGroup
+                  key={group.date}
+                  date={group.date}
+                  today={data.today}
+                  count={group.reports.length}
+                >
+                  {group.reports.map((report) => (
+                    <li key={report.id}>
+                      <ReportRow
+                        report={report}
+                        now={now}
+                        today={data.today}
+                        isExpanded={expandedIds.has(report.id)}
+                        isSelected={report.id === selectedId}
+                        isNew={false}
+                        newReplies={unreadReplies.get(report.id) ?? 0}
+                        onToggle={() => toggleExpanded(report)}
+                        onOpen={() => openReport(report)}
+                        onReply={() => openReport(report, true)}
+                      />
+                    </li>
+                  ))}
+                </DayGroup>
+              ))}
+
+              {historyError && (
+                <div
+                  role="alert"
+                  className="flex flex-wrap items-center gap-2.5 rounded-lg border border-warning-border bg-warning-muted px-3 py-2 text-sm text-warning"
+                >
+                  <CircleAlert className="size-4 shrink-0" aria-hidden />
+                  <span>{historyError}</span>
+                  <Button
+                    variant="outline"
+                    className="h-8 px-3"
+                    onClick={() =>
+                      void loadHistory(data.date, personId, historyCursor)
+                    }
+                  >
+                    Tekrar dene
+                  </Button>
+                </div>
+              )}
+
+              {historyLoading && (
+                <div
+                  className="h-14 rounded-xl bg-card motion-safe:animate-pulse"
+                  aria-label="Önceki raporlar yükleniyor"
+                />
+              )}
+
+              {/* Görününce devamı yüklenir; düğme de yedek olarak durur */}
+              <div ref={sentinelRef} aria-hidden />
+              {!historyLoading && !historyError && historyCursor && (
+                <Button
+                  variant="outline"
+                  className="h-10 self-center px-4 sm:h-8"
+                  onClick={() =>
+                    void loadHistory(data.date, personId, historyCursor)
+                  }
+                >
+                  Daha eski raporları göster
+                </Button>
+              )}
+              {!historyLoading &&
+                !historyError &&
+                !historyCursor &&
+                (visibleReports.length > 0 || historyGroups.length > 0) && (
+                  <p className="text-center text-xs text-subtle">
+                    Daha eski rapor yok.
+                  </p>
                 )}
-              >
-                {visibleReports.map((report) => (
-                  <li key={report.id}>
-                    <ReportRow
-                      report={report}
-                      now={now}
-                      isExpanded={expandedIds.has(report.id)}
-                      isSelected={report.id === selectedId}
-                      isNew={newIds.has(report.id) && !report.isReadByMe}
-                      newReplies={unreadReplies.get(report.id) ?? 0}
-                      onToggle={() => toggleExpanded(report)}
-                      onOpen={() => openReport(report)}
-                      onReply={() => openReport(report, true)}
-                    />
-                  </li>
-                ))}
-              </ul>
-            )}
+            </div>
           </div>
         </div>
 
@@ -1042,6 +1299,50 @@ function Avatar({
 }
 
 
+/** Bir günün raporları: başlık (tarih · göreli gün · sayı) ve liste */
+function DayGroup({
+  date,
+  today,
+  count,
+  emptyText,
+  children,
+}: {
+  date: string;
+  today: string;
+  count: number;
+  /** Gün boşsa başlığın yanında tek satır açıklama (büyük boş kutu yerine) */
+  emptyText?: string | null;
+  children: React.ReactNode;
+}) {
+  const label = relativeDayLabel(date, today);
+
+  return (
+    <section aria-label={formatDayLong(date)} className="flex flex-col gap-1">
+      <h2 className="flex flex-wrap items-baseline gap-x-1.5 px-1 text-xs font-semibold text-foreground">
+        {formatDayLong(date)}
+        {label ? (
+          <span className="font-normal text-subtle">· {label}</span>
+        ) : null}
+        {count > 0 ? (
+          <span className="font-normal text-subtle tabular-nums">
+            · {count} rapor
+          </span>
+        ) : emptyText ? (
+          <span className="font-normal text-subtle">· {emptyText}</span>
+        ) : null}
+      </h2>
+      {count > 0 && (
+        <ul
+          aria-label={`${formatDayLong(date)} raporları`}
+          className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
+        >
+          {children}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 /**
  * Uzun rapor satırı: solda kişi ve meta bilgiler, sağda başlık ve
  * yerinde yumuşakça açılan içerik önizlemesi.
@@ -1049,6 +1350,7 @@ function Avatar({
 function ReportRow({
   report,
   now,
+  today,
   isExpanded,
   isSelected,
   isNew,
@@ -1059,6 +1361,8 @@ function ReportRow({
 }: {
   report: TeamReport;
   now: number;
+  /** Bugünün tarihi (YYYY-AA-GG): başka yılın raporlarında yıl da yazılır */
+  today?: string;
   isExpanded: boolean;
   isSelected: boolean;
   isNew: boolean;
@@ -1144,12 +1448,13 @@ function ReportRow({
             >
               {fullName(report.author)}
             </span>
+            {/* Raporun günü + gönderildiği saat: "20 Kas 18:50" */}
             <time
               dateTime={sentAt}
-              title={rel}
+              title={`${formatDayLong(report.reportDate)} · ${formatTime(sentAt)} (${rel})`}
               className="shrink-0 text-xs text-subtle tabular-nums"
             >
-              {formatTime(sentAt)}
+              {shortDate(report.reportDate, today)} {formatTime(sentAt)}
             </time>
           </span>
 

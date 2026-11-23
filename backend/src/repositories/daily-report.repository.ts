@@ -443,6 +443,73 @@ export class DailyReportRepository {
     });
   }
 
+  /** "Önceki raporlar" sorgularının ortak koşulu (görme kuralı getInbox ile aynı) */
+  private historyWhere(options: {
+    viewerId: number;
+    isAdmin: boolean;
+    authorId?: number;
+  }): Prisma.DailyReportWhereInput {
+    return {
+      status: "SUBMITTED",
+      ...(options.authorId ? { userId: options.authorId } : {}),
+      ...(options.isAdmin
+        ? {}
+        : { recipients: { some: { userId: options.viewerId } } }),
+    };
+  }
+
+  /**
+   * Verilen günden önceki en yeni `take` raporun günleri (yeniden eskiye).
+   * Sayfanın hangi güne kadar uzanacağını bulmak için; rapor içeriği gelmez.
+   */
+  async findHistoryDays(options: {
+    before: Date;
+    viewerId: number;
+    isAdmin: boolean;
+    authorId?: number;
+    take: number;
+  }): Promise<Date[]> {
+    const rows = await prisma.dailyReport.findMany({
+      where: { ...this.historyWhere(options), reportDate: { lt: options.before } },
+      select: { reportDate: true },
+      orderBy: [{ reportDate: "desc" }, { id: "desc" }],
+      take: options.take,
+    });
+    return rows.map((row) => row.reportDate);
+  }
+
+  /** [from, before) aralığındaki raporların tamamı: bir gün asla yarıda kalmaz */
+  findSubmittedBetween(options: {
+    from: Date;
+    before: Date;
+    viewerId: number;
+    isAdmin: boolean;
+    authorId?: number;
+  }): Promise<TeamReportWithRelations[]> {
+    return prisma.dailyReport.findMany({
+      where: {
+        ...this.historyWhere(options),
+        reportDate: { gte: options.from, lt: options.before },
+      },
+      include: teamReportInclude,
+      orderBy: [{ reportDate: "desc" }, { submittedAt: "desc" }, { id: "desc" }],
+    });
+  }
+
+  /** Bu günden önce (görebildiği) rapor kaldı mı? */
+  async hasSubmittedBefore(options: {
+    before: Date;
+    viewerId: number;
+    isAdmin: boolean;
+    authorId?: number;
+  }): Promise<boolean> {
+    const row = await prisma.dailyReport.findFirst({
+      where: { ...this.historyWhere(options), reportDate: { lt: options.before } },
+      select: { id: true },
+    });
+    return !!row;
+  }
+
   findTeamReport(id: number): Promise<TeamReportWithRelations | null> {
     return prisma.dailyReport.findUnique({
       where: { id },
