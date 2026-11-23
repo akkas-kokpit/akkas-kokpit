@@ -100,6 +100,9 @@ export type PersonnelSensitiveItem = {
 
 export type PersonnelProfileItem = {
     userId: number;
+    /** İmzadaki cep: şirket cebi, yoksa şahsi telefon (imzada zaten yazdığı için herkese gelir) */
+    signaturePhone: string | null;
+    signaturePhoneSource: "company" | "personal" | null;
     birthDate: DateString | null;
     gender: GenderValue | null;
     company: GroupCompanyItem | null;
@@ -209,4 +212,4 @@ export type UploadDocumentInput = {
 };
 
 export type GroupCompanyInput = { name: string };
-export type JobTitleInput = { nameTr: string; nameEn?: string | null };
+export type JobTitleInput = { nameTr: string; nameEn?: string | null };

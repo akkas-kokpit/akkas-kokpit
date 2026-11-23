@@ -96,6 +96,15 @@ personnelRouter.get(
     c.listJobTitles,
 );
 
+// Listede olmayan unvanı eklemek: kişi kartındaki "Yeni" ile aynı işlem
+personnelRouter.post(
+    "/signatures/job-titles",
+    signaturesView,
+    signaturesEdit,
+    validate(createJobTitleSchema),
+    c.createJobTitle,
+);
+
 personnelRouter.patch(
     "/signatures/:id",
     signaturesView,

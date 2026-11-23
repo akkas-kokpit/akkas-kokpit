@@ -3,6 +3,7 @@ import { access } from "node:fs/promises";
 import type {
     Prisma,
     SensitiveAction,
+    User,
     UserRole,
 } from "../generated/prisma/client.js";
 
@@ -40,6 +41,7 @@ import {
 } from "../types/personnel.js";
 import { decrypt, encrypt } from "../utils/crypto.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
+import { titleCaseEn, titleCaseTr } from "../utils/title-case.js";
 import { maskIban, maskTcNo } from "../utils/mask.js";
 import {
     documentFilePath,
@@ -70,15 +72,36 @@ export function canViewSensitive(actor: Actor): boolean {
 export type SignaturePersonItem = {
     userId: number;
     fullName: string;
+    /** İmzada tamamı büyük yazılır (iki kelimelik soyadları için) */
+    lastName: string;
     /** Outlook e-postası */
     email: string;
-    /** Şirket cebi */
+    /** Şirket cebi (formda düzenlenen alan) */
     phone: string | null;
+    /** İmzada yazan cep: şirket cebi, yoksa kişi kartındaki şahsi telefon */
+    signaturePhone: string | null;
+    signaturePhoneSource: SignaturePhoneSource;
     jobTitleId: number | null;
     titleTr: string | null;
     titleEn: string | null;
     company: string | null;
 };
+
+export type SignaturePhoneSource = "company" | "personal" | null;
+
+/** İmzadaki cep: önce şirket cebi, yoksa şahsi telefon */
+export function pickSignaturePhone(
+    companyPhone: string | null | undefined,
+    personalPhone: string | null | undefined,
+): { signaturePhone: string | null; signaturePhoneSource: SignaturePhoneSource } {
+    if (companyPhone?.trim()) {
+        return { signaturePhone: companyPhone, signaturePhoneSource: "company" };
+    }
+    if (personalPhone?.trim()) {
+        return { signaturePhone: personalPhone, signaturePhoneSource: "personal" };
+    }
+    return { signaturePhone: null, signaturePhoneSource: null };
+}
 
 /** Mail İmzaları sayfasından doldurulabilen alanlar */
 export type UpdateSignatureInput = {
@@ -96,8 +119,10 @@ function toSignatureItem(u: SignaturePersonRow): SignaturePersonItem {
     return {
         userId: u.id,
         fullName: `${u.firstName} ${u.lastName}`.trim(),
+        lastName: u.lastName,
         email: u.email,
         phone: u.phone,
+        ...pickSignaturePhone(u.phone, u.profile?.personalPhone),
         jobTitleId: u.profile?.jobTitle?.id ?? null,
         titleTr: u.profile?.jobTitle?.nameTr ?? null,
         titleEn: u.profile?.jobTitle?.nameEn ?? null,
@@ -235,9 +260,9 @@ export class PersonnelService {
     /* ------------------------------ Profil ------------------------------ */
 
     async getProfile(actor: Actor, userId: number): Promise<PersonnelProfileItem> {
-        await this.findUserOrThrow(userId);
+        const user = await this.findUserOrThrow(userId);
         const profile = await this.personnelRepository.findProfile(userId);
-        return this.serialize(userId, profile, canViewSensitive(actor));
+        return this.serialize(userId, profile, canViewSensitive(actor), user.phone);
     }
 
     /**
@@ -245,9 +270,9 @@ export class PersonnelService {
      * (TC, IBAN, aile, şahsi iletişim...) bu yanıtta yer almaz.
      */
     async getOwnProfile(actor: Actor): Promise<PersonnelProfileItem> {
-        await this.findUserOrThrow(actor.id);
+        const user = await this.findUserOrThrow(actor.id);
         const profile = await this.personnelRepository.findProfile(actor.id);
-        return this.serialize(actor.id, profile, false);
+        return this.serialize(actor.id, profile, false, user.phone);
     }
 
     /**
@@ -307,7 +332,7 @@ export class PersonnelService {
         payload: UpdateProfileInput,
         ipAddress?: string,
     ): Promise<PersonnelProfileItem> {
-        await this.findUserOrThrow(userId);
+        const user = await this.findUserOrThrow(userId);
 
         if (payload.companyId) await this.findCompanyOrThrow(payload.companyId);
         if (payload.jobTitleId) await this.findJobTitleOrThrow(payload.jobTitleId);
@@ -368,7 +393,7 @@ export class PersonnelService {
             logs,
             { actorId: actor.id, ipAddress },
         );
-        return this.serialize(userId, profile, canViewSensitive(actor));
+        return this.serialize(userId, profile, canViewSensitive(actor), user.phone);
     }
 
     /* ------------------------ Göster (açık değer) ------------------------ */
@@ -941,9 +966,11 @@ export class PersonnelService {
 
     async createJobTitle(payload: JobTitleInput): Promise<JobTitleItem> {
         try {
+            // Her kelimenin baş harfi büyük ("iş güvenliği uzmanı" -> "İş Güvenliği Uzmanı")
+            const nameEn = text(payload.nameEn);
             const row = await this.personnelRepository.createJobTitle(
-                payload.nameTr.trim(),
-                text(payload.nameEn) ?? null,
+                titleCaseTr(payload.nameTr),
+                nameEn ? titleCaseEn(nameEn) : null,
             );
             return { id: row.id, nameTr: row.nameTr, nameEn: row.nameEn };
         } catch (error) {
@@ -959,10 +986,10 @@ export class PersonnelService {
 
     /* --------------------------- Kontroller ----------------------------- */
 
-    private async findUserOrThrow(userId: number): Promise<void> {
-        if (!(await this.userRepository.findById(userId))) {
-            throw notFound("Kişi bulunamadı.", "USER_NOT_FOUND");
-        }
+    private async findUserOrThrow(userId: number): Promise<User> {
+        const user = await this.userRepository.findById(userId);
+        if (!user) throw notFound("Kişi bulunamadı.", "USER_NOT_FOUND");
+        return user;
     }
 
     private async findCompanyOrThrow(id: number): Promise<void> {
@@ -1012,9 +1039,14 @@ export class PersonnelService {
         userId: number,
         p: ProfileWithRelations | null,
         includeSensitive: boolean,
+        /** User.phone (şirket cebi): imzadaki cebi seçmek için */
+        companyPhone: string | null,
     ): PersonnelProfileItem {
         return {
             userId,
+            // İmza için: şirket cebi yoksa şahsi telefon. Hassas bilgi izni olmasa da
+            // gelir, çünkü imzada zaten yazıyor.
+            ...pickSignaturePhone(companyPhone, p?.personalPhone),
             birthDate: fromDate(p?.birthDate ?? null),
             gender: p?.gender ?? null,
             company: p?.company ? { id: p.company.id, name: p.company.name } : null,

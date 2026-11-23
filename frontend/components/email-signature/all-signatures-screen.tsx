@@ -10,7 +10,8 @@
  * "Mail imzası bilgilerini düzenle" izni olanlar unvanı ve şirket cebini buradan
  * doldurabilir. Değerler kişi kartına yazılır; kart ve imza birlikte güncellenir.
  * Unvan alanı kişi kartındaki (Kurum bölümü) ile aynı çalışır: listeden seçilir,
- * listede yoksa "Yeni" ile Türkçe + İngilizce eklenir (yalnızca Admin).
+ * listede yoksa "Yeni" ile Türkçe + İngilizce eklenir (aynı izinle).
+ * İmzadaki cep: şirket cebi, yoksa kişi kartındaki şahsi telefon.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -33,7 +34,6 @@ import {
 } from "lucide-react";
 
 import { InputField, SelectInput, TextInput } from "@/app/(dashboard)/_components/screens/people/person-card-ui";
-import { useSessionUser } from "@/components/auth/route-guard";
 import { Button } from "@/components/ui/button";
 import {
     buildSignatureForJpeg,
@@ -44,8 +44,9 @@ import {
     signatureAssetBaseUrl,
     signatureJpegFileName,
 } from "@/lib/email-signature";
-import { createJobTitle, type JobTitle } from "@/lib/personnel";
+import type { JobTitle } from "@/lib/personnel";
 import {
+    createSignatureJobTitle,
     fetchAllSignatures,
     fetchSignatureJobTitles,
     signatureMissingFields,
@@ -63,7 +64,7 @@ type Rendered =
 
 /** İmzayı etkileyen bilgiler değişince resim yeniden çizilsin */
 function signatureKey(p: SignaturePersonRow): string {
-    return [p.userId, p.fullName, p.titleTr, p.titleEn, p.phone, p.email].join("|");
+    return [p.userId, p.fullName, p.lastName, p.titleTr, p.titleEn, p.signaturePhone, p.email].join("|");
 }
 
 function normalize(s: string): string {
@@ -349,7 +350,9 @@ function PersonRow({
                     >
                         {missing.length > 0
                             ? `Eksik: ${missing.join(", ")}`
-                            : (person.titleTr ?? person.email)}
+                            : person.signaturePhoneSource === "personal"
+                              ? `${person.titleTr ?? person.email} · şahsi telefon`
+                              : (person.titleTr ?? person.email)}
                     </span>
                 </span>
                 <span className="sr-only">
@@ -436,7 +439,10 @@ function PersonPanel({
                     <>
                         {person.titleTr ?? "Unvan yok"}
                         <span aria-hidden className="text-subtle"> · </span>
-                        <span className="tabular-nums">{person.phone ?? "Cep yok"}</span>
+                        <span className="tabular-nums">
+                            {person.signaturePhone ?? "Telefon yok"}
+                            {person.signaturePhoneSource === "personal" && " (şahsi)"}
+                        </span>
                     </>
                 }
             >
@@ -549,6 +555,11 @@ function ReadOnlyInfo({ person }: { person: SignaturePersonRow }) {
         ["Unvan", person.titleTr],
         ["Title (EN)", person.titleEn],
         ["Şirket cep", person.phone],
+        [
+            "İmzadaki cep",
+            person.signaturePhone &&
+                `${person.signaturePhone}${person.signaturePhoneSource === "personal" ? " (şahsi telefon)" : ""}`,
+        ],
         ["Outlook e-posta", person.email],
     ];
     return (
@@ -623,9 +634,6 @@ function SignatureInfoForm({
     person: SignaturePersonRow;
     onSaved: (person: SignaturePersonRow) => void;
 }) {
-    const user = useSessionUser();
-    // Yeni unvan oluşturma backend'de yalnızca Admin'e açık (kişi kartıyla aynı kural)
-    const canCreateTitle = user.role === "ADMIN";
 
     const [titles, setTitles] = useState<JobTitle[] | null>(null);
     const [titlesError, setTitlesError] = useState<string | null>(null);
@@ -636,6 +644,9 @@ function SignatureInfoForm({
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [savedAt, setSavedAt] = useState(0);
+    const [savedText, setSavedText] = useState("Kaydedildi");
+    /** Şirket cebi boşken kaydet: "şahsi telefonla devam edilsin mi?" sorusu açık */
+    const [askPersonal, setAskPersonal] = useState(false);
 
     useEffect(() => {
         let active = true;
@@ -660,10 +671,15 @@ function SignatureInfoForm({
 
     const selectedTitle = titles?.find((t) => String(t.id) === jobTitleId) ?? null;
     const phoneValue = phone.trim();
-    // Telefon rakamlarına göre karşılaştırılır: yalnızca boşluk farkı değişiklik sayılmaz
+    // Telefon rakamlarına göre karşılaştırılır: yalnızca boşluk farkı değişiklik sayılmaz.
+    // İkisi de boşsa değişiklik yok (şirket cebi zorunlu değil; şahsi telefon kullanılabilir).
     const phoneChanged = phoneDigits(phoneValue) !== phoneDigits(person.phone);
     const dirty =
         (jobTitleId ? Number(jobTitleId) : null) !== person.jobTitleId || phoneChanged;
+    // Şirket cebi boş, imzada şahsi telefon kullanılıyor: değişiklik olmasa da
+    // Kaydet açık kalır ve "şahsi telefonla devam edilsin mi?" diye sorar
+    const usesPersonal =
+        !phoneValue && !person.phone && person.signaturePhoneSource === "personal";
 
     async function addTitle() {
         const tr = newTitle?.tr.trim();
@@ -671,7 +687,7 @@ function SignatureInfoForm({
         setAdding(true);
         setError(null);
         try {
-            const t = await createJobTitle(tr, newTitle?.en.trim() || null);
+            const t = await createSignatureJobTitle(tr, newTitle?.en.trim() || null);
             const next = sortTitles([...(titles ?? []), t]);
             setTitles(next);
             jobTitlesCache = Promise.resolve(next);
@@ -686,29 +702,52 @@ function SignatureInfoForm({
 
     async function onSubmit(e: React.FormEvent) {
         e.preventDefault();
+        await save(false);
+    }
+
+    /** personalConfirmed: kullanıcı "şahsi telefonla devam et" dedi */
+    async function save(personalConfirmed: boolean) {
         setError(null);
+        setAskPersonal(false);
 
         if (!jobTitleId) {
             setError("Unvan seçin.");
             return;
         }
-        if (!phoneValue) {
-            setError("Şirket cep numarasını yazın.");
+        if (!phoneValue && person.phone) {
+            setError("Kayıtlı şirket cebi bu sayfadan silinemez; Hesap bilgilerinden silin.");
             return;
         }
-        if (!isValidMobile(phoneValue)) {
+        if (!phoneValue && !person.signaturePhone) {
+            setError("Şirket cep numarasını yazın. Şahsi telefonu da kayıtlı değil.");
+            return;
+        }
+        if (phoneValue && !isValidMobile(phoneValue)) {
             setError("Cep numarası 05 ile başlamalı ve 11 haneli olmalı (ör. 0 552 226 23 87).");
+            return;
+        }
+        // Şirket cebi boş: imzada şahsi telefon kullanılacak, önce sorulur
+        if (!phoneValue && person.signaturePhoneSource === "personal" && !personalConfirmed) {
+            setAskPersonal(true);
             return;
         }
 
         const input: { jobTitleId?: number; phone?: string } = {};
         if (Number(jobTitleId) !== person.jobTitleId) input.jobTitleId = Number(jobTitleId);
         if (phoneChanged) input.phone = formatPhoneInput(phoneValue);
-        if (input.jobTitleId === undefined && input.phone === undefined) return;
+        if (input.jobTitleId === undefined && input.phone === undefined) {
+            // Kaydedilecek bir şey yok; şahsi telefon onaylandıysa yalnızca bilgi verilir
+            if (personalConfirmed) {
+                setSavedText("İmzada şahsi telefon kullanılacak");
+                setSavedAt(Date.now());
+            }
+            return;
+        }
 
         setSaving(true);
         try {
             const updated = await updateSignatureInfo(person.userId, input);
+            setSavedText("Kaydedildi");
             setSavedAt(Date.now());
             onSaved(updated);
         } catch (err) {
@@ -731,9 +770,7 @@ function SignatureInfoForm({
                               ? selectedTitle.nameEn
                                   ? `İngilizcesi: ${selectedTitle.nameEn}`
                                   : "Bu unvanın İngilizcesi girilmemiş; imzada yalnızca Türkçesi görünür."
-                              : canCreateTitle
-                                ? "Listede yoksa \"Yeni\" ile ekleyin."
-                                : "Listede olmayan unvanı Admin ekleyebilir."
+                              : "Listede yoksa \"Yeni\" ile ekleyin; baş harfler kendiliğinden büyür."
                     }
                 >
                     {({ id }) =>
@@ -748,18 +785,16 @@ function SignatureInfoForm({
                                         label: t.nameTr,
                                     }))}
                                 />
-                                {canCreateTitle && (
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        size="sm"
-                                        className="h-8 shrink-0"
-                                        disabled={!titles}
-                                        onClick={() => setNewTitle({ tr: "", en: "" })}
-                                    >
-                                        Yeni
-                                    </Button>
-                                )}
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-8 shrink-0"
+                                    disabled={!titles}
+                                    onClick={() => setNewTitle({ tr: "", en: "" })}
+                                >
+                                    Yeni
+                                </Button>
                             </div>
                         ) : (
                             <div className="flex flex-col gap-1.5 sm:flex-row">
@@ -801,7 +836,14 @@ function SignatureInfoForm({
                     }
                 </InputField>
 
-                <InputField label="Şirket cep">
+                <InputField
+                    label="Şirket cep"
+                    hint={
+                        !person.phone && person.signaturePhoneSource === "personal"
+                            ? `Boş kalırsa imzada şahsi telefon (${person.signaturePhone}) kullanılır.`
+                            : "Şirket cebi yoksa imzada kişi kartındaki şahsi telefon kullanılır."
+                    }
+                >
                     {({ id }) => (
                         <TextInput
                             id={id}
@@ -824,6 +866,49 @@ function SignatureInfoForm({
                 </InputField>
             </div>
 
+            {askPersonal && (
+                <div
+                    role="alertdialog"
+                    aria-labelledby="ask-personal-title"
+                    className="flex flex-col gap-3 rounded-md border border-warning-border border-l-4 bg-warning-muted px-4 py-3 text-warning"
+                >
+                    <div className="flex items-start gap-2.5">
+                        <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+                        <div className="flex flex-col gap-1 text-sm">
+                            <p id="ask-personal-title" className="font-semibold">
+                                Şirket cep numarası boş bırakıldı.
+                            </p>
+                            <p className="text-[13px]">
+                                İmzada kişinin şahsi telefonu (
+                                <strong className="tabular-nums">{person.signaturePhone}</strong>)
+                                kullanılacak. Bu numara imzalı her mailde, şirket dışına da
+                                görünür. Şahsi telefonla devam etmek istiyor musunuz?
+                            </p>
+                        </div>
+                    </div>
+                    <div className="flex flex-wrap justify-end gap-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-8 bg-card"
+                            onClick={() => setAskPersonal(false)}
+                        >
+                            Şirket cebini gireyim
+                        </Button>
+                        <Button
+                            type="button"
+                            size="sm"
+                            className="h-8"
+                            autoFocus
+                            onClick={() => void save(true)}
+                        >
+                            Şahsi telefonla devam et
+                        </Button>
+                    </div>
+                </div>
+            )}
+
             {(error || titlesError) && (
                 <p role="alert" className="flex items-center gap-1.5 text-[13px] text-red-600 dark:text-red-400">
                     <CircleAlert className="size-3.5 shrink-0" aria-hidden />
@@ -835,7 +920,7 @@ function SignatureInfoForm({
                 {savedAt > 0 && (
                     <span role="status" className="inline-flex items-center gap-1 text-[13px] text-emerald-700 dark:text-emerald-300">
                         <Check className="size-3.5" aria-hidden />
-                        Kaydedildi
+                        {savedText}
                     </span>
                 )}
                 {dirty && !saving && (
@@ -858,7 +943,7 @@ function SignatureInfoForm({
                     type="submit"
                     size="sm"
                     className="h-8 gap-1.5 px-4"
-                    disabled={saving || !dirty || newTitle !== null}
+                    disabled={saving || !(dirty || usesPersonal) || newTitle !== null}
                 >
                     {saving && <Loader2 className="size-3.5 animate-spin" aria-hidden />}
                     Kaydet
@@ -905,9 +990,10 @@ function PreviewCard({
                 buildSignatureForJpeg(
                     {
                         fullName: person.fullName,
+                        lastName: person.lastName,
                         titleTr: person.titleTr,
                         titleEn: person.titleEn,
-                        mobile: person.phone,
+                        mobile: person.signaturePhone,
                         email: person.email,
                     },
                     signatureAssetBaseUrl(),

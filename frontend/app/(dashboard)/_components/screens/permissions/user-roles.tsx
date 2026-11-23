@@ -18,9 +18,13 @@ import { cn } from "@/lib/utils";
 import { groupNavigation, navigationItems } from "../../../_lib/navigation";
 import {
   ALL_PERMISSIONS,
+  groupedPermissions,
   PERMISSION_CATALOG,
 } from "../../../_lib/permission-catalog";
 import { BASE_PERMISSIONS, type Permission } from "../../../_lib/permissions";
+
+/** İzinler Roller sekmesindeki gibi başlıklar altında, aynı sırayla görünür */
+const GROUPS = groupedPermissions();
 
 function toSearchText(value: string) {
   return value.toLocaleLowerCase("tr-TR").replace(/\s+/g, "");
@@ -350,8 +354,14 @@ function PersonAccess({
             Rolden gelmeyen bir izni bu kişiye özel açabilirsin
           </span>
         </div>
-        <ul className="flex flex-col px-5 pb-4">
-          {ALL_PERMISSIONS.map((permission) => {
+        <div className="px-5 pb-4">
+          {GROUPS.map((group) => (
+          <fieldset key={group.title} className="border-0 p-0">
+            <legend className="pt-3 pb-0.5 text-xs font-semibold text-muted-foreground">
+              {group.title}
+            </legend>
+        <ul className="flex flex-col">
+          {group.permissions.map((permission) => {
             const viaRole = fromRoles.has(permission);
             const extra = !viaRole && extras.includes(permission);
             const on = viaRole || extra;
@@ -407,6 +417,9 @@ function PersonAccess({
             );
           })}
         </ul>
+          </fieldset>
+          ))}
+        </div>
 
         {!readOnly && (
           <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-5 py-3">
