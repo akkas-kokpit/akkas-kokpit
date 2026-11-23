@@ -44,6 +44,8 @@ const signatureSelect = {
         select: {
             jobTitle: { select: { id: true, nameTr: true, nameEn: true } },
             company: { select: { name: true } },
+            // Şirket cebi yoksa imzada şahsi telefon kullanılır
+            personalPhone: true,
         },
     },
 } satisfies Prisma.UserSelect;
