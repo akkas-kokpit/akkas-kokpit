@@ -129,3 +129,13 @@ export type ReportsInboxResponse = {
   /** O gün rapor göndermemiş kişiler */
   missing: ReportAuthorItem[];
 };
+
+/** Gelen raporlar ekranında seçili günden önceki günler (gün gün, günler bölünmeden) */
+export type ReportsHistoryResponse = {
+  /** Bu günden (hariç) önceki raporlar */
+  before: string;
+  /** Yeniden eskiye; içindeki her günün raporlarının tamamı */
+  reports: TeamReportItem[];
+  /** Devamı için bir sonraki istekte "before" olarak gönderilecek gün; devamı yoksa null */
+  nextBefore: string | null;
+};
