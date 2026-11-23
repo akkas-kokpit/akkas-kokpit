@@ -421,6 +421,28 @@ export class DailyReportRepository {
     });
   }
 
+  /** Kişinin o gün (İstanbul saatiyle) sisteme girdiği teklifler */
+  findOffersOfDay(userId: number, date: string) {
+    const dayStart = istanbulDayStart(date);
+    const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+
+    return prisma.offer.findMany({
+      where: { createdById: userId, createdAt: { gte: dayStart, lt: dayEnd } },
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        createdAt: true,
+        customerName: true,
+        price: true,
+        totalPrice: true,
+        priceUnit: true,
+        details: true,
+        area: { select: { name: true } },
+        type: { select: { name: true } },
+      },
+    });
+  }
+
   // ---------- Gelen raporlar ----------
 
   /**
