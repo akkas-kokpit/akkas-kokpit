@@ -4,7 +4,6 @@ import {
     authenticate,
     requirePasswordChanged,
     requirePermission,
-    requireRole,
 } from "../middlewares/auth.js";
 import { personnelDocumentUpload } from "../middlewares/personnel-document-upload.js";
 import { validate } from "../middlewares/validate.js";
@@ -38,8 +37,6 @@ personnelRouter.use(authenticate, requirePasswordChanged);
    "/:id/..." uçlarından önce bağlanmalı. */
 personnelRouter.use("/assets", assetRouter);
 
-const admin = requireRole("ADMIN");
-const viewers = requireRole("ADMIN", "VEHICLE_MANAGER");
 const profileView = requirePermission("people:profile:view");
 const profileEdit = requirePermission("people:profile:edit");
 const sensitiveView = requirePermission("people:profile:sensitive");
@@ -47,19 +44,20 @@ const logsView = requirePermission("people:profile:logs");
 // Erişim kaydı ayrı izin: hassas bilgileri görmeden de kaydı denetleyebilir
 
 /* ---------------------------- Firma / unvan ---------------------------- */
+// Kişi kartındaki açılır listeler: kartı görebilen okur, düzenleyebilen ekler.
 
-personnelRouter.get("/group-companies", viewers, c.listCompanies);
+personnelRouter.get("/group-companies", profileView, c.listCompanies);
 personnelRouter.post(
     "/group-companies",
-    admin,
+    profileEdit,
     validate(createCompanySchema),
     c.createCompany,
 );
 
-personnelRouter.get("/job-titles", viewers, c.listJobTitles);
+personnelRouter.get("/job-titles", profileView, c.listJobTitles);
 personnelRouter.post(
     "/job-titles",
-    admin,
+    profileEdit,
     validate(createJobTitleSchema),
     c.createJobTitle,
 );
@@ -313,4 +311,4 @@ personnelRouter.delete(
     profileEdit,
     validate(documentIdSchema),
     c.deleteDocument,
-);
+);
