@@ -1,6 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
 
-import { INACTIVITY_LIMIT_MS } from "../constants/auth.js";
 import type { ModuleCode } from "../constants/modules.js";
 import type { Permission } from "../constants/permissions.js";
 import { AppError } from "../errors/app-error.js";
@@ -49,8 +48,7 @@ export const authenticate = async (
       !session ||
       session.userId !== payload.sub ||
       session.revokedAt ||
-      session.expiresAt.getTime() <= now ||
-      session.lastActivityAt.getTime() <= now - INACTIVITY_LIMIT_MS
+      session.expiresAt.getTime() <= now
     ) {
       throw new AppError("Oturum süresi doldu. Lütfen tekrar giriş yapın.", {
         statusCode: HTTP_STATUS.UNAUTHORIZED,
