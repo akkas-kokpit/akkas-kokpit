@@ -3,6 +3,7 @@
 export const PERMISSIONS = [
   "home:view",
   "people:view",
+  "my-assets:view",
   "assets:view",
   "vehicles:manage",
   "vehicle-records:view",
@@ -53,6 +54,7 @@ export const BASE_PERMISSIONS: readonly Permission[] = [
 
 /** Çalışanın kendi sayfaları (menüde personal: true). Admin'de kapalı başlar. */
 export const EMPLOYEE_ONLY_PERMISSIONS: readonly Permission[] = [
+  "my-assets:view",
   "my-entries:manage",
   "my-report:write",
   "sales-visits:write",

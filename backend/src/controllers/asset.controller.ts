@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 
 import { AuditAction, AuditModule } from "../generated/prisma/client.js";
-import type { AssetActor, AssetService } from "../services/asset.service.js";
+import type { AssetActor, AssetReportFile, AssetService } from "../services/asset.service.js";
 import { auditLogService } from "../services/audit-log.service.js";
 import type {
     AssetDetail,
@@ -135,6 +135,17 @@ export class AssetController {
                 requireActor(req),
                 Number(req.params.userId),
             );
+            res.setHeader("Cache-Control", "private, no-store");
+            res.status(HTTP_STATUS.OK).json({ periods });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    /** Zimmetlerim: oturumdaki kişinin zimmet dönemleri */
+    listMine = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+        try {
+            const periods = await this.assetService.listMine(requireActor(req));
             res.setHeader("Cache-Control", "private, no-store");
             res.status(HTTP_STATUS.OK).json({ periods });
         } catch (error) {
@@ -346,20 +357,40 @@ export class AssetController {
                 Number(req.params.assetId),
                 Number(req.params.eventId),
             );
-
-            res.setHeader("Content-Type", file.mimeType);
-            res.setHeader("X-Content-Type-Options", "nosniff");
-            res.setHeader("Cache-Control", "private, no-store");
-            res.setHeader(
-                "Content-Disposition",
-                `${file.inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
-            );
-
-            res.sendFile(file.path, (error) => {
-                if (error && !res.headersSent) next(error);
-            });
+            this.sendReport(res, next, file);
         } catch (error) {
             next(error);
         }
     };
+
+    /** Zimmetlerim: kişinin kendi zimmet/iade tutanağı */
+    downloadMyReport = async (
+        req: Request<EventParams>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const file = await this.assetService.getMyEventReportFile(
+                requireActor(req),
+                Number(req.params.assetId),
+                Number(req.params.eventId),
+            );
+            this.sendReport(res, next, file);
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    private sendReport(res: Response, next: NextFunction, file: AssetReportFile): void {
+        res.setHeader("Content-Type", file.mimeType);
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("Cache-Control", "private, no-store");
+        res.setHeader(
+            "Content-Disposition",
+            `${file.inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
+        );
+        res.sendFile(file.path, (error) => {
+            if (error && !res.headersSent) next(error);
+        });
+    }
 }

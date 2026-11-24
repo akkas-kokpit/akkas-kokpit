@@ -99,6 +99,16 @@ export const navigationItems = [
 
   /* ---------- Demirbaş Yönetimi ---------- */
   {
+    label: "İş Envanterim",
+    href: "/demirbas/zimmetlerim",
+    icon: Package,
+    permission: "my-assets:view",
+    permissionLabel: "Kendi zimmetlerini görüntüle",
+    permissionGroup: "Demirbaş Yönetimi",
+    personal: true,
+    group: "assets",
+  },
+  {
     label: "Zimmet",
     href: "/demirbas/zimmet",
     icon: Laptop,
@@ -409,7 +419,7 @@ export function groupNavigation(items: NavigationItem[]): NavigationSection[] {
       .length;
 
   // Bu gruplar tek sayfa kalsa da başlıklarıyla görünür.
-  const alwaysGrouped: string[] = ["checkup", "pdks"];
+  const alwaysGrouped: string[] = ["checkup", "pdks", "assets"];
 
   return sections.map(({ key, title, icon, items }) =>
     key &&
