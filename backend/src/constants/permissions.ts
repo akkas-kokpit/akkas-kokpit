@@ -49,7 +49,8 @@ export type Permission = (typeof PERMISSIONS)[number];
 
 export const BASE_PERMISSIONS: readonly Permission[] = [
   "home:view",
-  "my-report:write"
+  "my-report:write",
+  "my-assets:view"
 ];
 
 /** Çalışanın kendi sayfaları (menüde personal: true). Admin'de kapalı başlar. */
