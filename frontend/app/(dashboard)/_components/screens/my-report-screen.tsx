@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type ReactNode,
 } from "react";
 import { ArrowLeft, CircleAlert, CircleCheck, Flag, Lock } from "lucide-react";
 
@@ -45,6 +46,11 @@ import { ReportContent, ReportEditor } from "./my-report/report-editor";
 import { ReportDrawer, SentReports } from "./my-report/sent-reports";
 
 const TITLE_MAX = 120;
+
+/** Yazmayı bıraktıktan bu kadar sonra taslak kendiliğinden kaydedilir */
+const AUTOSAVE_DELAY_MS = 2000;
+
+type AutosaveState = "idle" | "saving" | "saved" | "error";
 
 /** O gün en son gönderilen raporun saati */
 function lastSentAt(day: MyReportDay): string | null {
@@ -101,6 +107,25 @@ export function MyReportScreen() {
   const [openReport, setOpenReport] = useState<DailyReport | null>(null);
   const closeReport = useCallback(() => setOpenReport(null), []);
   const requestRef = useRef(0);
+  /** Gönder'e basıldıktan sonra eksik alanların altında uyarı gösterilir */
+  const [showErrors, setShowErrors] = useState(false);
+  const titleRef = useRef<HTMLInputElement>(null);
+
+  /* ---------- Otomatik taslak ---------- */
+  const [autosave, setAutosave] = useState<AutosaveState>("idle");
+  /** Her değişiklikte artar; kayıt bitince arada yeni değişiklik olmuş mu anlaşılır */
+  const editVersionRef = useRef(0);
+  /** Devam eden kayıt (gönderim, bitmesini bekler) */
+  const savingRef = useRef<Promise<string | null> | null>(null);
+  /** Kayıt fonksiyonunun her zaman en güncel değerleri okuması için */
+  const latestRef = useRef({
+    day: null as MyReportDay | null,
+    title: "",
+    body: "",
+    recipients: [] as PersonItem[],
+    isImportant: false,
+    isDirty: false,
+  });
 
   const loadRecent = useCallback(async () => {
     try {
@@ -153,6 +178,107 @@ export function MyReportScreen() {
   useEffect(() => {
     dayRef.current = day;
   }, [day]);
+
+  useEffect(() => {
+    latestRef.current = { day, title, body, recipients, isImportant, isDirty };
+  });
+
+  /**
+   * Yazılanı taslak olarak hemen kaydeder. Başarılıysa null, değilse hata
+   * mesajı döner. Kaydedilecek bir şey yoksa bir şey yapmaz.
+   */
+  const saveDraftNow = useCallback(
+    async (keepalive = false): Promise<string | null> => {
+      // Önceki kayıt sürüyorsa önce o bitsin (aynı anda iki taslak oluşmasın).
+      // Sekme kapanırken beklenmez, çünkü sayfa o sırada kapanmış olur.
+      if (savingRef.current && !keepalive) await savingRef.current;
+
+      const current = latestRef.current;
+      const currentDay = current.day;
+      if (!currentDay || currentDay.isLocked || !current.isDirty) return null;
+
+      const trimmed = current.title.trim();
+      if (trimmed.length > TITLE_MAX) {
+        return `Başlık en fazla ${TITLE_MAX} karakter olabilir.`;
+      }
+
+      const text = htmlToPlainText(current.body).trim();
+      // Boş bir formu taslak olarak kaydetme (ama var olan taslağı boşaltabilsin)
+      if (!trimmed && !text && !currentDay.draft) return null;
+
+      const version = editVersionRef.current;
+      const date = currentDay.date;
+      setAutosave("saving");
+
+      const promise = (async () => {
+        try {
+          const saved = await saveMyReport(
+            {
+              reportDate: date,
+              title: trimmed,
+              body: text.length > 0 ? current.body : "",
+              recipientIds: current.recipients.map((person) => person.id),
+              isImportant: current.isImportant,
+            },
+            { keepalive },
+          );
+
+          // Bu arada başka bir güne geçildiyse ekrana dokunma
+          if (dayRef.current?.date !== date) return null;
+
+          setDay((existing) =>
+            existing && existing.date === date
+              ? { ...existing, draft: saved }
+              : existing,
+          );
+          // Kayıt sürerken yeni bir şey yazılmadıysa form temiz sayılır
+          if (editVersionRef.current === version) {
+            setIsDirty(false);
+            setIsSuggested(false);
+          }
+          setAutosave("saved");
+          return null;
+        } catch (err) {
+          setAutosave("error");
+          return err instanceof Error ? err.message : "Taslak kaydedilemedi.";
+        }
+      })();
+
+      savingRef.current = promise;
+      const result = await promise;
+      if (savingRef.current === promise) savingRef.current = null;
+      return result;
+    },
+    [],
+  );
+
+  // Yazmayı bıraktıktan 2 saniye sonra taslağı kaydet
+  useEffect(() => {
+    if (!isDirty || !day || day.isLocked || pending) return;
+    const timer = window.setTimeout(() => {
+      void saveDraftNow();
+    }, AUTOSAVE_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [isDirty, title, body, recipients, isImportant, day, pending, saveDraftNow]);
+
+  // Sekme kapanırken, gizlenirken ya da başka sayfaya geçilirken bekletmeden kaydet
+  useEffect(() => {
+    function flushOnLeave() {
+      if (latestRef.current.isDirty) void saveDraftNow(true);
+    }
+    function onHidden() {
+      if (document.visibilityState === "hidden") flushOnLeave();
+    }
+
+    window.addEventListener("pagehide", flushOnLeave);
+    document.addEventListener("visibilitychange", onHidden);
+    return () => {
+      window.removeEventListener("pagehide", flushOnLeave);
+      document.removeEventListener("visibilitychange", onHidden);
+      // Uygulama içinde başka sayfaya geçildi
+      if (latestRef.current.isDirty) void saveDraftNow();
+    };
+  }, [saveDraftNow]);
 
   /**
    * Yeni girilen günlük kayıtları ve müşteri ziyaretlerini, yazılan metni
@@ -263,24 +389,52 @@ export function MyReportScreen() {
     !isTooLong &&
     isDirty &&
     (trimmedTitle.length > 0 || bodyText.length > 0);
-  const canSubmit = !day.isLocked && !pending && !isTooLong && hasContent;
 
-  function markEdited() {
-    setIsDirty(true);
-    setJustSent(null);
+  // Eksik alan uyarıları: Gönder'e basıldıktan sonra görünür, düzeltildikçe kaybolur.
+  // Başlık çok uzunsa uyarı hemen görünür.
+  const titleError = isTooLong
+    ? `Başlık en fazla ${TITLE_MAX} karakter olabilir (şu an ${title.length}).`
+    : showErrors && trimmedTitle.length === 0
+      ? "Başlık boş olamaz."
+      : null;
+  const bodyError =
+    showErrors && bodyText.length === 0
+      ? "Rapor metnini yazmadan gönderemezsin."
+      : null;
+
+  /** İmleci ilk eksik alana götürür. */
+  function focusFirstError() {
+    if (trimmedTitle.length === 0 || isTooLong) {
+      titleRef.current?.focus();
+    } else if (bodyText.length === 0) {
+      document.getElementById("report-body")?.focus();
+    }
   }
 
-  function openDate(date: string) {
+  function markEdited() {
+    editVersionRef.current += 1;
+    setIsDirty(true);
+    setJustSent(null);
+    if (autosave === "error") setAutosave("idle");
+  }
+
+  async function openDate(date: string) {
     if (!day || date === day.date) return;
 
-    if (
-      isDirty &&
-      !window.confirm(
-        "Kaydedilmemiş değişikliklerin var. Bu günden çıkarsan kaybolacak. Devam edilsin mi?",
-      )
-    ) {
-      return;
+    // Başka güne geçmeden önce yazılanı taslağa kaydet
+    if (isDirty) {
+      const saveError = await saveDraftNow();
+      if (
+        saveError &&
+        !window.confirm(
+          "Taslak kaydedilemedi. Bu günden çıkarsan son değişikliklerin kaybolacak. Devam edilsin mi?",
+        )
+      ) {
+        return;
+      }
     }
+
+    setShowErrors(false);
 
     if (!window.matchMedia("(min-width: 1024px)").matches) {
       scrollPageToTop();
@@ -321,8 +475,29 @@ export function MyReportScreen() {
   async function run(action: "save" | "submit") {
     if (!day) return;
 
-    setPending(action);
+    if (action === "save") {
+      setPending("save");
+      setError(null);
+      const saveError = await saveDraftNow();
+      if (saveError) setError(saveError);
+      else void loadRecent();
+      setPending(null);
+      return;
+    }
+
+    // Eksik varsa göndermeden alanların altında uyar
+    if (!hasContent || isTooLong) {
+      setShowErrors(true);
+      focusFirstError();
+      return;
+    }
+
+    setPending("submit");
     setError(null);
+
+    // Süren otomatik kayıt varsa önce bitsin; yoksa gönderilen raporun
+    // yanında fazladan bir taslak oluşabilir.
+    if (savingRef.current) await savingRef.current;
 
     try {
       const input = {
@@ -333,21 +508,15 @@ export function MyReportScreen() {
         isImportant,
       };
 
-      if (action === "save") {
-        const saved = await saveMyReport(input);
-        setDay((current) => (current ? { ...current, draft: saved } : current));
-        setRecipients(saved.recipients);
-        setIsSuggested(false);
-        setIsDirty(false);
-      } else {
-        await submitMyReport(input);
-        // Mail gibi: gönderilen rapor listeye geçer, form yeni rapor için boşalır.
-        setTitle("");
-        setBody("");
-        setComposeKey((key) => key + 1);
-        setJustSent(trimmedTitle);
-        await load(day.date);
-      }
+      await submitMyReport(input);
+      // Mail gibi: gönderilen rapor listeye geçer, form yeni rapor için boşalır.
+      setShowErrors(false);
+      setAutosave("idle");
+      setTitle("");
+      setBody("");
+      setComposeKey((key) => key + 1);
+      setJustSent(trimmedTitle);
+      await load(day.date);
 
       void loadRecent();
     } catch (err) {
@@ -359,7 +528,7 @@ export function MyReportScreen() {
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (canSubmit) void run("submit");
+    if (!day?.isLocked && !pending) void run("submit");
   }
 
   async function handleDeleteAttachment(id: number) {
@@ -411,15 +580,25 @@ export function MyReportScreen() {
                     className="size-2 shrink-0 rounded-full bg-warning"
                     aria-hidden
                   />
-                  Taslak · {formatTime(draft.updatedAt)}
+                  Taslak kaydedildi · {formatTime(draft.updatedAt)}
                 </span>
               </>
             )}
-            {isDirty && (
-              <span className="text-muted-foreground">
-                · kaydedilmemiş değişiklikler var
-              </span>
-            )}
+            {!day.isLocked &&
+              (autosave === "error" ? (
+                <span className="inline-flex items-center gap-1 text-warning">
+                  · <CircleAlert className="size-3.5" aria-hidden /> Taslak
+                  kaydedilemedi, bağlantını kontrol et
+                </span>
+              ) : isDirty && isTooLong ? (
+                <span className="text-muted-foreground">
+                  · kaydedilmemiş değişiklikler var
+                </span>
+              ) : isDirty || autosave === "saving" ? (
+                <span className="text-muted-foreground" aria-live="polite">
+                  · kaydediliyor…
+                </span>
+              ) : null)}
           </p>
         </div>
         {/* Araç: büyük plaka yerine küçük etiket */}
@@ -446,7 +625,7 @@ export function MyReportScreen() {
           {!isToday && (
             <button
               type="button"
-              onClick={() => openDate(day.today)}
+              onClick={() => void openDate(day.today)}
               className="-ml-2 inline-flex h-11 items-center gap-1.5 self-start rounded-lg px-2 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:h-9"
             >
               <ArrowLeft className="size-4" aria-hidden />
@@ -529,6 +708,7 @@ export function MyReportScreen() {
                       Başlık
                     </label>
                     <input
+                      ref={titleRef}
                       id="report-title"
                       value={title}
                       onChange={(event) => {
@@ -536,9 +716,23 @@ export function MyReportScreen() {
                         markEdited();
                       }}
                       placeholder="Örneğin: Dudullu ve İMES saha ziyaretleri"
-                      aria-invalid={isTooLong}
-                      className={fieldClass}
+                      spellCheck
+                      lang="tr"
+                      aria-invalid={titleError !== null}
+                      aria-describedby={
+                        titleError ? "report-title-error" : undefined
+                      }
+                      className={cn(
+                        fieldClass,
+                        titleError &&
+                          "border-warning focus-visible:border-warning",
+                      )}
                     />
+                    {titleError && (
+                      <FieldError id="report-title-error">
+                        {titleError}
+                      </FieldError>
+                    )}
                   </div>
                 </div>
 
@@ -549,6 +743,7 @@ export function MyReportScreen() {
                   <ReportEditor
                     id="report-body"
                     labelledBy="report-body-label"
+                    invalid={bodyError !== null}
                     value={body}
                     onChange={(html) => {
                       setBody(html);
@@ -564,6 +759,7 @@ export function MyReportScreen() {
                       />
                     }
                   />
+                  {bodyError && <FieldError>{bodyError}</FieldError>}
                   <ReportAttachments
                     attachments={attachments}
                     onDelete={handleDeleteAttachment}
@@ -586,8 +782,16 @@ export function MyReportScreen() {
                 )}
 
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="text-xs text-subtle">
-                    {hasContent && !hasRecipients
+                  <p
+                    className={cn(
+                      "text-xs text-subtle",
+                      showErrors && (titleError || bodyError) && "text-warning",
+                    )}
+                    aria-live="polite"
+                  >
+                    {showErrors && (titleError || bodyError)
+                      ? "Göndermeden önce kırmızı ile işaretli alanları doldur."
+                      : hasContent && !hasRecipients
                       ? "Kimseyi seçmedin. Raporun yalnızca Erkan Bey'e gidecek."
                       : "Gönderilen rapor değiştirilemez. Gün içinde istediğin kadar rapor gönderebilirsin."}
                   </p>
@@ -631,7 +835,7 @@ export function MyReportScreen() {
                     </Button>
                     <Button
                       type="submit"
-                      disabled={!canSubmit}
+                      disabled={day.isLocked || pending !== null}
                       className="h-11 flex-1 px-5 font-semibold sm:h-10 sm:flex-none"
                     >
                       {pending === "submit" ? "Gönderiliyor..." : "Gönder"}
@@ -655,6 +859,20 @@ export function MyReportScreen() {
 
       <ReportDrawer report={openReport} onClose={closeReport} />
     </div>
+  );
+}
+
+/** Alanın altındaki kırmızı uyarı */
+function FieldError({ id, children }: { id?: string; children: ReactNode }) {
+  return (
+    <p
+      id={id}
+      role="alert"
+      className="flex items-start gap-1.5 text-[13px] leading-normal text-warning"
+    >
+      <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+      <span>{children}</span>
+    </p>
   );
 }
 

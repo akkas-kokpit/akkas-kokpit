@@ -7,6 +7,38 @@ const roleWithDetails = {
 } as const;
 
 export class RoleRepository {
+  /**
+   * "Günlük Çalışma Raporları" sayfasını izin olmadan açabilen kişiler:
+   * ekip yöneticileri ve kendisine gönderilmiş (taslak değil) raporu olanlar.
+   * userIds verilirse yalnızca o kişilere bakılır.
+   */
+  async findInboxAccessSources(userIds?: number[]) {
+    const [teams, received] = await Promise.all([
+      prisma.team.findMany({
+        ...(userIds ? { where: { managerId: { in: userIds } } } : {}),
+        select: { managerId: true },
+        distinct: ["managerId"],
+      }),
+      prisma.reportRecipient.findMany({
+        where: {
+          report: { status: "SUBMITTED" },
+          ...(userIds ? { userId: { in: userIds } } : {}),
+        },
+        select: { userId: true },
+        distinct: ["userId"],
+      }),
+    ]);
+
+    return {
+      managerIds: new Set(
+        teams
+          .map((team) => team.managerId)
+          .filter((id): id is number => typeof id === "number"),
+      ),
+      receivedIds: new Set(received.map((item) => item.userId)),
+    };
+  }
+
   findAll() {
     return prisma.role.findMany({
       include: roleWithDetails,

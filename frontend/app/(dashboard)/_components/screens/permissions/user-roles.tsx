@@ -7,6 +7,8 @@ import type { ToastInput } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import {
   fullName,
+  INBOX_ACCESS_LABELS,
+  INBOX_PERMISSION,
   permissionsFromRoles,
   sameSet,
   updateUserAccess,
@@ -215,12 +217,19 @@ function PersonAccess({
     return set;
   }, [fromRoles, extras]);
 
+  // İzin olmadan açık olan "Günlük Çalışma Raporları" (ekip yöneticisi / rapor almış)
+  const inboxAccess = person.inboxAccess ?? null;
+
   const menu = useMemo(
     () =>
       groupNavigation(
-        navigationItems.filter((item) => granted.has(item.permission)),
+        navigationItems.filter(
+          (item) =>
+            granted.has(item.permission) ||
+            (item.permission === INBOX_PERMISSION && inboxAccess !== null),
+        ),
       ),
-    [granted],
+    [granted, inboxAccess],
   );
   const pageCount = menu.reduce((sum, s) => sum + s.items.length, 0);
 
@@ -411,6 +420,13 @@ function PersonAccess({
                 ) : extra ? (
                   <span className="rounded-full border border-warning-border bg-warning-muted px-2 py-0.5 text-xs font-medium text-warning">
                     Kişiye özel
+                  </span>
+                ) : permission === INBOX_PERMISSION && inboxAccess ? (
+                  <span
+                    title={INBOX_ACCESS_LABELS[inboxAccess].note}
+                    className="cursor-help rounded-full border border-border bg-secondary px-2 py-0.5 text-xs font-medium text-muted-foreground"
+                  >
+                    {INBOX_ACCESS_LABELS[inboxAccess].label}
                   </span>
                 ) : null}
               </li>

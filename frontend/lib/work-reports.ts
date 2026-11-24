@@ -227,10 +227,18 @@ export async function fetchRecipientOptions(): Promise<PersonItem[]> {
 }
 
 /** Taslak olarak kaydeder. Gönderilmiş rapor gönderilmiş olarak kalır. */
-export async function saveMyReport(input: ReportInput): Promise<DailyReport> {
+/**
+ * Taslağı kaydeder. keepalive: sekme kapanırken gönderilen istek,
+ * sayfa kapansa da tamamlansın (otomatik taslak kaydı için).
+ */
+export async function saveMyReport(
+  input: ReportInput,
+  options: { keepalive?: boolean } = {},
+): Promise<DailyReport> {
   const result = await apiFetch<{ report: DailyReport }>("/daily-reports/me", {
     method: "PUT",
     body: JSON.stringify(input),
+    ...(options.keepalive ? { keepalive: true } : {}),
   });
   return result.report;
 }

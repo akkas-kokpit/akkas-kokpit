@@ -1,14 +1,18 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
 import RouteGuard, { useSessionUser } from "@/components/auth/route-guard";
 import { getHomePath } from "@/lib/auth";
+import { fetchInboxAccess } from "@/lib/work-reports";
 
 import { DashboardShell } from "./_components/dashboard-shell";
 import { findNavigationItem } from "./_lib/navigation";
 import { hasPermission } from "./_lib/permissions";
+
+/** "Günlük Çalışma Raporları" (gelen raporlar) sayfasının izni */
+const INBOX_PERMISSION = "work-reports:view";
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {
   return (
@@ -24,13 +28,66 @@ function PermissionGate({ children }: { children: ReactNode }) {
   const router = useRouter();
 
   const item = findNavigationItem(pathname);
-  const isAllowed = !item || hasPermission(user, item.permission);
+  const hasItemPermission = !item || hasPermission(user, item.permission);
+  const isInboxPage = item?.permission === INBOX_PERMISSION;
+
+  /**
+   * Gelen raporlar, izni olmayan ama kendisine rapor gönderilmiş kişiye de
+   * açıktır (menüdeki kuralla aynı; backend: /daily-reports/inbox-access).
+   * Bir kez açılınca bir daha kapanmaz, o yüzden "izinli" sonucu saklanır.
+   */
+  const [inboxAllowed, setInboxAllowed] = useState(false);
+  /** Kontrol edilip izin verilmeyen adres (yönlendirme yapılacak) */
+  const [deniedPath, setDeniedPath] = useState<string | null>(null);
+
+  const needsInboxCheck = !hasItemPermission && isInboxPage && !inboxAllowed;
 
   useEffect(() => {
-    if (!isAllowed) {
+    if (!needsInboxCheck) return;
+
+    let cancelled = false;
+    fetchInboxAccess()
+      .then((canView) => {
+        if (cancelled) return;
+        if (canView) setInboxAllowed(true);
+        else setDeniedPath(pathname);
+      })
+      .catch(() => {
+        if (!cancelled) setDeniedPath(pathname);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [needsInboxCheck, pathname]);
+
+  // Başka sayfaya geçilince eski "izin yok" sonucu unutulur; sonradan rapor
+  // gelmişse sayfaya tekrar girildiğinde yeniden sorulur.
+  useEffect(() => {
+    if (deniedPath && deniedPath !== pathname) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setDeniedPath(null);
+    }
+  }, [deniedPath, pathname]);
+
+  const isAllowed = hasItemPermission || (isInboxPage && inboxAllowed);
+  const isChecking = !isAllowed && needsInboxCheck && deniedPath !== pathname;
+
+  useEffect(() => {
+    if (!isAllowed && !isChecking) {
       router.replace(getHomePath(user));
     }
-  }, [isAllowed, router, user]);
+  }, [isAllowed, isChecking, router, user]);
+
+  if (isChecking) {
+    return (
+      <DashboardShell>
+        <div className="flex min-h-[40vh] items-center justify-center">
+          <div className="size-8 animate-spin rounded-full border-[3px] border-border border-t-foreground" />
+        </div>
+      </DashboardShell>
+    );
+  }
 
   if (!isAllowed) {
     return null;
