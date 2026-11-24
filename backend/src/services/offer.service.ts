@@ -13,7 +13,9 @@ import type {
   contractSchema,
   createAreaSchema,
   createOfferSchema,
+  bulkDeactivateOffersSchema,
   createTypeSchema,
+  deactivateOfferSchema,
   emailOfferSchema,
   updateAreaSchema,
   updateOfferSchema,
@@ -60,6 +62,8 @@ type UpdateOfferInput = z.infer<typeof updateOfferSchema>["body"];
 type EmailInput = z.infer<typeof emailOfferSchema>["body"];
 type WhatsappInput = z.infer<typeof whatsappOfferSchema>["body"];
 type ContractInput = z.infer<typeof contractSchema>["body"];
+type DeactivateInput = z.infer<typeof deactivateOfferSchema>["body"];
+type BulkDeactivateInput = z.infer<typeof bulkDeactivateOffersSchema>["body"];
 type CreateAreaInput = z.infer<typeof createAreaSchema>["body"];
 type UpdateAreaInput = z.infer<typeof updateAreaSchema>["body"];
 type CreateTypeInput = z.infer<typeof createTypeSchema>["body"];
@@ -112,6 +116,7 @@ const offerInclude = {
   type: { select: { id: true, name: true } },
   template: { select: { id: true, fileName: true, tags: true } },
   createdBy: personSelect,
+  deactivatedBy: personSelect,
   salesVisit: {
     select: {
       id: true,
@@ -167,6 +172,30 @@ function canViewAll(viewer: OfferViewer): boolean {
   return viewer.permissions.includes("offers:view-all");
 }
 
+/**
+ * Pasife alma / aktif yapma hakkı. Sözleşmesi yapılmış teklif pasife alınmaz.
+ * Kendi hazırladığı, henüz gönderilmemiş teklifte hazırlayan; gönderilmiş ya da
+ * başkasının teklifinde sadece "Teklifleri pasife al" (offers:deactivate) izni olan.
+ */
+function canToggleActive(
+  viewer: OfferViewer,
+  offer: { status: string; createdById: number },
+): boolean {
+  if (offer.status === "CONTRACTED") return false;
+  if (viewer.permissions.includes("offers:deactivate")) return true;
+  return offer.status === "PREPARED" && offer.createdById === viewer.id;
+}
+
+/** Pasif teklifte değişiklik, gönderim ve sözleşme yapılamaz */
+function assertActive(offer: { deactivatedAt: Date | null }): void {
+  if (offer.deactivatedAt) {
+    throw invalid(
+      "Bu teklif pasif. İşlem yapmak için önce teklifi aktif yapın.",
+      "OFFER_INACTIVE",
+    );
+  }
+}
+
 /** Prisma benzersizlik hatası mı (aynı anda aynı numara vb.) */
 function isUniqueError(error: unknown): boolean {
   return (error as { code?: string })?.code === "P2002";
@@ -194,6 +223,8 @@ export class OfferService {
     return {
       canViewAll: all,
       canManageAreas: viewer.permissions.includes("offers:manage-areas"),
+      /** Listede seçip çoklu pasife alma / aktif yapma: "Teklifleri pasife al" izni */
+      canBulkToggle: viewer.permissions.includes("offers:deactivate"),
       offers: rows.map((row) => ({
         id: row.id,
         number: row.number,
@@ -213,6 +244,9 @@ export class OfferService {
         contractLabel: row.contract ? (row.contract.template.label ?? "Sözleşme") : null,
         createdBy: { id: row.createdBy.id, name: fullName(row.createdBy) },
         createdAt: row.createdAt.toISOString(),
+        /** Pasif teklifler listede ayrı süzgeçle gösterilir */
+        isActive: row.deactivatedAt === null,
+        canToggleActive: canToggleActive(viewer, row),
       })),
     };
   }
@@ -542,7 +576,7 @@ export class OfferService {
     return { contractOptions, extras };
   }
 
-  private async serialize(offer: OfferRow) {
+  private async serialize(viewer: OfferViewer, offer: OfferRow) {
     const { contractOptions, extras } = await this.typeDocuments(offer.typeId);
 
     return {
@@ -584,8 +618,18 @@ export class OfferService {
         : null,
       contractOptions,
       extras,
-      /** Sözleşme yapıldıktan sonra teklif değiştirilmez */
-      canEdit: offer.status !== "CONTRACTED",
+      /** Sözleşme yapıldıktan sonra ve pasifken teklif değiştirilmez */
+      canEdit: offer.status !== "CONTRACTED" && offer.deactivatedAt === null,
+      isActive: offer.deactivatedAt === null,
+      deactivation: offer.deactivatedAt
+        ? {
+            at: offer.deactivatedAt.toISOString(),
+            by: offer.deactivatedBy ? fullName(offer.deactivatedBy) : null,
+            reason: offer.deactivationReason,
+          }
+        : null,
+      canDeactivate: offer.deactivatedAt === null && canToggleActive(viewer, offer),
+      canReactivate: offer.deactivatedAt !== null && canToggleActive(viewer, offer),
       events: offer.events.map((event) => ({
         id: event.id,
         type: event.type,
@@ -598,11 +642,12 @@ export class OfferService {
   }
 
   async get(viewer: OfferViewer, id: number) {
-    return { offer: await this.serialize(await this.findAccessible(viewer, id)) };
+    return { offer: await this.serialize(viewer, await this.findAccessible(viewer, id)) };
   }
 
   async update(viewer: OfferViewer, id: number, input: UpdateOfferInput) {
     const offer = await this.findAccessible(viewer, id);
+    assertActive(offer);
     if (offer.status === "CONTRACTED") {
       throw invalid("Sözleşmesi yapılmış teklif değiştirilemez.", "OFFER_LOCKED");
     }
@@ -648,6 +693,230 @@ export class OfferService {
 
     await removeOfferFile(offer.docxStoredName);
     await removeOfferFile(offer.pdfStoredName);
+    return this.get(viewer, id);
+  }
+
+  /* =========================================================
+   * Pasife alma / aktif yapma (teklif silinmez)
+   * ========================================================= */
+
+  private assertCanToggle(viewer: OfferViewer, offer: OfferRow): void {
+    if (offer.status === "CONTRACTED") {
+      throw invalid("Sözleşmesi yapılmış teklif pasife alınamaz.", "OFFER_LOCKED");
+    }
+    if (!canToggleActive(viewer, offer)) {
+      throw new AppError(
+        "Bu işlem için yetkiniz yok. Gönderilmiş ya da başkasına ait teklifleri sadece yetkili kişiler pasife alabilir.",
+        { statusCode: HTTP_STATUS.FORBIDDEN, code: "FORBIDDEN" },
+      );
+    }
+  }
+
+  /** İşlem kaydına (AuditLog) yazılan teklif özeti */
+  private auditDetails(
+    offer: {
+      number: string;
+      customerName: string;
+      area: { name: string };
+      type: { name: string };
+      price: number;
+      totalPrice: number | null;
+      status: string;
+      createdBy: { firstName: string; lastName: string };
+    },
+    extra: Record<string, string | null>,
+  ): string {
+    return JSON.stringify({
+      number: offer.number,
+      customerName: offer.customerName,
+      area: offer.area.name,
+      type: offer.type.name,
+      price: offer.price,
+      totalPrice: offer.totalPrice,
+      status: offer.status,
+      createdBy: fullName(offer.createdBy),
+      ...extra,
+    });
+  }
+
+  /**
+   * Teklifi pasife alır: listeden çıkar, üzerinde işlem yapılamaz; bilgileri
+   * ve belgeleri durur. Gerekçe teklifin geçmişine ve işlem kaydına yazılır.
+   */
+  async deactivate(viewer: OfferViewer, id: number, input: DeactivateInput, ipAddress?: string) {
+    const offer = await this.findAccessible(viewer, id);
+    if (offer.deactivatedAt) throw invalid("Bu teklif zaten pasif.", "OFFER_INACTIVE");
+    this.assertCanToggle(viewer, offer);
+
+    const reason = input.reason === "Diğer" ? `Diğer: ${input.note}` : input.reason;
+
+    await prisma.$transaction(async (tx) => {
+      // Bu arada sözleşmesi yapıldıysa ya da başkası pasife aldıysa işlem yapılmaz
+      const { count } = await tx.offer.updateMany({
+        where: { id, deactivatedAt: null, status: { not: "CONTRACTED" } },
+        data: { deactivatedAt: new Date(), deactivatedById: viewer.id, deactivationReason: reason },
+      });
+      if (count === 0) {
+        throw invalid("Teklif pasife alınamadı; sayfayı yenileyip tekrar deneyin.", "OFFER_LOCKED");
+      }
+      await tx.offerEvent.create({
+        data: { offerId: id, actorId: viewer.id, type: "DEACTIVATED", detail: reason.slice(0, 500) },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId: viewer.id,
+          action: "CANCEL",
+          module: "OFFER",
+          entityId: String(id),
+          details: this.auditDetails(offer, { event: "Pasife alındı", reason }),
+          ipAddress: ipAddress ?? null,
+        },
+      });
+    });
+
+    return this.get(viewer, id);
+  }
+
+  /** Çoklu işlem için seçilen teklifleri getirir; görmediği ya da bulunamayan varsa durur */
+  private async findManyForToggle(viewer: OfferViewer, ids: number[]) {
+    const offers = await prisma.offer.findMany({
+      where: { id: { in: ids }, ...(canViewAll(viewer) ? {} : { createdById: viewer.id }) },
+      include: {
+        area: { select: { name: true } },
+        type: { select: { name: true } },
+        createdBy: personSelect,
+      },
+    });
+    if (offers.length !== ids.length) {
+      throw notFound("Seçilen tekliflerden bazıları bulunamadı. Listeyi yenileyip tekrar deneyin.");
+    }
+    return offers;
+  }
+
+  /**
+   * Seçilen teklifleri aynı gerekçeyle pasife alır. Ya hepsi ya hiçbiri:
+   * biri bile alınamıyorsa hangileri olduğu söylenir, hiçbir şey değişmez.
+   */
+  async deactivateMany(viewer: OfferViewer, input: BulkDeactivateInput, ipAddress?: string) {
+    const offers = await this.findManyForToggle(viewer, input.ids);
+    const blocked = offers.filter((offer) => offer.deactivatedAt || !canToggleActive(viewer, offer));
+    if (blocked.length > 0) {
+      throw invalid(
+        `Şu teklifler pasife alınamaz (zaten pasif, sözleşmesi yapılmış ya da yetkiniz yok): ${blocked
+          .map((offer) => offer.number)
+          .join(", ")}. Hiçbir teklif değiştirilmedi.`,
+        "OFFER_LOCKED",
+      );
+    }
+
+    const reason = input.reason === "Diğer" ? `Diğer: ${input.note}` : input.reason;
+
+    await prisma.$transaction(async (tx) => {
+      const { count } = await tx.offer.updateMany({
+        where: { id: { in: input.ids }, deactivatedAt: null, status: { not: "CONTRACTED" } },
+        data: { deactivatedAt: new Date(), deactivatedById: viewer.id, deactivationReason: reason },
+      });
+      if (count !== input.ids.length) {
+        // Bu arada biri değiştiyse hiçbiri pasife alınmaz (işlem geri alınır)
+        throw invalid("Teklifler pasife alınamadı; listeyi yenileyip tekrar deneyin.", "OFFER_LOCKED");
+      }
+      await tx.offerEvent.createMany({
+        data: offers.map((offer) => ({
+          offerId: offer.id,
+          actorId: viewer.id,
+          type: "DEACTIVATED" as const,
+          detail: reason.slice(0, 500),
+        })),
+      });
+      await tx.auditLog.createMany({
+        data: offers.map((offer) => ({
+          userId: viewer.id,
+          action: "CANCEL" as const,
+          module: "OFFER" as const,
+          entityId: String(offer.id),
+          details: this.auditDetails(offer, { event: "Pasife alındı (çoklu)", reason }),
+          ipAddress: ipAddress ?? null,
+        })),
+      });
+    });
+
+    return { count: offers.length };
+  }
+
+  /** Seçilen pasif teklifleri tekrar aktif yapar (ya hepsi ya hiçbiri) */
+  async reactivateMany(viewer: OfferViewer, ids: number[], ipAddress?: string) {
+    const offers = await this.findManyForToggle(viewer, ids);
+    const blocked = offers.filter((offer) => !offer.deactivatedAt || !canToggleActive(viewer, offer));
+    if (blocked.length > 0) {
+      throw invalid(
+        `Şu teklifler aktif yapılamaz (zaten aktif ya da yetkiniz yok): ${blocked
+          .map((offer) => offer.number)
+          .join(", ")}. Hiçbir teklif değiştirilmedi.`,
+        "OFFER_ACTIVE",
+      );
+    }
+
+    await prisma.$transaction(async (tx) => {
+      const { count } = await tx.offer.updateMany({
+        where: { id: { in: ids }, deactivatedAt: { not: null } },
+        data: { deactivatedAt: null, deactivatedById: null, deactivationReason: null },
+      });
+      if (count !== ids.length) {
+        throw invalid("Teklifler aktif yapılamadı; listeyi yenileyip tekrar deneyin.", "OFFER_ACTIVE");
+      }
+      await tx.offerEvent.createMany({
+        data: offers.map((offer) => ({ offerId: offer.id, actorId: viewer.id, type: "REACTIVATED" as const })),
+      });
+      await tx.auditLog.createMany({
+        data: offers.map((offer) => ({
+          userId: viewer.id,
+          action: "UPDATE" as const,
+          module: "OFFER" as const,
+          entityId: String(offer.id),
+          details: this.auditDetails(offer, {
+            event: "Aktif yapıldı (çoklu)",
+            previousReason: offer.deactivationReason,
+          }),
+          ipAddress: ipAddress ?? null,
+        })),
+      });
+    });
+
+    return { count: offers.length };
+  }
+
+  /** Pasif teklifi tekrar aktif yapar */
+  async reactivate(viewer: OfferViewer, id: number, ipAddress?: string) {
+    const offer = await this.findAccessible(viewer, id);
+    if (!offer.deactivatedAt) throw invalid("Bu teklif zaten aktif.", "OFFER_ACTIVE");
+    this.assertCanToggle(viewer, offer);
+
+    await prisma.$transaction(async (tx) => {
+      const { count } = await tx.offer.updateMany({
+        where: { id, deactivatedAt: { not: null } },
+        data: { deactivatedAt: null, deactivatedById: null, deactivationReason: null },
+      });
+      if (count === 0) {
+        throw invalid("Teklif aktif yapılamadı; sayfayı yenileyip tekrar deneyin.", "OFFER_ACTIVE");
+      }
+      await tx.offerEvent.create({
+        data: { offerId: id, actorId: viewer.id, type: "REACTIVATED" },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId: viewer.id,
+          action: "UPDATE",
+          module: "OFFER",
+          entityId: String(id),
+          details: this.auditDetails(offer, {
+            event: "Aktif yapıldı",
+            previousReason: offer.deactivationReason,
+          }),
+          ipAddress: ipAddress ?? null,
+        },
+      });
+    });
+
     return this.get(viewer, id);
   }
 
@@ -755,6 +1024,7 @@ export class OfferService {
    */
   async email(viewer: OfferViewer, id: number, input: EmailInput) {
     const offer = await this.findAccessible(viewer, id);
+    assertActive(offer);
     if (input.document === "contract" && !offer.contract) {
       throw notFound("Bu teklifin sözleşmesi henüz oluşturulmadı.");
     }
@@ -767,6 +1037,7 @@ export class OfferService {
   /** WhatsApp ile paylaşım kaydı (paylaşımın kendisi tarayıcıda yapılır) */
   async whatsapp(viewer: OfferViewer, id: number, input: WhatsappInput) {
     const offer = await this.findAccessible(viewer, id);
+    assertActive(offer);
     if (input.document === "contract" && !offer.contract) {
       throw notFound("Bu teklifin sözleşmesi henüz oluşturulmadı.");
     }
@@ -781,6 +1052,7 @@ export class OfferService {
 
   async saveContract(viewer: OfferViewer, id: number, input: ContractInput) {
     const offer = await this.findAccessible(viewer, id);
+    assertActive(offer);
     const template = await this.latestTemplate(offer.typeId, CONTRACT_TEMPLATE[input.kind]);
     if (!template) {
       throw invalid("Bu sözleşme seçeneğinin şablonu yüklenmemiş.", "TEMPLATE_MISSING", "body.kind");

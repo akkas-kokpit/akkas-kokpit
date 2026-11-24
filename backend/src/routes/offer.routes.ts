@@ -9,10 +9,13 @@ import { checkupReportUpload } from "../middlewares/checkup-report-upload.js";
 import { validate } from "../middlewares/validate.js";
 import { offerController } from "../modules/offer/offer.module.js";
 import {
+  bulkDeactivateOffersSchema,
+  bulkReactivateOffersSchema,
   contractSchema,
   createAreaSchema,
   createOfferSchema,
   createTypeSchema,
+  deactivateOfferSchema,
   emailOfferSchema,
   nextNumberSchema,
   offerExtraSchema,
@@ -31,6 +34,9 @@ import {
  * indirir, gönderir ve sözleşme oluşturur; kendi tekliflerini görür.
  * "Tüm teklifleri görüntüle" (offers:view-all) herkesinkini görür.
  * "Teklif alanlarını yönet" (offers:manage-areas) alan, tür ve şablonları yönetir.
+ * Teklifler silinmez, pasife alınır. Kendi gönderilmemiş teklifini hazırlayan;
+ * diğerlerini "Teklifleri pasife al" (offers:deactivate) izni olan pasife alır
+ * (kurallar serviste).
  */
 export const offerRouter = Router();
 
@@ -38,6 +44,8 @@ offerRouter.use(authenticate, requirePasswordChanged);
 
 const sales = requirePermission("offers:create");
 const admins = requirePermission("offers:manage-areas");
+/** Çoklu pasife alma / aktif yapma sadece "Teklifleri pasife al" izniyle */
+const deactivators = requirePermission("offers:deactivate");
 
 /* ---------- Teklif alanları (yönetim) — "/:id"den önce ---------- */
 offerRouter.get("/areas", admins, offerController.listAreas);
@@ -70,6 +78,20 @@ offerRouter.get("/options", sales, offerController.options);
 offerRouter.get("/visits", sales, offerController.visits);
 offerRouter.get("/next-number", sales, validate(nextNumberSchema), offerController.nextNumber);
 offerRouter.post("/", sales, validate(createOfferSchema), offerController.create);
+offerRouter.post(
+  "/bulk-deactivate",
+  sales,
+  deactivators,
+  validate(bulkDeactivateOffersSchema),
+  offerController.deactivateMany,
+);
+offerRouter.post(
+  "/bulk-reactivate",
+  sales,
+  deactivators,
+  validate(bulkReactivateOffersSchema),
+  offerController.reactivateMany,
+);
 
 offerRouter.get("/:id", sales, validate(offerIdSchema), offerController.get);
 offerRouter.put("/:id", sales, validate(updateOfferSchema), offerController.update);
@@ -88,3 +110,10 @@ offerRouter.get(
 offerRouter.post("/:id/email", sales, validate(emailOfferSchema), offerController.email);
 offerRouter.post("/:id/whatsapp", sales, validate(whatsappOfferSchema), offerController.whatsapp);
 offerRouter.post("/:id/contract", sales, validate(contractSchema), offerController.saveContract);
+offerRouter.post(
+  "/:id/deactivate",
+  sales,
+  validate(deactivateOfferSchema),
+  offerController.deactivate,
+);
+offerRouter.post("/:id/reactivate", sales, validate(offerIdSchema), offerController.reactivate);

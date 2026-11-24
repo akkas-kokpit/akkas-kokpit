@@ -31,6 +31,7 @@ import type {
   MyReportDayResponse,
   MyReportSummaryItem,
   PersonItem,
+  ReportOfferItem,
   ReportSalesVisitItem,
   ReportsHistoryResponse,
   ReportsInboxResponse,
@@ -424,6 +425,25 @@ function toReportSalesVisit(visit: DaySalesVisit): ReportSalesVisitItem {
   };
 }
 
+type DayOffer = Awaited<
+  ReturnType<DailyReportRepository["findOffersOfDay"]>
+>[number];
+
+function toReportOffer(offer: DayOffer): ReportOfferItem {
+  const details = offer.details as { odeme_donemi?: unknown } | null;
+  return {
+    id: offer.id,
+    createdAt: offer.createdAt.toISOString(),
+    customerName: offer.customerName,
+    areaName: offer.area.name,
+    typeName: offer.type.name,
+    amount: offer.totalPrice ?? offer.price,
+    priceUnit: offer.priceUnit,
+    paymentPeriod:
+      typeof details?.odeme_donemi === "string" ? details.odeme_donemi : null,
+  };
+}
+
 /** Ziyaretleri satışçıya göre gruplar */
 function groupVisitsByRep(
   visits: DaySalesVisit[],
@@ -446,7 +466,7 @@ export class DailyReportService {
     const day = date ?? today;
     const dayDate = toDateOnly(day);
 
-    const [draft, sent, dayAssignments, entries, salesVisits] = await Promise.all([
+    const [draft, sent, dayAssignments, entries, salesVisits, offers] = await Promise.all([
       this.dailyReportRepository.findDraft(userId, dayDate),
       this.dailyReportRepository.findSentOfDay(userId, dayDate),
       this.dailyReportRepository.findAssignmentsForDay(userId, day),
@@ -456,6 +476,8 @@ export class DailyReportService {
         : Promise.resolve([]),
       // O günün müşteri ziyaretleri rapora otomatik eklenir
       this.dailyReportRepository.findSalesVisitsOfDay([userId], dayDate),
+      // O gün hazırladığı teklifler de rapora otomatik eklenir
+      this.dailyReportRepository.findOffersOfDay(userId, day),
     ]);
 
     // Yeni rapora başlarken ekip yöneticileri ve son gönderilen kişiler önerilir.
@@ -480,6 +502,7 @@ export class DailyReportService {
         vehiclePlate: entry.vehicle?.plate ?? null,
       })),
       salesVisits: salesVisits.map(toReportSalesVisit),
+      offers: offers.map(toReportOffer),
     };
   }
 

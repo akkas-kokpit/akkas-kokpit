@@ -51,7 +51,19 @@ export type OfferEventType =
   | "EMAILED"
   | "WHATSAPP_SHARED"
   | "CONTRACT_CREATED"
-  | "CONTRACT_UPDATED";
+  | "CONTRACT_UPDATED"
+  | "DEACTIVATED"
+  | "REACTIVATED";
+
+/** Pasife alma gerekçeleri (sunucudaki listeyle aynı) */
+export const DEACTIVATION_REASONS = [
+  "Hatalı oluşturuldu",
+  "Deneme",
+  "Müşteri vazgeçti",
+  "Fiyat revize edildi (yeni teklif hazırlandı)",
+  "Diğer",
+] as const;
+export type DeactivationReason = (typeof DEACTIVATION_REASONS)[number];
 
 export type OfferListItem = {
   id: number;
@@ -72,6 +84,10 @@ export type OfferListItem = {
   contractLabel: string | null;
   createdBy: { id: number; name: string };
   createdAt: string;
+  /** Pasife alınan teklifler listede ayrı süzgeçle görünür */
+  isActive: boolean;
+  /** Bu kişi bu teklifi pasife alabilir / aktif yapabilir mi */
+  canToggleActive: boolean;
 };
 
 export type OfferVisit = {
@@ -130,6 +146,11 @@ export type OfferDetail = {
   contractOptions: { kind: OfferContractKind; label: string; fields: DetailField[] }[];
   extras: { templateId: number; label: string }[];
   canEdit: boolean;
+  isActive: boolean;
+  /** Pasifse: kim, ne zaman, hangi gerekçeyle */
+  deactivation: { at: string; by: string | null; reason: string | null } | null;
+  canDeactivate: boolean;
+  canReactivate: boolean;
   events: OfferEvent[];
 };
 
@@ -241,6 +262,8 @@ export const OFFER_EVENT_LABELS: Record<OfferEventType, string> = {
   WHATSAPP_SHARED: "WhatsApp'ta paylaşıldı",
   CONTRACT_CREATED: "Sözleşme oluşturuldu",
   CONTRACT_UPDATED: "Sözleşme yeniden oluşturuldu",
+  DEACTIVATED: "Pasife alındı",
+  REACTIVATED: "Aktif yapıldı",
 };
 
 /** Ekranlar arası yenileme (liste ↔ ayrıntı) */
@@ -326,9 +349,13 @@ export function whatsappNumber(phone: string): string | null {
  * ========================================================= */
 
 export async function fetchOffers() {
-  return apiFetch<{ offers: OfferListItem[]; canViewAll: boolean; canManageAreas: boolean }>(
-    "/offers",
-  );
+  return apiFetch<{
+    offers: OfferListItem[];
+    canViewAll: boolean;
+    canManageAreas: boolean;
+    /** Listede seçip çoklu pasife alma / aktif yapma ("Teklifleri pasife al" izni) */
+    canBulkToggle: boolean;
+  }>("/offers");
 }
 
 export async function fetchOfferOptions() {
@@ -363,6 +390,49 @@ export async function updateOffer(id: number, input: OfferInput) {
 
 export async function fetchOffer(id: number) {
   return (await apiFetch<{ offer: OfferDetail }>(`/offers/${id}`)).offer;
+}
+
+/** Teklifi pasife alır (silinmez; "Diğer"de açıklama zorunlu) */
+export async function deactivateOffer(
+  id: number,
+  input: { reason: DeactivationReason; note: string | null },
+) {
+  return (
+    await apiFetch<{ offer: OfferDetail }>(`/offers/${id}/deactivate`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    })
+  ).offer;
+}
+
+/** Seçilen teklifleri aynı gerekçeyle pasife alır (en fazla 50; ya hepsi ya hiçbiri) */
+export async function deactivateOffers(
+  ids: number[],
+  input: { reason: DeactivationReason; note: string | null },
+): Promise<number> {
+  return (
+    await apiFetch<{ count: number }>("/offers/bulk-deactivate", {
+      method: "POST",
+      body: JSON.stringify({ ids, ...input }),
+    })
+  ).count;
+}
+
+/** Seçilen pasif teklifleri tekrar aktif yapar */
+export async function reactivateOffers(ids: number[]): Promise<number> {
+  return (
+    await apiFetch<{ count: number }>("/offers/bulk-reactivate", {
+      method: "POST",
+      body: JSON.stringify({ ids }),
+    })
+  ).count;
+}
+
+/** Pasif teklifi tekrar aktif yapar */
+export async function reactivateOffer(id: number) {
+  return (
+    await apiFetch<{ offer: OfferDetail }>(`/offers/${id}/reactivate`, { method: "POST" })
+  ).offer;
 }
 
 /** E-posta gönderim kaydı (e-posta, kişinin kendi e-posta programından gider) */

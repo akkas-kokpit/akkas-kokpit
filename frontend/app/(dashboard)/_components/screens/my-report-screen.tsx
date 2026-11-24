@@ -59,8 +59,8 @@ function lastSentAt(day: MyReportDay): string | null {
 
 /**
  * Rapora otomatik eklenecek, henüz raporlanmamış içerik: o gün rapor
- * gönderildiyse yalnızca son rapordan sonra girilen kayıtlar ve ziyaretler
- * (aynı şey iki rapora girmesin).
+ * gönderildiyse yalnızca son rapordan sonra girilen kayıtlar, ziyaretler
+ * ve teklifler (aynı şey iki rapora girmesin).
  */
 function autoContent(day: MyReportDay, html: string): string {
   const since = lastSentAt(day);
@@ -70,7 +70,10 @@ function autoContent(day: MyReportDay, html: string): string {
   const visits = (day.salesVisits ?? []).filter(
     (visit) => !since || visit.createdAt > since,
   );
-  return mergeReportAutoContent(html, entries, visits);
+  const offers = (day.offers ?? []).filter(
+    (offer) => !since || offer.createdAt > since,
+  );
+  return mergeReportAutoContent(html, entries, visits, offers);
 }
 
 const fieldClass =
@@ -168,6 +171,7 @@ export function MyReportScreen() {
           ? {
               ...existing,
               salesVisits: fresh.salesVisits,
+              offers: fresh.offers,
               entries: fresh.entries,
               sent: fresh.sent,
             }

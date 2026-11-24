@@ -59,6 +59,46 @@ export const offerIdSchema = z.object({
   params: z.object({ id: id("teklif") }),
 });
 
+/** Pasife alma gerekçeleri (ekrandaki listeyle aynı sırada) */
+export const DEACTIVATION_REASONS = [
+  "Hatalı oluşturuldu",
+  "Deneme",
+  "Müşteri vazgeçti",
+  "Fiyat revize edildi (yeni teklif hazırlandı)",
+  "Diğer",
+] as const;
+
+const deactivationFields = {
+  reason: z.enum(DEACTIVATION_REASONS, { message: "Pasife alma gerekçesini seçin." }),
+  note: optionalText(300),
+};
+
+const noteRequiredForOther = <T extends { reason: string; note: string | null }>(body: T) =>
+  body.reason !== "Diğer" || Boolean(body.note);
+const noteRequiredMessage = { message: "Gerekçeyi kısaca yazın.", path: ["note"] };
+
+export const deactivateOfferSchema = z.object({
+  params: z.object({ id: id("teklif") }),
+  body: z.object(deactivationFields).refine(noteRequiredForOther, noteRequiredMessage),
+});
+
+/** Çoklu işlem: seçilen teklifler (bir seferde en fazla 50, tekrar edenler ayıklanır) */
+const offerIds = z
+  .array(id("teklif"))
+  .min(1, "En az bir teklif seçin.")
+  .max(50, "Bir seferde en fazla 50 teklif seçilebilir.")
+  .transform((ids) => [...new Set(ids)]);
+
+export const bulkDeactivateOffersSchema = z.object({
+  body: z
+    .object({ ids: offerIds, ...deactivationFields })
+    .refine(noteRequiredForOther, noteRequiredMessage),
+});
+
+export const bulkReactivateOffersSchema = z.object({
+  body: z.object({ ids: offerIds }),
+});
+
 export const nextNumberSchema = z.object({
   query: z.object({ areaId: id("alan") }),
 });
