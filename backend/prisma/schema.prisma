@@ -172,6 +172,7 @@ model User {
   offerContracts OfferContract[] @relation("OfferContractCreatedBy")
   offerTemplates OfferTemplate[] @relation("OfferTemplateUploadedBy")
   offerEvents    OfferEvent[]    @relation("OfferEventActor")
+  offersDeactivated Offer[]      @relation("OfferDeactivatedBy")
 
   // PDKS ilişkileri
   pdksWorkSessions PdksWorkSession[]
@@ -1646,6 +1647,7 @@ enum AuditModule {
   SALES_VISIT
   AUTH
   ASSET
+  OFFER
 }
 
 model AuditLog {
@@ -1782,18 +1784,27 @@ model Offer {
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 
+  /// Pasife alınan teklif silinmez; listede görünmez, üzerinde işlem yapılamaz.
+  /// "Aktif yap" ile geri alınır (alanlar boşaltılır, geçmişte kalır).
+  deactivatedAt      DateTime?
+  deactivatedById    Int?
+  /// Seçilen gerekçe; "Diğer"de açıklamayla birlikte ("Diğer: ...")
+  deactivationReason String?
+
   area       OfferArea      @relation(fields: [areaId], references: [id], onDelete: Restrict)
   type       OfferType      @relation(fields: [typeId], references: [id], onDelete: Restrict)
   template   OfferTemplate  @relation(fields: [templateId], references: [id], onDelete: Restrict)
   customer   Customer?      @relation(fields: [customerId], references: [id], onDelete: SetNull)
   salesVisit SalesVisit?    @relation(fields: [salesVisitId], references: [id], onDelete: SetNull)
   createdBy  User           @relation("OfferCreatedBy", fields: [createdById], references: [id])
+  deactivatedBy User?       @relation("OfferDeactivatedBy", fields: [deactivatedById], references: [id], onDelete: SetNull)
   contract   OfferContract?
   events     OfferEvent[]
 
   @@index([createdById, createdAt])
   @@index([status])
   @@index([offerDate])
+  @@index([deactivatedAt])
 }
 
 enum OfferContractKind {
@@ -1833,6 +1844,8 @@ enum OfferEventType {
   WHATSAPP_SHARED
   CONTRACT_CREATED
   CONTRACT_UPDATED
+  DEACTIVATED
+  REACTIVATED
 }
 
 /// Teklifin hareket geçmişi (oluşturma, indirme, gönderim, sözleşme)

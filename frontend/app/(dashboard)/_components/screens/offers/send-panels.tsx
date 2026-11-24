@@ -22,6 +22,35 @@ import { ErrorNote, Field, fieldClass } from "./offer-ui";
 const documentTitle = (offer: OfferDetail, document: OfferDocument) =>
   document === "contract" ? "Hizmet Sözleşmesi" : `${offer.type.name} Teklifi`;
 
+/**
+ * Müşteriye giden hazır metinler (kurumsal dil). Satışçı göndermeden önce
+ * panelde değiştirebilir. Teklif numarası metinde yazmaz; PDF'te ve e-posta
+ * konusunda referans olarak bulunur.
+ */
+function messageBody(document: OfferDocument): string {
+  return document === "contract"
+    ? "Görüşmemiz doğrultusunda hazırlanan hizmet sözleşmesi ekte bilgilerinize sunulmuştur. " +
+        "İmzalı nüshasının tarafımıza iletilmesini rica ederiz."
+    : "Görüşmemiz doğrultusunda hazırlanan teklifimiz ekte bilgilerinize sunulmuştur. " +
+        "Onayınız ile birlikte işlemlere en kısa sürede başlanacaktır.";
+}
+
+function emailMessage(document: OfferDocument, sender: string): string {
+  const closing =
+    document === "contract"
+      ? "İyi çalışmalar dileriz."
+      : "Konu ile ilgili geri dönüşlerinizi bekler, iyi çalışmalar dileriz.";
+  return `Sayın Yetkili,\n\n${messageBody(document)}\n\n${closing}\n\nSaygılarımızla,\n${sender}`;
+}
+
+function whatsappMessage(document: OfferDocument, sender: string): string {
+  const closing =
+    document === "contract"
+      ? "İyi çalışmalar dileriz."
+      : "Konu ile ilgili geri dönüşlerinizi bekler, iyi çalışmalar dileriz.";
+  return `Sayın Yetkili, ${messageBody(document).charAt(0).toLocaleLowerCase("tr-TR")}${messageBody(document).slice(1)} ${closing}\n\nSaygılarımızla,\n${sender}`;
+}
+
 const TURKISH_ASCII: Record<string, string> = {
   ç: "c", Ç: "C", ğ: "g", Ğ: "G", ı: "i", İ: "I", ö: "o", Ö: "O", ş: "s", Ş: "S", ü: "u", Ü: "U",
 };
@@ -132,10 +161,8 @@ export function EmailPanel({
         ? `${documentTitle(offer, document)} – ${offer.number}`
         : `${documentTitle(offer, document)} – ${customer}`,
   );
-  const [message, setMessage] = useState(
-    `Merhaba,\n\nGörüşmemiz doğrultusunda hazırladığımız ${
-      document === "contract" ? "hizmet sözleşmesini" : "teklifimizi"
-    } ekte bilgilerinize sunarız.\n\nSaygılarımızla,\n${user.firstName} ${user.lastName}`,
+  const [message, setMessage] = useState(() =>
+    emailMessage(document, `${user.firstName} ${user.lastName}`.trim()),
   );
   const [error, setError] = useState<string | null>(null);
   const [working, setWorking] = useState<"mailto" | "eml" | null>(null);
@@ -286,10 +313,24 @@ export function EmailPanel({
   );
 }
 
-/** Tarayıcı dosyayı doğrudan uygulamalara (WhatsApp) paylaşabiliyor mu (telefonlar) */
+/**
+ * Telefon ya da tablet mi? Bilgisayardaki Chrome da dosya paylaşmayı desteklediği
+ * için (Windows paylaşım penceresi) sadece "paylaşabiliyor mu"ya bakmak yetmez.
+ */
+function isMobileDevice(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const uaData = (navigator as Navigator & { userAgentData?: { mobile?: boolean } }).userAgentData;
+  if (uaData && typeof uaData.mobile === "boolean") return uaData.mobile;
+  const ua = navigator.userAgent;
+  // iPad masaüstü sürümü gibi görünür; dokunmatik ekranından ayırt edilir
+  return /Android|iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+}
+
+/** Telefonda PDF doğrudan paylaşım menüsüyle WhatsApp'a gönderilebilir mi */
 function canShareFiles(): boolean {
   try {
     return (
+      isMobileDevice() &&
       typeof navigator !== "undefined" &&
       typeof navigator.canShare === "function" &&
       navigator.canShare({ files: [new File([""], "a.pdf", { type: "application/pdf" })] })
@@ -320,14 +361,8 @@ export function WhatsappPanel({
   const shareFiles = canShareFiles();
 
   const [phone, setPhone] = useState(offer.salesVisit?.phone ?? "");
-  const [message, setMessage] = useState(
-    `Merhaba, görüşmemiz doğrultusunda hazırladığımız ${
-      document === "contract"
-        ? "hizmet sözleşmesini"
-        : offer.usesNumber
-          ? `teklifimizi (${offer.number})`
-          : "teklifimizi"
-    } ekte iletiyorum.\n\n${user.firstName} ${user.lastName}`,
+  const [message, setMessage] = useState(() =>
+    whatsappMessage(document, `${user.firstName} ${user.lastName}`.trim()),
   );
   const [error, setError] = useState<string | null>(null);
   const [isWorking, setIsWorking] = useState(false);
