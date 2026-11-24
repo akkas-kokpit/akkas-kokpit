@@ -88,6 +88,9 @@ export function ReportEditor({
         "aria-invalid": String(invalid),
         ...(labelledBy ? { "aria-labelledby": labelledBy } : {}),
         class: "min-h-[180px] px-4 py-3 outline-none",
+        // Tarayıcının Türkçe yazım denetimi: hatalı kelimenin altı çizilir
+        spellcheck: "true",
+        lang: "tr",
       },
       handleDrop: (_view, event) => takeFiles(event.dataTransfer?.files, event),
       handlePaste: (_view, event) =>
