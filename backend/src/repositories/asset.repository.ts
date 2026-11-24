@@ -24,6 +24,7 @@ const assetRefSelect = {
  */
 const listInclude = {
     category: { select: { id: true, name: true } },
+    operator: { select: { id: true, name: true } },
     user: { select: personSelect },
     events: {
         where: { type: { in: ["ASSIGNED", "RETURNED", "DISPOSED"] } },
@@ -53,6 +54,7 @@ const personEventInclude = {
             serialNumber: true,
             status: true,
             userId: true,
+            assignedAt: true,
             category: { select: { id: true, name: true } },
         },
     },
@@ -125,6 +127,20 @@ export class AssetRepository {
             data: { isActive: true },
             select: { id: true, name: true },
         });
+    }
+
+    /* ------------------------------ Operatörler ----------------------------- */
+
+    async findPhoneOperators() {
+        return prisma.phoneOperator.findMany({
+            where: { isActive: true },
+            orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+            select: { id: true, name: true },
+        });
+    }
+
+    async findPhoneOperatorById(id: number) {
+        return prisma.phoneOperator.findUnique({ where: { id } });
     }
 
     /* ------------------------------- Cihazlar ------------------------------ */
@@ -282,6 +298,42 @@ export class AssetRepository {
             await tx.assetEvent.create({ data: { ...event, assetId: id } });
             if (replacesAssetId) await linkReplacement(tx, replacesAssetId, id);
             return true;
+        });
+    }
+
+    /* ------------------- Kişi kartıyla eşleme (telefon hattı) ------------------- */
+
+    /**
+     * Zimmetlenen hattı kişinin kartına yazar:
+     * DESK → kişi kartındaki dahili, MOBILE → şirket cebi (User.phone).
+     */
+    async setPersonLine(kind: "DESK" | "MOBILE", userId: number, value: string): Promise<void> {
+        if (kind === "DESK") {
+            await prisma.personnelProfile.upsert({
+                where: { userId },
+                create: { userId, extension: value },
+                update: { extension: value },
+            });
+            return;
+        }
+        await prisma.user.update({ where: { id: userId }, data: { phone: value } });
+    }
+
+    /**
+     * İadede kişinin kartından hattı siler; yalnızca kartta hâlâ bu numara
+     * yazıyorsa (arada elle başka numara girildiyse ona dokunmaz).
+     */
+    async clearPersonLine(kind: "DESK" | "MOBILE", userId: number, values: string[]): Promise<void> {
+        if (kind === "DESK") {
+            await prisma.personnelProfile.updateMany({
+                where: { userId, extension: { in: values } },
+                data: { extension: null },
+            });
+            return;
+        }
+        await prisma.user.updateMany({
+            where: { id: userId, phone: { in: values } },
+            data: { phone: null },
         });
     }
 

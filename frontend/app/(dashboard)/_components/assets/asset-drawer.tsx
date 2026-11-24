@@ -262,8 +262,12 @@ function WhereNow({
     if (asset.status === "ASSIGNED" && asset.holder) {
         icon = <User className="size-4" aria-hidden />;
         title = asset.holder.fullName;
-        const days = asset.assignedAt ? daysSince(asset.assignedAt) : 0;
-        detail = days === 0 ? "Bugün teslim edildi" : `${dateLabel(asset.assignedAt)}'den beri · ${days} gün`;
+        if (!asset.assignedAt) {
+            detail = "Teslim tarihi girilmemiş";
+        } else {
+            const days = daysSince(asset.assignedAt);
+            detail = days === 0 ? "Bugün teslim edildi" : `${dateLabel(asset.assignedAt)}'den beri · ${days} gün`;
+        }
         tone = "border-blue-200 bg-blue-50 dark:border-blue-900 dark:bg-blue-950/40";
         actions = [{ kind: "return", label: "İade al" }];
     } else if (asset.status === "IN_SERVICE") {

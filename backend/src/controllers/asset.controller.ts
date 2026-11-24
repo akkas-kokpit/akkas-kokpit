@@ -76,6 +76,18 @@ export class AssetController {
         }
     };
 
+
+    /* ----------------------------- Operatörler ----------------------------- */
+
+    listPhoneOperators = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+        try {
+            const operators = await this.assetService.listPhoneOperators(requireActor(req));
+            res.status(HTTP_STATUS.OK).json({ operators });
+        } catch (error) {
+            next(error);
+        }
+    };
+
     createCategory = async (
         req: Request<Record<string, never>, unknown, CreateAssetCategoryInput>,
         res: Response,

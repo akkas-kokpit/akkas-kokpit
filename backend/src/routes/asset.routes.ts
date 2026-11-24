@@ -39,6 +39,11 @@ assetRouter.post(
     c.createCategory,
 );
 
+
+/* ------------------------------ Operatörler ------------------------------ */
+
+assetRouter.get("/phone-operators", view, c.listPhoneOperators);
+
 /* -------------------------------- Cihazlar ------------------------------- */
 
 assetRouter.get("/", view, c.list);

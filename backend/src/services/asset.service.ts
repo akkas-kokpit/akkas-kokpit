@@ -23,6 +23,7 @@ import type {
     CreateAssetInput,
     DisposeAssetInput,
     PersonAssetPeriod,
+    PhoneOperatorItem,
     ReturnAssetInput,
     ReturnFromServiceInput,
     SendToServiceInput,
@@ -128,6 +129,72 @@ function conflict(message: string, code: string): AppError {
     return new AppError(message, { statusCode: HTTP_STATUS.CONFLICT, code });
 }
 
+/* ----------------------------- Telefon hattı ----------------------------- */
+
+type PhoneLine = {
+    phoneNumber: string | null;
+    operatorId: number | null;
+    operatorOther: string | null;
+};
+
+type PhoneLineInput = {
+    phoneNumber?: string | null;
+    operatorId?: number | null;
+    operatorOther?: string | null;
+};
+
+const EMPTY_PHONE_LINE: PhoneLine = { phoneNumber: null, operatorId: null, operatorOther: null };
+
+/**
+ * Kategoriye göre hat türü:
+ * - DESK: "Masa telefonu" (ya da adında "dahili" geçen) → sadece dahili numara
+ * - MOBILE: adında "telefon" geçen diğerleri → cep numarası ve operatör
+ * - null: telefon değil, hat bilgisi tutulmaz
+ */
+type PhoneLineKind = "MOBILE" | "DESK" | null;
+
+function phoneLineKind(name: string | null | undefined): PhoneLineKind {
+    const n = (name ?? "").toLocaleLowerCase("tr");
+    if (n.includes("dahili") || (n.includes("masa") && n.includes("telefon"))) return "DESK";
+    if (n.includes("telefon")) return "MOBILE";
+    return null;
+}
+
+/** "5321234567" → "0532 123 45 67" (kişi kartındaki şirket cebi bu biçimde yazılır) */
+function formatMobile(digits: string): string {
+    return digits.length === 10
+        ? `0${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6, 8)} ${digits.slice(8)}`
+        : digits;
+}
+
+/** Kişi kartında bu numaranın yazılmış olabileceği biçimler (iadede silmek için) */
+function mobileVariants(digits: string): string[] {
+    return [digits, `0${digits}`, `+90${digits}`, `90${digits}`, formatMobile(digits)];
+}
+
+/** Dahili: 2–6 hane, sadece rakam */
+function normalizeExtension(value: string): string {
+    const digits = value.replace(/\s/g, "");
+    if (!/^\d{2,6}$/.test(digits)) {
+        throw invalid("Dahili numara 2–6 haneli olmalıdır.", "ASSET_EXTENSION_INVALID");
+    }
+    return digits;
+}
+
+/** "0532 123 45 67", "+90 532..." → "5321234567"; geçersizse hata */
+function normalizePhone(value: string): string {
+    let digits = value.replace(/\D/g, "");
+    if (digits.length === 12 && digits.startsWith("90")) digits = digits.slice(2);
+    if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
+    if (!/^5\d{9}$/.test(digits)) {
+        throw invalid(
+            "Geçerli bir cep telefonu numarası girin (5XX XXX XX XX).",
+            "ASSET_PHONE_INVALID",
+        );
+    }
+    return digits;
+}
+
 const STATUS_LABELS: Record<AssetStatus, string> = {
     ASSIGNED: "zimmette",
     IN_STOCK: "depoda",
@@ -135,6 +202,12 @@ const STATUS_LABELS: Record<AssetStatus, string> = {
     IN_SERVICE: "serviste",
     DISPOSED: "imha edilmiş",
 };
+
+/**
+ * Teslim tarihi bilinmeden aktarılan zimmetlerin hareket notu. Hareketin tarihi
+ * aktarım günüdür; ekranda teslim tarihi yerine "—" gösterilir.
+ */
+export const UNKNOWN_ASSIGN_DATE_NOTE = "Teslim tarihi bilinmiyor";
 
 /** Cihaz istenen durumda değilse anlaşılır bir hata */
 function wrongStatus(current: AssetStatus, action: string): AppError {
@@ -194,6 +267,13 @@ export class AssetService {
         }
     }
 
+    /* ----------------------------- Operatörler ----------------------------- */
+
+    async listPhoneOperators(actor: AssetActor): Promise<PhoneOperatorItem[]> {
+        this.requireView(actor);
+        return this.assetRepository.findPhoneOperators();
+    }
+
     /* ------------------------------- Okuma ------------------------------- */
 
     async list(actor: AssetActor): Promise<AssetListItem[]> {
@@ -225,6 +305,11 @@ export class AssetService {
                 !returned &&
                 assigned.asset.status === "ASSIGNED" &&
                 assigned.asset.userId === userId;
+            // Teslim tarihi bilinmeyen kayıt: hâlâ kişideyse cihazdaki tarihe bakılır
+            // (sonradan girilmiş olabilir), değilse hareket notuna
+            const unknownDate = isCurrent
+                ? assigned.asset.assignedAt === null
+                : (assigned.note ?? "").includes(UNKNOWN_ASSIGN_DATE_NOTE);
             periods.push({
                 asset: {
                     id: assigned.asset.id,
@@ -237,7 +322,7 @@ export class AssetService {
                 isCurrent,
                 assignment: {
                     eventId: assigned.id,
-                    date: fromDate(assigned.date),
+                    date: unknownDate ? null : fromDate(assigned.date),
                     note: assigned.note,
                     reportFileName: assigned.reportFileName,
                     replacedAsset: assetRef(assigned.relatedAsset),
@@ -274,7 +359,7 @@ export class AssetService {
 
         return periods.sort((a, b) => {
             if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
-            return b.assignment.date.localeCompare(a.assignment.date) ||
+            return (b.assignment.date ?? "").localeCompare(a.assignment.date ?? "") ||
                 b.assignment.eventId - a.assignment.eventId;
         });
     }
@@ -293,7 +378,8 @@ export class AssetService {
             throw invalid("Marka ve model alanları zorunludur.", "ASSET_REQUIRED_FIELDS");
         }
 
-        await this.findActiveCategoryOrThrow(payload.categoryId);
+        const category = await this.findActiveCategoryOrThrow(payload.categoryId);
+        const phoneLine = await this.resolvePhoneLine(phoneLineKind(category.name), payload);
 
         const serialNumber = text(payload.serialNumber) ?? null;
         if (serialNumber) await this.ensureSerialIsFree(serialNumber);
@@ -321,6 +407,7 @@ export class AssetService {
                 status: userId ? "ASSIGNED" : "IN_STOCK",
                 userId,
                 assignedAt: userId ? date : null,
+                ...phoneLine,
             },
             [
                 {
@@ -345,6 +432,8 @@ export class AssetService {
             replacesAssetId,
         );
 
+        if (userId) await this.linkLineToPerson(payload.categoryId, phoneLine.phoneNumber, userId);
+
         return this.detail(assetId);
     }
 
@@ -363,8 +452,30 @@ export class AssetService {
         if (payload.model !== undefined && !text(payload.model)) {
             throw invalid("Model alanı boş bırakılamaz.", "ASSET_MODEL_REQUIRED");
         }
-        if (payload.categoryId !== undefined && payload.categoryId !== current.categoryId) {
-            await this.findActiveCategoryOrThrow(payload.categoryId);
+        const categoryChanged =
+            payload.categoryId !== undefined && payload.categoryId !== current.categoryId;
+        if (categoryChanged) await this.findActiveCategoryOrThrow(payload.categoryId!);
+
+        // Kategori ya da hat bilgisi değiştiyse hat yeniden kontrol edilir.
+        // Gönderilmeyen alanlar cihazdaki mevcut değerle tamamlanır.
+        let phoneLine: PhoneLine | undefined;
+        if (
+            categoryChanged ||
+            payload.phoneNumber !== undefined ||
+            payload.operatorId !== undefined ||
+            payload.operatorOther !== undefined
+        ) {
+            const category = await this.assetRepository.findCategoryById(
+                payload.categoryId ?? current.categoryId,
+            );
+            phoneLine = await this.resolvePhoneLine(phoneLineKind(category?.name), {
+                phoneNumber:
+                    payload.phoneNumber !== undefined ? payload.phoneNumber : current.phoneNumber,
+                operatorId:
+                    payload.operatorId !== undefined ? payload.operatorId : current.operatorId,
+                operatorOther:
+                    payload.operatorOther !== undefined ? payload.operatorOther : current.operatorOther,
+            });
         }
 
         const serialNumber = text(payload.serialNumber);
@@ -400,9 +511,20 @@ export class AssetService {
                 serialNumber,
                 specifications: text(payload.specifications),
                 assignedAt: assignmentEvent?.date,
+                ...(phoneLine ?? {}),
             },
             assignmentEvent,
         );
+
+        // Zimmetteki hattın numarası ya da kategorisi değiştiyse kişinin kartı da güncellenir
+        if (phoneLine && current.status === "ASSIGNED" && current.userId) {
+            await this.unlinkLineFromPerson(current.categoryId, current.phoneNumber, current.userId);
+            await this.linkLineToPerson(
+                payload.categoryId ?? current.categoryId,
+                phoneLine.phoneNumber,
+                current.userId,
+            );
+        }
 
         return this.detail(assetId);
     }
@@ -445,6 +567,8 @@ export class AssetService {
         );
         if (!ok) throw changedMeanwhile();
 
+        await this.linkLineToPerson(current.categoryId, current.phoneNumber, payload.userId);
+
         return this.detail(assetId);
     }
 
@@ -482,6 +606,8 @@ export class AssetService {
             },
         );
         if (!ok) throw changedMeanwhile();
+
+        await this.unlinkLineFromPerson(current.categoryId, current.phoneNumber, current.userId);
 
         return this.detail(assetId);
     }
@@ -705,6 +831,48 @@ export class AssetService {
         };
     }
 
+    /* -------------------- Kişi kartıyla eşleme (telefon hattı) -------------------- */
+
+    /**
+     * Zimmetlenen cihaz bir hatsa numarayı kişinin kartına yazar:
+     * masa telefonu → dahili, cep telefonu → şirket cebi.
+     * Zimmet kaydedildikten sonra çalışır; kart güncellenemezse zimmet bozulmaz.
+     */
+    private async linkLineToPerson(
+        categoryId: number,
+        phoneNumber: string | null,
+        userId: number | null,
+    ): Promise<void> {
+        if (!phoneNumber || !userId) return;
+        try {
+            const category = await this.assetRepository.findCategoryById(categoryId);
+            const kind = phoneLineKind(category?.name);
+            if (!kind) return;
+            const value = kind === "MOBILE" ? formatMobile(phoneNumber) : phoneNumber;
+            await this.assetRepository.setPersonLine(kind, userId, value);
+        } catch (error) {
+            console.error("Zimmetteki hat kişi kartına yazılamadı:", error);
+        }
+    }
+
+    /** İadede numarayı kişinin kartından siler (kartta hâlâ aynı numara varsa). */
+    private async unlinkLineFromPerson(
+        categoryId: number,
+        phoneNumber: string | null,
+        userId: number | null,
+    ): Promise<void> {
+        if (!phoneNumber || !userId) return;
+        try {
+            const category = await this.assetRepository.findCategoryById(categoryId);
+            const kind = phoneLineKind(category?.name);
+            if (!kind) return;
+            const values = kind === "MOBILE" ? mobileVariants(phoneNumber) : [phoneNumber];
+            await this.assetRepository.clearPersonLine(kind, userId, values);
+        } catch (error) {
+            console.error("İade edilen hat kişi kartından silinemedi:", error);
+        }
+    }
+
     /* ------------------------------ Kontroller ------------------------------ */
 
     private requireView(actor: AssetActor): void {
@@ -726,11 +894,51 @@ export class AssetService {
         return asset;
     }
 
-    private async findActiveCategoryOrThrow(categoryId: number): Promise<void> {
+    private async findActiveCategoryOrThrow(categoryId: number) {
         const category = await this.assetRepository.findCategoryById(categoryId);
         if (!category || !category.isActive) {
             throw invalid("Kategori bulunamadı.", "ASSET_CATEGORY_NOT_FOUND");
         }
+        return category;
+    }
+
+    /**
+     * Cep telefonunda numara ve operatör zorunlu: operatör ya listeden seçilir
+     * ya da "Diğer" ile elle yazılır. Masa telefonunda sadece dahili numara
+     * (phoneNumber alanında) tutulur. Diğer kategorilerde hat bilgisi silinir.
+     */
+    private async resolvePhoneLine(kind: PhoneLineKind, input: PhoneLineInput): Promise<PhoneLine> {
+        if (!kind) return EMPTY_PHONE_LINE;
+
+        if (kind === "DESK") {
+            const rawExtension = text(input.phoneNumber);
+            if (!rawExtension) throw invalid("Dahili numara zorunludur.", "ASSET_EXTENSION_REQUIRED");
+            return { phoneNumber: normalizeExtension(rawExtension), operatorId: null, operatorOther: null };
+        }
+
+        const rawPhone = text(input.phoneNumber);
+        if (!rawPhone) throw invalid("Telefon numarası zorunludur.", "ASSET_PHONE_REQUIRED");
+        const phoneNumber = normalizePhone(rawPhone);
+
+        const operatorId = input.operatorId ?? null;
+        const operatorOther = text(input.operatorOther) ?? null;
+        if (operatorId && operatorOther) {
+            throw invalid(
+                "Operatör listeden seçilir ya da 'Diğer' ile yazılır; ikisi birden olamaz.",
+                "ASSET_OPERATOR_CONFLICT",
+            );
+        }
+        if (!operatorId && !operatorOther) {
+            throw invalid("Operatör seçilmelidir.", "ASSET_OPERATOR_REQUIRED");
+        }
+        if (operatorId) {
+            const operator = await this.assetRepository.findPhoneOperatorById(operatorId);
+            if (!operator || !operator.isActive) {
+                throw invalid("Operatör bulunamadı.", "ASSET_OPERATOR_NOT_FOUND");
+            }
+        }
+
+        return { phoneNumber, operatorId, operatorOther };
     }
 
     private async findActiveUserOrThrow(userId: number): Promise<void> {
@@ -835,6 +1043,10 @@ export class AssetService {
             serialNumber: row.serialNumber,
             specifications: row.specifications,
             status: row.status,
+
+            phoneNumber: row.phoneNumber,
+            operator: row.operator,
+            operatorOther: row.operatorOther,
 
             holder: isAssigned ? personRef(row.user) : null,
             assignedAt: isAssigned ? fromDate(row.assignedAt) : null,

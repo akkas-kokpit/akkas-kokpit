@@ -14,6 +14,7 @@ import { normalizeEmail } from "../utils/normalize-email.js";
 import { assignDefaultRole, syncLegacyRoleChange } from "../utils/default-role.js";
 import { hashPassword } from "../utils/password.js";
 import { isUniqueConstraintError } from "../utils/prisma-errors.js";
+import { syncPersonLineToAssets } from "./asset-line-sync.js";
 
 /** Kişi listesinde her kişinin ekipleri (departmanları). isManager: ekibin yöneticisi */
 export type UserTeamTag = { id: number; name: string; isManager: boolean };
@@ -127,6 +128,11 @@ export class UserService {
         role: payload.role,
         isActive: payload.isActive,
       });
+
+      // Şirket cebi değiştiyse kişide zimmetli cep telefonunun numarası da güncellenir
+      if (payload.phone !== undefined && updated.phone !== user.phone) {
+        await syncPersonLineToAssets(userId, "MOBILE", user.phone, updated.phone);
+      }
 
       // Kişiler ekranında rol değiştiyse yetkilendirme rolleri de güncellenir
       if (payload.role && payload.role !== user.role) {

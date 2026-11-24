@@ -21,6 +21,13 @@ const dateString = z
 
 const optionalText = (max: number) => z.string().max(max).nullable().optional();
 
+/* Telefon hattı: numara serviste 5XXXXXXXXX biçimine çevrilip kontrol edilir */
+const phoneLineFields = {
+    phoneNumber: optionalText(30),
+    operatorId: id.nullable().optional(),
+    operatorOther: optionalText(50),
+};
+
 const assetParams = z.object({ assetId: id });
 const eventParams = z.object({ assetId: id, eventId: id });
 
@@ -53,6 +60,7 @@ export const createAssetSchema = z.object({
             assignedAt: dateString.nullable().optional(),
             note: optionalText(2000),
             replacesAssetId: id.nullable().optional(),
+            ...phoneLineFields,
         })
         .strict(),
 });
@@ -67,6 +75,7 @@ export const updateAssetSchema = z.object({
             serialNumber: optionalText(100),
             specifications: optionalText(2000),
             assignedAt: dateString.optional(),
+            ...phoneLineFields,
         })
         .strict()
         .refine(
