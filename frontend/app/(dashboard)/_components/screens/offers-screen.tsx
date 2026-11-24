@@ -4,6 +4,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  Archive,
+  ArchiveRestore,
+  ArrowDown,
+  ArrowUp,
+  ChevronsUpDown,
   CircleAlert,
   FileCheck2,
   FileSignature,
@@ -13,27 +18,102 @@ import {
   Search,
   Send,
   Settings2,
+  X,
   type LucideIcon,
 } from "lucide-react";
 
 import { useSessionUser } from "@/components/auth/route-guard";
 import { EmptyRow, Pagination, paginate, Th } from "@/components/data-table";
+import { Toaster, useToasts } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import {
+  deactivateOffers,
+  DEACTIVATION_REASONS,
   fetchOffers,
   formatDay,
   formatPrice,
   OFFERS_CHANGED_EVENT,
   priceUnitHint,
+  reactivateOffers,
+  type DeactivationReason,
   type OfferListItem,
   type OfferStatus,
 } from "@/lib/offers";
 import { cn } from "@/lib/utils";
 
+import { ConfirmDialog } from "../confirm-dialog";
 import { OfferFormPanel } from "./offers/offer-form-panel";
 import { OfferStatusBadge } from "./offers/offer-ui";
 
 const PAGE_SIZE = 20;
+/** Çoklu işlemde bir seferde en fazla (sunucudaki sınırla aynı) */
+const BULK_LIMIT = 50;
+/** Onay penceresinde adı tek tek yazılan teklif sayısı */
+const CONFIRM_LIST_LIMIT = 8;
+
+/* ---------- Sıralama ---------- */
+type SortKey = "customer" | "price" | "date" | "owner" | "status";
+type SortDir = "asc" | "desc";
+type Sort = { key: SortKey; dir: SortDir };
+
+/** Varsayılan: en yeni teklif üstte */
+const DEFAULT_SORT: Sort = { key: "date", dir: "desc" };
+/** Bir sütuna ilk tıklandığında yön: tarih ve tutar büyükten küçüğe, yazılar A'dan Z'ye */
+const FIRST_DIR: Record<SortKey, SortDir> = {
+  customer: "asc",
+  price: "desc",
+  date: "desc",
+  owner: "asc",
+  status: "asc",
+};
+/** Durum sırası: iş akışındaki sırayla */
+const STATUS_ORDER: Record<OfferStatus, number> = { PREPARED: 0, SENT: 1, CONTRACTED: 2 };
+
+/** Telefon görünümündeki "Sırala" seçenekleri */
+const MOBILE_SORTS: { value: string; label: string; ownerOnly?: boolean }[] = [
+  { value: "date:desc", label: "Tarih: yeniden eskiye" },
+  { value: "date:asc", label: "Tarih: eskiden yeniye" },
+  { value: "price:desc", label: "Tutar: yüksekten düşüğe" },
+  { value: "price:asc", label: "Tutar: düşükten yükseğe" },
+  { value: "customer:asc", label: "Firma: A–Z" },
+  { value: "status:asc", label: "Durum" },
+  { value: "owner:asc", label: "Hazırlayan: A–Z", ownerOnly: true },
+];
+
+/** Sıralanabilir sütun başlığı: tıklayınca sıralar, ikinci tıklamada yönü çevirir */
+function SortButton({
+  label,
+  column,
+  sort,
+  onSort,
+  alignRight = false,
+}: {
+  label: string;
+  column: SortKey;
+  sort: Sort;
+  onSort: (key: SortKey) => void;
+  alignRight?: boolean;
+}) {
+  const active = sort.key === column;
+  const Icon = !active ? ChevronsUpDown : sort.dir === "asc" ? ArrowUp : ArrowDown;
+  return (
+    <button
+      type="button"
+      onClick={() => onSort(column)}
+      className={cn(
+        "inline-flex items-center gap-1 uppercase tracking-wide hover:text-foreground",
+        active && "text-foreground",
+        alignRight && "flex-row-reverse",
+      )}
+    >
+      {label}
+      <Icon className={cn("size-3", !active && "opacity-40")} aria-hidden />
+      <span className="sr-only">
+        {active ? (sort.dir === "asc" ? "(artan sırada)" : "(azalan sırada)") : "(sırala)"}
+      </span>
+    </button>
+  );
+}
 
 type StatusFilter = "all" | OfferStatus;
 
@@ -56,13 +136,29 @@ export function OffersScreen() {
   const [offers, setOffers] = useState<OfferListItem[] | null>(null);
   const [canViewAll, setCanViewAll] = useState(false);
   const [canManageAreas, setCanManageAreas] = useState(false);
+  const [canBulkToggle, setCanBulkToggle] = useState(false);
+  const { toasts, showToast, dismissToast } = useToasts();
+
+  // Çoklu pasife alma / aktif yapma
+  /** "Seç" ile açılan seçim modu: kutular sadece bu modda görünür */
+  const [selectMode, setSelectMode] = useState(false);
+  const [selected, setSelected] = useState<Set<number>>(() => new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [reason, setReason] = useState<DeactivationReason | "">("");
+  const [note, setNote] = useState("");
+  const [reasonError, setReasonError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
   const [area, setArea] = useState("all");
-  const [onlyMine, setOnlyMine] = useState(false);
+  /** Aktif teklifler (varsayılan) ya da pasife alınanlar */
+  const [view, setView] = useState<"active" | "inactive">("active");
+  /** Hazırlayan süzgeci: "all" herkes, "mine" kendi teklifleri, diğer değerler kullanıcı id'si */
+  const [owner, setOwner] = useState("all");
   const [page, setPage] = useState(1);
+  const [sort, setSort] = useState<Sort>(DEFAULT_SORT);
   const [showNew, setShowNew] = useState(false);
 
   const load = useCallback(async () => {
@@ -71,6 +167,13 @@ export function OffersScreen() {
       setOffers(data.offers);
       setCanViewAll(data.canViewAll);
       setCanManageAreas(data.canManageAreas);
+      setCanBulkToggle(data.canBulkToggle);
+      // Listede artık olmayan ya da işlem yapılamayan teklifler seçimden çıkar
+      setSelected((prev) => {
+        const keep = new Set(data.offers.filter((item) => item.canToggleActive).map((item) => item.id));
+        const next = new Set([...prev].filter((id) => keep.has(id)));
+        return next.size === prev.size ? prev : next;
+      });
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Teklifler yüklenemedi.");
@@ -88,15 +191,49 @@ export function OffersScreen() {
   const all = useMemo(() => offers ?? [], [offers]);
   const areaNames = useMemo(() => [...new Set(all.map((item) => item.areaName))].sort(), [all]);
 
-  /** Kartların sayıları: durum dışındaki süzgeçlere göre */
-  const base = useMemo(
+  const myId = String(user.id);
+  const ownerId = owner === "all" ? null : owner === "mine" ? myId : owner;
+
+  const inactiveCount = useMemo(() => all.filter((item) => !item.isActive).length, [all]);
+
+  /** Seçili görünüm (aktif/pasif) ve alana göre teklifler; hazırlayan sayıları buradan sayılır */
+  const inArea = useMemo(
     () =>
       all.filter(
         (item) =>
-          (area === "all" || item.areaName === area) &&
-          (!onlyMine || item.createdBy.id === user.id),
+          item.isActive === (view === "active") && (area === "all" || item.areaName === area),
       ),
-    [all, area, onlyMine, user.id],
+    [all, area, view],
+  );
+
+  /** Teklif hazırlamış kişiler ve teklif sayıları (kendisi hariç, ada göre sıralı) */
+  const owners = useMemo(() => {
+    const counts = new Map<string, { id: string; name: string; count: number }>();
+    for (const item of inArea) {
+      const id = String(item.createdBy.id);
+      const entry = counts.get(id);
+      if (entry) entry.count += 1;
+      else counts.set(id, { id, name: item.createdBy.name, count: 1 });
+    }
+    return [...counts.values()]
+      .filter((entry) => entry.id !== myId)
+      .sort((a, b) => a.name.localeCompare(b.name, "tr-TR"));
+  }, [inArea, myId]);
+
+  const myCount = useMemo(() => inArea.filter((item) => String(item.createdBy.id) === myId).length, [inArea, myId]);
+
+  // Listede olmayan bir kişi seçiliyse (ör. alan değişince) seçimi koru, sayısını 0 göster
+  const selectedOwnerName =
+    ownerId && ownerId !== myId
+      ? (owners.find((entry) => entry.id === ownerId)?.name ??
+        all.find((item) => String(item.createdBy.id) === ownerId)?.createdBy.name ??
+        null)
+      : null;
+
+  /** Kartların sayıları: durum dışındaki süzgeçlere göre */
+  const base = useMemo(
+    () => inArea.filter((item) => !ownerId || String(item.createdBy.id) === ownerId),
+    [inArea, ownerId],
   );
 
   const visible = useMemo(() => {
@@ -111,10 +248,115 @@ export function OffersScreen() {
     });
   }, [base, status, query]);
 
-  const { pageRows, pageCount, currentPage, pageStart } = paginate(visible, page, PAGE_SIZE);
+  /** Seçilen sütuna göre sıralama; eşitlerde en yeni teklif üstte */
+  const sorted = useMemo(() => {
+    const factor = sort.dir === "asc" ? 1 : -1;
+    const text = (a: string, b: string) => a.localeCompare(b, "tr-TR", { sensitivity: "base" });
+    const compare = (a: OfferListItem, b: OfferListItem): number => {
+      switch (sort.key) {
+        case "customer":
+          return text(a.customerName, b.customerName);
+        case "price":
+          return (a.totalPrice ?? a.price) - (b.totalPrice ?? b.price);
+        case "owner":
+          return text(a.createdBy.name, b.createdBy.name);
+        case "status":
+          return STATUS_ORDER[a.status] - STATUS_ORDER[b.status];
+        default:
+          return a.offerDate.localeCompare(b.offerDate);
+      }
+    };
+    return [...visible].sort(
+      (a, b) => compare(a, b) * factor || b.offerDate.localeCompare(a.offerDate) || b.id - a.id,
+    );
+  }, [visible, sort]);
+
+  function sortBy(key: SortKey) {
+    setSort((prev) =>
+      prev.key === key ? { key, dir: prev.dir === "asc" ? "desc" : "asc" } : { key, dir: FIRST_DIR[key] },
+    );
+    setPage(1);
+  }
+
+  const { pageRows, pageCount, currentPage, pageStart } = paginate(sorted, page, PAGE_SIZE);
+
+  /* ---------- Çoklu pasife alma / aktif yapma ---------- */
+  const isActiveView = view === "active";
+  /** Kutular: yetkili kişi "Seç"e bastığında */
+  const showSelection = canBulkToggle && selectMode;
+
+  function exitSelectMode() {
+    setSelectMode(false);
+    setSelected(new Set());
+  }
+  const selectedOffers = all.filter((item) => selected.has(item.id));
+  const pageSelectable = pageRows.filter((item) => item.canToggleActive);
+  const allPageSelected = pageSelectable.length > 0 && pageSelectable.every((item) => selected.has(item.id));
+  const somePageSelected = pageSelectable.some((item) => selected.has(item.id));
+
+  const limitWarning = () =>
+    showToast({ kind: "error", title: `Bir seferde en fazla ${BULK_LIMIT} teklif seçilebilir.` });
+
+  function toggle(id: number) {
+    const next = new Set(selected);
+    if (next.has(id)) next.delete(id);
+    else if (next.size < BULK_LIMIT) next.add(id);
+    else return limitWarning();
+    setSelected(next);
+  }
+
+  function togglePage() {
+    const next = new Set(selected);
+    if (allPageSelected) {
+      pageSelectable.forEach((item) => next.delete(item.id));
+    } else {
+      for (const item of pageSelectable) {
+        if (next.has(item.id)) continue;
+        if (next.size >= BULK_LIMIT) {
+          limitWarning();
+          break;
+        }
+        next.add(item.id);
+      }
+    }
+    setSelected(next);
+  }
+
+  function openBulk() {
+    setReason("");
+    setNote("");
+    setReasonError(null);
+    setBulkOpen(true);
+  }
+
+  async function confirmBulk() {
+    if (isActiveView) {
+      if (!reason) return setReasonError("Pasife alma gerekçesini seçin.");
+      if (reason === "Diğer" && !note.trim()) return setReasonError("Gerekçeyi kısaca yazın.");
+    }
+    setBulkBusy(true);
+    try {
+      const ids = [...selected];
+      const count = isActiveView
+        ? await deactivateOffers(ids, { reason: reason as DeactivationReason, note: note.trim() || null })
+        : await reactivateOffers(ids);
+      exitSelectMode();
+      setBulkOpen(false);
+      showToast({
+        kind: "success",
+        title: isActiveView ? `${count} teklif pasife alındı.` : `${count} teklif aktif yapıldı.`,
+      });
+      await load();
+    } catch (err) {
+      setBulkOpen(false);
+      showToast({ kind: "error", title: err instanceof Error ? err.message : "İşlem yapılamadı." });
+    } finally {
+      setBulkBusy(false);
+    }
+  }
 
   const cards: { key: StatusFilter; icon: LucideIcon; tone: keyof typeof CARD_TONES; label: string; hint: string }[] = [
-    { key: "all", icon: ListChecks, tone: "slate", label: "Tüm teklifler", hint: canViewAll ? "Herkesin teklifleri" : "Hazırladığınız teklifler" },
+    { key: "all", icon: ListChecks, tone: "slate", label: "Tüm teklifler", hint: !canViewAll || owner === "mine" ? "Hazırladığınız teklifler" : selectedOwnerName ? `${selectedOwnerName} tarafından hazırlanan` : "Herkesin teklifleri" },
     { key: "PREPARED", icon: FileText, tone: "amber", label: "Hazırlandı", hint: "Henüz gönderilmedi" },
     { key: "SENT", icon: Send, tone: "sky", label: "Gönderildi", hint: "E-posta ya da WhatsApp ile" },
     { key: "CONTRACTED", icon: FileCheck2, tone: "emerald", label: "Sözleşme yapıldı", hint: "Sözleşmesi oluşturulanlar" },
@@ -123,11 +365,87 @@ export function OffersScreen() {
   const countOf = (key: StatusFilter) =>
     key === "all" ? base.length : base.filter((item) => item.status === key).length;
 
-  const showOwner = canViewAll && !onlyMine;
-  const columnCount = 6 + Number(showOwner);
+  const showOwner = canViewAll && !ownerId;
+  const columnCount = 6 + Number(showOwner) + Number(showSelection);
 
   return (
     <div className="flex flex-col gap-6">
+      <Toaster toasts={toasts} onDismiss={dismissToast} />
+
+      <ConfirmDialog
+        open={bulkOpen}
+        tone="default"
+        title={isActiveView ? `${selectedOffers.length} teklifi pasife al` : `${selectedOffers.length} teklifi aktif yap`}
+        confirmLabel={isActiveView ? "Pasife al" : "Aktif yap"}
+        busyLabel="Kaydediliyor…"
+        isBusy={bulkBusy}
+        onConfirm={() => void confirmBulk()}
+        onCancel={() => setBulkOpen(false)}
+      >
+        <div className="flex flex-col gap-3">
+          <p>
+            {isActiveView
+              ? "Seçilen teklifler listeden kaldırılacak. Teklifler silinmez; bilgileri ve belgeleri durur, gerekirse tekrar aktif yapılabilir."
+              : "Seçilen teklifler tekrar Teklifler listesinde görünecek ve üzerlerinde işlem yapılabilecek."}
+          </p>
+          <ul className="flex list-disc flex-col gap-0.5 pl-5">
+            {selectedOffers.slice(0, CONFIRM_LIST_LIMIT).map((item) => (
+              <li key={item.id}>
+                {item.customerName}
+                {item.usesNumber && <span className="font-mono"> · {item.number}</span>}
+              </li>
+            ))}
+          </ul>
+          {selectedOffers.length > CONFIRM_LIST_LIMIT && (
+            <p>ve {selectedOffers.length - CONFIRM_LIST_LIMIT} teklif daha</p>
+          )}
+          {isActiveView && selectedOffers.some((item) => item.status === "SENT") && (
+            <p>Seçilenler arasında müşteriye gönderilmiş olarak kayıtlı teklifler var.</p>
+          )}
+          {isActiveView && (
+            <>
+              <label className="flex flex-col gap-1.5 text-foreground">
+                <span className="text-xs font-medium">Gerekçe (seçilen tekliflerin hepsine yazılır)</span>
+                <select
+                  value={reason}
+                  onChange={(event) => {
+                    setReason(event.target.value as DeactivationReason | "");
+                    setReasonError(null);
+                  }}
+                  className="h-10 rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="">Seçin…</option>
+                  {DEACTIVATION_REASONS.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {reason === "Diğer" && (
+                <label className="flex flex-col gap-1.5 text-foreground">
+                  <span className="text-xs font-medium">Açıklama</span>
+                  <input
+                    value={note}
+                    maxLength={300}
+                    onChange={(event) => {
+                      setNote(event.target.value);
+                      setReasonError(null);
+                    }}
+                    className="h-10 rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                </label>
+              )}
+            </>
+          )}
+          {reasonError && (
+            <p role="alert" className="text-xs text-red-600">
+              {reasonError}
+            </p>
+          )}
+        </div>
+      </ConfirmDialog>
+
       {showNew && (
         <OfferFormPanel
           onClose={() => setShowNew(false)}
@@ -180,6 +498,7 @@ export function OffersScreen() {
               onClick={() => {
                 setStatus(active && card.key !== "all" ? "all" : card.key);
                 setPage(1);
+                setSelected(new Set());
               }}
               className={cn(
                 "flex items-center gap-3 rounded-2xl border bg-card px-3.5 py-3 text-left transition sm:items-start sm:p-4 hover:-translate-y-0.5 hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
@@ -213,6 +532,7 @@ export function OffersScreen() {
               onChange={(event) => {
                 setQuery(event.target.value);
                 setPage(1);
+                setSelected(new Set());
               }}
               placeholder="Firma ara…"
               className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
@@ -225,6 +545,7 @@ export function OffersScreen() {
               onChange={(event) => {
                 setArea(event.target.value);
                 setPage(1);
+                setSelected(new Set());
               }}
               className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
@@ -236,23 +557,113 @@ export function OffersScreen() {
               ))}
             </select>
           )}
+          {(inactiveCount > 0 || view === "inactive") && (
+            <select
+              aria-label="Aktif / pasif"
+              value={view}
+              onChange={(event) => {
+                setView(event.target.value as "active" | "inactive");
+                setStatus("all");
+                setPage(1);
+                setSelected(new Set());
+              }}
+              className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value="active">Aktif teklifler</option>
+              <option value="inactive">Pasif teklifler ({inactiveCount})</option>
+            </select>
+          )}
           {canViewAll && (
             <select
               aria-label="Hazırlayan"
-              value={onlyMine ? "mine" : "all"}
+              value={owner}
               onChange={(event) => {
-                setOnlyMine(event.target.value === "mine");
+                setOwner(event.target.value);
+                setPage(1);
+                setSelected(new Set());
+              }}
+              className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value="all">Herkesin teklifleri ({inArea.length})</option>
+              <option value="mine">Benim tekliflerim ({myCount})</option>
+              {(owners.length > 0 || selectedOwnerName) && (
+                <optgroup label="Hazırlayan">
+                  {owners.map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.name} ({entry.count})
+                    </option>
+                  ))}
+                  {selectedOwnerName && !owners.some((entry) => entry.id === ownerId) && ownerId && (
+                    <option value={ownerId}>{selectedOwnerName} (0)</option>
+                  )}
+                </optgroup>
+              )}
+            </select>
+          )}
+          {canBulkToggle && !selectMode && (
+            <>
+              <span className="flex-1" />
+              <Button
+                variant="outline"
+                className="h-9 px-3 text-xs font-medium"
+                onClick={() => setSelectMode(true)}
+                title={isActiveView ? "Birden fazla teklifi seçip pasife alın" : "Birden fazla teklifi seçip aktif yapın"}
+              >
+                <ListChecks aria-hidden />
+                Seç
+              </Button>
+            </>
+          )}
+        </div>
+
+        {showSelection && (
+          <div
+            role="region"
+            aria-label="Seçilen teklifler"
+            className="hidden items-center gap-3 border-b border-border bg-secondary/50 px-4 py-2 text-sm lg:flex sm:px-5"
+          >
+            <span className="font-medium">{selected.size} teklif seçildi</span>
+            <span className="flex-1" />
+            <Button variant="outline" className="h-9 bg-background px-3" onClick={exitSelectMode}>
+              <X aria-hidden />
+              Vazgeç
+            </Button>
+            <Button className="h-9 px-3" disabled={selected.size === 0} onClick={openBulk}>
+              {isActiveView ? <Archive aria-hidden /> : <ArchiveRestore aria-hidden />}
+              {isActiveView ? "Pasife al" : "Aktif yap"}
+            </Button>
+          </div>
+        )}
+
+        {/* Telefon ve tablet */}
+        {offers && visible.length > 1 && (
+          <div className="flex items-center justify-end gap-2 border-b border-border px-4 py-2 lg:hidden">
+            <label htmlFor="offer-sort" className="text-xs text-muted-foreground">
+              Sırala
+            </label>
+            <select
+              id="offer-sort"
+              value={`${sort.key}:${sort.dir}`}
+              onChange={(event) => {
+                const [key, dir] = event.target.value.split(":") as [SortKey, SortDir];
+                setSort({ key, dir });
                 setPage(1);
               }}
               className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <option value="all">Herkesin teklifleri</option>
-              <option value="mine">Benim tekliflerim</option>
+              {MOBILE_SORTS.filter((option) => !option.ownerOnly || showOwner).map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+              {/* Bilgisayarda seçilen ve listede olmayan sıralama (ör. Firma Z–A) */}
+              {!MOBILE_SORTS.some((option) => option.value === `${sort.key}:${sort.dir}`) && (
+                <option value={`${sort.key}:${sort.dir}`}>Seçili sıralama</option>
+              )}
             </select>
-          )}
-        </div>
+          </div>
+        )}
 
-        {/* Telefon ve tablet */}
         <ul className="divide-y divide-secondary lg:hidden">
           {!offers ? (
             <li className="px-4 py-10 text-center text-sm text-muted-foreground">Yükleniyor…</li>
@@ -261,9 +672,9 @@ export function OffersScreen() {
               {all.length === 0 ? "Henüz teklif yok." : "Bu süzgece uygun teklif yok."}
             </li>
           ) : (
-            pageRows.map((item) => (
-              <li key={item.id}>
-                <Link href={`/teklifler/${item.id}`} className="flex flex-col gap-1 px-4 py-3 active:bg-secondary/60">
+            pageRows.map((item) => {
+              const summary = (
+                <span className="flex min-w-0 flex-1 flex-col gap-1">
                   <span className="flex items-start justify-between gap-2">
                     <span className="text-[13px] font-medium">{item.customerName}</span>
                     <OfferStatusBadge status={item.status} className="shrink-0" />
@@ -273,9 +684,37 @@ export function OffersScreen() {
                     <span>· {formatPrice(item.totalPrice ?? item.price)}</span>
                     <span>· {formatDay(item.offerDate)}</span>
                   </span>
-                </Link>
-              </li>
-            ))
+                </span>
+              );
+              return (
+                <li key={item.id}>
+                  {showSelection ? (
+                    // Seçim modunda karta dokunmak seçer
+                    <label
+                      className={cn(
+                        "flex items-start gap-3 px-4 py-3",
+                        item.canToggleActive ? "cursor-pointer active:bg-secondary/60" : "opacity-50",
+                        selected.has(item.id) && "bg-teal-500/5",
+                      )}
+                    >
+                      <input
+                        type="checkbox"
+                        aria-label={`${item.customerName} teklifini seç`}
+                        checked={selected.has(item.id)}
+                        disabled={!item.canToggleActive}
+                        onChange={() => toggle(item.id)}
+                        className="mt-0.5 size-5 shrink-0 cursor-pointer accent-teal-600 disabled:cursor-not-allowed"
+                      />
+                      {summary}
+                    </label>
+                  ) : (
+                    <Link href={`/teklifler/${item.id}`} className="flex px-4 py-3 active:bg-secondary/60">
+                      {summary}
+                    </Link>
+                  )}
+                </li>
+              );
+            })
           )}
         </ul>
 
@@ -283,12 +722,40 @@ export function OffersScreen() {
           <table className="w-full min-w-[860px] text-[13px]">
             <thead className="text-left text-[11px] tracking-wide text-subtle uppercase">
               <tr>
-                <Th className="bg-secondary/50 px-4 py-2.5 sm:pl-5">Firma</Th>
+                {showSelection && (
+                  <th className="w-10 bg-secondary/50 py-2.5 pl-4 sm:pl-5">
+                    <input
+                      type="checkbox"
+                      aria-label="Bu sayfadaki teklifleri seç"
+                      title="Bu sayfadaki teklifleri seç"
+                      checked={allPageSelected}
+                      ref={(el) => {
+                        if (el) el.indeterminate = somePageSelected && !allPageSelected;
+                      }}
+                      disabled={pageSelectable.length === 0}
+                      onChange={togglePage}
+                      className="size-4 cursor-pointer accent-teal-600 disabled:cursor-not-allowed disabled:opacity-40"
+                    />
+                  </th>
+                )}
+                <Th className="bg-secondary/50 px-4 py-2.5 sm:pl-5">
+                  <SortButton label="Firma" column="customer" sort={sort} onSort={sortBy} />
+                </Th>
                 <Th className="bg-secondary/50 px-3 py-2.5">Alan / Teklif türü</Th>
-                <Th className="bg-secondary/50 px-3 py-2.5 text-right">Tutar</Th>
-                <Th className="bg-secondary/50 px-3 py-2.5">Tarih</Th>
-                {showOwner && <Th className="bg-secondary/50 px-3 py-2.5">Hazırlayan</Th>}
-                <Th className="bg-secondary/50 px-3 py-2.5">Durum</Th>
+                <Th className="bg-secondary/50 px-3 py-2.5 text-right">
+                  <SortButton label="Tutar" column="price" sort={sort} onSort={sortBy} alignRight />
+                </Th>
+                <Th className="bg-secondary/50 px-3 py-2.5">
+                  <SortButton label="Tarih" column="date" sort={sort} onSort={sortBy} />
+                </Th>
+                {showOwner && (
+                  <Th className="bg-secondary/50 px-3 py-2.5">
+                    <SortButton label="Hazırlayan" column="owner" sort={sort} onSort={sortBy} />
+                  </Th>
+                )}
+                <Th className="bg-secondary/50 px-3 py-2.5">
+                  <SortButton label="Durum" column="status" sort={sort} onSort={sortBy} />
+                </Th>
                 <Th className="bg-secondary/50 px-3 py-2.5 pr-5">Sözleşme türü</Th>
               </tr>
             </thead>
@@ -314,6 +781,7 @@ export function OffersScreen() {
                     onClick={() => {
                       setQuery("");
                       setStatus("all");
+                      setSelected(new Set());
                     }}
                     className="font-semibold text-primary hover:underline"
                   >
@@ -324,9 +792,32 @@ export function OffersScreen() {
                 pageRows.map((item) => (
                   <tr
                     key={item.id}
-                    onClick={() => router.push(`/teklifler/${item.id}`)}
-                    className="cursor-pointer transition-colors hover:bg-secondary/60"
+                    onClick={() => {
+                      // Seçim modunda satıra tıklamak seçer; teklif firma adından açılır
+                      if (showSelection) {
+                        if (item.canToggleActive) toggle(item.id);
+                      } else {
+                        router.push(`/teklifler/${item.id}`);
+                      }
+                    }}
+                    className={cn(
+                      "cursor-pointer transition-colors hover:bg-secondary/60",
+                      selected.has(item.id) && "bg-teal-500/5",
+                    )}
                   >
+                    {showSelection && (
+                      <td className="w-10 py-2.5 pl-4 sm:pl-5" onClick={(event) => event.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          aria-label={`${item.customerName} teklifini seç`}
+                          title={item.canToggleActive ? undefined : "Sözleşmesi yapılmış teklif pasife alınamaz."}
+                          checked={selected.has(item.id)}
+                          disabled={!item.canToggleActive}
+                          onChange={() => toggle(item.id)}
+                          className="size-4 cursor-pointer accent-teal-600 disabled:cursor-not-allowed disabled:opacity-40"
+                        />
+                      </td>
+                    )}
                     <td className="max-w-[340px] truncate px-4 py-2.5 font-medium sm:pl-5" title={item.customerName}>
                       <Link
                         href={`/teklifler/${item.id}`}
@@ -371,6 +862,24 @@ export function OffersScreen() {
           />
         )}
       </section>
+
+      {/* Telefon ve tablet: seçim modunda altta sabit işlem çubuğu */}
+      {showSelection && (
+        <div
+          role="region"
+          aria-label="Seçilen teklifler"
+          className="sticky bottom-3 z-30 flex items-center gap-2 rounded-2xl border border-border bg-card px-4 py-3 text-sm shadow-lg lg:hidden"
+        >
+          <span className="min-w-0 flex-1 font-medium">{selected.size} teklif seçildi</span>
+          <Button variant="outline" className="h-10 px-3" onClick={exitSelectMode}>
+            Vazgeç
+          </Button>
+          <Button className="h-10 px-3" disabled={selected.size === 0} onClick={openBulk}>
+            {isActiveView ? <Archive aria-hidden /> : <ArchiveRestore aria-hidden />}
+            {isActiveView ? "Pasife al" : "Aktif yap"}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

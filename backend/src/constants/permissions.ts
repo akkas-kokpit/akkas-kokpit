@@ -40,6 +40,7 @@ export const PERMISSIONS = [
   "requests:manage",
   "offers:view-all",
   "offers:manage-areas",
+  "offers:deactivate",
   "companies:suggest"
 ] as const;
 

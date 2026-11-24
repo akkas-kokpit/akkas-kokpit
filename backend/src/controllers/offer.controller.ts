@@ -1,10 +1,13 @@
 import type { NextFunction, Request, Response } from "express";
 
 import {
+  bulkDeactivateOffersSchema,
+  bulkReactivateOffersSchema,
   contractSchema,
   createAreaSchema,
   createOfferSchema,
   createTypeSchema,
+  deactivateOfferSchema,
   emailOfferSchema,
   nextNumberSchema,
   offerExtraSchema,
@@ -118,6 +121,28 @@ export class OfferController {
   whatsapp = handle(async (req, res) => {
     const { params, body } = whatsappOfferSchema.parse({ params: req.params, body: req.body });
     res.status(HTTP_STATUS.OK).json(await this.service.whatsapp(viewerOf(req), params.id, body));
+  });
+
+  deactivate = handle(async (req, res) => {
+    const { params, body } = deactivateOfferSchema.parse({ params: req.params, body: req.body });
+    res
+      .status(HTTP_STATUS.OK)
+      .json(await this.service.deactivate(viewerOf(req), params.id, body, req.ip));
+  });
+
+  deactivateMany = handle(async (req, res) => {
+    const { body } = bulkDeactivateOffersSchema.parse({ body: req.body });
+    res.status(HTTP_STATUS.OK).json(await this.service.deactivateMany(viewerOf(req), body, req.ip));
+  });
+
+  reactivateMany = handle(async (req, res) => {
+    const { body } = bulkReactivateOffersSchema.parse({ body: req.body });
+    res.status(HTTP_STATUS.OK).json(await this.service.reactivateMany(viewerOf(req), body.ids, req.ip));
+  });
+
+  reactivate = handle(async (req, res) => {
+    const { params } = offerIdSchema.parse({ params: req.params });
+    res.status(HTTP_STATUS.OK).json(await this.service.reactivate(viewerOf(req), params.id, req.ip));
   });
 
   saveContract = handle(async (req, res) => {

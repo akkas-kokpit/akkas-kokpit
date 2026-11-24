@@ -122,6 +122,11 @@ const ACTION_PERMISSIONS = {
     group: "Müşteri ziyaretleri",
     note: "Teklif alanı ve teklif türü ekler, Word şablonlarını yükler, teklif numarası ayarlarını değiştirir",
   },
+  "offers:deactivate": {
+    label: "Teklifleri pasife al",
+    group: "Müşteri ziyaretleri",
+    note: "Gönderilmiş ve başkalarının hazırladığı teklifleri pasife alır ya da tekrar aktif yapar. Bu izin olmadan kişi sadece kendi hazırladığı, henüz gönderilmemiş teklifi pasife alabilir. Sözleşmesi yapılmış teklif pasife alınamaz",
+  },
 
   "companies:suggest": {
     label: "Firma adı önerilerini görüntüle",
@@ -215,4 +220,4 @@ export function groupedPermissions(): CatalogGroup[] {
       (permission) => PERMISSION_CATALOG[permission].group === title,
     ),
   })).filter((group) => group.permissions.length > 0);
-}
+}
