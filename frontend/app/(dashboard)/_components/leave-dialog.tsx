@@ -5,27 +5,19 @@ import { CircleAlert, Paperclip, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
+  allowsHalfDay,
   countWorkDays,
-  EXCUSE_REASONS,
   fetchHolidays,
   LEAVE_ADVANCE_DAYS,
   LEAVE_PERIODS,
-  LEAVE_TYPES,
-  type ExcuseReason,
+  NOTE_REQUIRED_TYPES,
+  SELECTABLE_LEAVE_TYPES,
   type LeaveHoliday,
   type LeavePeriod,
-  type ExcuseBalance,
   type LeaveRequestInput,
   type LeaveType,
 } from "@/lib/my-teams";
 import { cn } from "@/lib/utils";
-
-/** Tarihe takvim günü ekler (YYYY-AA-GG) */
-function addCalendarDays(date: string, days: number): string {
-  const value = new Date(`${date}T12:00:00Z`);
-  value.setUTCDate(value.getUTCDate() + days);
-  return value.toISOString().slice(0, 10);
-}
 
 /** Bugünün tarihi (İstanbul), YYYY-AA-GG */
 function todayInIstanbul(): string {
@@ -36,7 +28,9 @@ function todayInIstanbul(): string {
 
 /**
  * İzin formu: çalışanın talebi ve yöneticinin doğrudan girişi için ortak.
- * Tarih zorunlu; tür, açıklama ve "yıllık izinden düş" isteğe bağlı.
+ * İzin türü (kodlu) ve tarih zorunlu. Yarım gün yalnızca 00 Senelik ve
+ * 02 Ücretsiz izinde. Yalnızca 00 Senelik İzin yıllık izinden düşülür.
+ * showDays false (çalışan): iş günü sayısı ve kalan izin gösterilmez.
  */
 export function LeaveDialog({
   title,
@@ -44,8 +38,8 @@ export function LeaveDialog({
   defaultDate,
   submitLabel,
   info,
+  showDays = false,
   annualRemaining,
-  excuseBalances,
   advanceNotice = false,
   onSubmit,
   onClose,
@@ -56,10 +50,10 @@ export function LeaveDialog({
   submitLabel: string;
   /** Formun altında gösterilecek bilgi (ör. "Yöneticin onaylayınca geçerli olur") */
   info?: string;
+  /** İş günü sayısı ve kalan izin gösterilsin mi (yalnızca yetkililer) */
+  showDays?: boolean;
   /** Kişinin kalan yıllık izni: aşılırsa uyarı gösterilir (bilinmiyorsa verilmez) */
   annualRemaining?: number | null;
-  /** Kişinin kanuni mazeret hakları (bilinmiyorsa verilmez) */
-  excuseBalances?: ExcuseBalance[];
   /** Çalışanın kendi talebi: başlangıç 2 günden yakınsa uyarı gösterilir (engellemez) */
   advanceNotice?: boolean;
   /** file: isteğe bağlı belge (sağlık raporu vb.) */
@@ -73,9 +67,7 @@ export function LeaveDialog({
   const [startTime, setStartTime] = useState("13:00");
   const [endTime, setEndTime] = useState("17:00");
   const [note, setNote] = useState("");
-  const [deductAnnual, setDeductAnnual] = useState(false);
   const [isDoctorVisit, setIsDoctorVisit] = useState(false);
-  const [excuseReason, setExcuseReason] = useState<ExcuseReason | "">("");
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [holidays, setHolidays] = useState<LeaveHoliday[]>([]);
@@ -112,38 +104,23 @@ export function LeaveDialog({
   const weekdays = isBlocked ? 0 : 1;
   const workDays =
     period === "FULL_DAY" ? rangeDays : period === "HOURS" ? 0 : isBlocked ? 0 : 0.5;
-  // Yalnızca "Yıllık izinden düş" kutusunda gösterilir (kutu düşmeyen türlerde gizli)
+  /** Yalnızca 00 Senelik İzin yıllık izinden düşülür */
+  const deductsAnnual = type === "ANNUAL";
   const exceedsAnnual =
-    deductAnnual &&
+    showDays &&
+    deductsAnnual &&
     annualRemaining !== undefined &&
     annualRemaining !== null &&
     workDays > annualRemaining;
-
-  const isExcuse = type === "EXCUSE";
-  const reason = isExcuse
-    ? EXCUSE_REASONS.find((item) => item.value === excuseReason)
-    : undefined;
-  /** Kanuni mazeret (evlilik, vefat...): ücretli, yıllık izinden düşmez */
-  const isLegalExcuse = !!reason && reason.value !== "OTHER";
-  /** Seçilen mazeret nedeninde kalan hak (biliniyorsa) */
-  const excuseLeft =
-    isExcuse && excuseReason
-      ? (excuseBalances?.find((item) => item.reason === excuseReason) ?? null)
-      : null;
-  /** Yıllık izinden hiç düşülmeyenler: kanuni mazeret, raporlu, ücretsiz izin */
-  const neverDeducts = isLegalExcuse || type === "SICK" || type === "UNPAID";
-  /**
-   * Açıklama, nedeni kendinden belli olmayan izinlerde zorunlu (isNoteRequired):
-   * ücretsiz, görevli, diğer, tür seçilmemiş, mazerette "Diğer" ya da neden seçilmemiş.
-   * Yıllık izin, raporlu ve kanuni mazeretlerde (evlilik, vefat...) isteğe bağlı.
-   */
-  const noteRequired =
-    !type ||
-    type === "UNPAID" ||
-    type === "DUTY" ||
-    type === "OTHER" ||
-    (isExcuse && !isLegalExcuse);
-  /** Doktor randevusu raporlu hariç her izinde işaretlenebilir */
+  /** Tam gün ve saatlik her türde; yarım gün yalnızca 00 ve 02'de */
+  const halfDayAllowed = allowsHalfDay(type);
+  const periodOptions = LEAVE_PERIODS.filter(
+    (item) =>
+      halfDayAllowed || (item.value !== "MORNING" && item.value !== "AFTERNOON"),
+  );
+  /** Açıklama, nedeni kendinden belli olmayan türlerde zorunlu */
+  const noteRequired = type !== "" && NOTE_REQUIRED_TYPES.includes(type);
+  /** Doktor randevusu istirahat (01) hariç her izinde işaretlenebilir */
   const doctorVisit = type !== "SICK" && isDoctorVisit;
 
   // "En az 2 gün önceden" uyarısı: yalnızca bilgi, talep yine gönderilebilir.
@@ -159,47 +136,13 @@ export function LeaveDialog({
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
 
-    if (noteRequired && !note.trim()) {
-      setSaveError("Bu izin türünde açıklama yazmak zorunludur.");
+    if (!type) {
+      setSaveError("İzin türünü seçin.");
       return;
     }
 
-    // Kalan mazeret hakkı (biliniyorsa): dolduysa ya da aşılıyorsa gönderilmez
-    if (isExcuse && excuseLeft && startDate) {
-      const requested =
-        excuseLeft.kind === "YEARLY"
-          ? workDays
-          : period === "FULL_DAY" && endDate
-            ? Math.round((Date.parse(endDate) - Date.parse(startDate)) / (24 * 60 * 60 * 1000)) + 1
-            : period === "HOURS"
-              ? 0
-              : 0.5;
-      if (requested > excuseLeft.remaining) {
-        setSaveError(
-          excuseLeft.remaining === 0
-            ? `${excuseLeft.label} izni hakkın dolmuş. Gerekirse yıllık izin ya da ücretsiz izin talep et.`
-            : `${excuseLeft.label} izninde kalan hakkın ${excuseLeft.remaining.toLocaleString("tr-TR")} gün; seçtiğin ${requested.toLocaleString("tr-TR")} gün. Fazlası için yıllık izin ya da ücretsiz izin talep et.`,
-        );
-        return;
-      }
-    }
-
-    // Kanuni mazeret süresi (evlilik, vefat, evlat edinme 3 gün; babalık 10 gün)
-    if (isExcuse && reason?.days && period === "FULL_DAY" && startDate && endDate) {
-      const span =
-        Math.round((Date.parse(endDate) - Date.parse(startDate)) / (24 * 60 * 60 * 1000)) + 1;
-      if (span > reason.days) {
-        setSaveError(
-          `${reason.label} izni kanunen en fazla ${reason.days} gündür; seçtiğin aralık ${span} gün. Fazlası için ayrıca yıllık izin ya da ücretsiz izin talep et.`,
-        );
-        return;
-      }
-    }
-
-    if (isExcuse && !excuseReason) {
-      setSaveError(
-        "Mazeret nedenini seçin. Listede olmayan mazeretler için Ücretsiz izin ya da Diğer türünü seçin.",
-      );
+    if (noteRequired && !note.trim()) {
+      setSaveError("Bu izin türünde açıklama yazmak zorunludur.");
       return;
     }
 
@@ -208,15 +151,13 @@ export function LeaveDialog({
 
     try {
       await onSubmit({
-        ...(type ? { type } : {}),
+        type,
         period,
         startDate,
         endDate: period === "FULL_DAY" ? endDate : startDate,
         ...(period === "HOURS" ? { startTime, endTime } : {}),
         ...(note.trim() ? { note: note.trim() } : {}),
-        deductAnnual: neverDeducts ? false : deductAnnual,
         ...(doctorVisit ? { isDoctorVisit: true } : {}),
-        ...(isExcuse && excuseReason ? { excuseReason } : {}),
       }, file);
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : "İzin kaydedilemedi.");
@@ -257,32 +198,58 @@ export function LeaveDialog({
           </button>
         </header>
 
-        <fieldset className="flex flex-col gap-1.5">
-          <legend className="mb-1.5 text-sm font-medium">Süre</legend>
-          <div className="grid grid-cols-2 gap-1.5">
-            {LEAVE_PERIODS.map((item) => (
-              <label
-                key={item.value}
-                className={cn(
-                  "flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm",
-                  period === item.value
-                    ? "border-primary bg-primary/5 font-medium"
-                    : "border-border",
-                )}
-              >
-                <input
-                  type="radio"
-                  name="leave-period"
-                  value={item.value}
-                  checked={period === item.value}
-                  onChange={() => setPeriod(item.value)}
-                  className="sr-only"
-                />
-                {item.label}
-              </label>
+        <label className="flex flex-col gap-1.5 text-sm font-medium">
+          İzin türü
+          <select
+            required
+            value={type}
+            onChange={(event) => {
+              const next = event.target.value as LeaveType | "";
+              setType(next);
+              // Yarım gün yalnızca 00 ve 02'de: başka türe geçince tam güne dön
+              if (!allowsHalfDay(next) && (period === "MORNING" || period === "AFTERNOON")) {
+                setPeriod("FULL_DAY");
+              }
+            }}
+            className={fieldClass}
+          >
+            <option value="">Seçin</option>
+            {SELECTABLE_LEAVE_TYPES.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label.replace(/^\d{2} – /, "")}
+              </option>
             ))}
-          </div>
-        </fieldset>
+          </select>
+        </label>
+
+        {periodOptions.length > 1 && (
+          <fieldset className="flex flex-col gap-1.5">
+            <legend className="mb-1.5 text-sm font-medium">Süre</legend>
+            <div className="grid grid-cols-2 gap-1.5">
+              {periodOptions.map((item) => (
+                <label
+                  key={item.value}
+                  className={cn(
+                    "flex cursor-pointer items-center justify-center gap-2 rounded-lg border px-2 py-2 text-center text-sm",
+                    period === item.value
+                      ? "border-primary bg-primary/5 font-medium"
+                      : "border-border",
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="leave-period"
+                    value={item.value}
+                    checked={period === item.value}
+                    onChange={() => setPeriod(item.value)}
+                    className="sr-only"
+                  />
+                  {item.label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
 
         <div className="grid grid-cols-2 gap-3">
           <label className="flex flex-col gap-1.5 text-sm font-medium">
@@ -338,104 +305,47 @@ export function LeaveDialog({
           )}
         </div>
 
-        <p className="text-xs text-muted-foreground">
-          {weekdays === 0
-            ? "Seçilen günler hafta sonuna ya da resmi tatile denk geliyor."
-            : period === "HOURS"
-              ? "Saatlik izin gün sayısına eklenmez."
-              : `${workDays.toLocaleString("tr-TR")} iş günü (hafta sonu ve resmi tatiller sayılmaz)`}
-          {holidaysInRange.length > 0 && (
-            <span className="mt-1 block text-teal-700 dark:text-teal-300">
-              Resmi tatil:{" "}
-              {holidaysInRange
-                .map(
-                  (item) =>
-                    `${new Date(`${item.date}T12:00:00`).toLocaleDateString("tr-TR", {
-                      day: "numeric",
-                      month: "short",
-                    })} ${item.name}${item.half ? " (yarım gün)" : ""}`,
-                )
-                .join(", ")}
-            </span>
-          )}
-        </p>
-
-        <label className="flex flex-col gap-1.5 text-sm font-medium">
-          <span>
-            İzin türü{" "}
-            <span className="font-normal text-muted-foreground">
-              (isteğe bağlı)
-            </span>
-          </span>
-          <select
-            value={type}
-            onChange={(event) => setType(event.target.value as LeaveType | "")}
-            className={fieldClass}
-          >
-            <option value="">Seçilmedi</option>
-            {LEAVE_TYPES.map((item) => (
-              <option key={item.value} value={item.value}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        {isExcuse && (
-          <label className="flex flex-col gap-1.5 text-sm font-medium">
-            Mazeret nedeni
-            <select
-              value={excuseReason}
-              onChange={(event) => {
-                const value = event.target.value as ExcuseReason | "";
-                setExcuseReason(value);
-                // Kanuni günü olan nedenlerde tarih kendiliğinden dolar (değiştirilebilir)
-                const days = EXCUSE_REASONS.find((item) => item.value === value)?.days;
-                if (days && startDate) {
-                  setPeriod("FULL_DAY");
-                  setEndDate(addCalendarDays(startDate, days - 1));
-                }
-              }}
-              className={fieldClass}
-            >
-              <option value="">Seç</option>
-              {EXCUSE_REASONS.filter((item) => !item.legacy).map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                  {item.days ? ` (${item.days} gün)` : ""}
-                </option>
-              ))}
-            </select>
-            {reason && (
-              <span className="text-xs font-normal text-muted-foreground">
-                {isLegalExcuse
-                  ? `Kanuni mazeret izni${reason.days ? `: ${reason.days} gün` : ""}. Ücretli izindir, yıllık izinden düşülmez.`
-                  : "Mazeretini aşağıdaki açıklama alanına yaz."}
-                {reason.hint ? ` (${reason.hint})` : ""}
+        {(weekdays === 0 || showDays || period === "HOURS" || holidaysInRange.length > 0) && (
+          <p className="text-xs text-muted-foreground">
+            {weekdays === 0
+              ? "Seçilen günler hafta sonuna ya da resmi tatile denk geliyor."
+              : period === "HOURS"
+                ? "Saatlik izin gün sayısına eklenmez."
+                : showDays
+                ? `${workDays.toLocaleString("tr-TR")} iş günü (hafta sonu ve resmi tatiller sayılmaz)` +
+                  (deductsAnnual ? "; yıllık izinden düşülür." : ".")
+                : null}
+            {holidaysInRange.length > 0 && (
+              <span className="mt-1 block text-teal-700 dark:text-teal-300">
+                Resmi tatil:{" "}
+                {holidaysInRange
+                  .map(
+                    (item) =>
+                      `${new Date(`${item.date}T12:00:00`).toLocaleDateString("tr-TR", {
+                        day: "numeric",
+                        month: "short",
+                      })} ${item.name}${item.half ? " (yarım gün)" : ""}`,
+                  )
+                  .join(", ")}
               </span>
             )}
-            {excuseLeft && (
-              <span
-                className={cn(
-                  "text-xs font-medium",
-                  excuseLeft.remaining === 0
-                    ? "text-destructive"
-                    : "text-teal-700 dark:text-teal-300",
-                )}
-              >
-                {excuseLeft.remaining === 0
-                  ? `Bu mazeret için hakkın dolmuş (${excuseLeft.used.toLocaleString("tr-TR")} / ${excuseLeft.limit} gün kullanıldı).`
-                  : `Kalan hakkın: ${excuseLeft.remaining.toLocaleString("tr-TR")} / ${excuseLeft.limit} gün` +
-                    (excuseLeft.used > 0
-                      ? ` (${excuseLeft.used.toLocaleString("tr-TR")} gün kullanıldı / talep edildi)`
-                      : "") +
-                    "."}
+            {showDays &&
+              deductsAnnual &&
+              annualRemaining !== undefined &&
+              annualRemaining !== null && (
+                <span className="mt-1 block">
+                  Kalan yıllık izin: {annualRemaining.toLocaleString("tr-TR")} gün.
+                </span>
+              )}
+            {exceedsAnnual && (
+              <span className="mt-1 block font-medium text-amber-700 dark:text-amber-300">
+                Dikkat: kalan yıllık izinden fazla gün seçildi.
               </span>
             )}
-          </label>
+          </p>
         )}
 
-        {type !== "SICK" && (
+        {type !== "" && type !== "SICK" && (
           <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border px-3 py-2.5 text-sm">
             <input
               type="checkbox"
@@ -452,34 +362,6 @@ export function LeaveDialog({
               </span>
             </span>
           </label>
-        )}
-
-        {!neverDeducts && (
-        <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border px-3 py-2.5 text-sm">
-          <input
-            type="checkbox"
-            checked={deductAnnual}
-            onChange={(event) => setDeductAnnual(event.target.checked)}
-            className="mt-0.5 size-4 accent-primary"
-          />
-          <span>
-            <span className="font-medium">Yıllık izinden düş</span>
-            <span className="block text-xs text-muted-foreground">
-              {deductAnnual && workDays > 0
-                ? `${workDays.toLocaleString("tr-TR")} gün yıllık izinden düşülecek.`
-                : "İşaretlemezsen izin yalnızca kayda geçer."}
-              {annualRemaining !== undefined && annualRemaining !== null && (
-                <> Kalan yıllık izin: {annualRemaining.toLocaleString("tr-TR")} gün.</>
-              )}
-            </span>
-            {exceedsAnnual && (
-              <span className="mt-1 block text-xs font-medium text-amber-700 dark:text-amber-300">
-                Dikkat: kalan yıllık izninden fazla gün istiyorsun. Talep yine de
-                gönderilebilir; yöneticin değerlendirir.
-              </span>
-            )}
-          </span>
-        </label>
         )}
 
         <div className="flex flex-col gap-1.5 text-sm font-medium">
@@ -541,11 +423,7 @@ export function LeaveDialog({
                 noteRequired ? "text-destructive" : "text-muted-foreground",
               )}
             >
-              {!noteRequired
-                ? "(isteğe bağlı)"
-                : isExcuse
-                  ? "(zorunlu: mazeretini yaz)"
-                  : "(zorunlu)"}
+              {noteRequired ? "(zorunlu)" : "(isteğe bağlı)"}
             </span>
           </span>
           <input
@@ -553,7 +431,7 @@ export function LeaveDialog({
             value={note}
             maxLength={300}
             onChange={(event) => setNote(event.target.value)}
-            placeholder="Örn. doktor randevusu"
+            placeholder="Örn. izin nedeni"
             className={fieldClass}
           />
         </label>
