@@ -17,6 +17,10 @@ type PdksSession = {
   events: PdksEvent[];
 };
 
+const DAILY_TARGET_MINUTES = 9 * 60 + 45 - 40;
+const LUNCH_START_MS = (12 * 60 + 20) * 60_000;
+const LUNCH_END_MS = 13 * 60 * 60_000;
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ISTANBUL_OFFSET_MS = 3 * 60 * 60 * 1000;
 
@@ -46,28 +50,16 @@ function getDayRange(date: string) {
   };
 }
 
-function secondsBetween(start: Date, end: Date): number {
-  return Math.max(
-    0,
-    Math.floor((end.getTime() - start.getTime()) / 1000),
-  );
-}
+function lunchMilliseconds(start: number, end: number): number {
+  const elapsedLunch = (timestamp: number) => {
+    const local = timestamp + ISTANBUL_OFFSET_MS;
+    const day = Math.floor(local / DAY_MS);
+    const time = local - day * DAY_MS;
+    return day * (LUNCH_END_MS - LUNCH_START_MS) +
+      Math.max(0, Math.min(time, LUNCH_END_MS) - LUNCH_START_MS);
+  };
 
-function overlapSeconds(
-  start: Date,
-  end: Date,
-  rangeStart: Date,
-  rangeEnd: Date,
-): number {
-  return Math.max(
-    0,
-    Math.floor(
-      (
-        Math.min(end.getTime(), rangeEnd.getTime()) -
-        Math.max(start.getTime(), rangeStart.getTime())
-      ) / 1000,
-    ),
-  );
+  return end > start ? elapsedLunch(end) - elapsedLunch(start) : 0;
 }
 
 function getLastEvent(session: PdksSession) {
@@ -84,20 +76,23 @@ function calculateSession(
   rangeStart?: Date,
   rangeEnd?: Date,
 ) {
-  const end = session.endedAt ?? now;
+  const start = Math.max(session.startedAt.getTime(), rangeStart?.getTime() ?? -Infinity);
+  const end = Math.min(
+    (session.endedAt ?? now).getTime(),
+    rangeEnd?.getTime() ?? Infinity,
+  );
+  const grossSeconds = Math.max(0, Math.floor((end - start) / 1000));
 
-  const grossSeconds =
-    rangeStart && rangeEnd
-      ? overlapSeconds(
-          session.startedAt,
-          end,
-          rangeStart,
-          rangeEnd,
-        )
-      : secondsBetween(session.startedAt, end);
-
-  let breakSeconds = 0;
+  let breakMilliseconds = lunchMilliseconds(start, end);
   let breakStart: Date | null = null;
+
+  function addManualBreak(from: Date, to: Date) {
+    const breakFrom = Math.max(start, from.getTime());
+    const breakTo = Math.min(end, to.getTime());
+    if (breakTo > breakFrom) {
+      breakMilliseconds += breakTo - breakFrom - lunchMilliseconds(breakFrom, breakTo);
+    }
+  }
 
   const events = [...session.events].sort(
     (a, b) =>
@@ -113,28 +108,17 @@ function calculateSession(
     }
 
     if (event.type === "BREAK_END" && breakStart) {
-      breakSeconds +=
-        rangeStart && rangeEnd
-          ? overlapSeconds(
-              breakStart,
-              event.occurredAt,
-              rangeStart,
-              rangeEnd,
-            )
-          : secondsBetween(breakStart, event.occurredAt);
+      addManualBreak(breakStart, event.occurredAt);
 
       breakStart = null;
     }
   }
 
   if (breakStart) {
-    breakSeconds +=
-      rangeStart && rangeEnd
-        ? overlapSeconds(breakStart, end, rangeStart, rangeEnd)
-        : secondsBetween(breakStart, end);
+    addManualBreak(breakStart, new Date(end));
   }
 
-  breakSeconds = Math.min(breakSeconds, grossSeconds);
+  const breakSeconds = Math.min(Math.floor(breakMilliseconds / 1000), grossSeconds);
 
   return {
     grossSeconds,
@@ -493,14 +477,13 @@ if (action === "CLOCK_OUT" && !active) {
     const date = requestedDate ?? getIstanbulDate(now);
     const { start, end } = getDayRange(date);
 
-    const [sessions, targetMinutes, activeSession] =
+    const [sessions, activeSession] =
       await Promise.all([
         this.repository.findSessionsByDateRange(
           userId,
           start,
           end,
         ),
-        this.repository.getDailyTargetMinutes(userId),
         this.repository.findActiveSession(userId),
       ]);
 
@@ -524,7 +507,7 @@ if (action === "CLOCK_OUT" && !active) {
       netSeconds += result.netSeconds;
     }
 
-    const targetSeconds = targetMinutes * 60;
+    const targetSeconds = DAILY_TARGET_MINUTES * 60;
     const remainingSeconds = Math.max(
       0,
       targetSeconds - netSeconds,
@@ -566,7 +549,7 @@ if (action === "CLOCK_OUT" && !active) {
       activeSessionId: activeSession?.id ?? null,
       activeSessionIsRemote: activeSession?.isRemote ?? false,
       presence: activeSession?.isRemote ? getPresence(activeSession, now) : null,
-      dailyTargetMinutes: targetMinutes,
+      dailyTargetMinutes: DAILY_TARGET_MINUTES,
       grossSeconds,
       breakSeconds,
       netSeconds,

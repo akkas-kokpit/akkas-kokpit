@@ -1,5 +1,7 @@
 "use client";
 
+import { pdksLunchSeconds } from "@/lib/pdks-lunch";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -487,11 +489,12 @@ navigator.geolocation.getCurrentPosition(
   const busy = action !== null;
 
   const remoteSessionId = today?.activeSessionIsRemote ? today.activeSessionId : null;
-  const remoteWorking = remoteSessionId != null && today?.status === "WORKING";
   const presence = today?.presence;
   const estimatedServerNow = today
     ? Date.parse(today.serverTime) + Math.max(0, now - snapshotAt)
     : 0;
+  const isLunchBreak = working && pdksLunchSeconds(estimatedServerNow, 1) > 0;
+  const remoteWorking = remoteSessionId != null && working && !isLunchBreak;
   const pendingPresence = remoteWorking && presence?.status === "PENDING" &&
     Date.parse(presence.expiresAt) > estimatedServerNow ? presence : null;
 
@@ -638,9 +641,10 @@ navigator.geolocation.getCurrentPosition(
     : 0;
 
   const gross = (today?.grossSeconds ?? 0) + (working || onBreak ? elapsed : 0);
-  const breaks = (today?.breakSeconds ?? 0) + (onBreak ? elapsed : 0);
-  const net = (today?.netSeconds ?? 0) + (working ? elapsed : 0);
-  const target = (today?.dailyTargetMinutes ?? 480) * 60;
+  const lunch = today && working ? pdksLunchSeconds(Date.parse(today.serverTime), elapsed) : 0;
+  const breaks = (today?.breakSeconds ?? 0) + (onBreak ? elapsed : lunch);
+  const net = (today?.netSeconds ?? 0) + (working ? elapsed - lunch : 0);
+  const target = (today?.dailyTargetMinutes ?? 545) * 60;
   const remaining = Math.max(0, target - net);
 
   const newestEvents = [...(today?.events ?? [])].reverse();
@@ -659,9 +663,8 @@ navigator.geolocation.getCurrentPosition(
           </span>
           <div>
             <h1 className="text-xl font-semibold leading-tight tracking-tight text-[#123447]">
-              PDKS
+              Çalışma Süresi Yönetim Sistemi (ÇSYS)
             </h1>
-            <p className="text-xs text-[#4b7280]">Personel Devam Kontrol Sistemi</p>
           </div>
         </div>
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { pdksLunchSeconds } from "@/lib/pdks-lunch";
+
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -7,6 +9,7 @@ import {
   CheckCircle2,
   Clock3,
   Coffee,
+  Download,
   Loader2,
   Play,
   RefreshCw,
@@ -88,11 +91,6 @@ function clockTime(value: string | null) {
   return value ? formatPdksTime(value) : "—";
 }
 
-function initials(employee: Employee) {
-  return `${employee.firstName.charAt(0)}${employee.lastName.charAt(0)}`
-    .toLocaleUpperCase("tr-TR");
-}
-
 function SummaryCard({
   title,
   value,
@@ -146,6 +144,8 @@ export function PdksPersonelTakibiScreen({
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const [snapshotAt, setSnapshotAt] = useState(Date.now);
@@ -208,6 +208,8 @@ export function PdksPersonelTakibiScreen({
     ? Math.max(0, Math.floor((now - snapshotAt) / 1000))
     : 0;
 
+  const lunchSeconds = pdksLunchSeconds(Date.parse(serverTime), elapsedSeconds);
+
   const liveEmployees = useMemo(
     () =>
       employees.map((employee) => {
@@ -220,12 +222,12 @@ export function PdksPersonelTakibiScreen({
             employee.grossSeconds +
             (isWorking || isOnBreak ? elapsedSeconds : 0),
           breakSeconds:
-            employee.breakSeconds + (isOnBreak ? elapsedSeconds : 0),
+            employee.breakSeconds + (isOnBreak ? elapsedSeconds : isWorking ? lunchSeconds : 0),
           netSeconds:
-            employee.netSeconds + (isWorking ? elapsedSeconds : 0),
+            employee.netSeconds + (isWorking ? elapsedSeconds - lunchSeconds : 0),
         };
       }),
-    [employees, elapsedSeconds],
+    [employees, elapsedSeconds, lunchSeconds],
   );
 
   const totals = useMemo(
@@ -261,6 +263,76 @@ export function PdksPersonelTakibiScreen({
       .sort((a, b) => b.presence.expiresAt.localeCompare(a.presence.expiresAt));
   }, [liveEmployees, missedOnly, search, statusFilter]);
 
+  const canExport = serverDate === date && !loading && !refreshing && !error && !exporting;
+
+  async function downloadExcel() {
+    if (!canExport) return;
+
+    setExporting(true);
+    setExportError(null);
+
+    try {
+      const { default: ExcelJS } = await import("exceljs");
+      const workbook = new ExcelJS.Workbook();
+      const sheet = workbook.addWorksheet("Çalışma Süresi Yönetim Sistemi", {
+        views: [{ state: "frozen", ySplit: 1 }],
+      });
+      sheet.columns = [
+        { header: "Tarih", key: "date", width: 14 },
+        { header: "Personel", key: "employee", width: 34 },
+        { header: "Durum", key: "status", width: 18 },
+        { header: "İlk Giriş", key: "firstClockIn", width: 14 },
+        { header: "Son Çıkış", key: "lastClockOut", width: 14 },
+        { header: "Çalışma Süresi", key: "net", width: 19 },
+        { header: "Mola Süresi", key: "break", width: 18 },
+        { header: "Toplam Süre", key: "gross", width: 18 },
+        { header: "Mesai Teyidi", key: "presence", width: 28 },
+        { header: "Teyit Sonuç Saati", key: "presenceTime", width: 23 },
+      ];
+      sheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
+      sheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF07616A" } };
+      for (const key of ["net", "break", "gross"]) {
+        sheet.getColumn(key).numFmt = "[h]:mm:ss";
+      }
+
+      for (const employee of liveEmployees) {
+        const presence = employee.presence;
+        sheet.addRow({
+          date: serverDate,
+          employee: `${employee.firstName} ${employee.lastName}`,
+          status: STATUS_LABELS[employee.status],
+          firstClockIn: employee.firstClockIn ? formatPdksTime(employee.firstClockIn) : "",
+          lastClockOut: employee.lastClockOut ? formatPdksTime(employee.lastClockOut) : "",
+          net: employee.netSeconds / 86400,
+          break: employee.breakSeconds / 86400,
+          gross: employee.grossSeconds / 86400,
+          presence: presence?.status === "MISSED" ? "Teyit alınamadı"
+            : presence?.status === "CONFIRMED" ? "Teyit edildi"
+            : presence?.status === "PENDING" ? "Teyit bekleniyor" : "",
+          presenceTime: presence?.status === "MISSED" ? formatPdksTime(presence.expiresAt)
+            : presence?.status === "CONFIRMED" ? formatPdksTime(presence.confirmedAt) : "",
+        });
+      }
+      sheet.autoFilter = { from: "A1", to: "J1" };
+
+      const buffer = await workbook.xlsx.writeBuffer();
+      const url = URL.createObjectURL(new Blob([buffer], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `tum-personel-calisma-suresi-${serverDate}.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      setExportError("Excel raporu hazırlanamadı. Tekrar deneyin.");
+    } finally {
+      setExporting(false);
+    }
+  }
+
   const missedCount = employees.reduce((total, employee) => total + (employee.missedPresences?.length ?? 0), 0);
 
   return (
@@ -268,7 +340,7 @@ export function PdksPersonelTakibiScreen({
       <header className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <div className="mb-1 flex items-center gap-1.5 text-xs text-[#718398]">
-            <span>PDKS</span>
+            <span>Çalışma Süresi Yönetim Sistemi</span>
             <span>/</span>
             <span className="font-medium text-[#1b495b]">{title}</span>
           </div>
@@ -294,6 +366,19 @@ export function PdksPersonelTakibiScreen({
           >
             {missedOnly ? "Personel Takibi" : "Mesai Takip Raporu"}
           </Link>
+          {!missedOnly && (
+            <button
+              type="button"
+              disabled={!canExport}
+              onClick={() => void downloadExcel()}
+              className="flex h-8 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60"
+            >
+              {exporting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                : <Download className="h-4 w-4" aria-hidden="true" />}
+              {exporting ? "Hazırlanıyor…" : "Excel İndir"}
+            </button>
+          )}
+
           <button
             type="button"
             disabled={loading || refreshing}
@@ -316,12 +401,12 @@ export function PdksPersonelTakibiScreen({
         </div>
       </header>
 
-      {error && (
+      {(error || exportError) && (
         <div
           role="alert"
           className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
         >
-          {error}
+          {error ?? exportError}
         </div>
       )}
 
@@ -437,9 +522,6 @@ export function PdksPersonelTakibiScreen({
 
                   <td>
                     <div className="flex min-w-0 items-center gap-2">
-                      <span className="hidden h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#e8f0f8] text-[10px] font-semibold text-[#325a7c] xl:flex">
-                        {initials(employee)}
-                      </span>
                       <span className="min-w-0 font-medium text-[#21374b]">
                         {employee.firstName} {employee.lastName}
                       </span>
