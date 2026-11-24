@@ -11,6 +11,7 @@ export type { Permission } from "./permission-catalog";
 export const BASE_PERMISSIONS: readonly Permission[] = [
   "home:view",
   "my-report:write",
+  "my-assets:view",
 ];
 
 // Çalışan sayfaları navigation.ts'te "personal: true" ile işaretlenir
