@@ -6,6 +6,25 @@ const repSelect = {
   lastName: true,
 } satisfies Prisma.UserSelect;
 
+const PLAIN_LETTERS: Record<string, string> = {
+  ç: "c",
+  ğ: "g",
+  ı: "i",
+  ö: "o",
+  ş: "s",
+  ü: "u",
+};
+
+/** Aramada karşılaştırma için: Türkçe küçük harf, Türkçe harfler sadeleşir, boşluklar teke iner */
+function foldText(value: string): string {
+  return value
+    .toLocaleLowerCase("tr-TR")
+    .replace(/\u0307/g, "")
+    .replace(/[çğıöşü]/g, (char) => PLAIN_LETTERS[char] ?? char)
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /** Yetkilendirme → Ekipler'deki satış ekibinin adı */
 const SALES_TEAM_NAME = "SATIŞ";
 
@@ -115,26 +134,35 @@ export class SalesVisitRepository {
     return this.keepSubmitted(visits);
   }
 
+  /**
+   * Firma, görüşülen kişi, adres, not ve çıkabilecek işlerde arar.
+   * Satışçıya göre süzme ekranda ayrı yapılır (satışçı seçimi).
+   * Veritabanının büyük/küçük harf eşlemesi Türkçe İ/ı'yı tanımadığı için
+   * ("İNŞAAT" ile "inşaat" eşleşmiyordu) karşılaştırma burada yapılır;
+   * Türkçe harfler de sadeleştirilir ("insaat" yazan "İNŞAAT"ı bulur).
+   */
   async search(query: string, service?: SalesService): Promise<SalesVisitWithRep[]> {
-    const OR: Prisma.SalesVisitWhereInput[] = [
-      { firmName: { contains: query, mode: "insensitive" } },
-      { contactName: { contains: query, mode: "insensitive" } },
-      { address: { contains: query, mode: "insensitive" } },
-      { notes: { contains: query, mode: "insensitive" } },
-      { potentialJobs: { contains: query, mode: "insensitive" } },
-      { otherService: { contains: query, mode: "insensitive" } },
-    ];
+    const needle = foldText(query);
+    if (!needle) return [];
 
-    if (service) {
-      OR.push({ services: { has: service } });
-    }
-
-        const visits = await prisma.salesVisit.findMany({
-      where: { OR },
+    const visits = await prisma.salesVisit.findMany({
       include: visitInclude,
       orderBy: [{ date: "desc" }, { visitedAt: "desc" }],
     });
-    return this.keepSubmitted(visits);
+
+    const matched = visits.filter(
+      (visit) =>
+        (service !== undefined && visit.services.includes(service)) ||
+        [
+          visit.firmName,
+          visit.contactName,
+          visit.address,
+          visit.notes,
+          visit.potentialJobs,
+          visit.otherService,
+        ].some((value) => !!value && foldText(value).includes(needle)),
+    );
+    return this.keepSubmitted(matched);
   }
 
   findByFirmName(firmName: string): Promise<SalesVisitWithRep[]> {

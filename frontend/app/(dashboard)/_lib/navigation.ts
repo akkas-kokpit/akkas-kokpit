@@ -43,7 +43,7 @@ export const PERMISSION_GROUPS = [
   "Yazılım Talepleri",
   "Teşvik Check-Up",
   "Müşteri ziyaretleri",
-  "PDKS",
+  "Çalışma Süresi Yönetim Sistemi",
   "Yönetim",
 ] as const;
 
@@ -61,7 +61,7 @@ export const NAVIGATION_GROUPS = {
   leaves: { title: "İzinler", icon: CalendarCheck },
   checkup: { title: "Teşvik Check-Up", icon: ClipboardCheck },
   visits: { title: "Müşteri Ziyaretleri", icon: Handshake },
-  pdks: { title: "PDKS", icon: Timer },
+  pdks: { title: "ÇSYS", icon: Timer },
   signatures: { title: "Mail İmzası", icon: Signature },
 } as const satisfies Record<string, { title: string; icon: LucideIcon }>;
 
@@ -284,17 +284,17 @@ export const navigationItems = [
     icon: Timer,
     permission: "pdks:manage",
     permissionLabel: "Kendi mesai ve mola kayıtlarını yönet",
-    permissionGroup: "PDKS",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
     group: "pdks",
     personal: true,
   },
   {
-    label: "Tüm Personel PDKS",
+    label: "Tüm Personel ÇSYS",
     href: "/pdks/personel-takibi",
     icon: Timer,
     permission: "pdks:admin",
     permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
-    permissionGroup: "PDKS",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
     group: "pdks",
   },
   {
@@ -303,7 +303,7 @@ export const navigationItems = [
     icon: Timer,
     permission: "pdks:admin",
     permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
-    permissionGroup: "PDKS",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
     group: "pdks",
   },
   {

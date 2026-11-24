@@ -1,5 +1,7 @@
 "use client";
 
+import { pdksLunchSeconds } from "@/lib/pdks-lunch";
+
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -87,11 +89,6 @@ function formatSeconds(seconds: number) {
 
 function clockTime(value: string | null) {
   return value ? formatPdksTime(value) : "—";
-}
-
-function initials(employee: Employee) {
-  return `${employee.firstName.charAt(0)}${employee.lastName.charAt(0)}`
-    .toLocaleUpperCase("tr-TR");
 }
 
 function SummaryCard({
@@ -211,6 +208,8 @@ export function PdksPersonelTakibiScreen({
     ? Math.max(0, Math.floor((now - snapshotAt) / 1000))
     : 0;
 
+  const lunchSeconds = pdksLunchSeconds(Date.parse(serverTime), elapsedSeconds);
+
   const liveEmployees = useMemo(
     () =>
       employees.map((employee) => {
@@ -223,12 +222,12 @@ export function PdksPersonelTakibiScreen({
             employee.grossSeconds +
             (isWorking || isOnBreak ? elapsedSeconds : 0),
           breakSeconds:
-            employee.breakSeconds + (isOnBreak ? elapsedSeconds : 0),
+            employee.breakSeconds + (isOnBreak ? elapsedSeconds : isWorking ? lunchSeconds : 0),
           netSeconds:
-            employee.netSeconds + (isWorking ? elapsedSeconds : 0),
+            employee.netSeconds + (isWorking ? elapsedSeconds - lunchSeconds : 0),
         };
       }),
-    [employees, elapsedSeconds],
+    [employees, elapsedSeconds, lunchSeconds],
   );
 
   const totals = useMemo(
@@ -275,7 +274,7 @@ export function PdksPersonelTakibiScreen({
     try {
       const { default: ExcelJS } = await import("exceljs");
       const workbook = new ExcelJS.Workbook();
-      const sheet = workbook.addWorksheet("Personel PDKS", {
+      const sheet = workbook.addWorksheet("Çalışma Süresi Yönetim Sistemi", {
         views: [{ state: "frozen", ySplit: 1 }],
       });
       sheet.columns = [
@@ -322,7 +321,7 @@ export function PdksPersonelTakibiScreen({
       }));
       const link = document.createElement("a");
       link.href = url;
-      link.download = `tüm-personel-pdks-${serverDate}.xlsx`;
+      link.download = `tum-personel-calisma-suresi-${serverDate}.xlsx`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -341,7 +340,7 @@ export function PdksPersonelTakibiScreen({
       <header className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <div className="mb-1 flex items-center gap-1.5 text-xs text-[#718398]">
-            <span>PDKS</span>
+            <span>Çalışma Süresi Yönetim Sistemi</span>
             <span>/</span>
             <span className="font-medium text-[#1b495b]">{title}</span>
           </div>
@@ -523,9 +522,6 @@ export function PdksPersonelTakibiScreen({
 
                   <td>
                     <div className="flex min-w-0 items-center gap-2">
-                      <span className="hidden h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#e8f0f8] text-[10px] font-semibold text-[#325a7c] xl:flex">
-                        {initials(employee)}
-                      </span>
                       <span className="min-w-0 font-medium text-[#21374b]">
                         {employee.firstName} {employee.lastName}
                       </span>

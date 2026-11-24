@@ -349,13 +349,27 @@ export function formatClock(iso: string): string {
   return clockFormatter.format(new Date(iso));
 }
 
-export type Period = "today" | "week" | "month";
+export type Period = "today" | "week" | "month" | "lastMonth" | "all";
 
 export const PERIOD_LABELS: Record<Period, string> = {
   today: "Bugün",
   week: "Bu hafta",
   month: "Bu ay",
+  lastMonth: "Geçen ay",
+  all: "Tümü",
 };
+
+/** Cümle başında kullanılan hâli ("Bu hafta 3 ziyaret", "Şimdiye kadar 16 ziyaret") */
+export const PERIOD_PHRASES: Record<Period, string> = {
+  today: "Bugün",
+  week: "Bu hafta",
+  month: "Bu ay",
+  lastMonth: "Geçen ay",
+  all: "Şimdiye kadar",
+};
+
+/** "Tümü": sistemdeki ilk ziyaretten önceki bir gün */
+const ALL_FROM = "2000-01-01";
 
 /** Dönemin ilk ve son günü (hafta pazartesi başlar) */
 export function periodRange(
@@ -363,6 +377,12 @@ export function periodRange(
   today: string,
 ): { from: string; to: string } {
   if (period === "today") return { from: today, to: today };
+  if (period === "all") return { from: ALL_FROM, to: today };
+  if (period === "lastMonth") {
+    const firstOfMonth = `${today.slice(0, 8)}01`;
+    const lastOfPrevious = shiftDate(firstOfMonth, -1);
+    return { from: `${lastOfPrevious.slice(0, 8)}01`, to: lastOfPrevious };
+  }
   if (period === "month") return { from: `${today.slice(0, 8)}01`, to: today };
 
   const weekday = (new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7;

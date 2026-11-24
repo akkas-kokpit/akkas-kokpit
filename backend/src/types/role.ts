@@ -30,7 +30,15 @@ export type UserAccessItem = {
   roleIds: number[];
   /** Rolünden gelmeyen, sadece bu kişiye açılmış izinler */
   extraPermissions: Permission[];
+  /**
+   * "Günlük Çalışma Raporları" sayfası izin olmadan da açık mı, neden?
+   * TEAM_MANAGER: bir ekibin yöneticisi; RECEIVED: kendisine rapor gönderilmiş.
+   * (Kural: daily-report.service.ts › canViewInbox)
+   */
+  inboxAccess: InboxAccessSource | null;
 };
+
+export type InboxAccessSource = "TEAM_MANAGER" | "RECEIVED";
 
 export type UpdateUserAccessInput = {
   roleIds: number[];
