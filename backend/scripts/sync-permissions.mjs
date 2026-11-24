@@ -131,7 +131,7 @@ for (const key of actionPermissions) {
 }
 
 const permissions = [...pagePermissions, ...actionPermissions];
-const basePermissions = ["home:view", "my-report:write"];
+const basePermissions = ["home:view", "my-report:write", "my-assets:view"];
 
 for (const permission of basePermissions) {
   if (!permissions.includes(permission)) {

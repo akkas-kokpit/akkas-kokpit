@@ -293,6 +293,17 @@ export class AssetService {
      */
     async listForPerson(actor: AssetActor, userId: number): Promise<PersonAssetPeriod[]> {
         this.requireView(actor);
+        return this.buildPeriods(userId);
+    }
+
+    /** Zimmetlerim: oturumdaki kişinin kendi zimmet dönemleri */
+    async listMine(actor: AssetActor): Promise<PersonAssetPeriod[]> {
+        this.requireMine(actor);
+        return this.buildPeriods(actor.id);
+    }
+
+    /** Zimmet dönemlerini hareketlerden çıkarır (yetki kontrolü çağıranda) */
+    private async buildPeriods(userId: number): Promise<PersonAssetPeriod[]> {
         const user = await this.assetRepository.findUser(userId);
         if (!user) throw notFound("Personel bulunamadı.", "USER_NOT_FOUND");
 
@@ -805,8 +816,35 @@ export class AssetService {
         eventId: number,
     ): Promise<AssetReportFile> {
         this.requireView(actor);
-
         const event = await this.findReportEventOrThrow(assetId, eventId);
+        return this.reportFileOf(event);
+    }
+
+    /**
+     * Zimmetlerim: kişi yalnızca kendisine ait zimmet ve iade tutanaklarını açabilir.
+     * Başkasının hareketi istenirse "yok" denir (var olduğu da belli edilmez).
+     */
+    async getMyEventReportFile(
+        actor: AssetActor,
+        assetId: number,
+        eventId: number,
+    ): Promise<AssetReportFile> {
+        this.requireMine(actor);
+        const event = await this.assetRepository.findEvent(assetId, eventId);
+        if (
+            !event ||
+            event.userId !== actor.id ||
+            (event.type !== "ASSIGNED" && event.type !== "RETURNED")
+        ) {
+            throw notFound("Hareket bulunamadı.", "ASSET_EVENT_NOT_FOUND");
+        }
+        return this.reportFileOf(event);
+    }
+
+    private async reportFileOf(event: {
+        reportFilePath: string | null;
+        reportFileName: string | null;
+    }): Promise<AssetReportFile> {
         if (!event.reportFilePath || !event.reportFileName) {
             throw notFound("Bu harekete ait tutanak yok.", "ASSET_REPORT_NOT_FOUND");
         }
@@ -877,6 +915,11 @@ export class AssetService {
 
     private requireView(actor: AssetActor): void {
         if (!actor.permissions.includes("assets:view")) throw forbidden();
+    }
+
+    /** Zimmetlerim: kişinin kendi zimmetlerini görme izni */
+    private requireMine(actor: AssetActor): void {
+        if (!actor.permissions.includes("my-assets:view")) throw forbidden();
     }
 
     private requireEdit(actor: AssetActor): void {

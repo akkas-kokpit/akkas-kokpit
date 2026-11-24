@@ -908,11 +908,12 @@ export async function uploadAssetEventReport(
 }
 
 /** Tutanağı giriş bilgisiyle indirir (düz link Authorization başlığı taşıyamaz). */
-export async function fetchAssetEventReport(assetId: number, eventId: number): Promise<Blob> {
+/** Tutanak dosyasını giriş bilgisiyle indirir (düz link Authorization başlığı taşıyamaz). */
+async function fetchReportBlob(path: string): Promise<Blob> {
     let response: Response;
     try {
         const token = getAccessToken();
-        response = await fetch(`${API_URL}${assetsBase}/${assetId}/events/${eventId}/report`, {
+        response = await fetch(`${API_URL}${path}`, {
             headers: token ? { Authorization: `Bearer ${token}` } : {},
             cache: "no-store",
         });
@@ -933,4 +934,21 @@ export async function fetchAssetEventReport(assetId: number, eventId: number): P
         throw new ApiError(data?.message ?? "Tutanak açılamadı.", response.status, data?.code);
     }
     return response.blob();
+}
+
+export function fetchAssetEventReport(assetId: number, eventId: number): Promise<Blob> {
+    return fetchReportBlob(`${assetsBase}/${assetId}/events/${eventId}/report`);
+}
+
+/* ---------------- Zimmetlerim: kişinin kendi zimmetleri ---------------- */
+
+/** Oturumdaki kullanıcının zimmetleri (şu an üzerindekiler + geçmiş) */
+export async function fetchMyAssets(): Promise<PersonAssetPeriod[]> {
+    const r = await apiFetch<{ periods: PersonAssetPeriod[] }>(`${assetsBase}/me`, { cache: "no-store" });
+    return r.periods;
+}
+
+/** Kendi zimmet tutanağı; backend olayın bu kişiye ait olduğunu kontrol eder */
+export function fetchMyAssetEventReport(assetId: number, eventId: number): Promise<Blob> {
+    return fetchReportBlob(`${assetsBase}/me/${assetId}/events/${eventId}/report`);
 }
