@@ -13,6 +13,7 @@ import type { UserRole } from "../generated/prisma/client.js";
 import type { RoleRepository } from "../repositories/role.repository.js";
 import type {
   CreateRoleInput,
+  InboxAccessSource,
   RoleListItem,
   UpdateRoleInput,
   UpdateUserAccessInput,
@@ -22,6 +23,9 @@ import { HTTP_STATUS } from "../utils/http-status.js";
 import { isUniqueConstraintError } from "../utils/prisma-errors.js";
 
 type RoleRow = NonNullable<Awaited<ReturnType<RoleRepository["findById"]>>>;
+type InboxAccessSources = Awaited<
+  ReturnType<RoleRepository["findInboxAccessSources"]>
+>;
 
 /** Eski `role` alanına karşılık gelen rol adı (geçiş dönemi) */
 const VEHICLE_MANAGER_ROLE_NAME = "Araç yöneticisi";
@@ -145,8 +149,11 @@ export class RoleService {
   /* ---------- Kişilerin rolleri ---------- */
 
   async listUsers(): Promise<UserAccessItem[]> {
-    const users = await this.roleRepository.findUsersWithAccess();
-    return users.map((user) => this.serializeUser(user));
+    const [users, inbox] = await Promise.all([
+      this.roleRepository.findUsersWithAccess(),
+      this.roleRepository.findInboxAccessSources(),
+    ]);
+    return users.map((user) => this.serializeUser(user, inbox));
   }
 
   async updateUserAccess(
@@ -210,8 +217,11 @@ export class RoleService {
       this.legacyRoleFor(roles),
     );
 
-    const updated = await this.roleRepository.findUserWithAccess(userId);
-    return this.serializeUser(updated!);
+    const [updated, inbox] = await Promise.all([
+      this.roleRepository.findUserWithAccess(userId),
+      this.roleRepository.findInboxAccessSources([userId]),
+    ]);
+    return this.serializeUser(updated!, inbox);
   }
 
   /* ---------- Yardımcılar ---------- */
@@ -290,7 +300,7 @@ export class RoleService {
     isActive: boolean;
     roleAssignments: { roleId: number }[];
     extraPermissions: { permission: string }[];
-  }): UserAccessItem {
+  }, inbox: InboxAccessSources): UserAccessItem {
     return {
       id: user.id,
       firstName: user.firstName,
@@ -301,7 +311,18 @@ export class RoleService {
       extraPermissions: user.extraPermissions
         .map((item) => item.permission)
         .filter((p): p is Permission => isPermission(p)),
+      inboxAccess: this.inboxAccessOf(user.id, inbox),
     };
+  }
+
+  /** Ekip yöneticiliği öncelikli gösterilir (ikisi birden olabilir) */
+  private inboxAccessOf(
+    userId: number,
+    inbox: InboxAccessSources,
+  ): InboxAccessSource | null {
+    if (inbox.managerIds.has(userId)) return "TEAM_MANAGER";
+    if (inbox.receivedIds.has(userId)) return "RECEIVED";
+    return null;
   }
 
   private nameInUseError(): AppError {

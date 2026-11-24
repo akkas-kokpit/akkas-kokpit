@@ -152,6 +152,8 @@ export const ALL_PERMISSIONS: Permission[] = [
  * Kural sayfadan anlaşılmıyorsa buraya bir cümle yaz; Yetkilendirme ekranında görünür.
  */
 const PAGE_NOTES: Partial<Record<PagePermission, string>> = {
+  "work-reports:view":
+    "Sayfayı açar; kişi yalnızca kendisine gönderilen raporları görür (herkesin raporunu sadece Admin görür). Ekip yöneticileri ve kendisine rapor gönderilmiş kişiler bu izin olmadan da sayfayı görür",
   "leaves:view": "Kendi izin bakiyesini ve geçmişini görür, izin talep eder, bekleyen talebini geri çeker",
   "leave-requests:view":
     "Yöneticisi olduğu ekiplerin üyelerinin taleplerini onaylar, PDKS uyuşmazlığını çözer, Excel'e aktarır. Kimin yöneticisi olduğu Ekipler'den gelir; kendi talebini onaylayamaz",
