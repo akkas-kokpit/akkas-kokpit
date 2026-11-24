@@ -63,7 +63,7 @@ const ACTION_PERMISSIONS = {
   "signatures:edit": {
     label: "Mail imzası bilgilerini düzenle",
     group: "Mail İmzası",
-    note: "Mail İmzaları sayfasında unvanı ve şirket cep numarasını doldurur; kaydedilenler kişi kartına da yazılır. Sayfayı görmek için \"Tüm çalışanların mail imzalarını görüntüle\" izni de gerekir",
+    note: "Mail İmzaları sayfasında unvanı ve şirket cep numarasını doldurur, listede olmayan unvanı ekler; kaydedilenler kişi kartına da yazılır. Sayfayı görmek için \"Tüm çalışanların mail imzalarını görüntüle\" izni de gerekir",
   },
 
   "people:password:reset": {
@@ -122,7 +122,7 @@ const ACTION_PERMISSIONS = {
     group: "Müşteri ziyaretleri",
     note: "Teklif alanı ve teklif türü ekler, Word şablonlarını yükler, teklif numarası ayarlarını değiştirir",
   },
-  "offers:deactivate": {
+    "offers:deactivate": {
     label: "Teklifleri pasife al",
     group: "Müşteri ziyaretleri",
     note: "Gönderilmiş ve başkalarının hazırladığı teklifleri pasife alır ya da tekrar aktif yapar. Bu izin olmadan kişi sadece kendi hazırladığı, henüz gönderilmemiş teklifi pasife alabilir. Sözleşmesi yapılmış teklif pasife alınamaz",

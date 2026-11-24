@@ -31,7 +31,9 @@ import type {
   MyReportDayResponse,
   MyReportSummaryItem,
   PersonItem,
+  ReportOfferItem,
   ReportSalesVisitItem,
+  ReportsHistoryResponse,
   ReportsInboxResponse,
   SaveReportInput,
   TeamRef,
@@ -74,6 +76,8 @@ const RECENT_DAYS = 30;
 const USUAL_SENDER_DAYS = 30;
 /** Menüdeki okunmamış rapor sayısı için: son kaç güne bakılır */
 const UNREAD_DAYS = 7;
+/** "Önceki raporlar": bir seferde en az bu kadar rapor gelir (günler bölünmez) */
+const HISTORY_PAGE_SIZE = 20;
 /** Bir cevabın en fazla uzunluğu (karakter) */
 export const COMMENT_MAX_LENGTH = 2000;
 
@@ -421,6 +425,25 @@ function toReportSalesVisit(visit: DaySalesVisit): ReportSalesVisitItem {
   };
 }
 
+type DayOffer = Awaited<
+  ReturnType<DailyReportRepository["findOffersOfDay"]>
+>[number];
+
+function toReportOffer(offer: DayOffer): ReportOfferItem {
+  const details = offer.details as { odeme_donemi?: unknown } | null;
+  return {
+    id: offer.id,
+    createdAt: offer.createdAt.toISOString(),
+    customerName: offer.customerName,
+    areaName: offer.area.name,
+    typeName: offer.type.name,
+    amount: offer.totalPrice ?? offer.price,
+    priceUnit: offer.priceUnit,
+    paymentPeriod:
+      typeof details?.odeme_donemi === "string" ? details.odeme_donemi : null,
+  };
+}
+
 /** Ziyaretleri satışçıya göre gruplar */
 function groupVisitsByRep(
   visits: DaySalesVisit[],
@@ -443,7 +466,7 @@ export class DailyReportService {
     const day = date ?? today;
     const dayDate = toDateOnly(day);
 
-    const [draft, sent, dayAssignments, entries, salesVisits] = await Promise.all([
+    const [draft, sent, dayAssignments, entries, salesVisits, offers] = await Promise.all([
       this.dailyReportRepository.findDraft(userId, dayDate),
       this.dailyReportRepository.findSentOfDay(userId, dayDate),
       this.dailyReportRepository.findAssignmentsForDay(userId, day),
@@ -453,6 +476,8 @@ export class DailyReportService {
         : Promise.resolve([]),
       // O günün müşteri ziyaretleri rapora otomatik eklenir
       this.dailyReportRepository.findSalesVisitsOfDay([userId], dayDate),
+      // O gün hazırladığı teklifler de rapora otomatik eklenir
+      this.dailyReportRepository.findOffersOfDay(userId, day),
     ]);
 
     // Yeni rapora başlarken ekip yöneticileri ve son gönderilen kişiler önerilir.
@@ -477,6 +502,7 @@ export class DailyReportService {
         vehiclePlate: entry.vehicle?.plate ?? null,
       })),
       salesVisits: salesVisits.map(toReportSalesVisit),
+      offers: offers.map(toReportOffer),
     };
   }
 
@@ -611,6 +637,99 @@ export class DailyReportService {
         phone: null,
         teams: teamsByUser.get(person.id) ?? [],
       })),
+    };
+  }
+
+  /**
+   * Gelen raporlar ekranında seçili günün altındaki önceki günler.
+   * Gün gün yüklenir: her seferde en az HISTORY_PAGE_SIZE rapor gelir ama
+   * bir gün asla yarıda bölünmez (o günün raporlarının hepsi birlikte gelir).
+   * Görme kuralı getInbox ile aynı.
+   */
+  async getInboxHistory(
+    viewerId: number,
+    role: string,
+    options: { before?: string; authorId?: number },
+  ): Promise<ReportsHistoryResponse> {
+    const today = todayInIstanbul();
+    const before =
+      options.before && isValidDateString(options.before) && options.before <= today
+        ? options.before
+        : today;
+    const scope = {
+      viewerId,
+      isAdmin: role === "ADMIN",
+      authorId: options.authorId,
+    };
+
+    // En yeni HISTORY_PAGE_SIZE raporun uzandığı en eski gün, sayfanın sınırı olur.
+    const days = await this.dailyReportRepository.findHistoryDays({
+      ...scope,
+      before: toDateOnly(before),
+      take: HISTORY_PAGE_SIZE,
+    });
+    if (days.length === 0) {
+      return { before, reports: [], nextBefore: null };
+    }
+
+    const oldestDay = days[days.length - 1]!;
+    const [reports, hasMore] = await Promise.all([
+      this.dailyReportRepository.findSubmittedBetween({
+        ...scope,
+        from: oldestDay,
+        before: toDateOnly(before),
+      }),
+      this.dailyReportRepository.hasSubmittedBefore({ ...scope, before: oldestDay }),
+    ]);
+    const isAdmin = scope.isAdmin;
+
+    // Müşteri ziyaretleri gün gün alınır (bir sayfada en fazla birkaç gün olur).
+    const usersByDay = new Map<number, { date: Date; userIds: Set<number> }>();
+    for (const report of reports) {
+      const key = report.reportDate.getTime();
+      const entry = usersByDay.get(key) ?? {
+        date: report.reportDate,
+        userIds: new Set<number>(),
+      };
+      entry.userIds.add(report.userId);
+      usersByDay.set(key, entry);
+    }
+
+    const [teamsByUser, visitsByDay, commentCounts] = await Promise.all([
+      this.dailyReportRepository.findTeamsOfUsers([
+        ...new Set(reports.map((report) => report.userId)),
+      ]),
+      Promise.all(
+        [...usersByDay.entries()].map(async ([key, entry]) => {
+          const visits = await this.dailyReportRepository.findSalesVisitsOfDay(
+            [...entry.userIds],
+            entry.date,
+          );
+          return [key, groupVisitsByRep(visits)] as const;
+        }),
+      ).then((pairs) => new Map(pairs)),
+      this.dailyReportRepository.countCommentsByReport(
+        reports.map((report) => report.id),
+        viewerId,
+        isAdmin,
+      ),
+    ]);
+
+    return {
+      before,
+      reports: reports.map((report) =>
+        Object.assign(
+          this.serializeTeam(
+            report,
+            viewerId,
+            this.teamsOf(report, teamsByUser),
+            visitsByDay.get(report.reportDate.getTime())?.get(report.userId) ?? [],
+          ),
+          { commentCount: commentCounts.get(report.id) ?? 0 },
+        ),
+      ),
+      // Devamı: bu sayfanın en eski gününden öncesi
+      nextBefore: hasMore ? fromDateOnly(oldestDay) : null,
     };
   }
 

@@ -289,6 +289,13 @@ dailyReportRouter.get(
   dailyReportController.getInbox,
 );
 
+/** Gelen raporların altındaki "Önceki raporlar" (seçili günden öncekiler, sayfa sayfa) */
+dailyReportRouter.get(
+  "/history",
+  reportReaders,
+  dailyReportController.getInboxHistory,
+);
+
 dailyReportRouter.post(
   "/:id/read",
   reportReaders,

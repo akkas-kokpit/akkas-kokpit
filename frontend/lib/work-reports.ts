@@ -49,6 +49,21 @@ export type ReportSalesVisit = {
   potentialJobs: string | null;
 };
 
+/** O gün hazırlanan teklif (günlük rapora otomatik eklenir) */
+export type ReportOffer = {
+  id: number;
+  /** Teklifin sisteme girildiği an */
+  createdAt: string;
+  customerName: string;
+  areaName: string;
+  typeName: string;
+  /** Toplam varsa toplam, yoksa fiyat */
+  amount: number;
+  priceUnit: "MONTHLY" | "ONE_TIME";
+  /** ProKVK: "Aylık" ya da "Yıllık" */
+  paymentPeriod: string | null;
+};
+
 export type DailyReport = {
   id: number;
   reportDate: string;
@@ -84,6 +99,8 @@ export type MyReportDay = {
   entries?: ReportDayEntry[];
   /** O gün girilen müşteri ziyaretleri */
   salesVisits?: ReportSalesVisit[];
+  /** O gün hazırlanan teklifler */
+  offers?: ReportOffer[];
   /** Taslak yoksa: en son gönderilen raporun alıcıları */
   suggestedRecipients: PersonItem[];
 };
@@ -312,6 +329,28 @@ export async function fetchReports(date?: string): Promise<ReportsOverview> {
   return apiFetch<ReportsOverview>(`/daily-reports${query}`);
 }
 
+export type ReportsHistory = {
+  /** Bu günden (hariç) önceki raporlar */
+  before: string;
+  /** Yeniden eskiye; içindeki her günün raporlarının tamamı */
+  reports: TeamReport[];
+  /** Devamı için bir sonraki istekte "before" olacak gün; devamı yoksa null */
+  nextBefore: string | null;
+};
+
+/**
+ * Bu günden önceki raporlar. Her seferde en az 20 rapor gelir,
+ * ama bir gün asla yarıda bölünmez.
+ */
+export async function fetchReportHistory(options: {
+  before: string;
+  authorId?: number | null;
+}): Promise<ReportsHistory> {
+  const params = new URLSearchParams({ before: options.before });
+  if (options.authorId) params.set("authorId", String(options.authorId));
+  return apiFetch<ReportsHistory>(`/daily-reports/history?${params}`);
+}
+
 /** Raporu okundu olarak işaretler ve güncel halini döner. */
 export async function markReportRead(id: number): Promise<TeamReport> {
   const result = await apiFetch<{ report: TeamReport }>(
@@ -538,6 +577,78 @@ export function salesVisitsToHtml(visits: ReportSalesVisit[]): string {
 
 const ENTRIES_INTRO = "Günün işleri:";
 const VISITS_INTRO = "müşteri görüşmesi yaptım:";
+const OFFERS_INTRO = "teklif hazırladım:";
+
+/** Bir teklifi raporda insan yazmış gibi duran bir cümleye çevirir. */
+function offerSentence(offer: ReportOffer): string {
+  const period = offer.paymentPeriod
+    ? offer.paymentPeriod.toLocaleLowerCase("tr-TR")
+    : offer.priceUnit === "MONTHLY"
+      ? "aylık"
+      : "";
+  const amount = `${new Intl.NumberFormat("tr-TR").format(offer.amount)} TL + KDV`;
+  const price = offer.amount > 0 ? ` (${period ? `${period} ` : ""}${amount})` : "";
+  return `${offer.typeName} teklifi hazırladım${price}.`;
+}
+
+/** Bir teklifin rapordaki madde satırı */
+function offerItemHtml(offer: ReportOffer): string {
+  return `<li><p><strong>${escapeHtml(capitalizeWords(offer.customerName))}</strong> firmasına ${escapeHtml(offerSentence(offer))}</p></li>`;
+}
+
+/** Teklifleri rapor editörü için madde madde, akıcı bir metne çevirir. */
+export function offersToHtml(offers: ReportOffer[]): string {
+  if (offers.length === 0) return "";
+  const items = offers.map(offerItemHtml).join("");
+  return `<p>Bugün ${offers.length} ${OFFERS_INTRO}</p><ul>${items}</ul>`;
+}
+
+/** Metnin teklif listesi (başlığından listenin sonuna kadar); yoksa null */
+function offersSection(html: string): { start: number; end: number } | null {
+  const marker = html.indexOf(OFFERS_INTRO);
+  if (marker === -1) return null;
+  const end = html.indexOf("</ul>", marker);
+  if (end === -1) return null;
+  const start = html.lastIndexOf("<p>", marker);
+  return { start: start === -1 ? marker : start, end: end + "</ul>".length };
+}
+
+/** Teklif listesi çıkarılmış metin (ziyaretler teklif satırlarıyla karışmasın diye) */
+function withoutOffers(html: string): string {
+  const section = offersSection(html);
+  if (!section) return html;
+  return html.slice(0, section.start) + html.slice(section.end);
+}
+
+/**
+ * Rapor metninde henüz geçmeyen teklifleri teklif listesine ekler.
+ * Aynı firmaya aynı türde teklif zaten yazılmışsa tekrar eklenmez.
+ * Kullanıcının yazdıkları korunur; "Bugün X teklif hazırladım" sayısı güncellenir.
+ */
+export function mergeOffersIntoHtml(html: string, offers: ReportOffer[]): string {
+  if (offers.length === 0) return html;
+  if (htmlToPlainText(html).trim() === "") return offersToHtml(offers);
+
+  const section = offersSection(html);
+  const sectionHtml = section ? html.slice(section.start, section.end) : null;
+  const missing = offers.filter((offer) => {
+    const firm = capitalizeWords(offer.customerName);
+    return sectionHtml
+      ? !(containsText(sectionHtml, firm) && containsText(sectionHtml, offer.typeName))
+      : !containsText(html, `${firm} firmasına`);
+  });
+  if (missing.length === 0) return html;
+
+  const items = missing.map(offerItemHtml).join("");
+  const inserted = insertIntoListAfter(html, OFFERS_INTRO, items);
+  if (!inserted) return html + offersToHtml(missing);
+
+  return inserted.replace(
+    /Bugün (\d+) teklif hazırladım/,
+    (_match, count: string) =>
+      `Bugün ${Number(count) + missing.length} teklif hazırladım`,
+  );
+}
 
 /** Metindeki başlığın ardından gelen ilk listenin sonuna maddeleri ekler; başlık yoksa null. */
 function insertIntoListAfter(
@@ -570,14 +681,21 @@ export function mergeVisitsIntoHtml(
   if (visits.length === 0) return html;
   if (htmlToPlainText(html).trim() === "") return salesVisitsToHtml(visits);
 
+  // Teklif listesindeki firma adları sayılmaz: aynı firmaya hem gidilip hem teklif verilebilir.
   const missing = visits.filter(
-    (visit) => !containsText(html, capitalizeWords(visit.firmName)),
+    (visit) => !containsText(withoutOffers(html), capitalizeWords(visit.firmName)),
   );
   if (missing.length === 0) return html;
 
   const items = missing.map(visitItemHtml).join("");
   const inserted = insertIntoListAfter(html, VISITS_INTRO, items);
-  if (!inserted) return html + salesVisitsToHtml(missing);
+  if (!inserted) {
+    // Ziyaret listesi, varsa teklif listesinin önüne gelir.
+    const offers = offersSection(html);
+    return offers
+      ? html.slice(0, offers.start) + salesVisitsToHtml(missing) + html.slice(offers.start)
+      : html + salesVisitsToHtml(missing);
+  }
 
   return inserted.replace(
     /Bugün (\d+) müşteri görüşmesi yaptım/,
@@ -598,13 +716,14 @@ function entryLines(entries: ReportDayEntry[]): string[] {
 
 /**
  * Rapora otomatik gelen içerik: önce Araç Planı kayıtları ("Günün işleri"),
- * sonra müşteri ziyaretleri. Metinde zaten geçenler tekrar eklenmez,
- * kullanıcının yazdıkları korunur.
+ * sonra müşteri ziyaretleri, en son teklifler. Metinde zaten geçenler tekrar
+ * eklenmez, kullanıcının yazdıkları korunur.
  */
 export function mergeReportAutoContent(
   html: string,
   entries: ReportDayEntry[],
   visits: ReportSalesVisit[],
+  offers: ReportOffer[] = [],
 ): string {
   let next = html;
 
@@ -620,7 +739,7 @@ export function mergeReportAutoContent(
       `<p>${ENTRIES_INTRO}</p><ul>${items}</ul>${next}`;
   }
 
-  return mergeVisitsIntoHtml(next, visits);
+  return mergeOffersIntoHtml(mergeVisitsIntoHtml(next, visits), offers);
 }
 
 /** Günlük kayıtları rapor editörü için madde listesine çevirir. */

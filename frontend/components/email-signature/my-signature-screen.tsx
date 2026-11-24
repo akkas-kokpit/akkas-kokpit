@@ -31,6 +31,7 @@ import {
     signatureJpegFileName,
 } from "@/lib/email-signature";
 import { fetchMySignatureData } from "@/lib/my-signature";
+import { signaturePhoneOf } from "@/lib/signatures";
 
 type Ready =
     | { kind: "image"; imageUrl: string; fileName: string }
@@ -75,7 +76,9 @@ export function MySignatureScreen() {
             // Eksik bilgi varsa imza hiç oluşturulmaz
             const missing: string[] = [];
             if (!titleTr) missing.push("Unvan");
-            if (!user.phone) missing.push("Şirket cep");
+            // Şirket cebi yoksa kişi kartındaki şahsi telefon kullanılır
+            const mobile = signaturePhoneOf(profile, user.phone).phone;
+            if (!mobile) missing.push("Telefon");
             if (missing.length > 0) {
                 show({ kind: "missing", missing });
                 return;
@@ -88,7 +91,7 @@ export function MySignatureScreen() {
                         lastName: user.lastName,
                         titleTr,
                         titleEn,
-                        mobile: user.phone,
+                        mobile,
                         email: user.email,
                     },
                     signatureAssetBaseUrl(),

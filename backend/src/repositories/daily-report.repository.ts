@@ -421,6 +421,28 @@ export class DailyReportRepository {
     });
   }
 
+  /** Kişinin o gün (İstanbul saatiyle) sisteme girdiği teklifler */
+  findOffersOfDay(userId: number, date: string) {
+    const dayStart = istanbulDayStart(date);
+    const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+
+    return prisma.offer.findMany({
+      where: { createdById: userId, createdAt: { gte: dayStart, lt: dayEnd } },
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        createdAt: true,
+        customerName: true,
+        price: true,
+        totalPrice: true,
+        priceUnit: true,
+        details: true,
+        area: { select: { name: true } },
+        type: { select: { name: true } },
+      },
+    });
+  }
+
   // ---------- Gelen raporlar ----------
 
   /**
@@ -441,6 +463,73 @@ export class DailyReportRepository {
       include: teamReportInclude,
       orderBy: { submittedAt: "desc" },
     });
+  }
+
+  /** "Önceki raporlar" sorgularının ortak koşulu (görme kuralı getInbox ile aynı) */
+  private historyWhere(options: {
+    viewerId: number;
+    isAdmin: boolean;
+    authorId?: number;
+  }): Prisma.DailyReportWhereInput {
+    return {
+      status: "SUBMITTED",
+      ...(options.authorId ? { userId: options.authorId } : {}),
+      ...(options.isAdmin
+        ? {}
+        : { recipients: { some: { userId: options.viewerId } } }),
+    };
+  }
+
+  /**
+   * Verilen günden önceki en yeni `take` raporun günleri (yeniden eskiye).
+   * Sayfanın hangi güne kadar uzanacağını bulmak için; rapor içeriği gelmez.
+   */
+  async findHistoryDays(options: {
+    before: Date;
+    viewerId: number;
+    isAdmin: boolean;
+    authorId?: number;
+    take: number;
+  }): Promise<Date[]> {
+    const rows = await prisma.dailyReport.findMany({
+      where: { ...this.historyWhere(options), reportDate: { lt: options.before } },
+      select: { reportDate: true },
+      orderBy: [{ reportDate: "desc" }, { id: "desc" }],
+      take: options.take,
+    });
+    return rows.map((row) => row.reportDate);
+  }
+
+  /** [from, before) aralığındaki raporların tamamı: bir gün asla yarıda kalmaz */
+  findSubmittedBetween(options: {
+    from: Date;
+    before: Date;
+    viewerId: number;
+    isAdmin: boolean;
+    authorId?: number;
+  }): Promise<TeamReportWithRelations[]> {
+    return prisma.dailyReport.findMany({
+      where: {
+        ...this.historyWhere(options),
+        reportDate: { gte: options.from, lt: options.before },
+      },
+      include: teamReportInclude,
+      orderBy: [{ reportDate: "desc" }, { submittedAt: "desc" }, { id: "desc" }],
+    });
+  }
+
+  /** Bu günden önce (görebildiği) rapor kaldı mı? */
+  async hasSubmittedBefore(options: {
+    before: Date;
+    viewerId: number;
+    isAdmin: boolean;
+    authorId?: number;
+  }): Promise<boolean> {
+    const row = await prisma.dailyReport.findFirst({
+      where: { ...this.historyWhere(options), reportDate: { lt: options.before } },
+      select: { id: true },
+    });
+    return !!row;
   }
 
   findTeamReport(id: number): Promise<TeamReportWithRelations | null> {

@@ -41,6 +41,21 @@ export type ReportSalesVisitItem = {
   potentialJobs: string | null;
 };
 
+/** O gün hazırlanan teklif (günlük rapora otomatik eklenir) */
+export type ReportOfferItem = {
+  id: number;
+  /** Teklifin sisteme girildiği an (henüz rapora yazılmamış olanları bulmak için) */
+  createdAt: string;
+  customerName: string;
+  areaName: string;
+  typeName: string;
+  /** Toplam varsa toplam (OSGB), yoksa fiyat */
+  amount: number;
+  priceUnit: "MONTHLY" | "ONE_TIME";
+  /** ProKVK: "Aylık" ya da "Yıllık" */
+  paymentPeriod: string | null;
+};
+
 export type ReportReaderItem = {
   userId: number;
   fullName: string;
@@ -87,6 +102,8 @@ export type MyReportDayResponse = {
   entries: ReportDayEntryItem[];
   /** O gün girilen müşteri ziyaretleri */
   salesVisits: ReportSalesVisitItem[];
+  /** O gün hazırlanan teklifler */
+  offers: ReportOfferItem[];
 };
 
 export type MyReportSummaryItem = {
@@ -128,4 +145,14 @@ export type ReportsInboxResponse = {
   reports: TeamReportItem[];
   /** O gün rapor göndermemiş kişiler */
   missing: ReportAuthorItem[];
+};
+
+/** Gelen raporlar ekranında seçili günden önceki günler (gün gün, günler bölünmeden) */
+export type ReportsHistoryResponse = {
+  /** Bu günden (hariç) önceki raporlar */
+  before: string;
+  /** Yeniden eskiye; içindeki her günün raporlarının tamamı */
+  reports: TeamReportItem[];
+  /** Devamı için bir sonraki istekte "before" olarak gönderilecek gün; devamı yoksa null */
+  nextBefore: string | null;
 };

@@ -24,6 +24,7 @@ import {
     signatureDocument,
 } from "@/lib/email-signature";
 import type { PersonnelProfile } from "@/lib/personnel";
+import { signaturePhoneOf } from "@/lib/signatures";
 import { fullName, type Person } from "@/lib/users";
 
 import type { Notify } from "./person-sections";
@@ -48,6 +49,8 @@ export function EmailSignatureSection({
     const name = fullName(person);
     const titleTr = profile.jobTitle?.nameTr ?? null;
     const titleEn = profile.jobTitle?.nameEn ?? null;
+    // İmzadaki cep: şirket cebi, yoksa şahsi telefon
+    const { phone: mobile, source: mobileSource } = signaturePhoneOf(profile, person.phone);
 
     const signaturePerson = useMemo(
         () => ({
@@ -56,10 +59,10 @@ export function EmailSignatureSection({
             lastName: person.lastName,
             titleTr,
             titleEn,
-            mobile: person.phone,
+            mobile,
             email: person.email,
         }),
-        [name, person.lastName, titleTr, titleEn, person.phone, person.email],
+        [name, person.lastName, titleTr, titleEn, mobile, person.email],
     );
     const html = useMemo(
         () => buildEmailSignature(signaturePerson, { assetBaseUrl: signatureAssetBaseUrl() }),
@@ -69,7 +72,7 @@ export function EmailSignatureSection({
     const missing: string[] = [];
     if (!titleTr) missing.push("Unvan");
     if (titleTr && !titleEn) missing.push("Title (EN)");
-    if (!person.phone) missing.push("Şirket cep");
+    if (!mobile) missing.push("Telefon");
     // Eksik bilgi varken imza indirilemez / kopyalanamaz
     const hasMissing = missing.length > 0;
 
@@ -168,6 +171,14 @@ export function EmailSignatureSection({
                         bilgilerinden alınır; sabit hat herkes için 0 216 450 60 07. JPEG
                         standarttaki gibi 700 piksel; KVKK metni resmin içinde değil, altına
                         yazı olarak eklenir.
+                        {mobileSource === "personal" && (
+                            <>
+                                {" "}
+                                <strong className="font-medium text-warning">
+                                    Şirket cebi kayıtlı olmadığı için imzada şahsi telefon kullanılıyor.
+                                </strong>
+                            </>
+                        )}
                     </p>
                 )}
 

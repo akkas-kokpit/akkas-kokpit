@@ -12,13 +12,41 @@ export type SignaturePersonRow = {
   lastName: string;
   /** Outlook e-postası */
   email: string;
-  /** Şirket cebi */
+  /** Şirket cebi (formda düzenlenen alan) */
   phone: string | null;
+  /** İmzada yazan cep: şirket cebi, yoksa kişi kartındaki şahsi telefon */
+  signaturePhone: string | null;
+  signaturePhoneSource: SignaturePhoneSource;
   jobTitleId: number | null;
   titleTr: string | null;
   titleEn: string | null;
   company: string | null;
 };
+
+export type SignaturePhoneSource = "company" | "personal" | null;
+
+/**
+ * Kişi kartı yanıtındaki (fetchProfile, /personnel/me/profile) imza cebi.
+ * Backend güncellenmemişse alan gelmez; o zaman şirket cebi kullanılır.
+ */
+export type ProfileSignaturePhone = {
+  signaturePhone?: string | null;
+  signaturePhoneSource?: SignaturePhoneSource;
+};
+
+/** İmzada yazacak cep: önce şirket cebi, yoksa şahsi telefon */
+export function signaturePhoneOf(
+  profile: object,
+  companyPhone: string | null | undefined,
+): { phone: string | null; source: SignaturePhoneSource } {
+  const p = profile as ProfileSignaturePhone;
+  if (p.signaturePhone !== undefined) {
+    return { phone: p.signaturePhone, source: p.signaturePhoneSource ?? null };
+  }
+  return companyPhone
+    ? { phone: companyPhone, source: "company" }
+    : { phone: null, source: null };
+}
 
 export type SignatureList = {
   people: SignaturePersonRow[];
@@ -36,6 +64,22 @@ export async function fetchSignatureJobTitles(): Promise<JobTitle[]> {
     "/personnel/signatures/job-titles",
   );
   return r.jobTitles;
+}
+
+/**
+ * Yeni unvan (Türkçe + İngilizce). "Mail imzası bilgilerini düzenle" izni
+ * yeter; kişi kartındaki unvan listesine de eklenir. Backend her kelimenin
+ * baş harfini büyütür ("iş güvenliği uzmanı" -> "İş Güvenliği Uzmanı").
+ */
+export async function createSignatureJobTitle(
+  nameTr: string,
+  nameEn: string | null,
+): Promise<JobTitle> {
+  const r = await apiFetch<{ jobTitle: JobTitle }>(
+    "/personnel/signatures/job-titles",
+    { method: "POST", body: JSON.stringify({ nameTr, nameEn }) },
+  );
+  return r.jobTitle;
 }
 
 export type SignatureInfoInput = {
@@ -61,10 +105,11 @@ export async function updateSignatureInfo(
 /** İmza için eksik bilgiler (Mail imzam sayfasıyla aynı kural) */
 export function signatureMissingFields(p: {
   titleTr: string | null;
-  phone: string | null;
+  /** İmzadaki cep (şirket cebi ya da şahsi telefon) */
+  signaturePhone: string | null;
 }): string[] {
   const missing: string[] = [];
   if (!p.titleTr) missing.push("Unvan");
-  if (!p.phone) missing.push("Şirket cep");
+  if (!p.signaturePhone) missing.push("Telefon");
   return missing;
 }
