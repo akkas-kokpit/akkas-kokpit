@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2, Plus, Upload } from "lucide-react";
 
 import {
@@ -9,12 +9,19 @@ import {
     createAsset,
     createAssetCategory,
     fetchAssetCategories,
+    fetchProfile,
+    fetchPhoneOperators,
+    formatPhone,
+    normalizePhone,
+    phoneLineKind,
     updateAsset,
     uploadAssetEventReport,
     type AssetCategoryItem,
     type AssetDetail,
     type AssetListItem,
     type AssetRef,
+    type PersonnelProfile,
+    type PhoneOperator,
 } from "@/lib/personnel";
 import { fetchUsers, fullName, type Person } from "@/lib/users";
 
@@ -32,6 +39,24 @@ import {
 /** Personel seçimindeki "kimseye verme" seçeneği */
 const STOCK = "stock";
 const NEW_CATEGORY = "new";
+/** Operatör listesindeki "Diğer": adı elle yazılır */
+const OTHER_OPERATOR = "other";
+
+/**
+ * Telefon alanına yazılanı yazarken biçimlendirir ve 11 haneyle sınırlar:
+ * "05321234567" → "0532 123 45 67". Rakam dışı karakterler alınmaz; başa "0"
+ * kendiliğinden gelir. "+90 532..." yapıştırılırsa ülke kodu atılır.
+ */
+function formatPhoneInput(raw: string): string {
+    let digits = raw.replace(/\D/g, "");
+    if (digits.startsWith("90") && digits.length > 10) digits = digits.slice(2);
+    if (digits.startsWith("0")) digits = digits.slice(1);
+    digits = digits.slice(0, 10); // 0 hariç en fazla 10 hane
+
+    if (!digits) return raw.includes("0") ? "0" : "";
+    const parts = [digits.slice(0, 3), digits.slice(3, 6), digits.slice(6, 8), digits.slice(8, 10)];
+    return `0${parts.filter(Boolean).join(" ")}`;
+}
 
 export type AssetDialogMode =
     | {
@@ -59,6 +84,11 @@ type Form = {
     serialNumber: string;
     specifications: string;
     assignedAt: string;
+    /** Telefon hattı */
+    phoneNumber: string;
+    /** "" | operatör id'si | OTHER_OPERATOR */
+    operator: string;
+    operatorOther: string;
 };
 
 function initialForm(mode: AssetDialogMode): Form {
@@ -71,6 +101,9 @@ function initialForm(mode: AssetDialogMode): Form {
             serialNumber: "",
             specifications: "",
             assignedAt: today(),
+            phoneNumber: "",
+            operator: "",
+            operatorOther: "",
         };
     }
     const a = mode.asset;
@@ -81,7 +114,11 @@ function initialForm(mode: AssetDialogMode): Form {
         model: a.model,
         serialNumber: a.serialNumber ?? "",
         specifications: a.specifications ?? "",
-        assignedAt: a.assignedAt ?? today(),
+        // Tarihi bilinmeyen (Excel'den aktarılan) zimmette boş gelir, istenirse girilir
+        assignedAt: a.assignedAt ?? "",
+        phoneNumber: a.phoneNumber ? formatPhone(a.phoneNumber) : "",
+        operator: a.operator ? String(a.operator.id) : a.operatorOther ? OTHER_OPERATOR : "",
+        operatorOther: a.operatorOther ?? "",
     };
 }
 
@@ -101,6 +138,14 @@ export function AssetDialog({ mode, onClose, onSaved }: Props) {
     const [newCategory, setNewCategory] = useState("");
     const [addingCategory, setAddingCategory] = useState(false);
 
+    const [operators, setOperators] = useState<PhoneOperator[]>([]);
+
+    /** Kişi kartından getirilen numara (alan hâlâ bu değerdeyse altında not gösterilir) */
+    const [prefill, setPrefill] = useState("");
+    const prefillRef = useRef("");
+    const formRef = useRef(form);
+    formRef.current = form;
+
     const [people, setPeople] = useState<Person[]>([]);
     const needsPeople = isCreate && !fixedUser;
     const [peopleLoading, setPeopleLoading] = useState(needsPeople);
@@ -109,6 +154,9 @@ export function AssetDialog({ mode, onClose, onSaved }: Props) {
         let cancelled = false;
         fetchAssetCategories()
             .then((rows) => !cancelled && setCategories(rows))
+            .catch((e) => !cancelled && setError(readableError(e)));
+        fetchPhoneOperators()
+            .then((rows) => !cancelled && setOperators(rows))
             .catch((e) => !cancelled && setError(readableError(e)));
         return () => {
             cancelled = true;
@@ -139,7 +187,60 @@ export function AssetDialog({ mode, onClose, onSaved }: Props) {
     }
 
     const toPerson = isCreate && form.userId !== "" && form.userId !== STOCK;
+    // Teslim tarihi: yeni zimmette ve zimmetteki cihaz düzenlenirken gösterilir (boş bırakılabilir)
     const showAssignedAt = toPerson || editing?.status === "ASSIGNED";
+
+    // Cep telefonunda numara + operatör, masa telefonunda sadece dahili istenir
+    const selectedCategory = categories.find((c) => String(c.id) === form.categoryId);
+    const lineKind = phoneLineKind(selectedCategory?.name);
+    const isPhone = lineKind === "MOBILE";
+    const isDesk = lineKind === "DESK";
+    const isOtherOperator = form.operator === OTHER_OPERATOR;
+
+    /*
+     * Yeni zimmette hat bir kişiye veriliyorsa kişinin kartındaki numara getirilir:
+     * cep telefonu → şirket cebi, masa telefonu → dahili. Alan düzenlenebilir;
+     * kullanıcı kendisi bir şey yazdıysa üzerine yazılmaz.
+     */
+    const prefillUserId = isCreate && form.userId && form.userId !== STOCK ? Number(form.userId) : null;
+    useEffect(() => {
+        if (!prefillUserId || !lineKind) return;
+        let cancelled = false;
+        fetchProfile(prefillUserId)
+            .then((p) => {
+                if (cancelled) return;
+                // Backend imza için şirket cebini de gönderir (signaturePhoneSource = "company")
+                const profile = p as PersonnelProfile & {
+                    signaturePhone?: string | null;
+                    signaturePhoneSource?: "company" | "personal" | null;
+                };
+                const raw =
+                    lineKind === "DESK"
+                        ? profile.extension
+                        : profile.signaturePhoneSource === "company"
+                            ? profile.signaturePhone
+                            : null;
+                const value = !raw
+                    ? ""
+                    : lineKind === "DESK"
+                        ? raw.replace(/\D/g, "").slice(0, 6)
+                        : formatPhoneInput(raw);
+
+                const current = formRef.current.phoneNumber;
+                if (current && current !== prefillRef.current) return; // elle yazılmış
+                prefillRef.current = value;
+                setPrefill(value);
+                setForm((prev) => ({ ...prev, phoneNumber: value }));
+            })
+            .catch(() => {
+                // Kişi kartı okunamazsa (yetki vb.) alan boş kalır, elle girilir
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [prefillUserId, lineKind]);
+
+    const showPrefillNote = !!prefill && form.phoneNumber === prefill;
 
     async function addCategory() {
         const name = newCategory.trim();
@@ -167,8 +268,21 @@ export function AssetDialog({ mode, onClose, onSaved }: Props) {
         if (isCreate && !form.userId) return setError("Personel seçin ya da \"Depoya al\" deyin.");
         if (!form.categoryId || form.categoryId === NEW_CATEGORY) return setError("Kategori seçilmedi.");
         if (!form.brand.trim() || !form.model.trim()) return setError("Marka ve model zorunludur.");
-        if (showAssignedAt && !form.assignedAt) return setError("Teslim tarihi zorunludur.");
         if (file && file.size > DOCUMENT_MAX_SIZE) return setError("Tutanak dosyası 10 MB'tan büyük olamaz.");
+
+        let phoneNumber: string | null = null;
+        if (isPhone) {
+            if (!form.phoneNumber.trim()) return setError("Telefon numarası zorunludur.");
+            phoneNumber = normalizePhone(form.phoneNumber);
+            if (!phoneNumber) return setError("Geçerli bir cep telefonu numarası girin (05XX XXX XX XX).");
+            if (!form.operator) return setError("Operatör seçin.");
+            if (isOtherOperator && !form.operatorOther.trim()) return setError("Operatör adını yazın.");
+        }
+        if (isDesk) {
+            phoneNumber = form.phoneNumber.trim();
+            if (!phoneNumber) return setError("Dahili numara zorunludur.");
+            if (!/^\d{2,6}$/.test(phoneNumber)) return setError("Dahili numara 2–6 haneli olmalıdır.");
+        }
 
         const common = {
             categoryId: Number(form.categoryId),
@@ -176,6 +290,10 @@ export function AssetDialog({ mode, onClose, onSaved }: Props) {
             model: form.model.trim(),
             serialNumber: form.serialNumber.trim() || null,
             specifications: form.specifications.trim() || null,
+            // Telefon değilse hat bilgisi boş gönderilir (backend de siler)
+            phoneNumber,
+            operatorId: isPhone && !isOtherOperator ? Number(form.operator) : null,
+            operatorOther: isPhone && isOtherOperator ? form.operatorOther.trim() : null,
         };
 
         setSaving(true);
@@ -184,7 +302,8 @@ export function AssetDialog({ mode, onClose, onSaved }: Props) {
             if (editing) {
                 saved = await updateAsset(editing.id, {
                     ...common,
-                    ...(editing.status === "ASSIGNED" && form.assignedAt !== editing.assignedAt
+                    // Tarih boş bırakıldıysa mevcut teslim tarihi korunur
+                    ...(editing.status === "ASSIGNED" && form.assignedAt && form.assignedAt !== editing.assignedAt
                         ? { assignedAt: form.assignedAt }
                         : {}),
                 });
@@ -195,7 +314,8 @@ export function AssetDialog({ mode, onClose, onSaved }: Props) {
             saved = await createAsset({
                 ...common,
                 userId: toPerson ? Number(form.userId) : null,
-                assignedAt: toPerson ? form.assignedAt : null,
+                // Boşsa backend bugünün tarihini yazar
+                assignedAt: toPerson ? form.assignedAt || null : null,
                 replacesAssetId: toPerson ? replaces?.id ?? null : null,
             });
             const message = toPerson ? "Zimmet kaydı oluşturuldu." : "Cihaz depoya eklendi.";
@@ -272,7 +392,13 @@ export function AssetDialog({ mode, onClose, onSaved }: Props) {
                     <select
                         className={inputClass}
                         value={form.categoryId}
-                        onChange={(e) => setField("categoryId", e.target.value)}
+                        onChange={(e) => {
+                            const next = e.target.value;
+                            // Hat türü değişirse (cep ↔ masa) yazılan numara uymaz: temizlenir
+                            const nextKind = phoneLineKind(categories.find((c) => String(c.id) === next)?.name);
+                            if (nextKind !== lineKind) setField("phoneNumber", "");
+                            setField("categoryId", next);
+                        }}
                     >
                         <option value="">Kategori seçin…</option>
                         {categories.map((c) => (
@@ -314,6 +440,80 @@ export function AssetDialog({ mode, onClose, onSaved }: Props) {
                 )}
             </div>
 
+            {isDesk && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="space-y-1 text-xs font-medium">
+                        Dahili *
+                        <input
+                            inputMode="numeric"
+                            autoComplete="off"
+                            className={inputClass}
+                            maxLength={6}
+                            value={form.phoneNumber}
+                            onChange={(e) => setField("phoneNumber", e.target.value.replace(/\D/g, "").slice(0, 6))}
+                            placeholder="ör. 1234"
+                        />
+                        {showPrefillNote && (
+                            <span className="block font-normal text-muted-foreground">
+                                Kişi kartındaki dahili getirildi, değiştirebilirsiniz.
+                            </span>
+                        )}
+                    </label>
+                </div>
+            )}
+
+            {isPhone && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="space-y-1 text-xs font-medium">
+                        Telefon numarası *
+                        <input
+                            type="tel"
+                            inputMode="tel"
+                            autoComplete="off"
+                            className={inputClass}
+                            maxLength={14}
+                            value={form.phoneNumber}
+                            onChange={(e) => setField("phoneNumber", formatPhoneInput(e.target.value))}
+                            placeholder="0532 123 45 67"
+                        />
+                        {showPrefillNote && (
+                            <span className="block font-normal text-muted-foreground">
+                                Kişi kartındaki şirket cebi getirildi, değiştirebilirsiniz.
+                            </span>
+                        )}
+                    </label>
+                    <label className="space-y-1 text-xs font-medium">
+                        Operatör *
+                        <select
+                            className={inputClass}
+                            value={form.operator}
+                            onChange={(e) => setField("operator", e.target.value)}
+                        >
+                            <option value="">Operatör seçin…</option>
+                            {operators.map((o) => (
+                                <option key={o.id} value={o.id}>
+                                    {o.name}
+                                </option>
+                            ))}
+                            <option value={OTHER_OPERATOR}>Diğer…</option>
+                        </select>
+                    </label>
+                    {isOtherOperator && (
+                        <label className="space-y-1 text-xs font-medium sm:col-span-2">
+                            Operatör adı *
+                            <input
+                                autoFocus
+                                className={inputClass}
+                                maxLength={50}
+                                value={form.operatorOther}
+                                onChange={(e) => setField("operatorOther", e.target.value)}
+                                placeholder="ör. Pttcell"
+                            />
+                        </label>
+                    )}
+                </div>
+            )}
+
             <div className="grid gap-3 sm:grid-cols-2">
                 <label className="space-y-1 text-xs font-medium">
                     Marka *
@@ -329,8 +529,11 @@ export function AssetDialog({ mode, onClose, onSaved }: Props) {
                 </label>
                 {showAssignedAt && (
                     <label className="space-y-1 text-xs font-medium">
-                        Teslim tarihi *
+                        Teslim tarihi
                         <input type="date" className={inputClass} max={today()} value={form.assignedAt} onChange={(e) => setField("assignedAt", e.target.value)} />
+                        {isCreate && !form.assignedAt && (
+                            <span className="block font-normal text-muted-foreground">Boş bırakılırsa bugünün tarihi yazılır.</span>
+                        )}
                     </label>
                 )}
             </div>

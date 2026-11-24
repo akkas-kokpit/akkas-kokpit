@@ -891,9 +891,9 @@ model PersonnelProfile {
   hasMesem          Boolean?
 
   // --- Yıllık izin devri (Excel'den açılış bakiyesi) ---
-  leaveOpeningDays Float? // Bu tarih itibarıyla kalan yıllık izin (gün)
-  leaveOpeningDate DateTime? @db.Date
-  leaveOpeningNote String?
+  leaveOpeningDays      Float? // Bu tarih itibarıyla kalan yıllık izin (gün)
+  leaveOpeningDate      DateTime? @db.Date
+  leaveOpeningNote      String?
   /// Bu yıldönümüne kadar "yıllık izin hakkınız eklendi" bildirimi gönderildi
   leaveGrantNotifiedFor DateTime? @db.Date
 
@@ -950,6 +950,17 @@ model AssetCategory {
   assets Asset[]
 }
 
+/// Telefon operatörleri (Turkcell, Vodafone, Türk Telekom). Ekrandan eklenebilir.
+model PhoneOperator {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  assets Asset[]
+}
+
 /// Demirbaş (cihaz). Şu an kimde / nerede olduğu burada, geçmişi AssetEvent'te.
 /// Tablo adı eski kaldı: PersonnelAsset.
 model Asset {
@@ -972,17 +983,24 @@ model Asset {
   serviceExpectedAt DateTime? @db.Date
   serviceTicketNo   String?
 
+  // Telefon hattı (kategori telefonsa doldurulur)          // YENİ
+  phoneNumber   String? // 5XXXXXXXXX                        // YENİ
+  operatorId    Int? // YENİ
+  operatorOther String? // "Diğer" seçilince yazılan operatör // YENİ
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  category      AssetCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  user          User?         @relation("AssetHolder", fields: [userId], references: [id], onDelete: Restrict)
-  events        AssetEvent[]  @relation("AssetEvents")
-  relatedEvents AssetEvent[]  @relation("AssetEventRelated")
+  category      AssetCategory  @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  user          User?          @relation("AssetHolder", fields: [userId], references: [id], onDelete: Restrict)
+  operator      PhoneOperator? @relation(fields: [operatorId], references: [id], onDelete: SetNull) // YENİ
+  events        AssetEvent[]   @relation("AssetEvents")
+  relatedEvents AssetEvent[]   @relation("AssetEventRelated")
 
   @@index([userId])
   @@index([categoryId])
   @@index([status])
+  @@index([operatorId]) // YENİ
   @@map("PersonnelAsset")
 }
 
@@ -1369,29 +1387,29 @@ enum LeaveStatus {
 
 /// İzinler. Çalışan talep eder, yöneticisi onaylar ya da reddeder.
 model UserLeave {
-  id                  Int         @id @default(autoincrement())
-  userId              Int
-  type                LeaveType?
-  status              LeaveStatus @default(APPROVED)
-  deductAnnual        Boolean     @default(false)
-  workDays            Float       @default(0)
-  period              LeavePeriod @default(FULL_DAY)
-  startDate           DateTime    @db.Date
-  endDate             DateTime    @db.Date
-  startTime           String?
-  endTime             String?
-  note                String?
+  id                     Int         @id @default(autoincrement())
+  userId                 Int
+  type                   LeaveType?
+  status                 LeaveStatus @default(APPROVED)
+  deductAnnual           Boolean     @default(false)
+  workDays               Float       @default(0)
+  period                 LeavePeriod @default(FULL_DAY)
+  startDate              DateTime    @db.Date
+  endDate                DateTime    @db.Date
+  startTime              String?
+  endTime                String?
+  note                   String?
   /// Mazeret izninde doktor randevusu: doktor raporu (belge) yüklenmesi beklenir
-  isDoctorVisit       Boolean     @default(false)
+  isDoctorVisit          Boolean     @default(false)
   /// Mazeret izninin nedeni: MARRIAGE, DEATH, PATERNITY, ADOPTION, CHILD_CARE, OTHER
-  excuseReason        String?
-  createdById         Int
-  decidedById         Int?
-  decidedAt           DateTime?
-  decisionNote        String?
-  managerApprovedById Int?
-  managerApprovedAt   DateTime?
-  employeeSeenAt      DateTime?
+  excuseReason           String?
+  createdById            Int
+  decidedById            Int?
+  decidedAt              DateTime?
+  decisionNote           String?
+  managerApprovedById    Int?
+  managerApprovedAt      DateTime?
+  employeeSeenAt         DateTime?
   /// Gün sonu kontrolü: izin günleri geçince PDKS kayıtlarıyla karşılaştırıldı
   attendanceCheckedAt    DateTime?
   /// OK: uyumsuzluk yok · CONFLICT: izinli günde PDKS kaydı var, yönetici kararı bekler
@@ -1405,8 +1423,8 @@ model UserLeave {
   realizedAt             DateTime?
   /// Onay bekleyen talep için yöneticiye hatırlatma gönderildi
   reminderSentAt         DateTime?
-  createdAt           DateTime    @default(now())
-  updatedAt           DateTime    @updatedAt
+  createdAt              DateTime    @default(now())
+  updatedAt              DateTime    @updatedAt
 
   user              User              @relation("UserLeaves", fields: [userId], references: [id], onDelete: Cascade)
   createdBy         User              @relation("LeavesCreated", fields: [createdById], references: [id])
@@ -1865,3 +1883,4 @@ model OfferEvent {
 
   @@index([offerId, createdAt])
 }
+

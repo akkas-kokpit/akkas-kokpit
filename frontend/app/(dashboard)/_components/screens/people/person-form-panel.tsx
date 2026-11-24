@@ -144,7 +144,7 @@ export function PersonFormPanel({
         />
       </Field>
 
-      <Field id="phone" label="Cep No" error={fieldErrors.phone}>
+      <Field id="phone" label="Şirket Cep No" error={fieldErrors.phone}>
         <Input
           id="phone"
           type="tel"

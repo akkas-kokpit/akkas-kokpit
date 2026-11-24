@@ -20,6 +20,9 @@ import {
 import {
     DOCUMENT_MAX_SIZE,
     fetchAssets,
+    formatPhone,
+    operatorLabel,
+    phoneLineLabel,
     uploadAssetEventReport,
     type AssetDetail,
     type AssetListItem,
@@ -296,6 +299,11 @@ export function AssetsScreen() {
                     a.specifications,
                     a.service?.vendor,
                     a.disposal?.reason,
+                    // Numara hem "0532 123 45 67" hem "5321234567" biçiminde aranabilsin
+                    a.phoneNumber,
+                    a.phoneNumber ? formatPhone(a.phoneNumber) : null,
+                    phoneLineLabel(a),
+                    operatorLabel(a),
                 ]
                     .filter(Boolean)
                     .join(" ");
@@ -493,6 +501,11 @@ export function AssetsScreen() {
                                                 <p className="font-medium">{label}</p>
                                                 {a.serialNumber && (
                                                     <p className="font-mono text-[11px] text-muted-foreground">SN {a.serialNumber}</p>
+                                                )}
+                                                {a.phoneNumber && (
+                                                    <p className="text-[11px] tabular-nums text-muted-foreground">
+                                                        {phoneLineLabel(a)}
+                                                    </p>
                                                 )}
                                             </td>
                                             <td className="whitespace-nowrap px-3 py-2 tabular-nums">{dateLabel(a.assignedAt)}</td>

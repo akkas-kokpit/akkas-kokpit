@@ -173,6 +173,11 @@ export function AssetDrawer({ assetId, canEdit, refreshKey, onClose, onAction, o
                                         {asset.currentAssignment.replacedAsset.label} cihazının yerine verildi
                                     </Field>
                                 )}
+                                {asset.disposal?.reason && (
+                                    <Field label="İmha sebebi" wide>
+                                        <span className="whitespace-pre-wrap font-normal">{asset.disposal.reason}</span>
+                                    </Field>
+                                )}
                                 {asset.faultNote && (asset.status === "FAULTY" || asset.status === "IN_SERVICE") && (
                                     <Field label="Arıza açıklaması" wide>
                                         <span className="whitespace-pre-wrap font-normal">{asset.faultNote}</span>
@@ -203,8 +208,9 @@ export function AssetDrawer({ assetId, canEdit, refreshKey, onClose, onAction, o
                                                 <p className="text-xs text-muted-foreground">{dateLabel(e.date)}</p>
                                                 <p className="text-sm font-semibold">{ASSET_EVENT_LABELS[e.type]}</p>
                                                 <EventDetail event={e} />
-                                                {(e.type === "ASSIGNED" || e.type === "RETURNED") && (
+                                                {REPORT_NAMES[e.type] && (
                                                     <ReportRow
+                                                        name={REPORT_NAMES[e.type]!}
                                                         event={e}
                                                         canEdit={canEdit}
                                                         busy={busyEventId === e.id}
@@ -250,13 +256,18 @@ function WhereNow({
     let actions: { kind: AssetActionKind; label: string }[] = [
         { kind: "assign", label: "Zimmetle" },
         { kind: "service", label: "Servise gönder" },
+        { kind: "dispose", label: "İmha et" },
     ];
 
     if (asset.status === "ASSIGNED" && asset.holder) {
         icon = <User className="size-4" aria-hidden />;
         title = asset.holder.fullName;
-        const days = asset.assignedAt ? daysSince(asset.assignedAt) : 0;
-        detail = days === 0 ? "Bugün teslim edildi" : `${dateLabel(asset.assignedAt)}'den beri · ${days} gün`;
+        if (!asset.assignedAt) {
+            detail = "Teslim tarihi girilmemiş";
+        } else {
+            const days = daysSince(asset.assignedAt);
+            detail = days === 0 ? "Bugün teslim edildi" : `${dateLabel(asset.assignedAt)}'den beri · ${days} gün`;
+        }
         tone = "border-blue-200 bg-blue-50 dark:border-blue-900 dark:bg-blue-950/40";
         actions = [{ kind: "return", label: "İade al" }];
     } else if (asset.status === "IN_SERVICE") {
@@ -272,7 +283,16 @@ function WhereNow({
         title = "Arızalı · depoda bekliyor";
         detail = "Kullanılamaz · servise gönderilebilir";
         tone = "border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/40";
-        actions = [{ kind: "service", label: "Servise gönder" }];
+        actions = [
+            { kind: "service", label: "Servise gönder" },
+            { kind: "dispose", label: "İmha et" },
+        ];
+    } else if (asset.status === "DISPOSED") {
+        icon = <Trash2 className="size-4" aria-hidden />;
+        title = "Kullanımdan çıkarıldı";
+        detail = asset.disposal ? `${dateLabel(asset.disposal.date)} tarihinde imha edildi` : "İmha edildi";
+        tone = "border-zinc-300 bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900";
+        actions = [];
     }
 
     return (
@@ -288,7 +308,7 @@ function WhereNow({
                     <p className="text-xs text-muted-foreground">{detail}</p>
                 </div>
             </div>
-            {canEdit && (
+            {canEdit && actions.length > 0 && (
                 <div className="flex flex-wrap gap-2">
                     {actions.map((a, i) => (
                         <button key={a.kind} type="button" className={i === 0 ? primaryButtonClass : buttonClass} onClick={() => onAction(a.kind)}>
@@ -330,19 +350,21 @@ function EventDetail({ event: e }: { event: AssetEvent }) {
 }
 
 function ReportRow({
+    name,
     event,
     canEdit,
     busy,
     onOpen,
     onUpload,
 }: {
+    name: string;
     event: AssetEvent;
     canEdit: boolean;
     busy: boolean;
     onOpen: () => void;
     onUpload: (file: File | undefined) => void;
 }) {
-    const name = event.type === "RETURNED" ? "İade tutanağı" : "Zimmet tutanağı";
+
     const small = "inline-flex h-7 items-center gap-1 rounded-md border border-border bg-background px-2 text-xs font-medium hover:bg-secondary";
 
     if (event.reportFileName) {
