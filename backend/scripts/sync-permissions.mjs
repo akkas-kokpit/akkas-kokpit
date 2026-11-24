@@ -155,7 +155,14 @@ export function isPermission(value: string): value is Permission {
 }
 `;
 
-if (!existsSync(outputPath) || readFileSync(outputPath, "utf8") !== output) {
+// Satır sonu farkı (Windows CRLF / Linux LF) değişiklik sayılmaz; aksi halde
+// Windows'ta her build'de dosya değişmiş görünür.
+const normalize = (text) => text.replace(/\r\n/g, "\n");
+
+if (
+  !existsSync(outputPath) ||
+  normalize(readFileSync(outputPath, "utf8")) !== output
+) {
   writeFileSync(outputPath, output, "utf8");
 }
 

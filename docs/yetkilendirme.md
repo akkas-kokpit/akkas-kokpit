@@ -123,3 +123,38 @@ Sonra tarayıcıda:
 - **Talepleri yönet** (`requests:manage`, Yetkilendirme → Talepler): tüm talepleri, atanmamış ve hedef süresi geçmiş talepleri görür, herkese atar, Excel'e aktarır. Migration bu izni Admin rolüne ekler. Yetkilendirme → Talepler başlığındaki tek kutu budur.
 - **Hedef süreler** (yalnızca talebi karşılayana ve yöneticiye görünür): Yüksek 1, Normal 3, Düşük 7 iş günü; hafta sonu ve resmi tatiller sayılmaz (`backend/src/utils/request-sla.ts`).
 - **Hatırlatmalar:** Hedefe 24 saatten az kalınca ve hedef geçince atanan kişiye (yoksa yöneticilere) birer kez e-posta gider. `.env`'de `REQUEST_REMINDERS=off` kapatır.
+
+## Teklifler
+
+- **Teklifler** sayfası (`/teklifler`, menüde Müşteri Ziyaretleri altında) **Teklif hazırla ve gönder** (`offers:create`) iznine bağlıdır. Bu izni olan kişi teklif hazırlar, Word/PDF indirir, e-posta ve WhatsApp ile gönderir, sözleşme oluşturur. Kendi tekliflerini görür.
+- **Tüm teklifleri görüntüle** (`offers:view-all`): herkesin teklif ve sözleşmelerini görür, düzenler.
+- **Teklif alanlarını ve şablonlarını yönet** (`offers:manage-areas`): `/teklifler/alanlar` ekranında alan (KVKK, OSGB…), teklif türü, teklif no ayarları ve Word şablonlarını yönetir.
+- Üç izin de Yetkilendirme → Müşteri ziyaretleri başlığındadır. Migration üçünü de Admin rolüne ekler; satışçıların rolüne `offers:create` elle verilmelidir.
+- **Durumlar kendiliğinden belirlenir:** Hazırlandı → (e-posta ya da WhatsApp) Gönderildi → (sözleşme oluşturulunca) Sözleşme yapıldı. Sözleşmesi yapılan teklif düzenlenemez.
+- **Teklif no:** yıl + alan kodu + sıra (2026KVK10000). Sıra yıl değişince sıfırlanmaz. Elle değiştirilebilir; kullanılmış numara girilemez, elle girilen numaralar otomatik sırada atlanır.
+- **Şablonlar:** Word'de `{teklif_no}`, `{musteri_unvani}`, `{teklif_tarihi}`, `{teklif_tarihi_nokta}`, `{fiyat}`, `{fiyat_yaziyla}`, `{musteri_adresi}`, `{sozlesme_tarihi}` yazan yerler doldurulur. Yeni şablon yüklenince eski teklifler eski şablonla kalır. Kodla gelen hazır KVKK şablonları `backend/assets/offer-templates` klasöründedir.
+- **Dosyalar** `OFFER_FILE_DIR` klasöründe (varsayılan `uploads/offers`) durur. PDF, Check-Up raporundaki gibi Gotenberg ile oluşturulur.
+- **E-posta Kokpit'ten gitmez:** satışçının kendi e-posta programı (o an açık olan hesabı) alıcı, konu ve mesaj hazır şekilde açılır; PDF iner ve satışçı ekleyip gönderir. Bilgisayarında Outlook programı olanlar "Outlook'ta ekli taslak" ile PDF'i hazır ekli açabilir. Kokpit yalnızca gönderimi kaydeder. SMTP ayarı gerekmez.
+- Elle yazılan firmalar cari listesine (Customer) eklenmez: o liste muhasebe Excel'inden aktarılıyor ve bir sonraki aktarımda pasife düşerdi. Firma bilgisi teklifin üzerinde saklanır.
+
+## İzinler
+
+Yetkilendirme ekranında İzinler başlığı altında iki sayfa izni ve bir işlem izni var. **Kimin kimin iznini onaylayacağı Yetkilendirme'den değil, Ekipler sayfasından gelir.**
+
+| Ekranda | İzin adı | Ne sağlar |
+|---|---|---|
+| İzinlerim (izin talep et) | `leaves:view` | İzinlerim sayfası: kendi izin bakiyesini ve geçmişini görür, izin talep eder, bekleyen talebini geri çeker. |
+| İzin talepleri (ekibin izinlerini onayla) | `leave-requests:view` | İzin Talepleri sayfası: **yöneticisi olduğu ekiplerin üyelerinin** taleplerini onaylar/reddeder, PDKS uyuşmazlığını çözer, izin girer/siler, Excel'e aktarır. Yönetici değilse sayfa boş görünür. |
+| Tüm izinleri yönet (İK) | `leaves:approve` | Herkesin izinlerini görür ve Excel'e aktarır; **ekip yöneticisi olmayan** kişilerin taleplerini onaylar. Sayfayı açabilmek için `leave-requests:view` de verilmelidir. |
+| Hassas bilgileri görüntüle (Kişi Kartı) | `people:profile:sensitive` | İzin Excel'inde mazeret izni sütunları (evlilik, vefat, babalık, çocuk bakımı...) yalnızca bu izinle gelir. |
+
+### Kurallar
+
+- **Onaylayan kişi:** talep sahibinin ekip yöneticisi. Yöneticinin onayı kesindir, ikinci bir onay yoktur.
+- **Yöneticisi olmayan kişi** (ör. hiçbir ekipte üye olmayan bir yönetici): talebi `leaves:approve` izni olanlara düşer.
+- **Kimse kendi talebini onaylayamaz/reddedemez**, kendi PDKS uyuşmazlığına karar veremez (yönetici ya da İK olsa da). Talebi, onun yöneticisi ya da İK karara bağlar.
+- **API de aynı izinlere bakar:** `leaves:view` olmadan kendi izin uçları, `leave-requests:view` olmadan ekip uçları 403 döner. Menü rozetleri (bekleyen talep sayısı) izin yoksa 0 döner. Yetki kodu: `backend/src/routes/daily-report.routes.ts`; kimin kimi yönettiği: `daily-report.service.ts` (`leaveScope`, `assertCanManageLeave`).
+- **Bakiye:** kişi kartında açılış bakiyesi (devreden gün + tarih) girilmeden yıllık izin hesaplanmaz. Hak ediş İş Kanunu md. 53'e göre (5 yıla kadar dahil 14, 15 yıldan az 20, 15 yıl ve üstü 26 gün; 18 yaş ve altı, 50 yaş ve üstü en az 20 gün).
+- **Mazeret izinleri** yıllık izinden düşmez; kanuni sınırları aşan talep onaylanamaz.
+- **Otomatik işler** (`backend/src/jobs/leave-jobs.ts`, 08:00'den sonra 15 dakikada bir): biten izinlerin PDKS kontrolü, 2 gündür bekleyen talep hatırlatması, yeni hak ediş bildirimi. `.env`'de `LEAVE_JOBS=off` kapatır.
+- **Yeni bir İK kullanıcısı için:** rolüne `leave-requests:view` + `leaves:approve` verin; mazeret sütunlarını da görecekse `people:profile:sensitive`.

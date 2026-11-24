@@ -9,10 +9,8 @@ import {
 import { personnelDocumentUpload } from "../middlewares/personnel-document-upload.js";
 import { validate } from "../middlewares/validate.js";
 import { personnelController as c } from "../modules/personnel/personnel.module.js";
+import { assetRouter } from "./asset.routes.js";
 import {
-    listPersonnelAssetsSchema,
-    createPersonnelAssetSchema,
-    updatePersonnelAssetSchema,
     contactIdSchema,
     createGmailAccountSchema,
     updateGmailAccountSchema,
@@ -25,16 +23,20 @@ import {
     documentIdSchema,
     profileUserIdSchema,
     setGmailPasswordSchema,
+    updateSignatureSchema,
     setOutlookPasswordSchema,
     updateDependentSchema,
     updateEmergencyContactSchema,
     updateProfileSchema,
-    personnelAssetReportSchema,
 } from "../schemas/personnel.schema.js";
 
 export const personnelRouter = Router();
 
 personnelRouter.use(authenticate, requirePasswordChanged);
+
+/* Demirbaş (zimmet): /api/personnel/assets/... (asset.routes.ts)
+   "/:id/..." uçlarından önce bağlanmalı. */
+personnelRouter.use("/assets", assetRouter);
 
 const admin = requireRole("ADMIN");
 const viewers = requireRole("ADMIN", "VEHICLE_MANAGER");
@@ -43,10 +45,6 @@ const profileEdit = requirePermission("people:profile:edit");
 const sensitiveView = requirePermission("people:profile:sensitive");
 const logsView = requirePermission("people:profile:logs");
 // Erişim kaydı ayrı izin: hassas bilgileri görmeden de kaydı denetleyebilir
-
-
-const assetsView = requirePermission("assets:view");
-const assetsEdit = requirePermission("assets:edit");
 
 /* ---------------------------- Firma / unvan ---------------------------- */
 
@@ -77,6 +75,42 @@ personnelRouter.get(
     "/me/profile",
     requirePermission("home:view"),
     c.getMyProfile,
+);
+
+/**
+ * Mail İmzaları sayfası: çalışan herkesin imza bilgileri (ad, unvan,
+ * şirket cebi, Outlook e-postası). Hassas bilgi içermez.
+ * "/:id/..." uçlarından önce tanımlanmalı.
+ */
+const signaturesView = requirePermission("signatures:view-all");
+const signaturesEdit = requirePermission("signatures:edit");
+
+personnelRouter.get("/signatures", signaturesView, c.listSignatures);
+
+/* Unvan / şirket cebini bu sayfadan doldurmak ayrı izin: "Mail imzası
+   bilgilerini düzenle". Değerler kişi kartına yazılır. */
+personnelRouter.get(
+    "/signatures/job-titles",
+    signaturesView,
+    signaturesEdit,
+    c.listJobTitles,
+);
+
+// Listede olmayan unvanı eklemek: kişi kartındaki "Yeni" ile aynı işlem
+personnelRouter.post(
+    "/signatures/job-titles",
+    signaturesView,
+    signaturesEdit,
+    validate(createJobTitleSchema),
+    c.createJobTitle,
+);
+
+personnelRouter.patch(
+    "/signatures/:id",
+    signaturesView,
+    signaturesEdit,
+    validate(updateSignatureSchema),
+    c.updateSignature,
 );
 
 personnelRouter.get(
@@ -254,61 +288,6 @@ personnelRouter.delete(
     c.deleteEmergencyContact,
 );
 
-
-/* --------------------------- Zimmet Bilgileri --------------------------- */
-
-// Tüm personelin zimmetlerini listele
-personnelRouter.get(
-    "/assets",
-    assetsView,
-    c.listAllAssets,
-);
-
-// Personelin zimmet kayıtlarını listele
-personnelRouter.get(
-    "/:id/assets",
-    assetsView,
-    validate(listPersonnelAssetsSchema),
-    c.listAssets,
-);
-
-// Yeni zimmet kaydı ekle
-personnelRouter.post(
-    "/:id/assets",
-    assetsView,
-    assetsEdit,
-    validate(createPersonnelAssetSchema),
-    c.addAsset,
-);
-
-// Zimmet kaydını güncelle
-personnelRouter.patch(
-    "/:id/assets/:assetId",
-    assetsView,
-    assetsEdit,
-    validate(updatePersonnelAssetSchema),
-    c.updateAsset,
-);
-
-// Zimmet tutanağı yükle veya güncelle
-personnelRouter.post(
-    "/:id/assets/:assetId/report",
-    assetsView,
-    assetsEdit,
-    validate(personnelAssetReportSchema),
-    personnelDocumentUpload,
-    c.uploadAssetReport,
-);
-
-// Zimmet tutanağını görüntüle veya indir
-personnelRouter.get(
-    "/:id/assets/:assetId/report",
-    assetsView,
-    validate(personnelAssetReportSchema),
-    c.downloadAssetReport,
-);
-
-
 /* ------------------------------- Evraklar ------------------------------ */
 /* Yetki kontrolü dosya yükleme işleminden önce yapılır. */
 
@@ -334,4 +313,4 @@ personnelRouter.delete(
     profileEdit,
     validate(documentIdSchema),
     c.deleteDocument,
-);
+);

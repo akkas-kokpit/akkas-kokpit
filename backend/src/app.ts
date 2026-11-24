@@ -13,6 +13,7 @@ import { customerRouter } from "./routes/customer.routes.js";
 import { dailyEntryRouter } from "./routes/daily-entry.routes.js";
 import { dailyOverviewRouter } from "./routes/daily-overview.routes.js";
 import { dailyReportRouter } from "./routes/daily-report.routes.js";
+import { offerRouter } from "./routes/offer.routes.js";
 import { pdksRouter } from "./routes/pdks.routes.js";
 import { personnelRouter } from "./routes/personnel.routes.js";
 import { reportRouter } from "./routes/report.routes.js";
@@ -62,6 +63,9 @@ app.use("/api/checkups", checkupRouter);
 
 // Satış ziyaretleri
 app.use("/api/sales-visits", salesVisitRouter);
+
+// Teklifler
+app.use("/api/offers", offerRouter);
 
 // Talepler
 app.use("/api/requests", requestRouter);

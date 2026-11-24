@@ -13,6 +13,8 @@
 export type SignaturePerson = {
   /** "Tuba Bulan" yazılsa da soyadı otomatik büyük harfe çevrilir: "Tuba BULAN" */
   fullName: string;
+  /** Kişi kartındaki Soyadı alanı. Verilirse iki kelimelik soyadının tamamı büyük yazılır */
+  lastName?: string | null;
   /** Türkçe unvan, ör. "Proje Uzman Yardımcısı" */
   titleTr?: string | null;
   /** İngilizce unvan, ör. "Project Specialist, Assistant" */
@@ -83,16 +85,26 @@ function esc(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
-/** "tuba bulan" -> "Tuba BULAN", "ayşe nur yılmaz" -> "Ayşe Nur YILMAZ" */
-export function formatSignatureName(fullName: string): string {
-  const parts = fullName.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "";
-  const last = parts.pop()!.toLocaleUpperCase("tr-TR");
-  const first = parts.map(
-    (p) =>
-      p.charAt(0).toLocaleUpperCase("tr-TR") + p.slice(1).toLocaleLowerCase("tr-TR"),
-  );
-  return [...first, last].join(" ");
+/**
+ * "tuba bulan" -> "Tuba BULAN", "ayşe nur yılmaz" -> "Ayşe Nur YILMAZ".
+ * Soyadı ayrıca verilirse (kişi kartındaki Soyadı alanı) tamamı büyük yazılır:
+ * ("Ayşe Yılmaz Kaya", "Yılmaz Kaya") -> "Ayşe YILMAZ KAYA"
+ */
+export function formatSignatureName(fullName: string, lastName?: string | null): string {
+  const upper = (s: string) => s.toLocaleUpperCase("tr-TR");
+  const title = (s: string) => upper(s.charAt(0)) + s.slice(1).toLocaleLowerCase("tr-TR");
+  const words = (s: string) => s.trim().split(/\s+/).filter(Boolean);
+
+  const all = words(fullName);
+  if (all.length === 0) return "";
+  const surname = words(lastName ?? "");
+  // Soyadı verilmediyse ya da adın sonunda değilse eski kural: son kelime soyadı
+  const endsWithSurname =
+    surname.length > 0 &&
+    surname.length < all.length &&
+    upper(all.slice(-surname.length).join(" ")) === upper(surname.join(" "));
+  const count = endsWithSurname ? surname.length : 1;
+  return [...all.slice(0, -count).map(title), ...all.slice(-count).map(upper)].join(" ");
 }
 
 /** "05522262387" / "+90 552 226 2387" -> "0 552 226 23 87" */
@@ -117,7 +129,7 @@ export function buildEmailSignature(
 ): string {
   const logoWidth = Math.round(width * 0.4);
   const img = (file: string) => `${assetBaseUrl.replace(/\/$/, "")}/${file}`;
-  const name = esc(formatSignatureName(person.fullName));
+  const name = esc(formatSignatureName(person.fullName, person.lastName));
   // T: satırı herkes için aynı: şirket santrali
   const office = COMPANY.officePhone;
   const mobile = person.mobile ? formatTrPhone(person.mobile) : "";

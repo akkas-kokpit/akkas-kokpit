@@ -7,6 +7,8 @@ import type { ToastInput } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import {
   fullName,
+  INBOX_ACCESS_LABELS,
+  INBOX_PERMISSION,
   permissionsFromRoles,
   sameSet,
   updateUserAccess,
@@ -18,9 +20,13 @@ import { cn } from "@/lib/utils";
 import { groupNavigation, navigationItems } from "../../../_lib/navigation";
 import {
   ALL_PERMISSIONS,
+  groupedPermissions,
   PERMISSION_CATALOG,
 } from "../../../_lib/permission-catalog";
 import { BASE_PERMISSIONS, type Permission } from "../../../_lib/permissions";
+
+/** İzinler Roller sekmesindeki gibi başlıklar altında, aynı sırayla görünür */
+const GROUPS = groupedPermissions();
 
 function toSearchText(value: string) {
   return value.toLocaleLowerCase("tr-TR").replace(/\s+/g, "");
@@ -211,12 +217,19 @@ function PersonAccess({
     return set;
   }, [fromRoles, extras]);
 
+  // İzin olmadan açık olan "Günlük Çalışma Raporları" (ekip yöneticisi / rapor almış)
+  const inboxAccess = person.inboxAccess ?? null;
+
   const menu = useMemo(
     () =>
       groupNavigation(
-        navigationItems.filter((item) => granted.has(item.permission)),
+        navigationItems.filter(
+          (item) =>
+            granted.has(item.permission) ||
+            (item.permission === INBOX_PERMISSION && inboxAccess !== null),
+        ),
       ),
-    [granted],
+    [granted, inboxAccess],
   );
   const pageCount = menu.reduce((sum, s) => sum + s.items.length, 0);
 
@@ -350,8 +363,14 @@ function PersonAccess({
             Rolden gelmeyen bir izni bu kişiye özel açabilirsin
           </span>
         </div>
-        <ul className="flex flex-col px-5 pb-4">
-          {ALL_PERMISSIONS.map((permission) => {
+        <div className="px-5 pb-4">
+          {GROUPS.map((group) => (
+          <fieldset key={group.title} className="border-0 p-0">
+            <legend className="pt-3 pb-0.5 text-xs font-semibold text-muted-foreground">
+              {group.title}
+            </legend>
+        <ul className="flex flex-col">
+          {group.permissions.map((permission) => {
             const viaRole = fromRoles.has(permission);
             const extra = !viaRole && extras.includes(permission);
             const on = viaRole || extra;
@@ -385,7 +404,11 @@ function PersonAccess({
                     className="size-5 shrink-0 cursor-pointer accent-amber-600 disabled:cursor-default"
                   />
                 )}
-                <label htmlFor={viaRole ? undefined : id} className="flex-[1_1_180px] text-sm">
+                <label
+                  htmlFor={viaRole ? undefined : id}
+                  title={PERMISSION_CATALOG[permission].note}
+                  className="flex-[1_1_180px] text-sm"
+                >
                   {PERMISSION_CATALOG[permission].label}
                 </label>
                 {viaRole ? (
@@ -398,11 +421,21 @@ function PersonAccess({
                   <span className="rounded-full border border-warning-border bg-warning-muted px-2 py-0.5 text-xs font-medium text-warning">
                     Kişiye özel
                   </span>
+                ) : permission === INBOX_PERMISSION && inboxAccess ? (
+                  <span
+                    title={INBOX_ACCESS_LABELS[inboxAccess].note}
+                    className="cursor-help rounded-full border border-border bg-secondary px-2 py-0.5 text-xs font-medium text-muted-foreground"
+                  >
+                    {INBOX_ACCESS_LABELS[inboxAccess].label}
+                  </span>
                 ) : null}
               </li>
             );
           })}
         </ul>
+          </fieldset>
+          ))}
+        </div>
 
         {!readOnly && (
           <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-5 py-3">

@@ -16,6 +16,7 @@ services:
       INITIAL_PASSWORD: ${INITIAL_PASSWORD}
       REPORT_UPLOAD_DIR: /app/uploads/reports
       CHECKUP_REPORT_DIR: /app/uploads/checkup-reports
+      OFFER_FILE_DIR: /app/uploads/offers
       GOTENBERG_URL: http://gotenberg:3000
       PERSONNEL_ENCRYPTION_KEY: ${PERSONNEL_ENCRYPTION_KEY}
     ports:

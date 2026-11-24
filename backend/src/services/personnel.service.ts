@@ -1,9 +1,9 @@
 import { access } from "node:fs/promises";
 
 import type {
-    AssetCategory,
     Prisma,
     SensitiveAction,
+    User,
     UserRole,
 } from "../generated/prisma/client.js";
 
@@ -15,8 +15,10 @@ import type {
     PersonnelRepository,
     ProfileWithRelations,
     SensitiveLogEntry,
+    SignaturePersonRow,
 } from "../repositories/personnel.repository.js";
 import type { UserRepository } from "../repositories/user.repository.js";
+import { syncPersonLineToAssets } from "./asset-line-sync.js";
 import {
     PERSONNEL_DOCUMENT_TYPES,
     type CreateGmailAccountInput,
@@ -40,6 +42,7 @@ import {
 } from "../types/personnel.js";
 import { decrypt, encrypt } from "../utils/crypto.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
+import { titleCaseEn, titleCaseTr } from "../utils/title-case.js";
 import { maskIban, maskTcNo } from "../utils/mask.js";
 import {
     documentFilePath,
@@ -51,22 +54,6 @@ import { cleanFileName, isInlineViewable } from "../utils/report-storage.js";
 
 import type { Permission } from "../constants/permissions.js";
 
-export type PersonnelAssetInput = {
-    category: AssetCategory;
-    /** Kategori OTHER ise zorunlu: demirbaşın ne olduğu */
-    categoryOther?: string | null;
-    pcBrand: string;
-    pcModel: string;
-    specifications?: string | null;
-    receivedAt: string;
-    returnedAt?: string | null;
-    isChanged?: boolean;
-    hasFault?: boolean;
-    changeReason?: string | null;
-};
-
-export type UpdatePersonnelAssetInput =
-    Partial<PersonnelAssetInput>;
 
 export type Actor = {
     id: number;
@@ -78,6 +65,71 @@ export function canViewSensitive(actor: Actor): boolean {
     return actor.permissions.includes("people:profile:sensitive");
 }
 
+
+/**
+ * Mail İmzaları sayfasındaki bir kişi. Yalnızca imzada görünen bilgiler;
+ * hassas hiçbir alan yok.
+ */
+export type SignaturePersonItem = {
+    userId: number;
+    fullName: string;
+    /** İmzada tamamı büyük yazılır (iki kelimelik soyadları için) */
+    lastName: string;
+    /** Outlook e-postası */
+    email: string;
+    /** Şirket cebi (formda düzenlenen alan) */
+    phone: string | null;
+    /** İmzada yazan cep: şirket cebi, yoksa kişi kartındaki şahsi telefon */
+    signaturePhone: string | null;
+    signaturePhoneSource: SignaturePhoneSource;
+    jobTitleId: number | null;
+    titleTr: string | null;
+    titleEn: string | null;
+    company: string | null;
+};
+
+export type SignaturePhoneSource = "company" | "personal" | null;
+
+/** İmzadaki cep: önce şirket cebi, yoksa şahsi telefon */
+export function pickSignaturePhone(
+    companyPhone: string | null | undefined,
+    personalPhone: string | null | undefined,
+): { signaturePhone: string | null; signaturePhoneSource: SignaturePhoneSource } {
+    if (companyPhone?.trim()) {
+        return { signaturePhone: companyPhone, signaturePhoneSource: "company" };
+    }
+    if (personalPhone?.trim()) {
+        return { signaturePhone: personalPhone, signaturePhoneSource: "personal" };
+    }
+    return { signaturePhone: null, signaturePhoneSource: null };
+}
+
+/** Mail İmzaları sayfasından doldurulabilen alanlar */
+export type UpdateSignatureInput = {
+    jobTitleId?: number;
+    phone?: string;
+};
+
+/** Şirket cebi değiştiyse eski ve yeni değer (kayıt geçmişi için) */
+export type SignatureUpdateResult = {
+    person: SignaturePersonItem;
+    phoneChange: { from: string | null; to: string } | null;
+};
+
+function toSignatureItem(u: SignaturePersonRow): SignaturePersonItem {
+    return {
+        userId: u.id,
+        fullName: `${u.firstName} ${u.lastName}`.trim(),
+        lastName: u.lastName,
+        email: u.email,
+        phone: u.phone,
+        ...pickSignaturePhone(u.phone, u.profile?.personalPhone),
+        jobTitleId: u.profile?.jobTitle?.id ?? null,
+        titleTr: u.profile?.jobTitle?.nameTr ?? null,
+        titleEn: u.profile?.jobTitle?.nameEn ?? null,
+        company: u.profile?.company?.name ?? null,
+    };
+}
 
 /** Evrak dosyasını açmak için gerekenler (controller dosyayı gönderir). */
 export type DocumentFile = {
@@ -142,24 +194,7 @@ function invalid(message: string, code: string): AppError {
     });
 }
 
-/**
- * Zimmet kategorisi "Diğer" ise açıklama zorunludur; diğer kategorilerde
- * açıklama tutulmaz (null). Kayıtta saklanacak değeri döndürür.
- */
-function assetCategoryOther(
-    category: AssetCategory,
-    value: string | null | undefined,
-): string | null {
-    if (category !== "OTHER") return null;
-    const other = text(value) ?? null;
-    if (!other) {
-        throw invalid(
-            "\"Diğer\" seçildiğinde demirbaşın ne olduğu yazılmalı.",
-            "ASSET_CATEGORY_OTHER_REQUIRED",
-        );
-    }
-    return other;
-}
+
 
 /** Geçerli bir "YYYY-MM-DD" tarihi mi? (2026-02-30 gibi tarihler reddedilir) */
 function isValidDateString(value: string): boolean {
@@ -226,9 +261,9 @@ export class PersonnelService {
     /* ------------------------------ Profil ------------------------------ */
 
     async getProfile(actor: Actor, userId: number): Promise<PersonnelProfileItem> {
-        await this.findUserOrThrow(userId);
+        const user = await this.findUserOrThrow(userId);
         const profile = await this.personnelRepository.findProfile(userId);
-        return this.serialize(userId, profile, canViewSensitive(actor));
+        return this.serialize(userId, profile, canViewSensitive(actor), user.phone);
     }
 
     /**
@@ -236,9 +271,62 @@ export class PersonnelService {
      * (TC, IBAN, aile, şahsi iletişim...) bu yanıtta yer almaz.
      */
     async getOwnProfile(actor: Actor): Promise<PersonnelProfileItem> {
-        await this.findUserOrThrow(actor.id);
+        const user = await this.findUserOrThrow(actor.id);
         const profile = await this.personnelRepository.findProfile(actor.id);
-        return this.serialize(actor.id, profile, false);
+        return this.serialize(actor.id, profile, false, user.phone);
+    }
+
+    /**
+     * Mail İmzaları sayfası: sisteme girebilen ve işten ayrılmamış herkes.
+     * Kişi kartı açılan her yeni çalışan listeye kendiliğinden girer.
+     */
+    async listSignatures(
+        actor: Actor,
+    ): Promise<{ people: SignaturePersonItem[]; canEdit: boolean }> {
+        const rows = await this.personnelRepository.findSignaturePeople();
+        return {
+            people: rows.map(toSignatureItem),
+            // Eksikleri bu sayfadan doldurmak ayrı izin: "Mail imzası bilgilerini düzenle"
+            canEdit: actor.permissions.includes("signatures:edit"),
+        };
+    }
+
+    /**
+     * Mail İmzaları sayfasından unvan ve şirket cebi. Değerler kişi kartındaki
+     * alanların kendisine yazılır: kart ve imza aynı anda güncellenir.
+     * Unvan değişikliği kişi kartı kaydıyla aynı şekilde geçmişe düşer.
+     */
+    async updateSignature(
+        actor: Actor,
+        userId: number,
+        payload: UpdateSignatureInput,
+        ipAddress?: string,
+    ): Promise<SignatureUpdateResult> {
+        const user = await this.userRepository.findById(userId);
+        if (!user) throw notFound("Kişi bulunamadı.", "USER_NOT_FOUND");
+
+        if (payload.jobTitleId !== undefined) {
+            await this.findJobTitleOrThrow(payload.jobTitleId);
+            await this.personnelRepository.saveProfile(
+                userId,
+                { jobTitleId: payload.jobTitleId, updatedById: actor.id },
+                [],
+                { actorId: actor.id, ipAddress },
+            );
+        }
+
+        let phoneChange: SignatureUpdateResult["phoneChange"] = null;
+        const phone = payload.phone?.trim();
+        if (phone && phone !== user.phone) {
+            await this.userRepository.update(userId, { phone });
+            phoneChange = { from: user.phone, to: phone };
+            // Kişide zimmetli cep telefonu varsa onun numarası da güncellenir
+            await syncPersonLineToAssets(userId, "MOBILE", user.phone, phone);
+        }
+
+        const row = await this.personnelRepository.findSignaturePerson(userId);
+        if (!row) throw notFound("Kişi bulunamadı.", "USER_NOT_FOUND");
+        return { person: toSignatureItem(row), phoneChange };
     }
 
     async updateProfile(
@@ -247,10 +335,16 @@ export class PersonnelService {
         payload: UpdateProfileInput,
         ipAddress?: string,
     ): Promise<PersonnelProfileItem> {
-        await this.findUserOrThrow(userId);
+        const user = await this.findUserOrThrow(userId);
 
         if (payload.companyId) await this.findCompanyOrThrow(payload.companyId);
         if (payload.jobTitleId) await this.findJobTitleOrThrow(payload.jobTitleId);
+
+        // Dahili değişirse zimmetteki masa telefonu da güncellenecek: eski değer gerekli
+        const extensionBefore =
+            payload.extension !== undefined
+                ? (await this.personnelRepository.findProfile(userId))?.extension ?? null
+                : undefined;
 
         const secrets = await this.personnelRepository.findSecrets(userId);
         const tc = diffSecret(secrets?.tcNoEnc, normalizeTcNo(payload.tcNo));
@@ -308,7 +402,13 @@ export class PersonnelService {
             logs,
             { actorId: actor.id, ipAddress },
         );
-        return this.serialize(userId, profile, canViewSensitive(actor));
+
+        // Kişide zimmetli masa telefonu varsa dahilisi de güncellenir
+        if (extensionBefore !== undefined && profile?.extension !== extensionBefore) {
+            await syncPersonLineToAssets(userId, "DESK", extensionBefore, profile?.extension);
+        }
+
+        return this.serialize(userId, profile, canViewSensitive(actor), user.phone);
     }
 
     /* ------------------------ Göster (açık değer) ------------------------ */
@@ -849,398 +949,6 @@ export class PersonnelService {
     }
 
 
-    /* -------------------------- Zimmet Bilgileri -------------------------- */
-
-    /** Demirbaş Yönetimi ekranı için tüm zimmetleri getirir. */
-    async listAllAssets(actor: Actor) {
-        if (!actor.permissions.includes("assets:view")) {
-            throw forbidden();
-        }
-
-        const rows = await this.personnelRepository.findAllAssets();
-
-        return rows.map(({ asset, person }) => ({
-            id: asset.id,
-            userId: asset.userId,
-            category: asset.category,
-            categoryOther: asset.categoryOther,
-            person: person
-                ? {
-                    id: person.id,
-                    fullName: `${person.firstName} ${person.lastName}`.trim(),
-                }
-                : null,
-            pcBrand: asset.pcBrand,
-            pcModel: asset.pcModel,
-            specifications: asset.specifications,
-            receivedAt: fromDate(asset.receivedAt),
-            returnedAt: fromDate(asset.returnedAt),
-            isChanged: asset.isChanged,
-            hasFault: asset.hasFault,
-            changeReason: asset.changeReason,
-            reportFileName: asset.reportFileName,
-        }));
-    }
-
-
-
-    async listAssets(actor: Actor, userId: number) {
-        if (!actor.permissions.includes("assets:view")) {
-            throw forbidden();
-        }
-        await this.findUserOrThrow(userId);
-
-        const rows = await this.personnelRepository.findAssets(userId);
-
-        return rows.map((asset) => ({
-            ...asset,
-            receivedAt: fromDate(asset.receivedAt),
-            returnedAt: fromDate(asset.returnedAt),
-        }));
-    }
-
-    async addAsset(
-        actor: Actor,
-        userId: number,
-        payload: PersonnelAssetInput,
-
-    ) {
-        if (
-            !actor.permissions.includes("assets:view") ||
-            !actor.permissions.includes("assets:edit")
-        ) {
-            throw forbidden();
-        }
-        await this.findUserOrThrow(userId);
-
-        const pcBrand = payload.pcBrand?.trim();
-        const pcModel = payload.pcModel?.trim();
-
-        if (!pcBrand || !pcModel) {
-            throw invalid(
-                "Marka ve model alanları zorunludur.",
-                "ASSET_REQUIRED_FIELDS",
-            );
-        }
-
-        if (!isValidDateString(payload.receivedAt)) {
-            throw invalid(
-                "Teslim alış tarihi geçersiz.",
-                "ASSET_INVALID_RECEIVED_DATE",
-            );
-        }
-
-        if (
-            payload.returnedAt &&
-            !isValidDateString(payload.returnedAt)
-        ) {
-            throw invalid(
-                "Teslim veriş tarihi geçersiz.",
-                "ASSET_INVALID_RETURNED_DATE",
-            );
-        }
-
-        if (
-            payload.returnedAt &&
-            payload.returnedAt < payload.receivedAt
-        ) {
-            throw invalid(
-                "Teslim veriş tarihi, teslim alış tarihinden önce olamaz.",
-                "ASSET_DATE_ORDER",
-            );
-        }
-
-        const categoryOther = assetCategoryOther(
-            payload.category,
-            payload.categoryOther,
-        );
-
-        await this.personnelRepository.ensureProfile(
-            userId,
-            actor.id,
-        );
-
-        const asset = await this.personnelRepository.createAsset({
-            userId,
-            category: payload.category,
-            categoryOther,
-            pcBrand,
-            pcModel,
-            specifications: text(payload.specifications) ?? null,
-            receivedAt: toDate(payload.receivedAt)!,
-            returnedAt: toDate(payload.returnedAt) ?? null,
-            isChanged: payload.isChanged ?? false,
-            hasFault: payload.hasFault ?? false,
-            changeReason: text(payload.changeReason) ?? null,
-        });
-
-        await this.personnelRepository.touchProfile(
-            userId,
-            actor.id,
-        );
-
-        return {
-            ...asset,
-            receivedAt: fromDate(asset.receivedAt),
-            returnedAt: fromDate(asset.returnedAt),
-        };
-    }
-
-    async updateAsset(
-        actor: Actor,
-        userId: number,
-        assetId: number,
-        payload: UpdatePersonnelAssetInput,
-    ) {
-        if (
-            !actor.permissions.includes("assets:view") ||
-            !actor.permissions.includes("assets:edit")
-        ) {
-            throw forbidden();
-        }
-
-        const current = await this.personnelRepository.findAsset(
-            userId,
-            assetId,
-        );
-
-        if (!current) {
-            throw notFound(
-                "Zimmet kaydı bulunamadı.",
-                "ASSET_NOT_FOUND",
-            );
-        }
-
-        const receivedAt =
-            payload.receivedAt ?? fromDate(current.receivedAt)!;
-
-        const returnedAt =
-            payload.returnedAt === undefined
-                ? fromDate(current.returnedAt)
-                : payload.returnedAt;
-
-        if (!isValidDateString(receivedAt)) {
-            throw invalid(
-                "Teslim alış tarihi geçersiz.",
-                "ASSET_INVALID_RECEIVED_DATE",
-            );
-        }
-
-        if (returnedAt && !isValidDateString(returnedAt)) {
-            throw invalid(
-                "Teslim veriş tarihi geçersiz.",
-                "ASSET_INVALID_RETURNED_DATE",
-            );
-        }
-
-        if (returnedAt && returnedAt < receivedAt) {
-            throw invalid(
-                "Teslim veriş tarihi, teslim alış tarihinden önce olamaz.",
-                "ASSET_DATE_ORDER",
-            );
-        }
-
-        if (
-            payload.pcBrand !== undefined &&
-            !payload.pcBrand.trim()
-        ) {
-            throw invalid(
-                "Marka alanı boş bırakılamaz.",
-                "ASSET_BRAND_REQUIRED",
-            );
-        }
-
-        if (
-            payload.pcModel !== undefined &&
-            !payload.pcModel.trim()
-        ) {
-            throw invalid(
-                "Model alanı boş bırakılamaz.",
-                "ASSET_MODEL_REQUIRED",
-            );
-        }
-
-        // Kategori ya da "Diğer" açıklaması gönderildiyse birlikte yeniden hesaplanır
-        const categoryOther =
-            payload.category !== undefined || payload.categoryOther !== undefined
-                ? assetCategoryOther(
-                    payload.category ?? current.category,
-                    payload.categoryOther !== undefined
-                        ? payload.categoryOther
-                        : current.categoryOther,
-                )
-                : undefined;
-
-        const asset = await this.personnelRepository.updateAsset(
-            userId,
-            assetId,
-            {
-                category: payload.category,
-                categoryOther,
-                pcBrand: payload.pcBrand?.trim(),
-                pcModel: payload.pcModel?.trim(),
-                specifications: text(payload.specifications),
-                receivedAt:
-                    payload.receivedAt !== undefined
-                        ? toDate(payload.receivedAt)!
-                        : undefined,
-                returnedAt: toDate(payload.returnedAt),
-                isChanged: payload.isChanged,
-                hasFault: payload.hasFault,
-                changeReason: text(payload.changeReason),
-            },
-        );
-
-        await this.personnelRepository.touchProfile(
-            userId,
-            actor.id,
-        );
-
-        return {
-            ...asset,
-            receivedAt: fromDate(asset.receivedAt),
-            returnedAt: fromDate(asset.returnedAt),
-        };
-    }
-
-
-    /** Zimmet kaydına tutanak yükler veya mevcut tutanağı değiştirir. */
-    async uploadAssetReport(
-        actor: Actor,
-        userId: number,
-        assetId: number,
-        file: Express.Multer.File,
-    ) {
-        let reportSaved = false;
-        try {
-            if (
-                !actor.permissions.includes("assets:view") ||
-                !actor.permissions.includes("assets:edit")
-            ) {
-                throw forbidden();
-            }
-
-            const current = await this.personnelRepository.findAsset(
-                userId,
-                assetId,
-            );
-
-            if (!current) {
-                throw notFound(
-                    "Zimmet kaydı bulunamadı.",
-                    "ASSET_NOT_FOUND",
-                );
-            }
-
-            if (!file) {
-                throw invalid(
-                    "Tutanak dosyası seçilmedi.",
-                    "ASSET_REPORT_REQUIRED",
-                );
-            }
-
-            const fileName = cleanFileName(file.originalname);
-            const mimeType = documentMimeFor(file.filename);
-
-            if (!mimeType) {
-                throw invalid(
-                    "Yalnızca PDF, Word ve görsel dosyaları yüklenebilir.",
-                    "INVALID_FILE_TYPE",
-                );
-            }
-
-            const asset = await this.personnelRepository.updateAsset(
-                userId,
-                assetId,
-                {
-                    reportFileName: fileName,
-                    reportFilePath: file.filename,
-                },
-            );
-            reportSaved = true;
-
-            await this.personnelRepository.touchProfile(
-                userId,
-                actor.id,
-            );
-
-            // Yeni dosya kaydedildikten sonra eski tutanağı temizle.
-            if (
-                current.reportFilePath &&
-                current.reportFilePath !== file.filename
-            ) {
-                await removeDocumentFile(current.reportFilePath);
-            }
-
-            return {
-                ...asset,
-                receivedAt: fromDate(asset.receivedAt),
-                returnedAt: fromDate(asset.returnedAt),
-            };
-        } catch (error) {
-            if (!reportSaved && file?.filename) {
-                await removeDocumentFile(file.filename);
-            }
-            throw error;
-        }
-    }
-
-    /** Yetkili kullanıcının zimmet tutanağını açmasını sağlar. */
-    async getAssetReportFile(
-        actor: Actor,
-        userId: number,
-        assetId: number,
-    ): Promise<DocumentFile> {
-        if (!actor.permissions.includes("assets:view")) {
-            throw forbidden();
-        }
-
-        const asset = await this.personnelRepository.findAsset(
-            userId,
-            assetId,
-        );
-
-        if (!asset) {
-            throw notFound(
-                "Zimmet kaydı bulunamadı.",
-                "ASSET_NOT_FOUND",
-            );
-        }
-
-        if (!asset.reportFilePath || !asset.reportFileName) {
-            throw notFound(
-                "Bu zimmete ait tutanak bulunamadı.",
-                "ASSET_REPORT_NOT_FOUND",
-            );
-        }
-
-        const filePath = documentFilePath(asset.reportFilePath);
-        const mimeType = documentMimeFor(asset.reportFilePath);
-
-        if (!mimeType) {
-            throw invalid(
-                "Tutanak dosya türü desteklenmiyor.",
-                "INVALID_FILE_TYPE",
-            );
-        }
-
-        try {
-            await access(filePath);
-        } catch {
-            throw notFound(
-                "Tutanak dosyası bulunamadı.",
-                "ASSET_REPORT_FILE_NOT_FOUND",
-            );
-        }
-
-        return {
-            path: filePath,
-            fileName: asset.reportFileName,
-            mimeType,
-            inline: isInlineViewable(mimeType),
-        };
-    }
-
 
     /* -------------------------- Firma / unvan --------------------------- */
 
@@ -1273,9 +981,11 @@ export class PersonnelService {
 
     async createJobTitle(payload: JobTitleInput): Promise<JobTitleItem> {
         try {
+            // Her kelimenin baş harfi büyük ("iş güvenliği uzmanı" -> "İş Güvenliği Uzmanı")
+            const nameEn = text(payload.nameEn);
             const row = await this.personnelRepository.createJobTitle(
-                payload.nameTr.trim(),
-                text(payload.nameEn) ?? null,
+                titleCaseTr(payload.nameTr),
+                nameEn ? titleCaseEn(nameEn) : null,
             );
             return { id: row.id, nameTr: row.nameTr, nameEn: row.nameEn };
         } catch (error) {
@@ -1291,10 +1001,10 @@ export class PersonnelService {
 
     /* --------------------------- Kontroller ----------------------------- */
 
-    private async findUserOrThrow(userId: number): Promise<void> {
-        if (!(await this.userRepository.findById(userId))) {
-            throw notFound("Kişi bulunamadı.", "USER_NOT_FOUND");
-        }
+    private async findUserOrThrow(userId: number): Promise<User> {
+        const user = await this.userRepository.findById(userId);
+        if (!user) throw notFound("Kişi bulunamadı.", "USER_NOT_FOUND");
+        return user;
     }
 
     private async findCompanyOrThrow(id: number): Promise<void> {
@@ -1344,9 +1054,14 @@ export class PersonnelService {
         userId: number,
         p: ProfileWithRelations | null,
         includeSensitive: boolean,
+        /** User.phone (şirket cebi): imzadaki cebi seçmek için */
+        companyPhone: string | null,
     ): PersonnelProfileItem {
         return {
             userId,
+            // İmza için: şirket cebi yoksa şahsi telefon. Hassas bilgi izni olmasa da
+            // gelir, çünkü imzada zaten yazıyor.
+            ...pickSignaturePhone(companyPhone, p?.personalPhone),
             birthDate: fromDate(p?.birthDate ?? null),
             gender: p?.gender ?? null,
             company: p?.company ? { id: p.company.id, name: p.company.name } : null,

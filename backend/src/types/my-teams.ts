@@ -1,6 +1,15 @@
 export type LeaveType = "ANNUAL" | "SICK" | "EXCUSE" | "DUTY" | "UNPAID" | "OTHER";
 export type LeavePeriod = "FULL_DAY" | "MORNING" | "AFTERNOON" | "HOURS";
 
+/** Mazeret izninin nedeni (4857 s. İş Kanunu Ek Madde 2) */
+export type ExcuseReason =
+  | "MARRIAGE"
+  | "DEATH"
+  | "PATERNITY"
+  | "ADOPTION"
+  | "CHILD_CARE"
+  | "OTHER";
+
 /** PENDING: yöneticide, MANAGER_APPROVED: Admin'in son onayında */
 export type LeaveStatus =
   | "PENDING"
@@ -27,6 +36,10 @@ export interface LeaveItem {
   startTime: string | null;
   endTime: string | null;
   note: string | null;
+  /** Doktor randevusu: hastane / muayene belgesi yüklenmesi beklenir */
+  isDoctorVisit: boolean;
+  /** Mazeret izninin nedeni */
+  excuseReason: ExcuseReason | null;
 }
 
 /** Çalışanın izin talebi */
@@ -40,6 +53,10 @@ export interface LeaveRequestInput {
   endTime?: string;
   note?: string;
   deductAnnual?: boolean;
+  /** Doktor randevusu (raporlu hariç her izinde) */
+  isDoctorVisit?: boolean;
+  /** Mazeret izninin nedeni */
+  excuseReason?: ExcuseReason;
 }
 
 /** Yöneticinin doğrudan izin girmesi */
@@ -98,6 +115,18 @@ export interface LeaveListItem extends LeaveItem {
   isNew?: boolean;
   /** Onay bekleyenlerde: kişinin kalan yıllık izni (hesaplanamazsa null) */
   annualRemaining?: number | null;
+  /** Onay bekleyen mazeret izninde: bu talep hariç kullanılan ve kalan hak */
+  excuseInfo?: ExcuseBalance | null;
+  /** Gün sonu kontrolünden geçti, yıllık izinden düşüldü */
+  realizedAt?: string | null;
+  /** OK / CONFLICT / VALID / WORKED */
+  attendanceStatus?: string | null;
+  attendanceDetail?: string | null;
+}
+
+/** Uyumsuzluk kararı: izin geçerli ya da çalıştı (izin iptal) */
+export interface AttendanceDecisionInput {
+  decision: "VALID" | "WORKED";
 }
 
 export interface LeaveListResponse {
@@ -110,6 +139,8 @@ export interface LeaveListResponse {
   leaves: LeaveListItem[];
   /** Tarihten bağımsız, onay bekleyen bütün talepler */
   pending: LeaveListItem[];
+  /** İzinli günde PDKS kaydı çıkan, kararımı bekleyen izinler */
+  attendanceConflicts: LeaveListItem[];
 }
 
 /** Yıllık izin durumu (izin yılı işe giriş yıldönümünden başlar) */
@@ -123,9 +154,18 @@ export interface AnnualBalance {
   used: number;
   /** Onay bekleyen, yıllıktan düşülecek */
   pending: number;
+  /** Onaylı ama günü henüz geçmemiş (kullanılan sayılmayan) */
+  planned: number;
+  /** Yeni talepte bakılan: kalan − planlanan */
+  available: number | null;
   remaining: number | null;
   periodStart: string | null;
   periodEnd: string | null;
+  /**
+   * Excel'den devir (açılış bakiyesi). Varsa hak, kullanılan ve bekleyen
+   * bu tarihten sonrası içindir: kalan = devir + hak − kullanılan.
+   */
+  opening: { days: number; date: string; note: string | null } | null;
 }
 
 export interface LeaveHolidaysResponse {
@@ -133,6 +173,54 @@ export interface LeaveHolidaysResponse {
 }
 
 /** İzinlerim */
+/** Kişi kartı › İzinler */
+/** İzin hareketleri: devir, eklenen kanuni hak, düşülen izin */
+export interface LeaveLedgerEntry {
+  date: string;
+  kind: "OPENING" | "PERIOD" | "GRANT" | "LEAVE";
+  title: string;
+  /** Nasıl hesaplandığı */
+  detail: string;
+  /** Artı: eklenen, eksi: düşülen gün */
+  change: number;
+  /** Bu satırdan sonraki bakiye */
+  balance: number;
+  /** İleri tarihli onaylı izin (henüz başlamadı) */
+  upcoming: boolean;
+}
+
+export interface PersonLeavesResponse {
+  today: string;
+  balance: AnnualBalance;
+  /** Kişinin bütün izinleri (iptal / red dahil), yeniden eskiye */
+  leaves: LeaveListItem[];
+  /** Kalan yıllık iznin hareket dökümü (eskiden yeniye); son bakiye = kalan */
+  ledger: LeaveLedgerEntry[];
+  /** Kanuni mazeret izni hakları */
+  excuseBalances: ExcuseBalance[];
+  /** Bir sonraki işe giriş yıldönümü ve o gün gelecek hak */
+  nextGrant: { date: string; days: number; title: string; detail: string } | null;
+}
+
+/** Kişi kartı › İzinler: devir girişi (days null → devir kaldırılır) */
+export interface LeaveOpeningInput {
+  days: number | null;
+  date?: string | null;
+  note?: string | null;
+}
+
+/** Kanuni mazeret izni hakkı: kullanılan ve kalan */
+export interface ExcuseBalance {
+  reason: string;
+  label: string;
+  /** EVENT: olay başına (takvim günü) · YEARLY: yılda toplam (iş günü) */
+  kind: "EVENT" | "YEARLY";
+  limit: number;
+  used: number;
+  remaining: number;
+  note: string;
+}
+
 export interface MyLeavesResponse {
   today: string;
   year: number;
@@ -140,4 +228,9 @@ export interface MyLeavesResponse {
   usedAnnualDays: number;
   balance: AnnualBalance;
   leaves: LeaveListItem[];
+  /** Kalan iznin hareket dökümü (eskiden yeniye) */
+  ledger: LeaveLedgerEntry[];
+  nextGrant: PersonLeavesResponse["nextGrant"];
+  /** Kanuni mazeret izni hakları */
+  excuseBalances: ExcuseBalance[];
 }

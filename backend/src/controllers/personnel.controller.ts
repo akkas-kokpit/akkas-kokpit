@@ -3,9 +3,8 @@ import type { NextFunction, Request, Response } from "express";
 import type {
     Actor,
     PersonnelService,
-    PersonnelAssetInput,
-    UpdatePersonnelAssetInput,
-} from "../services/personnel.service.js";
+    UpdateSignatureInput,
+} from "../services/personnel.service.js"; 
 import { auditLogService } from "../services/audit-log.service.js";
 import { AuditAction, AuditModule } from "../generated/prisma/client.js";
 import type {
@@ -28,7 +27,6 @@ type GmailAccountParams = { id: string; accountId: string };
 type DependentParams = { id: string; dependentId: string };
 type ContactParams = { id: string; contactId: string };
 type DocumentParams = { id: string; documentId: string };
-type AssetParams = { id: string; assetId: string };
 function requireActor(req: Request): Actor {
     const user = req.user;
 
@@ -97,6 +95,54 @@ export class PersonnelController {
                 requireActor(req),
             );
             res.status(HTTP_STATUS.OK).json({ profile });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    /** Mail İmzaları sayfası: çalışan herkesin imza bilgileri */
+    listSignatures = async (
+        req: Request,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const result = await this.personnelService.listSignatures(
+                requireActor(req),
+            );
+            res.setHeader("Cache-Control", "no-store");
+            res.status(HTTP_STATUS.OK).json(result);
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    /** Mail İmzaları: eksik unvan / şirket cebini doldurma (kişi kartına yazılır) */
+    updateSignature = async (
+        req: Request<UserParams, unknown, UpdateSignatureInput>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const { person, phoneChange } =
+                await this.personnelService.updateSignature(
+                    requireActor(req),
+                    Number(req.params.id),
+                    req.body,
+                    req.ip,
+                );
+
+            if (phoneChange) {
+                await this.logPersonnelChange(
+                    req,
+                    AuditAction.UPDATE,
+                    "İletişim Bilgileri",
+                    `Şirket cep (${phoneChange.from ?? "Boş"} → ${phoneChange.to}) ` +
+                    `olarak güncellendi (Mail İmzaları sayfasından).`,
+                );
+            }
+
+            res.status(HTTP_STATUS.OK).json({ person });
         } catch (error) {
             next(error);
         }
@@ -474,149 +520,6 @@ export class PersonnelController {
             next(error);
         }
     };
-
-
-    /* -------------------------- Zimmet Bilgileri -------------------------- */
-
-    // Tüm personelin zimmetlerini listele
-    listAllAssets = async (
-        req: Request,
-        res: Response,
-        next: NextFunction,
-    ): Promise<void> => {
-        try {
-            const assets = await this.personnelService.listAllAssets(
-                requireActor(req),
-            );
-
-            res.setHeader("Cache-Control", "private, no-store");
-            res.status(HTTP_STATUS.OK).json({ assets });
-        } catch (error) {
-            next(error);
-        }
-    };
-
-    // Tek personelin zimmetlerini listele
-
-
-    listAssets = async (
-        req: Request<UserParams>,
-        res: Response,
-        next: NextFunction,
-    ): Promise<void> => {
-        try {
-            const assets = await this.personnelService.listAssets(
-                requireActor(req),
-                Number(req.params.id),
-            );
-
-            res.status(HTTP_STATUS.OK).json({ assets });
-        } catch (error) {
-            next(error);
-        }
-    };
-
-    addAsset = async (
-        req: Request<UserParams, unknown, PersonnelAssetInput>,
-        res: Response,
-        next: NextFunction,
-    ): Promise<void> => {
-        try {
-            const asset = await this.personnelService.addAsset(
-                requireActor(req),
-                Number(req.params.id),
-                req.body,
-            );
-
-            await this.logPersonnelChange(
-                req, AuditAction.CREATE, "Zimmet Bilgileri",
-                `Yeni zimmet eklendi. Zimmet ID: ${asset.id}.`,
-            );
-
-            res.status(HTTP_STATUS.CREATED).json({ asset });
-        } catch (error) {
-            next(error);
-        }
-    };
-
-    updateAsset = async (
-        req: Request<AssetParams, unknown, UpdatePersonnelAssetInput>,
-        res: Response,
-        next: NextFunction,
-    ): Promise<void> => {
-        try {
-            const asset = await this.personnelService.updateAsset(
-                requireActor(req),
-                Number(req.params.id),
-                Number(req.params.assetId),
-                req.body,
-            );
-
-            await this.logPersonnelChange(
-                req, AuditAction.UPDATE, "Zimmet Bilgileri",
-                `Zimmet güncellendi. Zimmet ID: ${asset.id}.`,
-            );
-
-            res.status(HTTP_STATUS.OK).json({ asset });
-        } catch (error) {
-            next(error);
-        }
-    };
-
-    /** Zimmet kaydına PDF, Word veya görsel tutanak yükler. */
-    uploadAssetReport = async (
-        req: Request<AssetParams>,
-        res: Response,
-        next: NextFunction,
-    ): Promise<void> => {
-        try {
-            const asset = await this.personnelService.uploadAssetReport(
-                requireActor(req),
-                Number(req.params.id),
-                Number(req.params.assetId),
-                req.file as Express.Multer.File,
-            );
-
-            await this.logPersonnelChange(
-                req, AuditAction.UPDATE, "Zimmet Bilgileri",
-                `Zimmet tutanağı yüklendi veya değiştirildi. Zimmet ID: ${asset.id}.`,
-            );
-
-            res.status(HTTP_STATUS.OK).json({ asset });
-        } catch (error) {
-            next(error);
-        }
-    };
-
-    /** Zimmet tutanağını yetki kontrolünden sonra görüntüler veya indirir. */
-    downloadAssetReport = async (
-        req: Request<AssetParams>,
-        res: Response,
-        next: NextFunction,
-    ): Promise<void> => {
-        try {
-            const file = await this.personnelService.getAssetReportFile(
-                requireActor(req),
-                Number(req.params.id),
-                Number(req.params.assetId),
-            );
-
-            res.setHeader("Content-Type", file.mimeType);
-            res.setHeader("X-Content-Type-Options", "nosniff");
-            res.setHeader("Cache-Control", "private, no-store");
-            res.setHeader(
-                "Content-Disposition",
-                `${file.inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
-            );
-
-            res.sendFile(file.path, (error) => {
-                if (error && !res.headersSent) next(error);
-            });
-        } catch (error) {
-            next(error);
-        }
-    };
-
     /* ----------------------------- Evraklar ----------------------------- */
 
     /** multipart: "file" + type, title, validUntil alanları */
@@ -749,4 +652,4 @@ export class PersonnelController {
             next(error);
         }
     };
-}
+}

@@ -32,6 +32,31 @@ export type UserAccess = {
   roleIds: number[];
   /** Rolünden gelmeyen, sadece bu kişiye açılmış izinler */
   extraPermissions: Permission[];
+  /**
+   * "Günlük Çalışma Raporları" izin olmadan da açık mı, neden?
+   * Eski backend bu alanı göndermezse undefined gelir.
+   */
+  inboxAccess?: InboxAccessSource | null;
+};
+
+/** TEAM_MANAGER: ekip yöneticisi; RECEIVED: kendisine rapor gönderilmiş */
+export type InboxAccessSource = "TEAM_MANAGER" | "RECEIVED";
+
+/** İzin olmadan açık olan "Günlük Çalışma Raporları" sayfasının izni */
+export const INBOX_PERMISSION = "work-reports:view";
+
+export const INBOX_ACCESS_LABELS: Record<
+  InboxAccessSource,
+  { label: string; note: string }
+> = {
+  TEAM_MANAGER: {
+    label: "Ekip yöneticisi olduğu için açık",
+    note: "Bir ekibin yöneticisi olduğu için bu sayfa izin verilmeden de açık. Yalnızca kendisine gönderilen raporları görür.",
+  },
+  RECEIVED: {
+    label: "Rapor aldığı için açık",
+    note: "Kendisine rapor gönderildiği için bu sayfa izin verilmeden de açık. Yalnızca kendisine gönderilen raporları görür.",
+  },
 };
 
 export type UserAccessInput = {

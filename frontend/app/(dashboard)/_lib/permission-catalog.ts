@@ -13,7 +13,7 @@ export type PermissionInfo = {
   /** Ekranda görünen açıklama */
   label: string;
   group: PermissionGroup;
-  /** Menüde sayfası olmayan izinler için kısa not */
+  /** Yetkilendirme ekranında etiketin altında görünen kısa açıklama */
   note?: string;
   /** Çalışanın kendi sayfası: Admin görmez, isterse kendine açar */
   personal?: boolean;
@@ -39,25 +39,31 @@ const ACTION_PERMISSIONS = {
   "people:profile:view": {
     label: "Kişi kartını görüntüle",
     group: "Kişi Kartı",
-    note: "Kişi kartındaki bilgileri görüntüleme yetkisi",
+    note: "Kişi kartındaki bilgileri görüntüleme yetkisi (İzinler sekmesi dahil)",
   },
 
   "people:profile:edit": {
     label: "Kişi kartını düzenle",
     group: "Kişi Kartı",
-    note: "Kişi kartı, aile, iletişim ve evrak bilgilerini düzenleme",
+    note: "Kişi kartı, aile, iletişim ve evrak bilgilerini düzenleme; İzinler sekmesinde devreden izin bakiyesini girme",
   },
 
   "people:profile:sensitive": {
     label: "Hassas bilgileri görüntüle",
     group: "Kişi Kartı",
-    note: "TC kimlik numarası, IBAN ve Gmail şifresi",
+    note: "TC kimlik numarası, IBAN ve Gmail şifresi; izin Excel'indeki mazeret izni sütunları",
   },
 
   "people:profile:logs": {
     label: "Erişim kaydını görüntüle",
     group: "Kişi Kartı",
     note: "Kişi kartındaki hassas bilgileri kimin, ne zaman görüntülediği veya değiştirdiği",
+  },
+
+  "signatures:edit": {
+    label: "Mail imzası bilgilerini düzenle",
+    group: "Mail İmzası",
+    note: "Mail İmzaları sayfasında unvanı ve şirket cep numarasını doldurur, listede olmayan unvanı ekler; kaydedilenler kişi kartına da yazılır. Sayfayı görmek için \"Tüm çalışanların mail imzalarını görüntüle\" izni de gerekir",
   },
 
   "people:password:reset": {
@@ -95,15 +101,31 @@ const ACTION_PERMISSIONS = {
   },
 
   "leaves:approve": {
-    label: "İzinlerde son onayı ver",
+    label: "Tüm izinleri yönet (İK)",
     group: "İzinler",
-    note: "Yöneticinin onayladığı izin taleplerini kesinleştirir; herkesin izinlerini görür",
+    note: "Herkesin izinlerini görür ve Excel'e aktarır; ekip yöneticisi olmayan kişilerin taleplerini onaylar. \"İzin talepleri\" izniyle birlikte verilmeli",
   },
 
   "requests:manage": {
     label: "Talepleri yönet",
-    group: "Talepler",
+    group: "Yazılım Talepleri",
     note: "Tüm talepleri görür; kişiye atar, durumunu ve aciliyetini değiştirir, iç not yazar, Excel'e aktarır. Kimseye gönderilmeyen talepler bu kişilere düşer ve e-postayla bildirilir",
+  },
+
+  "offers:view-all": {
+    label: "Tüm teklifleri görüntüle",
+    group: "Müşteri ziyaretleri",
+    note: "Herkesin hazırladığı teklifleri ve sözleşmeleri görür; olmayan kişi sadece kendi tekliflerini görür",
+  },
+  "offers:manage-areas": {
+    label: "Teklif alanlarını ve şablonlarını yönet",
+    group: "Müşteri ziyaretleri",
+    note: "Teklif alanı ve teklif türü ekler, Word şablonlarını yükler, teklif numarası ayarlarını değiştirir",
+  },
+  "offers:deactivate": {
+    label: "Teklifleri pasife al",
+    group: "Müşteri ziyaretleri",
+    note: "Gönderilmiş ve başkalarının hazırladığı teklifleri pasife alır ya da tekrar aktif yapar. Bu izin olmadan kişi sadece kendi hazırladığı, henüz gönderilmemiş teklifi pasife alabilir. Sözleşmesi yapılmış teklif pasife alınamaz",
   },
 
   "companies:suggest": {
@@ -130,16 +152,31 @@ export const ALL_PERMISSIONS: Permission[] = [
   ]),
 ];
 
+/**
+ * Sayfa izinleri için açıklama (etiket navigation.ts'teki permissionLabel'dan gelir).
+ * Kural sayfadan anlaşılmıyorsa buraya bir cümle yaz; Yetkilendirme ekranında görünür.
+ */
+const PAGE_NOTES: Partial<Record<PagePermission, string>> = {
+  "work-reports:view":
+    "Sayfayı açar; kişi yalnızca kendisine gönderilen raporları görür (herkesin raporunu sadece Admin görür). Ekip yöneticileri ve kendisine rapor gönderilmiş kişiler bu izin olmadan da sayfayı görür",
+  "leaves:view": "Kendi izin bakiyesini ve geçmişini görür, izin talep eder, bekleyen talebini geri çeker",
+  "leave-requests:view":
+    "Yöneticisi olduğu ekiplerin üyelerinin taleplerini onaylar, PDKS uyuşmazlığını çözer, Excel'e aktarır. Kimin yöneticisi olduğu Ekipler'den gelir; kendi talebini onaylayamaz",
+};
+
 function pageInfo(permission: PagePermission): PermissionInfo {
   // Aynı izin birden fazla sayfada olabilir (ör. günlük/haftalık araç raporu);
   // açıklama ve başlık ilk sayfadan alınır.
   const items = navigationItems.filter((item) => item.permission === permission);
   const first = items[0];
 
+  const note = PAGE_NOTES[permission];
+
   return {
     label: first.permissionLabel,
     group: first.permissionGroup,
     personal: items.some((item) => "personal" in item && item.personal === true),
+    ...(note ? { note } : {}),
   };
 }
 

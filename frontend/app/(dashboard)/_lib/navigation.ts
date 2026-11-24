@@ -7,6 +7,7 @@ import {
   CarFront,
   ClipboardCheck,
   ClipboardList,
+  FileSignature,
   FileSpreadsheet,
   FileText,
   Handshake,
@@ -16,6 +17,7 @@ import {
   NotebookPen,
   ShieldCheck,
   Signature,
+  SquareUserRound,
   Timer,
   Users,
   Laptop,
@@ -33,11 +35,12 @@ export const PERMISSION_GROUPS = [
   "Kişiler",
   "Kişi Kartı",
   "Kullanıcı İşlemleri",
+  "Mail İmzası",
   "Demirbaş Yönetimi",
   "Araç Yönetimi",
   "Günlük raporlar",
   "İzinler",
-  "Talepler",
+  "Yazılım Talepleri",
   "Teşvik Check-Up",
   "Müşteri ziyaretleri",
   "Çalışma Süresi Yönetim Sistemi",
@@ -59,6 +62,7 @@ export const NAVIGATION_GROUPS = {
   checkup: { title: "Teşvik Check-Up", icon: ClipboardCheck },
   visits: { title: "Müşteri Ziyaretleri", icon: Handshake },
   pdks: { title: "ÇSYS", icon: Timer },
+  signatures: { title: "Mail İmzası", icon: Signature },
 } as const satisfies Record<string, { title: string; icon: LucideIcon }>;
 
 export type NavigationGroup = keyof typeof NAVIGATION_GROUPS;
@@ -80,27 +84,6 @@ export const navigationItems = [
     label: "Ana sayfa",
     href: "/anasayfa",
     icon: House,
-    permission: "home:view",
-    permissionLabel: "Ana sayfayı görüntüle",
-    permissionGroup: "Genel",
-  },
-  {
-    // Ana sayfayla aynı izin: herkeste açık, yeni bir izin oluşturmaz
-    label: "Mail İmzam",
-    href: "/mail-imzam",
-    icon: Signature,
-    permission: "home:view",
-    permissionLabel: "Ana sayfayı görüntüle",
-    permissionGroup: "Genel",
-  },
-  {
-    // Ana sayfayla aynı izin: herkese açık, Yetkilendirme'de ayrı kutusu yok.
-    // Herkes talep açar, kendi taleplerini ve kendine gelenleri görür.
-    // Tüm talepleri görmek ve yönetmek ayrı izin: "requests:manage"
-    // (permission-catalog.ts).
-    label: "Talepler",
-    href: "/talepler",
-    icon: MessageSquareText,
     permission: "home:view",
     permissionLabel: "Ana sayfayı görüntüle",
     permissionGroup: "Genel",
@@ -275,6 +258,18 @@ export const navigationItems = [
     group: "visits",
   },
   {
+    // Teklif hazırlama; tüm teklifleri görmek ve teklif alanlarını yönetmek
+    // ayrı izinler (permission-catalog.ts). Adres ziyaretlerden bağımsız:
+    // menüde yeri değişse de adres ve izin aynı kalır.
+    label: "Teklifler",
+    href: "/teklifler",
+    icon: FileSignature,
+    permission: "offers:create",
+    permissionLabel: "Teklif hazırla ve gönder",
+    permissionGroup: "Müşteri ziyaretleri",
+    group: "visits",
+  },
+  {
     label: "Müşteri Ziyaret Raporları",
     href: "/satis-ziyaretleri",
     icon: Handshake,
@@ -282,14 +277,6 @@ export const navigationItems = [
     permissionLabel: "Tüm ziyaret raporlarını görüntüle",
     permissionGroup: "Müşteri ziyaretleri",
     group: "visits",
-  },
-  {
-    label: "Yetkilendirme",
-    href: "/yetkilendirme",
-    icon: ShieldCheck,
-    permission: "permissions:manage",
-    permissionLabel: "Rol izinlerini değiştir",
-    permissionGroup: "Yönetim",
   },
   {
     label: "Mesai Takibim",
@@ -318,6 +305,46 @@ export const navigationItems = [
     permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
     permissionGroup: "Çalışma Süresi Yönetim Sistemi",
     group: "pdks",
+  },
+  {
+    // Ana sayfayla aynı izin: herkeste açık, yeni bir izin oluşturmaz
+    label: "Mail İmzam",
+    href: "/mail-imzam",
+    icon: Signature,
+    permission: "home:view",
+    permissionLabel: "Ana sayfayı görüntüle",
+    permissionGroup: "Genel",
+    group: "signatures",
+  },
+  {
+    // Herkesin imzası, kişi kartlarından otomatik. Yalnızca izin verilenler görür.
+    label: "Mail İmzaları",
+    href: "/mail-imzalari",
+    icon: SquareUserRound,
+    permission: "signatures:view-all",
+    permissionLabel: "Tüm çalışanların mail imzalarını görüntüle",
+    permissionGroup: "Mail İmzası",
+    group: "signatures",
+  },
+  {
+    // Ana sayfayla aynı izin: herkese açık, Yetkilendirme'de ayrı kutusu yok.
+    // Herkes talep açar, kendi taleplerini ve kendine gelenleri görür.
+    // Tüm talepleri görmek ve yönetmek ayrı izin: "requests:manage"
+    // (permission-catalog.ts).
+    label: "Yazılım Talepleri",
+    href: "/talepler",
+    icon: MessageSquareText,
+    permission: "home:view",
+    permissionLabel: "Ana sayfayı görüntüle",
+    permissionGroup: "Genel",
+  },
+  {
+    label: "Yetkilendirme",
+    href: "/yetkilendirme",
+    icon: ShieldCheck,
+    permission: "permissions:manage",
+    permissionLabel: "Rol izinlerini değiştir",
+    permissionGroup: "Yönetim",
   },
 ] satisfies Array<{
   label: string;
@@ -386,9 +413,9 @@ export function groupNavigation(items: NavigationItem[]): NavigationSection[] {
 
   return sections.map(({ key, title, icon, items }) =>
     key &&
-    items.length === 1 &&
-    groupSize(key) > 1 &&
-    !alwaysGrouped.includes(key)
+      items.length === 1 &&
+      groupSize(key) > 1 &&
+      !alwaysGrouped.includes(key)
       ? { title: null, icon: null, items }
       : { title, icon, items },
   );

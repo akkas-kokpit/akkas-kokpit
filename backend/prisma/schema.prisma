@@ -167,10 +167,20 @@ model User {
   requestFollows     RequestFollower[]   @relation("RequestFollowerUser")
   requestEvents      RequestEvent[]      @relation("RequestEventActor")
 
+  // Teklifler: hazırladığı teklifler, sözleşmeler, yüklediği şablonlar ve hareketleri
+  offersCreated  Offer[]         @relation("OfferCreatedBy")
+  offerContracts OfferContract[] @relation("OfferContractCreatedBy")
+  offerTemplates OfferTemplate[] @relation("OfferTemplateUploadedBy")
+  offerEvents    OfferEvent[]    @relation("OfferEventActor")
+  offersDeactivated Offer[]      @relation("OfferDeactivatedBy")
+
   // PDKS ilişkileri
   pdksWorkSessions PdksWorkSession[]
   pdksWorkSchedule PdksWorkSchedule?
   auditLogs        AuditLog[]
+  assetsHeld       Asset[]           @relation("AssetHolder")
+  assetEvents      AssetEvent[]      @relation("AssetEventUser")
+  assetEventsActed AssetEvent[]      @relation("AssetEventActor")
 }
 
 model AuthSession {
@@ -459,15 +469,15 @@ model ReportRecipient {
 /// isShared = true: ortak yazışma; raporun sahibi, alıcıları ve Admin görür.
 /// isShared = false: eski özel mesaj; yalnızca yazan, yazıldığı kişi (toUser) ve Admin görür.
 model ReportComment {
-  id        Int      @id @default(autoincrement())
-  reportId  Int
-  authorId  Int
-  toUserId  Int?
-  body      String
-  isShared  Boolean  @default(false)
+  id            Int      @id @default(autoincrement())
+  reportId      Int
+  authorId      Int
+  toUserId      Int?
+  body          String
+  isShared      Boolean  @default(false)
   /// Ortak mesajı göremeyecek kişiler (yazan "Kime" satırından çıkarır; Admin dahil)
-  hiddenFromIds Int[] @default([])
-  createdAt DateTime @default(now())
+  hiddenFromIds Int[]    @default([])
+  createdAt     DateTime @default(now())
 
   report DailyReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
   author User        @relation("ReportCommentAuthor", fields: [authorId], references: [id])
@@ -712,6 +722,8 @@ model SalesVisit {
   createdAt     DateTime               @default(now())
   updatedAt     DateTime               @updatedAt
   attachments   SalesVisitAttachment[]
+  /// Bu ziyaretle ilişkilendirilen teklifler
+  offers        Offer[]
 
   @@index([repId, date])
   @@index([date])
@@ -878,6 +890,13 @@ model PersonnelProfile {
   hasIep            Boolean?
   hasMesem          Boolean?
 
+  // --- Yıllık izin devri (Excel'den açılış bakiyesi) ---
+  leaveOpeningDays      Float? // Bu tarih itibarıyla kalan yıllık izin (gün)
+  leaveOpeningDate      DateTime? @db.Date
+  leaveOpeningNote      String?
+  /// Bu yıldönümüne kadar "yıllık izin hakkınız eklendi" bildirimi gönderildi
+  leaveGrantNotifiedFor DateTime? @db.Date
+
   // --- Özlük ---
   tcNoEnc String? // şifreli
   ibanEnc String? // şifreli
@@ -895,62 +914,127 @@ model PersonnelProfile {
 
   dependents        Dependent[]
   emergencyContacts EmergencyContact[]
-  documents         PersonnelDocument[] // ← YENİ
+  documents         PersonnelDocument[]
   gmailAccounts     PersonnelGmailAccount[]
-  assets            PersonnelAsset[]
 
   @@index([companyId])
   @@index([jobTitleId])
   @@index([employmentStatus])
 }
 
-/// Zimmetlenen demirbaşın türü
-enum AssetCategory {
-  DESKTOP // Masaüstü bilgisayar
-  NOTEBOOK // Dizüstü bilgisayar
-  TABLET // Tablet
-  MONITOR // Monitör
-  PROJECTOR // Projeksiyon
-  MOBILE_PHONE // Cep telefonu
-  DESK_PHONE // Masa telefonu
-  USB_DRIVE // USB disk
-  HEADSET // Kulaklık
-  OTHER // Diğer
+enum AssetStatus {
+  ASSIGNED // Zimmette: bir personelde
+  IN_STOCK // Depoda: verilebilir
+  FAULTY // Arızalı: kullanılamaz, depoda bekliyor
+  IN_SERVICE // Serviste
+  DISPOSED // İmha edildi: kullanımdan tamamen çıktı (kayıt silinmez)
 }
 
-/// Personel demirbaş zimmetleri ve geçmiş kayıtları.
-model PersonnelAsset {
-  id     Int @id @default(autoincrement())
-  userId Int
+/// Demirbaş hareketleri
+enum AssetEventType {
+  CREATED // Envantere eklendi
+  ASSIGNED // Personele zimmetlendi
+  RETURNED // Personelden iade alındı
+  SENT_TO_SERVICE // Servise gönderildi
+  RETURNED_FROM_SERVICE // Servisten döndü
+  DISPOSED //imha
+}
 
-  // Demirbaş bilgileri (pcBrand / pcModel adları eski kaldı; tüm demirbaşların marka / modeli)
-  category       AssetCategory @default(NOTEBOOK)
-  categoryOther  String?
-  pcBrand        String
-  pcModel        String
-  specifications String?       @db.Text
+/// Demirbaş kategorileri (Dizüstü bilgisayar, Monitör...). Ekrandan eklenebilir.
+model AssetCategory {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
 
-  // Teslim bilgileri
-  receivedAt DateTime  @db.Date
-  returnedAt DateTime? @db.Date
+  assets Asset[]
+}
 
-  // Değişim ve arıza bilgileri
-  isChanged    Boolean @default(false)
-  hasFault     Boolean @default(false)
-  changeReason String? @db.Text
+/// Telefon operatörleri (Turkcell, Vodafone, Türk Telekom). Ekrandan eklenebilir.
+model PhoneOperator {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
 
-  // Zimmet tutanağı
-  reportFileName String?
-  reportFilePath String?
+  assets Asset[]
+}
 
-  // Kayıt bilgileri
+/// Demirbaş (cihaz). Şu an kimde / nerede olduğu burada, geçmişi AssetEvent'te.
+/// Tablo adı eski kaldı: PersonnelAsset.
+model Asset {
+  id             Int         @id @default(autoincrement())
+  categoryId     Int
+  brand          String      @map("pcBrand")
+  modelName      String      @map("pcModel")
+  serialNumber   String?
+  specifications String?     @db.Text
+  status         AssetStatus @default(IN_STOCK)
+
+  // Zimmette ise: kimde ve hangi tarihten beri
+  userId     Int?
+  assignedAt DateTime? @map("receivedAt") @db.Date
+
+  // Arızalı ya da serviste ise
+  faultNote         String?   @db.Text
+  serviceVendor     String?
+  serviceSentAt     DateTime? @db.Date
+  serviceExpectedAt DateTime? @db.Date
+  serviceTicketNo   String?
+
+  // Telefon hattı (kategori telefonsa doldurulur)          // YENİ
+  phoneNumber   String? // 5XXXXXXXXX                        // YENİ
+  operatorId    Int? // YENİ
+  operatorOther String? // "Diğer" seçilince yazılan operatör // YENİ
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  profile PersonnelProfile @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  category      AssetCategory  @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  user          User?          @relation("AssetHolder", fields: [userId], references: [id], onDelete: Restrict)
+  operator      PhoneOperator? @relation(fields: [operatorId], references: [id], onDelete: SetNull) // YENİ
+  events        AssetEvent[]   @relation("AssetEvents")
+  relatedEvents AssetEvent[]   @relation("AssetEventRelated")
 
   @@index([userId])
-  @@index([category])
+  @@index([categoryId])
+  @@index([status])
+  @@index([operatorId]) // YENİ
+  @@map("PersonnelAsset")
+}
+
+/// Demirbaşın hareket geçmişi. Kayıtlar silinmez.
+model AssetEvent {
+  id          Int            @id @default(autoincrement())
+  assetId     Int
+  type        AssetEventType
+  date        DateTime       @db.Date
+  /// Hareketten sonraki durum
+  statusAfter AssetStatus
+
+  /// Zimmet ve iadede ilgili personel
+  userId         Int?
+  /// Cihaz değişiminde diğer cihaz (iade edilenin yerine verilen ya da tersi)
+  relatedAssetId Int?
+  serviceVendor  String?
+  note           String? @db.Text
+
+  /// Zimmet ve iade tutanağı
+  reportFileName String?
+  reportFilePath String?
+
+  /// İşlemi yapan (eski kayıtlardan taşınanlarda boş)
+  actorId   Int?
+  createdAt DateTime @default(now())
+
+  asset        Asset  @relation("AssetEvents", fields: [assetId], references: [id], onDelete: Cascade)
+  relatedAsset Asset? @relation("AssetEventRelated", fields: [relatedAssetId], references: [id], onDelete: SetNull)
+  user         User?  @relation("AssetEventUser", fields: [userId], references: [id], onDelete: SetNull)
+  actor        User?  @relation("AssetEventActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([assetId, date])
+  @@index([userId])
 }
 
 /// Bir personelin birden fazla şirket Gmail hesabı olabilir.
@@ -1228,6 +1312,7 @@ model Customer {
   isActive   Boolean  @default(true)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
+  offers     Offer[]
 
   @@index([name])
   @@index([taxNumber])
@@ -1302,27 +1387,44 @@ enum LeaveStatus {
 
 /// İzinler. Çalışan talep eder, yöneticisi onaylar ya da reddeder.
 model UserLeave {
-  id                  Int         @id @default(autoincrement())
-  userId              Int
-  type                LeaveType?
-  status              LeaveStatus @default(APPROVED)
-  deductAnnual        Boolean     @default(false)
-  workDays            Float       @default(0)
-  period              LeavePeriod @default(FULL_DAY)
-  startDate           DateTime    @db.Date
-  endDate             DateTime    @db.Date
-  startTime           String?
-  endTime             String?
-  note                String?
-  createdById         Int
-  decidedById         Int?
-  decidedAt           DateTime?
-  decisionNote        String?
-  managerApprovedById Int?
-  managerApprovedAt   DateTime?
-  employeeSeenAt      DateTime?
-  createdAt           DateTime    @default(now())
-  updatedAt           DateTime    @updatedAt
+  id                     Int         @id @default(autoincrement())
+  userId                 Int
+  type                   LeaveType?
+  status                 LeaveStatus @default(APPROVED)
+  deductAnnual           Boolean     @default(false)
+  workDays               Float       @default(0)
+  period                 LeavePeriod @default(FULL_DAY)
+  startDate              DateTime    @db.Date
+  endDate                DateTime    @db.Date
+  startTime              String?
+  endTime                String?
+  note                   String?
+  /// Mazeret izninde doktor randevusu: doktor raporu (belge) yüklenmesi beklenir
+  isDoctorVisit          Boolean     @default(false)
+  /// Mazeret izninin nedeni: MARRIAGE, DEATH, PATERNITY, ADOPTION, CHILD_CARE, OTHER
+  excuseReason           String?
+  createdById            Int
+  decidedById            Int?
+  decidedAt              DateTime?
+  decisionNote           String?
+  managerApprovedById    Int?
+  managerApprovedAt      DateTime?
+  employeeSeenAt         DateTime?
+  /// Gün sonu kontrolü: izin günleri geçince PDKS kayıtlarıyla karşılaştırıldı
+  attendanceCheckedAt    DateTime?
+  /// OK: uyumsuzluk yok · CONFLICT: izinli günde PDKS kaydı var, yönetici kararı bekler
+  /// VALID: yönetici izni geçerli saydı · WORKED: çalıştığı için izin iptal edildi
+  attendanceStatus       String?
+  /// Uyumsuzluğun ayrıntısı (hangi gün, hangi saatler)
+  attendanceDetail       String?
+  attendanceResolvedById Int?
+  attendanceResolvedAt   DateTime?
+  /// İzin gerçekleşti: yıllık izinden "kullanılan" olarak düşüldü
+  realizedAt             DateTime?
+  /// Onay bekleyen talep için yöneticiye hatırlatma gönderildi
+  reminderSentAt         DateTime?
+  createdAt              DateTime    @default(now())
+  updatedAt              DateTime    @updatedAt
 
   user              User              @relation("UserLeaves", fields: [userId], references: [id], onDelete: Cascade)
   createdBy         User              @relation("LeavesCreated", fields: [createdById], references: [id])
@@ -1365,15 +1467,15 @@ enum PdksSessionStatus {
 }
 
 model PdksWorkSession {
-  id        Int               @id @default(autoincrement())
-  userId    Int
-  startedAt DateTime
-  endedAt   DateTime?
-  status    PdksSessionStatus @default(ACTIVE)
-  isRemote              Boolean   @default(false)
-  presenceRequestedAt   DateTime?
-  presenceConfirmedAt   DateTime?
-  missedPresenceRequests DateTime[] @default([])
+  id                     Int               @id @default(autoincrement())
+  userId                 Int
+  startedAt              DateTime
+  endedAt                DateTime?
+  status                 PdksSessionStatus @default(ACTIVE)
+  isRemote               Boolean           @default(false)
+  presenceRequestedAt    DateTime?
+  presenceConfirmedAt    DateTime?
+  missedPresenceRequests DateTime[]        @default([])
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1562,6 +1664,8 @@ enum AuditModule {
   PERSONNEL
   SALES_VISIT
   AUTH
+  ASSET
+  OFFER
 }
 
 model AuditLog {
@@ -1581,3 +1685,202 @@ model AuditLog {
   @@index([action, createdAt])
   @@index([createdAt])
 }
+
+// ============================================================
+// Teklifler: satışçının alan + teklif türü + firma seçip fiyat girerek
+// Word şablonundan hazırladığı teklifler ve isteğe bağlı sözleşmeleri
+// ============================================================
+
+/// Teklif alanı (KVKK, OSGB, Marka...). Teklif no: YIL + kod + sıra (2026KVK10000).
+/// Sıra yıl değişince sıfırlanmaz; elle girilmiş numaralar atlanır.
+model OfferArea {
+  id          Int         @id @default(autoincrement())
+  name        String      @unique
+  /// Teklif numarasındaki kod (KVK)
+  code        String      @unique
+  /// İlk teklifin sıra numarası
+  startNumber Int         @default(10000)
+  /// Sıradaki teklifin sıra numarası
+  nextNumber  Int         @default(10000)
+  isActive    Boolean     @default(true)
+  sortOrder   Int         @default(0)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  types       OfferType[]
+  offers      Offer[]
+}
+
+/// Fiyatın teklifte nasıl yazıldığı
+enum OfferPriceUnit {
+  MONTHLY // Aylık
+  ONE_TIME // Tek seferlik
+}
+
+/// Bir alanın altındaki teklif türü (ProKVK Aylık Üyelik, KVKK Danışmanlık...)
+model OfferType {
+  id        Int            @id @default(autoincrement())
+  areaId    Int
+  name      String
+  priceUnit OfferPriceUnit @default(ONE_TIME)
+  isActive  Boolean        @default(true)
+  sortOrder Int            @default(0)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  area      OfferArea       @relation(fields: [areaId], references: [id], onDelete: Restrict)
+  templates OfferTemplate[]
+  offers    Offer[]
+
+  @@unique([areaId, name])
+}
+
+/// Sözleşmede iki seçenek olabilir; ekranda görünen adları şablonun label alanındadır
+/// (KVKK: Yeni firma / Mevcut firma, OSGB: Sözleşme / Sözleşme + Mail Order formu).
+enum OfferTemplateKind {
+  OFFER // Teklif
+  CONTRACT_NEW // Sözleşme: 1. seçenek
+  CONTRACT_EXISTING // Sözleşme: 2. seçenek
+  EXTRA // Ek belge (ör. Mail Order formu): teklif sayfasından indirilir
+}
+
+/// Word şablonları. Her tür ve çeşit için en son yüklenen geçerlidir; eskiler
+/// silinmez, böylece eski teklifler hangi şablonla hazırlandıysa o kalır.
+/// storedName "asset:" ile başlıyorsa şablon kodla gelen hazır dosyadır.
+model OfferTemplate {
+  id           Int               @id @default(autoincrement())
+  typeId       Int
+  kind         OfferTemplateKind
+  /// Ekranda görünen ad (sözleşme seçenekleri ve ek belgeler için)
+  label        String?
+  /// Şablondaki {etiket}ler; ek form alanları bunlara göre gösterilir
+  tags         String[]          @default([])
+  fileName     String
+  storedName   String            @unique
+  size         Int
+  uploadedById Int?
+  createdAt    DateTime          @default(now())
+
+  type       OfferType       @relation(fields: [typeId], references: [id], onDelete: Cascade)
+  uploadedBy User?           @relation("OfferTemplateUploadedBy", fields: [uploadedById], references: [id], onDelete: SetNull)
+  offers     Offer[]
+  contracts  OfferContract[]
+
+  @@index([typeId, kind, createdAt])
+}
+
+enum OfferStatus {
+  PREPARED // Hazırlandı
+  SENT // E-posta ya da WhatsApp ile gönderildi
+  CONTRACTED // Sözleşme yapıldı
+}
+
+model Offer {
+  id              Int            @id @default(autoincrement())
+  /// 2026KVK10000. Elle değiştirilebilir, tekrar edemez.
+  number          String         @unique
+  areaId          Int
+  typeId          Int
+  templateId      Int
+  /// Firma listesinden seçildiyse; elle girilen firmada boş
+  customerId      Int?
+  customerName    String
+  customerAddress String?
+  offerDate       DateTime       @db.Date
+  /// Tutar (TL, KDV hariç). OSGB'de kişi aralığının taban fiyatı.
+  price           Int
+  /// Hesaplanan toplam (OSGB: taban + ilave kişi × kişi başı fiyat)
+  totalPrice      Int?
+  /// Şablona göre girilen ek bilgiler (tehlike sınıfı, çalışan sayısı, kişi aralığı, ilave kişi başı fiyat)
+  details         Json?
+  priceUnit       OfferPriceUnit
+  status          OfferStatus    @default(PREPARED)
+  salesVisitId    Int?
+  /// Oluşturulan Word dosyası ve (istenince üretilen) PDF'i
+  docxStoredName  String         @unique
+  pdfStoredName   String?        @unique
+  createdById     Int
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  /// Pasife alınan teklif silinmez; listede görünmez, üzerinde işlem yapılamaz.
+  /// "Aktif yap" ile geri alınır (alanlar boşaltılır, geçmişte kalır).
+  deactivatedAt      DateTime?
+  deactivatedById    Int?
+  /// Seçilen gerekçe; "Diğer"de açıklamayla birlikte ("Diğer: ...")
+  deactivationReason String?
+
+  area       OfferArea      @relation(fields: [areaId], references: [id], onDelete: Restrict)
+  type       OfferType      @relation(fields: [typeId], references: [id], onDelete: Restrict)
+  template   OfferTemplate  @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  customer   Customer?      @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  salesVisit SalesVisit?    @relation(fields: [salesVisitId], references: [id], onDelete: SetNull)
+  createdBy  User           @relation("OfferCreatedBy", fields: [createdById], references: [id])
+  deactivatedBy User?       @relation("OfferDeactivatedBy", fields: [deactivatedById], references: [id], onDelete: SetNull)
+  contract   OfferContract?
+  events     OfferEvent[]
+
+  @@index([createdById, createdAt])
+  @@index([status])
+  @@index([offerDate])
+  @@index([deactivatedAt])
+}
+
+enum OfferContractKind {
+  NEW_CUSTOMER // Yeni (sıfır) firma
+  EXISTING_CUSTOMER // Mevcut firma
+}
+
+/// Tekliften oluşturulan sözleşme (teklif başına bir tane; yeniden oluşturulabilir)
+model OfferContract {
+  id              Int               @id @default(autoincrement())
+  offerId         Int               @unique
+  kind            OfferContractKind
+  templateId      Int
+  customerName    String
+  customerAddress String
+  price           Int
+  /// Sözleşmedeki ek bilgiler (kişi aralığı, ilave kişi başı fiyat)
+  details         Json?
+  contractDate    DateTime          @db.Date
+  docxStoredName  String            @unique
+  pdfStoredName   String?           @unique
+  createdById     Int
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  offer     Offer         @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  template  OfferTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  createdBy User          @relation("OfferContractCreatedBy", fields: [createdById], references: [id])
+}
+
+enum OfferEventType {
+  CREATED
+  UPDATED
+  WORD_DOWNLOADED
+  PDF_DOWNLOADED
+  EMAILED
+  WHATSAPP_SHARED
+  CONTRACT_CREATED
+  CONTRACT_UPDATED
+  DEACTIVATED
+  REACTIVATED
+}
+
+/// Teklifin hareket geçmişi (oluşturma, indirme, gönderim, sözleşme)
+model OfferEvent {
+  id        Int            @id @default(autoincrement())
+  offerId   Int
+  actorId   Int?
+  type      OfferEventType
+  /// Teklif mi sözleşme mi (indirme ve gönderimlerde)
+  document  String?
+  /// Alıcılar, telefon vb. kısa bilgi
+  detail    String?
+  createdAt DateTime       @default(now())
+
+  offer Offer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  actor User? @relation("OfferEventActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([offerId, createdAt])
+}
+
