@@ -30,6 +30,12 @@ export type AssetCategoryItem = {
     name: string;
 };
 
+/** Telefon operatörü (Turkcell, Vodafone...) */
+export type PhoneOperatorItem = {
+    id: number;
+    name: string;
+};
+
 export type AssetPersonRef = {
     id: number;
     fullName: string;
@@ -49,6 +55,12 @@ export type AssetListItem = {
     serialNumber: string | null;
     specifications: string | null;
     status: AssetStatusValue;
+
+    /** Telefon hattı (telefon kategorisinde dolu) */
+    phoneNumber: string | null;
+    operator: PhoneOperatorItem | null;
+    /** "Diğer" seçilince elle yazılan operatör */
+    operatorOther: string | null;
 
     /** Zimmette ise kimde ve hangi tarihten beri */
     holder: AssetPersonRef | null;
@@ -121,7 +133,8 @@ export type PersonAssetPeriod = {
     isCurrent: boolean;
     assignment: {
         eventId: number;
-        date: string;
+        /** Teslim tarihi bilinmiyorsa (Excel'den aktarılan kayıtlar) boş */
+        date: string | null;
         note: string | null;
         reportFileName: string | null;
         /** Arızalı bir cihazın yerine verildiyse o cihaz */
@@ -161,6 +174,10 @@ export type CreateAssetInput = {
     note?: string | null;
     /** Arızalı iade edilen bir cihazın yerine veriliyorsa o cihaz */
     replacesAssetId?: number | null;
+    /** Telefon kategorisinde zorunlu: numara ve operatör (listeden ya da "Diğer") */
+    phoneNumber?: string | null;
+    operatorId?: number | null;
+    operatorOther?: string | null;
 };
 
 export type UpdateAssetInput = {
@@ -171,6 +188,9 @@ export type UpdateAssetInput = {
     specifications?: string | null;
     /** Sadece zimmetteki cihazda: zimmet tarihini düzeltir */
     assignedAt?: string;
+    phoneNumber?: string | null;
+    operatorId?: number | null;
+    operatorOther?: string | null;
 };
 
 export type AssignAssetInput = {
