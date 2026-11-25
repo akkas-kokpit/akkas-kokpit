@@ -8,6 +8,7 @@ export const PERMISSIONS = [
   "vehicles:manage",
   "vehicle-records:view",
   "assignments:manage",
+  "vehicle-requests:manage",
   "daily-overview:view",
   "reports:view",
   "my-entries:manage",

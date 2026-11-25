@@ -24,6 +24,7 @@ import { teamRouter } from "./routes/team.routes.js";
 import { userRouter } from "./routes/user.routes.js";
 import { vehicleRecordRouter } from "./routes/vehicle-record.routes.js";
 import { vehicleRouter } from "./routes/vehicle.routes.js";
+import { vehicleRequestRouter } from "./routes/vehicle-request.routes.js";
 
 export const app = express();
 
@@ -47,6 +48,7 @@ app.use("/api/personnel", personnelRouter);
 // Araç yönetimi
 app.use("/api/vehicles", vehicleRouter);
 app.use("/api/assignments", assignmentRouter);
+app.use("/api/vehicle-requests", vehicleRequestRouter);
 app.use("/api/vehicle-records", vehicleRecordRouter);
 
 // Günlük işlemler ve raporlar

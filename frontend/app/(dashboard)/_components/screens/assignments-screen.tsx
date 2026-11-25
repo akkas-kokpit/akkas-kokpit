@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, CircleAlert, Plus } from "lucide-react";
+import { CarFront, ChevronLeft, ChevronRight, CircleAlert, Plus } from "lucide-react";
 
 import Link from "next/link";
 
@@ -24,6 +24,12 @@ import {
 import { addDays, formatDayLong } from "@/lib/daily-entries";
 import { fetchUsers, type Person } from "@/lib/users";
 import { cn } from "@/lib/utils";
+import {
+  fetchVehicleRequest,
+  notifyVehicleRequestsChanged,
+  vehicleRequestRange,
+  type VehicleRequest,
+} from "@/lib/vehicle-requests";
 import {
   fetchVehicles,
   type Vehicle,
@@ -64,6 +70,39 @@ function byPlate(a: Vehicle, b: Vehicle) {
 /** Sabit araçta süresiz normal atama varsa araç birinde demektir */
 function hasOwner(list: Assignment[]) {
   return list.some((a) => a.kind === "REGULAR" && !a.endedAt);
+}
+
+/** 5 dakikalık adıma yuvarlanmış şu an */
+function nowRounded(): Date {
+  const step = 5 * 60 * 1000;
+  return new Date(Math.ceil(Date.now() / step) * step);
+}
+
+/**
+ * Talepten atama formu: kişi ve saatler talepten gelir.
+ * Talebin başlangıcı geçmişse teslim şu andan başlar.
+ */
+function requestTarget(request: VehicleRequest, vehicleId?: number): FormTarget {
+  const startAt = new Date(request.startAt);
+  const start = splitIso(startAt.getTime() < Date.now() ? nowRounded() : startAt);
+  const end = splitIso(request.endAt);
+
+  return {
+    mode: "create",
+    vehicleId,
+    lockVehicle: vehicleId !== undefined,
+    startDate: start.date,
+    startTime: start.time,
+    request: {
+      id: request.id,
+      userId: request.requester.id,
+      personName: fullName(request.requester),
+      destination: request.destination,
+      note: request.note,
+      endDate: end.date,
+      endTime: end.time,
+    },
+  };
 }
 
 /* ---------------- Bölge (konum) ---------------- */
@@ -126,15 +165,39 @@ export function AssignmentsScreen() {
   const [detailId, setDetailId] = useState<number | null>(null);
   /** Bölge filtresi: hem boş hem atanmış araçlara uygulanır */
   const [regionFilter, setRegionFilter] = useState<RegionFilter>("all");
+  /** "Gelen Araç Talepleri"nden gelindiyse araç seçilecek talep */
+  const [pendingRequest, setPendingRequest] = useState<VehicleRequest | null>(null);
   const { toasts, showToast, dismissToast } = useToasts();
   const requestRef = useRef(0);
 
-  // Başka sayfadan "/atamalar?tarih=2026-10-31" ile gelinirse o gün açılsın
+  // Başka sayfadan "/atamalar?tarih=2026-10-31" ile gelinirse o gün açılsın.
+  // "&talep=12" de varsa o talep için araç seçme modu açılır.
   useEffect(() => {
-    const value = new URLSearchParams(window.location.search).get("tarih");
+    const params = new URLSearchParams(window.location.search);
+    const value = params.get("tarih");
     if (value && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setDate(value);
+    }
+
+    const requestId = Number(params.get("talep"));
+    if (Number.isInteger(requestId) && requestId > 0) {
+      fetchVehicleRequest(requestId)
+        .then((request) => {
+          if (request.status !== "PENDING" || request.isExpired) {
+            setError(
+              request.status === "ASSIGNED"
+                ? "Bu talebe zaten araç atanmış."
+                : "Bu talep artık beklemiyor, araç atanamaz.",
+            );
+            window.history.replaceState(null, "", "/atamalar");
+            return;
+          }
+          setPendingRequest(request);
+        })
+        .catch((err) =>
+          setError(err instanceof Error ? err.message : "Araç talebi yüklenemedi."),
+        );
     }
   }, []);
 
@@ -374,6 +437,11 @@ export function AssignmentsScreen() {
     startDate: string = date,
   ) {
     setDetailId(null);
+    // Talep için araç seçiliyorsa kişi ve saatler talepten gelir
+    if (pendingRequest) {
+      setTarget(requestTarget(pendingRequest, vehicleId));
+      return;
+    }
     setTarget({
       mode: "create",
       vehicleId,
@@ -402,6 +470,10 @@ export function AssignmentsScreen() {
   /** Üstteki "Atama yap": araç seçili gelmez, kullanıcı formda seçer */
   function openQuickCreate() {
     setDetailId(null);
+    if (pendingRequest) {
+      setTarget(requestTarget(pendingRequest));
+      return;
+    }
     setTarget({
       mode: "create",
       vehicleId: undefined,
@@ -448,9 +520,23 @@ export function AssignmentsScreen() {
   }
 
   async function handleDone(message: string) {
+    const fromRequest = target?.mode === "create" && !!target.request;
     showToast({ kind: "success", title: message });
     setTarget(null);
+    if (fromRequest) {
+      // Talep "Atandı" oldu: araç seçme modu kapanır, menüdeki sayı düşer
+      setPendingRequest(null);
+      window.history.replaceState(null, "", "/atamalar");
+      notifyVehicleRequestsChanged();
+    }
     await refresh();
+  }
+
+  /** Talep için araç seçmekten vazgeç: ekran normal atama ekranına döner */
+  function leaveRequestMode() {
+    setPendingRequest(null);
+    setTarget(null);
+    window.history.replaceState(null, "", "/atamalar");
   }
 
   /** Formda aynı atama açıksa kapatır */
@@ -630,6 +716,71 @@ export function AssignmentsScreen() {
           <span>{error}</span>
         </div>
       )}
+
+      {pendingRequest && (() => {
+        const requestDay = splitIso(
+          Date.parse(pendingRequest.startAt) < Date.now()
+            ? new Date()
+            : pendingRequest.startAt,
+        ).date;
+        const isOtherDay = date !== requestDay;
+
+        return (
+          // İnce şerit: sayfa kaysa da üstte kalır
+          <div
+            role="status"
+            className="overflow-hidden rounded-xl border border-sky-300 bg-sky-50 dark:border-sky-800 dark:bg-sky-950"
+          >
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 text-sm">
+              <CarFront className="size-4 shrink-0 text-sky-600 dark:text-sky-300" aria-hidden />
+              <span className="font-medium text-sky-800 dark:text-sky-200">
+                Talep için atama yapıyorsun:
+              </span>
+              <span className="min-w-0 flex-1 truncate">
+                <span className="font-semibold">{fullName(pendingRequest.requester)}</span>
+                <span className="text-muted-foreground">
+                  {" · "}
+                  <span className="tabular-nums">{vehicleRequestRange(pendingRequest)}</span>
+                  {" · "}
+                  {pendingRequest.destination}
+                </span>
+              </span>
+              <div className="flex shrink-0 items-center gap-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={leaveRequestMode}
+                  className="h-7 px-2 text-xs"
+                >
+                  Vazgeç
+                </Button>
+                <Button
+                  type="button"
+                  onClick={openQuickCreate}
+                  className="h-7 gap-1 px-2.5 text-xs"
+                >
+                  <Plus className="size-3.5" aria-hidden />
+                  Araç seç
+                </Button>
+              </div>
+            </div>
+
+            {isOtherDay && (
+              <div className="flex flex-wrap items-center gap-2 border-t border-sky-200 px-3 py-1.5 text-xs text-warning dark:border-sky-800">
+                <CircleAlert className="size-3.5 shrink-0" aria-hidden />
+                Talep {formatDayLong(requestDay)} için, şu an başka bir gün açık.
+                <button
+                  type="button"
+                  onClick={() => changeDate(requestDay)}
+                  className="font-semibold underline-offset-2 hover:underline"
+                >
+                  Talebin gününe dön →
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {unsetCount > 0 && !isPast && (
         <div
