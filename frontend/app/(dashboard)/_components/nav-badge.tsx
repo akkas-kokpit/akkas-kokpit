@@ -22,6 +22,11 @@ import {
   fetchUnreadVisitCount,
   VISITS_CHANGED_EVENT,
 } from "@/lib/sales-visits";
+import {
+  fetchPendingVehicleRequestCount,
+  fetchUnseenVehicleRequestCount,
+  VEHICLE_REQUESTS_CHANGED_EVENT,
+} from "@/lib/vehicle-requests";
 
 /** Sayıların yeniden kontrol edilme aralığı */
 const POLL_MS = 60_000;
@@ -46,6 +51,16 @@ async function loadPendingLeaves(): Promise<number> {
 
 async function loadLeaveDecisions(): Promise<number> {
   return fetchUnseenLeaveDecisions().catch(() => 0);
+}
+
+/** Gelen araç talepleri: süresi geçmemiş bekleyen talepler (üst çubukta da kullanılır) */
+export async function loadPendingVehicleRequests(): Promise<number> {
+  return fetchPendingVehicleRequestCount().catch(() => 0);
+}
+
+/** Araç taleplerim: atanmış ya da reddedilmiş ama henüz görülmemiş talepler */
+async function loadVehicleRequestDecisions(): Promise<number> {
+  return fetchUnseenVehicleRequestCount().catch(() => 0);
 }
 
 async function loadNewVisits(): Promise<number> {
@@ -92,6 +107,18 @@ const BADGES: Record<string, BadgeDef> = {
     events: [LEAVES_CHANGED_EVENT],
     className: "bg-amber-500",
     label: "onay bekleyen izin talebi",
+  },
+  "/arac-talepleri": {
+    load: loadPendingVehicleRequests,
+    events: [VEHICLE_REQUESTS_CHANGED_EVENT],
+    className: "bg-sky-500",
+    label: "bekleyen araç talebi",
+  },
+  "/arac-taleplerim": {
+    load: loadVehicleRequestDecisions,
+    events: [VEHICLE_REQUESTS_CHANGED_EVENT],
+    className: "bg-emerald-500",
+    label: "sonuçlanan araç talebi",
   },
   "/izinler": {
     load: loadLeaveDecisions,
@@ -204,7 +231,7 @@ function CountReporter({
 }
 
 /** Görünür sekmede belirli aralıklarla ve verilen olaylarda yenilenen sayı */
-function usePolledCount(
+export function usePolledCount(
   load: () => Promise<number>,
   events: string[],
 ): number {

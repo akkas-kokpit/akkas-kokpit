@@ -8,6 +8,7 @@ import type {
   UpdateAssignmentInput,
 } from "../types/assignment.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
+import { AppError } from "../errors/app-error.js";
 
 type AssignmentParams = { id: string };
 
@@ -63,6 +64,17 @@ export class AssignmentController {
     next: NextFunction,
   ): Promise<void> => {
     try {
+      // Talep üzerine atama ayrıca "gelen araç talepleri" yetkisi ister
+      if (
+        req.body.vehicleRequestId !== undefined &&
+        !req.user?.permissions.includes("vehicle-requests:manage")
+      ) {
+        throw new AppError("Araç taleplerine atama yapma yetkiniz bulunmuyor.", {
+          statusCode: HTTP_STATUS.FORBIDDEN,
+          code: "FORBIDDEN",
+        });
+      }
+
       const result = await this.assignmentService.create(
         actorIdOf(req),
         req.body,

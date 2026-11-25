@@ -297,14 +297,18 @@ export class AssignmentService {
     try {
       const { assignment, released } =
         kind === "TEMPORARY" && endedAt
-          ? await this.assignmentRepository.createTemporary({
-            ...data,
-            endedAt,
-          })
+          ? await this.assignmentRepository.createTemporary(
+            {
+              ...data,
+              endedAt,
+            },
+            { vehicleRequestId: payload.vehicleRequestId },
+          )
           : await this.assignmentRepository.createRegular(data, {
             // Sabit araca kalıcı atama = "aracı bu kişiye devret"
             handOver: vehicle.usageType === "FIXED",
             dayPassengerIds: isFixedRegular ? passengerIds : undefined,
+            vehicleRequestId: payload.vehicleRequestId,
           });
 
       const now = new Date();
@@ -941,6 +945,7 @@ export class AssignmentService {
       // Tek günlük listede doldurulur (sabit araçta o güne ait ilave kişiler)
       dayPassengerIds: [],
       pastPassengers: [],
+      vehicleRequestId: item.vehicleRequest?.id ?? null,
       createdAt: item.createdAt.toISOString(),
       updatedAt: item.updatedAt.toISOString(),
     };

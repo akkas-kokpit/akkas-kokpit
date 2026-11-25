@@ -35,6 +35,17 @@ import type { Vehicle } from "@/lib/vehicles";
 
 import { fromLabel, timeWith, withDative } from "./day-availability";
 
+/** Talepten atama: kişi, iade zamanı ve talep bilgisi dolu gelir */
+export type RequestPrefill = {
+  id: number;
+  userId: number;
+  personName: string;
+  destination: string;
+  note: string | null;
+  endDate: string;
+  endTime: string;
+};
+
 export type FormTarget =
   | {
     mode: "create";
@@ -45,6 +56,8 @@ export type FormTarget =
     startDate: string;
     startTime: string;
     endTime?: string;
+    /** Araç talebinden açıldıysa */
+    request?: RequestPrefill;
   }
   | { mode: "edit"; assignment: Assignment };
 
@@ -137,6 +150,8 @@ export function AssignmentFormPanel({
   onOpenAssignment,
 }: AssignmentFormPanelProps) {
   const existing = target.mode === "edit" ? target.assignment : null;
+  /** Araç talebinden açıldıysa talep bilgisi */
+  const request = target.mode === "create" ? (target.request ?? null) : null;
   const status = existing ? statusOf(existing, now) : "UPCOMING";
   const isEnded = status === "ENDED";
   const isActive = status === "ACTIVE";
@@ -175,19 +190,24 @@ export function AssignmentFormPanel({
 
   const initialEnd = existing?.endedAt
     ? splitIso(existing.endedAt)
-    : target.mode === "create" && target.endTime
-      ? { date: initialStart.date, time: target.endTime }
-      : defaultEnd(initialStart.date, initialStart.time);
+    : request
+      ? { date: request.endDate, time: request.endTime }
+      : target.mode === "create" && target.endTime
+        ? { date: initialStart.date, time: target.endTime }
+        : defaultEnd(initialStart.date, initialStart.time);
 
   const [vehicleId, setVehicleId] = useState(initialVehicleId);
   const [userId, setUserId] = useState(
-    existing ? String(existing.user.id) : "",
+    existing ? String(existing.user.id) : request ? String(request.userId) : "",
   );
   const [startDate, setStartDate] = useState(initialStart.date);
   const [startTime, setStartTime] = useState(initialStart.time);
   const [endDate, setEndDate] = useState(initialEnd.date);
   const [endTime, setEndTime] = useState(initialEnd.time);
-  const [note, setNote] = useState(existing?.note ?? "");
+  const [note, setNote] = useState(
+    existing?.note ??
+    (request ? [request.destination, request.note].filter(Boolean).join(" · ") : ""),
+  );
   const [originalNote, setOriginalNote] = useState(existing?.note ?? "");
   const [isNoteLoading, setIsNoteLoading] = useState(!!existing);
   const [noteLoadError, setNoteLoadError] = useState(false);
@@ -374,7 +394,7 @@ export function AssignmentFormPanel({
   /** Bu atamanın türü ve iade saati gerekip gerekmediği */
   const kind: AssignmentKind = existing
     ? existing.kind
-    : isFixed && owner && handoverKind === "TEMPORARY"
+    : isFixed && (request || (owner && handoverKind === "TEMPORARY"))
       ? "TEMPORARY"
       : "REGULAR";
   const needsEnd =
@@ -529,8 +549,8 @@ export function AssignmentFormPanel({
     !ownerIsSelected &&
     !personConflict &&
     !passengerConflict &&
-    // Sahibi olan sabit araçta geçici / kalıcı seçimi zorunlu
-    (!owner || handoverKind !== null);
+    // Sahibi olan sabit araçta geçici / kalıcı seçimi zorunlu (talepte hep geçici)
+    (!owner || !!request || handoverKind !== null);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -586,6 +606,7 @@ export function AssignmentFormPanel({
         note: note.trim() || null,
         teamIds,
         passengerIds: selectedPassengerIds,
+        ...(request ? { vehicleRequestId: request.id } : {}),
       });
 
       const name = person ? fullName(person) : "";
@@ -722,7 +743,9 @@ export function AssignmentFormPanel({
               : isTemporary
                 ? "Geçici atamayı düzenle"
                 : "Atamayı düzenle"
-            : "Yeni atama"}
+            : request
+              ? "Talebe araç ata"
+              : "Yeni atama"}
         </h2>
         {existing && (
           <p className="text-xs text-subtle">
@@ -731,6 +754,19 @@ export function AssignmentFormPanel({
           </p>
         )}
       </div>
+
+      {request && (
+        <div className="flex flex-col gap-0.5 rounded-lg border border-teal-500/40 bg-teal-500/[0.06] px-3 py-2.5 text-[13px] leading-normal">
+          <span className="font-medium">{request.personName} araç istiyor</span>
+          <span className="text-muted-foreground">
+            {request.destination}
+            {request.note && ` · “${request.note}”`}
+          </span>
+          <span className="text-xs text-subtle">
+            Kişi ve saatler talepten geldi. Aracı seç, saatleri gerekirse değiştir.
+          </span>
+        </div>
+      )}
 
       {isDayOnly && existing && (
         <p className="rounded-lg border border-border bg-background px-3 py-2.5 text-[13px] leading-normal text-muted-foreground">
@@ -768,7 +804,7 @@ export function AssignmentFormPanel({
         <select
           id="assign-user"
           value={userId}
-          disabled={isReadOnly || isActive}
+          disabled={isReadOnly || isActive || !!request}
           onChange={(e) => setUserId(e.target.value)}
           className={cn(inputClass, "text-[15px]")}
         >
@@ -999,7 +1035,16 @@ export function AssignmentFormPanel({
       )}
 
       {/* Sahibi olan sabit araç: geçici mi kalıcı mı */}
-      {owner && !ownerIsSelected && (
+      {/* Talepte sabit araç her zaman geçici verilir */}
+      {owner && !ownerIsSelected && request && (
+        <p className="rounded-lg border border-border bg-background px-3 py-2.5 text-[13px] leading-normal text-muted-foreground">
+          Bu araç {fullName(owner.user)} adına. Talep süresince geçici verilir, iadeden
+          sonra {fullName(owner.user)} adına geri döner.
+        </p>
+      )}
+
+      {/* Sahibi olan sabit araç: geçici mi kalıcı mı */}
+      {owner && !ownerIsSelected && !request && (
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-2 text-sm font-medium">
             Bu araç {fullName(owner.user)} adına atanmış
