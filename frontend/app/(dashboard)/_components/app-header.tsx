@@ -18,6 +18,7 @@ import {
 import { hasPermission } from "../_lib/permissions";
 import { BrandMark } from "./brand-mark";
 import { HeaderVehicleAlerts } from "./header-vehicle-alerts";
+import { HeaderVehicleRequests } from "./header-vehicle-requests";
 import { NavBadge } from "./nav-badge";
 
 interface AppHeaderProps {
@@ -162,6 +163,10 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
     !standalone &&
     (hasPermission(user, "vehicle-records:view") ||
       hasPermission(user, "vehicle-records:manage"));
+
+  // Gelen araç taleplerini yönetenlere üst çubukta talep sayacı
+  const canSeeVehicleRequests =
+    !standalone && hasPermission(user, "vehicle-requests:manage");
   // Kartta ismin altında: "OSGB · KVK"
   const teamsLabel = (user.teams ?? []).join(" · ");
   // Sayfa değişince telefondaki menü kapansın
@@ -213,6 +218,7 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
         </div>
 
         <div className="ml-auto flex items-center gap-2">
+          {canSeeVehicleRequests && <HeaderVehicleRequests />}
           {canSeeVehicleAlerts && <HeaderVehicleAlerts />}
 
           {/* Kullanıcı kartı: telefonda sadece baş harfler */}

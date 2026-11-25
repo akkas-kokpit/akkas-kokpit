@@ -54,6 +54,8 @@ export type Assignment = {
   dayPassengerIds?: number[];
   /** Seçili günde araçta bulunmuş ama sonra çıkarılmış ilave kişiler ve çıkış anı */
   pastPassengers?: (PersonSummary & { until: string })[];
+    /** Atama bir araç talebi üzerine yapıldıysa talebin numarası */
+  vehicleRequestId?: number | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -68,6 +70,7 @@ export type AssignmentInput = {
   teamIds?: number[];
   /** İlave kişiler (aracı alan kişi dışında araçla gidenler) */
   passengerIds?: number[];
+  vehicleRequestId?: number;
 };
 
 /**

@@ -33,6 +33,8 @@ const assignmentInclude = {
     select: { user: { select: personSelect } },
     orderBy: { user: { firstName: "asc" } },
   },
+  // Atama bir araç talebi üzerine yapıldıysa talebin numarası
+  vehicleRequest: { select: { id: true } },
 } satisfies Prisma.VehicleAssignmentInclude;
 
 export type AssignmentWithRelations = Prisma.VehicleAssignmentGetPayload<{
@@ -725,6 +727,75 @@ function findResumeOf(tx: Tx, temporary: AssignmentWithRelations) {
   });
 }
 
+/**
+ * Talep üzerine yapılan atamada talebi "Atandı" yapar ve atamaya bağlar.
+ * Atamayla aynı transaction'da çalışır: talep bu arada başkası tarafından
+ * sonuçlandırıldıysa hata fırlatılır ve atama da geri alınır.
+ */
+async function linkVehicleRequest(
+  tx: Tx,
+  requestId: number | undefined,
+  assignment: AssignmentWithRelations,
+  actorId: number,
+): Promise<AssignmentWithRelations> {
+  if (requestId === undefined) return assignment;
+
+  const result = await tx.vehicleRequest.updateMany({
+    where: { id: requestId, status: "PENDING", requesterId: assignment.userId },
+    data: {
+      status: "ASSIGNED",
+      assignmentId: assignment.id,
+      decidedById: actorId,
+      decidedAt: new Date(),
+      requesterSeenAt: null,
+    },
+  });
+
+  if (result.count === 0) {
+    const request = await tx.vehicleRequest.findUnique({
+      where: { id: requestId },
+      select: { status: true, requesterId: true },
+    });
+
+    if (!request) {
+      throw new AssignmentRuleError(
+        "VEHICLE_REQUEST_NOT_FOUND",
+        "Araç talebi bulunamadı.",
+      );
+    }
+    if (request.requesterId !== assignment.userId) {
+      throw new AssignmentRuleError(
+        "VEHICLE_REQUEST_USER_MISMATCH",
+        "Talebe atama yaparken aracı alan kişi talebi açan kişi olmalıdır.",
+      );
+    }
+    throw new AssignmentRuleError(
+      "VEHICLE_REQUEST_NOT_PENDING",
+      request.status === "ASSIGNED"
+        ? "Bu talebe az önce araç atandı. Listeyi yenileyin."
+        : request.status === "CANCELLED"
+          ? "Bu talep talep eden tarafından iptal edildi."
+          : "Bu talep reddedilmiş, atama yapılamaz.",
+    );
+  }
+
+  return { ...assignment, vehicleRequest: { id: requestId } };
+}
+
+/** Atama iptal edilince bağlı talep tekrar "Bekliyor" olur, başka araç atanabilir */
+async function releaseVehicleRequest(tx: Tx, assignmentId: number): Promise<void> {
+  await tx.vehicleRequest.updateMany({
+    where: { assignmentId },
+    data: {
+      status: "PENDING",
+      assignmentId: null,
+      decidedById: null,
+      decidedAt: null,
+      requesterSeenAt: null,
+    },
+  });
+}
+
 /* ---------- Repository ---------- */
 
 export class AssignmentRepository {
@@ -894,6 +965,7 @@ export class AssignmentRepository {
       handOver: boolean;
       /** Sabit araçta ilave kişiler atamaya değil teslim gününe yazılır */
       dayPassengerIds?: number[];
+      vehicleRequestId?: number;
     },
   ): Promise<{
     assignment: AssignmentWithRelations;
@@ -984,11 +1056,25 @@ export class AssignmentRepository {
         );
       }
 
-      return { assignment, released };
+      return {
+        assignment: await linkVehicleRequest(
+          tx,
+          options.vehicleRequestId,
+          assignment,
+          data.assignedById,
+        ),
+        released,
+      };
     });
   }
 
-  createTemporary(data: NewAssignment & { endedAt: Date }): Promise<{
+  createTemporary(
+    data: NewAssignment & { endedAt: Date },
+    options: {
+      /** Talep üzerine atama: talep, kişiye verilen kayda bağlanır */
+      vehicleRequestId?: number;
+    } = {},
+  ): Promise<{
     assignment: AssignmentWithRelations;
     released: AssignmentWithRelations[];
   }> {
@@ -1026,7 +1112,15 @@ export class AssignmentRepository {
           );
         }
 
-        return { assignment, released: [] };
+        return {
+          assignment: await linkVehicleRequest(
+            tx,
+            options.vehicleRequestId,
+            assignment,
+            data.assignedById,
+          ),
+          released: [],
+        };
       }
 
       if (owner.userId === data.userId) {
@@ -1138,7 +1232,15 @@ export class AssignmentRepository {
         );
       }
 
-      return { assignment, released };
+      return {
+        assignment: await linkVehicleRequest(
+          tx,
+          options.vehicleRequestId,
+          assignment,
+          data.assignedById,
+        ),
+        released,
+      };
     });
   }
 
@@ -1384,6 +1486,9 @@ export class AssignmentRepository {
   ): Promise<AssignmentWithRelations> {
     return prisma.$transaction(async (tx) => {
       const cancelled = await cancelWith(tx, item, actorId, reason);
+
+      // Talep üzerine yapılan atama iptal edilirse talep tekrar bekler
+      await releaseVehicleRequest(tx, item.id);
 
       if (item.kind === "TEMPORARY" && item.lentFromId) {
         const owner = await tx.vehicleAssignment.findUnique({

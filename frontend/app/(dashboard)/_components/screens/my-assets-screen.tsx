@@ -62,7 +62,7 @@ export function MyAssetsScreen() {
     return (
         <div className="flex flex-col gap-5">
             <div className="flex flex-col gap-1">
-                <h1 className="text-[22px] font-semibold tracking-tight sm:text-[26px]">Zimmetlerim</h1>
+                <h1 className="text-[22px] font-semibold tracking-tight sm:text-[26px]">İş Envanterim</h1>
                 <p className="text-sm text-muted-foreground">Size teslim edilmiş demirbaşlar ve teslim tutanakları</p>
             </div>
 
