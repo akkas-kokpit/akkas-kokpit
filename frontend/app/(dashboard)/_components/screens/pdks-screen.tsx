@@ -1,12 +1,14 @@
 "use client";
 
+import { pdksLunchSeconds } from "@/lib/pdks-lunch";
+
+import { PdksMesaiTakvimi } from "./pdks-mesai-takvimi";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   CalendarCheck,
   CalendarClock,
   CalendarDays,
-  Check,
   CheckCircle2,
   Clock3,
   Coffee,
@@ -17,13 +19,11 @@ import {
   Monitor,
   Play,
   RefreshCw,
-  Timer,
 } from "lucide-react";
 
 import {
   formatPdksDuration,
   formatPdksTime,
-  getPdksHistory,
   getPdksToday,
   pdksClockIn,
   recordPdksPresence,
@@ -32,7 +32,6 @@ import {
   pdksBreakStart,
   pdksBreakEnd,
   type PdksEventType,
-  type PdksHistory,
   type PdksToday,
 } from "@/lib/pdks";
 
@@ -61,16 +60,6 @@ function getError(error: unknown) {
 function displayDate(value: string) {
   return new Date(`${value}T12:00:00Z`).toLocaleDateString("tr-TR", {
     timeZone: "UTC",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    weekday: "long",
-  });
-}
-
-function historyDate(value: string) {
-  return new Date(value).toLocaleDateString("tr-TR", {
-    timeZone: "Europe/Istanbul",
     day: "numeric",
     month: "long",
     year: "numeric",
@@ -174,10 +163,7 @@ function getIdleDetector() {
 
 export function PdksScreen() {
   const [today, setToday] = useState<PdksToday | null>(null);
-  const [history, setHistory] = useState<PdksHistory | null>(null);
-  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
-  const [historyLoading, setHistoryLoading] = useState(true);
   const [action, setAction] = useState<Action | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -191,7 +177,6 @@ export function PdksScreen() {
   const presenceDialog = useRef<HTMLDialogElement>(null);
   const actionLock = useRef(false);
   const todayRequest = useRef(0);
-  const historyRequest = useRef(0);
 
   const loadToday = useCallback(async (showLoading = false) => {
     const request = ++todayRequest.current;
@@ -220,35 +205,9 @@ export function PdksScreen() {
     }
   }, []);
 
-  const loadHistory = useCallback(async (currentPage: number) => {
-    const request = ++historyRequest.current;
-
-    setHistoryLoading(true);
-
-    try {
-      const result = await getPdksHistory(currentPage, 10);
-
-      if (request !== historyRequest.current) return;
-
-      setHistory(result);
-    } catch (err) {
-      if (request === historyRequest.current) {
-        setError(getError(err));
-      }
-    } finally {
-      if (request === historyRequest.current) {
-        setHistoryLoading(false);
-      }
-    }
-  }, []);
-
   useEffect(() => {
     void loadToday(true);
   }, [loadToday]);
-
-  useEffect(() => {
-    void loadHistory(page);
-  }, [page, loadHistory]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -311,8 +270,6 @@ export function PdksScreen() {
       }
 
       await loadToday();
-      setPage(1);
-      await loadHistory(1);
       setSuccess(message);
     } catch (err) {
       setError(getError(err));
@@ -458,8 +415,6 @@ navigator.geolocation.getCurrentPosition(
         result.action === "CLOCK_IN" ? "Mesai girişi kaydedildi." : "Mesai çıkışı kaydedildi.",
       );
       await loadToday();
-      setPage(1);
-      await loadHistory(1);
     } catch (err) {
       if (!scan.signal.aborted) {
         stopCamera();
@@ -487,11 +442,12 @@ navigator.geolocation.getCurrentPosition(
   const busy = action !== null;
 
   const remoteSessionId = today?.activeSessionIsRemote ? today.activeSessionId : null;
-  const remoteWorking = remoteSessionId != null && today?.status === "WORKING";
   const presence = today?.presence;
   const estimatedServerNow = today
     ? Date.parse(today.serverTime) + Math.max(0, now - snapshotAt)
     : 0;
+  const isLunchBreak = working && pdksLunchSeconds(estimatedServerNow, 1) > 0;
+  const remoteWorking = remoteSessionId != null && working && !isLunchBreak;
   const pendingPresence = remoteWorking && presence?.status === "PENDING" &&
     Date.parse(presence.expiresAt) > estimatedServerNow ? presence : null;
 
@@ -638,9 +594,10 @@ navigator.geolocation.getCurrentPosition(
     : 0;
 
   const gross = (today?.grossSeconds ?? 0) + (working || onBreak ? elapsed : 0);
-  const breaks = (today?.breakSeconds ?? 0) + (onBreak ? elapsed : 0);
-  const net = (today?.netSeconds ?? 0) + (working ? elapsed : 0);
-  const target = (today?.dailyTargetMinutes ?? 480) * 60;
+  const lunch = today && working ? pdksLunchSeconds(Date.parse(today.serverTime), elapsed) : 0;
+  const breaks = (today?.breakSeconds ?? 0) + (onBreak ? elapsed : lunch);
+  const net = (today?.netSeconds ?? 0) + (working ? elapsed - lunch : 0);
+  const target = (today?.dailyTargetMinutes ?? 545) * 60;
   const remaining = Math.max(0, target - net);
 
   const newestEvents = [...(today?.events ?? [])].reverse();
@@ -659,9 +616,8 @@ navigator.geolocation.getCurrentPosition(
           </span>
           <div>
             <h1 className="text-xl font-semibold leading-tight tracking-tight text-[#123447]">
-              PDKS
+              Çalışma Süresi Yönetim Sistemi (ÇSYS)
             </h1>
-            <p className="text-xs text-[#4b7280]">Personel Devam Kontrol Sistemi</p>
           </div>
         </div>
 
@@ -679,7 +635,6 @@ navigator.geolocation.getCurrentPosition(
             disabled={loading || busy}
             onClick={() => {
               void loadToday(true);
-              void loadHistory(page);
             }}
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#dce8ed] bg-white text-[#216b7c] shadow-sm disabled:opacity-50"
           >
@@ -1002,120 +957,7 @@ navigator.geolocation.getCurrentPosition(
         </div>
       </section>
 
-      <section className="min-w-0 rounded-xl border border-[#dce8ed] bg-white shadow-sm">
-        <div className="flex items-center justify-between gap-2 px-3 py-2">
-          <div className="flex items-center gap-2">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#e9f5f7] text-[#216b7c]">
-              <Clock3 className="h-4 w-4" />
-            </span>
-            <h2 className="text-sm font-semibold">Son Kayıtlarım</h2>
-          </div>
-          <span className="text-xs text-slate-500">{history?.total ?? 0} kayıt</span>
-        </div>
-
-        <div className="min-w-0 px-2 pb-2 sm:px-3">
-          <div className="rounded-lg border border-[#e5edf0]">
-            <table className="w-full table-fixed text-left text-[10px] sm:text-xs [&_td]:px-1 [&_td]:[overflow-wrap:anywhere] [&_th]:px-1 [&_th]:[overflow-wrap:anywhere] sm:[&_td]:px-2 sm:[&_th]:px-2">
-              <colgroup>
-                <col className="w-[19%]" />
-                <col className="w-[15%]" />
-                <col className="w-[11%]" />
-                <col className="w-[16%]" />
-                <col className="w-[13%]" />
-                <col className="w-[12%]" />
-                <col className="w-[14%]" />
-              </colgroup>
-              <thead className="bg-[#f1f5f7] text-[#344c60] [&_th]:py-1.5 [&_th]:font-medium">
-                <tr>
-                  <th scope="col">Tarih</th>
-                  <th scope="col">Saat</th>
-                  <th scope="col">İşlem</th>
-                  <th scope="col">Açıklama</th>
-                  <th scope="col">Çalışma Süresi</th>
-                  <th scope="col">Mola Süresi</th>
-                  <th scope="col">Durum</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#e9eef1]">
-                {historyLoading && !history ? (
-                  <tr>
-                    <td colSpan={7} className="py-5 text-center text-slate-500">
-                      Kayıtlar yükleniyor...
-                    </td>
-                  </tr>
-                ) : history?.items.length ? (
-                  history.items.map((session) => (
-                    <tr key={session.id} className="hover:bg-[#f6fafb] [&_td]:py-1.5">
-                      <td>{historyDate(session.startedAt)}</td>
-                      <td className="tabular-nums">
-                        {formatPdksTime(session.startedAt)}
-                        {" – "}
-                        {session.endedAt ? formatPdksTime(session.endedAt) : "—"}
-                      </td>
-                      <td>
-                        <span className="inline-flex max-w-full items-center gap-1 rounded-md bg-[#e5f5f2] px-0.5 py-0.5 font-medium text-[#186e66] sm:px-1.5">
-                          <Monitor className="hidden h-3 w-3 shrink-0 lg:block" />
-                          <span className="min-w-0">Çalışma</span>
-                        </span>
-                      </td>
-                      <td className="text-[#506276]">
-                        {session.status === "COMPLETED" ? "Mesai kaydı" : "Mesai devam ediyor"}
-                      </td>
-                      <td className="font-medium tabular-nums">{duration(session.netSeconds)}</td>
-                      <td className="tabular-nums">{duration(session.breakSeconds)}</td>
-                      <td>
-                        {session.status === "COMPLETED" ? (
-                          <span className="inline-flex max-w-full items-center gap-1 rounded-md bg-green-50 px-0.5 py-0.5 font-medium text-green-700 sm:px-1.5">
-                            <Check className="hidden h-3 w-3 shrink-0 lg:block" />
-                            <span className="min-w-0">Tamamlandı</span>
-                          </span>
-                        ) : (
-                          <span className="inline-flex max-w-full items-center gap-1 rounded-md bg-blue-50 px-0.5 py-0.5 font-medium text-blue-700 sm:px-1.5">
-                            <Timer className="hidden h-3 w-3 shrink-0 lg:block" />
-                            <span className="min-w-0">Devam ediyor</span>
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td colSpan={7} className="py-5 text-center text-slate-500">
-                      Henüz mesai kaydı bulunmuyor.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-
-          {history && history.totalPages > 1 && (
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs text-slate-500">
-                Sayfa {history.page} / {history.totalPages}
-              </span>
-              <div className="flex gap-1.5">
-                <button
-                  type="button"
-                  disabled={page <= 1 || historyLoading}
-                  onClick={() => setPage((value) => Math.max(1, value - 1))}
-                  className="rounded-md border px-2 py-1 text-xs disabled:opacity-40"
-                >
-                  Önceki
-                </button>
-                <button
-                  type="button"
-                  disabled={page >= history.totalPages || historyLoading}
-                  onClick={() => setPage((value) => value + 1)}
-                  className="rounded-md border px-2 py-1 text-xs disabled:opacity-40"
-                >
-                  Sonraki
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      </section>
+      <PdksMesaiTakvimi />
     </main>
   );
 }

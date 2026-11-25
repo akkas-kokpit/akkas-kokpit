@@ -14,6 +14,7 @@ import { normalizeEmail } from "../utils/normalize-email.js";
 import { assignDefaultRole, syncLegacyRoleChange } from "../utils/default-role.js";
 import { hashPassword } from "../utils/password.js";
 import { isUniqueConstraintError } from "../utils/prisma-errors.js";
+import { syncPersonLineToAssets } from "./asset-line-sync.js";
 
 /** Kişi listesinde her kişinin ekipleri (departmanları). isManager: ekibin yöneticisi */
 export type UserTeamTag = { id: number; name: string; isManager: boolean };
@@ -59,6 +60,11 @@ export class UserService {
       throw this.createEmailInUseError();
     }
 
+    // Ekipler kişi oluşturulmadan kontrol edilir: hatalı ekipte yarım kayıt kalmasın
+    if (payload.teamIds?.length) {
+      await this.assertTeamsExist(payload.teamIds);
+    }
+
     try {
       const user = await this.userRepository.create({
         firstName: payload.firstName.trim(),
@@ -72,6 +78,10 @@ export class UserService {
 
       // Yeni kişi, formda seçilen role karşılık gelen rolle başlar
       await assignDefaultRole(user.id, user.role);
+
+      if (payload.teamIds?.length) {
+        await this.syncTeams(user.id, payload.teamIds);
+      }
 
       return this.serialize(user);
     } catch (error) {
@@ -115,6 +125,10 @@ export class UserService {
       throw this.createEmailInUseError();
     }
 
+    if (payload.teamIds?.length) {
+      await this.assertTeamsExist(payload.teamIds);
+    }
+
     try {
       const updated = await this.userRepository.update(userId, {
         firstName: payload.firstName?.trim(),
@@ -128,9 +142,19 @@ export class UserService {
         isActive: payload.isActive,
       });
 
+      // Şirket cebi değiştiyse kişide zimmetli cep telefonunun numarası da güncellenir
+      if (payload.phone !== undefined && updated.phone !== user.phone) {
+        await syncPersonLineToAssets(userId, "MOBILE", user.phone, updated.phone);
+      }
+
       // Kişiler ekranında rol değiştiyse yetkilendirme rolleri de güncellenir
       if (payload.role && payload.role !== user.role) {
         await syncLegacyRoleChange(userId, user.role, payload.role);
+      }
+
+      // Ekipler (modüller) gönderildiyse üyelikler güncellenir
+      if (payload.teamIds !== undefined) {
+        await this.syncTeams(userId, payload.teamIds);
       }
 
       // Pasife alınan kişi o an sistemdeyse anında çıkarılır.
@@ -180,6 +204,31 @@ export class UserService {
     }
 
     return user;
+  }
+
+  /** Seçilen ekiplerin hepsi var mı */
+  private async assertTeamsExist(teamIds: number[]): Promise<void> {
+    const wanted = [...new Set(teamIds)];
+    const found = await this.userRepository.findExistingTeamIds(wanted);
+
+    if (found.length !== wanted.length) {
+      throw new AppError("Seçilen ekiplerden biri bulunamadı.", {
+        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        code: "TEAM_NOT_FOUND",
+        errors: [{ field: "teamIds", message: "Seçilen ekiplerden biri bulunamadı." }],
+      });
+    }
+  }
+
+  /**
+   * Ekip üyeliklerini verilen listeyle eşitler. Sadece TeamMember'a dokunur:
+   * yöneticilik Team.managerId'de tutulduğu için değişmez. Yöneticisi olduğu
+   * ekiplerdeki mevcut üyelik kaydı da olduğu gibi kalır.
+   */
+  private async syncTeams(userId: number, teamIds: number[]): Promise<void> {
+    const managed = await this.userRepository.findManagedTeamIds(userId);
+    const memberIds = [...new Set(teamIds)].filter((id) => !managed.includes(id));
+    await this.userRepository.replaceTeamMemberships(userId, memberIds, managed);
   }
 
   private getInitialPassword(): string {

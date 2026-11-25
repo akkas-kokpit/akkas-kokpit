@@ -27,6 +27,7 @@ export const assetRouter = Router();
 
 const view = requirePermission("assets:view");
 const edit = requirePermission("assets:edit");
+const mine = requirePermission("my-assets:view");
 
 /* ------------------------------ Kategoriler ------------------------------ */
 
@@ -39,7 +40,20 @@ assetRouter.post(
     c.createCategory,
 );
 
+
+/* ------------------------------ Operatörler ------------------------------ */
+
+assetRouter.get("/phone-operators", view, c.listPhoneOperators);
+
 /* -------------------------------- Cihazlar ------------------------------- */
+
+assetRouter.get("/me", mine, c.listMine);
+assetRouter.get(
+    "/me/:assetId/events/:eventId/report",
+    mine,
+    validate(assetEventReportSchema),
+    c.downloadMyReport,
+);
 
 assetRouter.get("/", view, c.list);
 // Kişi kartı: personelin zimmet dönemleri ("/:assetId"den önce olmalı)

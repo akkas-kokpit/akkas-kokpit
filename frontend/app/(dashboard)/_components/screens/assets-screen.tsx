@@ -1,8 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import {
+    useCallback,
+    useEffect,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+    type MouseEvent as ReactMouseEvent,
+    type ReactNode,
+} from "react";
 import {
     AlertTriangle,
+    CircleAlert,
+    CircleCheck,
     Eye,
     FileText,
     Loader2,
@@ -20,12 +31,16 @@ import {
 import {
     DOCUMENT_MAX_SIZE,
     fetchAssets,
+    formatPhone,
+    operatorLabel,
+    phoneLineLabel,
     uploadAssetEventReport,
     type AssetDetail,
     type AssetListItem,
     type AssetRef,
     type AssetStatus,
 } from "@/lib/personnel";
+import { cn } from "@/lib/utils";
 import { useSessionUser } from "@/components/auth/route-guard";
 
 import { AssetActionDialog, type AssetActionKind } from "@/app/(dashboard)/_components/assets/asset-action-dialog";
@@ -48,15 +63,32 @@ import { hasPermission } from "@/app/(dashboard)/_lib/permissions";
 /** Özet kartları aynı zamanda filtre. İmha edilenler "Tümü"nde görünmez, ayrı filtrede. */
 type Filter = "all" | "ASSIGNED" | "IN_STOCK" | "FAULTY" | "IN_SERVICE" | "MISSING" | "DISPOSED";
 
-type Notice = { kind: "success" | "error" | "warning"; text: string };
+type Notice = { id: number; kind: "success" | "error" | "warning"; text: string };
 
 /** Açık "⋯" menüsü: hangi satır ve ekrandaki konumu (tablo kaymasın diye sabit konumda açılır) */
 type MenuState = { id: number; right: number; top?: number; bottom?: number };
 
-const NOTICE_CLASS: Record<Notice["kind"], string> = {
-    success: "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200",
-    warning: "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200",
-    error: "border-destructive/40 bg-destructive/5 text-destructive",
+const NOTICE_DURATION = 4000;
+
+/** Bu genişlikten itibaren sayfa kaydırılmaz; tablo ekranın kalanını doldurur, yalnızca tablo kayar */
+const LOCK_PAGE_QUERY = "(min-width: 1024px)";
+
+/** Tablo kutusunun en az yüksekliği (px) */
+const TABLE_MIN_HEIGHT = 200;
+
+/** Sayfayı kaydıran en yakın üst öğe: layout'taki <main> ya da belgenin kendisi (<html>) */
+function scrollParentOf(el: HTMLElement): HTMLElement {
+    for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+        const { overflowY } = getComputedStyle(p);
+        if (overflowY === "auto" || overflowY === "scroll") return p;
+    }
+    return document.documentElement;
+}
+
+const NOTICE_ICON_CLASS: Record<Notice["kind"], string> = {
+    success: "text-emerald-600 dark:text-emerald-400",
+    warning: "text-amber-600 dark:text-amber-400",
+    error: "text-red-600 dark:text-red-400",
 };
 
 /** Tutanak eksik: zimmetteki cihazın teslim tutanağı yüklenmemiş */
@@ -135,6 +167,7 @@ export function AssetsScreen() {
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState<string | null>(null);
     const [notice, setNotice] = useState<Notice | null>(null);
+    const noticeId = useRef(0);
     const [busyId, setBusyId] = useState<number | null>(null);
 
     const [query, setQuery] = useState("");
@@ -146,6 +179,10 @@ export function AssetsScreen() {
     const [selectedId, setSelectedId] = useState<number | null>(null);
     const [drawerKey, setDrawerKey] = useState(0);
     const [menu, setMenu] = useState<MenuState | null>(null);
+
+    const rootRef = useRef<HTMLDivElement>(null);
+    const tableBoxRef = useRef<HTMLDivElement>(null);
+    const [tableBoxHeight, setTableBoxHeight] = useState<number>();
 
     // Düzenleme butonları yalnızca "assets:edit" iznine sahip kişilere görünür; backend de kontrol eder.
     const user = useSessionUser();
@@ -166,28 +203,32 @@ export function AssetsScreen() {
         void load();
     }, [load]);
 
+    const showNotice = useCallback((kind: Notice["kind"], text: string) => {
+        setNotice({ id: ++noticeId.current, kind, text });
+    }, []);
+
     // Başarı mesajı birkaç saniye sonra kaybolur; hata ve uyarılar kapatılana kadar kalır
     useEffect(() => {
         if (notice?.kind !== "success") return;
-        const t = window.setTimeout(() => setNotice(null), 4000);
+        const t = window.setTimeout(() => setNotice(null), NOTICE_DURATION);
         return () => window.clearTimeout(t);
     }, [notice]);
-
-    /** Bir işlem bitti: mesaj göster, listeyi ve açık paneli yenile */
-    const refresh = useCallback(
-        (message: string, warning?: string) => {
-            setNotice(warning ? { kind: "warning", text: `${message} ${warning}` } : { kind: "success", text: message });
-            setDrawerKey((k) => k + 1);
-            void load();
-        },
-        [load],
-    );
 
     const closeDialog = useCallback(() => setDialog(null), []);
     const closeAction = useCallback(() => setAction(null), []);
     const closeDrawer = useCallback(() => setSelectedId(null), []);
-
     const closeMenu = useCallback(() => setMenu(null), []);
+
+    /** Bir işlem bitti: mesaj göster, listeyi ve açık paneli yenile */
+    const refresh = useCallback(
+        (message: string, warning?: string) => {
+            if (warning) showNotice("warning", `${message} ${warning}`);
+            else showNotice("success", message);
+            setDrawerKey((k) => k + 1);
+            void load();
+        },
+        [load, showNotice],
+    );
 
     /** Menüyü butonun altında açar; ekranın altına sığmıyorsa üstünde */
     function toggleMenu(id: number, e: ReactMouseEvent<HTMLButtonElement>) {
@@ -230,7 +271,7 @@ export function AssetsScreen() {
         try {
             await openAssetReport(a.id, report.eventId, report.fileName);
         } catch (error) {
-            setNotice({ kind: "error", text: `Tutanak açılamadı: ${readableError(error)}` });
+            showNotice("error", `Tutanak açılamadı: ${readableError(error)}`);
         } finally {
             setBusyId(null);
         }
@@ -240,7 +281,7 @@ export function AssetsScreen() {
         const report = reportOf(a);
         if (!file || !report) return;
         if (file.size > DOCUMENT_MAX_SIZE) {
-            setNotice({ kind: "error", text: "Dosya 10 MB'tan büyük olamaz." });
+            showNotice("error", "Dosya 10 MB'tan büyük olamaz.");
             return;
         }
         setBusyId(a.id);
@@ -248,7 +289,7 @@ export function AssetsScreen() {
             await uploadAssetEventReport(a.id, report.eventId, file);
             refresh(`${report.name} yüklendi.`);
         } catch (error) {
-            setNotice({ kind: "error", text: `Tutanak yüklenemedi: ${readableError(error)}` });
+            showNotice("error", `Tutanak yüklenemedi: ${readableError(error)}`);
         } finally {
             setBusyId(null);
         }
@@ -296,6 +337,11 @@ export function AssetsScreen() {
                     a.specifications,
                     a.service?.vendor,
                     a.disposal?.reason,
+                    // Numara hem "0532 123 45 67" hem "5321234567" biçiminde aranabilsin
+                    a.phoneNumber,
+                    a.phoneNumber ? formatPhone(a.phoneNumber) : null,
+                    phoneLineLabel(a),
+                    operatorLabel(a),
                 ]
                     .filter(Boolean)
                     .join(" ");
@@ -304,14 +350,67 @@ export function AssetsScreen() {
             .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     }, [assets, query, filter, categoryId]);
 
+    // Geniş ekranda sayfanın kaydırma çubuğu kapatılır (yalnızca tablo kayar) ve tablo kutusu
+    // görünür alanın altına kadar uzatılır. Ekrandan çıkınca sayfanın kaydırması geri açılır.
+    // Dar ekranda (telefon/tablet) sayfa normal kayar, tablo ekranın %70'i kadar olur.
+    const rowCount = rows.length;
+    useLayoutEffect(() => {
+        const root = rootRef.current;
+        if (!root) return;
+        const scroller = scrollParentOf(root);
+        const isPage = scroller === document.documentElement;
+        const media = window.matchMedia(LOCK_PAGE_QUERY);
+        const previousOverflow = scroller.style.overflowY;
+
+        function measure() {
+            const locked = media.matches;
+            scroller.style.overflowY = locked ? "hidden" : previousOverflow;
+            if (locked) scroller.scrollTop = 0;
+
+            const box = tableBoxRef.current;
+            if (!box || !root) return;
+            if (!locked) {
+                setTableBoxHeight(Math.round(window.innerHeight * 0.7));
+                return;
+            }
+
+            // Görünür alanın alt kenarı
+            const viewBottom = isPage
+                ? window.innerHeight
+                : scroller.getBoundingClientRect().top + scroller.clientTop + scroller.clientHeight;
+
+            // Kutunun altında kalanlar: "kayıt gösteriliyor" satırı, kart kenarlığı
+            // ve sayfa ile layout'un alt boşlukları
+            let below = root.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
+            for (let p = root.parentElement; p; p = p.parentElement) {
+                const style = getComputedStyle(p);
+                below += parseFloat(style.paddingBottom) || 0;
+                if (p === scroller) break;
+                below += parseFloat(style.borderBottomWidth) || 0;
+            }
+
+            const top = box.getBoundingClientRect().top;
+            setTableBoxHeight(Math.max(TABLE_MIN_HEIGHT, Math.floor(viewBottom - top - below)));
+        }
+
+        measure();
+        window.addEventListener("resize", measure);
+        media.addEventListener("change", measure);
+        return () => {
+            window.removeEventListener("resize", measure);
+            media.removeEventListener("change", measure);
+            scroller.style.overflowY = previousOverflow;
+        };
+    }, [loading, loadError, rowCount]);
+
     const toggleFilter = (f: Filter) => setFilter((prev) => (prev === f ? "all" : f));
 
     return (
-        <div className="space-y-4 p-4 sm:p-6">
+        <div ref={rootRef} className="flex flex-col gap-5">
             {/* Başlık */}
-            <div className="flex flex-wrap items-end justify-between gap-3">
-                <div>
-                    <h1 className="text-xl font-semibold">Zimmet Yönetimi</h1>
+            <div className="flex flex-wrap items-end justify-between gap-3 sm:gap-4">
+                <div className="flex flex-col gap-1">
+                    <h1 className="text-[22px] font-semibold tracking-tight sm:text-[26px]">Zimmet Yönetimi</h1>
                     <p className="text-sm text-muted-foreground">
                         Demirbaşların kimde, nerede ve hangi durumda olduğunu takip edin
                     </p>
@@ -381,35 +480,31 @@ export function AssetsScreen() {
                 />
             </div>
 
-            {notice && (
-                <div role={notice.kind === "success" ? "status" : "alert"} className={`flex items-start justify-between gap-3 rounded-md border px-3 py-2 text-sm ${NOTICE_CLASS[notice.kind]}`}>
-                    <span>{notice.text}</span>
-                    <button type="button" aria-label="Mesajı kapat" onClick={() => setNotice(null)} className="shrink-0 rounded p-0.5 opacity-70 hover:opacity-100">
-                        <X className="size-4" />
-                    </button>
-                </div>
-            )}
-
             {/* Liste */}
-            <section className="rounded-lg border border-border bg-card">
-                <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2.5">
-                    <label className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md border border-input bg-background px-3 focus-within:ring-2 focus-within:ring-ring sm:max-w-sm">
-                        <Search className="size-4 text-muted-foreground" aria-hidden />
-                        <span className="sr-only">Ara</span>
+            <section className="flex min-w-0 flex-col gap-3">
+                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                    <div className="flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg border border-input bg-popover px-3 focus-within:border-ring sm:min-w-[240px] sm:max-w-sm">
+                        <Search className="size-4 text-subtle" aria-hidden />
+                        <label htmlFor="asset-search" className="sr-only">
+                            Ara
+                        </label>
                         <input
+                            id="asset-search"
                             type="search"
                             value={query}
                             onChange={(e) => setQuery(e.target.value)}
                             placeholder="Personel, cihaz, seri no, servis..."
-                            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-subtle"
                         />
+                    </div>
+                    <label className="sr-only" htmlFor="asset-category-filter">
+                        Kategori
                     </label>
-                    <label className="sr-only" htmlFor="asset-category-filter">Kategori</label>
                     <select
                         id="asset-category-filter"
                         value={categoryId}
                         onChange={(e) => setCategoryId(e.target.value === "all" ? "all" : Number(e.target.value))}
-                        className="h-9 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="h-10 rounded-lg border border-input bg-popover px-2 text-sm outline-none focus-visible:border-ring"
                     >
                         <option value="all">Tüm kategoriler</option>
                         {categories.map((c) => (
@@ -418,142 +513,175 @@ export function AssetsScreen() {
                             </option>
                         ))}
                     </select>
-                    <button
-                        type="button"
-                        onClick={() => setFilter("all")}
-                        aria-pressed={filter === "all"}
-                        className={`inline-flex h-8 items-center gap-2 rounded-full px-3 text-xs font-semibold ${filter === "all" ? "bg-secondary text-foreground" : "text-muted-foreground hover:bg-secondary"}`}
-                    >
-                        Tüm durumlar
-                        <span className="rounded-full bg-background px-1.5 tabular-nums">{stats.all}</span>
-                    </button>
-                    {stats.DISPOSED > 0 && (
+                    <div className="flex items-center gap-2">
                         <button
                             type="button"
-                            onClick={() => toggleFilter("DISPOSED")}
-                            aria-pressed={filter === "DISPOSED"}
-                            className={`inline-flex h-8 items-center gap-2 rounded-full px-3 text-xs font-semibold ${filter === "DISPOSED" ? "bg-secondary text-foreground" : "text-muted-foreground hover:bg-secondary"}`}
+                            onClick={() => setFilter("all")}
+                            aria-pressed={filter === "all"}
+                            className={cn(
+                                "inline-flex h-8 items-center gap-2 rounded-full px-3 text-xs font-semibold",
+                                filter === "all" ? "bg-secondary text-foreground" : "text-muted-foreground hover:bg-secondary",
+                            )}
                         >
-                            <Trash2 className="size-3.5" aria-hidden /> İmha edilenler
-                            <span className="rounded-full bg-background px-1.5 tabular-nums">{stats.DISPOSED}</span>
+                            Tüm durumlar
+                            <span className="rounded-full bg-background px-1.5 tabular-nums">{stats.all}</span>
                         </button>
-                    )}
+                        {stats.DISPOSED > 0 && (
+                            <button
+                                type="button"
+                                onClick={() => toggleFilter("DISPOSED")}
+                                aria-pressed={filter === "DISPOSED"}
+                                className={cn(
+                                    "inline-flex h-8 items-center gap-2 rounded-full px-3 text-xs font-semibold",
+                                    filter === "DISPOSED" ? "bg-secondary text-foreground" : "text-muted-foreground hover:bg-secondary",
+                                )}
+                            >
+                                <Trash2 className="size-3.5" aria-hidden /> İmha edilenler
+                                <span className="rounded-full bg-background px-1.5 tabular-nums">{stats.DISPOSED}</span>
+                            </button>
+                        )}
+                    </div>
                 </div>
 
-                {loading ? (
-                    <p className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
-                        <Loader2 className="size-4 animate-spin" aria-hidden /> Zimmet kayıtları yükleniyor...
-                    </p>
-                ) : loadError ? (
-                    <div role="alert" className="flex flex-col items-center gap-3 py-12 text-center text-sm text-destructive">
-                        <p>{loadError}</p>
-                        <button type="button" onClick={() => void load()} className="inline-flex h-9 items-center rounded-md border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-secondary">
-                            Tekrar dene
-                        </button>
-                    </div>
-                ) : rows.length === 0 ? (
-                    <div className="flex flex-col items-center gap-2 py-12 text-center text-sm text-muted-foreground">
-                        <Package className="size-6" aria-hidden />
-                        {assets.length === 0 ? "Henüz kayıtlı cihaz yok." : "Aramanıza uygun kayıt bulunamadı."}
-                    </div>
-                ) : (
-                    <div className="overflow-x-auto">
-                        <table className="w-full min-w-[1040px] text-sm">
-                            <thead>
-                                <tr className="whitespace-nowrap bg-secondary/40 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
-                                    <th className="px-3 py-1.5 font-semibold">Kimde / Nerede</th>
-                                    <th className="px-3 py-1.5 font-semibold">Kategori</th>
-                                    <th className="px-3 py-1.5 font-semibold">Demirbaş</th>
-                                    <th className="px-3 py-1.5 font-semibold">Teslim Tarihi</th>
-                                    <th className="px-3 py-1.5 font-semibold">Durum</th>
-                                    <th className="px-3 py-1.5 font-semibold">Tutanak</th>
-                                    <th className="w-20 px-2 py-1.5">
-                                        <span className="sr-only">İşlemler</span>
-                                    </th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {rows.map((a) => {
-                                    const where = whereText(a);
-                                    const note = statusNote(a);
-                                    const label = `${a.brand} ${a.model}`;
-                                    return (
-                                        <tr key={a.id} className={`border-t border-border hover:bg-secondary/40 ${a.status === "DISPOSED" ? "text-muted-foreground" : ""}`}>
-                                            <td className="px-3 py-2">
-                                                <div className="flex items-center gap-2.5">
-                                                    <WhereAvatar asset={a} />
-                                                    <div className="min-w-0">
-                                                        <p className="truncate font-medium">{where.title}</p>
-                                                        <p className="truncate text-xs text-muted-foreground">{where.sub}</p>
-                                                    </div>
-                                                </div>
-                                            </td>
-                                            <td className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground">{a.category.name}</td>
-                                            <td className="px-3 py-2">
-                                                <p className="font-medium">{label}</p>
-                                                {a.serialNumber && (
-                                                    <p className="font-mono text-[11px] text-muted-foreground">SN {a.serialNumber}</p>
+                <div className="overflow-hidden rounded-xl border border-border bg-card">
+                    {loading ? (
+                        <p className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+                            <Loader2 className="size-4 animate-spin" aria-hidden /> Zimmet kayıtları yükleniyor...
+                        </p>
+                    ) : loadError ? (
+                        <div role="alert" className="flex flex-col items-center gap-3 py-12 text-center text-sm text-destructive">
+                            <p>{loadError}</p>
+                            <button
+                                type="button"
+                                onClick={() => void load()}
+                                className="inline-flex h-9 items-center rounded-md border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-secondary"
+                            >
+                                Tekrar dene
+                            </button>
+                        </div>
+                    ) : rows.length === 0 ? (
+                        <div className="flex flex-col items-center gap-2 py-12 text-center text-sm text-muted-foreground">
+                            <Package className="size-6" aria-hidden />
+                            {assets.length === 0 ? "Henüz kayıtlı cihaz yok." : "Aramanıza uygun kayıt bulunamadı."}
+                        </div>
+                    ) : (
+                        // Kaydırma bu kutunun içinde: başlık satırı üstte sabit kalır
+                        <div ref={tableBoxRef} style={{ maxHeight: tableBoxHeight }} className="overflow-auto overscroll-contain">
+                            {/* table-fixed: işlemler sütunu dar ve sabit, kalan 6 sütun alanı eşit paylaşır.
+                                İlk ve son sütunda kenarlardan biraz içeride durulur. */}
+                            <table className="w-full min-w-[1000px] table-fixed border-collapse text-[13px]">
+                                <thead>
+                                    <tr>
+                                        <Th className="pl-5">Kimde / Nerede</Th>
+                                        <Th>Kategori</Th>
+                                        <Th>Demirbaş</Th>
+                                        <Th>Teslim Tarihi</Th>
+                                        <Th>Durum</Th>
+                                        <Th>Tutanak</Th>
+                                        <Th className="w-[88px]">
+                                            <span className="sr-only">İşlemler</span>
+                                        </Th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {rows.map((a) => {
+                                        const where = whereText(a);
+                                        const note = statusNote(a);
+                                        const label = `${a.brand} ${a.model}`;
+                                        // Demirbaşın yanında gösterilen ek bilgi: seri no ve/veya hat
+                                        const extra = [a.serialNumber ? `SN ${a.serialNumber}` : null, a.phoneNumber ? phoneLineLabel(a) : null]
+                                            .filter(Boolean)
+                                            .join(" · ");
+                                        return (
+                                            <tr
+                                                key={a.id}
+                                                className={cn(
+                                                    "border-b border-secondary transition-colors last:border-b-0 hover:bg-secondary/40",
+                                                    a.status === "DISPOSED" && "text-muted-foreground",
+                                                    selectedId === a.id && "bg-secondary",
                                                 )}
-                                            </td>
-                                            <td className="whitespace-nowrap px-3 py-2 tabular-nums">{dateLabel(a.assignedAt)}</td>
-                                            <td className="px-3 py-2">
-                                                <div className="flex flex-wrap items-center gap-1">
-                                                    <StatusBadge status={a.status} />
-                                                    {a.currentAssignment?.replacedAsset && <SwapBadge label={a.currentAssignment.replacedAsset.label} />}
-                                                </div>
-                                                {note && <p className="mt-0.5 text-[11px] text-muted-foreground">{note}</p>}
-                                            </td>
-                                            <td className="px-3 py-2">
-                                                <ReportCell
-                                                    asset={a}
-                                                    canEdit={canEdit}
-                                                    busy={busyId === a.id}
-                                                    onOpen={() => void openReport(a)}
-                                                    onUpload={(f) => void uploadReport(a, f)}
-                                                />
-                                            </td>
-                                            <td className="px-2 py-1 text-right">
-                                                <div className="relative inline-flex items-center gap-0.5">
-                                                    <IconButton label="Detay ve geçmiş" onClick={() => setSelectedId(a.id)}>
-                                                        <Eye className="size-4" aria-hidden />
-                                                    </IconButton>
-                                                    {canEdit && (
-                                                        <IconButton
-                                                            label="Diğer işlemler"
-                                                            active={menu?.id === a.id}
-                                                            onClick={(e) => toggleMenu(a.id, e)}
-                                                        >
-                                                            <MoreHorizontal className="size-4" aria-hidden />
+                                            >
+                                                {/* Kompakt satır: her hücre tek satır, sığmayan "..." ile kısalır */}
+                                                <td className="py-1 pl-5 pr-3">
+                                                    <div className="flex min-w-0 items-center gap-2" title={`${where.title} · ${where.sub}`}>
+                                                        <WhereAvatar asset={a} />
+                                                        <p className="min-w-0 truncate">
+                                                            <span className="font-medium">{where.title}</span>
+                                                            <span className="ml-1.5 text-xs text-muted-foreground">{where.sub}</span>
+                                                        </p>
+                                                    </div>
+                                                </td>
+                                                <td className="truncate px-3 py-1 text-xs text-muted-foreground" title={a.category.name}>
+                                                    {a.category.name}
+                                                </td>
+                                                <td className="px-3 py-1">
+                                                    <p className="truncate" title={extra ? `${label} · ${extra}` : label}>
+                                                        <span className="font-medium">{label}</span>
+                                                        {extra && <span className="ml-1.5 text-[11px] tabular-nums text-muted-foreground">{extra}</span>}
+                                                    </p>
+                                                </td>
+                                                <td className="whitespace-nowrap px-3 py-1 tabular-nums">{dateLabel(a.assignedAt)}</td>
+                                                <td className="px-3 py-1">
+                                                    <div className="flex min-w-0 items-center gap-1.5" title={note ?? undefined}>
+                                                        <StatusBadge status={a.status} />
+                                                        {a.currentAssignment?.replacedAsset && (
+                                                            <SwapBadge label={a.currentAssignment.replacedAsset.label} />
+                                                        )}
+                                                        {note && <span className="min-w-0 truncate text-[11px] text-muted-foreground">{note}</span>}
+                                                    </div>
+                                                </td>
+                                                <td className="px-3 py-1">
+                                                    <ReportCell
+                                                        asset={a}
+                                                        canEdit={canEdit}
+                                                        busy={busyId === a.id}
+                                                        onOpen={() => void openReport(a)}
+                                                        onUpload={(f) => void uploadReport(a, f)}
+                                                    />
+                                                </td>
+                                                <td className="py-1 pl-2 pr-4">
+                                                    <div className="relative flex items-center justify-end gap-0.5">
+                                                        <IconButton label="Detay ve geçmiş" onClick={() => setSelectedId(a.id)}>
+                                                            <Eye className="size-4" aria-hidden />
                                                         </IconButton>
-                                                    )}
-                                                    {menu?.id === a.id && (
-                                                        <RowMenu
-                                                            status={a.status}
-                                                            position={menu}
-                                                            onClose={closeMenu}
-                                                            onAction={(kind) => openAction(kind, a)}
-                                                            onEdit={() => {
-                                                                setMenu(null);
-                                                                setDialog({ kind: "edit", asset: a });
-                                                            }}
-                                                        />
-                                                    )}
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
+                                                        {canEdit && (
+                                                            <IconButton
+                                                                label="Diğer işlemler"
+                                                                active={menu?.id === a.id}
+                                                                onClick={(e) => toggleMenu(a.id, e)}
+                                                            >
+                                                                <MoreHorizontal className="size-4" aria-hidden />
+                                                            </IconButton>
+                                                        )}
+                                                        {menu?.id === a.id && (
+                                                            <RowMenu
+                                                                status={a.status}
+                                                                position={menu}
+                                                                onClose={closeMenu}
+                                                                onAction={(kind) => openAction(kind, a)}
+                                                                onEdit={() => {
+                                                                    setMenu(null);
+                                                                    setDialog({ kind: "edit", asset: a });
+                                                                }}
+                                                            />
+                                                        )}
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
 
-                {!loading && !loadError && rows.length > 0 && (
-                    <div className="flex flex-wrap justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground">
-                        <span>{rows.length} kayıt gösteriliyor</span>
-                        <span>Son işleme göre, yeniden eskiye</span>
-                    </div>
-                )}
+                    {!loading && !loadError && rows.length > 0 && (
+                        <div className="flex flex-wrap justify-between gap-2 border-t border-border px-3 py-1.5 text-xs text-muted-foreground">
+                            <span className="tabular-nums">{rows.length} kayıt gösteriliyor</span>
+                            <span>Son işleme göre, yeniden eskiye</span>
+                        </div>
+                    )}
+                </div>
             </section>
 
             {/* Pencere açıkken panel arkada kalır; işlem bitince güncel hâliyle görünür */}
@@ -566,7 +694,7 @@ export function AssetsScreen() {
                     onAction={(kind, asset) => setAction({ kind, asset })}
                     onEdit={(asset) => setDialog({ kind: "edit", asset })}
                     onChanged={(message) => refresh(message)}
-                    onError={(text) => setNotice({ kind: "error", text })}
+                    onError={(text) => showNotice("error", text)}
                 />
             )}
 
@@ -584,14 +712,56 @@ export function AssetsScreen() {
                     }}
                 />
             )}
+
+            {/* Bildirim sağ altta, sayfanın akışında yer kaplamaz: tablo yüksekliği değişmez */}
+            {notice && <NoticeToast key={notice.id} notice={notice} onClose={() => setNotice(null)} />}
         </div>
     );
 }
 
 /* ----------------------------- Bileşenler ----------------------------- */
 
+function NoticeToast({ notice, onClose }: { notice: Notice; onClose: () => void }) {
+    const Icon = notice.kind === "success" ? CircleCheck : CircleAlert;
+    return (
+        <div aria-live="polite" className="pointer-events-none fixed bottom-4 right-4 z-50 w-[min(380px,calc(100vw-32px))]">
+            <div
+                role={notice.kind === "success" ? "status" : "alert"}
+                className="pointer-events-auto flex items-start gap-3 rounded-xl border border-border bg-popover p-4 text-sm shadow-lg animate-in fade-in slide-in-from-bottom-2"
+            >
+                <Icon className={cn("mt-0.5 size-4 shrink-0", NOTICE_ICON_CLASS[notice.kind])} aria-hidden />
+                <p className="min-w-0 flex-1 font-medium">{notice.text}</p>
+                <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="Bildirimi kapat"
+                    className="-mr-1 -mt-1 rounded-md p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"
+                >
+                    <X className="size-4" aria-hidden />
+                </button>
+            </div>
+        </div>
+    );
+}
+
+function Th({ children, className }: { children: ReactNode; className?: string }) {
+    return (
+        <th
+            scope="col"
+            className={cn(
+                // Sabit başlık: kaydırırken satırların üstünde kalır.
+                // Alt çizgi gölgeyle verildi, çünkü sticky hücrede border kayıp gidiyor.
+                "sticky top-0 z-10 bg-card px-3 py-1.5 text-left text-xs font-medium text-subtle shadow-[inset_0_-1px_0_var(--border)]",
+                className,
+            )}
+        >
+            {children}
+        </th>
+    );
+}
+
 function WhereAvatar({ asset }: { asset: AssetListItem }) {
-    const base = "flex size-8 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold";
+    const base = "flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold";
     if (asset.status === "ASSIGNED" && asset.holder) {
         return (
             <span aria-hidden className={`${base} bg-secondary text-foreground`}>
@@ -602,14 +772,14 @@ function WhereAvatar({ asset }: { asset: AssetListItem }) {
     if (asset.status === "IN_SERVICE") {
         return (
             <span aria-hidden className={`${base} bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300`}>
-                <Wrench className="size-4" />
+                <Wrench className="size-3.5" />
             </span>
         );
     }
     if (asset.status === "DISPOSED") {
         return (
             <span aria-hidden className={`${base} bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400`}>
-                <Trash2 className="size-4" />
+                <Trash2 className="size-3.5" />
             </span>
         );
     }
@@ -619,7 +789,7 @@ function WhereAvatar({ asset }: { asset: AssetListItem }) {
     };
     return (
         <span aria-hidden className={`${base} ${tone[asset.status === "FAULTY" ? "FAULTY" : "IN_STOCK"]}`}>
-            <Package className="size-4" />
+            <Package className="size-3.5" />
         </span>
     );
 }
@@ -642,7 +812,11 @@ function ReportCell({
     if (busy) return <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="İşleniyor" />;
     if (report.fileName) {
         return (
-            <button type="button" onClick={onOpen} className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-blue-700 hover:underline dark:text-blue-400">
+            <button
+                type="button"
+                onClick={onOpen}
+                className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-blue-700 hover:underline dark:text-blue-400"
+            >
                 <FileText className="size-3.5" aria-hidden /> Görüntüle
             </button>
         );
@@ -764,10 +938,16 @@ function IconButton({
             onClick={onClick}
             aria-label={label}
             aria-expanded={active}
-            className={`group relative inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${active ? "bg-secondary text-foreground" : ""}`}
+            className={cn(
+                "group relative inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                active && "bg-secondary text-foreground",
+            )}
         >
             {children}
-            <span aria-hidden className="pointer-events-none absolute right-full top-1/2 z-10 mr-1.5 -translate-y-1/2 whitespace-nowrap rounded bg-foreground px-2 py-1 text-xs font-medium text-background opacity-0 shadow transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+            <span
+                aria-hidden
+                className="pointer-events-none absolute right-full top-1/2 z-10 mr-1.5 -translate-y-1/2 whitespace-nowrap rounded bg-foreground px-2 py-1 text-xs font-medium text-background opacity-0 shadow transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+            >
                 {label}
             </span>
         </button>
@@ -798,14 +978,17 @@ function StatCard({
             type="button"
             onClick={onClick}
             aria-pressed={active}
-            className={`flex flex-col gap-1.5 rounded-lg border bg-card px-4 py-3 text-left transition-colors hover:bg-secondary/40 ${active ? "border-primary ring-1 ring-primary" : "border-border"}`}
+            className={cn(
+                "flex flex-col gap-1.5 rounded-lg border bg-card px-4 py-3 text-left transition-colors hover:bg-secondary/40",
+                active ? "border-primary ring-1 ring-primary" : "border-border",
+            )}
         >
             <span className="flex w-full items-center justify-between gap-2">
                 <span className="text-sm text-muted-foreground">{label}</span>
                 <span className={tone}>{icon}</span>
             </span>
             <span className="flex items-baseline gap-2">
-                <span className={`text-xl font-semibold tabular-nums ${tone}`}>{loading ? "—" : value}</span>
+                <span className={cn("text-xl font-semibold tabular-nums", tone)}>{loading ? "—" : value}</span>
                 <span className="truncate text-xs text-muted-foreground">{hint}</span>
             </span>
         </button>

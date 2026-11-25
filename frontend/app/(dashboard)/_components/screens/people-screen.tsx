@@ -483,7 +483,7 @@ export function PeopleScreen() {
                         "İlk giriş bekleniyor" tek satıra sığar. */}
                     <Th className="w-[21%]">Ad Soyad</Th>
                     <Th className="w-[20%]">E-posta</Th>
-                    <Th className="w-[140px]">Cep No</Th>
+                    <Th className="w-[140px]">Şirket Cep No</Th>
                     <Th>
                       <TeamFilterHeader
                         value={teamFilter}
@@ -690,6 +690,7 @@ export function PeopleScreen() {
               key={panel.mode === "edit" ? panel.personId : "create"}
               person={selected ?? null}
               currentUserId={user.id}
+              teams={teamOptions}
               onCancel={() => setPanel(null)}
               onDone={handleDone}
             />

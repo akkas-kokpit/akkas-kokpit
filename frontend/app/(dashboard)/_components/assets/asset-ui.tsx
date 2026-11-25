@@ -7,6 +7,7 @@ import {
     ASSET_STATUS_LABELS,
     DOCUMENT_ACCEPT,
     fetchAssetEventReport,
+    fetchMyAssetEventReport,
     type AssetStatus,
 } from "@/lib/personnel";
 
@@ -58,12 +59,8 @@ export function initials(fullName: string): string {
  * Tutanağı açar: PDF ve görseller yeni sekmede, Word dosyaları indirilir.
  * Giriş Bearer token ile yapıldığı için dosya önce blob olarak alınır.
  */
-export async function openAssetReport(
-    assetId: number,
-    eventId: number,
-    fileName: string | null,
-): Promise<void> {
-    const blob = await fetchAssetEventReport(assetId, eventId);
+/** Blob'u açar: PDF ve görseller yeni sekmede, Word dosyaları indirilir. */
+function openReportBlob(blob: Blob, fileName: string | null): void {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -79,6 +76,15 @@ export async function openAssetReport(
     window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+/** Zimmet Yönetimi ekranı için */
+export async function openAssetReport(assetId: number, eventId: number, fileName: string | null) {
+    openReportBlob(await fetchAssetEventReport(assetId, eventId), fileName);
+}
+
+/** Zimmetlerim ekranı için */
+export async function openMyAssetReport(assetId: number, eventId: number, fileName: string | null) {
+    openReportBlob(await fetchMyAssetEventReport(assetId, eventId), fileName);
+}
 /* ---------------------------- Durum rozetleri ---------------------------- */
 
 const STATUS_CLASS: Record<AssetStatus, { badge: string; dot: string }> = {

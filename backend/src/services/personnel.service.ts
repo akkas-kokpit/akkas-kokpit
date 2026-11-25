@@ -18,6 +18,7 @@ import type {
     SignaturePersonRow,
 } from "../repositories/personnel.repository.js";
 import type { UserRepository } from "../repositories/user.repository.js";
+import { syncPersonLineToAssets } from "./asset-line-sync.js";
 import {
     PERSONNEL_DOCUMENT_TYPES,
     type CreateGmailAccountInput,
@@ -319,6 +320,8 @@ export class PersonnelService {
         if (phone && phone !== user.phone) {
             await this.userRepository.update(userId, { phone });
             phoneChange = { from: user.phone, to: phone };
+            // Kişide zimmetli cep telefonu varsa onun numarası da güncellenir
+            await syncPersonLineToAssets(userId, "MOBILE", user.phone, phone);
         }
 
         const row = await this.personnelRepository.findSignaturePerson(userId);
@@ -336,6 +339,12 @@ export class PersonnelService {
 
         if (payload.companyId) await this.findCompanyOrThrow(payload.companyId);
         if (payload.jobTitleId) await this.findJobTitleOrThrow(payload.jobTitleId);
+
+        // Dahili değişirse zimmetteki masa telefonu da güncellenecek: eski değer gerekli
+        const extensionBefore =
+            payload.extension !== undefined
+                ? (await this.personnelRepository.findProfile(userId))?.extension ?? null
+                : undefined;
 
         const secrets = await this.personnelRepository.findSecrets(userId);
         const tc = diffSecret(secrets?.tcNoEnc, normalizeTcNo(payload.tcNo));
@@ -393,6 +402,12 @@ export class PersonnelService {
             logs,
             { actorId: actor.id, ipAddress },
         );
+
+        // Kişide zimmetli masa telefonu varsa dahilisi de güncellenir
+        if (extensionBefore !== undefined && profile?.extension !== extensionBefore) {
+            await syncPersonLineToAssets(userId, "DESK", extensionBefore, profile?.extension);
+        }
+
         return this.serialize(userId, profile, canViewSensitive(actor), user.phone);
     }
 
@@ -1148,4 +1163,4 @@ export class PersonnelService {
             createdAt: d.createdAt.toISOString(),
         };
     }
-}
+}

@@ -1,13 +1,14 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { CircleAlert, X } from "lucide-react";
+import { Check, CircleAlert, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getFieldErrors } from "@/lib/api";
 import type { UserRole } from "@/lib/auth-storage";
+import { cn } from "@/lib/utils";
 import {
   createUser,
   fullName,
@@ -19,11 +20,47 @@ import {
 interface PersonFormPanelProps {
   person: Person | null;
   currentUserId: number;
+  /** Seçilebilir ekipler (modüller), atama formundaki "Ne için" ile aynı liste */
+  teams: { id: number; name: string }[];
   onCancel: () => void;
   onDone: (message: string) => void | Promise<void>;
 }
 
 const ROLES: UserRole[] = ["USER", "VEHICLE_MANAGER", "ADMIN"];
+
+/**
+ * Telefonu 0XXX XXX XX XX biçimine getirir, en fazla 11 rakam.
+ * +90 / 0090 ile yapıştırılan numarada ülke kodu atılır.
+ */
+function formatPhone(value: string): string {
+  let digits = value.replace(/\D/g, "");
+  if (/^\s*(\+|00)90/.test(value)) digits = digits.replace(/^0{0,2}90/, "");
+  if (digits && digits[0] !== "0") digits = `0${digits}`;
+  digits = digits.slice(0, 11);
+  return [digits.slice(0, 4), digits.slice(4, 7), digits.slice(7, 9), digits.slice(9)]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** Boşsa sorun yok (isteğe bağlı); doluysa 0 ile başlayan 11 rakam olmalı */
+function phoneError(value: string): string | null {
+  const digits = value.replace(/\D/g, "");
+  if (!digits) return null;
+  if (digits.length !== 11) return "Telefon 11 haneli olmalı (0212 123 45 67 gibi).";
+  if (digits[1] === "0") return "Geçerli bir alan kodu girin.";
+  return null;
+}
+
+const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
+
+/** Boşsa uyarı yok (zorunluluk kaydet butonunda kontrol edilir) */
+function emailError(value: string): string | null {
+  const v = value.trim();
+  if (!v) return null;
+  return EMAIL_RE.test(v)
+    ? null
+    : "Geçerli bir e-posta adresi girin (ad.soyad@firma.com gibi).";
+}
 
 /**
  * Sadece kişisel bilgiler ve rol.
@@ -32,6 +69,7 @@ const ROLES: UserRole[] = ["USER", "VEHICLE_MANAGER", "ADMIN"];
 export function PersonFormPanel({
   person,
   currentUserId,
+  teams,
   onCancel,
   onDone,
 }: PersonFormPanelProps) {
@@ -41,15 +79,47 @@ export function PersonFormPanel({
   const [firstName, setFirstName] = useState(person?.firstName ?? "");
   const [lastName, setLastName] = useState(person?.lastName ?? "");
   const [email, setEmail] = useState(person?.email ?? "");
-  const [phone, setPhone] = useState(person?.phone ?? "");
+  const [phone, setPhone] = useState(formatPhone(person?.phone ?? ""));
   const [role, setRole] = useState<UserRole>(person?.role ?? "USER");
+
+  /**
+   * Ekipler (modüller): isteğe bağlı, birden fazla seçilebilir.
+   * Yöneticisi olduğu ekipler buradan değişmez (ekip ekranından değiştirilir):
+   * seçili ve kilitli görünür, kayıtta gönderilmez.
+   */
+  const managedTeamIds = (person?.teams ?? [])
+    .filter((t) => t.isManager)
+    .map((t) => t.id);
+  const initialTeamIds = (person?.teams ?? [])
+    .filter((t) => !t.isManager)
+    .map((t) => t.id);
+  const [teamIds, setTeamIds] = useState<number[]>(initialTeamIds);
+  const teamChanged =
+    [...teamIds].sort((a, b) => a - b).join(",") !==
+    [...initialTeamIds].sort((a, b) => a - b).join(",");
+
+  /** Kişinin mevcut ekipleri listede yoksa da gösterilsin */
+  const teamOptions = [
+    ...teams,
+    ...(person?.teams ?? [])
+      .filter((t) => !teams.some((o) => o.id === t.id))
+      .map((t) => ({ id: t.id, name: t.name })),
+  ].sort((a, b) => a.name.localeCompare(b.name, "tr-TR"));
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const emailErr = emailError(email);
+  const phoneErr = phoneError(phone);
+
   const canSubmit =
-    firstName.trim() && lastName.trim() && email.trim() && !isSubmitting;
+    firstName.trim() &&
+    lastName.trim() &&
+    email.trim() &&
+    !emailErr &&
+    !phoneErr &&
+    !isSubmitting;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -69,13 +139,14 @@ export function PersonFormPanel({
 
     try {
       if (person) {
-        const updated = await updateUser(
-          person.id,
-          isSelf ? { ...input, role: undefined } : input,
-        );
+        const updated = await updateUser(person.id, {
+          ...(isSelf ? { ...input, role: undefined } : input),
+          // Ekipler değiştiyse gönderilir (boş liste = ekipleri kaldır)
+          ...(teamChanged ? { teamIds } : {}),
+        });
         await onDone(`${fullName(updated)} bilgileri güncellendi.`);
       } else {
-        const created = await createUser(input);
+        const created = await createUser({ ...input, teamIds });
         await onDone(
           `${fullName(created)} eklendi. İlk girişte başlangıç şifresiyle girip kendi şifresini belirleyecek.`,
         );
@@ -133,25 +204,29 @@ export function PersonFormPanel({
         </Field>
       </div>
 
-      <Field id="email" label="E-posta" error={fieldErrors.email}>
+      <Field id="email" label="E-posta" error={emailErr ?? fieldErrors.email}>
         <Input
           id="email"
           type="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="ad.soyad@firma.com"
-          className="h-11 bg-background"
+          aria-invalid={!!emailErr}
+          className="h-11 bg-background placeholder:text-subtle placeholder:opacity-60"
         />
       </Field>
 
-      <Field id="phone" label="Cep No" error={fieldErrors.phone}>
+      <Field id="phone" label="Şirket Cep No" error={phoneErr ?? fieldErrors.phone}>
         <Input
           id="phone"
           type="tel"
+          inputMode="tel"
           value={phone}
-          onChange={(e) => setPhone(e.target.value)}
+          onChange={(e) => setPhone(formatPhone(e.target.value))}
           placeholder="0532 123 45 67"
-          className="h-11 bg-background tabular-nums"
+          maxLength={14}
+          aria-invalid={!!phoneErr}
+          className="h-11 bg-background tabular-nums placeholder:text-subtle placeholder:opacity-60"
         />
       </Field>
 
@@ -173,6 +248,58 @@ export function PersonFormPanel({
           <p className="text-xs text-subtle">Kendi rolünü değiştiremezsin.</p>
         )}
       </Field>
+
+      {teamOptions.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <span id="person-team-label" className="text-sm font-medium">
+            Modül{" "}
+            <span className="font-normal text-subtle">
+              (isteğe bağlı, birden fazla seçilebilir)
+            </span>
+          </span>
+          <div
+            role="group"
+            aria-labelledby="person-team-label"
+            className="flex flex-wrap gap-1"
+          >
+            {teamOptions.map((t) => {
+              const locked = managedTeamIds.includes(t.id);
+              const selected = locked || teamIds.includes(t.id);
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-pressed={selected}
+                  disabled={locked}
+                  title={
+                    locked
+                      ? "Ekibin yöneticisi. Yönetici ekip ekranından değiştirilir."
+                      : undefined
+                  }
+                  onClick={() =>
+                    setTeamIds((list) =>
+                      selected ? list.filter((id) => id !== t.id) : [...list, t.id],
+                    )
+                  }
+                  className={cn(
+                    "inline-flex h-6 items-center gap-1 rounded-full border px-2.5 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-70",
+                    selected
+                      ? "border-sidebar bg-sidebar font-semibold text-white"
+                      : "border-border bg-card text-foreground hover:border-ring hover:bg-accent/40",
+                  )}
+                >
+                  {selected && <Check className="size-3" aria-hidden />}
+                  {t.name}
+                  {locked && <span className="font-normal">(yönetici)</span>}
+                </button>
+              );
+            })}
+          </div>
+          {fieldErrors.teamIds && (
+            <p className="text-[13px] text-warning">{fieldErrors.teamIds}</p>
+          )}
+        </div>
+      )}
 
       {error && (
         <div

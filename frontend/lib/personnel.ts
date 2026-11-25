@@ -627,6 +627,8 @@ export type AssetCategoryItem = { id: number; name: string };
 export type AssetPerson = { id: number; fullName: string };
 /** Değişimde diğer cihaz */
 export type AssetRef = { id: number; label: string };
+/** Telefon operatörü (Turkcell, Vodafone...) */
+export type PhoneOperator = { id: number; name: string };
 
 /** Liste satırı: cihaz ve şu an nerede olduğu */
 export type AssetListItem = {
@@ -637,6 +639,11 @@ export type AssetListItem = {
     serialNumber: string | null;
     specifications: string | null;
     status: AssetStatus;
+    /** Telefon hattı (telefon kategorisinde dolu). Numara 5XXXXXXXXX biçiminde. */
+    phoneNumber: string | null;
+    operator: PhoneOperator | null;
+    /** "Diğer" seçilince elle yazılan operatör */
+    operatorOther: string | null;
     /** Zimmette ise kimde ve hangi tarihten beri */
     holder: AssetPerson | null;
     assignedAt: string | null;
@@ -696,7 +703,8 @@ export type PersonAssetPeriod = {
     isCurrent: boolean;
     assignment: {
         eventId: number;
-        date: string;
+        /** Teslim tarihi bilinmiyorsa boş */
+        date: string | null;
         note: string | null;
         reportFileName: string | null;
         replacedAsset: AssetRef | null;
@@ -725,6 +733,10 @@ export type CreateAssetInput = {
     note?: string | null;
     /** Arızalı iade edilen bir cihazın yerine veriliyorsa */
     replacesAssetId?: number | null;
+    /** Telefon kategorisinde zorunlu: numara ve operatör (listeden ya da "Diğer") */
+    phoneNumber?: string | null;
+    operatorId?: number | null;
+    operatorOther?: string | null;
 };
 
 export type UpdateAssetInput = Partial<{
@@ -735,6 +747,9 @@ export type UpdateAssetInput = Partial<{
     specifications: string | null;
     /** Sadece zimmetteki cihazda */
     assignedAt: string;
+    phoneNumber: string | null;
+    operatorId: number | null;
+    operatorOther: string | null;
 }>;
 
 export type AssignAssetInput = {
@@ -782,6 +797,56 @@ export async function fetchPersonAssets(userId: number): Promise<PersonAssetPeri
 export async function fetchAssetCategories(): Promise<AssetCategoryItem[]> {
     const r = await apiFetch<{ categories: AssetCategoryItem[] }>(`${assetsBase}/categories`);
     return r.categories;
+}
+
+export async function fetchPhoneOperators(): Promise<PhoneOperator[]> {
+    const r = await apiFetch<{ operators: PhoneOperator[] }>(`${assetsBase}/phone-operators`);
+    return r.operators;
+}
+
+/* Telefon hattı yardımcıları */
+
+/**
+ * Kategoriye göre hat türü (backend ile aynı kural):
+ * - DESK: "Masa telefonu" (ya da adında "dahili" geçen) → sadece dahili numara
+ * - MOBILE: adında "telefon" geçen diğerleri → cep numarası ve operatör
+ * - null: telefon değil
+ */
+export type PhoneLineKind = "MOBILE" | "DESK" | null;
+
+export function phoneLineKind(name: string | null | undefined): PhoneLineKind {
+    const n = (name ?? "").toLocaleLowerCase("tr");
+    if (n.includes("dahili") || (n.includes("masa") && n.includes("telefon"))) return "DESK";
+    if (n.includes("telefon")) return "MOBILE";
+    return null;
+}
+
+/** Listede gösterilecek hat: "Dahili 1234" ya da "0532 123 45 67 · Turkcell" */
+export function phoneLineLabel(a: Pick<AssetListItem, "category" | "phoneNumber" | "operator" | "operatorOther">): string | null {
+    if (!a.phoneNumber) return null;
+    if (phoneLineKind(a.category.name) === "DESK") return `Dahili ${a.phoneNumber}`;
+    const op = operatorLabel(a);
+    return op ? `${formatPhone(a.phoneNumber)} · ${op}` : formatPhone(a.phoneNumber);
+}
+
+/** "0532 123 45 67", "+90 532..." → "5321234567"; geçersizse null */
+export function normalizePhone(value: string): string | null {
+    let digits = value.replace(/\D/g, "");
+    if (digits.length === 12 && digits.startsWith("90")) digits = digits.slice(2);
+    if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
+    return /^5\d{9}$/.test(digits) ? digits : null;
+}
+
+/** "5321234567" → "0532 123 45 67" */
+export function formatPhone(digits: string): string {
+    return digits.length === 10
+        ? `0${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6, 8)} ${digits.slice(8)}`
+        : digits;
+}
+
+/** Listeden seçilen operatör ya da "Diğer" ile yazılan ad */
+export function operatorLabel(a: Pick<AssetListItem, "operator" | "operatorOther">): string | null {
+    return a.operator?.name ?? a.operatorOther ?? null;
 }
 
 export async function createAssetCategory(name: string): Promise<AssetCategoryItem> {
@@ -843,11 +908,12 @@ export async function uploadAssetEventReport(
 }
 
 /** Tutanağı giriş bilgisiyle indirir (düz link Authorization başlığı taşıyamaz). */
-export async function fetchAssetEventReport(assetId: number, eventId: number): Promise<Blob> {
+/** Tutanak dosyasını giriş bilgisiyle indirir (düz link Authorization başlığı taşıyamaz). */
+async function fetchReportBlob(path: string): Promise<Blob> {
     let response: Response;
     try {
         const token = getAccessToken();
-        response = await fetch(`${API_URL}${assetsBase}/${assetId}/events/${eventId}/report`, {
+        response = await fetch(`${API_URL}${path}`, {
             headers: token ? { Authorization: `Bearer ${token}` } : {},
             cache: "no-store",
         });
@@ -868,4 +934,21 @@ export async function fetchAssetEventReport(assetId: number, eventId: number): P
         throw new ApiError(data?.message ?? "Tutanak açılamadı.", response.status, data?.code);
     }
     return response.blob();
+}
+
+export function fetchAssetEventReport(assetId: number, eventId: number): Promise<Blob> {
+    return fetchReportBlob(`${assetsBase}/${assetId}/events/${eventId}/report`);
+}
+
+/* ---------------- Zimmetlerim: kişinin kendi zimmetleri ---------------- */
+
+/** Oturumdaki kullanıcının zimmetleri (şu an üzerindekiler + geçmiş) */
+export async function fetchMyAssets(): Promise<PersonAssetPeriod[]> {
+    const r = await apiFetch<{ periods: PersonAssetPeriod[] }>(`${assetsBase}/me`, { cache: "no-store" });
+    return r.periods;
+}
+
+/** Kendi zimmet tutanağı; backend olayın bu kişiye ait olduğunu kontrol eder */
+export function fetchMyAssetEventReport(assetId: number, eventId: number): Promise<Blob> {
+    return fetchReportBlob(`${assetsBase}/me/${assetId}/events/${eventId}/report`);
 }
