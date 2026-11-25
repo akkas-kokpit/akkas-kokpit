@@ -439,4 +439,4 @@ export function findNavigationItem(pathname: string) {
   return navigationItems
     .filter((item) => isActivePath(pathname, item.href))
     .sort((a, b) => b.href.length - a.href.length)[0];
-}
+}
