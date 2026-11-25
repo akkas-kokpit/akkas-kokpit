@@ -60,7 +60,7 @@ export const NAVIGATION_GROUPS = {
   reports: { title: "Günlük Raporlar", icon: FileText },
   leaves: { title: "İzinler", icon: CalendarCheck },
   checkup: { title: "Teşvik Check-Up", icon: ClipboardCheck },
-  visits: { title: "Müşteri Ziyaretleri", icon: Handshake },
+  visits: { title: "Satış", icon: Handshake },
   pdks: { title: "ÇSYS", icon: Timer },
   signatures: { title: "Mail İmzası", icon: Signature },
 } as const satisfies Record<string, { title: string; icon: LucideIcon }>;
@@ -299,7 +299,7 @@ export const navigationItems = [
     group: "pdks",
   },
   {
-    label: "Personel Takibi",
+    label: "Tüm Personel Takibi",
     href: "/csys/personel-takibi",
     icon: Timer,
     permission: "pdks:admin",
@@ -308,7 +308,7 @@ export const navigationItems = [
     group: "pdks",
   },
   {
-    label: "Mesai Takip Raporu",
+    label: "Uzaktan Çalışma Takibi",
     href: "/csys/mesai-takip-raporu",
     icon: Timer,
     permission: "pdks:admin",
