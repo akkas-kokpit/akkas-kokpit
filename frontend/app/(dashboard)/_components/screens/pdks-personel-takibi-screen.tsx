@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 
 import { apiFetch } from "@/lib/api";
+import { PdksMesaiTakvimi } from "./pdks-mesai-takvimi";
 import { formatPdksDuration, formatPdksTime, type PdksPresence } from "@/lib/pdks";
 
 type EmployeeStatus = "NOT_STARTED" | "WORKING" | "ON_BREAK" | "COMPLETED";
@@ -96,11 +97,15 @@ function SummaryCard({
   value,
   icon: Icon,
   tone,
+  selected,
+  onClick,
 }: {
   title: string;
   value: number;
   icon: typeof Users;
   tone: "blue" | "green" | "orange" | "teal" | "red";
+  selected: boolean;
+  onClick: () => void;
 }) {
   const colors = {
     blue: "bg-blue-50 text-blue-600",
@@ -111,7 +116,12 @@ function SummaryCard({
   };
 
   return (
-    <div className="flex min-h-14 min-w-0 items-center gap-2 rounded-xl border border-[#dce6eb] bg-white px-2.5 py-2 shadow-sm">
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={onClick}
+      className="flex min-h-14 min-w-0 items-center gap-2 rounded-xl border border-[#dce6eb] bg-white px-2.5 py-2 text-left shadow-sm hover:bg-[#f0f8fa] focus-visible:outline-2 focus-visible:outline-[#07616a] aria-pressed:border-[#07616a] aria-pressed:bg-[#e9f5f7]"
+    >
       <span
         className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${colors[tone]}`}
       >
@@ -126,7 +136,7 @@ function SummaryCard({
           {value}
         </p>
       </div>
-    </div>
+    </button>
   );
 }
 
@@ -139,6 +149,7 @@ export function PdksPersonelTakibiScreen({
   const [serverDate, setServerDate] = useState("");
   const [serverTime, setServerTime] = useState("");
 
+  const [calendarEmployee, setCalendarEmployee] = useState<Employee | null>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
 
@@ -359,13 +370,15 @@ export function PdksPersonelTakibiScreen({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-end">
-          <Link
-            href={missedOnly ? "/pdks/personel-takibi" : "/pdks/personel-takibi/mesai-takibi"}
-            className="rounded-lg border border-[#07616a] px-3 py-2 text-xs font-semibold text-[#07616a] hover:bg-[#e5f3f4]"
-          >
-            {missedOnly ? "Personel Takibi" : "Mesai Takip Raporu"}
-          </Link>
+        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+          {missedOnly && (
+            <Link
+              href="/csys/personel-takibi"
+              className="rounded-lg border border-[#07616a] px-3 py-2 text-xs font-semibold text-[#07616a] hover:bg-[#e5f3f4]"
+            >
+              Personel Takibi
+            </Link>
+          )}
           {!missedOnly && (
             <button
               type="button"
@@ -393,13 +406,34 @@ export function PdksPersonelTakibiScreen({
             Yenile
           </button>
 
-          <span className="text-xs text-[#7c8da0]">
+          <span className="basis-full text-xs text-[#7c8da0] sm:text-right">
             {serverTime
               ? `Son güncelleme: ${formatPdksTime(serverTime)}`
               : "Veriler yükleniyor"}
           </span>
         </div>
       </header>
+
+      <dialog
+        id="pdks-employee-calendar"
+        aria-labelledby="pdks-employee-calendar-title"
+        onClose={() => setCalendarEmployee(null)}
+        className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-3xl overflow-y-auto rounded-xl bg-white p-4 shadow-xl backdrop:bg-slate-900/40"
+      >
+        {calendarEmployee && (
+          <>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 id="pdks-employee-calendar-title" className="font-semibold">
+                {calendarEmployee.firstName} {calendarEmployee.lastName} · Mesai Takvimi
+              </h2>
+              <form method="dialog">
+                <button type="submit" className="rounded-lg border px-3 py-2 text-sm">Kapat</button>
+              </form>
+            </div>
+            <PdksMesaiTakvimi key={calendarEmployee.userId} employeeId={calendarEmployee.userId} />
+          </>
+        )}
+      </dialog>
 
       {(error || exportError) && (
         <div
@@ -417,16 +451,18 @@ export function PdksPersonelTakibiScreen({
         </section>
       ) : (
         <section className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-          <SummaryCard title="Toplam Personel" value={totals.total} icon={Users} tone="blue" />
-          <SummaryCard title="Çalışan" value={totals.working} icon={Play} tone="green" />
-          <SummaryCard title="Molada" value={totals.onBreak} icon={Coffee} tone="orange" />
+        <SummaryCard title="Toplam Personel" value={totals.total} selected={statusFilter === "ALL"} onClick={() => setStatusFilter("ALL")} icon={Users} tone="blue" />
+        <SummaryCard title="Çalışan" value={totals.working} selected={statusFilter === "WORKING"} onClick={() => setStatusFilter("WORKING")} icon={Play} tone="green" />
+        <SummaryCard title="Molada" value={totals.onBreak} selected={statusFilter === "ON_BREAK"} onClick={() => setStatusFilter("ON_BREAK")} icon={Coffee} tone="orange" />
           <SummaryCard
             title="Mesaisi Tamamlanan"
             value={totals.completed}
+          selected={statusFilter === "COMPLETED"}
+          onClick={() => setStatusFilter("COMPLETED")}
             icon={CheckCircle2}
             tone="teal"
           />
-          <SummaryCard title="Başlamayan" value={totals.notStarted} icon={XCircle} tone="red" />
+        <SummaryCard title="Başlamayan" value={totals.notStarted} selected={statusFilter === "NOT_STARTED"} onClick={() => setStatusFilter("NOT_STARTED")} icon={XCircle} tone="red" />
         </section>
       )}
 
@@ -469,7 +505,13 @@ export function PdksPersonelTakibiScreen({
           </select>
         </div>
 
-        <table className="w-full table-fixed text-left text-[10px] sm:text-[11px] lg:text-xs">
+        <div
+          role="region"
+          aria-label="Personel durum tablosu"
+          tabIndex={0}
+          className="max-h-[65dvh] min-h-32 overflow-auto focus-visible:outline-2 focus-visible:outline-[#07616a]"
+        >
+        <table className="w-full min-w-[42rem] table-fixed text-left text-[10px] sm:text-[11px] lg:text-xs">
           <colgroup>
             <col className="w-[5%]" />
             <col className="w-[19%]" />
@@ -482,7 +524,7 @@ export function PdksPersonelTakibiScreen({
             <col className="w-[13%]" />
           </colgroup>
 
-          <thead className="bg-[#f2f6f8] text-[#3a5268] [&_th]:px-1 [&_th]:py-1.5 [&_th]:font-medium [&_th]:[overflow-wrap:anywhere] sm:[&_th]:px-2">
+          <thead className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-[#f2f6f8] bg-[#f2f6f8] text-[#3a5268] [&_th]:px-1 [&_th]:py-1.5 [&_th]:font-medium [&_th]:[overflow-wrap:anywhere] sm:[&_th]:px-2">
             <tr>
               <th scope="col">#</th>
               <th scope="col">Personel</th>
@@ -522,9 +564,23 @@ export function PdksPersonelTakibiScreen({
 
                   <td>
                     <div className="flex min-w-0 items-center gap-2">
-                      <span className="min-w-0 font-medium text-[#21374b]">
-                        {employee.firstName} {employee.lastName}
-                      </span>
+                      <div className="space-y-1.5">
+                        <span className="block font-medium text-[#21374b]">{employee.firstName} {employee.lastName}</span>
+                        <button
+                        type="button"
+                        aria-haspopup="dialog"
+                        className="block w-fit rounded-md border border-[#b9dde3] px-2 py-1 text-xs font-semibold text-[#07616a] hover:bg-[#e9f5f7]"
+                        onClick={() => {
+                          const dialog = document.getElementById("pdks-employee-calendar");
+                          if (dialog instanceof HTMLDialogElement) {
+                            setCalendarEmployee(employee);
+                            dialog.showModal();
+                          }
+                        }}
+                      >
+                          Mesai Takvimini Gör
+                        </button>
+                      </div>
                     </div>
                   </td>
 
@@ -577,6 +633,7 @@ export function PdksPersonelTakibiScreen({
             )}
           </tbody>
         </table>
+        </div>
 
         <p className="border-t border-[#e8eef2] px-3 py-1.5 text-xs text-[#61758a]">
           Toplam {filteredEmployees.length} {missedOnly ? "teyit uyarısı" : "personel"}
