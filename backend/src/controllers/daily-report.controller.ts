@@ -53,7 +53,7 @@ function hasInboxPermission(req: Request): boolean {
 }
 
 export class DailyReportController {
-  constructor(private readonly dailyReportService: DailyReportService) {}
+  constructor(private readonly dailyReportService: DailyReportService) { }
 
   getMyDay = async (
     req: Request,
@@ -305,6 +305,7 @@ export class DailyReportController {
         leaveRoleName(req),
         String(req.query.from),
         String(req.query.to),
+        req.query.scope === "team" ? "team" : "all",
       );
 
       res.status(HTTP_STATUS.OK).json(result);

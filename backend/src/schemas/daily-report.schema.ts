@@ -67,9 +67,25 @@ const timeString = z
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Saat SS:DD biçiminde olmalıdır.");
 
 const leaveFields = {
-  /** İsteğe bağlı: seçilmeden de girilebilir */
+  /**
+   * İzin türü (kodlu). Zorunluluğu ve eski türlerin (EXCUSE, DUTY, OTHER)
+   * seçilemeyeceği serviste kontrol edilir; anlaşılır hata mesajı oradan döner.
+   */
   type: z
-    .enum(["ANNUAL", "SICK", "EXCUSE", "DUTY", "UNPAID", "OTHER"])
+    .enum([
+      "ANNUAL",
+      "SICK",
+      "UNPAID",
+      "PART_TIME",
+      "MULTIPLE",
+      "OTHER_REASONS",
+      "ABSENCE",
+      "UNPAID_MATERNITY",
+      "OTHER_UNPAID",
+      "EXCUSE",
+      "DUTY",
+      "OTHER",
+    ])
     .optional(),
   period: z.enum(["FULL_DAY", "MORNING", "AFTERNOON", "HOURS"]),
   startDate: dateString,
@@ -156,5 +172,7 @@ export const listLeavesSchema = z.object({
   query: z.object({
     from: dateString,
     to: dateString,
+    /** team: yalnızca yönettiğim ekip · all (varsayılan): görebildiğim herkes */
+    scope: z.enum(["team", "all"]).optional(),
   }),
-});
+});

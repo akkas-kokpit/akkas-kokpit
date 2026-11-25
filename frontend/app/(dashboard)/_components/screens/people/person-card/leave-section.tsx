@@ -5,6 +5,8 @@ import { ChevronDown, CircleAlert, Info, Loader2 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import {
+  EXCUSE_REASONS,
+  LEAVE_TYPES,
   fetchPersonLeaves,
   leaveDuration,
   leaveStatusText,
@@ -20,7 +22,7 @@ import {
 } from "@/lib/my-teams";
 import { LeaveFiles } from "@/app/(dashboard)/_components/leave-files";
 
-import { Field, FieldGrid, Section, formatDate } from "../person-card-ui";
+import { Section, formatDate } from "../person-card-ui";
 import type { Notify } from "./profile-form";
 
 /* ------------------------------------------------------------------ */
@@ -35,14 +37,6 @@ const STATUS_STYLES: Record<LeaveStatus, string> = {
   REJECTED: "bg-destructive/10 text-destructive",
   CANCELLED: "bg-secondary text-muted-foreground",
 };
-
-type Filter = "active" | "annual" | "all";
-
-const FILTERS: { value: Filter; label: string }[] = [
-  { value: "active", label: "Onaylı ve bekleyen" },
-  { value: "annual", label: "Yıllık izinden düşenler" },
-  { value: "all", label: "Tümü (iptal / red dahil)" },
-];
 
 const inputClass =
   "h-8 w-full min-w-0 rounded-md border border-input bg-popover px-2.5 text-[13px] text-foreground outline-none transition-colors placeholder:text-subtle focus:border-ring";
@@ -76,7 +70,6 @@ export function LeaveSection({
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ days: "", date: "", note: "" });
-  const [filter, setFilter] = useState<Filter>("active");
 
   const load = useCallback(async () => {
     try {
@@ -169,20 +162,22 @@ export function LeaveSection({
   data.leaves
     .filter((leave) => leave.status === "APPROVED" && leave.startDate.startsWith(year))
     .forEach((leave) => {
-      const label = leaveTypeLabel(leave.type);
+      const label = leave.type ? leaveTypeLabel(leave.type) : "Türü seçilmemiş";
       thisYear.set(label, (thisYear.get(label) ?? 0) + leave.workDays);
     });
 
-  const leaves = data.leaves.filter((leave) =>
-    filter === "all"
-      ? true
-      : filter === "annual"
-        ? isActive(leave) && leave.deductAnnual
-        : isActive(leave),
-  );
+  // Bütün izinler tek listede; iptal / red olanlar soluk görünür
+  const leaves = data.leaves;
 
   return (
     <div className="flex flex-col gap-4">
+    <div
+      className={cn(
+        "grid items-start gap-4",
+        // Geniş ekranda yıllık izin solda dar sütun, izin listesi sağda
+        "xl:grid-cols-[300px_minmax(0,1fr)]",
+      )}
+    >
       <Section
         id="yillik-izin"
         title="Yıllık izin"
@@ -199,26 +194,15 @@ export function LeaveSection({
         onSave={() => void save()}
       >
         {editing ? (
-          <OpeningForm form={form} onChange={setForm} disabled={saving} balance={balance} />
+          <div className={cn("xl:pr-1", CARD_BODY_HEIGHT)}>
+            <OpeningForm form={form} onChange={setForm} disabled={saving} balance={balance} />
+          </div>
         ) : (
-          <BalanceView balance={balance} />
+          <div className={cn("flex flex-col gap-3 xl:pr-1", CARD_BODY_HEIGHT)}>
+            <BalanceView balance={balance} />
+            <ExcuseInfo />
+          </div>
         )}
-      </Section>
-
-      <Section
-        id="mazeret-haklari"
-        title="Mazeret izni hakları"
-        description="Kanuni ücretli mazeret izinleri; yıllık izinden düşmez"
-      >
-        <ExcuseBalanceList items={data.excuseBalances} />
-      </Section>
-
-      <Section
-        id="izin-hareketleri"
-        title="İzin hareketleri"
-        description="Kalan iznin nasıl hesaplandığı, satır satır"
-      >
-        <LeaveLedger data={data} />
       </Section>
 
       <Section
@@ -226,55 +210,39 @@ export function LeaveSection({
         title="Kullandığı izinler"
         description={`${data.leaves.length} kayıt`}
       >
-        <div className="flex flex-col gap-3">
+        <div className="flex min-w-0 flex-col gap-2">
           {thisYear.size > 0 && (
-            <p className="flex flex-wrap items-center gap-1.5 text-[12px]">
-              <span className="text-subtle">{year} yılında onaylanan:</span>
-              {[...thisYear.entries()].map(([label, total]) => (
-                <span
-                  key={label}
-                  className="rounded-full bg-secondary px-2 py-0.5 font-medium tabular-nums"
-                >
-                  {label} {days(total)}
-                </span>
-              ))}
+            // Kartın üstünde sabit durur; tablo altında kendi içinde kayar
+            <p className="flex flex-wrap items-center gap-1 text-[11px]">
+              <span className="mr-1 text-subtle">{year} onaylanan:</span>
+              {[...thisYear.entries()]
+                .sort(([a], [b]) => a.localeCompare(b, "tr"))
+                .map(([label, total]) => (
+                  <span
+                    key={label}
+                    className="rounded bg-secondary px-1.5 py-0.5 tabular-nums"
+                  >
+                    {label} <strong className="font-semibold">{days(total)}</strong>
+                  </span>
+                ))}
             </p>
           )}
-
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="İzin filtresi">
-            {FILTERS.map((item) => (
-              <button
-                key={item.value}
-                type="button"
-                aria-pressed={filter === item.value}
-                onClick={() => setFilter(item.value)}
-                className={cn(
-                  "rounded-full border px-2.5 py-1 text-[12px] font-medium transition-colors",
-                  filter === item.value
-                    ? "border-ring bg-accent text-foreground"
-                    : "border-border text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
 
           {leaves.length === 0 ? (
             <p className="py-4 text-center text-sm text-muted-foreground">Kayıtlı izin yok.</p>
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-border">
-              <table className="w-full min-w-[860px] text-left text-[13px]">
-                <thead className="bg-secondary/40 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+            <div className={cn("overflow-x-auto rounded-lg border border-border", TABLE_BODY_HEIGHT)}>
+              <table className="w-full min-w-[860px] text-left text-[12px]">
+                <thead className="bg-secondary text-[11px] font-semibold uppercase tracking-wide text-muted-foreground xl:sticky xl:top-0 xl:z-10">
                   <tr>
-                    <th className="px-3 py-2">Tarih</th>
-                    <th className="px-3 py-2">Tür</th>
-                    <th className="px-3 py-2">Süre</th>
-                    <th className="px-3 py-2">Yıllıktan</th>
-                    <th className="px-3 py-2">Durum</th>
-                    <th className="px-3 py-2">Onaylayan</th>
-                    <th className="px-3 py-2">Açıklama</th>
-                    <th className="px-3 py-2">Belge</th>
+                    <th className="px-2.5 py-1.5">Tarih</th>
+                    <th className="px-2.5 py-1.5">Tür</th>
+                    <th className="px-2.5 py-1.5">Süre</th>
+                    <th className="px-2.5 py-1.5">Yıllıktan</th>
+                    <th className="px-2.5 py-1.5">Durum</th>
+                    <th className="px-2.5 py-1.5">Onaylayan</th>
+                    <th className="px-2.5 py-1.5">Açıklama</th>
+                    <th className="px-2.5 py-1.5">Belge</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -288,8 +256,18 @@ export function LeaveSection({
         </div>
       </Section>
     </div>
+    </div>
   );
 }
+
+/**
+ * Geniş ekranda kart gövdelerinin en fazla yüksekliği: sayfa kaymaz, kartlar
+ * kendi içinde kayar. 430px ≈ üst menü + kişi başlığı + sekmeler + kart başlığı.
+ * Sayfa yine de biraz kayarsa bu sayıyı büyüt, boşluk kalırsa küçült.
+ */
+const CARD_BODY_HEIGHT = "xl:max-h-[calc(100dvh-430px)] xl:overflow-y-auto";
+/** Tablo: kartın üstündeki "onaylanan" satırı sabit kaldığı için biraz daha kısa */
+const TABLE_BODY_HEIGHT = "xl:max-h-[calc(100dvh-465px)] xl:overflow-y-auto";
 
 function BalanceView({ balance }: { balance: AnnualBalance }) {
   const { opening } = balance;
@@ -316,74 +294,83 @@ function BalanceView({ balance }: { balance: AnnualBalance }) {
     );
   }
 
+  const remaining = balance.remaining ?? 0;
+  const anniversary = nextAnniversary(balance);
+  const row = (label: string, value: string, tone?: string) => (
+    <div className="flex items-baseline justify-between gap-3">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className={cn("font-medium tabular-nums", tone)}>{value}</dd>
+    </div>
+  );
+
   return (
-    <div className="flex flex-col gap-3">
-    <FieldGrid>
-      <Field label="Kalan yıllık izin">
+    <div className="flex flex-col gap-2">
+      {/* Kalan: her zaman görünür */}
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="text-[12px] text-muted-foreground">Kalan yıllık izin</span>
         <span
           className={cn(
-            "text-lg font-semibold tabular-nums",
-            balance.remaining !== null && balance.remaining < 0 && "text-destructive",
+            "text-2xl font-bold tabular-nums",
+            remaining < 0 ? "text-destructive" : "text-teal-700 dark:text-teal-300",
           )}
         >
           {balance.remaining === null ? "—" : days(balance.remaining)}
         </span>
-      </Field>
+      </div>
 
-      {opening && (
-        <Field
-          label="Devreden (açılış)"
-          hint={`${formatDate(opening.date)} itibarıyla${opening.note ? ` · ${opening.note}` : ""}`}
-        >
-          {days(opening.days)}
-        </Field>
-      )}
-
-      <Field
-        label={opening ? "Sonradan eklenen hak" : "Bu izin yılı hakkı"}
-        hint={
-          opening
-            ? "Devirden sonraki işe giriş yıldönümlerinde"
-            : balance.periodStart && balance.periodEnd
-              ? `${formatDate(balance.periodStart)} – ${formatDate(balance.periodEnd)}`
-              : undefined
-        }
-      >
-        {days(balance.entitled ?? 0)}
-      </Field>
-
-      <Field
-        label="Kullanılan"
-        hint={opening ? `${formatDate(opening.date)} ve sonrası` : "Bu izin yılında"}
-      >
-        {days(balance.used)}
-      </Field>
-
-      {balance.pending > 0 && <Field label="Onay bekleyen">{days(balance.pending)}</Field>}
-
-      {balance.planned > 0 && (
-        <Field label="Planlanan" hint="Onaylı, günü henüz geçmemiş; gün sonunda düşülür">
-          {days(balance.planned)}
-        </Field>
-      )}
-
-      {balance.planned > 0 && balance.available !== null && (
-        <Field label="Kullanılabilir" hint="Kalan − planlanan; yeni talepte buna bakılır">
-          {days(balance.available)}
-        </Field>
-      )}
-
-      {balance.startDate && (
-        <Field
-          label="İşe başlama"
-          hint={balance.serviceYears !== null ? `${balance.serviceYears} yıl kıdem` : undefined}
-        >
-          {formatDate(balance.startDate)}
-        </Field>
-      )}
-    </FieldGrid>
+      {/* Ayrıntı: açılır-kapanır */}
+      <details open className="group/balance rounded-lg border border-border px-3 py-2">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-1.5 text-[12px] font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+          Hesap ve tarihler
+          <ChevronDown
+            className="size-3.5 transition-transform group-open/balance:rotate-180"
+            aria-hidden
+          />
+        </summary>
+        <dl className="mt-2 flex flex-col gap-1 text-[12px]">
+          {row(`Devir (${formatDate(opening.date) ?? "—"})`, days(opening.days))}
+          {(balance.entitled ?? 0) > 0 && row("+ Yeni hak", days(balance.entitled ?? 0))}
+          {row("− Kullanılan", days(balance.used))}
+          <div className="my-0.5 border-t border-border" />
+          {row(
+            "= Kalan",
+            balance.remaining === null ? "—" : days(balance.remaining),
+            remaining < 0 ? "text-destructive" : "text-teal-700 dark:text-teal-300",
+          )}
+          {balance.pending > 0 &&
+            row("Onay bekleyen", days(balance.pending), "text-amber-700 dark:text-amber-300")}
+          {balance.planned > 0 &&
+            row("Planlı (günü gelmemiş)", days(balance.planned), "text-sky-700 dark:text-sky-300")}
+          <div className="my-0.5 border-t border-border" />
+          {row(
+            "İşe başlama",
+            ((balance.startDate && formatDate(balance.startDate)) || "—") +
+              (balance.serviceYears !== null ? ` · ${balance.serviceYears} yıl` : ""),
+          )}
+          {anniversary && row("Sonraki hak", anniversary)}
+        </dl>
+      </details>
     <HowCalculated balance={balance} />
     </div>
+  );
+}
+
+/** "00 – Senelik İzin" → kod rozeti ve ad */
+function LeaveTypeCell({ leave }: { leave: LeaveListItem }) {
+  const code = LEAVE_TYPES.find((item) => item.value === leave.type)?.code ?? null;
+  const name = leaveTypeFullLabel(leave).replace(/^\d{2} – /, "");
+  return (
+    <span className="flex max-w-[240px] items-center gap-1.5" title={name}>
+      <span
+        className={cn(
+          "inline-flex h-4 min-w-6 shrink-0 items-center justify-center rounded px-1 font-mono text-[10px] font-semibold",
+          code ? "bg-teal-500/15 text-teal-800 dark:text-teal-200" : "bg-secondary text-subtle",
+        )}
+      >
+        {code ?? (leave.type ? "eski" : "—")}
+      </span>
+      <span className={cn("truncate", !code && "text-muted-foreground")}>{name}</span>
+    </span>
   );
 }
 
@@ -496,7 +483,7 @@ function OpeningForm({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-2">
         <label className="flex flex-col gap-1 text-[11px] text-subtle">
           Kalan yıllık izin (gün)
           <input
@@ -598,6 +585,25 @@ function OpeningForm({
 }
 
 /** Kanuni mazeret izni hakları: kullanılan / kalan (kişi kartı ve İzinlerim) */
+/** Kanuni mazeret izni süreleri: küçük bir bilgi satırı (İK için) */
+function ExcuseInfo() {
+  const items = EXCUSE_REASONS.filter((item) => !item.legacy);
+  return (
+    <p className="flex items-start gap-1.5 px-1 text-[11px] leading-4 text-subtle">
+      <Info className="mt-px size-3.5 shrink-0" aria-hidden />
+      <span>
+        Mazeret izni (bilgi, 4857 s. İş Kanunu Ek Md. 2):{" "}
+        {items
+          .map((item) =>
+            item.days ? `${item.label} ${item.days} gün` : `${item.label} yılda 10 güne kadar`,
+          )
+          .join(" · ")}
+        . Ücretlidir, yıllık izinden düşmez; Kokpit&apos;te izin kodlarından uygun olanla girilir.
+      </span>
+    </p>
+  );
+}
+
 export function ExcuseBalanceList({ items }: { items: ExcuseBalance[] }) {
   if (items.length === 0) return null;
   const format = (value: number) =>
@@ -784,39 +790,59 @@ function LeaveRow({ leave }: { leave: LeaveListItem }) {
   const closed = !isActive(leave);
 
   return (
-    <tr className={cn("align-top", closed && "text-muted-foreground")}>
-      <td className="whitespace-nowrap px-3 py-2 tabular-nums">{dateRange(leave)}</td>
-      <td className="px-3 py-2">{leaveTypeFullLabel(leave)}</td>
-      <td className="whitespace-nowrap px-3 py-2 tabular-nums">{leaveDuration(leave)}</td>
-      <td className="px-3 py-2">
-        {leave.deductAnnual ? days(leave.workDays) : <span className="text-subtle">—</span>}
+    // Satırlar tek satır: uzun metinler kısalır, tamamı üzerine gelince görünür
+    <tr className={cn("align-middle whitespace-nowrap", closed && "text-muted-foreground")}>
+      <td className="whitespace-nowrap px-2.5 py-1 tabular-nums">{dateRange(leave)}</td>
+      <td className="px-2.5 py-1">
+        <LeaveTypeCell leave={leave} />
       </td>
-      <td className="px-3 py-2">
+      <td className="whitespace-nowrap px-2.5 py-1 tabular-nums">{leaveDuration(leave)}</td>
+      <td className="whitespace-nowrap px-2.5 py-1 tabular-nums">
+        {leave.deductAnnual ? (
+          <span className="font-semibold text-teal-700 dark:text-teal-300">
+            −{days(leave.workDays)}
+          </span>
+        ) : (
+          <span className="text-subtle">—</span>
+        )}
+      </td>
+      <td className="px-2.5 py-1">
         <span
           className={cn(
-            "whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium",
+            "whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-medium",
             STATUS_STYLES[leave.status],
           )}
         >
           {leaveStatusText(leave)}
         </span>
       </td>
-      <td className="px-3 py-2">
-        {approvers.length > 0 ? approvers.join(" → ") : <span className="text-subtle">—</span>}
+      <td className="px-2.5 py-1" title={approvers.join(" → ")}>
+        <span className="block max-w-[200px] truncate">
+          {approvers.length > 0 ? approvers.join(" → ") : <span className="text-subtle">—</span>}
+        </span>
       </td>
-      <td className="max-w-[260px] px-3 py-2">
-        {leave.note || leave.decisionNote ? (
-          <span className="flex flex-col gap-0.5">
-            {leave.note && <span className="whitespace-pre-line">{leave.note}</span>}
-            {leave.decisionNote && (
-              <span className="text-[12px] text-subtle">Karar notu: {leave.decisionNote}</span>
-            )}
-          </span>
-        ) : (
-          <span className="text-subtle">—</span>
-        )}
+      <td
+        className="px-2.5 py-1"
+        title={[leave.note, leave.decisionNote && `Karar notu: ${leave.decisionNote}`]
+          .filter(Boolean)
+          .join("\n")}
+      >
+        <span className="block max-w-[220px] truncate">
+          {leave.note || leave.decisionNote ? (
+            <>
+              {leave.note}
+              {leave.decisionNote && (
+                <span className="text-subtle">
+                  {leave.note ? " · " : ""}Karar notu: {leave.decisionNote}
+                </span>
+              )}
+            </>
+          ) : (
+            <span className="text-subtle">—</span>
+          )}
+        </span>
       </td>
-      <td className="px-3 py-2">
+      <td className="px-2.5 py-1">
         {(leave.attachments?.length ?? 0) > 0 ? (
           <LeaveFiles leave={leave} compact />
         ) : (

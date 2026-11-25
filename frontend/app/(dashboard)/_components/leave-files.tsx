@@ -10,7 +10,7 @@ export function LeaveFiles({
   leave,
   compact = false,
 }: {
-  leave: LeaveListItem;
+  leave: Pick<LeaveListItem, "attachments">;
   compact?: boolean;
 }) {
   const files = leave.attachments ?? [];
