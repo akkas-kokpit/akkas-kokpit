@@ -360,7 +360,7 @@ function LeaveTypeCell({ leave }: { leave: LeaveListItem }) {
   const code = LEAVE_TYPES.find((item) => item.value === leave.type)?.code ?? null;
   const name = leaveTypeFullLabel(leave).replace(/^\d{2} – /, "");
   return (
-    <span className="flex items-center gap-1.5">
+    <span className="flex max-w-[240px] items-center gap-1.5" title={name}>
       <span
         className={cn(
           "inline-flex h-4 min-w-6 shrink-0 items-center justify-center rounded px-1 font-mono text-[10px] font-semibold",
@@ -369,7 +369,7 @@ function LeaveTypeCell({ leave }: { leave: LeaveListItem }) {
       >
         {code ?? (leave.type ? "eski" : "—")}
       </span>
-      <span className={cn(!code && "text-muted-foreground")}>{name}</span>
+      <span className={cn("truncate", !code && "text-muted-foreground")}>{name}</span>
     </span>
   );
 }
@@ -790,7 +790,8 @@ function LeaveRow({ leave }: { leave: LeaveListItem }) {
   const closed = !isActive(leave);
 
   return (
-    <tr className={cn("align-top", closed && "text-muted-foreground")}>
+    // Satırlar tek satır: uzun metinler kısalır, tamamı üzerine gelince görünür
+    <tr className={cn("align-middle whitespace-nowrap", closed && "text-muted-foreground")}>
       <td className="whitespace-nowrap px-2.5 py-1 tabular-nums">{dateRange(leave)}</td>
       <td className="px-2.5 py-1">
         <LeaveTypeCell leave={leave} />
@@ -815,20 +816,31 @@ function LeaveRow({ leave }: { leave: LeaveListItem }) {
           {leaveStatusText(leave)}
         </span>
       </td>
-      <td className="px-2.5 py-1">
-        {approvers.length > 0 ? approvers.join(" → ") : <span className="text-subtle">—</span>}
+      <td className="px-2.5 py-1" title={approvers.join(" → ")}>
+        <span className="block max-w-[200px] truncate">
+          {approvers.length > 0 ? approvers.join(" → ") : <span className="text-subtle">—</span>}
+        </span>
       </td>
-      <td className="max-w-[260px] px-2.5 py-1">
-        {leave.note || leave.decisionNote ? (
-          <span className="flex flex-col gap-0.5">
-            {leave.note && <span className="whitespace-pre-line">{leave.note}</span>}
-            {leave.decisionNote && (
-              <span className="text-[12px] text-subtle">Karar notu: {leave.decisionNote}</span>
-            )}
-          </span>
-        ) : (
-          <span className="text-subtle">—</span>
-        )}
+      <td
+        className="px-2.5 py-1"
+        title={[leave.note, leave.decisionNote && `Karar notu: ${leave.decisionNote}`]
+          .filter(Boolean)
+          .join("\n")}
+      >
+        <span className="block max-w-[220px] truncate">
+          {leave.note || leave.decisionNote ? (
+            <>
+              {leave.note}
+              {leave.decisionNote && (
+                <span className="text-subtle">
+                  {leave.note ? " · " : ""}Karar notu: {leave.decisionNote}
+                </span>
+              )}
+            </>
+          ) : (
+            <span className="text-subtle">—</span>
+          )}
+        </span>
       </td>
       <td className="px-2.5 py-1">
         {(leave.attachments?.length ?? 0) > 0 ? (

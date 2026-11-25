@@ -197,7 +197,7 @@ export function buildEmailSignature(
       </table>
     </td>
     <td width="${logoWidth}" style="vertical-align:middle;width:${logoWidth}px;">
-      <a href="${COMPANY.websiteUrl}"><img src="${img("logo.png")}" width="${logoWidth}" alt="Akkaş Group - 25. yıl" style="display:block;border:0;width:${logoWidth}px;height:auto;"></a>
+      <a href="${COMPANY.websiteUrl}"><img src="${img("logo.png")}" width="${logoWidth}" alt="Akkaş Group - 27. yıl" style="display:block;border:0;width:${logoWidth}px;height:auto;"></a>
     </td>
   </tr>
   <tr><td colspan="2" style="padding:10px 0 8px 0;"><div style="height:3px;line-height:3px;font-size:0;background:${COLORS.line};">&nbsp;</div></td></tr>
@@ -208,7 +208,7 @@ export function buildEmailSignature(
   </tr>
   <tr>
     <td colspan="2" style="padding-top:6px;">
-      <img src="${img("slogan.png")}" width="${width}" alt="25 yıldır A'dan Z'ye Danışmanlık..." style="display:block;border:0;width:${width}px;max-width:100%;height:auto;">
+      <img src="${img("slogan.png")}" width="${width}" alt="27 yıldır A'dan Z'ye Danışmanlık..." style="display:block;border:0;width:${width}px;max-width:100%;height:auto;">
     </td>
   </tr>
   <tr>
@@ -373,7 +373,7 @@ export async function renderSignatureJpeg(html: string): Promise<string> {
     );
 
     return await toJpeg(holder, {
-      quality: 0.95,
+      quality: 1, // en yüksek kalite: küçük yazılarda JPEG lekesi azalır
       pixelRatio: 1,
       backgroundColor: "#ffffff",
       width: SIGNATURE_JPEG_WIDTH,
