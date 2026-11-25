@@ -156,6 +156,28 @@ export const navigationItems = [
     group: "vehicles",
   },
   {
+    // Çalışanların araç talepleri düşer; buradan araç atanır ya da reddedilir.
+    // Atama yapabilmek için "assignments:manage" izni de gerekir.
+    label: "Gelen Araç Talepleri",
+    href: "/arac-talepleri",
+    icon: Inbox,
+    permission: "vehicle-requests:manage",
+    permissionLabel: "Gelen araç taleplerini gör, ata ya da reddet",
+    permissionGroup: "Araç Yönetimi",
+    group: "vehicles",
+  },
+  {
+    // Ana sayfayla aynı izin: herkes araç talep edebilir, Yetkilendirme'de
+    // ayrı kutusu yok. Gelen talepleri yönetmek ayrı izin: "vehicle-requests:manage"
+    label: "Araç Taleplerim",
+    href: "/arac-taleplerim",
+    icon: CarFront,
+    permission: "home:view",
+    permissionLabel: "Ana sayfayı görüntüle",
+    permissionGroup: "Genel",
+    group: "vehicles",
+  },
+  {
     label: "Günlük görünüm",
     href: "/admin",
     icon: CalendarDays,

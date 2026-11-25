@@ -168,11 +168,11 @@ model User {
   requestEvents      RequestEvent[]      @relation("RequestEventActor")
 
   // Teklifler: hazırladığı teklifler, sözleşmeler, yüklediği şablonlar ve hareketleri
-  offersCreated  Offer[]         @relation("OfferCreatedBy")
-  offerContracts OfferContract[] @relation("OfferContractCreatedBy")
-  offerTemplates OfferTemplate[] @relation("OfferTemplateUploadedBy")
-  offerEvents    OfferEvent[]    @relation("OfferEventActor")
-  offersDeactivated Offer[]      @relation("OfferDeactivatedBy")
+  offersCreated     Offer[]         @relation("OfferCreatedBy")
+  offerContracts    OfferContract[] @relation("OfferContractCreatedBy")
+  offerTemplates    OfferTemplate[] @relation("OfferTemplateUploadedBy")
+  offerEvents       OfferEvent[]    @relation("OfferEventActor")
+  offersDeactivated Offer[]         @relation("OfferDeactivatedBy")
 
   // PDKS ilişkileri
   pdksWorkSessions PdksWorkSession[]
@@ -181,6 +181,9 @@ model User {
   assetsHeld       Asset[]           @relation("AssetHolder")
   assetEvents      AssetEvent[]      @relation("AssetEventUser")
   assetEventsActed AssetEvent[]      @relation("AssetEventActor")
+
+  vehicleRequests        VehicleRequest[] @relation("VehicleRequestRequester")
+  vehicleRequestsDecided VehicleRequest[] @relation("VehicleRequestDecidedBy")
 }
 
 model AuthSession {
@@ -269,10 +272,55 @@ model VehicleAssignment {
   passengers    VehicleAssignmentPassenger[]
   dayPassengers AssignmentDayPassenger[]
 
+  /// Bu atama bir araç talebi üzerine yapıldıysa
+  vehicleRequest VehicleRequest?
+
   @@index([vehicleId])
   @@index([userId])
   @@index([startedAt])
   @@index([cancelledAt])
+}
+
+enum VehicleRequestStatus {
+  PENDING // Bekliyor: yönetici henüz işlem yapmadı
+  ASSIGNED // Atandı: talebe araç atandı
+  REJECTED // Reddedildi (gerekçe zorunlu)
+  CANCELLED // Talep eden geri çekti
+}
+
+/// Araç talebi. Çalışan tarih-saat aralığı ve gideceği yeri girer,
+/// yönetici "Gelen araç talepleri" ekranından araç atar ya da reddeder.
+/// Süresi geçmiş bekleyen talep ayrı durum değildir: PENDING + endAt < şimdi.
+/// Bağlı atama iptal edilirse talep tekrar PENDING olur.
+model VehicleRequest {
+  id          Int                  @id @default(autoincrement())
+  requesterId Int
+  startAt     DateTime
+  endAt       DateTime
+  destination String
+  note        String?
+  status      VehicleRequestStatus @default(PENDING)
+
+  // Atama ya da red kararı
+  decidedById  Int?
+  decidedAt    DateTime?
+  rejectReason String?
+  /// Talep üzerine yapılan atama (bir talep tek atamaya bağlanır)
+  assignmentId Int?      @unique
+
+  cancelledAt     DateTime?
+  /// Çalışan sonucu (atandı / reddedildi) gördü mü: "Araç taleplerim" rozeti için
+  requesterSeenAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  requester  User               @relation("VehicleRequestRequester", fields: [requesterId], references: [id])
+  decidedBy  User?              @relation("VehicleRequestDecidedBy", fields: [decidedById], references: [id])
+  assignment VehicleAssignment? @relation(fields: [assignmentId], references: [id])
+
+  @@index([status, startAt])
+  @@index([requesterId, createdAt])
 }
 
 /// Atamanın ilave kişileri: araçla birlikte giden, aracı almayan kişiler.
@@ -1666,6 +1714,7 @@ enum AuditModule {
   AUTH
   ASSET
   OFFER
+  VEHICLE_REQUEST
 }
 
 model AuditLog {
@@ -1809,15 +1858,15 @@ model Offer {
   /// Seçilen gerekçe; "Diğer"de açıklamayla birlikte ("Diğer: ...")
   deactivationReason String?
 
-  area       OfferArea      @relation(fields: [areaId], references: [id], onDelete: Restrict)
-  type       OfferType      @relation(fields: [typeId], references: [id], onDelete: Restrict)
-  template   OfferTemplate  @relation(fields: [templateId], references: [id], onDelete: Restrict)
-  customer   Customer?      @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  salesVisit SalesVisit?    @relation(fields: [salesVisitId], references: [id], onDelete: SetNull)
-  createdBy  User           @relation("OfferCreatedBy", fields: [createdById], references: [id])
-  deactivatedBy User?       @relation("OfferDeactivatedBy", fields: [deactivatedById], references: [id], onDelete: SetNull)
-  contract   OfferContract?
-  events     OfferEvent[]
+  area          OfferArea      @relation(fields: [areaId], references: [id], onDelete: Restrict)
+  type          OfferType      @relation(fields: [typeId], references: [id], onDelete: Restrict)
+  template      OfferTemplate  @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  customer      Customer?      @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  salesVisit    SalesVisit?    @relation(fields: [salesVisitId], references: [id], onDelete: SetNull)
+  createdBy     User           @relation("OfferCreatedBy", fields: [createdById], references: [id])
+  deactivatedBy User?          @relation("OfferDeactivatedBy", fields: [deactivatedById], references: [id], onDelete: SetNull)
+  contract      OfferContract?
+  events        OfferEvent[]
 
   @@index([createdById, createdAt])
   @@index([status])
@@ -1883,4 +1932,3 @@ model OfferEvent {
 
   @@index([offerId, createdAt])
 }
-

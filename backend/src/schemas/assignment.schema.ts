@@ -74,7 +74,8 @@ export const createAssignmentSchema = z.object({
       location: location.nullable().optional(),
       city: city.optional(),
       teamIds: teamIds.optional(),
-      passengerIds: passengerIds.optional(),
+      // Talep üzerine atama
+      vehicleRequestId: id("Araç talebi").optional(),
     })
     .refine(
       (data) =>

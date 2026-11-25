@@ -46,6 +46,8 @@ export type AssignmentItem = {
    * Tek günlük listede doldurulur, diğer durumlarda boş liste.
    */
   pastPassengers: (PersonSummary & { until: string })[];
+  /** Atama bir araç talebi üzerine yapıldıysa talebin numarası */
+  vehicleRequestId: number | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -61,6 +63,8 @@ export type CreateAssignmentInput = {
   city?: string | null;
   teamIds?: number[];
   passengerIds?: number[];
+    /** Talep üzerine atama: talep aynı işlemde "Atandı" olur ve atamaya bağlanır */
+  vehicleRequestId?: number;
 };
 
 export type UpdateAssignmentInput = {
