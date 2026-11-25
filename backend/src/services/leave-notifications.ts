@@ -1,16 +1,8 @@
 import type { DailyReportRepository } from "../repositories/daily-report.repository.js";
 import { appUrl, sendMail } from "../utils/mailer.js";
+import { EMPLOYEE_SEES_LEAVE_DAYS, leaveTypeLabel } from "../constants/leave-codes.js";
 
 type Person = { firstName: string; lastName: string };
-
-const TYPE_LABELS: Record<string, string> = {
-  ANNUAL: "Yıllık izin",
-  SICK: "Raporlu",
-  EXCUSE: "Mazeret izni",
-  DUTY: "Görevli",
-  UNPAID: "Ücretsiz izin",
-  OTHER: "Diğer",
-};
 
 const PERIOD_LABELS: Record<string, string> = {
   FULL_DAY: "",
@@ -165,6 +157,7 @@ export class LeaveNotifier {
         title: `İzin talebin ${outcome.word}`,
         message,
         leave,
+        rows: this.rows(leave, true),
         footnote: by ? `Sonuçlandıran: ${by}` : undefined,
         button: "İzinlerimi aç",
         link: appUrl("/izinler"),
@@ -173,7 +166,7 @@ export class LeaveNotifier {
       await sendMail({
         to: [leave.user.email],
         subject: `İzin talebin ${outcome.word}: ${dates}`,
-        text: `İzin talebin ${outcome.word}${by ? ` (${by})` : ""}.\n${this.textSummary(leave)}\n${message}\n\n${appUrl("/izinler")}`,
+        text: `İzin talebin ${outcome.word}${by ? ` (${by})` : ""}.\n${this.textSummary(leave, true)}\n${message}\n\n${appUrl("/izinler")}`,
         html,
       });
     });
@@ -345,28 +338,41 @@ export class LeaveNotifier {
       : `${formatDate(leave.startDate)} – ${formatDate(leave.endDate)}`;
   }
 
-  private rows(leave: LeaveForMail): [string, string][] {
+  /**
+   * Ayrıntı tablosu. forEmployee: çalışana giden mailde gün sayısı yazılmaz
+   * (çalışan izin gün bilgilerini görmez; EMPLOYEE_SEES_LEAVE_DAYS).
+   */
+  private rows(leave: LeaveForMail, forEmployee = false): [string, string][] {
+    const hideDays = forEmployee && !EMPLOYEE_SEES_LEAVE_DAYS;
     const duration =
       leave.period === "HOURS"
         ? `Saatlik (${leave.startTime}–${leave.endTime})`
         : leave.period === "FULL_DAY"
-          ? `${leave.workDays.toLocaleString("tr-TR")} iş günü`
+          ? hideDays
+            ? "Tam gün"
+            : `${leave.workDays.toLocaleString("tr-TR")} iş günü`
           : `Yarım gün (${PERIOD_LABELS[leave.period]})`;
-    const type = leave.type ? TYPE_LABELS[leave.type] ?? "İzin" : "Belirtilmedi";
+    // Çalışana giden mailde kod yazılmaz ("Senelik İzin"); yöneticilere kodlu
+    const type = leave.type ? leaveTypeLabel(leave.type, !forEmployee) : "Belirtilmedi";
 
     const rows: [string, string][] = [
       ["Çalışan", fullName(leave.user)],
       ["Tarih", this.dates(leave)],
       ["Süre", duration],
       ["Tür", type],
-      ["Yıllık izin", leave.deductAnnual ? "Yıllık izinden düşülecek" : "Düşülmeyecek"],
     ];
+    if (!hideDays) {
+      rows.push([
+        "Yıllık izin",
+        leave.deductAnnual ? "Yıllık izinden düşülecek" : "Düşülmeyecek",
+      ]);
+    }
     if (leave.note) rows.push(["Açıklama", leave.note]);
     return rows;
   }
 
-  private textSummary(leave: LeaveForMail): string {
-    return this.rows(leave)
+  private textSummary(leave: LeaveForMail, forEmployee = false): string {
+    return this.rows(leave, forEmployee)
       .map(([label, value]) => `${label}: ${value}`)
       .join("\n");
   }

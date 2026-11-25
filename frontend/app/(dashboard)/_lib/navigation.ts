@@ -256,6 +256,16 @@ export const navigationItems = [
     permissionGroup: "İzinler",
     group: "leaves",
   },
+  {
+    // Yalnızca İK: "Tüm izinleri yönet (İK)" yetkisiyle açılır, ayrı yetki kutusu yok
+    label: "Tüm İzinler",
+    href: "/tum-izinler",
+    icon: CalendarDays,
+    permission: "leaves:approve",
+    permissionLabel: "Tüm izinleri yönet (İK)",
+    permissionGroup: "İzinler",
+    group: "leaves",
+  },
 
   /* ---------- Teşvik Check-Up ---------- */
   {

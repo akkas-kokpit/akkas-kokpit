@@ -53,6 +53,13 @@ import { LeaveConfirmDialog, type LeaveAction } from "./reports-screen";
 
 /* ---------- Yardımcılar ---------- */
 
+/** Görünüm sekmeleri */
+const VIEW_TABS = [
+  { value: "list", label: "Liste", icon: List },
+  { value: "teams", label: "Ekiplere göre", icon: LayoutGrid },
+  { value: "calendar", label: "Takvim", icon: CalendarDays },
+] as const;
+
 type RangeKey = "week" | "month" | "next30" | "custom";
 
 const RANGES: { value: RangeKey; label: string }[] = [
@@ -198,7 +205,19 @@ const CARD_FILTER_LABELS: Record<Exclude<CardKey, "pending">, string> = {
  * İzin talepleri (yöneticiler ve son onay yetkisi olanlar):
  * onay bekleyen talepler, bugün izinde olanlar ve ekibin izin listesi.
  */
-export function LeaveRequestsScreen() {
+/**
+ * İzin sayfaları (aynı ekran, iki kapsam):
+ * - team (İzin Talepleri): yöneticinin ekibi; onay bekleyenler, PDKS uyuşmazlıkları,
+ *   ekip izinleri. İK'nın son onayına düşen talepler de burada görünür.
+ * - all (Tüm İzinler): yalnızca İK (leaves:approve); şirketteki herkesin izinleri.
+ *   Onay işleri burada değil, İzin Talepleri'nde.
+ */
+export function LeaveRequestsScreen({
+  scope = "team",
+}: {
+  scope?: "team" | "all";
+} = {}) {
+  const isAllPage = scope === "all";
   const [today] = useState(todayInIstanbul);
   const [rangeKey, setRangeKey] = useState<RangeKey>("month");
   const [custom, setCustom] = useState(() => rangeOf("month", todayInIstanbul()));
@@ -208,7 +227,10 @@ export function LeaveRequestsScreen() {
   /** Tablo sırası: en yeni (güncel) izin en üstte ya da en eski en üstte */
   const [sortOrder, setSortOrder] = useState<"newest" | "oldest">("newest");
   /** Ekip izinleri görünümü: düz liste ya da ekiplere göre gruplu */
-  const [viewMode, setViewMode] = useState<"list" | "teams" | "calendar">("list");
+  const [viewMode, setViewMode] = useState<"list" | "teams" | "calendar">(
+    // Tüm İzinler kişi adlarıyla aylık takvimle açılır
+    isAllPage ? "calendar" : "list",
+  );
   /** Takvim görünümünde gösterilen ay (YYYY-AA) ve seçili gün */
   const [calMonth, setCalMonth] = useState(() => todayInIstanbul().slice(0, 7));
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
@@ -245,14 +267,14 @@ export function LeaveRequestsScreen() {
   const load = useCallback(async (from: string, to: string) => {
     setIsLoading(true);
     try {
-      setData(await fetchLeaves(from, to));
+      setData(await fetchLeaves(from, to, scope));
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "İzinler yüklenemedi.");
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [scope]);
 
   useEffect(() => {
     if (!range.from || !range.to || range.from > range.to) return;
@@ -410,10 +432,12 @@ export function LeaveRequestsScreen() {
       <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6">
         <div className="flex flex-col gap-0.5">
           <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
-            İzin talepleri
+            {isAllPage ? "Tüm izinler" : "İzin talepleri"}
           </h1>
           <p className="text-sm text-muted-foreground">
-            Ekibinin izin taleplerini onayla, kimin ne zaman izinde olduğunu gör.
+            {isAllPage
+              ? "Şirketteki herkesin izinleri: kim ne zaman izinli, listede, ekiplere göre ya da takvimde."
+              : "Ekibinin izin taleplerini onayla, kimin ne zaman izinde olduğunu gör."}
           </p>
         </div>
         {data?.canManage && (
@@ -448,12 +472,17 @@ export function LeaveRequestsScreen() {
           <p className="font-medium">Yönettiğin bir ekip yok</p>
           <p className="max-w-sm text-sm text-muted-foreground">
             Bir ekibin yöneticisi olduğunda ekibinin izin talepleri burada görünür.
+            {data?.canSeeAll && " Şirketteki herkesin izinleri Tüm İzinler sayfasında."}
           </p>
         </div>
       ) : (
         <>
           {/* Özet kartları */}
-          <section aria-label="Özet" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <section
+            aria-label="Özet"
+            className={cn("grid gap-3 sm:grid-cols-2", isAllPage ? "xl:grid-cols-3" : "xl:grid-cols-4")}
+          >
+            {!isAllPage && (
             <StatCard
               active={activeCard === "pending"}
               onClick={() => openCard("pending")}
@@ -463,6 +492,7 @@ export function LeaveRequestsScreen() {
               value={data ? String(pending.length) : "…"}
               hint={pending.length > 0 ? "Aşağıdan onayla ya da reddet" : "Bekleyen talep yok"}
             />
+            )}
             <StatCard
               active={activeCard === "today"}
               onClick={() => openCard("today")}
@@ -492,7 +522,8 @@ export function LeaveRequestsScreen() {
             />
           </section>
 
-          {/* Onayını bekleyenler */}
+          {/* Onayını bekleyenler (yalnızca İzin Talepleri) */}
+          {!isAllPage && (
           <section ref={pendingRef} className="flex scroll-mt-4 flex-col gap-3">
             <SectionTitle
               title="Onayını bekleyenler"
@@ -521,8 +552,10 @@ export function LeaveRequestsScreen() {
             )}
           </section>
 
-          {/* İzinliyken PDKS kaydı çıkanlar */}
-          {conflicts.length > 0 && (
+          )}
+
+          {/* İzinliyken PDKS kaydı çıkanlar (yalnızca İzin Talepleri) */}
+          {!isAllPage && conflicts.length > 0 && (
             <section className="flex flex-col gap-3">
               <SectionTitle
                 title="İzinliyken PDKS kaydı olanlar"
@@ -568,8 +601,8 @@ export function LeaveRequestsScreen() {
             </section>
           )}
 
-          {/* Bugün izinde */}
-          {onLeaveToday.length > 0 && (
+          {/* Bugün izinde (Tüm İzinler'de yok: üstteki kart ve takvim yeterli) */}
+          {!isAllPage && onLeaveToday.length > 0 && (
             <section className="flex flex-col gap-3">
               <SectionTitle title="Bugün izinde" count={onLeaveToday.length} tone="sky" />
               <ul className="flex flex-wrap gap-2">
@@ -597,7 +630,7 @@ export function LeaveRequestsScreen() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-base font-semibold">
                 <CalendarRange className="size-4 text-muted-foreground" aria-hidden />
-                Ekip izinleri
+                {isAllPage ? "Tüm çalışanların izinleri" : "Ekip izinleri"}
               </h2>
               <div className="flex flex-wrap items-center gap-3">
                 <span className="text-xs text-muted-foreground tabular-nums">
@@ -608,13 +641,7 @@ export function LeaveRequestsScreen() {
                   aria-label="Görünüm"
                   className="flex gap-1 rounded-lg bg-secondary/60 p-1"
                 >
-                  {(
-                    [
-                      { value: "list", label: "Liste", icon: List },
-                      { value: "teams", label: "Ekiplere göre", icon: LayoutGrid },
-                      { value: "calendar", label: "Takvim", icon: CalendarDays },
-                    ] as const
-                  ).map((item) => (
+                  {VIEW_TABS.map((item) => (
                     <button
                       key={item.value}
                       type="button"
@@ -797,6 +824,7 @@ export function LeaveRequestsScreen() {
 
             {viewMode === "calendar" ? (
               <LeaveCalendar
+                showNames={isAllPage}
                 month={calMonth}
                 today={today}
                 leaves={visible}
@@ -1294,12 +1322,15 @@ const WEEKDAYS = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
  * o günün izinleri (kim, ne kadar, hangi durumda) listelenir.
  */
 function LeaveCalendar({
+  showNames = false,
   month,
   today,
   leaves,
   selectedDay,
   onSelectDay,
 }: {
+  /** Gün kutularında baş harf yerine kişi adları (Tüm İzinler) */
+  showNames?: boolean;
   month: string;
   today: string;
   leaves: LeaveListItem[];
@@ -1386,7 +1417,8 @@ function LeaveCalendar({
                 aria-pressed={isSelected}
                 aria-label={`${formatDayLong(day)}: ${people.length} kişi izinli`}
                 className={cn(
-                  "flex min-h-[76px] flex-col items-start gap-1 border-b border-border p-1.5 text-left transition-colors hover:bg-teal-500/[0.06]",
+                  "flex flex-col items-start gap-1 border-b border-border p-1.5 text-left transition-colors hover:bg-teal-500/[0.06]",
+                  showNames ? "min-h-[84px]" : "min-h-[76px]",
                   weekday !== 6 && "border-r",
                   isWeekend && "bg-secondary/30",
                   holiday && !holiday.half && "bg-rose-500/[0.06]",
@@ -1410,7 +1442,36 @@ function LeaveCalendar({
                     {holiday.name}
                   </span>
                 )}
-                {people.length > 0 && (
+                {people.length > 0 && showNames && (
+                  <span className="flex w-full min-w-0 flex-col gap-0.5">
+                    {people.slice(0, 4).map((leave) => {
+                      const color = teamColor(primaryTeam(leave)?.id);
+                      const approved = leave.status === "APPROVED";
+                      return (
+                        <span
+                          key={leave.id}
+                          title={`${personName(leave)} · ${teamNames(leave) || "Ekipsiz"} · ${leaveTypeLabel(leave.type)} · ${leaveDuration(leave)}${approved ? "" : " · onay bekliyor"}`}
+                          className={cn(
+                            "truncate rounded border-l-2 px-1 text-[10px] leading-4 font-medium",
+                            !approved && "border border-dashed",
+                          )}
+                          style={{
+                            borderColor: color,
+                            backgroundColor: approved ? `${color}1f` : "transparent",
+                          }}
+                        >
+                          {leave.person.firstName} {leave.person.lastName.charAt(0)}.
+                        </span>
+                      );
+                    })}
+                    {people.length > 4 && (
+                      <span className="text-[10px] font-semibold text-muted-foreground">
+                        +{people.length - 4} kişi daha
+                      </span>
+                    )}
+                  </span>
+                )}
+                {people.length > 0 && !showNames && (
                   <span className="flex flex-wrap gap-0.5">
                     {people.slice(0, 3).map((leave) => {
                       const color = teamColor(primaryTeam(leave)?.id);

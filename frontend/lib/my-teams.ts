@@ -1,17 +1,61 @@
 import { API_URL, ApiError, apiFetch } from "@/lib/api";
 import { clearSession, getAccessToken } from "@/lib/auth-storage";
 
-export type LeaveType = "ANNUAL" | "SICK" | "EXCUSE" | "DUTY" | "UNPAID" | "OTHER";
+export type LeaveType =
+  | "ANNUAL"
+  | "SICK"
+  | "UNPAID"
+  | "PART_TIME"
+  | "MULTIPLE"
+  | "OTHER_REASONS"
+  | "ABSENCE"
+  | "UNPAID_MATERNITY"
+  | "OTHER_UNPAID"
+  | "EXCUSE"
+  | "DUTY"
+  | "OTHER";
 export type LeavePeriod = "FULL_DAY" | "MORNING" | "AFTERNOON" | "HOURS";
 
-export const LEAVE_TYPES: { value: LeaveType; label: string }[] = [
-  { value: "ANNUAL", label: "Yıllık izin" },
-  { value: "SICK", label: "Raporlu" },
-  { value: "EXCUSE", label: "Mazeret izni" },
-  { value: "DUTY", label: "Görevli" },
-  { value: "UNPAID", label: "Ücretsiz izin" },
-  { value: "OTHER", label: "Diğer" },
+/**
+ * İzin türleri ve kodları (backend: constants/leave-codes.ts ile aynı).
+ * halfDay: yarım gün girilebilir (yalnızca 00 ve 02).
+ * legacy: eski tür; yeni izinde seçilemez, eski kayıtlarda adı görünür.
+ */
+export const LEAVE_TYPES: {
+  value: LeaveType;
+  code: string | null;
+  label: string;
+  halfDay?: boolean;
+  legacy?: boolean;
+}[] = [
+  { value: "ANNUAL", code: "00", label: "00 – Senelik İzin", halfDay: true },
+  { value: "SICK", code: "01", label: "01 – İstirahat" },
+  { value: "UNPAID", code: "02", label: "02 – Ücretsiz İzin", halfDay: true },
+  { value: "PART_TIME", code: "06", label: "06 – Kısmi istihdam" },
+  { value: "MULTIPLE", code: "12", label: "12 – Birden fazla" },
+  { value: "OTHER_REASONS", code: "13", label: "13 – Diğer Nedenler" },
+  { value: "ABSENCE", code: "15", label: "15 – Devamsızlık" },
+  { value: "UNPAID_MATERNITY", code: "19", label: "19 – Ücretsiz Doğum İzni" },
+  { value: "OTHER_UNPAID", code: "21", label: "21 – Diğer Ücretsiz İzin" },
+  { value: "EXCUSE", code: null, label: "Mazeret izni (eski)", legacy: true },
+  { value: "DUTY", code: null, label: "Görevli (eski)", legacy: true },
+  { value: "OTHER", code: null, label: "Diğer (eski)", legacy: true },
 ];
+
+/** Yeni izinde seçilebilen türler */
+export const SELECTABLE_LEAVE_TYPES = LEAVE_TYPES.filter((item) => !item.legacy);
+
+/** Açıklama yazmanın zorunlu olduğu türler */
+export const NOTE_REQUIRED_TYPES: readonly LeaveType[] = [
+  "UNPAID",
+  "OTHER_REASONS",
+  "OTHER_UNPAID",
+];
+
+/** Bu türde yarım gün girilebilir mi (00 Senelik, 02 Ücretsiz) */
+export function allowsHalfDay(type: LeaveType | "" | null): boolean {
+  return LEAVE_TYPES.find((item) => item.value === type)?.halfDay === true;
+}
 
 export const LEAVE_PERIODS: { value: LeavePeriod; label: string }[] = [
   { value: "FULL_DAY", label: "Tam gün" },
@@ -228,6 +272,10 @@ export type LeaveList = {
   to: string;
   today: string;
   canManage: boolean;
+  /** Bütün şirketin izinlerini görebilir mi (Admin / İK) */
+  canSeeAll?: boolean;
+  /** Yönettiği bir ekip var mı ("Ekibim | Tüm şirket" anahtarı için) */
+  hasTeam?: boolean;
   /** Aralığa denk gelen onaylı ve bekleyen izinler */
   leaves: LeaveListItem[];
   /** Tarihten bağımsız, onay bekleyen bütün talepler */
@@ -293,13 +341,23 @@ export type PersonLeaves = {
   excuseBalances: ExcuseBalance[];
 };
 
+/** İzinlerim'de bir satır: gün bilgisi gizlenmiş olabilir (workDays null) */
+export type MyLeaveItem = Omit<LeaveListItem, "workDays"> & { workDays: number | null };
+
+/**
+ * İzinlerim. Çalışan gün bilgilerini görmez (showDays false): o zaman
+ * usedAnnualDays, balance, nextGrant null; ledger ve excuseBalances boş;
+ * izinlerde workDays null gelir.
+ */
 export type MyLeaves = {
   today: string;
   year: number;
+  /** Gün bilgileri (kalan / kullanılan / iş günü) gösterilsin mi */
+  showDays: boolean;
   /** Bu yıl onaylanan ve yıllık izinden düşülen iş günü toplamı */
-  usedAnnualDays: number;
-  balance: AnnualBalance;
-  leaves: LeaveListItem[];
+  usedAnnualDays: number | null;
+  balance: AnnualBalance | null;
+  leaves: MyLeaveItem[];
   /** Kalan iznin hareket dökümü (eskiden yeniye) */
   ledger: LeaveLedgerEntry[];
   nextGrant: PersonLeaves["nextGrant"];
@@ -370,19 +428,25 @@ function notifyLeavesChanged() {
 }
 
 /** Tarih aralığına denk gelen izinler (Admin herkesinki, yönetici ekibininki) */
-export async function fetchLeaves(from: string, to: string): Promise<LeaveList> {
-  return apiFetch<LeaveList>(`/daily-reports/leaves?from=${from}&to=${to}`);
+export async function fetchLeaves(
+  from: string,
+  to: string,
+  scope: "team" | "all" = "all",
+): Promise<LeaveList> {
+  return apiFetch<LeaveList>(
+    `/daily-reports/leaves?from=${from}&to=${to}${scope === "team" ? "&scope=team" : ""}`,
+  );
 }
 
 /** "10 Kas – 14 Kas" ya da "6 Kas" */
-export function leaveDateRange(leave: LeaveItem): string {
+export function leaveDateRange(leave: Omit<LeaveItem, "workDays">): string {
   return leave.startDate === leave.endDate
     ? shortDate(leave.startDate)
     : `${shortDate(leave.startDate)} – ${shortDate(leave.endDate)}`;
 }
 
 /** "Tam gün", "Öğleden sonra", "14:00–16:00" */
-export function leavePeriodLabel(leave: LeaveItem): string {
+export function leavePeriodLabel(leave: Omit<LeaveItem, "workDays">): string {
   if (leave.period === "HOURS") return `${leave.startTime}–${leave.endTime}`;
   return LEAVE_PERIODS.find((item) => item.value === leave.period)?.label ?? "";
 }
@@ -393,16 +457,36 @@ export function leaveTypeLabel(type: LeaveType | null): string {
 }
 
 /** "Mazeret izni · Evlilik" gibi; nedeni yoksa yalnızca tür */
-export function leaveTypeFullLabel(leave: LeaveItem): string {
+export function leaveTypeFullLabel(leave: Omit<LeaveItem, "workDays">): string {
   const reason =
     leave.type === "EXCUSE" ? excuseReasonLabel(leave.excuseReason) : "";
   return reason ? `${leaveTypeLabel(leave.type)} · ${reason}` : leaveTypeLabel(leave.type);
 }
 
-/** "3 iş günü", "Yarım gün", "14:00–16:00" */
-export function leaveDuration(leave: LeaveItem): string {
+/**
+ * Kodsuz ad: "00 – Senelik İzin" → "Senelik İzin". Çalışanın gördüğü
+ * yerlerde (talep formu, İzinlerim) kullanılır; kodlar yalnızca İK tarafında.
+ */
+export function leaveTypeName(type: LeaveType | null): string {
+  return stripLeaveCode(leaveTypeLabel(type));
+}
+
+/** leaveTypeFullLabel'ın kodsuz hali */
+export function leaveTypeFullName(leave: Omit<LeaveItem, "workDays">): string {
+  return stripLeaveCode(leaveTypeFullLabel(leave));
+}
+
+function stripLeaveCode(label: string): string {
+  return label.replace(/^\d{2} – /, "");
+}
+
+/** "3 iş günü", "Yarım gün", "14:00–16:00"; gün bilgisi gizliyse "Tam gün" */
+export function leaveDuration(
+  leave: Pick<LeaveItem, "period" | "startTime" | "endTime"> & { workDays: number | null },
+): string {
   if (leave.period === "HOURS") return `${leave.startTime}–${leave.endTime}`;
   if (leave.period !== "FULL_DAY") return "Yarım gün";
+  if (leave.workDays === null) return "Tam gün";
   return `${leave.workDays.toLocaleString("tr-TR")} iş günü`;
 }
 
@@ -413,7 +497,7 @@ export const LEAVE_ADVANCE_DAYS = 2;
  * Beklenen ama henüz yüklenmemiş belge: raporlu izinde istirahat raporu,
  * doktor randevusunda hastane / muayene belgesi. Beklenen bir şey yoksa null.
  */
-export function missingDocument(leave: LeaveListItem): "Rapor" | "Belge" | null {
+export function missingDocument(leave: Omit<LeaveListItem, "workDays">): "Rapor" | "Belge" | null {
   if (leave.status === "CANCELLED" || leave.status === "REJECTED") return null;
   if ((leave.attachments?.length ?? 0) > 0) return null;
   if (leave.type === "SICK") return "Rapor";
@@ -422,7 +506,7 @@ export function missingDocument(leave: LeaveListItem): "Rapor" | "Belge" | null 
 }
 
 /** Belge bekleniyor mu? */
-export function needsDoctorReport(leave: LeaveListItem): boolean {
+export function needsDoctorReport(leave: Omit<LeaveListItem, "workDays">): boolean {
   return missingDocument(leave) !== null;
 }
 
@@ -451,8 +535,12 @@ export async function saveLeaveOpening(
 }
 
 /** Kendin için izin talep et: yöneticin onaylayınca geçerli olur */
-export async function requestLeave(input: LeaveRequestInput): Promise<LeaveItem> {
-  const result = await apiFetch<{ leave: LeaveItem }>(
+export async function requestLeave(
+  input: LeaveRequestInput,
+): Promise<Omit<LeaveItem, "workDays"> & { workDays: number | null }> {
+  const result = await apiFetch<{
+    leave: Omit<LeaveItem, "workDays"> & { workDays: number | null };
+  }>(
     "/daily-reports/leaves/request",
     { method: "POST", body: JSON.stringify(input) },
   );
@@ -577,7 +665,7 @@ export function annualDeductionNote(
 }
 
 /** Durum yazısı: onaylı izinlerde planlı / kullanıldı / kontrolde ayrımı */
-export function leaveStatusText(leave: LeaveListItem): string {
+export function leaveStatusText(leave: Omit<LeaveListItem, "workDays">): string {
   if (leave.status !== "APPROVED") return LEAVE_STATUS_LABELS[leave.status];
   if (leave.attendanceStatus === "CONFLICT") return "Onaylandı · kontrolde";
   if (leave.realizedAt) return leave.deductAnnual ? "Kullanıldı" : "Gerçekleşti";

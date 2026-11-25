@@ -1409,19 +1409,26 @@ model CheckupReportApproval {
   @@index([checkupId, approvedAt])
 }
 
+/// İzin türleri. Kod ve ad: backend/src/constants/leave-codes.ts
 enum LeaveType {
-  ANNUAL // Yıllık izin
-  SICK // Raporlu (hastalık)
-  EXCUSE // Mazeret izni
-  DUTY // Görevli (dış görev)
-  UNPAID // Ücretsiz izin
-  OTHER // Diğer
+  ANNUAL // 00 Senelik İzin
+  SICK // 01 İstirahat
+  UNPAID // 02 Ücretsiz İzin
+  PART_TIME // 06 Kısmi istihdam
+  MULTIPLE // 12 Birden fazla
+  OTHER_REASONS // 13 Diğer Nedenler
+  ABSENCE // 15 Devamsızlık
+  UNPAID_MATERNITY // 19 Ücretsiz Doğum İzni
+  OTHER_UNPAID // 21 Diğer Ücretsiz İzin
+  EXCUSE // Eski: Mazeret izni (yeni izinde seçilemez)
+  DUTY // Eski: Görevli (yeni izinde seçilemez)
+  OTHER // Eski: Diğer (yeni izinde seçilemez)
 }
 
 enum LeavePeriod {
   FULL_DAY // Tam gün (tarih aralığı olabilir)
-  MORNING // Öğleden önce
-  AFTERNOON // Öğleden sonra
+  MORNING // Öğleden önce (yalnızca 00 ve 02)
+  AFTERNOON // Öğleden sonra (yalnızca 00 ve 02)
   HOURS // Saat aralığı
 }
 

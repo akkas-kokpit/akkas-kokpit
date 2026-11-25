@@ -46,6 +46,13 @@ import {
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { holidayList, LEAVE_HOLIDAYS } from "../constants/leave-holidays.js";
 import {
+  EMPLOYEE_SEES_LEAVE_DAYS,
+  isPeriodAllowed,
+  LEAVE_CODES,
+  leaveTypeLabel,
+  NOTE_REQUIRED_TYPES,
+} from "../constants/leave-codes.js";
+import {
   createLeaveAttachmentUrl,
   verifyLeaveAttachmentToken,
 } from "../utils/leave-attachment-url.js";
@@ -189,15 +196,6 @@ function excuseDaysOf(leave: { startDate: Date; endDate: Date; period: string })
 
 /* ---------- İzin hareketleri (kişi kartı) ---------- */
 
-const LEDGER_TYPE_LABELS: Record<string, string> = {
-  ANNUAL: "Yıllık izin",
-  SICK: "Raporlu",
-  EXCUSE: "Mazeret izni",
-  DUTY: "Görevli",
-  UNPAID: "Ücretsiz izin",
-  OTHER: "Diğer izin",
-};
-
 /** "2026-11-05" → "05.11.2026" */
 function trDate(date: string): string {
   const [year, month, day] = date.split("-");
@@ -241,7 +239,7 @@ function explainEntitlement(
 
 /** Düşülen iznin başlığı ve gün hesabı */
 function explainLeave(leave: LeaveListItem): { title: string; detail: string } {
-  const type = LEDGER_TYPE_LABELS[leave.type ?? ""] ?? "İzin";
+  const type = leaveTypeLabel(leave.type);
   const range =
     leave.startDate === leave.endDate
       ? trDate(leave.startDate)
@@ -960,7 +958,7 @@ export class DailyReportService {
   async requestLeave(
     userId: number,
     input: LeaveRequestInput,
-  ): Promise<LeaveItem> {
+  ): Promise<Omit<LeaveItem, "workDays"> & { workDays: number | null }> {
     const prepared = this.prepareLeave(input);
     await this.assertNoOverlap(userId, prepared);
     await this.assertExcuseLimits(userId, prepared);
@@ -975,7 +973,9 @@ export class DailyReportService {
 
     this.notifier.notifyApprovers(leave.id);
 
-    return this.serializeLeave(leave);
+    // Talep eden çalışana gün bilgisi dönmez
+    const item = this.serializeLeave(leave);
+    return EMPLOYEE_SEES_LEAVE_DAYS ? item : this.hideLeaveDays(item);
   }
 
   /**
@@ -1129,19 +1129,55 @@ export class DailyReportService {
     const unseenIds = new Set(unseen.map((leave) => leave.id));
     await this.dailyReportRepository.markLeavesSeen([...unseenIds]);
 
+    const rows = leaves.map((leave) => ({
+      ...this.serializeLeaveRow(leave, [], userId),
+      isNew: unseenIds.has(leave.id),
+    }));
+
+    // Çalışan izin gün bilgilerini (kalan / kullanılan / iş günü) görmez;
+    // bunları yalnızca yetkililer görür (İzin talepleri, kişi kartı).
+    if (!EMPLOYEE_SEES_LEAVE_DAYS) {
+      return {
+        today,
+        year: Number(year),
+        showDays: false,
+        usedAnnualDays: null,
+        balance: null,
+        ledger: [],
+        nextGrant: null,
+        excuseBalances: [],
+        leaves: rows.map((row) => this.hideLeaveDays(row)),
+      };
+    }
+
     return {
       today,
       year: Number(year),
+      showDays: true,
       usedAnnualDays,
       balance,
       ledger,
       nextGrant,
-      excuseBalances: await this.getExcuseBalances(userId),
-      leaves: leaves.map((leave) => ({
-        ...this.serializeLeaveRow(leave, [], userId),
-        isNew: unseenIds.has(leave.id),
-      })),
+      // Mazeret izni hakları çalışana gösterilmez (kişi kartında İK'ya bilgi olarak durur)
+      excuseBalances: [],
+      leaves: rows,
     };
+  }
+
+  /** Çalışana giden izin kaydından gün bilgisini çıkarır */
+  private hideLeaveDays<T extends { workDays: number }>(
+    leave: T,
+  ): Omit<T, "workDays" | "annualRemaining" | "excuseInfo"> & { workDays: null } {
+    const {
+      workDays: _workDays,
+      annualRemaining: _annualRemaining,
+      excuseInfo: _excuseInfo,
+      ...rest
+    } = leave as T & { annualRemaining?: unknown; excuseInfo?: unknown };
+    void _workDays;
+    void _annualRemaining;
+    void _excuseInfo;
+    return { ...rest, workDays: null };
   }
 
   /** Kişi kartı › İzinler: yıllık izin durumu ve kişinin bütün izinleri */
@@ -1525,14 +1561,16 @@ export class DailyReportService {
     role: string,
     from: string,
     to: string,
+    /** "team": tüm şirketi görebilen kişi yalnızca kendi ekibine bakar */
+    scope?: "team" | "all",
   ): Promise<LeaveListResponse> {
     if (to < from) {
       throw this.leaveError("Bitiş tarihi başlangıçtan önce olamaz.");
     }
 
-    const userIds = await this.leaveScope(viewerId, role);
-
     const managed = await this.dailyReportRepository.findManagedMemberIds(viewerId);
+    const userIds =
+      role === "ADMIN" && scope === "team" ? managed : await this.leaveScope(viewerId, role);
     const [leaves, pending] = await Promise.all([
       this.dailyReportRepository.findLeavesInRange(
         userIds,
@@ -1584,6 +1622,8 @@ export class DailyReportService {
       to,
       today: todayInIstanbul(),
       canManage: userIds === null || userIds.length > 0,
+      canSeeAll: role === "ADMIN",
+      hasTeam: managed.length > 0,
       leaves: leaves.map(row),
       pending: pending.map(pendingRow),
       attendanceConflicts: conflicts.map(row),
@@ -1720,6 +1760,9 @@ export class DailyReportService {
       await this.dailyReportRepository.setGrantNotified(profile.userId, toDateOnly(latest));
       if (latest < recentFrom) continue;
 
+      // Çalışan gün bilgisi görmediği için "X gün hakkınız eklendi" gitmez
+      if (!EMPLOYEE_SEES_LEAVE_DAYS) continue;
+
       const grant = explainEntitlement(start, birth, latest);
       if (grant.days <= 0) continue;
       const balance = (await this.getAnnualBalances([profile.userId])).get(profile.userId);
@@ -1831,6 +1874,8 @@ export class DailyReportService {
 
   /** "Yıllık izninizden düşüldü" bildirimi (kalan ve planlanan ile) */
   private async sendRealizedNotice(leaveId: number, userId: number): Promise<void> {
+    // Çalışan gün bilgisi görmediği için "yıllık izninizden X gün düşüldü" gitmez
+    if (!EMPLOYEE_SEES_LEAVE_DAYS) return;
     const balance = (await this.getAnnualBalances([userId])).get(userId);
     const days = (value: number) =>
       `${value.toLocaleString("tr-TR", { maximumFractionDigits: 1 })} gün`;
@@ -1919,26 +1964,23 @@ export class DailyReportService {
       throw this.leaveError("Bitiş tarihi başlangıçtan önce olamaz.");
     }
 
-    const excuseReason =
-      input.type === "EXCUSE" ? (input.excuseReason ?? null) : null;
-    const isLegalExcuse = !!excuseReason && excuseReason !== "OTHER";
+    // İzin türü zorunlu ve yalnızca kodlu türlerden (00, 01, 02, 06...) seçilir;
+    // eski türler (mazeret, görevli, diğer) yeni izinde kullanılamaz.
+    const type = input.type;
+    if (!type || !LEAVE_CODES[type] || LEAVE_CODES[type].legacy) {
+      throw this.leaveError("İzin türünü seçin.");
+    }
 
-    // Mazeret izni yalnızca kanunda sayılan (ücretli) nedenlerle alınır
-    if (input.type === "EXCUSE" && !isLegalExcuse) {
+    // Yarım gün yalnızca Senelik (00) ve Ücretsiz (02) izinde
+    if (!isPeriodAllowed(type, input.period)) {
       throw this.leaveError(
-        "Mazeret nedenini seçin. Listede olmayan mazeretler için Ücretsiz izin ya da Diğer türünü seçin.",
+        "Yarım gün yalnızca 00 Senelik İzin ve 02 Ücretsiz İzin'de girilebilir.",
       );
     }
 
     // Nedeni kendinden belli olmayan izinlerde açıklama zorunlu
     // (çalışan da yönetici de girse)
-    const isNoteRequired =
-      !input.type ||
-      input.type === "UNPAID" ||
-      input.type === "DUTY" ||
-      input.type === "OTHER" ||
-      (input.type === "EXCUSE" && !isLegalExcuse);
-    if (isNoteRequired && !input.note?.trim()) {
+    if (NOTE_REQUIRED_TYPES.includes(type) && !input.note?.trim()) {
       throw this.leaveError("Bu izin türünde açıklama yazmak zorunludur.");
     }
 
@@ -1979,22 +2021,19 @@ export class DailyReportService {
     }
 
     return {
-      type: input.type ?? null,
+      type,
       period: input.period,
       startDate: toDateOnly(startDate),
       endDate: toDateOnly(endDate),
       startTime,
       endTime,
       note: input.note?.trim() || null,
-      // Kanuni mazeret izinleri (evlilik, vefat...) yıllık izinden düşülmez
-      // Kanuni mazeret, raporlu ve ücretsiz izin yıllık izinden düşülmez
-      deductAnnual:
-        isLegalExcuse || input.type === "SICK" || input.type === "UNPAID"
-          ? false
-          : (input.deductAnnual ?? false),
-      // Doktor randevusu raporlu hariç her izinde işaretlenebilir
-      isDoctorVisit: input.type !== "SICK" && !!input.isDoctorVisit,
-      excuseReason,
+      // Yalnızca 00 Senelik İzin yıllık izinden düşülür; diğer kodlar düşülmez
+      deductAnnual: type === "ANNUAL",
+      // Doktor randevusu istirahat (01) hariç her izinde işaretlenebilir
+      isDoctorVisit: type !== "SICK" && !!input.isDoctorVisit,
+      // Mazeret izni artık seçilemediği için neden de tutulmaz
+      excuseReason: null,
       workDays,
     };
   }

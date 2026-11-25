@@ -1,4 +1,22 @@
-export type LeaveType = "ANNUAL" | "SICK" | "EXCUSE" | "DUTY" | "UNPAID" | "OTHER";
+/**
+ * İzin türleri. Kod ve ad: constants/leave-codes.ts
+ * ANNUAL 00 · SICK 01 · UNPAID 02 · PART_TIME 06 · MULTIPLE 12 · OTHER_REASONS 13
+ * ABSENCE 15 · UNPAID_MATERNITY 19 · OTHER_UNPAID 21
+ * EXCUSE, DUTY, OTHER: eski türler (yeni izinde seçilemez)
+ */
+export type LeaveType =
+  | "ANNUAL"
+  | "SICK"
+  | "UNPAID"
+  | "PART_TIME"
+  | "MULTIPLE"
+  | "OTHER_REASONS"
+  | "ABSENCE"
+  | "UNPAID_MATERNITY"
+  | "OTHER_UNPAID"
+  | "EXCUSE"
+  | "DUTY"
+  | "OTHER";
 export type LeavePeriod = "FULL_DAY" | "MORNING" | "AFTERNOON" | "HOURS";
 
 /** Mazeret izninin nedeni (4857 s. İş Kanunu Ek Madde 2) */
@@ -135,6 +153,10 @@ export interface LeaveListResponse {
   today: string;
   /** İzin girip onaylayabilir mi (Admin ya da ekip yöneticisi) */
   canManage: boolean;
+  /** Bütün şirketin izinlerini görebilir mi (Admin / İK) */
+  canSeeAll: boolean;
+  /** Yönettiği bir ekip var mı ("Ekibim | Tüm şirket" anahtarı için) */
+  hasTeam: boolean;
   /** Aralığa denk gelen onaylı ve bekleyen izinler */
   leaves: LeaveListItem[];
   /** Tarihten bağımsız, onay bekleyen bütün talepler */
@@ -221,13 +243,23 @@ export interface ExcuseBalance {
   note: string;
 }
 
+/** İzinlerim'de bir satır: gün bilgisi gizlenmiş olabilir (workDays null) */
+export type MyLeaveItem = Omit<LeaveListItem, "workDays"> & { workDays: number | null };
+
+/**
+ * İzinlerim. Çalışan gün bilgilerini görmez (showDays false): o zaman
+ * usedAnnualDays, balance, nextGrant null; ledger ve excuseBalances boş;
+ * izinlerde workDays null gelir.
+ */
 export interface MyLeavesResponse {
   today: string;
   year: number;
+  /** Gün bilgileri (kalan / kullanılan / iş günü) gösterilsin mi */
+  showDays: boolean;
   /** Bu yıl onaylanan ve yıllık izinden düşülen iş günü toplamı */
-  usedAnnualDays: number;
-  balance: AnnualBalance;
-  leaves: LeaveListItem[];
+  usedAnnualDays: number | null;
+  balance: AnnualBalance | null;
+  leaves: MyLeaveItem[];
   /** Kalan iznin hareket dökümü (eskiden yeniye) */
   ledger: LeaveLedgerEntry[];
   nextGrant: PersonLeavesResponse["nextGrant"];
