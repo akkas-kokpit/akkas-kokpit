@@ -75,10 +75,16 @@ export const changeRequestStatusSchema = z.object({
   }),
 });
 
+/** Atama / devretme. Not isteğe bağlıdır; yazılırsa talebin yazışmasına eklenir. */
 export const assignRequestSchema = z.object({
   params: z.object({ id: id("talep") }),
   body: z.object({
     assigneeId: id("kişi").nullable(),
+    note: z
+      .string()
+      .trim()
+      .max(REQUEST_COMMENT_MAX, `Not en fazla ${REQUEST_COMMENT_MAX} karakter olabilir.`)
+      .optional(),
   }),
 });
 

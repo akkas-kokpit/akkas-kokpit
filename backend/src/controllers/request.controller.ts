@@ -120,7 +120,12 @@ export class RequestController {
         params: req.params,
         body: req.body,
       });
-      const request = await this.service.assign(viewerOf(req), params.id, body.assigneeId);
+      const request = await this.service.assign(
+        viewerOf(req),
+        params.id,
+        body.assigneeId,
+        body.note,
+      );
       res.status(HTTP_STATUS.OK).json({ request });
     } catch (error) {
       next(error);

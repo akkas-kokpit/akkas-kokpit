@@ -19,6 +19,7 @@ import {
 
 import { useSessionUser } from "@/components/auth/route-guard";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { ConfirmDialog as ContentDialog } from "../confirm-dialog";
 import { Toaster, useToasts } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
@@ -59,6 +60,20 @@ type FeedItem =
   | { kind: "comment"; at: string; comment: RequestComment }
   | { kind: "event"; at: string; event: RequestEvent };
 
+/** Atama türü: ilk kez atama, kendisindekini devretme, başkasındakini yönlendirme */
+type AssignMode = "assign" | "transfer" | "reassign";
+
+/** Seçilen kişi; onaylanınca atanır (not isteğe bağlı) */
+type PendingAssign = { person: RequestPerson; mode: AssignMode };
+
+const ASSIGN_NOTE_MAX = 3000;
+
+const ASSIGN_TEXT: Record<AssignMode, { title: string; confirm: string; done: string }> = {
+  assign: { title: "Talebi ata", confirm: "Ata", done: "atandı" },
+  transfer: { title: "Talebi devret", confirm: "Devret", done: "devredildi" },
+  reassign: { title: "Talebi yönlendir", confirm: "Yönlendir", done: "yönlendirildi" },
+};
+
 type Confirm = {
   title: string;
   description: string;
@@ -83,6 +98,8 @@ export function RequestDetailScreen() {
   const [draftError, setDraftError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const [pendingAssign, setPendingAssign] = useState<PendingAssign | null>(null);
+  const [assignNote, setAssignNote] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -240,9 +257,10 @@ export function RequestDetailScreen() {
       if (Number(event.toValue) === event.actor?.id) return "talebi üstlendi";
       const person = peopleById.get(Number(event.toValue));
       const target = person ? `${personName(person)} kişisine` : "başka birine";
-      return event.actor?.id === request!.requester.id && !event.fromValue
-        ? `talebi ${target} gönderdi`
-        : `talebi ${target} yönlendirdi`;
+      if (event.actor?.id === request!.requester.id && !event.fromValue) return `talebi ${target} gönderdi`;
+      // Talep kendisindeyken başkasına veren kişi devretmiştir
+      if (event.fromValue && Number(event.fromValue) === event.actor?.id) return `talebi ${target} devretti`;
+      return `talebi ${target} yönlendirdi`;
     }
     if (event.type === "PRIORITY_CHANGED")
       return `aciliyeti “${REQUEST_PRIORITY_LABELS[event.toValue as RequestPriority] ?? event.toValue}” yaptı`;
@@ -257,7 +275,27 @@ export function RequestDetailScreen() {
     ...request.events
       .filter((event) => eventText(event) !== null)
       .map((event) => ({ kind: "event" as const, at: event.createdAt, event })),
-  ].sort((a, b) => a.at.localeCompare(b.at));
+  ].sort((a, b) => a.at.localeCompare(b.at) || (a.kind === b.kind ? 0 : a.kind === "event" ? -1 : 1));
+
+  function openAssign(person: RequestPerson) {
+    const mode: AssignMode = !request!.assignee
+      ? "assign"
+      : request!.assignee.id === currentUserId
+        ? "transfer"
+        : "reassign";
+    setAssignNote("");
+    setPendingAssign({ person, mode });
+  }
+
+  function confirmAssign() {
+    if (!pendingAssign) return;
+    const { person, mode } = pendingAssign;
+    const note = assignNote.trim() || undefined;
+    void act(
+      () => assignRequest(request!.id, person.id, note),
+      `${personName(person)} kişisine ${ASSIGN_TEXT[mode].done}`,
+    ).then((ok) => ok && setPendingAssign(null));
+  }
 
   return (
     <div className="flex flex-col gap-5">
@@ -275,6 +313,52 @@ export function RequestDetailScreen() {
           void task?.run();
         }}
       />
+
+      <ContentDialog
+        open={pendingAssign !== null}
+        tone="default"
+        title={pendingAssign ? ASSIGN_TEXT[pendingAssign.mode].title : ""}
+        confirmLabel={pendingAssign ? ASSIGN_TEXT[pendingAssign.mode].confirm : "Onayla"}
+        busyLabel="Kaydediliyor…"
+        isBusy={busy}
+        onConfirm={confirmAssign}
+        onCancel={() => setPendingAssign(null)}
+      >
+        {pendingAssign && (
+          <div className="flex flex-col gap-3">
+            <p>
+              {pendingAssign.mode === "reassign" && request.assignee ? (
+                <>
+                  Talep <strong className="text-foreground">{personName(request.assignee)}</strong> kişisinden alınıp{" "}
+                  <strong className="text-foreground">{personName(pendingAssign.person)}</strong> kişisine verilecek.
+                </>
+              ) : (
+                <>
+                  “{request.title}” talebi{" "}
+                  <strong className="text-foreground">{personName(pendingAssign.person)}</strong> kişisine{" "}
+                  {pendingAssign.mode === "transfer" ? "devredilecek" : "atanacak"}.
+                </>
+              )}{" "}
+              {personName(pendingAssign.person)} e-postayla bilgilendirilecek.
+              {pendingAssign.mode === "transfer" && " Siz talebi takip etmeye devam edeceksiniz."}
+            </p>
+            <label className="flex flex-col gap-1.5 text-foreground">
+              <span className="text-xs font-medium">Not (isteğe bağlı)</span>
+              <textarea
+                rows={3}
+                value={assignNote}
+                maxLength={ASSIGN_NOTE_MAX}
+                onChange={(event) => setAssignNote(event.target.value)}
+                placeholder="Neden devrettiğinizi kısaca yazabilirsiniz."
+                className="min-h-20 resize-y rounded-lg border border-input bg-background px-3 py-2 text-sm leading-relaxed outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              />
+              <span className="text-xs text-muted-foreground">
+                Not, talebin yazışmasına eklenir; talep eden de görür.
+              </span>
+            </label>
+          </div>
+        )}
+      </ContentDialog>
 
       <Link href="/talepler" className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft className="size-4" aria-hidden />
@@ -553,9 +637,7 @@ export function RequestDetailScreen() {
                         : "Değiştir"
                   }
                   disabled={busy}
-                  onSelect={(person) =>
-                    person && void act(() => assignRequest(request.id, person.id), `${personName(person)} kişisine yönlendirildi`)
-                  }
+                  onSelect={(person) => person && openAssign(person)}
                 />
               )}
             </span>
