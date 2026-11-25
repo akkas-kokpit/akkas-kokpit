@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { apiFetch } from "@/lib/api";
 import { CalendarDays } from "lucide-react";
 import { formatPdksDuration, formatPdksTime, getPdksToday } from "@/lib/pdks";
 
@@ -69,9 +70,9 @@ function DayCard({ date, report }: { date: string; report: DayReport }) {
   );
 }
 
-export function PdksMesaiTakvimi() {
+export function PdksMesaiTakvimi({ employeeId }: { employeeId?: number } = {}) {
   const today = istanbulToday();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(employeeId !== undefined);
   const [start, setStart] = useState(() => `${today.slice(0, 7)}-01`);
   const [end, setEnd] = useState(today);
   const [range, setRange] = useState({ start, end });
@@ -94,7 +95,14 @@ export function PdksMesaiTakvimi() {
       try {
         for (let index = 0; index < days.length && !cancelled; index += 5) {
           await Promise.all(days.slice(index, index + 5).map(async (date) => {
-            results[date] = await getPdksToday(date);
+            if (employeeId === undefined) {
+              results[date] = await getPdksToday(date);
+            } else {
+              const response = await apiFetch<{ data: DayReport }>(
+                `/pdks/admin/employees/${employeeId}/today?date=${encodeURIComponent(date)}`,
+              );
+              results[date] = response.data;
+            }
           }));
         }
         if (!cancelled) setReports(results);
@@ -106,7 +114,7 @@ export function PdksMesaiTakvimi() {
     }
     void load();
     return () => { cancelled = true; };
-  }, [open, range, refresh]);
+  }, [employeeId, open, range, refresh]);
 
   const validRange = !!start && !!end && start <= end && end <= today;
   const offset = dates.length ? (new Date(dates[0]).getUTCDay() + 6) % 7 : 0;

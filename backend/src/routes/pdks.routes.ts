@@ -10,6 +10,7 @@ import { pdksController } from "../modules/pdks/pdks.module.js";
 
 export const pdksRouter = Router();
 
+
 // ==========================================
 // ORTAK KİMLİK DOĞRULAMA
 // ==========================================
@@ -31,6 +32,12 @@ pdksRouter.get(
   "/admin/employees",
   requirePermission("pdks:admin"),
   pdksController.getAdminEmployees,
+);
+
+pdksRouter.get(
+  "/admin/employees/:userId/today",
+  requirePermission("pdks:admin"),
+  pdksController.getAdminEmployeeToday,
 );
 
 // ==========================================
