@@ -277,13 +277,9 @@ export function EmailPanel({
 
   const [to, setTo] = useState(offer.salesVisit?.email ?? "");
   const [cc, setCc] = useState("");
-  const [subject, setSubject] = useState(
-    document === "contract"
-      ? `Hizmet Sözleşmesi – ${customer}`
-      : offer.usesNumber
-        ? `${documentTitle(offer, document)} – ${offer.number}`
-        : `${documentTitle(offer, document)} – ${customer}`,
-  );
+  // Konu: önce firma adı, sonra belge türü (PDF'in dosya adıyla aynı sıra).
+  // Teklif numarası müşteriye giden metinlerde yazmaz; PDF'te var.
+  const [subject, setSubject] = useState(`${customer} – ${documentTitle(offer, document)}`);
   const senderName = `${user.firstName} ${user.lastName}`.trim();
   const messageWithName = emailMessage(document, senderName);
   const messageForSignature = emailMessage(document, null);
