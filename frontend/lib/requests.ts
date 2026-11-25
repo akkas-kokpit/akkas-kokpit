@@ -300,8 +300,9 @@ export function changeRequestStatus(id: number, status: RequestStatus, note?: st
   return post(`/requests/${id}/status`, { status, note: note || undefined });
 }
 
-export function assignRequest(id: number, assigneeId: number | null) {
-  return post(`/requests/${id}/assign`, { assigneeId });
+/** Atama / devretme; not yazılırsa talebin yazışmasına eklenir */
+export function assignRequest(id: number, assigneeId: number | null, note?: string) {
+  return post(`/requests/${id}/assign`, { assigneeId, note: note || undefined });
 }
 
 export function changeRequestPriority(id: number, priority: RequestPriority) {
