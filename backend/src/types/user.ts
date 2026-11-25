@@ -18,6 +18,7 @@ export type CreateUserInput = {
   email: string;
   phone?: string | null;
   role?: UserRoleValue;
+  teamIds?: number[];
 };
 
 export type UpdateUserInput = {
@@ -27,4 +28,5 @@ export type UpdateUserInput = {
   phone?: string | null;
   role?: UserRoleValue;
   isActive?: boolean;
+  teamIds?: number[];
 };

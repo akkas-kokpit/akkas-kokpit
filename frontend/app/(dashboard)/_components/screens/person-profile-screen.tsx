@@ -3,6 +3,7 @@
 import {
     useCallback,
     useEffect,
+    useMemo,
     useRef,
     useState,
     type ComponentType,
@@ -180,6 +181,8 @@ export function PersonProfileScreen() {
     const { toasts, notify, dismiss } = useToasts();
 
     const [person, setPerson] = useState<Person | null>(null);
+    /** Bütün kişiler: modül (ekip) seçenekleri bunlardan çıkarılır */
+    const [allPeople, setAllPeople] = useState<Person[]>([]);
     const [personError, setPersonError] = useState<string | null>(null);
     const [accountOpen, setAccountOpen] = useState(false);
     const [tab, setTab] = useState<TabId>("genel");
@@ -191,6 +194,7 @@ export function PersonProfileScreen() {
     const loadPerson = useCallback(async () => {
         try {
             const users = await fetchUsers();
+            setAllPeople(users);
             const found = users.find((u) => u.id === userId) ?? null;
             setPerson(found);
             setPersonError(found ? null : "Kişi bulunamadı.");
@@ -203,6 +207,17 @@ export function PersonProfileScreen() {
         // eslint-disable-next-line react-hooks/set-state-in-effect
         void loadPerson();
     }, [loadPerson]);
+
+    /** Modül seçenekleri: kişilerde geçen ekipler, ada göre sıralı (Kişiler ekranıyla aynı) */
+    const teamOptions = useMemo(() => {
+        const byId = new Map<number, string>();
+        for (const p of allPeople) {
+            for (const team of p.teams ?? []) byId.set(team.id, team.name);
+        }
+        return [...byId]
+            .map(([id, name]) => ({ id, name }))
+            .sort((a, b) => a.name.localeCompare(b.name, "tr-TR"));
+    }, [allPeople]);
 
     // Sekme adres çubuğundaki #... ile eşleşir (geri/ileri tuşları da çalışır)
     useEffect(() => {
@@ -546,6 +561,7 @@ export function PersonProfileScreen() {
                         <PersonFormPanel
                             person={person}
                             currentUserId={user.id}
+                            teams={teamOptions}
                             onCancel={() => setAccountOpen(false)}
                             onDone={async (message) => {
                                 setAccountOpen(false);

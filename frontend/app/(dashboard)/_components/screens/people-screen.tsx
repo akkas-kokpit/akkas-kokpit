@@ -690,6 +690,7 @@ export function PeopleScreen() {
               key={panel.mode === "edit" ? panel.personId : "create"}
               person={selected ?? null}
               currentUserId={user.id}
+              teams={teamOptions}
               onCancel={() => setPanel(null)}
               onDone={handleDone}
             />
