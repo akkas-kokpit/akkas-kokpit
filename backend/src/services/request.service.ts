@@ -254,11 +254,15 @@ export class RequestService {
 
   /* ---------------- Atama, aciliyet ---------------- */
 
-  /** Yönetici herkese atar; atanan kişi talebi başkasına devreder (takipçi olarak kalır). */
+  /**
+   * Yönetici herkese atar; atanan kişi talebi başkasına devreder (takipçi olarak kalır).
+   * Not yazıldıysa atamayla birlikte talebin yazışmasına eklenir (talep eden de görür).
+   */
   async assign(
     viewer: RequestViewer,
     id: number,
     assigneeId: number | null,
+    note?: string,
   ): Promise<RequestDetail> {
     const request = await this.access(viewer, id);
     const canManage = this.canManage(viewer);
@@ -279,14 +283,21 @@ export class RequestService {
       throw this.invalid("Seçilen kişi bulunamadı ya da pasif.", "assigneeId");
     }
 
-    await this.repository.update(request.id, { assigneeId }, [
-      {
-        type: "ASSIGNED",
-        actorId: viewer.id,
-        fromValue: request.assigneeId === null ? null : String(request.assigneeId),
-        toValue: assigneeId === null ? null : String(assigneeId),
-      },
-    ]);
+    const text = note?.trim() || undefined;
+
+    await this.repository.update(
+      request.id,
+      { assigneeId },
+      [
+        {
+          type: "ASSIGNED",
+          actorId: viewer.id,
+          fromValue: request.assigneeId === null ? null : String(request.assigneeId),
+          toValue: assigneeId === null ? null : String(assigneeId),
+        },
+      ],
+      text ? { authorId: viewer.id, body: text, isInternal: false } : undefined,
+    );
 
     // Devreden kişi talebi görmeye devam etsin: takipçi olur
     if (
