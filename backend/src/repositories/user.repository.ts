@@ -124,4 +124,45 @@ export class UserRepository {
     });
     return teams.map((team) => team.name);
   }
+
+  /** Verilen ekip id'lerinden veritabanında olanlar */
+  async findExistingTeamIds(teamIds: number[]): Promise<number[]> {
+    const teams = await prisma.team.findMany({
+      where: { id: { in: teamIds } },
+      select: { id: true },
+    });
+    return teams.map((team) => team.id);
+  }
+
+  /** Kişinin yöneticisi olduğu ekipler (Team.managerId) */
+  async findManagedTeamIds(userId: number): Promise<number[]> {
+    const teams = await prisma.team.findMany({
+      where: { managerId: userId },
+      select: { id: true },
+    });
+    return teams.map((team) => team.id);
+  }
+
+  /**
+   * Kişinin ekip üyeliklerini teamIds ile eşitler (tek işlemde).
+   * keepTeamIds'deki (yöneticisi olduğu) ekiplerin üyelik kaydına dokunulmaz.
+   */
+  async replaceTeamMemberships(
+    userId: number,
+    teamIds: number[],
+    keepTeamIds: number[],
+  ): Promise<void> {
+    await prisma.$transaction([
+      prisma.teamMember.deleteMany({
+        where: {
+          userId,
+          teamId: { notIn: [...teamIds, ...keepTeamIds] },
+        },
+      }),
+      prisma.teamMember.createMany({
+        data: teamIds.map((teamId) => ({ teamId, userId })),
+        skipDuplicates: true,
+      }),
+    ]);
+  }
 }

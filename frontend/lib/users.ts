@@ -28,6 +28,11 @@ export type PersonInput = {
   email: string;
   phone: string | null;
   role: UserRole;
+  /**
+   * Kişinin ekipleri (modülleri). Gönderilmezse ekipler değişmez,
+   * boş liste ekiplerin hepsini kaldırır. Yöneticilik (isManager) korunur.
+   */
+  teamIds?: number[];
 };
 
 export const ROLE_LABELS: Record<UserRole, string> = {

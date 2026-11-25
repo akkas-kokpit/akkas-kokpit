@@ -17,12 +17,30 @@ const phone = z
     /^[0-9+()\s-]*$/,
     "Telefon sadece rakam, boşluk ve + ( ) - içerebilir.",
   )
+  // Boş olabilir; doluysa 0 ile başlayan 11 rakam (sabit hat ya da cep)
+  .refine(
+    (value) => {
+      const digits = value.replace(/\D/g, "");
+      return digits.length === 0 || /^0[1-9]\d{9}$/.test(digits);
+    },
+    "Telefon 11 haneli olmalı (0212 123 45 67 gibi).",
+  )
   .nullable()
   .optional();
 
 const role = z.enum(["ADMIN", "VEHICLE_MANAGER", "USER"], {
   error: "Geçersiz rol.",
 });
+
+/**
+ * Kişinin üyesi olduğu ekipler (modüller). Gönderilmezse ekipler değişmez,
+ * boş liste üyeliklerin hepsini kaldırır. Yöneticisi olduğu ekipler bu
+ * listeden etkilenmez; onlar ekip ekranından değiştirilir.
+ */
+const teamIds = z
+  .array(z.number().int().positive("Geçersiz ekip."))
+  .max(50, "En fazla 50 ekip seçilebilir.")
+  .optional();
 
 const userIdParams = z.object({
   id: z.coerce.number().int().positive("Geçersiz kişi numarası."),
@@ -35,6 +53,7 @@ export const createUserSchema = z.object({
     email,
     phone,
     role: role.optional(),
+    teamIds,
   }),
 });
 
@@ -48,6 +67,7 @@ export const updateUserSchema = z.object({
       phone,
       role: role.optional(),
       isActive: z.boolean().optional(),
+      teamIds,
     })
     .refine(
       (data) => Object.values(data).some((value) => value !== undefined),
