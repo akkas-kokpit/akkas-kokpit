@@ -1,11 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { FileText, Mail, MessageCircle, Paperclip } from "lucide-react";
 
 import { useSessionUser } from "@/components/auth/route-guard";
 import { SidePanel } from "@/components/side-panel";
 import { Button } from "@/components/ui/button";
+import {
+  buildSignatureForJpeg,
+  renderSignatureJpeg,
+  SIGNATURE_LEGAL_TEXT,
+  signatureAssetBaseUrl,
+} from "@/lib/email-signature";
+import { fetchMySignatureData } from "@/lib/my-signature";
 import {
   fetchOfferFile,
   logOfferEmail,
@@ -35,12 +42,13 @@ function messageBody(document: OfferDocument): string {
         "Onayınız ile birlikte işlemlere en kısa sürede başlanacaktır.";
 }
 
-function emailMessage(document: OfferDocument, sender: string): string {
+/** sender boşsa (kurumsal imza ekleniyorsa) "Saygılarımızla," ile biter */
+function emailMessage(document: OfferDocument, sender: string | null): string {
   const closing =
     document === "contract"
       ? "İyi çalışmalar dileriz."
       : "Konu ile ilgili geri dönüşlerinizi bekler, iyi çalışmalar dileriz.";
-  return `Sayın Yetkili,\n\n${messageBody(document)}\n\n${closing}\n\nSaygılarımızla,\n${sender}`;
+  return `Sayın Yetkili,\n\n${messageBody(document)}\n\n${closing}\n\nSaygılarımızla,${sender ? `\n${sender}` : ""}`;
 }
 
 function whatsappMessage(document: OfferDocument, sender: string): string {
@@ -85,6 +93,37 @@ const wrap76 = (value: string) => value.replace(/.{1,76}/g, "$&\r\n").trimEnd();
 /** Türkçe karakterli başlık (konu, dosya adı) */
 const encodedWord = (value: string) => `=?UTF-8?B?${base64Utf8(value)}?=`;
 
+const escapeHtml = (value: string) =>
+  value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+
+/** E-postanın içine gömülen imza resminin kimliği (HTML'de cid: ile çağrılır) */
+const SIGNATURE_CID = "kokpit-imza";
+
+/**
+ * Mesajın HTML hali: paragraflar korunur, Outlook'ta kurumsal yazı tipiyle görünür.
+ * İmza varsa altına imza resmi ve KVKK metni eklenir (Mail imzam'daki standart).
+ */
+function messageHtml(message: string, withSignature: boolean): string {
+  const paragraphs = message
+    .replace(/\r\n/g, "\n")
+    .split(/\n{2,}/)
+    .map((part) => `<p style="margin:0 0 12px 0;">${escapeHtml(part).replace(/\n/g, "<br>")}</p>`)
+    .join("");
+  const signature = withSignature
+    ? `<p style="margin:16px 0 0 0;"><img src="cid:${SIGNATURE_CID}" width="700" alt="E-posta imzası" style="display:block;border:0;width:700px;max-width:100%;height:auto;"></p>` +
+      `<p style="margin:8px 0 0 0;max-width:700px;font-size:8pt;line-height:11pt;color:#8a8a8a;text-align:justify;">${escapeHtml(SIGNATURE_LEGAL_TEXT)}</p>`
+    : "";
+  return (
+    `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>` +
+    `<div style="font-family:Calibri,Arial,Helvetica,sans-serif;font-size:11pt;color:#222222;">${paragraphs}${signature}</div>` +
+    `</body></html>`
+  );
+}
+
 /**
  * PDF ekli, henüz gönderilmemiş bir e-posta taslağı (.eml) oluşturur.
  * "X-Unsent: 1" sayesinde Outlook programı dosyayı açınca okunacak bir e-posta
@@ -97,9 +136,56 @@ async function buildDraftEml(input: {
   subject: string;
   message: string;
   file: File;
+  /** Kurumsal imza resmi (JPEG, base64); yoksa e-posta imzasız hazırlanır */
+  signatureJpeg: string | null;
 }): Promise<File> {
-  const boundary = `kokpit-${Date.now().toString(36)}`;
+  const stamp = Date.now().toString(36);
+  const boundary = `kokpit-${stamp}`;
+  const related = `kokpit-rel-${stamp}`;
+  const alternative = `kokpit-alt-${stamp}`;
   const pdf = bytesToBase64(new Uint8Array(await input.file.arrayBuffer()));
+  const withSignature = Boolean(input.signatureJpeg);
+  const plain = withSignature ? `${input.message}\n\n${SIGNATURE_LEGAL_TEXT}` : input.message;
+
+  // Metin: düz yazı ve HTML birlikte (Outlook HTML'i gösterir)
+  const bodyParts = [
+    `Content-Type: multipart/alternative; boundary="${alternative}"`,
+    "",
+    `--${alternative}`,
+    'Content-Type: text/plain; charset="UTF-8"',
+    "Content-Transfer-Encoding: base64",
+    "",
+    wrap76(base64Utf8(plain.replace(/\r?\n/g, "\r\n"))),
+    "",
+    `--${alternative}`,
+    'Content-Type: text/html; charset="UTF-8"',
+    "Content-Transfer-Encoding: base64",
+    "",
+    wrap76(base64Utf8(messageHtml(input.message, withSignature))),
+    "",
+    `--${alternative}--`,
+  ];
+
+  // İmza resmi e-postanın içine gömülür: internetten yüklenmez, müşteride her zaman görünür
+  const body = withSignature
+    ? [
+        `Content-Type: multipart/related; boundary="${related}"`,
+        "",
+        `--${related}`,
+        ...bodyParts,
+        "",
+        `--${related}`,
+        'Content-Type: image/jpeg; name="imza.jpg"',
+        "Content-Transfer-Encoding: base64",
+        `Content-ID: <${SIGNATURE_CID}>`,
+        'Content-Disposition: inline; filename="imza.jpg"',
+        "",
+        wrap76(input.signatureJpeg!),
+        "",
+        `--${related}--`,
+      ]
+    : bodyParts;
+
   const lines = [
     "X-Unsent: 1",
     ...(input.to.length > 0 ? [`To: ${input.to.join(", ")}`] : []),
@@ -109,10 +195,7 @@ async function buildDraftEml(input: {
     `Content-Type: multipart/mixed; boundary="${boundary}"`,
     "",
     `--${boundary}`,
-    'Content-Type: text/plain; charset="UTF-8"',
-    "Content-Transfer-Encoding: base64",
-    "",
-    wrap76(base64Utf8(input.message.replace(/\r?\n/g, "\r\n"))),
+    ...body,
     "",
     `--${boundary}`,
     `Content-Type: application/pdf; name="${encodedWord(input.file.name)}"`,
@@ -126,6 +209,43 @@ async function buildDraftEml(input: {
   ];
   const name = input.file.name.replace(/\.pdf$/i, "") + " (taslak).eml";
   return new File([lines.join("\r\n")], name, { type: "message/rfc822" });
+}
+
+type SignatureState =
+  | { status: "loading" }
+  | { status: "ready"; jpegBase64: string }
+  | { status: "missing"; missing: string[] }
+  | { status: "error" };
+
+/**
+ * Giriş yapan kişinin kurumsal imzası: Mail imzam sayfasındakiyle aynı JPEG.
+ * Unvan ya da şirket cebi eksikse imza oluşturulmaz (Mail imzam'daki kural).
+ */
+async function loadSignature(): Promise<SignatureState> {
+  try {
+    const { user, profile } = await fetchMySignatureData();
+    const titleTr = profile.jobTitle?.nameTr ?? null;
+    const missing = [...(titleTr ? [] : ["Unvan"]), ...(user.phone ? [] : ["Şirket cep"])];
+    if (missing.length > 0) return { status: "missing", missing };
+
+    const dataUrl = await renderSignatureJpeg(
+      buildSignatureForJpeg(
+        {
+          fullName: `${user.firstName} ${user.lastName}`.trim(),
+          lastName: user.lastName,
+          titleTr,
+          titleEn: profile.jobTitle?.nameEn ?? null,
+          mobile: user.phone,
+          email: user.email,
+        },
+        signatureAssetBaseUrl(),
+      ),
+    );
+    const jpegBase64 = dataUrl.split(",")[1];
+    return jpegBase64 ? { status: "ready", jpegBase64 } : { status: "error" };
+  } catch {
+    return { status: "error" };
+  }
 }
 
 /**
@@ -161,11 +281,35 @@ export function EmailPanel({
         ? `${documentTitle(offer, document)} – ${offer.number}`
         : `${documentTitle(offer, document)} – ${customer}`,
   );
-  const [message, setMessage] = useState(() =>
-    emailMessage(document, `${user.firstName} ${user.lastName}`.trim()),
-  );
+  const senderName = `${user.firstName} ${user.lastName}`.trim();
+  const messageWithName = emailMessage(document, senderName);
+  const messageForSignature = emailMessage(document, null);
+  const [message, setMessage] = useState(messageWithName);
   const [error, setError] = useState<string | null>(null);
   const [working, setWorking] = useState<"mailto" | "eml" | null>(null);
+  const [signature, setSignature] = useState<SignatureState>({ status: "loading" });
+
+  // Kişinin Mail imzam'daki kurumsal imzası (JPEG) hazırlanır
+  useEffect(() => {
+    let cancelled = false;
+    void loadSignature().then((next) => {
+      if (!cancelled) setSignature(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // İmza eklenecekse ad soyad metinde tekrar yazılmaz (metin değiştirilmediyse)
+  useEffect(() => {
+    if (signature.status !== "ready") return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setMessage((current) => (current === messageWithName ? messageForSignature : current));
+  }, [signature.status, messageWithName, messageForSignature]);
+
+  // İmza eklenemiyorsa ad soyad metinde kalır
+  const emlMessage =
+    signature.status === "ready" || message !== messageForSignature ? message : messageWithName;
 
   const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const toList = splitEmails(to);
@@ -182,13 +326,23 @@ export function EmailPanel({
       const file = await fetchOfferFile(offer.id, document, "pdf");
 
       if (mode === "eml") {
-        saveFile(await buildDraftEml({ to: toList, cc: ccList, subject: subject.trim(), message, file }));
+        saveFile(
+          await buildDraftEml({
+            to: toList,
+            cc: ccList,
+            subject: subject.trim(),
+            message: emlMessage,
+            file,
+            signatureJpeg: signature.status === "ready" ? signature.jpegBase64 : null,
+          }),
+        );
       } else {
         saveFile(file);
         const params = new URLSearchParams();
         if (ccList.length > 0) params.set("cc", ccList.join(","));
         params.set("subject", subject.trim());
-        params.set("body", message);
+        // Bu yöntemde imza eklenemez; ad soyad metinde kalır
+        params.set("body", message === messageForSignature ? messageWithName : message);
         // URLSearchParams boşluğu "+" yapar; e-posta programları "%20" bekler
         const query = params.toString().replace(/\+/g, "%20");
         window.location.href = `mailto:${toList.map(encodeURIComponent).join(",")}?${query}`;
@@ -197,7 +351,7 @@ export function EmailPanel({
       onSent(
         await logOfferEmail(offer.id, { document, to: toList, cc: ccList }),
         mode === "eml"
-          ? "Taslak indi. Açıp Outlook'ta Gönder'e basın."
+          ? "E-posta taslağı indirildi. Açtığınızda Outlook'ta PDF ekli olarak açılır; Gönder'e basmanız yeterli."
           : "PDF indi. Açılan e-postaya ekleyip gönderin.",
       );
     } catch (err) {
@@ -273,6 +427,16 @@ export function EmailPanel({
             />
           </Field>
 
+          <p className="-mt-2 text-xs text-muted-foreground">
+            {signature.status === "loading" && "Kurumsal imzanız hazırlanıyor…"}
+            {signature.status === "ready" &&
+              "Kurumsal mail imzanız ve KVKK metni, “Outlook'ta aç” ile e-postanın sonuna eklenir."}
+            {signature.status === "missing" &&
+              `Kurumsal imzanız eklenemedi: kişi kartınızda ${signature.missing.join(" ve ")} eksik. E-postanın sonunda adınız yazar.`}
+            {signature.status === "error" &&
+              "Kurumsal imzanız hazırlanamadı. E-postanın sonunda adınız yazar."}
+          </p>
+
           <div className="flex items-center gap-2.5 rounded-lg border border-border bg-secondary/40 px-3 py-2.5 text-sm">
             <FileText className="size-4 shrink-0 text-red-600" aria-hidden />
             <span className="min-w-0 flex-1 truncate font-medium">
@@ -281,6 +445,21 @@ export function EmailPanel({
               )}
             </span>
           </div>
+
+          <details className="rounded-lg border border-border px-3 py-2.5 text-xs text-muted-foreground">
+            <summary className="cursor-pointer font-medium text-foreground">
+              Outlook kendiliğinden açılmıyor mu?
+            </summary>
+            <ol className="mt-2 flex list-decimal flex-col gap-1 pl-5">
+              <li>Tarayıcının sağ üstündeki indirilenler simgesine tıklayın.</li>
+              <li>İnen “(taslak).eml” dosyasının yanındaki ⋮ menüsünü açın.</li>
+              <li>“Bu tür dosyaları her zaman aç” seçeneğini işaretleyin.</li>
+            </ol>
+            <p className="mt-2">
+              Bu ayar her bilgisayarda bir kez yapılır. Sonraki gönderimlerde Outlook, PDF ekli e-postayla
+              kendiliğinden açılır.
+            </p>
+          </details>
         </div>
 
         <div className="sticky bottom-0 flex flex-wrap justify-end gap-2.5 border-t border-border bg-card px-6 py-4">
@@ -293,7 +472,7 @@ export function EmailPanel({
             className="h-10 px-4"
             disabled={working !== null || Boolean(toError || ccError) || !subject.trim()}
             onClick={() => void open("mailto")}
-            title="Gmail ya da başka bir e-posta programı: PDF iner, e-postaya siz eklersiniz"
+            title="Gmail ya da başka bir e-posta programı: PDF iner, e-postaya siz eklersiniz. Bu yöntemde kurumsal imza eklenemez."
           >
             <Mail aria-hidden />
             {working === "mailto" ? "Hazırlanıyor…" : "Diğer e-posta"}
@@ -301,11 +480,17 @@ export function EmailPanel({
           <Button
             type="button"
             className="h-10 px-5 font-semibold"
-            disabled={working !== null || Boolean(toError || ccError) || !subject.trim()}
+            disabled={
+              working !== null || signature.status === "loading" || Boolean(toError || ccError) || !subject.trim()
+            }
             onClick={() => void open("eml")}
           >
             <Paperclip aria-hidden />
-            {working === "eml" ? "Hazırlanıyor…" : "Outlook'ta aç (PDF ekli)"}
+            {working === "eml"
+              ? "Hazırlanıyor…"
+              : signature.status === "loading"
+                ? "İmza hazırlanıyor…"
+                : "Outlook'ta aç (PDF ekli)"}
           </Button>
         </div>
       </div>
