@@ -51,12 +51,9 @@ function emailMessage(document: OfferDocument, sender: string | null): string {
   return `Sayın Yetkili,\n\n${messageBody(document)}\n\n${closing}\n\nSaygılarımızla,${sender ? `\n${sender}` : ""}`;
 }
 
+/** WhatsApp metni e-postayla aynı (satırlara bölünmüş); imza resmi eklenemediği için ad soyad yazar */
 function whatsappMessage(document: OfferDocument, sender: string): string {
-  const closing =
-    document === "contract"
-      ? "İyi çalışmalar dileriz."
-      : "Konu ile ilgili geri dönüşlerinizi bekler, iyi çalışmalar dileriz.";
-  return `Sayın Yetkili, ${messageBody(document).charAt(0).toLocaleLowerCase("tr-TR")}${messageBody(document).slice(1)} ${closing}\n\nSaygılarımızla,\n${sender}`;
+  return emailMessage(document, sender);
 }
 
 const TURKISH_ASCII: Record<string, string> = {
@@ -113,9 +110,13 @@ function messageHtml(message: string, withSignature: boolean): string {
     .split(/\n{2,}/)
     .map((part) => `<p style="margin:0 0 12px 0;">${escapeHtml(part).replace(/\n/g, "<br>")}</p>`)
     .join("");
+  // Outlook genişlik sınırını (max-width) dikkate almaz; imza ve KVKK metni
+  // 700 piksellik bir tabloya konur, metin imzayla aynı genişlikte kalır.
   const signature = withSignature
-    ? `<p style="margin:16px 0 0 0;"><img src="cid:${SIGNATURE_CID}" width="700" alt="E-posta imzası" style="display:block;border:0;width:700px;max-width:100%;height:auto;"></p>` +
-      `<p style="margin:8px 0 0 0;max-width:700px;font-size:8pt;line-height:11pt;color:#8a8a8a;text-align:justify;">${escapeHtml(SIGNATURE_LEGAL_TEXT)}</p>`
+    ? `<table role="presentation" width="700" cellpadding="0" cellspacing="0" border="0" style="width:700px;border-collapse:collapse;margin-top:16px;">` +
+      `<tr><td style="padding:0;"><img src="cid:${SIGNATURE_CID}" width="700" alt="E-posta imzası" style="display:block;border:0;width:700px;height:auto;"></td></tr>` +
+      `<tr><td style="padding:8px 0 0 0;font-family:Calibri,Arial,Helvetica,sans-serif;font-size:8pt;line-height:11pt;color:#8a8a8a;text-align:justify;">${escapeHtml(SIGNATURE_LEGAL_TEXT)}</td></tr>` +
+      `</table>`
     : "";
   return (
     `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>` +
@@ -212,6 +213,8 @@ async function buildDraftEml(input: {
 }
 
 type SignatureState =
+  /** Telefonda paylaşım menüsü düz metin taşır; imza resmi eklenemez */
+  | { status: "unavailable" }
   | { status: "loading" }
   | { status: "ready"; jpegBase64: string }
   | { status: "missing"; missing: string[] }
@@ -286,11 +289,16 @@ export function EmailPanel({
   const messageForSignature = emailMessage(document, null);
   const [message, setMessage] = useState(messageWithName);
   const [error, setError] = useState<string | null>(null);
-  const [working, setWorking] = useState<"mailto" | "eml" | null>(null);
-  const [signature, setSignature] = useState<SignatureState>({ status: "loading" });
+  const [working, setWorking] = useState<"mailto" | "eml" | "share" | null>(null);
+  /** Telefon / tablet: e-posta paylaşım menüsüyle, PDF ekli gider */
+  const shareFiles = canShareFiles();
+  const [signature, setSignature] = useState<SignatureState>(() =>
+    canShareFiles() ? { status: "unavailable" } : { status: "loading" },
+  );
 
-  // Kişinin Mail imzam'daki kurumsal imzası (JPEG) hazırlanır
+  // Kişinin Mail imzam'daki kurumsal imzası (JPEG) hazırlanır (bilgisayarda)
   useEffect(() => {
+    if (canShareFiles()) return;
     let cancelled = false;
     void loadSignature().then((next) => {
       if (!cancelled) setSignature(next);
@@ -317,7 +325,7 @@ export function EmailPanel({
   const toError = toList.some((item) => !emailPattern.test(item)) ? "Geçersiz e-posta adresi var." : null;
   const ccError = ccList.some((item) => !emailPattern.test(item)) ? "Geçersiz e-posta adresi var." : null;
 
-  async function open(mode: "mailto" | "eml") {
+  async function open(mode: "mailto" | "eml" | "share") {
     setError(null);
     if (toError || ccError || !subject.trim()) return;
 
@@ -325,7 +333,15 @@ export function EmailPanel({
     try {
       const file = await fetchOfferFile(offer.id, document, "pdf");
 
-      if (mode === "eml") {
+      if (mode === "share") {
+        try {
+          await navigator.share({ files: [file], title: subject.trim(), text: message });
+        } catch (err) {
+          // Kişi paylaşım menüsünü kapattıysa kayıt tutulmaz
+          if ((err as Error).name === "AbortError") return;
+          throw err;
+        }
+      } else if (mode === "eml") {
         saveFile(
           await buildDraftEml({
             to: toList,
@@ -345,14 +361,19 @@ export function EmailPanel({
         params.set("body", message === messageForSignature ? messageWithName : message);
         // URLSearchParams boşluğu "+" yapar; e-posta programları "%20" bekler
         const query = params.toString().replace(/\+/g, "%20");
+        // Kayıt, e-posta uygulaması açılmadan yazılır: telefonda uygulamaya
+        // geçilirken sayfanın bağlantısı kesilir ve sonradan gönderilen istek yarım kalır.
+        const logged = await logOfferEmail(offer.id, { document, to: toList, cc: ccList });
         window.location.href = `mailto:${toList.map(encodeURIComponent).join(",")}?${query}`;
+        onSent(logged, "PDF indi. Açılan e-postaya ekleyip gönderin.");
+        return;
       }
 
       onSent(
         await logOfferEmail(offer.id, { document, to: toList, cc: ccList }),
-        mode === "eml"
-          ? "E-posta taslağı indirildi. Açtığınızda Outlook'ta PDF ekli olarak açılır; Gönder'e basmanız yeterli."
-          : "PDF indi. Açılan e-postaya ekleyip gönderin.",
+        mode === "share"
+          ? "Teklif e-posta uygulamanıza aktarıldı."
+          : "E-posta taslağı indirildi. Açtığınızda Outlook'ta PDF ekli olarak açılır; Gönder'e basmanız yeterli.",
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "E-posta hazırlanamadı.");
@@ -368,12 +389,29 @@ export function EmailPanel({
           <h2 className="text-lg font-semibold">
             {document === "contract" ? "Sözleşmeyi" : "Teklifi"} e-postayla gönder
           </h2>
-          <p className="mt-0.5 text-sm text-muted-foreground">Kendi e-posta hesabınızdan gönderilir.</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            {shareFiles
+              ? "PDF, telefonunuzun paylaşım menüsüyle e-posta uygulamanıza ekli olarak aktarılır."
+              : "Kendi e-posta hesabınızdan gönderilir."}
+          </p>
         </div>
 
         <div className="flex flex-1 flex-col gap-5 px-6 py-5">
           {error && <ErrorNote>{error}</ErrorNote>}
 
+          {shareFiles ? (
+            <p className="rounded-lg border border-border bg-secondary/40 px-3 py-2.5 text-sm text-muted-foreground">
+              Alıcıyı açılan e-posta uygulamasında seçersiniz.
+              {offer.salesVisit?.email && (
+                <>
+                  {" "}
+                  Ziyaret kaydındaki e-posta:{" "}
+                  <span className="font-medium text-foreground">{offer.salesVisit.email}</span>
+                </>
+              )}
+            </p>
+          ) : (
+            <>
           <Field
             id="mail-to"
             label="Alıcı"
@@ -402,6 +440,8 @@ export function EmailPanel({
               className={cn(fieldClass, "h-10", ccError ? "border-destructive" : "border-input")}
             />
           </Field>
+            </>
+          )}
 
           <Field
             id="mail-subject"
@@ -428,6 +468,8 @@ export function EmailPanel({
           </Field>
 
           <p className="-mt-2 text-xs text-muted-foreground">
+            {signature.status === "unavailable" &&
+              "Telefonda kurumsal imza resmi eklenemez; e-posta uygulamanızın kendi imzası kullanılır."}
             {signature.status === "loading" && "Kurumsal imzanız hazırlanıyor…"}
             {signature.status === "ready" &&
               "Kurumsal mail imzanız ve KVKK metni, “Outlook'ta aç” ile e-postanın sonuna eklenir."}
@@ -446,6 +488,7 @@ export function EmailPanel({
             </span>
           </div>
 
+          {!shareFiles && (
           <details className="rounded-lg border border-border px-3 py-2.5 text-xs text-muted-foreground">
             <summary className="cursor-pointer font-medium text-foreground">
               Outlook kendiliğinden açılmıyor mu?
@@ -460,12 +503,25 @@ export function EmailPanel({
               kendiliğinden açılır.
             </p>
           </details>
+          )}
         </div>
 
         <div className="sticky bottom-0 flex flex-wrap justify-end gap-2.5 border-t border-border bg-card px-6 py-4">
           <Button type="button" variant="outline" className="h-10 px-4" onClick={onClose}>
             Vazgeç
           </Button>
+          {shareFiles ? (
+            <Button
+              type="button"
+              className="h-10 px-5 font-semibold"
+              disabled={working !== null || !subject.trim()}
+              onClick={() => void open("share")}
+            >
+              <Mail aria-hidden />
+              {working === "share" ? "Hazırlanıyor…" : "E-posta uygulamasında aç"}
+            </Button>
+          ) : (
+            <>
           <Button
             type="button"
             variant="outline"
@@ -492,6 +548,8 @@ export function EmailPanel({
                 ? "İmza hazırlanıyor…"
                 : "Outlook'ta aç (PDF ekli)"}
           </Button>
+            </>
+          )}
         </div>
       </div>
     </SidePanel>
