@@ -131,7 +131,9 @@ for (const key of actionPermissions) {
 }
 
 const permissions = [...pagePermissions, ...actionPermissions];
-const basePermissions = ["home:view", "my-report:write", "my-assets:view"];
+// Herkeste kapatılamaz şekilde açık olanlar: Ana sayfa, Günlük Raporum,
+// Mesai Takibim. Frontend'deki BASE_PERMISSIONS (_lib/permissions.ts) ile aynı olmalı.
+const basePermissions = ["home:view", "my-report:write", "pdks:manage"];
 
 for (const permission of basePermissions) {
   if (!permissions.includes(permission)) {
