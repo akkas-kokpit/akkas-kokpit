@@ -24,6 +24,7 @@ services:
     container_name: akkas-kokpit-prod-backend
     restart: unless-stopped
     environment:
+      TESVIK_INTEGRATION_API_KEY: ${TESVIK_INTEGRATION_API_KEY}
       NODE_ENV: production
       PORT: 4001
       DATABASE_URL: postgresql://kokpit:${POSTGRES_PASSWORD}@database:5432/akkas_kokpit_prod
@@ -50,6 +51,7 @@ services:
         condition: service_healthy
     networks:
       - akkas_kokpit_prod_network
+      - tesvik_kokpit_integration
 
   # Word → PDF çevirme servisi (Checkup firma analiz raporu onayı).
   # Dışarıya port açılmaz; sadece backend ulaşır.
@@ -84,5 +86,8 @@ volumes:
   akkas_kokpit_prod_uploads:
 
 networks:
+  tesvik_kokpit_integration:
+    external: true
+    name: tesvik-kokpit-prod-integration
   akkas_kokpit_prod_network:
     name: akkas-kokpit-prod-network
