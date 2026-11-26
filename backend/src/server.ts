@@ -4,6 +4,8 @@ import { prisma } from "./config/env.js";
 import { startRequestJobs } from "./modules/request/request.module.js";
 import { startDailyReportJobs } from "./modules/daily-report/daily-report.module.js";
 
+import { startPdksJobs } from "./modules/pdks/pdks.module.js";
+
 const port = Number(process.env.PORT ?? 4001);
 
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -25,6 +27,8 @@ async function startServer() {
 
   // İzinler: gün sonu PDKS kontrolü ve "yıllık izninizden düşüldü" bildirimi
   startDailyReportJobs();
+  const stopPdksJobs = startPdksJobs();
+  server.once("close", stopPdksJobs);
 
   server.on("error", (error) => {
     console.error("Sunucu başlatılamadı:", error.message);
