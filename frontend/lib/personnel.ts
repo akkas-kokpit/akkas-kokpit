@@ -15,7 +15,7 @@ export type BloodType =
     | "B_POS" | "B_NEG"
     | "AB_POS" | "AB_NEG"
     | "O_POS" | "O_NEG";
-export type DependentRelation = "SPOUSE" | "CHILD";
+export type DependentRelation = "SPOUSE" | "CHILD" | "MOTHER" | "FATHER";
 
 export const GENDER_LABELS: Record<Gender, string> = {
     FEMALE: "Kadın",
@@ -49,6 +49,8 @@ export const BLOOD_TYPE_LABELS: Record<BloodType, string> = {
 export const DEPENDENT_RELATION_LABELS: Record<DependentRelation, string> = {
     SPOUSE: "Eş",
     CHILD: "Çocuk",
+    MOTHER: "Anne",
+    FATHER: "Baba",
 };
 
 export type PersonnelDocumentType =
@@ -201,7 +203,9 @@ export type Dependent = {
     id: number;
     relation: DependentRelation;
     fullName: string | null;
+    /** Eski alan: ekranda artık gösterilmiyor */
     tcNoMasked: string | null;
+    phone: string | null;
     birthDate: string | null;
 };
 
@@ -241,6 +245,7 @@ export type DependentInput = {
     relation: DependentRelation;
     fullName?: string | null;
     tcNo?: string | null;
+    phone?: string | null;
     birthDate?: string | null;
 };
 

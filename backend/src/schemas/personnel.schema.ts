@@ -54,6 +54,21 @@ function isValidTcNo(value: string): boolean {
     return d[9] === d10 && d[10] === d11;
 }
 
+/**
+ * İsteğe bağlı telefon: boş = temizle. Doluysa 0 ile başlayan 11 hane
+ * (cep veya sabit hat). Boşluklu yazım ("0532 123 45 67") kabul edilir.
+ */
+const optionalTrPhone = z
+    .string()
+    .trim()
+    .max(30)
+    .transform((v) => (v === "" ? null : v))
+    .nullable()
+    .optional()
+    .refine((v) => v == null || /^0\d{10}$/.test(v.replace(/\D/g, "")), {
+        message: "Telefon 0 ile başlayan 11 haneli olmalı.",
+    });
+
 const optionalTcNo = z
     .string()
     .transform((v) => v.replace(/\D/g, ""))
@@ -102,7 +117,7 @@ const bloodType = z.enum([
     "O_POS",
     "O_NEG",
 ]);
-const dependentRelation = z.enum(["SPOUSE", "CHILD"]);
+const dependentRelation = z.enum(["SPOUSE", "CHILD", "MOTHER", "FATHER"]);
 
 /* --------------------------------- Profil --------------------------------- */
 
@@ -203,8 +218,10 @@ export const setOutlookPasswordSchema = z.object({
 const dependentBody = z
     .object({
         relation: dependentRelation,
-        fullName: optionalText(150),
+        // Boş kayıt oluşmasın: ad soyad zorunlu (düzenlemede gönderilirse boş olamaz)
+        fullName: z.string().trim().min(1, "Ad soyad zorunlu.").max(150),
         tcNo: optionalTcNo,
+        phone: optionalTrPhone,
         birthDate: optionalDate,
     })
     .strict();

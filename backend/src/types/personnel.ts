@@ -12,7 +12,7 @@ export type BloodTypeValue =
     | "AB_NEG"
     | "O_POS"
     | "O_NEG";
-export type DependentRelationValue = "SPOUSE" | "CHILD";
+export type DependentRelationValue = "SPOUSE" | "CHILD" | "MOTHER" | "FATHER";
 
 export const PERSONNEL_DOCUMENT_TYPES = [
     "ID_CARD",
@@ -48,6 +48,7 @@ export type DependentItem = {
     relation: DependentRelationValue;
     fullName: string | null;
     tcNoMasked: string | null;
+    phone: string | null;
     birthDate: DateString | null;
 };
 
@@ -159,6 +160,7 @@ export type DependentInput = {
     relation: DependentRelationValue;
     fullName?: string | null;
     tcNo?: string | null;
+    phone?: string | null;
     birthDate?: DateString | null;
 };
 

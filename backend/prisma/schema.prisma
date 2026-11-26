@@ -864,6 +864,8 @@ enum BloodType {
 enum DependentRelation {
   SPOUSE
   CHILD
+  MOTHER
+  FATHER
 }
 
 enum SensitiveField {
@@ -1120,7 +1122,8 @@ model Dependent {
   userId    Int
   relation  DependentRelation
   fullName  String?
-  tcNoEnc   String? // şifreli
+  tcNoEnc   String? // şifreli (eski alan: ekranda artık gösterilmiyor, yerine telefon geldi)
+  phone     String? // Telefon: 0 ile başlayan 11 hane
   birthDate DateTime?         @db.Date
   sortOrder Int               @default(0)
   createdAt DateTime          @default(now())

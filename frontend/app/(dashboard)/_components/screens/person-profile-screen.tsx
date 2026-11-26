@@ -426,7 +426,6 @@ export function PersonProfileScreen() {
                                         counts={
                                             sensitive
                                                 ? {
-                                                    aile: sensitive.dependents.length,
                                                     acil: sensitive.emergencyContacts.length,
                                                 }
                                                 : {}

@@ -720,6 +720,7 @@ export class PersonnelService {
                 relation: payload.relation,
                 fullName: text(payload.fullName) ?? null,
                 tcNoEnc: tcNo ? encrypt(tcNo) : null,
+                phone: text(payload.phone) ?? null,
                 birthDate: toDate(payload.birthDate) ?? null,
                 sortOrder: await this.personnelRepository.nextDependentOrder(userId),
             },
@@ -751,6 +752,7 @@ export class PersonnelService {
                 relation: payload.relation,
                 fullName: text(payload.fullName),
                 tcNoEnc: tc.enc,
+                phone: text(payload.phone),
                 birthDate: toDate(payload.birthDate),
             },
             tc.action
@@ -1123,6 +1125,7 @@ export class PersonnelService {
             relation: d.relation,
             fullName: d.fullName,
             tcNoMasked: maskOrNull(d.tcNoEnc, maskTcNo),
+            phone: d.phone,
             birthDate: fromDate(d.birthDate),
         };
     }
