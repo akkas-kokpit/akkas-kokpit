@@ -24,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { useSessionUser } from "@/components/auth/route-guard";
+import { PersonAvatar } from "@/components/person-avatar";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
@@ -77,14 +78,6 @@ function WorkTypeTag({ workType }: { workType: WorkType | null | undefined }) {
 }
 function toSearchText(value: string) {
   return value.toLocaleLowerCase("tr-TR").replace(/\s+/g, "");
-}
-function initials(person: Person) {
-  return fullName(person)
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]!.toLocaleUpperCase("tr-TR"))
-    .join("");
 }
 export function PeopleScreen() {
   const user = useSessionUser();
@@ -159,11 +152,11 @@ export function PeopleScreen() {
         ? "Aramaya uygun kişi bulunamadı."
         : workTypeFilter !== "all"
           ? `Çalışma şekli "${WORK_TYPE_LABELS[workTypeFilter]}" olan ${filter === "active" ? "aktif" : "pasif"} kişi yok.`
-        : teamFilter !== "all"
-          ? "Seçilen ekipte kişi yok."
-          : filter === "active"
-            ? "Aktif kişi yok."
-            : "Pasif kişi yok.";
+          : teamFilter !== "all"
+            ? "Seçilen ekipte kişi yok."
+            : filter === "active"
+              ? "Aktif kişi yok."
+              : "Pasif kişi yok.";
   const selected =
     panel?.mode === "edit"
       ? people.find((p) => p.id === panel.personId)
@@ -393,17 +386,10 @@ export function PeopleScreen() {
                     >
                       {/* Ad, rol ve işlem butonları */}
                       <div className="flex items-center gap-2.5">
-                        <span
-                          aria-hidden
-                          className={cn(
-                            "flex size-8 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold",
-                            person.isActive
-                              ? "bg-accent text-accent-foreground"
-                              : "bg-secondary text-subtle",
-                          )}
-                        >
-                          {initials(person)}
-                        </span>
+                        <PersonAvatar
+                          person={{ ...person, fullName: fullName(person) }}
+                          className="size-8 text-[11px]"
+                        />
                         <div className="flex min-w-0 flex-1 flex-col">
                           {canViewProfile ? (
                             <Link
@@ -574,17 +560,10 @@ export function PeopleScreen() {
                         >
                           <td className="px-3 py-1">
                             <div className="flex items-center gap-2">
-                              <span
-                                aria-hidden
-                                className={cn(
-                                  "flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold",
-                                  person.isActive
-                                    ? "bg-accent text-accent-foreground"
-                                    : "bg-secondary text-subtle",
-                                )}
-                              >
-                                {initials(person)}
-                              </span>
+                              <PersonAvatar
+                                person={{ ...person, fullName: fullName(person) }}
+                                className="size-6 text-[10px]"
+                              />
                               <div className="flex min-w-0 items-center gap-1.5">
                                 {canViewProfile ? (
                                   <Link

@@ -48,6 +48,8 @@ export class UserService {
       return {
         ...this.serialize(user),
         workType: profile?.workType ?? null,
+        // Avatar için: erkek / kadın görseli seçilir
+        gender: profile?.gender ?? null,
         teams: [...teams.values()].sort((a, b) =>
           a.name.localeCompare(b.name, "tr-TR"),
         ),
