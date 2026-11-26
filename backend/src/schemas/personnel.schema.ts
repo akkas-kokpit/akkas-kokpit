@@ -91,6 +91,7 @@ const optionalIban = z
 const gender = z.enum(["FEMALE", "MALE"]);
 const maritalStatus = z.enum(["SINGLE", "MARRIED"]);
 const employmentStatus = z.enum(["WORKING", "LEFT"]);
+const workType = z.enum(["FULL_TIME", "PART_TIME", "CONSULTANT"]);
 const bloodType = z.enum([
     "A_POS",
     "A_NEG",
@@ -128,6 +129,7 @@ export const updateProfileSchema = z.object({
             officialStartDate: optionalDate,
             leaveDate: optionalDate,
             leaveReason: optionalText(500),
+            workType: workType.nullable().optional(),
             hasBes: optionalBool,
             hasIep: optionalBool,
             hasMesem: optionalBool,

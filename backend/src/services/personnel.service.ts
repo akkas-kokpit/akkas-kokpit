@@ -384,6 +384,7 @@ export class PersonnelService {
             officialStartDate: toDate(payload.officialStartDate),
             leaveDate: toDate(payload.leaveDate),
             leaveReason: text(payload.leaveReason),
+            workType: payload.workType,
             hasBes: payload.hasBes,
             hasIep: payload.hasIep,
             hasMesem: payload.hasMesem,
@@ -1073,6 +1074,7 @@ export class PersonnelService {
                 }
                 : null,
             employmentStatus: p?.employmentStatus ?? "WORKING",
+            workType: p?.workType ?? null,
             companyGmail: p?.companyGmail ?? null,
             gmailAccounts: (p?.gmailAccounts ?? []).map((account) =>
                 this.serializeGmailAccount(account),

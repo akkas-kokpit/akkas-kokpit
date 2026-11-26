@@ -8,6 +8,8 @@ import { clearSession, getAccessToken } from "@/lib/auth-storage";
 export type Gender = "FEMALE" | "MALE";
 export type MaritalStatus = "SINGLE" | "MARRIED";
 export type EmploymentStatus = "WORKING" | "LEFT";
+/** Çalışma şekli (İş bilgileri) */
+export type WorkType = "FULL_TIME" | "PART_TIME" | "CONSULTANT";
 export type BloodType =
     | "A_POS" | "A_NEG"
     | "B_POS" | "B_NEG"
@@ -28,6 +30,13 @@ export const MARITAL_STATUS_LABELS: Record<MaritalStatus, string> = {
 export const EMPLOYMENT_STATUS_LABELS: Record<EmploymentStatus, string> = {
     WORKING: "Çalışıyor",
     LEFT: "Ayrıldı",
+};
+
+/** Açılır listede ve Kişiler filtresinde bu sırayla görünür */
+export const WORK_TYPE_LABELS: Record<WorkType, string> = {
+    FULL_TIME: "Tam zamanlı",
+    PART_TIME: "Yarı zamanlı",
+    CONSULTANT: "Danışman",
 };
 
 export const BLOOD_TYPE_LABELS: Record<BloodType, string> = {
@@ -112,6 +121,8 @@ export type PersonnelProfile = {
     company: GroupCompany | null;
     jobTitle: JobTitle | null;
     employmentStatus: EmploymentStatus;
+    /** Çalışma şekli; İş bilgileri'nde düzenlenir, hassas değildir */
+    workType: WorkType | null;
 
     // İletişim — şirket
     companyGmail: string | null; // Geçiş dönemi için eski alan
@@ -209,6 +220,7 @@ export type PersonnelProfileInput = Partial<{
     companyId: number | null;
     jobTitleId: number | null;
     employmentStatus: EmploymentStatus;
+    workType: WorkType | null;
     companyGmail: string | null;
     extension: string | null;
     tcNo: string | null; // gönderilmezse dokunulmaz, "" / null = sil

@@ -936,6 +936,7 @@ model PersonnelProfile {
   officialStartDate DateTime? @db.Date // İşe başlama (resmi)
   leaveDate         DateTime? @db.Date // İşten ayrılış tarihi
   leaveReason       String?
+  workType          WorkType? // Çalışma şekli: tam zamanlı / yarı zamanlı / danışman
   hasBes            Boolean?
   hasIep            Boolean?
   hasMesem          Boolean?
@@ -970,6 +971,14 @@ model PersonnelProfile {
   @@index([companyId])
   @@index([jobTitleId])
   @@index([employmentStatus])
+  @@index([workType])
+}
+
+/// Çalışma şekli (İş bilgileri). Boş olabilir: henüz girilmemiş.
+enum WorkType {
+  FULL_TIME // Tam zamanlı
+  PART_TIME // Yarı zamanlı
+  CONSULTANT // Danışman
 }
 
 enum AssetStatus {
