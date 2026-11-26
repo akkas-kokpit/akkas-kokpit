@@ -864,6 +864,8 @@ enum BloodType {
 enum DependentRelation {
   SPOUSE
   CHILD
+  MOTHER
+  FATHER
 }
 
 enum SensitiveField {
@@ -936,6 +938,7 @@ model PersonnelProfile {
   officialStartDate DateTime? @db.Date // İşe başlama (resmi)
   leaveDate         DateTime? @db.Date // İşten ayrılış tarihi
   leaveReason       String?
+  workType          WorkType? // Çalışma şekli: tam zamanlı / yarı zamanlı / danışman
   hasBes            Boolean?
   hasIep            Boolean?
   hasMesem          Boolean?
@@ -970,6 +973,14 @@ model PersonnelProfile {
   @@index([companyId])
   @@index([jobTitleId])
   @@index([employmentStatus])
+  @@index([workType])
+}
+
+/// Çalışma şekli (İş bilgileri). Boş olabilir: henüz girilmemiş.
+enum WorkType {
+  FULL_TIME // Tam zamanlı
+  PART_TIME // Yarı zamanlı
+  CONSULTANT // Danışman
 }
 
 enum AssetStatus {
@@ -1111,7 +1122,8 @@ model Dependent {
   userId    Int
   relation  DependentRelation
   fullName  String?
-  tcNoEnc   String? // şifreli
+  tcNoEnc   String? // şifreli (eski alan: ekranda artık gösterilmiyor, yerine telefon geldi)
+  phone     String? // Telefon: 0 ile başlayan 11 hane
   birthDate DateTime?         @db.Date
   sortOrder Int               @default(0)
   createdAt DateTime          @default(now())

@@ -5,6 +5,7 @@ import {
     Activity,
     Briefcase,
     Building2,
+    Clock,
     CalendarCheck,
     CalendarClock,
     CalendarDays,
@@ -80,6 +81,7 @@ const FIELD_ICONS: Record<string, LucideIcon> = {
     // Kurum
     Firma: Building2,
     "Çalışma durumu": Activity,
+    "Çalışma şekli": Clock,
     Unvan: Briefcase,
     "Title (EN)": Languages,
     "Sistem rolü": ShieldCheck,
@@ -112,6 +114,7 @@ const FIELD_ICONS: Record<string, LucideIcon> = {
     "Geçerlilik tarihi (varsa)": CalendarCheck,
     // Aile / Acil durum
     "Yakınlık": Link2,
+    Telefon: Smartphone,
 };
 
 /** Okuma görünümündeki ikon kutusu: açık turkuaz kare, koyu petrol ikon */

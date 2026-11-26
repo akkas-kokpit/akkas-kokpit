@@ -384,6 +384,7 @@ export class PersonnelService {
             officialStartDate: toDate(payload.officialStartDate),
             leaveDate: toDate(payload.leaveDate),
             leaveReason: text(payload.leaveReason),
+            workType: payload.workType,
             hasBes: payload.hasBes,
             hasIep: payload.hasIep,
             hasMesem: payload.hasMesem,
@@ -719,6 +720,7 @@ export class PersonnelService {
                 relation: payload.relation,
                 fullName: text(payload.fullName) ?? null,
                 tcNoEnc: tcNo ? encrypt(tcNo) : null,
+                phone: text(payload.phone) ?? null,
                 birthDate: toDate(payload.birthDate) ?? null,
                 sortOrder: await this.personnelRepository.nextDependentOrder(userId),
             },
@@ -750,6 +752,7 @@ export class PersonnelService {
                 relation: payload.relation,
                 fullName: text(payload.fullName),
                 tcNoEnc: tc.enc,
+                phone: text(payload.phone),
                 birthDate: toDate(payload.birthDate),
             },
             tc.action
@@ -1073,6 +1076,7 @@ export class PersonnelService {
                 }
                 : null,
             employmentStatus: p?.employmentStatus ?? "WORKING",
+            workType: p?.workType ?? null,
             companyGmail: p?.companyGmail ?? null,
             gmailAccounts: (p?.gmailAccounts ?? []).map((account) =>
                 this.serializeGmailAccount(account),
@@ -1121,6 +1125,7 @@ export class PersonnelService {
             relation: d.relation,
             fullName: d.fullName,
             tcNoMasked: maskOrNull(d.tcNoEnc, maskTcNo),
+            phone: d.phone,
             birthDate: fromDate(d.birthDate),
         };
     }

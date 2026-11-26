@@ -8,6 +8,7 @@ import type {
   CreateUserInput,
   UpdateUserInput,
   UserListItem,
+  UserListRow,
 } from "../types/user.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { normalizeEmail } from "../utils/normalize-email.js";
@@ -19,7 +20,7 @@ import { syncPersonLineToAssets } from "./asset-line-sync.js";
 /** Kişi listesinde her kişinin ekipleri (departmanları). isManager: ekibin yöneticisi */
 export type UserTeamTag = { id: number; name: string; isManager: boolean };
 
-export type UserListItemWithTeams = UserListItem & { teams: UserTeamTag[] };
+export type UserListItemWithTeams = UserListRow & { teams: UserTeamTag[] };
 
 function normalizePhone(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
@@ -34,7 +35,7 @@ export class UserService {
 
   async list(): Promise<UserListItemWithTeams[]> {
     const users = await this.userRepository.findAllWithTeams();
-    return users.map(({ teamMemberships, managedTeams, ...user }) => {
+    return users.map(({ teamMemberships, managedTeams, profile, ...user }) => {
       // Yönetici ekibin üyesi olarak kayıtlı olmayabilir; ikisi birleştirilir
       const teams = new Map<number, UserTeamTag>();
       for (const { team } of teamMemberships) {
@@ -46,6 +47,7 @@ export class UserService {
 
       return {
         ...this.serialize(user),
+        workType: profile?.workType ?? null,
         teams: [...teams.values()].sort((a, b) =>
           a.name.localeCompare(b.name, "tr-TR"),
         ),
