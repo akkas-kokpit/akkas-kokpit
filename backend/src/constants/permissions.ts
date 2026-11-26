@@ -9,6 +9,7 @@ export const PERMISSIONS = [
   "vehicle-records:view",
   "assignments:manage",
   "vehicle-requests:manage",
+  "my-vehicle-requests:view",
   "daily-overview:view",
   "reports:view",
   "my-entries:manage",
@@ -16,6 +17,7 @@ export const PERMISSIONS = [
   "work-reports:view",
   "leaves:view",
   "leave-requests:view",
+  "leaves:approve",
   "checkup:manage",
   "checkup:report",
   "sales-visits:write",
@@ -23,7 +25,9 @@ export const PERMISSIONS = [
   "sales-visits:view-all",
   "pdks:manage",
   "pdks:admin",
+  "my-signature:view",
   "signatures:view-all",
+  "requests:view",
   "permissions:manage",
   "assets:edit",
   "people:manage",
@@ -38,7 +42,6 @@ export const PERMISSIONS = [
   "checkup:report-upload",
   "checkup:approve",
   "checkup:report-export",
-  "leaves:approve",
   "requests:manage",
   "offers:view-all",
   "offers:manage-areas",
@@ -51,16 +54,18 @@ export type Permission = (typeof PERMISSIONS)[number];
 export const BASE_PERMISSIONS: readonly Permission[] = [
   "home:view",
   "my-report:write",
-  "my-assets:view"
+  "pdks:manage"
 ];
 
 /** Çalışanın kendi sayfaları (menüde personal: true). Admin'de kapalı başlar. */
 export const EMPLOYEE_ONLY_PERMISSIONS: readonly Permission[] = [
   "my-assets:view",
+  "my-vehicle-requests:view",
   "my-entries:manage",
   "my-report:write",
   "sales-visits:write",
-  "pdks:manage"
+  "pdks:manage",
+  "my-signature:view"
 ];
 
 export function isPermission(value: string): value is Permission {

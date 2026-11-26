@@ -27,18 +27,9 @@ import {
 
 const GROUPS = groupedPermissions();
 
-/**
- * Ayrı izni olmayan, herkese açık işler. Grupta işaretli ve kilitli görünür
- * ki kimse "bu kişi talep açabiliyor mu" diye düşünmesin.
- */
-const PUBLIC_ROWS: Partial<Record<string, { label: string; note: string }[]>> = {
-  "Yazılım Talepleri": [
-    {
-      label: "Talep aç, kendi taleplerini gör",
-      note: "Herkes yazılım talebi açar; kendi açtığı ve kendisine gönderilen talepleri görür",
-    },
-  ],
-};
+// Herkese açık işler artık ayrı satır olarak yazılmaz: BASE_PERMISSIONS'taki
+// izinler (Ana sayfa, Günlük Raporum, Mesai Takibim) kendi satırlarında
+// "Herkese açık" etiketiyle görünür. Yazılım Talepleri "requests:view" izniyle açılır.
 const NEW = "new" as const;
 
 type Selection = number | typeof NEW;
@@ -407,31 +398,6 @@ function RoleForm({
             <legend className="pt-3 pb-0.5 text-xs font-semibold text-muted-foreground">
               {group.title}
             </legend>
-            {(PUBLIC_ROWS[group.title] ?? []).map((row) => (
-              <div
-                key={row.label}
-                className="-mx-2 flex min-h-9 flex-wrap items-center gap-x-2.5 gap-y-0.5 rounded-md px-2 py-1"
-              >
-                <input
-                  type="checkbox"
-                  checked
-                  disabled
-                  readOnly
-                  aria-label={row.label}
-                  className="size-4 shrink-0 accent-chart-4 disabled:cursor-default"
-                />
-                <span className="flex min-w-0 flex-[1_1_200px] flex-col">
-                  <span className="text-sm font-medium">{row.label}</span>
-                </span>
-                <span className="flex flex-wrap items-center gap-1">
-                  <span className="rounded-full border border-border px-2 text-xs leading-5 font-medium text-muted-foreground">
-                    Herkese açık
-                  </span>
-                  <span className="text-xs text-subtle">{row.note}</span>
-                </span>
-                <span aria-hidden className="size-1.5 shrink-0" />
-              </div>
-            ))}
             {group.permissions.map((permission) => {
               const info = PERMISSION_CATALOG[permission];
               const pages = pagesForPermission(permission);
