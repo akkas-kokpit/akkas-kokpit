@@ -1,6 +1,6 @@
 "use client";
 
-import { pdksLunchSeconds } from "@/lib/pdks-lunch";
+import { PDKS_SCHEDULED_BREAKS, pdksLunchSeconds } from "@/lib/pdks-lunch";
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -413,6 +413,36 @@ export function PdksPersonelTakibiScreen({
           </span>
         </div>
       </header>
+
+      {missedOnly && (
+        <section aria-label="Planlı mola saatleri" className="rounded-xl border border-slate-200 bg-white p-4">
+          <dl className="flex flex-wrap gap-x-8 gap-y-3 text-sm">
+            <div>
+              <dt className="text-slate-600">Günlük net hedef</dt>
+              <dd className="font-semibold text-slate-900">
+                {formatPdksDuration((9 * 60 + 45 - PDKS_SCHEDULED_BREAKS.reduce(
+                  (total, [start, end]) => total + end - start,
+                  0,
+                )) * 60)}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-slate-600">Toplam planlı mola</dt>
+              <dd className="font-semibold text-slate-900">
+                {PDKS_SCHEDULED_BREAKS.reduce((total, [start, end]) => total + end - start, 0)} dk
+              </dd>
+            </div>
+          </dl>
+          <ul className="mt-3 flex flex-wrap gap-2 text-xs text-slate-700">
+            {PDKS_SCHEDULED_BREAKS.map(([start, end]) => (
+              <li key={start} className="rounded-md bg-slate-100 px-2 py-1">
+                {formatPdksDuration(start * 60).slice(0, 5)}–{formatPdksDuration(end * 60).slice(0, 5)}
+                {" · "}{end - start} dk
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <dialog
         id="pdks-employee-calendar"
