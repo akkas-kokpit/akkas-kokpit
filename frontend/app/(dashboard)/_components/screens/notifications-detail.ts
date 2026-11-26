@@ -165,7 +165,7 @@ async function teamReports(wantedIds: number[]): Promise<{
   };
 }
 
-const inboxReports: Loader = async ({ meId }) => {
+const inboxReports: Loader = async () => {
   const replies = await fetchUnreadReplies();
   const replyIds = replies.reports
     .filter((item) => !item.isMine)
@@ -174,11 +174,11 @@ const inboxReports: Loader = async ({ meId }) => {
   const byId = new Map(all.map((report) => [report.id, report]));
   const details: NotificationDetail[] = [];
 
-  // Okunmamış raporlar (Admin bütün raporları görür; yalnızca bana gelenler sayılır)
+  // Okunmamış raporlar: menüdeki sayıyla aynı kural (son 7 gün, okumadıklarım).
+  // Admin herkesin raporunu görür ve sayısı da hepsini kapsar; diğerleri
+  // yalnızca kendilerine gönderilenleri zaten alır.
   for (const report of reports) {
     if (report.isReadByMe) continue;
-    if (meId !== null && !report.recipients.some((r) => r.id === meId))
-      continue;
     details.push({
       key: `r${report.id}`,
       title: join([fullName(report.author), report.title]),

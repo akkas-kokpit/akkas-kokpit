@@ -210,6 +210,7 @@ function SourceDetails({
   const user = useSessionUser() as { id?: number };
   const meId = typeof user.id === "number" ? user.id : null;
   const [details, setDetails] = useState<NotificationDetail[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const loader = DETAIL_LOADERS[href];
 
   useEffect(() => {
@@ -218,11 +219,16 @@ function SourceDetails({
 
     loader({ meId })
       .then((list) => {
-        if (!cancelled) setDetails(list);
+        if (!cancelled) {
+          setFailed(false);
+          setDetails(list);
+        }
       })
       .catch(() => {
-        // Ayrıntı alınamazsa yalnızca üstteki özet satırı görünür
-        if (!cancelled) setDetails([]);
+        if (!cancelled) {
+          setFailed(true);
+          setDetails([]);
+        }
       });
 
     return () => {
@@ -242,7 +248,17 @@ function SourceDetails({
     );
   }
 
-  if (details.length === 0) return null;
+  // Açılan satır hiçbir zaman boş kalmasın: nedenini yaz, sayfaya yönlendir
+  if (details.length === 0) {
+    return (
+      <p className="mx-5 mb-4 ml-[4.75rem] text-xs text-muted-foreground">
+        {failed ? "Ayrıntılar yüklenemedi." : "Ayrıntı listesi bulunamadı."}{" "}
+        <Link href={href} className="font-medium text-foreground underline">
+          {pageTitle} sayfasında gör
+        </Link>
+      </p>
+    );
+  }
 
   const hidden = details.length - DETAILS_SHOWN;
 
