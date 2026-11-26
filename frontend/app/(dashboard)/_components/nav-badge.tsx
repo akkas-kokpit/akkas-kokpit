@@ -71,7 +71,7 @@ async function loadRequests(): Promise<number> {
   return fetchRequestBadgeCount().catch(() => 0);
 }
 
-type BadgeDef = {
+export type BadgeDef = {
   load: () => Promise<number>;
   /** Bu olaylardan biri olunca sayı hemen yenilenir */
   events: string[];
@@ -89,7 +89,7 @@ type BadgeDef = {
  * - Müşteri ziyaret raporları: yöneticinin henüz açmadığı ziyaretler
  * - Talepler: bana atanmış açık talepler (+ yöneticiye atanmamış yeni talepler)
  */
-const BADGES: Record<string, BadgeDef> = {
+export const BADGES: Record<string, BadgeDef> = {
   "/reports": {
     load: loadInboxCount,
     events: [REPORTS_CHANGED_EVENT, REPLIES_CHANGED_EVENT],
@@ -235,7 +235,18 @@ export function usePolledCount(
   load: () => Promise<number>,
   events: string[],
 ): number {
-  const [count, setCount] = useState(0);
+  return usePolledCountState(load, events) ?? 0;
+}
+
+/**
+ * usePolledCount ile aynı; ilk sayı gelene kadar null döner.
+ * Ana sayfa "yükleniyor" ile "bekleyen iş yok" durumunu ayırt etmek için kullanır.
+ */
+export function usePolledCountState(
+  load: () => Promise<number>,
+  events: string[],
+): number | null {
+  const [count, setCount] = useState<number | null>(null);
   const eventKey = events.join(",");
 
   useEffect(() => {
@@ -247,6 +258,8 @@ export function usePolledCount(
         if (!cancelled) setCount(value);
       } catch {
         // Sayı alınamazsa rozet eski haliyle kalır, bir sonrakinde denenir.
+        // İlk denemede hata olursa 0 sayılır; ekran "yükleniyor"da kalmaz.
+        if (!cancelled) setCount((current) => current ?? 0);
       }
     }
 
