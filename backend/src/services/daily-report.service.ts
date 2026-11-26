@@ -457,50 +457,100 @@ function groupVisitsByRep(
 }
 
 export class DailyReportService {
-  constructor(private readonly dailyReportRepository: DailyReportRepository) {}
+  constructor(private readonly dailyReportRepository: DailyReportRepository) { }
   /** Bir günün taslağı ve o gün gönderilen raporlar */
-  async getMyDay(userId: number, date?: string): Promise<MyReportDayResponse> {
+  async getMyDay(
+    userId: number,
+    date?: string,
+  ): Promise<MyReportDayResponse> {
     const today = todayInIstanbul();
     const day = date ?? today;
     const dayDate = toDateOnly(day);
 
-    const [draft, sent, dayAssignments, entries, salesVisits, offers] = await Promise.all([
+    const [
+      draft,
+      sent,
+      dayAssignments,
+      entries,
+      salesVisits,
+      offers,
+      tesvikNotes,
+    ] = await Promise.all([
       this.dailyReportRepository.findDraft(userId, dayDate),
+
       this.dailyReportRepository.findSentOfDay(userId, dayDate),
+
       this.dailyReportRepository.findAssignmentsForDay(userId, day),
-      // Rapor yalnızca bugün için yazılabildiği için kayıtlar da yalnızca bugün getirilir.
+
       day === today
-        ? this.dailyReportRepository.findDoneEntriesOfDay(userId, dayDate)
+        ? this.dailyReportRepository.findDoneEntriesOfDay(
+          userId,
+          dayDate,
+        )
         : Promise.resolve([]),
-      // O günün müşteri ziyaretleri rapora otomatik eklenir
-      this.dailyReportRepository.findSalesVisitsOfDay([userId], dayDate),
-      // O gün hazırladığı teklifler de rapora otomatik eklenir
+
+      this.dailyReportRepository.findSalesVisitsOfDay(
+        [userId],
+        dayDate,
+      ),
+
       this.dailyReportRepository.findOffersOfDay(userId, day),
+
+      // Teşvik firma notları yalnızca bugünkü rapora eklenir.
+      day === today
+        ? this.dailyReportRepository.findPendingTesvikNotes(
+          userId,
+          dayDate,
+        )
+        : Promise.resolve([]),
     ]);
 
-    // Yeni rapora başlarken ekip yöneticileri ve son gönderilen kişiler önerilir.
     const suggestedRecipients: PersonItem[] =
-      !draft && day === today ? await this.suggestRecipients(userId) : [];
+      !draft && day === today
+        ? await this.suggestRecipients(userId)
+        : [];
 
     return {
       date: day,
       today,
       isLocked: day < today,
+
       vehicle:
         draft?.vehicle ??
         sent[0]?.vehicle ??
         this.pickVehicle(dayAssignments, day === today),
+
       draft: draft ? this.serialize(draft, userId) : null,
-      sent: sent.map((report) => this.serialize(report, userId)),
+
+      sent: sent.map((report) =>
+        this.serialize(report, userId),
+      ),
+
       suggestedRecipients,
+
       entries: entries.map((entry) => ({
         id: entry.id,
         description: entry.description,
         createdAt: entry.createdAt.toISOString(),
         vehiclePlate: entry.vehicle?.plate ?? null,
       })),
+
       salesVisits: salesVisits.map(toReportSalesVisit),
+
       offers: offers.map(toReportOffer),
+
+      tesvikNotes: tesvikNotes.map((note) => ({
+        id: note.id,
+        sourceId: note.sourceId,
+        companyName: note.companyName,
+        note: note.note,
+        activityAt: note.activityAt.toISOString(),
+        createdAt: note.createdAt.toISOString(),
+        updatedAt: note.updatedAt.toISOString(),
+        sourceUpdatedAt:
+          note.sourceUpdatedAt?.toISOString() ?? null,
+        reportDate: fromDateOnly(note.reportDate),
+      })),
     };
   }
 
@@ -587,10 +637,10 @@ export class DailyReportService {
       isAdmin
         ? this.dailyReportRepository.findReportWriters()
         : this.dailyReportRepository.findUsualSenders(
-            viewerId,
-            new Date(dayDate.getTime() - USUAL_SENDER_DAYS * DAY_MS),
-            dayDate,
-          ),
+          viewerId,
+          new Date(dayDate.getTime() - USUAL_SENDER_DAYS * DAY_MS),
+          dayDate,
+        ),
     ]);
 
     const writerIds = new Set(reports.map((report) => report.userId));
@@ -1371,13 +1421,13 @@ export class DailyReportService {
         const birth = profile?.birthDate ? fromDateOnly(profile.birthDate) : null;
         const opening =
           profile?.openingDays !== null &&
-          profile?.openingDays !== undefined &&
-          profile.openingDate
+            profile?.openingDays !== undefined &&
+            profile.openingDate
             ? {
-                days: profile.openingDays,
-                date: fromDateOnly(profile.openingDate),
-                note: profile.openingNote,
-              }
+              days: profile.openingDays,
+              date: fromDateOnly(profile.openingDate),
+              note: profile.openingNote,
+            }
             : null;
 
         // Devir girilmişse: devir + o tarihten sonra dolan kanuni haklar
@@ -1853,8 +1903,7 @@ export class DailyReportService {
       })
       .map(
         (session) =>
-          `${trDate(istanbulDay(session.startedAt))} ${time(session.startedAt)}–${
-            session.endedAt ? time(session.endedAt) : "devam ediyor"
+          `${trDate(istanbulDay(session.startedAt))} ${time(session.startedAt)}–${session.endedAt ? time(session.endedAt) : "devam ediyor"
           } (${session.isRemote ? "uzaktan mesai" : "ofis girişi"})`,
       );
     if (lines.length === 0) return null;
@@ -2138,10 +2187,10 @@ export class DailyReportService {
     throw this.leaveError(
       usage.remaining === 0
         ? `${usage.label} izni hakkı ${scope} dolmuş (${trDays(usage.limit)} günün ${trDays(usage.used)} günü kullanıldı ya da talep edildi). ` +
-            "Gerekirse yıllık izin ya da ücretsiz izin talep edilmeli."
+        "Gerekirse yıllık izin ya da ücretsiz izin talep edilmeli."
         : `${usage.label} izninde ${scope} kalan hak ${trDays(usage.remaining)} gün ` +
-            `(${trDays(usage.limit)} günün ${trDays(usage.used)} günü kullanıldı ya da talep edildi); ` +
-            `seçilen ${trDays(requested)} gün. Fazlası için yıllık izin ya da ücretsiz izin talep edilmeli.`,
+        `(${trDays(usage.limit)} günün ${trDays(usage.used)} günü kullanıldı ya da talep edildi); ` +
+        `seçilen ${trDays(requested)} gün. Fazlası için yıllık izin ya da ücretsiz izin talep edilmeli.`,
     );
   }
 
@@ -2224,9 +2273,9 @@ export class DailyReportService {
         : null,
       managerApprovedBy: leave.managerApprovedBy
         ? {
-            id: leave.managerApprovedBy.id,
-            fullName: name(leave.managerApprovedBy),
-          }
+          id: leave.managerApprovedBy.id,
+          fullName: name(leave.managerApprovedBy),
+        }
         : null,
       decisionNote: leave.decisionNote,
       decidedAt: leave.decidedAt ? leave.decidedAt.toISOString() : null,
@@ -2237,11 +2286,11 @@ export class DailyReportService {
         viewerId === undefined
           ? []
           : leave.attachments.map((file) => ({
-              id: file.id,
-              fileName: file.fileName,
-              size: file.size,
-              url: createLeaveAttachmentUrl(file.id, viewerId),
-            })),
+            id: file.id,
+            fileName: file.fileName,
+            size: file.size,
+            url: createLeaveAttachmentUrl(file.id, viewerId),
+          })),
     };
   }
 
@@ -2408,9 +2457,9 @@ export class DailyReportService {
       hiddenFromIds: comment.hiddenFromIds,
       toUser: comment.toUser
         ? {
-            id: comment.toUser.id,
-            fullName: `${comment.toUser.firstName} ${comment.toUser.lastName}`,
-          }
+          id: comment.toUser.id,
+          fullName: `${comment.toUser.firstName} ${comment.toUser.lastName}`,
+        }
         : null,
     };
   }
@@ -2637,7 +2686,7 @@ export class DailyReportService {
       }
     }
 
-    if (action === "SUBMITTED" && (!title || !text)) {
+    if (action === "SUBMITTED" && !title) {
       throw new AppError(
         "Raporu göndermek için başlık ve rapor metni zorunludur.",
         {
@@ -2663,8 +2712,8 @@ export class DailyReportService {
     const authorTeams =
       action === "SUBMITTED"
         ? ((
-            await this.dailyReportRepository.findTeamsOfUsers([userId])
-          ).get(userId) ?? [])
+          await this.dailyReportRepository.findTeamsOfUsers([userId])
+        ).get(userId) ?? [])
         : undefined;
 
     const saved = await this.dailyReportRepository.save({

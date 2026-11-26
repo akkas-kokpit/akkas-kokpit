@@ -56,6 +56,19 @@ export type ReportOfferItem = {
   paymentPeriod: string | null;
 };
 
+/** Teşvik Akkaş'tan günlük rapora aktarılan firma notu */
+export type ReportTesvikNoteItem = {
+  id: number;
+  sourceId: string;
+  companyName: string;
+  note: string;
+  activityAt: string;
+  createdAt: string;
+  updatedAt: string;
+  sourceUpdatedAt: string | null;
+  reportDate: string;
+};
+
 export type ReportReaderItem = {
   userId: number;
   fullName: string;
@@ -104,6 +117,8 @@ export type MyReportDayResponse = {
   salesVisits: ReportSalesVisitItem[];
   /** O gün hazırlanan teklifler */
   offers: ReportOfferItem[];
+  /** Teşvik Akkaş'tan gelen, henüz raporlanmamış firma notları */
+  tesvikNotes: ReportTesvikNoteItem[];
 };
 
 export type MyReportSummaryItem = {

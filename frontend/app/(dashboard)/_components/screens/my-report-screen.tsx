@@ -299,6 +299,7 @@ export function MyReportScreen() {
               salesVisits: fresh.salesVisits,
               offers: fresh.offers,
               entries: fresh.entries,
+              tesvikNotes: fresh.tesvikNotes,
               sent: fresh.sent,
             }
           : existing,
@@ -330,9 +331,16 @@ export function MyReportScreen() {
     function onVisible() {
       if (document.visibilityState === "visible") void refreshVisits();
     }
+    const tesvikRefreshTimer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void refreshVisits();
+      }
+    }, 30000);
+
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
+      window.clearInterval(tesvikRefreshTimer);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisible);
     };
@@ -380,7 +388,11 @@ export function MyReportScreen() {
   const trimmedTitle = title.trim();
   const bodyText = htmlToPlainText(body).trim();
   const isTooLong = title.length > TITLE_MAX;
-  const hasContent = trimmedTitle.length > 0 && bodyText.length > 0;
+  const tesvikNotes = day.tesvikNotes ?? [];
+  const hasTesvikNotes = tesvikNotes.length > 0;
+  const hasContent =
+    trimmedTitle.length > 0 &&
+    (bodyText.length > 0 || hasTesvikNotes);
   const hasRecipients = recipients.length > 0;
 
   const canSave =
@@ -398,7 +410,7 @@ export function MyReportScreen() {
       ? "Başlık boş olamaz."
       : null;
   const bodyError =
-    showErrors && bodyText.length === 0
+    showErrors && bodyText.length === 0 && !hasTesvikNotes
       ? "Rapor metnini yazmadan gönderemezsin."
       : null;
 
@@ -406,7 +418,7 @@ export function MyReportScreen() {
   function focusFirstError() {
     if (trimmedTitle.length === 0 || isTooLong) {
       titleRef.current?.focus();
-    } else if (bodyText.length === 0) {
+    } else if (bodyText.length === 0 && !hasTesvikNotes) {
       document.getElementById("report-body")?.focus();
     }
   }
@@ -760,6 +772,42 @@ export function MyReportScreen() {
                     }
                   />
                   {bodyError && <FieldError>{bodyError}</FieldError>}
+                  {hasTesvikNotes && (
+                    <section className="mt-2 rounded-xl border border-border bg-background p-4">
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-sm font-semibold">
+                          Teşvik Akkaş - Firma Notları
+                        </h3>
+                        <span className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">
+                          {tesvikNotes.length} firma notu
+                        </span>
+                      </div>
+
+                      <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed">
+                        {tesvikNotes.map((item) => (
+                          <li key={item.id} className="whitespace-pre-wrap break-words">
+                            <strong>{item.companyName}</strong>
+                            {" firmasına ilişkin “"}
+                            {item.note}
+                            {"” notu düşüldü."}
+                            {item.reportDate !== day.date && (
+                              <span className="text-muted-foreground">
+                                {" ("}
+                                {item.reportDate.split("-").reverse().join(".")}
+                                {")"}
+                              </span>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+
+                      <p className="mt-3 border-t border-border pt-3 text-xs text-muted-foreground">
+                        Bu notlar Teşvik Akkaş üzerinden otomatik
+                        alınmaktadır. Rapor gönderildiğinde güncel
+                        içerikleri rapora eklenecektir.
+                      </p>
+                    </section>
+                  )}
                   <ReportAttachments
                     attachments={attachments}
                     onDelete={handleDeleteAttachment}
