@@ -35,7 +35,7 @@ import { useSessionUser } from "@/components/auth/route-guard";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { fetchUsers, fullName, ROLE_LABELS, type Person } from "@/lib/users";
-import { EMPLOYMENT_STATUS_LABELS } from "@/lib/personnel";
+import { EMPLOYMENT_STATUS_LABELS, WORK_TYPE_LABELS } from "@/lib/personnel";
 
 import { hasPermission } from "../../_lib/permissions";
 import { PersonFormPanel } from "./people/person-form-panel";
@@ -345,6 +345,11 @@ export function PersonProfileScreen() {
                                         {!person.isActive && (
                                             <StatusChip tone="danger">Hesap pasif</StatusChip>
                                         )}
+                                        {profile.workType && (
+                                            <span className="rounded border border-border px-1.5 text-[11px] leading-5 text-subtle">
+                                                {WORK_TYPE_LABELS[profile.workType]}
+                                            </span>
+                                        )}
                                         {person.role !== "USER" && (
                                             <span className="rounded border border-border px-1.5 text-[11px] leading-5 text-subtle">
                                                 {ROLE_LABELS[person.role]}
@@ -421,7 +426,6 @@ export function PersonProfileScreen() {
                                         counts={
                                             sensitive
                                                 ? {
-                                                    aile: sensitive.dependents.length,
                                                     acil: sensitive.emergencyContacts.length,
                                                 }
                                                 : {}

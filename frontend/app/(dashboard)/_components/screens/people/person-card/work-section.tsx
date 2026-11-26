@@ -1,10 +1,15 @@
 "use client";
 
-import type { PersonnelProfile } from "@/lib/personnel";
+import { WORK_TYPE_LABELS, type PersonnelProfile, type WorkType } from "@/lib/personnel";
 import {
-    Field, FieldGrid, formatDate, InputField, Section, seniority,
+    Field, FieldGrid, formatDate, InputField, Section, SelectInput, seniority,
     SubHeading, TextInput, TriState, TriStateText, Value,
 } from "../person-card-ui";
+
+const WORK_TYPE_OPTIONS = (Object.keys(WORK_TYPE_LABELS) as WorkType[]).map((value) => ({
+    value,
+    label: WORK_TYPE_LABELS[value],
+}));
 import { DateField } from "./date-field";
 import type { EditProps } from "../person-sections";
 
@@ -23,6 +28,17 @@ export function WorkSection({
         <Section id="pc-work" title="İş bilgileri" editing={editing} {...edit}>
             {editing && draft ? (
                 <div className="grid grid-cols-1 gap-x-4 gap-y-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                    <InputField label="Çalışma şekli" >
+                        {({ id }) => (
+                            <SelectInput
+                                id={id}
+                                value={draft.workType}
+                                onChange={(v) => set("workType", v)}
+                                options={WORK_TYPE_OPTIONS}
+                            />
+                        )}
+                    </InputField>
+
                     <SubHeading>Tarihler</SubHeading>
                     <InputField label="İşe başlama (gerçek)">
                         {({ id }) => (
@@ -82,6 +98,9 @@ export function WorkSection({
                 </div>
             ) : (
                 <FieldGrid>
+                    <Field label="Çalışma şekli">
+                        <Value>{profile.workType ? WORK_TYPE_LABELS[profile.workType] : null}</Value>
+                    </Field>
                     <Field label="İşe başlama (gerçek)" hint={tenure ? `Kıdem: ${tenure}` : undefined}>
                         <Value>{formatDate(s.actualStartDate)}</Value>
                     </Field>

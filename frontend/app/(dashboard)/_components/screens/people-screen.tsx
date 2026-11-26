@@ -35,9 +35,12 @@ import {
   type Person,
   type PersonTeam,
 } from "@/lib/users";
+import { WORK_TYPE_LABELS, type WorkType } from "@/lib/personnel";
 import { hasPermission } from "../../_lib/permissions";
 import { PersonFormPanel } from "./people/person-form-panel";
 type StatusFilter = "active" | "inactive";
+/** "all": hepsi; diğerleri kişi kartındaki çalışma şekli */
+type WorkTypeFilter = "all" | WorkType;
 /** "all": tüm ekipler, "none": ekibi olmayanlar, sayı: ekip id */
 type TeamFilter = "all" | "none" | number;
 type Panel = { mode: "create" } | { mode: "edit"; personId: number } | null;
@@ -56,6 +59,22 @@ const FILTERS: { value: StatusFilter; label: string }[] = [
   { value: "active", label: "Aktif" },
   { value: "inactive", label: "Pasif" },
 ];
+const WORK_TYPE_FILTERS: { value: WorkTypeFilter; label: string }[] = [
+  { value: "all", label: "Tümü" },
+  ...(Object.keys(WORK_TYPE_LABELS) as WorkType[]).map((value) => ({
+    value,
+    label: WORK_TYPE_LABELS[value],
+  })),
+];
+/** Listede etiket olarak sadece tam zamanlı dışındakiler gösterilir (çoğunluk tam zamanlı) */
+function WorkTypeTag({ workType }: { workType: WorkType | null | undefined }) {
+  if (!workType || workType === "FULL_TIME") return null;
+  return (
+    <span className="w-fit shrink-0 rounded border border-border px-1 text-[10px] leading-4 text-subtle">
+      {WORK_TYPE_LABELS[workType]}
+    </span>
+  );
+}
 function toSearchText(value: string) {
   return value.toLocaleLowerCase("tr-TR").replace(/\s+/g, "");
 }
@@ -81,6 +100,7 @@ export function PeopleScreen() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<StatusFilter>("active");
   const [teamFilter, setTeamFilter] = useState<TeamFilter>("all");
+  const [workTypeFilter, setWorkTypeFilter] = useState<WorkTypeFilter>("all");
   const [panel, setPanel] = useState<Panel>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toastId = useRef(0);
@@ -117,6 +137,7 @@ export function PeopleScreen() {
     const query = toSearchText(search);
     return people.filter((person) => {
       if (person.isActive !== (filter === "active")) return false;
+      if (workTypeFilter !== "all" && person.workType !== workTypeFilter) return false;
       const teams = person.teams ?? [];
       if (teamFilter === "none" && teams.length > 0) return false;
       if (typeof teamFilter === "number" && !teams.some((t) => t.id === teamFilter)) {
@@ -130,12 +151,14 @@ export function PeopleScreen() {
         ...(person.teams ?? []).map((t) => t.name),
       ].some((text) => toSearchText(text).includes(query));
     });
-  }, [people, search, filter, teamFilter]);
+  }, [people, search, filter, teamFilter, workTypeFilter]);
   const emptyMessage =
     people.length === 0
       ? "Henüz kişi eklenmedi."
       : search.trim()
         ? "Aramaya uygun kişi bulunamadı."
+        : workTypeFilter !== "all"
+          ? `Çalışma şekli "${WORK_TYPE_LABELS[workTypeFilter]}" olan ${filter === "active" ? "aktif" : "pasif"} kişi yok.`
         : teamFilter !== "all"
           ? "Seçilen ekipte kişi yok."
           : filter === "active"
@@ -319,6 +342,30 @@ export function PeopleScreen() {
                 </button>
               ))}
             </div>
+            <div
+              role="group"
+              aria-label="Çalışma şekline göre filtrele"
+              className="flex rounded-lg border border-border bg-popover p-1"
+            >
+              {WORK_TYPE_FILTERS.map((item) => (
+                <button
+                  key={item.value}
+                  type="button"
+                  aria-pressed={workTypeFilter === item.value}
+                  onClick={() => {
+                    setWorkTypeFilter(item.value);
+                  }}
+                  className={cn(
+                    "h-8 flex-1 whitespace-nowrap rounded-md px-3 text-[13px] transition-colors sm:flex-none",
+                    workTypeFilter === item.value
+                      ? "bg-primary font-medium text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
           </div>
           <div className="overflow-hidden rounded-xl border border-border bg-card">
             {/* ============ Dar alan (telefon, tablet, panel açıkken): kart listesi ============ */}
@@ -380,8 +427,10 @@ export function PeopleScreen() {
                             </span>
                           )}
                           {(person.role !== "USER" ||
+                            (person.workType && person.workType !== "FULL_TIME") ||
                             (person.teams?.length ?? 0) > 0) && (
                               <div className="flex min-w-0 items-center gap-1">
+                                <WorkTypeTag workType={person.workType} />
                                 {person.role !== "USER" && (
                                   <span className="w-fit shrink-0 rounded border border-border px-1 text-[10px] leading-4 text-subtle">
                                     {ROLE_LABELS[person.role]}
@@ -559,6 +608,7 @@ export function PeopleScreen() {
                                     {isSelf && <span className="ml-1.5 text-xs font-normal text-subtle">(siz)</span>}
                                   </span>
                                 )}
+                                <WorkTypeTag workType={person.workType} />
                                 {person.role !== "USER" && (
                                   <span className="shrink-0 rounded border border-border px-1 text-[10px] leading-4 text-subtle">
                                     {ROLE_LABELS[person.role]}

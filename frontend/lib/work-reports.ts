@@ -87,6 +87,18 @@ export type ReportDayEntry = {
   vehiclePlate: string | null;
 };
 
+export type ReportTesvikNote = {
+  id: number;
+  sourceId: string;
+  companyName: string;
+  note: string;
+  activityAt: string;
+  createdAt: string;
+  updatedAt: string;
+  sourceUpdatedAt: string | null;
+  reportDate: string;
+};
+
 export type MyReportDay = {
   date: string;
   today: string;
@@ -101,6 +113,7 @@ export type MyReportDay = {
   salesVisits?: ReportSalesVisit[];
   /** O gün hazırlanan teklifler */
   offers?: ReportOffer[];
+  tesvikNotes?: ReportTesvikNote[];
   /** Taslak yoksa: en son gönderilen raporun alıcıları */
   suggestedRecipients: PersonItem[];
 };

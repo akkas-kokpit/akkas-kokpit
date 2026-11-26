@@ -1,5 +1,6 @@
 import { apiFetch } from "@/lib/api";
 import type { UserRole } from "@/lib/auth-storage";
+import type { WorkType } from "@/lib/personnel";
 
 /** Kişinin ekibi (departmanı). isManager: kişi bu ekibin yöneticisi */
 export type PersonTeam = {
@@ -20,6 +21,8 @@ export type Person = {
   createdAt: string;
   /** Sadece kişi listesinde gelir; ekleme/güncelleme yanıtlarında yoktur. */
   teams?: PersonTeam[];
+  /** Çalışma şekli (kişi kartı > İş bilgileri). Sadece kişi listesinde gelir. */
+  workType?: WorkType | null;
 };
 
 export type PersonInput = {

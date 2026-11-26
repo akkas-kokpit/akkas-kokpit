@@ -25,6 +25,7 @@ import { userRouter } from "./routes/user.routes.js";
 import { vehicleRecordRouter } from "./routes/vehicle-record.routes.js";
 import { vehicleRouter } from "./routes/vehicle.routes.js";
 import { vehicleRequestRouter } from "./routes/vehicle-request.routes.js";
+import { externalReportActivityRouter } from "./routes/external-report-activity.routes.js";
 
 export const app = express();
 
@@ -54,6 +55,7 @@ app.use("/api/vehicle-records", vehicleRecordRouter);
 // Günlük işlemler ve raporlar
 app.use("/api/daily-entries", dailyEntryRouter);
 app.use("/api/daily-reports", dailyReportRouter);
+app.use("/api/internal/report-activities", externalReportActivityRouter);
 app.use("/api/daily-overview", dailyOverviewRouter);
 app.use("/api/reports", reportRouter);
 
