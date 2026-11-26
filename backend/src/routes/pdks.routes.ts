@@ -22,6 +22,12 @@ pdksRouter.use(
   requirePasswordChanged,
 );
 
+pdksRouter.get("/overtime", requirePermission("pdks:manage"), pdksController.getOvertime);
+pdksRouter.post("/overtime", requirePermission("pdks:manage"), pdksController.requestOvertime);
+pdksRouter.get("/overtime/requests", requirePermission("pdks:admin"), pdksController.getOvertimeRequests);
+pdksRouter.post("/overtime/start", requirePermission("pdks:manage"), pdksController.startOvertime);
+pdksRouter.post("/overtime/:id/decision", requirePermission("pdks:admin"), pdksController.decideOvertime);
+
 // ==========================================
 // PDKS ADMIN ENDPOINT'LERİ
 // ==========================================

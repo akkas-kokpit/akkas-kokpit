@@ -48,6 +48,8 @@ export type PdksToday = {
   activeSessionId: number | null;
   activeSessionIsRemote: boolean;
   presence: PdksPresence | null;
+  activeSessionIsOvertime?: boolean;
+  approvedOvertimeSeconds?: number;
   dailyTargetMinutes: number;
   grossSeconds: number;
   breakSeconds: number;
