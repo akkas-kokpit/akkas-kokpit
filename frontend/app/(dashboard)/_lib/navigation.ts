@@ -77,6 +77,10 @@ export type NavigationGroup = keyof typeof NAVIGATION_GROUPS;
  * - permissionGroup: Yetkilendirme ekranındaki başlık (PERMISSION_GROUPS)
  * - personal: true → çalışanın kendi sayfası. Admin görmez; isterse
  *   Yetkilendirme → Roller → Admin'den kendine açar. Değilse hiç yazma.
+ * - Herkeste kapatılamaz şekilde açık olan sayfalar yalnızca şunlar:
+ *   Ana sayfa, Günlük Raporum, Mesai Takibim (BASE_PERMISSIONS:
+ *   _lib/permissions.ts ve backend/scripts/sync-permissions.mjs). Diğer her
+ *   sayfaya kendi iznini ver; "home:view" kullanma, yoksa herkese açılır.
  * Backend'de sayfanın API'sine requirePermission("...") yazmayı unutma.
  */
 export const navigationItems = [
@@ -167,14 +171,15 @@ export const navigationItems = [
     group: "vehicles",
   },
   {
-    // Ana sayfayla aynı izin: herkes araç talep edebilir, Yetkilendirme'de
-    // ayrı kutusu yok. Gelen talepleri yönetmek ayrı izin: "vehicle-requests:manage"
+    // Kendi izni var: Yetkilendirme'den açılır. Gelen talepleri yönetmek
+    // ayrı izin: "vehicle-requests:manage"
     label: "Araç Taleplerim",
     href: "/arac-taleplerim",
     icon: CarFront,
-    permission: "home:view",
-    permissionLabel: "Ana sayfayı görüntüle",
-    permissionGroup: "Genel",
+    permission: "my-vehicle-requests:view",
+    permissionLabel: "Araç talep et (Araç Taleplerim)",
+    permissionGroup: "Araç Yönetimi",
+    personal: true,
     group: "vehicles",
   },
   {
@@ -349,13 +354,14 @@ export const navigationItems = [
     group: "pdks",
   },
   {
-    // Ana sayfayla aynı izin: herkeste açık, yeni bir izin oluşturmaz
+    // Kendi izni var: Yetkilendirme'den açılır
     label: "Mail İmzam",
     href: "/mail-imzam",
     icon: Signature,
-    permission: "home:view",
-    permissionLabel: "Ana sayfayı görüntüle",
-    permissionGroup: "Genel",
+    permission: "my-signature:view",
+    permissionLabel: "Kendi mail imzasını görüntüle (Mail İmzam)",
+    permissionGroup: "Mail İmzası",
+    personal: true,
     group: "signatures",
   },
   {
@@ -369,16 +375,15 @@ export const navigationItems = [
     group: "signatures",
   },
   {
-    // Ana sayfayla aynı izin: herkese açık, Yetkilendirme'de ayrı kutusu yok.
-    // Herkes talep açar, kendi taleplerini ve kendine gelenleri görür.
-    // Tüm talepleri görmek ve yönetmek ayrı izin: "requests:manage"
-    // (permission-catalog.ts).
+    // Kendi izni var: Yetkilendirme'den açılır. Talep açar, kendi taleplerini
+    // ve kendine gelenleri görür. Tüm talepleri görmek ve yönetmek ayrı izin:
+    // "requests:manage" (permission-catalog.ts); o da bu izinle birlikte verilir.
     label: "Yazılım Talepleri",
     href: "/talepler",
     icon: MessageSquareText,
-    permission: "home:view",
-    permissionLabel: "Ana sayfayı görüntüle",
-    permissionGroup: "Genel",
+    permission: "requests:view",
+    permissionLabel: "Yazılım talebi aç ve taleplerini gör",
+    permissionGroup: "Yazılım Talepleri",
   },
   {
     label: "Yetkilendirme",

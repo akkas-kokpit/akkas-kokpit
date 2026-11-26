@@ -5,13 +5,16 @@ import type { Permission } from "./permission-catalog";
 
 export type { Permission } from "./permission-catalog";
 /**
- * Rolü ne olursa olsun herkeste olan, kapatılamayan izinler.
- * Backend'deki karşılığı: BASE_PERMISSIONS (backend/src/constants/permissions.ts)
+ * Rolü ne olursa olsun herkeste olan, kapatılamayan izinler:
+ * Ana sayfa, Günlük Raporum, Mesai Takibim. Diğer bütün sayfalar
+ * Yetkilendirme'den seçilerek açılır.
+ * Backend'deki karşılığı: backend/scripts/sync-permissions.mjs içindeki
+ * basePermissions (ikisi aynı olmalı; değiştirince ikisini de değiştir).
  */
 export const BASE_PERMISSIONS: readonly Permission[] = [
   "home:view",
   "my-report:write",
-  "my-assets:view",
+  "pdks:manage",
 ];
 
 // Çalışan sayfaları navigation.ts'te "personal: true" ile işaretlenir

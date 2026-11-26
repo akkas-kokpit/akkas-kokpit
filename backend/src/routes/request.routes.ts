@@ -21,7 +21,7 @@ import {
 } from "../schemas/request.schema.js";
 
 /**
- * Talepler. "Talepler" sayfası herkese açıktır (Ana sayfa izni); herkes talep
+ * Talepler. "Yazılım Talepleri" izni (requests:view) olan talep
  * açar, kimin karşılayacağını seçer ve kendisiyle ilgili talepleri görür.
  * "Talepleri yönet" (requests:manage) izni olanlar tüm talepleri görür, atar
  * ve Excel'e aktarır. Atanan kişi durumu değiştirir, iç not yazar, devreder.
@@ -42,7 +42,7 @@ requestRouter.get(
 requestRouter.use(
   authenticate,
   requirePasswordChanged,
-  requirePermission("home:view"),
+  requirePermission("requests:view"),
 );
 
 const managers = requirePermission("requests:manage");
