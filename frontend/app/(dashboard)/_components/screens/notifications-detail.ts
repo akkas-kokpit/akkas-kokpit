@@ -1,0 +1,387 @@
+import {
+  fetchLeaves,
+  fetchMyLeaves,
+  LEAVE_STATUS_LABELS,
+  leaveDateRange,
+  leaveDuration,
+  leaveTypeFullName,
+  type LeaveListItem,
+} from "@/lib/my-teams";
+import {
+  dueInfo,
+  fetchRequests,
+  isOpenStatus,
+  type RequestListItem,
+} from "@/lib/requests";
+import { fetchVisits, shiftDate } from "@/lib/sales-visits";
+import { fetchVehicleAlerts } from "@/lib/vehicle-records";
+import {
+  fetchMyVehicleRequests,
+  fetchVehicleRequests,
+  VEHICLE_REQUEST_STATUS_LABELS,
+  vehicleRequestRange,
+} from "@/lib/vehicle-requests";
+import {
+  fetchMyRecentReports,
+  fetchReportHistory,
+  fetchReports,
+  fetchUnreadReplies,
+  type TeamReport,
+} from "@/lib/work-reports";
+
+import { ALERT_DAYS } from "./vehicles/vehicle-alerts-bell";
+
+/** Bildirimler sayfasında bir kaynağın altındaki tek satır */
+export type NotificationDetail = {
+  key: string;
+  title: string;
+  /** Satırın başında kalın, eş aralıklı yazı (plaka, talep no) */
+  mono?: string;
+  /** İkinci satır: tarih, kişi, tutar… */
+  meta: string;
+  /** Sağdaki etiket: "3 gün geçti", "Bekliyor", "2 yeni cevap" */
+  tag?: string;
+  tone: DetailTone;
+  href: string;
+};
+
+export type DetailTone = "danger" | "warn" | "info" | "ok";
+
+type Loader = (ctx: { meId: number | null }) => Promise<NotificationDetail[]>;
+
+const dateKey = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Europe/Istanbul",
+});
+
+/** Bugün, İstanbul saatiyle "YYYY-AA-GG" */
+function todayKey() {
+  return dateKey.format(new Date());
+}
+
+/** "2026-11-26" → "26.11.2026" */
+function dateLabel(value: string) {
+  const [y, m, d] = value.slice(0, 10).split("-");
+  return y && m && d ? `${d}.${m}.${y}` : value;
+}
+
+function fullName(person: { firstName: string; lastName: string }) {
+  return `${person.firstName} ${person.lastName}`;
+}
+
+function join(parts: (string | null | undefined | false)[]) {
+  return parts.filter(Boolean).join(" · ");
+}
+
+/* ---------- Araç ---------- */
+
+const vehicleAlerts: Loader = async () => {
+  const list = await fetchVehicleAlerts(ALERT_DAYS);
+  return [...list]
+    .sort((a, b) => a.daysLeft - b.daysLeft)
+    .map((alert) => ({
+      key: String(alert.id),
+      title: alert.title,
+      mono: alert.plate,
+      meta: join([dateLabel(alert.dueDate), alert.detail]),
+      tag:
+        alert.daysLeft < 0
+          ? `${-alert.daysLeft} gün geçti`
+          : alert.daysLeft === 0
+            ? "Bugün"
+            : `${alert.daysLeft} gün`,
+      tone: alert.daysLeft < 0 ? "danger" : "warn",
+      href: `/araclar/${alert.vehicleId}`,
+    }));
+};
+
+const pendingVehicleRequests: Loader = async () => {
+  const list = await fetchVehicleRequests("pending");
+  return list
+    .filter((request) => request.status === "PENDING" && !request.isExpired)
+    .sort((a, b) => a.startAt.localeCompare(b.startAt))
+    .map((request) => ({
+      key: String(request.id),
+      title: join([fullName(request.requester), request.destination]),
+      meta: join([vehicleRequestRange(request), request.note]),
+      tag: "Bekliyor",
+      tone: "warn",
+      href: "/arac-talepleri",
+    }));
+};
+
+const myVehicleRequestDecisions: Loader = async () => {
+  const { requests } = await fetchMyVehicleRequests();
+  return requests
+    .filter((request) => request.isUnseen)
+    .map((request) => ({
+      key: String(request.id),
+      title: request.destination,
+      mono: request.assignment?.vehicle.plate,
+      meta: join([
+        vehicleRequestRange(request),
+        request.assignment?.vehicle.brandModel,
+        request.status === "REJECTED" && request.rejectReason,
+      ]),
+      tag: VEHICLE_REQUEST_STATUS_LABELS[request.status],
+      tone: request.status === "ASSIGNED" ? "ok" : "danger",
+      href: "/arac-taleplerim",
+    }));
+};
+
+/* ---------- Raporlar ---------- */
+
+/** Okunmamış sayısı son 7 günü kapsar */
+const REPORT_DAYS = 7;
+
+/** Cevabı olan eski raporu bulmak için en fazla kaç geçmiş sayfası açılır */
+const MAX_HISTORY_PAGES = 8;
+
+/**
+ * Son 7 günün raporları (bugün + geçmiş sayfaları). wantedIds verilirse,
+ * yeni cevabı olan daha eski raporlar bulunana kadar geriye gidilir.
+ */
+async function teamReports(wantedIds: number[]): Promise<{
+  recent: TeamReport[];
+  all: TeamReport[];
+}> {
+  const cutoff = shiftDate(todayKey(), -(REPORT_DAYS - 1));
+  const overview = await fetchReports();
+  const all = [...overview.reports];
+  const missing = () => wantedIds.some((id) => !all.some((r) => r.id === id));
+
+  let before: string | null = overview.date;
+  for (
+    let page = 0;
+    page < MAX_HISTORY_PAGES && before && (before > cutoff || missing());
+    page++
+  ) {
+    const history = await fetchReportHistory({ before });
+    all.push(...history.reports);
+    before = history.nextBefore;
+  }
+  return {
+    recent: all.filter((report) => report.reportDate.slice(0, 10) >= cutoff),
+    all,
+  };
+}
+
+const inboxReports: Loader = async ({ meId }) => {
+  const replies = await fetchUnreadReplies();
+  const replyIds = replies.reports
+    .filter((item) => !item.isMine)
+    .map((item) => item.reportId);
+  const { recent: reports, all } = await teamReports(replyIds);
+  const byId = new Map(all.map((report) => [report.id, report]));
+  const details: NotificationDetail[] = [];
+
+  // Okunmamış raporlar (Admin bütün raporları görür; yalnızca bana gelenler sayılır)
+  for (const report of reports) {
+    if (report.isReadByMe) continue;
+    if (meId !== null && !report.recipients.some((r) => r.id === meId))
+      continue;
+    details.push({
+      key: `r${report.id}`,
+      title: join([fullName(report.author), report.title]),
+      meta: join([
+        dateLabel(report.reportDate),
+        report.isImportant && "Önemli",
+        report.attachments.length > 0 && `${report.attachments.length} ek`,
+      ]),
+      tag: "Okunmadı",
+      tone: report.isImportant ? "danger" : "info",
+      href: "/reports",
+    });
+  }
+
+  // Sana gönderilen raporlardaki yeni cevaplar
+  for (const item of replies.reports) {
+    if (item.isMine) continue;
+    const report = byId.get(item.reportId);
+    details.push({
+      key: `c${item.reportId}`,
+      title: report
+        ? join([fullName(report.author), report.title])
+        : `Rapor #${item.reportId}`,
+      meta: report
+        ? join([dateLabel(report.reportDate), "Rapordaki yazışma"])
+        : "Rapordaki yazışma",
+      tag: `${item.count} yeni cevap`,
+      tone: "info",
+      href: "/reports",
+    });
+  }
+  return details;
+};
+
+const myReportReplies: Loader = async () => {
+  const [replies, mine] = await Promise.all([
+    fetchUnreadReplies(),
+    fetchMyRecentReports(),
+  ]);
+  const byId = new Map(mine.map((report) => [report.id, report]));
+  return replies.reports
+    .filter((item) => item.isMine)
+    .map((item) => {
+      const report = byId.get(item.reportId);
+      return {
+        key: String(item.reportId),
+        title: report?.title || `Rapor #${item.reportId}`,
+        meta: report ? dateLabel(report.reportDate) : "Raporundaki yazışma",
+        tag: `${item.count} yeni cevap`,
+        tone: "warn" as const,
+        href: "/my-report",
+      };
+    });
+};
+
+/* ---------- İzinler ---------- */
+
+function leaveDetail(
+  leave: LeaveListItem | Omit<LeaveListItem, "workDays">,
+  workDays: number | null,
+  withPerson: boolean,
+): Omit<NotificationDetail, "tag" | "tone" | "href"> {
+  return {
+    key: String(leave.id),
+    title: withPerson
+      ? join([fullName(leave.person), leaveTypeFullName(leave)])
+      : leaveTypeFullName(leave),
+    meta: join([
+      leaveDateRange(leave),
+      leaveDuration({ ...leave, workDays }),
+      leave.note,
+    ]),
+  };
+}
+
+const pendingLeaves: Loader = async () => {
+  const today = todayKey();
+  // Admin / İK bütün şirketi görür; yöneticiye kendi ekibi yeter
+  const list = await fetchLeaves(today, today, "all").catch(() =>
+    fetchLeaves(today, today, "team"),
+  );
+  return list.pending
+    .filter(
+      (leave) =>
+        leave.status === "PENDING" || leave.status === "MANAGER_APPROVED",
+    )
+    .sort((a, b) => a.startDate.localeCompare(b.startDate))
+    .map((leave) => ({
+      ...leaveDetail(leave, leave.workDays, true),
+      tag: LEAVE_STATUS_LABELS[leave.status],
+      tone: "warn" as const,
+      href: "/izin-talepleri",
+    }));
+};
+
+export const myLeaveDecisions: Loader = async () => {
+  const { leaves } = await fetchMyLeaves();
+  return leaves
+    .filter((leave) => leave.isNew)
+    .map((leave) => ({
+      ...leaveDetail(leave, leave.workDays, false),
+      meta: join([
+        leaveDateRange(leave),
+        leaveDuration(leave),
+        leave.decidedBy?.fullName,
+        leave.decisionNote,
+      ]),
+      tag: LEAVE_STATUS_LABELS[leave.status],
+      tone: leave.status === "APPROVED" ? ("ok" as const) : ("danger" as const),
+      href: "/izinler",
+    }));
+};
+
+/* ---------- Satış ---------- */
+
+/** Okunmamış ziyaretler bu kadar gün geriye kadar aranır */
+const VISIT_DAYS = 60;
+
+const unreadVisits: Loader = async () => {
+  const today = todayKey();
+  const visits = await fetchVisits(shiftDate(today, -VISIT_DAYS), today);
+  return visits
+    .filter((visit) => !visit.isRead)
+    .sort((a, b) => b.visitedAt.localeCompare(a.visitedAt))
+    .map((visit) => ({
+      key: String(visit.id),
+      title: visit.firmName,
+      meta: join([
+        fullName(visit.rep),
+        dateLabel(visit.date),
+        visit.contactName,
+      ]),
+      tag: "Okunmadı",
+      tone: "info" as const,
+      href: "/satis-ziyaretleri",
+    }));
+};
+
+/* ---------- Yazılım talepleri ---------- */
+
+function requestDetail(
+  item: RequestListItem,
+  tag?: string,
+): NotificationDetail {
+  const due = dueInfo(item);
+  return {
+    key: String(item.id),
+    title: item.title,
+    mono: item.number,
+    meta: join([fullName(item.requester), item.assignee ? null : "Atanmamış"]),
+    tag: tag ?? due.label,
+    tone:
+      due.tone === "overdue" ? "danger" : due.tone === "soon" ? "warn" : "info",
+    href: "/talepler",
+  };
+}
+
+const myRequests: Loader = async () => {
+  const assigned = await fetchRequests("assigned");
+  const details = assigned.requests
+    .filter((item) => isOpenStatus(item.status))
+    .map((item) => requestDetail(item));
+
+  // Yönetici: kimseye atanmamış yeni talepler de sayılıyor
+  if (assigned.canManage) {
+    const all = await fetchRequests("all");
+    const seen = new Set(details.map((d) => d.key));
+    for (const item of all.requests) {
+      if (
+        item.status === "NEW" &&
+        !item.assignee &&
+        !seen.has(String(item.id))
+      ) {
+        details.push(requestDetail(item, "Atanmamış"));
+      }
+    }
+  }
+  return details.sort((a, b) =>
+    a.tone === b.tone
+      ? 0
+      : a.tone === "danger"
+        ? -1
+        : b.tone === "danger"
+          ? 1
+          : 0,
+  );
+};
+
+/**
+ * Hangi kaynağın ayrıntısı nasıl çekilir (nav-badge.tsx'teki BADGES ile aynı adresler).
+ * Burada olmayan kaynak sayfada yalnızca özet satırıyla görünür.
+ */
+export const DETAIL_LOADERS: Record<string, Loader> = {
+  "/arac-yaklasanlar": vehicleAlerts,
+  "/arac-talepleri": pendingVehicleRequests,
+  "/arac-taleplerim": myVehicleRequestDecisions,
+  "/reports": inboxReports,
+  "/my-report": myReportReplies,
+  "/izin-talepleri": pendingLeaves,
+  // "/izinler": myLeaveDecisions — kapalı: İzinlerim listesini çekmek
+  // (/daily-reports/leaves/mine) sonuçları "görüldü" sayıyor olabilir; o zaman
+  // bu sayfayı açmak İzinlerim bildirimini silerdi. Backend'de GET isteği
+  // görüldü işaretlemiyorsa bu satırı açmak yeterli.
+  "/satis-ziyaretleri": unreadVisits,
+  "/talepler": myRequests,
+};
