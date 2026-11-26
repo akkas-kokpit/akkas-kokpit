@@ -1,3 +1,10 @@
+import { buildTesvikReportHtml } from "../utils/tesvik-report-html.js";
+import {
+  sanitizeReportHtml,
+  reportPlainText,
+} from "../utils/report-html.js";
+import { AppError } from "../errors/app-error.js";
+
 import { prisma } from "../config/env.js";
 import type {
   LeavePeriod,
@@ -144,24 +151,125 @@ export class DailyReportRepository {
     submittedAt: Date | null;
     recipientIds: number[];
     isImportant: boolean;
-    /** Gönderilirken: yazanın o anki ekipleri */
     authorTeams?: Prisma.InputJsonValue;
   }): Promise<DailyReportWithRelations> {
     const { id, recipientIds, ...fields } = data;
 
     return prisma.$transaction(async (tx) => {
-      const report = id
-        ? await tx.dailyReport.update({
-            where: { id },
-            data: fields,
-            select: { id: true },
-          })
-        : await tx.dailyReport.create({
-            data: fields,
+      await tx.$queryRaw`
+        SELECT id FROM "User"
+        WHERE id = ${fields.userId}
+        FOR UPDATE
+      `;
+
+      if (id !== null) {
+        const current = await tx.dailyReport.findFirst({
+          where: {
+            id,
+            userId: fields.userId,
+            reportDate: fields.reportDate,
+            status: "DRAFT",
+          },
+          select: { id: true },
+        });
+
+        if (!current) {
+          throw new AppError(
+            "Raporun durumu değişmiş. Sayfayı yenileyip tekrar dene.",
+            {
+              statusCode: 409,
+              code: "REPORT_STATE_CHANGED",
+            },
+          );
+        }
+      }
+
+      let finalBody = fields.body;
+      let tesvikNoteIds: number[] = [];
+
+      if (fields.status === "SUBMITTED") {
+        const lockedNotes = await tx.$queryRaw<
+          { id: number }[]
+        >`
+          SELECT id
+          FROM "ExternalReportActivity"
+          WHERE source = 'TESVIK_AKKAS'
+            AND "userId" = ${fields.userId}
+            AND "reportDate" <= ${fields.reportDate}::date
+            AND "reportId" IS NULL
+          ORDER BY id
+          FOR UPDATE
+        `;
+
+        const tesvikNotes =
+          await tx.externalReportActivity.findMany({
+            where: {
+              id: { in: lockedNotes.map((note) => note.id) },
+              userId: fields.userId,
+              source: "TESVIK_AKKAS",
+              reportId: null,
+            },
+            orderBy: [
+              { activityAt: "asc" },
+              { id: "asc" },
+            ],
+            select: {
+              id: true,
+              companyName: true,
+              note: true,
+              reportDate: true,
+            },
+          });
+
+        finalBody = sanitizeReportHtml(
+          fields.body +
+          buildTesvikReportHtml(tesvikNotes, fields.reportDate),
+        );
+
+        if (!fields.title.trim() || !reportPlainText(finalBody)) {
+          throw new AppError(
+            "Raporu göndermek için başlık ve rapor metni zorunludur.",
+            {
+              statusCode: 422,
+              code: "REPORT_INCOMPLETE",
+            },
+          );
+        }
+
+        tesvikNoteIds = tesvikNotes.map((note) => note.id);
+      }
+
+      const reportFields = {
+        ...fields,
+        body: finalBody,
+      };
+
+      const draft = id
+        ? { id }
+        : await tx.dailyReport.findFirst({
+            where: {
+              userId: fields.userId,
+              reportDate: fields.reportDate,
+              status: "DRAFT",
+            },
+            orderBy: { updatedAt: "desc" },
             select: { id: true },
           });
 
-      await tx.reportRecipient.deleteMany({ where: { reportId: report.id } });
+      const report = draft
+        ? await tx.dailyReport.update({
+            where: { id: draft.id },
+            data: reportFields,
+            select: { id: true },
+          })
+        : await tx.dailyReport.create({
+            data: reportFields,
+            select: { id: true },
+          });
+
+      await tx.reportRecipient.deleteMany({
+        where: { reportId: report.id },
+      });
 
       if (recipientIds.length > 0) {
         await tx.reportRecipient.createMany({
@@ -170,6 +278,32 @@ export class DailyReportRepository {
             userId: recipientId,
           })),
         });
+      }
+
+      if (
+        fields.status === "SUBMITTED" &&
+        tesvikNoteIds.length > 0
+      ) {
+        const linked = await tx.externalReportActivity.updateMany({
+          where: {
+            id: { in: tesvikNoteIds },
+            userId: fields.userId,
+            reportId: null,
+          },
+          data: {
+            reportId: report.id,
+          },
+        });
+
+        if (linked.count !== tesvikNoteIds.length) {
+          throw new AppError(
+            "Firma notlarının rapora aktarımı tamamlanamadı.",
+            {
+              statusCode: 409,
+              code: "TESVIK_ACTIVITY_CONFLICT",
+            },
+          );
+        }
       }
 
       return tx.dailyReport.findUniqueOrThrow({
@@ -443,6 +577,33 @@ export class DailyReportRepository {
     });
   }
 
+  /** Henüz günlük rapora aktarılmamış Teşvik firma notları */
+  findPendingTesvikNotes(userId: number, reportDate: Date) {
+    return prisma.externalReportActivity.findMany({
+      where: {
+        source: "TESVIK_AKKAS",
+        userId,
+        reportDate: { lte: reportDate },
+        reportId: null,
+      },
+      orderBy: [
+        { activityAt: "asc" },
+        { id: "asc" },
+      ],
+      select: {
+        id: true,
+        sourceId: true,
+        companyName: true,
+        note: true,
+        activityAt: true,
+        createdAt: true,
+        updatedAt: true,
+        sourceUpdatedAt: true,
+        reportDate: true,
+      },
+    });
+  }
+
   // ---------- Gelen raporlar ----------
 
   /**
@@ -636,16 +797,16 @@ export class DailyReportRepository {
     return prisma.reportComment.findMany({
       where: all
         ? // Admin: kendisinden gizlenenler hariç bütün mesajlar
-          { reportId, NOT: { hiddenFromIds: { has: viewerId } } }
+        { reportId, NOT: { hiddenFromIds: { has: viewerId } } }
         : {
-            reportId,
-            // Ortak mesajlar ve kişinin taraf olduğu eski özel mesajlar
-            OR: [
-              { isShared: true, NOT: { hiddenFromIds: { has: viewerId } } },
-              { authorId: viewerId },
-              { toUserId: viewerId },
-            ],
-          },
+          reportId,
+          // Ortak mesajlar ve kişinin taraf olduğu eski özel mesajlar
+          OR: [
+            { isShared: true, NOT: { hiddenFromIds: { has: viewerId } } },
+            { authorId: viewerId },
+            { toUserId: viewerId },
+          ],
+        },
       include: commentInclude,
       orderBy: { createdAt: "asc" },
     });
@@ -680,12 +841,12 @@ export class DailyReportRepository {
         ...(all
           ? { NOT: { hiddenFromIds: { has: viewerId } } }
           : {
-              OR: [
-                { isShared: true, NOT: { hiddenFromIds: { has: viewerId } } },
-                { authorId: viewerId },
-                { toUserId: viewerId },
-              ],
-            }),
+            OR: [
+              { isShared: true, NOT: { hiddenFromIds: { has: viewerId } } },
+              { authorId: viewerId },
+              { toUserId: viewerId },
+            ],
+          }),
       },
       _count: { _all: true },
     });
@@ -868,13 +1029,13 @@ export class DailyReportRepository {
 
     const visibility: Prisma.UserLeaveWhereInput = finalViewer
       ? {
-          OR: [
-            { status: { in: ["APPROVED", "MANAGER_APPROVED"] } },
-            { managerApprovedById: { not: null } },
-            { decidedById: finalViewer.viewerId },
-            { userId: { in: finalViewer.managedIds } },
-          ],
-        }
+        OR: [
+          { status: { in: ["APPROVED", "MANAGER_APPROVED"] } },
+          { managerApprovedById: { not: null } },
+          { decidedById: finalViewer.viewerId },
+          { userId: { in: finalViewer.managedIds } },
+        ],
+      }
       : {};
 
     return prisma.userLeave.findMany({

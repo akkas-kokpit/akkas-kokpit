@@ -132,6 +132,7 @@ model User {
   salesVisitAttachments    SalesVisitAttachment[]           @relation("SalesVisitAttachmentUploadedBy")
   // Günlük rapor: yazdığı raporlar, kendisine gönderilenler ve okudukları
   dailyReports             DailyReport[]
+  externalReportActivities ExternalReportActivity[]
   reportRecipients         ReportRecipient[]
   reportReads              ReportRead[]
   reportComments           ReportComment[]                  @relation("ReportCommentAuthor")
@@ -463,13 +464,14 @@ model DailyReport {
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
 
-  user         User                @relation(fields: [userId], references: [id])
-  vehicle      Vehicle?            @relation(fields: [vehicleId], references: [id])
-  recipients   ReportRecipient[]
-  attachments  ReportAttachment[]
-  reads        ReportRead[]
-  comments     ReportComment[]
-  commentsSeen ReportCommentSeen[]
+  user               User                     @relation(fields: [userId], references: [id])
+  vehicle            Vehicle?                 @relation(fields: [vehicleId], references: [id])
+  recipients         ReportRecipient[]
+  attachments        ReportAttachment[]
+  reads              ReportRead[]
+  comments           ReportComment[]
+  commentsSeen       ReportCommentSeen[]
+  externalActivities ExternalReportActivity[]
 
   @@index([userId, reportDate])
   @@index([reportDate, status])
@@ -1938,4 +1940,26 @@ model OfferEvent {
   actor User? @relation("OfferEventActor", fields: [actorId], references: [id], onDelete: SetNull)
 
   @@index([offerId, createdAt])
+}
+
+/// Dış uygulamalardan günlük rapora aktarılan işlemler.
+model ExternalReportActivity {
+  id              Int       @id @default(autoincrement())
+  source          String
+  sourceId        String
+  userId          Int
+  companyName     String
+  note            String    @db.Text
+  activityAt      DateTime
+  sourceUpdatedAt DateTime?
+  reportDate      DateTime  @db.Date
+  reportId        Int?
+  createdAt       DateTime  @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  user   User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  report DailyReport? @relation(fields: [reportId], references: [id], onDelete: Restrict)
+
+  @@unique([source, sourceId])
+  @@index([userId, reportDate, reportId])
 }
