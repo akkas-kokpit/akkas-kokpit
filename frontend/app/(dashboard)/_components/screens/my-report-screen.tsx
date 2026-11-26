@@ -107,6 +107,7 @@ export function MyReportScreen() {
   const [openReport, setOpenReport] = useState<DailyReport | null>(null);
   const closeReport = useCallback(() => setOpenReport(null), []);
   const requestRef = useRef(0);
+  const refreshRunningRef = useRef(false);
   /** Gönder'e basıldıktan sonra eksik alanların altında uyarı gösterilir */
   const [showErrors, setShowErrors] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
@@ -295,18 +296,71 @@ export function MyReportScreen() {
       setDay((existing) =>
         existing
           ? {
-              ...existing,
-              salesVisits: fresh.salesVisits,
-              offers: fresh.offers,
-              entries: fresh.entries,
-              tesvikNotes: fresh.tesvikNotes,
-              sent: fresh.sent,
-            }
+            ...existing,
+            salesVisits: fresh.salesVisits,
+            offers: fresh.offers,
+            entries: fresh.entries,
+            tesvikNotes: fresh.tesvikNotes,
+            sent: fresh.sent,
+          }
           : existing,
       );
       setBody((text) => autoContent(fresh, text));
     } catch {
       // Yenilenemezse ekrandaki rapor olduğu gibi kalır.
+    }
+  }, []);
+
+  const refreshTesvikNotes = useCallback(async () => {
+    const current = dayRef.current;
+
+    if (
+      !current ||
+      current.isLocked ||
+      current.date !== current.today ||
+      refreshRunningRef.current
+    ) {
+      return;
+    }
+
+    const requestId = requestRef.current;
+    refreshRunningRef.current = true;
+
+    try {
+      const fresh = await fetchMyReport(current.date);
+
+      if (
+        requestRef.current !== requestId ||
+        dayRef.current?.date !== fresh.date
+      ) {
+        return;
+      }
+
+      setDay((existing) => {
+        if (
+          !existing ||
+          existing.isLocked ||
+          existing.date !== fresh.date
+        ) {
+          return existing;
+        }
+
+        if (
+          JSON.stringify(existing.tesvikNotes ?? []) ===
+          JSON.stringify(fresh.tesvikNotes ?? [])
+        ) {
+          return existing;
+        }
+
+        return {
+          ...existing,
+          tesvikNotes: fresh.tesvikNotes ?? [],
+        };
+      });
+    } catch {
+      // Bir sonraki kontrolde tekrar denenir.
+    } finally {
+      refreshRunningRef.current = false;
     }
   }, []);
 
@@ -333,9 +387,9 @@ export function MyReportScreen() {
     }
     const tesvikRefreshTimer = window.setInterval(() => {
       if (document.visibilityState === "visible") {
-        void refreshVisits();
+        void refreshTesvikNotes();
       }
-    }, 30000);
+    }, 3000);
 
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisible);
@@ -344,7 +398,7 @@ export function MyReportScreen() {
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [refreshVisits]);
+  }, [refreshVisits, refreshTesvikNotes]);
 
   const draft = day?.draft ?? null;
   const attachments = draft?.attachments ?? [];
@@ -737,7 +791,7 @@ export function MyReportScreen() {
                       className={cn(
                         fieldClass,
                         titleError &&
-                          "border-warning focus-visible:border-warning",
+                        "border-warning focus-visible:border-warning",
                       )}
                     />
                     {titleError && (
@@ -840,8 +894,8 @@ export function MyReportScreen() {
                     {showErrors && (titleError || bodyError)
                       ? "Göndermeden önce kırmızı ile işaretli alanları doldur."
                       : hasContent && !hasRecipients
-                      ? "Kimseyi seçmedin. Raporun yalnızca Erkan Bey'e gidecek."
-                      : "Gönderilen rapor değiştirilemez. Gün içinde istediğin kadar rapor gönderebilirsin."}
+                        ? "Kimseyi seçmedin. Raporun yalnızca Erkan Bey'e gidecek."
+                        : "Gönderilen rapor değiştirilemez. Gün içinde istediğin kadar rapor gönderebilirsin."}
                   </p>
                   <div className="flex flex-wrap gap-3">
                     {/* E-postadaki "Yüksek önem" gibi: alanlar raporu bayrakla görür */}
