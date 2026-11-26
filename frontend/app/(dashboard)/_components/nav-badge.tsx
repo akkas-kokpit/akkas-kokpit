@@ -1,6 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import {
   fetchUnreadCount,
@@ -27,6 +32,12 @@ import {
   fetchUnseenVehicleRequestCount,
   VEHICLE_REQUESTS_CHANGED_EVENT,
 } from "@/lib/vehicle-requests";
+import {
+  fetchVehicleAlerts,
+  VEHICLE_RECORDS_CHANGED,
+} from "@/lib/vehicle-records";
+
+import { ALERT_DAYS } from "./screens/vehicles/vehicle-alerts-bell";
 
 /** Sayıların yeniden kontrol edilme aralığı */
 const POLL_MS = 60_000;
@@ -71,6 +82,13 @@ async function loadRequests(): Promise<number> {
   return fetchRequestBadgeCount().catch(() => 0);
 }
 
+/** 15 gün içinde biten poliçe, vergi, muayene (izni yoksa 0) */
+async function loadVehicleAlerts(): Promise<number> {
+  return fetchVehicleAlerts(ALERT_DAYS)
+    .then((list) => list.length)
+    .catch(() => 0);
+}
+
 type BadgeDef = {
   load: () => Promise<number>;
   /** Bu olaylardan biri olunca sayı hemen yenilenir */
@@ -88,6 +106,10 @@ type BadgeDef = {
  * - İzinlerim: sonuçlanmış ama henüz görülmemiş izinler
  * - Müşteri ziyaret raporları: yöneticinin henüz açmadığı ziyaretler
  * - Talepler: bana atanmış açık talepler (+ yöneticiye atanmamış yeni talepler)
+ * - Yaklaşanlar: 15 gün içinde biten poliçe, vergi, muayene
+ *
+ * Bildirimler sayfası ve menüdeki "Bildirimler" toplamı da bu listeden beslenir:
+ * buraya eklenen her kaynak orada kendiliğinden görünür.
  */
 const BADGES: Record<string, BadgeDef> = {
   "/reports": {
@@ -138,7 +160,108 @@ const BADGES: Record<string, BadgeDef> = {
     className: "bg-sky-500",
     label: "ilgilenmeniz gereken talep",
   },
+  "/arac-yaklasanlar": {
+    load: loadVehicleAlerts,
+    events: [VEHICLE_RECORDS_CHANGED],
+    className: "bg-orange-500",
+    label: "yaklaşan poliçe, vergi, muayene",
+  },
 };
+
+/* ---------- Bildirimler: bütün kaynakların toplamı ---------- */
+
+/** Bütün bildirimlerin toplandığı sayfa */
+export const NOTIFICATIONS_HREF = "/bildirimler";
+
+/** Bildirim kaynakları, BADGES'taki sırayla */
+export const NOTIFICATION_SOURCES = Object.entries(BADGES).map(
+  ([href, def]) => ({ href, label: def.label, className: def.className }),
+);
+
+type CountsSnapshot = {
+  counts: Record<string, number>;
+  total: number;
+  /** İlk yükleme bitti mi */
+  loaded: boolean;
+};
+
+const EMPTY_SNAPSHOT: CountsSnapshot = { counts: {}, total: 0, loaded: false };
+
+/**
+ * Bütün kaynakların sayıları tek yerde tutulur. Menü, üst çubuk ve Bildirimler
+ * sayfası aynı anda açık olsa da istekler bir kez atılır.
+ */
+let countsSnapshot = EMPTY_SNAPSHOT;
+const countsListeners = new Set<() => void>();
+let stopCountsPolling: (() => void) | null = null;
+
+async function refreshAllCounts() {
+  const entries = await Promise.all(
+    Object.entries(BADGES).map(async ([href, def]) => {
+      // Biri hata verirse o kaynağın eski sayısı kalır, diğerleri etkilenmez
+      const count = await def
+        .load()
+        .catch(() => countsSnapshot.counts[href] ?? 0);
+      return [href, count] as const;
+    }),
+  );
+  const counts = Object.fromEntries(entries);
+  const total = entries.reduce((sum, [, count]) => sum + count, 0);
+  countsSnapshot = { counts, total, loaded: true };
+  countsListeners.forEach((listener) => listener());
+}
+
+function startCountsPolling() {
+  function refreshIfVisible() {
+    if (document.visibilityState === "visible") void refreshAllCounts();
+  }
+  const names = [...new Set(Object.values(BADGES).flatMap((d) => d.events))];
+
+  void refreshAllCounts();
+  const timer = window.setInterval(refreshIfVisible, POLL_MS);
+  document.addEventListener("visibilitychange", refreshIfVisible);
+  names.forEach((name) => window.addEventListener(name, refreshIfVisible));
+
+  return () => {
+    window.clearInterval(timer);
+    document.removeEventListener("visibilitychange", refreshIfVisible);
+    names.forEach((name) => window.removeEventListener(name, refreshIfVisible));
+  };
+}
+
+function subscribeCounts(listener: () => void) {
+  countsListeners.add(listener);
+  if (countsListeners.size === 1) stopCountsPolling = startCountsPolling();
+  return () => {
+    countsListeners.delete(listener);
+    if (countsListeners.size === 0) {
+      stopCountsPolling?.();
+      stopCountsPolling = null;
+    }
+  };
+}
+
+/** Bütün bildirim kaynaklarının sayıları ve toplamı */
+export function useNotificationCounts(): CountsSnapshot {
+  return useSyncExternalStore(
+    subscribeCounts,
+    () => countsSnapshot,
+    () => EMPTY_SNAPSHOT,
+  );
+}
+
+/** Menüdeki "Bildirimler" satırının rozeti: bütün bildirimlerin toplamı */
+function TotalBadge({ compact }: { compact: boolean }) {
+  const { total } = useNotificationCounts();
+  return (
+    <CountBadge
+      count={total}
+      className="bg-rose-500"
+      label="bildirim"
+      compact={compact}
+    />
+  );
+}
 
 /**
  * Menü bağlantısının yanındaki sayı rozeti. Sayısı olmayan bağlantılarda
@@ -151,6 +274,7 @@ export function NavBadge({
   href: string;
   compact?: boolean;
 }) {
+  if (href === NOTIFICATIONS_HREF) return <TotalBadge compact={compact} />;
   const def = BADGES[href];
   if (!def) return null;
   return <PolledBadge def={def} compact={compact} />;
