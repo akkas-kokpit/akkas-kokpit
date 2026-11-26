@@ -1,5 +1,4 @@
 import {
-  Bell,
   CalendarCheck,
   CalendarClock,
   CalendarDays,
@@ -85,16 +84,6 @@ export const navigationItems = [
     label: "Ana sayfa",
     href: "/anasayfa",
     icon: House,
-    permission: "home:view",
-    permissionLabel: "Ana sayfayı görüntüle",
-    permissionGroup: "Genel",
-  },
-  {
-    // Ana sayfayla aynı izin: herkese açık. Bütün bildirimler burada toplanır;
-    // kaynaklar _components/nav-badge.tsx içindeki BADGES listesinden gelir.
-    label: "Bildirimler",
-    href: "/bildirimler",
-    icon: Bell,
     permission: "home:view",
     permissionLabel: "Ana sayfayı görüntüle",
     permissionGroup: "Genel",

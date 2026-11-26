@@ -17,7 +17,8 @@ import {
 } from "../_lib/navigation";
 import { hasPermission } from "../_lib/permissions";
 import { BrandMark } from "./brand-mark";
-import { HeaderNotifications } from "./header-notifications";
+import { HeaderVehicleAlerts } from "./header-vehicle-alerts";
+import { HeaderVehicleRequests } from "./header-vehicle-requests";
 import { NavBadge } from "./nav-badge";
 
 interface AppHeaderProps {
@@ -157,6 +158,15 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
       hasPermission(user, item.permission),
     );
   const sections = groupNavigation(visibleItems);
+  // Araç kayıtlarını görebilenlere üst menüde bildirim zili
+  const canSeeVehicleAlerts =
+    !standalone &&
+    (hasPermission(user, "vehicle-records:view") ||
+      hasPermission(user, "vehicle-records:manage"));
+
+  // Gelen araç taleplerini yönetenlere üst çubukta talep sayacı
+  const canSeeVehicleRequests =
+    !standalone && hasPermission(user, "vehicle-requests:manage");
   // Kartta ismin altında: "OSGB · KVK"
   const teamsLabel = (user.teams ?? []).join(" · ");
   // Sayfa değişince telefondaki menü kapansın
@@ -208,8 +218,8 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
         </div>
 
         <div className="ml-auto flex items-center gap-2">
-          {/* Bütün bildirimler tek zilde; basınca Bildirimler sayfası açılır */}
-          {!standalone && <HeaderNotifications />}
+          {canSeeVehicleRequests && <HeaderVehicleRequests />}
+          {canSeeVehicleAlerts && <HeaderVehicleAlerts />}
 
           {/* Kullanıcı kartı: telefonda sadece baş harfler */}
           <div className="flex items-center gap-2.5 rounded-xl border border-white/15 bg-white/5 p-1 sm:py-1.5 sm:pr-4 sm:pl-1.5">
