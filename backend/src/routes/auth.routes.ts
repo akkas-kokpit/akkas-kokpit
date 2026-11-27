@@ -1,6 +1,7 @@
 import { Router } from "express";
 
 import { authenticate } from "../middlewares/auth.js";
+import { profilePhotoUpload } from "../middlewares/profile-photo-upload.js";
 import { validate } from "../middlewares/validate.js";
 import { authController } from "../modules/auth/auth.module.js";
 import { changePasswordSchema, loginSchema } from "../schemas/auth.schema.js";
@@ -21,3 +22,17 @@ authRouter.post(
   validate(changePasswordSchema),
   authController.changePassword,
 );
+
+// Profil fotoğrafı: önce giriş kontrolü, sonra dosya alınır
+// (giriş yapmamış birinin isteği diske dosya yazmasın)
+authRouter.put(
+  "/me/photo",
+  authenticate,
+  profilePhotoUpload,
+  authController.uploadPhoto,
+);
+
+authRouter.delete("/me/photo", authenticate, authController.removePhoto);
+
+// Fotoğraf <img> ile açıldığı için giriş kontrolü yok (adlar tahmin edilemez UUID)
+authRouter.get("/photos/:storedName", authController.servePhoto);

@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { ChevronDown, LogOut, Menu, X, type LucideIcon } from "lucide-react";
 
 import { useSessionUser } from "@/components/auth/route-guard";
+import { PersonAvatar } from "@/components/person-avatar";
 import { logout } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
@@ -17,18 +18,13 @@ import {
 } from "../_lib/navigation";
 import { hasPermission } from "../_lib/permissions";
 import { BrandMark } from "./brand-mark";
+import { UserMenu } from "./user-menu";
 import { HeaderNotifications } from "./header-notifications";
 import { NavBadge } from "./nav-badge";
 
 interface AppHeaderProps {
   /** Şifre değiştirme sayfasında sidebar ve menü yok. */
   standalone?: boolean;
-}
-
-function initialsOf(firstName: string, lastName: string) {
-  return `${firstName.charAt(0)}${lastName.charAt(0)}`.toLocaleUpperCase(
-    "tr-TR",
-  );
 }
 
 /** Telefondaki açılır menünün bir maddesi (sidebar ile aynı görünüm) */
@@ -211,28 +207,8 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
           {/* Bütün bildirimler tek zilde; basınca Bildirimler sayfası açılır */}
           {!standalone && <HeaderNotifications />}
 
-          {/* Kullanıcı kartı: telefonda sadece baş harfler */}
-          <div className="flex items-center gap-2.5 rounded-xl border border-white/15 bg-white/5 p-1 sm:py-1.5 sm:pr-4 sm:pl-1.5">
-            <span
-              aria-hidden
-              className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary text-[12px] font-semibold tracking-wide text-sidebar-primary-foreground sm:size-9 sm:text-[13px]"
-            >
-              {initialsOf(user.firstName, user.lastName)}
-            </span>
-            <span className="hidden min-w-0 flex-col sm:flex">
-              <span className="max-w-[220px] truncate text-sm font-semibold text-white">
-                {user.firstName} {user.lastName}
-              </span>
-              {teamsLabel && (
-                <span
-                  title={teamsLabel}
-                  className="max-w-[220px] truncate text-xs text-sidebar-foreground/70"
-                >
-                  {teamsLabel}
-                </span>
-              )}
-            </span>
-          </div>
+          {/* Kullanıcı kartı: tıklayınca hesap menüsü açılır (Profilim, Fotoğrafı Görüntüle, Fotoğrafı Değiştir) */}
+          <UserMenu teamsLabel={teamsLabel} />
 
           {/* Masaüstünde çıkış sidebar'da; burada sadece mobilde ve şifre sayfasında */}
           <button
@@ -321,12 +297,10 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
                 disabled={isLoggingOut}
                 className="group flex w-full items-center gap-3 rounded-xl p-2 text-left transition-colors hover:bg-sidebar-accent/60 disabled:opacity-60"
               >
-                <span
-                  aria-hidden
-                  className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-sidebar-primary text-sm font-semibold text-sidebar-primary-foreground"
-                >
-                  {initialsOf(user.firstName, user.lastName)}
-                </span>
+                <PersonAvatar
+                  person={user}
+                  className="size-10 rounded-xl bg-sidebar-primary text-sm text-sidebar-primary-foreground"
+                />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate text-sm font-semibold text-sidebar-accent-foreground">
                     {user.firstName} {user.lastName}

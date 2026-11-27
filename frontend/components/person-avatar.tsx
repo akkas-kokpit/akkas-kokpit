@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { API_URL } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 /** E = erkek, K = kadın */
@@ -20,6 +21,12 @@ const GENDER_AVATARS: Record<Gender, string> = {
     E: "/avatars/erkek.png",
     K: "/avatars/kadin.png",
 };
+
+/** Backend fotoğraf yolunu "/auth/photos/..." diye verir; API adresinin arkasına eklenir */
+export function photoSrc(photoUrl: string | null | undefined): string | null {
+    if (!photoUrl) return null;
+    return /^https?:\/\//.test(photoUrl) ? photoUrl : `${API_URL}${photoUrl}`;
+}
 
 function normalizeGender(value: unknown): Gender | null {
     const v = String(value ?? "").trim().toLocaleUpperCase("tr-TR");
@@ -65,7 +72,7 @@ export function PersonAvatar({
 
     const gender = normalizeGender(person.gender);
     const src =
-        [person.photoUrl, gender ? GENDER_AVATARS[gender] : null].find(
+        [photoSrc(person.photoUrl), gender ? GENDER_AVATARS[gender] : null].find(
             (url): url is string => !!url && !failed.includes(url),
         ) ?? null;
 

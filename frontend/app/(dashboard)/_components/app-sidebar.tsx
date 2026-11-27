@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 
 import { useSessionUser } from "@/components/auth/route-guard";
+import { PersonAvatar } from "@/components/person-avatar";
 import { logout } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { fetchInboxAccess, REPORTS_CHANGED_EVENT } from "@/lib/work-reports";
@@ -65,11 +66,6 @@ function useInboxAccess(hasInboxPermission: boolean): boolean {
   }, [hasInboxPermission, hasReceived]);
 
   return hasInboxPermission || hasReceived;
-}
-
-function initialsOf(firstName: string, lastName: string) {
-  return `${firstName.charAt(0)}${lastName.charAt(0)}`
-    .toLocaleUpperCase("tr-TR");
 }
 
 function NavLink({
@@ -433,12 +429,10 @@ export function AppSidebar() {
               : "gap-3 p-2",
           )}
         >
-          <span
-            aria-hidden
-            className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-sidebar-primary text-sm font-semibold tracking-wide text-sidebar-primary-foreground shadow-sm"
-          >
-            {initialsOf(user.firstName, user.lastName)}
-          </span>
+          <PersonAvatar
+            person={user}
+            className="size-10 rounded-xl bg-sidebar-primary text-sm tracking-wide text-sidebar-primary-foreground shadow-sm"
+          />
 
           {!collapsed && (
             <>
