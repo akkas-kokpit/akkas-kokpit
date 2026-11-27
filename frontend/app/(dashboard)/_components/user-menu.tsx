@@ -2,26 +2,23 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronDown, Eye, ImagePlus, UserRound } from "lucide-react";
+import { ChevronDown, UserRound } from "lucide-react";
 
 import { useLiveSessionUser } from "@/components/auth/live-session-user";
 import { PersonAvatar } from "@/components/person-avatar";
-import { useProfilePhotoEditor } from "@/components/profile-photo-editor";
 import { cn } from "@/lib/utils";
 
 /** Profil sayfasının adresi */
 export const PROFILE_PATH = "/profilim";
 
 /**
- * Üst bardaki kullanıcı kartı. Tıklayınca menü açılır:
- * Profilim, Fotoğrafı Görüntüle, Fotoğrafı Değiştir.
- * Fotoğraf pencereleri Profilim sayfasıyla ortak (useProfilePhotoEditor).
+ * Üst bardaki kullanıcı kartı. Tıklayınca menü açılır: Profilim.
+ * Fotoğraf işlemleri Profilim sayfasında (fotoğraftaki kalem).
  */
 export function UserMenu({ teamsLabel }: { teamsLabel: string }) {
     // Fotoğraf kaydedilince sayfa yenilenmeden güncellenir
     const user = useLiveSessionUser();
     const pathname = usePathname();
-    const photo = useProfilePhotoEditor();
     const [open, setOpen] = useState(false);
     const rootRef = useRef<HTMLDivElement>(null);
 
@@ -92,57 +89,15 @@ export function UserMenu({ teamsLabel }: { teamsLabel: string }) {
                 <div
                     role="menu"
                     aria-label="Hesap menüsü"
-                    className="absolute right-0 top-full z-50 mt-2 w-56 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg animate-in fade-in slide-in-from-top-1"
+                    className="absolute right-0 top-full z-50 mt-2 w-48 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg animate-in fade-in slide-in-from-top-1"
                 >
                     <MenuLink href={PROFILE_PATH} icon={UserRound}>
                         Profilim
                     </MenuLink>
-                    <MenuItem
-                        icon={Eye}
-                        onClick={() => {
-                            setOpen(false);
-                            photo.openViewer();
-                        }}
-                    >
-                        Fotoğrafı Görüntüle
-                    </MenuItem>
-                    <MenuItem
-                        icon={ImagePlus}
-                        onClick={() => {
-                            setOpen(false);
-                            photo.pickFile();
-                        }}
-                    >
-                        Fotoğrafı Değiştir
-                    </MenuItem>
                 </div>
             )}
 
-            {/* Fotoğraf pencereleri ve dosya seçici */}
-            {photo.element}
         </div>
-    );
-}
-
-function MenuItem({
-    icon: Icon,
-    onClick,
-    children,
-}: {
-    icon: React.ComponentType<{ className?: string }>;
-    onClick: () => void;
-    children: React.ReactNode;
-}) {
-    return (
-        <button
-            type="button"
-            role="menuitem"
-            onClick={onClick}
-            className="flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-left text-sm transition-colors hover:bg-secondary"
-        >
-            <Icon className="size-4 shrink-0" aria-hidden />
-            {children}
-        </button>
     );
 }
 
