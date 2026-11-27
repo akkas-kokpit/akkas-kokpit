@@ -115,6 +115,9 @@ const optionalDate = z
   .transform((value) => value || null);
 
 export const checkupBodySchema = z.object({
+  /** Firma listeden seçildiyse firma numarası (yoksa sunucu adla eşleştirir) */
+  customerId: z.number().int().positive().nullable().optional(),
+
   // --- Firma bilgileri ---
   companyName: z
     .string()

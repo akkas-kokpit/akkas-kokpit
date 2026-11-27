@@ -133,6 +133,8 @@ export type VisitInput = {
   potentialJobs: string | null;
   services: SalesService[];
   otherService?: string | null;
+  /** Firma listeden seçildiyse firma numarası (yoksa sunucu adla eşleştirir) */
+  customerId?: number | null;
 };
 
 export type MyDay = {

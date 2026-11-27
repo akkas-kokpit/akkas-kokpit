@@ -16,6 +16,10 @@
  *
  * Aynı dosya tekrar yüklenirse kayıtlar çoğalmaz. Listeden çıkan firmalar silinmez,
  * pasif yapılır ve öneride görünmez.
+ *
+ * Yalnızca cari (CARI) firmalara dokunur. Kullanıcıların eklediği firmalar (USER)
+ * ve firma kişileri olduğu gibi kalır. Aktarımdan sonra cariye girmiş kullanıcı
+ * firmaları (aynı vergi no ya da birebir aynı ünvan) cari kaydına birleştirilir.
  */
 import "dotenv/config";
 
@@ -26,6 +30,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import ExcelJS from "exceljs";
 
 import { PrismaClient } from "../generated/prisma/client.js";
+import { mergeUserFirmsIntoCari } from "../services/customer-registry.js";
 import {
   dedupeCustomers,
   MATCH_REASONS,
@@ -191,10 +196,11 @@ async function main() {
 
   try {
     if (replace) {
-      const removed = await prisma.customer.deleteMany({});
-      console.log(`--replace: tablodaki ${removed.count} eski kayıt silindi.`);
+      // Kullanıcıların eklediği firmalar silinmez
+      const removed = await prisma.customer.deleteMany({ where: { source: "CARI" } });
+      console.log(`--replace: tablodaki ${removed.count} eski cari kaydı silindi.`);
     }
-    const before = await prisma.customer.count();
+    const before = await prisma.customer.count({ where: { source: "CARI" } });
     const startedAt = new Date();
     for (let i = 0; i < groups.length; i += BATCH_SIZE) {
       const batch = groups.slice(i, i + BATCH_SIZE);
@@ -202,6 +208,7 @@ async function main() {
         batch.map(({ key: importKey, kept: r, merged }) => {
           const units = [...new Set([r, ...merged].map((x) => x.name).filter((x): x is string => !!x))].sort();
           const data = {
+            source: "CARI" as const,
             name: r.title!,
             title: null,
             units,
@@ -230,15 +237,18 @@ async function main() {
       );
       process.stdout.write(`\rYazıldı: ${Math.min(i + BATCH_SIZE, groups.length)} / ${groups.length}`);
     }
-    const after = await prisma.customer.count();
-    // Bu yüklemede gelmeyen eski kayıtlar: silme, pasif yap
+    const after = await prisma.customer.count({ where: { source: "CARI" } });
+    // Bu yüklemede gelmeyen eski cari kayıtları: silme, pasif yap
     const stale = await prisma.customer.updateMany({
-      where: { updatedAt: { lt: startedAt }, isActive: true },
+      where: { source: "CARI", updatedAt: { lt: startedAt }, isActive: true },
       data: { isActive: false },
     });
+    // Cariye girmiş kullanıcı firmaları: cari kaydına birleştir
+    const mergedUserFirms = await mergeUserFirmsIntoCari(prisma);
     console.log(
       `\nBitti. Yeni eklenen: ${after - before}, güncellenen: ${groups.length - (after - before)}, ` +
-        `listede olmadığı için pasif yapılan: ${stale.count}, aktif firma: ${groups.length}`,
+        `listede olmadığı için pasif yapılan: ${stale.count}, aktif firma: ${groups.length}, ` +
+        `cari kaydına birleştirilen kullanıcı firması: ${mergedUserFirms}`,
     );
   } finally {
     await prisma.$disconnect();

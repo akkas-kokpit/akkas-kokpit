@@ -1,4 +1,6 @@
+import { prisma } from "../config/env.js";
 import { AppError } from "../errors/app-error.js";
+import { recordContacts, resolveCustomer } from "./customer-registry.js";
 import type {
   SalesVisitRepository,
   SalesVisitWithRep,
@@ -51,11 +53,20 @@ export class SalesVisitService {
   async create(
     userId: number,
     input: SalesVisitInput,
+    permissions: readonly string[],
   ): Promise<SalesVisitItem> {
     const date = toDateOnly(input.date);
     await this.assertDayIsEditable(userId, date);
 
+    // Firma kaydına bağla (yetkisi yoksa bağlanmaz)
+    const link = await resolveCustomer(prisma, {
+      firm: { customerId: input.customerId, name: input.firmName, address: input.address },
+      userId,
+      permissions,
+    });
+
     const visit = await this.salesVisitRepository.create({
+      ...link,
       date,
       visitedAt: this.toVisitedAt(input.date, input.time),
       repId: userId,
@@ -76,6 +87,7 @@ export class SalesVisitService {
         : null,
     });
 
+    await this.recordVisitContact(visit, userId);
     return this.serialize(visit, userId);
   }
 
@@ -83,6 +95,7 @@ export class SalesVisitService {
     userId: number,
     visitId: number,
     input: SalesVisitInput,
+    permissions: readonly string[],
   ): Promise<SalesVisitItem> {
     const existing = await this.findOwnedVisitOrThrow(userId, visitId);
     await this.assertDayIsEditable(
@@ -91,7 +104,20 @@ export class SalesVisitService {
     );
     await this.assertDayIsEditable(userId, toDateOnly(input.date));
 
+    // Firma adı değişmediyse mevcut bağlantı korunur
+    const link = await resolveCustomer(prisma, {
+      firm: { customerId: input.customerId, name: input.firmName, address: input.address },
+      userId,
+      permissions,
+      existing: {
+        customerId: existing.customerId,
+        customerLink: existing.customerLink,
+        name: existing.firmName,
+      },
+    });
+
     const updated = await this.salesVisitRepository.update(visitId, {
+      ...link,
       date: toDateOnly(input.date),
       visitedAt: this.toVisitedAt(input.date, input.time),
       firmName: input.firmName.trim(),
@@ -111,7 +137,31 @@ export class SalesVisitService {
         : null,
     });
 
+    await this.recordVisitContact(updated, userId);
     return this.serialize(updated, userId);
+  }
+
+  /** Bağlı firmanın kişi listesine görüşülen kişiyi yazar */
+  private async recordVisitContact(
+    visit: SalesVisitWithRep,
+    userId: number,
+  ): Promise<void> {
+    if (!visit.customerId) return;
+    await recordContacts(prisma, {
+      customerId: visit.customerId,
+      persons: [
+        {
+          fullName: visit.contactName,
+          role: visit.contactTitle,
+          phone: visit.phone,
+          email: visit.email,
+        },
+      ],
+      sourceType: "VISIT",
+      sourceId: visit.id,
+      userId,
+      seenAt: visit.visitedAt,
+    });
   }
 
   async remove(userId: number, visitId: number): Promise<void> {

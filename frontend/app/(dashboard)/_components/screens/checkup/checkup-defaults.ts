@@ -28,6 +28,7 @@ export type Completion = ReturnType<typeof getCompletion>;
 // ---------------------------------------------------------------
 
 export const EMPTY_CHECKUP: CheckupData = {
+  customerId: null,
   companyName: "",
   naceCode: null,
   hazardClass: null,

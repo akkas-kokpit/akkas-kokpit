@@ -1,5 +1,10 @@
 import { prisma } from "../config/env.js";
-import type { Prisma, SalesService, SalesVisit } from "../generated/prisma/client.js";
+import type {
+  CustomerLinkType,
+  Prisma,
+  SalesService,
+  SalesVisit,
+} from "../generated/prisma/client.js";
 const repSelect = {
   id: true,
   firstName: true,
@@ -63,6 +68,9 @@ type CreateSalesVisitData = {
   potentialJobs?: string | null;
   services: SalesService[];
   otherService?: string | null;
+  /** Firma kaydına bağlantı */
+  customerId?: number | null;
+  customerLink?: CustomerLinkType | null;
 };
 
 type UpdateSalesVisitData = Partial<Omit<CreateSalesVisitData, "repId">>;

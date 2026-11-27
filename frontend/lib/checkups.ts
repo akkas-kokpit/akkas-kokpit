@@ -36,6 +36,13 @@ export type CheckupContactPerson = {
 };
 
 export type CheckupData = {
+  /**
+   * Firma listeden seçildiyse firma numarası. Sadece kaydederken gönderilir;
+   * açılan kayıtta null'dır (firma adı değişmezse sunucu bağlantıyı korur).
+   * Zorunlu alan: isteğe bağlı (?) olursa alan türü süzen yardımcı tipler bozulur.
+   */
+  customerId: number | null;
+
   // Firma bilgileri
   companyName: string;
   naceCode: string | null;
@@ -327,3 +334,4 @@ export async function findSimilarCheckups(
       normalizeCompanyName(item.companyName) === target,
   );
 }
+
