@@ -59,6 +59,22 @@ export class UserService {
     });
   }
 
+  /**
+   * Avatar rehberi: zimmet, raporlar, yetkilendirme gibi sayfalarda kişinin
+   * fotoğrafını / cinsiyet avatarını göstermek için. Giriş yapan herkese açık,
+   * bu yüzden sadece avatar için gereken bilgiyi döner.
+   */
+  async listAvatars(): Promise<
+    { id: number; photoUrl: string | null; gender: string | null }[]
+  > {
+    const users = await this.userRepository.findAvatars();
+    return users.map((user) => ({
+      id: user.id,
+      photoUrl: photoUrlFor(user.photoStoredName),
+      gender: user.profile?.gender ?? null,
+    }));
+  }
+
   async create(payload: CreateUserInput): Promise<UserListItem> {
     const email = normalizeEmail(payload.email);
 

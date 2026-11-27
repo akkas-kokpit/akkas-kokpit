@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 
 import { useSessionUser } from "@/components/auth/route-guard";
+import { PersonAvatar } from "@/components/person-avatar";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { fetchUsers, fullName, ROLE_LABELS, type Person } from "@/lib/users";
@@ -45,7 +46,6 @@ import {
     FamilySection,
     GeneralSection,
     IdentitySection,
-    initials,
     LogsSection,
     OrgSection,
     StatusChip,
@@ -318,17 +318,10 @@ export function PersonProfileScreen() {
                     <div className="z-20 -mx-1 bg-background px-1 pt-1 sm:sticky sm:top-0">
                         <div className="rounded-lg border border-border bg-card shadow-sm">
                             <header className="flex flex-wrap items-center gap-x-3.5 gap-y-3 px-4 py-3">
-                                <span
-                                    aria-hidden
-                                    className={cn(
-                                        "flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold ring-1 ring-inset ring-border",
-                                        person.isActive
-                                            ? "bg-accent text-accent-foreground"
-                                            : "bg-secondary text-subtle",
-                                    )}
-                                >
-                                    {initials(person)}
-                                </span>
+                                <PersonAvatar
+                                    person={person}
+                                    className="size-10 text-sm ring-1 ring-inset ring-border"
+                                />
 
                                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

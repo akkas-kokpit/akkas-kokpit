@@ -49,6 +49,7 @@ export class SalesVisitController {
       const visit = await this.salesVisitService.create(
         requireUserId(req),
         req.body,
+        req.user!.permissions,
       );
 
       res.status(HTTP_STATUS.CREATED).json({ visit });
@@ -67,6 +68,7 @@ export class SalesVisitController {
         requireUserId(req),
         Number(req.params.id),
         req.body,
+        req.user!.permissions,
       );
 
       res.status(HTTP_STATUS.OK).json({ visit });

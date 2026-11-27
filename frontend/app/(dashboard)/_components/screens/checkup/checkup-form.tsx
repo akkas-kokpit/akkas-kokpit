@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 
 import { useSessionUser } from "@/components/auth/route-guard";
@@ -13,9 +13,11 @@ import {
   type CheckupData,
 } from "@/lib/checkups";
 import { getCompletion } from "@/lib/checkup-completion";
+import { registryIdOf } from "@/lib/customers";
 
 import { hasPermission } from "../../../_lib/permissions";
 import { ConfirmDialog } from "../../confirm-dialog";
+import { useSimilarFirmGuard } from "../../similar-firm-guard";
 import {
   clearFieldErrors,
   focusFirstError,
@@ -92,6 +94,12 @@ export function CheckupForm({
   /** null değilse "kaydetmeden çık" diyaloğu açık */
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   const [similarNames, setSimilarNames] = useState<string[]>([]);
+
+  // Listeden seçilmeden yazılan firma için kaydetmeden önce "benzer firma var" sorusu.
+  // Seçilen firma bir sonraki kayıtta kullanılır (values güncellenmeden önce de).
+  const { confirmFirm, similarFirmDialog } = useSimilarFirmGuard();
+  const firmOverride = useRef<Pick<CheckupData, "companyName" | "customerId"> | null>(null);
+  const [isCheckingFirm, setIsCheckingFirm] = useState(false);
 
   // Sekmeler: "Firma bilgileri" (form) ve "Analiz raporu"
   const [tab, setTab] = useState<CheckupTab>("form");
@@ -180,8 +188,24 @@ export function CheckupForm({
       return;
     }
 
-    // Firma adı yeni girildiyse ya da değiştiyse benzer isimli firma var mı bak
-    const name = values.companyName.trim();
+    // Firma listeden seçilmediyse ve ad değiştiyse: firma listesinde benzer firma var mı?
+    let name = values.companyName.trim();
+    firmOverride.current = null;
+    if (values.customerId == null && name !== lastSavedName.trim()) {
+      setIsCheckingFirm(true);
+      const answer = await confirmFirm(name);
+      setIsCheckingFirm(false);
+      if (answer === "cancel") return;
+      if (answer !== "new") {
+        const picked = { companyName: answer.name, customerId: registryIdOf(answer) };
+        firmOverride.current = picked;
+        name = answer.name;
+        set("companyName", picked.companyName);
+        set("customerId", picked.customerId);
+      }
+    }
+
+    // Firma adı yeni girildiyse ya da değiştiyse benzer isimli Check-Up kaydı var mı bak
     if (name !== lastSavedName.trim()) {
       try {
         const similar = await findSimilarCheckups(name, checkupId);
@@ -206,23 +230,26 @@ export function CheckupForm({
     const isNew = checkupId === null;
     setSimilarNames([]);
     setIsSaving(true);
+    // Benzer firma sorusunda seçilen firma (ekrandaki değer henüz güncellenmemiş olabilir)
+    const payload = { ...values, ...(firmOverride.current ?? {}) };
 
     try {
       if (isNew) {
-        const created = await createCheckup(values);
+        const created = await createCheckup(payload);
         setCheckupId(created.id);
         onCreated?.(created.id);
         // Sayfayı yeniden yüklemeden adresi düzenleme sayfasına çevir
         window.history.replaceState(null, "", `/checkup/${created.id}`);
       } else {
-        await updateCheckup(checkupId, values);
+        await updateCheckup(checkupId, payload);
       }
+      firmOverride.current = null;
 
       setIsDirty(false);
       setFieldErrors({});
       setError(null);
       setSavedAt(new Date());
-      setLastSavedName(values.companyName);
+      setLastSavedName(payload.companyName);
       setToast(
         isNew
           ? "Firma oluşturuldu ve bilgileri kaydedildi."
@@ -306,7 +333,7 @@ export function CheckupForm({
       <CheckupFooter
         showDelete={canDelete && checkupId !== null}
         isDeleting={isDeleting}
-        isSaving={isSaving}
+        isSaving={isSaving || isCheckingFirm}
         isDirty={isDirty}
         savedAt={savedAt}
         isExportingPdf={isExportingPdf}
@@ -363,6 +390,8 @@ export function CheckupForm({
         adında kayıtlı {similarNames.length > 1 ? "firmalar" : "bir firma"}{" "}
         bulunuyor. Aynı firmayı tekrar giriyor olabilirsiniz.
       </ConfirmDialog>
+
+      {similarFirmDialog}
 
       {toast && <SaveToast message={toast} onClose={() => setToast(null)} />}
     </form>

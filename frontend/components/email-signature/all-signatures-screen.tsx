@@ -53,6 +53,7 @@ import {
     updateSignatureInfo,
     type SignaturePersonRow,
 } from "@/lib/signatures";
+import { PersonAvatar } from "@/components/person-avatar";
 import { cn } from "@/lib/utils";
 
 type Filter = "all" | "ready" | "missing";
@@ -69,14 +70,6 @@ function signatureKey(p: SignaturePersonRow): string {
 
 function normalize(s: string): string {
     return s.toLocaleLowerCase("tr-TR");
-}
-
-/** "Tuba Bulan" -> "TB" */
-function initialsOf(fullName: string): string {
-    const parts = fullName.trim().split(/\s+/).filter(Boolean);
-    const first = parts[0]?.[0] ?? "";
-    const last = parts.length > 1 ? parts[parts.length - 1][0] : "";
-    return (first + last).toLocaleUpperCase("tr-TR");
 }
 
 const errMsg = (err: unknown, fallback: string) =>
@@ -242,8 +235,8 @@ export function AllSignaturesScreen() {
                                             key === "missing" && count > 0
                                                 ? "bg-warning-muted text-warning"
                                                 : filter === key
-                                                  ? "bg-teal-600 text-white"
-                                                  : "bg-secondary text-muted-foreground",
+                                                    ? "bg-teal-600 text-white"
+                                                    : "bg-secondary text-muted-foreground",
                                         )}
                                     >
                                         {count}
@@ -318,14 +311,14 @@ function PersonRow({
                         : "border-transparent hover:bg-secondary",
                 )}
             >
-                <span
-                    aria-hidden
-                    className={cn(
-                        "relative flex size-8 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ring-1 ring-inset ring-border",
-                        active ? "bg-teal-600 text-white ring-teal-600" : "bg-accent text-accent-foreground",
-                    )}
-                >
-                    {initialsOf(person.fullName)}
+                <span aria-hidden className="relative shrink-0">
+                    <PersonAvatar
+                        person={{ id: person.userId, fullName: person.fullName }}
+                        className={cn(
+                            "size-8 text-[11px] ring-1 ring-inset ring-border",
+                            active && "bg-teal-600 text-white ring-2 ring-teal-600",
+                        )}
+                    />
                     <span
                         className={cn(
                             "absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full ring-2 ring-card",
@@ -351,8 +344,8 @@ function PersonRow({
                         {missing.length > 0
                             ? `Eksik: ${missing.join(", ")}`
                             : person.signaturePhoneSource === "personal"
-                              ? `${person.titleTr ?? person.email} · şahsi telefon`
-                              : (person.titleTr ?? person.email)}
+                                ? `${person.titleTr ?? person.email} · şahsi telefon`
+                                : (person.titleTr ?? person.email)}
                     </span>
                 </span>
                 <span className="sr-only">
@@ -382,12 +375,10 @@ function PersonPanel({
         <>
             {/* Başlık: kişi kartı başlığıyla aynı düzen */}
             <header className="flex flex-wrap items-center gap-x-3.5 gap-y-2 rounded-lg border border-border bg-card px-4 py-3 shadow-sm">
-                <span
-                    aria-hidden
-                    className="flex size-10 shrink-0 items-center justify-center rounded-full bg-accent text-sm font-semibold text-accent-foreground ring-1 ring-inset ring-border"
-                >
-                    {initialsOf(person.fullName)}
-                </span>
+                <PersonAvatar
+                    person={{ id: person.userId, fullName: person.fullName }}
+                    className="size-10 text-sm ring-1 ring-inset ring-border"
+                />
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <h2 className="truncate text-lg font-semibold leading-tight tracking-tight">
@@ -506,10 +497,10 @@ function Card({
             {isOpen
                 ? aside && <span className="text-[12px] text-subtle">· {aside}</span>
                 : summary && (
-                      <span className="min-w-0 truncate text-[13px] text-muted-foreground">
-                          {summary}
-                      </span>
-                  )}
+                    <span className="min-w-0 truncate text-[13px] text-muted-foreground">
+                        {summary}
+                    </span>
+                )}
         </>
     );
 
@@ -558,7 +549,7 @@ function ReadOnlyInfo({ person }: { person: SignaturePersonRow }) {
         [
             "İmzadaki cep",
             person.signaturePhone &&
-                `${person.signaturePhone}${person.signaturePhoneSource === "personal" ? " (şahsi telefon)" : ""}`,
+            `${person.signaturePhone}${person.signaturePhoneSource === "personal" ? " (şahsi telefon)" : ""}`,
         ],
         ["Outlook e-posta", person.email],
     ];
@@ -767,10 +758,10 @@ function SignatureInfoForm({
                         newTitle
                             ? "İngilizcesi imzada Türkçe unvanın altında görünür."
                             : selectedTitle
-                              ? selectedTitle.nameEn
-                                  ? `İngilizcesi: ${selectedTitle.nameEn}`
-                                  : "Bu unvanın İngilizcesi girilmemiş; imzada yalnızca Türkçesi görünür."
-                              : "Listede yoksa \"Yeni\" ile ekleyin; baş harfler kendiliğinden büyür."
+                                ? selectedTitle.nameEn
+                                    ? `İngilizcesi: ${selectedTitle.nameEn}`
+                                    : "Bu unvanın İngilizcesi girilmemiş; imzada yalnızca Türkçesi görünür."
+                                : "Listede yoksa \"Yeni\" ile ekleyin; baş harfler kendiliğinden büyür."
                     }
                 >
                     {({ id }) =>

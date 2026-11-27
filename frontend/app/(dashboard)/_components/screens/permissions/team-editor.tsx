@@ -242,8 +242,8 @@ function TeamForm({
     setError(null);
     onDirtyChange(
       n.trim() !== initialName ||
-        m !== initialManagerId ||
-        !sameSet(ids, initialMemberIds),
+      m !== initialManagerId ||
+      !sameSet(ids, initialMemberIds),
     );
   }
 

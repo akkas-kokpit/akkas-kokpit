@@ -65,7 +65,14 @@ export function serializeCheckupListItem(
 }
 
 export function serializeCheckup(row: CheckupDetailRow): CheckupDetail {
-  const { createdById: _c, updatedById: _u, ...rest } = row;
+  // Firma kaydı bağlantısı form bilgisi değildir: rapor "güncelleme gerekli" kontrolüne girmesin
+  const {
+    createdById: _c,
+    updatedById: _u,
+    customerId: _customerId,
+    customerLink: _customerLink,
+    ...rest
+  } = row;
 
   return {
     ...rest,

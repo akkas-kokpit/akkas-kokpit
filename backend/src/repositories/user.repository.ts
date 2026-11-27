@@ -54,6 +54,19 @@ export class UserRepository {
     });
   }
 
+  /** Avatar rehberi: herkesin fotoğrafı ve cinsiyeti (başka bilgi yok) */
+  async findAvatars(): Promise<
+    { id: number; photoStoredName: string | null; profile: { gender: string | null } | null }[]
+  > {
+    return prisma.user.findMany({
+      select: {
+        id: true,
+        photoStoredName: true,
+        profile: { select: { gender: true } },
+      },
+    });
+  }
+
   async create(data: Prisma.UserCreateInput): Promise<User> {
     return prisma.user.create({ data });
   }

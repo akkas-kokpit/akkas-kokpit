@@ -27,6 +27,7 @@ import {
   PdfConverterMissingError,
   safeFileBaseName,
 } from "../utils/checkup-report/storage.js";
+import { resolveCustomer } from "./customer-registry.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { fromDateOnly, todayInIstanbul, toDateOnly } from "../utils/istanbul-date.js";
 import { cleanFileName } from "../utils/report-storage.js";
@@ -483,6 +484,13 @@ export class OfferService {
     await this.checkVisit(viewer, input.salesVisitId);
     if (input.number) await this.assertNumberFree(input.number);
 
+    // Firma kaydına bağla; listede olmayan firma yeni kullanıcı firması olur
+    const { customerId } = await resolveCustomer(prisma, {
+      firm: { customerId: input.customerId, name: input.customerName, address: input.customerAddress },
+      userId: viewer.id,
+      permissions: viewer.permissions,
+    });
+
     const offerDate = toDateOnly(input.offerDate);
     let docxStoredName: string | null = null;
 
@@ -500,7 +508,7 @@ export class OfferService {
             areaId: type.areaId,
             typeId: type.id,
             templateId: template.id,
-            customerId: input.customerId,
+            customerId,
             customerName: input.customerName,
             customerAddress: input.customerAddress,
             offerDate,
@@ -656,6 +664,14 @@ export class OfferService {
     if (number !== offer.number) await this.assertNumberFree(number, offer.id);
     await this.checkVisit(viewer, input.salesVisitId);
 
+    // Firma adı değişmediyse mevcut bağlantı korunur
+    const { customerId } = await resolveCustomer(prisma, {
+      firm: { customerId: input.customerId, name: input.customerName, address: input.customerAddress },
+      userId: viewer.id,
+      permissions: viewer.permissions,
+      existing: { customerId: offer.customerId, customerLink: null, name: offer.customerName },
+    });
+
     const offerDate = toDateOnly(input.offerDate);
     const template = await prisma.offerTemplate.findUniqueOrThrow({ where: { id: offer.templateId } });
     const details = this.checkDetails(template.tags, input.details);
@@ -671,7 +687,7 @@ export class OfferService {
           where: { id },
           data: {
             number,
-            customerId: input.customerId,
+            customerId,
             customerName: input.customerName,
             customerAddress: input.customerAddress,
             offerDate,
@@ -1415,4 +1431,3 @@ export class OfferService {
     return { buffer: await readOfferFile(template.storedName), fileName: template.fileName, mimeType: DOCX_MIME };
   }
 }
-
