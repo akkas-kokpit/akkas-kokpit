@@ -1,6 +1,8 @@
 export type GenderValue = "FEMALE" | "MALE";
 export type MaritalStatusValue = "SINGLE" | "MARRIED";
 export type EmploymentStatusValue = "WORKING" | "LEFT";
+/** Çalışma şekli: tam zamanlı / yarı zamanlı / danışman */
+export type WorkTypeValue = "FULL_TIME" | "PART_TIME" | "CONSULTANT";
 export type BloodTypeValue =
     | "A_POS"
     | "A_NEG"
@@ -10,7 +12,7 @@ export type BloodTypeValue =
     | "AB_NEG"
     | "O_POS"
     | "O_NEG";
-export type DependentRelationValue = "SPOUSE" | "CHILD";
+export type DependentRelationValue = "SPOUSE" | "CHILD" | "MOTHER" | "FATHER";
 
 export const PERSONNEL_DOCUMENT_TYPES = [
     "ID_CARD",
@@ -46,6 +48,7 @@ export type DependentItem = {
     relation: DependentRelationValue;
     fullName: string | null;
     tcNoMasked: string | null;
+    phone: string | null;
     birthDate: DateString | null;
 };
 
@@ -108,6 +111,8 @@ export type PersonnelProfileItem = {
     company: GroupCompanyItem | null;
     jobTitle: JobTitleItem | null;
     employmentStatus: EmploymentStatusValue;
+    /** Çalışma şekli. Kişi listesinde filtre olduğu için hassas değil, herkese gelir. */
+    workType: WorkTypeValue | null;
     companyGmail: string | null;
     gmailAccounts: PersonnelGmailAccountItem[];
     extension: string | null;
@@ -142,6 +147,7 @@ export type UpdateProfileInput = Partial<{
     officialStartDate: DateString | null;
     leaveDate: DateString | null;
     leaveReason: string | null;
+    workType: WorkTypeValue | null;
     hasBes: boolean | null;
     hasIep: boolean | null;
     hasMesem: boolean | null;
@@ -154,6 +160,7 @@ export type DependentInput = {
     relation: DependentRelationValue;
     fullName?: string | null;
     tcNo?: string | null;
+    phone?: string | null;
     birthDate?: DateString | null;
 };
 
@@ -212,4 +219,4 @@ export type UploadDocumentInput = {
 };
 
 export type GroupCompanyInput = { name: string };
-export type JobTitleInput = { nameTr: string; nameEn?: string | null };
+export type JobTitleInput = { nameTr: string; nameEn?: string | null };

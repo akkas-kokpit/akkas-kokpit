@@ -107,6 +107,7 @@ export function MyReportScreen() {
   const [openReport, setOpenReport] = useState<DailyReport | null>(null);
   const closeReport = useCallback(() => setOpenReport(null), []);
   const requestRef = useRef(0);
+  const refreshRunningRef = useRef(false);
   /** Gönder'e basıldıktan sonra eksik alanların altında uyarı gösterilir */
   const [showErrors, setShowErrors] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
@@ -295,17 +296,71 @@ export function MyReportScreen() {
       setDay((existing) =>
         existing
           ? {
-              ...existing,
-              salesVisits: fresh.salesVisits,
-              offers: fresh.offers,
-              entries: fresh.entries,
-              sent: fresh.sent,
-            }
+            ...existing,
+            salesVisits: fresh.salesVisits,
+            offers: fresh.offers,
+            entries: fresh.entries,
+            tesvikNotes: fresh.tesvikNotes,
+            sent: fresh.sent,
+          }
           : existing,
       );
       setBody((text) => autoContent(fresh, text));
     } catch {
       // Yenilenemezse ekrandaki rapor olduğu gibi kalır.
+    }
+  }, []);
+
+  const refreshTesvikNotes = useCallback(async () => {
+    const current = dayRef.current;
+
+    if (
+      !current ||
+      current.isLocked ||
+      current.date !== current.today ||
+      refreshRunningRef.current
+    ) {
+      return;
+    }
+
+    const requestId = requestRef.current;
+    refreshRunningRef.current = true;
+
+    try {
+      const fresh = await fetchMyReport(current.date);
+
+      if (
+        requestRef.current !== requestId ||
+        dayRef.current?.date !== fresh.date
+      ) {
+        return;
+      }
+
+      setDay((existing) => {
+        if (
+          !existing ||
+          existing.isLocked ||
+          existing.date !== fresh.date
+        ) {
+          return existing;
+        }
+
+        if (
+          JSON.stringify(existing.tesvikNotes ?? []) ===
+          JSON.stringify(fresh.tesvikNotes ?? [])
+        ) {
+          return existing;
+        }
+
+        return {
+          ...existing,
+          tesvikNotes: fresh.tesvikNotes ?? [],
+        };
+      });
+    } catch {
+      // Bir sonraki kontrolde tekrar denenir.
+    } finally {
+      refreshRunningRef.current = false;
     }
   }, []);
 
@@ -330,13 +385,20 @@ export function MyReportScreen() {
     function onVisible() {
       if (document.visibilityState === "visible") void refreshVisits();
     }
+    const tesvikRefreshTimer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void refreshTesvikNotes();
+      }
+    }, 3000);
+
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
+      window.clearInterval(tesvikRefreshTimer);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [refreshVisits]);
+  }, [refreshVisits, refreshTesvikNotes]);
 
   const draft = day?.draft ?? null;
   const attachments = draft?.attachments ?? [];
@@ -380,7 +442,11 @@ export function MyReportScreen() {
   const trimmedTitle = title.trim();
   const bodyText = htmlToPlainText(body).trim();
   const isTooLong = title.length > TITLE_MAX;
-  const hasContent = trimmedTitle.length > 0 && bodyText.length > 0;
+  const tesvikNotes = day.tesvikNotes ?? [];
+  const hasTesvikNotes = tesvikNotes.length > 0;
+  const hasContent =
+    trimmedTitle.length > 0 &&
+    (bodyText.length > 0 || hasTesvikNotes);
   const hasRecipients = recipients.length > 0;
 
   const canSave =
@@ -398,7 +464,7 @@ export function MyReportScreen() {
       ? "Başlık boş olamaz."
       : null;
   const bodyError =
-    showErrors && bodyText.length === 0
+    showErrors && bodyText.length === 0 && !hasTesvikNotes
       ? "Rapor metnini yazmadan gönderemezsin."
       : null;
 
@@ -406,7 +472,7 @@ export function MyReportScreen() {
   function focusFirstError() {
     if (trimmedTitle.length === 0 || isTooLong) {
       titleRef.current?.focus();
-    } else if (bodyText.length === 0) {
+    } else if (bodyText.length === 0 && !hasTesvikNotes) {
       document.getElementById("report-body")?.focus();
     }
   }
@@ -725,7 +791,7 @@ export function MyReportScreen() {
                       className={cn(
                         fieldClass,
                         titleError &&
-                          "border-warning focus-visible:border-warning",
+                        "border-warning focus-visible:border-warning",
                       )}
                     />
                     {titleError && (
@@ -760,6 +826,42 @@ export function MyReportScreen() {
                     }
                   />
                   {bodyError && <FieldError>{bodyError}</FieldError>}
+                  {hasTesvikNotes && (
+                    <section className="mt-2 rounded-xl border border-border bg-background p-4">
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-sm font-semibold">
+                          Teşvik Akkaş - Firma Notları
+                        </h3>
+                        <span className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">
+                          {tesvikNotes.length} firma notu
+                        </span>
+                      </div>
+
+                      <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed">
+                        {tesvikNotes.map((item) => (
+                          <li key={item.id} className="whitespace-pre-wrap break-words">
+                            <strong>{item.companyName}</strong>
+                            {" firmasına ilişkin “"}
+                            {item.note}
+                            {"” notu düşüldü."}
+                            {item.reportDate !== day.date && (
+                              <span className="text-muted-foreground">
+                                {" ("}
+                                {item.reportDate.split("-").reverse().join(".")}
+                                {")"}
+                              </span>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+
+                      <p className="mt-3 border-t border-border pt-3 text-xs text-muted-foreground">
+                        Bu notlar Teşvik Akkaş üzerinden otomatik
+                        alınmaktadır. Rapor gönderildiğinde güncel
+                        içerikleri rapora eklenecektir.
+                      </p>
+                    </section>
+                  )}
                   <ReportAttachments
                     attachments={attachments}
                     onDelete={handleDeleteAttachment}
@@ -792,8 +894,8 @@ export function MyReportScreen() {
                     {showErrors && (titleError || bodyError)
                       ? "Göndermeden önce kırmızı ile işaretli alanları doldur."
                       : hasContent && !hasRecipients
-                      ? "Kimseyi seçmedin. Raporun yalnızca Erkan Bey'e gidecek."
-                      : "Gönderilen rapor değiştirilemez. Gün içinde istediğin kadar rapor gönderebilirsin."}
+                        ? "Kimseyi seçmedin. Raporun yalnızca Erkan Bey'e gidecek."
+                        : "Gönderilen rapor değiştirilemez. Gün içinde istediğin kadar rapor gönderebilirsin."}
                   </p>
                   <div className="flex flex-wrap gap-3">
                     {/* E-postadaki "Yüksek önem" gibi: alanlar raporu bayrakla görür */}

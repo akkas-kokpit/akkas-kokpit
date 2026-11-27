@@ -132,6 +132,7 @@ model User {
   salesVisitAttachments    SalesVisitAttachment[]           @relation("SalesVisitAttachmentUploadedBy")
   // Günlük rapor: yazdığı raporlar, kendisine gönderilenler ve okudukları
   dailyReports             DailyReport[]
+  externalReportActivities ExternalReportActivity[]
   reportRecipients         ReportRecipient[]
   reportReads              ReportRead[]
   reportComments           ReportComment[]                  @relation("ReportCommentAuthor")
@@ -177,6 +178,8 @@ model User {
   // PDKS ilişkileri
   pdksWorkSessions PdksWorkSession[]
   pdksWorkSchedule PdksWorkSchedule?
+  pdksOvertimeRequests PdksOvertimeRequest[] @relation("PdksOvertimeRequester")
+  pdksOvertimeDecisions PdksOvertimeRequest[] @relation("PdksOvertimeDecider")
   auditLogs        AuditLog[]
   assetsHeld       Asset[]           @relation("AssetHolder")
   assetEvents      AssetEvent[]      @relation("AssetEventUser")
@@ -463,13 +466,14 @@ model DailyReport {
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
 
-  user         User                @relation(fields: [userId], references: [id])
-  vehicle      Vehicle?            @relation(fields: [vehicleId], references: [id])
-  recipients   ReportRecipient[]
-  attachments  ReportAttachment[]
-  reads        ReportRead[]
-  comments     ReportComment[]
-  commentsSeen ReportCommentSeen[]
+  user               User                     @relation(fields: [userId], references: [id])
+  vehicle            Vehicle?                 @relation(fields: [vehicleId], references: [id])
+  recipients         ReportRecipient[]
+  attachments        ReportAttachment[]
+  reads              ReportRead[]
+  comments           ReportComment[]
+  commentsSeen       ReportCommentSeen[]
+  externalActivities ExternalReportActivity[]
 
   @@index([userId, reportDate])
   @@index([reportDate, status])
@@ -862,6 +866,8 @@ enum BloodType {
 enum DependentRelation {
   SPOUSE
   CHILD
+  MOTHER
+  FATHER
 }
 
 enum SensitiveField {
@@ -934,6 +940,7 @@ model PersonnelProfile {
   officialStartDate DateTime? @db.Date // İşe başlama (resmi)
   leaveDate         DateTime? @db.Date // İşten ayrılış tarihi
   leaveReason       String?
+  workType          WorkType? // Çalışma şekli: tam zamanlı / yarı zamanlı / danışman
   hasBes            Boolean?
   hasIep            Boolean?
   hasMesem          Boolean?
@@ -968,6 +975,14 @@ model PersonnelProfile {
   @@index([companyId])
   @@index([jobTitleId])
   @@index([employmentStatus])
+  @@index([workType])
+}
+
+/// Çalışma şekli (İş bilgileri). Boş olabilir: henüz girilmemiş.
+enum WorkType {
+  FULL_TIME // Tam zamanlı
+  PART_TIME // Yarı zamanlı
+  CONSULTANT // Danışman
 }
 
 enum AssetStatus {
@@ -1109,7 +1124,8 @@ model Dependent {
   userId    Int
   relation  DependentRelation
   fullName  String?
-  tcNoEnc   String? // şifreli
+  tcNoEnc   String? // şifreli (eski alan: ekranda artık gösterilmiyor, yerine telefon geldi)
+  phone     String? // Telefon: 0 ile başlayan 11 hane
   birthDate DateTime?         @db.Date
   sortOrder Int               @default(0)
   createdAt DateTime          @default(now())
@@ -1509,6 +1525,31 @@ model LeaveAttachment {
   @@index([leaveId])
 }
 
+enum PdksOvertimeStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model PdksOvertimeRequest {
+  id          Int                @id @default(autoincrement())
+  userId      Int
+  date        String
+  reason      String
+  status      PdksOvertimeStatus @default(PENDING)
+  decidedById Int?
+  decidedAt   DateTime?
+  sessionId   Int?               @unique
+  createdAt   DateTime           @default(now())
+
+  user      User             @relation("PdksOvertimeRequester", fields: [userId], references: [id])
+  decidedBy User?            @relation("PdksOvertimeDecider", fields: [decidedById], references: [id])
+  session   PdksWorkSession? @relation(fields: [sessionId], references: [id])
+
+  @@unique([userId, date])
+  @@index([date, status])
+}
+
 enum PdksEventType {
   CLOCK_IN
   BREAK_START
@@ -1537,6 +1578,7 @@ model PdksWorkSession {
 
   user   User        @relation(fields: [userId], references: [id])
   events PdksEvent[]
+  overtimeRequest PdksOvertimeRequest?
 
   @@index([userId, startedAt])
 }
@@ -1938,4 +1980,26 @@ model OfferEvent {
   actor User? @relation("OfferEventActor", fields: [actorId], references: [id], onDelete: SetNull)
 
   @@index([offerId, createdAt])
+}
+
+/// Dış uygulamalardan günlük rapora aktarılan işlemler.
+model ExternalReportActivity {
+  id              Int       @id @default(autoincrement())
+  source          String
+  sourceId        String
+  userId          Int
+  companyName     String
+  note            String    @db.Text
+  activityAt      DateTime
+  sourceUpdatedAt DateTime?
+  reportDate      DateTime  @db.Date
+  reportId        Int?
+  createdAt       DateTime  @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  user   User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  report DailyReport? @relation(fields: [reportId], references: [id], onDelete: Restrict)
+
+  @@unique([source, sourceId])
+  @@index([userId, reportDate, reportId])
 }

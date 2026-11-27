@@ -8,12 +8,14 @@ import { clearSession, getAccessToken } from "@/lib/auth-storage";
 export type Gender = "FEMALE" | "MALE";
 export type MaritalStatus = "SINGLE" | "MARRIED";
 export type EmploymentStatus = "WORKING" | "LEFT";
+/** Çalışma şekli (İş bilgileri) */
+export type WorkType = "FULL_TIME" | "PART_TIME" | "CONSULTANT";
 export type BloodType =
     | "A_POS" | "A_NEG"
     | "B_POS" | "B_NEG"
     | "AB_POS" | "AB_NEG"
     | "O_POS" | "O_NEG";
-export type DependentRelation = "SPOUSE" | "CHILD";
+export type DependentRelation = "SPOUSE" | "CHILD" | "MOTHER" | "FATHER";
 
 export const GENDER_LABELS: Record<Gender, string> = {
     FEMALE: "Kadın",
@@ -30,6 +32,13 @@ export const EMPLOYMENT_STATUS_LABELS: Record<EmploymentStatus, string> = {
     LEFT: "Ayrıldı",
 };
 
+/** Açılır listede ve Kişiler filtresinde bu sırayla görünür */
+export const WORK_TYPE_LABELS: Record<WorkType, string> = {
+    FULL_TIME: "Tam zamanlı",
+    PART_TIME: "Yarı zamanlı",
+    CONSULTANT: "Danışman",
+};
+
 export const BLOOD_TYPE_LABELS: Record<BloodType, string> = {
     A_POS: "A Rh+", A_NEG: "A Rh−",
     B_POS: "B Rh+", B_NEG: "B Rh−",
@@ -40,6 +49,8 @@ export const BLOOD_TYPE_LABELS: Record<BloodType, string> = {
 export const DEPENDENT_RELATION_LABELS: Record<DependentRelation, string> = {
     SPOUSE: "Eş",
     CHILD: "Çocuk",
+    MOTHER: "Anne",
+    FATHER: "Baba",
 };
 
 export type PersonnelDocumentType =
@@ -112,6 +123,8 @@ export type PersonnelProfile = {
     company: GroupCompany | null;
     jobTitle: JobTitle | null;
     employmentStatus: EmploymentStatus;
+    /** Çalışma şekli; İş bilgileri'nde düzenlenir, hassas değildir */
+    workType: WorkType | null;
 
     // İletişim — şirket
     companyGmail: string | null; // Geçiş dönemi için eski alan
@@ -190,7 +203,9 @@ export type Dependent = {
     id: number;
     relation: DependentRelation;
     fullName: string | null;
+    /** Eski alan: ekranda artık gösterilmiyor */
     tcNoMasked: string | null;
+    phone: string | null;
     birthDate: string | null;
 };
 
@@ -209,6 +224,7 @@ export type PersonnelProfileInput = Partial<{
     companyId: number | null;
     jobTitleId: number | null;
     employmentStatus: EmploymentStatus;
+    workType: WorkType | null;
     companyGmail: string | null;
     extension: string | null;
     tcNo: string | null; // gönderilmezse dokunulmaz, "" / null = sil
@@ -229,6 +245,7 @@ export type DependentInput = {
     relation: DependentRelation;
     fullName?: string | null;
     tcNo?: string | null;
+    phone?: string | null;
     birthDate?: string | null;
 };
 

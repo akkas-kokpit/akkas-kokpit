@@ -100,11 +100,8 @@ const ACTION_PERMISSIONS = {
     note: "Check-Up Raporu sayfasındaki Excel'e aktar butonu (firma iletişim bilgileri dahil)",
   },
 
-  "leaves:approve": {
-    label: "Tüm izinleri yönet (İK)",
-    group: "İzinler",
-    note: "Herkesin izinlerini görür ve Excel'e aktarır; ekip yöneticisi olmayan kişilerin taleplerini onaylar. \"İzin talepleri\" izniyle birlikte verilmeli",
-  },
+  // "leaves:approve" (Tüm izinleri yönet) artık "Tüm İzinler" sayfasının izni:
+  // navigation.ts'ten gelir, açıklaması PAGE_NOTES'ta.
 
   "requests:manage": {
     label: "Talepleri yönet",
@@ -160,6 +157,12 @@ const PAGE_NOTES: Partial<Record<PagePermission, string>> = {
   "work-reports:view":
     "Sayfayı açar; kişi yalnızca kendisine gönderilen raporları görür (herkesin raporunu sadece Admin görür). Ekip yöneticileri ve kendisine rapor gönderilmiş kişiler bu izin olmadan da sayfayı görür",
   "leaves:view": "Kendi izin bakiyesini ve geçmişini görür, izin talep eder, bekleyen talebini geri çeker",
+  "leaves:approve":
+    "Herkesin izinlerini görür ve Excel'e aktarır; ekip yöneticisi olmayan kişilerin taleplerini onaylar. \"İzin talepleri\" izniyle birlikte verilmeli",
+  "requests:view":
+    "Talep açar; kendi açtığı ve kendisine atanan talepleri görür. Tüm talepleri yönetmek için \"Talepleri yönet\" de verilmeli",
+  "my-vehicle-requests:view":
+    "Araç talebi açar, talebinin sonucunu görür ve bekleyen talebini geri çeker",
   "leave-requests:view":
     "Yöneticisi olduğu ekiplerin üyelerinin taleplerini onaylar, PDKS uyuşmazlığını çözer, Excel'e aktarır. Kimin yöneticisi olduğu Ekipler'den gelir; kendi talebini onaylayamaz",
 };

@@ -1,17 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, Pencil, Trash2 } from "lucide-react";
+import { CalendarDays, Loader2, Pencil, Smartphone, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import {
-    addDependent, deleteDependent, updateDependent, revealSensitive,
+    addDependent, deleteDependent, updateDependent,
     DEPENDENT_RELATION_LABELS,
     type Dependent, type DependentRelation,
 } from "@/lib/personnel";
 import {
     formatDate, InputField, MiniButton, orNull, Section, SelectInput,
-    SensitiveValue, TextInput, Value,
+    TextInput, Value,
 } from "../person-card-ui";
 import { DateField, todayIso } from "./date-field";
 import type { Notify } from "../person-sections";
@@ -23,22 +22,64 @@ const errMsg = (err: unknown, fallback: string) =>
 const options = <T extends string>(labels: Record<T, string>) =>
     (Object.keys(labels) as T[]).map(value => ({ value, label: labels[value] }));
 
-function isValidTcNo(value: string): boolean {
-    if (!/^[1-9]\d{10}$/.test(value)) return false;
-    const d = value.split("").map(Number);
-    const odd = d[0]! + d[2]! + d[4]! + d[6]! + d[8]!;
-    const even = d[1]! + d[3]! + d[5]! + d[7]!;
-    const d10 = (((odd * 7 - even) % 10) + 10) % 10;
-    const d11 = d.slice(0, 10).reduce((a, b) => a + b, 0) % 10;
-    return d[9] === d10 && d[10] === d11;
+/** Türkiye telefonu: yazarken "0532 123 45 67" biçimine sokar (Acil durum ile aynı) */
+function formatPhone(raw: string): string {
+    let d = raw.replace(/\D/g, "");
+    if (d.startsWith("90")) d = d.slice(2);
+    if (d && !d.startsWith("0")) d = `0${d}`;
+    d = d.slice(0, 11);
+    return [d.slice(0, 4), d.slice(4, 7), d.slice(7, 9), d.slice(9, 11)]
+        .filter(Boolean)
+        .join(" ");
 }
 
-function Saved({ value }: { value: string }) {
+/** 0 ile başlayan 11 hane (cep veya sabit hat) */
+const isPhone = (v: string) => /^0\d{10}$/.test(digits(v));
+
+type DraftErrors = Partial<Record<"fullName" | "phone", string>>;
+
+/** Alan hataları: yazarken, alandan çıkınca ve kaydederken aynı kural */
+function draftErrors(d: DependentDraft): DraftErrors {
+    const e: DraftErrors = {};
+    if (!d.fullName.trim()) e.fullName = "Ad soyad zorunlu.";
+    const phone = d.phone.trim();
+    if (phone && !isPhone(phone)) {
+        e.phone = `Telefon 0 ile başlayan 11 haneli olmalı (şu an ${digits(phone).length} hane).`;
+    }
+    return e;
+}
+
+/** "YYYY-MM-DD" → bugünkü yaş */
+function ageOf(birthDate: string): number | null {
+    const [y, m, d] = birthDate.split("-").map(Number);
+    if (!y || !m || !d) return null;
+    const now = new Date();
+    let age = now.getFullYear() - y;
+    if (now.getMonth() + 1 < m || (now.getMonth() + 1 === m && now.getDate() < d)) age--;
+    return age >= 0 ? age : null;
+}
+
+/** Kayıt satırındaki tek bilgi: ikon + değer; boşsa soluk "yok" yazısı */
+function RowInfo({
+    icon: Icon,
+    label,
+    children,
+}: {
+    icon: typeof Smartphone;
+    label: string;
+    children: React.ReactNode;
+}) {
     return (
-        <>
-            Kayıtlı:{" "}
-            <span className="font-mono font-medium tracking-wide text-foreground">{value}</span>
-        </>
+        <div className="flex min-w-0 items-center gap-2 text-sm">
+            <span
+                aria-hidden
+                className="flex size-7 shrink-0 items-center justify-center rounded-md bg-accent/60 text-primary"
+            >
+                <Icon className="size-3.5" />
+            </span>
+            <span className="sr-only">{label}: </span>
+            {children}
+        </div>
     );
 }
 
@@ -46,27 +87,20 @@ function Ok({ children }: { children: React.ReactNode }) {
     return <span className="text-emerald-700 dark:text-emerald-400">✓ {children}</span>;
 }
 
-function ClearToggle({ active, onToggle }: { active: boolean; onToggle: () => void }) {
-    return (
-        <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className={cn("h-8 shrink-0", active && "border-red-500 text-red-600")}
-            onClick={onToggle}
-        >
-            {active ? "Vazgeç" : "Sil"}
-        </Button>
-    );
-}
+/** Listede sıra: eş, çocuklar, anne, baba (aynı yakınlıkta eklenme sırası korunur) */
+const RELATION_ORDER: Record<DependentRelation, number> = {
+    SPOUSE: 0,
+    CHILD: 1,
+    MOTHER: 2,
+    FATHER: 3,
+};
 
 /* ------------------------------- Aile ------------------------------ */
 
 type DependentDraft = {
     relation: DependentRelation;
     fullName: string;
-    tcNo: string; // boş = değiştirme (düzenlemede)
-    clearTcNo: boolean;
+    phone: string; // boş = temizle
     birthDate: string;
 };
 
@@ -88,17 +122,19 @@ export function FamilySection({
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [confirmId, setConfirmId] = useState<number | null>(null);
+    /** Kaydet'e basıldı: tüm alan hataları gösterilir */
+    const [submitted, setSubmitted] = useState(false);
 
     function open(item: Dependent | null) {
         setEditingId(item ? item.id : "new");
         setDraft({
             relation: item?.relation ?? (items.some((i) => i.relation === "SPOUSE") ? "CHILD" : "SPOUSE"),
             fullName: item?.fullName ?? "",
-            tcNo: "",
-            clearTcNo: false,
+            phone: item?.phone ? formatPhone(item.phone) : "",
             birthDate: item?.birthDate ?? "",
         });
         setError(null);
+        setSubmitted(false);
         setConfirmId(null);
     }
 
@@ -106,15 +142,14 @@ export function FamilySection({
         setEditingId(null);
         setDraft(null);
         setError(null);
+        setSubmitted(false);
     }
 
     async function save() {
         if (!draft || editingId === null) return;
-        const tc = digits(draft.tcNo);
-        if (!draft.clearTcNo && tc && !isValidTcNo(tc)) {
-            setError("Geçerli bir T.C. kimlik numarası girin.");
-            return;
-        }
+        setSubmitted(true);
+        if (Object.keys(draftErrors(draft)).length > 0) return;
+        const phone = draft.phone.trim();
 
         setBusy(true);
         try {
@@ -122,7 +157,7 @@ export function FamilySection({
                 const row = await addDependent(userId, {
                     relation: draft.relation,
                     fullName: orNull(draft.fullName),
-                    tcNo: tc || null,
+                    phone: phone || null,
                     birthDate: draft.birthDate || null,
                 });
                 onChange([...items, row]);
@@ -130,8 +165,8 @@ export function FamilySection({
                 const row = await updateDependent(userId, editingId, {
                     relation: draft.relation,
                     fullName: orNull(draft.fullName),
+                    phone: phone || null,
                     birthDate: draft.birthDate || null,
-                    ...(draft.clearTcNo ? { tcNo: null } : tc ? { tcNo: tc } : {}),
                 });
                 onChange(items.map((i) => (i.id === row.id ? row : i)));
             }
@@ -158,22 +193,22 @@ export function FamilySection({
         }
     }
 
-    const sorted = [...items].sort((a, b) =>
-        a.relation === b.relation ? 0 : a.relation === "SPOUSE" ? -1 : 1,
+    const sorted = [...items].sort(
+        (a, b) => RELATION_ORDER[a.relation] - RELATION_ORDER[b.relation],
     );
 
     return (
         <Section
             id="pc-family"
             title="Aile"
-            description="Eş ve çocuklar"
+            description="Eş, çocuklar, anne ve baba"
             canEdit={canEdit && editingId === null}
             addLabel="Kişi ekle"
             onAdd={() => open(null)}
         >
             <div className="flex flex-col divide-y divide-secondary">
                 {editingId === "new" && draft && (
-                    <DependentForm draft={draft} setDraft={setDraft} error={error} busy={busy} onCancel={close} onSave={save} />
+                    <DependentForm draft={draft} setDraft={setDraft} error={error} busy={busy} submitted={submitted} onCancel={close} onSave={save} />
                 )}
 
                 {sorted.length === 0 && editingId !== "new" && (
@@ -188,32 +223,55 @@ export function FamilySection({
                             setDraft={setDraft}
                             error={error}
                             busy={busy}
-                            existingMasked={item.tcNoMasked}
+                            submitted={submitted}
                             onCancel={close}
                             onSave={save}
                         />
                     ) : (
-                        <div key={item.id} className="flex flex-wrap items-center gap-x-6 gap-y-1 py-2 first:pt-0 last:pb-0">
-                            <div className="flex min-w-[160px] flex-1 flex-col">
-                                <span className="text-sm font-medium">
-                                    <Value>{item.fullName}</Value>
-                                </span>
-                                <span className="text-xs text-subtle">
-                                    {DEPENDENT_RELATION_LABELS[item.relation]}
-                                    {item.birthDate && ` · ${formatDate(item.birthDate)}`}
-                                </span>
+                        <div
+                            key={item.id}
+                            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 py-2.5 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_auto]"
+                        >
+                            {/* Ad, yakınlık */}
+                            <div className="flex min-w-0 items-center">
+                                <div className="flex min-w-0 flex-col">
+                                    <span className="truncate text-sm font-medium leading-5">
+                                        <Value>{item.fullName}</Value>
+                                    </span>
+                                    <span className="w-fit rounded border border-border px-1 text-[10px] leading-4 text-subtle">
+                                        {DEPENDENT_RELATION_LABELS[item.relation]}
+                                    </span>
+                                </div>
                             </div>
-                            <div className="flex min-w-[180px] flex-col gap-0.5">
-                                <span className="text-xs text-subtle">TC kimlik no</span>
-                                <SensitiveValue
-                                    label={`${item.fullName ?? "Kişi"} TC`}
-                                    masked={item.tcNoMasked}
-                                    canReveal
-                                    onReveal={() =>
-                                        revealSensitive(userId, { field: "DEPENDENT_TC_NO", dependentId: item.id })
-                                    }
-                                />
+
+                            {/* Telefon ve doğum tarihi: telefonda adın altına iner */}
+                            <div className="col-span-2 row-start-2 flex flex-wrap gap-x-6 gap-y-1.5 sm:contents">
+                                <RowInfo icon={Smartphone} label="Telefon">
+                                    {item.phone ? (
+                                        <a
+                                            href={`tel:${item.phone.replace(/\s+/g, "")}`}
+                                            className="truncate tabular-nums hover:underline"
+                                        >
+                                            {item.phone}
+                                        </a>
+                                    ) : (
+                                        <span className="text-subtle">Telefon yok</span>
+                                    )}
+                                </RowInfo>
+                                <RowInfo icon={CalendarDays} label="Doğum tarihi">
+                                    {item.birthDate ? (
+                                        <span className="truncate tabular-nums">
+                                            {formatDate(item.birthDate)}
+                                            {ageOf(item.birthDate) !== null && (
+                                                <span className="text-subtle"> · {ageOf(item.birthDate)} yaş</span>
+                                            )}
+                                        </span>
+                                    ) : (
+                                        <span className="text-subtle">Doğum tarihi yok</span>
+                                    )}
+                                </RowInfo>
                             </div>
+
                             {canEdit && editingId === null && (
                                 <RowActions
                                     confirming={confirmId === item.id}
@@ -237,7 +295,7 @@ function DependentForm({
     setDraft,
     error,
     busy,
-    existingMasked,
+    submitted,
     onCancel,
     onSave,
 }: {
@@ -245,12 +303,21 @@ function DependentForm({
     setDraft: React.Dispatch<React.SetStateAction<DependentDraft | null>>;
     error: string | null;
     busy: boolean;
-    existingMasked?: string | null;
+    submitted: boolean;
     onCancel: () => void;
     onSave: () => void;
 }) {
     const up = <K extends keyof DependentDraft>(k: K, v: DependentDraft[K]) =>
         setDraft((d) => (d ? { ...d, [k]: v } : d));
+
+    // Hata, alandan çıkınca (ya da Kaydet'e basınca) görünür; sonra yazdıkça anlık güncellenir
+    const [touched, setTouched] = useState<Record<keyof DraftErrors, boolean>>({
+        fullName: false,
+        phone: false,
+    });
+    const errors = draftErrors(draft);
+    const show = (k: keyof DraftErrors) => (submitted || touched[k] ? errors[k] : undefined);
+    const touch = (k: keyof DraftErrors) => setTouched((t) => (t[k] ? t : { ...t, [k]: true }));
 
     return (
         <div className="my-1 flex flex-col gap-2.5 rounded-lg bg-secondary/40 p-2.5">
@@ -266,30 +333,36 @@ function DependentForm({
                         />
                     )}
                 </InputField>
-                <InputField label="Ad soyad">
-                    {({ id }) => <TextInput id={id} autoFocus value={draft.fullName} onChange={(v) => up("fullName", lettersOnly(v))} />}
+                <InputField label="Ad soyad" error={show("fullName")}>
+                    {({ id, invalid }) => (
+                        <TextInput
+                            id={id}
+                            autoFocus
+                            invalid={invalid}
+                            value={draft.fullName}
+                            onBlur={() => touch("fullName")}
+                            onChange={(v) => up("fullName", lettersOnly(v))}
+                        />
+                    )}
                 </InputField>
                 <InputField
-                    label="TC kimlik no"
-                    hint={draft.clearTcNo ? "Kaydedince silinecek." : digits(draft.tcNo).length === 11 && isValidTcNo(digits(draft.tcNo)) ? <Ok>Geçerli</Ok> : existingMasked ? <Saved value={existingMasked} /> : undefined}
+                    label="Telefon"
+                    error={show("phone")}
+                    hint={isPhone(draft.phone) ? <Ok>Geçerli</Ok> : undefined}
                 >
-                    {({ id }) => (
-                        <div className="flex gap-1.5">
-                            <TextInput
-                                id={id}
-                                inputMode="numeric"
-                                maxLength={11}
-                                autoComplete="off"
-                                placeholder={existingMasked ? "Yeni TC" : "11 haneli TC"}
-                                disabled={draft.clearTcNo}
-                                value={draft.tcNo}
-                                onChange={(v) => up("tcNo", digits(v).slice(0, 11))}
-                                className="font-mono"
-                            />
-                            {existingMasked && (
-                                <ClearToggle active={draft.clearTcNo} onToggle={() => setDraft((d) => d && { ...d, clearTcNo: !d.clearTcNo, tcNo: "" })} />
-                            )}
-                        </div>
+                    {({ id, invalid }) => (
+                        <TextInput
+                            id={id}
+                            invalid={invalid}
+                            onBlur={() => touch("phone")}
+                            type="tel"
+                            inputMode="tel"
+                            autoComplete="off"
+                            placeholder="05xx xxx xx xx"
+                            value={draft.phone}
+                            onChange={(v) => up("phone", formatPhone(v))}
+                            className="tabular-nums"
+                        />
                     )}
                 </InputField>
                 <InputField label="Doğum tarihi">

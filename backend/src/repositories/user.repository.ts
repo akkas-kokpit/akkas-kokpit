@@ -11,6 +11,8 @@ import {
 const userListInclude = {
   teamMemberships: { select: { team: { select: { id: true, name: true } } } },
   managedTeams: { select: { id: true, name: true } },
+  // Çalışma şekli filtresi ve avatar için (kişi kartı yoksa null)
+  profile: { select: { workType: true, gender: true } },
 } satisfies Prisma.UserInclude;
 
 export type UserWithTeams = Prisma.UserGetPayload<{

@@ -38,8 +38,8 @@ type PermissionSourceUser = {
  * Sabit (isSystem) bir rolü varsa (Admin) çalışan sayfaları dışındaki bütün
  * izinleri alır; ileride eklenen yeni izinler Admin'e otomatik açılır.
  *
- * İzin modülü için iki otomatik kural (Yetkilendirme kutusu gerektirmez):
- * - "İzinlerim" (leaves:view) herkeste açıktır; herkes kendi iznini talep eder.
+ * İzin modülü için otomatik kural (Yetkilendirme kutusu gerektirmez):
+ * - "İzinlerim" (leaves:view) artık otomatik değil; Yetkilendirme'den verilir.
  * - "İzin talepleri" (leave-requests:view) kişi o anda bir ekibin yöneticisiyse
  *   ya da son onay (leaves:approve) yetkisi varsa açılır. Ekip yöneticiliği
  *   bitince sayfa bir sonraki işlemde kendiliğinden kapanır.
@@ -61,8 +61,7 @@ export function collectPermissions(user: PermissionSourceUser): Permission[] {
 
   for (const { permission } of user.extraPermissions) granted.add(permission);
 
-  // İzin modülü otomatik kuralları
-  granted.add("leaves:view");
+  // İzin modülü otomatik kuralı
   if (user.managedTeams.length > 0 || granted.has("leaves:approve")) {
     granted.add("leave-requests:view");
   }

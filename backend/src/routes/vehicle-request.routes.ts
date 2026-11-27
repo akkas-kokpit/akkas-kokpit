@@ -18,9 +18,9 @@ export const vehicleRequestRouter = Router();
 
 vehicleRequestRouter.use(authenticate, requirePasswordChanged);
 
-/* ---------- Çalışan: herkes talep açabilir (ana sayfa izniyle) ---------- */
+/* ---------- Çalışan: "Araç Taleplerim" izni olan talep açar ---------- */
 
-const anyone = requirePermission("home:view");
+const anyone = requirePermission("my-vehicle-requests:view");
 
 vehicleRequestRouter.get("/mine", anyone, vehicleRequestController.listMine);
 vehicleRequestRouter.get("/mine/unseen-count", anyone, vehicleRequestController.unseenCount);

@@ -19,6 +19,7 @@ services:
       OFFER_FILE_DIR: /app/uploads/offers
       GOTENBERG_URL: http://gotenberg:3000
       PERSONNEL_ENCRYPTION_KEY: ${PERSONNEL_ENCRYPTION_KEY}
+      TESVIK_INTEGRATION_API_KEY: ${TESVIK_INTEGRATION_API_KEY}
     ports:
       - "127.0.0.1:8094:4001"
     volumes:
@@ -26,6 +27,7 @@ services:
     networks:
       - akkas_kokpit_dev_network
       - akkas_kokpit_dev_db
+      - tesvik_kokpit_integration
 
   # Word → PDF çevirme servisi (Checkup firma analiz raporu onayı).
   # Dışarıya port açılmaz; sadece backend ulaşır.
@@ -65,3 +67,7 @@ networks:
   akkas_kokpit_dev_db:
     external: true
     name: akkas-kokpit_default
+
+  tesvik_kokpit_integration:
+    external: true
+    name: tesvik-kokpit-dev-integration

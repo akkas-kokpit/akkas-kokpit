@@ -6,6 +6,7 @@ import type {
     MaritalStatus,
     PersonnelProfile,
     PersonnelProfileInput,
+    WorkType,
 } from "@/lib/personnel";
 
 /* ------------------------------------------------------------------ */
@@ -42,6 +43,7 @@ export type Draft = {
     officialStartDate: string;
     leaveDate: string;
     leaveReason: string;
+    workType: WorkType | "";
     hasBes: boolean | null;
     hasIep: boolean | null;
     hasMesem: boolean | null;
@@ -114,6 +116,7 @@ export function toDraft(p: PersonnelProfile): Draft {
         officialStartDate: s?.officialStartDate ?? "",
         leaveDate: s?.leaveDate ?? "",
         leaveReason: s?.leaveReason ?? "",
+        workType: p.workType ?? "",
         hasBes: s?.hasBes ?? null,
         hasIep: s?.hasIep ?? null,
         hasMesem: s?.hasMesem ?? null,
@@ -155,6 +158,7 @@ export function buildPayload(section: SectionKey, d: Draft): PersonnelProfileInp
                 officialStartDate: d.officialStartDate || null,
                 leaveDate: d.leaveDate || null,
                 leaveReason: orNull(d.leaveReason),
+                workType: d.workType || null,
                 hasBes: d.hasBes,
                 hasIep: d.hasIep,
                 hasMesem: d.hasMesem,

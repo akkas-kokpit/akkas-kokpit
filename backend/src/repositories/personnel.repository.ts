@@ -171,6 +171,7 @@ export class PersonnelRepository {
                     { key: "officialStartDate", label: "Resmî işe giriş tarihi", section: "İş Bilgileri", sensitive: false },
                     { key: "leaveDate", label: "İşten ayrılış tarihi", section: "İş Bilgileri", sensitive: false },
                     { key: "leaveReason", label: "İşten ayrılış nedeni", section: "İş Bilgileri", sensitive: true },
+                    { key: "workType", label: "Çalışma şekli", section: "İş Bilgileri", sensitive: false },
                     { key: "hasBes", label: "BES", section: "İş Bilgileri", sensitive: false },
                     { key: "hasIep", label: "İEP", section: "İş Bilgileri", sensitive: false },
                     { key: "hasMesem", label: "MESEM", section: "İş Bilgileri", sensitive: false },
@@ -203,6 +204,9 @@ export class PersonnelRepository {
                     O_NEG: "0 Rh (-)",
                     WORKING: "Çalışıyor",
                     LEFT: "İşten ayrıldı",
+                    FULL_TIME: "Tam zamanlı",
+                    PART_TIME: "Yarı zamanlı",
+                    CONSULTANT: "Danışman",
                     true: "Evet",
                     false: "Hayır",
                 };
