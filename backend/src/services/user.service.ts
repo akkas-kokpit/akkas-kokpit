@@ -15,6 +15,7 @@ import { normalizeEmail } from "../utils/normalize-email.js";
 import { assignDefaultRole, syncLegacyRoleChange } from "../utils/default-role.js";
 import { hashPassword } from "../utils/password.js";
 import { photoUrlFor } from "../utils/profile-photo-storage.js";
+import { assertPhoneAvailable } from "../utils/phone-owner.js";
 import { isUniqueConstraintError } from "../utils/prisma-errors.js";
 import { syncPersonLineToAssets } from "./asset-line-sync.js";
 
@@ -82,6 +83,9 @@ export class UserService {
       throw this.createEmailInUseError();
     }
 
+    // Aynı şirket cebi iki kişide olmasın
+    await assertPhoneAvailable(payload.phone, { field: "phone", revealOwner: true });
+
     // Ekipler kişi oluşturulmadan kontrol edilir: hatalı ekipte yarım kayıt kalmasın
     if (payload.teamIds?.length) {
       await this.assertTeamsExist(payload.teamIds);
@@ -145,6 +149,10 @@ export class UserService {
       (await this.userRepository.findByEmail(email))
     ) {
       throw this.createEmailInUseError();
+    }
+
+    if (payload.phone) {
+      await assertPhoneAvailable(payload.phone, { exceptUserId: userId, field: "phone", revealOwner: true });
     }
 
     if (payload.teamIds?.length) {

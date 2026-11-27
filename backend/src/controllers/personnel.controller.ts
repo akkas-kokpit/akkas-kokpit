@@ -4,7 +4,7 @@ import type {
     Actor,
     PersonnelService,
     UpdateSignatureInput,
-} from "../services/personnel.service.js"; 
+} from "../services/personnel.service.js";
 import { auditLogService } from "../services/audit-log.service.js";
 import { AuditAction, AuditModule } from "../generated/prisma/client.js";
 import type {
@@ -27,6 +27,9 @@ type GmailAccountParams = { id: string; accountId: string };
 type DependentParams = { id: string; dependentId: string };
 type ContactParams = { id: string; contactId: string };
 type DocumentParams = { id: string; documentId: string };
+const accountLabel = (kind: string) => (kind === "OUTLOOK" ? "Outlook" : "Gmail");
+const accountSection = (kind: string) => (kind === "OUTLOOK" ? "Outlook Hesapları" : "Gmail Hesapları");
+
 function requireActor(req: Request): Actor {
     const user = req.user;
 
@@ -247,8 +250,8 @@ export class PersonnelController {
             );
 
             await this.logPersonnelChange(
-                req, AuditAction.CREATE, "Gmail Hesapları",
-                `Yeni Gmail hesabı oluşturuldu. ` +
+                req, AuditAction.CREATE, accountSection(account.kind),
+                `Yeni ${accountLabel(account.kind)} hesabı oluşturuldu. ` +
                 `E-posta adresi: ${account.email}. ` +
                 `Şifre: ${account.hasPassword ? "Şifre kaydedildi" : "Şifre girilmedi"}. ` +
                 `Hesap ID: ${account.id}.`,
@@ -286,7 +289,7 @@ export class PersonnelController {
                 await this.logPersonnelChange(
                     req,
                     AuditAction.UPDATE,
-                    "Gmail Hesapları",
+                    accountSection(account.kind),
                     `Hesap ID: ${account.id}. E-posta adresi değiştirildi. ` +
                     `Önceki: ${previousAccount.email} → Yeni: ${account.email}.`,
                 );
@@ -311,8 +314,8 @@ export class PersonnelController {
             );
 
             await this.logPersonnelChange(
-                req, AuditAction.DELETE, "Gmail Hesapları",
-                `Gmail hesabı silindi. Hesap ID: ${req.params.accountId}.`,
+                req, AuditAction.DELETE, "E-posta Hesapları",
+                `Ek e-posta hesabı silindi. Hesap ID: ${req.params.accountId}.`,
             );
 
             res.status(HTTP_STATUS.OK).json({ ok: true });
@@ -652,4 +655,4 @@ export class PersonnelController {
             next(error);
         }
     };
-}
+}

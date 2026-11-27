@@ -1,6 +1,11 @@
 import type { NextFunction, Request, Response } from "express";
 
 import type { AuthService } from "../services/auth.service.js";
+import {
+  myProfileService,
+  type EmergencyContactInput,
+  type UpdateMyProfileInput,
+} from "../services/my-profile.service.js";
 import type { ChangePasswordInput, LoginInput } from "../types/auth.js";
 import { auditLogService } from "../services/audit-log.service.js";
 import { AuditAction, AuditModule } from "../generated/prisma/client.js";
@@ -110,6 +115,141 @@ export class AuthController {
       });
 
       res.status(HTTP_STATUS.OK).json(result);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  private requireUserId(req: Request): number {
+    const userId = req.user?.id;
+    if (!userId) throw new Error("Authenticated user information is missing.");
+    return userId;
+  }
+
+  /** GET /auth/me/profile: Profilim sayfası */
+  getMyProfile = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const profile = await myProfileService.get(this.requireUserId(req));
+      res.status(HTTP_STATUS.OK).json({ profile });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** PATCH /auth/me/profile: kişinin kendi kişisel bilgileri */
+  updateMyProfile = async (
+    req: Request<Record<string, never>, unknown, UpdateMyProfileInput>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const userId = this.requireUserId(req);
+      const body = (req.body ?? {}) as UpdateMyProfileInput;
+      const profile = await myProfileService.update(userId, body);
+      await this.writeAuditLog({
+        userId,
+        action: AuditAction.UPDATE,
+        module: AuditModule.PERSONNEL,
+        entityId: userId,
+        details: `Kullanıcı Profilim'den kendi bilgilerini güncelledi (${Object.keys(body).join(", ")})`,
+        ipAddress: req.ip,
+      });
+      res.status(HTTP_STATUS.OK).json({ profile });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /**
+   * GET /auth/me/reveal/outlook-password ve
+   * GET /auth/me/accounts/:accountId/reveal/password: kişinin kendi şifreleri
+   */
+  revealMyPassword = async (
+    req: Request<{ accountId?: string }>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const raw = req.params.accountId;
+      const accountId = raw === undefined ? undefined : Number(raw);
+      if (accountId !== undefined && (!Number.isInteger(accountId) || accountId <= 0)) {
+        throw new AppError("Geçersiz hesap.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "INVALID_ID" });
+      }
+      const value = await myProfileService.revealOwnPassword(this.requireUserId(req), accountId);
+      res.setHeader("Cache-Control", "no-store");
+      res.status(HTTP_STATUS.OK).json({ value });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** POST /auth/me/emergency-contacts */
+  addEmergencyContact = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const userId = this.requireUserId(req);
+      const profile = await myProfileService.addEmergencyContact(
+        userId,
+        (req.body ?? {}) as EmergencyContactInput,
+      );
+      await this.writeAuditLog({
+        userId,
+        action: AuditAction.CREATE,
+        module: AuditModule.PERSONNEL,
+        entityId: userId,
+        details: "Kullanıcı Profilim'den acil durum kişisi ekledi",
+        ipAddress: req.ip,
+      });
+      res.status(HTTP_STATUS.OK).json({ profile });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** PATCH /auth/me/emergency-contacts/:id */
+  updateEmergencyContact = async (
+    req: Request<{ id: string }>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const userId = this.requireUserId(req);
+      const profile = await myProfileService.updateEmergencyContact(
+        userId,
+        Number(req.params.id),
+        (req.body ?? {}) as EmergencyContactInput,
+      );
+      await this.writeAuditLog({
+        userId,
+        action: AuditAction.UPDATE,
+        module: AuditModule.PERSONNEL,
+        entityId: userId,
+        details: "Kullanıcı Profilim'den acil durum kişisini güncelledi",
+        ipAddress: req.ip,
+      });
+      res.status(HTTP_STATUS.OK).json({ profile });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** DELETE /auth/me/emergency-contacts/:id */
+  removeEmergencyContact = async (
+    req: Request<{ id: string }>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const userId = this.requireUserId(req);
+      const profile = await myProfileService.removeEmergencyContact(userId, Number(req.params.id));
+      await this.writeAuditLog({
+        userId,
+        action: AuditAction.DELETE,
+        module: AuditModule.PERSONNEL,
+        entityId: userId,
+        details: "Kullanıcı Profilim'den acil durum kişisini sildi",
+        ipAddress: req.ip,
+      });
+      res.status(HTTP_STATUS.OK).json({ profile });
     } catch (error) {
       next(error);
     }

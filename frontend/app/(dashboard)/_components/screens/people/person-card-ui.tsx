@@ -87,7 +87,7 @@ const FIELD_ICONS: Record<string, LucideIcon> = {
     "Sistem rolü": ShieldCheck,
     // İletişim
     "Outlook e-posta (giriş)": Mail,
-    "Şirket Gmail": Mail,
+    "Diğer": Mail,
     "Şahsi e-posta": Mail,
     "Şirket cep": Smartphone,
     "Şahsi cep": Smartphone,

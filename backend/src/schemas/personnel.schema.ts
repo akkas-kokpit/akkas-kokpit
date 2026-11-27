@@ -169,10 +169,12 @@ const gmailAccountParams = z.object({
     accountId: id,
 });
 
+const accountKind = z.enum(["GMAIL", "OUTLOOK"]);
+
 const gmailAccountEmail = z
     .string()
     .trim()
-    .min(1, "Gmail adresi zorunludur.")
+    .min(1, "E-posta adresi zorunludur.")
     .max(254)
     .email("Geçerli bir e-posta adresi girin.");
 
@@ -185,6 +187,8 @@ const gmailAccountPassword = z
 export const createGmailAccountSchema = z.object({
     params: userParams,
     body: z.object({
+        // Verilmezse Gmail (eski istemciler için)
+        kind: accountKind.optional(),
         email: gmailAccountEmail,
         password: gmailAccountPassword.optional(),
     }).strict(),
