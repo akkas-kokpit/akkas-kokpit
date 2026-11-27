@@ -977,7 +977,7 @@ if (action === "CLOCK_OUT" && !active) {
         userId: employee.id,
         firstName: employee.firstName,
         lastName: employee.lastName,
-        departments: [...new Set([...employee.teamMemberships.map(({ team }) => team.name), ...employee.managedTeams.map(({ name }) => name)])].sort((a, b) => a.localeCompare(b, "tr")),        status,
+        departments: [...new Set([...employee.teamMemberships.map(({ team }) => team.name), ...employee.managedTeams.map(({ name }) => name)])].sort((a, b) => a.localeCompare(b, "tr")),
         status,
         firstClockIn: firstSession?.startedAt ?? null,
         lastClockOut: activeSession
