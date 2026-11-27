@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { ChevronRight } from "lucide-react";
 
 import { useSessionUser } from "@/components/auth/route-guard";
 
@@ -30,14 +31,14 @@ const QUICK_ACCESS_HREFS = [
  * Yalnızca sayısı olan ve kişinin açabildiği sayfalar gösterilir.
  */
 const PENDING_ITEMS: { href: string; label: string }[] = [
-  { href: "/talepler", label: "İlgilenmeniz gereken yazılım talebi" },
-  { href: "/arac-talepleri", label: "Bekleyen araç talebi" },
-  { href: "/izin-talepleri", label: "Onay bekleyen izin" },
-  { href: "/reports", label: "Okunmamış rapor ve cevap" },
-  { href: "/satis-ziyaretleri", label: "Okunmamış müşteri ziyareti" },
-  { href: "/izinler", label: "Sonuçlanan izin talebi" },
-  { href: "/arac-taleplerim", label: "Sonuçlanan araç talebi" },
-  { href: "/my-report", label: "Raporunuza gelen cevap" },
+  { href: "/talepler", label: "İlgilenmeniz gereken yazılım talepleri" },
+  { href: "/arac-talepleri", label: "Bekleyen araç talepleri" },
+  { href: "/izin-talepleri", label: "Onay bekleyen izin talepleri" },
+  { href: "/reports", label: "Okunmamış raporlar ve cevaplar" },
+  { href: "/satis-ziyaretleri", label: "Okunmamış müşteri ziyaretleri" },
+  { href: "/izinler", label: "Sonuçlanan izin talepleriniz" },
+  { href: "/arac-taleplerim", label: "Sonuçlanan araç talepleriniz" },
+  { href: "/my-report", label: "Raporlarınıza gelen cevaplar" },
 ];
 
 /**
@@ -137,20 +138,32 @@ export function HomeScreen() {
           <h2 id="home-pending" className="text-base font-semibold text-[#0b3f46]">
             Bekleyen işlerim
           </h2>
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-3">
-            {pending.map(({ item, label, count }) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                className="flex items-center gap-3 rounded-xl border border-[#d3eaee] bg-white px-4 py-3 transition-colors hover:border-[#5fd3e3] focus-visible:ring-2 focus-visible:ring-[#5fd3e3] focus-visible:outline-none"
-              >
-                <span className="text-2xl font-semibold text-[#0b7285] tabular-nums">
-                  {count > 99 ? "99+" : count}
-                </span>
-                <span className="text-sm leading-snug text-[#3d6870]">{label}</span>
-              </Link>
-            ))}
-          </div>
+          {/* Görev listesi: her iş türü bir satır; sayı rengi menüdeki rozetle aynı */}
+          <ul className="divide-y divide-[#e3eef0] overflow-hidden rounded-xl border border-[#d3eaee] bg-white lg:max-w-3xl">
+            {pending.map(({ item, label, badge, count }) => {
+              const Icon = item.icon;
+              return (
+                <li key={item.href}>
+                  <Link
+                    href={item.href}
+                    className="group flex items-center gap-3 px-5 py-3.5 transition-colors hover:bg-[#f6fbfc] focus-visible:bg-[#f6fbfc] focus-visible:outline-none"
+                  >
+                    <Icon className="size-[18px] shrink-0 text-[#0b7285]" aria-hidden />
+                    <span className="min-w-0 flex-1 text-sm text-[#12343b]">{label}</span>
+                    <span
+                      className={`inline-flex h-6 min-w-6 items-center justify-center rounded-full px-2 text-xs font-semibold text-white tabular-nums ${badge.className}`}
+                    >
+                      {count > 99 ? "99+" : count}
+                    </span>
+                    <ChevronRight
+                      className="size-4 shrink-0 text-[#9fb3b9] transition-colors group-hover:text-[#0b7285]"
+                      aria-hidden
+                    />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
         </section>
       )}
 
