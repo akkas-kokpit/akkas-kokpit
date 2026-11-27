@@ -15,6 +15,7 @@ import {
 
 import { Th } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
+import { PersonAvatar } from "@/components/person-avatar";
 import { fullName, todayInIstanbul } from "@/lib/assignments";
 import { addDays, formatDayLong, relativeDayLabel } from "@/lib/daily-entries";
 import {
@@ -39,7 +40,7 @@ import {
 /** Kişinin o gün kullandığı bir araç ve saati */
 type Usage = { vehicle: ReportVehicle; segment: UsageSegment };
 /** Bir kişi ve gün içindeki kullanımları */
-type PersonRow = { name: string; usages: Usage[] };
+type PersonRow = { id: number; name: string; usages: Usage[] };
 
 type NoteEditor = {
   assignmentId: number;
@@ -110,18 +111,11 @@ function PassengerLine({ segment }: { segment: UsageSegment }) {
   );
 }
 
-function initials(name: string) {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]!.toLocaleUpperCase("tr-TR"))
-    .join("");
-}
-
 /** Araç bazlı rapor verisini kişi bazlı satırlara çevirir */
 function buildPeople(report: DailyReport): PersonRow[] {
   const people = new Map<string, Usage[]>();
+  /** Kişinin id'si: avatar (profil fotoğrafı) için */
+  const ids = new Map<string, number>();
 
   for (const row of report.vehicles) {
     for (const segment of row.segments) {
@@ -129,11 +123,13 @@ function buildPeople(report: DailyReport): PersonRow[] {
       const list = people.get(name) ?? [];
       list.push({ vehicle: row.vehicle, segment });
       people.set(name, list);
+      ids.set(name, segment.user.id);
     }
   }
 
   return [...people.entries()]
     .map(([name, usages]) => ({
+      id: ids.get(name)!,
       name,
       usages: usages.sort(
         (a, b) => Date.parse(a.segment.from) - Date.parse(b.segment.from),
@@ -601,12 +597,10 @@ function PersonRows({
             {isFirst && (
               <td rowSpan={count} className="px-3 py-1">
                 <div className="flex items-center gap-2">
-                  <span
-                    aria-hidden
-                    className="flex size-5 shrink-0 items-center justify-center rounded-full bg-accent text-[9px] font-semibold text-accent-foreground"
-                  >
-                    {initials(person.name)}
-                  </span>
+                  <PersonAvatar
+                    person={{ id: person.id, fullName: person.name }}
+                    className="size-5 text-[9px]"
+                  />
                   <span className="truncate font-medium" title={person.name}>
                     {person.name}
                   </span>
@@ -700,12 +694,10 @@ function PersonCard({
   return (
     <li className="flex flex-col gap-2 px-3 py-2.5">
       <div className="flex items-center gap-2">
-        <span
-          aria-hidden
-          className="flex size-7 shrink-0 items-center justify-center rounded-full bg-accent text-[10px] font-semibold text-accent-foreground"
-        >
-          {initials(person.name)}
-        </span>
+        <PersonAvatar
+          person={{ id: person.id, fullName: person.name }}
+          className="size-7 text-[10px]"
+        />
         <span className="truncate text-[14px] font-medium">{person.name}</span>
         {person.usages.length > 1 && (
           <span className="shrink-0 rounded-full bg-secondary px-1.5 text-[11px] text-muted-foreground">

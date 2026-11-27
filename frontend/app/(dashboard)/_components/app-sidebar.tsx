@@ -11,7 +11,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-import { useSessionUser } from "@/components/auth/route-guard";
+import { useLiveSessionUser } from "@/components/auth/live-session-user";
 import { PersonAvatar } from "@/components/person-avatar";
 import { logout } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -241,7 +241,7 @@ function NavGroup({
 }
 
 export function AppSidebar() {
-  const user = useSessionUser();
+  const user = useLiveSessionUser();
   const pathname = usePathname();
   const router = useRouter();
 

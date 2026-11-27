@@ -24,6 +24,10 @@ userRouter.get(
   userController.list,
 );
 
+// Avatar rehberi: giriş yapan herkes (sadece id, fotoğraf ve cinsiyet döner).
+// Zimmet, raporlar, yetkilendirme gibi sayfalarda kişi avatarları için.
+userRouter.get("/avatars", userController.listAvatars);
+
 // Ekleme, düzenleme, şifre sıfırlama
 
 userRouter.post(

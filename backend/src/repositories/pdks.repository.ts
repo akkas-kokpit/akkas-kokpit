@@ -244,6 +244,8 @@ export class PdksRepository {
         id: true,
         firstName: true,
         lastName: true,
+        teamMemberships: { select: { team: { select: { name: true } } } },
+        managedTeams: { select: { name: true } },
       },
       orderBy: [
         { firstName: "asc" },

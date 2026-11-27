@@ -44,6 +44,20 @@ export class UserController {
     }
   };
 
+  /** GET /users/avatars: avatar rehberi (id, fotoğraf, cinsiyet) */
+  listAvatars = async (
+    _req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const avatars = await this.userService.listAvatars();
+      res.status(HTTP_STATUS.OK).json({ avatars });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   create = async (
     req: Request<Record<string, never>, unknown, CreateUserInput>,
     res: Response,

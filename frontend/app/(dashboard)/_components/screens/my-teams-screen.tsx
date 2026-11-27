@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { PersonAvatar } from "@/components/person-avatar";
 import {
   addDays,
   formatDayLong,
@@ -27,12 +28,6 @@ import { cn } from "@/lib/utils";
 
 function fullName(person: MyTeamMember): string {
   return `${person.firstName} ${person.lastName}`;
-}
-
-function initials(person: MyTeamMember): string {
-  return `${person.firstName.charAt(0)}${person.lastName.charAt(0)}`.toLocaleUpperCase(
-    "tr-TR",
-  );
 }
 
 /**
@@ -220,12 +215,10 @@ function TeamCard({ team, isToday }: { team: MyTeam; isToday: boolean }) {
               key={member.id}
               className="flex items-center gap-3 px-4 py-2"
             >
-              <span
-                aria-hidden
-                className="flex size-7 shrink-0 items-center justify-center rounded-full bg-secondary text-[11px] font-semibold"
-              >
-                {initials(member)}
-              </span>
+              <PersonAvatar
+                person={{ id: member.id, firstName: member.firstName, lastName: member.lastName }}
+                className="size-7 bg-secondary text-[11px] text-foreground"
+              />
 
               <span className="min-w-0 flex-1 truncate text-sm font-medium">
                 {fullName(member)}

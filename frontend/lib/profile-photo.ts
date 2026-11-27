@@ -1,5 +1,6 @@
 import { apiFetch } from "@/lib/api";
 import { updateSessionUser, type AuthUser } from "@/lib/auth-storage";
+import { announceSessionUser } from "@/lib/session-user-events";
 
 type ProfileResponse = { user: AuthUser };
 
@@ -14,6 +15,7 @@ export async function uploadProfilePhoto(photo: Blob): Promise<AuthUser> {
     });
 
     updateSessionUser(result.user);
+    announceSessionUser(result.user); // header ve yan menü hemen güncellensin
     return result.user;
 }
 
@@ -24,5 +26,6 @@ export async function removeProfilePhoto(): Promise<AuthUser> {
     });
 
     updateSessionUser(result.user);
+    announceSessionUser(result.user);
     return result.user;
 }

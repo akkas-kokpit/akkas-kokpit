@@ -16,10 +16,9 @@ import {
     X,
 } from "lucide-react";
 
-import { useSessionUser } from "@/components/auth/route-guard";
+import { useLiveSessionUser } from "@/components/auth/live-session-user";
 import { PersonAvatar, photoSrc } from "@/components/person-avatar";
 import { Button } from "@/components/ui/button";
-import type { AuthUser } from "@/lib/auth-storage";
 import { removeProfilePhoto, uploadProfilePhoto } from "@/lib/profile-photo";
 import { cn } from "@/lib/utils";
 
@@ -38,13 +37,8 @@ type Dialog = "view" | "crop" | "remove" | null;
  * Profilim, Fotoğrafı Görüntüle, Fotoğrafı Değiştir.
  */
 export function UserMenu({ teamsLabel }: { teamsLabel: string }) {
-    const sessionUser = useSessionUser();
-    // Kaydedince gelen güncel bilgi: sayfa yenilenmeden yeni fotoğraf hemen görünsün
-    const [updatedUser, setUpdatedUser] = useState<AuthUser | null>(null);
-    const user =
-        updatedUser && updatedUser.id === sessionUser.id
-            ? { ...sessionUser, ...updatedUser }
-            : sessionUser;
+    // Fotoğraf kaydedilince sayfa yenilenmeden güncellenir
+    const user = useLiveSessionUser();
     const pathname = usePathname();
     const [open, setOpen] = useState(false);
     const [dialog, setDialog] = useState<Dialog>(null);
@@ -141,9 +135,9 @@ export function UserMenu({ teamsLabel }: { teamsLabel: string }) {
         setSaving(true);
         setError(null);
         try {
-            const next = await uploadProfilePhoto(photo);
+            await uploadProfilePhoto(photo);
             setSaving(false);
-            showSaved(next, "Profil fotoğrafınız güncellendi.");
+            showSaved("Profil fotoğrafınız güncellendi.");
         } catch (err) {
             setSaving(false);
             setError(err instanceof Error ? err.message : "Fotoğraf yüklenemedi.");
@@ -154,9 +148,9 @@ export function UserMenu({ teamsLabel }: { teamsLabel: string }) {
         setSaving(true);
         setError(null);
         try {
-            const next = await removeProfilePhoto();
+            await removeProfilePhoto();
             setSaving(false);
-            showSaved(next, "Profil fotoğrafınız kaldırıldı.");
+            showSaved("Profil fotoğrafınız kaldırıldı.");
         } catch (err) {
             setSaving(false);
             setError(err instanceof Error ? err.message : "Fotoğraf kaldırılamadı.");
@@ -164,8 +158,7 @@ export function UserMenu({ teamsLabel }: { teamsLabel: string }) {
     }
 
     /** Kayıttan sonra: fotoğraf penceresi yeni hâliyle açılır ve onay mesajı gösterilir */
-    function showSaved(next: AuthUser, message: string) {
-        setUpdatedUser(next);
+    function showSaved(message: string) {
         setFile(null);
         setError(null);
         setNotice(message);
@@ -195,6 +188,7 @@ export function UserMenu({ teamsLabel }: { teamsLabel: string }) {
             >
                 <PersonAvatar
                     person={user}
+                    zoomable={false}
                     className="size-8 rounded-lg bg-sidebar-primary text-[12px] tracking-wide text-sidebar-primary-foreground sm:size-9 sm:text-[13px]"
                 />
                 <span className="hidden min-w-0 flex-col sm:flex">
@@ -254,7 +248,7 @@ export function UserMenu({ teamsLabel }: { teamsLabel: string }) {
                     <div className="flex flex-col items-center gap-4">
                         {/* Instagram'daki gibi: fotoğrafın köşesindeki kalemle mevcut fotoğraf düzenlenir */}
                         <div className="relative">
-                            <PersonAvatar person={user} className="size-64 text-6xl" />
+                            <PersonAvatar person={user} className="size-64 text-6xl" zoomable={false} />
                             <button
                                 type="button"
                                 onClick={() => void editCurrentPhoto()}
