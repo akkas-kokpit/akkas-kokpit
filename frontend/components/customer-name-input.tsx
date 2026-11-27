@@ -71,7 +71,8 @@ const formatDate = (value: string) =>
 function describeOption(customer: CustomerOption): string {
   const place = [customer.district, customer.city].filter(Boolean).join(" / ");
   return [
-    customer.source === "OWN" ? "Önceki kaydınız" : null,
+    // Kendi eski kaydı: firma listesinde değil, taslak gibi gösterilir
+    customer.source === "OWN" ? "Ekleyen: siz" : null,
     customer.source === "USER" && customer.createdByName
       ? `Ekleyen: ${customer.createdByName}`
       : null,
@@ -85,8 +86,8 @@ function describeOption(customer: CustomerOption): string {
 }
 
 /**
- * Cari listesinde olmayan, kullanıcının eklediği firma. Bilgileri muhasebeden
- * doğrulanmadı; firma cariye girince cari kaydıyla birleştirilir.
+ * Cari listesinde olmayan firma: bir kullanıcının eklediği (USER) ya da kişinin
+ * kendi eski kaydındaki (OWN) firma. Bilgileri muhasebeden doğrulanmadı.
  */
 export function DraftBadge() {
   return (
@@ -261,7 +262,7 @@ export function CustomerNameInput({
                   <span className="truncate text-sm font-medium text-foreground">
                     {customer.name}
                   </span>
-                  {customer.source === "USER" && <DraftBadge />}
+                  {customer.source !== "CARI" && <DraftBadge />}
                   {customer.lastSeenAt && (
                     <span className="shrink-0 rounded bg-secondary px-1.5 py-px text-[10px] font-medium text-muted-foreground">
                       Görüşüldü
