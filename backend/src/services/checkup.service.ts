@@ -1,4 +1,6 @@
+import { prisma } from "../config/env.js";
 import { AppError } from "../errors/app-error.js";
+import { recordContacts, resolveCustomer } from "./customer-registry.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import type { CheckupReportRepository } from "../repositories/checkup-report.repository.js";
 import type { CheckupRepository } from "../repositories/checkup.repository.js";
@@ -48,16 +50,26 @@ export class CheckupService {
   async create(
     payload: CheckupInput,
     userId: number,
+    permissions: readonly string[],
   ): Promise<CheckupDetail> {
     const data = this.normalize(payload);
     await this.ensureUniqueName(data.companyName);
 
+    // Firma kaydına bağla (yetkisi yoksa bağlanmaz)
+    const link = await resolveCustomer(prisma, {
+      firm: this.firmOf(data),
+      userId,
+      permissions,
+    });
+
     const row = await this.checkupRepository.create({
       ...this.toDbFields(data),
+      ...link,
       createdById: userId,
       updatedById: userId,
     });
 
+    await this.recordCheckupContacts(row.id, link.customerId, data, userId);
     return serializeCheckup(row);
   }
 
@@ -65,20 +77,64 @@ export class CheckupService {
     id: number,
     payload: CheckupInput,
     userId: number,
+    permissions: readonly string[],
   ): Promise<CheckupDetail> {
-    if (!(await this.checkupRepository.findById(id))) {
+    const existing = await this.checkupRepository.findById(id);
+    if (!existing) {
       throw this.createNotFoundError();
     }
 
     const data = this.normalize(payload);
     await this.ensureUniqueName(data.companyName, id);
 
+    // Firma adı değişmediyse mevcut bağlantı korunur
+    const link = await resolveCustomer(prisma, {
+      firm: this.firmOf(data),
+      userId,
+      permissions,
+      existing: {
+        customerId: existing.customerId,
+        customerLink: existing.customerLink,
+        name: existing.companyName,
+      },
+    });
+
     const row = await this.checkupRepository.update(id, {
       ...this.toDbFields(data),
+      ...link,
       updatedById: userId,
     });
 
+    await this.recordCheckupContacts(row.id, link.customerId, data, userId);
     return serializeCheckup(row);
+  }
+
+  private firmOf(data: CheckupData) {
+    return {
+      customerId: data.customerId,
+      name: data.companyName,
+      address: data.address,
+      city: data.city,
+      district: data.district,
+    };
+  }
+
+  /** Bağlı firmanın kişi listesine görüşülen kişileri yazar */
+  private async recordCheckupContacts(
+    checkupId: number,
+    customerId: number | null,
+    data: CheckupData,
+    userId: number,
+  ): Promise<void> {
+    if (!customerId || data.contactPersons.length === 0) return;
+    await recordContacts(prisma, {
+      customerId,
+      persons: data.contactPersons,
+      sourceType: "CHECKUP",
+      sourceId: checkupId,
+      userId,
+      seenAt: new Date(),
+    });
   }
 
   async remove(id: number): Promise<void> {
@@ -98,7 +154,7 @@ export class CheckupService {
   }
 
 
-private toDbFields(data: CheckupData) {
+private toDbFields({ customerId: _customerId, ...data }: CheckupData) {
   return {
     ...data,
     capacityReportExpiresAt: data.capacityReportExpiresAt

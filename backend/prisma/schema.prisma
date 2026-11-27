@@ -179,6 +179,8 @@ model User {
   // PDKS ilişkileri
   pdksWorkSessions PdksWorkSession[]
   pdksWorkSchedule PdksWorkSchedule?
+  pdksOvertimeRequests PdksOvertimeRequest[] @relation("PdksOvertimeRequester")
+  pdksOvertimeDecisions PdksOvertimeRequest[] @relation("PdksOvertimeDecider")
   auditLogs        AuditLog[]
   assetsHeld       Asset[]           @relation("AssetHolder")
   assetEvents      AssetEvent[]      @relation("AssetEventUser")
@@ -186,6 +188,10 @@ model User {
 
   vehicleRequests        VehicleRequest[] @relation("VehicleRequestRequester")
   vehicleRequestsDecided VehicleRequest[] @relation("VehicleRequestDecidedBy")
+
+  // Firma kaydı: eklediği kullanıcı firmaları ve firma kişileri
+  customersCreated        Customer[]        @relation("CustomerCreatedBy")
+  customerContactsCreated CustomerContact[] @relation("CustomerContactCreatedBy")
 }
 
 model AuthSession {
@@ -683,8 +689,14 @@ model Checkup {
   reportFiles     CheckupReportFile[]
   reportApprovals CheckupReportApproval[]
 
+  /// Firma kaydına bağlantı (ziyaretteki gibi; sadece yetkisi olanların kayıtları)
+  customerId   Int?
+  customerLink CustomerLinkType?
+  customer     Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
   @@index([companyName])
   @@index([updatedAt])
+  @@index([customerId])
 }
 
 model Module {
@@ -776,9 +788,16 @@ model SalesVisit {
   /// Bu ziyaretle ilişkilendirilen teklifler
   offers        Offer[]
 
+  /// Firma kaydına bağlantı. Sadece firma önerisi yetkisi olanların ziyaretleri
+  /// bağlanır; firmName ve kişi alanları o günün kaydı olarak ayrıca kalır.
+  customerId   Int?
+  customerLink CustomerLinkType?
+  customer     Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
   @@index([repId, date])
   @@index([date])
   @@index([firmName])
+  @@index([customerId])
 }
 
 /// Ziyarete eklenen dosyalar (teklif vb.). Dosyalar rapor ekleriyle aynı klasörde durur.
@@ -1364,12 +1383,38 @@ model City {
   @@index([name])
 }
 
+/// Firma nereden geldi
+enum CustomerSource {
+  CARI // Muhasebe Excel'inden aktarıldı (import:customers)
+  USER // Yetkili bir kullanıcı formda listede olmayan firma yazıp kaydetti
+}
+
+/// Ziyaret / Check-Up firmaya nasıl bağlandı
+enum CustomerLinkType {
+  SELECTED // Kullanıcı listeden seçti
+  CREATED  // Listede yoktu; kaydederken yeni kullanıcı firması oluşturuldu
+  AUTO     // Yeni yapıya geçişte eski kayıt, adı aynı olan firmaya bir kerelik bağlandı
+  MANUAL   // Yetkili kişi sonradan bağladı
+}
+
+/// Firma kişisi hangi kayıttan geldi
+enum ContactSourceType {
+  VISIT
+  CHECKUP
+  MANUAL
+}
+
+/// Firma kaydı: cari (muhasebe) firmaları ve yetkili kullanıcıların eklediği firmalar.
+/// Firma önerisi ve otomatik doldurma buradan çalışır.
 model Customer {
-  id         Int      @id @default(autoincrement())
-  importKey  String   @unique
+  id         Int            @id @default(autoincrement())
+  /// Cari aktarımının anahtarı. Kullanıcı firmalarında boş.
+  importKey  String?        @unique
+  source     CustomerSource @default(CARI)
   name       String // Firma ünvanı (Excel "Ünvan")
   title      String? // Kullanılmıyor
-  units      String[] @default([])
+  /// Carinin kayıtlı olduğu birimlerimiz (AKER, OSGB, DANIŞMANLIK…)
+  units      String[]       @default([])
   address1   String?
   address2   String?
   district   String? // İlçe
@@ -1379,13 +1424,52 @@ model Customer {
   /// TC Kimlik No (şahıs firmaları). Kişisel veri: arama uç noktası döndürmez.
   tcNo       String?
   searchText String
-  isActive   Boolean  @default(true)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-  offers     Offer[]
+  isActive   Boolean        @default(true)
+  /// Kullanıcı firmasını kim ekledi
+  createdById  Int?
+  /// Kopya firma birleştirildiyse asıl firma (kayıt silinmez)
+  mergedIntoId Int?
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  offers      Offer[]
+  contacts    CustomerContact[]
+  salesVisits SalesVisit[]
+  checkups    Checkup[]
+  createdBy   User?             @relation("CustomerCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  mergedInto  Customer?         @relation("CustomerMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
+  mergedFrom  Customer[]        @relation("CustomerMerge")
 
   @@index([name])
   @@index([taxNumber])
+  @@index([source])
+}
+
+/// Firmanın görüşülen kişileri: ziyaret ve Check-Up'tan tek yerde toplanır.
+/// Aynı firmada aynı adlı kişi tek satırdır; yeni kayıt geldikçe güncellenir.
+model CustomerContact {
+  id          Int               @id @default(autoincrement())
+  customerId  Int
+  fullName    String
+  role        String?
+  phone       String?
+  email       String?
+  /// Küçük harf, Türkçe karaktersiz ad (aynı kişi iki kez eklenmesin)
+  matchKey    String
+  sourceType  ContactSourceType
+  /// Ziyaret ya da Check-Up numarası
+  sourceId    Int?
+  createdById Int?
+  /// Bu kişiyle en son ne zaman görüşüldü (öneride en yeni önce)
+  lastSeenAt  DateTime
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  customer  Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  createdBy User?    @relation("CustomerContactCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([customerId, matchKey])
+  @@index([customerId, lastSeenAt])
 }
 
 enum CheckupReportFileKind {
@@ -1531,6 +1615,31 @@ model LeaveAttachment {
   @@index([leaveId])
 }
 
+enum PdksOvertimeStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model PdksOvertimeRequest {
+  id          Int                @id @default(autoincrement())
+  userId      Int
+  date        String
+  reason      String
+  status      PdksOvertimeStatus @default(PENDING)
+  decidedById Int?
+  decidedAt   DateTime?
+  sessionId   Int?               @unique
+  createdAt   DateTime           @default(now())
+
+  user      User             @relation("PdksOvertimeRequester", fields: [userId], references: [id])
+  decidedBy User?            @relation("PdksOvertimeDecider", fields: [decidedById], references: [id])
+  session   PdksWorkSession? @relation(fields: [sessionId], references: [id])
+
+  @@unique([userId, date])
+  @@index([date, status])
+}
+
 enum PdksEventType {
   CLOCK_IN
   BREAK_START
@@ -1550,6 +1659,8 @@ model PdksWorkSession {
   endedAt                DateTime?
   status                 PdksSessionStatus @default(ACTIVE)
   isRemote               Boolean           @default(false)
+  endedAutomatically     Boolean           @default(false)
+  endedByButton          Boolean           @default(false)
   presenceRequestedAt    DateTime?
   presenceConfirmedAt    DateTime?
   missedPresenceRequests DateTime[]        @default([])
@@ -1559,6 +1670,7 @@ model PdksWorkSession {
 
   user   User        @relation(fields: [userId], references: [id])
   events PdksEvent[]
+  overtimeRequest PdksOvertimeRequest?
 
   @@index([userId, startedAt])
 }

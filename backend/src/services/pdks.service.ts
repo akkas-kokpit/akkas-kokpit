@@ -2,6 +2,9 @@
 import { AppError } from "../errors/app-error.js";
 import { PdksRepository } from "../repositories/pdks.repository.js";
 
+import { prisma } from "../config/env.js";
+import type { Prisma } from "../generated/prisma/client.js";
+
 type PdksEvent = {
   id: number;
   type: "CLOCK_IN" | "BREAK_START" | "BREAK_END" | "CLOCK_OUT";
@@ -17,9 +20,16 @@ type PdksSession = {
   events: PdksEvent[];
 };
 
-const DAILY_TARGET_MINUTES = 9 * 60 + 45 - 40;
-const LUNCH_START_MS = (12 * 60 + 20) * 60_000;
-const LUNCH_END_MS = 13 * 60 * 60_000;
+const SCHEDULED_BREAKS = [
+  [10 * 60, 10 * 60 + 5],
+  [11 * 60, 11 * 60 + 5],
+  [12 * 60 + 20, 13 * 60],
+  [14 * 60 + 30, 14 * 60 + 35],
+  [16 * 60, 16 * 60 + 5],
+  [17 * 60 + 30, 17 * 60 + 35],
+] as const;
+const DAILY_TARGET_MINUTES = 9 * 60 + 45 -
+  SCHEDULED_BREAKS.reduce((total, [start, end]) => total + end - start, 0);
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ISTANBUL_OFFSET_MS = 3 * 60 * 60 * 1000;
@@ -50,16 +60,20 @@ function getDayRange(date: string) {
   };
 }
 
-function lunchMilliseconds(start: number, end: number): number {
-  const elapsedLunch = (timestamp: number) => {
+function scheduledBreakMilliseconds(start: number, end: number): number {
+  const elapsedScheduledBreak = (timestamp: number) => {
     const local = timestamp + ISTANBUL_OFFSET_MS;
     const day = Math.floor(local / DAY_MS);
     const time = local - day * DAY_MS;
-    return day * (LUNCH_END_MS - LUNCH_START_MS) +
-      Math.max(0, Math.min(time, LUNCH_END_MS) - LUNCH_START_MS);
+    return SCHEDULED_BREAKS.reduce((total, [start, end]) => {
+      const startMs = start * 60_000;
+      const endMs = end * 60_000;
+      return total + day * (endMs - startMs) +
+        Math.max(0, Math.min(time, endMs) - startMs);
+    }, 0);
   };
 
-  return end > start ? elapsedLunch(end) - elapsedLunch(start) : 0;
+  return end > start ? elapsedScheduledBreak(end) - elapsedScheduledBreak(start) : 0;
 }
 
 function getLastEvent(session: PdksSession) {
@@ -83,14 +97,14 @@ function calculateSession(
   );
   const grossSeconds = Math.max(0, Math.floor((end - start) / 1000));
 
-  let breakMilliseconds = lunchMilliseconds(start, end);
+  let breakMilliseconds = scheduledBreakMilliseconds(start, end);
   let breakStart: Date | null = null;
 
   function addManualBreak(from: Date, to: Date) {
     const breakFrom = Math.max(start, from.getTime());
     const breakTo = Math.min(end, to.getTime());
     if (breakTo > breakFrom) {
-      breakMilliseconds += breakTo - breakFrom - lunchMilliseconds(breakFrom, breakTo);
+      breakMilliseconds += breakTo - breakFrom - scheduledBreakMilliseconds(breakFrom, breakTo);
     }
   }
 
@@ -118,12 +132,13 @@ function calculateSession(
     addManualBreak(breakStart, new Date(end));
   }
 
-  const breakSeconds = Math.min(Math.floor(breakMilliseconds / 1000), grossSeconds);
+  const netSeconds = Math.max(0, Math.floor((end - start - breakMilliseconds) / 1000));
+  const breakSeconds = grossSeconds - netSeconds;
 
   return {
     grossSeconds,
     breakSeconds,
-    netSeconds: Math.max(0, grossSeconds - breakSeconds),
+    netSeconds,
   };
 }
 
@@ -150,6 +165,167 @@ export class PdksService {
   constructor(
     private readonly repository: PdksRepository,
   ) {}
+
+  private overtimeRequired() {
+    return new AppError("Günlük mesai tamamlandı. Devam etmek için ek mesai onayı gerekli.", {
+      statusCode: 409,
+      code: "PDKS_OVERTIME_REQUIRED",
+    });
+  }
+
+  private async dailyNetSeconds(userId: number, now: Date, tx: Prisma.TransactionClient) {
+    const { start, end } = getDayRange(getIstanbulDate(now));
+    const sessions = await tx.pdksWorkSession.findMany({
+      where: {
+        userId,
+        startedAt: { lt: end },
+        OR: [{ endedAt: null }, { endedAt: { gt: start } }],
+        overtimeRequest: { is: null },
+      },
+      include: { events: true },
+    });
+    return sessions.reduce((total, session) => total + calculateSession(session, now, start, end).netSeconds, 0);
+  }
+
+  private assertClockInAllowed(now: Date) {
+    if (this.sessionCutoff({ startedAt: now }, now)) {
+      throw this.workdayClosed();
+    }
+  }
+
+  private workdayClosed() {
+    return new AppError("Mesai günü saat 21.00’de sona erdi.", {
+      statusCode: 409,
+      code: "PDKS_WORKDAY_CLOSED",
+    });
+  }
+
+  private sessionCutoff(session: Pick<PdksSession, "startedAt">, now: Date) {
+    const { start } = getDayRange(getIstanbulDate(session.startedAt));
+    // Eski kayıtlarda kapanış saati oturum başlangıcından önce olamaz.
+    const cutoff = new Date(Math.max(start.getTime() + 21 * 60 * 60_000, session.startedAt.getTime()));
+    return now >= cutoff ? cutoff : null;
+  }
+
+  private async completeAutomatically(session: PdksSession, cutoff: Date, tx: Prisma.TransactionClient) {
+    const completed = await this.repository.completeSession(session.id, cutoff, tx);
+    await tx.pdksWorkSession.update({
+      where: { id: session.id },
+      data: { endedAutomatically: true },
+    });
+    return { ...completed, endedAutomatically: true };
+  }
+
+  private async closeFinishedSession(userId: number, now: Date) {
+    await this.repository.withUserLock(userId, async (tx) => {
+      const session = await this.repository.findActiveSession(userId, tx);
+      if (!session) return;
+      const cutoff = this.sessionCutoff(session, now);
+      if (cutoff) await this.completeAutomatically(session, cutoff, tx);
+    });
+  }
+
+  async closeFinishedSessions() {
+    const now = new Date();
+    const { start } = getDayRange(getIstanbulDate(now));
+    const startedBefore = now.getTime() >= start.getTime() + 21 * 60 * 60_000 ? now : start;
+    const sessions = await prisma.pdksWorkSession.findMany({
+      where: { status: "ACTIVE", endedAt: null, startedAt: { lt: startedBefore } },
+      select: { userId: true },
+    });
+    for (const { userId } of sessions) {
+      try {
+        await this.closeFinishedSession(userId, now);
+      } catch (error) {
+        console.error("ÇSYS mesai oturumu kapatılamadı", { userId, error });
+      }
+    }
+  }
+
+  async getOvertime(userId: number) {
+    const date = getIstanbulDate(new Date());
+    const mine = await prisma.pdksOvertimeRequest.findUnique({
+      where: { userId_date: { userId, date } },
+    });
+    return { mine, pending: [] };
+  }
+
+  async listOvertimeRequests(managerId: number) {
+    return prisma.pdksOvertimeRequest.findMany({
+      where: {
+        date: getIstanbulDate(new Date()),
+        status: "PENDING",
+        userId: { not: managerId },
+        user: { teamMemberships: { some: { team: { managerId } } } },
+      },
+      include: { user: { select: { firstName: true, lastName: true } } },
+      orderBy: { createdAt: "asc" },
+    });
+  }
+
+  async requestOvertime(userId: number, reason: unknown) {
+    if (typeof reason !== "string" || !reason.trim() || reason.trim().length > 500) {
+      throw new AppError("Ek mesai gerekçesi 1 ile 500 karakter arasında olmalıdır.", { statusCode: 400, code: "PDKS_OVERTIME_INVALID_REASON" });
+    }
+    const text = reason.trim();
+    await this.closeFinishedSession(userId, new Date());
+    return this.repository.withUserLock(userId, async (tx) => {
+      const now = new Date();
+      const date = getIstanbulDate(now);
+      const existing = await tx.pdksOvertimeRequest.findUnique({ where: { userId_date: { userId, date } } });
+      if (existing) return existing;
+      if (await this.dailyNetSeconds(userId, now, tx) < DAILY_TARGET_MINUTES * 60) {
+        throw new AppError("Ek mesai talebi için günlük hedefi tamamlayın.", { statusCode: 409, code: "PDKS_OVERTIME_TARGET_INCOMPLETE" });
+      }
+      const hasManager = await tx.teamMember.findFirst({
+        where: { userId, team: { managerId: { not: userId }, manager: { isActive: true } } },
+        select: { teamId: true },
+      });
+      if (!hasManager) {
+        throw new AppError("Ek mesaiyi onaylayacak aktif ekip yöneticisi bulunamadı.", { statusCode: 409, code: "PDKS_OVERTIME_MANAGER_MISSING" });
+      }
+      return tx.pdksOvertimeRequest.create({ data: { userId, date, reason: text } });
+    });
+  }
+
+  async decideOvertime(managerId: number, id: number, approved: unknown) {
+    if (!Number.isSafeInteger(id) || id < 1 || typeof approved !== "boolean") {
+      throw new AppError("Ek mesai kararı geçersiz.", { statusCode: 400, code: "PDKS_OVERTIME_INVALID_DECISION" });
+    }
+    const now = new Date();
+    const result = await prisma.pdksOvertimeRequest.updateMany({
+      where: {
+        id, date: getIstanbulDate(now), status: "PENDING", userId: { not: managerId },
+        user: { teamMemberships: { some: { team: { managerId } } } },
+      },
+      data: { status: approved ? "APPROVED" : "REJECTED", decidedById: managerId, decidedAt: now },
+    });
+    if (!result.count) {
+      throw new AppError("İşlem yapılabilecek ek mesai talebi bulunamadı.", { statusCode: 404, code: "PDKS_OVERTIME_REQUEST_NOT_FOUND" });
+    }
+  }
+
+  async startOvertime(userId: number) {
+    await this.closeFinishedSession(userId, new Date());
+    return this.repository.withUserLock(userId, async (tx) => {
+      const now = new Date();
+      this.assertClockInAllowed(now);
+      const date = getIstanbulDate(now);
+      const request = await tx.pdksOvertimeRequest.findUnique({ where: { userId_date: { userId, date } } });
+      if (request?.status !== "APPROVED") throw this.overtimeRequired();
+      const active = await this.repository.findActiveSession(userId, tx);
+      if (active && request.sessionId === active.id) return active;
+      if (active || request.sessionId !== null) {
+        throw new AppError("Bu ek mesai yeniden başlatılamıyor.", { statusCode: 409, code: "PDKS_OVERTIME_ALREADY_USED" });
+      }
+      const session = await this.repository.createSession(userId, now, tx, undefined, true);
+      await tx.pdksOvertimeRequest.update({
+        where: { id: request.id },
+        data: { sessionId: session.id },
+      });
+      return session;
+    });
+  }
 
   async scanQr(userId: number, body: unknown) {
     const input = body as Record<string, unknown> | undefined;
@@ -184,6 +360,13 @@ export class PdksService {
     const officeLatitude = Number(process.env.PDKS_OFFICE_LATITUDE?.trim() || NaN);
     const officeLongitude = Number(process.env.PDKS_OFFICE_LONGITUDE?.trim() || NaN);
     const radius = Number(process.env.PDKS_OFFICE_RADIUS_METERS);
+    const secondLatitudeValue = process.env.PDKS_SECOND_OFFICE_LATITUDE?.trim();
+    const secondLongitudeValue = process.env.PDKS_SECOND_OFFICE_LONGITUDE?.trim();
+    const secondRadiusValue = process.env.PDKS_SECOND_OFFICE_RADIUS_METERS?.trim();
+    const secondOfficeEnabled = Boolean(secondLatitudeValue || secondLongitudeValue || secondRadiusValue);
+    const secondLatitude = Number(secondLatitudeValue || NaN);
+    const secondLongitude = Number(secondLongitudeValue || NaN);
+    const secondRadius = Number(secondRadiusValue || NaN);
 
     if (
       !companyCode ||
@@ -192,7 +375,13 @@ companyCode === exitCode ||
       !validCoordinate(officeLatitude, 90) ||
       !validCoordinate(officeLongitude, 180) ||
       !Number.isFinite(radius) ||
-      radius <= 0
+      radius <= 0 ||
+      (secondOfficeEnabled && (
+        !validCoordinate(secondLatitude, 90) ||
+        !validCoordinate(secondLongitude, 180) ||
+        !Number.isFinite(secondRadius) ||
+        secondRadius <= 0
+      ))
     ) {
       throw new AppError("PDKS QR ayarları eksik veya geçersiz.", {
         statusCode: 503,
@@ -228,16 +417,22 @@ if (!action) {
     }
 
     const radians = (degrees: number) => (degrees * Math.PI) / 180;
-    const latitudeDifference = radians(latitude - officeLatitude);
-    const longitudeDifference = radians(longitude - officeLongitude);
-    const a =
-      Math.sin(latitudeDifference / 2) ** 2 +
-      Math.cos(radians(officeLatitude)) *
-        Math.cos(radians(latitude)) *
-        Math.sin(longitudeDifference / 2) ** 2;
-    const distance = 2 * 6_371_000 * Math.asin(Math.sqrt(Math.min(1, a)));
+    const distanceToOffice = (targetLatitude: number, targetLongitude: number) => {
+      const latitudeDifference = radians(latitude - targetLatitude);
+      const longitudeDifference = radians(longitude - targetLongitude);
+      const a =
+        Math.sin(latitudeDifference / 2) ** 2 +
+        Math.cos(radians(targetLatitude)) *
+          Math.cos(radians(latitude)) *
+          Math.sin(longitudeDifference / 2) ** 2;
+      return 2 * 6_371_000 * Math.asin(Math.sqrt(Math.min(1, a)));
+    };
 
-    if (distance > radius) {
+    const insideFirstOffice = distanceToOffice(officeLatitude, officeLongitude) <= radius;
+    const insideSecondOffice =
+      secondOfficeEnabled && distanceToOffice(secondLatitude, secondLongitude) <= secondRadius;
+
+    if (!insideFirstOffice && !insideSecondOffice) {
       throw new AppError("Ofis dışındasınız.", {
         statusCode: 403,
         code: "PDKS_OUTSIDE_OFFICE",
@@ -248,6 +443,7 @@ if (!action) {
 
     return this.repository.withUserLock(userId, async (tx) => {
       const active = await this.repository.findActiveSession(userId, tx);
+
 
       if ((active?.id ?? null) !== expectedSessionId) {
         throw new AppError("Mesai durumu değişti. Ekranı yenileyip tekrar okutun.", {
@@ -270,6 +466,13 @@ if (action === "CLOCK_OUT" && !active) {
   });
 }
 
+      const now = new Date();
+      const cutoff = active && this.sessionCutoff(active, now);
+      if (active && cutoff) {
+        const session = await this.completeAutomatically(active, cutoff, tx);
+        return { action, locationStatus, warning: "Mesai saat 21.00’de otomatik sonlandırıldı.", session };
+      }
+
       if (active && getLastEvent(active)?.type === "BREAK_START") {
         throw new AppError("Mesaiyi bitirmeden önce moladan dönmelisiniz.", {
           statusCode: 409,
@@ -277,7 +480,7 @@ if (action === "CLOCK_OUT" && !active) {
         });
       }
 
-      const now = new Date();
+      if (action === "CLOCK_IN") this.assertClockInAllowed(now);
       const session = active
         ? await this.repository.completeSession(active.id, now, tx, locationStatus)
         : await this.repository.createSession(userId, now, tx, locationStatus);
@@ -303,6 +506,7 @@ if (action === "CLOCK_OUT" && !active) {
       }
 
       const now = new Date();
+      this.assertClockInAllowed(now);
       return this.repository.createSession(userId, now, tx, undefined, true);
     });
   }
@@ -324,6 +528,7 @@ if (action === "CLOCK_OUT" && !active) {
 
     return this.repository.withUserLock(userId, async (tx) => {
       const session = await this.repository.findActiveSession(userId, tx);
+      if (session && this.sessionCutoff(session, new Date())) throw this.workdayClosed();
       if (!session || session.id !== sessionId || !session.isRemote ||
           getLastEvent(session)?.type === "BREAK_START") {
         throw new AppError("Teyit için aktif uzaktan mesai bulunamadı.", {
@@ -372,6 +577,7 @@ if (action === "CLOCK_OUT" && !active) {
         tx,
       );
 
+      if (session && this.sessionCutoff(session, new Date())) throw this.workdayClosed();
       if (!session) {
         throw new AppError("Aktif mesai bulunamadı.", {
           statusCode: 409,
@@ -411,6 +617,7 @@ if (action === "CLOCK_OUT" && !active) {
         tx,
       );
 
+      if (session && this.sessionCutoff(session, new Date())) throw this.workdayClosed();
       if (!session) {
         throw new AppError("Aktif mesai bulunamadı.", {
           statusCode: 409,
@@ -451,6 +658,10 @@ if (action === "CLOCK_OUT" && !active) {
         });
       }
 
+      const now = new Date();
+      const cutoff = this.sessionCutoff(session, now);
+      if (cutoff) return this.completeAutomatically(session, cutoff, tx);
+
       const lastEvent = getLastEvent(session);
 
       if (lastEvent?.type === "BREAK_START") {
@@ -463,11 +674,12 @@ if (action === "CLOCK_OUT" && !active) {
         );
       }
 
-      return this.repository.completeSession(
-        session.id,
-        new Date(),
-        tx,
-      );
+      const completed = await this.repository.completeSession(session.id, now, tx);
+      await tx.pdksWorkSession.update({
+        where: { id: session.id },
+        data: { endedByButton: true },
+      });
+      return { ...completed, endedByButton: true };
     });
   }
 
@@ -477,7 +689,8 @@ if (action === "CLOCK_OUT" && !active) {
     const date = requestedDate ?? getIstanbulDate(now);
     const { start, end } = getDayRange(date);
 
-    const [sessions, activeSession] =
+    if (await this.repository.findActiveSession(userId)) await this.closeFinishedSession(userId, now);
+    const [sessions, activeSession, overtimeRequest] =
       await Promise.all([
         this.repository.findSessionsByDateRange(
           userId,
@@ -485,6 +698,7 @@ if (action === "CLOCK_OUT" && !active) {
           end,
         ),
         this.repository.findActiveSession(userId),
+        prisma.pdksOvertimeRequest.findUnique({ where: { userId_date: { userId, date } } }),
       ]);
 
     const calculationEnd =
@@ -493,6 +707,7 @@ if (action === "CLOCK_OUT" && !active) {
     let grossSeconds = 0;
     let breakSeconds = 0;
     let netSeconds = 0;
+    let approvedOvertimeSeconds = 0;
 
     for (const session of sessions) {
       const result = calculateSession(
@@ -505,6 +720,7 @@ if (action === "CLOCK_OUT" && !active) {
       grossSeconds += result.grossSeconds;
       breakSeconds += result.breakSeconds;
       netSeconds += result.netSeconds;
+      if (session.id === overtimeRequest?.sessionId) approvedOvertimeSeconds = result.netSeconds;
     }
 
     const targetSeconds = DAILY_TARGET_MINUTES * 60;
@@ -547,6 +763,8 @@ if (action === "CLOCK_OUT" && !active) {
       serverTime: now,
       status: currentStatus,
       activeSessionId: activeSession?.id ?? null,
+      activeSessionIsOvertime: activeSession != null && activeSession.id === overtimeRequest?.sessionId,
+      approvedOvertimeSeconds,
       activeSessionIsRemote: activeSession?.isRemote ?? false,
       presence: activeSession?.isRemote ? getPresence(activeSession, now) : null,
       dailyTargetMinutes: DAILY_TARGET_MINUTES,
@@ -659,10 +877,27 @@ if (action === "CLOCK_OUT" && !active) {
       const lastSession =
         userSessions[userSessions.length - 1];
 
-      const presenceSession = activeSession ?? lastSession;
-      const presence = presenceSession?.isRemote
-        ? getPresence(presenceSession, presenceSession.endedAt ?? calculationEnd)
-        : null;
+      let presence: ReturnType<typeof getPresence> = null;
+
+      for (const session of userSessions) {
+        const requestedAt = session.presenceRequestedAt;
+        if (!session.isRemote || !requestedAt || requestedAt < start ||
+            requestedAt >= end || requestedAt > calculationEnd) continue;
+
+        const cutoff = new Date(Math.min(
+          calculationEnd.getTime(),
+          session.endedAt?.getTime() ?? Infinity,
+        ));
+        const confirmedAt = session.presenceConfirmedAt;
+        const candidate = getPresence({
+          presenceRequestedAt: requestedAt,
+          presenceConfirmedAt: confirmedAt && confirmedAt <= cutoff ? confirmedAt : null,
+        }, cutoff);
+
+        if (candidate && (!presence || candidate.requestedAt > presence.requestedAt)) {
+          presence = candidate;
+        }
+      }
 
       const missedPresences = userSessions.flatMap((session) => {
         const currentPresence = getPresence(session, session.endedAt ?? now);
@@ -683,7 +918,21 @@ if (action === "CLOCK_OUT" && !active) {
         return archived.filter(({ expiresAt }) => expiresAt >= start && expiresAt < end);
       });
 
+      const activities = userSessions.flatMap((session) => session.events.flatMap<{ id: number; occurredAt: Date; kind: string }>((event) => {
+        if (event.occurredAt < start || event.occurredAt >= end) return [];
+        if (event.type === "CLOCK_IN") {
+          const kind = event.locationStatus ? "QR_IN" : session.isRemote ? "REMOTE_IN" : "CLOCK_IN";
+          return [{ id: event.id, occurredAt: event.occurredAt, kind }];
+        }
+        if (event.type === "CLOCK_OUT") {
+          const kind = session.endedAutomatically ? "AUTO_OUT" : event.locationStatus ? "QR_OUT" : session.endedByButton ? "BUTTON_OUT" : "CLOCK_OUT";
+          return [{ id: event.id, occurredAt: event.occurredAt, kind }];
+        }
+        return [];
+      })).sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime() || a.id - b.id);
+
       return {
+        activities,
         presence,
         missedPresences,
         userId: employee.id,

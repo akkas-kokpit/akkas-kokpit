@@ -6,6 +6,7 @@ import { CustomerNameInput } from "@/components/customer-name-input";
 import { SidePanel } from "@/components/side-panel";
 import { Button } from "@/components/ui/button";
 import { getFieldErrors } from "@/lib/api";
+import { registryIdOf } from "@/lib/customers";
 import {
   amountInWords,
   computeTotal,
@@ -31,6 +32,7 @@ import {
 } from "@/lib/offers";
 import { cn } from "@/lib/utils";
 
+import { useSimilarFirmGuard } from "../../similar-firm-guard";
 import { ErrorNote, Field, fieldClass, SelectedMark } from "./offer-ui";
 
 /**
@@ -58,6 +60,8 @@ export function OfferFormPanel({
   const [areaId, setAreaId] = useState<number | null>(offer?.area.id ?? null);
   const [typeId, setTypeId] = useState<number | null>(offer?.type.id ?? null);
   const [customerId, setCustomerId] = useState<number | null>(offer?.customerId ?? null);
+  // Listeden seçilmeden yazılan firma için kaydetmeden önce "benzer firma var" sorusu
+  const { confirmFirm, similarFirmDialog } = useSimilarFirmGuard();
   const [customerName, setCustomerName] = useState(offer?.customerName ?? "");
   const [customerAddress, setCustomerAddress] = useState(offer?.customerAddress ?? "");
   const [number, setNumber] = useState(offer?.number ?? "");
@@ -230,10 +234,32 @@ export function OfferFormPanel({
     if (perPerson && fields.includes("kisi_araligi") && rangeUpper(rangeText) === null) return;
     if (perPerson && fields.includes("ilave_kisi_fiyati") && extraPrice === null) return;
 
+    setIsSaving(true);
+
+    // Firma listeden seçilmediyse ve ad değiştiyse: benzer kayıtlı firma var mı?
+    let finalName = customerName.trim();
+    let finalCustomerId = customerId;
+    let finalAddress = customerAddress.trim();
+    if (finalCustomerId === null && finalName !== (offer?.customerName ?? "").trim()) {
+      const answer = await confirmFirm(finalName);
+      if (answer === "cancel") {
+        setIsSaving(false);
+        return;
+      }
+      if (answer !== "new") {
+        finalName = answer.name;
+        finalCustomerId = registryIdOf(answer);
+        if (!finalAddress && answer.fullAddress) finalAddress = answer.fullAddress;
+        setCustomerName(finalName);
+        setCustomerId(finalCustomerId);
+        setCustomerAddress(finalAddress);
+      }
+    }
+
     const input = {
-      customerId,
-      customerName: customerName.trim(),
-      customerAddress: customerAddress.trim() || null,
+      customerId: finalCustomerId,
+      customerName: finalName,
+      customerAddress: finalAddress || null,
       // Önerilen numara değiştirilmediyse sunucu o anki sıradaki numarayı verir
       number:
         !showNumber
@@ -249,7 +275,6 @@ export function OfferFormPanel({
       details,
     };
 
-    setIsSaving(true);
     try {
       const saved = offer ? await updateOffer(offer.id, input) : await createOffer({ ...input, typeId: typeId! });
       onSaved(saved);
@@ -372,7 +397,7 @@ export function OfferFormPanel({
             label={isEdit ? "Müşteri unvanı" : step(3, "Firma")}
             required
             error={errors.customerName}
-            hint="Yazdıkça firma listesinden öneri gelir. Listede yoksa unvanı yazmanız yeterli."
+            hint="Yazdıkça firma listesinden öneri gelir. Listede yoksa unvanı yazmanız yeterli; kaydedince firma listesine eklenir."
           >
             <CustomerNameInput
               id="offer-customer"
@@ -384,10 +409,17 @@ export function OfferFormPanel({
                 linkVisitFor(value);
               }}
               onSelectCustomer={(customer) => {
-                setCustomerId(customer.id);
+                setCustomerId(registryIdOf(customer));
                 setCustomerName(customer.name);
                 if (customer.fullAddress) setCustomerAddress(customer.fullAddress);
                 linkVisitFor(customer.name);
+              }}
+              onFirmDetails={(contact) => {
+                // Adres hâlâ boşsa önceki ziyaret / Check-Up kaydından
+                const address = contact.fullAddress;
+                if (address) {
+                  setCustomerAddress((current) => (current.trim() ? current : address));
+                }
               }}
               placeholder="Firma adı yazın…"
               aria-invalid={Boolean(errors.customerName)}
@@ -673,6 +705,7 @@ export function OfferFormPanel({
             {isSaving ? "Kaydediliyor…" : isEdit ? "Kaydet" : "Teklifi oluştur"}
           </Button>
         </div>
+        {similarFirmDialog}
       </form>
     </SidePanel>
   );
