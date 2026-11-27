@@ -22,6 +22,7 @@ import {
   formatPrice,
   HAZARD_CLASSES,
   PAYMENT_PERIODS,
+  PRICING_MODE_LABELS,
   rangeUpper,
   type DetailField,
   type OfferDetails,
@@ -76,8 +77,10 @@ export function OfferFormPanel({
   const [visitTouched, setVisitTouched] = useState(Boolean(offer));
 
   // Şablona göre sorulan ek bilgiler (OSGB)
-  // Sabit fiyat seçeneği şimdilik kapalı: OSGB teklifleri kişi sayısına göre hazırlanır
-  const pricing: PricingMode = "per_person";
+  // Fiyat şekli: kişi aralığı + ilave kişi ya da kişi başı (sabit fiyat şimdilik kapalı)
+  const [pricing, setPricing] = useState<PricingMode>(
+    offer?.details?.pricing === "unit" ? "unit" : "per_person",
+  );
   /** ProKVK: fiyat aylık mı yıllık mı (teklifte seçilen yazar) */
   const [period, setPeriod] = useState(offer?.details?.odeme_donemi ?? "Aylık");
   const [hazard, setHazard] = useState(offer?.details?.tehlike_sinifi ?? "");
@@ -120,6 +123,8 @@ export function OfferFormPanel({
   /** Teklif no belgede yazmıyorsa sorulmaz; Kokpit sıradaki numarayı kendisi verir */
   const showNumber = offer?.usesNumber ?? type?.usesNumber ?? true;
   const perPerson = perPersonPricing && pricing === "per_person";
+  /** Kişi başı fiyat: yalnızca kişi başı tutar sorulur; aralık, ilave ve toplam yok */
+  const unitPricing = perPersonPricing && pricing === "unit";
   const askPeriod = fields.includes("odeme_donemi");
 
   // Alan değişince: tek tür varsa o seçilsin, sıradaki numara gelsin
@@ -510,6 +515,86 @@ export function OfferFormPanel({
                 )}
               </div>
 
+              {perPersonPricing && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                  <span id="offer-pricing-label" className="text-sm font-medium">
+                    Fiyatlandırma
+                  </span>
+                  <div
+                    role="radiogroup"
+                    aria-labelledby="offer-pricing-label"
+                    className="flex rounded-md bg-secondary p-0.5"
+                  >
+                    {(["per_person", "unit"] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        role="radio"
+                        aria-checked={pricing === mode}
+                        onClick={() => setPricing(mode)}
+                        className={cn(
+                          "h-8 rounded px-3 text-sm font-medium transition-colors",
+                          pricing === mode
+                            ? "bg-primary font-semibold text-primary-foreground shadow-sm"
+                            : "text-muted-foreground hover:bg-background/70 hover:text-foreground",
+                        )}
+                      >
+                        {PRICING_MODE_LABELS[mode]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {unitPricing && (
+                <div className="grid gap-4 sm:grid-cols-2">
+                <Field
+                  id="offer-price"
+                  label="Kişi başı fiyat"
+                  required
+                  error={errors.price}
+                  hint={
+                    price
+                      ? `Belgede: "KİŞİ BAŞI ${new Intl.NumberFormat("tr-TR").format(price)} TL + KDV"`
+                      : "Kişi başı aylık ücret"
+                  }
+                >
+                  <div
+                    className={cn(
+                      "flex h-10 items-center overflow-hidden rounded-lg border-2 bg-background focus-within:ring-2 focus-within:ring-ring",
+                      errors.price ? "border-destructive" : "border-primary/60",
+                    )}
+                  >
+                    <input
+                      id="offer-price"
+                      inputMode="numeric"
+                      value={priceText}
+                      onChange={(event) => {
+                        const amount = parsePrice(event.target.value);
+                        setPriceText(amount ? new Intl.NumberFormat("tr-TR").format(amount) : "");
+                      }}
+                      aria-invalid={Boolean(errors.price)}
+                      className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm font-semibold outline-none"
+                    />
+                    <span className="px-3 text-xs text-muted-foreground">TL + KDV</span>
+                  </div>
+                </Field>
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-sm font-medium">Toplam</span>
+                  <div
+                    aria-live="polite"
+                    className="flex h-10 items-center justify-between rounded-lg bg-primary/10 px-3 text-sm"
+                  >
+                    <span className="font-semibold">{total ? formatPrice(total) : "—"}</span>
+                    <span className="text-xs text-muted-foreground">aylık + KDV</span>
+                  </div>
+                  <span className="text-xs text-muted-foreground">
+                    {employees ?? 0} kişi × kişi başı fiyat · belgede yazmaz
+                  </span>
+                </div>
+                </div>
+              )}
+
               {perPerson && (
                 <>
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -590,7 +675,7 @@ export function OfferFormPanel({
           )}
 
           {/* 4: Fiyat (OSGB'de fiyatlar yukarıdaki kutuda) */}
-          {!perPerson && (
+          {!perPersonPricing && (
             <Field
               id="offer-price"
               label={

@@ -39,6 +39,10 @@ import {
   HAZARD_CLASSES,
   hasPerPersonPricing,
   normalizeDetails,
+  priceTableValues,
+  priceText,
+  PRICE_TEXT_TAG,
+  usesPricingText,
   type DetailsInput,
   type OfferDetails,
 } from "../utils/offer/fields.js";
@@ -89,6 +93,24 @@ export const TEMPLATE_TAGS: { tag: string; label: string; example: string; contr
   { tag: "kisi_araligi", label: "Kişi aralığı (formda sorulur)", example: "1-5" },
   { tag: "ilave_kisi_fiyati", label: "İlave kişi başı fiyat (formda sorulur)", example: "200" },
   { tag: "toplam_fiyat", label: "Toplam fiyat (hesaplanır)", example: "2.000" },
+  {
+    tag: PRICE_TEXT_TAG,
+    label: "Ücret ifadesi: kişi aralığı ya da kişi başı (formda seçilir)",
+    example: "1-10 KİŞİ ARASI 2.000 TL + KDV İLAVE KİŞİ BAŞI 200 TL + KDV",
+  },
+  { tag: "fiyat_kapsami", label: "Fiyat kapsamı: kişi aralığı ya da kişi başı (tablo için)", example: "1-10 KİŞİ" },
+  { tag: "ilave_kisi_metni", label: "İlave kişi başı fiyat; kişi başında \"-\" (tablo için)", example: "200 TL" },
+  { tag: "kisi_sayisi_metni", label: "Bütçe tablosu: Kişi Sayısı (kişi başında boş)", example: "Kişi Sayısı:  1-3" },
+  { tag: "fiyat_etiketi", label: "Bütçe tablosu: TOPLAM: ya da KİŞİ BAŞI:", example: "TOPLAM:" },
+  { tag: "fiyat_metni", label: "Bütçe tablosu: fiyat", example: "1.650 TL + KDV" },
+  {
+    tag: "ilave_etiketi",
+    label: "Bütçe tablosu: İLAVE KİŞİ BAŞI: (kişi başında bu satır belgeden çıkar)",
+    example: "İLAVE KİŞİ BAŞI:",
+  },
+  { tag: "ilave_metni", label: "Bütçe tablosu: ilave kişi başı fiyat", example: "550 TL + KDV" },
+  { tag: "aralik_satiri", label: "Görünmez: kişi aralığında kalan satırı işaretler", example: "" },
+  { tag: "kisi_basi_satiri", label: "Görünmez: kişi başında kalan satırı işaretler", example: "" },
 ];
 
 /** Şablon türüne göre olmazsa olmaz etiketler (yüklemede eksikse uyarı verilir) */
@@ -414,6 +436,8 @@ export class OfferService {
       teklif_tarihi_nokta: formatDotDate(offer.offerDate),
       fiyat: formatAmount(offer.price),
       fiyat_yaziyla: amountInWords(offer.price),
+      [PRICE_TEXT_TAG]: priceText(offer.details ?? null, offer.price),
+      ...priceTableValues(offer.details ?? null, offer.price),
     };
   }
 
@@ -585,7 +609,13 @@ export class OfferService {
   }
 
   private async serialize(viewer: OfferViewer, offer: OfferRow) {
-    const { contractOptions, extras } = await this.typeDocuments(offer.typeId);
+    const documents = await this.typeDocuments(offer.typeId);
+    const extras = documents.extras;
+    // Kişi başı fiyatlı teklifte sözleşmede kişi aralığı ve ilave fiyat sorulmaz
+    const unitPricing = (offer.details as OfferDetails | null)?.pricing === "unit";
+    const contractOptions = documents.contractOptions.map((option) =>
+      unitPricing ? { ...option, fields: [] } : option,
+    );
 
     return {
       id: offer.id,
@@ -1077,7 +1107,7 @@ export class OfferService {
     // Sözleşmedeki fiyat bilgileri: girilen yoksa teklifteki kullanılır
     const offerDetails = (offer.details as OfferDetails | null) ?? {};
     const contractTags = template.tags.filter(
-      (tag) => tag === "kisi_araligi" || tag === "ilave_kisi_fiyati",
+      (tag) => tag === "kisi_araligi" || tag === "ilave_kisi_fiyati" || tag === PRICE_TEXT_TAG,
     );
     const details = this.checkDetails(contractTags, {
       pricing: input.details?.pricing ?? offerDetails.pricing,
@@ -1099,6 +1129,8 @@ export class OfferService {
       musteri_adresi: input.customerAddress,
       fiyat: formatAmount(input.price),
       fiyat_yaziyla: amountInWords(input.price),
+      // Ücret ifadesi sözleşmedeki fiyatla; şablonda alan yoksa teklifteki fiyat şekliyle
+      [PRICE_TEXT_TAG]: priceText(contractDetails ?? offerDetails, input.price),
       sozlesme_tarihi: formatSlashDate(contractDate),
       sozlesme_tarihi_nokta: formatDotDate(contractDate),
     });
@@ -1352,7 +1384,10 @@ export class OfferService {
       );
     }
 
-    const missing = REQUIRED_TAGS[kind].filter((tag) => !tags.includes(tag));
+    // Fiyatı yazan etiketlerden biri ({ucret_metni}, {fiyat_metni}…) varsa {fiyat} aranmaz
+    const missing = REQUIRED_TAGS[kind].filter(
+      (tag) => !tags.includes(tag) && !(tag === "fiyat" && usesPricingText(tags)),
+    );
     if (missing.length > 0) {
       throw invalid(
         `Şablonda şu etiketler bulunamadı: ${missing.map((t) => `{${t}}`).join(", ")}. Bunlar olmadan teklif doğru dolmaz.`,
