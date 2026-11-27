@@ -178,6 +178,8 @@ model User {
   // PDKS ilişkileri
   pdksWorkSessions PdksWorkSession[]
   pdksWorkSchedule PdksWorkSchedule?
+  pdksOvertimeRequests PdksOvertimeRequest[] @relation("PdksOvertimeRequester")
+  pdksOvertimeDecisions PdksOvertimeRequest[] @relation("PdksOvertimeDecider")
   auditLogs        AuditLog[]
   assetsHeld       Asset[]           @relation("AssetHolder")
   assetEvents      AssetEvent[]      @relation("AssetEventUser")
@@ -1523,6 +1525,31 @@ model LeaveAttachment {
   @@index([leaveId])
 }
 
+enum PdksOvertimeStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model PdksOvertimeRequest {
+  id          Int                @id @default(autoincrement())
+  userId      Int
+  date        String
+  reason      String
+  status      PdksOvertimeStatus @default(PENDING)
+  decidedById Int?
+  decidedAt   DateTime?
+  sessionId   Int?               @unique
+  createdAt   DateTime           @default(now())
+
+  user      User             @relation("PdksOvertimeRequester", fields: [userId], references: [id])
+  decidedBy User?            @relation("PdksOvertimeDecider", fields: [decidedById], references: [id])
+  session   PdksWorkSession? @relation(fields: [sessionId], references: [id])
+
+  @@unique([userId, date])
+  @@index([date, status])
+}
+
 enum PdksEventType {
   CLOCK_IN
   BREAK_START
@@ -1542,6 +1569,8 @@ model PdksWorkSession {
   endedAt                DateTime?
   status                 PdksSessionStatus @default(ACTIVE)
   isRemote               Boolean           @default(false)
+  endedAutomatically     Boolean           @default(false)
+  endedByButton          Boolean           @default(false)
   presenceRequestedAt    DateTime?
   presenceConfirmedAt    DateTime?
   missedPresenceRequests DateTime[]        @default([])
@@ -1551,6 +1580,7 @@ model PdksWorkSession {
 
   user   User        @relation(fields: [userId], references: [id])
   events PdksEvent[]
+  overtimeRequest PdksOvertimeRequest?
 
   @@index([userId, startedAt])
 }
@@ -1564,6 +1594,8 @@ model PdksEvent {
   session PdksWorkSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   locationStatus PdksLocationStatus?
+  latitude       Float?
+  longitude      Float?
 
   @@index([sessionId, occurredAt])
 }

@@ -31,6 +31,47 @@ export class PdksController {
   // PERSONEL PDKS İŞLEMLERİ
   // ==========================================
 
+  getOvertime = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      res.json({ data: await this.pdksService.getOvertime(requireUserId(req)) });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getOvertimeRequests = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      res.json({ data: { mine: null, pending: await this.pdksService.listOvertimeRequests(requireUserId(req)) } });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  requestOvertime = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      res.status(201).json({ data: await this.pdksService.requestOvertime(requireUserId(req), req.body?.reason) });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  decideOvertime = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      await this.pdksService.decideOvertime(requireUserId(req), Number(req.params.id), req.body?.approved);
+      res.json({ data: null });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  startOvertime = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      res.status(201).json({ data: await this.pdksService.startOvertime(requireUserId(req), req.body) });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   scanQr = async (
     req: Request,
     res: Response,
@@ -54,6 +95,7 @@ export class PdksController {
     try {
       const result = await this.pdksService.clockIn(
         requireUserId(req),
+        req.body,
       );
 
       res.status(201).json({ data: result });
@@ -118,6 +160,7 @@ export class PdksController {
     try {
       const result = await this.pdksService.clockOut(
         requireUserId(req),
+        req.body,
       );
 
       res.status(200).json({ data: result });

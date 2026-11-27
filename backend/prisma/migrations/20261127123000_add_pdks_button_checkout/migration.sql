@@ -1,0 +1,1 @@
+ALTER TABLE "PdksWorkSession" ADD COLUMN "endedByButton" BOOLEAN NOT NULL DEFAULT false;
