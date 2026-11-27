@@ -1118,17 +1118,24 @@ model AssetEvent {
   @@index([userId])
 }
 
+/// Ek e-posta hesabının türü
+enum PersonnelAccountKind {
+  GMAIL // "Diğer (Gmail)"
+  OUTLOOK // Ek Outlook hesabı
+}
+
 /// Bir personelin birden fazla şirket Gmail hesabı olabilir.
 /// Gmail şifreleri AES-256-GCM ile şifrelenerek saklanır.
 model PersonnelGmailAccount {
-  id                Int       @id @default(autoincrement())
+  id                Int                  @id @default(autoincrement())
   userId            Int
+  kind              PersonnelAccountKind @default(GMAIL)
   email             String
   passwordEnc       String?
   passwordUpdatedAt DateTime?
-  sortOrder         Int       @default(0)
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  sortOrder         Int                  @default(0)
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
 
   profile PersonnelProfile @relation(fields: [userId], references: [userId], onDelete: Cascade)
 

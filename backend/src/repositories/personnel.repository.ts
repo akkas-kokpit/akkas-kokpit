@@ -1,4 +1,5 @@
 import type {
+    PersonnelAccountKind as AccountKind,
     Prisma,
     SensitiveAction,
     SensitiveField,
@@ -64,6 +65,10 @@ export type SensitiveLogEntry = {
     documentId?: number | null;
     gmailAccountId?: number | null;
 };
+
+/** Ek hesabın şifre kayıtları hangi alana düşer */
+const passwordFieldFor = (kind: AccountKind): SensitiveField =>
+    kind === "OUTLOOK" ? "OUTLOOK_PASSWORD" : "GMAIL_PASSWORD";
 
 export type SensitiveSecrets = {
     tcNoEnc: string | null;
@@ -317,7 +322,7 @@ export class PersonnelRepository {
                 id: { in: accountIds },
                 userId: targetUserId,
             },
-            select: { id: true, email: true },
+            select: { id: true, email: true, kind: true },
         });
 
         const accountMap = new Map(
@@ -346,10 +351,11 @@ export class PersonnelRepository {
         actorId: number,
         email: string,
         passwordEnc: string | null,
+        kind: AccountKind = "GMAIL",
     ): Promise<GmailAccountRow> {
         return prisma.$transaction(async (tx) => {
             const last = await tx.personnelGmailAccount.findFirst({
-                where: { userId },
+                where: { userId, kind },
                 orderBy: [{ sortOrder: "desc" }, { id: "desc" }],
                 select: { sortOrder: true },
             });
@@ -357,6 +363,7 @@ export class PersonnelRepository {
             const account = await tx.personnelGmailAccount.create({
                 data: {
                     userId,
+                    kind,
                     email,
                     passwordEnc,
                     passwordUpdatedAt: passwordEnc ? new Date() : null,
@@ -370,7 +377,7 @@ export class PersonnelRepository {
                         viewerId: actorId,
                         targetUserId: userId,
                         gmailAccountId: account.id,
-                        field: "GMAIL_PASSWORD",
+                        field: passwordFieldFor(kind),
                         action: "UPDATE",
                     },
                 });
@@ -404,7 +411,7 @@ export class PersonnelRepository {
                         viewerId: actorId,
                         targetUserId: userId,
                         gmailAccountId: accountId,
-                        field: "GMAIL_PASSWORD",
+                        field: passwordFieldFor(account.kind),
                         action,
                     },
                 });
@@ -426,7 +433,7 @@ export class PersonnelRepository {
         hadPassword: boolean,
     ): Promise<void> {
         await prisma.$transaction(async (tx) => {
-            await tx.personnelGmailAccount.delete({
+            const deleted = await tx.personnelGmailAccount.delete({
                 where: { id: accountId, userId },
             });
 
@@ -436,7 +443,7 @@ export class PersonnelRepository {
                         viewerId: actorId,
                         targetUserId: userId,
                         gmailAccountId: accountId,
-                        field: "GMAIL_PASSWORD",
+                        field: passwordFieldFor(deleted.kind),
                         action: "CLEAR",
                     },
                 });

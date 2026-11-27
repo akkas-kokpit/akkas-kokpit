@@ -49,6 +49,7 @@ import {
     documentMimeFor,
     removeDocumentFile,
 } from "../utils/personnel-document-storage.js";
+import { assertPhoneAvailable } from "../utils/phone-owner.js";
 import { isUniqueConstraintError } from "../utils/prisma-errors.js";
 import { cleanFileName, isInlineViewable } from "../utils/report-storage.js";
 
@@ -318,6 +319,7 @@ export class PersonnelService {
         let phoneChange: SignatureUpdateResult["phoneChange"] = null;
         const phone = payload.phone?.trim();
         if (phone && phone !== user.phone) {
+            await assertPhoneAvailable(phone, { exceptUserId: userId, field: "phone", revealOwner: true });
             await this.userRepository.update(userId, { phone });
             phoneChange = { from: user.phone, to: phone };
             // Kişide zimmetli cep telefonu varsa onun numarası da güncellenir
@@ -338,6 +340,15 @@ export class PersonnelService {
         const user = await this.findUserOrThrow(userId);
 
         if (payload.companyId) await this.findCompanyOrThrow(payload.companyId);
+
+        // Aynı numara iki kişide olmasın (şirket cebi ya da şahsi cep)
+        if (payload.personalPhone) {
+            await assertPhoneAvailable(payload.personalPhone, {
+                exceptUserId: userId,
+                field: "personalPhone",
+                revealOwner: true,
+            });
+        }
         if (payload.jobTitleId) await this.findJobTitleOrThrow(payload.jobTitleId);
 
         // Dahili değişirse zimmetteki masa telefonu da güncellenecek: eski değer gerekli
@@ -496,11 +507,11 @@ export class PersonnelService {
                 fullName: `${r.viewer.firstName} ${r.viewer.lastName}`,
             },
             description:
-                r.field === "GMAIL_PASSWORD"
+                r.field === "GMAIL_PASSWORD" || r.gmailAccount
                     ? `${r.targetUser
                         ? `${r.targetUser.firstName} ${r.targetUser.lastName}`
                         : "Bilinmeyen"} adlı personelin ` +
-                    `${r.gmailAccount?.email ?? "Gmail"} hesabının şifresi ` +
+                    `${r.gmailAccount?.email ?? (r.field === "OUTLOOK_PASSWORD" ? "Outlook" : "Gmail")} hesabının şifresi ` +
                     `${r.action === "VIEW" ? "görüntülendi" :
                         r.action === "CLEAR" ? "kaldırıldı" :
                             "güncellendi"
@@ -520,6 +531,7 @@ export class PersonnelService {
         await this.findUserOrThrow(userId);
         await this.personnelRepository.ensureProfile(userId, actor.id);
 
+        const kind = payload.kind ?? "GMAIL";
         const email = payload.email.trim().toLowerCase();
         const passwordEnc = payload.password ? encrypt(payload.password) : null;
 
@@ -529,11 +541,12 @@ export class PersonnelService {
                 actor.id,
                 email,
                 passwordEnc,
+                kind,
             );
             return this.serializeGmailAccount(account);
         } catch (error) {
             if (isUniqueConstraintError(error)) {
-                throw new AppError("Bu Gmail hesabı zaten kayıtlı.", {
+                throw new AppError("Bu e-posta hesabı bu kişide zaten kayıtlı.", {
                     statusCode: HTTP_STATUS.CONFLICT,
                     code: "GMAIL_ACCOUNT_ALREADY_EXISTS",
                 });
@@ -553,7 +566,7 @@ export class PersonnelService {
             accountId,
         );
         if (!current) {
-            throw notFound("Gmail hesabı bulunamadı.", "GMAIL_ACCOUNT_NOT_FOUND");
+            throw notFound("Hesap bulunamadı.", "GMAIL_ACCOUNT_NOT_FOUND");
         }
 
         const secret = diffSecret(current.passwordEnc, payload.password);
@@ -576,7 +589,7 @@ export class PersonnelService {
             return this.serializeGmailAccount(account);
         } catch (error) {
             if (isUniqueConstraintError(error)) {
-                throw new AppError("Bu Gmail hesabı zaten kayıtlı.", {
+                throw new AppError("Bu e-posta hesabı bu kişide zaten kayıtlı.", {
                     statusCode: HTTP_STATUS.CONFLICT,
                     code: "GMAIL_ACCOUNT_ALREADY_EXISTS",
                 });
@@ -595,7 +608,7 @@ export class PersonnelService {
             accountId,
         );
         if (!current) {
-            throw notFound("Gmail hesabı bulunamadı.", "GMAIL_ACCOUNT_NOT_FOUND");
+            throw notFound("Hesap bulunamadı.", "GMAIL_ACCOUNT_NOT_FOUND");
         }
 
         await this.personnelRepository.deleteGmailAccount(
@@ -618,7 +631,7 @@ export class PersonnelService {
             accountId,
         );
         if (!account) {
-            throw notFound("Gmail hesabı bulunamadı.", "GMAIL_ACCOUNT_NOT_FOUND");
+            throw notFound("Hesap bulunamadı.", "GMAIL_ACCOUNT_NOT_FOUND");
         }
         if (!account.passwordEnc) {
             throw notFound("Kayıtlı şifre yok.", "SENSITIVE_VALUE_NOT_FOUND");
@@ -629,7 +642,7 @@ export class PersonnelService {
             viewerId: actor.id,
             targetUserId: userId,
             gmailAccountId: accountId,
-            field: "GMAIL_PASSWORD",
+            field: account.kind === "OUTLOOK" ? "OUTLOOK_PASSWORD" : "GMAIL_PASSWORD",
             action: "VIEW",
         });
         return value;
@@ -1146,6 +1159,7 @@ export class PersonnelService {
     ): PersonnelGmailAccountItem {
         return {
             id: account.id,
+            kind: account.kind,
             email: account.email,
             hasPassword: Boolean(account.passwordEnc),
             passwordUpdatedAt: account.passwordUpdatedAt?.toISOString() ?? null,
