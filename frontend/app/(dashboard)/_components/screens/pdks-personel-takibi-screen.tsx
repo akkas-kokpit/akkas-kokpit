@@ -1,5 +1,7 @@
 "use client";
 
+import { Fragment as PdksDepartmentFragment } from "react";
+
 import { PDKS_SCHEDULED_BREAKS, pdksLunchSeconds } from "@/lib/pdks-lunch";
 
 import Link from "next/link";
@@ -28,7 +30,7 @@ type Employee = {
   userId: number;
   firstName: string;
   lastName: string;
-  status: EmployeeStatus;
+  departments?: string[];  status: EmployeeStatus;
   presence: PdksPresence | null;
   missedPresences?: PdksPresence[];
   firstClockIn: string | null;
@@ -153,7 +155,7 @@ export function PdksPersonelTakibiScreen({
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
 
-  const [loading, setLoading] = useState(true);
+  const [departmentFilter, setDepartmentFilter] = useState("");  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -344,6 +346,14 @@ export function PdksPersonelTakibiScreen({
     }
   }
 
+  const departments = [...new Set(liveEmployees.flatMap((employee) => employee.departments ?? []))]
+    .sort((a, b) => a.localeCompare(b, "tr"));
+  const departmentFor = (employee: Employee) =>
+    departmentFilter || employee.departments?.[0] || "Departman belirtilmemiş";
+  const displayedEmployees = missedOnly ? filteredEmployees : filteredEmployees
+    .filter((employee) => !departmentFilter || employee.departments?.includes(departmentFilter))
+    .sort((a, b) => departmentFor(a).localeCompare(departmentFor(b), "tr"));
+
   const missedCount = employees.reduce((total, employee) => total + (employee.missedPresences?.length ?? 0), 0);
 
   return (
@@ -509,30 +519,39 @@ export function PdksPersonelTakibiScreen({
             />
           </div>
 
-          <div className="relative min-w-0">
-            <Search className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8da0af]" />
-            <input
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Personel ara (ad, soyad...)"
-              aria-label="Personel ara"
-              className="h-8 w-full min-w-0 rounded-lg border border-[#d8e2e9] bg-white pl-8 pr-2 text-xs outline-none placeholder:text-[#92a0ae] focus:border-[#228b93]"
-            />
+          <div className="grid col-span-full w-full min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,6rem)_minmax(0,7rem)] items-center gap-1.5 sm:grid-cols-[minmax(0,1fr)_8rem_10rem]">
+            <div className="relative min-w-0">
+              <Search className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8da0af]" />
+              <input
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Personel ara (ad, soyad...)"
+                aria-label="Personel ara"
+                className="h-8 w-full min-w-0 rounded-lg border border-[#d8e2e9] bg-white pl-8 pr-2 text-xs outline-none placeholder:text-[#92a0ae] focus:border-[#228b93]"
+              />
+            </div>
+            <select
+              aria-label="Mesai durumuna göre filtrele"
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
+              className="h-8 w-full min-w-0 rounded-lg border border-[#d8e2e9] bg-white px-2 text-xs outline-none focus:border-[#228b93]"
+            >
+              <option value="ALL">Tüm Durumlar</option>
+              <option value="WORKING">Çalışıyor</option>
+              <option value="ON_BREAK">Molada</option>
+              <option value="COMPLETED">Tamamlandı</option>
+              <option value="NOT_STARTED">Başlamadı</option>
+            </select>
+            {!missedOnly && (
+            <select aria-label="Departmana göre filtrele" value={departmentFilter}
+              onChange={(event) => setDepartmentFilter(event.target.value)}
+              className="h-8 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 text-xs">
+              <option value="">Tüm departmanlar</option>
+              {departments.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+          )}
           </div>
-
-          <select
-            aria-label="Mesai durumuna göre filtrele"
-            value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
-            className="h-8 w-full min-w-0 rounded-lg border border-[#d8e2e9] bg-white px-2 text-xs outline-none focus:border-[#228b93]"
-          >
-            <option value="ALL">Tüm Durumlar</option>
-            <option value="WORKING">Çalışıyor</option>
-            <option value="ON_BREAK">Molada</option>
-            <option value="COMPLETED">Tamamlandı</option>
-            <option value="NOT_STARTED">Başlamadı</option>
-          </select>
         </div>
 
         <div
@@ -576,7 +595,7 @@ export function PdksPersonelTakibiScreen({
                   Personel kayıtları yükleniyor...
                 </td>
               </tr>
-            ) : filteredEmployees.length === 0 ? (
+            ) : displayedEmployees.length === 0 ? (
               <tr>
                 <td colSpan={9} className="py-8 text-center text-[#71859a]">
                   {missedOnly
@@ -585,8 +604,16 @@ export function PdksPersonelTakibiScreen({
                 </td>
               </tr>
             ) : (
-              filteredEmployees.map((employee, index) => (
-                <tr
+              displayedEmployees.map((employee, index) => (
+                <PdksDepartmentFragment key={missedOnly ? `${employee.userId}-${employee.presence?.requestedAt}` : employee.userId}>
+                  {!missedOnly && (index === 0 || departmentFor(displayedEmployees[index - 1]) !== departmentFor(employee)) && (
+                    <tr className="bg-slate-100">
+                      <th colSpan={100} scope="row" className="px-3 py-2 text-left text-xs font-semibold text-slate-700">
+                        {departmentFor(employee)}
+                      </th>
+                    </tr>
+                  )}
+                  <tr
                   key={missedOnly ? `${employee.userId}-${employee.presence?.requestedAt}` : employee.userId}
                   className="transition-colors hover:bg-[#f7fafb] [&_td]:py-1.5"
                 >
@@ -659,6 +686,7 @@ export function PdksPersonelTakibiScreen({
                     {!employee.presence && "—"}
                   </td>
                 </tr>
+                </PdksDepartmentFragment>
               ))
             )}
           </tbody>
@@ -666,7 +694,7 @@ export function PdksPersonelTakibiScreen({
         </div>
 
         <p className="border-t border-[#e8eef2] px-3 py-1.5 text-xs text-[#61758a]">
-          Toplam {filteredEmployees.length} {missedOnly ? "teyit uyarısı" : "personel"}
+          Toplam {displayedEmployees.length} {missedOnly ? "teyit uyarısı" : "personel"}
         </p>
       </section>
 
