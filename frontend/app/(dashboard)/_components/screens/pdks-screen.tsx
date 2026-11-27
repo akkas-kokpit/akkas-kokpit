@@ -598,9 +598,7 @@ navigator.geolocation.getCurrentPosition(
   const lunch = today && working ? pdksLunchSeconds(Date.parse(today.serverTime), elapsed) : 0;
   const breaks = (today?.breakSeconds ?? 0) + (onBreak ? elapsed : lunch);
   const target = (today?.dailyTargetMinutes ?? 520) * 60;
-  const liveNet = (today?.netSeconds ?? 0) + (working ? elapsed - lunch : 0);
-  const net = working && !today?.activeSessionIsOvertime
-    ? Math.max(today?.netSeconds ?? 0, Math.min(liveNet, target)) : liveNet;
+  const net = (today?.netSeconds ?? 0) + (working ? elapsed - lunch : 0);
   const remaining = Math.max(0, target - net);
 
   const newestEvents = [...(today?.events ?? [])].reverse();
