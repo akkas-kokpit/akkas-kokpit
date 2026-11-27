@@ -231,14 +231,9 @@ export function MyProfileScreen() {
                                     {profile.jobTitle}
                                 </span>
                             )}
-                            {profile.company && (
-                                <span className="inline-flex items-center gap-1.5">
-                                    <Building2 className="size-4 text-subtle" aria-hidden />
-                                    {profile.company}
-                                </span>
-                            )}
-                            {!profile.jobTitle && !profile.company && (
-                                <span className="text-subtle">Unvan ve firma bilgisi İK tarafından girilecek</span>
+                            {/* Firma aşağıdaki kısa bilgilerde yazıyor, burada tekrar edilmez */}
+                            {!profile.jobTitle && (
+                                <span className="text-subtle">Unvan bilgisi İK tarafından girilecek</span>
                             )}
                         </p>
                         {(profile.teams.length > 0 || profile.workType) && (
