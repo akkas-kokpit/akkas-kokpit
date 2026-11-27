@@ -46,7 +46,8 @@ const email = z.string().trim().email("Geçersiz e-posta adresi.");
 /** Şablona göre sorulan ek bilgiler (OSGB); ayrıntılı kontrol serviste yapılır */
 const details = z
   .object({
-    pricing: z.enum(["per_person", "fixed"]).optional(),
+    // per_person: kişi aralığı + ilave kişi; unit: kişi başı; fixed: sabit
+    pricing: z.enum(["per_person", "unit", "fixed"]).optional(),
     odeme_donemi: z.string().trim().max(20).nullable().optional(),
     tehlike_sinifi: z.string().trim().max(40).nullable().optional(),
     calisan_sayisi: z.number().int().nullable().optional(),

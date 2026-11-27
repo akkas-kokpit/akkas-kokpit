@@ -15,6 +15,28 @@ import JSZip from "jszip";
 /** Şablonda kullanılabilecek etiket biçimi: {kucuk_harf_ve_alt_cizgi} */
 export const TAG_PATTERN = /\{([a-z_]+)\}/g;
 
+/**
+ * Bir etiketin değeri bu işaretse, etiketin bulunduğu tablo satırı belgeden
+ * tamamen çıkarılır (ör. kişi başı fiyatta "İLAVE KİŞİ BAŞI" satırı).
+ */
+export const REMOVE_ROW = "\u2063SATIRI_KALDIR\u2063";
+
+/** İşaretin geçtiği tablo satırlarını (<w:tr>…</w:tr>) siler */
+function removeMarkedRows(xml: string): string {
+  let out = xml;
+  for (let index = out.indexOf(REMOVE_ROW); index !== -1; index = out.indexOf(REMOVE_ROW)) {
+    const start = Math.max(out.lastIndexOf("<w:tr>", index), out.lastIndexOf("<w:tr ", index));
+    const close = out.indexOf("</w:tr>", index);
+    if (start === -1 || close === -1) {
+      // Tablo satırında değilse yalnızca işaret silinir
+      out = out.slice(0, index) + out.slice(index + REMOVE_ROW.length);
+      continue;
+    }
+    out = out.slice(0, start) + out.slice(close + "</w:tr>".length);
+  }
+  return out;
+}
+
 type TextNode = {
   /** XML içindeki <w:t ...> açılış etiketinin başladığı yer */
   start: number;
@@ -198,7 +220,7 @@ export async function fillDocx(
           value: values[match[1]],
         })),
     );
-    if (result.count > 0) zip.file(name, result.xml);
+    if (result.count > 0) zip.file(name, removeMarkedRows(result.xml));
   }
 
   return zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
