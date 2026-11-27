@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ChevronDown, LogOut, Menu, X, type LucideIcon } from "lucide-react";
 
-import { useSessionUser } from "@/components/auth/route-guard";
+import { useLiveSessionUser } from "@/components/auth/live-session-user";
 import { PersonAvatar } from "@/components/person-avatar";
 import { logout } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -141,7 +141,7 @@ function MobileNavGroup({
 }
 
 export function AppHeader({ standalone = false }: AppHeaderProps) {
-  const user = useSessionUser();
+  const user = useLiveSessionUser();
   const router = useRouter();
   const pathname = usePathname();
   const [isLoggingOut, setIsLoggingOut] = useState(false);

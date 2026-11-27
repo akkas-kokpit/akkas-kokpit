@@ -5,6 +5,7 @@ import { Check, Loader2, Search } from "lucide-react";
 
 import type { ToastInput } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
+import { PersonAvatar } from "@/components/person-avatar";
 import {
   fullName,
   INBOX_ACCESS_LABELS,
@@ -30,12 +31,6 @@ const GROUPS = groupedPermissions();
 
 function toSearchText(value: string) {
   return value.toLocaleLowerCase("tr-TR").replace(/\s+/g, "");
-}
-
-function initials(person: UserAccess) {
-  return `${person.firstName.charAt(0)}${person.lastName.charAt(0)}`.toLocaleUpperCase(
-    "tr-TR",
-  );
 }
 
 export function UserRoles({
@@ -123,17 +118,18 @@ export function UserRoles({
                     active ? "bg-accent" : "hover:bg-secondary/60",
                   )}
                 >
-                  <span
-                    aria-hidden
+                  <PersonAvatar
+                    person={{
+                      id: person.id,
+                      firstName: person.firstName,
+                      lastName: person.lastName,
+                      isActive: person.isActive,
+                    }}
                     className={cn(
-                      "flex size-8 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold",
-                      person.isActive
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-secondary text-subtle",
+                      "size-8 text-[11px]",
+                      person.isActive && "bg-primary text-primary-foreground",
                     )}
-                  >
-                    {initials(person)}
-                  </span>
+                  />
                   <span className="flex min-w-0 flex-col">
                     <span
                       className={cn(
@@ -365,75 +361,75 @@ function PersonAccess({
         </div>
         <div className="px-5 pb-4">
           {GROUPS.map((group) => (
-          <fieldset key={group.title} className="border-0 p-0">
-            <legend className="pt-3 pb-0.5 text-xs font-semibold text-muted-foreground">
-              {group.title}
-            </legend>
-        <ul className="flex flex-col">
-          {group.permissions.map((permission) => {
-            const viaRole = fromRoles.has(permission);
-            const extra = !viaRole && extras.includes(permission);
-            const on = viaRole || extra;
-            const sources = roles
-              .filter((r) => roleIds.includes(r.id) && r.permissions.includes(permission))
-              .map((r) => r.name);
-            const id = `extra-${permission}`;
+            <fieldset key={group.title} className="border-0 p-0">
+              <legend className="pt-3 pb-0.5 text-xs font-semibold text-muted-foreground">
+                {group.title}
+              </legend>
+              <ul className="flex flex-col">
+                {group.permissions.map((permission) => {
+                  const viaRole = fromRoles.has(permission);
+                  const extra = !viaRole && extras.includes(permission);
+                  const on = viaRole || extra;
+                  const sources = roles
+                    .filter((r) => roleIds.includes(r.id) && r.permissions.includes(permission))
+                    .map((r) => r.name);
+                  const id = `extra-${permission}`;
 
-            return (
-              <li
-                key={permission}
-                className={cn(
-                  "flex flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-secondary py-2 last:border-b-0",
-                  !on && "text-muted-foreground",
-                )}
-              >
-                {viaRole ? (
-                  <span
-                    title="Rolden geliyor"
-                    className="flex size-5 shrink-0 items-center justify-center rounded-full bg-chart-4 text-white"
-                  >
-                    <Check className="size-3" aria-hidden />
-                  </span>
-                ) : (
-                  <input
-                    id={id}
-                    type="checkbox"
-                    checked={extra}
-                    disabled={readOnly || isSaving}
-                    onChange={() => toggleExtra(permission)}
-                    className="size-5 shrink-0 cursor-pointer accent-amber-600 disabled:cursor-default"
-                  />
-                )}
-                <label
-                  htmlFor={viaRole ? undefined : id}
-                  title={PERMISSION_CATALOG[permission].note}
-                  className="flex-[1_1_180px] text-sm"
-                >
-                  {PERMISSION_CATALOG[permission].label}
-                </label>
-                {viaRole ? (
-                  <span className="text-xs font-medium text-chart-4">
-                    {BASE_PERMISSIONS.includes(permission)
-                      ? "Herkese açık"
-                      : sources.join(", ")}
-                  </span>
-                ) : extra ? (
-                  <span className="rounded-full border border-warning-border bg-warning-muted px-2 py-0.5 text-xs font-medium text-warning">
-                    Kişiye özel
-                  </span>
-                ) : permission === INBOX_PERMISSION && inboxAccess ? (
-                  <span
-                    title={INBOX_ACCESS_LABELS[inboxAccess].note}
-                    className="cursor-help rounded-full border border-border bg-secondary px-2 py-0.5 text-xs font-medium text-muted-foreground"
-                  >
-                    {INBOX_ACCESS_LABELS[inboxAccess].label}
-                  </span>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-          </fieldset>
+                  return (
+                    <li
+                      key={permission}
+                      className={cn(
+                        "flex flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-secondary py-2 last:border-b-0",
+                        !on && "text-muted-foreground",
+                      )}
+                    >
+                      {viaRole ? (
+                        <span
+                          title="Rolden geliyor"
+                          className="flex size-5 shrink-0 items-center justify-center rounded-full bg-chart-4 text-white"
+                        >
+                          <Check className="size-3" aria-hidden />
+                        </span>
+                      ) : (
+                        <input
+                          id={id}
+                          type="checkbox"
+                          checked={extra}
+                          disabled={readOnly || isSaving}
+                          onChange={() => toggleExtra(permission)}
+                          className="size-5 shrink-0 cursor-pointer accent-amber-600 disabled:cursor-default"
+                        />
+                      )}
+                      <label
+                        htmlFor={viaRole ? undefined : id}
+                        title={PERMISSION_CATALOG[permission].note}
+                        className="flex-[1_1_180px] text-sm"
+                      >
+                        {PERMISSION_CATALOG[permission].label}
+                      </label>
+                      {viaRole ? (
+                        <span className="text-xs font-medium text-chart-4">
+                          {BASE_PERMISSIONS.includes(permission)
+                            ? "Herkese açık"
+                            : sources.join(", ")}
+                        </span>
+                      ) : extra ? (
+                        <span className="rounded-full border border-warning-border bg-warning-muted px-2 py-0.5 text-xs font-medium text-warning">
+                          Kişiye özel
+                        </span>
+                      ) : permission === INBOX_PERMISSION && inboxAccess ? (
+                        <span
+                          title={INBOX_ACCESS_LABELS[inboxAccess].note}
+                          className="cursor-help rounded-full border border-border bg-secondary px-2 py-0.5 text-xs font-medium text-muted-foreground"
+                        >
+                          {INBOX_ACCESS_LABELS[inboxAccess].label}
+                        </span>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </fieldset>
           ))}
         </div>
 
