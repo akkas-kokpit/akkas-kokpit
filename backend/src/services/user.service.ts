@@ -14,6 +14,7 @@ import { HTTP_STATUS } from "../utils/http-status.js";
 import { normalizeEmail } from "../utils/normalize-email.js";
 import { assignDefaultRole, syncLegacyRoleChange } from "../utils/default-role.js";
 import { hashPassword } from "../utils/password.js";
+import { photoUrlFor } from "../utils/profile-photo-storage.js";
 import { isUniqueConstraintError } from "../utils/prisma-errors.js";
 import { syncPersonLineToAssets } from "./asset-line-sync.js";
 
@@ -48,8 +49,9 @@ export class UserService {
       return {
         ...this.serialize(user),
         workType: profile?.workType ?? null,
-        // Avatar için: erkek / kadın görseli seçilir
+        // Avatar için: yüklenmiş fotoğraf, yoksa erkek / kadın görseli
         gender: profile?.gender ?? null,
+        photoUrl: photoUrlFor(user.photoStoredName),
         teams: [...teams.values()].sort((a, b) =>
           a.name.localeCompare(b.name, "tr-TR"),
         ),
