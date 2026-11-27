@@ -723,7 +723,45 @@ if (action === "CLOCK_OUT" && !active) {
       if (session.id === overtimeRequest?.sessionId) approvedOvertimeSeconds = result.netSeconds;
     }
 
-    const targetSeconds = DAILY_TARGET_MINUTES * 60;
+    const leaveDate = new Date(`${date}T00:00:00Z`);
+    const approvedLeaves = await prisma.userLeave.findMany({
+      where: {
+        userId,
+        status: "APPROVED",
+        startDate: { lte: leaveDate },
+        endDate: { gte: leaveDate },
+      },
+      select: { period: true, startTime: true, endTime: true },
+    });
+
+    const leaveRanges: Array<[number, number]> = [];
+    const timeToMinutes = (value: string | null) => {
+      if (!value || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)) return NaN;
+      const [hour, minute] = value.split(":").map(Number);
+      return hour * 60 + minute;
+    };
+
+    for (const leave of approvedLeaves) {
+      if (leave.period === "FULL_DAY") leaveRanges.push([0, 1440]);
+      if (leave.period === "MORNING") leaveRanges.push([0, 780]);
+      if (leave.period === "AFTERNOON") leaveRanges.push([780, 1440]);
+      if (leave.period === "HOURS") {
+        const from = timeToMinutes(leave.startTime);
+        const to = leave.endTime === "24:00" ? 1440 : timeToMinutes(leave.endTime);
+        if (from < to) leaveRanges.push([from, to]);
+      }
+    }
+
+    // Say each scheduled work minute at most once, even if leaves overlap.
+    let leaveMinutes = 0;
+    for (let minute = 8 * 60 + 30; minute < 18 * 60 + 15; minute++) {
+      const covered = leaveRanges.some(([from, to]) => minute >= from && minute < to);
+      const isBreak = SCHEDULED_BREAKS.some(([from, to]) => minute >= from && minute < to);
+      if (covered && !isBreak) leaveMinutes++;
+    }
+
+    const dailyTargetMinutes = Math.max(0, DAILY_TARGET_MINUTES - leaveMinutes);
+    const targetSeconds = dailyTargetMinutes * 60;
     const remainingSeconds = Math.max(
       0,
       targetSeconds - netSeconds,
@@ -767,7 +805,8 @@ if (action === "CLOCK_OUT" && !active) {
       approvedOvertimeSeconds,
       activeSessionIsRemote: activeSession?.isRemote ?? false,
       presence: activeSession?.isRemote ? getPresence(activeSession, now) : null,
-      dailyTargetMinutes: DAILY_TARGET_MINUTES,
+      dailyTargetMinutes,
+      approvedLeaves,
       grossSeconds,
       breakSeconds,
       netSeconds,
@@ -938,6 +977,7 @@ if (action === "CLOCK_OUT" && !active) {
         userId: employee.id,
         firstName: employee.firstName,
         lastName: employee.lastName,
+        departments: [...new Set([...employee.teamMemberships.map(({ team }) => team.name), ...employee.managedTeams.map(({ name }) => name)])].sort((a, b) => a.localeCompare(b, "tr")),        status,
         status,
         firstClockIn: firstSession?.startedAt ?? null,
         lastClockOut: activeSession

@@ -27,7 +27,17 @@ function dateRange(start: string, end: string) {
   );
 }
 
+function leaveLabel(report: DayReport) {
+  return (report.approvedLeaves ?? []).map(({ period, startTime, endTime }) => {
+    if (period === "FULL_DAY") return "Tam gün izin";
+    if (period === "MORNING") return "Öğleden önce izin";
+    if (period === "AFTERNOON") return "Öğleden sonra izin";
+    return `İzinli · ${startTime ?? "—"}–${endTime ?? "—"}`;
+  }).join(" · ");
+}
+
 function dayStatus(date: string, report: DayReport) {
+  if (report.approvedLeaves?.length) return "leave";
   if (report.netSeconds >= report.dailyTargetMinutes * 60) return "complete";
   const weekday = new Date(date).getUTCDay();
   if ((weekday === 0 || weekday === 6) && !report.grossSeconds && !report.events.length) {
@@ -45,9 +55,9 @@ function DayCard({ date, report }: { date: string; report: DayReport }) {
     <article className="rounded-xl border border-slate-200 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold">{dateLabel.format(new Date(date))}</h3>
-        <span className={status === "complete" ? "font-semibold text-emerald-800"
+        <span className={status === "leave" ? "font-semibold text-violet-800" : status === "complete" ? "font-semibold text-emerald-800"
           : status === "short" ? "font-semibold text-red-700" : "text-slate-600"}>
-          {status === "complete" ? "Hedef tamamlandı" : status === "short"
+          {status === "leave" ? leaveLabel(report) : status === "complete" ? "Hedef tamamlandı" : status === "short"
             ? `Eksik ${formatPdksDuration(report.remainingSeconds)}` : "Hafta sonu · Kayıt yok"}
         </span>
       </div>
@@ -154,17 +164,18 @@ export function PdksMesaiTakvimi({ employeeId }: { employeeId?: number } = {}) {
                   const report = reports[date];
                   if (!report) return null;
                   const status = dayStatus(date, report);
-                  const label = status === "complete" ? "Hedef tamamlandı" : status === "off" ? "Kayıt yok"
+                  const label = status === "leave" ? leaveLabel(report) : status === "complete" ? "Hedef tamamlandı" : status === "off" ? "Kayıt yok"
                     : `Eksik ${formatPdksDuration(report.remainingSeconds)}`;
                   return (
                     <button type="button" key={date} aria-pressed={selected === date}
                       aria-label={`${dateLabel.format(new Date(date))} · ${label}`}
                       title={label}
                       onClick={() => setSelected((current) => current === date ? null : date)}
-                      className={`min-w-0 rounded-md border px-0.5 py-2 font-semibold aria-pressed:ring-2 aria-pressed:ring-[#07616a] ${status === "complete"
+                      className={`min-w-0 rounded-md border px-0.5 py-2 font-semibold aria-pressed:ring-2 aria-pressed:ring-[#07616a] ${status === "leave" ? "border-violet-200 bg-violet-50 text-violet-900" : status === "complete"
                         ? "border-emerald-200 bg-emerald-50 text-emerald-900" : status === "short"
                           ? "border-red-200 bg-red-50 text-red-900" : "border-slate-200 bg-slate-50 text-slate-600"}`}>
                       {date.slice(8)}.{date.slice(5, 7)}
+                      {status === "leave" && <span className="mt-1 block text-[9px]">İzinli</span>}
                       {status === "short" && <span className="mt-1 block text-[9px] tabular-nums sm:text-xs">{formatPdksDuration(report.remainingSeconds)}</span>}
                     </button>
                   );
