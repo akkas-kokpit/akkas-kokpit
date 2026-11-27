@@ -7,13 +7,19 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { Check, CircleAlert } from "lucide-react";
+import { Check, CircleAlert, History } from "lucide-react";
 
 import { CustomerNameInput } from "@/components/customer-name-input";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getFieldErrors } from "@/lib/api";
+import {
+  describeSource,
+  registryIdOf,
+  type CustomerOption,
+  type FirmContact,
+} from "@/lib/customers";
 import {
   createVisit,
   deleteVisitAttachment,
@@ -31,6 +37,7 @@ import {
 } from "@/lib/sales-visits";
 import { cn } from "@/lib/utils";
 
+import { useSimilarFirmGuard } from "../../similar-firm-guard";
 import { AddFileButton, FileChips, toChipItems } from "./visit-attachments";
 
 const MEETING_TYPES: MeetingType[] = ["IN_PERSON", "ONLINE", "PHONE"];
@@ -48,6 +55,15 @@ interface VisitFormPanelProps {
   /** Formda kaydedilmemiş değişiklik olup olmadığını bildirir */
   onDirtyChange?: (isDirty: boolean) => void;
 }
+
+/** Firma seçilince otomatik doldurulabilen alanlar */
+type AutoField =
+  | "address"
+  | "employeeCount"
+  | "contactName"
+  | "contactTitle"
+  | "phone"
+  | "email";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -186,10 +202,14 @@ export function VisitFormPanel({
     visit ? formatClock(visit.visitedAt) : nowClock(),
   );
   const [firmName, setFirmName] = useState(visit?.firmName ?? "");
+  /**
+   * Listeden seçilen firmanın numarası. Düzenlemede boş başlar: firma adı
+   * değişmezse sunucu mevcut bağlantıyı korur.
+   */
+  const [customerId, setCustomerId] = useState<number | null>(null);
+  // Listeden seçilmeden yazılan firma için kaydetmeden önce "benzer firma var" sorusu
+  const { confirmFirm, similarFirmDialog } = useSimilarFirmGuard();
   const [address, setAddress] = useState(visit?.address ?? "");
-  // Firma listesinden doldurulan son adres: kullanıcı elle değiştirmediyse
-  // başka firma seçilince yenisiyle değiştirilir
-  const autoAddress = useRef<string | null>(null);
   const [employeeCount, setEmployeeCount] = useState(
     visit?.employeeCount?.toString() ?? "",
   );
@@ -216,6 +236,12 @@ export function VisitFormPanel({
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [removingFile, setRemovingFile] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
+
+  // Firma seçilince otomatik doldurulan değerler. Kullanıcı elle değiştirmediyse
+  // başka firma seçilince yenisiyle değiştirilir; elle yazılana dokunulmaz.
+  const autoFilled = useRef<Partial<Record<AutoField, string>>>({});
+  // Yavaş gelen eski yanıt, sonra seçilen firmanın bilgilerini ezmesin
+  const [prefillNote, setPrefillNote] = useState<string | null>(null);
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
@@ -255,6 +281,67 @@ export function VisitFormPanel({
       delete next[key];
       return next;
     });
+  }
+
+  const setters: Record<AutoField, (update: (current: string) => string) => void> = {
+    address: setAddress,
+    employeeCount: setEmployeeCount,
+    contactName: setContactName,
+    contactTitle: setContactTitle,
+    phone: setPhone,
+    email: setEmail,
+  };
+
+  /** Alan boşsa ya da önceki seçimden doldurulduysa yeni değeri yazar */
+  function autoFill(field: AutoField, value: string | null | undefined) {
+    const text = value?.trim() ?? "";
+    if (text === "") return;
+    setters[field]((current) => {
+      if (current.trim() !== "" && current !== autoFilled.current[field]) {
+        return current;
+      }
+      autoFilled.current[field] = text;
+      return text;
+    });
+    clearError(field);
+  }
+
+  /** Önceki firma seçiminden gelen (elle değiştirilmemiş) değerleri temizler */
+  function clearAutoFilled() {
+    for (const field of Object.keys(autoFilled.current) as AutoField[]) {
+      const previous = autoFilled.current[field];
+      setters[field]((current) => (current === previous ? "" : current));
+    }
+    autoFilled.current = {};
+  }
+
+  /** Firma seçilince: ünvan firma adına, varsa adres adrese yazılır */
+  function handleSelectCustomer(customer: CustomerOption) {
+    clearAutoFilled();
+    setPrefillNote(null);
+    setCustomerId(registryIdOf(customer));
+    autoFill("address", customer.fullAddress);
+  }
+
+  /**
+   * Seçilen firmanın bilinen bilgileri: adres (firmada yoksa), çalışan sayısı ve
+   * en son görüşülen kişi. Sadece boş ya da önceki seçimden dolmuş alanlara yazılır.
+   */
+  function handleFirmDetails(contact: FirmContact, customer: CustomerOption) {
+    if (!customer.fullAddress) autoFill("address", contact.fullAddress);
+    autoFill("employeeCount", contact.employeeCount?.toString());
+
+    // Formda tek kişi var: en son görüşülen kişi
+    const person = contact.persons[0];
+    if (person && contact.personsFrom) {
+      autoFill("contactName", person.fullName);
+      autoFill("contactTitle", person.role);
+      autoFill("phone", person.phone ? maskPhone(person.phone) : null);
+      autoFill("email", person.email);
+      setPrefillNote(
+        `Görüşülen kişi ${describeSource(contact.personsFrom)} getirildi. Değiştiyse üzerine yazın.`,
+      );
+    }
   }
 
   /** Zorunlu alanlar ve biçim kontrolü */
@@ -340,11 +427,28 @@ export function VisitFormPanel({
 
     setIsSubmitting(true);
 
+    // Firma listeden seçilmediyse ve ad değiştiyse: benzer kayıtlı firma var mı?
+    let finalFirmName = firmName.trim();
+    let finalCustomerId = customerId;
+    if (finalCustomerId === null && finalFirmName !== (visit?.firmName ?? "").trim()) {
+      const answer = await confirmFirm(finalFirmName);
+      if (answer === "cancel") {
+        setIsSubmitting(false);
+        return;
+      }
+      if (answer !== "new") {
+        finalFirmName = answer.name;
+        finalCustomerId = registryIdOf(answer);
+        setFirmName(answer.name);
+        setCustomerId(finalCustomerId);
+      }
+    }
+
     const count = Number.parseInt(employeeCount, 10);
     const input = {
       date,
       time,
-      firmName: firmName.trim(),
+      firmName: finalFirmName,
       address: address.trim(),
       employeeCount: Number.isNaN(count) ? null : count,
       contactName: contactName.trim(),
@@ -355,6 +459,7 @@ export function VisitFormPanel({
       potentialJobs: orNull(potentialJobs),
       services,
       otherService: hasOther ? otherService.trim() : null,
+      customerId: finalCustomerId,
       meetingType,
     };
 
@@ -427,18 +532,12 @@ export function VisitFormPanel({
                 value={firmName}
                 onChange={(value) => {
                   setFirmName(value);
+                  // Elle değiştirilen ad artık seçilen firmaya bağlı değil
+                  setCustomerId(null);
                   clearError("firmName");
                 }}
-                onSelectCustomer={(customer) => {
-                  // Adres boşsa ya da önceki seçimden geldiyse firmanın adresini yaz
-                  if (
-                    customer.fullAddress &&
-                    (address.trim() === "" || address === autoAddress.current)
-                  ) {
-                    setAddress(customer.fullAddress);
-                    autoAddress.current = customer.fullAddress;
-                  }
-                }}
+                onSelectCustomer={handleSelectCustomer}
+                onFirmDetails={handleFirmDetails}
                 aria-invalid={!!fieldErrors.firmName}
                 className={INPUT_CLASS}
               />
@@ -533,6 +632,12 @@ export function VisitFormPanel({
 
         {/* Görüşülen kişi */}
         <Section title="Görüşülen kişi">
+          {prefillNote && (
+            <p className="-mt-1 flex items-start gap-1.5 text-xs text-muted-foreground">
+              <History className="mt-px size-3.5 shrink-0" aria-hidden />
+              {prefillNote}
+            </p>
+          )}
           <div className="grid gap-3 sm:grid-cols-2">
             <Field
               id="contact-name"
@@ -806,6 +911,7 @@ export function VisitFormPanel({
               : "Ziyareti kaydet"}
         </Button>
       </div>
+      {similarFirmDialog}
     </form>
   );
 }

@@ -1,5 +1,29 @@
 "use client";
 
+/**
+ * Firma adı kutusu: firma adı yazılan bütün formlarda bu bileşen kullanılır.
+ *
+ * Yeni bir formda kullanmak için:
+ *
+ *   <CustomerNameInput
+ *     value={firmaAdi}
+ *     onChange={(value) => { setFirmaAdi(value); setCustomerId(null); }}
+ *     onSelectCustomer={(firma) => {
+ *       setCustomerId(registryIdOf(firma));   // kaydederken gönder
+ *       if (firma.fullAddress) setAdres(firma.fullAddress);
+ *     }}
+ *     onFirmDetails={(bilgi) => {
+ *       // Adres, çalışan sayısı, görüşülen kişiler: boş alanlara yaz
+ *       if (!yetkili) setYetkili(bilgi.persons[0]?.fullName ?? "");
+ *     }}
+ *   />
+ *
+ * Yetki kontrolü, arama ve bilgilerin getirilmesi bileşenin ve sunucunun işidir:
+ * firma önerisi yetkisi olan firma kaydının tamamını, olmayan sadece kendi önceki
+ * kayıtlarını görür. Formun ayrıca yetki kontrolü yapmasına gerek yok.
+ * Kaydederken backend customerId'ye bakar; gönderilmezse adla eşleştirir.
+ */
+
 import {
   useEffect,
   useId,
@@ -11,7 +35,12 @@ import {
 import { Building2, Loader2 } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
-import { searchCustomers, type CustomerOption } from "@/lib/customers";
+import {
+  getFirmContact,
+  searchCustomers,
+  type CustomerOption,
+  type FirmContact,
+} from "@/lib/customers";
 import { cn } from "@/lib/utils";
 
 type Props = Omit<
@@ -21,18 +50,60 @@ type Props = Omit<
   value: string;
   /** Her yazışta: alan serbest metin olarak kalır, listede olmayan firma da yazılabilir */
   onChange: (value: string) => void;
-  /** Listeden bir firma seçilince (adres vb. doldurmak için) */
+  /** Listeden bir firma seçilince (hemen) */
   onSelectCustomer?: (customer: CustomerOption) => void;
+  /**
+   * Seçilen firmanın bilinen bilgileri gelince (biraz sonra): adres, çalışan sayısı,
+   * görüşülen kişiler. Bilgi yoksa çağrılmaz. Sonradan başka firma seçildiyse
+   * eski firmanın bilgisi gelmez.
+   */
+  onFirmDetails?: (details: FirmContact, customer: CustomerOption) => void;
 };
 
+const formatDate = (value: string) =>
+  new Date(value).toLocaleDateString("tr-TR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+
+/** Öneride ikinci satır: birim, ekleyen, il/ilçe, VKN, son görüşme */
+function describeOption(customer: CustomerOption): string {
+  const place = [customer.district, customer.city].filter(Boolean).join(" / ");
+  return [
+    customer.source === "OWN" ? "Önceki kaydınız" : null,
+    customer.source === "USER" && customer.createdByName
+      ? `Ekleyen: ${customer.createdByName}`
+      : null,
+    customer.units.length ? `${customer.units.join(" · ")} müşterisi` : null,
+    place || (customer.source !== "CARI" ? customer.fullAddress || null : null),
+    customer.taxNumber ? `VKN ${customer.taxNumber}` : null,
+    customer.lastSeenAt ? `Son görüşme ${formatDate(customer.lastSeenAt)}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 /**
- * Firma adı kutusu. Yazdıkça cari listesinden öneri getirir.
- * Seçilince kutuya firma adı yazılır ve onSelectCustomer çağrılır.
+ * Cari listesinde olmayan, kullanıcının eklediği firma. Bilgileri muhasebeden
+ * doğrulanmadı; firma cariye girince cari kaydıyla birleştirilir.
  */
+export function DraftBadge() {
+  return (
+    <span
+      title="Cari listesinde yok; bir kullanıcı ekledi"
+      className="shrink-0 rounded border border-warning-border bg-warning-muted px-1.5 py-px text-[10px] font-medium text-warning"
+    >
+      Taslak firma
+    </span>
+  );
+}
+
 export function CustomerNameInput({
   value,
   onChange,
   onSelectCustomer,
+  onFirmDetails,
   className,
   onBlur,
   onKeyDown,
@@ -46,6 +117,8 @@ export function CustomerNameInput({
   const [active, setActive] = useState(-1);
   // Seçimden sonra aynı metin için tekrar arama yapma
   const skipSearch = useRef(false);
+  // Yalnızca en son seçilen firmanın bilgileri forma yazılır
+  const pickCount = useRef(0);
 
   useEffect(() => {
     if (skipSearch.current) {
@@ -64,6 +137,7 @@ export function CustomerNameInput({
       setIsLoading(true);
       try {
         const list = await searchCustomers(query, { signal: controller.signal });
+        if (controller.signal.aborted) return;
         setOptions(list);
         setActive(-1);
       } catch {
@@ -93,6 +167,14 @@ export function CustomerNameInput({
     onSelectCustomer?.(customer);
     setIsOpen(false);
     setOptions([]);
+
+    const current = ++pickCount.current;
+    if (!onFirmDetails) return;
+    getFirmContact(customer)
+      .then((details) => {
+        if (details && current === pickCount.current) onFirmDetails(details, customer);
+      })
+      .catch(() => undefined); // Bilgi getirilemezse form elle doldurulur
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -130,6 +212,8 @@ export function CustomerNameInput({
         aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
         value={value}
         onChange={(event) => {
+          // Yazı değişince önceki seçimin bilgileri artık gelmesin
+          pickCount.current++;
           onChange(event.target.value);
           setIsOpen(true);
         }}
@@ -156,7 +240,7 @@ export function CustomerNameInput({
           )}
           {options.map((customer, index) => (
             <li
-              key={customer.id}
+              key={`${customer.source}-${customer.id}`}
               id={`${listId}-${index}`}
               role="option"
               aria-selected={index === active}
@@ -173,17 +257,19 @@ export function CustomerNameInput({
             >
               <Building2 className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
               <span className="min-w-0">
-                <span className="block truncate text-sm font-medium text-foreground">
-                  {customer.name}
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate text-sm font-medium text-foreground">
+                    {customer.name}
+                  </span>
+                  {customer.source === "USER" && <DraftBadge />}
+                  {customer.lastSeenAt && (
+                    <span className="shrink-0 rounded bg-secondary px-1.5 py-px text-[10px] font-medium text-muted-foreground">
+                      Görüşüldü
+                    </span>
+                  )}
                 </span>
                 <span className="block truncate text-xs text-muted-foreground">
-                  {[
-                    customer.title !== customer.name ? customer.title : null,
-                    [customer.district, customer.city].filter(Boolean).join(" / "),
-                    customer.taxNumber ? `VKN ${customer.taxNumber}` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
+                  {describeOption(customer)}
                 </span>
               </span>
             </li>

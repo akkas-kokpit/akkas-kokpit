@@ -59,6 +59,7 @@ export class CheckupController {
       const checkup = await this.checkupService.create(
         req.body,
         req.user!.id,
+        req.user!.permissions,
       );
       res.status(HTTP_STATUS.CREATED).json({ checkup });
     } catch (error) {
@@ -76,6 +77,7 @@ export class CheckupController {
         Number(req.params.id),
         req.body,
         req.user!.id,
+        req.user!.permissions,
       );
       res.status(HTTP_STATUS.OK).json({ checkup });
     } catch (error) {

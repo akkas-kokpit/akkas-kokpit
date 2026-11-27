@@ -193,6 +193,8 @@ const visitInput = z.object({
   otherService: optionalText(300).optional(),
   // Gönderilmezse değiştirilmez (eski sürüm ekranlar alanı bilmiyor)
   meetingType: meetingType.nullable().optional(),
+  /** Firma listeden seçildiyse firma numarası (yoksa sunucu adla eşleştirir) */
+  customerId: z.number().int().positive().nullable().optional(),
 }).superRefine((data, ctx) => {
   if (data.services.includes("DIGER") && !data.otherService) {
     ctx.addIssue({
