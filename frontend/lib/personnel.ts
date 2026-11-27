@@ -105,8 +105,12 @@ export type JobTitle = { id: number; nameTr: string; nameEn: string | null };
  * Herkesin görebildiği kısım.
  * Not: Outlook e-postası User.email, şirket cebi User.phone'da kalır.
  */
+/** Ek e-posta hesabı türü: "Diğer (Gmail)" ya da ek Outlook hesabı */
+export type AccountKind = "GMAIL" | "OUTLOOK";
+
 export type PersonnelGmailAccount = {
     id: number;
+    kind: AccountKind;
     email: string;
     hasPassword: boolean;
     passwordUpdatedAt: string | null;
@@ -345,6 +349,8 @@ export async function fetchSensitiveLogs(
 
 /* Çoklu Gmail hesapları: listesi fetchProfile().gmailAccounts içinde gelir. */
 export type CreateGmailAccountInput = {
+    /** Verilmezse Gmail */
+    kind?: AccountKind;
     email: string;
     password?: string | null;
 };

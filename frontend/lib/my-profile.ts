@@ -8,6 +8,13 @@ export type EmergencyContact = {
     phone: string;
 };
 
+/** Ek e-posta hesabı (ek Outlook ya da Gmail). id 0: listeye aktarılmamış eski Gmail kaydı */
+export type MyAccount = {
+    id: number;
+    email: string;
+    hasPassword: boolean;
+};
+
 export type MyProfile = {
     id: number;
     firstName: string;
@@ -30,7 +37,12 @@ export type MyProfile = {
     /** İşe başlama "YYYY-AA-GG" */
     startDate: string | null;
     extension: string | null;
-    companyGmails: string[];
+    /** Giriş yapılan Outlook hesabının şifresi kayıtlı mı */
+    hasOutlookPassword: boolean;
+    /** Ek Outlook hesapları */
+    outlookAccounts: MyAccount[];
+    /** "Diğer (Gmail)" hesapları */
+    gmailAccounts: MyAccount[];
     personalEmail: string | null;
     personalPhone: string | null;
     emergencyContacts: EmergencyContact[];
@@ -162,4 +174,16 @@ export function tenureOf(startDate: string | null | undefined): string | null {
     const years = Math.floor(months / 12);
     const rest = months % 12;
     return [years ? `${years} yıl` : "", rest ? `${rest} ay` : ""].filter(Boolean).join(" ");
+}
+
+/**
+ * Kişinin kendi şifresi: accountId yoksa giriş yapılan Outlook hesabının,
+ * varsa o ek hesabın. Her görüntüleme kayda geçer.
+ */
+export async function revealMyPassword(accountId?: number): Promise<string> {
+    const path =
+        accountId === undefined
+            ? "/auth/me/reveal/outlook-password"
+            : `/auth/me/accounts/${accountId}/reveal/password`;
+    return (await apiFetch<{ value: string }>(path, { cache: "no-store" })).value;
 }

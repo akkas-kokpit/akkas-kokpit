@@ -160,6 +160,29 @@ export class AuthController {
     }
   };
 
+  /**
+   * GET /auth/me/reveal/outlook-password ve
+   * GET /auth/me/accounts/:accountId/reveal/password: kişinin kendi şifreleri
+   */
+  revealMyPassword = async (
+    req: Request<{ accountId?: string }>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const raw = req.params.accountId;
+      const accountId = raw === undefined ? undefined : Number(raw);
+      if (accountId !== undefined && (!Number.isInteger(accountId) || accountId <= 0)) {
+        throw new AppError("Geçersiz hesap.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "INVALID_ID" });
+      }
+      const value = await myProfileService.revealOwnPassword(this.requireUserId(req), accountId);
+      res.setHeader("Cache-Control", "no-store");
+      res.status(HTTP_STATUS.OK).json({ value });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   /** POST /auth/me/emergency-contacts */
   addEmergencyContact = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {

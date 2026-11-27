@@ -2,7 +2,9 @@ import { BloodType, MaritalStatus } from "../generated/prisma/client.js";
 
 import { prisma } from "../config/env.js";
 import { AppError } from "../errors/app-error.js";
+import { decrypt } from "../utils/crypto.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
+import { assertPhoneAvailable } from "../utils/phone-owner.js";
 import { photoUrlFor } from "../utils/profile-photo-storage.js";
 
 /**
@@ -17,6 +19,13 @@ export type EmergencyContactItem = {
     fullName: string;
     relationship: string;
     phone: string;
+};
+
+/** Ek e-posta hesabı (ek Outlook ya da Gmail). Şifre açık gönderilmez, "Göster" ile ayrıca istenir. */
+export type MyAccountItem = {
+    id: number;
+    email: string;
+    hasPassword: boolean;
 };
 
 export type MyProfile = {
@@ -41,7 +50,12 @@ export type MyProfile = {
     workType: string | null;
     startDate: string | null;
     extension: string | null;
-    companyGmails: string[];
+    /** Giriş yapılan Outlook hesabının (email) şifresi kayıtlı mı */
+    hasOutlookPassword: boolean;
+    /** Ek Outlook hesapları */
+    outlookAccounts: MyAccountItem[];
+    /** "Diğer (Gmail)" hesapları */
+    gmailAccounts: MyAccountItem[];
     // Şahsi iletişim
     personalEmail: string | null;
     personalPhone: string | null;
@@ -153,11 +167,15 @@ export class MyProfileService {
                         officialStartDate: true,
                         extension: true,
                         companyGmail: true,
+                        outlookPasswordEnc: true,
                         personalEmail: true,
                         personalPhone: true,
                         company: { select: { name: true } },
                         jobTitle: { select: { nameTr: true } },
-                        gmailAccounts: { select: { email: true }, orderBy: { sortOrder: "asc" } },
+                        gmailAccounts: {
+                            select: { id: true, kind: true, email: true, passwordEnc: true },
+                            orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+                        },
                         emergencyContacts: {
                             select: { id: true, fullName: true, relationship: true, phone: true },
                             orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
@@ -179,8 +197,17 @@ export class MyProfileService {
             ...user.teamMemberships.map((m) => m.team.name),
             ...user.managedTeams.map((t) => t.name),
         ]);
-        const gmails = profile?.gmailAccounts.map((g) => g.email) ?? [];
-        if (gmails.length === 0 && profile?.companyGmail) gmails.push(profile.companyGmail);
+        const accounts = profile?.gmailAccounts ?? [];
+        const toItem = (a: (typeof accounts)[number]): MyAccountItem => ({
+            id: a.id,
+            email: a.email,
+            hasPassword: Boolean(a.passwordEnc),
+        });
+        const gmailAccounts = accounts.filter((a) => a.kind === "GMAIL").map(toItem);
+        // Geçiş dönemi: listeye aktarılmamış eski tek Gmail alanı (şifresi yok)
+        if (gmailAccounts.length === 0 && profile?.companyGmail) {
+            gmailAccounts.push({ id: 0, email: profile.companyGmail, hasPassword: false });
+        }
 
         return {
             id: user.id,
@@ -201,7 +228,9 @@ export class MyProfileService {
             workType: profile?.workType ?? null,
             startDate: dateOnly(profile?.actualStartDate ?? profile?.officialStartDate),
             extension: profile?.extension ?? null,
-            companyGmails: gmails,
+            hasOutlookPassword: Boolean(profile?.outlookPasswordEnc),
+            outlookAccounts: accounts.filter((a) => a.kind === "OUTLOOK").map(toItem),
+            gmailAccounts,
             personalEmail: profile?.personalEmail ?? null,
             personalPhone: profile?.personalPhone ?? null,
             emergencyContacts: profile?.emergencyContacts ?? [],
@@ -272,6 +301,15 @@ export class MyProfileService {
 
         if (errors.length > 0) throw validationError(errors);
 
+        // Aynı numara başka bir kişide kayıtlıysa kabul edilmez
+        if (data.personalPhone) {
+            await assertPhoneAvailable(data.personalPhone, {
+                exceptUserId: userId,
+                field: "personalPhone",
+                revealOwner: false,
+            });
+        }
+
         if (Object.keys(data).length > 0) {
             // Kişi kartı henüz açılmamışsa oluşturulur
             await prisma.personnelProfile.upsert({
@@ -339,6 +377,56 @@ export class MyProfileService {
         });
         if (result.count === 0) throw this.contactNotFound();
         return this.get(userId);
+    }
+
+    /**
+     * Kişinin kendi şifresini görmesi. accountId yoksa giriş yapılan Outlook
+     * hesabının şifresi, varsa o ek hesabın şifresi. Her görüntüleme kişi
+     * kartındaki erişim kaydına düşer.
+     */
+    async revealOwnPassword(userId: number, accountId?: number): Promise<string> {
+        if (accountId === undefined) {
+            const profile = await prisma.personnelProfile.findUnique({
+                where: { userId },
+                select: { outlookPasswordEnc: true },
+            });
+            if (!profile?.outlookPasswordEnc) throw this.noPassword();
+            const value = decrypt(profile.outlookPasswordEnc);
+            await prisma.sensitiveAccessLog.create({
+                data: { viewerId: userId, targetUserId: userId, field: "OUTLOOK_PASSWORD", action: "VIEW" },
+            });
+            return value;
+        }
+
+        const account = await prisma.personnelGmailAccount.findFirst({
+            where: { id: accountId, userId },
+            select: { id: true, kind: true, passwordEnc: true },
+        });
+        if (!account) {
+            throw new AppError("Hesap bulunamadı.", {
+                statusCode: HTTP_STATUS.NOT_FOUND,
+                code: "GMAIL_ACCOUNT_NOT_FOUND",
+            });
+        }
+        if (!account.passwordEnc) throw this.noPassword();
+        const value = decrypt(account.passwordEnc);
+        await prisma.sensitiveAccessLog.create({
+            data: {
+                viewerId: userId,
+                targetUserId: userId,
+                gmailAccountId: account.id,
+                field: account.kind === "OUTLOOK" ? "OUTLOOK_PASSWORD" : "GMAIL_PASSWORD",
+                action: "VIEW",
+            },
+        });
+        return value;
+    }
+
+    private noPassword(): AppError {
+        return new AppError("Kayıtlı şifre yok. İK ile iletişime geç.", {
+            statusCode: HTTP_STATUS.NOT_FOUND,
+            code: "SENSITIVE_VALUE_NOT_FOUND",
+        });
     }
 
     private contactNotFound(): AppError {

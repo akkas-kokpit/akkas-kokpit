@@ -5,10 +5,10 @@ import {
     Briefcase,
     Building2,
     Cake,
-    Camera,
     Check,
     CircleAlert,
     CircleCheck,
+    Copy,
     Droplet,
     Eye,
     EyeOff,
@@ -20,7 +20,6 @@ import {
     Mail,
     Pencil,
     Phone,
-    ShieldCheck,
     PhoneCall,
     Plus,
     Smartphone,
@@ -38,7 +37,6 @@ import { PersonAvatar } from "@/components/person-avatar";
 import { useProfilePhotoEditor } from "@/components/profile-photo-editor";
 import { Button } from "@/components/ui/button";
 import { getFieldErrors } from "@/lib/api";
-import { changePassword } from "@/lib/auth";
 import {
     addEmergencyContact,
     ageOf,
@@ -49,6 +47,7 @@ import {
     GENDER_LABELS,
     MARITAL_LABELS,
     removeEmergencyContact,
+    revealMyPassword,
     tenureOf,
     updateEmergencyContact,
     updateMyProfile,
@@ -98,14 +97,6 @@ export function MyProfileScreen() {
     const [editing, setEditing] = useState<"personal" | "contact" | null>(null);
     /** Acil durum: yeni kişi formu açık mı */
     const [addingContact, setAddingContact] = useState(false);
-    /** Güvenlik: şifre değiştirme formu açık mı */
-    const [changingPassword, setChangingPassword] = useState(false);
-
-    function openPasswordForm() {
-        setChangingPassword(true);
-        document.getElementById("guvenlik")?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-
     const load = useCallback(async () => {
         try {
             setProfile(await fetchMyProfile());
@@ -202,7 +193,7 @@ export function MyProfileScreen() {
                 </div>
 
                 <div className="flex flex-col gap-4 px-5 pb-5 sm:flex-row sm:items-end sm:gap-6 sm:px-7">
-                    {/* Büyük fotoğraf: tıklayınca büyür; kamera ile değiştirilir */}
+                    {/* Büyük fotoğraf: tıklayınca büyür; kalemle görüntüle / değiştir / kaldır */}
                     <div className="relative -mt-14 w-fit shrink-0 sm:-mt-16">
                         {/* Sadece fotoğraf: çerçeve/renk yok, hafif gölge */}
                         <div className="flex overflow-hidden rounded-full shadow-[0_8px_24px_-8px_rgba(11,60,73,0.45)] [&_img]:bg-transparent">
@@ -218,7 +209,7 @@ export function MyProfileScreen() {
                             title="Profil fotoğrafını düzenle"
                             className="absolute right-1 bottom-1 flex size-9 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md ring-[3px] ring-card transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-ring"
                         >
-                            <Camera className="size-4" aria-hidden />
+                            <Pencil className="size-4" aria-hidden />
                         </button>
                     </div>
 
@@ -270,16 +261,6 @@ export function MyProfileScreen() {
                         )}
                     </div>
 
-                    <div className="flex shrink-0 flex-wrap gap-2 sm:pb-1">
-                        <Button type="button" variant="outline" className="h-9 gap-2" onClick={photo.openViewer}>
-                            <Camera className="size-4" aria-hidden />
-                            Fotoğraf
-                        </Button>
-                        <Button type="button" variant="outline" className="h-9 gap-2" onClick={openPasswordForm}>
-                            <KeyRound className="size-4" aria-hidden />
-                            Şifre değiştir
-                        </Button>
-                    </div>
                 </div>
 
                 {/* Kısa bilgiler */}
@@ -292,11 +273,16 @@ export function MyProfileScreen() {
                         href={profile.phone ? `tel:${profile.phone}` : undefined}
                     />
                     <QuickFact icon={Phone} label="Dahili" value={profile.extension} />
+                    {/* Kişi kartındaki Kurum bölümünde seçilen firma */}
                     <QuickFact
-                        icon={Briefcase}
-                        label="Şirkette"
-                        value={tenure}
-                        hint={profile.startDate ? `${formatDate(profile.startDate)} tarihinden beri` : undefined}
+                        icon={Building2}
+                        label="Firma"
+                        value={profile.company}
+                        hint={
+                            tenure && profile.startDate
+                                ? `${tenure} · ${formatDate(profile.startDate)} tarihinden beri`
+                                : undefined
+                        }
                     />
                 </dl>
             </section>
@@ -336,18 +322,6 @@ export function MyProfileScreen() {
                         }}
                         onError={(text) => notify("error", text)}
                     />
-                    <SecuritySection
-                        passwordChangedAt={profile.passwordChangedAt}
-                        open={changingPassword}
-                        onOpenChange={setChangingPassword}
-                        onChanged={() => {
-                            setChangingPassword(false);
-                            setProfile((current) =>
-                                current ? { ...current, passwordChangedAt: new Date().toISOString() } : current,
-                            );
-                            notify("success", "Kokpit şifren değiştirildi. Diğer cihazlardaki oturumların kapatıldı.");
-                        }}
-                    />
                 </div>
 
                 {/* Sağ sütun */}
@@ -359,7 +333,7 @@ export function MyProfileScreen() {
                             Bazı bilgileri neden değiştiremiyorum?
                         </p>
                         Ad soyad, cinsiyet ve şirket iletişim bilgileri (kurumsal e-posta, şirket cep, dahili,
-                        şirket Gmail) İK tarafından yönetilir. Bir yanlışlık varsa İK ile iletişime geç.
+                        Outlook ve Gmail hesapları) İK tarafından yönetilir. Bir yanlışlık varsa İK ile iletişime geç.
                     </div>
                 </aside>
             </div>
@@ -559,46 +533,84 @@ function ContactSection({
             description="Şirket ve şahsi iletişim bilgilerin"
             action={!editing && <EditButton onClick={onEdit} label="Şahsi bilgileri düzenle" />}
         >
-            <SubHeading locked>Şirket</SubHeading>
-            <FieldGrid>
-                <Field icon={Mail} label="Kurumsal e-posta (giriş)" value={profile.email} href={`mailto:${profile.email}`} locked />
-                <Field
-                    icon={Smartphone}
-                    label="Şirket cep"
-                    value={profile.phone ? formatPhone(profile.phone) : null}
-                    href={profile.phone ? `tel:${profile.phone}` : undefined}
-                    locked
-                />
-                <Field icon={Phone} label="Dahili" value={profile.extension} locked />
-                <Field
-                    icon={Mail}
-                    label={profile.companyGmails.length > 1 ? "Şirket Gmail hesapları" : "Şirket Gmail"}
-                    value={profile.companyGmails.length ? profile.companyGmails.join(", ") : null}
-                    locked
-                />
-            </FieldGrid>
+            <div className="grid gap-3 md:grid-cols-2">
+                <MiniCard icon={Mail} title="Outlook hesapları" locked>
+                    <AccountLine
+                        label="Ana hesap"
+                        email={profile.email}
+                        hasPassword={profile.hasOutlookPassword}
+                        onReveal={() => revealMyPassword()}
+                    />
+                    {profile.outlookAccounts.map((account, i) => (
+                        <AccountLine
+                            key={account.id}
+                            label={profile.outlookAccounts.length > 1 ? `Ek hesap ${i + 1}` : "Ek hesap"}
+                            email={account.email}
+                            hasPassword={account.hasPassword}
+                            onReveal={() => revealMyPassword(account.id)}
+                        />
+                    ))}
+                </MiniCard>
 
-            <SubHeading>Şahsi</SubHeading>
-            {editing ? (
-                <ContactForm profile={profile} onCancel={onCancel} onSaved={onSaved} />
-            ) : (
-                <FieldGrid>
-                    <Field
-                        icon={Mail}
-                        label="Şahsi e-posta"
-                        value={profile.personalEmail}
-                        href={profile.personalEmail ? `mailto:${profile.personalEmail}` : undefined}
-                        onAdd={onEdit}
-                    />
-                    <Field
-                        icon={Smartphone}
-                        label="Şahsi cep"
-                        value={profile.personalPhone ? formatPhone(profile.personalPhone) : null}
-                        href={profile.personalPhone ? `tel:${profile.personalPhone}` : undefined}
-                        onAdd={onEdit}
-                    />
-                </FieldGrid>
-            )}
+                <MiniCard icon={Mail} title="Diğer (Gmail)" locked>
+                    {profile.gmailAccounts.length === 0 ? (
+                        <span className="text-sm text-subtle">—</span>
+                    ) : (
+                        profile.gmailAccounts.map((account, i) => (
+                            <AccountLine
+                                key={`${account.id}-${account.email}`}
+                                label={profile.gmailAccounts.length > 1 ? `Hesap ${i + 1}` : "Hesap"}
+                                email={account.email}
+                                hasPassword={account.hasPassword}
+                                // id 0: listeye aktarılmamış eski kayıt, şifresi yok
+                                onReveal={account.id > 0 ? () => revealMyPassword(account.id) : undefined}
+                            />
+                        ))
+                    )}
+                </MiniCard>
+
+                <MiniCard icon={PhoneCall} title="Şirket iletişim" locked>
+                    <KeyValue label="Şirket cep">
+                        {profile.phone ? (
+                            <a href={`tel:${profile.phone}`} className="hover:text-primary hover:underline">
+                                {formatPhone(profile.phone)}
+                            </a>
+                        ) : (
+                            <span className="text-subtle">—</span>
+                        )}
+                    </KeyValue>
+                    <KeyValue label="Dahili">
+                        {profile.extension ?? <span className="text-subtle">—</span>}
+                    </KeyValue>
+                </MiniCard>
+
+                <MiniCard icon={UserRound} title="Şahsi iletişim">
+                    {editing ? (
+                        <ContactForm profile={profile} onCancel={onCancel} onSaved={onSaved} />
+                    ) : (
+                        <>
+                            <KeyValue label="E-posta">
+                                {profile.personalEmail ? (
+                                    <a href={`mailto:${profile.personalEmail}`} className="hover:text-primary hover:underline">
+                                        {profile.personalEmail}
+                                    </a>
+                                ) : (
+                                    <AddLink onClick={onEdit} />
+                                )}
+                            </KeyValue>
+                            <KeyValue label="Cep telefonu">
+                                {profile.personalPhone ? (
+                                    <a href={`tel:${profile.personalPhone}`} className="hover:text-primary hover:underline">
+                                        {formatPhone(profile.personalPhone)}
+                                    </a>
+                                ) : (
+                                    <AddLink onClick={onEdit} />
+                                )}
+                            </KeyValue>
+                        </>
+                    )}
+                </MiniCard>
+            </div>
         </SectionCard>
     );
 }
@@ -644,9 +656,9 @@ function ContactForm({
                 event.preventDefault();
                 void save();
             }}
-            className="flex flex-col gap-4 rounded-xl bg-secondary/40 p-4"
+            className="flex flex-col gap-3"
         >
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-3">
                 <FormField label="Şahsi e-posta" error={errors.personalEmail}>
                     <input
                         type="email"
@@ -956,234 +968,6 @@ function ContactPersonForm({
 }
 
 /* ------------------------------------------------------------------ */
-/* Güvenlik                                                             */
-/* ------------------------------------------------------------------ */
-
-const PASSWORD_MIN = 8;
-
-/** 0–4: uzunluk, büyük/küçük harf, rakam ve sembol çeşitliliği */
-function passwordStrength(value: string): number {
-    if (!value) return 0;
-    let score = 0;
-    if (value.length >= PASSWORD_MIN) score += 1;
-    if (value.length >= 12) score += 1;
-    if (/[a-zçğıöşü]/.test(value) && /[A-ZÇĞİÖŞÜ]/.test(value)) score += 1;
-    if (/\d/.test(value) && /[^A-Za-z0-9çğıöşüÇĞİÖŞÜ]/.test(value)) score += 1;
-    else if (/\d/.test(value)) score += 0.5;
-    return Math.min(4, Math.floor(score));
-}
-
-const STRENGTH_LABELS = ["Çok zayıf", "Zayıf", "Orta", "İyi", "Güçlü"];
-const STRENGTH_COLORS = ["bg-red-500", "bg-red-500", "bg-amber-500", "bg-emerald-500", "bg-emerald-600"];
-
-function SecuritySection({
-    passwordChangedAt,
-    open,
-    onOpenChange,
-    onChanged,
-}: {
-    passwordChangedAt: string | null;
-    open: boolean;
-    onOpenChange: (open: boolean) => void;
-    onChanged: () => void;
-}) {
-    const changedLabel = passwordChangedAt
-        ? new Date(passwordChangedAt).toLocaleDateString("tr-TR", {
-            day: "numeric",
-            month: "long",
-            year: "numeric",
-        })
-        : null;
-
-    return (
-        <section id="guvenlik" className="scroll-mt-4">
-            <SectionCard
-                icon={ShieldCheck}
-                title="Güvenlik"
-                description="Kokpit'e giriş şifren"
-                action={
-                    !open && (
-                        <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5" onClick={() => onOpenChange(true)}>
-                            <KeyRound className="size-3.5" aria-hidden />
-                            Şifreyi değiştir
-                        </Button>
-                    )
-                }
-            >
-                <div className="flex flex-wrap items-center gap-3">
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent/50 text-primary">
-                        <KeyRound className="size-4" aria-hidden />
-                    </span>
-                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <span className="text-xs text-muted-foreground">Kokpit şifresi</span>
-                        <span className="text-sm font-medium tracking-[0.3em]" aria-label="Şifre gizli">
-                            ••••••••••
-                        </span>
-                    </div>
-                    <span className="text-xs text-subtle">
-                        {changedLabel ? `Son değişiklik: ${changedLabel}` : "Henüz değiştirilmedi"}
-                    </span>
-                </div>
-                <p className="flex items-start gap-2 rounded-lg bg-secondary/50 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-                    <Lock className="mt-0.5 size-3.5 shrink-0 text-subtle" aria-hidden />
-                    Güvenliğin için Kokpit şifren tek yönlü şifrelenerek saklanır; senin dahil kimse
-                    (yöneticiler de) göremez. Unutursan yöneticin sıfırlayabilir.
-                </p>
-                {open && <PasswordForm onCancel={() => onOpenChange(false)} onChanged={onChanged} />}
-            </SectionCard>
-        </section>
-    );
-}
-
-function PasswordForm({ onCancel, onChanged }: { onCancel: () => void; onChanged: () => void }) {
-    const [current, setCurrent] = useState("");
-    const [next, setNext] = useState("");
-    const [repeat, setRepeat] = useState("");
-    const [saving, setSaving] = useState(false);
-    const [errors, setErrors] = useState<Record<string, string>>({});
-    const [formError, setFormError] = useState<string | null>(null);
-
-    const strength = passwordStrength(next);
-    const mismatch = repeat.length > 0 && repeat !== next;
-
-    async function submit() {
-        const local: Record<string, string> = {};
-        if (!current) local.currentPassword = "Mevcut şifreni yaz.";
-        if (next.length < PASSWORD_MIN) local.newPassword = `Yeni şifre en az ${PASSWORD_MIN} karakter olmalı.`;
-        else if (next === current) local.newPassword = "Yeni şifre mevcut şifreyle aynı olamaz.";
-        if (repeat !== next) local.repeat = "Şifreler eşleşmiyor.";
-        setErrors(local);
-        setFormError(null);
-        if (Object.keys(local).length > 0) return;
-
-        setSaving(true);
-        try {
-            await changePassword(current, next);
-            onChanged();
-        } catch (error) {
-            const fields = getFieldErrors(error);
-            setErrors(fields);
-            if (Object.keys(fields).length === 0) setFormError(errorMessage(error, "Şifre değiştirilemedi."));
-            setSaving(false);
-        }
-    }
-
-    return (
-        <form
-            onSubmit={(event) => {
-                event.preventDefault();
-                void submit();
-            }}
-            className="flex flex-col gap-4 rounded-xl border border-primary/20 bg-accent/20 p-4"
-        >
-            <div className="grid gap-4 sm:grid-cols-3">
-                <PasswordInput
-                    label="Mevcut şifre"
-                    value={current}
-                    onChange={setCurrent}
-                    error={errors.currentPassword}
-                    disabled={saving}
-                    autoComplete="current-password"
-                    autoFocus
-                />
-                <div className="flex flex-col gap-1.5">
-                    <PasswordInput
-                        label="Yeni şifre"
-                        value={next}
-                        onChange={setNext}
-                        error={errors.newPassword}
-                        disabled={saving}
-                        autoComplete="new-password"
-                    />
-                    {next && (
-                        <div className="flex items-center gap-2" aria-live="polite">
-                            <div className="flex flex-1 gap-1">
-                                {[0, 1, 2, 3].map((i) => (
-                                    <span
-                                        key={i}
-                                        className={cn(
-                                            "h-1 flex-1 rounded-full transition-colors",
-                                            i < Math.max(1, strength) ? STRENGTH_COLORS[strength] : "bg-border",
-                                        )}
-                                    />
-                                ))}
-                            </div>
-                            <span className="text-[11px] text-muted-foreground">{STRENGTH_LABELS[strength]}</span>
-                        </div>
-                    )}
-                </div>
-                <PasswordInput
-                    label="Yeni şifre (tekrar)"
-                    value={repeat}
-                    onChange={setRepeat}
-                    error={errors.repeat ?? (mismatch ? "Şifreler eşleşmiyor." : undefined)}
-                    disabled={saving}
-                    autoComplete="new-password"
-                />
-            </div>
-            <p className="text-xs text-muted-foreground">
-                En az {PASSWORD_MIN} karakter. Büyük-küçük harf, rakam ve sembol kullanmak şifreni güçlendirir.
-                Şifreni değiştirince diğer cihazlardaki oturumların kapanır.
-            </p>
-            {formError && <ErrorLine>{formError}</ErrorLine>}
-            <div className="flex justify-end gap-2">
-                <Button type="button" variant="outline" className="h-9" disabled={saving} onClick={onCancel}>
-                    Vazgeç
-                </Button>
-                <Button type="submit" className="h-9 gap-2 font-semibold" disabled={saving}>
-                    {saving && <Loader2 className="size-4 animate-spin" aria-hidden />}
-                    Şifreyi değiştir
-                </Button>
-            </div>
-        </form>
-    );
-}
-
-function PasswordInput({
-    label,
-    value,
-    onChange,
-    error,
-    disabled,
-    autoComplete,
-    autoFocus,
-}: {
-    label: string;
-    value: string;
-    onChange: (value: string) => void;
-    error?: string;
-    disabled?: boolean;
-    autoComplete: string;
-    autoFocus?: boolean;
-}) {
-    const [visible, setVisible] = useState(false);
-    return (
-        <FormField label={label} error={error}>
-            <div className="relative">
-                <input
-                    type={visible ? "text" : "password"}
-                    value={value}
-                    disabled={disabled}
-                    autoComplete={autoComplete}
-                    autoFocus={autoFocus}
-                    aria-invalid={!!error}
-                    onChange={(event) => onChange(event.target.value)}
-                    className={cn(inputClass, "pr-10")}
-                />
-                <button
-                    type="button"
-                    onClick={() => setVisible((v) => !v)}
-                    aria-label={visible ? "Şifreyi gizle" : "Şifreyi göster"}
-                    className="absolute top-1/2 right-1.5 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground"
-                >
-                    {visible ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
-                </button>
-            </div>
-        </FormField>
-    );
-}
-
-/* ------------------------------------------------------------------ */
 /* Profil doluluğu                                                      */
 /* ------------------------------------------------------------------ */
 
@@ -1307,17 +1091,181 @@ function EditButton({ onClick, label = "Düzenle" }: { onClick: () => void; labe
     );
 }
 
-function SubHeading({ children, locked }: { children: React.ReactNode; locked?: boolean }) {
+const REVEAL_SECONDS = 30;
+
+/** İletişim bölümündeki küçük kartlar (Outlook, Gmail, şirket, şahsi) */
+function MiniCard({
+    icon: Icon,
+    title,
+    locked,
+    children,
+}: {
+    icon: LucideIcon;
+    title: string;
+    /** İK tarafından yönetilir, kişi değiştiremez */
+    locked?: boolean;
+    children: React.ReactNode;
+}) {
     return (
-        <div className="flex items-center gap-2 pt-1 text-[11px] font-semibold tracking-wider text-primary uppercase first:pt-0">
-            {children}
-            <span className="h-px flex-1 bg-border" />
-            {locked && (
-                <span className="inline-flex items-center gap-1 text-[10px] font-medium tracking-normal text-subtle normal-case">
-                    <Lock className="size-3" aria-hidden />
-                    İK yönetir
-                </span>
-            )}
+        <div className="flex min-w-0 flex-col gap-2.5 rounded-xl border border-border bg-card px-4 py-3">
+            <p className="flex items-center gap-1.5 text-[13px] font-semibold">
+                <Icon className="size-4 text-primary" aria-hidden />
+                {title}
+                {locked && (
+                    <Lock className="ml-auto size-3.5 text-subtle" aria-label="İK tarafından yönetilir" />
+                )}
+            </p>
+            <div className="flex flex-col gap-2.5">{children}</div>
+        </div>
+    );
+}
+
+/** Etiket solda, değer sağda */
+function KeyValue({ label, children }: { label: string; children: React.ReactNode }) {
+    return (
+        <div className="flex min-h-6 items-center justify-between gap-3 text-sm">
+            <span className="text-muted-foreground">{label}</span>
+            <span className="min-w-0 truncate text-right font-medium tabular-nums">{children}</span>
+        </div>
+    );
+}
+
+function AddLink({ onClick }: { onClick: () => void }) {
+    return (
+        <button type="button" onClick={onClick} className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
+            <Plus className="size-3.5" aria-hidden />
+            Ekle
+        </button>
+    );
+}
+
+/**
+ * Hesap satırı: üstte küçük etiket, altta adres; sağdaki göz ile şifre
+ * açılır. 30 sn sonra kendiliğinden gizlenir, her açılış kayda geçer.
+ */
+function AccountLine({
+    label,
+    email,
+    hasPassword,
+    onReveal,
+}: {
+    label: string;
+    email: string;
+    hasPassword: boolean;
+    onReveal?: () => Promise<string>;
+}) {
+    const [plain, setPlain] = useState<string | null>(null);
+    const [left, setLeft] = useState(0);
+    const [loading, setLoading] = useState(false);
+    const [copied, setCopied] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (plain === null) return;
+        const timer = setInterval(() => {
+            setLeft((n) => {
+                if (n <= 1) {
+                    setPlain(null);
+                    return 0;
+                }
+                return n - 1;
+            });
+        }, 1000);
+        return () => clearInterval(timer);
+    }, [plain]);
+
+    async function toggle() {
+        if (plain !== null) {
+            setPlain(null);
+            return;
+        }
+        if (!onReveal) return;
+        setLoading(true);
+        setError(null);
+        try {
+            setPlain(await onReveal());
+            setLeft(REVEAL_SECONDS);
+        } catch (err) {
+            setError(errorMessage(err, "Şifre gösterilemedi."));
+        } finally {
+            setLoading(false);
+        }
+    }
+
+    async function copy() {
+        if (!plain) return;
+        try {
+            await navigator.clipboard.writeText(plain);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+        } catch {
+            /* pano izni yoksa sessizce geç */
+        }
+    }
+
+    const allowed = !!onReveal;
+    const revealable = hasPassword && !!onReveal;
+
+    return (
+        <div className="flex min-w-0 flex-col gap-1">
+            <span className="text-[11px] font-medium uppercase tracking-wide text-subtle">{label}</span>
+            <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+                <div className="flex min-w-0 flex-1 basis-48 items-center gap-2">
+                    <Mail className="size-3.5 shrink-0 text-subtle" aria-hidden />
+                    <a href={`mailto:${email}`} title={email} className="min-w-0 truncate text-sm font-medium hover:text-primary hover:underline">
+                        {email}
+                    </a>
+                </div>
+                {allowed && (
+                    <div className="flex min-h-7 shrink-0 items-center gap-1.5">
+                        <KeyRound className="size-3.5 shrink-0 text-subtle" aria-hidden />
+                        {hasPassword ? (
+                            <>
+                                <span className={cn("font-mono text-[13px] tracking-wide", plain === null && "text-muted-foreground")}>
+                                    {plain ?? "••••••••"}
+                                </span>
+                                {revealable && (
+                                    <button
+                                        type="button"
+                                        onClick={() => void toggle()}
+                                        disabled={loading}
+                                        aria-label={plain !== null ? `${email} şifresini gizle` : `${email} şifresini göster`}
+                                        title={plain !== null ? "Şifreyi gizle" : "Şifreyi göster"}
+                                        className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-50"
+                                    >
+                                        {loading ? (
+                                            <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                                        ) : plain !== null ? (
+                                            <EyeOff className="size-3.5" aria-hidden />
+                                        ) : (
+                                            <Eye className="size-3.5" aria-hidden />
+                                        )}
+                                    </button>
+                                )}
+                                {plain !== null && (
+                                    <>
+                                        <button
+                                            type="button"
+                                            onClick={() => void copy()}
+                                            aria-label={`${email} şifresini kopyala`}
+                                            title="Kopyala"
+                                            className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                                        >
+                                            {copied ? <Check className="size-3.5 text-emerald-600" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
+                                        </button>
+                                        <span className="text-[11px] tabular-nums text-subtle">{left} sn</span>
+                                    </>
+                                )}
+                            </>
+                        ) : (
+                            <span className="rounded-md border border-dashed border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+                                Şifre girilmemiş
+                            </span>
+                        )}
+                    </div>
+                )}
+            </div>
+            {error && <span className="text-xs text-red-600 dark:text-red-400">{error}</span>}
         </div>
     );
 }

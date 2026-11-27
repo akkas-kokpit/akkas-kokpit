@@ -52,9 +52,14 @@ export type DependentItem = {
     birthDate: DateString | null;
 };
 
-/** Personelin şirket Gmail hesapları. Şifre açık olarak gönderilmez. */
+/** Ek e-posta hesabının türü: Gmail ("Diğer (Gmail)") ya da ek Outlook hesabı */
+export const ACCOUNT_KINDS = ["GMAIL", "OUTLOOK"] as const;
+export type AccountKindValue = (typeof ACCOUNT_KINDS)[number];
+
+/** Personelin ek e-posta hesapları (Gmail ve ek Outlook). Şifre açık olarak gönderilmez. */
 export type PersonnelGmailAccountItem = {
     id: number;
+    kind: AccountKindValue;
     email: string;
     hasPassword: boolean;
     passwordUpdatedAt: string | null;
@@ -193,8 +198,9 @@ export type SensitiveLogItem = {
     createdAt: string;
 };
 
-/** Yeni şirket Gmail hesabı oluşturma */
+/** Yeni ek hesap oluşturma (tür verilmezse Gmail) */
 export type CreateGmailAccountInput = {
+    kind?: AccountKindValue;
     email: string;
     password?: string | null;
 };

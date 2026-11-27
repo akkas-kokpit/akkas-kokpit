@@ -49,5 +49,13 @@ authRouter.delete(
   authController.removeEmergencyContact,
 );
 
+// Profilim: kişi kendi Outlook / Gmail şifresini görebilir (her görüntüleme kayda geçer)
+authRouter.get("/me/reveal/outlook-password", authenticate, authController.revealMyPassword);
+authRouter.get(
+  "/me/accounts/:accountId/reveal/password",
+  authenticate,
+  authController.revealMyPassword,
+);
+
 // Fotoğraf <img> ile açıldığı için giriş kontrolü yok (adlar tahmin edilemez UUID)
 authRouter.get("/photos/:storedName", authController.servePhoto);
