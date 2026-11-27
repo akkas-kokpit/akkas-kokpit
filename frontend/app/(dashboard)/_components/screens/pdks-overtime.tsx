@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
+import { getPdksActionLocation } from "@/lib/pdks-location";
 import { formatPdksDuration, type PdksToday } from "@/lib/pdks";
 
 type OvertimeRequest = {
@@ -48,10 +49,11 @@ export function PdksOvertime({
     setBusy(true);
     setError(undefined);
     try {
+      const payload = path === "/pdks/overtime/start" ? await getPdksActionLocation() : body;
       await apiFetch(path, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: body && JSON.stringify(body),
+        body: payload && JSON.stringify(payload),
       });
       await Promise.all([refresh(), onChanged?.()]);
     } catch (error) {

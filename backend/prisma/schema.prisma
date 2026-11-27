@@ -1677,6 +1677,8 @@ model PdksEvent {
   session PdksWorkSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   locationStatus PdksLocationStatus?
+  latitude       Float?
+  longitude      Float?
 
   @@index([sessionId, occurredAt])
 }

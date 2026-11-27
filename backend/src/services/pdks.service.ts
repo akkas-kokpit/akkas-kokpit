@@ -161,6 +161,17 @@ function getPresence(
   return { requestedAt, expiresAt, confirmedAt, status };
 }
 
+function readCoordinates(body: unknown) {
+  if (typeof body !== "object" || body === null) return undefined;
+  const { latitude, longitude } = body as Record<string, unknown>;
+  if (latitude === undefined && longitude === undefined) return undefined;
+  if (typeof latitude !== "number" || !Number.isFinite(latitude) || Math.abs(latitude) > 90 ||
+      typeof longitude !== "number" || !Number.isFinite(longitude) || Math.abs(longitude) > 180) {
+    throw new AppError("Konum bilgisi geçersiz.", { statusCode: 400, code: "PDKS_INVALID_LOCATION" });
+  }
+  return { latitude, longitude };
+}
+
 export class PdksService {
   constructor(
     private readonly repository: PdksRepository,
@@ -305,7 +316,7 @@ export class PdksService {
     }
   }
 
-  async startOvertime(userId: number) {
+  async startOvertime(userId: number, body?: unknown) {
     await this.closeFinishedSession(userId, new Date());
     return this.repository.withUserLock(userId, async (tx) => {
       const now = new Date();
@@ -318,7 +329,7 @@ export class PdksService {
       if (active || request.sessionId !== null) {
         throw new AppError("Bu ek mesai yeniden başlatılamıyor.", { statusCode: 409, code: "PDKS_OVERTIME_ALREADY_USED" });
       }
-      const session = await this.repository.createSession(userId, now, tx, undefined, true);
+      const session = await this.repository.createSession(userId, now, tx, undefined, true, readCoordinates(body));
       await tx.pdksOvertimeRequest.update({
         where: { id: request.id },
         data: { sessionId: session.id },
@@ -444,7 +455,6 @@ if (!action) {
     return this.repository.withUserLock(userId, async (tx) => {
       const active = await this.repository.findActiveSession(userId, tx);
 
-
       if ((active?.id ?? null) !== expectedSessionId) {
         throw new AppError("Mesai durumu değişti. Ekranı yenileyip tekrar okutun.", {
           statusCode: 409,
@@ -482,8 +492,8 @@ if (action === "CLOCK_OUT" && !active) {
 
       if (action === "CLOCK_IN") this.assertClockInAllowed(now);
       const session = active
-        ? await this.repository.completeSession(active.id, now, tx, locationStatus)
-        : await this.repository.createSession(userId, now, tx, locationStatus);
+        ? await this.repository.completeSession(active.id, now, tx, locationStatus, { latitude, longitude })
+        : await this.repository.createSession(userId, now, tx, locationStatus, false, { latitude, longitude });
 
       return { action, locationStatus, warning: null, session };
     });
@@ -491,7 +501,7 @@ if (action === "CLOCK_OUT" && !active) {
 
 
   // Mesai başlat
-  async clockIn(userId: number) {
+  async clockIn(userId: number, body?: unknown) {
     return this.repository.withUserLock(userId, async (tx) => {
       const active = await this.repository.findActiveSession(
         userId,
@@ -507,7 +517,7 @@ if (action === "CLOCK_OUT" && !active) {
 
       const now = new Date();
       this.assertClockInAllowed(now);
-      return this.repository.createSession(userId, now, tx, undefined, true);
+      return this.repository.createSession(userId, now, tx, undefined, true, readCoordinates(body));
     });
   }
 
@@ -644,7 +654,7 @@ if (action === "CLOCK_OUT" && !active) {
   }
 
   // Mesai bitir
-  async clockOut(userId: number) {
+  async clockOut(userId: number, body?: unknown) {
     return this.repository.withUserLock(userId, async (tx) => {
       const session = await this.repository.findActiveSession(
         userId,
@@ -674,7 +684,7 @@ if (action === "CLOCK_OUT" && !active) {
         );
       }
 
-      const completed = await this.repository.completeSession(session.id, now, tx);
+      const completed = await this.repository.completeSession(session.id, now, tx, undefined, readCoordinates(body));
       await tx.pdksWorkSession.update({
         where: { id: session.id },
         data: { endedByButton: true },
@@ -957,15 +967,15 @@ if (action === "CLOCK_OUT" && !active) {
         return archived.filter(({ expiresAt }) => expiresAt >= start && expiresAt < end);
       });
 
-      const activities = userSessions.flatMap((session) => session.events.flatMap<{ id: number; occurredAt: Date; kind: string }>((event) => {
+      const activities = userSessions.flatMap((session) => session.events.flatMap<{ id: number; occurredAt: Date; kind: string; latitude: number | null; longitude: number | null }>((event) => {
         if (event.occurredAt < start || event.occurredAt >= end) return [];
         if (event.type === "CLOCK_IN") {
           const kind = event.locationStatus ? "QR_IN" : session.isRemote ? "REMOTE_IN" : "CLOCK_IN";
-          return [{ id: event.id, occurredAt: event.occurredAt, kind }];
+          return [{ id: event.id, occurredAt: event.occurredAt, kind, latitude: event.latitude, longitude: event.longitude }];
         }
         if (event.type === "CLOCK_OUT") {
           const kind = session.endedAutomatically ? "AUTO_OUT" : event.locationStatus ? "QR_OUT" : session.endedByButton ? "BUTTON_OUT" : "CLOCK_OUT";
-          return [{ id: event.id, occurredAt: event.occurredAt, kind }];
+          return [{ id: event.id, occurredAt: event.occurredAt, kind, latitude: event.latitude, longitude: event.longitude }];
         }
         return [];
       })).sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime() || a.id - b.id);
@@ -977,8 +987,7 @@ if (action === "CLOCK_OUT" && !active) {
         userId: employee.id,
         firstName: employee.firstName,
         lastName: employee.lastName,
-        departments: [...new Set([...employee.teamMemberships.map(({ team }) => team.name), ...employee.managedTeams.map(({ name }) => name)])].sort((a, b) => a.localeCompare(b, "tr")),
-        status,
+        departments: [...new Set([...employee.teamMemberships.map(({ team }) => team.name), ...employee.managedTeams.map(({ name }) => name)])].sort((a, b) => a.localeCompare(b, "tr")),        status,
         firstClockIn: firstSession?.startedAt ?? null,
         lastClockOut: activeSession
           ? null

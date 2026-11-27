@@ -66,7 +66,7 @@ export class PdksController {
 
   startOvertime = async (req: Request, res: Response, next: NextFunction) => {
     try {
-      res.status(201).json({ data: await this.pdksService.startOvertime(requireUserId(req)) });
+      res.status(201).json({ data: await this.pdksService.startOvertime(requireUserId(req), req.body) });
     } catch (error) {
       next(error);
     }
@@ -95,6 +95,7 @@ export class PdksController {
     try {
       const result = await this.pdksService.clockIn(
         requireUserId(req),
+        req.body,
       );
 
       res.status(201).json({ data: result });
@@ -159,6 +160,7 @@ export class PdksController {
     try {
       const result = await this.pdksService.clockOut(
         requireUserId(req),
+        req.body,
       );
 
       res.status(200).json({ data: result });
