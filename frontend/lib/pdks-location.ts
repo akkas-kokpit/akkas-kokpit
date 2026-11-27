@@ -1,5 +1,5 @@
 export async function getPdksActionLocation(): Promise<{ latitude: number; longitude: number } | undefined> {
-  if (!navigator.geolocation) return undefined;
+  if (typeof navigator === "undefined" || !navigator.geolocation) return undefined;
 
   return new Promise((resolve) => {
     navigator.geolocation.getCurrentPosition(

@@ -42,6 +42,7 @@ import {
 } from "@/lib/personnel";
 import { cn } from "@/lib/utils";
 import { useSessionUser } from "@/components/auth/route-guard";
+import { PersonAvatar } from "@/components/person-avatar";
 
 import { AssetActionDialog, type AssetActionKind } from "@/app/(dashboard)/_components/assets/asset-action-dialog";
 import { AssetDialog, type AssetDialogMode } from "@/app/(dashboard)/_components/assets/asset-dialog";
@@ -54,7 +55,6 @@ import {
     UploadButton,
     dateLabel,
     daysSince,
-    initials,
     openAssetReport,
     readableError,
 } from "@/app/(dashboard)/_components/assets/asset-ui";
@@ -760,13 +760,22 @@ function Th({ children, className }: { children: ReactNode; className?: string }
     );
 }
 
+/** Kişi kaydındaki kullanıcı id'si (varsa): avatar rehberinden fotoğrafı bulmak için */
+function personId(person: object): number | undefined {
+    const { id, userId } = person as { id?: unknown; userId?: unknown };
+    if (typeof userId === "number") return userId;
+    return typeof id === "number" ? id : undefined;
+}
+
 function WhereAvatar({ asset }: { asset: AssetListItem }) {
     const base = "flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold";
     if (asset.status === "ASSIGNED" && asset.holder) {
+        // Personelin profil fotoğrafı, yoksa cinsiyet avatarı, o da yoksa baş harfleri
         return (
-            <span aria-hidden className={`${base} bg-secondary text-foreground`}>
-                {initials(asset.holder.fullName)}
-            </span>
+            <PersonAvatar
+                person={{ id: personId(asset.holder), fullName: asset.holder.fullName }}
+                className="size-6 bg-secondary text-[10px] text-foreground"
+            />
         );
     }
     if (asset.status === "IN_SERVICE") {

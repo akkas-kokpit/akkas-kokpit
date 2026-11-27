@@ -1,4 +1,5 @@
-import { Plus, Trash2 } from "lucide-react";
+import { useRef, useState } from "react";
+import { History, Plus, Trash2 } from "lucide-react";
 import { CustomerNameInput } from "@/components/customer-name-input";
 import { Button } from "@/components/ui/button";
 import {
@@ -9,6 +10,12 @@ import {
   type HazardClass,
   type QualityCertificate,
 } from "@/lib/checkups";
+import {
+  describeSource,
+  registryIdOf,
+  type CustomerOption,
+  type FirmContact,
+} from "@/lib/customers";
 import {
   CITY_NAMES,
   toCityName,
@@ -205,7 +212,84 @@ const COUNT_FIELDS = [
   { key: "engineerCount", label: "Mühendis sayısı" },
 ] as const;
 
+/** Görüşülen kişiler listesinde dolu bir alan var mı? */
+function hasAnyContact(contacts: ContactPerson[]): boolean {
+  return contacts.some((person) =>
+    [person.fullName, person.role, person.phone, person.email].some(
+      (value) => (value ?? "").trim() !== "",
+    ),
+  );
+}
+
 export function CompanySection({ values, set, fieldErrors }: SectionProps) {
+  // Önceki firma seçiminden doldurulan değerler: elle değiştirilmediyse
+  // başka firma seçilince yenisiyle değiştirilir
+  const autoFilled = useRef<{ contacts?: string; employeeCount?: number }>({});
+  const [prefillNote, setPrefillNote] = useState<string | null>(null);
+
+  /** Firma seçilince: ünvan, il / ilçe (resmi yazımıyla) ve açık adres */
+  function handleSelectCustomer(customer: CustomerOption) {
+    setPrefillNote(null);
+    set("companyName", customer.name);
+    set("customerId", registryIdOf(customer));
+    if (customer.source !== "OWN") {
+      const city = toCityName(customer.city);
+      set("city", city);
+      set("district", toDistrictName(city, customer.district));
+      set(
+        "address",
+        [customer.address1, customer.address2].filter(Boolean).join(" ") || null,
+      );
+    }
+  }
+
+  /**
+   * Seçilen firmanın bilinen bilgileri: adres (firmada yoksa), çalışan sayısı ve
+   * görüşülen kişilerin tamamı. Dolu alanlara dokunulmaz.
+   */
+  function handleFirmDetails(contact: FirmContact, customer: CustomerOption) {
+    const hasOwnLocation = customer.source !== "OWN" && (customer.city || customer.address1);
+    if (!hasOwnLocation && !values.city && contact.city) {
+      const city = toCityName(contact.city);
+      set("city", city);
+      set("district", toDistrictName(city, contact.district));
+    }
+    if (!hasOwnLocation && !(values.address ?? "").trim()) {
+      const street = contact.street ?? contact.fullAddress;
+      if (street) set("address", street);
+    }
+
+    const count = values.employeeCount;
+    if (
+      contact.employeeCount !== null &&
+      (count === null || count === autoFilled.current.employeeCount)
+    ) {
+      set("employeeCount", contact.employeeCount);
+      autoFilled.current.employeeCount = contact.employeeCount;
+    }
+
+    // Görüşülen kişiler: liste boşsa ya da önceki seçimden geldiyse
+    if (
+      contact.persons.length > 0 &&
+      contact.personsFrom &&
+      (!hasAnyContact(values.contactPersons) ||
+        JSON.stringify(values.contactPersons) === autoFilled.current.contacts)
+    ) {
+      const persons: ContactPerson[] = contact.persons.map((person) => ({
+        ...EMPTY_CONTACT,
+        fullName: person.fullName,
+        role: person.role ?? "",
+        phone: person.phone ?? "",
+        email: person.email ?? "",
+      }));
+      set("contactPersons", persons);
+      autoFilled.current.contacts = JSON.stringify(persons);
+      setPrefillNote(
+        `Görüşülen kişiler ${describeSource(contact.personsFrom)} getirildi. Değiştiyse düzeltin.`,
+      );
+    }
+  }
+
   return (
     <FormSection id="bolum-firma" title="Firma bilgileri">
       <div className="grid grid-cols-1 gap-x-3 gap-y-2 md:grid-cols-2">
@@ -217,18 +301,13 @@ export function CompanySection({ values, set, fieldErrors }: SectionProps) {
           <CustomerNameInput
             id="companyName"
             value={values.companyName ?? ""}
-            onChange={(next) => set("companyName", next)}
-            onSelectCustomer={(customer) => {
-              set("companyName", customer.name);
-              // Firma listesindeki il / ilçe resmi yazımına çevrilir, açık adres ayrı yazılır
-              const city = toCityName(customer.city);
-              set("city", city);
-              set("district", toDistrictName(city, customer.district));
-              set(
-                "address",
-                [customer.address1, customer.address2].filter(Boolean).join(" ") || null,
-              );
+            onChange={(next) => {
+              set("companyName", next);
+              // Elle değiştirilen ad artık seçilen firmaya bağlı değil
+              set("customerId", null);
             }}
+            onSelectCustomer={handleSelectCustomer}
+            onFirmDetails={handleFirmDetails}
             placeholder="Firma adını yazın veya listeden seçin"
             aria-invalid={Boolean(fieldErrors.companyName)}
           />
@@ -236,6 +315,12 @@ export function CompanySection({ values, set, fieldErrors }: SectionProps) {
           {fieldErrors.companyName && (
             <p className="text-xs text-destructive">
               {fieldErrors.companyName}
+            </p>
+          )}
+          {prefillNote && (
+            <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+              <History className="mt-px size-3.5 shrink-0" aria-hidden />
+              {prefillNote}
             </p>
           )}
         </div>

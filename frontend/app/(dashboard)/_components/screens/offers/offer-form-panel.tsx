@@ -6,6 +6,7 @@ import { CustomerNameInput } from "@/components/customer-name-input";
 import { SidePanel } from "@/components/side-panel";
 import { Button } from "@/components/ui/button";
 import { getFieldErrors } from "@/lib/api";
+import { registryIdOf } from "@/lib/customers";
 import {
   amountInWords,
   computeTotal,
@@ -21,6 +22,7 @@ import {
   formatPrice,
   HAZARD_CLASSES,
   PAYMENT_PERIODS,
+  PRICING_MODE_LABELS,
   rangeUpper,
   type DetailField,
   type OfferDetails,
@@ -31,6 +33,7 @@ import {
 } from "@/lib/offers";
 import { cn } from "@/lib/utils";
 
+import { useSimilarFirmGuard } from "../../similar-firm-guard";
 import { ErrorNote, Field, fieldClass, SelectedMark } from "./offer-ui";
 
 /**
@@ -58,6 +61,8 @@ export function OfferFormPanel({
   const [areaId, setAreaId] = useState<number | null>(offer?.area.id ?? null);
   const [typeId, setTypeId] = useState<number | null>(offer?.type.id ?? null);
   const [customerId, setCustomerId] = useState<number | null>(offer?.customerId ?? null);
+  // Listeden seçilmeden yazılan firma için kaydetmeden önce "benzer firma var" sorusu
+  const { confirmFirm, similarFirmDialog } = useSimilarFirmGuard();
   const [customerName, setCustomerName] = useState(offer?.customerName ?? "");
   const [customerAddress, setCustomerAddress] = useState(offer?.customerAddress ?? "");
   const [number, setNumber] = useState(offer?.number ?? "");
@@ -72,8 +77,10 @@ export function OfferFormPanel({
   const [visitTouched, setVisitTouched] = useState(Boolean(offer));
 
   // Şablona göre sorulan ek bilgiler (OSGB)
-  // Sabit fiyat seçeneği şimdilik kapalı: OSGB teklifleri kişi sayısına göre hazırlanır
-  const pricing: PricingMode = "per_person";
+  // Fiyat şekli: kişi aralığı + ilave kişi ya da kişi başı (sabit fiyat şimdilik kapalı)
+  const [pricing, setPricing] = useState<PricingMode>(
+    offer?.details?.pricing === "unit" ? "unit" : "per_person",
+  );
   /** ProKVK: fiyat aylık mı yıllık mı (teklifte seçilen yazar) */
   const [period, setPeriod] = useState(offer?.details?.odeme_donemi ?? "Aylık");
   const [hazard, setHazard] = useState(offer?.details?.tehlike_sinifi ?? "");
@@ -116,6 +123,8 @@ export function OfferFormPanel({
   /** Teklif no belgede yazmıyorsa sorulmaz; Kokpit sıradaki numarayı kendisi verir */
   const showNumber = offer?.usesNumber ?? type?.usesNumber ?? true;
   const perPerson = perPersonPricing && pricing === "per_person";
+  /** Kişi başı fiyat: yalnızca kişi başı tutar sorulur; aralık, ilave ve toplam yok */
+  const unitPricing = perPersonPricing && pricing === "unit";
   const askPeriod = fields.includes("odeme_donemi");
 
   // Alan değişince: tek tür varsa o seçilsin, sıradaki numara gelsin
@@ -230,10 +239,32 @@ export function OfferFormPanel({
     if (perPerson && fields.includes("kisi_araligi") && rangeUpper(rangeText) === null) return;
     if (perPerson && fields.includes("ilave_kisi_fiyati") && extraPrice === null) return;
 
+    setIsSaving(true);
+
+    // Firma listeden seçilmediyse ve ad değiştiyse: benzer kayıtlı firma var mı?
+    let finalName = customerName.trim();
+    let finalCustomerId = customerId;
+    let finalAddress = customerAddress.trim();
+    if (finalCustomerId === null && finalName !== (offer?.customerName ?? "").trim()) {
+      const answer = await confirmFirm(finalName);
+      if (answer === "cancel") {
+        setIsSaving(false);
+        return;
+      }
+      if (answer !== "new") {
+        finalName = answer.name;
+        finalCustomerId = registryIdOf(answer);
+        if (!finalAddress && answer.fullAddress) finalAddress = answer.fullAddress;
+        setCustomerName(finalName);
+        setCustomerId(finalCustomerId);
+        setCustomerAddress(finalAddress);
+      }
+    }
+
     const input = {
-      customerId,
-      customerName: customerName.trim(),
-      customerAddress: customerAddress.trim() || null,
+      customerId: finalCustomerId,
+      customerName: finalName,
+      customerAddress: finalAddress || null,
       // Önerilen numara değiştirilmediyse sunucu o anki sıradaki numarayı verir
       number:
         !showNumber
@@ -249,7 +280,6 @@ export function OfferFormPanel({
       details,
     };
 
-    setIsSaving(true);
     try {
       const saved = offer ? await updateOffer(offer.id, input) : await createOffer({ ...input, typeId: typeId! });
       onSaved(saved);
@@ -372,7 +402,7 @@ export function OfferFormPanel({
             label={isEdit ? "Müşteri unvanı" : step(3, "Firma")}
             required
             error={errors.customerName}
-            hint="Yazdıkça firma listesinden öneri gelir. Listede yoksa unvanı yazmanız yeterli."
+            hint="Yazdıkça firma listesinden öneri gelir. Listede yoksa unvanı yazmanız yeterli; kaydedince firma listesine eklenir."
           >
             <CustomerNameInput
               id="offer-customer"
@@ -384,10 +414,17 @@ export function OfferFormPanel({
                 linkVisitFor(value);
               }}
               onSelectCustomer={(customer) => {
-                setCustomerId(customer.id);
+                setCustomerId(registryIdOf(customer));
                 setCustomerName(customer.name);
                 if (customer.fullAddress) setCustomerAddress(customer.fullAddress);
                 linkVisitFor(customer.name);
+              }}
+              onFirmDetails={(contact) => {
+                // Adres hâlâ boşsa önceki ziyaret / Check-Up kaydından
+                const address = contact.fullAddress;
+                if (address) {
+                  setCustomerAddress((current) => (current.trim() ? current : address));
+                }
               }}
               placeholder="Firma adı yazın…"
               aria-invalid={Boolean(errors.customerName)}
@@ -478,6 +515,86 @@ export function OfferFormPanel({
                 )}
               </div>
 
+              {perPersonPricing && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                  <span id="offer-pricing-label" className="text-sm font-medium">
+                    Fiyatlandırma
+                  </span>
+                  <div
+                    role="radiogroup"
+                    aria-labelledby="offer-pricing-label"
+                    className="flex rounded-md bg-secondary p-0.5"
+                  >
+                    {(["per_person", "unit"] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        role="radio"
+                        aria-checked={pricing === mode}
+                        onClick={() => setPricing(mode)}
+                        className={cn(
+                          "h-8 rounded px-3 text-sm font-medium transition-colors",
+                          pricing === mode
+                            ? "bg-primary font-semibold text-primary-foreground shadow-sm"
+                            : "text-muted-foreground hover:bg-background/70 hover:text-foreground",
+                        )}
+                      >
+                        {PRICING_MODE_LABELS[mode]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {unitPricing && (
+                <div className="grid gap-4 sm:grid-cols-2">
+                <Field
+                  id="offer-price"
+                  label="Kişi başı fiyat"
+                  required
+                  error={errors.price}
+                  hint={
+                    price
+                      ? `Belgede: "KİŞİ BAŞI ${new Intl.NumberFormat("tr-TR").format(price)} TL + KDV"`
+                      : "Kişi başı aylık ücret"
+                  }
+                >
+                  <div
+                    className={cn(
+                      "flex h-10 items-center overflow-hidden rounded-lg border-2 bg-background focus-within:ring-2 focus-within:ring-ring",
+                      errors.price ? "border-destructive" : "border-primary/60",
+                    )}
+                  >
+                    <input
+                      id="offer-price"
+                      inputMode="numeric"
+                      value={priceText}
+                      onChange={(event) => {
+                        const amount = parsePrice(event.target.value);
+                        setPriceText(amount ? new Intl.NumberFormat("tr-TR").format(amount) : "");
+                      }}
+                      aria-invalid={Boolean(errors.price)}
+                      className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm font-semibold outline-none"
+                    />
+                    <span className="px-3 text-xs text-muted-foreground">TL + KDV</span>
+                  </div>
+                </Field>
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-sm font-medium">Toplam</span>
+                  <div
+                    aria-live="polite"
+                    className="flex h-10 items-center justify-between rounded-lg bg-primary/10 px-3 text-sm"
+                  >
+                    <span className="font-semibold">{total ? formatPrice(total) : "—"}</span>
+                    <span className="text-xs text-muted-foreground">aylık + KDV</span>
+                  </div>
+                  <span className="text-xs text-muted-foreground">
+                    {employees ?? 0} kişi × kişi başı fiyat · belgede yazmaz
+                  </span>
+                </div>
+                </div>
+              )}
+
               {perPerson && (
                 <>
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -558,7 +675,7 @@ export function OfferFormPanel({
           )}
 
           {/* 4: Fiyat (OSGB'de fiyatlar yukarıdaki kutuda) */}
-          {!perPerson && (
+          {!perPersonPricing && (
             <Field
               id="offer-price"
               label={
@@ -673,6 +790,7 @@ export function OfferFormPanel({
             {isSaving ? "Kaydediliyor…" : isEdit ? "Kaydet" : "Teklifi oluştur"}
           </Button>
         </div>
+        {similarFirmDialog}
       </form>
     </SidePanel>
   );

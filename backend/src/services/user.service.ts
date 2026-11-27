@@ -14,6 +14,7 @@ import { HTTP_STATUS } from "../utils/http-status.js";
 import { normalizeEmail } from "../utils/normalize-email.js";
 import { assignDefaultRole, syncLegacyRoleChange } from "../utils/default-role.js";
 import { hashPassword } from "../utils/password.js";
+import { photoUrlFor } from "../utils/profile-photo-storage.js";
 import { isUniqueConstraintError } from "../utils/prisma-errors.js";
 import { syncPersonLineToAssets } from "./asset-line-sync.js";
 
@@ -48,13 +49,30 @@ export class UserService {
       return {
         ...this.serialize(user),
         workType: profile?.workType ?? null,
-        // Avatar için: erkek / kadın görseli seçilir
+        // Avatar için: yüklenmiş fotoğraf, yoksa erkek / kadın görseli
         gender: profile?.gender ?? null,
+        photoUrl: photoUrlFor(user.photoStoredName),
         teams: [...teams.values()].sort((a, b) =>
           a.name.localeCompare(b.name, "tr-TR"),
         ),
       };
     });
+  }
+
+  /**
+   * Avatar rehberi: zimmet, raporlar, yetkilendirme gibi sayfalarda kişinin
+   * fotoğrafını / cinsiyet avatarını göstermek için. Giriş yapan herkese açık,
+   * bu yüzden sadece avatar için gereken bilgiyi döner.
+   */
+  async listAvatars(): Promise<
+    { id: number; photoUrl: string | null; gender: string | null }[]
+  > {
+    const users = await this.userRepository.findAvatars();
+    return users.map((user) => ({
+      id: user.id,
+      photoUrl: photoUrlFor(user.photoStoredName),
+      gender: user.profile?.gender ?? null,
+    }));
   }
 
   async create(payload: CreateUserInput): Promise<UserListItem> {

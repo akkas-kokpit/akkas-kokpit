@@ -31,6 +31,8 @@ export type SalesVisitInput = {
   services: SalesService[];
   /** "Diğer" seçildiyse ne olduğu */
   otherService?: string | null;
+  /** Firma listeden seçildiyse firma numarası */
+  customerId?: number | null;
 };
 
 export type PersonSummary = {

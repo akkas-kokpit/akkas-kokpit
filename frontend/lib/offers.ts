@@ -18,7 +18,14 @@ export type DetailField =
   | "calisan_sayisi"
   | "kisi_araligi"
   | "ilave_kisi_fiyati";
-export type PricingMode = "per_person" | "fixed";
+/** per_person: kişi aralığı + ilave kişi; unit: kişi başı; fixed: sabit (kapalı) */
+export type PricingMode = "per_person" | "unit" | "fixed";
+
+/** Formda seçilebilen fiyat şekilleri */
+export const PRICING_MODE_LABELS: Record<"per_person" | "unit", string> = {
+  per_person: "Kişi aralığı ve ilave kişi",
+  unit: "Kişi başı",
+};
 export type OfferDetails = {
   pricing?: PricingMode;
   odeme_donemi?: string;
@@ -36,8 +43,13 @@ export function rangeUpper(value: string): number | null {
   return match && Number(match[1]) <= Number(match[2]) ? Number(match[2]) : null;
 }
 
-/** Toplam: taban fiyat + aralığı aşan her kişi için ilave kişi başı fiyat (sunucudaki hesabın aynısı) */
+/**
+ * Toplam (sunucudaki hesabın aynısı): kişi aralığında taban fiyat + aralığı aşan her
+ * kişi için ilave kişi başı fiyat; kişi başında kişi başı fiyat × çalışan sayısı.
+ * Kişi başı toplam yalnızca bilgi amaçlıdır, belgeye yazılmaz.
+ */
 export function computeTotal(price: number, details: OfferDetails): number {
+  if (details.pricing === "unit") return price * (details.calisan_sayisi ?? 0);
   if (details.pricing !== "per_person") return price;
   const upper = rangeUpper(details.kisi_araligi ?? "");
   if (upper === null) return price;

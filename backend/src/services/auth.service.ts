@@ -15,6 +15,11 @@ import { HTTP_STATUS } from "../utils/http-status.js";
 import { signAccessToken } from "../utils/jwt.js";
 import { normalizeEmail } from "../utils/normalize-email.js";
 import { comparePassword, hashPassword } from "../utils/password.js";
+import {
+  isRealImageFile,
+  photoUrlFor,
+  removePhotoFile,
+} from "../utils/profile-photo-storage.js";
 import { serializeAuthUser } from "../utils/serialize-auth-user.js";
 
 export class AuthService {
@@ -110,6 +115,41 @@ export class AuthService {
     };
   }
 
+  /**
+   * Yüklenen fotoğrafı kişinin profil fotoğrafı yapar, eskisini siler.
+   * Hata olursa yeni dosyayı silmek controller'ın işidir.
+   */
+  async updatePhoto(
+    userId: number,
+    storedName: string,
+    filePath: string,
+  ): Promise<AuthProfileResponse> {
+    if (!(await isRealImageFile(filePath))) {
+      throw new AppError("Dosya geçerli bir fotoğraf değil.", {
+        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        code: "INVALID_FILE_TYPE",
+      });
+    }
+
+    const user = await this.findUserOrThrow(userId);
+    const updated = await this.userRepository.updatePhoto(userId, storedName);
+
+    if (user.photoStoredName && user.photoStoredName !== storedName) {
+      await removePhotoFile(user.photoStoredName);
+    }
+
+    return { user: await this.toAuthUser(updated) };
+  }
+
+  /** Profil fotoğrafını kaldırır; kişi tekrar avatarına döner */
+  async removePhoto(userId: number): Promise<AuthProfileResponse> {
+    const user = await this.findUserOrThrow(userId);
+    const updated = await this.userRepository.updatePhoto(userId, null);
+    await removePhotoFile(user.photoStoredName);
+
+    return { user: await this.toAuthUser(updated) };
+  }
+
   async recordActivity(sessionId: string): Promise<void> {
     const result = await this.authSessionRepository.touch(sessionId);
 
@@ -151,15 +191,21 @@ export class AuthService {
     };
   }
 
-  /** Girişte ve profilde dönen kullanıcı bilgisi: modüller, izinler ve ekipler */
+  /** Girişte ve profilde dönen kullanıcı bilgisi: modüller, izinler, ekipler ve cinsiyet (avatar için) */
   private async toAuthUser(user: User): Promise<AuthUser> {
-    const [modules, permissions, teams] = await Promise.all([
+    const [modules, permissions, teams, gender] = await Promise.all([
       this.userRepository.findModuleCodes(user.id),
       this.userRepository.findPermissions(user.id),
       this.userRepository.findTeamNames(user.id),
+      this.userRepository.findGender(user.id),
     ]);
 
-    return { ...serializeAuthUser(user, modules, permissions), teams };
+    return {
+      ...serializeAuthUser(user, modules, permissions),
+      teams,
+      gender,
+      photoUrl: photoUrlFor(user.photoStoredName),
+    };
   }
 
   private createInvalidCredentialsError(): AppError {

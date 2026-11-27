@@ -2,7 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { CarFront, ChevronLeft, ChevronRight, CircleAlert, Plus } from "lucide-react";
+import {
+  CarFront,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  CircleAlert,
+  Plus,
+} from "lucide-react";
 
 import Link from "next/link";
 
@@ -22,6 +29,7 @@ import {
   type Assignment,
 } from "@/lib/assignments";
 import { addDays, formatDayLong } from "@/lib/daily-entries";
+import { fetchDailyReport, type DailyReport } from "@/lib/daily-reports";
 import { fetchUsers, type Person } from "@/lib/users";
 import { cn } from "@/lib/utils";
 import {
@@ -47,6 +55,7 @@ import {
   type DayAvailability,
 } from "./assignments/day-availability";
 import { FixedVehicleList } from "./assignments/fixed-vehicle-list";
+import { ActivityList, CancellationsTable } from "./car-reports/report-parts";
 import { VehicleDayCard } from "./assignments/vehicle-day-card";
 import { LOCATION_TONES } from "./vehicles/location-tones";
 
@@ -156,6 +165,8 @@ export function AssignmentsScreen() {
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   /** Seçili günden sonra başlayan atamalar (kartta "atanacak" bilgisi için) */
   const [upcoming, setUpcoming] = useState<Assignment[]>([]);
+  /** Seçili günün iptalleri ve gün içindeki işlemleri (günlük rapordan) */
+  const [dayLog, setDayLog] = useState<DailyReport | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   /** Sadece yükleme hataları; işlem sonuçları toast ile gösterilir */
   const [error, setError] = useState<string | null>(null);
@@ -216,13 +227,16 @@ export function AssignmentsScreen() {
 
     try {
       const { from, to } = dayRange(day);
-      const [result, later] = await Promise.all([
+      const [result, later, report] = await Promise.all([
         fetchAssignments(from, to),
         fetchAssignments(to, toIso(addDays(day, LOOKAHEAD_DAYS), "00:00")),
+        // Rapor gelmezse atama ekranı yine çalışsın
+        fetchDailyReport(day).catch(() => null),
       ]);
       if (requestId !== requestRef.current) return;
 
       setAssignments(result);
+      setDayLog(report);
       // Sadece gün bittikten sonra başlayanlar; seçili güne taşanlar zaten result'ta
       const dayEnd = Date.parse(to);
       setUpcoming(later.filter((a) => Date.parse(a.startedAt) >= dayEnd));
@@ -942,6 +956,24 @@ export function AssignmentsScreen() {
               }}
             />
           </section>
+
+          {/* İkincil bilgiler: kapalı gelir, istenirse açılır */}
+          {dayLog && (
+            <div className="-mt-4 flex flex-col gap-2">
+              <Collapsible
+                title="İptal edilen atamalar"
+                count={dayLog.totals.cancellations}
+              >
+                <CancellationsTable items={dayLog.cancellations} />
+              </Collapsible>
+              <Collapsible
+                title="Gün içindeki işlemler"
+                count={dayLog.totals.changes}
+              >
+                <ActivityList items={dayLog.activity} />
+              </Collapsible>
+            </div>
+          )}
         </div>
 
         {target &&
@@ -986,5 +1018,42 @@ export function AssignmentsScreen() {
         />
       )}
     </div>
+  );
+}
+/** Günlük rapordaki gibi: ikincil bilgi, küçük dursun, dikkat çekmesin */
+function Collapsible({
+  title,
+  count,
+  children,
+}: {
+  title: string;
+  count: number;
+  children: React.ReactNode;
+}) {
+  if (count === 0) {
+    return (
+      <div className="flex items-center justify-between rounded-lg border border-border bg-card px-3 py-1 text-xs text-muted-foreground">
+        {title}
+        <span className="text-[11px]">Yok</span>
+      </div>
+    );
+  }
+
+  return (
+    <details className="group rounded-lg border border-border bg-card">
+      <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-1 text-xs font-medium [&::-webkit-details-marker]:hidden">
+        {title}
+        <span className="flex items-center gap-1.5 text-muted-foreground">
+          <span className="rounded-full bg-secondary px-1.5 text-[11px] leading-4 tabular-nums">
+            {count}
+          </span>
+          <ChevronDown
+            className="size-3.5 transition-transform group-open:rotate-180"
+            aria-hidden
+          />
+        </span>
+      </summary>
+      <div className="border-t border-border p-2">{children}</div>
+    </details>
   );
 }

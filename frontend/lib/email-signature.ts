@@ -203,7 +203,7 @@ export function buildEmailSignature(
   <tr><td colspan="2" style="padding:10px 0 8px 0;"><div style="height:3px;line-height:3px;font-size:0;background:${COLORS.line};">&nbsp;</div></td></tr>
   <tr>
     <td colspan="2">
-      <a href="${COMPANY.websiteUrl}"><img src="${img("markalar.png")}" width="${width}" alt="Aker Patent, Akkaş OSGB, AYA, Erkan Akkaş Danışmanlık, Akkaş STS, Akkaş Akademi, Akkaş KVK, Akkaş Teknoloji" style="display:block;border:0;width:${width}px;max-width:100%;height:auto;"></a>
+      <a href="${COMPANY.websiteUrl}"><img src="${img("markalar.png")}" width="${width}" alt="Aker Patent, Akkaş OSGB, AYA, Erkan Akkaş Danışmanlık, Akkaş STS, Akkaş Akademi, Akkaş KVK, Akkaş Teknoloji, Akkaş Karbon" style="display:block;border:0;width:${width}px;max-width:100%;height:auto;"></a>
     </td>
   </tr>
   <tr>

@@ -128,7 +128,7 @@ const ACTION_PERMISSIONS = {
   "companies:suggest": {
     label: "Firma adı önerilerini görüntüle",
     group: "Genel",
-    note: "Firma adı yazılırken çıkan firma listesi (il, ilçe, VKN). Öneri çıkan tüm sayfalarda geçerli",
+    note: "Firma adı yazılan formlarda (müşteri ziyareti, Check-Up, teklif) cari listesi ve yetkililerin eklediği firmalar önerilir; firma seçilince adres, çalışan sayısı ve görüşülen kişiler doldurulur. Listede olmayan firmayı yazıp kaydederse firma listeye eklenir. Bu izni olmayan kişi sadece kendi önceki kayıtlarındaki firmaları görür ve firma ekleyemez. Ziyaret notları ve Check-Up cevapları gelmez",
   },
 } satisfies Record<string, PermissionInfo>;
 
