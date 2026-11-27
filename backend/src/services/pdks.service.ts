@@ -367,6 +367,13 @@ export class PdksService {
     const officeLatitude = Number(process.env.PDKS_OFFICE_LATITUDE?.trim() || NaN);
     const officeLongitude = Number(process.env.PDKS_OFFICE_LONGITUDE?.trim() || NaN);
     const radius = Number(process.env.PDKS_OFFICE_RADIUS_METERS);
+    const secondLatitudeValue = process.env.PDKS_SECOND_OFFICE_LATITUDE?.trim();
+    const secondLongitudeValue = process.env.PDKS_SECOND_OFFICE_LONGITUDE?.trim();
+    const secondRadiusValue = process.env.PDKS_SECOND_OFFICE_RADIUS_METERS?.trim();
+    const secondOfficeEnabled = Boolean(secondLatitudeValue || secondLongitudeValue || secondRadiusValue);
+    const secondLatitude = Number(secondLatitudeValue || NaN);
+    const secondLongitude = Number(secondLongitudeValue || NaN);
+    const secondRadius = Number(secondRadiusValue || NaN);
 
     if (
       !companyCode ||
@@ -375,7 +382,13 @@ companyCode === exitCode ||
       !validCoordinate(officeLatitude, 90) ||
       !validCoordinate(officeLongitude, 180) ||
       !Number.isFinite(radius) ||
-      radius <= 0
+      radius <= 0 ||
+      (secondOfficeEnabled && (
+        !validCoordinate(secondLatitude, 90) ||
+        !validCoordinate(secondLongitude, 180) ||
+        !Number.isFinite(secondRadius) ||
+        secondRadius <= 0
+      ))
     ) {
       throw new AppError("PDKS QR ayarları eksik veya geçersiz.", {
         statusCode: 503,
@@ -411,16 +424,22 @@ if (!action) {
     }
 
     const radians = (degrees: number) => (degrees * Math.PI) / 180;
-    const latitudeDifference = radians(latitude - officeLatitude);
-    const longitudeDifference = radians(longitude - officeLongitude);
-    const a =
-      Math.sin(latitudeDifference / 2) ** 2 +
-      Math.cos(radians(officeLatitude)) *
-        Math.cos(radians(latitude)) *
-        Math.sin(longitudeDifference / 2) ** 2;
-    const distance = 2 * 6_371_000 * Math.asin(Math.sqrt(Math.min(1, a)));
+    const distanceToOffice = (targetLatitude: number, targetLongitude: number) => {
+      const latitudeDifference = radians(latitude - targetLatitude);
+      const longitudeDifference = radians(longitude - targetLongitude);
+      const a =
+        Math.sin(latitudeDifference / 2) ** 2 +
+        Math.cos(radians(targetLatitude)) *
+          Math.cos(radians(latitude)) *
+          Math.sin(longitudeDifference / 2) ** 2;
+      return 2 * 6_371_000 * Math.asin(Math.sqrt(Math.min(1, a)));
+    };
 
-    if (distance > radius) {
+    const insideFirstOffice = distanceToOffice(officeLatitude, officeLongitude) <= radius;
+    const insideSecondOffice =
+      secondOfficeEnabled && distanceToOffice(secondLatitude, secondLongitude) <= secondRadius;
+
+    if (!insideFirstOffice && !insideSecondOffice) {
       throw new AppError("Ofis dışındasınız.", {
         statusCode: 403,
         code: "PDKS_OUTSIDE_OFFICE",
