@@ -3,9 +3,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Search, X } from "lucide-react";
 
+import { PersonAvatar } from "@/components/person-avatar";
 import { cn } from "@/lib/utils";
 import {
-  initialsOf,
   personName,
   REQUEST_PRIORITY_LABELS,
   REQUEST_STATUS_LABELS,
@@ -44,21 +44,24 @@ export function UrgentBadge({ priority }: { priority: RequestPriority }) {
   );
 }
 
-/** Baş harfli yuvarlak */
+/** Kişi avatarı: profil fotoğrafı, yoksa cinsiyet avatarı, o da yoksa baş harfler */
 export function Avatar({
   person,
   size = "md",
   tone = "default",
 }: {
-  person: { firstName: string; lastName: string };
+  person: { id?: number; userId?: number; firstName: string; lastName: string };
   size?: "sm" | "md" | "lg";
   tone?: "default" | "accent";
 }) {
   return (
-    <span
-      aria-hidden
+    <PersonAvatar
+      person={{
+        id: person.userId ?? person.id,
+        firstName: person.firstName,
+        lastName: person.lastName,
+      }}
       className={cn(
-        "flex shrink-0 items-center justify-center rounded-full font-semibold",
         size === "sm" && "size-6 text-[10px]",
         size === "md" && "size-8 text-xs",
         size === "lg" && "size-9 text-xs",
@@ -66,9 +69,7 @@ export function Avatar({
           ? "bg-primary text-primary-foreground"
           : "bg-secondary text-secondary-foreground",
       )}
-    >
-      {initialsOf(person)}
-    </span>
+    />
   );
 }
 
@@ -131,8 +132,8 @@ export function PersonPicker({
         !q
           ? true
           : `${personName(person)} ${person.subtitle ?? ""}`
-              .toLocaleLowerCase("tr-TR")
-              .includes(q),
+            .toLocaleLowerCase("tr-TR")
+            .includes(q),
       )
       .slice(0, 8);
   }, [people, excludeIds, query]);
@@ -177,7 +178,7 @@ export function PersonPicker({
         <div
           className={cn(
             triggerLabel &&
-              "absolute right-0 top-full z-30 mt-1 w-72 rounded-xl border border-border bg-popover p-2 shadow-lg",
+            "absolute right-0 top-full z-30 mt-1 w-72 rounded-xl border border-border bg-popover p-2 shadow-lg",
           )}
         >
           <label className="flex h-10 items-center gap-2 rounded-lg border border-input bg-background px-2.5 focus-within:ring-2 focus-within:ring-ring">
@@ -223,7 +224,7 @@ export function PersonPicker({
               className={cn(
                 "mt-1 max-h-72 overflow-y-auto",
                 !triggerLabel &&
-                  "absolute inset-x-0 top-full z-30 rounded-xl border border-border bg-popover p-1 shadow-lg",
+                "absolute inset-x-0 top-full z-30 rounded-xl border border-border bg-popover p-1 shadow-lg",
               )}
             >
               {allowNone && (

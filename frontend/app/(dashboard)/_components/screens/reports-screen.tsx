@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 
 import { useSessionUser } from "@/components/auth/route-guard";
+import { PersonAvatar } from "@/components/person-avatar";
 import { Button } from "@/components/ui/button";
 import {
   addDays,
@@ -196,12 +197,6 @@ function teamsOf(person: ReportAuthor): ReportTeam[] {
 
 function fullName(author: ReportAuthor): string {
   return `${author.firstName} ${author.lastName}`;
-}
-
-function initials(author: ReportAuthor): string {
-  return `${author.firstName.charAt(0)}${author.lastName.charAt(0)}`.toLocaleUpperCase(
-    "tr-TR",
-  );
 }
 
 /** "şimdi", "12 dk önce", "3 sa 20 dk önce", "dün", "3 gün önce" */
@@ -990,30 +985,30 @@ export function ReportsScreen() {
               {(visibleReports.length > 0 ||
                 isToday ||
                 (!historyLoading && !historyCursor && historyGroups.length === 0)) && (
-                <DayGroup
-                  date={data.date}
-                  today={data.today}
-                  count={visibleReports.length}
-                  emptyText={visibleReports.length === 0 ? emptyMessage : null}
-                >
-                  {visibleReports.map((report) => (
-                    <li key={report.id}>
-                      <ReportRow
-                        report={report}
-                        now={now}
-                        today={data.today}
-                        isExpanded={expandedIds.has(report.id)}
-                        isSelected={report.id === selectedId}
-                        isNew={newIds.has(report.id) && !report.isReadByMe}
-                        newReplies={unreadReplies.get(report.id) ?? 0}
-                        onToggle={() => toggleExpanded(report)}
-                        onOpen={() => openReport(report)}
-                        onReply={() => openReport(report, true)}
-                      />
-                    </li>
-                  ))}
-                </DayGroup>
-              )}
+                  <DayGroup
+                    date={data.date}
+                    today={data.today}
+                    count={visibleReports.length}
+                    emptyText={visibleReports.length === 0 ? emptyMessage : null}
+                  >
+                    {visibleReports.map((report) => (
+                      <li key={report.id}>
+                        <ReportRow
+                          report={report}
+                          now={now}
+                          today={data.today}
+                          isExpanded={expandedIds.has(report.id)}
+                          isSelected={report.id === selectedId}
+                          isNew={newIds.has(report.id) && !report.isReadByMe}
+                          newReplies={unreadReplies.get(report.id) ?? 0}
+                          onToggle={() => toggleExpanded(report)}
+                          onOpen={() => openReport(report)}
+                          onReply={() => openReport(report, true)}
+                        />
+                      </li>
+                    ))}
+                  </DayGroup>
+                )}
 
               {historyGroups.map((group) => (
                 <DayGroup
@@ -1282,19 +1277,17 @@ function Avatar({
   author: ReportAuthor;
   size?: "xs" | "sm" | "md";
 }) {
+  // Profil fotoğrafı, yoksa cinsiyet avatarı; o da yoksa renkli baş harfler
   return (
-    <span
+    <PersonAvatar
+      person={{ id: author.id, firstName: author.firstName, lastName: author.lastName }}
       className={cn(
-        "flex shrink-0 items-center justify-center rounded-full font-semibold",
         size === "md" && "size-8 text-[11px]",
         size === "sm" && "size-7 text-[11px]",
         size === "xs" && "size-6 text-[10px]",
         AVATAR_COLORS[author.id % AVATAR_COLORS.length],
       )}
-      aria-hidden
-    >
-      {initials(author)}
-    </span>
+    />
   );
 }
 
@@ -1429,8 +1422,8 @@ function ReportRow({
             : isUnread
               ? "bg-teal-500"
               : isExpanded
-              ? "bg-border"
-              : "bg-transparent",
+                ? "bg-border"
+                : "bg-transparent",
         )}
         aria-hidden
       />

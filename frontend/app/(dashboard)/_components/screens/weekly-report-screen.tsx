@@ -14,6 +14,7 @@ import {
 
 import { paginate, Pagination } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
+import { PersonAvatar } from "@/components/person-avatar";
 import { fullName, todayInIstanbul } from "@/lib/assignments";
 import {
   addDays,
@@ -71,15 +72,6 @@ function runsIntoEvening(segment: UsageSegment, date: string) {
   const to = Date.parse(segment.to);
   const isAllDay = from <= dayStart && to >= dayStart + DAY_MS;
   return !isAllDay && to > dayStart + WORK_END_HOUR * HOUR_MS;
-}
-
-function initials(name: string) {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]!.toLocaleUpperCase("tr-TR"))
-    .join("");
 }
 
 function toSearchText(value: string) {
@@ -399,12 +391,10 @@ export function WeeklyReportScreen() {
                       >
                         <td className="sticky left-0 z-[5] bg-card px-3 py-1">
                           <div className="flex items-center gap-2">
-                            <span
-                              aria-hidden
-                              className="flex size-5 shrink-0 items-center justify-center rounded-full bg-accent text-[9px] font-semibold text-accent-foreground"
-                            >
-                              {initials(person.name)}
-                            </span>
+                            <PersonAvatar
+                              person={{ id: person.id, fullName: person.name }}
+                              className="size-5 text-[9px]"
+                            />
                             <span
                               className="truncate font-medium"
                               title={person.name}
@@ -497,12 +487,10 @@ function PersonWeekCard({
   return (
     <li className="flex flex-col gap-2 px-3 py-2.5">
       <div className="flex items-center gap-2">
-        <span
-          aria-hidden
-          className="flex size-7 shrink-0 items-center justify-center rounded-full bg-accent text-[10px] font-semibold text-accent-foreground"
-        >
-          {initials(person.name)}
-        </span>
+        <PersonAvatar
+          person={{ id: person.id, fullName: person.name }}
+          className="size-7 text-[10px]"
+        />
         <span className="min-w-0 flex-1 truncate text-[14px] font-medium">
           {person.name}
         </span>
