@@ -34,5 +34,20 @@ authRouter.put(
 
 authRouter.delete("/me/photo", authenticate, authController.removePhoto);
 
+// Profilim: kişinin kendi bilgileri ve acil durum kişileri
+authRouter.get("/me/profile", authenticate, authController.getMyProfile);
+authRouter.patch("/me/profile", authenticate, authController.updateMyProfile);
+authRouter.post("/me/emergency-contacts", authenticate, authController.addEmergencyContact);
+authRouter.patch(
+  "/me/emergency-contacts/:id",
+  authenticate,
+  authController.updateEmergencyContact,
+);
+authRouter.delete(
+  "/me/emergency-contacts/:id",
+  authenticate,
+  authController.removeEmergencyContact,
+);
+
 // Fotoğraf <img> ile açıldığı için giriş kontrolü yok (adlar tahmin edilemez UUID)
 authRouter.get("/photos/:storedName", authController.servePhoto);
