@@ -13,12 +13,15 @@ export interface AuthUser {
   updatedAt: string;
   /** Atanmış modül kodları (örn. ["SATIS"]). Eski oturumlarda olmayabilir. */
   modules?: string[];
-    /** Üyesi ya da yöneticisi olduğu ekiplerin adları. Eski oturumlarda olmayabilir. */
+  /** Üyesi ya da yöneticisi olduğu ekiplerin adları. Eski oturumlarda olmayabilir. */
   teams?: string[];
-    /** Rollerinden ve kişiye özel izinlerinden gelen izinler. Eski oturumlarda olmayabilir. */
+  /** Rollerinden ve kişiye özel izinlerinden gelen izinler. Eski oturumlarda olmayabilir. */
   permissions?: string[];
+  /** Kişi kartındaki cinsiyet (MALE / FEMALE): avatar seçimi için */
+  gender?: string | null;
+  /** Yüklediği profil fotoğrafının adresi; yoksa avatar gösterilir */
+  photoUrl?: string | null;
 }
-
 const SESSION_KEY = "kokpit-session";
 const ACCESS_TOKEN_KEY = "kokpit-access-token";
 

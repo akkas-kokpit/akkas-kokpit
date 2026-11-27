@@ -24,10 +24,14 @@ export type AuthUser = {
   updatedAt: string;
   /** Kullanıcının aktif modül kodları (örn. ["SATIS"]) */
   modules: string[];
-    /** Üyesi ya da yöneticisi olduğu ekiplerin adları (örn. ["OSGB", "KVK"]) */
+  /** Üyesi ya da yöneticisi olduğu ekiplerin adları (örn. ["OSGB", "KVK"]) */
   teams: string[];
-    /** Rollerinden ve kişiye özel izinlerinden gelen geçerli izinler */
+  /** Rollerinden ve kişiye özel izinlerinden gelen geçerli izinler */
   permissions: Permission[];
+  /** Kişi kartındaki cinsiyet (MALE / FEMALE); kart yoksa null. Avatar için */
+  gender?: string | null;
+  /** Profil fotoğrafının adresi (/auth/photos/...); yoksa null */
+  photoUrl?: string | null;
 };
 
 export type AuthResponse = {

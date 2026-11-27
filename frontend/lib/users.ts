@@ -23,6 +23,10 @@ export type Person = {
   teams?: PersonTeam[];
   /** Çalışma şekli (kişi kartı > İş bilgileri). Sadece kişi listesinde gelir. */
   workType?: WorkType | null;
+  /** Kişi kartındaki cinsiyet (MALE / FEMALE). Avatar için, sadece kişi listesinde gelir. */
+  gender?: string | null;
+  /** Yüklediği profil fotoğrafının adresi; yoksa avatar gösterilir. Sadece kişi listesinde gelir. */
+  photoUrl?: string | null;
 };
 
 export type PersonInput = {
