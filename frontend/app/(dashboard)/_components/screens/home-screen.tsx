@@ -2,9 +2,8 @@
 
 // Konum: frontend/app/(dashboard)/_components/screens/home-screen.tsx
 
-import type { ReactNode } from "react";
 import Link from "next/link";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Lock } from "lucide-react";
 
 import { useSessionUser } from "@/components/auth/route-guard";
 
@@ -13,9 +12,9 @@ import { hasPermission } from "../../_lib/permissions";
 import { NOTIFICATIONS_HREF, NOTIFICATION_SOURCES, useNotificationCounts } from "../nav-badge";
 
 /**
- * Hızlı erişim: Çalışan rolünde açık olan, herkesin kullandığı sayfalar.
- * Menüdeki ad ve ikonla gösterilir; kişide izni olmayan sayfa görünmez.
- * Sayfa menüden kaldırılırsa buradan da kendiliğinden kalkar.
+ * Hızlı erişim: herkeste aynı sabit kutular (sayfa kalabalıklaşmasın diye).
+ * Yetkisi olan tıklayıp açar; yetkisi olmayan kutuyu görür ama tıklayamaz.
+ * Menüden kaldırılan sayfa buradan da kendiliğinden kalkar.
  */
 const QUICK_ACCESS_HREFS = [
   "/csys/mesai-takibim",
@@ -25,6 +24,8 @@ const QUICK_ACCESS_HREFS = [
   "/talepler",
   "/demirbas/zimmetlerim",
 ];
+
+const NO_ACCESS_TEXT = "Bu sayfaya erişim yetkiniz yok.";
 
 type SourceItem = { href: string; label: string };
 
@@ -36,7 +37,11 @@ const ACTION_ITEMS: SourceItem[] = [
   { href: "/arac-yaklasanlar", label: "Yaklaşan poliçe, vergi ve muayeneler" },
 ];
 
-/** Bildirimlerim: kişiye bilgi verilenler; işlem beklenmez, görmesi yeterli */
+/**
+ * Bildirimler: kişiye bilgi verilenler; işlem beklenmez. Ana sayfada liste
+ * olarak gösterilmez (yeri zil ve Bildirimler sayfası); bantta yalnızca
+ * "yeni bildiriminiz var" diye hatırlatılır.
+ */
 const INFO_ITEMS: SourceItem[] = [
   { href: "/izinler", label: "Sonuçlanan izin talepleriniz" },
   { href: "/arac-taleplerim", label: "Sonuçlanan araç talepleriniz" },
@@ -95,11 +100,11 @@ export function HomeScreen() {
   const actionTotal = actions.reduce((sum, row) => sum + row.count, 0);
   const infoTotal = infos.reduce((sum, row) => sum + row.count, 0);
 
-  const quickAccess = QUICK_ACCESS_HREFS.map(findItem).filter(
-    (item): item is NavigationItem => item !== undefined && canOpen(item),
-  );
+  const quickAccess = QUICK_ACCESS_HREFS.map(findItem)
+    .filter((item): item is NavigationItem => item !== undefined)
+    .map((item) => ({ item, allowed: canOpen(item) }));
 
-  // Bildirimler sayfası menüde varsa ve kişi açabiliyorsa "Tüm bildirimler" bağlantısı
+  // Bildirimler sayfası menüde varsa ve kişi açabiliyorsa bantta bağlantı olur
   const notificationsPage = findItem(NOTIFICATIONS_HREF);
   const showAllNotifications = notificationsPage !== undefined && canOpen(notificationsPage);
 
@@ -130,39 +135,35 @@ export function HomeScreen() {
 
         {loaded && (
           <p className="relative rounded-full bg-white/10 px-4 py-1.5 text-sm text-[#e6f7f9]">
-            {summaryText(actionTotal, infoTotal)}
+            {actionTotal === 0 && infoTotal === 0 ? (
+              "Bekleyen işiniz ve yeni bildiriminiz yok"
+            ) : (
+              <>
+                {actionTotal > 0 && `${actionTotal} bekleyen işiniz`}
+                {actionTotal > 0 && infoTotal > 0 && ", "}
+                {infoTotal > 0 &&
+                  (showAllNotifications ? (
+                    <Link href={NOTIFICATIONS_HREF} className="font-semibold text-white underline underline-offset-2 hover:text-[#8fe3ee]">
+                      {infoTotal} yeni bildiriminiz
+                    </Link>
+                  ) : (
+                    `${infoTotal} yeni bildiriminiz`
+                  ))}
+                {" var"}
+              </>
+            )}
           </p>
         )}
       </section>
 
-      {/* Bekleyen işlerim ve Bildirimlerim: geniş ekranda yan yana */}
-      <div className="grid items-start gap-6 lg:grid-cols-2">
-        <RowSection
-          id="home-actions"
-          title="Bekleyen işlerim"
-          rows={actions}
-          loaded={loaded}
-          emptyText="Bekleyen işiniz bulunmuyor."
-        />
-        <RowSection
-          id="home-infos"
-          title="Bildirimlerim"
-          rows={infos}
-          loaded={loaded}
-          emptyText="Yeni bildiriminiz yok."
-          footer={
-            showAllNotifications ? (
-              <Link
-                href={NOTIFICATIONS_HREF}
-                className="inline-flex items-center gap-0.5 text-sm font-medium text-[#0b7285] hover:underline"
-              >
-                Tüm bildirimler
-                <ChevronRight className="size-4" aria-hidden />
-              </Link>
-            ) : null
-          }
-        />
-      </div>
+      {/* Bekleyen işlerim: yalnızca kişiden işlem bekleyenler */}
+      <RowSection
+        id="home-actions"
+        title="Bekleyen işlerim"
+        rows={actions}
+        loaded={loaded}
+        emptyText="Bekleyen işiniz bulunmuyor."
+      />
 
       {/* Hızlı erişim */}
       <section aria-labelledby="home-quick" className="flex flex-col gap-3">
@@ -170,30 +171,43 @@ export function HomeScreen() {
           Hızlı erişim
         </h2>
         <div className="grid grid-cols-3 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(140px,1fr))]">
-          {quickAccess.map(({ href, label, icon: Icon }) => (
-            <Link
-              key={href}
-              href={href}
-              className="group flex flex-col items-center gap-2.5 rounded-xl border border-[#d3eaee] bg-white px-2 py-4 text-center transition-colors hover:border-[#5fd3e3] focus-visible:ring-2 focus-visible:ring-[#5fd3e3] focus-visible:outline-none"
-            >
-              <span className="flex size-11 items-center justify-center rounded-xl bg-[#d4f1f5] text-[#0b7285] transition-colors group-hover:bg-[#0b7285] group-hover:text-white">
-                <Icon className="size-5" aria-hidden />
-              </span>
-              <span className="text-sm font-medium leading-snug text-[#12343b]">{label}</span>
-            </Link>
-          ))}
+          {quickAccess.map(({ item, allowed }) => {
+            const Icon = item.icon;
+            return allowed ? (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="group flex flex-col items-center gap-2.5 rounded-xl border border-[#d3eaee] bg-white px-2 py-4 text-center transition-colors hover:border-[#5fd3e3] focus-visible:ring-2 focus-visible:ring-[#5fd3e3] focus-visible:outline-none"
+              >
+                <span className="flex size-11 items-center justify-center rounded-xl bg-[#d4f1f5] text-[#0b7285] transition-colors group-hover:bg-[#0b7285] group-hover:text-white">
+                  <Icon className="size-5" aria-hidden />
+                </span>
+                <span className="text-sm font-medium leading-snug text-[#12343b]">{item.label}</span>
+              </Link>
+            ) : (
+              // Yetkisiz: görünür ama tıklanamaz; neden olduğu açıklamada yazar
+              <div
+                key={item.href}
+                role="link"
+                aria-disabled="true"
+                title={NO_ACCESS_TEXT}
+                className="flex cursor-not-allowed flex-col items-center gap-2.5 rounded-xl border border-[#e3eef0] bg-[#f6f9fa] px-2 py-4 text-center"
+              >
+                <span className="relative flex size-11 items-center justify-center rounded-xl bg-[#e9eef0] text-[#9fb3b9]">
+                  <Icon className="size-5" aria-hidden />
+                  <span className="absolute -right-1 -bottom-1 flex size-5 items-center justify-center rounded-full border border-[#e3eef0] bg-white text-[#7d8f95]">
+                    <Lock className="size-3" aria-hidden />
+                  </span>
+                </span>
+                <span className="text-sm font-medium leading-snug text-[#7d8f95]">{item.label}</span>
+                <span className="sr-only">{NO_ACCESS_TEXT}</span>
+              </div>
+            );
+          })}
         </div>
       </section>
     </div>
   );
-}
-
-/** Banttaki özet: "2 bekleyen işiniz, 1 yeni bildiriminiz var" */
-function summaryText(actions: number, infos: number): string {
-  if (actions > 0 && infos > 0) return `${actions} bekleyen işiniz, ${infos} yeni bildiriminiz var`;
-  if (actions > 0) return `${actions} bekleyen işiniz var`;
-  if (infos > 0) return `${infos} yeni bildiriminiz var`;
-  return "Bekleyen işiniz ve yeni bildiriminiz yok";
 }
 
 /** Başlıklı liste: her kaynak bir satır; sayı rengi menüdeki rozetle aynı */
@@ -203,14 +217,12 @@ function RowSection({
   rows,
   loaded,
   emptyText,
-  footer,
 }: {
   id: string;
   title: string;
   rows: Row[];
   loaded: boolean;
   emptyText: string;
-  footer?: ReactNode;
 }) {
   return (
     <section aria-labelledby={id} className="flex flex-col gap-3">
@@ -247,7 +259,6 @@ function RowSection({
         ) : (
           <p className="px-5 py-4 text-sm text-[#5e6e75]">{loaded ? emptyText : "Kontrol ediliyor…"}</p>
         )}
-        {footer && <div className="border-t border-[#e3eef0] px-5 py-3">{footer}</div>}
       </div>
     </section>
   );
