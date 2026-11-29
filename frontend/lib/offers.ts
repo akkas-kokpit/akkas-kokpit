@@ -44,16 +44,17 @@ export function rangeUpper(value: string): number | null {
 }
 
 /**
- * Toplam (sunucudaki hesabın aynısı): kişi aralığında taban fiyat + aralığı aşan her
- * kişi için ilave kişi başı fiyat; kişi başında kişi başı fiyat × çalışan sayısı.
- * Kişi başı toplam yalnızca bilgi amaçlıdır, belgeye yazılmaz.
+ * Toplam (sunucudaki hesabın aynısı): kişi aralığında taban fiyat, kişi başında
+ * kişi başı fiyat. Çalışan sayısı yalnızca eski şablonlarda sorulur; girilmişse
+ * toplam ona göre hesaplanır.
  */
 export function computeTotal(price: number, details: OfferDetails): number {
-  if (details.pricing === "unit") return price * (details.calisan_sayisi ?? 0);
+  const employees = details.calisan_sayisi ?? 0;
+  if (details.pricing === "unit") return employees ? price * employees : price;
   if (details.pricing !== "per_person") return price;
   const upper = rangeUpper(details.kisi_araligi ?? "");
-  if (upper === null) return price;
-  return price + Math.max(0, (details.calisan_sayisi ?? 0) - upper) * (details.ilave_kisi_fiyati ?? 0);
+  if (upper === null || !employees) return price;
+  return price + Math.max(0, employees - upper) * (details.ilave_kisi_fiyati ?? 0);
 }
 export type OfferEventType =
   | "CREATED"
