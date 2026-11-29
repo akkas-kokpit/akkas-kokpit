@@ -484,37 +484,6 @@ export function OfferFormPanel({
           {/* Şablona göre ek bilgiler (OSGB) */}
           {fields.some((field) => field !== "odeme_donemi") && (
             <div className="flex flex-col gap-4 rounded-xl border border-border bg-secondary/30 p-4">
-              <div className="grid gap-4 sm:grid-cols-2">
-                {fields.includes("tehlike_sinifi") && (
-                  <Field id="offer-hazard" label="Tehlike sınıfı" required error={detailErrors.tehlike_sinifi}>
-                    <select
-                      id="offer-hazard"
-                      value={hazard}
-                      onChange={(event) => setHazard(event.target.value)}
-                      className={cn(fieldClass, "h-10", detailErrors.tehlike_sinifi ? "border-destructive" : "border-input")}
-                    >
-                      <option value="">Seçin…</option>
-                      {(options?.hazardClasses ?? HAZARD_CLASSES).map((item) => (
-                        <option key={item} value={item}>
-                          {item}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                )}
-                {fields.includes("calisan_sayisi") && (
-                  <Field id="offer-employees" label="Çalışan sayısı" required error={detailErrors.calisan_sayisi}>
-                    <input
-                      id="offer-employees"
-                      inputMode="numeric"
-                      value={employeesText}
-                      onChange={(event) => setEmployeesText(event.target.value.replace(/\D/g, "").slice(0, 6))}
-                      className={cn(fieldClass, "h-10", detailErrors.calisan_sayisi ? "border-destructive" : "border-input")}
-                    />
-                  </Field>
-                )}
-              </div>
-
               {perPersonPricing && (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                   <span id="offer-pricing-label" className="text-sm font-medium">
@@ -546,76 +515,58 @@ export function OfferFormPanel({
                 </div>
               )}
 
-              {unitPricing && (
-                <div className="grid gap-4 sm:grid-cols-2">
-                <Field
-                  id="offer-price"
-                  label="Kişi başı fiyat"
-                  required
-                  error={errors.price}
-                  hint={
-                    price
-                      ? `Belgede: "KİŞİ BAŞI ${new Intl.NumberFormat("tr-TR").format(price)} TL + KDV"`
-                      : "Kişi başı aylık ücret"
-                  }
-                >
-                  <div
-                    className={cn(
-                      "flex h-10 items-center overflow-hidden rounded-lg border-2 bg-background focus-within:ring-2 focus-within:ring-ring",
-                      errors.price ? "border-destructive" : "border-primary/60",
-                    )}
+              {/* Alanlar ikişerli satırlarda: tehlike sınıfı, (kişi aralığı), fiyatlar */}
+              <div className="grid gap-4 sm:grid-cols-2">
+                {fields.includes("tehlike_sinifi") && (
+                  <Field id="offer-hazard" label="Tehlike sınıfı" required error={detailErrors.tehlike_sinifi}>
+                    <select
+                      id="offer-hazard"
+                      value={hazard}
+                      onChange={(event) => setHazard(event.target.value)}
+                      className={cn(fieldClass, "h-10", detailErrors.tehlike_sinifi ? "border-destructive" : "border-input")}
+                    >
+                      <option value="">Seçin…</option>
+                      {(options?.hazardClasses ?? HAZARD_CLASSES).map((item) => (
+                        <option key={item} value={item}>
+                          {item}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                )}
+
+                {perPerson && fields.includes("kisi_araligi") && (
+                  <Field
+                    id="offer-range"
+                    label="Kişi aralığı"
+                    required
+                    error={detailErrors.kisi_araligi}
+                    hint="Taban fiyatın geçerli olduğu kişi sayısı"
                   >
                     <input
-                      id="offer-price"
-                      inputMode="numeric"
-                      value={priceText}
-                      onChange={(event) => {
-                        const amount = parsePrice(event.target.value);
-                        setPriceText(amount ? new Intl.NumberFormat("tr-TR").format(amount) : "");
-                      }}
-                      aria-invalid={Boolean(errors.price)}
-                      className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm font-semibold outline-none"
-                    />
-                    <span className="px-3 text-xs text-muted-foreground">TL + KDV</span>
-                  </div>
-                </Field>
-                <div className="flex flex-col gap-1.5">
-                  <span className="text-sm font-medium">Toplam</span>
-                  <div
-                    aria-live="polite"
-                    className="flex h-10 items-center justify-between rounded-lg bg-primary/10 px-3 text-sm"
-                  >
-                    <span className="font-semibold">{total ? formatPrice(total) : "—"}</span>
-                    <span className="text-xs text-muted-foreground">aylık + KDV</span>
-                  </div>
-                  <span className="text-xs text-muted-foreground">
-                    {employees ?? 0} kişi × kişi başı fiyat · belgede yazmaz
-                  </span>
-                </div>
-                </div>
-              )}
-
-              {perPerson && (
-                <>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  {fields.includes("kisi_araligi") && (
-                    <Field
                       id="offer-range"
-                      label="Kişi aralığı"
-                      required
-                      error={detailErrors.kisi_araligi}
-                      hint="Taban fiyatın geçerli olduğu kişi sayısı"
-                    >
-                      <input
-                        id="offer-range"
-                        value={rangeText}
-                        onChange={(event) => setRangeText(event.target.value.replace(/[^\d\s-]/g, ""))}
-                        placeholder="1-5"
-                        className={cn(fieldClass, "h-10", detailErrors.kisi_araligi ? "border-destructive" : "border-input")}
-                      />
-                    </Field>
-                  )}
-                  <Field id="offer-price" label="Taban fiyat" required error={errors.price} hint="Kişi aralığı için aylık">
+                      value={rangeText}
+                      onChange={(event) => setRangeText(event.target.value.replace(/[^\d\s-]/g, ""))}
+                      placeholder="1-5"
+                      className={cn(fieldClass, "h-10", detailErrors.kisi_araligi ? "border-destructive" : "border-input")}
+                    />
+                  </Field>
+                )}
+
+                {perPersonPricing && (
+                  <Field
+                    id="offer-price"
+                    label={unitPricing ? "Kişi başı fiyat" : "Taban fiyat"}
+                    required
+                    error={errors.price}
+                    hint={
+                      unitPricing
+                        ? price
+                          ? `Belgede: "KİŞİ BAŞI ${new Intl.NumberFormat("tr-TR").format(price)} TL + KDV"`
+                          : "Kişi başı aylık ücret"
+                        : "Kişi aralığı için aylık"
+                    }
+                  >
                     <div
                       className={cn(
                         "flex h-10 items-center overflow-hidden rounded-lg border-2 bg-background focus-within:ring-2 focus-within:ring-ring",
@@ -636,25 +587,39 @@ export function OfferFormPanel({
                       <span className="px-3 text-xs text-muted-foreground">TL + KDV</span>
                     </div>
                   </Field>
-                </div>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  {fields.includes("ilave_kisi_fiyati") && (
-                    <Field id="offer-extra" label="İlave kişi başı fiyat" required error={detailErrors.ilave_kisi_fiyati}>
-                      <div className="flex h-10 items-center overflow-hidden rounded-lg border border-input bg-background focus-within:ring-2 focus-within:ring-ring">
-                        <input
-                          id="offer-extra"
-                          inputMode="numeric"
-                          value={extraPriceText}
-                          onChange={(event) => {
-                            const digits = event.target.value.replace(/\D/g, "");
-                            setExtraPriceText(digits ? new Intl.NumberFormat("tr-TR").format(Number(digits)) : "");
-                          }}
-                          className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm outline-none"
-                        />
-                        <span className="px-3 text-xs text-muted-foreground">TL + KDV</span>
-                      </div>
-                    </Field>
-                  )}
+                )}
+
+                {perPerson && fields.includes("ilave_kisi_fiyati") && (
+                  <Field id="offer-extra" label="İlave kişi başı fiyat" required error={detailErrors.ilave_kisi_fiyati}>
+                    <div className="flex h-10 items-center overflow-hidden rounded-lg border border-input bg-background focus-within:ring-2 focus-within:ring-ring">
+                      <input
+                        id="offer-extra"
+                        inputMode="numeric"
+                        value={extraPriceText}
+                        onChange={(event) => {
+                          const digits = event.target.value.replace(/\D/g, "");
+                          setExtraPriceText(digits ? new Intl.NumberFormat("tr-TR").format(Number(digits)) : "");
+                        }}
+                        className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm outline-none"
+                      />
+                      <span className="px-3 text-xs text-muted-foreground">TL + KDV</span>
+                    </div>
+                  </Field>
+                )}
+
+                {/* Yalnızca şablonunda {calisan_sayisi} geçen eski şablonlarda sorulur */}
+                {fields.includes("calisan_sayisi") && (
+                  <Field id="offer-employees" label="Çalışan sayısı" required error={detailErrors.calisan_sayisi}>
+                    <input
+                      id="offer-employees"
+                      inputMode="numeric"
+                      value={employeesText}
+                      onChange={(event) => setEmployeesText(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                      className={cn(fieldClass, "h-10", detailErrors.calisan_sayisi ? "border-destructive" : "border-input")}
+                    />
+                  </Field>
+                )}
+                {perPerson && fields.includes("calisan_sayisi") && (
                   <div className="flex flex-col gap-1.5">
                     <span className="text-sm font-medium">Toplam</span>
                     <div
@@ -668,9 +633,8 @@ export function OfferFormPanel({
                       {employees ?? 0} kişi · otomatik hesaplanır
                     </span>
                   </div>
-                </div>
-                </>
-              )}
+                )}
+              </div>
             </div>
           )}
 
