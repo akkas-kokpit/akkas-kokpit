@@ -177,6 +177,7 @@ export function PersonProfileScreen() {
     const canEdit = hasPermission(user, "people:profile:edit");
     const canManageAccount = hasPermission(user, "people:manage");
     const canViewLogs = hasPermission(user, "people:profile:logs");
+    const canEditSignature = hasPermission(user, "signatures:edit");
 
     const { toasts, notify, dismiss } = useToasts();
 
@@ -466,6 +467,10 @@ export function PersonProfileScreen() {
                                     jobTitles={pp.jobTitles}
                                     onCompanyCreated={pp.addCompany}
                                     onJobTitleCreated={pp.addJobTitle}
+                                    onJobTitleRenamed={() => {
+                                        // Unvan listede düzeltildi: kart, unvan listesi ve imza tazelenir
+                                        void pp.load();
+                                    }}
                                     onNotify={notify}
                                     {...pp.editProps("org", canEdit)}
                                 />
@@ -478,6 +483,11 @@ export function PersonProfileScreen() {
                                     person={person}
                                     profile={profile}
                                     onNotify={notify}
+                                    canEditSignature={canEditSignature}
+                                    onUpdated={() => {
+                                        void loadPerson();
+                                        void pp.load();
+                                    }}
                                 />
                             </>
                         )}
@@ -748,4 +758,4 @@ function Toaster({
             ))}
         </div>
     );
-}
+}

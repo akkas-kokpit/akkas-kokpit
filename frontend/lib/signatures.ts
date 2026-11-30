@@ -58,12 +58,31 @@ export async function fetchAllSignatures(): Promise<SignatureList> {
   return apiFetch<SignatureList>("/personnel/signatures", { cache: "no-store" });
 }
 
+/** Unvan + kaç kişide kullanıldığı (eski backend sayı göndermezse boş) */
+export type SignatureJobTitle = JobTitle & { userCount?: number };
+
 /** Unvan listesi (kişi kartındaki listeyle aynı) */
-export async function fetchSignatureJobTitles(): Promise<JobTitle[]> {
-  const r = await apiFetch<{ jobTitles: JobTitle[] }>(
+export async function fetchSignatureJobTitles(): Promise<SignatureJobTitle[]> {
+  const r = await apiFetch<{ jobTitles: SignatureJobTitle[] }>(
     "/personnel/signatures/job-titles",
   );
   return r.jobTitles;
+}
+
+/**
+ * Yanlış yazılmış unvanı düzeltir (yeni unvan oluşturmaz). Unvanı kullanan
+ * herkesin kişi kartına ve imzasına yansır. İngilizcesi boş bırakılabilir.
+ */
+export async function renameSignatureJobTitle(
+  id: number,
+  nameTr: string,
+  nameEn: string | null,
+): Promise<SignatureJobTitle> {
+  const r = await apiFetch<{ jobTitle: SignatureJobTitle }>(
+    `/personnel/signatures/job-titles/${id}`,
+    { method: "PATCH", body: JSON.stringify({ nameTr, nameEn }) },
+  );
+  return r.jobTitle;
 }
 
 /**
@@ -112,4 +131,31 @@ export function signatureMissingFields(p: {
   if (!p.titleTr) missing.push("Unvan");
   if (!p.signaturePhone) missing.push("Telefon");
   return missing;
+}
+
+/**
+ * Kişi kartı / Mail İmzam verisinden imza formu satırı
+ * (Mail İmzaları listesindekiyle aynı biçim).
+ */
+export function toSignatureRow(
+  user: { id: number; firstName: string; lastName: string; email: string; phone: string | null },
+  profile: {
+    jobTitle: { id: number; nameTr: string; nameEn: string | null } | null;
+    company: { name: string } | null;
+  },
+): SignaturePersonRow {
+  const { phone, source } = signaturePhoneOf(profile, user.phone);
+  return {
+    userId: user.id,
+    fullName: `${user.firstName} ${user.lastName}`.trim(),
+    lastName: user.lastName,
+    email: user.email,
+    phone: user.phone,
+    signaturePhone: phone,
+    signaturePhoneSource: source,
+    jobTitleId: profile.jobTitle?.id ?? null,
+    titleTr: profile.jobTitle?.nameTr ?? null,
+    titleEn: profile.jobTitle?.nameEn ?? null,
+    company: profile.company?.name ?? null,
+  };
 }

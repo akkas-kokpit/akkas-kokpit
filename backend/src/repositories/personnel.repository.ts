@@ -613,4 +613,66 @@ export class PersonnelRepository {
     async createJobTitle(nameTr: string, nameEn: string | null) {
         return prisma.jobTitle.create({ data: { nameTr, nameEn } });
     }
-}
+
+    /** Unvanlar ve her birini kaç kişinin kullandığı (Mail İmzaları formu için) */
+    async findJobTitlesWithUsage() {
+        return prisma.jobTitle.findMany({
+            where: { isActive: true },
+            orderBy: { nameTr: "asc" },
+            include: { _count: { select: { profiles: true } } },
+        });
+    }
+
+    /**
+     * Unvanın adını düzeltir. Unvanı kullanan her kişinin kayıt geçmişine
+     * ne değiştiği yazılır. Unvan yoksa null döner.
+     */
+    async renameJobTitle(
+        id: number,
+        nameTr: string,
+        nameEn: string | null,
+        audit: { actorId: number; ipAddress?: string },
+    ) {
+        return prisma.$transaction(async (tx) => {
+            const before = await tx.jobTitle.findUnique({ where: { id } });
+            if (!before) return null;
+
+            const row = await tx.jobTitle.update({
+                where: { id },
+                data: { nameTr, nameEn },
+                include: { _count: { select: { profiles: true } } },
+            });
+
+            const changes: string[] = [];
+            if (before.nameTr !== nameTr) {
+                changes.push(`Unvan (${before.nameTr} → ${nameTr})`);
+            }
+            if ((before.nameEn ?? null) !== nameEn) {
+                changes.push(`Title (EN) (${before.nameEn ?? "Boş"} → ${nameEn ?? "Boş"})`);
+            }
+
+            if (changes.length > 0) {
+                const users = await tx.personnelProfile.findMany({
+                    where: { jobTitleId: id },
+                    select: { userId: true },
+                });
+                if (users.length > 0) {
+                    await tx.auditLog.createMany({
+                        data: users.map((u) => ({
+                            userId: audit.actorId,
+                            action: "UPDATE" as const,
+                            module: "PERSONNEL" as const,
+                            entityId: String(u.userId),
+                            details:
+                                `Kurum Bilgileri: ${changes.join(", ")} olarak güncellendi ` +
+                                `(unvan listesinden düzeltildi; bu unvanı kullanan herkese yansıdı).`,
+                            ipAddress: audit.ipAddress ?? null,
+                        })),
+                    });
+                }
+            }
+
+            return row;
+        });
+    }
+}

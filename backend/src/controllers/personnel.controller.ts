@@ -655,4 +655,37 @@ export class PersonnelController {
             next(error);
         }
     };
-}
+
+    /** Mail İmzaları formu: unvanlar + kaç kişide kullanıldığı */
+    listSignatureJobTitles = async (
+        _req: Request,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const jobTitles = await this.personnelService.listSignatureJobTitles();
+            res.status(HTTP_STATUS.OK).json({ jobTitles });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    /** Yanlış yazılmış unvanı düzeltir; unvanı kullanan herkese yansır */
+    renameJobTitle = async (
+        req: Request<{ titleId: string }, unknown, JobTitleInput>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const jobTitle = await this.personnelService.renameJobTitle(
+                requireActor(req),
+                Number(req.params.titleId),
+                req.body,
+                req.ip,
+            );
+            res.status(HTTP_STATUS.OK).json({ jobTitle });
+        } catch (error) {
+            next(error);
+        }
+    };
+}

@@ -601,6 +601,22 @@ export async function createJobTitle(
     return r.jobTitle;
 }
 
+/**
+ * Yanlış yazılmış unvanı düzeltir (yeni unvan oluşturmaz). Unvanı kullanan
+ * herkesin kişi kartına ve imzasına yansır. İngilizcesi boş bırakılabilir.
+ */
+export async function renameJobTitle(
+    id: number,
+    nameTr: string,
+    nameEn: string | null,
+): Promise<JobTitle & { userCount?: number }> {
+    const r = await apiFetch<{ jobTitle: JobTitle & { userCount?: number } }>(
+        `/personnel/job-titles/${id}`,
+        { method: "PATCH", body: JSON.stringify({ nameTr, nameEn }) },
+    );
+    return r.jobTitle;
+}
+
 /* ------------------------------------------------------------------ */
 /* Yardımcılar                                                         */
 /* ------------------------------------------------------------------ */
@@ -974,4 +990,4 @@ export async function fetchMyAssets(): Promise<PersonAssetPeriod[]> {
 /** Kendi zimmet tutanağı; backend olayın bu kişiye ait olduğunu kontrol eder */
 export function fetchMyAssetEventReport(assetId: number, eventId: number): Promise<Blob> {
     return fetchReportBlob(`${assetsBase}/me/${assetId}/events/${eventId}/report`);
-}
+}
