@@ -14,12 +14,11 @@
  * İmzadaki cep: şirket cebi, yoksa kişi kartındaki şahsi telefon.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     Briefcase,
     Building2,
     Check,
-    ChevronDown,
     CircleAlert,
     CircleCheck,
     Copy,
@@ -33,7 +32,6 @@ import {
     UserRoundPen,
 } from "lucide-react";
 
-import { InputField, SelectInput, TextInput } from "@/app/(dashboard)/_components/screens/people/person-card-ui";
 import { Button } from "@/components/ui/button";
 import {
     buildSignatureForJpeg,
@@ -44,17 +42,16 @@ import {
     signatureAssetBaseUrl,
     signatureJpegFileName,
 } from "@/lib/email-signature";
-import type { JobTitle } from "@/lib/personnel";
 import {
-    createSignatureJobTitle,
     fetchAllSignatures,
-    fetchSignatureJobTitles,
     signatureMissingFields,
-    updateSignatureInfo,
     type SignaturePersonRow,
+    type SignatureJobTitle,
 } from "@/lib/signatures";
 import { PersonAvatar } from "@/components/person-avatar";
 import { cn } from "@/lib/utils";
+
+import { Card, SignatureInfoForm } from "./signature-info-form";
 
 type Filter = "all" | "ready" | "missing";
 
@@ -137,6 +134,15 @@ export function AllSignaturesScreen() {
     const onSaved = useCallback((updated: SignaturePersonRow) => {
         setPeople((list) =>
             list?.map((p) => (p.userId === updated.userId ? updated : p)) ?? list,
+        );
+    }, []);
+
+    /** Unvan listede düzeltildi: o unvanı kullanan herkesin satırı ve imzası güncellenir */
+    const onTitleRenamed = useCallback((t: SignatureJobTitle) => {
+        setPeople((list) =>
+            list?.map((p) =>
+                p.jobTitleId === t.id ? { ...p, titleTr: t.nameTr, titleEn: t.nameEn } : p,
+            ) ?? list,
         );
     }, []);
 
@@ -271,6 +277,7 @@ export function AllSignaturesScreen() {
                                 person={selected}
                                 canEdit={canEdit}
                                 onSaved={onSaved}
+                                onTitleRenamed={onTitleRenamed}
                             />
                         ) : (
                             <div className="rounded-lg border border-border bg-card py-24 text-center text-sm text-muted-foreground">
@@ -364,10 +371,12 @@ function PersonPanel({
     person,
     canEdit,
     onSaved,
+    onTitleRenamed,
 }: {
     person: SignaturePersonRow;
     canEdit: boolean;
     onSaved: (person: SignaturePersonRow) => void;
+    onTitleRenamed: (title: SignatureJobTitle) => void;
 }) {
     const missing = signatureMissingFields(person);
 
@@ -443,6 +452,7 @@ function PersonPanel({
                         key={`${person.jobTitleId ?? ""}|${person.phone ?? ""}`}
                         person={person}
                         onSaved={onSaved}
+                        onTitleRenamed={onTitleRenamed}
                     />
                 ) : (
                     <ReadOnlyInfo person={person} />
@@ -452,92 +462,6 @@ function PersonPanel({
             {/* İmza önizlemesi */}
             <PreviewCard person={person} missing={missing} canEdit={canEdit} />
         </>
-    );
-}
-
-/**
- * Kişi kartındaki bölümlerle aynı görünen kart: ikonlu başlık + içerik.
- * collapsible: başlığa tıklayınca açılır/kapanır; kapalıyken `summary` görünür.
- */
-function Card({
-    icon: Icon,
-    title,
-    aside,
-    actions,
-    collapsible = false,
-    defaultOpen = true,
-    openLabel = "Aç",
-    summary,
-    children,
-}: {
-    icon: typeof Signature;
-    title: string;
-    aside?: string;
-    actions?: ReactNode;
-    collapsible?: boolean;
-    defaultOpen?: boolean;
-    /** Kapalıyken başlığın sağında yazan söz */
-    openLabel?: string;
-    summary?: ReactNode;
-    children: ReactNode;
-}) {
-    const [open, setOpen] = useState(defaultOpen);
-    const isOpen = !collapsible || open;
-    const bodyId = `card-${title.replace(/\s+/g, "-")}`;
-
-    const heading = (
-        <>
-            <span
-                aria-hidden
-                className="flex size-7 shrink-0 items-center justify-center rounded-md bg-teal-600 text-white"
-            >
-                <Icon className="size-4" />
-            </span>
-            <h3 className="text-sm font-semibold">{title}</h3>
-            {isOpen
-                ? aside && <span className="text-[12px] text-subtle">· {aside}</span>
-                : summary && (
-                    <span className="min-w-0 truncate text-[13px] text-muted-foreground">
-                        {summary}
-                    </span>
-                )}
-        </>
-    );
-
-    return (
-        <section className="rounded-lg border border-border bg-card shadow-sm">
-            {collapsible ? (
-                <button
-                    type="button"
-                    aria-expanded={isOpen}
-                    aria-controls={bodyId}
-                    onClick={() => setOpen((o) => !o)}
-                    className={cn(
-                        "flex w-full items-center gap-x-2.5 rounded-lg px-4 py-2.5 text-left transition-colors hover:bg-secondary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                        isOpen && "rounded-b-none border-b border-border",
-                    )}
-                >
-                    {heading}
-                    <span className="ml-auto flex shrink-0 items-center gap-1 text-[12px] text-muted-foreground">
-                        {isOpen ? "Kapat" : openLabel}
-                        <ChevronDown
-                            className={cn("size-4 transition-transform", isOpen && "rotate-180")}
-                            aria-hidden
-                        />
-                    </span>
-                </button>
-            ) : (
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-border px-4 py-2.5">
-                    {heading}
-                    {actions && <div className="ml-auto flex flex-wrap items-center gap-1.5">{actions}</div>}
-                </div>
-            )}
-            {isOpen && (
-                <div id={bodyId} className="p-4">
-                    {children}
-                </div>
-            )}
-        </section>
     );
 }
 
@@ -567,380 +491,6 @@ function ReadOnlyInfo({ person }: { person: SignaturePersonRow }) {
                 Bu bilgileri &quot;Mail imzası bilgilerini düzenle&quot; yetkisi olanlar değiştirebilir.
             </p>
         </div>
-    );
-}
-
-/* ------------------------------------------------------------------ */
-/* Bilgi formu                                                         */
-/* ------------------------------------------------------------------ */
-
-/** Unvan listesi sayfa açık kaldıkça bir kez yüklenir */
-let jobTitlesCache: Promise<JobTitle[]> | null = null;
-
-function loadJobTitles(): Promise<JobTitle[]> {
-    jobTitlesCache ??= fetchSignatureJobTitles().catch((err) => {
-        jobTitlesCache = null; // hata olursa bir sonraki açılışta yeniden denenir
-        throw err;
-    });
-    return jobTitlesCache;
-}
-
-function sortTitles(list: JobTitle[]): JobTitle[] {
-    return [...list].sort((a, b) => a.nameTr.localeCompare(b.nameTr, "tr-TR"));
-}
-
-/** Yalnızca rakamlar; +90 / 90 ile başlıyorsa ülke kodu atılır */
-function phoneDigits(value: string | null | undefined): string {
-    let d = (value ?? "").replace(/\D/g, "");
-    if (d.startsWith("90") && d.length > 11) d = d.slice(2);
-    return d;
-}
-
-/**
- * Yazarken biçimlendirir: en fazla 11 rakam, "0 5xx xxx xx xx".
- * Başa 0 yazılmadıysa (5xx...) eklenir.
- */
-function formatPhoneInput(value: string | null | undefined): string {
-    let d = phoneDigits(value);
-    if (d && d[0] !== "0") d = `0${d}`;
-    d = d.slice(0, 11);
-    return [d.slice(0, 1), d.slice(1, 4), d.slice(4, 7), d.slice(7, 9), d.slice(9, 11)]
-        .filter(Boolean)
-        .join(" ");
-}
-
-/** Türkiye cep numarası: 05 ile başlayan 11 hane */
-function isValidMobile(value: string): boolean {
-    return /^05\d{9}$/.test(phoneDigits(value));
-}
-
-/**
- * Unvan ve şirket cebi. Yalnızca değişen alan gönderilir.
- * Unvan alanı kişi kartındakiyle aynı: listeden seç ya da "Yeni" ile ekle.
- */
-function SignatureInfoForm({
-    person,
-    onSaved,
-}: {
-    person: SignaturePersonRow;
-    onSaved: (person: SignaturePersonRow) => void;
-}) {
-
-    const [titles, setTitles] = useState<JobTitle[] | null>(null);
-    const [titlesError, setTitlesError] = useState<string | null>(null);
-    const [jobTitleId, setJobTitleId] = useState(person.jobTitleId ? String(person.jobTitleId) : "");
-    const [phone, setPhone] = useState(formatPhoneInput(person.phone));
-    const [newTitle, setNewTitle] = useState<{ tr: string; en: string } | null>(null);
-    const [adding, setAdding] = useState(false);
-    const [saving, setSaving] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-    const [savedAt, setSavedAt] = useState(0);
-    const [savedText, setSavedText] = useState("Kaydedildi");
-    /** Şirket cebi boşken kaydet: "şahsi telefonla devam edilsin mi?" sorusu açık */
-    const [askPersonal, setAskPersonal] = useState(false);
-
-    useEffect(() => {
-        let active = true;
-        loadJobTitles()
-            .then((list) => {
-                if (active) setTitles(sortTitles(list));
-            })
-            .catch((err) => {
-                if (active) setTitlesError(errMsg(err, "Unvanlar yüklenemedi."));
-            });
-        return () => {
-            active = false;
-        };
-    }, []);
-
-    // "Kaydedildi" yazısı birkaç saniye görünür
-    useEffect(() => {
-        if (!savedAt) return;
-        const t = setTimeout(() => setSavedAt(0), 2500);
-        return () => clearTimeout(t);
-    }, [savedAt]);
-
-    const selectedTitle = titles?.find((t) => String(t.id) === jobTitleId) ?? null;
-    const phoneValue = phone.trim();
-    // Telefon rakamlarına göre karşılaştırılır: yalnızca boşluk farkı değişiklik sayılmaz.
-    // İkisi de boşsa değişiklik yok (şirket cebi zorunlu değil; şahsi telefon kullanılabilir).
-    const phoneChanged = phoneDigits(phoneValue) !== phoneDigits(person.phone);
-    const dirty =
-        (jobTitleId ? Number(jobTitleId) : null) !== person.jobTitleId || phoneChanged;
-    // Şirket cebi boş, imzada şahsi telefon kullanılıyor: değişiklik olmasa da
-    // Kaydet açık kalır ve "şahsi telefonla devam edilsin mi?" diye sorar
-    const usesPersonal =
-        !phoneValue && !person.phone && person.signaturePhoneSource === "personal";
-
-    async function addTitle() {
-        const tr = newTitle?.tr.trim();
-        if (!tr) return;
-        setAdding(true);
-        setError(null);
-        try {
-            const t = await createSignatureJobTitle(tr, newTitle?.en.trim() || null);
-            const next = sortTitles([...(titles ?? []), t]);
-            setTitles(next);
-            jobTitlesCache = Promise.resolve(next);
-            setJobTitleId(String(t.id));
-            setNewTitle(null);
-        } catch (err) {
-            setError(errMsg(err, "Unvan eklenemedi."));
-        } finally {
-            setAdding(false);
-        }
-    }
-
-    async function onSubmit(e: React.FormEvent) {
-        e.preventDefault();
-        await save(false);
-    }
-
-    /** personalConfirmed: kullanıcı "şahsi telefonla devam et" dedi */
-    async function save(personalConfirmed: boolean) {
-        setError(null);
-        setAskPersonal(false);
-
-        if (!jobTitleId) {
-            setError("Unvan seçin.");
-            return;
-        }
-        if (!phoneValue && person.phone) {
-            setError("Kayıtlı şirket cebi bu sayfadan silinemez; Hesap bilgilerinden silin.");
-            return;
-        }
-        if (!phoneValue && !person.signaturePhone) {
-            setError("Şirket cep numarasını yazın. Şahsi telefonu da kayıtlı değil.");
-            return;
-        }
-        if (phoneValue && !isValidMobile(phoneValue)) {
-            setError("Cep numarası 05 ile başlamalı ve 11 haneli olmalı (ör. 0 552 226 23 87).");
-            return;
-        }
-        // Şirket cebi boş: imzada şahsi telefon kullanılacak, önce sorulur
-        if (!phoneValue && person.signaturePhoneSource === "personal" && !personalConfirmed) {
-            setAskPersonal(true);
-            return;
-        }
-
-        const input: { jobTitleId?: number; phone?: string } = {};
-        if (Number(jobTitleId) !== person.jobTitleId) input.jobTitleId = Number(jobTitleId);
-        if (phoneChanged) input.phone = formatPhoneInput(phoneValue);
-        if (input.jobTitleId === undefined && input.phone === undefined) {
-            // Kaydedilecek bir şey yok; şahsi telefon onaylandıysa yalnızca bilgi verilir
-            if (personalConfirmed) {
-                setSavedText("İmzada şahsi telefon kullanılacak");
-                setSavedAt(Date.now());
-            }
-            return;
-        }
-
-        setSaving(true);
-        try {
-            const updated = await updateSignatureInfo(person.userId, input);
-            setSavedText("Kaydedildi");
-            setSavedAt(Date.now());
-            onSaved(updated);
-        } catch (err) {
-            setError(errMsg(err, "Kaydedilemedi."));
-        } finally {
-            setSaving(false);
-        }
-    }
-
-    return (
-        <form onSubmit={(e) => void onSubmit(e)} className="flex flex-col gap-3">
-            <div className="grid grid-cols-1 gap-x-4 gap-y-2.5 sm:grid-cols-2">
-                <InputField
-                    label="Unvan"
-                    wide
-                    hint={
-                        newTitle
-                            ? "İngilizcesi imzada Türkçe unvanın altında görünür."
-                            : selectedTitle
-                                ? selectedTitle.nameEn
-                                    ? `İngilizcesi: ${selectedTitle.nameEn}`
-                                    : "Bu unvanın İngilizcesi girilmemiş; imzada yalnızca Türkçesi görünür."
-                                : "Listede yoksa \"Yeni\" ile ekleyin; baş harfler kendiliğinden büyür."
-                    }
-                >
-                    {({ id }) =>
-                        newTitle === null ? (
-                            <div className="flex gap-1.5">
-                                <SelectInput
-                                    id={id}
-                                    value={jobTitleId}
-                                    onChange={(v) => setJobTitleId(v)}
-                                    options={(titles ?? []).map((t) => ({
-                                        value: String(t.id),
-                                        label: t.nameTr,
-                                    }))}
-                                />
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-8 shrink-0"
-                                    disabled={!titles}
-                                    onClick={() => setNewTitle({ tr: "", en: "" })}
-                                >
-                                    Yeni
-                                </Button>
-                            </div>
-                        ) : (
-                            <div className="flex flex-col gap-1.5 sm:flex-row">
-                                <TextInput
-                                    id={id}
-                                    autoFocus
-                                    placeholder="Unvan (Türkçe)"
-                                    value={newTitle.tr}
-                                    onChange={(v) => setNewTitle((t) => t && { ...t, tr: v })}
-                                />
-                                <TextInput
-                                    placeholder="Title (English)"
-                                    value={newTitle.en}
-                                    onChange={(v) => setNewTitle((t) => t && { ...t, en: v })}
-                                />
-                                <div className="flex gap-1.5">
-                                    <Button
-                                        type="button"
-                                        size="sm"
-                                        className="h-8"
-                                        onClick={() => void addTitle()}
-                                        disabled={adding || !newTitle.tr.trim()}
-                                    >
-                                        {adding && <Loader2 className="size-3.5 animate-spin" aria-hidden />}
-                                        Ekle
-                                    </Button>
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="sm"
-                                        className="h-8"
-                                        onClick={() => setNewTitle(null)}
-                                    >
-                                        Vazgeç
-                                    </Button>
-                                </div>
-                            </div>
-                        )
-                    }
-                </InputField>
-
-                <InputField
-                    label="Şirket cep"
-                    hint={
-                        !person.phone && person.signaturePhoneSource === "personal"
-                            ? `Boş kalırsa imzada şahsi telefon (${person.signaturePhone}) kullanılır.`
-                            : "Şirket cebi yoksa imzada kişi kartındaki şahsi telefon kullanılır."
-                    }
-                >
-                    {({ id }) => (
-                        <TextInput
-                            id={id}
-                            placeholder="0 5xx xxx xx xx"
-                            value={phone}
-                            onChange={(v) => setPhone(formatPhoneInput(v))}
-                        />
-                    )}
-                </InputField>
-
-                <InputField label="Outlook e-posta" hint="Hesap bilgilerinden değişir.">
-                    {({ id }) => (
-                        <div
-                            id={id}
-                            className="flex h-8 items-center truncate rounded-md border border-border bg-secondary/50 px-2.5 text-sm text-muted-foreground"
-                        >
-                            {person.email}
-                        </div>
-                    )}
-                </InputField>
-            </div>
-
-            {askPersonal && (
-                <div
-                    role="alertdialog"
-                    aria-labelledby="ask-personal-title"
-                    className="flex flex-col gap-3 rounded-md border border-warning-border border-l-4 bg-warning-muted px-4 py-3 text-warning"
-                >
-                    <div className="flex items-start gap-2.5">
-                        <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-                        <div className="flex flex-col gap-1 text-sm">
-                            <p id="ask-personal-title" className="font-semibold">
-                                Şirket cep numarası boş bırakıldı.
-                            </p>
-                            <p className="text-[13px]">
-                                İmzada kişinin şahsi telefonu (
-                                <strong className="tabular-nums">{person.signaturePhone}</strong>)
-                                kullanılacak. Bu numara imzalı her mailde, şirket dışına da
-                                görünür. Şahsi telefonla devam etmek istiyor musunuz?
-                            </p>
-                        </div>
-                    </div>
-                    <div className="flex flex-wrap justify-end gap-2">
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="h-8 bg-card"
-                            onClick={() => setAskPersonal(false)}
-                        >
-                            Şirket cebini gireyim
-                        </Button>
-                        <Button
-                            type="button"
-                            size="sm"
-                            className="h-8"
-                            autoFocus
-                            onClick={() => void save(true)}
-                        >
-                            Şahsi telefonla devam et
-                        </Button>
-                    </div>
-                </div>
-            )}
-
-            {(error || titlesError) && (
-                <p role="alert" className="flex items-center gap-1.5 text-[13px] text-red-600 dark:text-red-400">
-                    <CircleAlert className="size-3.5 shrink-0" aria-hidden />
-                    {error ?? titlesError}
-                </p>
-            )}
-
-            <div className="flex items-center justify-end gap-3 border-t border-border pt-3">
-                {savedAt > 0 && (
-                    <span role="status" className="inline-flex items-center gap-1 text-[13px] text-emerald-700 dark:text-emerald-300">
-                        <Check className="size-3.5" aria-hidden />
-                        {savedText}
-                    </span>
-                )}
-                {dirty && !saving && (
-                    <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="h-8"
-                        onClick={() => {
-                            setJobTitleId(person.jobTitleId ? String(person.jobTitleId) : "");
-                            setPhone(formatPhoneInput(person.phone));
-                            setNewTitle(null);
-                            setError(null);
-                        }}
-                    >
-                        Vazgeç
-                    </Button>
-                )}
-                <Button
-                    type="submit"
-                    size="sm"
-                    className="h-8 gap-1.5 px-4"
-                    disabled={saving || !(dirty || usesPersonal) || newTitle !== null}
-                >
-                    {saving && <Loader2 className="size-3.5 animate-spin" aria-hidden />}
-                    Kaydet
-                </Button>
-            </div>
-        </form>
     );
 }
 
@@ -1105,4 +655,4 @@ function PreviewCard({
             )}
         </Card>
     );
-}
+}

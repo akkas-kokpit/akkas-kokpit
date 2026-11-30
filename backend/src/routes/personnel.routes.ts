@@ -17,6 +17,7 @@ import {
     createDependentSchema,
     createEmergencyContactSchema,
     createJobTitleSchema,
+    updateJobTitleSchema,
     dependentIdSchema,
     documentIdSchema,
     profileUserIdSchema,
@@ -59,6 +60,14 @@ personnelRouter.post(
     c.createJobTitle,
 );
 
+// Kişi kartında yanlış yazılmış unvanı düzeltmek (unvanı kullanan herkese yansır)
+personnelRouter.patch(
+    "/job-titles/:titleId",
+    profileEdit,
+    validate(updateJobTitleSchema),
+    c.renameJobTitle,
+);
+
 /* -------------------------------- Profil ------------------------------- */
 
 /**
@@ -82,19 +91,27 @@ const signaturesEdit = requirePermission("signatures:edit");
 
 personnelRouter.get("/signatures", signaturesView, c.listSignatures);
 
-/* Unvan / şirket cebini bu sayfadan doldurmak ayrı izin: "Mail imzası
-   bilgilerini düzenle". Değerler kişi kartına yazılır. */
+/* Unvan / şirket cebini doldurmak ayrı izin: "Mail imzası bilgilerini
+   düzenle". Mail İmzaları, Mail İmzam ve kişi kartındaki imza bölümü
+   kullanır; bu yüzden tüm imzaları görme izni ayrıca istenmez.
+   Değerler kişi kartına yazılır. */
 personnelRouter.get(
     "/signatures/job-titles",
-    signaturesView,
     signaturesEdit,
-    c.listJobTitles,
+    c.listSignatureJobTitles,
+);
+
+// Yanlış yazılmış unvanı düzeltmek (unvanı kullanan herkese yansır)
+personnelRouter.patch(
+    "/signatures/job-titles/:titleId",
+    signaturesEdit,
+    validate(updateJobTitleSchema),
+    c.renameJobTitle,
 );
 
 // Listede olmayan unvanı eklemek: kişi kartındaki "Yeni" ile aynı işlem
 personnelRouter.post(
     "/signatures/job-titles",
-    signaturesView,
     signaturesEdit,
     validate(createJobTitleSchema),
     c.createJobTitle,
@@ -102,7 +119,6 @@ personnelRouter.post(
 
 personnelRouter.patch(
     "/signatures/:id",
-    signaturesView,
     signaturesEdit,
     validate(updateSignatureSchema),
     c.updateSignature,

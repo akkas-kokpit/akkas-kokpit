@@ -67,11 +67,26 @@ const WORK_TYPE_FILTERS: { value: WorkTypeFilter; label: string }[] = [
     label: WORK_TYPE_LABELS[value],
   })),
 ];
-/** Listede etiket olarak sadece tam zamanlı dışındakiler gösterilir (çoğunluk tam zamanlı) */
+/** Çalışma şekli etiket renkleri: soluk tonlar, türler bir bakışta ayırt edilsin */
+const WORK_TYPE_TAG_CLASS: Record<WorkType, string> = {
+  FULL_TIME:
+    "border-teal-200 bg-teal-50 text-teal-800 dark:border-teal-800/60 dark:bg-teal-950/40 dark:text-teal-200",
+  PART_TIME:
+    "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200",
+  CONSULTANT:
+    "border-violet-200 bg-violet-50 text-violet-800 dark:border-violet-800/60 dark:bg-violet-950/40 dark:text-violet-200",
+};
+
+/** Adın yanındaki küçük etiket (dar ekran): sadece tam zamanlı dışındakiler (çoğunluk tam zamanlı) */
 function WorkTypeTag({ workType }: { workType: WorkType | null | undefined }) {
   if (!workType || workType === "FULL_TIME") return null;
   return (
-    <span className="w-fit shrink-0 rounded border border-border px-1 text-[10px] leading-4 text-subtle">
+    <span
+      className={cn(
+        "w-fit shrink-0 rounded border px-1 text-[10px] leading-4",
+        WORK_TYPE_TAG_CLASS[workType],
+      )}
+    >
       {WORK_TYPE_LABELS[workType]}
     </span>
   );
@@ -161,7 +176,7 @@ export function PeopleScreen() {
     panel?.mode === "edit"
       ? people.find((p) => p.id === panel.personId)
       : undefined;
-  const columnCount = 6;
+  const columnCount = 7;
   /** Güncelleme yanıtında ekipler gelmez; listedeki ekipler korunur. */
   function mergePerson(updated: Person) {
     setPeople((list) =>
@@ -516,16 +531,19 @@ export function PeopleScreen() {
                     {/* Başlıklar ve hücreler sola hizalı: başlık, altındaki bilginin
                         başladığı yerden başlar. Durum sabit genişlikte, anahtar +
                         "İlk giriş bekleniyor" tek satıra sığar. */}
-                    <Th className="w-[21%]">Ad Soyad</Th>
-                    <Th className="w-[20%]">E-posta</Th>
-                    <Th className="w-[140px]">Şirket Cep No</Th>
-                    <Th>
+                    {/* Ad Soyad kalan genişliği alır; diğer sütunlar sabit pay: aralıklar dengeli kalır */}
+                    <Th>Ad Soyad</Th>
+                    <Th className="w-[18%]">E-posta</Th>
+                    <Th className="w-[132px]">Şirket Cep No</Th>
+                    <Th className="w-[14%]">
                       <TeamFilterHeader
                         value={teamFilter}
                         options={teamOptions}
                         onChange={setTeamFilter}
                       />
                     </Th>
+                    {/* Dar ekranda gizli: orada adın yanındaki etiket gösterir */}
+                    <Th className="hidden w-[112px] @6xl:table-cell">Çalışma şekli</Th>
                     <Th className="w-[216px]">Durum</Th>
                     <Th className={cn("text-right", canManage || canResetPassword ? "w-[124px]" : canViewProfile ? "w-[56px]" : "w-[24px]")}>
                       <span className="sr-only">İşlemler</span>
@@ -587,7 +605,9 @@ export function PeopleScreen() {
                                     {isSelf && <span className="ml-1.5 text-xs font-normal text-subtle">(siz)</span>}
                                   </span>
                                 )}
-                                <WorkTypeTag workType={person.workType} />
+                                <span className="contents @6xl:hidden">
+                                  <WorkTypeTag workType={person.workType} />
+                                </span>
                                 {person.role !== "USER" && (
                                   <span className="shrink-0 rounded border border-border px-1 text-[10px] leading-4 text-subtle">
                                     {ROLE_LABELS[person.role]}
@@ -622,6 +642,22 @@ export function PeopleScreen() {
                               <TeamTags teams={person.teams} max={2} />
                             ) : (
                               <span className="text-subtle">—</span>
+                            )}
+                          </td>
+                          <td className="hidden whitespace-nowrap px-3 py-1 @6xl:table-cell">
+                            {person.workType ? (
+                              <span
+                                className={cn(
+                                  "rounded border px-1.5 py-0.5 text-[11px] font-medium",
+                                  WORK_TYPE_TAG_CLASS[person.workType],
+                                )}
+                              >
+                                {WORK_TYPE_LABELS[person.workType]}
+                              </span>
+                            ) : (
+                              <span className="text-subtle" title="Kişi kartında çalışma şekli girilmemiş">
+                                —
+                              </span>
                             )}
                           </td>
                           <td className="px-3 py-1">
@@ -1162,4 +1198,4 @@ function StatusLabel({ person }: { person: Person }) {
       )}
     </div>
   );
-}
+}

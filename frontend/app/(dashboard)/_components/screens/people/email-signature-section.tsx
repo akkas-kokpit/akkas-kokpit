@@ -10,7 +10,9 @@
  */
 
 import { useMemo, useRef, useState } from "react";
-import { CircleAlert, Copy, Download, FileImage, FileText, Signature } from "lucide-react";
+import { CircleAlert, Copy, Download, FileImage, FileText, Pencil, Signature, X } from "lucide-react";
+
+import { SignatureInfoForm } from "@/components/email-signature/signature-info-form";
 
 import {
     buildEmailSignature,
@@ -24,7 +26,7 @@ import {
     signatureDocument,
 } from "@/lib/email-signature";
 import type { PersonnelProfile } from "@/lib/personnel";
-import { signaturePhoneOf } from "@/lib/signatures";
+import { signaturePhoneOf, toSignatureRow } from "@/lib/signatures";
 import { fullName, type Person } from "@/lib/users";
 
 import type { Notify } from "./person-sections";
@@ -37,11 +39,18 @@ export function EmailSignatureSection({
     person,
     profile,
     onNotify,
+    canEditSignature = false,
+    onUpdated,
 }: {
     person: Person;
     profile: PersonnelProfile;
     onNotify: Notify;
+    /** "Mail imzası bilgilerini düzenle": unvan ve şirket cebi buradan da güncellenir */
+    canEditSignature?: boolean;
+    /** Kaydedince kişi ve kart yeniden yüklenir */
+    onUpdated?: () => void;
 }) {
+    const [editing, setEditing] = useState(false);
     const iframeRef = useRef<HTMLIFrameElement>(null);
     const [height, setHeight] = useState(560);
     const [busy, setBusy] = useState<null | "copy" | "jpeg" | "legal">(null);
@@ -153,8 +162,37 @@ export function EmailSignatureSection({
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1.5">
+                    {canEditSignature && (
+                        <button
+                            type="button"
+                            className={headerButtonClass}
+                            aria-expanded={editing}
+                            onClick={() => setEditing((v) => !v)}
+                        >
+                            {editing ? (
+                                <X className="size-3.5" aria-hidden />
+                            ) : (
+                                <Pencil className="size-3.5" aria-hidden />
+                            )}
+                            {editing ? "Kapat" : "Unvan / cep güncelle"}
+                        </button>
+                    )}
                 </div>
             </header>
+
+            {canEditSignature && editing && (
+                <div className="border-b border-border bg-secondary/20 px-3.5 py-3">
+                    <SignatureInfoForm
+                        key={`${profile.jobTitle?.id ?? ""}|${person.phone ?? ""}`}
+                        person={toSignatureRow(person, profile)}
+                        onSaved={() => {
+                            setEditing(false);
+                            onNotify({ kind: "success", title: "İmza bilgileri kaydedildi" });
+                            onUpdated?.();
+                        }}
+                    />
+                </div>
+            )}
 
             <div className="flex flex-col gap-3 px-3.5 py-3">
                 {missing.length > 0 ? (

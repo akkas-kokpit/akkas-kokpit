@@ -6,6 +6,7 @@ import { ROLE_LABELS, type Person } from "@/lib/users";
 import {
     createGroupCompany,
     createJobTitle,
+    renameJobTitle,
     EMPLOYMENT_STATUS_LABELS,
     type EmploymentStatus,
     type GroupCompany,
@@ -39,6 +40,7 @@ export function OrgSection({
     jobTitles,
     onCompanyCreated,
     onJobTitleCreated,
+    onJobTitleRenamed,
     editing,
     draft,
     set,
@@ -51,10 +53,26 @@ export function OrgSection({
     jobTitles: JobTitle[];
     onCompanyCreated: (c: GroupCompany) => void;
     onJobTitleCreated: (t: JobTitle) => void;
+    /** Unvan listede düzeltildi: kart yeniden yüklensin */
+    onJobTitleRenamed?: (t: JobTitle) => void;
     onNotify: Notify;
 }) {
     const [newCompany, setNewCompany] = useState<string | null>(null);
-    const [newTitle, setNewTitle] = useState<{ tr: string; en: string } | null>(null);
+    /**
+     * Unvan taslağı: "new" = Yeni ile ekleme, "edit" = seçili unvanın yazımını düzeltme.
+     * enEdited: İngilizce elle yazıldı.
+     */
+    const [newTitle, setNewTitle] = useState<{
+        mode: "new" | "edit";
+        id?: number;
+        tr: string;
+        en: string;
+        enEdited: boolean;
+    } | null>(null);
+    /** Bu ekranda düzeltilen unvanlar: liste kart yeniden yüklenene kadar bunları gösterir */
+    const [renamed, setRenamed] = useState<Record<number, JobTitle & { userCount?: number }>>({});
+    const titleList = jobTitles.map((t) => renamed[t.id] ?? t) as (JobTitle & { userCount?: number })[];
+    const selectedTitle = draft ? titleList.find((t) => String(t.id) === draft.jobTitleId) ?? null : null;
     const [adding, setAdding] = useState(false);
 
     async function addCompany() {
@@ -88,6 +106,43 @@ export function OrgSection({
             setAdding(false);
         }
     }
+
+    /** Seçili unvanın yazımını düzeltir: unvanı kullanan herkese yansır */
+    async function fixTitle() {
+        const tr = newTitle?.tr.trim();
+        const id = newTitle?.id;
+        if (!tr || !id) return;
+        setAdding(true);
+        try {
+            const t = await renameJobTitle(id, tr, orNull(newTitle?.en ?? ""));
+            setRenamed((r) => ({ ...r, [t.id]: t }));
+            setNewTitle(null);
+            onNotify({
+                kind: "success",
+                title: "Unvan düzeltildi",
+                description: "Bu unvanı kullanan herkesin kartına ve imzasına yansıdı.",
+            });
+            onJobTitleRenamed?.(t);
+        } catch (err) {
+            onNotify({ kind: "error", title: "Unvan düzeltilemedi.", description: errMsg(err, "") });
+        } finally {
+            setAdding(false);
+        }
+    }
+
+    /** Unvan alanının altındaki açıklama */
+    const titleHint = (() => {
+        if (newTitle?.mode === "edit") {
+            const n = titleList.find((t) => t.id === newTitle.id)?.userCount;
+            return n && n > 1
+                ? `Bu unvan ${n} kişide kullanılıyor; düzeltme hepsinin kartına ve imzasına yansır. Yalnızca bu kişinin unvanı yanlışsa doğru unvanı seçin.`
+                : "Unvanın yazımı düzeltilir; yeni unvan oluşmaz. İngilizcesi boş bırakılabilir.";
+        }
+        if (newTitle) {
+            return "İngilizcesi boş bırakılabilir.";
+        }
+        return undefined;
+    })();
 
     return (
         <Section
@@ -143,7 +198,7 @@ export function OrgSection({
                         )}
                     </InputField>
 
-                    <InputField label="Unvan" wide>
+                    <InputField label="Unvan" wide hint={titleHint}>
                         {({ id }) =>
                             newTitle === null ? (
                                 <div className="flex gap-1.5">
@@ -151,19 +206,57 @@ export function OrgSection({
                                         id={id}
                                         value={draft.jobTitleId}
                                         onChange={(v) => set("jobTitleId", v)}
-                                        options={jobTitles.map((t) => ({ value: String(t.id), label: t.nameTr }))}
+                                        options={titleList.map((t) => ({ value: String(t.id), label: t.nameTr }))}
                                     />
-                                    <Button type="button" variant="outline" size="sm" className="h-8 shrink-0" onClick={() => setNewTitle({ tr: "", en: "" })}>
+                                    <Button type="button" variant="outline" size="sm" className="h-8 shrink-0" onClick={() => setNewTitle({ mode: "new", tr: "", en: "", enEdited: false })}>
                                         Yeni
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        className="h-8 shrink-0"
+                                        disabled={!selectedTitle}
+                                        title="Seçili unvanın yazımını düzelt"
+                                        onClick={() =>
+                                            selectedTitle &&
+                                            setNewTitle({
+                                                mode: "edit",
+                                                id: selectedTitle.id,
+                                                tr: selectedTitle.nameTr,
+                                                en: selectedTitle.nameEn ?? "",
+                                                enEdited: Boolean(selectedTitle.nameEn),
+                                            })
+                                        }
+                                    >
+                                        Düzenle
                                     </Button>
                                 </div>
                             ) : (
                                 <div className="flex flex-col gap-1.5 sm:flex-row">
-                                    <TextInput id={id} autoFocus placeholder="Unvan (Türkçe)" value={newTitle.tr} onChange={(v) => setNewTitle((t) => t && { ...t, tr: v })} />
-                                    <TextInput placeholder="Title (English)" value={newTitle.en} onChange={(v) => setNewTitle((t) => t && { ...t, en: v })} />
+                                    <TextInput
+                                        id={id}
+                                        autoFocus
+                                        placeholder="Unvan (Türkçe)"
+                                        value={newTitle.tr}
+                                        onChange={(v) =>
+                                            setNewTitle((t) => t && { ...t, tr: v })
+                                        }
+                                    />
+                                    <TextInput
+                                        placeholder="Title (English)"
+                                        value={newTitle.en}
+                                        onChange={(v) => setNewTitle((t) => t && { ...t, en: v, enEdited: true })}
+                                    />
                                     <div className="flex gap-1.5">
-                                        <Button type="button" size="sm" className="h-8" onClick={addTitle} disabled={adding || !newTitle.tr.trim()}>
-                                            Ekle
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            className="h-8"
+                                            onClick={() => void (newTitle.mode === "edit" ? fixTitle() : addTitle())}
+                                            disabled={adding || !newTitle.tr.trim()}
+                                        >
+                                            {newTitle.mode === "edit" ? "Düzelt" : "Ekle"}
                                         </Button>
                                         <Button type="button" variant="ghost" size="sm" className="h-8" onClick={() => setNewTitle(null)}>
                                             Vazgeç

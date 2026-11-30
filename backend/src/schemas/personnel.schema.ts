@@ -290,6 +290,12 @@ export const createJobTitleSchema = z.object({
 
 /* ----------------------------- Mail İmzaları ----------------------------- */
 
+/** Yanlış yazılmış unvanı düzeltme (İngilizcesi boş bırakılabilir) */
+export const updateJobTitleSchema = z.object({
+    params: z.object({ titleId: id }),
+    body: createJobTitleSchema.shape.body,
+});
+
 /** Mail İmzaları sayfasından eksik bilgileri doldurma: unvan ve şirket cebi */
 export const updateSignatureSchema = z.object({
     params: userParams,
