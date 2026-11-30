@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Check, Loader2, Search } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Ban, Check, Loader2, Search } from "lucide-react";
+
 
 import type { ToastInput } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,8 @@ import {
   fullName,
   INBOX_ACCESS_LABELS,
   INBOX_PERMISSION,
+  LEAVE_BLOCK_LABELS,
+  LEAVE_MODULE_PERMISSIONS,
   permissionsFromRoles,
   sameSet,
   updateUserAccess,
@@ -41,6 +44,7 @@ export function UserRoles({
   onPersonUpdated,
   onEditRoles,
   showToast,
+  onDirtyChange,
 }: {
   people: UserAccess[];
   roles: Role[];
@@ -50,11 +54,39 @@ export function UserRoles({
   onPersonUpdated: (person: UserAccess) => void;
   onEditRoles: () => void;
   showToast: (toast: ToastInput) => void;
+  /** Kaydedilmemiş değişiklik: sekme değiştirirken uyarı için */
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(
     () => people.find((p) => p.isActive && p.id !== currentUserId)?.id ?? null,
   );
+  /** Seçili kişide kaydedilmemiş değişiklik var mı */
+  const [isDirty, setIsDirty] = useState(false);
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  // Rollerdeki ve ekiplerdeki uyarının aynısı
+  function selectPerson(id: number) {
+    if (id === selectedId) return;
+    if (isDirty) {
+      showToast({
+        kind: "confirm",
+        title: "Kaydedilmemiş değişiklikler var.",
+        description: "Başka bir kişiye geçersen bu değişiklikler kaybolur.",
+        actionLabel: "Değişiklikleri bırak",
+        danger: true,
+        onAction: () => {
+          setIsDirty(false);
+          setSelectedId(id);
+        },
+      });
+      return;
+    }
+    setSelectedId(id);
+  }
 
   const roleName = useMemo(
     () => new Map(roles.map((r) => [r.id, r.name])),
@@ -112,7 +144,7 @@ export function UserRoles({
                 <button
                   type="button"
                   aria-pressed={active}
-                  onClick={() => setSelectedId(person.id)}
+                  onClick={() => selectPerson(person.id)}
                   className={cn(
                     "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors",
                     active ? "bg-accent" : "hover:bg-secondary/60",
@@ -166,6 +198,7 @@ export function UserRoles({
           onSaved={onPersonUpdated}
           onEditRoles={onEditRoles}
           showToast={showToast}
+          onDirtyChange={setIsDirty}
         />
       ) : (
         <section className="flex min-h-[200px] min-w-0 flex-[3_1_420px] items-center justify-center rounded-xl border border-border bg-card px-5 text-sm text-muted-foreground">
@@ -184,6 +217,7 @@ function PersonAccess({
   onSaved,
   onEditRoles,
   showToast,
+  onDirtyChange,
 }: {
   person: UserAccess;
   roles: Role[];
@@ -192,6 +226,8 @@ function PersonAccess({
   onSaved: (person: UserAccess) => void;
   onEditRoles: () => void;
   showToast: (toast: ToastInput) => void;
+  /** Kaydedilmemiş değişiklik durumu: başka kişiye geçerken uyarı için */
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const [roleIds, setRoleIds] = useState<number[]>(person.roleIds);
   const [extras, setExtras] = useState<Permission[]>(person.extraPermissions);
@@ -215,17 +251,20 @@ function PersonAccess({
 
   // İzin olmadan açık olan "Günlük Çalışma Raporları" (ekip yöneticisi / rapor almış)
   const inboxAccess = person.inboxAccess ?? null;
+  // Yarı zamanlı / danışman: izin modülü işaretli olsa bile kapalı
+  const leaveBlock = person.leaveBlock ?? null;
 
   const menu = useMemo(
     () =>
       groupNavigation(
         navigationItems.filter(
           (item) =>
-            granted.has(item.permission) ||
-            (item.permission === INBOX_PERMISSION && inboxAccess !== null),
+            !(LEAVE_MODULE_PERMISSIONS.includes(item.permission) && leaveBlock !== null) &&
+            (granted.has(item.permission) ||
+              (item.permission === INBOX_PERMISSION && inboxAccess !== null)),
         ),
       ),
-    [granted, inboxAccess],
+    [granted, inboxAccess, leaveBlock],
   );
   const pageCount = menu.reduce((sum, s) => sum + s.items.length, 0);
 
@@ -234,6 +273,10 @@ function PersonAccess({
   const dirty =
     !sameSet(roleIds, person.roleIds) ||
     !sameSet(effectiveExtras, person.extraPermissions);
+
+  useEffect(() => {
+    onDirtyChange(dirty);
+  }, [dirty, onDirtyChange]);
 
   function toggleRole(role: Role) {
     if (readOnly) return;
@@ -370,6 +413,8 @@ function PersonAccess({
                   const viaRole = fromRoles.has(permission);
                   const extra = !viaRole && extras.includes(permission);
                   const on = viaRole || extra;
+                  // Yarı zamanlı / danışman: izin modülü işaretli olsa bile kapalı
+                  const blocked = LEAVE_MODULE_PERMISSIONS.includes(permission) && !!leaveBlock;
                   const sources = roles
                     .filter((r) => roleIds.includes(r.id) && r.permissions.includes(permission))
                     .map((r) => r.name);
@@ -380,10 +425,17 @@ function PersonAccess({
                       key={permission}
                       className={cn(
                         "flex flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-secondary py-2 last:border-b-0",
-                        !on && "text-muted-foreground",
+                        (!on || blocked) && "text-muted-foreground",
                       )}
                     >
-                      {viaRole ? (
+                      {blocked ? (
+                        <span
+                          title="Bu kişide kapalı"
+                          className="flex size-5 shrink-0 items-center justify-center rounded-full bg-secondary text-muted-foreground"
+                        >
+                          <Ban className="size-3" aria-hidden />
+                        </span>
+                      ) : viaRole ? (
                         <span
                           title="Rolden geliyor"
                           className="flex size-5 shrink-0 items-center justify-center rounded-full bg-chart-4 text-white"
@@ -401,13 +453,13 @@ function PersonAccess({
                         />
                       )}
                       <label
-                        htmlFor={viaRole ? undefined : id}
+                        htmlFor={viaRole || blocked ? undefined : id}
                         title={PERMISSION_CATALOG[permission].note}
-                        className="flex-[1_1_180px] text-sm"
+                        className={cn("flex-[1_1_180px] text-sm", blocked && "line-through")}
                       >
                         {PERMISSION_CATALOG[permission].label}
                       </label>
-                      {viaRole ? (
+                      {blocked ? null : viaRole ? (
                         <span className="text-xs font-medium text-chart-4">
                           {BASE_PERMISSIONS.includes(permission)
                             ? "Herkese açık"
@@ -425,6 +477,14 @@ function PersonAccess({
                           {INBOX_ACCESS_LABELS[inboxAccess].label}
                         </span>
                       ) : null}
+                      {blocked && leaveBlock && (
+                        <span
+                          title={LEAVE_BLOCK_LABELS[leaveBlock].note}
+                          className="cursor-help rounded-full border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive"
+                        >
+                          {LEAVE_BLOCK_LABELS[leaveBlock].label}
+                        </span>
+                      )}
                     </li>
                   );
                 })}
@@ -500,4 +560,4 @@ function PersonAccess({
       </aside>
     </>
   );
-}
+}

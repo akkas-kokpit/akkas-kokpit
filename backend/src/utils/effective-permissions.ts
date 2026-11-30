@@ -27,8 +27,11 @@ export const PERMISSION_SOURCES = {
   profile: { select: { workType: true } },
 } as const;
 
-/** Bu çalışma şekillerinde izin modülü (İzinlerim) hiç açılmaz */
+/** Bu çalışma şekillerinde izin modülü hiç açılmaz */
 const NO_LEAVE_WORK_TYPES: readonly string[] = ["PART_TIME", "CONSULTANT"];
+
+/** İzin modülünün bütün izinleri */
+const LEAVE_MODULE_PERMISSIONS = ["leaves:view", "leave-requests:view", "leaves:approve"] as const;
 
 type PermissionSourceUser = {
   roleAssignments: {
@@ -47,7 +50,8 @@ type PermissionSourceUser = {
  *
  * İzin modülü için otomatik kural (Yetkilendirme kutusu gerektirmez):
  * - "İzinlerim" (leaves:view) artık otomatik değil; Yetkilendirme'den verilir.
- *   Çalışma şekli yarı zamanlı ya da danışman olan kişide hiç açılmaz.
+ * - Çalışma şekli yarı zamanlı ya da danışman olan kişide izin modülünün
+ *   hiçbir sayfası (İzinlerim, İzin talepleri, Tüm izinler) açılmaz.
  * - "İzin talepleri" (leave-requests:view) kişi o anda bir ekibin yöneticisiyse
  *   ya da son onay (leaves:approve) yetkisi varsa açılır. Ekip yöneticiliği
  *   bitince sayfa bir sonraki işlemde kendiliğinden kapanır.
@@ -74,10 +78,11 @@ export function collectPermissions(user: PermissionSourceUser): Permission[] {
     granted.add("leave-requests:view");
   }
 
-  // Yarı zamanlı ve danışman: izin talep edemez, "İzinlerim" kapalı.
-  // Rolünde ya da kişiye özel izinlerde açık olsa bile kapatılır.
+  // Yarı zamanlı ve danışman: izin modülünün hiçbir sayfası açılmaz
+  // (İzinlerim, İzin talepleri, Tüm izinler). Rolünde, kişiye özel izinlerde
+  // ya da ekip yöneticiliğinden açılmış olsa bile kapatılır.
   if (NO_LEAVE_WORK_TYPES.includes(user.profile?.workType ?? "")) {
-    granted.delete("leaves:view");
+    for (const permission of LEAVE_MODULE_PERMISSIONS) granted.delete(permission);
   }
 
   // Listede olmayan (eski / yanlış yazılmış) değerler yok sayılır

@@ -31,6 +31,36 @@ export function PermissionsScreen() {
   const { toasts, showToast, dismissToast } = useToasts();
 
   const [tab, setTab] = useState<Tab>("roles");
+  /** Açık sekmede kaydedilmemiş değişiklik var mı */
+  const [isDirty, setIsDirty] = useState(false);
+
+  // Sekme değiştirirken: Roller, Kullanıcı rolleri ve Ekipler'deki uyarının aynısı
+  function changeTab(next: Tab) {
+    if (next === tab) return;
+    if (isDirty) {
+      showToast({
+        kind: "confirm",
+        title: "Kaydedilmemiş değişiklikler var.",
+        description: "Başka bir sekmeye geçersen bu değişiklikler kaybolur.",
+        actionLabel: "Değişiklikleri bırak",
+        danger: true,
+        onAction: () => {
+          setIsDirty(false);
+          setTab(next);
+        },
+      });
+      return;
+    }
+    setTab(next);
+  }
+
+  // Kaydedilmemiş değişiklik varken sayfa kapatılır / yenilenirse tarayıcı uyarır
+  useEffect(() => {
+    if (!isDirty) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [isDirty]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [people, setPeople] = useState<UserAccess[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
@@ -95,7 +125,7 @@ export function PermissionsScreen() {
               type="button"
               role="tab"
               aria-selected={tab === item.value}
-              onClick={() => setTab(item.value)}
+              onClick={() => changeTab(item.value)}
               className={cn(
                 "h-8 flex-1 whitespace-nowrap rounded-md px-3 text-[13px] transition-colors sm:flex-none",
                 tab === item.value
@@ -132,6 +162,7 @@ export function PermissionsScreen() {
           onRolesChange={setRoles}
           myRoleIds={myRoleIds}
           showToast={showToast}
+          onDirtyChange={setIsDirty}
         />
       ) : tab === "teams" ? (
         <TeamEditor
@@ -143,6 +174,7 @@ export function PermissionsScreen() {
             void fetchUserAccess().then(setPeople).catch(() => {});
           }}
           showToast={showToast}
+          onDirtyChange={setIsDirty}
         />
       ) : (
         <UserRoles
@@ -157,8 +189,9 @@ export function PermissionsScreen() {
             // Rollerdeki kişi sayıları değişmiş olabilir
             void fetchRoles().then(setRoles).catch(() => { });
           }}
-          onEditRoles={() => setTab("roles")}
+          onEditRoles={() => changeTab("roles")}
           showToast={showToast}
+          onDirtyChange={setIsDirty}
         />
       )}
     </div>

@@ -109,6 +109,8 @@ export class RoleRepository {
         isActive: true,
         roleAssignments: { select: { roleId: true } },
         extraPermissions: { select: { permission: true } },
+        // Yarı zamanlı / danışman: izin modülü kapalı (Yetkilendirme'de gösterilir)
+        profile: { select: { workType: true } },
       },
       orderBy: [
         { isActive: "desc" },
@@ -131,6 +133,7 @@ export class RoleRepository {
           select: { roleId: true, role: { select: { isSystem: true } } },
         },
         extraPermissions: { select: { permission: true } },
+        profile: { select: { workType: true } },
       },
     });
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Loader2, Lock, Plus, Trash2 } from "lucide-react";
 
 import type { ToastInput } from "@/components/toaster";
@@ -39,17 +39,24 @@ export function RoleEditor({
   onRolesChange,
   myRoleIds,
   showToast,
+  onDirtyChange,
 }: {
   roles: Role[];
   onRolesChange: (roles: Role[]) => void;
   /** Ekranı kullanan kişinin rolleri: bunların izinlerini değiştiremez */
   myRoleIds: number[];
   showToast: (toast: ToastInput) => void;
+  /** Kaydedilmemiş değişiklik: sekme değiştirirken uyarı için */
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [selected, setSelected] = useState<Selection>(
     () => roles.find((r) => !r.isSystem)?.id ?? roles[0]?.id ?? NEW,
   );
   const [isDirty, setIsDirty] = useState(false);
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
 
   const role = selected === NEW ? null : roles.find((r) => r.id === selected);
   const iAmAdmin = roles.some((r) => r.isSystem && myRoleIds.includes(r.id));
