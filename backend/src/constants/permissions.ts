@@ -46,7 +46,8 @@ export const PERMISSIONS = [
   "offers:view-all",
   "offers:manage-areas",
   "offers:deactivate",
-  "companies:suggest"
+  "companies:suggest",
+  "companies:import"
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

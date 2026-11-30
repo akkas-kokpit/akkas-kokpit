@@ -404,6 +404,16 @@ export const navigationItems = [
     permissionGroup: "Yazılım Talepleri",
   },
   {
+    // Muhasebeden gelen yeni cari listesini (Excel) yükler. Kurallar:
+    // backend/src/services/customer-import.service.ts
+    label: "Cari Aktarımı",
+    href: "/cari-aktarimi",
+    icon: FileSpreadsheet,
+    permission: "companies:import",
+    permissionLabel: "Cari listesi yükle (Excel)",
+    permissionGroup: "Yönetim",
+  },
+  {
     label: "Yetkilendirme",
     href: "/yetkilendirme",
     icon: ShieldCheck,
