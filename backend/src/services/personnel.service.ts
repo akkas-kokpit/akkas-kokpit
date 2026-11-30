@@ -750,60 +750,6 @@ export class PersonnelService {
         return this.serializeDependent(row);
     }
 
-    async updateDependent(
-        actor: Actor,
-        userId: number,
-        dependentId: number,
-        payload: Partial<DependentInput>,
-    ): Promise<DependentItem> {
-        const current = await this.findDependentOrThrow(userId, dependentId);
-        const tc = diffSecret(current.tcNoEnc, normalizeTcNo(payload.tcNo));
-
-        const row = await this.personnelRepository.updateDependent(
-            dependentId,
-            {
-                relation: payload.relation,
-                fullName: text(payload.fullName),
-                tcNoEnc: tc.enc,
-                phone: text(payload.phone),
-                birthDate: toDate(payload.birthDate),
-            },
-            tc.action
-                ? {
-                    viewerId: actor.id,
-                    targetUserId: userId,
-                    field: "DEPENDENT_TC_NO",
-                    action: tc.action,
-                    dependentId,
-                }
-                : null,
-        );
-        await this.personnelRepository.touchProfile(userId, actor.id);
-        return this.serializeDependent(row);
-    }
-
-    async deleteDependent(
-        actor: Actor,
-        userId: number,
-        dependentId: number,
-    ): Promise<void> {
-        const current = await this.findDependentOrThrow(userId, dependentId);
-
-        await this.personnelRepository.deleteDependent(
-            dependentId,
-            current.tcNoEnc
-                ? {
-                    viewerId: actor.id,
-                    targetUserId: userId,
-                    field: "DEPENDENT_TC_NO",
-                    action: "CLEAR",
-                    dependentId,
-                }
-                : null,
-        );
-        await this.personnelRepository.touchProfile(userId, actor.id);
-    }
-
     /* ---------------------------- Acil durum ---------------------------- */
 
     async addEmergencyContact(
@@ -824,36 +770,6 @@ export class PersonnelService {
         });
         await this.personnelRepository.touchProfile(userId, actor.id);
         return this.serializeEmergencyContact(row);
-    }
-
-    async updateEmergencyContact(
-        actor: Actor,
-        userId: number,
-        contactId: number,
-        payload: Partial<EmergencyContactInput>,
-    ): Promise<EmergencyContactItem> {
-        await this.findEmergencyContactOrThrow(userId, contactId);
-
-        const row = await this.personnelRepository.updateEmergencyContact(
-            contactId,
-            {
-                fullName: payload.fullName?.trim(),
-                relationship: payload.relationship?.trim(),
-                phone: payload.phone?.trim(),
-            },
-        );
-        await this.personnelRepository.touchProfile(userId, actor.id);
-        return this.serializeEmergencyContact(row);
-    }
-
-    async deleteEmergencyContact(
-        actor: Actor,
-        userId: number,
-        contactId: number,
-    ): Promise<void> {
-        await this.findEmergencyContactOrThrow(userId, contactId);
-        await this.personnelRepository.deleteEmergencyContact(contactId);
-        await this.personnelRepository.touchProfile(userId, actor.id);
     }
 
     /* ----------------------------- Evraklar ----------------------------- */
@@ -1041,17 +957,6 @@ export class PersonnelService {
     ): Promise<DependentRow> {
         const row = await this.personnelRepository.findDependent(userId, id);
         if (!row) throw notFound("Aile kaydı bulunamadı.", "DEPENDENT_NOT_FOUND");
-        return row;
-    }
-
-    private async findEmergencyContactOrThrow(userId: number, id: number) {
-        const row = await this.personnelRepository.findEmergencyContact(userId, id);
-        if (!row) {
-            throw notFound(
-                "Acil durum kişisi bulunamadı.",
-                "EMERGENCY_CONTACT_NOT_FOUND",
-            );
-        }
         return row;
     }
 
