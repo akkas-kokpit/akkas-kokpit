@@ -486,33 +486,7 @@ export class PersonnelRepository {
         });
     }
 
-    async updateDependent(
-        id: number,
-        data: Prisma.DependentUncheckedUpdateInput,
-        log: SensitiveLogEntry | null,
-    ): Promise<DependentRow> {
-        return prisma.$transaction(async (tx) => {
-            const row = await tx.dependent.update({ where: { id }, data });
-            if (log) await tx.sensitiveAccessLog.create({ data: log });
-            return row;
-        });
-    }
-
-    async deleteDependent(
-        id: number,
-        log: SensitiveLogEntry | null,
-    ): Promise<void> {
-        await prisma.$transaction(async (tx) => {
-            await tx.dependent.delete({ where: { id } });
-            if (log) await tx.sensitiveAccessLog.create({ data: log });
-        });
-    }
-
     /* --------------------------- Acil durum --------------------------- */
-
-    async findEmergencyContact(userId: number, id: number) {
-        return prisma.emergencyContact.findFirst({ where: { id, userId } });
-    }
 
     async nextEmergencyContactOrder(userId: number): Promise<number> {
         const last = await prisma.emergencyContact.findFirst({
@@ -527,17 +501,6 @@ export class PersonnelRepository {
         data: Prisma.EmergencyContactUncheckedCreateInput,
     ) {
         return prisma.emergencyContact.create({ data });
-    }
-
-    async updateEmergencyContact(
-        id: number,
-        data: Prisma.EmergencyContactUncheckedUpdateInput,
-    ) {
-        return prisma.emergencyContact.update({ where: { id }, data });
-    }
-
-    async deleteEmergencyContact(id: number): Promise<void> {
-        await prisma.emergencyContact.delete({ where: { id } });
     }
 
     /* ----------------------------- Evraklar ---------------------------- */

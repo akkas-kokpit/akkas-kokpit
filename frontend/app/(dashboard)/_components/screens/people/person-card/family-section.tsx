@@ -1,15 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarDays, Loader2, Pencil, Smartphone, Trash2 } from "lucide-react";
+import { CalendarDays, Loader2, Smartphone } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
-    addDependent, deleteDependent, updateDependent,
+    addDependent,
     DEPENDENT_RELATION_LABELS,
     type Dependent, type DependentRelation,
 } from "@/lib/personnel";
 import {
-    formatDate, InputField, MiniButton, orNull, Section, SelectInput,
+    formatDate, InputField, orNull, Section,
     TextInput, Value,
 } from "../person-card-ui";
 import { DateField, todayIso } from "./date-field";
@@ -19,8 +20,8 @@ const digits = (v: string) => v.replace(/\D/g, "");
 const lettersOnly = (v: string) => v.replace(/[^\p{L}\s'.-]/gu, "");
 const errMsg = (err: unknown, fallback: string) =>
     err instanceof Error && err.message ? err.message : fallback;
-const options = <T extends string>(labels: Record<T, string>) =>
-    (Object.keys(labels) as T[]).map(value => ({ value, label: labels[value] }));
+/** Yakınlık seçenekleri: Eş, Çocuk, Anne, Baba */
+const RELATIONS = Object.keys(DEPENDENT_RELATION_LABELS) as DependentRelation[];
 
 /** Türkiye telefonu: yazarken "0532 123 45 67" biçimine sokar (Acil durum ile aynı) */
 function formatPhone(raw: string): string {
@@ -104,6 +105,10 @@ type DependentDraft = {
     birthDate: string;
 };
 
+/**
+ * Aile bilgileri: yetkili kişi yeni kayıt ekleyebilir;
+ * eklenmiş kayıtlar düzenlenemez, silinemez.
+ */
 export function FamilySection({
     userId,
     items,
@@ -117,77 +122,51 @@ export function FamilySection({
     onChange: (items: Dependent[]) => void;
     onNotify: Notify;
 }) {
-    const [editingId, setEditingId] = useState<number | "new" | null>(null);
+    const [adding, setAdding] = useState(false);
     const [draft, setDraft] = useState<DependentDraft | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
-    const [confirmId, setConfirmId] = useState<number | null>(null);
     /** Kaydet'e basıldı: tüm alan hataları gösterilir */
     const [submitted, setSubmitted] = useState(false);
 
-    function open(item: Dependent | null) {
-        setEditingId(item ? item.id : "new");
+    function open() {
+        setAdding(true);
         setDraft({
-            relation: item?.relation ?? (items.some((i) => i.relation === "SPOUSE") ? "CHILD" : "SPOUSE"),
-            fullName: item?.fullName ?? "",
-            phone: item?.phone ? formatPhone(item.phone) : "",
-            birthDate: item?.birthDate ?? "",
+            relation: items.some((i) => i.relation === "SPOUSE") ? "CHILD" : "SPOUSE",
+            fullName: "",
+            phone: "",
+            birthDate: "",
         });
         setError(null);
         setSubmitted(false);
-        setConfirmId(null);
     }
 
     function close() {
-        setEditingId(null);
+        setAdding(false);
         setDraft(null);
         setError(null);
         setSubmitted(false);
     }
 
     async function save() {
-        if (!draft || editingId === null) return;
+        if (!draft || !adding) return;
         setSubmitted(true);
         if (Object.keys(draftErrors(draft)).length > 0) return;
         const phone = draft.phone.trim();
 
         setBusy(true);
         try {
-            if (editingId === "new") {
-                const row = await addDependent(userId, {
-                    relation: draft.relation,
-                    fullName: orNull(draft.fullName),
-                    phone: phone || null,
-                    birthDate: draft.birthDate || null,
-                });
-                onChange([...items, row]);
-            } else {
-                const row = await updateDependent(userId, editingId, {
-                    relation: draft.relation,
-                    fullName: orNull(draft.fullName),
-                    phone: phone || null,
-                    birthDate: draft.birthDate || null,
-                });
-                onChange(items.map((i) => (i.id === row.id ? row : i)));
-            }
+            const row = await addDependent(userId, {
+                relation: draft.relation,
+                fullName: orNull(draft.fullName),
+                phone: phone || null,
+                birthDate: draft.birthDate || null,
+            });
+            onChange([...items, row]);
             close();
             onNotify({ kind: "success", title: "Aile bilgisi kaydedildi." });
         } catch (err) {
             setError(errMsg(err, "Kaydedilemedi."));
-        } finally {
-            setBusy(false);
-        }
-    }
-
-    async function remove(id: number) {
-        setBusy(true);
-        try {
-            await deleteDependent(userId, id);
-            onChange(items.filter((i) => i.id !== id));
-            setConfirmId(null);
-            onNotify({ kind: "success", title: "Kayıt silindi." });
-        } catch (err) {
-            onNotify({ kind: "error", title: "Silinemedi.", description: errMsg(err, "") });
         } finally {
             setBusy(false);
         }
@@ -202,89 +181,65 @@ export function FamilySection({
             id="pc-family"
             title="Aile"
             description="Eş, çocuklar, anne ve baba"
-            canEdit={canEdit && editingId === null}
+            canEdit={canEdit && !adding}
             addLabel="Kişi ekle"
-            onAdd={() => open(null)}
+            onAdd={open}
         >
             <div className="flex flex-col divide-y divide-secondary">
-                {editingId === "new" && draft && (
+                {adding && draft && (
                     <DependentForm draft={draft} setDraft={setDraft} error={error} busy={busy} submitted={submitted} onCancel={close} onSave={save} />
                 )}
 
-                {sorted.length === 0 && editingId !== "new" && (
+                {sorted.length === 0 && !adding && (
                     <p className="py-2 text-sm text-muted-foreground">Kayıt yok.</p>
                 )}
 
-                {sorted.map((item) =>
-                    editingId === item.id && draft ? (
-                        <DependentForm
-                            key={item.id}
-                            draft={draft}
-                            setDraft={setDraft}
-                            error={error}
-                            busy={busy}
-                            submitted={submitted}
-                            onCancel={close}
-                            onSave={save}
-                        />
-                    ) : (
-                        <div
-                            key={item.id}
-                            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 py-2.5 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_auto]"
-                        >
-                            {/* Ad, yakınlık */}
-                            <div className="flex min-w-0 items-center">
-                                <div className="flex min-w-0 flex-col">
-                                    <span className="truncate text-sm font-medium leading-5">
-                                        <Value>{item.fullName}</Value>
-                                    </span>
-                                    <span className="w-fit rounded border border-border px-1 text-[10px] leading-4 text-subtle">
-                                        {DEPENDENT_RELATION_LABELS[item.relation]}
-                                    </span>
-                                </div>
+                {sorted.map((item) => (
+                    <div
+                        key={item.id}
+                        className="grid grid-cols-1 items-center gap-x-4 gap-y-2 py-2.5 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)]"
+                    >
+                        {/* Ad, yakınlık */}
+                        <div className="flex min-w-0 items-center">
+                            <div className="flex min-w-0 flex-col">
+                                <span className="truncate text-sm font-medium leading-5">
+                                    <Value>{item.fullName}</Value>
+                                </span>
+                                <span className="w-fit rounded border border-border px-1 text-[10px] leading-4 text-subtle">
+                                    {DEPENDENT_RELATION_LABELS[item.relation]}
+                                </span>
                             </div>
-
-                            {/* Telefon ve doğum tarihi: telefonda adın altına iner */}
-                            <div className="col-span-2 row-start-2 flex flex-wrap gap-x-6 gap-y-1.5 sm:contents">
-                                <RowInfo icon={Smartphone} label="Telefon">
-                                    {item.phone ? (
-                                        <a
-                                            href={`tel:${item.phone.replace(/\s+/g, "")}`}
-                                            className="truncate tabular-nums hover:underline"
-                                        >
-                                            {item.phone}
-                                        </a>
-                                    ) : (
-                                        <span className="text-subtle">Telefon yok</span>
-                                    )}
-                                </RowInfo>
-                                <RowInfo icon={CalendarDays} label="Doğum tarihi">
-                                    {item.birthDate ? (
-                                        <span className="truncate tabular-nums">
-                                            {formatDate(item.birthDate)}
-                                            {ageOf(item.birthDate) !== null && (
-                                                <span className="text-subtle"> · {ageOf(item.birthDate)} yaş</span>
-                                            )}
-                                        </span>
-                                    ) : (
-                                        <span className="text-subtle">Doğum tarihi yok</span>
-                                    )}
-                                </RowInfo>
-                            </div>
-
-                            {canEdit && editingId === null && (
-                                <RowActions
-                                    confirming={confirmId === item.id}
-                                    busy={busy}
-                                    onEdit={() => open(item)}
-                                    onAskDelete={() => setConfirmId(item.id)}
-                                    onCancelDelete={() => setConfirmId(null)}
-                                    onDelete={() => void remove(item.id)}
-                                />
-                            )}
                         </div>
-                    ),
-                )}
+
+                        {/* Telefon ve doğum tarihi: telefonda adın altına iner */}
+                        <div className="flex flex-wrap gap-x-6 gap-y-1.5 sm:contents">
+                            <RowInfo icon={Smartphone} label="Telefon">
+                                {item.phone ? (
+                                    <a
+                                        href={`tel:${item.phone.replace(/\s+/g, "")}`}
+                                        className="truncate tabular-nums hover:underline"
+                                    >
+                                        {item.phone}
+                                    </a>
+                                ) : (
+                                    <span className="text-subtle">Telefon yok</span>
+                                )}
+                            </RowInfo>
+                            <RowInfo icon={CalendarDays} label="Doğum tarihi">
+                                {item.birthDate ? (
+                                    <span className="truncate tabular-nums">
+                                        {formatDate(item.birthDate)}
+                                        {ageOf(item.birthDate) !== null && (
+                                            <span className="text-subtle"> · {ageOf(item.birthDate)} yaş</span>
+                                        )}
+                                    </span>
+                                ) : (
+                                    <span className="text-subtle">Doğum tarihi yok</span>
+                                )}
+                            </RowInfo>
+                        </div>
+                    </div>
+                ))}
             </div>
         </Section>
     );
@@ -321,18 +276,7 @@ function DependentForm({
 
     return (
         <div className="my-1 flex flex-col gap-2.5 rounded-lg bg-secondary/40 p-2.5">
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-4">
-                <InputField label="Yakınlık">
-                    {({ id }) => (
-                        <SelectInput
-                            id={id}
-                            allowEmpty={false}
-                            value={draft.relation}
-                            onChange={(v) => up("relation", (v || "CHILD") as DependentRelation)}
-                            options={options(DEPENDENT_RELATION_LABELS)}
-                        />
-                    )}
-                </InputField>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                 <InputField label="Ad soyad" error={show("fullName")}>
                     {({ id, invalid }) => (
                         <TextInput
@@ -371,53 +315,29 @@ function DependentForm({
                     )}
                 </InputField>
             </div>
-            <FormFooter error={error} busy={busy} onCancel={onCancel} onSave={onSave} />
-        </div>
-    );
-}
-
-function RowActions({
-    confirming,
-    busy,
-    onEdit,
-    onAskDelete,
-    onCancelDelete,
-    onDelete,
-}: {
-    confirming: boolean;
-    busy: boolean;
-    onEdit: () => void;
-    onAskDelete: () => void;
-    onCancelDelete: () => void;
-    onDelete: () => void;
-}) {
-    if (confirming) {
-        return (
-            <div className="flex items-center gap-1.5">
-                <span className="text-xs text-muted-foreground">Silinsin mi?</span>
-                <Button type="button" size="sm" variant="outline" className="h-7" onClick={onCancelDelete} disabled={busy}>
-                    Vazgeç
-                </Button>
-                <Button
-                    type="button"
-                    size="sm"
-                    className="h-7 bg-red-600 text-white hover:bg-red-700"
-                    onClick={onDelete}
-                    disabled={busy}
-                >
-                    Sil
-                </Button>
+            {/* Yakınlık: Profilim'deki gibi hızlı seçim */}
+            <div className="-mt-1 flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Yakınlık">
+                <span className="mr-1 text-xs font-medium text-muted-foreground">Yakınlık</span>
+                {RELATIONS.map((value) => (
+                    <button
+                        key={value}
+                        type="button"
+                        role="radio"
+                        disabled={busy}
+                        aria-checked={draft.relation === value}
+                        onClick={() => up("relation", value)}
+                        className={cn(
+                            "rounded-full border px-2.5 py-0.5 text-xs transition-colors disabled:opacity-60",
+                            draft.relation === value
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : "border-border bg-background text-muted-foreground hover:text-foreground",
+                        )}
+                    >
+                        {DEPENDENT_RELATION_LABELS[value]}
+                    </button>
+                ))}
             </div>
-        );
-    }
-    return (
-        <div className="flex items-center gap-0.5">
-            <MiniButton label="Düzenle" onClick={onEdit}>
-                <Pencil className="size-3.5" aria-hidden />
-            </MiniButton>
-            <MiniButton label="Sil" danger onClick={onAskDelete}>
-                <Trash2 className="size-3.5" aria-hidden />
-            </MiniButton>
+            <FormFooter error={error} busy={busy} onCancel={onCancel} onSave={onSave} />
         </div>
     );
 }

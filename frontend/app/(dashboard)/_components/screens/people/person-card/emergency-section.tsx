@@ -1,15 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, Pencil, Trash2 } from "lucide-react";
+import { Loader2, Smartphone } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
     addEmergencyContact,
-    deleteEmergencyContact,
-    updateEmergencyContact,
     type EmergencyContact,
 } from "@/lib/personnel";
-import { InputField, MiniButton, Section, TextInput } from "../person-card-ui";
+import { InputField, Section, TextInput } from "../person-card-ui";
 import type { Notify } from "../person-sections";
 
 const digits = (v: string) => v.replace(/\D/g, "");
@@ -37,6 +36,10 @@ type ContactDraft = { fullName: string; relationship: string; phone: string };
 
 const RELATIONSHIP_SUGGESTIONS = ["Anne", "Baba", "Eş", "Kardeş", "Çocuk", "Akraba", "Arkadaş"];
 
+/**
+ * Acil durum kişileri: yetkili kişi yeni kayıt ekleyebilir;
+ * eklenmiş kayıtlar düzenlenemez, silinemez.
+ */
 export function EmergencySection({
     userId,
     items,
@@ -50,31 +53,25 @@ export function EmergencySection({
     onChange: (items: EmergencyContact[]) => void;
     onNotify: Notify;
 }) {
-    const [editingId, setEditingId] = useState<number | "new" | null>(null);
+    const [adding, setAdding] = useState(false);
     const [draft, setDraft] = useState<ContactDraft | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
-    const [confirmId, setConfirmId] = useState<number | null>(null);
 
-    function open(item: EmergencyContact | null) {
-        setEditingId(item ? item.id : "new");
-        setDraft({
-            fullName: item?.fullName ?? "",
-            relationship: item?.relationship ?? "",
-            phone: item?.phone ?? "",
-        });
+    function open() {
+        setAdding(true);
+        setDraft({ fullName: "", relationship: "", phone: "" });
         setError(null);
-        setConfirmId(null);
     }
 
     function close() {
-        setEditingId(null);
+        setAdding(false);
         setDraft(null);
         setError(null);
     }
 
     async function save() {
-        if (!draft || editingId === null) return;
+        if (!draft || !adding) return;
         const input = {
             fullName: draft.fullName.trim(),
             relationship: draft.relationship.trim(),
@@ -91,31 +88,12 @@ export function EmergencySection({
 
         setBusy(true);
         try {
-            if (editingId === "new") {
-                const row = await addEmergencyContact(userId, input);
-                onChange([...items, row]);
-            } else {
-                const row = await updateEmergencyContact(userId, editingId, input);
-                onChange(items.map((i) => (i.id === row.id ? row : i)));
-            }
+            const row = await addEmergencyContact(userId, input);
+            onChange([...items, row]);
             close();
             onNotify({ kind: "success", title: "Acil durum kişisi kaydedildi." });
         } catch (err) {
             setError(errMsg(err, "Kaydedilemedi."));
-        } finally {
-            setBusy(false);
-        }
-    }
-
-    async function remove(id: number) {
-        setBusy(true);
-        try {
-            await deleteEmergencyContact(userId, id);
-            onChange(items.filter((i) => i.id !== id));
-            setConfirmId(null);
-            onNotify({ kind: "success", title: "Kayıt silindi." });
-        } catch (err) {
-            onNotify({ kind: "error", title: "Silinemedi.", description: errMsg(err, "") });
         } finally {
             setBusy(false);
         }
@@ -129,19 +107,37 @@ export function EmergencySection({
                 </InputField>
                 <InputField label="Yakınlık">
                     {({ id }) => (
-                        <>
-                            <TextInput id={id} list="pc-relationships" value={draft.relationship} onChange={(v) => setDraft({ ...draft, relationship: v })} />
-                            <datalist id="pc-relationships">
-                                {RELATIONSHIP_SUGGESTIONS.map((r) => (
-                                    <option key={r} value={r} />
-                                ))}
-                            </datalist>
-                        </>
+                        <TextInput
+                            id={id}
+                            placeholder="Anne, eş, kardeş…"
+                            value={draft.relationship}
+                            onChange={(v) => setDraft({ ...draft, relationship: v })}
+                        />
                     )}
                 </InputField>
                 <InputField label="Cep telefonu">
                     {({ id }) => <TextInput id={id} type="tel" inputMode="tel" placeholder="05xx xxx xx xx" value={draft.phone} onChange={(v) => setDraft({ ...draft, phone: formatPhone(v) })} className="tabular-nums" />}
                 </InputField>
+            </div>
+            {/* Hızlı seçim: yakınlık (Profilim ile aynı) */}
+            <div className="-mt-1 flex flex-wrap gap-1.5">
+                {RELATIONSHIP_SUGGESTIONS.map((item) => (
+                    <button
+                        key={item}
+                        type="button"
+                        disabled={busy}
+                        aria-pressed={draft.relationship === item}
+                        onClick={() => setDraft({ ...draft, relationship: item })}
+                        className={cn(
+                            "rounded-full border px-2.5 py-0.5 text-xs transition-colors disabled:opacity-60",
+                            draft.relationship === item
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : "border-border bg-background text-muted-foreground hover:text-foreground",
+                        )}
+                    >
+                        {item}
+                    </button>
+                ))}
             </div>
             <FormFooter error={error} busy={busy} onCancel={close} onSave={save} />
         </div>
@@ -152,92 +148,50 @@ export function EmergencySection({
             id="pc-emergency"
             title="Acil durum"
             description="Acil durumda ulaşılacak yakınlar"
-            canEdit={canEdit && editingId === null}
+            canEdit={canEdit && !adding}
             addLabel="Kişi ekle"
-            onAdd={() => open(null)}
+            onAdd={open}
         >
             <div className="flex flex-col divide-y divide-secondary">
-                {editingId === "new" && form}
-                {items.length === 0 && editingId !== "new" && (
+                {adding && form}
+                {items.length === 0 && !adding && (
                     <p className="py-2 text-sm text-muted-foreground">Kayıt yok.</p>
                 )}
-                {items.map((item) =>
-                    editingId === item.id ? (
-                        <div key={item.id}>{form}</div>
-                    ) : (
-                        <div key={item.id} className="flex flex-wrap items-center gap-x-6 gap-y-1 py-2 first:pt-0 last:pb-0">
-                            <div className="flex min-w-[160px] flex-1 flex-col">
-                                <span className="text-sm font-medium">{item.fullName}</span>
-                                <span className="text-xs text-subtle">{item.relationship}</span>
-                            </div>
-                            <a href={`tel:${item.phone.replace(/\s+/g, "")}`} className="text-sm tabular-nums hover:underline">
+                {items.map((item) => (
+                    // Sütunlar Aile sekmesiyle aynı: telefon adın hemen yanında
+                    <div
+                        key={item.id}
+                        className="grid grid-cols-1 items-center gap-x-4 gap-y-2 py-2.5 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)]"
+                    >
+                        <div className="flex min-w-0 flex-col">
+                            <span className="truncate text-sm font-medium leading-5">{item.fullName}</span>
+                            <span className="w-fit rounded border border-border px-1 text-[10px] leading-4 text-subtle">
+                                {item.relationship}
+                            </span>
+                        </div>
+                        <div className="flex min-w-0 items-center gap-2 text-sm">
+                            <span
+                                aria-hidden
+                                className="flex size-7 shrink-0 items-center justify-center rounded-md bg-accent/60 text-primary"
+                            >
+                                <Smartphone className="size-3.5" />
+                            </span>
+                            <span className="sr-only">Telefon: </span>
+                            <a
+                                href={`tel:${item.phone.replace(/\s+/g, "")}`}
+                                className="truncate tabular-nums hover:underline"
+                            >
                                 {item.phone}
                             </a>
-                            {canEdit && editingId === null && (
-                                <RowActions
-                                    confirming={confirmId === item.id}
-                                    busy={busy}
-                                    onEdit={() => open(item)}
-                                    onAskDelete={() => setConfirmId(item.id)}
-                                    onCancelDelete={() => setConfirmId(null)}
-                                    onDelete={() => void remove(item.id)}
-                                />
-                            )}
                         </div>
-                    ),
-                )}
+                    </div>
+                ))}
             </div>
         </Section>
     );
 }
 
 /* ----------------------------- Ortak ------------------------------- */
-
-function RowActions({
-    confirming,
-    busy,
-    onEdit,
-    onAskDelete,
-    onCancelDelete,
-    onDelete,
-}: {
-    confirming: boolean;
-    busy: boolean;
-    onEdit: () => void;
-    onAskDelete: () => void;
-    onCancelDelete: () => void;
-    onDelete: () => void;
-}) {
-    if (confirming) {
-        return (
-            <div className="flex items-center gap-1.5">
-                <span className="text-xs text-muted-foreground">Silinsin mi?</span>
-                <Button type="button" size="sm" variant="outline" className="h-7" onClick={onCancelDelete} disabled={busy}>
-                    Vazgeç
-                </Button>
-                <Button
-                    type="button"
-                    size="sm"
-                    className="h-7 bg-red-600 text-white hover:bg-red-700"
-                    onClick={onDelete}
-                    disabled={busy}
-                >
-                    Sil
-                </Button>
-            </div>
-        );
-    }
-    return (
-        <div className="flex items-center gap-0.5">
-            <MiniButton label="Düzenle" onClick={onEdit}>
-                <Pencil className="size-3.5" aria-hidden />
-            </MiniButton>
-            <MiniButton label="Sil" danger onClick={onAskDelete}>
-                <Trash2 className="size-3.5" aria-hidden />
-            </MiniButton>
-        </div>
-    );
-}
 
 function FormFooter({
     error,
