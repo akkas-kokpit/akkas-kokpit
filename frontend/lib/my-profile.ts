@@ -116,23 +116,7 @@ export async function addEmergencyContact(input: EmergencyContactInput): Promise
     return result.profile;
 }
 
-export async function updateEmergencyContact(
-    id: number,
-    input: EmergencyContactInput,
-): Promise<MyProfile> {
-    const result = await apiFetch<ProfileResponse>(`/auth/me/emergency-contacts/${id}`, {
-        method: "PATCH",
-        body: JSON.stringify(input),
-    });
-    return result.profile;
-}
-
-export async function removeEmergencyContact(id: number): Promise<MyProfile> {
-    const result = await apiFetch<ProfileResponse>(`/auth/me/emergency-contacts/${id}`, {
-        method: "DELETE",
-    });
-    return result.profile;
-}
+/* Acil durum kişisi eklendikten sonra düzenlenemez ve silinemez (yalnızca ekleme var). */
 
 /** "05321234567" → "0532 123 45 67" */
 export function formatPhone(value: string | null | undefined): string {

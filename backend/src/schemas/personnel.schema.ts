@@ -222,7 +222,7 @@ export const setOutlookPasswordSchema = z.object({
 const dependentBody = z
     .object({
         relation: dependentRelation,
-        // Boş kayıt oluşmasın: ad soyad zorunlu (düzenlemede gönderilirse boş olamaz)
+        // Boş kayıt oluşmasın: ad soyad zorunlu
         fullName: z.string().trim().min(1, "Ad soyad zorunlu.").max(150),
         tcNo: optionalTcNo,
         phone: optionalTrPhone,
@@ -237,11 +237,7 @@ export const createDependentSchema = z.object({
     body: dependentBody,
 });
 
-export const updateDependentSchema = z.object({
-    params: dependentParams,
-    body: dependentBody.partial(),
-});
-
+/** Yalnızca eş/çocuk TC "Göster" ucu için (aile kaydı düzenlenemez, silinemez) */
 export const dependentIdSchema = z.object({ params: dependentParams });
 
 /* ------------------------------- Acil durum ------------------------------- */
@@ -250,23 +246,22 @@ const contactBody = z
     .object({
         fullName: z.string().trim().min(1, "Ad soyad zorunlu.").max(150),
         relationship: z.string().trim().min(1, "Yakınlık zorunlu.").max(50),
-        phone: z.string().trim().min(1, "Telefon zorunlu.").max(30),
+        // Kayıt sonradan düzeltilemediği için biçim burada da denetlenir
+        phone: z
+            .string()
+            .trim()
+            .min(1, "Telefon zorunlu.")
+            .max(30)
+            .refine((v) => /^0\d{10}$/.test(v.replace(/\D/g, "")), {
+                message: "Telefon 0 ile başlayan 11 haneli olmalı.",
+            }),
     })
     .strict();
-
-const contactParams = z.object({ id, contactId: id });
 
 export const createEmergencyContactSchema = z.object({
     params: userParams,
     body: contactBody,
 });
-
-export const updateEmergencyContactSchema = z.object({
-    params: contactParams,
-    body: contactBody.partial(),
-});
-
-export const contactIdSchema = z.object({ params: contactParams });
 
 /* -------------------------------- Evraklar -------------------------------- */
 /* Yüklemedeki form alanları (tür, ad, tarih) dosyayla birlikte geldiği için   */
@@ -327,4 +322,4 @@ export const updateSignatureSchema = z.object({
             (data) => data.jobTitleId !== undefined || data.phone !== undefined,
             "Değiştirilecek bir alan gönderilmelidir.",
         ),
-});
+});
