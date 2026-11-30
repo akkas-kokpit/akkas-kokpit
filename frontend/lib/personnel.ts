@@ -430,27 +430,6 @@ export async function addDependent(
     return r.dependent;
 }
 
-export async function updateDependent(
-    userId: number,
-    dependentId: number,
-    input: Partial<DependentInput>,
-): Promise<Dependent> {
-    const r = await apiFetch<{ dependent: Dependent }>(
-        `${base(userId)}/dependents/${dependentId}`,
-        { method: "PATCH", body: JSON.stringify(input) },
-    );
-    return r.dependent;
-}
-
-export async function deleteDependent(
-    userId: number,
-    dependentId: number,
-): Promise<void> {
-    await apiFetch(`${base(userId)}/dependents/${dependentId}`, {
-        method: "DELETE",
-    });
-}
-
 /* Acil durum */
 
 export async function addEmergencyContact(
@@ -462,27 +441,6 @@ export async function addEmergencyContact(
         { method: "POST", body: JSON.stringify(input) },
     );
     return r.contact;
-}
-
-export async function updateEmergencyContact(
-    userId: number,
-    contactId: number,
-    input: Partial<EmergencyContactInput>,
-): Promise<EmergencyContact> {
-    const r = await apiFetch<{ contact: EmergencyContact }>(
-        `${base(userId)}/emergency-contacts/${contactId}`,
-        { method: "PATCH", body: JSON.stringify(input) },
-    );
-    return r.contact;
-}
-
-export async function deleteEmergencyContact(
-    userId: number,
-    contactId: number,
-): Promise<void> {
-    await apiFetch(`${base(userId)}/emergency-contacts/${contactId}`, {
-        method: "DELETE",
-    });
 }
 
 /* Evraklar */

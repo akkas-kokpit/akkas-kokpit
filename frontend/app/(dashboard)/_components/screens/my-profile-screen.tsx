@@ -9,10 +9,8 @@ import {
     CircleAlert,
     CircleCheck,
     Copy,
-    Droplet,
     Eye,
     EyeOff,
-    Heart,
     HeartHandshake,
     KeyRound,
     Loader2,
@@ -23,8 +21,6 @@ import {
     PhoneCall,
     Plus,
     Smartphone,
-    Tag,
-    Trash2,
     User,
     UserRound,
     Users,
@@ -40,19 +36,13 @@ import { getFieldErrors } from "@/lib/api";
 import {
     addEmergencyContact,
     ageOf,
-    BLOOD_TYPE_LABELS,
     fetchMyProfile,
     formatDate,
     formatPhone,
-    GENDER_LABELS,
-    MARITAL_LABELS,
-    removeEmergencyContact,
     revealMyPassword,
     tenureOf,
-    updateEmergencyContact,
     updateMyProfile,
     WORK_TYPE_TEXT,
-    type BloodType,
     type EmergencyContact,
     type MyProfile,
     type MyProfileInput,
@@ -127,8 +117,6 @@ export function MyProfileScreen() {
         return [
             { key: "photo", label: "Profil fotoğrafı", done: !!photoUrl, action: photo.pickFile },
             { key: "birthDate", label: "Doğum tarihi", done: !!profile.birthDate, action: () => setEditing("personal") },
-            { key: "maritalStatus", label: "Medeni durum", done: !!profile.maritalStatus, action: () => setEditing("personal") },
-            { key: "bloodType", label: "Kan grubu", done: !!profile.bloodType, action: () => setEditing("personal") },
             { key: "personalEmail", label: "Şahsi e-posta", done: !!profile.personalEmail, action: () => setEditing("contact") },
             { key: "personalPhone", label: "Şahsi cep", done: !!profile.personalPhone, action: () => setEditing("contact") },
             {
@@ -315,7 +303,6 @@ export function MyProfileScreen() {
                             setProfile(next);
                             notify("success", message);
                         }}
-                        onError={(text) => notify("error", text)}
                     />
                 </div>
 
@@ -327,8 +314,9 @@ export function MyProfileScreen() {
                             <Lock className="size-4 text-subtle" aria-hidden />
                             Bazı bilgileri neden değiştiremiyorum?
                         </p>
-                        Ad soyad, cinsiyet ve şirket iletişim bilgileri (kurumsal e-posta, şirket cep, dahili,
-                        Outlook ve Gmail hesapları) İK tarafından yönetilir. Bir yanlışlık varsa İK ile iletişime geç.
+                        Ad soyad ve şirket iletişim bilgileri (kurumsal e-posta, şirket cep, dahili,
+                        Outlook ve Gmail hesapları) İK tarafından yönetilir. Eklediğin acil durum kişilerini de
+                        değiştirmek ya da silmek için İK ile iletişime geç.
                     </div>
                 </aside>
             </div>
@@ -370,27 +358,12 @@ function PersonalSection({
             ) : (
                 <FieldGrid>
                     <Field icon={User} label="Ad soyad" value={`${profile.firstName} ${profile.lastName}`} locked />
-                    <Field icon={Users} label="Cinsiyet" value={profile.gender ? GENDER_LABELS[profile.gender] : null} locked />
                     <Field
                         icon={Cake}
                         label="Doğum tarihi"
                         value={profile.birthDate ? formatDate(profile.birthDate) : null}
                         hint={age !== null ? `${age} yaşında` : undefined}
                         onAdd={onEdit}
-                    />
-                    <Field icon={Tag} label="Kızlık soyadı" value={profile.maidenName} onAdd={onEdit} optional />
-                    <Field
-                        icon={Heart}
-                        label="Medeni durum"
-                        value={profile.maritalStatus ? MARITAL_LABELS[profile.maritalStatus] : null}
-                        onAdd={onEdit}
-                    />
-                    <Field
-                        icon={Droplet}
-                        label="Kan grubu"
-                        value={profile.bloodType ? BLOOD_TYPE_LABELS[profile.bloodType] : null}
-                        onAdd={onEdit}
-                        accent={profile.bloodType ? "blood" : undefined}
                     />
                 </FieldGrid>
             )}
@@ -407,10 +380,7 @@ function PersonalForm({
     onCancel: () => void;
     onSaved: (profile: MyProfile) => void;
 }) {
-    const [maidenName, setMaidenName] = useState(profile.maidenName ?? "");
     const [birthDate, setBirthDate] = useState(profile.birthDate ?? "");
-    const [maritalStatus, setMaritalStatus] = useState(profile.maritalStatus);
-    const [bloodType, setBloodType] = useState<BloodType | null>(profile.bloodType);
     const [saving, setSaving] = useState(false);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [formError, setFormError] = useState<string | null>(null);
@@ -420,10 +390,7 @@ function PersonalForm({
         setErrors({});
         setFormError(null);
         const input: MyProfileInput = {
-            maidenName: maidenName.trim() || null,
             birthDate: birthDate || null,
-            maritalStatus,
-            bloodType,
         };
         try {
             onSaved(await updateMyProfile(input));
@@ -446,7 +413,6 @@ function PersonalForm({
         >
             <div className="grid gap-4 sm:grid-cols-2">
                 <LockedInput label="Ad soyad" value={`${profile.firstName} ${profile.lastName}`} />
-                <LockedInput label="Cinsiyet" value={profile.gender ? GENDER_LABELS[profile.gender] : "—"} />
 
                 <FormField label="Doğum tarihi" error={errors.birthDate} group>
                     {/* Kişi kartındaki takvimin aynısı */}
@@ -456,45 +422,6 @@ function PersonalForm({
                         value={birthDate}
                         onChange={setBirthDate}
                     />
-                </FormField>
-                <FormField label="Kızlık soyadı" hint="Evli kadın çalışanlar için" error={errors.maidenName}>
-                    <input
-                        value={maidenName}
-                        maxLength={80}
-                        disabled={saving}
-                        aria-invalid={!!errors.maidenName}
-                        onChange={(event) => setMaidenName(event.target.value)}
-                        placeholder="İsteğe bağlı"
-                        className={inputClass}
-                    />
-                </FormField>
-
-                <FormField label="Medeni durum" error={errors.maritalStatus}>
-                    <select
-                        value={maritalStatus ?? ""}
-                        disabled={saving}
-                        onChange={(event) => setMaritalStatus((event.target.value || null) as typeof maritalStatus)}
-                        className={inputClass}
-                    >
-                        <option value="">Belirtilmedi</option>
-                        <option value="SINGLE">{MARITAL_LABELS.SINGLE}</option>
-                        <option value="MARRIED">{MARITAL_LABELS.MARRIED}</option>
-                    </select>
-                </FormField>
-                <FormField label="Kan grubu" error={errors.bloodType}>
-                    <select
-                        value={bloodType ?? ""}
-                        disabled={saving}
-                        onChange={(event) => setBloodType((event.target.value || null) as BloodType | null)}
-                        className={inputClass}
-                    >
-                        <option value="">Belirtilmedi</option>
-                        {(Object.keys(BLOOD_TYPE_LABELS) as BloodType[]).map((value) => (
-                            <option key={value} value={value}>
-                                {BLOOD_TYPE_LABELS[value]}
-                            </option>
-                        ))}
-                    </select>
                 </FormField>
             </div>
 
@@ -694,30 +621,12 @@ function EmergencySection({
     adding,
     onAddingChange,
     onChanged,
-    onError,
 }: {
     contacts: EmergencyContact[];
     adding: boolean;
     onAddingChange: (adding: boolean) => void;
     onChanged: (profile: MyProfile, message: string) => void;
-    onError: (text: string) => void;
 }) {
-    const [editingId, setEditingId] = useState<number | null>(null);
-    const [confirmId, setConfirmId] = useState<number | null>(null);
-    const [busyId, setBusyId] = useState<number | null>(null);
-
-    async function remove(contact: EmergencyContact) {
-        setBusyId(contact.id);
-        try {
-            onChanged(await removeEmergencyContact(contact.id), `${contact.fullName} acil durum kişilerinden çıkarıldı.`);
-        } catch (error) {
-            onError(errorMessage(error, "Kişi silinemedi."));
-        } finally {
-            setBusyId(null);
-            setConfirmId(null);
-        }
-    }
-
     return (
         <section id="acil-durum" className="scroll-mt-4">
             <SectionCard
@@ -732,10 +641,7 @@ function EmergencySection({
                             variant="outline"
                             size="sm"
                             className="h-8 gap-1.5"
-                            onClick={() => {
-                                setEditingId(null);
-                                onAddingChange(true);
-                            }}
+                            onClick={() => onAddingChange(true)}
                         >
                             <Plus className="size-3.5" aria-hidden />
                             Kişi ekle
@@ -761,85 +667,29 @@ function EmergencySection({
                     </div>
                 ) : (
                     <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                        {contacts.map((contact) =>
-                            editingId === contact.id ? (
-                                <li key={contact.id} className="col-span-full">
-                                    <ContactPersonForm
-                                        initial={contact}
-                                        onCancel={() => setEditingId(null)}
-                                        onSave={async (input) => {
-                                            const next = await updateEmergencyContact(contact.id, input);
-                                            setEditingId(null);
-                                            onChanged(next, "Acil durum kişisi güncellendi.");
-                                        }}
-                                    />
-                                </li>
-                            ) : (
-                                <li
-                                    key={contact.id}
-                                    className="group relative flex items-center gap-2.5 rounded-lg border border-border bg-background px-3 py-2 transition-shadow hover:shadow-sm"
-                                >
-                                    <PersonAvatar person={{ fullName: contact.fullName }} className="size-8 bg-rose-500/10 text-[11px] text-rose-700 dark:text-rose-300" />
-                                    <div className="flex min-w-0 flex-1 flex-col">
-                                        <div className="flex min-w-0 items-center gap-1.5">
-                                            <span className="truncate text-[13px] font-semibold leading-5">{contact.fullName}</span>
-                                            <span className="shrink-0 rounded-full bg-secondary px-1.5 text-[10px] font-medium leading-4 text-muted-foreground">
-                                                {contact.relationship}
-                                            </span>
-                                        </div>
-                                        <a
-                                            href={`tel:${contact.phone}`}
-                                            className="inline-flex w-fit items-center gap-1 text-xs leading-4 text-primary tabular-nums hover:underline"
-                                        >
-                                            <Phone className="size-3" aria-hidden />
-                                            {formatPhone(contact.phone)}
-                                        </a>
-                                        {confirmId === contact.id && (
-                                            <div className="mt-1 flex flex-wrap items-center gap-2 rounded-lg bg-red-500/5 px-2.5 py-2 text-xs">
-                                                <span className="font-medium text-red-700 dark:text-red-400">Silinsin mi?</span>
-                                                <Button
-                                                    type="button"
-                                                    size="sm"
-                                                    className="h-7 bg-red-600 px-2.5 text-xs text-white hover:bg-red-700"
-                                                    disabled={busyId === contact.id}
-                                                    onClick={() => void remove(contact)}
-                                                >
-                                                    {busyId === contact.id ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : "Sil"}
-                                                </Button>
-                                                <Button
-                                                    type="button"
-                                                    size="sm"
-                                                    variant="outline"
-                                                    className="h-7 px-2.5 text-xs"
-                                                    onClick={() => setConfirmId(null)}
-                                                >
-                                                    Vazgeç
-                                                </Button>
-                                            </div>
-                                        )}
+                        {contacts.map((contact) => (
+                            <li
+                                key={contact.id}
+                                className="flex items-center gap-2.5 rounded-lg border border-border bg-background px-3 py-2"
+                            >
+                                <PersonAvatar person={{ fullName: contact.fullName }} className="size-8 bg-rose-500/10 text-[11px] text-rose-700 dark:text-rose-300" />
+                                <div className="flex min-w-0 flex-1 flex-col">
+                                    <div className="flex min-w-0 items-center gap-1.5">
+                                        <span className="truncate text-[13px] font-semibold leading-5">{contact.fullName}</span>
+                                        <span className="shrink-0 rounded-full bg-secondary px-1.5 text-[10px] font-medium leading-4 text-muted-foreground">
+                                            {contact.relationship}
+                                        </span>
                                     </div>
-                                    <div className="flex shrink-0 gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
-                                        <IconButton
-                                            label={`${contact.fullName} düzenle`}
-                                            onClick={() => {
-                                                onAddingChange(false);
-                                                setConfirmId(null);
-                                                setEditingId(contact.id);
-                                            }}
-                                        >
-                                            <Pencil className="size-3.5" aria-hidden />
-                                        </IconButton>
-                                        <IconButton
-                                            label={`${contact.fullName} sil`}
-                                            danger
-                                            onClick={() => setConfirmId(contact.id)}
-                                        >
-                                            <Trash2 className="size-3.5" aria-hidden />
-                                        </IconButton>
-                                    </div>
-                                </li>
-                            ),
-                        )}
+                                    <a
+                                        href={`tel:${contact.phone}`}
+                                        className="inline-flex w-fit items-center gap-1 text-xs leading-4 text-primary tabular-nums hover:underline"
+                                    >
+                                        <Phone className="size-3" aria-hidden />
+                                        {formatPhone(contact.phone)}
+                                    </a>
+                                </div>
+                            </li>
+                        ))}
                         {adding && (
                             <li className="sm:col-span-2">
                                 <ContactPersonForm
@@ -860,17 +710,15 @@ function EmergencySection({
 }
 
 function ContactPersonForm({
-    initial,
     onCancel,
     onSave,
 }: {
-    initial?: EmergencyContact;
     onCancel: () => void;
     onSave: (input: { fullName: string; relationship: string; phone: string }) => Promise<void>;
 }) {
-    const [fullName, setFullName] = useState(initial?.fullName ?? "");
-    const [relationship, setRelationship] = useState(initial?.relationship ?? "");
-    const [phone, setPhone] = useState(maskPhone(initial?.phone ?? ""));
+    const [fullName, setFullName] = useState("");
+    const [relationship, setRelationship] = useState("");
+    const [phone, setPhone] = useState("");
     const [saving, setSaving] = useState(false);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [formError, setFormError] = useState<string | null>(null);
@@ -1276,9 +1124,7 @@ function Field({
     hint,
     href,
     locked,
-    optional,
     onAdd,
-    accent,
 }: {
     icon: LucideIcon;
     label: string;
@@ -1287,20 +1133,12 @@ function Field({
     href?: string;
     /** İK tarafından yönetilir, kişi değiştiremez */
     locked?: boolean;
-    /** Boş olması eksik sayılmaz (kızlık soyadı gibi) */
-    optional?: boolean;
     /** Boşken "Ekle" ile düzenleme açılır */
     onAdd?: () => void;
-    accent?: "blood";
 }) {
     return (
         <div className="flex min-w-0 items-start gap-3">
-            <span
-                className={cn(
-                    "flex size-9 shrink-0 items-center justify-center rounded-xl",
-                    accent === "blood" ? "bg-red-500/10 text-red-600 dark:text-red-400" : "bg-accent/50 text-primary",
-                )}
-            >
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent/50 text-primary">
                 <Icon className="size-4" aria-hidden />
             </span>
             <div className="flex min-w-0 flex-col gap-0.5">
@@ -1318,7 +1156,7 @@ function Field({
                             {value}
                         </span>
                     )
-                ) : onAdd && !optional ? (
+                ) : onAdd ? (
                     <button
                         type="button"
                         onClick={onAdd}
@@ -1424,33 +1262,6 @@ function FormActions({ saving, onCancel }: { saving: boolean; onCancel: () => vo
                 Kaydet
             </Button>
         </div>
-    );
-}
-
-function IconButton({
-    label,
-    danger,
-    onClick,
-    children,
-}: {
-    label: string;
-    danger?: boolean;
-    onClick: () => void;
-    children: React.ReactNode;
-}) {
-    return (
-        <button
-            type="button"
-            aria-label={label}
-            title={label}
-            onClick={onClick}
-            className={cn(
-                "flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                danger ? "hover:bg-red-500/10 hover:text-red-600" : "hover:bg-secondary hover:text-foreground",
-            )}
-        >
-            {children}
-        </button>
     );
 }
 

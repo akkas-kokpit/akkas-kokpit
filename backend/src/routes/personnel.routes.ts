@@ -10,7 +10,6 @@ import { validate } from "../middlewares/validate.js";
 import { personnelController as c } from "../modules/personnel/personnel.module.js";
 import { assetRouter } from "./asset.routes.js";
 import {
-    contactIdSchema,
     createGmailAccountSchema,
     updateGmailAccountSchema,
     gmailAccountIdSchema,
@@ -24,8 +23,6 @@ import {
     setGmailPasswordSchema,
     updateSignatureSchema,
     setOutlookPasswordSchema,
-    updateDependentSchema,
-    updateEmergencyContactSchema,
     updateProfileSchema,
 } from "../schemas/personnel.schema.js";
 
@@ -244,21 +241,7 @@ personnelRouter.post(
     c.addDependent,
 );
 
-personnelRouter.patch(
-    "/:id/dependents/:dependentId",
-    profileView,
-    profileEdit,
-    validate(updateDependentSchema),
-    c.updateDependent,
-);
-
-personnelRouter.delete(
-    "/:id/dependents/:dependentId",
-    profileView,
-    profileEdit,
-    validate(dependentIdSchema),
-    c.deleteDependent,
-);
+/* Aile kaydı eklendikten sonra düzenlenemez ve silinemez: PATCH / DELETE ucu yok. */
 
 /* ------------------------------ Acil durum ----------------------------- */
 
@@ -270,21 +253,7 @@ personnelRouter.post(
     c.addEmergencyContact,
 );
 
-personnelRouter.patch(
-    "/:id/emergency-contacts/:contactId",
-    profileView,
-    profileEdit,
-    validate(updateEmergencyContactSchema),
-    c.updateEmergencyContact,
-);
-
-personnelRouter.delete(
-    "/:id/emergency-contacts/:contactId",
-    profileView,
-    profileEdit,
-    validate(contactIdSchema),
-    c.deleteEmergencyContact,
-);
+/* Acil durum kişisi eklendikten sonra düzenlenemez ve silinemez: PATCH / DELETE ucu yok. */
 
 /* ------------------------------- Evraklar ------------------------------ */
 /* Yetki kontrolü dosya yükleme işleminden önce yapılır. */
