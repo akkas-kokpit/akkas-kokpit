@@ -19,6 +19,8 @@
  * - Yazımdan sonra cariye girmiş kullanıcı firmaları (USER) cari kaydına
  *   birleştirilir (mergeUserFirmsIntoCari). Ziyaret, Check-Up, teklif ve kişiler taşınır.
  * - TC kimlik no hiçbir önizlemede dönmez.
+ * - Her yükleme CustomerImport tablosuna yazılır: özet sayılar ve yükleme anındaki
+ *   önizlemenin aynısı (details.version = 2). Excel dosyası saklanmaz.
  */
 import ExcelJS from "exceljs";
 
@@ -602,17 +604,12 @@ export async function applyCustomerImport(
           sheetName: sheet.sheetName,
           excelRows: sheet.rows.length + sheet.noTitleRows.length,
           ...result,
+          // Yükleme anındaki önizlemenin aynısı: geçmişte aynı ekran gösterilir
           details: {
-            created: createdFirms,
-            updated: plan.updates.map((u) => ({
-              id: u.target.id,
-              name: u.target.name,
-              addedUnits: u.addUnits,
-              filledFields: (Object.keys(u.fill) as FillField[]).map((f) => FILL_LABELS[f]),
-              reactivated: u.reactivate,
-            })),
-            userMerges: plan.userMerges.map((m) => ({ userFirmName: m.userFirmName, intoName: m.intoName })),
-          },
+            version: 2,
+            preview: buildImportPreview(sheet, plan),
+            createdFirms,
+          } as unknown as Prisma.InputJsonObject,
           createdById: meta.userId,
         },
         select: { id: true },
