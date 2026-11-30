@@ -5,7 +5,7 @@ export async function getPdksActionLocation(): Promise<{ latitude: number; longi
     navigator.geolocation.getCurrentPosition(
       ({ coords: { latitude, longitude } }) => resolve({ latitude, longitude }),
       () => resolve(undefined),
-      { enableHighAccuracy: false, maximumAge: 0, timeout: 6000 },
+      { enableHighAccuracy: false, maximumAge: 0, timeout: 15000 },
     );
   });
 }
