@@ -104,13 +104,19 @@ export type CustomerImportSummary = {
   createdBy: string | null;
 };
 
+/** Eski kayıtlar (önizleme saklanmadan önce): sadece eklenen / güncellenen listesi */
+export type CustomerImportLegacyDetails = {
+  created: { id: number; name: string; units: string[] }[];
+  updated: { id: number; name: string; addedUnits: string[]; filledFields: string[]; reactivated: boolean }[];
+  userMerges: { userFirmName: string; intoName: string }[];
+};
+
 export type CustomerImportDetail = CustomerImportSummary & {
   sheetName: string | null;
-  details: {
-    created: { id: number; name: string; units: string[] }[];
-    updated: { id: number; name: string; addedUnits: string[]; filledFields: string[]; reactivated: boolean }[];
-    userMerges: { userFirmName: string; intoName: string }[];
-  };
+  /** version 2: yükleme anındaki önizlemenin aynısı */
+  details:
+    | { version: 2; preview: Omit<CustomerImportPreview, "fileName">; createdFirms: { id: number; name: string; units: string[] }[] }
+    | CustomerImportLegacyDetails;
 };
 
 export function fetchCustomerImports() {

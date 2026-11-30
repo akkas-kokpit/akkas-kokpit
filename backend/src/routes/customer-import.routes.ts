@@ -27,13 +27,16 @@ import { HTTP_STATUS } from "../utils/http-status.js";
  */
 export const customerImportRouter = Router();
 
+/** multer dosya adını latin1 okur: "AKKAŞ" -> "AKKAÅ". UTF-8'e çevir. */
+const fileNameOf = (file: Express.Multer.File) => Buffer.from(file.originalname, "latin1").toString("utf8");
+
 customerImportRouter.use(authenticate, requirePasswordChanged, requirePermission("companies:import"));
 
 customerImportRouter.post("/preview", customerImportUpload, async (req, res, next) => {
   try {
     const sheet = await readCustomerWorkbook(req.file!.buffer);
     const plan = await planCustomerImport(prisma, sheet.rows);
-    res.status(200).json({ fileName: req.file!.originalname, ...buildImportPreview(sheet, plan) });
+    res.status(200).json({ fileName: fileNameOf(req.file!), ...buildImportPreview(sheet, plan) });
   } catch (error) {
     next(error);
   }
@@ -44,14 +47,14 @@ customerImportRouter.post("/", customerImportUpload, async (req, res, next) => {
     const sheet = await readCustomerWorkbook(req.file!.buffer);
     const user = req.user!;
     const { result, importId } = await applyCustomerImport(prisma, sheet, {
-      fileName: req.file!.originalname,
+      fileName: fileNameOf(req.file!),
       userId: user.id,
     });
     console.info(
-      `[cari-aktarimi] kullanıcı ${user.id}, dosya "${req.file!.originalname}": ` +
+      `[cari-aktarimi] kullanıcı ${user.id}, dosya "${fileNameOf(req.file!)}": ` +
         `${result.created} yeni, ${result.updated} güncellenen, ${result.mergedUserFirms} kullanıcı firması birleşti`,
     );
-    res.status(200).json({ fileName: req.file!.originalname, importId, result });
+    res.status(200).json({ fileName: fileNameOf(req.file!), importId, result });
   } catch (error) {
     next(error);
   }

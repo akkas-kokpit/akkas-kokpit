@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  ChevronDown,
+  ArrowLeft,
+  ChevronRight,
   CircleCheck,
-  History,
   FileSpreadsheet,
+  History,
   RotateCcw,
   TriangleAlert,
   Upload,
@@ -18,6 +19,7 @@ import {
   fetchCustomerImports,
   previewCustomerImport,
   type CustomerImportDetail,
+  type CustomerImportLegacyDetails,
   type CustomerImportPreview,
   type CustomerImportResult,
   type CustomerImportSummary,
@@ -33,8 +35,9 @@ import { ErrorNote } from "./offers/offer-ui";
  * 2) Önizleme kontrol edilir, "Yükle" ile yazılır
  * Firma = Ünvan; "Firma Adı" sütunu birimdir (AKER, OSGB, PATENT…).
  * Hiçbir firma silinmez ya da pasife alınmaz.
- * Altta geçmiş: kim, ne zaman, hangi dosyayı yükledi; tıklayınca eklenen ve
- * güncellenen firmalar.
+ *
+ * Altta yükleme geçmişi. Bir yüklemeye tıklayınca, yükleme anındaki önizleme
+ * ekranının aynısı açılır (kutucuklar, birimler, sekmeli tablolar).
  */
 
 const COLUMNS = [
@@ -50,6 +53,9 @@ const COLUMNS = [
 ];
 
 type Tab = "new" | "updated" | "review" | "merges" | "unchanged" | "skipped";
+/** preview: yüklemeden önce ("eklenecek"); history: geçmiş kaydı ("eklendi") */
+type Mode = "preview" | "history";
+type PreviewData = Omit<CustomerImportPreview, "fileName">;
 
 const errorText = (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : fallback;
@@ -60,17 +66,22 @@ const formatDateTime = (value: string) =>
 const rowsText = (rows: number[]) =>
   rows.length > 4 ? `${rows.slice(0, 4).join(", ")} +${rows.length - 4}` : rows.join(", ");
 
+const firstTab = (p: PreviewData): Tab =>
+  p.counts.review ? "review" : p.counts.newFirms ? "new" : p.counts.updatedFirms ? "updated" : "unchanged";
+
 export function CustomerImportScreen() {
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<CustomerImportPreview | null>(null);
-  const [result, setResult] = useState<CustomerImportResult | null>(null);
+  const [result, setResult] = useState<{ importId: number; result: CustomerImportResult } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"preview" | "apply" | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [tab, setTab] = useState<Tab>("new");
   const [history, setHistory] = useState<CustomerImportSummary[] | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
+  /** Geçmişten açılan yükleme */
+  const [viewingId, setViewingId] = useState<number | null>(null);
 
   const loadHistory = useCallback(() => {
     fetchCustomerImports()
@@ -103,7 +114,7 @@ export function CustomerImportScreen() {
     try {
       const data = await previewCustomerImport(selected);
       setPreview(data);
-      setTab(data.counts.review ? "review" : data.counts.newFirms ? "new" : "updated");
+      setTab(firstTab(data));
     } catch (err) {
       setError(errorText(err, "Dosya kontrol edilemedi."));
     } finally {
@@ -117,7 +128,7 @@ export function CustomerImportScreen() {
     setError(null);
     try {
       const data = await applyCustomerImport(file);
-      setResult(data.result);
+      setResult({ importId: data.importId, result: data.result });
       setPreview(null);
       loadHistory();
     } catch (err) {
@@ -126,6 +137,18 @@ export function CustomerImportScreen() {
       setBusy(null);
       setConfirming(false);
     }
+  }
+
+  if (viewingId !== null) {
+    return (
+      <HistoryView
+        id={viewingId}
+        onBack={() => {
+          setViewingId(null);
+          window.scrollTo({ top: 0 });
+        }}
+      />
+    );
   }
 
   const c = preview?.counts;
@@ -210,76 +233,7 @@ export function CustomerImportScreen() {
       {/* 2. Önizleme */}
       {preview && c && (
         <>
-          <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            <Stat label="Yeni firma" value={c.newFirms} onClick={() => setTab("new")} active={tab === "new"} />
-            <Stat
-              label="Güncellenecek"
-              hint={c.addedUnits ? `${c.addedUnits} firmaya yeni birim` : undefined}
-              value={c.updatedFirms}
-              onClick={() => setTab("updated")}
-              active={tab === "updated"}
-            />
-            <Stat
-              label="Kontrol edilmeli"
-              value={c.review}
-              tone={c.review ? "warn" : undefined}
-              onClick={() => setTab("review")}
-              active={tab === "review"}
-            />
-            <Stat
-              label="Formdan eklenen, birleşecek"
-              value={c.userMerges}
-              onClick={() => setTab("merges")}
-              active={tab === "merges"}
-            />
-            <Stat
-              label="Zaten kayıtlı"
-              value={c.unchanged}
-              onClick={() => setTab("unchanged")}
-              active={tab === "unchanged"}
-            />
-            <Stat
-              label="Atlanan satır"
-              hint="Ünvanı boş"
-              value={c.skippedNoTitle}
-              onClick={() => setTab("skipped")}
-              active={tab === "skipped"}
-            />
-          </section>
-
-          <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 sm:p-6">
-            <h2 className="text-base font-semibold">Birimler</h2>
-            <div className="flex flex-wrap gap-2">
-              {preview.units.map((unit) => (
-                <span
-                  key={unit.name}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs",
-                    unit.isNew ? "border-amber-300 bg-amber-50 text-amber-900" : "border-border bg-muted/40",
-                  )}
-                >
-                  <span className="font-semibold">{unit.name}</span>
-                  <span className="text-muted-foreground">{unit.rowCount} satır</span>
-                  {unit.isNew && <span className="font-semibold">· ilk kez</span>}
-                </span>
-              ))}
-            </div>
-            {preview.units.some((u) => u.isNew) && (
-              <p className="text-xs text-muted-foreground">
-                &quot;İlk kez&quot; işaretli birim adı sistemde daha önce yok. Yeni bir birimse sorun yok; yazım
-                hatasıysa (ör. &quot;O.S.G.B&quot;) Excel&apos;de düzeltip tekrar yükleyin.
-              </p>
-            )}
-            {c.inFileMergedRows > 0 && (
-              <p className="text-xs text-muted-foreground">
-                Dosyada aynı firmanın farklı birimlerdeki {c.inFileMergedRows} satırı tek firmada birleştirildi.
-              </p>
-            )}
-          </section>
-
-          <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 sm:p-6">
-            <PreviewList preview={preview} tab={tab} />
-          </section>
+          <PreviewBody preview={preview} mode="preview" tab={tab} onTab={setTab} />
 
           <section className="sticky bottom-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-4 shadow-sm sm:px-6">
             <p className="text-sm text-muted-foreground">
@@ -312,16 +266,20 @@ export function CustomerImportScreen() {
             </div>
           </div>
           <ul className="grid gap-1 text-sm">
-            <li>Yeni eklenen firma: <b>{result.created}</b></li>
+            <li>Yeni eklenen firma: <b>{result.result.created}</b></li>
             <li>
-              Güncellenen firma: <b>{result.updated}</b>
-              {result.addedUnits > 0 && ` (${result.addedUnits} firmaya yeni birim eklendi)`}
-              {result.reactivated > 0 && `, ${result.reactivated} pasif firma yeniden aktif`}
+              Güncellenen firma: <b>{result.result.updated}</b>
+              {result.result.addedUnits > 0 && ` (${result.result.addedUnits} firmaya yeni birim eklendi)`}
+              {result.result.reactivated > 0 && `, ${result.result.reactivated} pasif firma yeniden aktif`}
             </li>
-            <li>Zaten kayıtlı, değişmeyen: <b>{result.unchanged}</b></li>
-            <li>Cari kaydına birleştirilen formdan eklenmiş firma: <b>{result.mergedUserFirms}</b></li>
+            <li>Zaten kayıtlı, değişmeyen: <b>{result.result.unchanged}</b></li>
+            <li>Cari kaydına birleştirilen formdan eklenmiş firma: <b>{result.result.mergedUserFirms}</b></li>
           </ul>
-          <div>
+          <div className="flex flex-wrap gap-2">
+            <Button className="h-10 px-4 font-semibold" onClick={() => setViewingId(result.importId)}>
+              Ayrıntıları gör
+              <ChevronRight aria-hidden />
+            </Button>
             <Button variant="outline" className="h-10 px-4" onClick={reset}>
               <Upload aria-hidden />
               Yeni dosya yükle
@@ -330,9 +288,7 @@ export function CustomerImportScreen() {
         </section>
       )}
 
-      {!preview && (
-        <HistorySection history={history} error={historyError} />
-      )}
+      {!preview && <HistorySection history={history} error={historyError} onOpen={setViewingId} />}
 
       <ConfirmDialog
         open={confirming}
@@ -353,6 +309,127 @@ export function CustomerImportScreen() {
         )}
       </ConfirmDialog>
     </div>
+  );
+}
+
+/* =================================================================
+ * Önizleme gövdesi: yüklemeden önce ve geçmişte aynı ekran
+ * ================================================================= */
+
+const LABELS: Record<Mode, Record<Tab, string>> = {
+  preview: {
+    new: "Yeni firma",
+    updated: "Güncellenecek",
+    review: "Kontrol edilmeli",
+    merges: "Formdan eklenen, birleşecek",
+    unchanged: "Zaten kayıtlı",
+    skipped: "Atlanan satır",
+  },
+  history: {
+    new: "Eklenen firma",
+    updated: "Güncellenen",
+    review: "Kontrol edilmeliydi",
+    merges: "Formdan eklenen, birleşen",
+    unchanged: "Zaten kayıtlıydı",
+    skipped: "Atlanan satır",
+  },
+};
+
+const TAB_TITLES: Record<Mode, Record<Tab, string>> = {
+  preview: {
+    new: "Yeni eklenecek firmalar",
+    updated: "Güncellenecek mevcut firmalar",
+    review: "Kontrol edilmeli",
+    merges: "Formdan eklenmiş, cari kaydına birleşecek firmalar",
+    unchanged: "Zaten kayıtlı, değişiklik yok",
+    skipped: "Ünvanı boş olduğu için atlanan satırlar",
+  },
+  history: {
+    new: "Eklenen firmalar",
+    updated: "Güncellenen firmalar",
+    review: "Yükleme sırasında kontrol edilmesi gereken kayıtlar",
+    merges: "Cari kaydına birleşen formdan eklenmiş firmalar",
+    unchanged: "Zaten kayıtlıydı, değişiklik yapılmadı",
+    skipped: "Ünvanı boş olduğu için atlanan satırlar",
+  },
+};
+
+function PreviewBody({
+  preview,
+  mode,
+  tab,
+  onTab,
+}: {
+  preview: PreviewData;
+  mode: Mode;
+  tab: Tab;
+  onTab: (tab: Tab) => void;
+}) {
+  const c = preview.counts;
+  const label = LABELS[mode];
+  return (
+    <>
+      <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <Stat label={label.new} value={c.newFirms} onClick={() => onTab("new")} active={tab === "new"} />
+        <Stat
+          label={label.updated}
+          hint={c.addedUnits ? `${c.addedUnits} firmaya yeni birim` : undefined}
+          value={c.updatedFirms}
+          onClick={() => onTab("updated")}
+          active={tab === "updated"}
+        />
+        <Stat
+          label={label.review}
+          value={c.review}
+          tone={c.review ? "warn" : undefined}
+          onClick={() => onTab("review")}
+          active={tab === "review"}
+        />
+        <Stat label={label.merges} value={c.userMerges} onClick={() => onTab("merges")} active={tab === "merges"} />
+        <Stat label={label.unchanged} value={c.unchanged} onClick={() => onTab("unchanged")} active={tab === "unchanged"} />
+        <Stat
+          label={label.skipped}
+          hint="Ünvanı boş"
+          value={c.skippedNoTitle}
+          onClick={() => onTab("skipped")}
+          active={tab === "skipped"}
+        />
+      </section>
+
+      <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 sm:p-6">
+        <h2 className="text-base font-semibold">Birimler</h2>
+        <div className="flex flex-wrap gap-2">
+          {preview.units.map((unit) => (
+            <span
+              key={unit.name}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs",
+                unit.isNew ? "border-amber-300 bg-amber-50 text-amber-900" : "border-border bg-muted/40",
+              )}
+            >
+              <span className="font-semibold">{unit.name}</span>
+              <span className="text-muted-foreground">{unit.rowCount} satır</span>
+              {unit.isNew && <span className="font-semibold">· ilk kez</span>}
+            </span>
+          ))}
+        </div>
+        {mode === "preview" && preview.units.some((u) => u.isNew) && (
+          <p className="text-xs text-muted-foreground">
+            &quot;İlk kez&quot; işaretli birim adı sistemde daha önce yok. Yeni bir birimse sorun yok; yazım
+            hatasıysa (ör. &quot;O.S.G.B&quot;) Excel&apos;de düzeltip tekrar yükleyin.
+          </p>
+        )}
+        {c.inFileMergedRows > 0 && (
+          <p className="text-xs text-muted-foreground">
+            Dosyada aynı firmanın farklı birimlerdeki {c.inFileMergedRows} satırı tek firmada birleştirildi.
+          </p>
+        )}
+      </section>
+
+      <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 sm:p-6">
+        <PreviewList preview={preview} tab={tab} title={TAB_TITLES[mode][tab]} />
+      </section>
+    </>
   );
 }
 
@@ -431,16 +508,7 @@ function Table({ head, children, empty }: { head: string[]; children: ReactNode[
   );
 }
 
-const TAB_TITLES: Record<Tab, string> = {
-  new: "Yeni eklenecek firmalar",
-  updated: "Güncellenecek mevcut firmalar",
-  review: "Kontrol edilmeli",
-  merges: "Formdan eklenmiş, cari kaydına birleşecek firmalar",
-  unchanged: "Zaten kayıtlı, değişiklik yok",
-  skipped: "Ünvanı boş olduğu için atlanan satırlar",
-};
-
-function PreviewList({ preview, tab }: { preview: CustomerImportPreview; tab: Tab }) {
+function PreviewList({ preview, tab, title }: { preview: PreviewData; tab: Tab; title: string }) {
   const total = {
     new: preview.counts.newFirms,
     updated: preview.counts.updatedFirms,
@@ -453,7 +521,7 @@ function PreviewList({ preview, tab }: { preview: CustomerImportPreview; tab: Ta
   return (
     <>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-base font-semibold">{TAB_TITLES[tab]}</h2>
+        <h2 className="text-base font-semibold">{title}</h2>
         {total > preview.listLimit && (
           <span className="text-xs text-muted-foreground">
             İlk {preview.listLimit} kayıt gösteriliyor (toplam {total.toLocaleString("tr-TR")})
@@ -481,7 +549,7 @@ function PreviewList({ preview, tab }: { preview: CustomerImportPreview; tab: Ta
       )}
 
       {tab === "updated" && (
-        <Table head={["Excel satırı", "Kayıtlı firma", "Birimler", "Doldurulacak", "Eşleşme"]} empty="Güncellenecek firma yok.">
+        <Table head={["Excel satırı", "Kayıtlı firma", "Birimler", "Doldurulan", "Eşleşme"]} empty="Güncellenen firma yok.">
           {preview.updatedFirms.map((f) => (
             <tr key={f.firmId}>
               <td className="tabular-nums text-muted-foreground">{rowsText(f.rows)}</td>
@@ -508,7 +576,7 @@ function PreviewList({ preview, tab }: { preview: CustomerImportPreview; tab: Ta
       )}
 
       {tab === "review" && (
-        <Table head={["Excel satırı", "Ünvan", "Ne olacak"]} empty="Kontrol edilmesi gereken kayıt yok.">
+        <Table head={["Excel satırı", "Ünvan", "Ne yapıldı"]} empty="Kontrol edilmesi gereken kayıt yok.">
           {preview.review.map((r) => (
             <tr key={r.rows.join("-") + r.title}>
               <td className="tabular-nums text-muted-foreground">{rowsText(r.rows)}</td>
@@ -520,7 +588,7 @@ function PreviewList({ preview, tab }: { preview: CustomerImportPreview; tab: Ta
       )}
 
       {tab === "merges" && (
-        <Table head={["Formdan eklenen firma", "Ekleyen", "Birleşeceği cari firma"]} empty="Birleşecek firma yok.">
+        <Table head={["Formdan eklenen firma", "Ekleyen", "Birleştiği cari firma"]} empty="Birleşen firma yok.">
           {preview.userMerges.map((m) => (
             <tr key={m.userFirmId}>
               <td>{m.userFirmName}</td>
@@ -569,17 +637,19 @@ function WarnMark() {
   );
 }
 
-/* ---------- Geçmiş ---------- */
+/* =================================================================
+ * Geçmiş
+ * ================================================================= */
 
 function HistorySection({
   history,
   error,
+  onOpen,
 }: {
   history: CustomerImportSummary[] | null;
   error: string | null;
+  onOpen: (id: number) => void;
 }) {
-  const [openId, setOpenId] = useState<number | null>(null);
-
   return (
     <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 sm:p-6">
       <h2 className="flex items-center gap-2 text-base font-semibold">
@@ -592,108 +662,157 @@ function HistorySection({
       ) : history.length === 0 ? (
         <p className="py-6 text-center text-sm text-muted-foreground">Henüz yükleme yapılmadı.</p>
       ) : (
-        <ul className="flex flex-col divide-y rounded-xl border">
-          {history.map((item) => {
-            const open = openId === item.id;
-            return (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  onClick={() => setOpenId(open ? null : item.id)}
-                  aria-expanded={open}
-                  className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-left text-sm hover:bg-muted/40"
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b text-left text-xs text-muted-foreground">
+                <th className="px-2 py-2 font-medium">Tarih</th>
+                <th className="px-2 py-2 font-medium">Dosya</th>
+                <th className="px-2 py-2 font-medium">Yükleyen</th>
+                <th className="px-2 py-2 text-right font-medium">Satır</th>
+                <th className="px-2 py-2 text-right font-medium">Eklenen</th>
+                <th className="px-2 py-2 text-right font-medium">Güncellenen</th>
+                <th className="px-2 py-2 text-right font-medium">Birleşen</th>
+                <th className="w-8" />
+              </tr>
+            </thead>
+            <tbody>
+              {history.map((item) => (
+                <tr
+                  key={item.id}
+                  onClick={() => onOpen(item.id)}
+                  className="cursor-pointer border-b last:border-0 hover:bg-muted/40 [&>td]:px-2 [&>td]:py-2.5"
                 >
-                  <span className="w-32 shrink-0 tabular-nums text-muted-foreground">{formatDateTime(item.createdAt)}</span>
-                  <span className="min-w-40 flex-1 font-medium">{item.fileName}</span>
-                  <span className="text-muted-foreground">{item.createdBy ?? "Terminal"}</span>
-                  <span className="flex gap-3 tabular-nums">
-                    <span><b>{item.created}</b> yeni</span>
-                    <span><b>{item.updated}</b> güncellenen</span>
-                    {item.mergedUserFirms > 0 && <span><b>{item.mergedUserFirms}</b> birleşen</span>}
-                  </span>
-                  <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} aria-hidden />
-                </button>
-                {open && <HistoryDetail id={item.id} />}
-              </li>
-            );
-          })}
-        </ul>
+                  <td className="whitespace-nowrap tabular-nums text-muted-foreground">{formatDateTime(item.createdAt)}</td>
+                  <td>
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onOpen(item.id);
+                      }}
+                      className="text-left font-medium hover:underline"
+                    >
+                      {item.fileName}
+                    </button>
+                  </td>
+                  <td className="text-muted-foreground">{item.createdBy ?? "Terminal"}</td>
+                  <td className="text-right tabular-nums text-muted-foreground">{item.excelRows}</td>
+                  <td className="text-right font-semibold tabular-nums">{item.created}</td>
+                  <td className="text-right tabular-nums">
+                    {item.updated}
+                    {item.addedUnits > 0 && (
+                      <span className="block text-xs text-muted-foreground">{item.addedUnits} yeni birim</span>
+                    )}
+                  </td>
+                  <td className="text-right tabular-nums">{item.mergedUserFirms}</td>
+                  <td>
+                    <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   );
 }
 
-function HistoryDetail({ id }: { id: number }) {
+/** Geçmişten açılan yükleme: yükleme anındaki önizleme ekranının aynısı */
+function HistoryView({ id, onBack }: { id: number; onBack: () => void }) {
   const [detail, setDetail] = useState<CustomerImportDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>("new");
 
   useEffect(() => {
     fetchCustomerImport(id)
-      .then(setDetail)
-      .catch((err) => setError(errorText(err, "Ayrıntı yüklenemedi.")));
+      .then((data) => {
+        setDetail(data);
+        if ("version" in data.details) setTab(firstTab(data.details.preview));
+      })
+      .catch((err) => setError(errorText(err, "Yükleme kaydı açılamadı.")));
   }, [id]);
 
-  if (error) return <div className="px-4 pb-4"><ErrorNote>{error}</ErrorNote></div>;
-  if (!detail) return <p className="px-4 pb-4 text-sm text-muted-foreground">Yükleniyor…</p>;
-
-  const { created, updated, userMerges } = detail.details;
   return (
-    <div className="flex flex-col gap-4 bg-muted/20 px-4 py-4">
-      <p className="text-xs text-muted-foreground">
-        {detail.sheetName && `${detail.sheetName} sayfası · `}
-        {detail.excelRows} satır · {detail.unchanged} firma zaten kayıtlıydı
-        {detail.reactivated > 0 && ` · ${detail.reactivated} pasif firma yeniden aktif oldu`}
-      </p>
-
-      <div className="flex flex-col gap-2">
-        <h3 className="text-sm font-semibold">Eklenen firmalar ({created.length})</h3>
-        {created.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Yok.</p>
-        ) : (
-          <ul className="grid gap-1 text-sm sm:grid-cols-2">
-            {created.map((f) => (
-              <li key={f.id} className="flex flex-wrap items-center gap-2">
-                <span>{f.name}</span>
-                <UnitChips units={f.units} />
-              </li>
-            ))}
-          </ul>
+    <div className="flex flex-col gap-6">
+      <header className="flex flex-col gap-1 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6">
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="size-4" aria-hidden />
+          Cari Aktarımı
+        </button>
+        <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{detail?.fileName ?? "Yükleme"}</h1>
+        {detail && (
+          <p className="text-sm text-muted-foreground">
+            {formatDateTime(detail.createdAt)} · {detail.createdBy ?? "Terminal"}
+            {detail.sheetName && ` · ${detail.sheetName} sayfası`} · {detail.excelRows} satır
+          </p>
         )}
-      </div>
+      </header>
 
-      <div className="flex flex-col gap-2">
-        <h3 className="text-sm font-semibold">Güncellenen firmalar ({updated.length})</h3>
-        {updated.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Yok.</p>
-        ) : (
-          <ul className="grid gap-1 text-sm">
-            {updated.map((f) => (
-              <li key={f.id} className="flex flex-wrap items-center gap-2">
-                <span>{f.name}</span>
-                <UnitChips units={f.addedUnits} added />
-                {(f.filledFields.length > 0 || f.reactivated) && (
-                  <span className="text-xs text-muted-foreground">
-                    {[...f.filledFields.map((x) => `${x} dolduruldu`), ...(f.reactivated ? ["yeniden aktif"] : [])].join(", ")}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      {userMerges.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <h3 className="text-sm font-semibold">Cari kaydına birleşen formdan eklenmiş firmalar ({userMerges.length})</h3>
-          <ul className="grid gap-1 text-sm">
-            {userMerges.map((m) => (
-              <li key={m.userFirmName + m.intoName}>
-                {m.userFirmName} → {m.intoName}
-              </li>
-            ))}
-          </ul>
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {!detail && !error && (
+        <div className="rounded-2xl border border-border bg-card px-6 py-16 text-center text-sm text-muted-foreground">
+          Yükleniyor…
         </div>
       )}
+
+      {detail &&
+        ("version" in detail.details ? (
+          <PreviewBody preview={detail.details.preview} mode="history" tab={tab} onTab={setTab} />
+        ) : (
+          <LegacyDetail detail={detail} details={detail.details} />
+        ))}
     </div>
+  );
+}
+
+/** Önizleme saklanmadan önceki kayıtlar: sadece eklenen / güncellenen listesi */
+function LegacyDetail({
+  detail,
+  details,
+}: {
+  detail: CustomerImportDetail;
+  details: CustomerImportLegacyDetails;
+}) {
+  return (
+    <section className="flex flex-col gap-5 rounded-2xl border border-border bg-card p-5 sm:p-6">
+      <p className="text-sm text-muted-foreground">
+        {detail.created} eklenen, {detail.updated} güncellenen, {detail.unchanged} zaten kayıtlı firma.
+      </p>
+      <div className="flex flex-col gap-2">
+        <h2 className="text-base font-semibold">Eklenen firmalar ({details.created.length})</h2>
+        <Table head={["Firma", "Birimler"]} empty="Yok.">
+          {details.created.map((f) => (
+            <tr key={f.id}>
+              <td>{f.name}</td>
+              <td>
+                <UnitChips units={f.units} />
+              </td>
+            </tr>
+          ))}
+        </Table>
+      </div>
+      <div className="flex flex-col gap-2">
+        <h2 className="text-base font-semibold">Güncellenen firmalar ({details.updated.length})</h2>
+        <Table head={["Firma", "Eklenen birim", "Doldurulan"]} empty="Yok.">
+          {details.updated.map((f) => (
+            <tr key={f.id}>
+              <td>{f.name}</td>
+              <td>
+                <UnitChips units={f.addedUnits} added />
+              </td>
+              <td className="text-xs">
+                {[...f.filledFields, ...(f.reactivated ? ["Yeniden aktif"] : [])].join(", ") || "—"}
+              </td>
+            </tr>
+          ))}
+        </Table>
+      </div>
+    </section>
   );
 }
