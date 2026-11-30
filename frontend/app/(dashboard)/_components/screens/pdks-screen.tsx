@@ -2,7 +2,6 @@
 
 import { pdksLunchSeconds } from "@/lib/pdks-lunch";
 
-import { PdksOvertime } from "./pdks-overtime";
 import { PdksMesaiTakvimi } from "./pdks-mesai-takvimi";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -686,7 +685,6 @@ navigator.geolocation.getCurrentPosition(
         <SummaryCard title="Günlük Hedef" value={duration(target)} icon={CalendarCheck} tone="slate" />
       </section>
 
-      {today && <PdksOvertime today={today} onChanged={loadToday} />}
 
       <section className="grid min-w-0 gap-2.5 md:grid-cols-2">
         <div className="min-w-0 rounded-xl border border-[#dce8ed] bg-white p-2.5 shadow-sm">

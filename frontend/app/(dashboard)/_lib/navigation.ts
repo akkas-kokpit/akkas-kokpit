@@ -345,15 +345,6 @@ export const navigationItems = [
     group: "pdks",
   },
   {
-    label: "Ek Mesai Talepleri",
-    href: "/csys/ek-mesai-talepleri",
-    icon: Timer,
-    permission: "pdks:admin",
-    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
-    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
-    group: "pdks",
-  },
-  {
     label: "Aktivite Takibi",
     href: "/csys/aktivite-takibi",
     icon: Timer,
