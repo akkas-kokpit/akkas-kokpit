@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Search } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { formatPdksTime } from "@/lib/pdks";
 
@@ -18,6 +19,8 @@ type Employee = {
   userId: number;
   firstName: string;
   lastName: string;
+  departments?: string[];
+  status?: string;
   activities: { id: number; occurredAt: string; kind: string; latitude: number | null; longitude: number | null }[];
 };
 
@@ -30,6 +33,11 @@ export default function AktiviteTakibiPage() {
   const [items, setItems] = useState<Employee[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [activityStatus, setActivityStatus] = useState("");
+  const [activityDepartment, setActivityDepartment] = useState("");
+  const activityDepartments = [...new Set(items.flatMap((employee) => employee.departments ?? []))]
+    .sort((a, b) => a.localeCompare(b, "tr"));
+
   const [refresh, setRefresh] = useState(0);
   const [search, setSearch] = useState("");
   const query = search.trim().toLocaleLowerCase("tr-TR");
@@ -54,23 +62,58 @@ export default function AktiviteTakibiPage() {
     return () => controller.abort();
   }, [date, refresh]);
 
+  const departmentOf = (employee: (typeof items)[number]) =>
+    employee.departments?.filter(Boolean).slice().sort((a, b) => a.localeCompare(b, "tr"))[0];
+
+  const sortedEmployees = [...visibleEmployees].sort((a, b) => {
+    const firstDepartment = departmentOf(a);
+    const secondDepartment = departmentOf(b);
+    if (firstDepartment === undefined && secondDepartment !== undefined) return 1;
+    if (firstDepartment !== undefined && secondDepartment === undefined) return -1;
+    return (firstDepartment ?? "").localeCompare(secondDepartment ?? "", "tr") ||
+      a.firstName.localeCompare(b.firstName, "tr") || a.lastName.localeCompare(b.lastName, "tr");
+  });
+
+  const activityFilterRows = sortedEmployees.filter((employee) => {
+    const name = `${employee.firstName} ${employee.lastName}`.toLocaleLowerCase("tr-TR");
+    return name.includes(search.trim().toLocaleLowerCase("tr-TR")) &&
+      (!activityStatus || employee.status === activityStatus) &&
+      (!activityDepartment || employee.departments?.includes(activityDepartment));
+  });
+
   return (
     <section className="space-y-4">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <h1 className="text-xl font-semibold text-slate-900">Aktivite Takibi</h1>
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="grid gap-1 text-sm">
-            Personel ara
-            <input type="search" value={search} onChange={(event) => setSearch(event.target.value)}
-              placeholder="Ad veya soyad" className="rounded-lg border border-slate-300 bg-white px-3 py-2" />
-          </label>
-          <label className="grid gap-1 text-sm">Tarih
-            <input type="date" value={date} max={istanbulDate()} onChange={(event) => {
-              if (event.target.value) setDate(event.target.value);
-            }} className="rounded-lg border border-slate-300 bg-white px-3 py-2" />
-          </label>
+      <header className="space-y-2.5 rounded-xl border border-[#dce8ed] bg-white p-3">
+        <h1 className="text-lg font-semibold text-[#183047]">Aktivite Takibi</h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <input type="date" aria-label="Tarih" value={date} max={istanbulDate()}
+            onChange={(event) => { if (event.target.value) setDate(event.target.value); }}
+            className="h-10 rounded-xl border border-[#d8e2e9] bg-white px-3 text-sm text-[#21374b] focus:border-[#228b93]" />
           <button type="button" onClick={() => setRefresh((value) => value + 1)} disabled={loading}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50">Yenile</button>
+            className="h-10 rounded-xl border border-[#d8e2e9] bg-white px-3 text-sm text-[#21374b] hover:bg-slate-50 disabled:opacity-50">Yenile</button>
+        </div>
+        <div className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_10rem_12rem]">
+          <div className="relative col-span-2 min-w-0 sm:col-span-1">
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8da0af]" />
+            <input type="search" aria-label="Personel ara" placeholder="Personel ara (ad, soyad...)"
+              value={search} onChange={(event) => setSearch(event.target.value)}
+              className="h-10 w-full min-w-0 rounded-xl border border-[#d8e2e9] bg-white pl-9 pr-3 text-sm text-[#21374b] placeholder:text-[#92a0ae] focus:border-[#228b93]" />
+          </div>
+          <select aria-label="Mesai durumuna göre filtrele" value={activityStatus}
+            onChange={(event) => setActivityStatus(event.target.value)}
+            className="h-10 w-full min-w-0 rounded-xl border border-[#d8e2e9] bg-white px-3 text-sm text-[#21374b] focus:border-[#228b93]">
+            <option value="">Tüm Durumlar</option>
+            <option value="WORKING">Çalışıyor</option>
+            <option value="ON_BREAK">Molada</option>
+            <option value="COMPLETED">Tamamlandı</option>
+            <option value="NOT_STARTED">Başlamadı</option>
+          </select>
+          <select aria-label="Departmana göre filtrele" value={activityDepartment}
+            onChange={(event) => setActivityDepartment(event.target.value)}
+            className="h-10 w-full min-w-0 rounded-xl border border-[#d8e2e9] bg-white px-3 text-sm text-[#21374b] focus:border-[#228b93]">
+            <option value="">Tüm departmanlar</option>
+            {activityDepartments.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
         </div>
       </header>
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
@@ -82,9 +125,9 @@ export default function AktiviteTakibiPage() {
               <tr><th scope="col" className="px-4 py-3">Personel</th><th scope="col" className="px-4 py-3">Giriş ve çıkış işlemleri</th></tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {visibleEmployees.map((employee) => (
+              {activityFilterRows.map((employee) => (
                 <tr key={employee.userId}>
-                  <th scope="row" className="px-4 py-3 align-top font-medium">{employee.firstName} {employee.lastName}</th>
+                  <th scope="row" className="px-4 py-3 align-top font-medium">{employee.firstName} {employee.lastName}<span className="mt-0.5 block text-xs font-normal text-slate-500">{departmentOf(employee) ?? "Departman belirtilmemiş"}</span></th>
                   <td className="px-4 py-3">
                     {employee.activities?.length ? (
                       <ul className="space-y-1">
@@ -104,7 +147,7 @@ export default function AktiviteTakibiPage() {
                   </td>
                 </tr>
               ))}
-              {!visibleEmployees.length && <tr><td colSpan={2} className="px-4 py-4 text-slate-500">{query ? "Aramaya uygun personel bulunamadı." : "Listelenecek personel yok."}</td></tr>}
+              {!activityFilterRows.length && <tr><td colSpan={2} className="px-4 py-4 text-slate-500">{query ? "Aramaya uygun personel bulunamadı." : "Listelenecek personel yok."}</td></tr>}
             </tbody>
           </table>
         </div>
