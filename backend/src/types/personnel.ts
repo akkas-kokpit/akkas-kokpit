@@ -86,7 +86,6 @@ export type PersonnelDocumentItem = {
 };
 
 export type PersonnelSensitiveItem = {
-    maidenName: string | null;
     maritalStatus: MaritalStatusValue | null;
     bloodType: BloodTypeValue | null;
     personalEmail: string | null;
@@ -143,7 +142,6 @@ export type UpdateProfileInput = Partial<{
     companyGmail: string | null;
     extension: string | null;
     // hassas kısım
-    maidenName: string | null;
     maritalStatus: MaritalStatusValue | null;
     bloodType: BloodTypeValue | null;
     personalEmail: string | null;

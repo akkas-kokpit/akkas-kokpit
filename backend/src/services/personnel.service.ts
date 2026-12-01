@@ -375,8 +375,7 @@ export class PersonnelService {
             (payload.leaveDate ? ("LEFT" as const) : undefined);
 
         const data: Prisma.PersonnelProfileUncheckedUpdateInput = {
-            // Genel
-            maidenName: text(payload.maidenName),
+
             birthDate: toDate(payload.birthDate),
             gender: payload.gender,
             maritalStatus: payload.maritalStatus,
@@ -1058,7 +1057,6 @@ export class PersonnelService {
             updatedAt: p?.updatedAt.toISOString() ?? null,
             sensitive: includeSensitive
                 ? {
-                    maidenName: p?.maidenName ?? null,
                     maritalStatus: p?.maritalStatus ?? null,
                     bloodType: p?.bloodType ?? null,
                     personalEmail: p?.personalEmail ?? null,

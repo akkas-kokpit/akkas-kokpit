@@ -33,6 +33,11 @@ import {
   VEHICLE_REQUESTS_CHANGED_EVENT,
 } from "@/lib/vehicle-requests";
 import {
+  fetchExpectedVisitCount,
+  fetchUnseenArrivalCount,
+  VISITORS_CHANGED_EVENT,
+} from "@/lib/visitors";
+import {
   fetchVehicleAlerts,
   VEHICLE_RECORDS_CHANGED,
 } from "@/lib/vehicle-records";
@@ -72,6 +77,16 @@ export async function loadPendingVehicleRequests(): Promise<number> {
 /** Araç taleplerim: atanmış ya da reddedilmiş ama henüz görülmemiş talepler */
 async function loadVehicleRequestDecisions(): Promise<number> {
   return fetchUnseenVehicleRequestCount().catch(() => 0);
+}
+
+/** Ziyaretçiler (resepsiyon): bugün beklenen, henüz gelmemiş ön kayıtlar */
+async function loadExpectedVisitors(): Promise<number> {
+  return fetchExpectedVisitCount().catch(() => 0);
+}
+
+/** Ziyaretçilerim: gelmiş ama henüz görülmemiş ziyaretçiler */
+async function loadVisitorArrivals(): Promise<number> {
+  return fetchUnseenArrivalCount().catch(() => 0);
 }
 
 async function loadNewVisits(): Promise<number> {
@@ -159,6 +174,18 @@ const BADGES: Record<string, BadgeDef> = {
     events: [REQUESTS_CHANGED_EVENT],
     className: "bg-sky-500",
     label: "ilgilenmeniz gereken talep",
+  },
+  "/ziyaretciler": {
+    load: loadExpectedVisitors,
+    events: [VISITORS_CHANGED_EVENT],
+    className: "bg-sky-500",
+    label: "bugün beklenen ziyaretçi",
+  },
+  "/ziyaretcilerim": {
+    load: loadVisitorArrivals,
+    events: [VISITORS_CHANGED_EVENT],
+    className: "bg-emerald-500",
+    label: "ziyaretçin geldi",
   },
   "/arac-yaklasanlar": {
     load: loadVehicleAlerts,

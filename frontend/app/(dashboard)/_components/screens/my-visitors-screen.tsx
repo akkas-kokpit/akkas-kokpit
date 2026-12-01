@@ -1,0 +1,295 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { CalendarClock, CircleAlert, DoorOpen, History, UserPlus, Users } from "lucide-react";
+
+import { ConfirmDialog } from "@/app/(dashboard)/_components/confirm-dialog";
+import { CompanionList } from "@/app/(dashboard)/_components/visitors/companion-list";
+import { VisitForm } from "@/app/(dashboard)/_components/visitors/visit-form";
+import { SidePanel } from "@/components/side-panel";
+import { Toaster, useToasts } from "@/components/toaster";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import {
+    VISITORS_CHANGED_EVENT,
+    VISIT_STATUS_LABELS,
+    VISIT_STATUS_STYLES,
+    cancelMyVisit,
+    fetchMyVisits,
+    fetchVisitOptions,
+    markArrivalsSeen,
+    visitDateTime,
+    visitDuration,
+    visitTime,
+    type Visit,
+    type VisitOptions,
+} from "@/lib/visitors";
+
+/**
+ * Ziyaretçilerim (çalışan). Misafirini önceden bildirir, şu an yanında
+ * olanları, yaklaşan ön kayıtlarını ve son 90 günün ziyaretlerini görür.
+ * Sayfa açılınca "ziyaretçin geldi" rozeti söner.
+ */
+export function MyVisitorsScreen() {
+    const [visits, setVisits] = useState<Visit[] | null>(null);
+    const [options, setOptions] = useState<VisitOptions | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    const [isFormOpen, setIsFormOpen] = useState(false);
+    const [cancelTarget, setCancelTarget] = useState<Visit | null>(null);
+    const [isCancelling, setIsCancelling] = useState(false);
+    const [, setTick] = useState(0);
+
+    const { toasts, showToast, dismissToast } = useToasts();
+
+    const load = useCallback(async () => {
+        try {
+            const result = await fetchMyVisits();
+            setVisits(result.visits);
+            setError(null);
+            if (result.unseenCount > 0) await markArrivalsSeen();
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "Ziyaretçiler yüklenemedi.");
+        }
+    }, []);
+
+    useEffect(() => {
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        void load();
+        fetchVisitOptions()
+            .then(setOptions)
+            .catch(() => setOptions(null));
+        const timer = window.setInterval(() => {
+            setTick((t) => t + 1);
+            void load();
+        }, 60_000);
+        return () => window.clearInterval(timer);
+    }, [load]);
+
+    // Başka bir sekmede yapılan değişiklikte yenile (kendi "görüldü" olayımız hariç)
+    useEffect(() => {
+        const reload = () => void fetchMyVisits().then((r) => setVisits(r.visits)).catch(() => undefined);
+        window.addEventListener(VISITORS_CHANGED_EVENT, reload);
+        return () => window.removeEventListener(VISITORS_CHANGED_EVENT, reload);
+    }, []);
+
+    const groups = useMemo(() => {
+        const list = visits ?? [];
+        return {
+            inside: list.filter((v) => v.status === "CHECKED_IN"),
+            upcoming: list
+                .filter((v) => v.status === "EXPECTED")
+                .sort((a, b) => (a.expectedAt ?? "").localeCompare(b.expectedAt ?? "")),
+            past: list
+                .filter((v) => v.status === "CHECKED_OUT" || v.status === "CANCELLED")
+                .sort((a, b) =>
+                    (b.checkedInAt ?? b.expectedAt ?? b.createdAt).localeCompare(
+                        a.checkedInAt ?? a.expectedAt ?? a.createdAt,
+                    ),
+                ),
+        };
+    }, [visits]);
+
+    async function confirmCancel() {
+        if (!cancelTarget || isCancelling) return;
+        setIsCancelling(true);
+        try {
+            await cancelMyVisit(cancelTarget.id);
+            showToast({ kind: "success", title: `${cancelTarget.visitorName} ön kaydı iptal edildi.` });
+            setCancelTarget(null);
+            await load();
+        } catch (err) {
+            showToast({ kind: "error", title: err instanceof Error ? err.message : "İptal edilemedi." });
+        } finally {
+            setIsCancelling(false);
+        }
+    }
+
+    return (
+        <div className="flex flex-col gap-5">
+            <Toaster toasts={toasts} onDismiss={dismissToast} />
+
+            <ConfirmDialog
+                open={cancelTarget !== null}
+                title="Ön kaydı iptal et"
+                confirmLabel="Ön kaydı iptal et"
+                busyLabel="İptal ediliyor…"
+                isBusy={isCancelling}
+                onCancel={() => !isCancelling && setCancelTarget(null)}
+                onConfirm={() => void confirmCancel()}
+            >
+                {cancelTarget && (
+                    <p>
+                        <span className="font-medium">{cancelTarget.visitorName}</span>
+                        {cancelTarget.expectedAt && <> · {visitDateTime(cancelTarget.expectedAt)}</>}
+                        <br />
+                        Resepsiyondaki beklenenler listesinden çıkar.
+                    </p>
+                )}
+            </ConfirmDialog>
+
+            <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6">
+                <div className="flex flex-col gap-0.5">
+                    <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Ziyaretçilerim</h1>
+                    <p className="text-sm text-muted-foreground">
+                        Misafir bekliyorsan önceden bildir, resepsiyon hazır karşılasın.
+                    </p>
+                </div>
+                <Button size="lg" onClick={() => setIsFormOpen(true)} disabled={!options}>
+                    <UserPlus aria-hidden />
+                    Ziyaretçi bekliyorum
+                </Button>
+            </header>
+
+            {error && (
+                <p className="flex items-start gap-2.5 rounded-xl border border-warning-border bg-warning-muted px-3 py-2 text-sm text-warning">
+                    <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+                    {error}
+                </p>
+            )}
+
+            {groups.inside.length > 0 && (
+                <section aria-label="Şu an binada" className="flex flex-col gap-2">
+                    {groups.inside.map((visit) => (
+                        <div
+                            key={visit.id}
+                            className="flex flex-wrap items-center gap-3 rounded-2xl bg-sidebar px-5 py-4 text-sidebar-foreground"
+                        >
+                            <DoorOpen className="size-6 shrink-0 opacity-80" aria-hidden />
+                            <div className="flex min-w-[200px] flex-1 flex-col gap-0.5">
+                                <span className="text-xs font-semibold tracking-wide uppercase opacity-80">Şu an binada</span>
+                                <span className="text-base font-semibold">
+                                    {visit.visitorName}
+                                    {visit.company && <> · {visit.company}</>}
+                                </span>
+                                <CompanionList visit={visit} tone="inverted" className="my-1" />
+                                <span className="text-sm opacity-80">
+                                    {visit.checkedInAt && <>{visitTime(visit.checkedInAt)}&apos;de giriş yaptı</>}
+                                    {visit.room && <> · {visit.room.name}</>}
+                                    {visit.badgeNo && <> · Kart {visit.badgeNo}</>}
+                                </span>
+                            </div>
+                            {visit.checkedInAt && (
+                                <span className="rounded-full bg-white/15 px-3 py-1 text-sm font-semibold tabular-nums">
+                                    {visitDuration(visit.checkedInAt)}
+                                </span>
+                            )}
+                        </div>
+                    ))}
+                </section>
+            )}
+
+            <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
+                <h2 className="flex items-center gap-2 text-base font-semibold">
+                    <CalendarClock className="size-4 text-muted-foreground" aria-hidden />
+                    Yaklaşan ziyaretler
+                </h2>
+                {visits === null ? (
+                    <p className="text-sm text-muted-foreground">Yükleniyor...</p>
+                ) : groups.upcoming.length === 0 ? (
+                    <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border px-4 py-8 text-center">
+                        <Users className="size-7 text-muted-foreground" aria-hidden />
+                        <p className="text-sm text-muted-foreground">Beklediğin ziyaretçi yok.</p>
+                    </div>
+                ) : (
+                    <ul className="flex flex-col gap-2">
+                        {groups.upcoming.map((visit) => (
+                            <li
+                                key={visit.id}
+                                className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border p-3"
+                            >
+                                <span className="w-28 shrink-0 font-semibold tabular-nums">
+                                    {visit.expectedAt ? visitDateTime(visit.expectedAt) : "—"}
+                                </span>
+                                <div className="flex min-w-[180px] flex-1 flex-col gap-0.5">
+                                    <span className="font-medium">
+                                        {visit.visitorName}
+                                    </span>
+                                    <span className="text-sm text-muted-foreground">
+                                        {[visit.company, visit.purpose.name, visit.room?.name ?? visit.location.name]
+                                            .filter(Boolean)
+                                            .join(" · ")}
+                                    </span>
+                                    <CompanionList visit={visit} className="mt-1" />
+                                </div>
+                                <Button variant="ghost" size="lg" className="text-destructive" onClick={() => setCancelTarget(visit)}>
+                                    İptal et
+                                </Button>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </section>
+
+            <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
+                <h2 className="flex items-center gap-2 text-base font-semibold">
+                    <History className="size-4 text-muted-foreground" aria-hidden />
+                    Geçmiş ziyaretlerim
+                    <span className="text-xs font-normal text-muted-foreground">son 90 gün</span>
+                </h2>
+                {visits !== null && groups.past.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">Henüz kayıt yok.</p>
+                ) : (
+                    <div className="overflow-x-auto">
+                        <table className="w-full min-w-[640px] border-collapse text-sm">
+                            <thead>
+                                <tr className="border-b border-border text-left text-xs text-muted-foreground">
+                                    <th className="py-2 pr-4 font-medium">Tarih</th>
+                                    <th className="py-2 pr-4 font-medium">Ziyaretçi</th>
+                                    <th className="py-2 pr-4 font-medium">Amaç</th>
+                                    <th className="py-2 pr-4 font-medium">Yer</th>
+                                    <th className="py-2 pr-4 font-medium">Süre</th>
+                                    <th className="py-2 font-medium">Durum</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {groups.past.map((visit) => (
+                                    <tr key={visit.id} className="border-b border-border/60 last:border-0">
+                                        <td className="py-2.5 pr-4 tabular-nums">
+                                            {visitDateTime(visit.checkedInAt ?? visit.expectedAt ?? visit.createdAt)}
+                                        </td>
+                                        <td className="py-2.5 pr-4">
+                                            <span className="font-medium">{visit.visitorName}</span>
+                                            {visit.company && (
+                                                <span className="block text-xs text-muted-foreground">{visit.company}</span>
+                                            )}
+                                        </td>
+                                        <td className="py-2.5 pr-4">{visit.purpose.name}</td>
+                                        <td className="py-2.5 pr-4">{visit.room?.name ?? visit.location.name}</td>
+                                        <td className="py-2.5 pr-4 text-muted-foreground tabular-nums">
+                                            {visit.checkedInAt && visit.checkedOutAt
+                                                ? visitDuration(visit.checkedInAt, visit.checkedOutAt)
+                                                : "—"}
+                                        </td>
+                                        <td className="py-2.5">
+                                            <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", VISIT_STATUS_STYLES[visit.status])}>
+                                                {VISIT_STATUS_LABELS[visit.status]}
+                                            </span>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+            </section>
+
+            {isFormOpen && options && (
+                <SidePanel label="Ziyaretçi bekliyorum" onClose={() => setIsFormOpen(false)}>
+                    <VisitForm
+                        mode="employee"
+                        options={options}
+                        onCancel={() => setIsFormOpen(false)}
+                        onSaved={async (visit) => {
+                            setIsFormOpen(false);
+                            showToast({
+                                kind: "success",
+                                title: `${visit.visitorName} için ön kayıt yapıldı. Resepsiyon bekliyor.`,
+                            });
+                            await load();
+                        }}
+                    />
+                </SidePanel>
+            )}
+        </div>
+    );
+}
