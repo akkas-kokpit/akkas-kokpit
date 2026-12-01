@@ -147,14 +147,20 @@ export function FirmPanel({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Başlık ve özet: sabit */}
-      <div className="flex flex-col gap-2 border-b border-border p-3">
+      <div className="flex flex-col gap-2 border-b border-border px-5 pt-5 pb-3">
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 flex-col">
-            <h2 className="truncate text-sm font-semibold" title={row.title}>
+            <h2 className="truncate text-base font-semibold" title={row.title}>
               {row.title}
             </h2>
             <p className="truncate text-[11px] text-muted-foreground">
-              {[row.unit, row.code, row.taxNumber && `VKN ${row.taxNumber}`].filter(Boolean).join(" · ") || "—"}
+              {[
+                row.unit ?? (row.customerUnits?.length ? row.customerUnits.join(", ") : null),
+                row.code,
+                row.taxNumber && `VKN ${row.taxNumber}`,
+              ]
+                .filter(Boolean)
+                .join(" · ") || "—"}
               {!row.customerName && <span className="text-amber-700"> · Kokpit firma kaydında yok</span>}
             </p>
           </div>
@@ -196,7 +202,7 @@ export function FirmPanel({
       </div>
 
       {/* Sekmeler */}
-      <div className="flex border-b border-border px-2 text-xs">
+      <div className="sticky top-0 z-10 flex border-b border-border bg-card px-4 text-xs">
         <TabButton active={tab === "whatsapp"} onClick={() => setTab("whatsapp")} badge={pendingReplies} badgeTone="danger">
           WhatsApp
         </TabButton>
@@ -208,7 +214,7 @@ export function FirmPanel({
         </TabButton>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         {!current && <p className="text-xs text-muted-foreground">Yükleniyor…</p>}
 
         {firm && tab === "whatsapp" && (

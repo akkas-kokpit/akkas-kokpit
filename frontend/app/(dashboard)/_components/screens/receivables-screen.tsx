@@ -17,6 +17,7 @@ import {
 
 import { useSessionUser } from "@/components/auth/route-guard";
 import { EmptyRow, Pagination, paginate, Th } from "@/components/data-table";
+import { SidePanel } from "@/components/side-panel";
 import { Button } from "@/components/ui/button";
 import {
   downloadReceivablesExcel,
@@ -301,7 +302,6 @@ export function ReceivablesScreen() {
   }, [rawRows, data?.groupCompanies]);
   /** Bakiye dosyasında grup şirketi sütunu yok */
   const groupsFromKokpit = rawRows.length > 0 && rawRows.every((r) => !r.unit);
-  const units = useMemo(() => [...new Set(rawRows.map((r) => r.unit).filter((u): u is string => !!u))], [rawRows]);
 
   const filtered = useMemo(() => {
     const q = normalize(query);
@@ -664,6 +664,22 @@ export function ReceivablesScreen() {
                 {sorted.filter((r) => r.mobile).length.toLocaleString("tr-TR")} WhatsApp numaralı ·{" "}
                 {sorted.filter((r) => willSend(r.decision.status)).length.toLocaleString("tr-TR")} mesaj gidecek
               </span>
+              {!data.kapso.canSend && (
+                <span
+                  className="rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-900"
+                  title="Sunucuda KAPSO_API_KEY ve KAPSO_PHONE_NUMBER_ID ayarlanınca gönderim açılır"
+                >
+                  Kapso bağlı değil · gönderim kapalı
+                </span>
+              )}
+              {data.kapso.canSend && !data.kapso.webhook && (
+                <span
+                  className="rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-900"
+                  title="KAPSO_WEBHOOK_SECRET ayarlanmadan iletildi/okundu ve cevaplar Kokpit'e düşmez"
+                >
+                  Kapso webhook anahtarı yok · cevaplar gelmez
+                </span>
+              )}
               <div className="ml-auto flex items-center gap-1.5">
                 <RulePopover settings={data.settings} canManage={canManage} onSaved={refreshQuietly} />
                 <button
@@ -809,9 +825,9 @@ export function ReceivablesScreen() {
             />
           </section>
 
-          {/* Firma paneli */}
-          <aside className="flex min-h-[420px] w-full shrink-0 flex-col overflow-hidden rounded-xl border border-border bg-card lg:min-h-0 lg:w-[350px] xl:w-[390px] 2xl:w-[480px]">
-            {opened ? (
+          {/* Firma detayı: Teklifler'deki gibi sağdan açılan panel; liste hep tam genişlikte */}
+          {opened && (
+            <SidePanel label={`${opened.title} · firma detayı`} onClose={() => setOpened(null)} size="lg" showClose={false}>
               <FirmPanel
                 key={opened.firmRef}
                 row={opened}
@@ -822,10 +838,8 @@ export function ReceivablesScreen() {
                 onClose={() => setOpened(null)}
                 onChanged={refreshQuietly}
               />
-            ) : (
-              <PanelPlaceholder units={units.length} rows={rows} kapso={data.kapso} />
-            )}
-          </aside>
+            </SidePanel>
+          )}
         </div>
       )}
 
@@ -963,69 +977,6 @@ function IconButton({
   );
 }
 
-/** Firma seçilmemişken sağ panel: kısa özet ve ne yapılacağı */
-function PanelPlaceholder({
-  units,
-  rows,
-  kapso,
-}: {
-  units: number;
-  rows: DisplayRow[];
-  kapso: ReceivableList["kapso"];
-}) {
-  const byUnit = new Map<string, { count: number; total: number }>();
-  for (const r of rows) {
-    for (const part of r.parts) {
-      if (part.balance <= 0) continue;
-      const key = part.unit ?? "Grup şirketi yok";
-      const u = byUnit.get(key) ?? { count: 0, total: 0 };
-      u.count++;
-      u.total += part.balance;
-      byUnit.set(key, u);
-    }
-  }
-  const top = [...rows].filter((r) => r.balance > 0).sort((a, b) => b.balance - a.balance).slice(0, 8);
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 text-sm">
-      <p className="text-xs text-muted-foreground">
-        Listeden bir firmaya tıklayın: WhatsApp mesajları ve cevapları, tahsilat ayarı, hatırlatmalar ve bakiye geçmişi
-        burada açılır.
-      </p>
-      {units > 0 && (
-        <div className="flex flex-col gap-1.5">
-          <h3 className="text-xs font-semibold">Grup şirketlerine göre borç</h3>
-          {[...byUnit].sort((a, b) => b[1].total - a[1].total).map(([name, u]) => (
-            <div key={name} className="flex justify-between text-xs">
-              <span>{name}</span>
-              <span className="tabular-nums text-muted-foreground">
-                {u.count} · <b className="text-foreground">{formatMoneyShort(u.total)}</b>
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-      <div className="flex flex-col gap-1.5">
-        <h3 className="text-xs font-semibold">En yüksek borçlar</h3>
-        {top.map((r) => (
-          <div key={r.id} className="flex justify-between gap-3 text-xs">
-            <span className="truncate">{r.title}</span>
-            <span className="shrink-0 font-medium tabular-nums">{formatMoneyShort(r.balance)}</span>
-          </div>
-        ))}
-      </div>
-      <div
-        className={cn(
-          "mt-auto rounded-lg border px-3 py-2 text-xs",
-          kapso.canSend ? "border-emerald-200 bg-emerald-50/60" : "border-amber-300 bg-amber-50",
-        )}
-      >
-        {kapso.canSend
-          ? `Kapso bağlı · şablon: ${kapso.template}${kapso.webhook ? " · cevaplar alınıyor" : " · webhook anahtarı eksik, cevaplar alınamaz"}`
-          : "Kapso bağlantısı sunucuda ayarlanmadı (KAPSO_API_KEY, KAPSO_PHONE_NUMBER_ID). Gönderim kapalı."}
-      </div>
-    </div>
-  );
-}
 
 function Select({
   label,
