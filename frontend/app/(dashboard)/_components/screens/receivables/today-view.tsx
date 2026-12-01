@@ -94,6 +94,7 @@ export function TodayView({
     count("replied") && `${count("replied")} cevap`,
     count("call") && `${count("call")} arama`,
     count("send") && `${count("send").toLocaleString("tr-TR")} mesaj`,
+    count("nomobile") && `${count("nomobile").toLocaleString("tr-TR")} numarasız firma`,
   ].filter(Boolean);
 
   async function act(action: () => Promise<unknown>, after?: (r: DisplayRow) => void) {
@@ -126,18 +127,14 @@ export function TodayView({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <div className="flex flex-wrap items-end justify-between gap-3 px-1">
-        <div>
-          <h2 className="text-xl font-semibold tracking-tight">
-            {summary.length ? `Bugün: ${summary.join(", ")}` : "Bugünün işleri bitti"}
-          </h2>
-          <p className="text-xs text-muted-foreground">
-            Sıra: önce cevap verenler, sonra aranacaklar, sonra mesaj gidecekler. Sonucu girilen firma sıradan çıkar.
-            {count("nomobile") > 0 &&
-              ` Cep numarası olmayan ${count("nomobile").toLocaleString("tr-TR")} firma en altta; DİA'ya cep girilince WhatsApp'a geçer.`}
-          </p>
-        </div>
-        <div className="flex w-60 flex-col gap-1">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-1">
+        <h2
+          className="text-lg font-semibold tracking-tight"
+          title="Sıra: önce cevap verenler, sonra aranacaklar, sonra mesaj gidecekler; cep numarası olmayanlar en altta. Sonucu girilen firma sıradan çıkar."
+        >
+          {summary.length ? `Bugün: ${summary.join(" · ")}` : "Bugünün işleri bitti"}
+        </h2>
+        <div className="flex w-56 flex-col gap-1">
           <span className="text-xs text-muted-foreground">
             Cevap ve aramalar: {done.length} / {total} tamamlandı
           </span>
@@ -154,7 +151,7 @@ export function TodayView({
 
       <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
         {/* Günün işleri */}
-        <aside className="flex max-h-[50vh] flex-col gap-3 overflow-y-auto rounded-xl border border-border bg-card p-3 lg:max-h-none lg:w-[340px] lg:shrink-0">
+        <aside className="flex max-h-[460px] flex-col gap-3 overflow-y-auto rounded-xl border border-border bg-card p-3 lg:w-[320px] lg:shrink-0 xl:[@media(min-height:820px)]:max-h-none">
           {groups.map((g) =>
             g.items.length === 0 ? null : (
               <section key={g.kind} className="flex flex-col gap-1">
@@ -303,11 +300,14 @@ function FirmCard({
     kind === "replied" ? "Cevap verdi · yanıtla" : kind === "call" || kind === "nomobile" ? "Sıradaki · aranacak" : kind === "send" ? "Sıradaki · WhatsApp mesajı" : "Bugün yapıldı";
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto rounded-xl border border-border bg-card p-5 sm:p-6">
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-1.5">
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <span className={cn("text-xs font-semibold", kind === "call" || kind === "nomobile" ? "text-red-700" : "text-muted-foreground")}>{head}</span>
-          <h2 className="text-2xl font-semibold leading-tight">{row.title}</h2>
+          <h2 className="line-clamp-2 text-xl font-semibold leading-tight" title={row.title}>
+            {row.title}
+          </h2>
           <div className="flex flex-wrap gap-1.5">
             {row.parts.map((p, i) => (
               <span key={i} className="rounded-full bg-secondary px-2.5 py-0.5 text-xs">
@@ -316,9 +316,15 @@ function FirmCard({
             ))}
           </div>
         </div>
-        <div className="flex flex-col items-end">
-          <span className="text-xs text-muted-foreground">Toplam borç</span>
-          <span className="font-mono text-3xl font-semibold tabular-nums">{formatMoney(row.balance).replace(/,\d{2}$/, "")}</span>
+        <div className="flex flex-col items-end gap-2">
+          <div className="flex flex-col items-end">
+            <span className="text-xs text-muted-foreground">Toplam borç</span>
+            <span className="font-mono text-2xl font-semibold tabular-nums">{formatMoney(row.balance).replace(/,\d{2}$/, "")}</span>
+          </div>
+          <Button variant="outline" className="h-9 px-3 text-sm" onClick={onOpen}>
+            <PanelRightOpen aria-hidden />
+            Firma detayı
+          </Button>
         </div>
       </div>
 
@@ -326,7 +332,7 @@ function FirmCard({
 
       <div className="flex flex-col gap-1.5">
         <span className="text-xs font-semibold">Son 12 ay ödeme</span>
-        {calendar ? (
+        {calendar && calendar.known > 0 ? (
           <ol className="grid grid-cols-6 gap-1.5 sm:grid-cols-12">
             {months.map((m, i) => {
               const s = calendar.s[i];
@@ -349,7 +355,9 @@ function FirmCard({
             })}
           </ol>
         ) : (
-          <p className="text-xs text-muted-foreground">Ödeme bilgisi yok (tahsilat dosyası ya da önceki bakiye yüklemesi gerekiyor).</p>
+          <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+            Ödeme bilgisi henüz yok. Tahsilat listesi yüklenince ya da gelecek ay yeni bakiye yüklenince dolar.
+          </p>
         )}
       </div>
 
@@ -371,7 +379,10 @@ function FirmCard({
         <Info label="Aylık fatura">{row.firm.monthlyAmount ? formatMoney(row.firm.monthlyAmount) : "Girilmemiş"}</Info>
       </div>
 
-      <div className="mt-auto flex flex-col gap-2 border-t border-border pt-4">
+      </div>
+
+      {/* Sonuç düğmeleri: kart kaysa da hep görünür */}
+      <div className="flex flex-col gap-2 border-t border-border bg-card p-4 sm:px-5">
         {kind === null ? (
           <p className="text-sm text-muted-foreground">
             Bugün yapıldı: <b className="text-foreground">{row.decision.label}</b>
@@ -425,42 +436,38 @@ function FirmCard({
             </span>
             <div className="flex flex-wrap gap-2">
               {kind === "send" && (
-                <Button className="h-12 flex-[1.4] px-5 text-[15px]" disabled={busy || !kapsoReady || !row.mobile} onClick={onSend} title={!kapsoReady ? "Kapso bağlantısı ayarlanmadı" : undefined}>
+                <Button className="h-11 flex-[1.4] px-5 text-sm" disabled={busy || !kapsoReady || !row.mobile} onClick={onSend} title={!kapsoReady ? "Kapso bağlantısı ayarlanmadı" : undefined}>
                   <MessageCircle aria-hidden />
                   WhatsApp gönder
                 </Button>
               )}
-              <Button variant={kind === "send" ? "outline" : "default"} className="h-12 flex-[1.3] px-5 text-[15px]" disabled={busy} onClick={() => setForm("promise")}>
+              <Button variant={kind === "send" ? "outline" : "default"} className="h-11 flex-[1.3] px-5 text-sm" disabled={busy} onClick={() => setForm("promise")}>
                 <CalendarCheck aria-hidden />
                 Ödeme sözü verdi
               </Button>
-              <Button variant="outline" className="h-12 flex-1 px-4 text-[15px]" disabled={busy} onClick={() => onOutcome("paid_claim")}>
+              <Button variant="outline" className="h-11 flex-1 px-4 text-sm" disabled={busy} onClick={() => onOutcome("paid_claim")}>
                 <Check aria-hidden />
                 Ödedim dedi
               </Button>
               {kind !== "send" && (
-                <Button variant="outline" className="h-12 flex-1 px-4 text-[15px]" disabled={busy} onClick={() => setForm("talked")}>
+                <Button variant="outline" className="h-11 flex-1 px-4 text-sm" disabled={busy} onClick={() => setForm("talked")}>
                   <Phone aria-hidden />
                   {kind === "replied" ? "Yanıtladım" : "Konuştum"}
                 </Button>
               )}
               {(kind === "call" || kind === "nomobile") && (
-                <Button variant="outline" className="h-12 flex-1 px-4 text-[15px]" disabled={busy} onClick={() => onOutcome("unreachable")}>
+                <Button variant="outline" className="h-11 flex-1 px-4 text-sm" disabled={busy} onClick={() => onOutcome("unreachable")}>
                   <PhoneOff aria-hidden />
                   Ulaşılamadı
                 </Button>
               )}
-              <Button variant="ghost" className="h-12 px-4 text-[15px]" disabled={busy} onClick={onLater}>
+              <Button variant="ghost" className="h-11 px-4 text-sm" disabled={busy} onClick={onLater}>
                 Sonra
               </Button>
             </div>
           </>
         )}
-        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-          <button type="button" onClick={onOpen} className="inline-flex items-center gap-1 text-primary hover:underline">
-            <PanelRightOpen className="size-3.5" aria-hidden />
-            Firma detayı, WhatsApp konuşması ve geçmiş
-          </button>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs empty:hidden">
           {kind === "replied" && (
             <a href={KAPSO_INBOX_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
               <ExternalLink className="size-3.5" aria-hidden />

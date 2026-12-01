@@ -168,13 +168,24 @@ export function ReceivablesScreen() {
 
   return (
     // Masaüstünde tek ekran: sayfa kaymaz; listeler kendi içinde kayar
-    <div className="flex flex-col gap-3 md:h-[calc(100dvh-146px)] md:min-h-[600px]">
+    // Büyük ekranda (genişlik ≥1280, yükseklik ≥820) sayfa ekrana sığar; küçük ekranda sayfa normal kayar
+    <div className="flex flex-col gap-3 xl:[@media(min-height:820px)]:h-[calc(100dvh-146px)]">
       <header className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-border bg-card px-4 py-2.5">
         <div className="flex min-w-0 flex-col">
           <span className="text-[11px] text-muted-foreground">Tahsilat Yönetimi</span>
           <h1 className="text-lg font-semibold leading-tight tracking-tight">
             Cari Borçlar{data && current ? ` · ${formatMoneyShort(debtTotal)}` : ""}
           </h1>
+        {current && (
+          <span className="text-[11px] text-muted-foreground" title={current.fileName}>
+            {importId ? "Eski yükleme" : "Son yükleme"} {formatDateTime(current.createdAt)} · {debtors.toLocaleString("tr-TR")} borçlu
+            {importId && (
+              <button type="button" onClick={() => setImportId(null)} className="ml-1 font-medium text-primary hover:underline">
+                Son yüklemeye dön
+              </button>
+            )}
+          </span>
+        )}
         </div>
 
         {data && current && (
@@ -197,14 +208,12 @@ export function ReceivablesScreen() {
         )}
 
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          {current && (
-            <span className="text-[11px] text-muted-foreground" title={current.fileName}>
-              {importId ? "Eski yükleme" : "Son yükleme"} {formatDateTime(current.createdAt)} · {debtors.toLocaleString("tr-TR")} borçlu
-              {importId && (
-                <button type="button" onClick={() => setImportId(null)} className="ml-1 font-medium text-primary hover:underline">
-                  Son yüklemeye dön
-                </button>
-              )}
+          {data && !data.kapso.canSend && current && (
+            <span
+              className="rounded-md bg-amber-100 px-2 py-1 text-[11px] font-medium text-amber-900"
+              title="Kapso bağlanınca WhatsApp gönderimi açılır. Arama sonuçları ve ödeme sözleri şimdi de girilebilir."
+            >
+              WhatsApp kapalı
             </span>
           )}
           {data && <RulePopover settings={data.settings} canManage={canManage} onSaved={() => void refreshQuietly()} />}
@@ -220,11 +229,6 @@ export function ReceivablesScreen() {
         </div>
       </header>
 
-      {data && !data.kapso.canSend && current && (
-        <p className="rounded-lg bg-amber-50 px-3 py-1.5 text-xs text-amber-900">
-          Kapso bağlı değil: WhatsApp gönderimi kapalı. Aramaların sonucu ve ödeme sözleri yine girilebilir.
-        </p>
-      )}
       {error && <ErrorNote>{error}</ErrorNote>}
       {!data && !error && <p className="py-12 text-center text-sm text-muted-foreground">Yükleniyor…</p>}
 
@@ -433,7 +437,7 @@ function RulePopover({
         className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
         title="Mesaj kuralı"
       >
-        Kural: {formatMoneyShort(settings.minAmount)} / {settings.minMonths} ay / {settings.resendDays} gün
+        Kural: {formatMoneyShort(settings.minAmount)} · {settings.minMonths} ay
       </button>
       {open && (
         <div className="absolute right-0 top-9 z-30 flex w-80 flex-col gap-3 rounded-xl border border-border bg-popover p-4 text-xs shadow-lg">
