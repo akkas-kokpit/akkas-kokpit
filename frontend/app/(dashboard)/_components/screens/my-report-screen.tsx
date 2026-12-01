@@ -376,6 +376,11 @@ export function MyReportScreen() {
   const hasBody = bodyText.length > 0 || autoContentReady;
   const hasContent = trimmedTitle.length > 0 && hasBody;
   const hasRecipients = recipients.length > 0;
+  /** Seçilmese de raporu her zaman alanlar (Admin) */
+  const autoRecipients = day.autoRecipients ?? [];
+  const autoRecipientNames = autoRecipients
+    .map((person) => person.fullName)
+    .join(", ");
 
   const canSave =
     !day.isLocked &&
@@ -687,11 +692,30 @@ export function MyReportScreen() {
                         markEdited();
                       }}
                     />
-                    {isSuggested && (
-                      <p className="text-xs text-muted-foreground">
-                        Ekip yöneticin ve son raporunu gönderdiğin kişiler seçildi.
+                    {/* Seçilmese de her raporu alan kişiler: silinemez etiket */}
+                    {autoRecipients.length > 0 && (
+                      <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                        {autoRecipients.map((person) => (
+                          <span
+                            key={person.id}
+                            title="Bütün raporlar otomatik olarak bu kişiye de gider"
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-secondary px-2.5 py-1 text-sm text-foreground"
+                          >
+                            <Lock
+                              className="size-3.5 text-muted-foreground"
+                              aria-hidden
+                            />
+                            {person.fullName}
+                          </span>
+                        ))}
+                        <span>
+                          {hasRecipients
+                            ? "seçtiğin kişilerle birlikte raporunu otomatik olarak alır."
+                            : "raporunu otomatik olarak alır."}
+                        </span>
                       </p>
                     )}
+                    
                   </div>
 
                   <div className="flex min-w-0 flex-col gap-2">
@@ -808,14 +832,18 @@ export function MyReportScreen() {
                   <p
                     className={cn(
                       "text-xs text-subtle",
-                      showErrors && (titleError || bodyError) && "text-warning",
+                      ((showErrors && (titleError || bodyError)) ||
+                        (hasContent && !hasRecipients)) &&
+                        "font-medium text-warning",
                     )}
                     aria-live="polite"
                   >
                     {showErrors && (titleError || bodyError)
                       ? "Göndermeden önce kırmızı ile işaretli alanları doldur."
                       : hasContent && !hasRecipients
-                      ? "Kimseyi seçmedin. Raporun yalnızca Erkan Bey'e gidecek."
+                      ? autoRecipients.length > 0
+                        ? `Kimseyi seçmedin. Raporun yalnızca şu kişiye gidecek: ${autoRecipientNames}.`
+                        : "Kimseyi seçmedin. Raporun kimseye gitmeyecek."
                       : "Gönderilen rapor değiştirilemez. Gün içinde istediğin kadar rapor gönderebilirsin."}
                   </p>
                   <div className="flex flex-wrap gap-3">
