@@ -174,6 +174,7 @@ export function fieldError(key: keyof Draft, d: Draft): string | undefined {
     switch (key) {
         case "personalEmails": {
             const list = cleanEmails(d.personalEmails);
+            if (list.some((v) => /[^\x21-\x7E]/.test(v))) return "E-posta adresinde Türkçe karakter olamaz.";
             const bad = list.find((v) => !isEmail(v));
             if (bad) return `Geçerli bir e-posta girin: ${bad}`;
             return list.length > PERSONAL_EMAIL_MAX

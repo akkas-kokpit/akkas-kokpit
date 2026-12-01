@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Children, useCallback, useEffect, useMemo, useState } from "react";
 import {
     Briefcase,
     Building2,
@@ -461,7 +461,7 @@ function ContactSection({
             <div className="grid gap-3 md:grid-cols-2">
                 <MiniCard icon={Mail} title="Outlook hesapları" locked>
                     <AccountLine
-                        label="Ana hesap"
+                        label="Ana"
                         email={profile.email}
                         hasPassword={profile.hasOutlookPassword}
                         onReveal={() => revealMyPassword()}
@@ -469,7 +469,7 @@ function ContactSection({
                     {profile.outlookAccounts.map((account, i) => (
                         <AccountLine
                             key={account.id}
-                            label={profile.outlookAccounts.length > 1 ? `Ek hesap ${i + 1}` : "Ek hesap"}
+                            label={profile.outlookAccounts.length > 1 ? `Ek ${i + 1}` : "Ek"}
                             email={account.email}
                             hasPassword={account.hasPassword}
                             onReveal={() => revealMyPassword(account.id)}
@@ -484,7 +484,7 @@ function ContactSection({
                         profile.gmailAccounts.map((account, i) => (
                             <AccountLine
                                 key={`${account.id}-${account.email}`}
-                                label={profile.gmailAccounts.length > 1 ? `Hesap ${i + 1}` : "Hesap"}
+                                label={profile.gmailAccounts.length > 1 ? `${i + 1}` : "1"}
                                 email={account.email}
                                 hasPassword={account.hasPassword}
                                 // id 0: listeye aktarılmamış eski kayıt, şifresi yok
@@ -495,7 +495,7 @@ function ContactSection({
                 </MiniCard>
 
                 <MiniCard icon={PhoneCall} title="Şirket iletişim" locked>
-                    <KeyValue label="Şirket cep">
+                    <InfoLine label="Şirket cep">
                         {profile.phone ? (
                             <a href={`tel:${profile.phone}`} className="hover:text-primary hover:underline">
                                 {formatPhone(profile.phone)}
@@ -503,10 +503,10 @@ function ContactSection({
                         ) : (
                             <span className="text-subtle">—</span>
                         )}
-                    </KeyValue>
-                    <KeyValue label="Dahili">
+                    </InfoLine>
+                    <InfoLine label="Dahili">
                         {profile.extension ?? <span className="text-subtle">—</span>}
-                    </KeyValue>
+                    </InfoLine>
                 </MiniCard>
 
                 <MiniCard icon={UserRound} title="Şahsi iletişim">
@@ -514,20 +514,18 @@ function ContactSection({
                         <ContactForm profile={profile} onCancel={onCancel} onSaved={onSaved} />
                     ) : (
                         <>
-                            <KeyValue label={profile.personalEmails.length > 1 ? "E-postalar" : "E-posta"}>
+                            <InfoLine label={profile.personalEmails.length > 1 ? "E-postalar" : "E-posta"}>
                                 {profile.personalEmails.length ? (
-                                    <span className="flex flex-col items-end">
-                                        {profile.personalEmails.map((email) => (
-                                            <a key={email} href={`mailto:${email}`} className="max-w-full truncate hover:text-primary hover:underline">
-                                                {email}
-                                            </a>
-                                        ))}
-                                    </span>
+                                    profile.personalEmails.map((email) => (
+                                        <a key={email} href={`mailto:${email}`} title={email} className="hover:text-primary hover:underline">
+                                            {email}
+                                        </a>
+                                    ))
                                 ) : (
                                     <AddLink onClick={onEdit} />
                                 )}
-                            </KeyValue>
-                            <KeyValue label="Cep telefonu">
+                            </InfoLine>
+                            <InfoLine label="Cep telefonu">
                                 {profile.personalPhone ? (
                                     <a href={`tel:${profile.personalPhone}`} className="hover:text-primary hover:underline">
                                         {formatPhone(profile.personalPhone)}
@@ -535,7 +533,7 @@ function ContactSection({
                                 ) : (
                                     <AddLink onClick={onEdit} />
                                 )}
-                            </KeyValue>
+                            </InfoLine>
                         </>
                     )}
                 </MiniCard>
@@ -597,7 +595,10 @@ function ContactForm({
                         {personalEmails.map((email, index) => (
                             <div key={index} className="flex items-center gap-1.5">
                                 <input
-                                    type="email"
+                                    type="text"
+                                    inputMode="email"
+                                    autoCapitalize="off"
+                                    spellCheck={false}
                                     autoFocus={index === 0}
                                     value={email}
                                     disabled={saving}
@@ -1006,17 +1007,28 @@ function MiniCard({
                     <Lock className="ml-auto size-3.5 text-subtle" aria-label="İK tarafından yönetilir" />
                 )}
             </p>
-            <div className="flex flex-col gap-2.5">{children}</div>
+            <div className="flex flex-col gap-1">{children}</div>
         </div>
     );
 }
 
 /** Etiket solda, değer sağda */
-function KeyValue({ label, children }: { label: string; children: React.ReactNode }) {
+/**
+ * Tek satırlık bilgi: solda sabit genişlikte etiket, yanında değer.
+ * Birden fazla değer (ör. e-postalar) aynı etiketin altında alt alta dizilir.
+ */
+function InfoLine({ label, children }: { label: string; children: React.ReactNode }) {
+    const rows = Children.toArray(children);
     return (
-        <div className="flex min-h-6 items-start justify-between gap-3 text-sm">
-            <span className="text-muted-foreground">{label}</span>
-            <span className="min-w-0 truncate text-right font-medium tabular-nums">{children}</span>
+        <div className="flex min-w-0 items-start gap-2 text-[13px]">
+            <span className="w-24 shrink-0 pt-[5px] text-[12px] text-muted-foreground">{label}</span>
+            <div className="flex min-w-0 flex-1 flex-col">
+                {rows.map((row, i) => (
+                    <div key={i} className="flex min-h-7 min-w-0 items-center">
+                        <span className="min-w-0 truncate font-medium tabular-nums">{row}</span>
+                    </div>
+                ))}
+            </div>
         </div>
     );
 }
@@ -1098,12 +1110,11 @@ function AccountLine({
     const revealable = hasPassword && !!onReveal;
 
     return (
-        <div className="flex min-w-0 flex-col gap-1">
-            <span className="text-[11px] font-medium uppercase tracking-wide text-subtle">{label}</span>
-            <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
-                <div className="flex min-w-0 flex-1 basis-48 items-center gap-2">
-                    <Mail className="size-3.5 shrink-0 text-subtle" aria-hidden />
-                    <a href={`mailto:${email}`} title={email} className="min-w-0 truncate text-sm font-medium hover:text-primary hover:underline">
+        <div className="flex min-w-0 flex-col gap-0.5">
+            <div className="flex min-h-7 min-w-0 items-center gap-2">
+                <span className="w-10 shrink-0 rounded-md bg-accent/50 px-1.5 py-px text-center text-[11px] font-medium text-primary">{label}</span>
+                <div className="flex min-w-0 flex-1 items-center">
+                    <a href={`mailto:${email}`} title={email} className="min-w-0 truncate text-[13px] font-medium hover:text-primary hover:underline">
                         {email}
                     </a>
                 </div>

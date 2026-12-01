@@ -57,6 +57,9 @@ const personalEmailList = z
     .refine((list) => list.length <= MAX_PERSONAL_EMAILS, {
         message: `En fazla ${MAX_PERSONAL_EMAILS} şahsi e-posta eklenebilir.`,
     })
+    .refine((list) => list.every((v) => /^[\x21-\x7E]+$/.test(v)), {
+        message: "E-posta adresinde Türkçe karakter olamaz.",
+    })
     .refine((list) => list.every((v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)), {
         message: "Geçerli bir e-posta girin.",
     })

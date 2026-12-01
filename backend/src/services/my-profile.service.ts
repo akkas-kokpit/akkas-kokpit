@@ -266,6 +266,10 @@ export class MyProfileService {
                 for (const item of raw ?? []) {
                     const email = optionalText(item, "personalEmails", "Şahsi e-posta", 160, errors);
                     if (!email) continue;
+                    if (/[^\x21-\x7E]/.test(email)) {
+                        errors.push({ field: "personalEmails", message: "E-posta adresinde Türkçe karakter olamaz." });
+                        continue;
+                    }
                     if (!EMAIL_PATTERN.test(email)) {
                         errors.push({ field: "personalEmails", message: `Şahsi e-posta geçersiz: ${email}` });
                         continue;
