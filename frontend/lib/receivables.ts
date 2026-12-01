@@ -442,7 +442,7 @@ export async function downloadReceivablesExcel(rows: ReceivableRow[], fileName: 
   sheet.columns = [
     { header: "Ünvan", width: 48 },
     { header: "Kokpit firma adı", width: 40 },
-    { header: "Birim", width: 14 },
+    { header: "Grup şirketleri", width: 22 },
     { header: "Cari kodu", width: 14 },
     { header: "Vergi no", width: 14 },
     { header: "Bakiye (TL)", width: 16, style: { numFmt: "#,##0.00" } },

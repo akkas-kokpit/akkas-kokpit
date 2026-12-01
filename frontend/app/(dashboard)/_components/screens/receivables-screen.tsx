@@ -819,7 +819,7 @@ export function ReceivablesScreen() {
   );
 }
 
-/** Alt cari (birim) seçici: Excel'deki filtre gibi. Hiçbiri seçili değilse "Tümü". */
+/** Grup şirketi (birim: AKER, OSGB…) seçici: Excel'deki filtre gibi. Hiçbiri seçili değilse "Tümü". */
 function UnitBar({
   stats,
   selected,
@@ -839,7 +839,7 @@ function UnitBar({
     );
   return (
     <div className="flex items-center gap-1.5 overflow-x-auto border-b border-border px-3 py-1.5">
-      <span className="shrink-0 text-[11px] font-medium text-muted-foreground">Alt cari:</span>
+      <span className="shrink-0 text-[11px] font-medium text-muted-foreground">Grup şirketleri:</span>
       <button type="button" className={chip(all)} onClick={() => onChange([])}>
         <span className="font-semibold">Tümü</span>
         <span className="opacity-80">firma bazında toplam</span>
@@ -941,7 +941,7 @@ function PanelPlaceholder({
   for (const r of rows) {
     for (const part of r.parts) {
       if (part.balance <= 0) continue;
-      const key = part.unit ?? "Birimsiz";
+      const key = part.unit ?? "Grup şirketi yok";
       const u = byUnit.get(key) ?? { count: 0, total: 0 };
       u.count++;
       u.total += part.balance;
@@ -957,7 +957,7 @@ function PanelPlaceholder({
       </p>
       {units > 0 && (
         <div className="flex flex-col gap-1.5">
-          <h3 className="text-xs font-semibold">Birimlere göre borç</h3>
+          <h3 className="text-xs font-semibold">Grup şirketlerine göre borç</h3>
           {[...byUnit].sort((a, b) => b[1].total - a[1].total).map(([name, u]) => (
             <div key={name} className="flex justify-between text-xs">
               <span>{name}</span>

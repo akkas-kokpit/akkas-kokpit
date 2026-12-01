@@ -70,6 +70,7 @@ const HEADER_ALIASES: Record<Field, string[]> = {
     "musteri unvani", "cari adi", "cari hesap adi", "musteri", "musteri adi",
   ],
   unit: [
+    "grup sirketleri", "grup sirketi", "grup sirket", "grup sirketi adi",
     "firma adi", "birim", "birim adi", "sube", "sube adi", "sirket", "sirket adi", "firma", "firma kodu",
     "sirket kodu", "isletme", "isletme adi", "isletme kodu", "alt cari", "cari grubu", "grup", "kurum",
   ],
@@ -108,7 +109,7 @@ const HEADER_ALIASES: Record<Field, string[]> = {
 /** Önizlemede gösterilen alan adları */
 export const FIELD_LABELS: Record<Field, string> = {
   title: "Ünvan",
-  unit: "Birim (Firma Adı)",
+  unit: "Grup şirketi",
   code: "Cari kodu",
   taxNumber: "Vergi no",
   tcNo: "TC kimlik no",
@@ -581,7 +582,7 @@ export function buildReceivablePreview(
 
   const units = new Map<string, { name: string; count: number; total: number }>();
   for (const r of debtors) {
-    const name = r.unit ?? "Birimsiz";
+    const name = r.unit ?? "Grup şirketi yok";
     const unit = units.get(name) ?? { name, count: 0, total: 0 };
     unit.count++;
     unit.total = round2(unit.total + r.balance);
@@ -597,7 +598,7 @@ export function buildReceivablePreview(
   if (!found.has("mobile") && !found.has("phone")) {
     warnings.push("Telefon sütunu yok: hiçbir firmaya WhatsApp mesajı gönderilemez.");
   }
-  if (!found.has("unit")) warnings.push("Birim (Firma Adı) sütunu yok: borçlar birime göre ayrılamaz.");
+  if (!found.has("unit")) warnings.push("Grup şirketleri sütunu yok: borçlar grup şirketine (AKER, OSGB…) göre ayrılamaz.");
   if (!found.has("taxNumber") && !found.has("tcNo")) {
     warnings.push("Vergi no / TC sütunu yok: firmalar Kokpit'teki kayıtlarla yalnızca ünvandan eşleşir.");
   }
@@ -606,7 +607,7 @@ export function buildReceivablePreview(
   }
   if (duplicates.length) {
     warnings.push(
-      `Aynı firma ve birim ${duplicates.length} satırda tekrar ediyor (ör. Excel satırı ${duplicates
+      `Aynı firma ve grup şirketi ${duplicates.length} satırda tekrar ediyor (ör. Excel satırı ${duplicates
         .slice(0, 3)
         .map((r) => r.row)
         .join(", ")}). Satırlar ayrı ayrı kaydedilir.`,

@@ -150,7 +150,7 @@ export function ReceivableUploadView({ onBack, onDone }: { onBack: () => void; o
               <b className="text-foreground">Zorunlu sütunlar:</b> Ünvan ve Bakiye (ya da Borç / Alacak).
             </p>
             <p>
-              <b className="text-foreground">Olursa iyi olur:</b> Firma Adı (birim: AKER, OSGB…), Cari Kodu, Vergi No,
+              <b className="text-foreground">Olursa iyi olur:</b> Grup Şirketleri (AKER, OSGB…), Cari Kodu, Vergi No,
               Cep Telefonu, Vade Tarihi ya da Gecikme Günü, B/A. Sütun sırası önemli değil; başlıktan önce
               rapor başlığı satırları olabilir. &quot;Toplam&quot; satırları atlanır.
             </p>
@@ -240,7 +240,7 @@ export function ReceivableUploadView({ onBack, onDone }: { onBack: () => void; o
               )}
             </div>
             <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 sm:p-6">
-              <h2 className="text-base font-semibold">Birimlere göre borç</h2>
+              <h2 className="text-base font-semibold">Grup şirketlerine göre borç</h2>
               <table className="w-full text-sm">
                 <tbody className="[&>tr]:border-b [&>tr:last-child]:border-0 [&_td]:py-1.5">
                   {preview.units.map((u) => (
@@ -365,7 +365,7 @@ function PreviewTable({
           <tr className="border-b text-left text-xs text-muted-foreground">
             <th className="px-2 py-2 font-medium">Satır</th>
             <th className="px-2 py-2 font-medium">Ünvan</th>
-            <th className="px-2 py-2 font-medium">Birim</th>
+            <th className="px-2 py-2 font-medium">Grup şirketi</th>
             <th className="px-2 py-2 text-right font-medium">Bakiye</th>
             <th className="px-2 py-2 font-medium">Vade</th>
             <th className="px-2 py-2 font-medium">Telefon</th>

@@ -141,7 +141,7 @@ export function SendDialog({
               </div>
             )}
             <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
-              <li>Mesajdaki bakiye firmanın bütün alt carilerinin (birimlerinin) toplamıdır.</li>
+              <li>Mesajdaki bakiye firmanın bütün grup şirketlerindeki borcunun toplamıdır.</li>
               <li>Gönderilenlere tekrar mesaj, kuraldaki gün sayısı dolmadan gitmez.</li>
               <li>Cevap veren firmalar listede &quot;Cevap verdi&quot; olarak görünür; cevabı Kapso&apos;dan yazın.</li>
               <li>Bu arada başkası gönderdiyse ya da cevap geldiyse o firma kendiliğinden atlanır.</li>

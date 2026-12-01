@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BellPlus, CalendarClock, ExternalLink, MessageCircle, X } from "lucide-react";
+import { BellPlus, CalendarClock, ExternalLink, Info as InfoIcon, MessageCircle, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -176,7 +176,7 @@ export function FirmPanel({
         <div className="grid grid-cols-3 gap-1.5 text-xs">
           {firm && Math.abs(firm.balance - row.balance) > 0.5 ? (
             // Birim seçiliyken: seçili birimlerin bakiyesi + firmanın toplamı
-            <Info label="Bakiye (seçili birim)" value={formatMoney(row.balance)} hint={`Tüm birimler: ${formatMoney(firm.balance)}`} />
+            <Info label="Bakiye (seçili grup şirketi)" value={formatMoney(row.balance)} hint={`Tüm grup şirketleri: ${formatMoney(firm.balance)}`} />
           ) : (
             <Info label="Bakiye" value={formatMoney(firm?.balance ?? row.balance)} />
           )}
@@ -715,7 +715,7 @@ function WhatsAppSection({
             </span>
             {r.text && !r.action && <span className="text-sm">“{r.text}”</span>}
             <span className="text-xs text-muted-foreground">
-              {formatDateTime(r.receivedAt)} · +{r.phone} · Kapso&apos;dan cevap yazınca kendiliğinden işlenir;
+              {formatDateTime(r.receivedAt)} · +{r.phone} · Aşağıdan ya da Kapso&apos;dan cevap yazınca kendiliğinden işlenir;
               cevap gerekmiyorsa &quot;İşlendi&quot; deyin.
             </span>
           </div>
@@ -727,8 +727,14 @@ function WhatsAppSection({
         </div>
       ))}
 
-      {canSend && firm.replies.length > 0 && (
-        <ReplyBox key={firm.replies[0]?.id} until={firm.replyWindowUntil} disabled={busy || !kapsoReady} onReply={onReply} />
+      {canSend && (
+        <ReplyBox
+          key={firm.replies[0]?.id ?? "yok"}
+          until={firm.replyWindowUntil}
+          hasReplies={firm.replies.length > 0}
+          disabled={busy || !kapsoReady}
+          onReply={onReply}
+        />
       )}
 
       {timeline.length === 0 ? (
@@ -824,42 +830,49 @@ function FirmInsights({ row }: { row: ReceivableRow }) {
 
 function ReplyBox({
   until,
+  hasReplies,
   disabled,
   onReply,
 }: {
   until: string | null;
+  hasReplies: boolean;
   disabled: boolean;
   onReply: (text: string) => Promise<boolean>;
 }) {
   const [text, setText] = useState("");
   // Kalan süre açılışta bir kez hesaplanır
   const [openedAt] = useState(() => Date.now());
-  if (!until) {
-    return (
-      <p className="rounded-lg border border-dashed border-border px-3 py-2 text-[11px] text-muted-foreground">
-        Müşterinin son mesajının üzerinden 24 saat geçti. WhatsApp kuralı gereği artık serbest cevap yazılamaz;
-        yalnızca onaylı şablon gönderilebilir. Müşteri yeniden yazarsa kutu açılır.
-      </p>
-    );
-  }
-  const hours = Math.max(0, Math.floor((Date.parse(until) - openedAt) / 3_600_000));
+  const open = !!until;
+  const hours = until ? Math.max(0, Math.floor((Date.parse(until) - openedAt) / 3_600_000)) : 0;
+
+  // Bilgi notu: WhatsApp'ın 24 saat kuralı (engel değil, bilgilendirme)
+  const info = open
+    ? `Cevap yazabilirsiniz: müşterinin son mesajından sonra 24 saat serbest mesaj gönderilebilir (${
+        hours > 0 ? `${hours} saat` : "1 saatten az"
+      } kaldı). Gönderince bekleyen cevaplar işlenir.`
+    : hasReplies
+      ? "Müşterinin son mesajının üzerinden 24 saat geçti. WhatsApp bu süreden sonra yalnızca onaylı şablona izin veriyor; firma yeniden yazınca buradan cevap verebilirsiniz."
+      : "Firma henüz WhatsApp'tan yazmadı. WhatsApp, müşteri yazdıktan sonraki 24 saat içinde serbest mesaja izin veriyor; o zamana kadar yalnızca şablon gönderilebilir.";
+
   return (
     <div className="flex flex-col gap-1.5 rounded-lg border border-border p-2">
+      <p className="flex items-start gap-1.5 rounded-md bg-sky-50 px-2 py-1.5 text-[11px] text-sky-900">
+        <InfoIcon className="mt-px size-3.5 shrink-0" aria-hidden />
+        {info}
+      </p>
       <textarea
         value={text}
         onChange={(e) => setText(e.target.value)}
         rows={3}
         maxLength={4000}
-        placeholder="Müşteriye cevap yazın…"
-        className="resize-none rounded-md border border-input bg-background px-2 py-1.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        disabled={!open}
+        placeholder={open ? "Müşteriye cevap yazın…" : "Firma yazınca açılır"}
+        className="resize-none rounded-md border border-input bg-background px-2 py-1.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
       />
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[10px] text-muted-foreground">
-          Serbest cevap için {hours > 0 ? `${hours} saat` : "1 saatten az"} kaldı · gönderince bekleyen cevaplar işlenir
-        </span>
+      <div className="flex justify-end">
         <Button
           className="h-7 px-3 text-xs"
-          disabled={disabled || !text.trim()}
+          disabled={!open || disabled || !text.trim()}
           onClick={async () => {
             if (await onReply(text)) setText("");
           }}
