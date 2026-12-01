@@ -551,6 +551,12 @@ export class DailyReportService {
         ? await this.suggestRecipients(userId)
         : [];
 
+    // Raporu seçilmese de her zaman alan kişiler (Admin); yazanın kendisi hariç
+    const autoRecipients =
+      day === today
+        ? (await this.getAdmins()).filter((admin) => admin.id !== userId)
+        : [];
+
     // Gönderilince eklenecek otomatik içeriğin önizlemesi (yalnızca bugün yazılabilir)
     const autoHtml =
       day === today
@@ -605,6 +611,8 @@ export class DailyReportService {
       })),
 
       autoHtml,
+
+      autoRecipients,
     };
   }
 

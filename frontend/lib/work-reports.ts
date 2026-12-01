@@ -120,6 +120,11 @@ export type MyReportDay = {
    * editöre girmez, ekranda kilitli önizleme olarak gösterilir.
    */
   autoHtml?: string;
+  /**
+   * Seçilmese de raporu her zaman alan kişiler (Admin, ör. Erkan Bey).
+   * Yazanın kendisi listede olmaz.
+   */
+  autoRecipients?: { id: number; fullName: string }[];
   /** Taslak yoksa: en son gönderilen raporun alıcıları */
   suggestedRecipients: PersonItem[];
 };

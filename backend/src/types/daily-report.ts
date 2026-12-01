@@ -126,6 +126,11 @@ export type MyReportDayResponse = {
    * Geçmiş günlerde boş gelir.
    */
   autoHtml: string;
+  /**
+   * Seçilmese de raporu her zaman alan kişiler (Admin rolündekiler, yazan
+   * hariç). Ekranda "otomatik" alıcı olarak gösterilir. Geçmiş günlerde boş.
+   */
+  autoRecipients: { id: number; fullName: string }[];
 };
 
 export type MyReportSummaryItem = {
