@@ -86,7 +86,7 @@ type DisplayRow = ReceivableRow & {
 const unitKey = (u: string) => u.toLocaleUpperCase("tr-TR").trim();
 
 /** Satırın grup şirketleri: dosyada varsa o, yoksa Kokpit firma kaydı */
-const rowUnits = (r: ReceivableRow) => (r.unit ? [r.unit] : r.customerUnits);
+const rowUnits = (r: ReceivableRow) => (r.unit ? [r.unit] : (r.customerUnits ?? []));
 
 /**
  * Seçili birimlerin satırlarını firma başına tek satırda toplar ("Tümü" seçiliyse
@@ -712,7 +712,7 @@ export function ReceivablesScreen() {
                           ? r.parts.map((p) => `${p.unit ?? "–"} ${formatMoneyShort(p.balance)}`).join(" · ")
                           : r.unit
                             ? r.unit
-                            : r.customerUnits.length
+                            : r.customerUnits?.length
                               ? r.customerUnits.join(", ")
                               : null;
                       const sub = [r.code, unitText].filter(Boolean);
