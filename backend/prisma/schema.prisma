@@ -1671,9 +1671,8 @@ model PdksWorkSession {
   presenceRequestedAt    DateTime?
   presenceConfirmedAt    DateTime?
   missedPresenceRequests DateTime[]        @default([])
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
 
   user            User                 @relation(fields: [userId], references: [id])
   events          PdksEvent[]
@@ -2146,12 +2145,14 @@ enum VisitStatus {
 
 /// Ziyaret lokasyonu (ofis, şube, kat). Silinmez, pasife alınır.
 model VisitLocation {
-  id        Int      @id @default(autoincrement())
-  name      String   @unique
-  isActive  Boolean  @default(true)
-  sortOrder Int      @default(0)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id               Int      @id @default(autoincrement())
+  name             String   @unique
+  isActive         Boolean  @default(true)
+  sortOrder        Int      @default(0)
+  /// Bu saatte (İstanbul, "SS:DD") içeride görünen ziyaretler otomatik çıkış yapar. Boşsa kapalı.
+  autoCheckoutTime String?  @default("18:00")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   rooms  MeetingRoom[]
   visits Visit[]
@@ -2215,11 +2216,13 @@ model Visit {
   /// Aydınlatma metni ziyaretçiye gösterildi mi (resepsiyon işaretler)
   noticeShown Boolean @default(false)
 
-  createdById    Int
-  checkedInById  Int?
-  checkedOutById Int?
+  createdById             Int
+  checkedInById           Int?
+  checkedOutById          Int?
+  /// Çıkışı sistem otomatik çıkış saatinde verdi; çıkış saati tahminidir
+  checkedOutAutomatically Boolean   @default(false)
   /// Ziyaret edilen kişi gelişi gördü mü: "Ziyaretçilerim" rozeti için
-  hostSeenAt     DateTime?
+  hostSeenAt              DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

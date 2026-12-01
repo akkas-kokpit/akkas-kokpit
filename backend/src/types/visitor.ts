@@ -12,7 +12,6 @@ export type VisitItem = {
     company: string | null;
     phone: string | null;
     guestCount: number;
-    /** Ziyaretçiyle birlikte gelenlerin adları */
     companions: string[];
     status: VisitStatusValue;
     host: PersonSummary & { team: string | null };
@@ -22,6 +21,8 @@ export type VisitItem = {
     expectedAt: string | null;
     checkedInAt: string | null;
     checkedOutAt: string | null;
+    /** Çıkışı sistem otomatik çıkış saatinde verdi (çıkış saati tahmini) */
+    checkedOutAutomatically: boolean;
     cancelledAt: string | null;
     badgeNo: string | null;
     note: string | null;
@@ -56,7 +57,7 @@ export type CreateMyVisitInput = {
     visitorName: string;
     company?: string | null;
     phone?: string | null;
-    companions?: string[];  
+    companions?: string[];
     purposeId: number;
     locationId: number;
     roomId?: number | null;
@@ -96,12 +97,20 @@ export type SettingsListItem = {
 
 export type VisitSettings = {
     locations: (SettingsListItem & {
+        /** "18:00"; null: otomatik çıkış kapalı */
+        autoCheckoutTime: string | null;
         rooms: (SettingsListItem & { capacity: number | null })[];
     })[];
     purposes: SettingsListItem[];
 };
 
-export type SaveLocationInput = { name: string; isActive?: boolean; sortOrder?: number };
+export type SaveLocationInput = {
+    name: string;
+    isActive?: boolean;
+    sortOrder?: number;
+    /** "18:00"; null: otomatik çıkış kapalı */
+    autoCheckoutTime?: string | null;
+};
 export type SaveRoomInput = {
     locationId: number;
     name: string;

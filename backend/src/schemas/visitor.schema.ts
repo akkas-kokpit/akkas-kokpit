@@ -138,9 +138,20 @@ const settingName = (label: string) =>
 
 const sortOrder = z.coerce.number().int().min(0).max(10_000);
 
+/** Otomatik çıkış saati "18:00"; null: otomatik çıkış kapalı */
+const autoCheckoutTime = z
+    .string({ error: "Otomatik çıkış saatini girin." })
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Otomatik çıkış saati SS:DD biçiminde olmalıdır.")
+    .nullable()
+    .optional();
+
 export const createLocationSchema = z.object({
     body: z
-        .object({ name: settingName("Lokasyon"), sortOrder: sortOrder.optional() })
+        .object({
+            name: settingName("Lokasyon"),
+            sortOrder: sortOrder.optional(),
+            autoCheckoutTime,
+        })
         .strict(),
 });
 
@@ -151,6 +162,7 @@ export const updateLocationSchema = z.object({
             name: settingName("Lokasyon").optional(),
             isActive: z.boolean().optional(),
             sortOrder: sortOrder.optional(),
+            autoCheckoutTime,
         })
         .strict(),
 });
