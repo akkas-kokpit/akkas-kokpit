@@ -45,11 +45,8 @@ import {
     WORK_TYPE_TEXT,
     type EmergencyContact,
     type MyProfile,
-    type MyProfileInput,
 } from "@/lib/my-profile";
 import { cn } from "@/lib/utils";
-
-import { DateField, todayIso } from "./people/person-card/date-field";
 
 /* ------------------------------------------------------------------ */
 /* Yardımcılar                                                          */
@@ -87,7 +84,7 @@ export function MyProfileScreen() {
     const [loadError, setLoadError] = useState<string | null>(null);
     const [toasts, setToasts] = useState<Toast[]>([]);
     /** Hangi bölüm düzenleniyor */
-    const [editing, setEditing] = useState<"personal" | "contact" | null>(null);
+    const [editing, setEditing] = useState<"contact" | null>(null);
     /** Acil durum: yeni kişi formu açık mı */
     const [addingContact, setAddingContact] = useState(false);
     const load = useCallback(async () => {
@@ -119,7 +116,6 @@ export function MyProfileScreen() {
         if (!profile) return [];
         return [
             { key: "photo", label: "Profil fotoğrafı", done: !!photoUrl, action: photo.pickFile },
-            { key: "birthDate", label: "Doğum tarihi", done: !!profile.birthDate, action: () => setEditing("personal") },
             { key: "personalEmail", label: "Şahsi e-posta", done: profile.personalEmails.length > 0, action: () => setEditing("contact") },
             { key: "personalPhone", label: "Şahsi cep", done: !!profile.personalPhone, action: () => setEditing("contact") },
             {
@@ -276,17 +272,7 @@ export function MyProfileScreen() {
             {/* ============================ İçerik ============================ */}
             <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px] 2xl:grid-cols-[minmax(0,1fr)_380px]">
                 <div className="flex min-w-0 flex-col gap-5">
-                    <PersonalSection
-                        profile={profile}
-                        editing={editing === "personal"}
-                        onEdit={() => setEditing("personal")}
-                        onCancel={() => setEditing(null)}
-                        onSaved={(next) => {
-                            setProfile(next);
-                            setEditing(null);
-                            notify("success", "Kişisel bilgilerin kaydedildi.");
-                        }}
-                    />
+                    <PersonalSection profile={profile} />
                     <ContactSection
                         profile={profile}
                         editing={editing === "contact"}
@@ -317,7 +303,7 @@ export function MyProfileScreen() {
                             <Lock className="size-4 text-subtle" aria-hidden />
                             Bazı bilgileri neden değiştiremiyorum?
                         </p>
-                        Ad soyad ve şirket iletişim bilgileri (kurumsal e-posta, şirket cep, dahili,
+                        Ad soyad, doğum tarihi ve şirket iletişim bilgileri (kurumsal e-posta, şirket cep, dahili,
                         Outlook ve Gmail hesapları) İK tarafından yönetilir. Eklediğin acil durum kişilerini de
                         değiştirmek ya da silmek için İK ile iletişime geç.
                     </div>
@@ -334,103 +320,23 @@ export function MyProfileScreen() {
 /* Kişisel bilgiler                                                     */
 /* ------------------------------------------------------------------ */
 
-function PersonalSection({
-    profile,
-    editing,
-    onEdit,
-    onCancel,
-    onSaved,
-}: {
-    profile: MyProfile;
-    editing: boolean;
-    onEdit: () => void;
-    onCancel: () => void;
-    onSaved: (profile: MyProfile) => void;
-}) {
+/** Ad soyad ve doğum tarihi İK tarafından girilir; kişi değiştiremez. */
+function PersonalSection({ profile }: { profile: MyProfile }) {
     const age = ageOf(profile.birthDate);
 
     return (
-        <SectionCard
-            icon={UserRound}
-            title="Kişisel bilgiler"
-            description="Temel bilgilerin"
-            action={!editing && <EditButton onClick={onEdit} />}
-        >
-            {editing ? (
-                <PersonalForm profile={profile} onCancel={onCancel} onSaved={onSaved} />
-            ) : (
-                <FieldGrid>
-                    <Field icon={User} label="Ad soyad" value={`${profile.firstName} ${profile.lastName}`} locked />
-                    <Field
-                        icon={Cake}
-                        label="Doğum tarihi"
-                        value={profile.birthDate ? formatDate(profile.birthDate) : null}
-                        hint={age !== null ? `${age} yaşında` : undefined}
-                        onAdd={onEdit}
-                    />
-                </FieldGrid>
-            )}
+        <SectionCard icon={UserRound} title="Kişisel bilgiler" description="Temel bilgilerin">
+            <FieldGrid>
+                <Field icon={User} label="Ad soyad" value={`${profile.firstName} ${profile.lastName}`} locked />
+                <Field
+                    icon={Cake}
+                    label="Doğum tarihi"
+                    value={profile.birthDate ? formatDate(profile.birthDate) : null}
+                    hint={age !== null ? `${age} yaşında` : undefined}
+                    locked
+                />
+            </FieldGrid>
         </SectionCard>
-    );
-}
-
-function PersonalForm({
-    profile,
-    onCancel,
-    onSaved,
-}: {
-    profile: MyProfile;
-    onCancel: () => void;
-    onSaved: (profile: MyProfile) => void;
-}) {
-    const [birthDate, setBirthDate] = useState(profile.birthDate ?? "");
-    const [saving, setSaving] = useState(false);
-    const [errors, setErrors] = useState<Record<string, string>>({});
-    const [formError, setFormError] = useState<string | null>(null);
-
-    async function save() {
-        setSaving(true);
-        setErrors({});
-        setFormError(null);
-        const input: MyProfileInput = {
-            birthDate: birthDate || null,
-        };
-        try {
-            onSaved(await updateMyProfile(input));
-        } catch (error) {
-            const fields = getFieldErrors(error);
-            setErrors(fields);
-            if (Object.keys(fields).length === 0) setFormError(errorMessage(error, "Kaydedilemedi."));
-        } finally {
-            setSaving(false);
-        }
-    }
-
-    return (
-        <form
-            onSubmit={(event) => {
-                event.preventDefault();
-                void save();
-            }}
-            className="flex flex-col gap-5"
-        >
-            <div className="grid gap-4 sm:grid-cols-2">
-                <LockedInput label="Ad soyad" value={`${profile.firstName} ${profile.lastName}`} />
-
-                <FormField label="Doğum tarihi" error={errors.birthDate} group>
-                    {/* Kişi kartındaki takvimin aynısı */}
-                    <DateField
-                        invalid={!!errors.birthDate}
-                        max={todayIso()}
-                        value={birthDate}
-                        onChange={setBirthDate}
-                    />
-                </FormField>
-            </div>
-
-            {formError && <ErrorLine>{formError}</ErrorLine>}
-            <FormActions saving={saving} onCancel={onCancel} />
-        </form>
     );
 }
 
@@ -1293,20 +1199,6 @@ function FormField({
             {children}
             {error && <span className="text-xs text-red-600 dark:text-red-400">{error}</span>}
         </Wrapper>
-    );
-}
-
-function LockedInput({ label, value }: { label: string; value: string }) {
-    return (
-        <div className="flex min-w-0 flex-col gap-1.5">
-            <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                {label}
-                <Lock className="size-3 text-subtle" aria-label="İK tarafından yönetilir" />
-            </span>
-            <div className="flex h-10 items-center rounded-lg border border-dashed border-border bg-secondary/40 px-3 text-sm text-muted-foreground">
-                {value}
-            </div>
-        </div>
     );
 }
 

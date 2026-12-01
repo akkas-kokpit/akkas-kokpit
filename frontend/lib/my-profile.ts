@@ -50,8 +50,8 @@ export type MyProfile = {
 };
 
 /** Kişinin kendisinin değiştirebildiği alanlar */
+/** Doğum tarihi İK tarafından girilir, burada yok */
 export type MyProfileInput = Partial<{
-    birthDate: string | null;
     /** Tam liste gönderilir; boş liste = hepsini sil */
     personalEmails: string[];
     personalPhone: string | null;

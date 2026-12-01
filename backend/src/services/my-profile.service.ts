@@ -7,7 +7,7 @@ import { photoUrlFor } from "../utils/profile-photo-storage.js";
 
 /**
  * Profilim: kişinin kendi bilgileri.
- * Kişi sadece doğum tarihini ve şahsi e-posta / cebini değiştirebilir;
+ * Kişi sadece şahsi e-posta / cebini değiştirebilir (doğum tarihi İK'da);
  * acil durum kişisi ekleyebilir ama eklenen kişiyi düzenleyemez, silemez.
  * iletişim bilgileri İK / yönetici tarafından kişi kartından yönetilir.
  */
@@ -62,7 +62,6 @@ export type MyProfile = {
 
 /** Kişinin kendi değiştirebildiği alanlar; başka alan gönderilirse yok sayılır */
 export type UpdateMyProfileInput = Partial<{
-    birthDate: string | null;
     /** Tam liste; boş liste = hepsini sil */
     personalEmails: unknown;
     personalPhone: string | null;
@@ -233,29 +232,11 @@ export class MyProfileService {
     async update(userId: number, input: UpdateMyProfileInput): Promise<MyProfile> {
         const errors: FieldError[] = [];
         const data: {
-            birthDate?: Date | null;
             personalEmails?: string[];
             personalPhone?: string | null;
         } = {};
         const has = (key: keyof UpdateMyProfileInput) =>
             Object.prototype.hasOwnProperty.call(input, key);
-
-        if (has("birthDate")) {
-            const value = input.birthDate;
-            if (value === null || value === "") {
-                data.birthDate = null;
-            } else if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-                errors.push({ field: "birthDate", message: "Doğum tarihi geçersiz." });
-            } else {
-                const date = new Date(`${value}T00:00:00Z`);
-                const year = Number(value.slice(0, 4));
-                if (Number.isNaN(date.getTime()) || year < 1900 || date > new Date()) {
-                    errors.push({ field: "birthDate", message: "Doğum tarihi geçersiz." });
-                } else {
-                    data.birthDate = date;
-                }
-            }
-        }
 
         if (has("personalEmails")) {
             const raw = input.personalEmails;
