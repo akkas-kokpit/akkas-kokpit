@@ -114,6 +114,12 @@ export type MyReportDay = {
   /** O gün hazırlanan teklifler */
   offers?: ReportOffer[];
   tesvikNotes?: ReportTesvikNote[];
+  /**
+   * Gönderilince raporun sonuna eklenecek otomatik içerik (günün işleri,
+   * müşteri görüşmeleri, teklifler, Teşvik notları). Sunucu üretir;
+   * editöre girmez, ekranda kilitli önizleme olarak gösterilir.
+   */
+  autoHtml?: string;
   /** Taslak yoksa: en son gönderilen raporun alıcıları */
   suggestedRecipients: PersonItem[];
 };
@@ -615,6 +621,24 @@ function offerSentence(offer: ReportOffer): string {
 /** Bir teklifin rapordaki madde satırı */
 function offerItemHtml(offer: ReportOffer): string {
   return `<li><p><strong>${escapeHtml(capitalizeWords(offer.customerName))}</strong> firmasına ${escapeHtml(offerSentence(offer))}</p></li>`;
+}
+
+/**
+ * Eski taslaklarda editöre yazılmış otomatik bölümleri (Günün işleri,
+ * müşteri görüşmeleri, teklifler) çıkarır. Bu içerik artık gönderimde
+ * sunucu tarafından eklendiği için editörde kalırsa raporda iki kez görünür.
+ */
+export function stripAutoSections(html: string): string {
+  let next = html;
+  for (const marker of [ENTRIES_INTRO, VISITS_INTRO, OFFERS_INTRO]) {
+    const at = next.indexOf(marker);
+    if (at === -1) continue;
+    const end = next.indexOf("</ul>", at);
+    if (end === -1) continue;
+    const start = next.lastIndexOf("<p>", at);
+    next = next.slice(0, start === -1 ? at : start) + next.slice(end + "</ul>".length);
+  }
+  return htmlToPlainText(next).trim() === "" ? "" : next;
 }
 
 /** Teklifleri rapor editörü için madde madde, akıcı bir metne çevirir. */

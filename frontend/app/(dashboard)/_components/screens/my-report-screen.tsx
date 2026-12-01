@@ -25,8 +25,8 @@ import {
   fetchMyReport,
   fetchRecipientOptions,
   htmlToPlainText,
-  mergeReportAutoContent,
   saveMyReport,
+  stripAutoSections,
   submitMyReport,
   uploadReportAttachment,
   type DailyReport,
@@ -58,34 +58,13 @@ const AUTOSAVE_DELAY_MS = 2000;
 
 type AutosaveState = "idle" | "saving" | "saved" | "error";
 
-/** O gün en son gönderilen raporun saati */
-function lastSentAt(day: MyReportDay): string | null {
-  return day.sent.reduce<string | null>(
-    (latest, report) =>
-      report.submittedAt && (!latest || report.submittedAt > latest)
-        ? report.submittedAt
-        : latest,
-    null,
-  );
-}
-
 /**
- * Rapora otomatik eklenecek, henüz raporlanmamış içerik: o gün rapor
- * gönderildiyse yalnızca son rapordan sonra girilen kayıtlar, ziyaretler
- * ve teklifler (aynı şey iki rapora girmesin).
+ * Rapora otomatik eklenecek içerik (günün işleri, müşteri görüşmeleri,
+ * teklifler, Teşvik notları) sunucudan hazır gelir (day.autoHtml). Editöre
+ * yazılmaz; gönderimde sunucu raporun sonuna ekler, bu yüzden değiştirilemez.
  */
-function autoContent(day: MyReportDay, html: string): string {
-  const since = lastSentAt(day);
-  const entries = (day.entries ?? []).filter(
-    (entry) => !since || entry.createdAt > since,
-  );
-  const visits = (day.salesVisits ?? []).filter(
-    (visit) => !since || visit.createdAt > since,
-  );
-  const offers = (day.offers ?? []).filter(
-    (offer) => !since || offer.createdAt > since,
-  );
-  return mergeReportAutoContent(html, entries, visits, offers);
+function hasAutoContent(day: MyReportDay): boolean {
+  return htmlToPlainText(day.autoHtml ?? "").trim().length > 0;
 }
 
 const fieldClass =
@@ -162,14 +141,18 @@ export function MyReportScreen() {
       setDay(result);
       // Taslak yoksa (ya da başlığı boşsa) başlık tarihle hazır gelir; değiştirilebilir
       setTitle(result.draft?.title || defaultTitle(result.date));
-      // Kaydedilmiş taslak varsa o gelir. Yazılabilir bir günde, metinde henüz
-      // geçmeyen müşteri ziyaretleri madde madde eklenir (değiştirilebilir).
+      // Kaydedilmiş taslak varsa o gelir. Eski taslaklarda editöre yazılmış
+      // otomatik bölümler çıkarılır (artık gönderimde sunucu ekliyor; kalırsa
+      // raporda iki kez görünür). Temizlenen taslak otomatik kaydedilir.
       const savedBody = result.draft?.body ?? "";
-      setBody(result.isLocked ? savedBody : autoContent(result, savedBody));
+      const cleanBody = result.isLocked
+        ? savedBody
+        : stripAutoSections(savedBody);
+      setBody(cleanBody);
       setRecipients(result.draft?.recipients ?? result.suggestedRecipients);
       setIsImportant(result.draft?.isImportant ?? false);
       setIsSuggested(!result.draft && result.suggestedRecipients.length > 0);
-      setIsDirty(false);
+      setIsDirty(cleanBody !== savedBody);
       setError(null);
     } catch (err) {
       if (requestId === requestRef.current) {
@@ -307,10 +290,11 @@ export function MyReportScreen() {
               offers: fresh.offers,
               entries: fresh.entries,
               sent: fresh.sent,
+              tesvikNotes: fresh.tesvikNotes,
+              autoHtml: fresh.autoHtml,
             }
           : existing,
       );
-      setBody((text) => autoContent(fresh, text));
     } catch {
       // Yenilenemezse ekrandaki rapor olduğu gibi kalır.
     }
@@ -387,7 +371,10 @@ export function MyReportScreen() {
   const trimmedTitle = title.trim();
   const bodyText = htmlToPlainText(body).trim();
   const isTooLong = title.length > TITLE_MAX;
-  const hasContent = trimmedTitle.length > 0 && bodyText.length > 0;
+  const autoContentReady = hasAutoContent(day);
+  // Otomatik içerik varsa rapor metni yazmadan da gönderilebilir
+  const hasBody = bodyText.length > 0 || autoContentReady;
+  const hasContent = trimmedTitle.length > 0 && hasBody;
   const hasRecipients = recipients.length > 0;
 
   const canSave =
@@ -405,7 +392,7 @@ export function MyReportScreen() {
       ? "Başlık boş olamaz."
       : null;
   const bodyError =
-    showErrors && bodyText.length === 0
+    showErrors && !hasBody
       ? "Rapor metnini yazmadan gönderemezsin."
       : null;
 
@@ -413,7 +400,7 @@ export function MyReportScreen() {
   function focusFirstError() {
     if (trimmedTitle.length === 0 || isTooLong) {
       titleRef.current?.focus();
-    } else if (bodyText.length === 0) {
+    } else if (!hasBody) {
       document.getElementById("report-body")?.focus();
     }
   }
@@ -774,6 +761,35 @@ export function MyReportScreen() {
                     error={uploader.error}
                   />
                 </div>
+
+                {/* Teşvik notları gibi: gönderimde sunucu ekler, burada değiştirilemez */}
+                {autoContentReady && (
+                  <section
+                    aria-labelledby="report-auto-label"
+                    className="flex flex-col gap-2 rounded-xl border border-border bg-secondary/40 px-4 py-3.5"
+                  >
+                    <h3
+                      id="report-auto-label"
+                      className="flex items-center gap-2 text-sm font-medium"
+                    >
+                      <Lock
+                        className="size-4 shrink-0 text-muted-foreground"
+                        aria-hidden
+                      />
+                      Gönderdiğinde raporun sonuna eklenecek
+                    </h3>
+                    <p className="text-xs leading-normal text-muted-foreground">
+                      Araç Planı, müşteri ziyaretleri, teklifler ve Teşvik
+                      Akkaş kayıtlarından otomatik gelir; burada
+                      değiştirilemez. Bir bilgi yanlışsa kaydın kendisini
+                      düzelt, rapora düzeltilmiş hali gider.
+                    </p>
+                    <ReportContent
+                      html={day.autoHtml ?? ""}
+                      className="text-muted-foreground"
+                    />
+                  </section>
+                )}
 
                 {error && (
                   <div

@@ -152,8 +152,14 @@ export class DailyReportRepository {
     recipientIds: number[];
     isImportant: boolean;
     authorTeams?: Prisma.InputJsonValue;
+    /**
+     * Gönderimde raporun sonuna eklenecek otomatik içerik (günün işleri,
+     * ziyaretler, teklifler). since: o gün en son gönderilen rapor,
+     * until: bu raporun gönderim anı.
+     */
+    buildAutoHtml?: (since: Date | null, until: Date) => Promise<string>;
   }): Promise<DailyReportWithRelations> {
-    const { id, recipientIds, ...fields } = data;
+    const { id, recipientIds, buildAutoHtml, ...fields } = data;
 
     return prisma.$transaction(async (tx) => {
       await tx.$queryRaw`
@@ -188,6 +194,25 @@ export class DailyReportRepository {
       let tesvikNoteIds: number[] = [];
 
       if (fields.status === "SUBMITTED") {
+        // Kullanıcı satırı yukarıda kilitli: aynı anda iki gönderim olmaz,
+        // böylece aynı kayıt/ziyaret/teklif iki rapora girmez.
+        const submittedAt = new Date();
+        fields.submittedAt = submittedAt;
+
+        const lastSent = await tx.dailyReport.findFirst({
+          where: {
+            userId: fields.userId,
+            reportDate: fields.reportDate,
+            status: "SUBMITTED",
+          },
+          orderBy: { submittedAt: "desc" },
+          select: { submittedAt: true },
+        });
+
+        const autoHtml = buildAutoHtml
+          ? await buildAutoHtml(lastSent?.submittedAt ?? null, submittedAt)
+          : "";
+
         const lockedNotes = await tx.$queryRaw<
           { id: number }[]
         >`
@@ -223,6 +248,7 @@ export class DailyReportRepository {
 
         finalBody = sanitizeReportHtml(
           fields.body +
+          autoHtml +
           buildTesvikReportHtml(tesvikNotes, fields.reportDate),
         );
 
