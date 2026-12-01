@@ -19,8 +19,70 @@ export type ReceivableImportSummary = {
   createdBy: string | null;
 };
 
+/* ---------- Tahsilat kuralı ---------- */
+
+export type CollectionMode = "NORMAL" | "NO_MESSAGE" | "CALL_ONLY";
+export type ReminderKind = "REMIND" | "PROMISE";
+export type ReminderStatus = "ACTIVE" | "PAID" | "BROKEN" | "CANCELLED";
+
+export type DecisionStatus =
+  | "send"
+  | "remind_today"
+  | "waiting"
+  | "no_message"
+  | "call"
+  | "no_mobile"
+  | "below"
+  | "no_debt";
+
+export type Decision = {
+  status: DecisionStatus;
+  label: string;
+  reason: string | null;
+  /** Borç ÷ aylık fatura tutarı */
+  months: number | null;
+};
+
+export type RuleSettings = { minAmount: number; minMonths: number };
+
+export type FirmSummary = {
+  mode: CollectionMode;
+  modeNote: string | null;
+  monthlyAmount: number | null;
+  reminder: { kind: ReminderKind; date: string; monthlyDay: number | null } | null;
+};
+
+export const MODE_LABELS: Record<CollectionMode, string> = {
+  NORMAL: "Normal",
+  NO_MESSAGE: "Mesaj gönderme",
+  CALL_ONLY: "Sadece aransın",
+};
+
+export const REMINDER_STATUS_LABELS: Record<ReminderStatus, string> = {
+  ACTIVE: "Açık",
+  PAID: "Ödeme geldi",
+  BROKEN: "Sözü tutulmadı",
+  CANCELLED: "Kapatıldı",
+};
+
+/** "ayın 5'i", "ayın 6'sı", "ayın 10'u" */
+const POSSESSIVE = ["u", "i", "si", "ü", "ü", "i", "sı", "si", "i", "u"];
+export function dayPossessive(day: number) {
+  return `${day}'${day === 20 ? "si" : POSSESSIVE[day % 10]}`;
+}
+/** "ayın 5'inde", "ayın 6'sında" */
+export function dayLocative(day: number) {
+  const p = dayPossessive(day);
+  return `${p}${/[ıu]$/.test(p) ? "nda" : "nde"}`;
+}
+
 export type ReceivableRow = {
   id: number;
+  /** Firma (birimden bağımsız): tahsilat ayarı ve hatırlatmalar buna bağlı */
+  firmRef: string;
+  /** Mesaj kuralının sonucu (firma bazında, birimler toplanır) */
+  decision: Decision;
+  firm: FirmSummary;
   customerId: number | null;
   /** Kokpit'teki firma adı; eşleşmediyse boş */
   customerName: string | null;
@@ -46,6 +108,9 @@ export type ReceivableRow = {
 export type ReceivableList = {
   import: ReceivableImportSummary | null;
   previous: ReceivableImportSummary | null;
+  settings: RuleSettings;
+  /** Sunucudaki bugün (YYYY-MM-DD, İstanbul) */
+  today: string;
   rows: ReceivableRow[];
 };
 
@@ -89,6 +154,12 @@ export type ReceivablePreview = {
   noMobile: ReceivablePreviewRow[];
   skippedRows: number[];
   listLimit: number;
+  /** Açık hatırlatmalar: yeni bakiyeye göre ödeme geldi / söz tutulmadı */
+  inferences: {
+    paid: number;
+    broken: number;
+    items: { title: string; type: "paid" | "broken" | "monthly_paid"; text: string }[];
+  };
   previous: { id: number; createdAt: string; totalDebt: number; debtorCount: number } | null;
 };
 
@@ -115,6 +186,79 @@ export function fetchReceivableHistory(firmKey: string) {
 
 export function fetchReceivableImports() {
   return apiFetch<{ imports: ReceivableImportSummary[] }>("/receivables/imports").then((d) => d.imports);
+}
+
+/* ---------- Firma: tahsilat ayarı ve hatırlatmalar ---------- */
+
+export type ReceivableReminder = {
+  id: number;
+  kind: ReminderKind;
+  date: string | null;
+  monthlyDay: number | null;
+  /** Açıksa sıradaki gün */
+  nextDate: string | null;
+  note: string | null;
+  status: ReminderStatus;
+  balanceAtStart: number;
+  closedAt: string | null;
+  closedNote: string | null;
+  createdAt: string;
+  createdBy: string | null;
+};
+
+export type ReceivableFirmDetail = {
+  firmRef: string;
+  mode: CollectionMode;
+  modeNote: string | null;
+  monthlyAmount: number | null;
+  balance: number;
+  decision: Decision;
+  settings: RuleSettings;
+  reminders: ReceivableReminder[];
+  logs: { id: number; text: string; createdAt: string; user: string | null }[];
+};
+
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+export function fetchReceivableFirm(firmRef: string) {
+  return apiFetch<{ firm: ReceivableFirmDetail }>(`/receivables/firm?firmRef=${encodeURIComponent(firmRef)}`).then(
+    (d) => d.firm,
+  );
+}
+
+export function updateReceivableFirm(input: {
+  firmRef: string;
+  mode?: CollectionMode;
+  modeNote?: string | null;
+  monthlyAmount?: number | null;
+}) {
+  return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm", json("PUT", input)).then((d) => d.firm);
+}
+
+export function addReceivableReminder(input: {
+  firmRef: string;
+  kind: ReminderKind;
+  date?: string | null;
+  monthlyDay?: number | null;
+  note?: string | null;
+}) {
+  return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/reminders", json("POST", input)).then(
+    (d) => d.firm,
+  );
+}
+
+export function cancelReceivableReminder(id: number, note?: string) {
+  return apiFetch<{ firm: ReceivableFirmDetail }>(`/receivables/reminders/${id}/cancel`, json("POST", { note })).then(
+    (d) => d.firm,
+  );
+}
+
+export function updateReceivableRules(rules: RuleSettings) {
+  return apiFetch<{ rules: RuleSettings }>("/receivables/rules", json("PUT", rules)).then((d) => d.rules);
 }
 
 function formOf(file: File) {
@@ -181,6 +325,10 @@ export async function downloadReceivablesExcel(rows: ReceivableRow[], fileName: 
     { header: "Gecikme (gün)", width: 13 },
     { header: "WhatsApp (cep)", width: 16 },
     { header: "Excel'deki telefon", width: 32 },
+    { header: "Mesaj durumu", width: 22 },
+    { header: "Neden", width: 40 },
+    { header: "Tahsilat ayarı", width: 16 },
+    { header: "Aylık fatura (TL)", width: 16, style: { numFmt: "#,##0.00" } },
   ];
   sheet.getRow(1).font = { bold: true };
   for (const r of rows) {
@@ -197,6 +345,10 @@ export async function downloadReceivablesExcel(rows: ReceivableRow[], fileName: 
       r.overdueDays ?? "",
       r.mobile ?? "",
       r.phoneRaw ?? "",
+      r.decision.label,
+      r.decision.reason ?? "",
+      MODE_LABELS[r.firm.mode],
+      r.firm.monthlyAmount ?? "",
     ]);
   }
   const buffer = await workbook.xlsx.writeBuffer();

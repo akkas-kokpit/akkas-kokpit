@@ -30,6 +30,17 @@ import { normalizeSearch } from "../utils/customer-search.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { todayInIstanbul } from "../utils/istanbul-date.js";
 import { companyKey, type Db } from "./customer-registry.js";
+import {
+  applyInferences,
+  decide,
+  DEFAULT_FIRM_STATE,
+  firmRefOf,
+  getRuleSettings,
+  inferFromImport,
+  loadFirmStates,
+  summarizeFirm,
+  summarizeInferences,
+} from "./receivable-collection.service.js";
 
 /* =================================================================
  * Excel okuma
@@ -558,6 +569,8 @@ export function buildReceivablePreview(
   sheet: ParsedReceivableSheet,
   rows: MatchedRow[],
   previous: { id: number; createdAt: Date; totalDebt: number; debtorCount: number } | null,
+  /** Açık hatırlatmalar için yeni bakiyeden çıkan sonuçlar */
+  inferences: ReturnType<typeof summarizeInferences> = { paid: 0, broken: 0, items: [] },
 ) {
   const debtors = rows.filter((r) => r.balance > 0);
   const byBalance = (a: MatchedRow, b: MatchedRow) => b.balance - a.balance;
@@ -633,6 +646,7 @@ export function buildReceivablePreview(
     noMobile: noMobile.slice(0, LIST_LIMIT).map(previewRow),
     skippedRows: [...sheet.noAmountRows].slice(0, LIST_LIMIT),
     listLimit: LIST_LIMIT,
+    inferences,
     previous: previous
       ? {
           id: previous.id,
@@ -664,7 +678,8 @@ async function latestImport(db: Db) {
 
 export async function previewReceivableImport(db: Db, sheet: ParsedReceivableSheet) {
   const rows = await matchReceivables(db, sheet.rows);
-  return buildReceivablePreview(sheet, rows, await latestImport(db));
+  const actions = await inferFromImport(db, rows);
+  return buildReceivablePreview(sheet, rows, await latestImport(db), summarizeInferences(actions));
 }
 
 export async function applyReceivableImport(
@@ -676,7 +691,8 @@ export async function applyReceivableImport(
     async (tx) => {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(${IMPORT_LOCK_ID}::bigint)::text AS locked`;
       const rows = await matchReceivables(tx, sheet.rows);
-      const preview = buildReceivablePreview(sheet, rows, await latestImport(tx));
+      const actions = await inferFromImport(tx, rows);
+      const preview = buildReceivablePreview(sheet, rows, await latestImport(tx), summarizeInferences(actions));
 
       const created = await tx.receivableImport.create({
         data: {
@@ -715,6 +731,9 @@ export async function applyReceivableImport(
           })),
         });
       }
+
+      // Açık hatırlatmalar: ödeme geldi / söz tutulmadı
+      await applyInferences(tx, actions, created.id);
 
       return { importId: created.id, preview };
     },
@@ -785,7 +804,9 @@ export async function listReceivables(db: Db, importId?: number) {
     orderBy: { id: "desc" },
     select: importSelect,
   });
-  if (!current) return { import: null, previous: null, rows: [] };
+  if (!current) {
+    return { import: null, previous: null, settings: await getRuleSettings(db), today: todayInIstanbul(), rows: [] };
+  }
 
   const previous = await db.receivableImport.findFirst({
     where: { id: { lt: current.id } },
@@ -825,10 +846,32 @@ export async function listReceivables(db: Db, importId?: number) {
   const before = new Map<string, number>();
   for (const b of previousBalances) before.set(b.firmKey, round2((before.get(b.firmKey) ?? 0) + Number(b.balance)));
 
+  // Mesaj kuralı firma bazında (birimler toplanır)
+  const today = todayInIstanbul();
+  const firmTotals = new Map<string, { balance: number; hasMobile: boolean }>();
+  for (const b of balances) {
+    const ref = firmRefOf(b.firmKey);
+    const t = firmTotals.get(ref) ?? { balance: 0, hasMobile: false };
+    t.balance = round2(t.balance + Number(b.balance));
+    t.hasMobile ||= !!b.mobile;
+    firmTotals.set(ref, t);
+  }
+  const [settings, states] = await Promise.all([getRuleSettings(db), loadFirmStates(db, [...firmTotals.keys()])]);
+  const decisions = new Map(
+    [...firmTotals].map(([ref, total]) => {
+      const state = states.get(ref) ?? DEFAULT_FIRM_STATE;
+      return [ref, { decision: decide(total, state, settings, today), firm: summarizeFirm(state, today) }];
+    }),
+  );
+
   return {
     import: serializeImport(current),
     previous: previous ? serializeImport(previous) : null,
+    settings,
+    today,
     rows: balances.map((b) => ({
+      firmRef: firmRefOf(b.firmKey),
+      ...decisions.get(firmRefOf(b.firmKey))!,
       id: b.id,
       customerId: b.customerId,
       customerName: b.customer?.name ?? null,

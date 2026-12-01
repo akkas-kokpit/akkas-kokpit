@@ -13,6 +13,14 @@ import {
   previewReceivableImport,
   readReceivableWorkbook,
 } from "../services/receivable-import.service.js";
+import {
+  addReminder,
+  cancelReminder,
+  getFirmDetail,
+  getRuleSettings,
+  updateFirm,
+  updateRuleSettings,
+} from "../services/receivable-collection.service.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 
 /**
@@ -23,6 +31,13 @@ import { HTTP_STATUS } from "../utils/http-status.js";
  *   GET  /api/receivables/history?firmKey=   -> firma + birimin yüklemeler boyunca bakiyesi
  *   GET  /api/receivables/imports            -> yükleme geçmişi
  *   GET  /api/receivables/imports/:id        -> yükleme anındaki önizleme
+ *   GET  /api/receivables/firm?firmRef=      -> tahsilat ayarı, hatırlatmalar, geçmiş, karar
+ *   GET  /api/receivables/rules              -> kural rakamları (5.000 TL, 3 ay)
+ * Tahsilat yönetimi ("receivables:manage"):
+ *   PUT  /api/receivables/firm               -> ayar / not / aylık fatura tutarı
+ *   POST /api/receivables/firm/reminders     -> hatırlatma ya da ödeme sözü ekle
+ *   POST /api/receivables/reminders/:id/cancel
+ *   PUT  /api/receivables/rules
  * Excel yükleme ("receivables:import"):
  *   POST /api/receivables/import/preview (file) -> veritabanına yazmaz
  *   POST /api/receivables/import         (file) -> aynı dosyayı yazar
@@ -118,6 +133,117 @@ receivableRouter.post("/import", requirePermission("receivables:import"), custom
         `${preview.counts.rows} satır, ${preview.counts.debtors} borçlu, toplam ${preview.totalDebt} TL`,
     );
     res.status(200).json({ fileName: fileNameOf(req.file!), importId, preview });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/* ---------- Tahsilat ayarları ---------- */
+
+const MODES = ["NORMAL", "NO_MESSAGE", "CALL_ONLY"] as const;
+const KINDS = ["REMIND", "PROMISE"] as const;
+
+const firmRefParam = (value: unknown) => {
+  const ref = typeof value === "string" ? value.trim() : "";
+  if (!ref) throw new AppError("Firma belirtilmedi.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "FIRM_REF_REQUIRED" });
+  return ref.slice(0, 100);
+};
+
+const optionalNumber = (value: unknown, label: string): number | null | undefined => {
+  if (value === undefined) return undefined;
+  if (value === null || value === "") return null;
+  const n = typeof value === "number" ? value : Number(String(value).replace(/\./g, "").replace(",", "."));
+  if (!Number.isFinite(n)) {
+    throw new AppError(`${label} sayı olmalı.`, { statusCode: HTTP_STATUS.BAD_REQUEST, code: "INVALID_INPUT" });
+  }
+  return n;
+};
+
+receivableRouter.get("/firm", requirePermission("receivables:view"), async (req, res, next) => {
+  try {
+    res.status(200).json({ firm: await getFirmDetail(prisma, firmRefParam(req.query.firmRef)) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+receivableRouter.put("/firm", requirePermission("receivables:manage"), async (req, res, next) => {
+  try {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const mode = body.mode === undefined ? undefined : MODES.find((m) => m === body.mode);
+    if (body.mode !== undefined && !mode) {
+      throw new AppError("Tahsilat ayarı geçersiz.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "INVALID_INPUT" });
+    }
+    const firm = await updateFirm(
+      prisma,
+      {
+        firmRef: firmRefParam(body.firmRef),
+        mode,
+        modeNote: body.modeNote === undefined ? undefined : body.modeNote === null ? null : String(body.modeNote),
+        monthlyAmount: optionalNumber(body.monthlyAmount, "Aylık fatura tutarı"),
+      },
+      req.user!.id,
+    );
+    res.status(200).json({ firm });
+  } catch (error) {
+    next(error);
+  }
+});
+
+receivableRouter.post("/firm/reminders", requirePermission("receivables:manage"), async (req, res, next) => {
+  try {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const kind = KINDS.find((k) => k === body.kind);
+    if (!kind) {
+      throw new AppError("Hatırlatma türü geçersiz.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "INVALID_INPUT" });
+    }
+    const monthlyDay = optionalNumber(body.monthlyDay, "Ayın günü");
+    const firm = await addReminder(
+      prisma,
+      {
+        firmRef: firmRefParam(body.firmRef),
+        kind,
+        date: typeof body.date === "string" ? body.date : null,
+        monthlyDay: monthlyDay ?? null,
+        note: typeof body.note === "string" ? body.note : null,
+      },
+      req.user!.id,
+    );
+    res.status(201).json({ firm });
+  } catch (error) {
+    next(error);
+  }
+});
+
+receivableRouter.post("/reminders/:id/cancel", requirePermission("receivables:manage"), async (req, res, next) => {
+  try {
+    const id = positiveInt(req.params.id);
+    if (!id) {
+      throw new AppError("Hatırlatma bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "REMINDER_NOT_FOUND" });
+    }
+    const note = typeof req.body?.note === "string" ? req.body.note : null;
+    res.status(200).json({ firm: await cancelReminder(prisma, id, note, req.user!.id) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+receivableRouter.get("/rules", requirePermission("receivables:view"), async (_req, res, next) => {
+  try {
+    res.status(200).json({ rules: await getRuleSettings(prisma) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+receivableRouter.put("/rules", requirePermission("receivables:manage"), async (req, res, next) => {
+  try {
+    const minAmount = optionalNumber(req.body?.minAmount, "En az tutar");
+    const minMonths = optionalNumber(req.body?.minMonths, "Ay sayısı");
+    if (minAmount === null || minAmount === undefined || minMonths === null || minMonths === undefined) {
+      throw new AppError("Tutar ve ay sayısı girin.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "INVALID_INPUT" });
+    }
+    res.status(200).json({ rules: await updateRuleSettings(prisma, { minAmount, minMonths }, req.user!.id) });
   } catch (error) {
     next(error);
   }

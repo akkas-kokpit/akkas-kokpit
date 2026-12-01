@@ -1,0 +1,569 @@
+/**
+ * Cari Borçlar: firmaların tahsilat ayarı, müşterinin istediği tarihte hatırlatma /
+ * ödeme sözü ve "mesaj gidecek mi" kuralı.
+ *
+ * Kurallar (sırayla; ilk tutan karar verir)
+ * 1. Borç yoksa (≤ 0) mesaj gitmez. Tekrarlayan hatırlatmanın o ayı da böylece atlanır.
+ * 2. Tahsilat ayarı "Mesaj gönderme" → gitmez. "Sadece aransın" → aranacaklar listesi.
+ * 3. Açık hatırlatma / ödeme sözü varsa:
+ *      günü geldiyse "bugün hatırlatılacak" (kural rakamlarına bakılmaz, müşteri istedi),
+ *      gelmediyse o güne kadar hiçbir mesaj gitmez ("bekliyor").
+ * 4. Borç ≥ en az tutar (5.000 TL) YA DA borç ÷ aylık fatura tutarı ≥ en az ay (3) → gider.
+ * 5. Cep numarası yoksa gidecek olan da "numara yok" olur.
+ *
+ * Yeni Excel yüklenince (inferFromImport) açık hatırlatmalar yeni bakiyeyle karşılaştırılır:
+ * - Borç kapandı ya da düştü → tek seferlik hatırlatma / söz "ödeme geldi" olarak kapanır.
+ *   Tekrarlayan hatırlatma açık kalır, karşılaştırma bakiyesi güncellenir.
+ * - Ödeme sözü tarihi geçti, borç düşmedi → "sözü tutulmadı".
+ * Firma yeni dosyada hiç yoksa borcu kapanmış sayılır.
+ *
+ * Firma anahtarı (firmRef): ReceivableBalance.firmKey'in "|" öncesi; birimden bağımsız.
+ */
+import { AppError } from "../errors/app-error.js";
+import type { CollectionMode, Prisma, ReminderKind } from "../generated/prisma/client.js";
+import { HTTP_STATUS } from "../utils/http-status.js";
+import { todayInIstanbul } from "../utils/istanbul-date.js";
+import type { Db } from "./customer-registry.js";
+
+export const firmRefOf = (firmKey: string) => firmKey.split("|")[0];
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const pad = (n: number) => String(n).padStart(2, "0");
+const dateOnly = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
+const trFormat = (iso: string) => iso.split("-").reverse().join(".");
+const money = (n: number) =>
+  `${n.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
+
+/** "ayın 5'i", "ayın 6'sı", "ayın 10'u" (iyelik) */
+const POSSESSIVE = ["u", "i", "si", "ü", "ü", "i", "sı", "si", "i", "u"];
+export function dayPossessive(day: number) {
+  const suffix = day === 20 ? "si" : POSSESSIVE[day % 10];
+  return `${day}'${suffix}`;
+}
+/** "ayın 5'inde", "ayın 6'sında", "ayın 10'unda" */
+export function dayLocative(day: number) {
+  const p = dayPossessive(day);
+  return `${p}${/[ıu]$/.test(p) ? "nda" : "nde"}`;
+}
+
+const badRequest = (message: string, code = "INVALID_INPUT") =>
+  new AppError(message, { statusCode: HTTP_STATUS.BAD_REQUEST, code });
+
+/* =================================================================
+ * Kural rakamları
+ * ================================================================= */
+
+export type RuleSettings = { minAmount: number; minMonths: number };
+
+export async function getRuleSettings(db: Db): Promise<RuleSettings> {
+  const row = await db.receivableRuleSetting.findUnique({ where: { id: 1 } });
+  return row ? { minAmount: Number(row.minAmount), minMonths: row.minMonths } : { minAmount: 5000, minMonths: 3 };
+}
+
+export async function updateRuleSettings(db: Db, input: RuleSettings, userId: number) {
+  if (!Number.isFinite(input.minAmount) || input.minAmount < 0 || input.minAmount > 100_000_000) {
+    throw badRequest("En az tutar geçerli değil.");
+  }
+  if (!Number.isInteger(input.minMonths) || input.minMonths < 1 || input.minMonths > 36) {
+    throw badRequest("Ay sayısı 1 ile 36 arasında olmalı.");
+  }
+  await db.receivableRuleSetting.upsert({
+    where: { id: 1 },
+    create: { id: 1, minAmount: input.minAmount, minMonths: input.minMonths, updatedById: userId },
+    update: { minAmount: input.minAmount, minMonths: input.minMonths, updatedById: userId },
+  });
+  return getRuleSettings(db);
+}
+
+/* =================================================================
+ * Hatırlatma tarihleri
+ * ================================================================= */
+
+type ReminderLike = {
+  id: number;
+  kind: ReminderKind;
+  date: Date | null;
+  monthlyDay: number | null;
+};
+
+/** Tekrarlayan hatırlatmanın bugünden itibaren ilk günü */
+export function nextMonthlyDate(day: number, today: string): string {
+  const [y, m, d] = today.split("-").map(Number);
+  if (d <= day) return `${y}-${pad(m)}-${pad(day)}`;
+  return m === 12 ? `${y + 1}-01-${pad(day)}` : `${y}-${pad(m + 1)}-${pad(day)}`;
+}
+
+/** Hatırlatmanın sıradaki günü (tek seferlikte kendi tarihi, geçmiş olabilir) */
+export function reminderDate(r: ReminderLike, today: string): string {
+  return r.monthlyDay ? nextMonthlyDate(r.monthlyDay, today) : dateOnly(r.date)!;
+}
+
+/* =================================================================
+ * Karar: mesaj gidecek mi
+ * ================================================================= */
+
+export type DecisionStatus =
+  | "send" // kurala uyuyor, gidecek
+  | "remind_today" // müşterinin istediği gün geldi
+  | "waiting" // hatırlatma / söz tarihine kadar bekleniyor
+  | "no_message" // ayar: mesaj gönderme
+  | "call" // ayar: sadece aransın
+  | "no_mobile" // gidecekti ama cep numarası yok
+  | "below" // kurala uymuyor
+  | "no_debt"; // borç yok
+
+export type Decision = {
+  status: DecisionStatus;
+  label: string;
+  reason: string | null;
+  /** Borç ÷ aylık fatura tutarı (aylık tutar yoksa boş) */
+  months: number | null;
+};
+
+export type FirmState = {
+  mode: CollectionMode;
+  modeNote: string | null;
+  monthlyAmount: number | null;
+  reminders: ReminderLike[];
+};
+
+export const DEFAULT_FIRM_STATE: FirmState = { mode: "NORMAL", modeNote: null, monthlyAmount: null, reminders: [] };
+
+export function decide(
+  input: { balance: number; hasMobile: boolean },
+  firm: FirmState,
+  settings: RuleSettings,
+  today: string,
+): Decision {
+  const months =
+    firm.monthlyAmount && firm.monthlyAmount > 0 && input.balance > 0
+      ? Math.round((input.balance / firm.monthlyAmount) * 10) / 10
+      : null;
+  const result = (status: DecisionStatus, label: string, reason: string | null = null): Decision => ({
+    status,
+    label,
+    reason,
+    months,
+  });
+
+  if (input.balance <= 0) return result("no_debt", "Borcu yok");
+  if (firm.mode === "NO_MESSAGE") return result("no_message", "Mesaj gönderilmez", firm.modeNote);
+  if (firm.mode === "CALL_ONLY") return result("call", "Aranacak", firm.modeNote);
+
+  if (firm.reminders.length) {
+    const dated = firm.reminders
+      .map((r) => ({ r, date: reminderDate(r, today) }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+    const due = dated.find((x) => x.date <= today);
+    if (due) {
+      const why = due.r.kind === "PROMISE" ? "Ödeme sözü günü" : "Müşterinin istediği gün";
+      const reason = `${why}: ${trFormat(due.date)}`;
+      return input.hasMobile
+        ? result("remind_today", "Bugün hatırlatılacak", reason)
+        : result("no_mobile", "Numara yok", `${reason} geldi ama cep numarası yok`);
+    }
+    const next = dated[0];
+    return result(
+      "waiting",
+      `Bekliyor: ${trFormat(next.date)}`,
+      next.r.kind === "PROMISE" ? "Ödeme sözü verdi" : next.r.monthlyDay ? `Her ayın ${dayPossessive(next.r.monthlyDay)}` : "Müşteri bu tarihi istedi",
+    );
+  }
+
+  const reasons: string[] = [];
+  if (input.balance >= settings.minAmount) reasons.push(`${money(settings.minAmount)} üzeri`);
+  if (months !== null && months >= settings.minMonths) reasons.push(`${months.toLocaleString("tr-TR")} aylık birikmiş`);
+  if (!reasons.length) {
+    return result(
+      "below",
+      "Kurala uymuyor",
+      firm.monthlyAmount ? null : "Aylık fatura tutarı girilmemiş; yalnızca tutar kuralı uygulandı",
+    );
+  }
+  return input.hasMobile
+    ? result("send", "Mesaj gidecek", reasons.join(" · "))
+    : result("no_mobile", "Numara yok", `${reasons.join(" · ")}; cep numarası yok`);
+}
+
+/* =================================================================
+ * Firma durumlarını toplu okuma (liste için)
+ * ================================================================= */
+
+export type FirmSummary = {
+  mode: CollectionMode;
+  modeNote: string | null;
+  monthlyAmount: number | null;
+  /** En yakın açık hatırlatma */
+  reminder: { kind: ReminderKind; date: string; monthlyDay: number | null } | null;
+};
+
+export async function loadFirmStates(db: Db, firmRefs: string[]) {
+  const firms = await db.receivableFirm.findMany({
+    where: { firmRef: { in: firmRefs } },
+    select: {
+      firmRef: true,
+      mode: true,
+      modeNote: true,
+      monthlyAmount: true,
+      reminders: {
+        where: { status: "ACTIVE" },
+        select: { id: true, kind: true, date: true, monthlyDay: true },
+      },
+    },
+  });
+  const map = new Map<string, FirmState>();
+  for (const f of firms) {
+    map.set(f.firmRef, {
+      mode: f.mode,
+      modeNote: f.modeNote,
+      monthlyAmount: f.monthlyAmount === null ? null : Number(f.monthlyAmount),
+      reminders: f.reminders,
+    });
+  }
+  return map;
+}
+
+export function summarizeFirm(state: FirmState, today: string): FirmSummary {
+  const next = state.reminders
+    .map((r) => ({ kind: r.kind, date: reminderDate(r, today), monthlyDay: r.monthlyDay }))
+    .sort((a, b) => a.date.localeCompare(b.date))[0];
+  return { mode: state.mode, modeNote: state.modeNote, monthlyAmount: state.monthlyAmount, reminder: next ?? null };
+}
+
+/* =================================================================
+ * Firma penceresi: ayar, hatırlatmalar, geçmiş
+ * ================================================================= */
+
+/** Firmanın en son yüklemedeki toplam bakiyesi ve son ünvanı (birimler toplanır) */
+async function currentFirmBalance(db: Db, firmRef: string) {
+  const last = await db.receivableImport.findFirst({ orderBy: { id: "desc" }, select: { id: true } });
+  if (!last) return { balance: 0, title: null as string | null, hasMobile: false };
+  const rows = await db.receivableBalance.findMany({
+    where: { importId: last.id, firmKey: { startsWith: `${firmRef}|` } },
+    select: { balance: true, title: true, mobile: true },
+  });
+  return {
+    balance: round2(rows.reduce((s, r) => s + Number(r.balance), 0)),
+    title: rows[0]?.title ?? null,
+    hasMobile: rows.some((r) => !!r.mobile),
+  };
+}
+
+const userName = (u: { firstName: string; lastName: string } | null) =>
+  u ? `${u.firstName} ${u.lastName}`.trim() : null;
+
+export async function getFirmDetail(db: Db, firmRef: string) {
+  const [firm, current, settings] = await Promise.all([
+    db.receivableFirm.findUnique({
+      where: { firmRef },
+      select: {
+        id: true,
+        mode: true,
+        modeNote: true,
+        monthlyAmount: true,
+        reminders: {
+          orderBy: { createdAt: "desc" },
+          take: 50,
+          select: {
+            id: true,
+            kind: true,
+            date: true,
+            monthlyDay: true,
+            note: true,
+            status: true,
+            balanceAtStart: true,
+            closedAt: true,
+            closedNote: true,
+            createdAt: true,
+            createdBy: { select: { firstName: true, lastName: true } },
+          },
+        },
+        logs: {
+          orderBy: { id: "desc" },
+          take: 50,
+          select: { id: true, text: true, createdAt: true, user: { select: { firstName: true, lastName: true } } },
+        },
+      },
+    }),
+    currentFirmBalance(db, firmRef),
+    getRuleSettings(db),
+  ]);
+
+  const today = todayInIstanbul();
+  const state: FirmState = firm
+    ? {
+        mode: firm.mode,
+        modeNote: firm.modeNote,
+        monthlyAmount: firm.monthlyAmount === null ? null : Number(firm.monthlyAmount),
+        reminders: firm.reminders.filter((r) => r.status === "ACTIVE"),
+      }
+    : DEFAULT_FIRM_STATE;
+
+  return {
+    firmRef,
+    mode: state.mode,
+    modeNote: state.modeNote,
+    monthlyAmount: state.monthlyAmount,
+    balance: current.balance,
+    decision: decide({ balance: current.balance, hasMobile: current.hasMobile }, state, settings, today),
+    settings,
+    reminders: (firm?.reminders ?? []).map((r) => ({
+      id: r.id,
+      kind: r.kind,
+      date: dateOnly(r.date),
+      monthlyDay: r.monthlyDay,
+      nextDate: r.status === "ACTIVE" ? reminderDate(r, today) : null,
+      note: r.note,
+      status: r.status,
+      balanceAtStart: Number(r.balanceAtStart),
+      closedAt: r.closedAt?.toISOString() ?? null,
+      closedNote: r.closedNote,
+      createdAt: r.createdAt.toISOString(),
+      createdBy: userName(r.createdBy),
+    })),
+    logs: (firm?.logs ?? []).map((l) => ({
+      id: l.id,
+      text: l.text,
+      createdAt: l.createdAt.toISOString(),
+      user: userName(l.user),
+    })),
+  };
+}
+
+async function ensureFirm(db: Db, firmRef: string, title: string) {
+  if (!/^[cnt]:[\w-]{1,64}$/.test(firmRef)) throw badRequest("Firma anahtarı geçersiz.");
+  return db.receivableFirm.upsert({
+    where: { firmRef },
+    create: { firmRef, title: title.slice(0, 500) },
+    update: {},
+    select: { id: true, mode: true, modeNote: true, monthlyAmount: true },
+  });
+}
+
+const MODE_LABELS: Record<CollectionMode, string> = {
+  NORMAL: "Normal",
+  NO_MESSAGE: "Mesaj gönderme",
+  CALL_ONLY: "Sadece aransın",
+};
+
+export async function updateFirm(
+  prisma: Db,
+  input: {
+    firmRef: string;
+    mode?: CollectionMode;
+    modeNote?: string | null;
+    monthlyAmount?: number | null;
+  },
+  userId: number,
+) {
+  const { title } = await currentFirmBalance(prisma, input.firmRef);
+  const firm = await ensureFirm(prisma, input.firmRef, title ?? input.firmRef);
+  const data: Prisma.ReceivableFirmUpdateInput = {};
+  const logs: string[] = [];
+
+  if (input.mode !== undefined && input.mode !== firm.mode) {
+    data.mode = input.mode;
+    logs.push(`Tahsilat ayarı: ${MODE_LABELS[firm.mode]} → ${MODE_LABELS[input.mode]}`);
+  }
+  if (input.modeNote !== undefined) {
+    const note = input.modeNote?.trim().slice(0, 500) || null;
+    if (note !== firm.modeNote) {
+      data.modeNote = note;
+      if (note) logs.push(`Ayar notu: ${note}`);
+    }
+  }
+  if (input.monthlyAmount !== undefined) {
+    const amount = input.monthlyAmount === null ? null : round2(input.monthlyAmount);
+    if (amount !== null && (!Number.isFinite(amount) || amount <= 0 || amount > 100_000_000)) {
+      throw badRequest("Aylık fatura tutarı geçerli değil.");
+    }
+    const old = firm.monthlyAmount === null ? null : Number(firm.monthlyAmount);
+    if (amount !== old) {
+      data.monthlyAmount = amount;
+      logs.push(`Aylık fatura tutarı: ${old === null ? "yok" : money(old)} → ${amount === null ? "yok" : money(amount)}`);
+    }
+  }
+
+  if (logs.length) {
+    await prisma.receivableFirm.update({ where: { id: firm.id }, data });
+    await prisma.receivableFirmLog.createMany({ data: logs.map((text) => ({ firmId: firm.id, text, userId })) });
+  }
+  return getFirmDetail(prisma, input.firmRef);
+}
+
+export async function addReminder(
+  prisma: Db,
+  input: {
+    firmRef: string;
+    kind: ReminderKind;
+    date?: string | null;
+    monthlyDay?: number | null;
+    note?: string | null;
+  },
+  userId: number,
+) {
+  const today = todayInIstanbul();
+  const monthly = input.monthlyDay ?? null;
+  if (monthly !== null) {
+    if (!Number.isInteger(monthly) || monthly < 1 || monthly > 28) throw badRequest("Ayın günü 1 ile 28 arasında olmalı.");
+    if (input.kind === "PROMISE") throw badRequest("Ödeme sözü tek bir tarih için girilir.");
+  } else {
+    if (!input.date || !/^\d{4}-\d{2}-\d{2}$/.test(input.date) || Number.isNaN(Date.parse(input.date))) {
+      throw badRequest("Tarih seçin.");
+    }
+    if (input.date < today) throw badRequest("Geçmiş bir tarih seçilemez.");
+  }
+
+  const { balance, title } = await currentFirmBalance(prisma, input.firmRef);
+  const firm = await ensureFirm(prisma, input.firmRef, title ?? input.firmRef);
+  const note = input.note?.trim().slice(0, 500) || null;
+  await prisma.receivableReminder.create({
+    data: {
+      firmId: firm.id,
+      kind: input.kind,
+      date: monthly === null ? new Date(`${input.date}T00:00:00Z`) : null,
+      monthlyDay: monthly,
+      note,
+      balanceAtStart: balance,
+      createdById: userId,
+    },
+  });
+  const what =
+    monthly !== null
+      ? `Her ayın ${dayLocative(monthly)} hatırlatma eklendi`
+      : input.kind === "PROMISE"
+        ? `Ödeme sözü eklendi: ${trFormat(input.date!)}`
+        : `Hatırlatma eklendi: ${trFormat(input.date!)}`;
+  await prisma.receivableFirmLog.create({
+    data: { firmId: firm.id, text: `${what} (bakiye ${money(balance)})${note ? ` · ${note}` : ""}`, userId },
+  });
+  return getFirmDetail(prisma, input.firmRef);
+}
+
+export async function cancelReminder(prisma: Db, id: number, note: string | null, userId: number) {
+  const reminder = await prisma.receivableReminder.findUnique({
+    where: { id },
+    select: { id: true, status: true, firmId: true, kind: true, date: true, monthlyDay: true, firm: { select: { firmRef: true } } },
+  });
+  if (!reminder) {
+    throw new AppError("Hatırlatma bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "REMINDER_NOT_FOUND" });
+  }
+  if (reminder.status !== "ACTIVE") throw badRequest("Hatırlatma zaten kapalı.");
+  const text = note?.trim().slice(0, 500) || null;
+  await prisma.receivableReminder.update({
+    where: { id },
+    data: { status: "CANCELLED", closedAt: new Date(), closedNote: text },
+  });
+  const what = reminder.monthlyDay
+    ? `Her ayın ${dayPossessive(reminder.monthlyDay)} hatırlatması`
+    : `${reminder.kind === "PROMISE" ? "Ödeme sözü" : "Hatırlatma"} (${trFormat(dateOnly(reminder.date)!)})`;
+  await prisma.receivableFirmLog.create({
+    data: { firmId: reminder.firmId, text: `${what} kapatıldı${text ? `: ${text}` : ""}`, userId },
+  });
+  return getFirmDetail(prisma, reminder.firm.firmRef);
+}
+
+/* =================================================================
+ * Yeni yüklemeden çıkarımlar
+ * ================================================================= */
+
+export type InferenceAction = {
+  reminderId: number;
+  firmId: number;
+  firmRef: string;
+  title: string;
+  /** paid: tek seferlik kapandı · broken: söz tutulmadı · monthly_paid: tekrarlayan, ödeme görüldü */
+  type: "paid" | "broken" | "monthly_paid" | "monthly_rebase";
+  text: string;
+  newBalance: number;
+};
+
+/**
+ * Açık hatırlatmaları yeni bakiyelerle karşılaştırır. Veritabanına yazmaz;
+ * önizlemede gösterilir, yüklemede applyInferences ile yazılır.
+ */
+export async function inferFromImport(
+  db: Db,
+  rows: { firmKey: string; balance: number }[],
+  today: string = todayInIstanbul(),
+): Promise<InferenceAction[]> {
+  const reminders = await db.receivableReminder.findMany({
+    where: { status: "ACTIVE" },
+    select: {
+      id: true,
+      kind: true,
+      date: true,
+      monthlyDay: true,
+      balanceAtStart: true,
+      firm: { select: { id: true, firmRef: true, title: true } },
+    },
+  });
+  if (!reminders.length) return [];
+
+  const balances = new Map<string, number>();
+  for (const r of rows) {
+    const ref = firmRefOf(r.firmKey);
+    balances.set(ref, round2((balances.get(ref) ?? 0) + r.balance));
+  }
+
+  const actions: InferenceAction[] = [];
+  for (const r of reminders) {
+    const inFile = balances.has(r.firm.firmRef);
+    const now = balances.get(r.firm.firmRef) ?? 0;
+    const before = Number(r.balanceAtStart);
+    const base = { reminderId: r.id, firmId: r.firm.id, firmRef: r.firm.firmRef, title: r.firm.title, newBalance: now };
+    const change = inFile ? `${money(before)} → ${money(now)}` : "firma yeni listede yok";
+
+    if (now <= 0 || now < before - 0.5) {
+      const closed = now <= 0 ? "borç kapandı" : "ödeme geldi";
+      if (r.monthlyDay) {
+        actions.push({
+          ...base,
+          type: "monthly_paid",
+          text: `Her ayın ${dayPossessive(r.monthlyDay)} hatırlatması: ${closed} (${change})${now <= 0 ? ", borç olmadıkça mesaj gitmez" : ""}`,
+        });
+      } else {
+        const what = r.kind === "PROMISE" ? "Ödeme sözü tutuldu" : "Hatırlatma kapandı";
+        actions.push({ ...base, type: "paid", text: `${what}: ${closed} (${change})` });
+      }
+    } else if (r.monthlyDay && now > before + 0.5) {
+      // Yeni fatura eklendi: sonraki karşılaştırma yeni bakiyeye göre
+      actions.push({ ...base, type: "monthly_rebase", text: "" });
+    } else if (r.kind === "PROMISE" && r.date && dateOnly(r.date)! < today) {
+      actions.push({
+        ...base,
+        type: "broken",
+        text: `Ödeme sözü tutulmadı: ${trFormat(dateOnly(r.date)!)} geçti, ödeme görünmüyor (${change})`,
+      });
+    }
+  }
+  return actions;
+}
+
+export async function applyInferences(tx: Db, actions: InferenceAction[], importId: number) {
+  const now = new Date();
+  for (const a of actions) {
+    if (a.type === "paid" || a.type === "broken") {
+      await tx.receivableReminder.update({
+        where: { id: a.reminderId },
+        data: { status: a.type === "paid" ? "PAID" : "BROKEN", closedAt: now, closedNote: a.text },
+      });
+    } else {
+      await tx.receivableReminder.update({ where: { id: a.reminderId }, data: { balanceAtStart: a.newBalance } });
+    }
+  }
+  const logs = actions
+    .filter((a) => a.text)
+    .map((a) => ({ firmId: a.firmId, text: `${a.text} · yükleme #${importId}`, userId: null }));
+  if (logs.length) await tx.receivableFirmLog.createMany({ data: logs });
+}
+
+/** Önizleme özeti */
+export function summarizeInferences(actions: InferenceAction[]) {
+  const visible = actions.filter((a) => a.type !== "monthly_rebase");
+  return {
+    paid: actions.filter((a) => a.type === "paid" || a.type === "monthly_paid").length,
+    broken: actions.filter((a) => a.type === "broken").length,
+    items: visible.slice(0, 200).map((a) => ({ title: a.title, type: a.type, text: a.text })),
+  };
+}

@@ -24,6 +24,11 @@ export type PermissionInfo = {
  * buraya yazılmaz; navigation.ts'teki menü listesinden kendiliğinden gelir.
  */
 const ACTION_PERMISSIONS = {
+  "receivables:manage": {
+    label: "Tahsilat ayarı, hatırlatma ve aylık tutar gir",
+    group: "Tahsilat",
+    note: "Cari Borçlar'da firmaya mesaj gönderme / sadece aransın ayarı, müşterinin istediği tarihte hatırlatma ve ödeme sözü, aylık fatura tutarı ve kural rakamları (5.000 TL, 3 ay)",
+  },
   "receivables:import": {
     label: "Cari borç Excel'i yükle (DİA)",
     group: "Tahsilat",

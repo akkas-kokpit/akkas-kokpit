@@ -190,10 +190,12 @@ model User {
   vehicleRequestsDecided VehicleRequest[] @relation("VehicleRequestDecidedBy")
 
   // Firma kaydı: eklediği kullanıcı firmaları ve firma kişileri
-  customersCreated        Customer[]         @relation("CustomerCreatedBy")
-  customerContactsCreated CustomerContact[]  @relation("CustomerContactCreatedBy")
-  customerImports         CustomerImport[]   @relation("CustomerImportCreatedBy")
-  receivableImports       ReceivableImport[] @relation("ReceivableImportCreatedBy")
+  customersCreated        Customer[]           @relation("CustomerCreatedBy")
+  customerContactsCreated CustomerContact[]    @relation("CustomerContactCreatedBy")
+  customerImports         CustomerImport[]     @relation("CustomerImportCreatedBy")
+  receivableImports       ReceivableImport[]   @relation("ReceivableImportCreatedBy")
+  receivableReminders     ReceivableReminder[] @relation("ReceivableReminderCreatedBy")
+  receivableFirmLogs      ReceivableFirmLog[]  @relation("ReceivableFirmLogUser")
 
   // Ziyaretçi takibi: ziyaret edildiği, kaydettiği, giriş ve çıkışını işlediği ziyaretler
   visitsHosted     Visit[] @relation("VisitHost")
@@ -2307,4 +2309,98 @@ model ReceivableBalance {
   @@index([importId])
   @@index([customerId])
   @@index([firmKey])
+}
+
+/// Firmanın tahsilat ayarı: Excel'den gelmez, Kokpit'te kalıcıdır.
+enum CollectionMode {
+  /// Kurallara uyuyorsa mesaj gider
+  NORMAL
+  /// Hiçbir koşulda otomatik mesaj gitmez (düzenli ödeyenler…)
+  NO_MESSAGE
+  /// Mesaj yerine aranacaklar listesine düşer
+  CALL_ONLY
+}
+
+enum ReminderKind {
+  /// "Bana şu tarihte hatırlatın"
+  REMIND
+  /// "Şu tarihte ödeyeceğim"
+  PROMISE
+}
+
+enum ReminderStatus {
+  ACTIVE
+  /// Yeni yüklemede borç düştü / kapandı
+  PAID
+  /// Ödeme sözü tarihi geçti, borç düşmedi
+  BROKEN
+  /// Elle kapatıldı
+  CANCELLED
+}
+
+/// Cari Borçlar'daki firma (birimden bağımsız). Anahtar firmRef: ReceivableBalance.firmKey'in
+/// "|" öncesi (c:<firma no> / n:<vergi no özeti> / t:<ünvan özeti>).
+model ReceivableFirm {
+  id            Int            @id @default(autoincrement())
+  firmRef       String         @unique
+  /// Son görülen ünvan (listede ve geçmişte gösterilir)
+  title         String
+  mode          CollectionMode @default(NORMAL)
+  modeNote      String?
+  /// Aylık fatura tutarı: "kaç aylık birikmiş" hesabı için
+  monthlyAmount Decimal?       @db.Decimal(16, 2)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  reminders ReceivableReminder[]
+  logs      ReceivableFirmLog[]
+}
+
+/// Müşterinin istediği tarihte hatırlatma ya da ödeme sözü.
+model ReceivableReminder {
+  id             Int            @id @default(autoincrement())
+  firmId         Int
+  firm           ReceivableFirm @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  kind           ReminderKind
+  /// Tek seferlik tarih. Tekrarlayanda boş.
+  date           DateTime?      @db.Date
+  /// Tekrarlayan: her ayın bu günü (1-28)
+  monthlyDay     Int?
+  note           String?
+  status         ReminderStatus @default(ACTIVE)
+  /// Kayıt anındaki bakiye: sonraki yüklemede "ödeme geldi mi" buna göre
+  balanceAtStart Decimal        @db.Decimal(16, 2)
+  closedAt       DateTime?
+  closedNote     String?
+  createdById    Int?
+  createdBy      User?          @relation("ReceivableReminderCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime       @default(now())
+
+  @@index([firmId, status])
+  @@index([status])
+}
+
+/// Firmanın tahsilat geçmişi: ayar değişiklikleri, hatırlatmalar, yüklemeden çıkan sonuçlar.
+model ReceivableFirmLog {
+  id        Int            @id @default(autoincrement())
+  firmId    Int
+  firm      ReceivableFirm @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  text      String
+  /// Yükleme sonucu yazıldıysa boş
+  userId    Int?
+  user      User?          @relation("ReceivableFirmLogUser", fields: [userId], references: [id], onDelete: SetNull)
+  createdAt DateTime       @default(now())
+
+  @@index([firmId, createdAt])
+}
+
+/// Mesaj kuralının rakamları (tek satır, id = 1)
+model ReceivableRuleSetting {
+  id          Int      @id @default(1)
+  /// Bu tutarın üzerindeki borca mesaj gider
+  minAmount   Decimal  @default(5000) @db.Decimal(16, 2)
+  /// Ya da en az bu kadar aylık fatura birikmişse
+  minMonths   Int      @default(3)
+  updatedById Int?
+  updatedAt   DateTime @updatedAt
 }

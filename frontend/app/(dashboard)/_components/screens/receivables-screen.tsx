@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -19,7 +19,6 @@ import { EmptyRow, Pagination, paginate, Th } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import {
   downloadReceivablesExcel,
-  fetchReceivableHistory,
   fetchReceivableImports,
   fetchReceivables,
   formatDate,
@@ -27,15 +26,19 @@ import {
   formatMobile,
   formatMoney,
   formatMoneyShort,
-  type ReceivableHistoryItem,
+  updateReceivableRules,
+  type DecisionStatus,
   type ReceivableImportSummary,
   type ReceivableList,
   type ReceivableRow,
+  type RuleSettings,
 } from "@/lib/receivables";
 import { cn } from "@/lib/utils";
 
 import { hasPermission } from "../../_lib/permissions";
 import { ErrorNote } from "./offers/offer-ui";
+import { DecisionBadge } from "./receivables/decision-badge";
+import { FirmDialog } from "./receivables/firm-dialog";
 import { ReceivableUploadView } from "./receivables/upload-view";
 
 /**
@@ -43,7 +46,9 @@ import { ReceivableUploadView } from "./receivables/upload-view";
  * - Filtre ve sıralama ekranda yapılır (bütün satırlar bir kerede gelir).
  * - "Değişim": bir önceki yüklemeye göre bakiye farkı (ödeme yapıldı mı).
  * - Satıra tıklayınca firmanın yüklemeler boyunca bakiyesi açılır.
- * - Excel yükleme ayrı izin: "receivables:import".
+ * - "Mesaj" sütunu: firma bazında kural sonucu (gidecek / bekliyor / gönderilmez…).
+ *   Kurallar: backend/src/services/receivable-collection.service.ts
+ * - Excel yükleme ayrı izin: "receivables:import"; tahsilat ayarı ve hatırlatma "receivables:manage".
  * Sonraki adım: seçilen firmalara Kapso ile WhatsApp tahsilat mesajı ve mesaj durumu.
  */
 
@@ -55,6 +60,22 @@ type PhoneFilter = "all" | "mobile" | "nomobile";
 type MatchFilter = "all" | "unmatched";
 type Change = "all" | "decreased" | "increased" | "new";
 type SortKey = "balance" | "overdue" | "title" | "change";
+type MessageFilter = "all" | "will_send" | DecisionStatus;
+
+const MESSAGE_LABELS: Record<MessageFilter, string> = {
+  all: "Tüm mesaj durumları",
+  will_send: "Mesaj gidecek (hepsi)",
+  send: "Kurala uyan",
+  remind_today: "Bugün hatırlatılacak",
+  waiting: "Hatırlatma / söz bekleyen",
+  no_mobile: "Gidecekti, numara yok",
+  call: "Aranacak",
+  no_message: "Mesaj gönderilmez",
+  below: "Kurala uymuyor",
+  no_debt: "Borcu yok",
+};
+
+const willSend = (s: DecisionStatus) => s === "send" || s === "remind_today";
 
 const OVERDUE_LABELS: Record<Overdue, string> = {
   all: "Tüm vadeler",
@@ -101,6 +122,7 @@ const changeOf = (r: ReceivableRow, hasPrevious: boolean) =>
 export function ReceivablesScreen() {
   const user = useSessionUser();
   const canImport = hasPermission(user, "receivables:import");
+  const canManage = hasPermission(user, "receivables:manage");
 
   const [mode, setMode] = useState<Mode>("list");
   /** Geçmişten açılan eski yükleme; boşsa en son yükleme */
@@ -120,6 +142,7 @@ export function ReceivablesScreen() {
   const [overdue, setOverdue] = useState<Overdue>("all");
   const [phone, setPhone] = useState<PhoneFilter>("all");
   const [match, setMatch] = useState<MatchFilter>("all");
+  const [message, setMessage] = useState<MessageFilter>("all");
   const [change, setChange] = useState<Change>("all");
   const [minAmount, setMinAmount] = useState("");
   const [showCredit, setShowCredit] = useState(false);
@@ -141,6 +164,14 @@ export function ReceivablesScreen() {
     };
   }, [mode, importId, loadKey]);
 
+  /** Firma ayarı değişince listeyi "yükleniyor" göstermeden yenile */
+  function refreshQuietly() {
+    const key = loadKey;
+    fetchReceivables(importId ?? undefined)
+      .then((list) => setLoaded((l) => (l?.key === key ? { key, data: list, error: null } : l)))
+      .catch(() => undefined);
+  }
+
   const rows = useMemo(() => data?.rows ?? [], [data]);
   const hasPrevious = !!data?.previous;
   const debtors = useMemo(() => rows.filter((r) => r.balance > 0), [rows]);
@@ -159,6 +190,8 @@ export function ReceivablesScreen() {
       if (phone === "mobile" && !r.mobile) return false;
       if (phone === "nomobile" && r.mobile) return false;
       if (match === "unmatched" && r.customerId) return false;
+      if (message === "will_send" && !willSend(r.decision.status)) return false;
+      if (message !== "all" && message !== "will_send" && r.decision.status !== message) return false;
       if (minAmount && Number.isFinite(min) && r.balance < min) return false;
       if (change !== "all") {
         const c = changeOf(r, hasPrevious);
@@ -172,7 +205,7 @@ export function ReceivablesScreen() {
       }
       return true;
     });
-  }, [rows, query, unit, overdue, phone, match, change, minAmount, showCredit, hasPrevious]);
+  }, [rows, query, unit, overdue, phone, match, message, change, minAmount, showCredit, hasPrevious]);
 
   const sorted = useMemo(() => {
     const dir = sort.desc ? -1 : 1;
@@ -198,7 +231,17 @@ export function ReceivablesScreen() {
       const c = changeOf(r, hasPrevious);
       return typeof c === "number" && c < 0;
     });
+    // Mesaj durumu firma bazında: aynı firmanın birim satırları bir kez sayılır
+    const firms = new Map<string, DecisionStatus>();
+    for (const r of debtors) firms.set(r.firmRef, r.decision.status);
+    const countStatus = (...statuses: DecisionStatus[]) =>
+      [...firms.values()].filter((st) => statuses.includes(st)).length;
     return {
+      willSend: countStatus("send", "remind_today"),
+      remindToday: countStatus("remind_today"),
+      waiting: countStatus("waiting"),
+      noMobileWouldSend: countStatus("no_mobile"),
+      toCall: countStatus("call"),
       debt: sum(debtors),
       over90: { count: over90.length, sum: sum(over90) },
       noMobile: debtors.filter((r) => !r.mobile).length,
@@ -210,7 +253,15 @@ export function ReceivablesScreen() {
 
   const { pageRows, pageCount, currentPage, pageStart } = paginate(sorted, page, PAGE_SIZE);
   const anyFilter =
-    !!query || unit !== "all" || overdue !== "all" || phone !== "all" || match !== "all" || change !== "all" || !!minAmount || showCredit;
+    !!query ||
+    unit !== "all" ||
+    overdue !== "all" ||
+    phone !== "all" ||
+    match !== "all" ||
+    message !== "all" ||
+    change !== "all" ||
+    !!minAmount ||
+    showCredit;
 
   function resetFilters() {
     setQuery("");
@@ -218,6 +269,7 @@ export function ReceivablesScreen() {
     setOverdue("all");
     setPhone("all");
     setMatch("all");
+    setMessage("all");
     setChange("all");
     setMinAmount("");
     setShowCredit(false);
@@ -284,7 +336,7 @@ export function ReceivablesScreen() {
         <div className="flex flex-col gap-1">
           <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Cari Borçlar</h1>
           <p className="text-sm text-muted-foreground">
-            Muhasebenin DİA&apos;dan yüklediği bakiye listesi. Satıra tıklayınca firmanın bakiye geçmişi açılır.
+            Muhasebenin DİA&apos;dan yüklediği bakiye listesi. Satıra tıklayınca firmanın tahsilat ayarı, hatırlatmaları ve geçmişi açılır.
           </p>
           {current && (
             <p className="mt-1 text-xs text-muted-foreground">
@@ -344,7 +396,13 @@ export function ReceivablesScreen() {
 
       {data && current && (
         <>
-          <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          <RuleBar
+            settings={data.settings}
+            canManage={canManage}
+            onSaved={refreshQuietly}
+          />
+
+          <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             <Card
               label="Toplam borç"
               value={formatMoneyShort(totals.debt)}
@@ -353,35 +411,45 @@ export function ReceivablesScreen() {
               onClick={resetFilters}
             />
             <Card
-              label="90+ gün gecikmiş"
-              value={formatMoneyShort(totals.over90.sum)}
-              hint={`${totals.over90.count} firma`}
-              tone={totals.over90.count ? "danger" : undefined}
-              active={overdue === "90+"}
+              label="Mesaj gidecek"
+              value={String(totals.willSend)}
+              hint={totals.remindToday ? `${totals.remindToday} tanesi bugünkü hatırlatma` : "Kurala uyan firmalar"}
+              tone={totals.willSend ? "good" : undefined}
+              active={message === "will_send"}
               onClick={() => {
                 resetFilters();
-                setOverdue("90+");
+                setMessage("will_send");
               }}
             />
             <Card
-              label="Cep numarası yok"
-              value={String(totals.noMobile)}
-              hint="WhatsApp gönderilemez"
-              tone={totals.noMobile ? "warn" : undefined}
-              active={phone === "nomobile"}
+              label="Hatırlatma / söz bekleyen"
+              value={String(totals.waiting)}
+              hint="Tarihine kadar mesaj gitmez"
+              active={message === "waiting"}
               onClick={() => {
                 resetFilters();
-                setPhone("nomobile");
+                setMessage("waiting");
               }}
             />
             <Card
-              label="Kokpit'te kayıtlı değil"
-              value={String(totals.unmatched)}
-              hint="Cari Aktarımı ile eklenebilir"
-              active={match === "unmatched"}
+              label="Gidecekti, numara yok"
+              value={String(totals.noMobileWouldSend)}
+              hint={`Toplam ${totals.noMobile} borçluda cep yok`}
+              tone={totals.noMobileWouldSend ? "warn" : undefined}
+              active={message === "no_mobile"}
               onClick={() => {
                 resetFilters();
-                setMatch("unmatched");
+                setMessage("no_mobile");
+              }}
+            />
+            <Card
+              label="Aranacak"
+              value={String(totals.toCall)}
+              hint="Tahsilat ayarı: sadece aransın"
+              active={message === "call"}
+              onClick={() => {
+                resetFilters();
+                setMessage("call");
               }}
             />
             <Card
@@ -431,6 +499,17 @@ export function ReceivablesScreen() {
                 <option value="all">Tüm telefonlar</option>
                 <option value="mobile">Cep numarası var</option>
                 <option value="nomobile">Cep numarası yok</option>
+              </Select>
+              <Select label="Mesaj" value={message} onChange={(v) => withReset(setMessage)(v as MessageFilter)}>
+                {(Object.keys(MESSAGE_LABELS) as MessageFilter[]).map((k) => (
+                  <option key={k} value={k}>
+                    {MESSAGE_LABELS[k]}
+                  </option>
+                ))}
+              </Select>
+              <Select label="Kokpit kaydı" value={match} onChange={(v) => withReset(setMatch)(v as MatchFilter)}>
+                <option value="all">Tüm firmalar</option>
+                <option value="unmatched">Kokpit&apos;te kayıtlı değil</option>
               </Select>
               {hasPrevious && (
                 <Select label="Değişim" value={change} onChange={(v) => withReset(setChange)(v as Change)}>
@@ -485,7 +564,10 @@ export function ReceivablesScreen() {
                 <b className="text-foreground">{sorted.length}</b> kayıt · toplam{" "}
                 <b className="text-foreground">{formatMoney(totals.filteredSum)}</b>
               </span>
-              <span>{sorted.filter((r) => r.mobile).length} kayıtta WhatsApp numarası var</span>
+              <span>
+                {sorted.filter((r) => r.mobile).length} kayıtta WhatsApp numarası var ·{" "}
+                {sorted.filter((r) => willSend(r.decision.status)).length} kayıtta mesaj gidecek
+              </span>
             </div>
 
             <div className="max-h-[70vh] overflow-auto">
@@ -508,11 +590,12 @@ export function ReceivablesScreen() {
                       <SortButton label="Vade" active={sort.key === "overdue"} desc={sort.desc} onClick={() => toggleSort("overdue")} />
                     </Th>
                     <Th>WhatsApp</Th>
+                    <Th>Mesaj</Th>
                   </tr>
                 </thead>
                 <tbody className="[&>tr]:border-b [&>tr:last-child]:border-0 [&_td]:px-[18px] [&_td]:py-2.5 [&_td]:align-top">
                   {pageRows.length === 0 ? (
-                    <EmptyRow colSpan={hasPrevious ? 6 : 5}>Filtreye uyan kayıt yok.</EmptyRow>
+                    <EmptyRow colSpan={hasPrevious ? 7 : 6}>Filtreye uyan kayıt yok.</EmptyRow>
                   ) : (
                     pageRows.map((r) => (
                       <tr
@@ -558,6 +641,14 @@ export function ReceivablesScreen() {
                             <span className="text-xs text-muted-foreground">Yok</span>
                           )}
                         </td>
+                        <td className="min-w-44">
+                          <div className="flex flex-col gap-0.5">
+                            <DecisionBadge decision={r.decision} />
+                            {r.decision.reason && (
+                              <span className="max-w-56 text-xs text-muted-foreground">{r.decision.reason}</span>
+                            )}
+                          </div>
+                        </td>
                       </tr>
                     ))
                   )}
@@ -577,7 +668,13 @@ export function ReceivablesScreen() {
         </>
       )}
 
-      <FirmHistoryDialog row={opened} onClose={() => setOpened(null)} />
+      <FirmDialog
+        row={opened}
+        canManage={canManage}
+        today={data?.today ?? new Date().toISOString().slice(0, 10)}
+        onClose={() => setOpened(null)}
+        onChanged={refreshQuietly}
+      />
     </div>
   );
 }
@@ -598,7 +695,7 @@ function Card({
   label: string;
   value: string;
   hint?: string;
-  tone?: "warn" | "danger";
+  tone?: "warn" | "danger" | "good";
   active: boolean;
   disabled?: boolean;
   onClick: () => void;
@@ -613,6 +710,7 @@ function Card({
         active ? "border-primary ring-1 ring-primary" : "border-border",
         tone === "warn" && !active && "border-amber-300",
         tone === "danger" && !active && "border-red-300",
+        tone === "good" && !active && "border-emerald-300",
       )}
     >
       <span
@@ -620,6 +718,7 @@ function Card({
           "text-xl font-semibold tabular-nums",
           tone === "danger" && "text-red-700",
           tone === "warn" && "text-amber-700",
+          tone === "good" && "text-emerald-700",
         )}
       >
         {value}
@@ -712,131 +811,93 @@ function OverdueCell({ dueDate, days }: { dueDate: string | null; days: number |
 }
 
 /* =================================================================
- * Firma geçmişi
+ * Mesaj kuralı (rakamlar)
  * ================================================================= */
 
-function FirmHistoryDialog({ row, onClose }: { row: ReceivableRow | null; onClose: () => void }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const [loaded, setLoaded] = useState<{
-    firmKey: string;
-    history: ReceivableHistoryItem[] | null;
-    error: string | null;
-  } | null>(null);
-  const current = row && loaded?.firmKey === row.firmKey ? loaded : null;
-  const history = current?.history ?? null;
-  const error = current?.error ?? null;
+function RuleBar({
+  settings,
+  canManage,
+  onSaved,
+}: {
+  settings: RuleSettings;
+  canManage: boolean;
+  onSaved: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [amount, setAmount] = useState(String(settings.minAmount));
+  const [months, setMonths] = useState(String(settings.minMonths));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (row && !dialog.open) dialog.showModal();
-    else if (!row && dialog.open) dialog.close();
-  }, [row]);
-
-  useEffect(() => {
-    if (!row) return;
-    let cancelled = false;
-    const firmKey = row.firmKey;
-    fetchReceivableHistory(firmKey)
-      .then((h) => !cancelled && setLoaded({ firmKey, history: h, error: null }))
-      .catch(
-        (err) => !cancelled && setLoaded({ firmKey, history: null, error: errorText(err, "Geçmiş yüklenemedi.") }),
-      );
-    return () => {
-      cancelled = true;
-    };
-  }, [row]);
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      await updateReceivableRules({
+        minAmount: Number(amount.replace(/\./g, "").replace(",", ".")),
+        minMonths: Number(months),
+      });
+      setEditing(false);
+      onSaved();
+    } catch (err) {
+      setError(errorText(err, "Kaydedilemedi."));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
-    <dialog
-      ref={dialogRef}
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      className="m-auto w-[calc(100%-32px)] max-w-[640px] rounded-xl border border-border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/40"
-    >
-      {row && (
-        <div className="flex flex-col gap-4 p-6">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex flex-col gap-0.5">
-              <h2 className="text-base font-semibold">{row.title}</h2>
-              <p className="text-xs text-muted-foreground">
-                {[row.unit, row.code, row.taxNumber && `VKN ${row.taxNumber}`].filter(Boolean).join(" · ")}
-              </p>
-              {row.customerName ? (
-                row.customerName !== row.title && (
-                  <p className="text-xs text-muted-foreground">Kokpit&apos;teki adı: {row.customerName}</p>
-                )
-              ) : (
-                <p className="text-xs text-amber-700">Kokpit firma kaydında yok</p>
-              )}
-            </div>
+    <section className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-border bg-card px-5 py-3 text-sm">
+      <span className="font-semibold">Mesaj kuralı:</span>
+      {editing ? (
+        <>
+          <span>borç ≥</span>
+          <input
+            inputMode="decimal"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value.replace(/[^\d.,]/g, ""))}
+            className="h-8 w-24 rounded-lg border border-input bg-background px-2 text-right tabular-nums"
+          />
+          <span>TL ya da en az</span>
+          <input
+            inputMode="numeric"
+            value={months}
+            onChange={(e) => setMonths(e.target.value.replace(/\D/g, ""))}
+            className="h-8 w-14 rounded-lg border border-input bg-background px-2 text-right tabular-nums"
+          />
+          <span>aylık fatura birikmiş</span>
+          <Button className="h-8 px-3" disabled={busy} onClick={() => void save()}>
+            Kaydet
+          </Button>
+          <Button variant="outline" className="h-8 px-3" disabled={busy} onClick={() => setEditing(false)}>
+            Vazgeç
+          </Button>
+          {error && <span className="text-xs text-destructive">{error}</span>}
+        </>
+      ) : (
+        <>
+          <span className="text-muted-foreground">
+            borç <b className="text-foreground">{formatMoneyShort(settings.minAmount)}</b> ve üzeri{" "}
+            <b className="text-foreground">ya da</b> en az <b className="text-foreground">{settings.minMonths} aylık</b>{" "}
+            fatura birikmiş (aylık tutarı girilen firmalarda). &quot;Mesaj gönderme&quot; ayarlı ve hatırlatma
+            bekleyen firmalara gitmez.
+          </span>
+          {canManage && (
             <button
               type="button"
-              aria-label="Kapat"
-              onClick={onClose}
-              className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+              onClick={() => {
+                setAmount(String(settings.minAmount));
+                setMonths(String(settings.minMonths));
+                setEditing(true);
+              }}
+              className="text-xs font-medium text-primary hover:underline"
             >
-              <X className="size-4" aria-hidden />
+              Değiştir
             </button>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
-            <Info label="Bakiye" value={formatMoney(row.balance)} />
-            <Info label="Vadesi geçen" value={row.overdueAmount !== null ? formatMoney(row.overdueAmount) : "–"} />
-            <Info label="WhatsApp" value={row.mobile ? formatMobile(row.mobile) : "Cep numarası yok"} />
-          </div>
-          {row.phoneRaw && <p className="text-xs text-muted-foreground">Excel&apos;deki telefon: {row.phoneRaw}</p>}
-
-          <div className="flex flex-col gap-2">
-            <h3 className="text-sm font-semibold">Bakiye geçmişi</h3>
-            {error && <ErrorNote>{error}</ErrorNote>}
-            {!history && !error && <p className="text-sm text-muted-foreground">Yükleniyor…</p>}
-            {history && (
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b text-left text-xs text-muted-foreground">
-                    <th className="py-2 font-medium">Yükleme</th>
-                    <th className="py-2 text-right font-medium">Bakiye</th>
-                    <th className="py-2 pl-4 font-medium">Vade</th>
-                  </tr>
-                </thead>
-                <tbody className="[&>tr]:border-b [&>tr:last-child]:border-0 [&_td]:py-2">
-                  {history.map((h) => (
-                    <tr key={h.importId}>
-                      <td>{formatDateTime(h.importedAt)}</td>
-                      <td className="text-right font-medium tabular-nums">{formatMoney(h.balance)}</td>
-                      <td className="pl-4">
-                        {h.dueDate ? formatDate(h.dueDate) : "–"}
-                        {h.overdueDays !== null && h.overdueDays > 0 && (
-                          <span className="text-xs text-muted-foreground"> · {h.overdueDays} gün</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-            <p className="text-xs text-muted-foreground">
-              Bir yüklemede firma yoksa o gün borcu yoktu (ya da listede değildi).
-            </p>
-          </div>
-        </div>
+          )}
+        </>
       )}
-    </dialog>
-  );
-}
-
-function Info({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex flex-col rounded-lg border border-border px-3 py-2">
-      <span className="text-xs text-muted-foreground">{label}</span>
-      <span className="font-semibold tabular-nums">{value}</span>
-    </div>
+    </section>
   );
 }
 

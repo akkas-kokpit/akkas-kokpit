@@ -177,6 +177,24 @@ export function ReceivableUploadView({ onBack, onDone }: { onBack: () => void; o
             </section>
           )}
 
+          {preview.inferences.items.length > 0 && (
+            <section className="flex flex-col gap-2 rounded-2xl border border-sky-200 bg-sky-50 p-5 text-sm sm:p-6">
+              <h2 className="font-semibold">Hatırlatma ve ödeme sözleri</h2>
+              <p className="text-xs text-muted-foreground">
+                Açık hatırlatmalar bu dosyadaki bakiyelerle karşılaştırıldı. Yüklenince şunlar işlenecek:{" "}
+                {preview.inferences.paid} ödeme geldi, {preview.inferences.broken} söz tutulmadı.
+              </p>
+              <ul className="flex flex-col gap-1">
+                {preview.inferences.items.map((item, i) => (
+                  <li key={i} className="flex flex-wrap gap-x-2">
+                    <span className="font-medium">{item.title}</span>
+                    <span className={item.type === "broken" ? "text-red-700" : "text-emerald-800"}>{item.text}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             <Stat label="Toplam borç" value={formatMoney(preview.totalDebt)} hint={`${c.debtors} borçlu satır`} />
             <Stat
