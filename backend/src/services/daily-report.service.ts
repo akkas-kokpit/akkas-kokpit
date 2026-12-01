@@ -542,10 +542,10 @@ export class DailyReportService {
         )
         : Promise.resolve([]),
 
-      this.dailyReportRepository.findSalesVisitsOfDay(
-        [userId],
-        dayDate,
-      ),
+      // Kendi raporunda ziyaret kaydedildiği anda görünür ("Günü kapat" beklenmez)
+      this.dailyReportRepository.findSalesVisitsOfDay([userId], dayDate, {
+        includeOpenDays: true,
+      }),
 
       this.dailyReportRepository.findOffersOfDay(userId, day),
 
@@ -655,7 +655,9 @@ export class DailyReportService {
       day === todayInIstanbul()
         ? this.dailyReportRepository.findDoneEntriesOfDay(userId, dayDate)
         : Promise.resolve([]),
-      this.dailyReportRepository.findSalesVisitsOfDay([userId], dayDate),
+      this.dailyReportRepository.findSalesVisitsOfDay([userId], dayDate, {
+        includeOpenDays: true,
+      }),
       this.dailyReportRepository.findOffersOfDay(userId, day),
     ]);
 
