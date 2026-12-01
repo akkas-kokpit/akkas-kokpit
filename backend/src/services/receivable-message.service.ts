@@ -15,6 +15,9 @@
  * Webhook (POST /api/kapso/webhook, Kapso'da telefon numarasının webhook'u)
  * - İmza: X-Webhook-Signature = HMAC-SHA256(ham gövde, KAPSO_WEBHOOK_SECRET), hex.
  * - whatsapp.message.sent / delivered / read / failed → mesaj durumu (wamid ile).
+ *   Kokpit'ten gitmemiş giden mesaj = Kapso'nun ekranından elle yazılan cevap: firmanın
+ *   konuşmasına eklenir (fromKapso; kural ve 15 gün sayımına girmez) ve o firmanın
+ *   bekleyen cevapları "Kapso'dan yanıtlandı" olarak işlenir.
  * - whatsapp.message.received → firmaya bağlanır (önce o numaraya giden son mesaj,
  *   yoksa son yüklemedeki cep numarası). Şablondaki hızlı cevap butonları:
  *   "Ödeme yaptım" → PAID_CLAIM, "Beni arayın" → CALL_ME, "Ekstre istiyorum" → STATEMENT.
@@ -211,21 +214,31 @@ export async function sendReceivableMessages(
         update: {},
         select: { id: true },
       });
-      await prisma.receivableMessage.create({
-        data: {
-          firmId: firm.id,
-          phone: job.mobile,
-          templateName: template,
-          params: { title: params[0], balance: params[1], date: params[2] },
-          balance: job.balance,
-          reminderId: job.reminderId,
-          wamid: sent.ok ? sent.wamid : null,
-          status: sent.ok ? "SENT" : "FAILED",
-          error: sent.ok ? null : sent.error,
-          failedAt: sent.ok ? null : new Date(),
-          sentById: userId,
-        },
-      });
+      const record = {
+        firmId: firm.id,
+        phone: job.mobile,
+        templateName: template,
+        params: { title: params[0], balance: params[1], date: params[2] },
+        balance: job.balance,
+        reminderId: job.reminderId,
+        status: (sent.ok ? "SENT" : "FAILED") as OutboundStatus,
+        error: sent.ok ? null : sent.error,
+        failedAt: sent.ok ? null : new Date(),
+        sentById: userId,
+        fromKapso: false,
+        text: null,
+      };
+      if (sent.ok) {
+        // Olay webhook'tan önce geldiyse "Kapso'dan yazıldı" sanılmış olabilir: düzelt
+        const { status: _s, ...rest } = record;
+        await prisma.receivableMessage.upsert({
+          where: { wamid: sent.wamid },
+          create: { ...record, wamid: sent.wamid },
+          update: rest,
+        });
+      } else {
+        await prisma.receivableMessage.create({ data: record });
+      }
       if (sent.ok) {
         result.sent++;
         if (job.reminderId && job.oneTime) {
@@ -321,17 +334,25 @@ export function replyActionOf(text: string | null | undefined): ReplyAction | nu
 
 const RANK: Record<OutboundStatus, number> = { SENT: 1, DELIVERED: 2, READ: 3, FAILED: 0 };
 
-async function applyStatus(db: Db, event: string, msg: KapsoMessage) {
+async function applyStatus(db: Db, event: string, msg: KapsoMessage, eventBody?: KapsoEvent) {
   if (!msg.id) return;
   const raw = msg.kapso?.status ?? event.replace("whatsapp.message.", "");
   const status: OutboundStatus | null =
     raw === "delivered" ? "DELIVERED" : raw === "read" ? "READ" : raw === "failed" ? "FAILED" : raw === "sent" ? "SENT" : null;
   if (!status) return;
-  const existing = await db.receivableMessage.findUnique({
-    where: { wamid: msg.id },
-    select: { id: true, status: true, firmId: true },
-  });
-  if (!existing) return; // Kokpit'ten gitmemiş mesaj (ör. Kapso'dan yazılan cevap)
+  const find = () =>
+    db.receivableMessage.findUnique({ where: { wamid: msg.id }, select: { id: true, status: true, firmId: true } });
+  let existing = await find();
+  if (!existing) {
+    // Kokpit'in gönderdiği mesajın olayı, kaydı yazılmadan gelmiş olabilir: kısa bekle
+    await new Promise((r) => setTimeout(r, 3000));
+    existing = await find();
+  }
+  if (!existing) {
+    // Kokpit'ten gitmemiş giden mesaj: Kapso'dan elle yazılan cevap
+    if (msg.kapso?.direction === "outbound" || event.endsWith(".sent")) await recordKapsoReply(db, msg, status, eventBody);
+    return;
+  }
 
   const at = msg.timestamp ? new Date(Number(msg.timestamp) * 1000) : new Date();
   const data: Prisma.ReceivableMessageUpdateInput = {};
@@ -352,6 +373,47 @@ async function applyStatus(db: Db, event: string, msg: KapsoMessage) {
   if (status === "READ") data.readAt = at;
   // "read" bazen "delivered" olmadan gelir; ikisi birden işlenir
   if (Object.keys(data).length) await db.receivableMessage.update({ where: { id: existing.id }, data });
+}
+
+/** Kapso'nun ekranından yazılan mesajı firmanın konuşmasına ekler */
+async function recordKapsoReply(db: Db, msg: KapsoMessage, status: OutboundStatus, event?: KapsoEvent) {
+  const phone = digits(msg.to ?? event?.conversation?.phone_number);
+  if (!phone || !msg.id) return;
+  const firmId = await firmIdForPhone(db, phone);
+  if (!firmId) return; // borç listesindeki bir firmayla eşleşmeyen konuşma
+  const at = msg.timestamp ? new Date(Number(msg.timestamp) * 1000) : new Date();
+  const text = (msg.text?.body ?? msg.kapso?.content ?? (msg.type ? `[${msg.type}]` : null))?.slice(0, 2000) ?? null;
+  try {
+    await db.receivableMessage.create({
+      data: {
+        firmId,
+        phone,
+        templateName: "",
+        params: {},
+        fromKapso: true,
+        text,
+        wamid: msg.id,
+        status,
+        sentAt: at,
+        deliveredAt: status === "DELIVERED" || status === "READ" ? at : null,
+        readAt: status === "READ" ? at : null,
+        failedAt: status === "FAILED" ? at : null,
+      },
+    });
+  } catch {
+    return; // aynı olay iki kez geldi (wamid tekil)
+  }
+  // Kapso'dan cevap yazıldı: bekleyen cevaplar işlendi
+  const handled = await db.receivableReply.updateMany({
+    where: { firmId, handledAt: null },
+    data: { handledAt: at },
+  });
+  await db.receivableFirmLog.create({
+    data: {
+      firmId,
+      text: `Kapso'dan cevap yazıldı: "${(text ?? "").slice(0, 120)}"${handled.count ? ` · ${handled.count} bekleyen cevap işlendi` : ""}`,
+    },
+  });
 }
 
 async function firmIdForPhone(db: Db, phone: string): Promise<number | null> {
@@ -417,6 +479,6 @@ export async function processKapsoWebhook(db: Db, eventName: string, body: unkno
     if (!msg) continue;
     const inbound = eventName === "whatsapp.message.received" || msg.kapso?.direction === "inbound";
     if (inbound) await applyInbound(db, event);
-    else if (eventName.startsWith("whatsapp.message.")) await applyStatus(db, eventName, msg);
+    else if (eventName.startsWith("whatsapp.message.")) await applyStatus(db, eventName, msg, event);
   }
 }

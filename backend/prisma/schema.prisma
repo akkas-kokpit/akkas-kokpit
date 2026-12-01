@@ -2443,10 +2443,16 @@ model ReceivableMessage {
   firm         ReceivableFirm @relation(fields: [firmId], references: [id], onDelete: Cascade)
   /// 905XXXXXXXXX
   phone        String
+  /// Kapso'dan elle yazılan mesajda boş
   templateName String
   /// Mesaja yazılan değerler: { title, balance, date }
   params       Json
-  balance      Decimal        @db.Decimal(16, 2)
+  /// Gönderim anındaki bakiye. Kapso'dan elle yazılan mesajda boş.
+  balance      Decimal?       @db.Decimal(16, 2)
+  /// Kapso'nun ekranından elle yazılan mesaj (cevap). Kural ve 15 gün sayımına girmez.
+  fromKapso    Boolean        @default(false)
+  /// Elle yazılan mesajın metni
+  text         String?
   /// Müşterinin istediği gün hatırlatmasıyla gittiyse
   reminderId   Int?
   /// WhatsApp mesaj numarası (wamid). Kapso'ya iletilemediyse boş.

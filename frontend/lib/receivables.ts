@@ -245,7 +245,11 @@ export type ReceivableFirmDetail = {
     id: number;
     phone: string;
     templateName: string;
-    balance: number;
+    /** Kapso'dan elle yazılan mesajda boş */
+    balance: number | null;
+    /** Kapso'nun ekranından yazılan cevap */
+    fromKapso: boolean;
+    text: string | null;
     status: OutboundStatus;
     error: string | null;
     sentAt: string;

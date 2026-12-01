@@ -284,6 +284,7 @@ export async function loadFirmStates(db: Db, firmRefs: string[]) {
         select: { id: true, kind: true, date: true, monthlyDay: true },
       },
       messages: {
+        where: { fromKapso: false },
         orderBy: { sentAt: "desc" },
         take: 1,
         select: { status: true, phone: true, sentAt: true, deliveredAt: true, readAt: true, failedAt: true },
@@ -299,7 +300,7 @@ export async function loadFirmStates(db: Db, firmRefs: string[]) {
   // 15 gün kuralı için: iletilemeyenler hariç son mesaj
   const lastOk = await db.receivableMessage.groupBy({
     by: ["firmId"],
-    where: { firm: { firmRef: { in: firmRefs } }, status: { not: "FAILED" } },
+    where: { firm: { firmRef: { in: firmRefs } }, status: { not: "FAILED" }, fromKapso: false },
     _max: { sentAt: true },
   });
   const lastOkByFirm = new Map(lastOk.map((m) => [m.firmId, m._max.sentAt]));
@@ -422,6 +423,8 @@ export async function getFirmDetail(db: Db, firmRef: string) {
             phone: true,
             templateName: true,
             balance: true,
+            fromKapso: true,
+            text: true,
             status: true,
             error: true,
             sentAt: true,
@@ -480,7 +483,9 @@ export async function getFirmDetail(db: Db, firmRef: string) {
       id: m.id,
       phone: m.phone,
       templateName: m.templateName,
-      balance: Number(m.balance),
+      balance: m.balance === null ? null : Number(m.balance),
+      fromKapso: m.fromKapso,
+      text: m.text,
       status: m.status,
       error: m.error,
       sentAt: m.sentAt.toISOString(),

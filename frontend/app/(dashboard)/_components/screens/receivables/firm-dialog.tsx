@@ -684,7 +684,8 @@ function WhatsAppSection({
             </span>
             {r.text && !r.action && <span className="text-sm">“{r.text}”</span>}
             <span className="text-xs text-muted-foreground">
-              {formatDateTime(r.receivedAt)} · +{r.phone} · Cevabı Kapso&apos;dan yazın, sonra &quot;İşlendi&quot; deyin.
+              {formatDateTime(r.receivedAt)} · +{r.phone} · Kapso&apos;dan cevap yazınca kendiliğinden işlenir;
+              cevap gerekmiyorsa &quot;İşlendi&quot; deyin.
             </span>
           </div>
           {canSend && (
@@ -703,9 +704,14 @@ function WhatsAppSection({
             item.kind === "out" ? (
               <li key={`o${item.m.id}`} className="flex flex-wrap gap-x-2">
                 <span className="text-muted-foreground">{formatDateTime(item.m.sentAt)}</span>
-                <span>
-                  → Mesaj gönderildi ({formatMoney(item.m.balance)}){item.m.sentBy && ` · ${item.m.sentBy}`}
-                </span>
+                {item.m.fromKapso ? (
+                  <span className="text-sky-900">→ Kapso&apos;dan yazıldı: “{item.m.text ?? "mesaj"}”</span>
+                ) : (
+                  <span>
+                    → Şablon gönderildi{item.m.balance !== null && ` (${formatMoney(item.m.balance)})`}
+                    {item.m.sentBy && ` · ${item.m.sentBy}`}
+                  </span>
+                )}
                 <span
                   className={cn(
                     "font-medium",
