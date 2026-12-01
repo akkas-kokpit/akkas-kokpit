@@ -7,6 +7,7 @@ import {
   CarFront,
   ClipboardCheck,
   ClipboardList,
+  FileCheck,
   FileSignature,
   FileSpreadsheet,
   FileText,
@@ -25,6 +26,7 @@ import {
   Package,
   DoorOpen,
   UserCheck,
+  UserCog,
   Settings2,
   type LucideIcon,
 } from "lucide-react";
@@ -68,6 +70,7 @@ export const NAVIGATION_GROUPS = {
   pdks: { title: "ÇSYS", icon: Timer },
   signatures: { title: "Mail İmzası", icon: Signature },
   visitors: { title: "Ziyaretçi Takip", icon: DoorOpen },
+  account: { title: "Hesap Yönetimi", icon: UserCog },
 } as const satisfies Record<string, { title: string; icon: LucideIcon }>;
 
 export type NavigationGroup = keyof typeof NAVIGATION_GROUPS;
@@ -105,16 +108,6 @@ export const navigationItems = [
     permissionLabel: "Kişi listesini görüntüle",
     permissionGroup: "Kişiler",
   },
-  {
-    // KVKK: kim güncel aydınlatma metnini okudu (metin: backend/src/content/disclosure.ts)
-    label: "Aydınlatma Kayıtları",
-    href: "/aydinlatma-kayitlari",
-    icon: ShieldCheck,
-    permission: "disclosure:view",
-    permissionLabel: "Aydınlatma metni okuma kayıtlarını görüntüle",
-    permissionGroup: "Kişiler",
-  },
-
   /* ---------- Demirbaş Yönetimi ---------- */
   {
     label: "İş Envanterim",
@@ -450,6 +443,7 @@ export const navigationItems = [
     permissionLabel: "Cari listesi yükle (Excel)",
     permissionGroup: "Yönetim",
   },
+  /* ---------- Hesap Yönetimi ---------- */
   {
     label: "Yetkilendirme",
     href: "/yetkilendirme",
@@ -457,6 +451,17 @@ export const navigationItems = [
     permission: "permissions:manage",
     permissionLabel: "Rol izinlerini değiştir",
     permissionGroup: "Yönetim",
+    group: "account",
+  },
+  {
+    // KVKK: kim güncel aydınlatma metnini okudu (metin: backend/src/content/disclosure.ts)
+    label: "Aydınlatma Kayıtları",
+    href: "/aydinlatma-kayitlari",
+    icon: FileCheck,
+    permission: "disclosure:view",
+    permissionLabel: "Aydınlatma metni okuma kayıtlarını görüntüle",
+    permissionGroup: "Yönetim",
+    group: "account",
   },
 ] satisfies Array<{
   label: string;
@@ -521,7 +526,7 @@ export function groupNavigation(items: NavigationItem[]): NavigationSection[] {
       .length;
 
   // Bu gruplar tek sayfa kalsa da başlıklarıyla görünür.
-  const alwaysGrouped: string[] = ["checkup", "pdks", "assets"];
+  const alwaysGrouped: string[] = ["checkup", "pdks", "assets", "account"];
 
   return sections.map(({ key, title, icon, items }) =>
     key &&

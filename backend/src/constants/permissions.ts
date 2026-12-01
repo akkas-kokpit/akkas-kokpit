@@ -3,7 +3,6 @@
 export const PERMISSIONS = [
   "home:view",
   "people:view",
-  "disclosure:view",
   "my-assets:view",
   "assets:view",
   "vehicles:manage",
@@ -34,6 +33,7 @@ export const PERMISSIONS = [
   "requests:view",
   "companies:import",
   "permissions:manage",
+  "disclosure:view",
   "assets:edit",
   "people:manage",
   "people:profile:view",
