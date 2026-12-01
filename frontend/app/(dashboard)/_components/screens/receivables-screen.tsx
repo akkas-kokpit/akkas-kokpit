@@ -7,6 +7,7 @@ import {
   ArrowUpDown,
   Download,
   History,
+  MessageCircle,
   Phone,
   Search,
   Upload,
@@ -37,7 +38,8 @@ import { cn } from "@/lib/utils";
 
 import { hasPermission } from "../../_lib/permissions";
 import { ErrorNote } from "./offers/offer-ui";
-import { DecisionBadge } from "./receivables/decision-badge";
+import { DecisionBadge, LastMessageLine } from "./receivables/decision-badge";
+import { SendDialog, sendTargets } from "./receivables/send-dialog";
 import { FirmDialog } from "./receivables/firm-dialog";
 import { ReceivableUploadView } from "./receivables/upload-view";
 
@@ -65,6 +67,8 @@ type MessageFilter = "all" | "will_send" | DecisionStatus;
 const MESSAGE_LABELS: Record<MessageFilter, string> = {
   all: "Tüm mesaj durumları",
   will_send: "Mesaj gidecek (hepsi)",
+  replied: "Cevap verenler",
+  recent: "Yakında gönderilen",
   send: "Kurala uyan",
   remind_today: "Bugün hatırlatılacak",
   waiting: "Hatırlatma / söz bekleyen",
@@ -123,6 +127,8 @@ export function ReceivablesScreen() {
   const user = useSessionUser();
   const canImport = hasPermission(user, "receivables:import");
   const canManage = hasPermission(user, "receivables:manage");
+  const canSend = hasPermission(user, "receivables:send");
+  const [sending, setSending] = useState(false);
 
   const [mode, setMode] = useState<Mode>("list");
   /** Geçmişten açılan eski yükleme; boşsa en son yükleme */
@@ -238,6 +244,7 @@ export function ReceivablesScreen() {
       [...firms.values()].filter((st) => statuses.includes(st)).length;
     return {
       willSend: countStatus("send", "remind_today"),
+      replied: countStatus("replied"),
       remindToday: countStatus("remind_today"),
       waiting: countStatus("waiting"),
       noMobileWouldSend: countStatus("no_mobile"),
@@ -443,13 +450,14 @@ export function ReceivablesScreen() {
               }}
             />
             <Card
-              label="Aranacak"
-              value={String(totals.toCall)}
-              hint="Tahsilat ayarı: sadece aransın"
-              active={message === "call"}
+              label="Cevap verdi"
+              value={String(totals.replied)}
+              hint={totals.toCall ? `Ayrıca ${totals.toCall} firma "sadece aransın"` : "Kapso'dan yanıtlanmayı bekliyor"}
+              tone={totals.replied ? "danger" : undefined}
+              active={message === "replied"}
               onClick={() => {
                 resetFilters();
-                setMessage("call");
+                setMessage("replied");
               }}
             />
             <Card
@@ -464,6 +472,15 @@ export function ReceivablesScreen() {
               }}
             />
           </section>
+
+          {canSend && !importId && (
+            <SendBar
+              count={sendTargets(sorted).length}
+              filtered={anyFilter}
+              kapsoReady={data.kapso.canSend}
+              onSend={() => setSending(true)}
+            />
+          )}
 
           <section className="flex flex-col overflow-hidden rounded-2xl border border-border bg-card">
             <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5 sm:px-5">
@@ -644,9 +661,15 @@ export function ReceivablesScreen() {
                         <td className="min-w-44">
                           <div className="flex flex-col gap-0.5">
                             <DecisionBadge decision={r.decision} />
-                            {r.decision.reason && (
+                            {r.firm.reply?.text && (
+                              <span className="max-w-56 truncate text-xs text-rose-800" title={r.firm.reply.text}>
+                                “{r.firm.reply.text}”
+                              </span>
+                            )}
+                            {r.decision.reason && r.decision.status !== "replied" && (
                               <span className="max-w-56 text-xs text-muted-foreground">{r.decision.reason}</span>
                             )}
+                            {r.firm.lastMessage && <LastMessageLine message={r.firm.lastMessage} />}
                           </div>
                         </td>
                       </tr>
@@ -668,9 +691,22 @@ export function ReceivablesScreen() {
         </>
       )}
 
+      {data && (
+        <SendDialog
+          open={sending}
+          targets={sendTargets(sorted)}
+          kapso={data.kapso}
+          today={data.today}
+          onClose={() => setSending(false)}
+          onSent={refreshQuietly}
+        />
+      )}
+
       <FirmDialog
         row={opened}
         canManage={canManage}
+        canSend={canSend}
+        kapsoReady={data?.kapso.canSend ?? false}
         today={data?.today ?? new Date().toISOString().slice(0, 10)}
         onClose={() => setOpened(null)}
         onChanged={refreshQuietly}
@@ -811,6 +847,37 @@ function OverdueCell({ dueDate, days }: { dueDate: string | null; days: number |
 }
 
 /* =================================================================
+ * WhatsApp gönderim çubuğu
+ * ================================================================= */
+
+function SendBar({
+  count,
+  filtered,
+  kapsoReady,
+  onSend,
+}: {
+  count: number;
+  filtered: boolean;
+  kapsoReady: boolean;
+  onSend: () => void;
+}) {
+  return (
+    <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/60 px-5 py-3">
+      <p className="text-sm">
+        <b>{count}</b> firmaya WhatsApp mesajı gidecek{filtered ? " (filtredekiler)" : ""}.{" "}
+        {!kapsoReady && (
+          <span className="text-xs text-amber-800">Kapso bağlantısı sunucuda henüz ayarlanmadı.</span>
+        )}
+      </p>
+      <Button className="h-9 px-4 font-semibold" disabled={count === 0} onClick={onSend}>
+        <MessageCircle aria-hidden />
+        WhatsApp gönder
+      </Button>
+    </section>
+  );
+}
+
+/* =================================================================
  * Mesaj kuralı (rakamlar)
  * ================================================================= */
 
@@ -826,6 +893,7 @@ function RuleBar({
   const [editing, setEditing] = useState(false);
   const [amount, setAmount] = useState(String(settings.minAmount));
   const [months, setMonths] = useState(String(settings.minMonths));
+  const [resend, setResend] = useState(String(settings.resendDays));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -836,6 +904,7 @@ function RuleBar({
       await updateReceivableRules({
         minAmount: Number(amount.replace(/\./g, "").replace(",", ".")),
         minMonths: Number(months),
+        resendDays: Number(resend),
       });
       setEditing(false);
       onSaved();
@@ -865,7 +934,14 @@ function RuleBar({
             onChange={(e) => setMonths(e.target.value.replace(/\D/g, ""))}
             className="h-8 w-14 rounded-lg border border-input bg-background px-2 text-right tabular-nums"
           />
-          <span>aylık fatura birikmiş</span>
+          <span>aylık fatura birikmiş · aynı firmaya en erken</span>
+          <input
+            inputMode="numeric"
+            value={resend}
+            onChange={(e) => setResend(e.target.value.replace(/\D/g, ""))}
+            className="h-8 w-14 rounded-lg border border-input bg-background px-2 text-right tabular-nums"
+          />
+          <span>gün sonra tekrar</span>
           <Button className="h-8 px-3" disabled={busy} onClick={() => void save()}>
             Kaydet
           </Button>
@@ -879,8 +955,9 @@ function RuleBar({
           <span className="text-muted-foreground">
             borç <b className="text-foreground">{formatMoneyShort(settings.minAmount)}</b> ve üzeri{" "}
             <b className="text-foreground">ya da</b> en az <b className="text-foreground">{settings.minMonths} aylık</b>{" "}
-            fatura birikmiş (aylık tutarı girilen firmalarda). &quot;Mesaj gönderme&quot; ayarlı ve hatırlatma
-            bekleyen firmalara gitmez.
+            fatura birikmiş (aylık tutarı girilen firmalarda). Aynı firmaya en erken{" "}
+            <b className="text-foreground">{settings.resendDays} gün</b> sonra tekrar gider. &quot;Mesaj
+            gönderme&quot; ayarlı, hatırlatma bekleyen ve cevap vermiş firmalara gitmez.
           </span>
           {canManage && (
             <button
@@ -888,6 +965,7 @@ function RuleBar({
               onClick={() => {
                 setAmount(String(settings.minAmount));
                 setMonths(String(settings.minMonths));
+                setResend(String(settings.resendDays));
                 setEditing(true);
               }}
               className="text-xs font-medium text-primary hover:underline"

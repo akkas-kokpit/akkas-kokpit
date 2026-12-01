@@ -30,6 +30,7 @@ import { normalizeSearch } from "../utils/customer-search.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { todayInIstanbul } from "../utils/istanbul-date.js";
 import { companyKey, type Db } from "./customer-registry.js";
+import { kapsoStatus } from "./receivable-message.service.js";
 import {
   applyInferences,
   decide,
@@ -805,7 +806,14 @@ export async function listReceivables(db: Db, importId?: number) {
     select: importSelect,
   });
   if (!current) {
-    return { import: null, previous: null, settings: await getRuleSettings(db), today: todayInIstanbul(), rows: [] };
+    return {
+      import: null,
+      previous: null,
+      settings: await getRuleSettings(db),
+      today: todayInIstanbul(),
+      kapso: kapsoStatus(),
+      rows: [],
+    };
   }
 
   const previous = await db.receivableImport.findFirst({
@@ -848,12 +856,13 @@ export async function listReceivables(db: Db, importId?: number) {
 
   // Mesaj kuralı firma bazında (birimler toplanır)
   const today = todayInIstanbul();
-  const firmTotals = new Map<string, { balance: number; hasMobile: boolean }>();
+  const firmTotals = new Map<string, { balance: number; hasMobile: boolean; mobile: string | null }>();
   for (const b of balances) {
     const ref = firmRefOf(b.firmKey);
-    const t = firmTotals.get(ref) ?? { balance: 0, hasMobile: false };
+    const t = firmTotals.get(ref) ?? { balance: 0, hasMobile: false, mobile: null };
     t.balance = round2(t.balance + Number(b.balance));
     t.hasMobile ||= !!b.mobile;
+    t.mobile ??= b.mobile;
     firmTotals.set(ref, t);
   }
   const [settings, states] = await Promise.all([getRuleSettings(db), loadFirmStates(db, [...firmTotals.keys()])]);
@@ -869,6 +878,7 @@ export async function listReceivables(db: Db, importId?: number) {
     previous: previous ? serializeImport(previous) : null,
     settings,
     today,
+    kapso: kapsoStatus(),
     rows: balances.map((b) => ({
       firmRef: firmRefOf(b.firmKey),
       ...decisions.get(firmRefOf(b.firmKey))!,

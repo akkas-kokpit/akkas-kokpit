@@ -24,6 +24,11 @@ export type PermissionInfo = {
  * buraya yazılmaz; navigation.ts'teki menü listesinden kendiliğinden gelir.
  */
 const ACTION_PERMISSIONS = {
+  "receivables:send": {
+    label: "Tahsilat WhatsApp mesajı gönder (Kapso)",
+    group: "Tahsilat",
+    note: "Cari Borçlar'da \"Mesaj gidecek\" firmalara Kapso üzerinden WhatsApp şablonu gönderme ve gelen cevapları \"işlendi\" olarak işaretleme",
+  },
   "receivables:manage": {
     label: "Tahsilat ayarı, hatırlatma ve aylık tutar gir",
     group: "Tahsilat",

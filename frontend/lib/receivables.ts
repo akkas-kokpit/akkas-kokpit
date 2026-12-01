@@ -23,7 +23,7 @@ export type ReceivableImportSummary = {
 
 export type CollectionMode = "NORMAL" | "NO_MESSAGE" | "CALL_ONLY";
 export type ReminderKind = "REMIND" | "PROMISE";
-export type ReminderStatus = "ACTIVE" | "PAID" | "BROKEN" | "CANCELLED";
+export type ReminderStatus = "ACTIVE" | "PAID" | "BROKEN" | "CANCELLED" | "SENT";
 
 export type DecisionStatus =
   | "send"
@@ -33,7 +33,9 @@ export type DecisionStatus =
   | "call"
   | "no_mobile"
   | "below"
-  | "no_debt";
+  | "no_debt"
+  | "replied"
+  | "recent";
 
 export type Decision = {
   status: DecisionStatus;
@@ -43,13 +45,35 @@ export type Decision = {
   months: number | null;
 };
 
-export type RuleSettings = { minAmount: number; minMonths: number };
+export type RuleSettings = { minAmount: number; minMonths: number; resendDays: number };
+
+export type OutboundStatus = "SENT" | "DELIVERED" | "READ" | "FAILED";
+export type ReplyAction = "PAID_CLAIM" | "CALL_ME" | "STATEMENT";
+
+export const OUTBOUND_LABELS: Record<OutboundStatus, string> = {
+  SENT: "Gönderildi",
+  DELIVERED: "İletildi",
+  READ: "Okundu",
+  FAILED: "İletilemedi",
+};
+
+export const REPLY_ACTION_LABELS: Record<ReplyAction, string> = {
+  PAID_CLAIM: "Ödeme yaptım",
+  CALL_ME: "Beni arayın",
+  STATEMENT: "Ekstre istiyorum",
+};
+
+export type KapsoStatus = { canSend: boolean; webhook: boolean; template: string; reminderTemplate: string };
 
 export type FirmSummary = {
   mode: CollectionMode;
   modeNote: string | null;
   monthlyAmount: number | null;
   reminder: { kind: ReminderKind; date: string; monthlyDay: number | null } | null;
+  /** Son WhatsApp mesajı */
+  lastMessage: { status: OutboundStatus; at: string; sentAt: string } | null;
+  /** "İşlendi" denmemiş cevap */
+  reply: { action: ReplyAction | null; text: string | null; at: string } | null;
 };
 
 export const MODE_LABELS: Record<CollectionMode, string> = {
@@ -60,6 +84,7 @@ export const MODE_LABELS: Record<CollectionMode, string> = {
 
 export const REMINDER_STATUS_LABELS: Record<ReminderStatus, string> = {
   ACTIVE: "Açık",
+  SENT: "Gönderildi",
   PAID: "Ödeme geldi",
   BROKEN: "Sözü tutulmadı",
   CANCELLED: "Kapatıldı",
@@ -111,6 +136,7 @@ export type ReceivableList = {
   settings: RuleSettings;
   /** Sunucudaki bugün (YYYY-MM-DD, İstanbul) */
   today: string;
+  kapso: KapsoStatus;
   rows: ReceivableRow[];
 };
 
@@ -215,6 +241,29 @@ export type ReceivableFirmDetail = {
   decision: Decision;
   settings: RuleSettings;
   reminders: ReceivableReminder[];
+  messages: {
+    id: number;
+    phone: string;
+    templateName: string;
+    balance: number;
+    status: OutboundStatus;
+    error: string | null;
+    sentAt: string;
+    deliveredAt: string | null;
+    readAt: string | null;
+    failedAt: string | null;
+    sentBy: string | null;
+  }[];
+  replies: {
+    id: number;
+    phone: string;
+    text: string | null;
+    buttonText: string | null;
+    action: ReplyAction | null;
+    receivedAt: string;
+    handledAt: string | null;
+    handledBy: string | null;
+  }[];
   logs: { id: number; text: string; createdAt: string; user: string | null }[];
 };
 
@@ -260,6 +309,30 @@ export function cancelReceivableReminder(id: number, note?: string) {
 export function updateReceivableRules(rules: RuleSettings) {
   return apiFetch<{ rules: RuleSettings }>("/receivables/rules", json("PUT", rules)).then((d) => d.rules);
 }
+
+/* ---------- WhatsApp (Kapso) ---------- */
+
+export type SendResult = {
+  sent: number;
+  failed: { title: string; error: string }[];
+  skipped: { title: string; reason: string }[];
+};
+
+/** Bir seferde en fazla bu kadar firma */
+export const MAX_PER_SEND = 300;
+
+export function sendReceivableMessages(firmRefs: string[]) {
+  return apiFetch<SendResult>("/receivables/messages/send", json("POST", { firmRefs }));
+}
+
+export function handleReceivableReply(id: number) {
+  return apiFetch<{ firm: ReceivableFirmDetail | null }>(`/receivables/replies/${id}/handle`, json("POST", {})).then(
+    (d) => d.firm,
+  );
+}
+
+/** Kapso'nun mesaj ekranı: cevaplar buradan yazılır */
+export const KAPSO_INBOX_URL = "https://app.kapso.ai";
 
 function formOf(file: File) {
   const form = new FormData();
@@ -329,6 +402,9 @@ export async function downloadReceivablesExcel(rows: ReceivableRow[], fileName: 
     { header: "Neden", width: 40 },
     { header: "Tahsilat ayarı", width: 16 },
     { header: "Aylık fatura (TL)", width: 16, style: { numFmt: "#,##0.00" } },
+    { header: "Son WhatsApp", width: 16 },
+    { header: "Son WhatsApp tarihi", width: 18 },
+    { header: "İşlenmemiş cevap", width: 30 },
   ];
   sheet.getRow(1).font = { bold: true };
   for (const r of rows) {
@@ -349,6 +425,9 @@ export async function downloadReceivablesExcel(rows: ReceivableRow[], fileName: 
       r.decision.reason ?? "",
       MODE_LABELS[r.firm.mode],
       r.firm.monthlyAmount ?? "",
+      r.firm.lastMessage ? OUTBOUND_LABELS[r.firm.lastMessage.status] : "",
+      r.firm.lastMessage ? formatDateTime(r.firm.lastMessage.sentAt) : "",
+      r.firm.reply ? (r.firm.reply.text ?? "") : "",
     ]);
   }
   const buffer = await workbook.xlsx.writeBuffer();

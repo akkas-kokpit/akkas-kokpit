@@ -4,12 +4,17 @@
  *
  * Kurallar (sırayla; ilk tutan karar verir)
  * 1. Borç yoksa (≤ 0) mesaj gitmez. Tekrarlayan hatırlatmanın o ayı da böylece atlanır.
- * 2. Tahsilat ayarı "Mesaj gönderme" → gitmez. "Sadece aransın" → aranacaklar listesi.
- * 3. Açık hatırlatma / ödeme sözü varsa:
- *      günü geldiyse "bugün hatırlatılacak" (kural rakamlarına bakılmaz, müşteri istedi),
+ * 2. Firma WhatsApp'tan cevap verdiyse (buton ya da yazı) ve "işlendi" denmediyse
+ *    yeni mesaj gitmez: "Cevap verdi" / "Arama istedi" / "Ödediğini söyledi" / "Ekstre istedi".
+ * 3. Tahsilat ayarı "Mesaj gönderme" → gitmez. "Sadece aransın" → aranacaklar listesi.
+ * 4. Açık hatırlatma / ödeme sözü varsa:
+ *      günü geldiyse "bugün hatırlatılacak" (kural rakamlarına ve 15 güne bakılmaz,
+ *      müşteri istedi; aynı gün ikinci kez gitmez),
  *      gelmediyse o güne kadar hiçbir mesaj gitmez ("bekliyor").
- * 4. Borç ≥ en az tutar (5.000 TL) YA DA borç ÷ aylık fatura tutarı ≥ en az ay (3) → gider.
- * 5. Cep numarası yoksa gidecek olan da "numara yok" olur.
+ * 5. Son resendDays (15) gün içinde mesaj gittiyse → "Gönderildi: tarih", tekrar gitmez.
+ * 6. Borç ≥ en az tutar (5.000 TL) YA DA borç ÷ aylık fatura tutarı ≥ en az ay (3) → gider.
+ * 7. Cep numarası yoksa ya da son mesaj bu numaraya iletilemediyse gidecek olan da
+ *    "numara yok" / "iletilemedi" olur (numara DİA'da düzelince yeniden gider).
  *
  * Yeni Excel yüklenince (inferFromImport) açık hatırlatmalar yeni bakiyeyle karşılaştırılır:
  * - Borç kapandı ya da düştü → tek seferlik hatırlatma / söz "ödeme geldi" olarak kapanır.
@@ -20,7 +25,7 @@
  * Firma anahtarı (firmRef): ReceivableBalance.firmKey'in "|" öncesi; birimden bağımsız.
  */
 import { AppError } from "../errors/app-error.js";
-import type { CollectionMode, Prisma, ReminderKind } from "../generated/prisma/client.js";
+import type { CollectionMode, Prisma, ReminderKind, ReplyAction } from "../generated/prisma/client.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { todayInIstanbul } from "../utils/istanbul-date.js";
 import type { Db } from "./customer-registry.js";
@@ -53,11 +58,13 @@ const badRequest = (message: string, code = "INVALID_INPUT") =>
  * Kural rakamları
  * ================================================================= */
 
-export type RuleSettings = { minAmount: number; minMonths: number };
+export type RuleSettings = { minAmount: number; minMonths: number; resendDays: number };
 
 export async function getRuleSettings(db: Db): Promise<RuleSettings> {
   const row = await db.receivableRuleSetting.findUnique({ where: { id: 1 } });
-  return row ? { minAmount: Number(row.minAmount), minMonths: row.minMonths } : { minAmount: 5000, minMonths: 3 };
+  return row
+    ? { minAmount: Number(row.minAmount), minMonths: row.minMonths, resendDays: row.resendDays }
+    : { minAmount: 5000, minMonths: 3, resendDays: 15 };
 }
 
 export async function updateRuleSettings(db: Db, input: RuleSettings, userId: number) {
@@ -67,10 +74,13 @@ export async function updateRuleSettings(db: Db, input: RuleSettings, userId: nu
   if (!Number.isInteger(input.minMonths) || input.minMonths < 1 || input.minMonths > 36) {
     throw badRequest("Ay sayısı 1 ile 36 arasında olmalı.");
   }
+  if (!Number.isInteger(input.resendDays) || input.resendDays < 1 || input.resendDays > 180) {
+    throw badRequest("Tekrar gönderim aralığı 1 ile 180 gün arasında olmalı.");
+  }
   await db.receivableRuleSetting.upsert({
     where: { id: 1 },
-    create: { id: 1, minAmount: input.minAmount, minMonths: input.minMonths, updatedById: userId },
-    update: { minAmount: input.minAmount, minMonths: input.minMonths, updatedById: userId },
+    create: { id: 1, ...input, updatedById: userId },
+    update: { ...input, updatedById: userId },
   });
   return getRuleSettings(db);
 }
@@ -110,7 +120,9 @@ export type DecisionStatus =
   | "call" // ayar: sadece aransın
   | "no_mobile" // gidecekti ama cep numarası yok
   | "below" // kurala uymuyor
-  | "no_debt"; // borç yok
+  | "no_debt" // borç yok
+  | "replied" // WhatsApp'tan cevap verdi, işlenmedi
+  | "recent"; // son 15 günde mesaj gitti
 
 export type Decision = {
   status: DecisionStatus;
@@ -125,12 +137,40 @@ export type FirmState = {
   modeNote: string | null;
   monthlyAmount: number | null;
   reminders: ReminderLike[];
+  /** Son başarılı (iletilemeyenler hariç) mesajın günü, YYYY-MM-DD (İstanbul) */
+  lastSentDay: string | null;
+  /** "İşlendi" denmemiş en yeni cevap */
+  pendingReply: { action: ReplyAction | null; at: string } | null;
+  /** Son mesaj iletilemediyse gönderildiği numara */
+  failedPhone: string | null;
 };
 
-export const DEFAULT_FIRM_STATE: FirmState = { mode: "NORMAL", modeNote: null, monthlyAmount: null, reminders: [] };
+export const DEFAULT_FIRM_STATE: FirmState = {
+  mode: "NORMAL",
+  modeNote: null,
+  monthlyAmount: null,
+  reminders: [],
+  lastSentDay: null,
+  pendingReply: null,
+  failedPhone: null,
+};
+
+const REPLY_LABELS: Record<ReplyAction | "TEXT", string> = {
+  PAID_CLAIM: "Ödediğini söyledi",
+  CALL_ME: "Arama istedi",
+  STATEMENT: "Ekstre istedi",
+  TEXT: "Cevap verdi",
+};
+
+/** YYYY-MM-DD gün farkı */
+const daysBetween = (from: string, to: string) =>
+  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+
+/** Tarihin İstanbul'daki günü */
+export const istanbulDay = (d: Date) => new Date(d.getTime() + 3 * 3_600_000).toISOString().slice(0, 10);
 
 export function decide(
-  input: { balance: number; hasMobile: boolean },
+  input: { balance: number; hasMobile: boolean; mobile?: string | null },
   firm: FirmState,
   settings: RuleSettings,
   today: string,
@@ -147,6 +187,13 @@ export function decide(
   });
 
   if (input.balance <= 0) return result("no_debt", "Borcu yok");
+  if (firm.pendingReply) {
+    return result(
+      "replied",
+      REPLY_LABELS[firm.pendingReply.action ?? "TEXT"],
+      "WhatsApp cevabı Kapso'dan yanıtlanıp \"işlendi\" denene kadar yeni mesaj gitmez",
+    );
+  }
   if (firm.mode === "NO_MESSAGE") return result("no_message", "Mesaj gönderilmez", firm.modeNote);
   if (firm.mode === "CALL_ONLY") return result("call", "Aranacak", firm.modeNote);
 
@@ -155,6 +202,9 @@ export function decide(
       .map((r) => ({ r, date: reminderDate(r, today) }))
       .sort((a, b) => a.date.localeCompare(b.date));
     const due = dated.find((x) => x.date <= today);
+    if (due && firm.lastSentDay === today) {
+      return result("recent", "Bugün gönderildi", "Müşterinin istediği gün hatırlatması gitti");
+    }
     if (due) {
       const why = due.r.kind === "PROMISE" ? "Ödeme sözü günü" : "Müşterinin istediği gün";
       const reason = `${why}: ${trFormat(due.date)}`;
@@ -170,15 +220,27 @@ export function decide(
     );
   }
 
+  if (firm.lastSentDay && daysBetween(firm.lastSentDay, today) < settings.resendDays) {
+    return result(
+      "recent",
+      `Gönderildi: ${trFormat(firm.lastSentDay)}`,
+      `${settings.resendDays} gün dolmadan tekrar gitmez`,
+    );
+  }
+
   const reasons: string[] = [];
   if (input.balance >= settings.minAmount) reasons.push(`${money(settings.minAmount)} üzeri`);
   if (months !== null && months >= settings.minMonths) reasons.push(`${months.toLocaleString("tr-TR")} aylık birikmiş`);
+  const failed = !!firm.failedPhone && !!input.mobile && firm.failedPhone === input.mobile;
   if (!reasons.length) {
     return result(
       "below",
       "Kurala uymuyor",
       firm.monthlyAmount ? null : "Aylık fatura tutarı girilmemiş; yalnızca tutar kuralı uygulandı",
     );
+  }
+  if (failed) {
+    return result("no_mobile", "İletilemedi", "Son mesaj bu numaraya iletilemedi; numarayı DİA'da düzeltin");
   }
   return input.hasMobile
     ? result("send", "Mesaj gidecek", reasons.join(" · "))
@@ -189,18 +251,30 @@ export function decide(
  * Firma durumlarını toplu okuma (liste için)
  * ================================================================= */
 
+export type LastMessage = {
+  status: "SENT" | "DELIVERED" | "READ" | "FAILED";
+  /** Son durumun zamanı */
+  at: string;
+  sentAt: string;
+};
+
 export type FirmSummary = {
   mode: CollectionMode;
   modeNote: string | null;
   monthlyAmount: number | null;
   /** En yakın açık hatırlatma */
   reminder: { kind: ReminderKind; date: string; monthlyDay: number | null } | null;
+  /** Son WhatsApp mesajı */
+  lastMessage: LastMessage | null;
+  /** İşlenmemiş cevap */
+  reply: { action: ReplyAction | null; text: string | null; at: string } | null;
 };
 
 export async function loadFirmStates(db: Db, firmRefs: string[]) {
   const firms = await db.receivableFirm.findMany({
     where: { firmRef: { in: firmRefs } },
     select: {
+      id: true,
       firmRef: true,
       mode: true,
       modeNote: true,
@@ -209,25 +283,70 @@ export async function loadFirmStates(db: Db, firmRefs: string[]) {
         where: { status: "ACTIVE" },
         select: { id: true, kind: true, date: true, monthlyDay: true },
       },
+      messages: {
+        orderBy: { sentAt: "desc" },
+        take: 1,
+        select: { status: true, phone: true, sentAt: true, deliveredAt: true, readAt: true, failedAt: true },
+      },
+      replies: {
+        where: { handledAt: null },
+        orderBy: { receivedAt: "desc" },
+        take: 1,
+        select: { action: true, receivedAt: true, text: true, buttonText: true },
+      },
     },
   });
-  const map = new Map<string, FirmState>();
+  // 15 gün kuralı için: iletilemeyenler hariç son mesaj
+  const lastOk = await db.receivableMessage.groupBy({
+    by: ["firmId"],
+    where: { firm: { firmRef: { in: firmRefs } }, status: { not: "FAILED" } },
+    _max: { sentAt: true },
+  });
+  const lastOkByFirm = new Map(lastOk.map((m) => [m.firmId, m._max.sentAt]));
+
+  const map = new Map<string, FirmState & { lastMessage: LastMessage | null; replyText: string | null }>();
   for (const f of firms) {
+    const ok = lastOkByFirm.get(f.id) ?? null;
+    const reply = f.replies[0];
+    const m = f.messages[0];
     map.set(f.firmRef, {
       mode: f.mode,
       modeNote: f.modeNote,
       monthlyAmount: f.monthlyAmount === null ? null : Number(f.monthlyAmount),
       reminders: f.reminders,
+      lastSentDay: ok ? istanbulDay(ok) : null,
+      pendingReply: reply ? { action: reply.action, at: reply.receivedAt.toISOString() } : null,
+      failedPhone: m?.status === "FAILED" ? m.phone : null,
+      replyText: reply ? (reply.buttonText ?? reply.text) : null,
+      lastMessage: m
+        ? {
+            status: m.status,
+            at: (m.failedAt ?? m.readAt ?? m.deliveredAt ?? m.sentAt).toISOString(),
+            sentAt: m.sentAt.toISOString(),
+          }
+        : null,
     });
   }
   return map;
 }
 
-export function summarizeFirm(state: FirmState, today: string): FirmSummary {
+export function summarizeFirm(
+  state: FirmState & { lastMessage?: LastMessage | null; replyText?: string | null },
+  today: string,
+): FirmSummary {
   const next = state.reminders
     .map((r) => ({ kind: r.kind, date: reminderDate(r, today), monthlyDay: r.monthlyDay }))
     .sort((a, b) => a.date.localeCompare(b.date))[0];
-  return { mode: state.mode, modeNote: state.modeNote, monthlyAmount: state.monthlyAmount, reminder: next ?? null };
+  return {
+    mode: state.mode,
+    modeNote: state.modeNote,
+    monthlyAmount: state.monthlyAmount,
+    reminder: next ?? null,
+    lastMessage: state.lastMessage ?? null,
+    reply: state.pendingReply
+      ? { action: state.pendingReply.action, text: state.replyText ?? null, at: state.pendingReply.at }
+      : null,
+  };
 }
 
 /* =================================================================
@@ -237,7 +356,7 @@ export function summarizeFirm(state: FirmState, today: string): FirmSummary {
 /** Firmanın en son yüklemedeki toplam bakiyesi ve son ünvanı (birimler toplanır) */
 async function currentFirmBalance(db: Db, firmRef: string) {
   const last = await db.receivableImport.findFirst({ orderBy: { id: "desc" }, select: { id: true } });
-  if (!last) return { balance: 0, title: null as string | null, hasMobile: false };
+  if (!last) return { balance: 0, title: null as string | null, hasMobile: false, mobile: null as string | null };
   const rows = await db.receivableBalance.findMany({
     where: { importId: last.id, firmKey: { startsWith: `${firmRef}|` } },
     select: { balance: true, title: true, mobile: true },
@@ -246,6 +365,7 @@ async function currentFirmBalance(db: Db, firmRef: string) {
     balance: round2(rows.reduce((s, r) => s + Number(r.balance), 0)),
     title: rows[0]?.title ?? null,
     hasMobile: rows.some((r) => !!r.mobile),
+    mobile: rows.find((r) => r.mobile)?.mobile ?? null,
   };
 }
 
@@ -290,14 +410,44 @@ export async function getFirmDetail(db: Db, firmRef: string) {
   ]);
 
   const today = todayInIstanbul();
-  const state: FirmState = firm
-    ? {
-        mode: firm.mode,
-        modeNote: firm.modeNote,
-        monthlyAmount: firm.monthlyAmount === null ? null : Number(firm.monthlyAmount),
-        reminders: firm.reminders.filter((r) => r.status === "ACTIVE"),
-      }
-    : DEFAULT_FIRM_STATE;
+  const state: FirmState = (await loadFirmStates(db, [firmRef])).get(firmRef) ?? DEFAULT_FIRM_STATE;
+  const [messages, replies] = firm
+    ? await Promise.all([
+        db.receivableMessage.findMany({
+          where: { firmId: firm.id },
+          orderBy: { sentAt: "desc" },
+          take: 30,
+          select: {
+            id: true,
+            phone: true,
+            templateName: true,
+            balance: true,
+            status: true,
+            error: true,
+            sentAt: true,
+            deliveredAt: true,
+            readAt: true,
+            failedAt: true,
+            sentBy: { select: { firstName: true, lastName: true } },
+          },
+        }),
+        db.receivableReply.findMany({
+          where: { firmId: firm.id },
+          orderBy: { receivedAt: "desc" },
+          take: 30,
+          select: {
+            id: true,
+            phone: true,
+            text: true,
+            buttonText: true,
+            action: true,
+            receivedAt: true,
+            handledAt: true,
+            handledBy: { select: { firstName: true, lastName: true } },
+          },
+        }),
+      ])
+    : [[], []];
 
   return {
     firmRef,
@@ -305,7 +455,12 @@ export async function getFirmDetail(db: Db, firmRef: string) {
     modeNote: state.modeNote,
     monthlyAmount: state.monthlyAmount,
     balance: current.balance,
-    decision: decide({ balance: current.balance, hasMobile: current.hasMobile }, state, settings, today),
+    decision: decide(
+      { balance: current.balance, hasMobile: current.hasMobile, mobile: current.mobile },
+      state,
+      settings,
+      today,
+    ),
     settings,
     reminders: (firm?.reminders ?? []).map((r) => ({
       id: r.id,
@@ -320,6 +475,29 @@ export async function getFirmDetail(db: Db, firmRef: string) {
       closedNote: r.closedNote,
       createdAt: r.createdAt.toISOString(),
       createdBy: userName(r.createdBy),
+    })),
+    messages: messages.map((m) => ({
+      id: m.id,
+      phone: m.phone,
+      templateName: m.templateName,
+      balance: Number(m.balance),
+      status: m.status,
+      error: m.error,
+      sentAt: m.sentAt.toISOString(),
+      deliveredAt: m.deliveredAt?.toISOString() ?? null,
+      readAt: m.readAt?.toISOString() ?? null,
+      failedAt: m.failedAt?.toISOString() ?? null,
+      sentBy: userName(m.sentBy),
+    })),
+    replies: replies.map((r) => ({
+      id: r.id,
+      phone: r.phone,
+      text: r.text,
+      buttonText: r.buttonText,
+      action: r.action,
+      receivedAt: r.receivedAt.toISOString(),
+      handledAt: r.handledAt?.toISOString() ?? null,
+      handledBy: userName(r.handledBy),
     })),
     logs: (firm?.logs ?? []).map((l) => ({
       id: l.id,

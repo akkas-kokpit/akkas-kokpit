@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BellPlus, CalendarClock, X } from "lucide-react";
+import { BellPlus, CalendarClock, ExternalLink, MessageCircle, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -11,6 +11,11 @@ import {
   dayPossessive,
   fetchReceivableFirm,
   fetchReceivableHistory,
+  handleReceivableReply,
+  KAPSO_INBOX_URL,
+  OUTBOUND_LABELS,
+  REPLY_ACTION_LABELS,
+  sendReceivableMessages,
   formatDate,
   formatDateTime,
   formatMobile,
@@ -49,12 +54,17 @@ type ReminderType = "date" | "promise" | "monthly";
 export function FirmDialog({
   row,
   canManage,
+  canSend,
+  kapsoReady,
   today,
   onClose,
   onChanged,
 }: {
   row: ReceivableRow | null;
   canManage: boolean;
+  /** "receivables:send": tek firmaya gönder, cevabı "işlendi" yap */
+  canSend: boolean;
+  kapsoReady: boolean;
   today: string;
   onClose: () => void;
   /** Ayar ya da hatırlatma değişti: listedeki "mesaj" sütunu yenilensin */
@@ -94,6 +104,24 @@ export function FirmDialog({
       cancelled = true;
     };
   }, [row]);
+
+  async function sendOne() {
+    if (!row) return;
+    setBusy(true);
+    setActionError(null);
+    try {
+      const result = await sendReceivableMessages([row.firmRef]);
+      if (result.failed.length) setActionError(`Gönderilemedi: ${result.failed[0].error}`);
+      else if (result.skipped.length) setActionError(`Gönderilmedi: ${result.skipped[0].reason}`);
+      const updated = await fetchReceivableFirm(row.firmRef);
+      setLoaded((l) => (l && l.firmKey === row.firmKey ? { ...l, firm: updated } : l));
+      onChanged();
+    } catch (err) {
+      setActionError(errorText(err, "Gönderilemedi."));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function run(action: () => Promise<ReceivableFirmDetail>) {
     if (!row) return false;
@@ -176,6 +204,17 @@ export function FirmDialog({
 
           {firm && (
             <>
+              <WhatsAppSection
+                firm={firm}
+                canSend={canSend}
+                kapsoReady={kapsoReady}
+                busy={busy}
+                onSend={() => void sendOne()}
+                onHandle={(id) =>
+                  run(async () => (await handleReceivableReply(id)) ?? (await fetchReceivableFirm(row.firmRef)))
+                }
+              />
+
               <SettingsSection
                 key={`${row.firmRef}-${firm.mode}-${firm.modeNote}-${firm.monthlyAmount}`}
                 firm={firm}
@@ -265,7 +304,7 @@ export function FirmDialog({
                         <li key={l.id} className="flex flex-col">
                           <span>{l.text}</span>
                           <span className="text-muted-foreground">
-                            {formatDateTime(l.createdAt)} · {l.user ?? "Excel yüklemesi"}
+                            {formatDateTime(l.createdAt)} · {l.user ?? "Otomatik (Excel / WhatsApp)"}
                           </span>
                         </li>
                       ))}
@@ -545,5 +584,123 @@ function ReminderForm({
         </Button>
       </div>
     </div>
+  );
+}
+
+/* ---------- WhatsApp: gönderilen mesajlar ve cevaplar ---------- */
+
+type TimelineItem =
+  | { kind: "out"; at: string; m: ReceivableFirmDetail["messages"][number] }
+  | { kind: "in"; at: string; r: ReceivableFirmDetail["replies"][number] };
+
+function WhatsAppSection({
+  firm,
+  canSend,
+  kapsoReady,
+  busy,
+  onSend,
+  onHandle,
+}: {
+  firm: ReceivableFirmDetail;
+  canSend: boolean;
+  kapsoReady: boolean;
+  busy: boolean;
+  onSend: () => void;
+  onHandle: (id: number) => void;
+}) {
+  const pending = firm.replies.filter((r) => !r.handledAt);
+  const timeline: TimelineItem[] = [
+    ...firm.messages.map((m) => ({ kind: "out" as const, at: m.sentAt, m })),
+    ...firm.replies.map((r) => ({ kind: "in" as const, at: r.receivedAt, r })),
+  ].sort((a, b) => b.at.localeCompare(a.at));
+  const willSend = firm.decision.status === "send" || firm.decision.status === "remind_today";
+
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 text-sm font-semibold">
+          <MessageCircle className="size-4" aria-hidden />
+          WhatsApp
+        </h3>
+        <div className="flex gap-2">
+          <a
+            href={KAPSO_INBOX_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border px-3 text-xs font-medium hover:bg-muted/50"
+          >
+            Kapso&apos;da yanıtla
+            <ExternalLink className="size-3.5" aria-hidden />
+          </a>
+          {canSend && willSend && (
+            <Button className="h-8 px-3 text-xs" disabled={busy || !kapsoReady} onClick={onSend}>
+              Şimdi gönder
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {pending.map((r) => (
+        <div
+          key={r.id}
+          className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm"
+        >
+          <div className="flex flex-col">
+            <span className="font-medium">
+              {r.action ? `“${REPLY_ACTION_LABELS[r.action]}” butonuna bastı` : "Cevap yazdı"}
+            </span>
+            {r.text && !r.action && <span className="text-sm">“{r.text}”</span>}
+            <span className="text-xs text-muted-foreground">
+              {formatDateTime(r.receivedAt)} · +{r.phone} · Cevabı Kapso&apos;dan yazın, sonra &quot;İşlendi&quot; deyin.
+            </span>
+          </div>
+          {canSend && (
+            <Button variant="outline" className="h-8 px-3 text-xs" disabled={busy} onClick={() => onHandle(r.id)}>
+              İşlendi
+            </Button>
+          )}
+        </div>
+      ))}
+
+      {timeline.length === 0 ? (
+        <p className="text-xs text-muted-foreground">Bu firmaya henüz WhatsApp mesajı gönderilmedi.</p>
+      ) : (
+        <ul className="flex max-h-56 flex-col gap-1.5 overflow-y-auto text-xs">
+          {timeline.map((item) =>
+            item.kind === "out" ? (
+              <li key={`o${item.m.id}`} className="flex flex-wrap gap-x-2">
+                <span className="text-muted-foreground">{formatDateTime(item.m.sentAt)}</span>
+                <span>
+                  → Mesaj gönderildi ({formatMoney(item.m.balance)}){item.m.sentBy && ` · ${item.m.sentBy}`}
+                </span>
+                <span
+                  className={cn(
+                    "font-medium",
+                    item.m.status === "READ" && "text-sky-700",
+                    item.m.status === "FAILED" && "text-red-700",
+                  )}
+                >
+                  {OUTBOUND_LABELS[item.m.status]}
+                  {item.m.readAt && ` ${formatDateTime(item.m.readAt)}`}
+                  {item.m.error && `: ${item.m.error}`}
+                </span>
+              </li>
+            ) : (
+              <li key={`i${item.r.id}`} className="flex flex-wrap gap-x-2">
+                <span className="text-muted-foreground">{formatDateTime(item.r.receivedAt)}</span>
+                <span className="text-rose-800">
+                  ← {item.r.action ? REPLY_ACTION_LABELS[item.r.action] : `“${item.r.text ?? "mesaj"}”`}
+                </span>
+                {item.r.handledAt && (
+                  <span className="text-muted-foreground">
+                    · işlendi{item.r.handledBy && ` (${item.r.handledBy})`}
+                  </span>
+                )}
+              </li>
+            ),
+          )}
+        </ul>
+      )}
+    </section>
   );
 }

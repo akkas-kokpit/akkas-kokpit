@@ -21,6 +21,7 @@ import {
   updateFirm,
   updateRuleSettings,
 } from "../services/receivable-collection.service.js";
+import { handleReply, kapsoStatus, sendReceivableMessages } from "../services/receivable-message.service.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 
 /**
@@ -38,6 +39,9 @@ import { HTTP_STATUS } from "../utils/http-status.js";
  *   POST /api/receivables/firm/reminders     -> hatırlatma ya da ödeme sözü ekle
  *   POST /api/receivables/reminders/:id/cancel
  *   PUT  /api/receivables/rules
+ * WhatsApp ("receivables:send"):
+ *   POST /api/receivables/messages/send { firmRefs } -> Kapso ile şablon gönder
+ *   POST /api/receivables/replies/:id/handle         -> cevap Kapso'dan yanıtlandı, "işlendi"
  * Excel yükleme ("receivables:import"):
  *   POST /api/receivables/import/preview (file) -> veritabanına yazmaz
  *   POST /api/receivables/import         (file) -> aynı dosyayı yazar
@@ -240,10 +244,43 @@ receivableRouter.put("/rules", requirePermission("receivables:manage"), async (r
   try {
     const minAmount = optionalNumber(req.body?.minAmount, "En az tutar");
     const minMonths = optionalNumber(req.body?.minMonths, "Ay sayısı");
-    if (minAmount === null || minAmount === undefined || minMonths === null || minMonths === undefined) {
-      throw new AppError("Tutar ve ay sayısı girin.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "INVALID_INPUT" });
+    const resendDays = optionalNumber(req.body?.resendDays, "Tekrar gönderim aralığı");
+    if (minAmount == null || minMonths == null || resendDays == null) {
+      throw new AppError("Tutar, ay sayısı ve gün aralığını girin.", {
+        statusCode: HTTP_STATUS.BAD_REQUEST,
+        code: "INVALID_INPUT",
+      });
     }
-    res.status(200).json({ rules: await updateRuleSettings(prisma, { minAmount, minMonths }, req.user!.id) });
+    res
+      .status(200)
+      .json({ rules: await updateRuleSettings(prisma, { minAmount, minMonths, resendDays }, req.user!.id) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/* ---------- WhatsApp (Kapso) ---------- */
+
+receivableRouter.post("/messages/send", requirePermission("receivables:send"), async (req, res, next) => {
+  try {
+    const refs = Array.isArray(req.body?.firmRefs) ? req.body.firmRefs.filter((r: unknown) => typeof r === "string") : [];
+    const result = await sendReceivableMessages(prisma, refs, req.user!.id);
+    console.info(
+      `[cari-borclar] kullanıcı ${req.user!.id} WhatsApp: ${result.sent} gönderildi, ` +
+        `${result.failed.length} hata, ${result.skipped.length} atlandı`,
+    );
+    res.status(200).json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+receivableRouter.post("/replies/:id/handle", requirePermission("receivables:send"), async (req, res, next) => {
+  try {
+    const id = positiveInt(req.params.id);
+    if (!id) throw new AppError("Cevap bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "REPLY_NOT_FOUND" });
+    const firmRef = await handleReply(prisma, id, req.user!.id);
+    res.status(200).json({ firm: firmRef ? await getFirmDetail(prisma, firmRef) : null });
   } catch (error) {
     next(error);
   }

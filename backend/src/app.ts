@@ -12,6 +12,7 @@ import { cityRouter } from "./routes/city.routes.js";
 import { customerImportRouter } from "./routes/customer-import.routes.js";
 import { customerRouter } from "./routes/customer.routes.js";
 import { receivableRouter } from "./routes/receivable.routes.js";
+import { kapsoWebhookRouter } from "./routes/kapso-webhook.routes.js";
 import { dailyEntryRouter } from "./routes/daily-entry.routes.js";
 import { dailyOverviewRouter } from "./routes/daily-overview.routes.js";
 import { dailyReportRouter } from "./routes/daily-report.routes.js";
@@ -34,6 +35,8 @@ export const app = express();
 
 // Middleware
 app.use(cors({ origin: env.corsOrigin }));
+// Kapso webhook'u imza için ham gövdeyi ister: express.json'dan önce
+app.use("/api/kapso/webhook", kapsoWebhookRouter);
 app.use(express.json({ limit: "1mb" }));
 
 // Sağlık kontrolü
