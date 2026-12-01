@@ -212,6 +212,14 @@ export type ReceivablePreview = {
     items: { title: string; type: "paid" | "broken" | "monthly_paid"; text: string }[];
   };
   previous: { id: number; createdAt: string; totalDebt: number; debtorCount: number } | null;
+  /** "Bu dosya hangi grup şirketine ait?" seçiminin sonucu */
+  group?: {
+    unit: string | null;
+    /** Dosyada grup şirketi sütunu vardı, seçim yok sayıldı */
+    ignored: boolean;
+    /** Önceki yüklemeden olduğu gibi kalan grup şirketleri */
+    carried: { name: string; rows: number; total: number }[];
+  };
 };
 
 export type ReceivableHistoryItem = {
@@ -392,23 +400,25 @@ export function handleReceivableReply(id: number) {
 /** Kapso'nun mesaj ekranı: cevaplar buradan yazılır */
 export const KAPSO_INBOX_URL = "https://app.kapso.ai";
 
-function formOf(file: File) {
+function formOf(file: File, unit?: string | null) {
   const form = new FormData();
+  if (unit) form.append("unit", unit);
   form.append("file", file);
   return form;
 }
 
-export function previewReceivableImport(file: File) {
+/** unit: dosya tek bir grup şirketine aitse (AKER, OSGB…) */
+export function previewReceivableImport(file: File, unit?: string | null) {
   return apiFetch<ReceivablePreview & { fileName: string }>("/receivables/import/preview", {
     method: "POST",
-    body: formOf(file),
+    body: formOf(file, unit),
   });
 }
 
-export function applyReceivableImport(file: File) {
+export function applyReceivableImport(file: File, unit?: string | null) {
   return apiFetch<{ fileName: string; importId: number; preview: ReceivablePreview }>("/receivables/import", {
     method: "POST",
-    body: formOf(file),
+    body: formOf(file, unit),
   });
 }
 

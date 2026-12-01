@@ -29,7 +29,18 @@ type Tab = "top" | "unmatched" | "noMobile" | "skipped";
 
 const errorText = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
 
-export function ReceivableUploadView({ onBack, onDone }: { onBack: () => void; onDone: () => void }) {
+export function ReceivableUploadView({
+  onBack,
+  onDone,
+  groupCompanies,
+}: {
+  onBack: () => void;
+  onDone: () => void;
+  /** Kokpit'teki grup şirketleri: "Bu dosya hangi grup şirketine ait?" */
+  groupCompanies: string[];
+}) {
+  /** Dosyanın grup şirketi; boşsa dosyada sütun var ya da bütün grup şirketleri */
+  const [unit, setUnit] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<(ReceivablePreview & { fileName: string }) | null>(null);
@@ -46,13 +57,13 @@ export function ReceivableUploadView({ onBack, onDone }: { onBack: () => void; o
     if (inputRef.current) inputRef.current.value = "";
   }
 
-  async function check(selected: File) {
+  async function check(selected: File, forUnit: string = unit) {
     setFile(selected);
     setPreview(null);
     setError(null);
     setBusy("preview");
     try {
-      setPreview(await previewReceivableImport(selected));
+      setPreview(await previewReceivableImport(selected, forUnit || null));
       setTab("top");
     } catch (err) {
       setError(errorText(err, "Dosya kontrol edilemedi."));
@@ -66,7 +77,7 @@ export function ReceivableUploadView({ onBack, onDone }: { onBack: () => void; o
     setBusy("apply");
     setError(null);
     try {
-      await applyReceivableImport(file);
+      await applyReceivableImport(file, unit || null);
       onDone();
     } catch (err) {
       setError(errorText(err, "Yükleme yapılamadı."));
@@ -144,6 +155,30 @@ export function ReceivableUploadView({ onBack, onDone }: { onBack: () => void; o
             }}
           />
         </div>
+        <label className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="font-medium">Bu dosya hangi grup şirketine ait?</span>
+          <select
+            value={unit}
+            disabled={!!busy}
+            onChange={(e) => {
+              setUnit(e.target.value);
+              if (file) void check(file, e.target.value);
+            }}
+            className="h-9 rounded-lg border border-input bg-background px-2.5 text-sm"
+          >
+            <option value="">Dosyada grup şirketi sütunu var / bütün liste</option>
+            {groupCompanies.map((g) => (
+              <option key={g} value={g}>
+                {g}
+              </option>
+            ))}
+          </select>
+          {unit && (
+            <span className="text-xs text-muted-foreground">
+              Yalnız {unit} bakiyeleri güncellenir; diğer grup şirketlerinin son bakiyeleri korunur.
+            </span>
+          )}
+        </label>
         {!preview && (
           <div className="flex flex-col gap-1 text-xs text-muted-foreground">
             <p>
@@ -174,6 +209,31 @@ export function ReceivableUploadView({ onBack, onDone }: { onBack: () => void; o
                   <li>Dosyada olmayan sütunlar: {preview.missingColumns.join(", ")}.</li>
                 )}
               </ul>
+            </section>
+          )}
+
+          {preview.group && (preview.group.unit || preview.group.ignored) && (
+            <section className="flex flex-col gap-1 rounded-2xl border border-sky-200 bg-sky-50 p-5 text-sm sm:p-6">
+              {preview.group.ignored ? (
+                <p>
+                  Dosyada grup şirketi sütunu var; seçtiğiniz grup şirketi yok sayıldı, her satır kendi sütunundaki
+                  grup şirketine yazılır.
+                </p>
+              ) : (
+                <>
+                  <p>
+                    Bu dosyadaki <b>{c.rows}</b> satır <b>{preview.group.unit}</b> bakiyesi olarak yüklenecek.
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {preview.group.carried.length
+                      ? `Korunacak (son yüklemeden aynen): ${preview.group.carried
+                          .map((g) => `${g.name} ${g.rows} satır, ${formatMoney(g.total)}`)
+                          .join(" · ")}.`
+                      : "Başka grup şirketinin yüklenmiş bakiyesi yok."}{" "}
+                    Grup şirketi belirtilmeden yüklenmiş eski bakiyeler bu yüklemeyle kalkar.
+                  </p>
+                </>
+              )}
             </section>
           )}
 

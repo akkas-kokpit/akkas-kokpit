@@ -129,7 +129,8 @@ receivableRouter.post(
   async (req, res, next) => {
     try {
       const sheet = await readReceivableWorkbook(req.file!.buffer);
-      res.status(200).json({ fileName: fileNameOf(req.file!), ...(await previewReceivableImport(prisma, sheet)) });
+      const unit = typeof req.body?.unit === "string" ? req.body.unit.slice(0, 100) : null;
+      res.status(200).json({ fileName: fileNameOf(req.file!), ...(await previewReceivableImport(prisma, sheet, unit)) });
     } catch (error) {
       next(error);
     }
@@ -143,6 +144,8 @@ receivableRouter.post("/import", requirePermission("receivables:import"), custom
     const { importId, preview } = await applyReceivableImport(prisma, sheet, {
       fileName: fileNameOf(req.file!),
       userId: user.id,
+      // "Bu dosya hangi grup şirketine ait?" (dosyada sütun yoksa)
+      unit: typeof req.body?.unit === "string" ? req.body.unit.slice(0, 100) : null,
     });
     console.info(
       `[cari-borclar] kullanıcı ${user.id}, dosya "${fileNameOf(req.file!)}": ` +

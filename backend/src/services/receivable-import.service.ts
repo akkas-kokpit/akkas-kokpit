@@ -681,34 +681,127 @@ async function latestImport(db: Db) {
   return last ? { ...last, totalDebt: Number(last.totalDebt) } : null;
 }
 
-export async function previewReceivableImport(db: Db, sheet: ParsedReceivableSheet) {
-  const rows = await matchReceivables(db, sheet.rows);
-  const actions = await inferFromImport(db, rows);
-  return buildReceivablePreview(sheet, rows, await latestImport(db), summarizeInferences(actions));
+/* -----------------------------------------------------------------
+ * Grup şirketi dosyası: "Bu dosya OSGB'ye ait"
+ * -----------------------------------------------------------------
+ * DİA'da her grup şirketi ayrı firma olduğu için bakiye listesi genelde
+ * grup şirketi başına ayrı dosya gelir. Yüklerken grup şirketi seçilirse:
+ * - dosyadaki bütün satırlar o grup şirketine yazılır (dosyada sütun varsa seçim yok sayılır),
+ * - yeni yükleme, önceki son yüklemedeki DİĞER grup şirketlerinin satırlarını
+ *   olduğu gibi taşır: ekranda her zaman bütün grup şirketlerinin güncel hâli görünür.
+ * Grup şirketi belirtilmemiş eski satırlar taşınmaz (aynı borç iki kez sayılmasın).
+ * Seçim yapılmazsa yükleme eskisi gibi her şeyin yerini alır.
+ */
+
+export type GroupUpload = {
+  /** Uygulanan grup şirketi (dosyada sütun varsa boş) */
+  unit: string | null;
+  /** Dosyada grup şirketi sütunu vardı, seçim yok sayıldı */
+  ignored: boolean;
+  /** Önceki yüklemeden olduğu gibi taşınan grup şirketleri */
+  carried: { name: string; rows: number; total: number }[];
+};
+
+const unitNorm = (u: string) => u.toLocaleUpperCase("tr-TR").trim();
+
+async function prepareGroupUpload(db: Db, sheet: ParsedReceivableSheet, unitInput: string | null | undefined) {
+  const unit = unitInput?.trim() || null;
+  const hasColumn = sheet.columns.some((c) => c.field === "unit");
+  if (!unit || hasColumn) {
+    return { rows: sheet.rows, carried: [] as MatchedRow[], info: { unit: null, ignored: !!unit && hasColumn, carried: [] } };
+  }
+  const rows = sheet.rows.map((r) => ({ ...r, unit }));
+  const last = await db.receivableImport.findFirst({ orderBy: { id: "desc" }, select: { id: true } });
+  const others = last
+    ? await db.receivableBalance.findMany({
+        where: { importId: last.id, unit: { not: null } },
+        orderBy: { id: "asc" },
+      })
+    : [];
+  const carried: MatchedRow[] = others
+    .filter((b) => unitNorm(b.unit!) !== unitNorm(unit))
+    .map((b) => ({
+      row: b.excelRow,
+      title: b.title,
+      unit: b.unit,
+      code: b.code,
+      taxNumber: b.taxNumber,
+      tcNo: null,
+      phoneRaw: b.phoneRaw,
+      mobile: b.mobile,
+      hasOtherPhone: !b.mobile && !!b.phoneRaw,
+      balance: Number(b.balance),
+      overdueAmount: b.overdueAmount === null ? null : Number(b.overdueAmount),
+      dueDate: b.dueDate ? b.dueDate.toISOString().slice(0, 10) : null,
+      overdueDays: b.overdueDays,
+      customerId: b.customerId,
+      customerName: null,
+      firmKey: b.firmKey,
+    }));
+  const byUnit = new Map<string, { name: string; rows: number; total: number }>();
+  for (const r of carried) {
+    const u = byUnit.get(r.unit!) ?? { name: r.unit!, rows: 0, total: 0 };
+    u.rows++;
+    if (r.balance > 0) u.total = round2(u.total + r.balance);
+    byUnit.set(r.unit!, u);
+  }
+  return {
+    rows,
+    carried,
+    info: { unit, ignored: false, carried: [...byUnit.values()].sort((a, b) => a.name.localeCompare(b.name, "tr")) },
+  };
+}
+
+/** Grup şirketi seçildiyse "grup şirketi sütunu yok" uyarısı anlamsız */
+function withGroup(preview: ReceivablePreview, info: GroupUpload) {
+  if (!info.unit) return { ...preview, group: info };
+  return {
+    ...preview,
+    warnings: preview.warnings.filter((w) => !w.startsWith("Grup şirketleri sütunu yok")),
+    missingColumns: preview.missingColumns.filter((c) => c !== FIELD_LABELS.unit),
+    group: info,
+  };
+}
+
+export async function previewReceivableImport(db: Db, sheet: ParsedReceivableSheet, unit?: string | null) {
+  const group = await prepareGroupUpload(db, sheet, unit);
+  const rows = await matchReceivables(db, group.rows);
+  const actions = await inferFromImport(db, [...rows, ...group.carried]);
+  return withGroup(
+    buildReceivablePreview(sheet, rows, await latestImport(db), summarizeInferences(actions)),
+    group.info as GroupUpload,
+  );
 }
 
 export async function applyReceivableImport(
   prisma: PrismaClient,
   sheet: ParsedReceivableSheet,
-  meta: { fileName: string; userId: number | null },
-): Promise<{ importId: number; preview: ReceivablePreview }> {
+  meta: { fileName: string; userId: number | null; unit?: string | null },
+): Promise<{ importId: number; preview: ReceivablePreview & { group: GroupUpload } }> {
   return prisma.$transaction(
     async (tx) => {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(${IMPORT_LOCK_ID}::bigint)::text AS locked`;
-      const rows = await matchReceivables(tx, sheet.rows);
+      const group = await prepareGroupUpload(tx, sheet, meta.unit);
+      const fileRows = await matchReceivables(tx, group.rows);
+      const rows = [...fileRows, ...group.carried];
       const actions = await inferFromImport(tx, rows);
-      const preview = buildReceivablePreview(sheet, rows, await latestImport(tx), summarizeInferences(actions));
+      const preview = withGroup(
+        buildReceivablePreview(sheet, fileRows, await latestImport(tx), summarizeInferences(actions)),
+        group.info as GroupUpload,
+      );
+      // Geçmiş listesindeki rakamlar bütün grup şirketlerini (taşınanlar dahil) kapsar
+      const debtors = rows.filter((r) => r.balance > 0);
 
       const created = await tx.receivableImport.create({
         data: {
-          fileName: meta.fileName.slice(0, 255),
+          fileName: (group.info.unit ? `${group.info.unit} · ${meta.fileName}` : meta.fileName).slice(0, 255),
           sheetName: sheet.sheetName,
           excelRows: sheet.excelRows,
           rowCount: rows.length,
-          matched: preview.counts.matched,
-          debtorCount: preview.counts.debtors,
-          totalDebt: preview.totalDebt,
-          withMobile: preview.counts.withMobile,
+          matched: debtors.filter((r) => r.customerId).length,
+          debtorCount: debtors.length,
+          totalDebt: round2(debtors.reduce((sum, r) => sum + r.balance, 0)),
+          withMobile: debtors.filter((r) => r.mobile).length,
           // Önizlemenin aynısı (listeler dahil): geçmişte gösterilir. TC içermez.
           details: { version: 1, preview } as unknown as Prisma.InputJsonObject,
           createdById: meta.userId,

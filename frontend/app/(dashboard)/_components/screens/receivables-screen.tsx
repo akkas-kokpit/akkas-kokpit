@@ -86,8 +86,12 @@ type DisplayRow = ReceivableRow & {
 
 const unitKey = (u: string) => u.toLocaleUpperCase("tr-TR").trim();
 
-/** Satırın grup şirketleri: dosyada varsa o, yoksa Kokpit firma kaydı */
-const rowUnits = (r: ReceivableRow) => (r.unit ? [r.unit] : (r.customerUnits ?? []));
+/**
+ * Satırın grup şirketi: yalnız yüklenen dosyadan (sütun ya da "bu dosya OSGB'ye ait").
+ * Kokpit firma kaydındaki grup şirketlerine bakılmaz: firma birkaç grup şirketinde
+ * kayıtlı olsa da borç yalnız birine ait olabilir.
+ */
+const rowUnits = (r: ReceivableRow) => (r.unit ? [r.unit] : []);
 
 /**
  * Seçili birimlerin satırlarını firma başına tek satırda toplar ("Tümü" seçiliyse
@@ -300,8 +304,8 @@ export function ReceivablesScreen() {
       .map((u) => ({ name: u.name, firms: u.firms.size, total: u.total, unsplit: u.unsplit }))
       .sort((a, b) => a.name.localeCompare(b.name, "tr"));
   }, [rawRows, data?.groupCompanies]);
-  /** Bakiye dosyasında grup şirketi sütunu yok */
-  const groupsFromKokpit = rawRows.length > 0 && rawRows.every((r) => !r.unit);
+  /** Grup şirketi belirtilmemiş borçlu firma sayısı */
+  const unknownGroup = new Set(rawRows.filter((r) => !r.unit && r.balance > 0).map((r) => r.firmRef)).size;
 
   const filtered = useMemo(() => {
     const q = normalize(query);
@@ -429,6 +433,7 @@ export function ReceivablesScreen() {
   if (mode === "upload") {
     return (
       <ReceivableUploadView
+        groupCompanies={data?.groupCompanies ?? []}
         onBack={() => setMode("list")}
         onDone={() => {
           setImportId(null);
@@ -570,7 +575,7 @@ export function ReceivablesScreen() {
             {unitStats.length > 0 && (
               <UnitBar
                 stats={unitStats}
-                fromKokpit={groupsFromKokpit}
+                unknown={unknownGroup}
                 selected={unitSel}
                 onChange={(next) => {
                   setUnitSel(next);
@@ -728,9 +733,7 @@ export function ReceivablesScreen() {
                           ? r.parts.map((p) => `${p.unit ?? "–"} ${formatMoneyShort(p.balance)}`).join(" · ")
                           : r.unit
                             ? r.unit
-                            : r.customerUnits?.length
-                              ? r.customerUnits.join(", ")
-                              : null;
+                            : null;
                       const sub = [r.code, unitText].filter(Boolean);
                       const unpaid = paymentLabel(r.payment);
                       const noReply = contactLabel(r.firm.contact);
@@ -860,13 +863,13 @@ export function ReceivablesScreen() {
 /** Grup şirketi (birim: AKER, OSGB…) seçici: Excel'deki filtre gibi. Hiçbiri seçili değilse "Tümü". */
 function UnitBar({
   stats,
-  fromKokpit,
+  unknown,
   selected,
   onChange,
 }: {
   stats: { name: string; firms: number; total: number; unsplit: boolean }[];
-  /** Dosyada grup şirketi sütunu yok: firmalar Kokpit kaydına göre süzülür */
-  fromKokpit: boolean;
+  /** Grup şirketi belirtilmemiş borçlu firma sayısı (yalnız "Tümü"nde görünür) */
+  unknown: number;
   selected: string[];
   onChange: (next: string[]) => void;
 }) {
@@ -894,12 +897,12 @@ function UnitBar({
           </span>
         </button>
       ))}
-      {fromKokpit && (
+      {unknown > 0 && (
         <span
-          className="shrink-0 text-[10px] text-muted-foreground"
-          title="DİA bakiye dosyasında grup şirketi sütunu yok. Firmalar Kokpit kaydındaki grup şirketlerine (Cari Aktarımı) göre süzülür; bakiye firmanın toplamıdır, grup şirketlerine bölünemez."
+          className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900"
+          title="Bu firmaların borcu grup şirketi belirtilmeden yüklendi; yalnız Tümü'nde görünür. Excel yüklerken 'Bu dosya hangi grup şirketine ait?' seçimini yapın."
         >
-          · Kokpit kaydına göre (bakiye bölünmez)
+          {unknown} firmanın grup şirketi belirtilmemiş
         </span>
       )}
     </div>

@@ -155,7 +155,7 @@ export function FirmPanel({
             </h2>
             <p className="truncate text-[11px] text-muted-foreground">
               {[
-                row.unit ?? (row.customerUnits?.length ? row.customerUnits.join(", ") : null),
+                row.unit ?? "grup şirketi belirtilmemiş",
                 row.code,
                 row.taxNumber && `VKN ${row.taxNumber}`,
               ]
