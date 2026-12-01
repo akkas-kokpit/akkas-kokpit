@@ -1,6 +1,5 @@
 "use client";
 
-import { fullName, type Person } from "@/lib/users";
 import {
     GENDER_LABELS,
     MARITAL_STATUS_LABELS,
@@ -9,7 +8,6 @@ import {
 import {
     Field,
     FieldGrid,
-    ReadonlyField,
     formatDate,
     InputField,
     Section,
@@ -23,14 +21,13 @@ const options = <T extends string>(labels: Record<T, string>) =>
     (Object.keys(labels) as T[]).map((value) => ({ value, label: labels[value] }));
 
 export function GeneralSection({
-    person,
     profile,
     editing,
     draft,
     errors = {},
     set,
     ...edit
-}: EditProps & { person: Person; profile: PersonnelProfile }) {
+}: EditProps & { profile: PersonnelProfile }) {
     const s = profile.sensitive;
     const showSensitive = s !== null;
 
@@ -38,9 +35,6 @@ export function GeneralSection({
         <Section id="pc-general" title="Genel" editing={editing} {...edit}>
             {editing && draft ? (
                 <div className="grid grid-cols-1 gap-x-4 gap-y-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                    <ReadonlyField label="Ad Soyad" note="Hesap bilgileri panelinden değişir.">
-                        {fullName(person)}
-                    </ReadonlyField>
                     <InputField label="Doğum tarihi" error={errors.birthDate}>
                         {({ id, invalid }) => (
                             <DateField

@@ -456,7 +456,6 @@ export function PersonProfileScreen() {
                         {activeTab === "genel" && (
                             <>
                                 <GeneralSection
-                                    person={person}
                                     profile={profile}
                                     {...pp.editProps("general", canEdit)}
                                 />
@@ -758,4 +757,4 @@ function Toaster({
             ))}
         </div>
     );
-}
+}
