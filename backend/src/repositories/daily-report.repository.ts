@@ -549,20 +549,31 @@ export class DailyReportRepository {
 
   /** Kişilerin o günkü müşteri ziyaretleri, saat sırasıyla */
   /**
-   * O günün müşteri ziyaretleri: yalnızca satışçının "Günü kapat ve gönder"
-   * dediği günler. Taslaktaki ziyaretler rapora gelmez (ziyaret ekranıyla aynı kural).
+   * O günün müşteri ziyaretleri.
+   * - Varsayılan (Gelen raporlar ekranı): yalnızca satışçının "Günü kapat ve
+   *   gönder" dediği günler; taslaktaki ziyaretler gösterilmez.
+   * - includeOpenDays (kişinin kendi günlük raporu): ziyaret kaydedildiği anda
+   *   rapora düşer; günün kapatılması beklenmez.
    */
-  async findSalesVisitsOfDay(userIds: number[], date: Date) {
+  async findSalesVisitsOfDay(
+    userIds: number[],
+    date: Date,
+    options: { includeOpenDays?: boolean } = {},
+  ) {
     if (userIds.length === 0) return [];
 
-    const submittedDays = await prisma.salesVisitDay.findMany({
-      where: { userId: { in: userIds }, date, status: "SUBMITTED" },
-      select: { userId: true },
-    });
-    if (submittedDays.length === 0) return [];
+    let repIds = userIds;
+    if (!options.includeOpenDays) {
+      const submittedDays = await prisma.salesVisitDay.findMany({
+        where: { userId: { in: userIds }, date, status: "SUBMITTED" },
+        select: { userId: true },
+      });
+      repIds = submittedDays.map((day) => day.userId);
+      if (repIds.length === 0) return [];
+    }
 
     return prisma.salesVisit.findMany({
-      where: { repId: { in: submittedDays.map((day) => day.userId) }, date },
+      where: { repId: { in: repIds }, date },
       orderBy: { visitedAt: "asc" },
       select: {
         id: true,
