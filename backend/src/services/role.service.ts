@@ -300,7 +300,9 @@ export class RoleService {
     isActive: boolean;
     roleAssignments: { roleId: number }[];
     extraPermissions: { permission: string }[];
+    profile?: { workType: string | null } | null;
   }, inbox: InboxAccessSources): UserAccessItem {
+    const workType = user.profile?.workType;
     return {
       id: user.id,
       firstName: user.firstName,
@@ -312,6 +314,8 @@ export class RoleService {
         .map((item) => item.permission)
         .filter((p): p is Permission => isPermission(p)),
       inboxAccess: this.inboxAccessOf(user.id, inbox),
+      leaveBlock:
+        workType === "PART_TIME" || workType === "CONSULTANT" ? workType : null,
     };
   }
 

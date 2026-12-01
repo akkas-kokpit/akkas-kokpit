@@ -9,6 +9,7 @@ import { assignmentRouter } from "./routes/assignment.routes.js";
 import { authRouter } from "./routes/auth.routes.js";
 import { checkupRouter } from "./routes/checkup.routes.js";
 import { cityRouter } from "./routes/city.routes.js";
+import { customerImportRouter } from "./routes/customer-import.routes.js";
 import { customerRouter } from "./routes/customer.routes.js";
 import { dailyEntryRouter } from "./routes/daily-entry.routes.js";
 import { dailyOverviewRouter } from "./routes/daily-overview.routes.js";
@@ -80,6 +81,7 @@ app.use("/api/roles", roleRouter);
 app.use("/api/teams", teamRouter);
 
 // Müşteriler ve şehirler
+app.use("/api/customers/import", customerImportRouter);
 app.use("/api/customers", customerRouter);
 app.use("/api/cities", cityRouter);
 

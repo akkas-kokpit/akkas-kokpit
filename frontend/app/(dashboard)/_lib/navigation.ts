@@ -350,15 +350,6 @@ export const navigationItems = [
     group: "pdks",
   },
   {
-    label: "Ek Mesai Talepleri",
-    href: "/csys/ek-mesai-talepleri",
-    icon: Timer,
-    permission: "pdks:admin",
-    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
-    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
-    group: "pdks",
-  },
-  {
     label: "Aktivite Takibi",
     href: "/csys/aktivite-takibi",
     icon: Timer,
@@ -439,6 +430,16 @@ export const navigationItems = [
     permission: "requests:view",
     permissionLabel: "Yazılım talebi aç ve taleplerini gör",
     permissionGroup: "Yazılım Talepleri",
+  },
+  {
+    // Muhasebeden gelen yeni cari listesini (Excel) yükler. Kurallar:
+    // backend/src/services/customer-import.service.ts
+    label: "Cari Aktarımı",
+    href: "/cari-aktarimi",
+    icon: FileSpreadsheet,
+    permission: "companies:import",
+    permissionLabel: "Cari listesi yükle (Excel)",
+    permissionGroup: "Yönetim",
   },
   {
     label: "Yetkilendirme",

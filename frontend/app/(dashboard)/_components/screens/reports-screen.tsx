@@ -1259,11 +1259,12 @@ function MemberStatus({
         </span>
       ) : null}
       {leave && (
+        // Listede yalnızca "İzinli"; izin türü ve açıklama üzerine gelince görünür
         <span
-          className="rounded bg-sky-500/10 px-1 font-medium text-sky-700 dark:text-sky-300"
-          title={leave.note ?? undefined}
+          className="cursor-help rounded bg-sky-500/10 px-1 font-medium text-sky-700 dark:text-sky-300"
+          title={[leaveLabel(leave), leave.note].filter(Boolean).join(" · ")}
         >
-          {leaveLabel(leave)}
+          İzinli
         </span>
       )}
     </span>

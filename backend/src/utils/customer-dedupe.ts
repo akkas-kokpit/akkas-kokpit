@@ -63,7 +63,7 @@ function overlap(a: string[], b: string[]): number {
   return a.filter((t) => setB.has(t)).length / Math.min(a.length, b.length);
 }
 
-function similar(a: string[], b: string[]): boolean {
+export function similar(a: string[], b: string[]): boolean {
   if (!a.length || !b.length) return false;
   if (a.join(" ") === b.join(" ")) return true;
   // İlk kelime aynı (çoğu zaman firmanın asıl adı) ve en az 3 harf

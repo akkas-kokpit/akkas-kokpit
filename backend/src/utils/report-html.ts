@@ -1,7 +1,7 @@
 import sanitizeHtml from "sanitize-html";
 
-/** Rapor editörünün üretebildiği etiketler. */
-const ALLOWED_TAGS = ["p", "br", "strong", "em", "u", "ul", "ol", "li"];
+/** Rapor editörünün üretebildiği etiketler (mark: vurgu). */
+const ALLOWED_TAGS = ["p", "br", "strong", "em", "u", "mark", "ul", "ol", "li"];
 
 /**
  * Rapor metnini yalnızca editörün ürettiği biçimlere indirger.

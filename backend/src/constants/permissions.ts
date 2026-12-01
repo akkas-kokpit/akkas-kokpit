@@ -31,6 +31,7 @@ export const PERMISSIONS = [
   "my-visitors:view",
   "visitors:settings",
   "requests:view",
+  "companies:import",
   "permissions:manage",
   "assets:edit",
   "people:manage",

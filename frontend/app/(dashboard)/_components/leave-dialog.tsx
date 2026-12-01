@@ -118,6 +118,9 @@ export function LeaveDialog({
     (item) =>
       halfDayAllowed || (item.value !== "MORNING" && item.value !== "AFTERNOON"),
   );
+  /** Ücretsiz izinlerde maaştan kesinti yapılır: formda uyarı gösterilir */
+  const isUnpaid =
+    type === "UNPAID" || type === "UNPAID_MATERNITY" || type === "OTHER_UNPAID";
   /** Açıklama, nedeni kendinden belli olmayan türlerde zorunlu */
   const noteRequired = type !== "" && NOTE_REQUIRED_TYPES.includes(type);
   /** Doktor randevusu istirahat (01) hariç her izinde işaretlenebilir */
@@ -221,6 +224,19 @@ export function LeaveDialog({
             ))}
           </select>
         </label>
+
+        {isUnpaid && (
+          <p
+            role="note"
+            className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-100"
+          >
+            <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <span>
+              <strong className="font-semibold">Ücretsiz izin:</strong> izinli olduğun günler
+              için maaşından kesinti yapılır.
+            </span>
+          </p>
+        )}
 
         {periodOptions.length > 1 && (
           <fieldset className="flex flex-col gap-1.5">

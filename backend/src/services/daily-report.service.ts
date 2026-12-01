@@ -68,6 +68,8 @@ import {
   todayInIstanbul,
 } from "../utils/istanbul-date.js";
 import { reportPlainText, sanitizeReportHtml } from "../utils/report-html.js";
+import { buildAutoReportHtml } from "../utils/report-auto-html.js";
+import { buildTesvikReportHtml } from "../utils/tesvik-report-html.js";
 import {
   ATTACHMENT_MAX_COUNT,
   cleanFileName,
@@ -442,6 +444,57 @@ function toReportOffer(offer: DayOffer): ReportOfferItem {
   };
 }
 
+/**
+ * Rapor ekranında "otomatik alır" diye her zaman gösterilecek kişiler (ad soyad).
+ * Raporlar bütün Admin'lere gider; bilgilendirmede bunlar ve yazanın ekip
+ * yöneticisi olan Admin'ler (ör. Selen Hanım yönetici olduğunda) yazar.
+ */
+const AUTO_RECIPIENT_NOTICE_NAMES = ["erkan akkaş"];
+
+function isNoticeRecipient(fullName: string): boolean {
+  const name = fullName.trim().replace(/\s+/g, " ").toLocaleLowerCase("tr-TR");
+  return AUTO_RECIPIENT_NOTICE_NAMES.includes(name);
+}
+
+/** Kişinin o gün en son gönderdiği raporun saati (hiç yoksa null) */
+function lastSubmittedAt(reports: { submittedAt: Date | null }[]): Date | null {
+  return reports.reduce<Date | null>(
+    (latest, report) =>
+      report.submittedAt && (!latest || report.submittedAt > latest)
+        ? report.submittedAt
+        : latest,
+    null,
+  );
+}
+
+/**
+ * Rapora otomatik eklenecek içerik: since'ten (son gönderilen rapordan) sonra,
+ * until'e kadar girilen kayıtlar, ziyaretler ve teklifler. Böylece aynı şey
+ * iki rapora girmez.
+ */
+function autoContentHtml(
+  entries: { createdAt: Date; description: string }[],
+  visits: DaySalesVisit[],
+  offers: DayOffer[],
+  since: Date | null,
+  until: Date | null = null,
+): string {
+  const inRange = (date: Date) =>
+    (!since || date > since) && (!until || date <= until);
+
+  return buildAutoReportHtml({
+    entries: entries
+      .filter((entry) => inRange(entry.createdAt))
+      .map((entry) => entry.description),
+    visits: visits
+      .filter((visit) => inRange(visit.createdAt))
+      .map(toReportSalesVisit),
+    offers: offers
+      .filter((offer) => inRange(offer.createdAt))
+      .map(toReportOffer),
+  });
+}
+
 /** Ziyaretleri satışçıya göre gruplar */
 function groupVisitsByRep(
   visits: DaySalesVisit[],
@@ -510,6 +563,34 @@ export class DailyReportService {
         ? await this.suggestRecipients(userId)
         : [];
 
+    // Raporu seçilmese de her zaman alan kişilerden (Admin) bilgilendirmede
+    // gösterilecek olanlar: Erkan Bey ve yazanın ekip yöneticisi olan Admin'ler.
+    // Yazanın kendisi gösterilmez.
+    let autoRecipients: { id: number; fullName: string }[] = [];
+    if (day === today) {
+      const [admins, managers] = await Promise.all([
+        this.getAdmins(),
+        this.dailyReportRepository.findTeamManagersOf(userId),
+      ]);
+      const managerIds = new Set(managers.map((manager) => manager.id));
+      autoRecipients = admins.filter(
+        (admin) =>
+          admin.id !== userId &&
+          (isNoticeRecipient(admin.fullName) || managerIds.has(admin.id)),
+      );
+    }
+
+    // Gönderilince eklenecek otomatik içeriğin önizlemesi (yalnızca bugün yazılabilir)
+    const autoHtml =
+      day === today
+        ? autoContentHtml(
+          entries,
+          salesVisits,
+          offers,
+          lastSubmittedAt(sent),
+        ) + buildTesvikReportHtml(tesvikNotes, dayDate)
+        : "";
+
     return {
       date: day,
       today,
@@ -551,7 +632,34 @@ export class DailyReportService {
           note.sourceUpdatedAt?.toISOString() ?? null,
         reportDate: fromDateOnly(note.reportDate),
       })),
+
+      autoHtml,
+
+      autoRecipients,
     };
+  }
+
+  /**
+   * Gönderim anında rapora eklenecek otomatik içerik (Teşvik notları hariç;
+   * onları repository ekler). Repository, kullanıcı satırını kilitledikten
+   * sonra çağırır.
+   */
+  private async pendingAutoHtml(
+    userId: number,
+    day: string,
+    since: Date | null,
+    until: Date,
+  ): Promise<string> {
+    const dayDate = toDateOnly(day);
+    const [entries, visits, offers] = await Promise.all([
+      day === todayInIstanbul()
+        ? this.dailyReportRepository.findDoneEntriesOfDay(userId, dayDate)
+        : Promise.resolve([]),
+      this.dailyReportRepository.findSalesVisitsOfDay([userId], dayDate),
+      this.dailyReportRepository.findOffersOfDay(userId, day),
+    ]);
+
+    return autoContentHtml(entries, visits, offers, since, until);
   }
 
   /** Önce ekip yöneticileri, sonra son raporun alıcıları (tekrarsız) */
@@ -2728,6 +2836,12 @@ export class DailyReportService {
       recipientIds,
       isImportant: input.isImportant ?? false,
       authorTeams,
+      // Günün işleri, ziyaretler ve teklifler gönderimde raporun sonuna eklenir
+      buildAutoHtml:
+        action === "SUBMITTED"
+          ? (since, until) =>
+            this.pendingAutoHtml(userId, input.reportDate, since, until)
+          : undefined,
     });
 
     return this.serialize(saved, userId);

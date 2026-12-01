@@ -154,6 +154,14 @@ input[type="time"] {
   font-weight: 600;
 }
 
+/* Vurgu (rapor editörü) */
+.report-content mark {
+  background-color: #fde68a;
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
 .report-content .tiptap p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
   color: var(--subtle);

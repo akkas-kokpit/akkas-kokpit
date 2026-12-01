@@ -192,6 +192,7 @@ model User {
   // Firma kaydı: eklediği kullanıcı firmaları ve firma kişileri
   customersCreated        Customer[]        @relation("CustomerCreatedBy")
   customerContactsCreated CustomerContact[] @relation("CustomerContactCreatedBy")
+  customerImports         CustomerImport[]  @relation("CustomerImportCreatedBy")
 
   // Ziyaretçi takibi: ziyaret edildiği, kaydettiği, giriş ve çıkışını işlediği ziyaretler
   visitsHosted     Visit[] @relation("VisitHost")
@@ -2102,6 +2103,30 @@ model ExternalReportActivity {
 
   @@unique([source, sourceId])
   @@index([userId, reportDate, reportId])
+}
+
+/// Cari Aktarımı geçmişi: kim, ne zaman, hangi dosyayı yükledi ve ne değişti.
+/// Excel dosyası saklanmaz; sadece özet ve eklenen/güncellenen firma listesi. TC içermez.
+model CustomerImport {
+  id              Int      @id @default(autoincrement())
+  fileName        String
+  sheetName       String?
+  /// Excel'deki satır sayısı (ünvanı boş olanlar dahil)
+  excelRows       Int
+  created         Int
+  updated         Int
+  addedUnits      Int
+  reactivated     Int
+  unchanged       Int
+  mergedUserFirms Int
+  /// { created: [{ id, name, units }], updated: [{ id, name, addedUnits, filledFields, reactivated }], userMerges: [{ userFirmName, intoName }] }
+  details         Json
+  /// Yükleyen kişi. Terminalden yüklendiyse boş.
+  createdById     Int?
+  createdBy       User?    @relation("CustomerImportCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt       DateTime @default(now())
+
+  @@index([createdAt])
 }
 
 // ============================================================

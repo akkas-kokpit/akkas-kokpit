@@ -2,8 +2,8 @@ import { REMOVE_ROW } from "./docx-fill.js";
 import { formatAmount } from "./format.js";
 
 /**
- * Şablona göre sorulan ek bilgiler (OSGB: tehlike sınıfı, çalışan sayısı,
- * kişi aralığı, ilave kişi başı fiyat). Bir şablonda bu etiketlerden biri
+ * Şablona göre sorulan ek bilgiler (OSGB: tehlike sınıfı, kişi aralığı,
+ * ilave kişi başı fiyat; eski şablonlarda çalışan sayısı). Bir şablonda bu etiketlerden biri
  * varsa teklif formunda ilgili alan çıkar; yoksa hiç sorulmaz (KVKK).
  */
 export const HAZARD_CLASSES = ["AZ TEHLİKELİ", "TEHLİKELİ", "ÇOK TEHLİKELİ"] as const;
@@ -89,8 +89,8 @@ export type DetailsInput = {
 export function detailFieldsOf(tags: readonly string[]): DetailTag[] {
   const present = new Set(tags);
   if (hasPricingTextTag(tags)) {
-    // Fiyat cümlesi/tablosu bunlardan kurulur; çalışan sayısı toplam için gerekir
-    present.add("calisan_sayisi");
+    // Fiyat cümlesi/tablosu bunlardan kurulur. Çalışan sayısı sorulmaz;
+    // yalnızca şablonda {calisan_sayisi} geçiyorsa (eski şablonlar) sorulur.
     present.add("kisi_araligi");
     present.add("ilave_kisi_fiyati");
   }
@@ -177,20 +177,18 @@ export function normalizeDetails(
 }
 
 /**
- * Toplam: kişi sayısına göre fiyatta taban fiyat + aralığı aşan her kişi için
- * ilave kişi başı fiyat. Sabit fiyatta toplam, girilen fiyattır. Kişi başı
- * fiyatta kişi başı fiyat × çalışan sayısı; bu yalnızca Kokpit'te (liste,
- * ayrıntı) bilgi olarak görünür, belgeye yazılmaz.
+ * Toplam: kişi aralığında taban fiyat, kişi başında kişi başı fiyattır.
+ * Çalışan sayısı yalnızca eski şablonlarda sorulur; girilmişse toplam ona göre
+ * hesaplanır (taban + aralığı aşan kişi × ilave fiyat / kişi başı × çalışan sayısı).
  */
 export function computeTotal(price: number, details: OfferDetails | null): number | null {
   if (!details) return null;
-  if (details.pricing === "unit") return price * (details.calisan_sayisi ?? 0) || null;
+  const employees = details.calisan_sayisi ?? 0;
+  if (details.pricing === "unit") return employees ? price * employees : price;
   if (details.pricing !== "per_person") return price;
   const range = parseRange(details.kisi_araligi ?? "");
-  const extra = details.ilave_kisi_fiyati ?? 0;
-  const employees = details.calisan_sayisi ?? 0;
-  if (!range) return price;
-  return price + Math.max(0, employees - range.to) * extra;
+  if (!range || !employees) return price;
+  return price + Math.max(0, employees - range.to) * (details.ilave_kisi_fiyati ?? 0);
 }
 
 /** Şablona yazılacak değerler */

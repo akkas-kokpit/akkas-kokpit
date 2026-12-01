@@ -154,6 +154,8 @@ export const ALL_PERMISSIONS: Permission[] = [
  * Kural sayfadan anlaşılmıyorsa buraya bir cümle yaz; Yetkilendirme ekranında görünür.
  */
 const PAGE_NOTES: Partial<Record<PagePermission, string>> = {
+  "companies:import":
+    "Muhasebeden gelen cari listesini (Excel) yükler. Önce ne olacağı gösterilir: yeni firmalar, mevcut firmaya eklenecek birimler (OSGB, PATENT…), kontrol edilmesi gerekenler. Onaylanınca yazılır. Hiçbir firma silinmez ya da pasife alınmaz",
   "work-reports:view":
     "Sayfayı açar; kişi yalnızca kendisine gönderilen raporları görür (herkesin raporunu sadece Admin görür). Ekip yöneticileri ve kendisine rapor gönderilmiş kişiler bu izin olmadan da sayfayı görür",
   "leaves:view": "Kendi izin bakiyesini ve geçmişini görür, izin talep eder, bekleyen talebini geri çeker",

@@ -23,7 +23,15 @@ export const PERMISSION_SOURCES = {
   extraPermissions: { select: { permission: true } },
   // İzin sayfalarının otomatik açılması için: kişi bir ekibin yöneticisi mi?
   managedTeams: { select: { id: true }, take: 1 },
+  // Yarı zamanlı ve danışmanlarda izin modülü kapalı: çalışma şekli
+  profile: { select: { workType: true } },
 } as const;
+
+/** Bu çalışma şekillerinde izin modülü hiç açılmaz */
+const NO_LEAVE_WORK_TYPES: readonly string[] = ["PART_TIME", "CONSULTANT"];
+
+/** İzin modülünün bütün izinleri */
+const LEAVE_MODULE_PERMISSIONS = ["leaves:view", "leave-requests:view", "leaves:approve"] as const;
 
 type PermissionSourceUser = {
   roleAssignments: {
@@ -31,6 +39,8 @@ type PermissionSourceUser = {
   }[];
   extraPermissions: { permission: string }[];
   managedTeams: { id: number }[];
+  /** Kişi kartı; yoksa çalışma şekli bilinmez (izin modülü kısıtlanmaz) */
+  profile?: { workType: string | null } | null;
 };
 
 /**
@@ -40,6 +50,8 @@ type PermissionSourceUser = {
  *
  * İzin modülü için otomatik kural (Yetkilendirme kutusu gerektirmez):
  * - "İzinlerim" (leaves:view) artık otomatik değil; Yetkilendirme'den verilir.
+ * - Çalışma şekli yarı zamanlı ya da danışman olan kişide izin modülünün
+ *   hiçbir sayfası (İzinlerim, İzin talepleri, Tüm izinler) açılmaz.
  * - "İzin talepleri" (leave-requests:view) kişi o anda bir ekibin yöneticisiyse
  *   ya da son onay (leaves:approve) yetkisi varsa açılır. Ekip yöneticiliği
  *   bitince sayfa bir sonraki işlemde kendiliğinden kapanır.
@@ -64,6 +76,13 @@ export function collectPermissions(user: PermissionSourceUser): Permission[] {
   // İzin modülü otomatik kuralı
   if (user.managedTeams.length > 0 || granted.has("leaves:approve")) {
     granted.add("leave-requests:view");
+  }
+
+  // Yarı zamanlı ve danışman: izin modülünün hiçbir sayfası açılmaz
+  // (İzinlerim, İzin talepleri, Tüm izinler). Rolünde, kişiye özel izinlerde
+  // ya da ekip yöneticiliğinden açılmış olsa bile kapatılır.
+  if (NO_LEAVE_WORK_TYPES.includes(user.profile?.workType ?? "")) {
+    for (const permission of LEAVE_MODULE_PERMISSIONS) granted.delete(permission);
   }
 
   // Listede olmayan (eski / yanlış yazılmış) değerler yok sayılır

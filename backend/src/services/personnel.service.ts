@@ -105,6 +105,9 @@ export function pickSignaturePhone(
     return { signaturePhone: null, signaturePhoneSource: null };
 }
 
+/** Mail İmzaları formundaki unvan: kaç kişide kullanıldığıyla birlikte */
+export type SignatureJobTitleItem = JobTitleItem & { userCount: number };
+
 /** Mail İmzaları sayfasından doldurulabilen alanlar */
 export type UpdateSignatureInput = {
     jobTitleId?: number;
@@ -902,9 +905,57 @@ export class PersonnelService {
         }
     }
 
-    async listJobTitles(): Promise<JobTitleItem[]> {
-        const rows = await this.personnelRepository.findJobTitles();
-        return rows.map(({ id, nameTr, nameEn }) => ({ id, nameTr, nameEn }));
+    /** Unvanlar; düzeltme uyarısı için kaç kişide kullanıldığı da gelir */
+    async listJobTitles(): Promise<SignatureJobTitleItem[]> {
+        return this.listSignatureJobTitles();
+    }
+
+    /** Mail İmzaları formu: unvanlar + kullanan kişi sayısı */
+    async listSignatureJobTitles(): Promise<SignatureJobTitleItem[]> {
+        const rows = await this.personnelRepository.findJobTitlesWithUsage();
+        return rows.map((r) => ({
+            id: r.id,
+            nameTr: r.nameTr,
+            nameEn: r.nameEn,
+            userCount: r._count.profiles,
+        }));
+    }
+
+    /**
+     * Yanlış yazılmış unvanı düzeltir (yeni unvan oluşturmaz). Unvanı kullanan
+     * herkesin kişi kartına ve imzasına yansır. Baş harf kuralı burada da geçerli;
+     * İngilizcesi boş bırakılabilir.
+     */
+    async renameJobTitle(
+        actor: Actor,
+        id: number,
+        payload: JobTitleInput,
+        ipAddress?: string,
+    ): Promise<SignatureJobTitleItem> {
+        const nameEn = text(payload.nameEn);
+        try {
+            const row = await this.personnelRepository.renameJobTitle(
+                id,
+                titleCaseTr(payload.nameTr),
+                nameEn ? titleCaseEn(nameEn) : null,
+                { actorId: actor.id, ipAddress },
+            );
+            if (!row) throw notFound("Unvan bulunamadı.", "JOB_TITLE_NOT_FOUND");
+            return {
+                id: row.id,
+                nameTr: row.nameTr,
+                nameEn: row.nameEn,
+                userCount: row._count.profiles,
+            };
+        } catch (error) {
+            if (isUniqueConstraintError(error)) {
+                throw new AppError("Bu adla başka bir unvan zaten kayıtlı.", {
+                    statusCode: HTTP_STATUS.CONFLICT,
+                    code: "JOB_TITLE_ALREADY_EXISTS",
+                });
+            }
+            throw error;
+        }
     }
 
     async createJobTitle(payload: JobTitleInput): Promise<JobTitleItem> {
