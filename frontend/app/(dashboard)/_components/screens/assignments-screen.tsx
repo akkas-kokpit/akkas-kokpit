@@ -9,6 +9,8 @@ import {
   ChevronRight,
   CircleAlert,
   Plus,
+  Search,
+  X,
 } from "lucide-react";
 
 import Link from "next/link";
@@ -70,6 +72,11 @@ const weekdayFormatter = new Intl.DateTimeFormat("tr-TR", {
 function weekdayOf(date: string) {
   const name = weekdayFormatter.format(new Date(`${date}T12:00:00Z`));
   return name.charAt(0).toLocaleUpperCase("tr-TR") + name.slice(1);
+}
+
+/** Arama için: Türkçe küçük harf, boşluksuz ("34 ABC 12" = "34abc12") */
+function normalizeSearch(value: string) {
+  return value.toLocaleLowerCase("tr-TR").replace(/\s+/g, "");
 }
 
 function byPlate(a: Vehicle, b: Vehicle) {
@@ -176,6 +183,8 @@ export function AssignmentsScreen() {
   const [detailId, setDetailId] = useState<number | null>(null);
   /** Bölge filtresi: hem boş hem atanmış araçlara uygulanır */
   const [regionFilter, setRegionFilter] = useState<RegionFilter>("all");
+  /** "Atanmış araçlar" listesinde arama: plaka ya da kişi adı */
+  const [listQuery, setListQuery] = useState("");
   /** "Gelen Araç Talepleri"nden gelindiyse araç seçilecek talep */
   const [pendingRequest, setPendingRequest] = useState<VehicleRequest | null>(null);
   const { toasts, showToast, dismissToast } = useToasts();
@@ -429,6 +438,23 @@ export function AssignmentsScreen() {
     () => listedVehicles.filter(inRegion),
     [listedVehicles, inRegion],
   );
+
+  /** Arama: plaka, aracı kullanan kişi ya da sabit aracın sahibi */
+  const searchQuery = normalizeSearch(listQuery);
+  const listedMatches = useMemo(() => {
+    if (!searchQuery) return listedInRegion;
+    return listedInRegion.filter((vehicle) => {
+      const names = (assignmentsByVehicle.get(vehicle.id) ?? []).flatMap((a) => [
+        fullName(a.user),
+        ...(a.kind === "TEMPORARY" && a.owner ? [fullName(a.owner)] : []),
+      ]);
+      const next = nextByVehicle.get(vehicle.id);
+      if (next) names.push(fullName(next.user));
+      return [vehicle.plate, ...names].some((text) =>
+        normalizeSearch(text).includes(searchQuery),
+      );
+    });
+  }, [listedInRegion, assignmentsByVehicle, nextByVehicle, searchQuery]);
 
   const totalShown = Object.values(regionCounts).reduce((a, b) => a + b, 0);
 
@@ -937,24 +963,62 @@ export function AssignmentsScreen() {
               </span>
             </div>
 
-            <FixedVehicleList
-              vehicles={listedInRegion}
-              assignmentsByVehicle={assignmentsByVehicle}
-              date={date}
-              now={now}
-              readOnly={isPast}
-              selectedVehicleId={selectedVehicleId}
-              selectedAssignmentId={selectedAssignmentId}
-              onAssign={openCreateFromList}
-              onEdit={openEdit}
-              onView={openDetail}
-              onRequestEnd={requestEnd}
-              onRequestCancel={requestCancel}
-              onNoteSaved={() => {
-                showToast({ kind: "success", title: "Not kaydedildi." });
-                void refresh();
-              }}
-            />
+            {listedInRegion.length > 0 && (
+              <div className="relative w-full max-w-[320px]">
+                <Search
+                  className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden
+                />
+                <label htmlFor="listed-search" className="sr-only">
+                  Atanmış araçlarda ara
+                </label>
+                <input
+                  id="listed-search"
+                  type="search"
+                  value={listQuery}
+                  onChange={(e) => setListQuery(e.target.value)}
+                  onKeyDown={(e) => e.key === "Escape" && setListQuery("")}
+                  placeholder="Plaka ya da kişi ara"
+                  autoComplete="off"
+                  className="h-8 w-full rounded-lg border border-input bg-popover pl-8 pr-8 text-[13px] placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
+                />
+                {listQuery && (
+                  <button
+                    type="button"
+                    aria-label="Aramayı temizle"
+                    onClick={() => setListQuery("")}
+                    className="absolute right-1.5 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="size-3.5" aria-hidden />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {searchQuery && listedMatches.length === 0 ? (
+              <p className="rounded-xl border border-border bg-card px-5 py-6 text-sm text-muted-foreground">
+                &ldquo;{listQuery.trim()}&rdquo; ile eşleşen atanmış araç yok.
+              </p>
+            ) : (
+              <FixedVehicleList
+                vehicles={listedMatches}
+                assignmentsByVehicle={assignmentsByVehicle}
+                date={date}
+                now={now}
+                readOnly={isPast}
+                selectedVehicleId={selectedVehicleId}
+                selectedAssignmentId={selectedAssignmentId}
+                onAssign={openCreateFromList}
+                onEdit={openEdit}
+                onView={openDetail}
+                onRequestEnd={requestEnd}
+                onRequestCancel={requestCancel}
+                onNoteSaved={() => {
+                  showToast({ kind: "success", title: "Not kaydedildi." });
+                  void refresh();
+                }}
+              />
+            )}
           </section>
 
           {/* İkincil bilgiler: kapalı gelir, istenirse açılır */}

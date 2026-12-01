@@ -81,6 +81,18 @@ function cleanCompanions(values: string[] | null | undefined): string[] {
     return result;
 }
 
+/**
+ * Girişten sonraki ilk otomatik çıkış anı. "18:00" ayarında 17:30'da gelen
+ * aynı gün 18:00'de, 19:00'da gelen ertesi gün 18:00'de çıkış yapmış sayılır.
+ * Saat geçersizse null.
+ */
+function firstAutoCheckoutAfter(checkedInAt: Date, time: string): Date | null {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return null;
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(checkedInAt);
+    const sameDay = new Date(`${day}T${time}:00+03:00`);
+    return checkedInAt < sameDay ? sameDay : new Date(sameDay.getTime() + DAY_MS);
+}
+
 /** Bugünün İstanbul'a göre başlangıcı ve bitişi */
 function todayRange(): { start: Date; end: Date } {
     const start = istanbulDayStart(todayInIstanbul());
@@ -442,6 +454,44 @@ export class VisitorService {
         return this.serialize((await this.repository.findById(id))!, todayRange().start);
     }
 
+    /**
+     * Otomatik çıkış: lokasyonunda saat ayarlı olan ve o saati geçmiş açık
+     * ziyaretleri kapatır. Çıkış saati olarak ayarlanan saat yazılır ve kayıt
+     * "otomatik çıkış" diye işaretlenir. Kapatılan kayıt sayısını döner.
+     */
+    async autoCheckout(now = new Date()): Promise<number> {
+        const open = await this.repository.listOpenWithAutoCheckout();
+        let closed = 0;
+
+        for (const visit of open) {
+            const time = visit.location.autoCheckoutTime;
+            if (!visit.checkedInAt || !time) continue;
+
+            const checkoutAt = firstAutoCheckoutAfter(visit.checkedInAt, time);
+            if (!checkoutAt || checkoutAt > now) continue;
+
+            // Bu arada elle çıkış verildiyse kayıt değişmez
+            const ok = await this.repository.transition(visit.id, "CHECKED_IN", {
+                status: "CHECKED_OUT",
+                checkedOutAt: checkoutAt,
+                checkedOutById: null,
+                checkedOutAutomatically: true,
+            });
+            if (!ok) continue;
+
+            closed += 1;
+            await auditLogService.create({
+                userId: null,
+                action: "UPDATE",
+                module: "VISITOR",
+                entityId: visit.id,
+                details: `Otomatik çıkış: ${visit.visitorName}, ${formatIstanbulDateTime(checkoutAt)}`,
+            });
+        }
+
+        return closed;
+    }
+
     countExpectedToday(): Promise<number> {
         const { start, end } = todayRange();
         return this.repository.countExpectedToday(start, end);
@@ -481,7 +531,13 @@ export class VisitorService {
         const name = input.name.trim();
         const sortOrder = input.sortOrder ?? (await this.repository.nextSortOrder("location"));
         const created = await this.withUniqueName(
-            () => this.repository.createLocation({ name, sortOrder }),
+            () =>
+                this.repository.createLocation({
+                    name,
+                    sortOrder,
+                    // Verilmezse veritabanındaki varsayılan (18:00) kalır
+                    ...(input.autoCheckoutTime !== undefined ? { autoCheckoutTime: input.autoCheckoutTime } : {}),
+                }),
             "Bu adla bir lokasyon zaten var.",
         );
         await this.auditSetting(actorId, created.id, `Lokasyon eklendi: ${name}`);
@@ -496,10 +552,19 @@ export class VisitorService {
                     ...(input.name !== undefined ? { name: input.name.trim() } : {}),
                     ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
                     ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
+                    ...(input.autoCheckoutTime !== undefined
+                        ? { autoCheckoutTime: input.autoCheckoutTime }
+                        : {}),
                 }),
             "Bu adla bir lokasyon zaten var.",
         );
-        await this.auditSetting(actorId, id, `Lokasyon güncellendi: ${updated.name}`);
+        await this.auditSetting(
+            actorId,
+            id,
+            input.autoCheckoutTime !== undefined
+                ? `Otomatik çıkış: ${updated.name}, ${input.autoCheckoutTime ?? "kapalı"}`
+                : `Lokasyon güncellendi: ${updated.name}`,
+        );
         return updated;
     }
 
@@ -671,6 +736,7 @@ export class VisitorService {
             expectedAt: visit.expectedAt?.toISOString() ?? null,
             checkedInAt: visit.checkedInAt?.toISOString() ?? null,
             checkedOutAt: visit.checkedOutAt?.toISOString() ?? null,
+            checkedOutAutomatically: visit.checkedOutAutomatically,
             cancelledAt: visit.cancelledAt?.toISOString() ?? null,
             badgeNo: visit.badgeNo,
             note: visit.note,

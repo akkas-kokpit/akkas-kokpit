@@ -81,6 +81,23 @@ export class VisitorRepository {
         return result.count === 1;
     }
 
+    /** Otomatik çıkış için: içeride görünen ve lokasyonunda otomatik çıkış açık olan ziyaretler */
+    listOpenWithAutoCheckout() {
+        return prisma.visit.findMany({
+            where: {
+                status: "CHECKED_IN",
+                checkedInAt: { not: null },
+                location: { autoCheckoutTime: { not: null } },
+            },
+            select: {
+                id: true,
+                visitorName: true,
+                checkedInAt: true,
+                location: { select: { autoCheckoutTime: true } },
+            },
+        });
+    }
+
     /**
      * Resepsiyon ekranının seçilen günü:
      * - o gün beklenen, henüz gelmemiş ön kayıtlar (geçmiş günde: gelmeyenler)
@@ -220,6 +237,7 @@ export class VisitorRepository {
                 orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
                 select: {
                     ...itemSelect,
+                    autoCheckoutTime: true,
                     rooms: {
                         orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
                         select: { ...itemSelect, capacity: true },
@@ -245,7 +263,7 @@ export class VisitorRepository {
         return prisma.visitPurpose.findUnique({ where: { id } });
     }
 
-    createLocation(data: { name: string; sortOrder: number }) {
+    createLocation(data: { name: string; sortOrder: number; autoCheckoutTime?: string | null }) {
         return prisma.visitLocation.create({ data });
     }
 
