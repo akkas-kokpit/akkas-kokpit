@@ -9,7 +9,6 @@ import { photoUrlFor } from "../utils/profile-photo-storage.js";
  * Profilim: kişinin kendi bilgileri.
  * Kişi sadece doğum tarihini ve şahsi e-posta / cebini değiştirebilir;
  * acil durum kişisi ekleyebilir ama eklenen kişiyi düzenleyemez, silemez.
- * Ad soyad, cinsiyet, kızlık soyadı, medeni durum, kan grubu ve şirket
  * iletişim bilgileri İK / yönetici tarafından kişi kartından yönetilir.
  */
 
@@ -39,7 +38,6 @@ export type MyProfile = {
     teams: string[];
     // Kişisel
     gender: string | null;
-    maidenName: string | null;
     birthDate: string | null;
     maritalStatus: string | null;
     bloodType: string | null;
@@ -155,7 +153,6 @@ export class MyProfileService {
                 profile: {
                     select: {
                         gender: true,
-                        maidenName: true,
                         birthDate: true,
                         maritalStatus: true,
                         bloodType: true,
@@ -216,7 +213,6 @@ export class MyProfileService {
             photoUrl: photoUrlFor(user.photoStoredName),
             teams: [...teams].sort((a, b) => a.localeCompare(b, "tr-TR")),
             gender: profile?.gender ?? null,
-            maidenName: profile?.maidenName ?? null,
             birthDate: dateOnly(profile?.birthDate),
             maritalStatus: profile?.maritalStatus ?? null,
             bloodType: profile?.bloodType ?? null,

@@ -72,8 +72,6 @@ const SECTION_ICONS: Record<string, LucideIcon> = {
 const FIELD_ICONS: Record<string, LucideIcon> = {
     // Genel
     "Ad Soyad": UserRound,
-    "Ad soyad": UserRound,
-    "Kızlık soyadı": Tag,
     "Doğum tarihi": CalendarDays,
     Cinsiyet: Users,
     "Medeni durum": HeartHandshake,

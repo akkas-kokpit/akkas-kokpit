@@ -154,7 +154,6 @@ export type PersonnelProfile = {
 
 export type PersonnelSensitive = {
     // Genel
-    maidenName: string | null;
     maritalStatus: MaritalStatus | null;
     bloodType: BloodType | null;
 

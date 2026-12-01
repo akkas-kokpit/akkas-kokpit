@@ -26,7 +26,6 @@ export type MyProfile = {
     photoUrl: string | null;
     teams: string[];
     gender: "MALE" | "FEMALE" | null;
-    maidenName: string | null;
     /** "YYYY-AA-GG" */
     birthDate: string | null;
     maritalStatus: "SINGLE" | "MARRIED" | null;

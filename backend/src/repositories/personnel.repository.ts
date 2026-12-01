@@ -155,7 +155,6 @@ export class PersonnelRepository {
 
                 const fields = [
                     // Genel Bilgiler
-                    { key: "maidenName", label: "Kızlık soyadı", section: "Genel Bilgiler", sensitive: true },
                     { key: "birthDate", label: "Doğum tarihi", section: "Genel Bilgiler", sensitive: true },
                     { key: "gender", label: "Cinsiyet", section: "Genel Bilgiler", sensitive: true },
                     { key: "maritalStatus", label: "Medeni durum", section: "Genel Bilgiler", sensitive: true },
