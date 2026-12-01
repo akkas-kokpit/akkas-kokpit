@@ -21,7 +21,6 @@ import {
 import { DateField, todayIso } from "./date-field";
 import type { EditProps } from "../person-sections";
 
-const lettersOnly = (v: string) => v.replace(/[^\p{L}\s'.-]/gu, "");
 const options = <T extends string>(labels: Record<T, string>) =>
     (Object.keys(labels) as T[]).map((value) => ({ value, label: labels[value] }));
 
@@ -44,18 +43,6 @@ export function GeneralSection({
                     <ReadonlyField label="Ad Soyad" note="Hesap bilgileri panelinden değişir.">
                         {fullName(person)}
                     </ReadonlyField>
-                    {showSensitive && (
-                        <InputField label="Kızlık soyadı">
-                            {({ id }) => (
-                                <TextInput
-                                    id={id}
-                                    autoComplete="off"
-                                    value={draft.maidenName}
-                                    onChange={(v) => set("maidenName", lettersOnly(v))}
-                                />
-                            )}
-                        </InputField>
-                    )}
                     <InputField label="Doğum tarihi" error={errors.birthDate}>
                         {({ id, invalid }) => (
                             <DateField
@@ -89,12 +76,6 @@ export function GeneralSection({
                 </div>
             ) : (
                 <FieldGrid>
-                    <Field label="Ad Soyad">{fullName(person)}</Field>
-                    {showSensitive && (
-                        <Field label="Kızlık soyadı">
-                            <Value>{s.maidenName}</Value>
-                        </Field>
-                    )}
                     <Field label="Doğum tarihi">
                         <Value>{formatDate(profile.birthDate)}</Value>
                     </Field>

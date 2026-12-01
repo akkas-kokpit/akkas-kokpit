@@ -25,7 +25,6 @@ export type SectionKey = "general" | "org" | "contact" | "work" | "identity";
 export type Draft = {
     birthDate: string;
     gender: Gender | "";
-    maidenName: string;
     maritalStatus: MaritalStatus | "";
     bloodType: BloodType | "";
 
@@ -98,7 +97,6 @@ export function toDraft(p: PersonnelProfile): Draft {
     return {
         birthDate: p.birthDate ?? "",
         gender: p.gender ?? "",
-        maidenName: s?.maidenName ?? "",
         maritalStatus: s?.maritalStatus ?? "",
         bloodType: s?.bloodType ?? "",
 
@@ -136,7 +134,6 @@ export function buildPayload(section: SectionKey, d: Draft): PersonnelProfileInp
             return {
                 birthDate: d.birthDate || null,
                 gender: d.gender || null,
-                maidenName: orNull(d.maidenName),
                 maritalStatus: d.maritalStatus || null,
                 bloodType: d.bloodType || null,
             };

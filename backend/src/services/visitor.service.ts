@@ -1,0 +1,687 @@
+import { AppError } from "../errors/app-error.js";
+import type { Prisma } from "../generated/prisma/client.js";
+import type {
+    VisitorRepository,
+    VisitWithRelations,
+} from "../repositories/visitor.repository.js";
+import type {
+    CheckInVisitInput,
+    CreateMyVisitInput,
+    CreateVisitInput,
+    SaveLocationInput,
+    SavePurposeInput,
+    SaveRoomInput,
+    UpdateVisitInput,
+    VisitHost,
+    VisitItem,
+    VisitOptions,
+    VisitSettings,
+} from "../types/visitor.js";
+import { HTTP_STATUS } from "../utils/http-status.js";
+import {
+    formatIstanbulDateTime,
+    istanbulDayStart,
+    isValidDateString,
+    todayInIstanbul,
+} from "../utils/istanbul-date.js";
+import { isUniqueConstraintError } from "../utils/prisma-errors.js";
+import { titleCaseName } from "../utils/title-case.js";
+import { auditLogService } from "./audit-log.service.js";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Geçmiş aramasında en fazla bu kadar günlük aralık */
+const MAX_HISTORY_DAYS = 366;
+
+function unprocessable(message: string, code: string, field?: string): AppError {
+    return new AppError(message, {
+        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        code,
+        ...(field ? { errors: [{ field, message }] } : {}),
+    });
+}
+
+function notFound(message = "Ziyaret kaydı bulunamadı."): AppError {
+    return new AppError(message, {
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: "VISIT_NOT_FOUND",
+    });
+}
+
+function conflict(message: string, code: string): AppError {
+    return new AppError(message, { statusCode: HTTP_STATUS.CONFLICT, code });
+}
+
+/** Kayıt bu arada başka biri tarafından değiştirildiyse verilen mesaj */
+function stateChanged(visit: VisitWithRelations): AppError {
+    const messages = {
+        EXPECTED: "Kayıt güncellenemedi, listeyi yenileyip tekrar deneyin.",
+        CHECKED_IN: "Bu ziyaretçinin girişi zaten yapılmış.",
+        CHECKED_OUT: "Bu ziyaretçinin çıkışı zaten yapılmış.",
+        CANCELLED: "Bu ön kayıt iptal edilmiş.",
+    } as const;
+    return conflict(messages[visit.status], "VISIT_STATE_CHANGED");
+}
+
+function text(value: string | null | undefined): string | null {
+    const trimmed = value?.trim();
+    return trimmed ? trimmed : null;
+}
+
+/** Boşları atar, aynı adı iki kez yazılmışsa tek bırakır */
+function cleanCompanions(values: string[] | null | undefined): string[] {
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const value of values ?? []) {
+        const name = titleCaseName(value);
+        const key = name.toLocaleLowerCase("tr-TR");
+        if (!name || seen.has(key)) continue;
+        seen.add(key);
+        result.push(name);
+    }
+    return result;
+}
+
+/** Bugünün İstanbul'a göre başlangıcı ve bitişi */
+function todayRange(): { start: Date; end: Date } {
+    const start = istanbulDayStart(todayInIstanbul());
+    return { start, end: new Date(start.getTime() + DAY_MS) };
+}
+
+function parseDateTime(value: string, field: string): Date {
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) {
+        throw unprocessable("Geçerli bir tarih ve saat girin.", "INVALID_DATE", field);
+    }
+    return date;
+}
+
+function teamOf(person: { teamMemberships: { team: { name: string } }[] }): string | null {
+    return person.teamMemberships[0]?.team.name ?? null;
+}
+
+export class VisitorService {
+    constructor(private readonly repository: VisitorRepository) { }
+
+    /* ---------- Seçenekler ---------- */
+
+    async options(): Promise<VisitOptions> {
+        const [locations, purposes] = await this.repository.listActiveOptions();
+        return { locations, purposes };
+    }
+
+    async hosts(): Promise<VisitHost[]> {
+        const users = await this.repository.listHosts();
+        return users.map((user) => ({
+            id: user.id,
+            firstName: user.firstName,
+            lastName: user.lastName,
+            team: teamOf(user),
+        }));
+    }
+
+    /* ---------- Resepsiyon ---------- */
+
+    /**
+     * Seçilen günün listesi (verilmezse bugün): o gün beklenenler ve o gün
+     * çıkış yapanlar. Binada olanlar (CHECKED_IN) seçilen günden bağımsız,
+     * her zaman güncel durumdur.
+     */
+    async today(locationId?: number, date?: string): Promise<{
+        visits: VisitItem[];
+        occupiedRooms: { roomId: number; visitId: number; visitorName: string; since: string | null }[];
+    }> {
+        const day = date ?? todayInIstanbul();
+        if (!isValidDateString(day)) {
+            throw unprocessable("Geçerli bir gün seçin.", "INVALID_DATE", "date");
+        }
+        const dayStart = istanbulDayStart(day);
+        const dayEnd = new Date(dayStart.getTime() + DAY_MS);
+
+        const [visits, occupied] = await Promise.all([
+            this.repository.listToday(dayStart, dayEnd, locationId),
+            this.repository.listOccupiedRooms(),
+        ]);
+
+        // Çıkışı unutulmuş kayıtlar her zaman bugüne göre işaretlenir
+        const { start } = todayRange();
+        return {
+            visits: visits.map((visit) => this.serialize(visit, start)),
+            occupiedRooms: occupied
+                .filter((item): item is typeof item & { roomId: number } => item.roomId !== null)
+                .map((item) => ({
+                    roomId: item.roomId,
+                    visitId: item.id,
+                    visitorName: item.visitorName,
+                    since: item.checkedInAt?.toISOString() ?? null,
+                })),
+        };
+    }
+
+    async history(filter: { from?: string; to?: string; q?: string }): Promise<VisitItem[]> {
+        const today = todayInIstanbul();
+        const fromDay = filter.from ?? today;
+        const toDay = filter.to ?? today;
+
+        if (!isValidDateString(fromDay) || !isValidDateString(toDay)) {
+            throw unprocessable("Geçerli bir tarih aralığı seçin.", "INVALID_RANGE");
+        }
+
+        const from = istanbulDayStart(fromDay);
+        const to = new Date(istanbulDayStart(toDay).getTime() + DAY_MS);
+
+        if (to <= from) {
+            throw unprocessable("Bitiş tarihi başlangıçtan önce olamaz.", "INVALID_RANGE");
+        }
+        if (to.getTime() - from.getTime() > MAX_HISTORY_DAYS * DAY_MS) {
+            throw unprocessable("En fazla bir yıllık aralık seçilebilir.", "INVALID_RANGE");
+        }
+
+        const { start } = todayRange();
+        const list = await this.repository.listHistory({ from, to, q: filter.q });
+        return list.map((visit) => this.serialize(visit, start));
+    }
+
+    async create(actorId: number, input: CreateVisitInput): Promise<VisitItem> {
+        const hostId = Number(input.hostId);
+        await this.assertHost(hostId);
+        const refs = await this.assertRefs({
+            purposeId: Number(input.purposeId),
+            locationId: Number(input.locationId),
+            roomId: input.roomId == null ? null : Number(input.roomId),
+        });
+
+        const now = new Date();
+        let expectedAt: Date | null = null;
+
+        if (!input.checkInNow) {
+            expectedAt = parseDateTime(input.expectedAt ?? "", "expectedAt");
+            this.assertNotPastDay(expectedAt);
+        }
+
+        const companions = cleanCompanions(input.companions);
+
+        const created = await this.repository.create({
+            visitorName: titleCaseName(input.visitorName),
+            company: text(input.company),
+            phone: text(input.phone),
+            companions,
+            guestCount: 1 + companions.length,
+            hostId,
+            ...refs,
+            status: input.checkInNow ? "CHECKED_IN" : "EXPECTED",
+            expectedAt,
+            checkedInAt: input.checkInNow ? now : null,
+            badgeNo: text(input.badgeNo),
+            note: text(input.note),
+            noticeShown: input.noticeShown ?? false,
+            createdById: actorId,
+            checkedInById: input.checkInNow ? actorId : null,
+        });
+
+        await auditLogService.create({
+            userId: actorId,
+            action: "CREATE",
+            module: "VISITOR",
+            entityId: created.id,
+            details: input.checkInNow
+                ? `Giriş: ${created.visitorName}`
+                : `Ön kayıt: ${created.visitorName}, ${formatIstanbulDateTime(expectedAt!)}`,
+        });
+
+        return this.serialize(created, todayRange().start);
+    }
+
+    async update(actorId: number, id: number, input: UpdateVisitInput): Promise<VisitItem> {
+        const existing = await this.repository.findById(id);
+        if (!existing) throw notFound();
+
+        if (existing.status === "CHECKED_OUT" || existing.status === "CANCELLED") {
+            throw unprocessable(
+                "Kapanmış ziyaret kaydı düzenlenemez.",
+                "VISIT_CLOSED",
+            );
+        }
+
+        const data: Prisma.VisitUncheckedUpdateInput = {};
+
+        if (input.visitorName !== undefined) data.visitorName = titleCaseName(input.visitorName);
+        if (input.company !== undefined) data.company = text(input.company);
+        if (input.phone !== undefined) data.phone = text(input.phone);
+        if (input.companions !== undefined) {
+            const companions = cleanCompanions(input.companions);
+            data.companions = companions;
+            data.guestCount = 1 + companions.length;
+        }
+        if (input.badgeNo !== undefined) data.badgeNo = text(input.badgeNo);
+        if (input.note !== undefined) data.note = text(input.note);
+        if (input.noticeShown !== undefined) data.noticeShown = input.noticeShown;
+
+        if (input.hostId !== undefined && Number(input.hostId) !== existing.hostId) {
+            await this.assertHost(Number(input.hostId));
+            data.hostId = Number(input.hostId);
+            // Yeni kişiye gelişi bildirmek için rozet yeniden yanar
+            data.hostSeenAt = null;
+        }
+
+        if (
+            input.purposeId !== undefined ||
+            input.locationId !== undefined ||
+            input.roomId !== undefined
+        ) {
+            const refs = await this.assertRefs(
+                {
+                    purposeId: Number(input.purposeId ?? existing.purposeId),
+                    locationId: Number(input.locationId ?? existing.locationId),
+                    roomId:
+                        input.roomId !== undefined
+                            ? input.roomId === null
+                                ? null
+                                : Number(input.roomId)
+                            : // Lokasyon değiştiyse eski oda düşer
+                            input.locationId !== undefined &&
+                                Number(input.locationId) !== existing.locationId
+                                ? null
+                                : existing.roomId,
+                },
+                // Pasife alınmış eski seçimler kayıtta kalabilir
+                {
+                    purposeId: existing.purposeId,
+                    locationId: existing.locationId,
+                    roomId: existing.roomId,
+                },
+            );
+            Object.assign(data, refs);
+        }
+
+        if (input.expectedAt !== undefined) {
+            if (existing.status !== "EXPECTED") {
+                throw unprocessable(
+                    "Giriş yapmış ziyaretin beklenen zamanı değiştirilemez.",
+                    "VISIT_NOT_EXPECTED",
+                    "expectedAt",
+                );
+            }
+            if (input.expectedAt === null) {
+                throw unprocessable(
+                    "Ön kayıt için beklenen geliş zamanını girin.",
+                    "EXPECTED_AT_REQUIRED",
+                    "expectedAt",
+                );
+            }
+            const expectedAt = parseDateTime(input.expectedAt, "expectedAt");
+            this.assertNotPastDay(expectedAt);
+            data.expectedAt = expectedAt;
+        }
+
+        const updated = await this.repository.update(id, data);
+
+        await auditLogService.create({
+            userId: actorId,
+            action: "UPDATE",
+            module: "VISITOR",
+            entityId: id,
+            details: `Düzenlendi: ${updated.visitorName}`,
+        });
+
+        return this.serialize(updated, todayRange().start);
+    }
+
+    async checkIn(actorId: number, id: number, input: CheckInVisitInput): Promise<VisitItem> {
+        const existing = await this.repository.findById(id);
+        if (!existing) throw notFound();
+        if (existing.status !== "EXPECTED") throw stateChanged(existing);
+
+        let roomId = existing.roomId;
+        if (input.roomId !== undefined) {
+            const refs = await this.assertRefs(
+                {
+                    purposeId: existing.purposeId,
+                    locationId: existing.locationId,
+                    roomId: input.roomId === null ? null : Number(input.roomId),
+                },
+                {
+                    purposeId: existing.purposeId,
+                    locationId: existing.locationId,
+                    roomId: existing.roomId,
+                },
+            );
+            roomId = refs.roomId;
+        }
+
+        const ok = await this.repository.transition(id, "EXPECTED", {
+            status: "CHECKED_IN",
+            checkedInAt: new Date(),
+            checkedInById: actorId,
+            roomId,
+            ...(input.badgeNo !== undefined ? { badgeNo: text(input.badgeNo) } : {}),
+            ...(input.noticeShown !== undefined ? { noticeShown: input.noticeShown } : {}),
+        });
+
+        if (!ok) {
+            const fresh = await this.repository.findById(id);
+            throw fresh ? stateChanged(fresh) : notFound();
+        }
+
+        await auditLogService.create({
+            userId: actorId,
+            action: "UPDATE",
+            module: "VISITOR",
+            entityId: id,
+            details: `Giriş: ${existing.visitorName}`,
+        });
+
+        return this.serialize((await this.repository.findById(id))!, todayRange().start);
+    }
+
+    async checkOut(actorId: number, id: number): Promise<VisitItem> {
+        const existing = await this.repository.findById(id);
+        if (!existing) throw notFound();
+        if (existing.status !== "CHECKED_IN") throw stateChanged(existing);
+
+        const ok = await this.repository.transition(id, "CHECKED_IN", {
+            status: "CHECKED_OUT",
+            checkedOutAt: new Date(),
+            checkedOutById: actorId,
+        });
+
+        if (!ok) {
+            const fresh = await this.repository.findById(id);
+            throw fresh ? stateChanged(fresh) : notFound();
+        }
+
+        await auditLogService.create({
+            userId: actorId,
+            action: "UPDATE",
+            module: "VISITOR",
+            entityId: id,
+            details: `Çıkış: ${existing.visitorName}`,
+        });
+
+        return this.serialize((await this.repository.findById(id))!, todayRange().start);
+    }
+
+    /**
+     * Ön kaydı iptal eder. Resepsiyon her kaydı, çalışan yalnızca kendi
+     * ön kaydını iptal edebilir (onlyHostId verilir).
+     */
+    async cancel(actorId: number, id: number, onlyHostId?: number): Promise<VisitItem> {
+        const existing = await this.repository.findById(id);
+
+        // Başkasının kaydı da "bulunamadı" döner
+        if (!existing || (onlyHostId !== undefined && existing.hostId !== onlyHostId)) {
+            throw notFound();
+        }
+
+        if (existing.status !== "EXPECTED") {
+            throw unprocessable(
+                existing.status === "CANCELLED"
+                    ? "Bu ön kayıt zaten iptal edilmiş."
+                    : "Yalnızca henüz gelmemiş ziyaretçinin ön kaydı iptal edilebilir.",
+                "VISIT_NOT_EXPECTED",
+            );
+        }
+
+        const ok = await this.repository.transition(id, "EXPECTED", {
+            status: "CANCELLED",
+            cancelledAt: new Date(),
+        });
+
+        if (!ok) {
+            const fresh = await this.repository.findById(id);
+            throw fresh ? stateChanged(fresh) : notFound();
+        }
+
+        await auditLogService.create({
+            userId: actorId,
+            action: "CANCEL",
+            module: "VISITOR",
+            entityId: id,
+            details: `Ön kayıt iptal: ${existing.visitorName}`,
+        });
+
+        return this.serialize((await this.repository.findById(id))!, todayRange().start);
+    }
+
+    countExpectedToday(): Promise<number> {
+        const { start, end } = todayRange();
+        return this.repository.countExpectedToday(start, end);
+    }
+
+    /* ---------- Çalışan ---------- */
+
+    async createMine(hostId: number, input: CreateMyVisitInput): Promise<VisitItem> {
+        return this.create(hostId, { ...input, hostId, checkInNow: false, badgeNo: null, noticeShown: false });
+    }
+
+    async listMine(hostId: number): Promise<{ visits: VisitItem[]; unseenCount: number }> {
+        const { start } = todayRange();
+        const [list, unseenCount] = await Promise.all([
+            this.repository.listForHost(hostId),
+            this.repository.countUnseenArrivals(hostId),
+        ]);
+        return { visits: list.map((visit) => this.serialize(visit, start)), unseenCount };
+    }
+
+    countUnseen(hostId: number): Promise<number> {
+        return this.repository.countUnseenArrivals(hostId);
+    }
+
+    markSeen(hostId: number): Promise<void> {
+        return this.repository.markArrivalsSeen(hostId);
+    }
+
+    /* ---------- Ayarlar ---------- */
+
+    async settings(): Promise<VisitSettings> {
+        const [locations, purposes] = await this.repository.listAllSettings();
+        return { locations, purposes };
+    }
+
+    async createLocation(actorId: number, input: SaveLocationInput) {
+        const name = input.name.trim();
+        const sortOrder = input.sortOrder ?? (await this.repository.nextSortOrder("location"));
+        const created = await this.withUniqueName(
+            () => this.repository.createLocation({ name, sortOrder }),
+            "Bu adla bir lokasyon zaten var.",
+        );
+        await this.auditSetting(actorId, created.id, `Lokasyon eklendi: ${name}`);
+        return created;
+    }
+
+    async updateLocation(actorId: number, id: number, input: Partial<SaveLocationInput>) {
+        if (!(await this.repository.findLocation(id))) throw notFound("Lokasyon bulunamadı.");
+        const updated = await this.withUniqueName(
+            () =>
+                this.repository.updateLocation(id, {
+                    ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+                    ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+                    ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
+                }),
+            "Bu adla bir lokasyon zaten var.",
+        );
+        await this.auditSetting(actorId, id, `Lokasyon güncellendi: ${updated.name}`);
+        return updated;
+    }
+
+    async createRoom(actorId: number, input: SaveRoomInput) {
+        const locationId = Number(input.locationId);
+        if (!(await this.repository.findLocation(locationId))) {
+            throw unprocessable("Lokasyon bulunamadı.", "LOCATION_NOT_FOUND", "locationId");
+        }
+        const name = input.name.trim();
+        const sortOrder =
+            input.sortOrder ?? (await this.repository.nextSortOrder("room", locationId));
+        const created = await this.withUniqueName(
+            () =>
+                this.repository.createRoom({
+                    locationId,
+                    name,
+                    capacity: input.capacity == null ? null : Number(input.capacity),
+                    sortOrder,
+                }),
+            "Bu lokasyonda aynı adla bir toplantı yeri zaten var.",
+        );
+        await this.auditSetting(actorId, created.id, `Toplantı yeri eklendi: ${name}`);
+        return created;
+    }
+
+    async updateRoom(actorId: number, id: number, input: Partial<Omit<SaveRoomInput, "locationId">>) {
+        if (!(await this.repository.findRoom(id))) throw notFound("Toplantı yeri bulunamadı.");
+        const updated = await this.withUniqueName(
+            () =>
+                this.repository.updateRoom(id, {
+                    ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+                    ...(input.capacity !== undefined
+                        ? { capacity: input.capacity === null ? null : Number(input.capacity) }
+                        : {}),
+                    ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+                    ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
+                }),
+            "Bu lokasyonda aynı adla bir toplantı yeri zaten var.",
+        );
+        await this.auditSetting(actorId, id, `Toplantı yeri güncellendi: ${updated.name}`);
+        return updated;
+    }
+
+    async createPurpose(actorId: number, input: SavePurposeInput) {
+        const name = input.name.trim();
+        const sortOrder = input.sortOrder ?? (await this.repository.nextSortOrder("purpose"));
+        const created = await this.withUniqueName(
+            () => this.repository.createPurpose({ name, sortOrder }),
+            "Bu adla bir ziyaret amacı zaten var.",
+        );
+        await this.auditSetting(actorId, created.id, `Ziyaret amacı eklendi: ${name}`);
+        return created;
+    }
+
+    async updatePurpose(actorId: number, id: number, input: Partial<SavePurposeInput>) {
+        if (!(await this.repository.findPurpose(id))) throw notFound("Ziyaret amacı bulunamadı.");
+        const updated = await this.withUniqueName(
+            () =>
+                this.repository.updatePurpose(id, {
+                    ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+                    ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+                    ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
+                }),
+            "Bu adla bir ziyaret amacı zaten var.",
+        );
+        await this.auditSetting(actorId, id, `Ziyaret amacı güncellendi: ${updated.name}`);
+        return updated;
+    }
+
+    /* ---------- Yardımcılar ---------- */
+
+    private async withUniqueName<T>(action: () => Promise<T>, message: string): Promise<T> {
+        try {
+            return await action();
+        } catch (error) {
+            if (isUniqueConstraintError(error)) {
+                throw new AppError(message, {
+                    statusCode: HTTP_STATUS.CONFLICT,
+                    code: "NAME_IN_USE",
+                    errors: [{ field: "name", message }],
+                });
+            }
+            throw error;
+        }
+    }
+
+    private auditSetting(actorId: number, entityId: number, details: string) {
+        return auditLogService.create({
+            userId: actorId,
+            action: "UPDATE",
+            module: "VISITOR",
+            entityId: `ayar-${entityId}`,
+            details,
+        });
+    }
+
+    private async assertHost(hostId: number): Promise<void> {
+        if (!Number.isInteger(hostId) || !(await this.repository.findActiveUser(hostId))) {
+            throw unprocessable("Ziyaret edilen kişi bulunamadı.", "HOST_NOT_FOUND", "hostId");
+        }
+    }
+
+    /**
+     * Amaç, lokasyon ve oda geçerli mi, oda bu lokasyonda mı.
+     * keep: kayıtta zaten olan seçimler pasife alınmış olsa da kabul edilir.
+     */
+    private async assertRefs(
+        refs: { purposeId: number; locationId: number; roomId: number | null },
+        keep: { purposeId?: number; locationId?: number; roomId?: number | null } = {},
+    ): Promise<{ purposeId: number; locationId: number; roomId: number | null }> {
+        const [purpose, location, room] = await Promise.all([
+            this.repository.findPurpose(refs.purposeId),
+            this.repository.findLocation(refs.locationId),
+            refs.roomId === null ? Promise.resolve(null) : this.repository.findRoom(refs.roomId),
+        ]);
+
+        if (!purpose || (!purpose.isActive && purpose.id !== keep.purposeId)) {
+            throw unprocessable("Ziyaret amacını seçin.", "PURPOSE_NOT_FOUND", "purposeId");
+        }
+        if (!location || (!location.isActive && location.id !== keep.locationId)) {
+            throw unprocessable("Lokasyonu seçin.", "LOCATION_NOT_FOUND", "locationId");
+        }
+        if (refs.roomId !== null) {
+            if (
+                !room ||
+                room.locationId !== location.id ||
+                (!room.isActive && room.id !== keep.roomId)
+            ) {
+                throw unprocessable(
+                    "Toplantı yeri bu lokasyonda bulunamadı.",
+                    "ROOM_NOT_FOUND",
+                    "roomId",
+                );
+            }
+        }
+
+        return refs;
+    }
+
+    /** Ön kayıt bugünden önceki bir güne yapılamaz */
+    private assertNotPastDay(expectedAt: Date): void {
+        if (expectedAt < todayRange().start) {
+            throw unprocessable(
+                "Geçmiş bir gün için ön kayıt yapılamaz.",
+                "EXPECTED_IN_PAST",
+                "expectedAt",
+            );
+        }
+    }
+
+    private serialize(visit: VisitWithRelations, todayStart: Date): VisitItem {
+        return {
+            id: visit.id,
+            visitorName: visit.visitorName,
+            company: visit.company,
+            phone: visit.phone,
+            guestCount: visit.guestCount,
+            companions: visit.companions,
+            status: visit.status,
+            host: {
+                id: visit.host.id,
+                firstName: visit.host.firstName,
+                lastName: visit.host.lastName,
+                team: teamOf(visit.host),
+            },
+            purpose: visit.purpose,
+            location: visit.location,
+            room: visit.room,
+            expectedAt: visit.expectedAt?.toISOString() ?? null,
+            checkedInAt: visit.checkedInAt?.toISOString() ?? null,
+            checkedOutAt: visit.checkedOutAt?.toISOString() ?? null,
+            cancelledAt: visit.cancelledAt?.toISOString() ?? null,
+            badgeNo: visit.badgeNo,
+            note: visit.note,
+            noticeShown: visit.noticeShown,
+            createdBy: visit.createdBy,
+            isStale:
+                visit.status === "CHECKED_IN" &&
+                !!visit.checkedInAt &&
+                visit.checkedInAt < todayStart,
+            isUnseen: visit.status === "CHECKED_IN" && !visit.hostSeenAt,
+            createdAt: visit.createdAt.toISOString(),
+        };
+    }
+}
