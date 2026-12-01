@@ -28,6 +28,7 @@ export const PERMISSIONS = [
   "my-signature:view",
   "signatures:view-all",
   "requests:view",
+  "companies:import",
   "permissions:manage",
   "assets:edit",
   "people:manage",
@@ -46,8 +47,7 @@ export const PERMISSIONS = [
   "offers:view-all",
   "offers:manage-areas",
   "offers:deactivate",
-  "companies:suggest",
-  "companies:import"
+  "companies:suggest"
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

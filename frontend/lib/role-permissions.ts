@@ -37,6 +37,28 @@ export type UserAccess = {
    * Eski backend bu alanı göndermezse undefined gelir.
    */
   inboxAccess?: InboxAccessSource | null;
+  /** İzin modülü neden kapalı: yarı zamanlı ya da danışman (değilse null) */
+  leaveBlock?: LeaveBlockReason | null;
+};
+
+export type LeaveBlockReason = "PART_TIME" | "CONSULTANT";
+
+/** Yarı zamanlı ve danışmanlarda kapalı olan izin modülü izinleri */
+export const LEAVE_MODULE_PERMISSIONS: readonly string[] = [
+  "leaves:view",
+  "leave-requests:view",
+  "leaves:approve",
+];
+
+export const LEAVE_BLOCK_LABELS: Record<LeaveBlockReason, { label: string; note: string }> = {
+  PART_TIME: {
+    label: "Yarı zamanlı olduğu için kapalı",
+    note: "Kişi kartında çalışma şekli yarı zamanlı. İzin modülünün sayfaları bu kişide işaretli olsa bile açılmaz; tam zamanlı yapılınca kendiliğinden açılır.",
+  },
+  CONSULTANT: {
+    label: "Danışman olduğu için kapalı",
+    note: "Kişi kartında çalışma şekli danışman. İzin modülünün sayfaları bu kişide işaretli olsa bile açılmaz; tam zamanlı yapılınca kendiliğinden açılır.",
+  },
 };
 
 /** TEAM_MANAGER: ekip yöneticisi; RECEIVED: kendisine rapor gönderilmiş */

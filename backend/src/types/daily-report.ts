@@ -119,6 +119,13 @@ export type MyReportDayResponse = {
   offers: ReportOfferItem[];
   /** Teşvik Akkaş'tan gelen, henüz raporlanmamış firma notları */
   tesvikNotes: ReportTesvikNoteItem[];
+  /**
+   * Gönderilince raporun sonuna eklenecek otomatik içerik (günün işleri,
+   * müşteri görüşmeleri, teklifler ve Teşvik notları). Editöre girmez,
+   * değiştirilemez; ekranda kilitli önizleme olarak gösterilir.
+   * Geçmiş günlerde boş gelir.
+   */
+  autoHtml: string;
 };
 
 export type MyReportSummaryItem = {

@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Loader2, Plus, Trash2, Users, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Loader2, Plus, Search, Trash2, Users, X } from "lucide-react";
 
 import type { ToastInput } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,10 @@ function initials(person: TeamPerson) {
   );
 }
 
+function toSearchText(value: string) {
+  return value.toLocaleLowerCase("tr-TR").replace(/\s+/g, "");
+}
+
 function byName(a: TeamPerson, b: TeamPerson) {
   return fullName(a).localeCompare(fullName(b), "tr-TR");
 }
@@ -34,6 +38,7 @@ export function TeamEditor({
   onTeamsChange,
   onAccessChanged,
   showToast,
+  onDirtyChange,
 }: {
   teams: Team[];
   /** Ekipte seçilebilecek kişiler (Yetkilendirme'deki kişi listesi) */
@@ -42,11 +47,41 @@ export function TeamEditor({
   /** Yöneticiye rapor okuma izni verilmiş olabilir: kişi listesi yenilensin */
   onAccessChanged: () => void;
   showToast: (toast: ToastInput) => void;
+  /** Kaydedilmemiş değişiklik: sekme değiştirirken uyarı için */
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [selected, setSelected] = useState<Selection>(
     () => teams[0]?.id ?? null,
   );
   const [isDirty, setIsDirty] = useState(false);
+  /** Ekip adı ya da kişi adı: kişinin hangi ekipte olduğunu bulmak için */
+  const [search, setSearch] = useState("");
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  // Aramaya uyan ekipler ve o ekipte bulunan kişiler (yönetici / üye)
+  const results = useMemo(() => {
+    const query = toSearchText(search);
+    return teams
+      .map((item) => {
+        if (!query) return { team: item, hits: [] as { person: TeamPerson; role: string }[] };
+        const hits: { person: TeamPerson; role: string }[] = [];
+        if (toSearchText(fullName(item.manager)).includes(query)) {
+          hits.push({ person: item.manager, role: "yönetici" });
+        }
+        for (const member of item.members) {
+          if (member.id === item.manager.id) continue;
+          if (toSearchText(fullName(member)).includes(query)) {
+            hits.push({ person: member, role: "üye" });
+          }
+        }
+        const nameMatch = toSearchText(item.name).includes(query);
+        return nameMatch || hits.length > 0 ? { team: item, hits } : null;
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+  }, [teams, search]);
 
   const team =
     typeof selected === "number"
@@ -69,8 +104,9 @@ export function TeamEditor({
     if (isDirty) {
       showToast({
         kind: "confirm",
-        title: "Kaydedilmemiş değişiklikler silinsin mi?",
-        actionLabel: "Değişiklikleri at",
+        title: "Kaydedilmemiş değişiklikler var.",
+        description: "Başka bir ekibe geçersen bu değişiklikler kaybolur.",
+        actionLabel: "Değişiklikleri bırak",
         danger: true,
         onAction: () => {
           setIsDirty(false);
@@ -116,13 +152,33 @@ export function TeamEditor({
           </Button>
         </div>
 
+        <div className="flex h-9 items-center gap-2 rounded-lg border border-input bg-popover px-2.5 focus-within:border-ring">
+          <Search className="size-4 text-subtle" aria-hidden />
+          <label htmlFor="team-search" className="sr-only">
+            Ekip ya da kişi ara
+          </label>
+          <input
+            id="team-search"
+            type="search"
+            placeholder="Ekip ya da kişi ara"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-subtle"
+          />
+        </div>
+
         <ul className="flex flex-col gap-0.5">
           {teams.length === 0 && selected !== "new" && (
             <li className="px-2 py-6 text-center text-sm text-muted-foreground">
               Henüz ekip yok.
             </li>
           )}
-          {teams.map((item) => {
+          {teams.length > 0 && results.length === 0 && (
+            <li className="px-2 py-6 text-center text-sm text-muted-foreground">
+              Bu ada uyan ekip ya da ekipte kişi yok.
+            </li>
+          )}
+          {results.map(({ team: item, hits }) => {
             const active = item.id === selected;
             return (
               <li key={item.id}>
@@ -140,6 +196,14 @@ export function TeamEditor({
                     <span className="truncate text-xs text-subtle">
                       {fullName(item.manager)} · {item.members.length} üye
                     </span>
+                    {hits.map((hit) => (
+                      <span
+                        key={hit.person.id}
+                        className="mt-0.5 truncate text-xs font-medium text-teal-700 dark:text-teal-300"
+                      >
+                        {fullName(hit.person)} · {hit.role}
+                      </span>
+                    ))}
                   </span>
                   {active && isDirty && (
                     <span

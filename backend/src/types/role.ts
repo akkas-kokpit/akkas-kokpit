@@ -36,7 +36,14 @@ export type UserAccessItem = {
    * (Kural: daily-report.service.ts › canViewInbox)
    */
   inboxAccess: InboxAccessSource | null;
+  /**
+   * İzin modülü neden kapalı? Çalışma şekli yarı zamanlı ya da danışman olan
+   * kişide izin modülünün hiçbir sayfası açılmaz (Kural: utils/effective-permissions.ts).
+   */
+  leaveBlock: LeaveBlockReason | null;
 };
+
+export type LeaveBlockReason = "PART_TIME" | "CONSULTANT";
 
 export type InboxAccessSource = "TEAM_MANAGER" | "RECEIVED";
 
