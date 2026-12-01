@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 
 import { ConfirmDialog } from "../../confirm-dialog";
 import { ErrorNote } from "../offers/offer-ui";
+import { MovementUpload } from "./movement-upload";
 
 /**
  * DİA bakiye Excel'i yükleme: dosya seçilir, önizleme gösterilir (veritabanına
@@ -48,6 +49,8 @@ export function ReceivableUploadView({
   const [busy, setBusy] = useState<"preview" | "apply" | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [tab, setTab] = useState<Tab>("top");
+  /** Bakiye listesi ya da tahsilat hareketleri (ödeme takvimi için) */
+  const [kind, setKind] = useState<"balance" | "payments">("balance");
 
   function reset() {
     setFile(null);
@@ -100,14 +103,47 @@ export function ReceivableUploadView({
           Cari Borçlar
         </button>
         <div className="flex flex-col gap-1">
-          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Bakiye Excel&apos;i yükle</h1>
+          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
+            {kind === "balance" ? "Bakiye Excel'i yükle" : "Tahsilat Excel'i yükle"}
+          </h1>
           <p className="text-sm text-muted-foreground">
-            DİA&apos;dan aldığınız cari bakiye listesini yükleyin. Önce ne yükleneceği gösterilir, onaylayınca
-            kaydedilir. Firma kayıtları değişmez; ekranda bu yüklemenin bakiyeleri görünür.
+            {kind === "balance"
+              ? "DİA'dan aldığınız cari bakiye listesini yükleyin. Önce ne yükleneceği gösterilir, onaylayınca kaydedilir. Firma kayıtları değişmez; ekranda bu yüklemenin bakiyeleri görünür."
+              : "DİA'dan aldığınız tahsilat / cari hareket listesini yükleyin. Firma panelindeki ödeme takvimi (hangi ay ödedi) bu dosyadan kesin olarak dolar."}
           </p>
+        </div>
+        <div className="inline-flex w-fit rounded-lg border border-border bg-muted/40 p-0.5 text-sm" role="tablist">
+          {(
+            [
+              ["balance", "Bakiye listesi"],
+              ["payments", "Tahsilat hareketleri"],
+            ] as const
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              type="button"
+              role="tab"
+              aria-selected={kind === k}
+              disabled={!!busy}
+              onClick={() => {
+                setKind(k);
+                reset();
+              }}
+              className={cn(
+                "rounded-md px-3 py-1.5 font-medium transition-colors",
+                kind === k ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </header>
 
+      {kind === "payments" ? (
+        <MovementUpload groupCompanies={groupCompanies} onDone={onDone} />
+      ) : (
+        <>
       {error && <ErrorNote>{error}</ErrorNote>}
 
       <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:p-6">
@@ -374,6 +410,8 @@ export function ReceivableUploadView({
           </>
         )}
       </ConfirmDialog>
+        </>
+      )}
     </div>
   );
 }

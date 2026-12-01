@@ -166,7 +166,7 @@ export type ParsedReceivableSheet = {
   noAmountRows: number[];
 };
 
-const invalidFile = (message: string) =>
+export const invalidFile = (message: string) =>
   new AppError(message, {
     statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
     code: "INVALID_RECEIVABLE_FILE",
@@ -175,11 +175,11 @@ const invalidFile = (message: string) =>
 const MAX_ROWS = 50_000;
 const HEADER_SCAN_ROWS = 15;
 
-const digits = (value: string | null | undefined) => (value ?? "").replace(/\D/g, "");
-const clean = (value: string) => value.replace(/\s+/g, " ").trim();
+export const digits = (value: string | null | undefined) => (value ?? "").replace(/\D/g, "");
+export const clean = (value: string) => value.replace(/\s+/g, " ").trim();
 
 /** Hücrenin değeri: formül sonucu ve zengin metin açılır */
-function cellValue(cell: ExcelJS.Cell): unknown {
+export function cellValue(cell: ExcelJS.Cell): unknown {
   const value = cell.value as unknown;
   if (value && typeof value === "object" && !(value instanceof Date)) {
     const v = value as { result?: unknown; richText?: { text: string }[]; text?: string };
@@ -290,7 +290,7 @@ const daysBetween = (from: string, to: string) =>
   Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 
 /** "Toplam", "Genel Toplam" gibi özet satırları */
-const isTotalRow = (title: string) => /^(genel )?toplam\b|^ara toplam\b|^yekun\b/.test(normalizeSearch(title));
+export const isTotalRow = (title: string) => /^(genel )?toplam\b|^ara toplam\b|^yekun\b/.test(normalizeSearch(title));
 
 type HeaderMap = Map<Field, number[]>;
 

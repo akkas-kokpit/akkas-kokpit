@@ -194,6 +194,7 @@ model User {
   customerContactsCreated  CustomerContact[]    @relation("CustomerContactCreatedBy")
   customerImports          CustomerImport[]     @relation("CustomerImportCreatedBy")
   receivableImports        ReceivableImport[]   @relation("ReceivableImportCreatedBy")
+  receivablePaymentImports ReceivablePaymentImport[] @relation("ReceivablePaymentImportCreatedBy")
   receivableReminders      ReceivableReminder[] @relation("ReceivableReminderCreatedBy")
   receivableFirmLogs       ReceivableFirmLog[]  @relation("ReceivableFirmLogUser")
   receivableMessagesSent   ReceivableMessage[]  @relation("ReceivableMessageSentBy")
@@ -2494,4 +2495,50 @@ model ReceivableReply {
 
   @@index([firmId, handledAt])
   @@index([handledAt])
+}
+
+/// DİA tahsilat / cari hareket Excel'i yüklemesi. Firma panelindeki "ödeme takvimi"
+/// (hangi ay ödedi) buradan gelir; dosya yoksa bakiye yüklemelerinden tahmin edilir.
+model ReceivablePaymentImport {
+  id            Int      @id @default(autoincrement())
+  fileName      String
+  /// Dosyanın grup şirketi (yükleme ekranında seçildiyse)
+  unit          String?
+  /// Dosyadaki ilk ve son hareket tarihi: bu aralıktaki eski hareketlerin yerine geçer
+  fromDate      DateTime @db.Date
+  toDate        DateTime @db.Date
+  rowCount      Int
+  matched       Int
+  totalPaid     Decimal  @db.Decimal(16, 2)
+  totalInvoiced Decimal  @db.Decimal(16, 2)
+  details       Json
+  createdById   Int?
+  createdBy     User?    @relation("ReceivablePaymentImportCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt     DateTime @default(now())
+
+  movements ReceivableMovement[]
+
+  @@index([createdAt])
+}
+
+/// Tek cari hareket: tahsilat (paid) ya da fatura (invoiced)
+model ReceivableMovement {
+  id         Int      @id @default(autoincrement())
+  importId   Int
+  import     ReceivablePaymentImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+  excelRow   Int
+  /// firmKey'in "|" öncesi (c:<id> / n:<hash> / t:<hash>)
+  firmRef    String
+  customerId Int?
+  title      String
+  unit       String?
+  /// normalizeSearch(unit) — aynı aralık yeniden yüklenince silmek için
+  unitKey    String   @default("")
+  date       DateTime @db.Date
+  paid       Decimal  @default(0) @db.Decimal(16, 2)
+  invoiced   Decimal  @default(0) @db.Decimal(16, 2)
+
+  @@index([firmRef, date])
+  @@index([unitKey, date])
+  @@index([importId])
 }

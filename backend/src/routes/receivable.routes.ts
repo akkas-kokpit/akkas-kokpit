@@ -28,6 +28,13 @@ import {
   sendManualReply,
   sendReceivableMessages,
 } from "../services/receivable-message.service.js";
+import {
+  applyMovementImport,
+  getPaymentCalendar,
+  listMovementImports,
+  previewMovementImport,
+  readMovementWorkbook,
+} from "../services/receivable-payment.service.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 
 /**
@@ -52,6 +59,10 @@ import { HTTP_STATUS } from "../utils/http-status.js";
  * Excel yükleme ("receivables:import"):
  *   POST /api/receivables/import/preview (file) -> veritabanına yazmaz
  *   POST /api/receivables/import         (file) -> aynı dosyayı yazar
+ * Tahsilat hareketleri (hangi ay ödedi):
+ *   GET  /api/receivables/payments/calendar?firmRef= -> son 12 ay ("receivables:view")
+ *   GET  /api/receivables/payments/imports           -> tahsilat dosyası yüklemeleri
+ *   POST /api/receivables/payments/import/preview (file) · /payments/import (file) ("receivables:import")
  *
  * Kurallar: services/receivable-import.service.ts
  */
@@ -314,3 +325,60 @@ receivableRouter.post("/firm/reply", requirePermission("receivables:send"), asyn
     next(error);
   }
 });
+
+/* ---------- Tahsilat hareketleri: hangi ay ödedi ---------- */
+
+receivableRouter.get("/payments/calendar", requirePermission("receivables:view"), async (req, res, next) => {
+  try {
+    res.status(200).json({ calendar: await getPaymentCalendar(prisma, firmRefParam(req.query.firmRef)) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+receivableRouter.get("/payments/imports", requirePermission("receivables:view"), async (_req, res, next) => {
+  try {
+    res.status(200).json({ imports: await listMovementImports(prisma) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+receivableRouter.post(
+  "/payments/import/preview",
+  requirePermission("receivables:import"),
+  customerImportUpload,
+  async (req, res, next) => {
+    try {
+      const sheet = await readMovementWorkbook(req.file!.buffer);
+      const unit = typeof req.body?.unit === "string" ? req.body.unit.slice(0, 100) : null;
+      res.status(200).json({ fileName: fileNameOf(req.file!), ...(await previewMovementImport(prisma, sheet, unit)) });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+receivableRouter.post(
+  "/payments/import",
+  requirePermission("receivables:import"),
+  customerImportUpload,
+  async (req, res, next) => {
+    try {
+      const sheet = await readMovementWorkbook(req.file!.buffer);
+      const unit = typeof req.body?.unit === "string" ? req.body.unit.slice(0, 100) : null;
+      const result = await applyMovementImport(prisma, sheet, {
+        fileName: fileNameOf(req.file!),
+        userId: req.user!.id,
+        unit,
+      });
+      console.info(
+        `[cari-borclar] kullanıcı ${req.user!.id} tahsilat dosyası: ${result.rows} hareket ` +
+          `(${result.fromDate} – ${result.toDate}), ${result.replaced} eski hareket değişti`,
+      );
+      res.status(201).json(result);
+    } catch (error) {
+      next(error);
+    }
+  },
+);

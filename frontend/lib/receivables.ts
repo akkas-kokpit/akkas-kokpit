@@ -422,6 +422,85 @@ export function applyReceivableImport(file: File, unit?: string | null) {
   });
 }
 
+/* ---------- Tahsilat hareketleri: hangi ay ödedi ---------- */
+
+export type CalendarStatus = "paid" | "unpaid" | "nodebt" | "none";
+
+export type PaymentMonth = {
+  /** "2026-03" */
+  month: string;
+  status: CalendarStatus;
+  paid: number | null;
+  invoiced: number | null;
+  /** Bakiye yüklemelerinden tahmin (tahsilat dosyası yok) */
+  estimated: boolean;
+  balance: number | null;
+  /** İçinde bulunulan ay, henüz ödeme yok */
+  pending?: boolean;
+};
+
+export type PaymentCalendar = {
+  months: PaymentMonth[];
+  summary: {
+    known: number;
+    paid: number;
+    lastPaidMonth: string | null;
+    unpaidStreak: number;
+    source: "movements" | "estimate" | "mixed" | "none";
+  };
+};
+
+export function fetchPaymentCalendar(firmRef: string) {
+  return apiFetch<{ calendar: PaymentCalendar }>(
+    `/receivables/payments/calendar?firmRef=${encodeURIComponent(firmRef)}`,
+  ).then((d) => d.calendar);
+}
+
+export type MovementPreview = {
+  fileName: string;
+  sheetName: string;
+  headerRow: number;
+  columns: { label: string; header: string }[];
+  warnings: string[];
+  fromDate: string;
+  toDate: string;
+  unit: string | null;
+  rows: number;
+  firms: number;
+  matchedFirms: number;
+  /** Kokpit firması ya da bakiye listesindeki firmayla eşleşen */
+  linkedFirms: number;
+  totalPaid: number;
+  totalInvoiced: number;
+  /** Aynı tarih aralığında silinip yerine yazılacak eski hareket */
+  replaced: number;
+  months: { month: string; paid: number; invoiced: number }[];
+  units: { name: string; paid: number; firms: number }[];
+  top: { title: string; customerName: string | null; linked: boolean; paid: number; invoiced: number; count: number }[];
+};
+
+export function previewMovementImport(file: File, unit?: string | null) {
+  return apiFetch<MovementPreview>("/receivables/payments/import/preview", { method: "POST", body: formOf(file, unit) });
+}
+
+export function applyMovementImport(file: File, unit?: string | null) {
+  return apiFetch<{ id: number; rows: number; replaced: number }>("/receivables/payments/import", {
+    method: "POST",
+    body: formOf(file, unit),
+  });
+}
+
+const MONTHS_SHORT = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
+const MONTHS_LONG = [
+  "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
+  "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık",
+];
+
+/** "2026-03" -> "Mar" */
+export const monthShort = (month: string) => MONTHS_SHORT[Number(month.slice(5, 7)) - 1] ?? month;
+/** "2026-03" -> "Mart 2026" */
+export const monthLong = (month: string) => `${MONTHS_LONG[Number(month.slice(5, 7)) - 1] ?? month} ${month.slice(0, 4)}`;
+
 /* ---------- Biçimlendirme ---------- */
 
 const money = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 2 });

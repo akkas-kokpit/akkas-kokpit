@@ -11,6 +11,7 @@ import {
   dayPossessive,
   fetchReceivableFirm,
   fetchFirmHistory,
+  fetchPaymentCalendar,
   paymentLabel,
   sendReceivableReply,
   handleReceivableReply,
@@ -28,6 +29,7 @@ import {
   type CollectionMode,
   type ReceivableFirmDetail,
   type FirmHistoryItem,
+  type PaymentCalendar,
   type ReceivableReminder,
   type ReceivableRow,
 } from "@/lib/receivables";
@@ -35,6 +37,7 @@ import { cn } from "@/lib/utils";
 
 import { ErrorNote } from "../offers/offer-ui";
 import { DecisionBadge } from "./decision-badge";
+import { PaymentCalendarStrip } from "./payment-calendar";
 
 /**
  * Firma paneli (Cari Borçlar'da satıra tıklayınca sağda açılır):
@@ -83,6 +86,7 @@ export function FirmPanel({
     firmKey: string;
     firm: ReceivableFirmDetail | null;
     history: FirmHistoryItem[] | null;
+    calendar: PaymentCalendar | null;
     error: string | null;
   } | null>(null);
   const current = loaded?.firmKey === row.firmKey ? loaded : null;
@@ -94,12 +98,23 @@ export function FirmPanel({
   useEffect(() => {
     let cancelled = false;
     const firmKey = row.firmKey;
-    Promise.all([fetchReceivableFirm(row.firmRef), fetchFirmHistory(row.firmRef)])
-      .then(([f, h]) => !cancelled && setLoaded({ firmKey, firm: f, history: h, error: null }))
+    Promise.all([
+      fetchReceivableFirm(row.firmRef),
+      fetchFirmHistory(row.firmRef),
+      // Takvim yüklenemezse panel yine açılır
+      fetchPaymentCalendar(row.firmRef).catch(() => null),
+    ])
+      .then(([f, h, c]) => !cancelled && setLoaded({ firmKey, firm: f, history: h, calendar: c, error: null }))
       .catch(
         (err) =>
           !cancelled &&
-          setLoaded({ firmKey, firm: null, history: null, error: errorText(err, "Firma bilgileri yüklenemedi.") }),
+          setLoaded({
+            firmKey,
+            firm: null,
+            history: null,
+            calendar: null,
+            error: errorText(err, "Firma bilgileri yüklenemedi."),
+          }),
       );
     return () => {
       cancelled = true;
@@ -179,6 +194,7 @@ export function FirmPanel({
           </p>
         )}
         <FirmInsights row={row} />
+        <PaymentCalendarStrip calendar={current ? current.calendar : undefined} />
         <div className="grid grid-cols-3 gap-1.5 text-xs">
           {firm && Math.abs(firm.balance - row.balance) > 0.5 ? (
             // Birim seçiliyken: seçili birimlerin bakiyesi + firmanın toplamı
