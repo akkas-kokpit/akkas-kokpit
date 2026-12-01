@@ -23,6 +23,8 @@ export type Visit = {
     expectedAt: string | null;
     checkedInAt: string | null;
     checkedOutAt: string | null;
+    /** Çıkışı sistem otomatik çıkış saatinde verdi (çıkış saati tahmini) */
+    checkedOutAutomatically: boolean;
     cancelledAt: string | null;
     badgeNo: string | null;
     note: string | null;
@@ -228,7 +230,11 @@ export async function cancelMyVisit(id: number): Promise<Visit> {
 export type SettingItem = { id: number; name: string; isActive: boolean; sortOrder: number };
 
 export type VisitSettings = {
-    locations: (SettingItem & { rooms: (SettingItem & { capacity: number | null })[] })[];
+    locations: (SettingItem & {
+        /** "18:00"; null: otomatik çıkış kapalı */
+        autoCheckoutTime: string | null;
+        rooms: (SettingItem & { capacity: number | null })[];
+    })[];
     purposes: SettingItem[];
 };
 
@@ -245,7 +251,7 @@ export function createLocation(name: string): Promise<unknown> {
 
 export function updateLocation(
     id: number,
-    input: { name?: string; isActive?: boolean },
+    input: { name?: string; isActive?: boolean; autoCheckoutTime?: string | null },
 ): Promise<unknown> {
     return apiFetch(`/visitors/settings/locations/${id}`, {
         method: "PATCH",

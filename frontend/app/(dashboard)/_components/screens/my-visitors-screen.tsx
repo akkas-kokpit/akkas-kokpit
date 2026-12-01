@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarClock, CircleAlert, DoorOpen, History, UserPlus, Users } from "lucide-react";
 
 import { ConfirmDialog } from "@/app/(dashboard)/_components/confirm-dialog";
+import { AutoCheckoutBadge } from "@/app/(dashboard)/_components/visitors/auto-checkout-badge";
 import { CompanionList } from "@/app/(dashboard)/_components/visitors/companion-list";
 import { VisitForm } from "@/app/(dashboard)/_components/visitors/visit-form";
 import { SidePanel } from "@/components/side-panel";
@@ -264,6 +265,7 @@ export function MyVisitorsScreen() {
                                             <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", VISIT_STATUS_STYLES[visit.status])}>
                                                 {VISIT_STATUS_LABELS[visit.status]}
                                             </span>
+                                            <AutoCheckoutBadge visit={visit} className="ml-1.5" />
                                         </td>
                                     </tr>
                                 ))}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Check, CircleAlert, MapPin, Pencil, Plus, Tag, X } from "lucide-react";
+import { Check, CircleAlert, Clock, MapPin, Pencil, Plus, Tag, X } from "lucide-react";
 
 import { Toaster, useToasts } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
@@ -104,6 +104,19 @@ export function VisitorSettingsScreen() {
                                         )
                                     }
                                 />
+                                <AutoCheckoutRow
+                                    // Kaydedilince yeni değerle baştan kurulur
+                                    key={location.autoCheckoutTime ?? "off"}
+                                    value={location.autoCheckoutTime}
+                                    onSave={(autoCheckoutTime) =>
+                                        save(
+                                            () => updateLocation(location.id, { autoCheckoutTime }),
+                                            autoCheckoutTime
+                                                ? `Otomatik çıkış saati ${autoCheckoutTime} olarak kaydedildi.`
+                                                : "Otomatik çıkış kapatıldı.",
+                                        )
+                                    }
+                                />
                                 <ul className="flex flex-col gap-1 border-l-2 border-border pl-3">
                                     {location.rooms.map((room) => (
                                         <li key={room.id}>
@@ -182,6 +195,83 @@ export function VisitorSettingsScreen() {
 /* ---------- Satırlar ---------- */
 
 const inputClass = "h-9 rounded-lg border border-input bg-background px-2.5 text-sm placeholder:text-subtle";
+
+/**
+ * Lokasyonun otomatik çıkış saati: açıkken içeride görünen ziyaretler bu saatte
+ * "otomatik çıkış" olarak kapanır. Kapalıysa çıkışı unutulan kayıt içeride kalır.
+ */
+function AutoCheckoutRow({
+    value,
+    onSave,
+}: {
+    value: string | null;
+    onSave: (value: string | null) => Promise<string | null>;
+}) {
+    const [enabled, setEnabled] = useState(value !== null);
+    const [time, setTime] = useState(value ?? "18:00");
+    const [error, setError] = useState<string | null>(null);
+    const [isSaving, setIsSaving] = useState(false);
+
+    const next = enabled ? time : null;
+    const isDirty = next !== value;
+
+    async function submit(event: FormEvent) {
+        event.preventDefault();
+        if (!isDirty || isSaving) return;
+        if (enabled && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+            setError("Saati SS:DD biçiminde girin.");
+            return;
+        }
+        setIsSaving(true);
+        setError(await onSave(next));
+        setIsSaving(false);
+    }
+
+    return (
+        <form onSubmit={submit} className="flex flex-col gap-1 rounded-lg bg-secondary/40 px-2.5 py-2">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+                <Clock className="size-4 text-muted-foreground" aria-hidden />
+                <label className="flex items-center gap-2">
+                    <input
+                        type="checkbox"
+                        checked={enabled}
+                        onChange={(e) => {
+                            setEnabled(e.target.checked);
+                            setError(null);
+                        }}
+                        className="size-4 accent-primary"
+                    />
+                    Otomatik çıkış
+                </label>
+                {enabled ? (
+                    <input
+                        type="time"
+                        aria-label="Otomatik çıkış saati"
+                        value={time}
+                        onChange={(e) => {
+                            setTime(e.target.value);
+                            setError(null);
+                        }}
+                        className="h-8 rounded-md border border-input bg-background px-2 text-sm"
+                    />
+                ) : (
+                    <span className="text-xs text-muted-foreground">Kapalı</span>
+                )}
+                {isDirty && (
+                    <Button type="submit" size="sm" disabled={isSaving}>
+                        {isSaving ? "Kaydediliyor..." : "Kaydet"}
+                    </Button>
+                )}
+            </div>
+            <p className="text-xs text-muted-foreground">
+                {enabled
+                    ? `Çıkışı verilmeyen ziyaretçiler ${time || "bu saatte"} otomatik çıkış yapmış sayılır.`
+                    : "Çıkışı verilmeyen ziyaretçiler çıkış verilene kadar içeride görünür."}
+            </p>
+            {error && <p className="text-xs text-destructive">{error}</p>}
+        </form>
+    );
+}
 
 function parseCapacity(value: string): number | null | "invalid" {
     if (!value.trim()) return null;
