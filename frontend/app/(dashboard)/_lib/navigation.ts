@@ -26,6 +26,7 @@ import {
   DoorOpen,
   UserCheck,
   Settings2,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
 
@@ -48,6 +49,7 @@ export const PERMISSION_GROUPS = [
   "Müşteri ziyaretleri",
   "Çalışma Süresi Yönetim Sistemi",
   "Ziyaretçi Takip",
+  "Tahsilat",
   "Yönetim",
 ] as const;
 
@@ -430,6 +432,17 @@ export const navigationItems = [
     permission: "requests:view",
     permissionLabel: "Yazılım talebi aç ve taleplerini gör",
     permissionGroup: "Yazılım Talepleri",
+  },
+  {
+    // DİA'dan alınan bakiye Excel'i: firmaların cari borçları. Excel yükleme ayrı
+    // izin ("receivables:import", permission-catalog.ts). Kurallar:
+    // backend/src/services/receivable-import.service.ts
+    label: "Cari Borçlar",
+    href: "/cari-borclar",
+    icon: Wallet,
+    permission: "receivables:view",
+    permissionLabel: "Cari borçları görüntüle",
+    permissionGroup: "Tahsilat",
   },
   {
     // Muhasebeden gelen yeni cari listesini (Excel) yükler. Kurallar:

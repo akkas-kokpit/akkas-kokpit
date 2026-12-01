@@ -158,3 +158,15 @@ Yetkilendirme ekranında İzinler başlığı altında iki sayfa izni ve bir iş
 - **Mazeret izinleri** yıllık izinden düşmez; kanuni sınırları aşan talep onaylanamaz.
 - **Otomatik işler** (`backend/src/jobs/leave-jobs.ts`, 08:00'den sonra 15 dakikada bir): biten izinlerin PDKS kontrolü, 2 gündür bekleyen talep hatırlatması, yeni hak ediş bildirimi. `.env`'de `LEAVE_JOBS=off` kapatır.
 - **Yeni bir İK kullanıcısı için:** rolüne `leave-requests:view` + `leaves:approve` verin; mazeret sütunlarını da görecekse `people:profile:sensitive`.
+
+## Cari Borçlar
+
+- **Cari Borçlar** sayfası (`/cari-borclar`, Yetkilendirme → Tahsilat): **Cari borçları görüntüle** (`receivables:view`). Excel yükleme ayrı izin: **Cari borç Excel'i yükle (DİA)** (`receivables:import`). Migration ikisini de Admin rolüne ekler; muhasebe/tahsilat ekibine elle verilir.
+- Muhasebe DİA'dan bakiye listesini Excel olarak alır ve yükler. Önce önizleme gelir (veritabanına yazmaz), "Yükle" ile kaydedilir.
+- **Her yükleme o günün fotoğrafıdır.** Ekranda en son yükleme görünür; eskiler silinmez, Yükleme geçmişi'nden açılır. Firma kaydına (Customer) hiçbir şey yazılmaz.
+- **Sütunlar başlık adından bulunur**, sıra önemli değil; başlıktan önce rapor başlığı satırları olabilir (ilk 15 satırda aranır). Zorunlu: Ünvan + Bakiye (ya da Borç/Alacak). Varsa okunur: Firma Adı (birim), Cari Kodu, Vergi No, TC, Cep Telefonu, Telefon, B/A, Vade Tarihi, Gecikme Günü, Vadesi Geçen Tutar. Ünvan sütunu yoksa "Firma Adı" ünvan sayılır. "Toplam" satırları atlanır.
+- **Telefon:** önce cep sütunu, sonra diğerleri; ilk Türkiye cep numarası `905XXXXXXXXX` olarak saklanır. Sabit hatta WhatsApp gitmez.
+- **Firma eşleşmesi:** aynı vergi no / TC, yoksa şirket ekleri hariç aynı ünvan (tek firma). Eşleşmeyenler "Kokpit'te kayıtlı değil" görünür. TC kimlik no saklanmaz.
+- **Değişim sütunu:** aynı firma + birimin bir önceki yüklemedeki bakiyesiyle farkı (ödeme yapılmış mı).
+- Kod: `backend/src/services/receivable-import.service.ts`, `backend/src/routes/receivable.routes.ts`, `frontend/app/(dashboard)/_components/screens/receivables-screen.tsx`, `.../receivables/upload-view.tsx`, `frontend/lib/receivables.ts`.
+- **Sonraki adım:** seçilen firmalara Kapso üzerinden WhatsApp tahsilat şablonu gönderme ve mesaj durumları (gönderildi / iletildi / okundu / cevap).

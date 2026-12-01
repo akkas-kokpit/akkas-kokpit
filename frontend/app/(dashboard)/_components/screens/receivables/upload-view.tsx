@@ -1,0 +1,400 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { ArrowLeft, CircleCheck, FileSpreadsheet, RotateCcw, TriangleAlert, Upload } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import {
+  applyReceivableImport,
+  formatDate,
+  formatDateTime,
+  formatMobile,
+  formatMoney,
+  previewReceivableImport,
+  type ReceivablePreview,
+  type ReceivablePreviewRow,
+} from "@/lib/receivables";
+import { cn } from "@/lib/utils";
+
+import { ConfirmDialog } from "../../confirm-dialog";
+import { ErrorNote } from "../offers/offer-ui";
+
+/**
+ * DİA bakiye Excel'i yükleme: dosya seçilir, önizleme gösterilir (veritabanına
+ * yazılmaz), "Yükle" ile kaydedilir. Yükleme firma kayıtlarını değiştirmez;
+ * sadece o günün bakiye fotoğrafını ekler.
+ */
+
+type Tab = "top" | "unmatched" | "noMobile" | "skipped";
+
+const errorText = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
+
+export function ReceivableUploadView({ onBack, onDone }: { onBack: () => void; onDone: () => void }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<(ReceivablePreview & { fileName: string }) | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<"preview" | "apply" | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [tab, setTab] = useState<Tab>("top");
+
+  function reset() {
+    setFile(null);
+    setPreview(null);
+    setError(null);
+    setTab("top");
+    if (inputRef.current) inputRef.current.value = "";
+  }
+
+  async function check(selected: File) {
+    setFile(selected);
+    setPreview(null);
+    setError(null);
+    setBusy("preview");
+    try {
+      setPreview(await previewReceivableImport(selected));
+      setTab("top");
+    } catch (err) {
+      setError(errorText(err, "Dosya kontrol edilemedi."));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function apply() {
+    if (!file) return;
+    setBusy("apply");
+    setError(null);
+    try {
+      await applyReceivableImport(file);
+      onDone();
+    } catch (err) {
+      setError(errorText(err, "Yükleme yapılamadı."));
+      setBusy(null);
+      setConfirming(false);
+    }
+  }
+
+  const c = preview?.counts;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <header className="flex flex-col gap-3 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6">
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="size-4" aria-hidden />
+          Cari Borçlar
+        </button>
+        <div className="flex flex-col gap-1">
+          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Bakiye Excel&apos;i yükle</h1>
+          <p className="text-sm text-muted-foreground">
+            DİA&apos;dan aldığınız cari bakiye listesini yükleyin. Önce ne yükleneceği gösterilir, onaylayınca
+            kaydedilir. Firma kayıtları değişmez; ekranda bu yüklemenin bakiyeleri görünür.
+          </p>
+        </div>
+      </header>
+
+      {error && <ErrorNote>{error}</ErrorNote>}
+
+      <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="flex size-10 items-center justify-center rounded-full bg-accent text-accent-foreground">
+              <FileSpreadsheet className="size-5" aria-hidden />
+            </span>
+            <div className="flex flex-col">
+              <span className="text-sm font-semibold">{file ? file.name : "Excel dosyası seçin (.xlsx)"}</span>
+              <span className="text-xs text-muted-foreground">
+                {busy === "preview"
+                  ? "Kontrol ediliyor…"
+                  : preview
+                    ? `${preview.sheetName} sayfası · başlık ${preview.headerRow}. satırda · ${preview.counts.rows} satır`
+                    : "En fazla 20 MB"}
+              </span>
+            </div>
+          </div>
+          <div className="flex gap-2">
+            {file && (
+              <Button variant="outline" className="h-10 px-4" onClick={reset} disabled={!!busy}>
+                <RotateCcw aria-hidden />
+                Vazgeç
+              </Button>
+            )}
+            <Button
+              variant={file ? "outline" : "default"}
+              className="h-10 px-4 font-semibold"
+              onClick={() => inputRef.current?.click()}
+              disabled={!!busy}
+            >
+              <Upload aria-hidden />
+              {file ? "Başka dosya" : "Dosya seç"}
+            </Button>
+          </div>
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".xlsx"
+            className="hidden"
+            onChange={(event) => {
+              const selected = event.target.files?.[0];
+              if (selected) void check(selected);
+            }}
+          />
+        </div>
+        {!preview && (
+          <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+            <p>
+              <b className="text-foreground">Zorunlu sütunlar:</b> Ünvan ve Bakiye (ya da Borç / Alacak).
+            </p>
+            <p>
+              <b className="text-foreground">Olursa iyi olur:</b> Firma Adı (birim: AKER, OSGB…), Cari Kodu, Vergi No,
+              Cep Telefonu, Vade Tarihi ya da Gecikme Günü, B/A. Sütun sırası önemli değil; başlıktan önce
+              rapor başlığı satırları olabilir. &quot;Toplam&quot; satırları atlanır.
+            </p>
+          </div>
+        )}
+      </section>
+
+      {preview && c && (
+        <>
+          {(preview.warnings.length > 0 || preview.missingColumns.length > 0) && (
+            <section className="flex flex-col gap-2 rounded-2xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-950 sm:p-6">
+              <h2 className="flex items-center gap-2 font-semibold">
+                <TriangleAlert className="size-4" aria-hidden />
+                Kontrol edin
+              </h2>
+              <ul className="ml-6 list-disc space-y-1">
+                {preview.warnings.map((w) => (
+                  <li key={w}>{w}</li>
+                ))}
+                {preview.missingColumns.length > 0 && (
+                  <li>Dosyada olmayan sütunlar: {preview.missingColumns.join(", ")}.</li>
+                )}
+              </ul>
+            </section>
+          )}
+
+          <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            <Stat label="Toplam borç" value={formatMoney(preview.totalDebt)} hint={`${c.debtors} borçlu satır`} />
+            <Stat
+              label="Kokpit firmasıyla eşleşen"
+              value={`${c.matched} / ${c.debtors}`}
+              hint={c.unmatched ? `${c.unmatched} firma Kokpit'te yok` : "Hepsi eşleşti"}
+            />
+            <Stat
+              label="Cep numarası olan"
+              value={`${c.withMobile} / ${c.debtors}`}
+              hint="WhatsApp gönderilebilir"
+              tone={c.debtors && c.withMobile < c.debtors / 2 ? "warn" : undefined}
+            />
+            <Stat label="Yalnız sabit hat" value={String(c.landlineOnly)} hint="WhatsApp gitmez" />
+            <Stat label="Telefonu yok" value={String(c.noPhone)} />
+            <Stat
+              label="Atlanan satır"
+              value={String(c.skippedNoAmount + c.skippedNoTitle)}
+              hint={`${c.creditors} alacaklı, ${c.zero} sıfır bakiye ayrıca`}
+              tone={c.skippedNoAmount ? "warn" : undefined}
+            />
+          </section>
+
+          <section className="grid gap-4 lg:grid-cols-2">
+            <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 sm:p-6">
+              <h2 className="text-base font-semibold">Okunan sütunlar</h2>
+              <div className="flex flex-wrap gap-2">
+                {preview.columns.map((col) => (
+                  <span
+                    key={col.label}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/40 px-3 py-1 text-xs"
+                  >
+                    <span className="font-semibold">{col.label}</span>
+                    <span className="text-muted-foreground">← {col.headers.join(", ")}</span>
+                  </span>
+                ))}
+              </div>
+              {preview.previous && (
+                <p className="text-xs text-muted-foreground">
+                  Önceki yükleme ({formatDateTime(preview.previous.createdAt)}): {preview.previous.debtorCount} borçlu,{" "}
+                  {formatMoney(preview.previous.totalDebt)}.
+                </p>
+              )}
+            </div>
+            <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 sm:p-6">
+              <h2 className="text-base font-semibold">Birimlere göre borç</h2>
+              <table className="w-full text-sm">
+                <tbody className="[&>tr]:border-b [&>tr:last-child]:border-0 [&_td]:py-1.5">
+                  {preview.units.map((u) => (
+                    <tr key={u.name}>
+                      <td className="font-medium">{u.name}</td>
+                      <td className="text-right text-muted-foreground tabular-nums">{u.count} firma</td>
+                      <td className="text-right font-medium tabular-nums">{formatMoney(u.total)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 sm:p-6">
+            <div className="flex flex-wrap gap-2">
+              <TabButton active={tab === "top"} onClick={() => setTab("top")}>
+                En yüksek 20 borç
+              </TabButton>
+              <TabButton active={tab === "unmatched"} onClick={() => setTab("unmatched")}>
+                Kokpit&apos;te olmayan ({c.unmatched})
+              </TabButton>
+              <TabButton active={tab === "noMobile"} onClick={() => setTab("noMobile")}>
+                Cep numarası olmayan ({c.debtors - c.withMobile})
+              </TabButton>
+              <TabButton active={tab === "skipped"} onClick={() => setTab("skipped")}>
+                Tutarı okunamayan ({c.skippedNoAmount})
+              </TabButton>
+            </div>
+            {tab === "skipped" ? (
+              <p className="text-sm text-muted-foreground">
+                {preview.skippedRows.length
+                  ? `Excel satırları: ${preview.skippedRows.join(", ")}. Bu satırların bakiye hücresi sayı değil; Excel'de kontrol edin.`
+                  : "Tutarı okunamayan satır yok."}
+              </p>
+            ) : (
+              <PreviewTable
+                rows={tab === "top" ? preview.top : tab === "unmatched" ? preview.unmatched : preview.noMobile}
+                limit={tab === "top" ? null : preview.listLimit}
+                total={tab === "unmatched" ? c.unmatched : tab === "noMobile" ? c.debtors - c.withMobile : null}
+              />
+            )}
+          </section>
+
+          <section className="sticky bottom-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-4 shadow-sm sm:px-6">
+            <p className="text-sm text-muted-foreground">
+              {c.rows} satır kaydedilecek: {c.debtors} borçlu, toplam {formatMoney(preview.totalDebt)}.
+            </p>
+            <Button className="h-10 px-5 font-semibold" disabled={!!busy} onClick={() => setConfirming(true)}>
+              <CircleCheck aria-hidden />
+              Yükle
+            </Button>
+          </section>
+        </>
+      )}
+
+      <ConfirmDialog
+        open={confirming}
+        tone="default"
+        title="Bakiye listesi yüklensin mi?"
+        confirmLabel="Yükle"
+        busyLabel="Yükleniyor…"
+        isBusy={busy === "apply"}
+        onConfirm={() => void apply()}
+        onCancel={() => setConfirming(false)}
+      >
+        {c && preview && (
+          <>
+            {c.debtors} borçlu firma, toplam {formatMoney(preview.totalDebt)}. Yüklendikten sonra Cari Borçlar
+            ekranında bu dosyanın bakiyeleri görünür; önceki yüklemeler geçmişte kalır.
+          </>
+        )}
+      </ConfirmDialog>
+    </div>
+  );
+}
+
+function Stat({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: "warn" }) {
+  return (
+    <div
+      className={cn(
+        "flex flex-col gap-0.5 rounded-2xl border border-border bg-card px-4 py-3",
+        tone === "warn" && "border-amber-300 bg-amber-50",
+      )}
+    >
+      <span className="text-lg font-semibold tabular-nums">{value}</span>
+      <span className="text-xs font-medium">{label}</span>
+      {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+    </div>
+  );
+}
+
+function TabButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+        active ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted/50",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function PreviewTable({
+  rows,
+  limit,
+  total,
+}: {
+  rows: ReceivablePreviewRow[];
+  limit: number | null;
+  total: number | null;
+}) {
+  if (rows.length === 0) return <p className="py-8 text-center text-sm text-muted-foreground">Kayıt yok.</p>;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b text-left text-xs text-muted-foreground">
+            <th className="px-2 py-2 font-medium">Satır</th>
+            <th className="px-2 py-2 font-medium">Ünvan</th>
+            <th className="px-2 py-2 font-medium">Birim</th>
+            <th className="px-2 py-2 text-right font-medium">Bakiye</th>
+            <th className="px-2 py-2 font-medium">Vade</th>
+            <th className="px-2 py-2 font-medium">Telefon</th>
+          </tr>
+        </thead>
+        <tbody className="[&>tr]:border-b [&>tr:last-child]:border-0 [&_td]:px-2 [&_td]:py-2 [&_td]:align-top">
+          {rows.map((r) => (
+            <tr key={r.row}>
+              <td className="text-muted-foreground tabular-nums">{r.row}</td>
+              <td>
+                <div className="font-medium">{r.title}</div>
+                {r.customerName ? (
+                  r.customerName !== r.title && (
+                    <div className="text-xs text-muted-foreground">Kokpit: {r.customerName}</div>
+                  )
+                ) : (
+                  <div className="text-xs text-amber-700">Kokpit&apos;te kayıtlı değil</div>
+                )}
+              </td>
+              <td>{r.unit ?? "–"}</td>
+              <td className="text-right font-medium tabular-nums">{formatMoney(r.balance)}</td>
+              <td className="whitespace-nowrap">
+                {r.dueDate ? formatDate(r.dueDate) : "–"}
+                {r.overdueDays !== null && r.overdueDays > 0 && (
+                  <div className="text-xs text-muted-foreground">{r.overdueDays} gün geçti</div>
+                )}
+              </td>
+              <td className="whitespace-nowrap">
+                {r.mobile ? (
+                  formatMobile(r.mobile)
+                ) : r.phoneRaw ? (
+                  <span className="text-amber-700" title={r.phoneRaw}>
+                    Sabit hat: {r.phoneRaw}
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground">Yok</span>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {limit !== null && total !== null && total > rows.length && (
+        <p className="pt-2 text-xs text-muted-foreground">
+          İlk {rows.length} kayıt gösteriliyor (toplam {total}).
+        </p>
+      )}
+    </div>
+  );
+}

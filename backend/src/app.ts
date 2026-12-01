@@ -11,6 +11,7 @@ import { checkupRouter } from "./routes/checkup.routes.js";
 import { cityRouter } from "./routes/city.routes.js";
 import { customerImportRouter } from "./routes/customer-import.routes.js";
 import { customerRouter } from "./routes/customer.routes.js";
+import { receivableRouter } from "./routes/receivable.routes.js";
 import { dailyEntryRouter } from "./routes/daily-entry.routes.js";
 import { dailyOverviewRouter } from "./routes/daily-overview.routes.js";
 import { dailyReportRouter } from "./routes/daily-report.routes.js";
@@ -83,6 +84,7 @@ app.use("/api/teams", teamRouter);
 // Müşteriler ve şehirler
 app.use("/api/customers/import", customerImportRouter);
 app.use("/api/customers", customerRouter);
+app.use("/api/receivables", receivableRouter);
 app.use("/api/cities", cityRouter);
 
 // Ziyaretçi takibi

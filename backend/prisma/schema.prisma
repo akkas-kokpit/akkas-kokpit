@@ -190,9 +190,10 @@ model User {
   vehicleRequestsDecided VehicleRequest[] @relation("VehicleRequestDecidedBy")
 
   // Firma kaydı: eklediği kullanıcı firmaları ve firma kişileri
-  customersCreated        Customer[]        @relation("CustomerCreatedBy")
-  customerContactsCreated CustomerContact[] @relation("CustomerContactCreatedBy")
-  customerImports         CustomerImport[]  @relation("CustomerImportCreatedBy")
+  customersCreated        Customer[]         @relation("CustomerCreatedBy")
+  customerContactsCreated CustomerContact[]  @relation("CustomerContactCreatedBy")
+  customerImports         CustomerImport[]   @relation("CustomerImportCreatedBy")
+  receivableImports       ReceivableImport[] @relation("ReceivableImportCreatedBy")
 
   // Ziyaretçi takibi: ziyaret edildiği, kaydettiği, giriş ve çıkışını işlediği ziyaretler
   visitsHosted     Visit[] @relation("VisitHost")
@@ -1443,9 +1444,10 @@ model Customer {
   contacts    CustomerContact[]
   salesVisits SalesVisit[]
   checkups    Checkup[]
-  createdBy   User?             @relation("CustomerCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  mergedInto  Customer?         @relation("CustomerMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
-  mergedFrom  Customer[]        @relation("CustomerMerge")
+  receivables ReceivableBalance[]
+  createdBy   User?               @relation("CustomerCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  mergedInto  Customer?           @relation("CustomerMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
+  mergedFrom  Customer[]          @relation("CustomerMerge")
 
   @@index([name])
   @@index([taxNumber])
@@ -2237,4 +2239,72 @@ model Visit {
   @@index([status, checkedOutAt])
   @@index([hostId, createdAt])
   @@index([locationId, status])
+}
+
+// ============================================================
+// Cari borçlar: muhasebenin DİA'dan aldığı bakiye Excel'i.
+// Her yükleme o günün fotoğrafıdır; ekranda en son yükleme görünür,
+// eskiler firma geçmişi için kalır. Kurallar: services/receivable-import.service.ts
+// ============================================================
+
+model ReceivableImport {
+  id          Int      @id @default(autoincrement())
+  fileName    String
+  sheetName   String?
+  /// Excel'deki veri satırı sayısı (boş ve ünvansız satırlar dahil)
+  excelRows   Int
+  /// Kaydedilen bakiye satırı
+  rowCount    Int
+  /// Kokpit firmasıyla eşleşen satır
+  matched     Int
+  /// Bakiyesi borç (> 0) olan satır ve toplamı
+  debtorCount Int
+  totalDebt   Decimal  @db.Decimal(16, 2)
+  /// Borçlu satırlardan WhatsApp'a uygun cep numarası olanlar
+  withMobile  Int
+  /// { columns: { alan: "Excel başlığı" }, warnings: string[] }
+  details     Json
+  /// Yükleyen kişi. Terminalden yüklendiyse boş.
+  createdById Int?
+  createdBy   User?    @relation("ReceivableImportCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+
+  balances ReceivableBalance[]
+
+  @@index([createdAt])
+}
+
+/// Bir yüklemedeki tek bakiye satırı: firma + birim.
+model ReceivableBalance {
+  id            Int              @id @default(autoincrement())
+  importId      Int
+  import        ReceivableImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+  excelRow      Int
+  /// Kokpit firması (Customer). Eşleşmediyse boş.
+  customerId    Int?
+  customer      Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  /// Yüklemeler arasında aynı firma + birimi bulmak için: firma no, yoksa vergi no / ünvan + birim
+  firmKey       String
+  /// Excel'deki ünvan (o günkü hâli)
+  title         String
+  /// Birim (AKER, OSGB…): Excel "Firma Adı"
+  unit          String?
+  /// DİA cari kodu
+  code          String?
+  taxNumber     String?
+  /// Excel'deki telefon(lar) olduğu gibi
+  phoneRaw      String?
+  /// WhatsApp'a uygun cep numarası: 905XXXXXXXXX. Yoksa boş.
+  mobile        String?
+  /// Bakiye: artı = firma bize borçlu, eksi = alacaklı
+  balance       Decimal          @db.Decimal(16, 2)
+  /// Vadesi geçen tutar (Excel'de varsa)
+  overdueAmount Decimal?         @db.Decimal(16, 2)
+  dueDate       DateTime?        @db.Date
+  /// Gecikme günü: Excel'de varsa o, yoksa vade tarihinden yükleme gününe
+  overdueDays   Int?
+
+  @@index([importId])
+  @@index([customerId])
+  @@index([firmKey])
 }

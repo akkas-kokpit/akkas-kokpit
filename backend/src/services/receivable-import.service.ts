@@ -1,0 +1,877 @@
+/**
+ * Cari borçlar: muhasebenin DİA'dan aldığı bakiye Excel'i.
+ *
+ * Kurallar
+ * - Her yükleme o günün fotoğrafıdır (ReceivableImport + ReceivableBalance).
+ *   Ekranda en son yükleme görünür; eskiler silinmez, firma geçmişi için kalır.
+ *   Firma kaydına (Customer) hiçbir şey yazılmaz.
+ * - Sütunlar başlık adından bulunur; sıra önemli değil. DİA raporları başlıktan
+ *   önce açıklama satırı içerebildiği için başlık satırı ilk 15 satırda aranır.
+ *   Zorunlu: ünvan + (bakiye ya da borç). Diğerleri (birim, cari kodu, vergi no,
+ *   telefon, vade, gecikme) varsa okunur.
+ * - "Firma Adı" sütunu, Cari Aktarımı'ndaki gibi birimdir (AKER, OSGB…). Ünvan
+ *   sütunu yoksa ünvan olarak kullanılır.
+ * - Bakiye: artı = firma bize borçlu, eksi = alacaklı. "B/A" sütunu ya da
+ *   tutarın yanındaki "(A)" alacaklı demektir. Bakiye sütunu yoksa borç - alacak.
+ * - Telefon: önce cep telefonu sütunu, sonra diğer telefon sütunları. İlk Türkiye
+ *   cep numarası (5XX…) 905XXXXXXXXX olarak saklanır; sabit hatta WhatsApp gitmez.
+ * - Kokpit firmasıyla eşleşme: aynı vergi no / TC (birden fazlaysa ünvanı benzeyen),
+ *   numara yoksa ya da tutmazsa şirket ekleri hariç aynı ünvan (tek firma).
+ * - TC kimlik no saklanmaz, yalnızca eşleştirmede kullanılır.
+ */
+import { createHash } from "node:crypto";
+
+import ExcelJS from "exceljs";
+
+import { AppError } from "../errors/app-error.js";
+import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
+import { coreTokens, similar } from "../utils/customer-dedupe.js";
+import { normalizeSearch } from "../utils/customer-search.js";
+import { HTTP_STATUS } from "../utils/http-status.js";
+import { todayInIstanbul } from "../utils/istanbul-date.js";
+import { companyKey, type Db } from "./customer-registry.js";
+
+/* =================================================================
+ * Excel okuma
+ * ================================================================= */
+
+type Field =
+  | "title"
+  | "unit"
+  | "code"
+  | "taxNumber"
+  | "tcNo"
+  | "mobile"
+  | "phone"
+  | "balance"
+  | "debit"
+  | "credit"
+  | "side"
+  | "dueDate"
+  | "overdueDays"
+  | "overdueAmount";
+
+/** Excel başlığı (normalizeSearch ile sadeleştirilmiş) -> alan */
+const HEADER_ALIASES: Record<Field, string[]> = {
+  title: [
+    "unvan", "unvani", "cari unvan", "cari unvani", "cari hesap unvani", "firma unvani",
+    "musteri unvani", "cari adi", "cari hesap adi", "musteri", "musteri adi",
+  ],
+  unit: ["firma adi", "birim", "sube", "sube adi", "sirket", "sirket adi"],
+  code: ["cari kodu", "cari kart kodu", "cari hesap kodu", "cari kod", "kod", "kodu"],
+  taxNumber: ["vergi numarasi", "vergi no", "vkn", "vergi kimlik no", "vergi kimlik numarasi"],
+  tcNo: ["tc kimlik no", "tc no", "tckn", "tc kimlik numarasi", "tc"],
+  mobile: [
+    "cep telefonu", "cep tel", "cep", "cep no", "gsm", "gsm no", "mobil", "mobil telefon",
+    "whatsapp", "cep telefon", "yetkili cep", "yetkili cep telefonu",
+  ],
+  phone: [
+    "telefon", "telefon 1", "telefon1", "telefon 2", "telefon2", "tel", "tel 1", "tel 2",
+    "is telefonu", "yetkili telefonu", "yetkili telefon",
+  ],
+  balance: [
+    "bakiye", "bakiye tl", "net bakiye", "genel bakiye", "toplam bakiye", "kalan",
+    "kalan bakiye", "bakiye tutari", "bakiye tutar", "borc bakiyesi", "bakiye try",
+  ],
+  debit: ["borc", "borc toplami", "toplam borc", "borc tl", "borc try"],
+  credit: ["alacak", "alacak toplami", "toplam alacak", "alacak tl", "alacak try"],
+  side: ["b a", "ba", "bakiye turu", "bakiye tipi", "borc alacak", "bakiye durumu"],
+  dueDate: [
+    "vade", "vade tarihi", "son vade", "son vade tarihi", "ortalama vade", "ort vade",
+    "ortalama vade tarihi", "vadesi", "vade tarih",
+  ],
+  overdueDays: [
+    "gecikme", "gecikme gunu", "gecikme gun", "geciken gun", "vade gecen gun",
+    "vadesi gecen gun", "gecikme suresi", "gun",
+  ],
+  overdueAmount: [
+    "vadesi gecen", "vadesi gecen tutar", "vadesi gecen bakiye", "geciken tutar",
+    "geciken bakiye", "vade gecen tutar", "vadesi gelmis", "vadesi gecmis",
+  ],
+};
+
+/** Önizlemede gösterilen alan adları */
+export const FIELD_LABELS: Record<Field, string> = {
+  title: "Ünvan",
+  unit: "Birim (Firma Adı)",
+  code: "Cari kodu",
+  taxNumber: "Vergi no",
+  tcNo: "TC kimlik no",
+  mobile: "Cep telefonu",
+  phone: "Telefon",
+  balance: "Bakiye",
+  debit: "Borç",
+  credit: "Alacak",
+  side: "B/A",
+  dueDate: "Vade tarihi",
+  overdueDays: "Gecikme günü",
+  overdueAmount: "Vadesi geçen tutar",
+};
+
+const ALIAS_TO_FIELD = new Map<string, Field>();
+for (const [field, aliases] of Object.entries(HEADER_ALIASES) as [Field, string[]][]) {
+  for (const alias of aliases) ALIAS_TO_FIELD.set(alias, field);
+}
+
+/** Birden fazla sütunu birlikte okunabilen alanlar (Telefon 1, Telefon 2…) */
+const MULTI_FIELDS = new Set<Field>(["mobile", "phone"]);
+
+export type ReceivableRow = {
+  /** Excel satır numarası */
+  row: number;
+  title: string;
+  unit: string | null;
+  code: string | null;
+  taxNumber: string | null;
+  tcNo: string | null;
+  phoneRaw: string | null;
+  /** 905XXXXXXXXX */
+  mobile: string | null;
+  /** Excel'de telefon var ama cep değil (sabit hat / hatalı) */
+  hasOtherPhone: boolean;
+  balance: number;
+  overdueAmount: number | null;
+  /** YYYY-MM-DD */
+  dueDate: string | null;
+  overdueDays: number | null;
+};
+
+export type ParsedReceivableSheet = {
+  sheetName: string;
+  headerRow: number;
+  /** Bulunan alanlar ve Excel'deki başlıkları */
+  columns: { field: Field; label: string; headers: string[] }[];
+  rows: ReceivableRow[];
+  excelRows: number;
+  emptyRows: number;
+  /** Ünvanı boş ya da "Toplam" satırı */
+  noTitleRows: number[];
+  /** Ünvanı var ama tutarı okunamayan satırlar */
+  noAmountRows: number[];
+};
+
+const invalidFile = (message: string) =>
+  new AppError(message, {
+    statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+    code: "INVALID_RECEIVABLE_FILE",
+  });
+
+const MAX_ROWS = 50_000;
+const HEADER_SCAN_ROWS = 15;
+
+const digits = (value: string | null | undefined) => (value ?? "").replace(/\D/g, "");
+const clean = (value: string) => value.replace(/\s+/g, " ").trim();
+
+/** Hücrenin değeri: formül sonucu ve zengin metin açılır */
+function cellValue(cell: ExcelJS.Cell): unknown {
+  const value = cell.value as unknown;
+  if (value && typeof value === "object" && !(value instanceof Date)) {
+    const v = value as { result?: unknown; richText?: { text: string }[]; text?: string };
+    if ("result" in v) return v.result;
+    if (v.richText) return v.richText.map((part) => part.text).join("");
+    if (typeof v.text === "string") return v.text;
+  }
+  return value;
+}
+
+/**
+ * Tutar: 12450.5 · "12.450,50" · "12,450.50" · "(1.200,00)" · "1.200,00 A" · "₺ 3.200"
+ * Dönüş: { amount, side } — side tutarın yanındaki B/A işareti.
+ */
+export function parseAmount(raw: unknown): { amount: number; side: "B" | "A" | null } | null {
+  if (typeof raw === "number") return Number.isFinite(raw) ? { amount: raw, side: null } : null;
+  if (typeof raw !== "string") return null;
+  let text = raw.trim().toLocaleUpperCase("tr-TR");
+  if (!text) return null;
+
+  let side: "B" | "A" | null = null;
+  const sideMatch = text.match(/[\s(]*\(?\s*([BA])\s*\)?\s*$/);
+  if (sideMatch && /\d/.test(text.slice(0, sideMatch.index))) {
+    side = sideMatch[1] as "B" | "A";
+    text = text.slice(0, sideMatch.index);
+  }
+
+  let negative = false;
+  text = text.replace(/TL|TRY|₺/g, "").trim();
+  if (/^\(.*\)$/.test(text)) {
+    negative = true;
+    text = text.slice(1, -1);
+  }
+  if (text.startsWith("-") || text.endsWith("-")) {
+    negative = true;
+    text = text.replace(/-/g, "");
+  }
+  text = text.replace(/\s/g, "");
+  if (!/^[\d.,]+$/.test(text) || !/\d/.test(text)) return null;
+
+  const lastDot = text.lastIndexOf(".");
+  const lastComma = text.lastIndexOf(",");
+  let normalized: string;
+  if (lastDot >= 0 && lastComma >= 0) {
+    // İkisi de var: sondaki ondalık ayırıcı
+    normalized =
+      lastComma > lastDot ? text.replace(/\./g, "").replace(",", ".") : text.replace(/,/g, "");
+  } else if (lastComma >= 0) {
+    // Yalnız virgül: "1,5" / "12,50" ondalık; "1,234,567" binlik
+    normalized = /^\d+,\d{1,2}$/.test(text) ? text.replace(",", ".") : text.replace(/,/g, "");
+  } else if (lastDot >= 0) {
+    // Yalnız nokta: "1.234" / "1.234.567" binlik (Türkçe), "12.5" ondalık
+    normalized = /^\d{1,3}(\.\d{3})+$/.test(text) ? text.replace(/\./g, "") : text;
+  } else {
+    normalized = text;
+  }
+  const amount = Number(normalized);
+  if (!Number.isFinite(amount)) return null;
+  return { amount: negative ? -amount : amount, side };
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** Tarih: Excel tarihi · seri numarası · "15.10.2026" · "15/10/2026" · "2026-10-15" -> "2026-10-15" */
+export function parseDate(raw: unknown): string | null {
+  if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
+    // exceljs tarihleri UTC gece yarısı olarak verir
+    return `${raw.getUTCFullYear()}-${pad(raw.getUTCMonth() + 1)}-${pad(raw.getUTCDate())}`;
+  }
+  if (typeof raw === "number" && raw > 20_000 && raw < 80_000) {
+    const date = new Date(Date.UTC(1899, 11, 30) + Math.round(raw) * 86_400_000);
+    return parseDate(date);
+  }
+  if (typeof raw !== "string") return null;
+  const text = raw.trim();
+  let m = text.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})/);
+  if (m) return validDate(Number(m[3]), Number(m[2]), Number(m[1]));
+  m = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return validDate(Number(m[1]), Number(m[2]), Number(m[3]));
+  return null;
+}
+
+function validDate(y: number, mo: number, d: number): string | null {
+  const date = new Date(Date.UTC(y, mo - 1, d));
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== mo - 1 || date.getUTCDate() !== d) return null;
+  if (y < 2000 || y > 2100) return null;
+  return `${y}-${pad(mo)}-${pad(d)}`;
+}
+
+/**
+ * Telefon metinlerinden ilk Türkiye cep numarası: "0532 123 45 67 / 0212 …" -> "905321234567".
+ * Cep yoksa null.
+ */
+export function pickMobile(texts: string[]): string | null {
+  for (const text of texts) {
+    for (const part of text.split(/[\/,;|\n]+|\s-\s/)) {
+      let d = digits(part);
+      if (d.startsWith("00")) d = d.slice(2);
+      if (d.length === 12 && d.startsWith("90")) d = d.slice(2);
+      else if (d.length === 11 && d.startsWith("0")) d = d.slice(1);
+      if (/^5\d{9}$/.test(d)) return `90${d}`;
+    }
+  }
+  return null;
+}
+
+const daysBetween = (from: string, to: string) =>
+  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+
+/** "Toplam", "Genel Toplam" gibi özet satırları */
+const isTotalRow = (title: string) => /^(genel )?toplam\b|^ara toplam\b|^yekun\b/.test(normalizeSearch(title));
+
+type HeaderMap = Map<Field, number[]>;
+
+function readHeader(row: ExcelJS.Row): { map: HeaderMap; headers: Map<number, string> } {
+  const map: HeaderMap = new Map();
+  const headers = new Map<number, string>();
+  row.eachCell((cell, col) => {
+    const text = clean(cell.text ?? "");
+    if (!text) return;
+    headers.set(col, text);
+    const field = ALIAS_TO_FIELD.get(normalizeSearch(text));
+    if (!field) return;
+    const list = map.get(field) ?? [];
+    if (list.length && !MULTI_FIELDS.has(field)) return; // ilk sütun kullanılır
+    list.push(col);
+    map.set(field, list);
+  });
+  // Ünvan sütunu yoksa "Firma Adı" ünvandır
+  if (!map.has("title") && map.has("unit")) {
+    map.set("title", map.get("unit")!);
+    map.delete("unit");
+  }
+  return { map, headers };
+}
+
+const hasRequired = (map: HeaderMap) => map.has("title") && (map.has("balance") || map.has("debit"));
+
+/**
+ * Excel'i okur. Ünvan ve bakiye (ya da borç) sütunu bulunamazsa hiçbir şey
+ * yapmadan hata verir.
+ */
+export async function readReceivableWorkbook(
+  source: Buffer | string,
+  today: string = todayInIstanbul(),
+): Promise<ParsedReceivableSheet> {
+  const workbook = new ExcelJS.Workbook();
+  try {
+    if (typeof source === "string") await workbook.xlsx.readFile(source);
+    else await workbook.xlsx.load(source as unknown as ExcelJS.Buffer);
+  } catch {
+    throw invalidFile("Dosya okunamadı. Excel (.xlsx) dosyası olduğundan emin olun.");
+  }
+  if (workbook.worksheets.length === 0) throw invalidFile("Excel dosyasında sayfa bulunamadı.");
+
+  // Başlık satırı: ünvan + bakiye/borç sütunu olan ilk satır (her sayfada aranır)
+  let found: { sheet: ExcelJS.Worksheet; rowNumber: number; map: HeaderMap; headers: Map<number, string> } | null =
+    null;
+  for (const sheet of workbook.worksheets) {
+    for (let r = 1; r <= Math.min(HEADER_SCAN_ROWS, sheet.rowCount); r++) {
+      const { map, headers } = readHeader(sheet.getRow(r));
+      if (hasRequired(map)) {
+        found = { sheet, rowNumber: r, map, headers };
+        break;
+      }
+    }
+    if (found) break;
+  }
+
+  if (!found) {
+    const first = workbook.worksheets[0];
+    const { map } = readHeader(first.getRow(1));
+    const missing = [
+      !map.has("title") && "Ünvan",
+      !map.has("balance") && !map.has("debit") && "Bakiye (ya da Borç)",
+    ].filter(Boolean);
+    throw invalidFile(
+      `Başlık satırında şu sütunlar bulunamadı: ${missing.join(", ")}. ` +
+        "DİA'dan alınan bakiye listesinde en az \"Ünvan\" ve \"Bakiye\" sütunları olmalı.",
+    );
+  }
+
+  const { sheet, rowNumber: headerRow, map, headers } = found;
+  const columns = [...map.entries()].map(([field, cols]) => ({
+    field,
+    label: FIELD_LABELS[field],
+    headers: cols.map((c) => headers.get(c) ?? ""),
+  }));
+
+  const text = (excelRow: ExcelJS.Row, field: Field): string | null => {
+    const col = map.get(field)?.[0];
+    if (!col) return null;
+    const value = clean(excelRow.getCell(col).text ?? "");
+    return value || null;
+  };
+  const raw = (excelRow: ExcelJS.Row, field: Field): unknown => {
+    const col = map.get(field)?.[0];
+    return col ? cellValue(excelRow.getCell(col)) : null;
+  };
+  const amountOf = (excelRow: ExcelJS.Row, field: Field) => {
+    const value = raw(excelRow, field);
+    return value === null || value === undefined || value === "" ? null : parseAmount(value);
+  };
+
+  const rows: ReceivableRow[] = [];
+  const noTitleRows: number[] = [];
+  const noAmountRows: number[] = [];
+  let emptyRows = 0;
+  let excelRows = 0;
+
+  sheet.eachRow({ includeEmpty: false }, (excelRow, rowNumber) => {
+    if (rowNumber <= headerRow) return;
+    excelRows++;
+    const values = [...map.values()].flat().map((col) => clean(excelRow.getCell(col).text ?? ""));
+    if (values.every((v) => !v)) {
+      emptyRows++;
+      return;
+    }
+
+    const title = text(excelRow, "title");
+    if (!title || isTotalRow(title)) {
+      noTitleRows.push(rowNumber);
+      return;
+    }
+
+    // Bakiye
+    // Boş tutar hücresi 0 sayılır; dolu ama okunamayan hücre satırı atlatır.
+    let balance: number | null = null;
+    const isBlank = (field: Field) => !map.has(field) || !text(excelRow, field);
+    if (map.has("balance") && !isBlank("balance")) {
+      const bal = amountOf(excelRow, "balance");
+      if (bal) {
+        const sideText = normalizeSearch(text(excelRow, "side") ?? "");
+        const side = bal.side ?? (sideText.startsWith("a") ? "A" : sideText.startsWith("b") ? "B" : null);
+        balance = side === "A" ? -Math.abs(bal.amount) : side === "B" ? Math.abs(bal.amount) : bal.amount;
+      }
+    } else if (map.has("debit") || map.has("credit")) {
+      const debit = isBlank("debit") ? { amount: 0 } : amountOf(excelRow, "debit");
+      const credit = isBlank("credit") ? { amount: 0 } : amountOf(excelRow, "credit");
+      if (debit && credit) balance = debit.amount - credit.amount;
+    } else {
+      balance = 0;
+    }
+    if (balance === null) {
+      noAmountRows.push(rowNumber);
+      return;
+    }
+    balance = Math.round(balance * 100) / 100;
+
+    // Telefon: önce cep sütunları, sonra diğerleri
+    const phoneTexts = [...(map.get("mobile") ?? []), ...(map.get("phone") ?? [])]
+      .map((col) => clean(excelRow.getCell(col).text ?? ""))
+      .filter(Boolean);
+    const mobile = pickMobile(phoneTexts);
+    const phoneRaw = phoneTexts.length ? [...new Set(phoneTexts)].join(" / ").slice(0, 200) : null;
+
+    const dueDate = parseDate(raw(excelRow, "dueDate"));
+    const daysText = raw(excelRow, "overdueDays");
+    const days = daysText === null || daysText === undefined || daysText === "" ? null : parseAmount(daysText);
+    const overdueDays = days ? Math.round(days.amount) : dueDate ? daysBetween(dueDate, today) : null;
+    const overdue = amountOf(excelRow, "overdueAmount");
+
+    const taxNumber = text(excelRow, "taxNumber");
+    rows.push({
+      row: rowNumber,
+      title,
+      unit: text(excelRow, "unit"),
+      code: text(excelRow, "code"),
+      taxNumber: taxNumber ? digits(taxNumber) || taxNumber : null,
+      tcNo: digits(text(excelRow, "tcNo")) || null,
+      phoneRaw,
+      mobile,
+      hasOtherPhone: !mobile && phoneTexts.length > 0,
+      balance,
+      overdueAmount: overdue ? Math.round(Math.abs(overdue.amount) * 100) / 100 : null,
+      dueDate,
+      overdueDays,
+    });
+  });
+
+  if (rows.length > MAX_ROWS) {
+    throw invalidFile(`Dosyada ${rows.length} satır var; en fazla ${MAX_ROWS} satır yüklenebilir.`);
+  }
+  if (rows.length === 0) {
+    throw invalidFile("Dosyada yüklenecek bakiye satırı bulunamadı (ünvan ya da tutar boş).");
+  }
+
+  return { sheetName: sheet.name, headerRow, columns, rows, excelRows, emptyRows, noTitleRows, noAmountRows };
+}
+
+/* =================================================================
+ * Kokpit firmalarıyla eşleştirme
+ * ================================================================= */
+
+const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 24);
+
+/** Vergi no (10 hane) ya da TC (11 hane) */
+function idNumberOf(row: { taxNumber: string | null; tcNo: string | null }): string | null {
+  const tax = digits(row.taxNumber);
+  if (tax.length === 10 || tax.length === 11) return tax;
+  const tc = digits(row.tcNo);
+  return tc.length === 11 ? tc : null;
+}
+
+export type MatchedRow = ReceivableRow & {
+  customerId: number | null;
+  customerName: string | null;
+  firmKey: string;
+};
+
+export async function matchReceivables(db: Db, rows: ReceivableRow[]): Promise<MatchedRow[]> {
+  const firms = await db.customer.findMany({
+    where: { mergedIntoId: null },
+    select: { id: true, name: true, taxNumber: true, tcNo: true, source: true },
+  });
+  // Cari firmalar önce: aynı numarada kullanıcı firması da varsa cari seçilsin
+  firms.sort((a, b) => (a.source === b.source ? a.id - b.id : a.source === "CARI" ? -1 : 1));
+
+  const byNumber = new Map<string, typeof firms>();
+  const byName = new Map<string, typeof firms>();
+  const push = (map: Map<string, typeof firms>, key: string, firm: (typeof firms)[number]) =>
+    map.set(key, [...(map.get(key) ?? []), firm]);
+  for (const firm of firms) {
+    const id = idNumberOf(firm);
+    if (id) push(byNumber, id, firm);
+    const key = companyKey(firm.name);
+    if (key) push(byName, key, firm);
+  }
+
+  return rows.map((row) => {
+    const id = idNumberOf(row);
+    let match: (typeof firms)[number] | undefined;
+    if (id) {
+      const list = byNumber.get(id) ?? [];
+      const tokens = coreTokens(row.title);
+      match = list.length === 1 ? list[0] : list.find((f) => similar(tokens, coreTokens(f.name)));
+    }
+    if (!match) {
+      const list = byName.get(companyKey(row.title)) ?? [];
+      // Numarası tutmayan aynı adlı firmaya bağlanmaz
+      const usable = list.filter((f) => !id || !idNumberOf(f) || idNumberOf(f) === id);
+      if (usable.length === 1) match = usable[0];
+    }
+
+    const unitKey = normalizeSearch(row.unit ?? "");
+    const firmPart = match
+      ? `c:${match.id}`
+      : id
+        ? `n:${hash(id)}`
+        : `t:${hash(companyKey(row.title) || normalizeSearch(row.title))}`;
+    return {
+      ...row,
+      customerId: match?.id ?? null,
+      customerName: match?.name ?? null,
+      firmKey: `${firmPart}|${unitKey}`,
+    };
+  });
+}
+
+/* =================================================================
+ * Önizleme
+ * ================================================================= */
+
+const LIST_LIMIT = 300;
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+export type ReceivablePreviewRow = {
+  row: number;
+  title: string;
+  customerName: string | null;
+  unit: string | null;
+  balance: number;
+  phoneRaw: string | null;
+  mobile: string | null;
+  dueDate: string | null;
+  overdueDays: number | null;
+};
+
+const previewRow = (r: MatchedRow): ReceivablePreviewRow => ({
+  row: r.row,
+  title: r.title,
+  customerName: r.customerName,
+  unit: r.unit,
+  balance: r.balance,
+  phoneRaw: r.phoneRaw,
+  mobile: r.mobile,
+  dueDate: r.dueDate,
+  overdueDays: r.overdueDays,
+});
+
+export function buildReceivablePreview(
+  sheet: ParsedReceivableSheet,
+  rows: MatchedRow[],
+  previous: { id: number; createdAt: Date; totalDebt: number; debtorCount: number } | null,
+) {
+  const debtors = rows.filter((r) => r.balance > 0);
+  const byBalance = (a: MatchedRow, b: MatchedRow) => b.balance - a.balance;
+
+  const units = new Map<string, { name: string; count: number; total: number }>();
+  for (const r of debtors) {
+    const name = r.unit ?? "Birimsiz";
+    const unit = units.get(name) ?? { name, count: 0, total: 0 };
+    unit.count++;
+    unit.total = round2(unit.total + r.balance);
+    units.set(name, unit);
+  }
+
+  const keyCount = new Map<string, number>();
+  for (const r of rows) keyCount.set(r.firmKey, (keyCount.get(r.firmKey) ?? 0) + 1);
+  const duplicates = rows.filter((r) => (keyCount.get(r.firmKey) ?? 0) > 1);
+
+  const found = new Set(sheet.columns.map((c) => c.field));
+  const warnings: string[] = [];
+  if (!found.has("mobile") && !found.has("phone")) {
+    warnings.push("Telefon sütunu yok: hiçbir firmaya WhatsApp mesajı gönderilemez.");
+  }
+  if (!found.has("unit")) warnings.push("Birim (Firma Adı) sütunu yok: borçlar birime göre ayrılamaz.");
+  if (!found.has("taxNumber") && !found.has("tcNo")) {
+    warnings.push("Vergi no / TC sütunu yok: firmalar Kokpit'teki kayıtlarla yalnızca ünvandan eşleşir.");
+  }
+  if (!found.has("dueDate") && !found.has("overdueDays")) {
+    warnings.push("Vade tarihi ya da gecikme günü sütunu yok: gecikmeye göre filtrelenemez.");
+  }
+  if (duplicates.length) {
+    warnings.push(
+      `Aynı firma ve birim ${duplicates.length} satırda tekrar ediyor (ör. Excel satırı ${duplicates
+        .slice(0, 3)
+        .map((r) => r.row)
+        .join(", ")}). Satırlar ayrı ayrı kaydedilir.`,
+    );
+  }
+
+  const unmatched = debtors.filter((r) => !r.customerId).sort(byBalance);
+  const noMobile = debtors.filter((r) => !r.mobile).sort(byBalance);
+
+  return {
+    sheetName: sheet.sheetName,
+    headerRow: sheet.headerRow,
+    columns: sheet.columns.map(({ label, headers }) => ({ label, headers })),
+    // Birbirinin yerine geçen sütunlardan biri varsa diğeri eksik sayılmaz
+    missingColumns: [
+      !found.has("unit") && FIELD_LABELS.unit,
+      !found.has("taxNumber") && !found.has("tcNo") && FIELD_LABELS.taxNumber,
+      !found.has("mobile") && FIELD_LABELS.mobile,
+      !found.has("dueDate") && !found.has("overdueDays") && FIELD_LABELS.dueDate,
+    ].filter((label): label is string => !!label),
+    warnings,
+    counts: {
+      excelRows: sheet.excelRows,
+      rows: rows.length,
+      debtors: debtors.length,
+      creditors: rows.filter((r) => r.balance < 0).length,
+      zero: rows.filter((r) => r.balance === 0).length,
+      matched: debtors.length - unmatched.length,
+      unmatched: unmatched.length,
+      withMobile: debtors.length - noMobile.length,
+      landlineOnly: noMobile.filter((r) => r.hasOtherPhone).length,
+      noPhone: noMobile.filter((r) => !r.hasOtherPhone).length,
+      skippedNoTitle: sheet.noTitleRows.length,
+      skippedNoAmount: sheet.noAmountRows.length,
+      emptyRows: sheet.emptyRows,
+    },
+    totalDebt: round2(debtors.reduce((sum, r) => sum + r.balance, 0)),
+    units: [...units.values()].sort((a, b) => b.total - a.total),
+    top: [...debtors].sort(byBalance).slice(0, 20).map(previewRow),
+    unmatched: unmatched.slice(0, LIST_LIMIT).map(previewRow),
+    noMobile: noMobile.slice(0, LIST_LIMIT).map(previewRow),
+    skippedRows: [...sheet.noAmountRows].slice(0, LIST_LIMIT),
+    listLimit: LIST_LIMIT,
+    previous: previous
+      ? {
+          id: previous.id,
+          createdAt: previous.createdAt.toISOString(),
+          totalDebt: previous.totalDebt,
+          debtorCount: previous.debtorCount,
+        }
+      : null,
+  };
+}
+
+export type ReceivablePreview = ReturnType<typeof buildReceivablePreview>;
+
+/* =================================================================
+ * Yazma
+ * ================================================================= */
+
+/** Aynı anda iki yükleme yazılmasın */
+const IMPORT_LOCK_ID = 7_301_202_612;
+const BATCH_SIZE = 1000;
+
+async function latestImport(db: Db) {
+  const last = await db.receivableImport.findFirst({
+    orderBy: { id: "desc" },
+    select: { id: true, createdAt: true, totalDebt: true, debtorCount: true },
+  });
+  return last ? { ...last, totalDebt: Number(last.totalDebt) } : null;
+}
+
+export async function previewReceivableImport(db: Db, sheet: ParsedReceivableSheet) {
+  const rows = await matchReceivables(db, sheet.rows);
+  return buildReceivablePreview(sheet, rows, await latestImport(db));
+}
+
+export async function applyReceivableImport(
+  prisma: PrismaClient,
+  sheet: ParsedReceivableSheet,
+  meta: { fileName: string; userId: number | null },
+): Promise<{ importId: number; preview: ReceivablePreview }> {
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(${IMPORT_LOCK_ID}::bigint)::text AS locked`;
+      const rows = await matchReceivables(tx, sheet.rows);
+      const preview = buildReceivablePreview(sheet, rows, await latestImport(tx));
+
+      const created = await tx.receivableImport.create({
+        data: {
+          fileName: meta.fileName.slice(0, 255),
+          sheetName: sheet.sheetName,
+          excelRows: sheet.excelRows,
+          rowCount: rows.length,
+          matched: preview.counts.matched,
+          debtorCount: preview.counts.debtors,
+          totalDebt: preview.totalDebt,
+          withMobile: preview.counts.withMobile,
+          // Önizlemenin aynısı (listeler dahil): geçmişte gösterilir. TC içermez.
+          details: { version: 1, preview } as unknown as Prisma.InputJsonObject,
+          createdById: meta.userId,
+        },
+        select: { id: true },
+      });
+
+      for (let i = 0; i < rows.length; i += BATCH_SIZE) {
+        await tx.receivableBalance.createMany({
+          data: rows.slice(i, i + BATCH_SIZE).map((r) => ({
+            importId: created.id,
+            excelRow: r.row,
+            customerId: r.customerId,
+            firmKey: r.firmKey,
+            title: r.title.slice(0, 500),
+            unit: r.unit,
+            code: r.code,
+            taxNumber: r.taxNumber && digits(r.taxNumber).length === 11 ? null : r.taxNumber,
+            phoneRaw: r.phoneRaw,
+            mobile: r.mobile,
+            balance: r.balance,
+            overdueAmount: r.overdueAmount,
+            dueDate: r.dueDate ? new Date(`${r.dueDate}T00:00:00Z`) : null,
+            overdueDays: r.overdueDays,
+          })),
+        });
+      }
+
+      return { importId: created.id, preview };
+    },
+    { maxWait: 30_000, timeout: 5 * 60_000 },
+  );
+}
+
+/* =================================================================
+ * Okuma: liste, yükleme geçmişi, firma geçmişi
+ * ================================================================= */
+
+const userName = (user: { firstName: string; lastName: string } | null) =>
+  user ? `${user.firstName} ${user.lastName}`.trim() : null;
+
+const importSelect = {
+  id: true,
+  fileName: true,
+  excelRows: true,
+  rowCount: true,
+  matched: true,
+  debtorCount: true,
+  totalDebt: true,
+  withMobile: true,
+  createdAt: true,
+  createdBy: { select: { firstName: true, lastName: true } },
+} as const;
+
+type ImportRecord = Prisma.ReceivableImportGetPayload<{ select: typeof importSelect }>;
+
+const serializeImport = (i: ImportRecord) => ({
+  id: i.id,
+  fileName: i.fileName,
+  excelRows: i.excelRows,
+  rowCount: i.rowCount,
+  matched: i.matched,
+  debtorCount: i.debtorCount,
+  totalDebt: Number(i.totalDebt),
+  withMobile: i.withMobile,
+  createdAt: i.createdAt.toISOString(),
+  createdBy: userName(i.createdBy),
+});
+
+export async function listReceivableImports(db: Db, limit = 50) {
+  const rows = await db.receivableImport.findMany({ orderBy: { id: "desc" }, take: limit, select: importSelect });
+  return rows.map(serializeImport);
+}
+
+export async function getReceivableImportDetails(db: Db, id: number) {
+  const item = await db.receivableImport.findUnique({
+    where: { id },
+    select: { ...importSelect, sheetName: true, details: true },
+  });
+  if (!item) return null;
+  const details = item.details as { preview?: ReceivablePreview } | null;
+  return { ...serializeImport(item), sheetName: item.sheetName, preview: details?.preview ?? null };
+}
+
+const dateOnly = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
+
+/**
+ * Bir yüklemenin bütün satırları (varsayılan: en son yükleme). Her satıra bir
+ * önceki yüklemedeki bakiyesi eklenir: arada ödeme yapılmış mı görülsün.
+ * Filtreleme ve sıralama ekranda yapılır (3-6 bin satır).
+ */
+export async function listReceivables(db: Db, importId?: number) {
+  const current = await db.receivableImport.findFirst({
+    where: importId ? { id: importId } : undefined,
+    orderBy: { id: "desc" },
+    select: importSelect,
+  });
+  if (!current) return { import: null, previous: null, rows: [] };
+
+  const previous = await db.receivableImport.findFirst({
+    where: { id: { lt: current.id } },
+    orderBy: { id: "desc" },
+    select: importSelect,
+  });
+
+  const [balances, previousBalances] = await Promise.all([
+    db.receivableBalance.findMany({
+      where: { importId: current.id },
+      orderBy: { id: "asc" },
+      select: {
+        id: true,
+        customerId: true,
+        customer: { select: { name: true } },
+        firmKey: true,
+        title: true,
+        unit: true,
+        code: true,
+        taxNumber: true,
+        phoneRaw: true,
+        mobile: true,
+        balance: true,
+        overdueAmount: true,
+        dueDate: true,
+        overdueDays: true,
+      },
+    }),
+    previous
+      ? db.receivableBalance.findMany({
+          where: { importId: previous.id },
+          select: { firmKey: true, balance: true },
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const before = new Map<string, number>();
+  for (const b of previousBalances) before.set(b.firmKey, round2((before.get(b.firmKey) ?? 0) + Number(b.balance)));
+
+  return {
+    import: serializeImport(current),
+    previous: previous ? serializeImport(previous) : null,
+    rows: balances.map((b) => ({
+      id: b.id,
+      customerId: b.customerId,
+      customerName: b.customer?.name ?? null,
+      firmKey: b.firmKey,
+      title: b.title,
+      unit: b.unit,
+      code: b.code,
+      taxNumber: b.taxNumber,
+      phoneRaw: b.phoneRaw,
+      mobile: b.mobile,
+      balance: Number(b.balance),
+      overdueAmount: b.overdueAmount === null ? null : Number(b.overdueAmount),
+      dueDate: dateOnly(b.dueDate),
+      overdueDays: b.overdueDays,
+      /** Önceki yüklemede yoksa null */
+      previousBalance: previous ? (before.get(b.firmKey) ?? null) : null,
+    })),
+  };
+}
+
+/** Firma + birimin yüklemeler boyunca bakiyesi (en yeni önce) */
+export async function getReceivableHistory(db: Db, firmKey: string, limit = 24) {
+  const rows = await db.receivableBalance.findMany({
+    where: { firmKey },
+    orderBy: { importId: "desc" },
+    take: limit,
+    select: {
+      balance: true,
+      overdueAmount: true,
+      dueDate: true,
+      overdueDays: true,
+      mobile: true,
+      import: { select: { id: true, createdAt: true, fileName: true } },
+    },
+  });
+  return rows.map((r) => ({
+    importId: r.import.id,
+    importedAt: r.import.createdAt.toISOString(),
+    fileName: r.import.fileName,
+    balance: Number(r.balance),
+    overdueAmount: r.overdueAmount === null ? null : Number(r.overdueAmount),
+    dueDate: dateOnly(r.dueDate),
+    overdueDays: r.overdueDays,
+    mobile: r.mobile,
+  }));
+}

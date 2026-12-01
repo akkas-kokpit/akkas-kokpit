@@ -24,6 +24,11 @@ export type PermissionInfo = {
  * buraya yazılmaz; navigation.ts'teki menü listesinden kendiliğinden gelir.
  */
 const ACTION_PERMISSIONS = {
+  "receivables:import": {
+    label: "Cari borç Excel'i yükle (DİA)",
+    group: "Tahsilat",
+    note: "Cari Borçlar sayfasında DİA bakiye Excel'ini yükleme. Sayfayı açmak için \"Cari borçları görüntüle\" de verilmeli",
+  },
 
   "assets:edit": {
     label: "Zimmet bilgilerini düzenle",
