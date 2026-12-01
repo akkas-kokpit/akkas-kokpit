@@ -444,6 +444,18 @@ function toReportOffer(offer: DayOffer): ReportOfferItem {
   };
 }
 
+/**
+ * Rapor ekranında "otomatik alır" diye her zaman gösterilecek kişiler (ad soyad).
+ * Raporlar bütün Admin'lere gider; bilgilendirmede bunlar ve yazanın ekip
+ * yöneticisi olan Admin'ler (ör. Selen Hanım yönetici olduğunda) yazar.
+ */
+const AUTO_RECIPIENT_NOTICE_NAMES = ["erkan akkaş"];
+
+function isNoticeRecipient(fullName: string): boolean {
+  const name = fullName.trim().replace(/\s+/g, " ").toLocaleLowerCase("tr-TR");
+  return AUTO_RECIPIENT_NOTICE_NAMES.includes(name);
+}
+
 /** Kişinin o gün en son gönderdiği raporun saati (hiç yoksa null) */
 function lastSubmittedAt(reports: { submittedAt: Date | null }[]): Date | null {
   return reports.reduce<Date | null>(
@@ -551,11 +563,22 @@ export class DailyReportService {
         ? await this.suggestRecipients(userId)
         : [];
 
-    // Raporu seçilmese de her zaman alan kişiler (Admin); yazanın kendisi hariç
-    const autoRecipients =
-      day === today
-        ? (await this.getAdmins()).filter((admin) => admin.id !== userId)
-        : [];
+    // Raporu seçilmese de her zaman alan kişilerden (Admin) bilgilendirmede
+    // gösterilecek olanlar: Erkan Bey ve yazanın ekip yöneticisi olan Admin'ler.
+    // Yazanın kendisi gösterilmez.
+    let autoRecipients: { id: number; fullName: string }[] = [];
+    if (day === today) {
+      const [admins, managers] = await Promise.all([
+        this.getAdmins(),
+        this.dailyReportRepository.findTeamManagersOf(userId),
+      ]);
+      const managerIds = new Set(managers.map((manager) => manager.id));
+      autoRecipients = admins.filter(
+        (admin) =>
+          admin.id !== userId &&
+          (isNoticeRecipient(admin.fullName) || managerIds.has(admin.id)),
+      );
+    }
 
     // Gönderilince eklenecek otomatik içeriğin önizlemesi (yalnızca bugün yazılabilir)
     const autoHtml =
