@@ -132,6 +132,8 @@ export type ReceivableRow = {
   customerId: number | null;
   /** Kokpit'teki firma adı; eşleşmediyse boş */
   customerName: string | null;
+  /** Kokpit firma kaydındaki grup şirketleri (Cari Aktarımı); eşleşmediyse boş */
+  customerUnits: string[];
   /** Yüklemeler arasında aynı firma + birim */
   firmKey: string;
   title: string;
@@ -158,6 +160,8 @@ export type ReceivableList = {
   /** Sunucudaki bugün (YYYY-MM-DD, İstanbul) */
   today: string;
   kapso: KapsoStatus;
+  /** Kokpit'teki grup şirketleri (AKER, OSGB…): dosyada sütun olmasa da seçicide çıkar */
+  groupCompanies: string[];
   rows: ReceivableRow[];
 };
 

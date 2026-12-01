@@ -816,6 +816,7 @@ export async function listReceivables(db: Db, importId?: number) {
       settings: await getRuleSettings(db),
       today: todayInIstanbul(),
       kapso: kapsoStatus(),
+      groupCompanies: await groupCompanies(db),
       rows: [],
     };
   }
@@ -833,7 +834,7 @@ export async function listReceivables(db: Db, importId?: number) {
       select: {
         id: true,
         customerId: true,
-        customer: { select: { name: true } },
+        customer: { select: { name: true, units: true } },
         firmKey: true,
         title: true,
         unit: true,
@@ -886,6 +887,7 @@ export async function listReceivables(db: Db, importId?: number) {
     settings,
     today,
     kapso: kapsoStatus(),
+    groupCompanies: await groupCompanies(db),
     rows: balances.map((b) => ({
       firmRef: firmRefOf(b.firmKey),
       ...decisions.get(firmRefOf(b.firmKey))!,
@@ -893,6 +895,8 @@ export async function listReceivables(db: Db, importId?: number) {
       id: b.id,
       customerId: b.customerId,
       customerName: b.customer?.name ?? null,
+      /** Kokpit firma kaydındaki grup şirketleri (Cari Aktarımı) */
+      customerUnits: b.customer?.units ?? [],
       firmKey: b.firmKey,
       title: b.title,
       unit: b.unit,
@@ -1028,4 +1032,19 @@ async function paymentHistory(db: Db, currentId: number, currentAt: Date) {
     });
   }
   return result;
+}
+
+/**
+ * Grup şirketleri (AKER, DANIŞMANLIK, OSGB…): Kokpit'teki cari firmaların grup
+ * şirketleri (Cari Aktarımı "Firma Adı" sütunu). Bakiye dosyasında grup şirketi
+ * sütunu olmasa da seçici bu listeyle çıkar.
+ */
+async function groupCompanies(db: Db): Promise<string[]> {
+  const rows = await db.$queryRaw<{ unit: string }[]>`
+    SELECT DISTINCT unnest("units") AS unit FROM "Customer"
+    WHERE "mergedIntoId" IS NULL AND "isActive" = true`;
+  return rows
+    .map((r) => r.unit.trim())
+    .filter(Boolean)
+    .sort((a, b) => a.localeCompare(b, "tr"));
 }

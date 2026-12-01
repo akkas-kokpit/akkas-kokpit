@@ -76,8 +76,17 @@ const ALERT_LABELS: Record<Alert, string> = {
   answered: "Daha önce cevap vermiş",
 };
 
-/** Liste satırı: firma, seçili birimlerin toplamı */
-type DisplayRow = ReceivableRow & { parts: { unit: string | null; balance: number }[] };
+/** Liste satırı: firma, seçili grup şirketlerinin toplamı */
+type DisplayRow = ReceivableRow & {
+  parts: { unit: string | null; balance: number }[];
+  /** Bakiye grup şirketlerine bölünemedi (dosyada sütun yok): grup şirketi Kokpit kaydından */
+  unsplit: boolean;
+};
+
+const unitKey = (u: string) => u.toLocaleUpperCase("tr-TR").trim();
+
+/** Satırın grup şirketleri: dosyada varsa o, yoksa Kokpit firma kaydı */
+const rowUnits = (r: ReceivableRow) => (r.unit ? [r.unit] : r.customerUnits);
 
 /**
  * Seçili birimlerin satırlarını firma başına tek satırda toplar ("Tümü" seçiliyse
@@ -86,10 +95,10 @@ type DisplayRow = ReceivableRow & { parts: { unit: string | null; balance: numbe
 function groupByFirm(rows: ReceivableRow[], units: Set<string> | null, hasPrevious: boolean): DisplayRow[] {
   const map = new Map<string, DisplayRow>();
   for (const r of rows) {
-    if (units && !units.has(r.unit ?? "")) continue;
+    if (units && !rowUnits(r).some((u) => units.has(unitKey(u)))) continue;
     const g = map.get(r.firmRef);
     if (!g) {
-      map.set(r.firmRef, { ...r, parts: [{ unit: r.unit, balance: r.balance }] });
+      map.set(r.firmRef, { ...r, parts: [{ unit: r.unit, balance: r.balance }], unsplit: !r.unit });
       continue;
     }
     g.parts.push({ unit: r.unit, balance: r.balance });
@@ -111,6 +120,7 @@ function groupByFirm(rows: ReceivableRow[], units: Set<string> | null, hasPrevio
   for (const g of map.values()) {
     g.parts.sort((a, b) => b.balance - a.balance);
     g.unit = g.parts.map((p) => p.unit).filter(Boolean).join(", ") || null;
+    g.unsplit = g.parts.every((p) => !p.unit);
   }
   return [...map.values()];
 }
@@ -261,25 +271,37 @@ export function ReceivablesScreen() {
   const hasPrevious = !!data?.previous;
   // Firma başına tek satır: "Tümü"nde bütün birimler toplanır, birim seçiliyse yalnız o birimler
   const rows = useMemo(
-    () => groupByFirm(rawRows, unitSel.length ? new Set(unitSel) : null, hasPrevious),
+    () => groupByFirm(rawRows, unitSel.length ? new Set(unitSel.map(unitKey)) : null, hasPrevious),
     [rawRows, unitSel, hasPrevious],
   );
   const debtors = useMemo(() => rows.filter((r) => r.balance > 0), [rows]);
   /** Birimler: firma sayısı ve borç toplamı (seçimden bağımsız) */
   const unitStats = useMemo(() => {
-    const map = new Map<string, { firms: Set<string>; total: number }>();
+    // Seçicide her zaman Kokpit'teki grup şirketleri; dosyada başka ad varsa o da eklenir
+    const map = new Map<string, { name: string; firms: Set<string>; total: number; unsplit: boolean }>();
+    const entry = (name: string) => {
+      const key = unitKey(name);
+      const u = map.get(key) ?? { name, firms: new Set<string>(), total: 0, unsplit: false };
+      map.set(key, u);
+      return u;
+    };
+    for (const name of data?.groupCompanies ?? []) entry(name);
     for (const r of rawRows) {
-      if (!r.unit || r.balance <= 0) continue;
-      const u = map.get(r.unit) ?? { firms: new Set<string>(), total: 0 };
-      u.firms.add(r.firmRef);
-      u.total += r.balance;
-      map.set(r.unit, u);
+      if (r.balance <= 0) continue;
+      for (const name of rowUnits(r)) {
+        const u = entry(name);
+        u.firms.add(r.firmRef);
+        u.total += r.balance;
+        u.unsplit ||= !r.unit;
+      }
     }
-    return [...map]
-      .map(([name, u]) => ({ name, firms: u.firms.size, total: u.total }))
+    return [...map.values()]
+      .map((u) => ({ name: u.name, firms: u.firms.size, total: u.total, unsplit: u.unsplit }))
       .sort((a, b) => a.name.localeCompare(b.name, "tr"));
-  }, [rawRows]);
-  const units = useMemo(() => unitStats.map((u) => u.name), [unitStats]);
+  }, [rawRows, data?.groupCompanies]);
+  /** Bakiye dosyasında grup şirketi sütunu yok */
+  const groupsFromKokpit = rawRows.length > 0 && rawRows.every((r) => !r.unit);
+  const units = useMemo(() => [...new Set(rawRows.map((r) => r.unit).filter((u): u is string => !!u))], [rawRows]);
 
   const filtered = useMemo(() => {
     const q = normalize(query);
@@ -434,7 +456,6 @@ export function ReceivablesScreen() {
   const current = data?.import;
   const sendCount = sendTargets(sorted).length;
   // Dosyada olmayan bilgilerin sütunu gösterilmez (yer kazanmak için)
-  const showUnit = units.length > 0;
   const showDue = rows.some((r) => r.dueDate || r.overdueDays !== null);
   const colCount = 3 + (showDue ? 1 : 0);
   const kpiFilter = (set: () => void) => () => {
@@ -549,6 +570,7 @@ export function ReceivablesScreen() {
             {unitStats.length > 0 && (
               <UnitBar
                 stats={unitStats}
+                fromKokpit={groupsFromKokpit}
                 selected={unitSel}
                 onChange={(next) => {
                   setUnitSel(next);
@@ -688,9 +710,11 @@ export function ReceivablesScreen() {
                       const unitText =
                         r.parts.length > 1
                           ? r.parts.map((p) => `${p.unit ?? "–"} ${formatMoneyShort(p.balance)}`).join(" · ")
-                          : showUnit
+                          : r.unit
                             ? r.unit
-                            : null;
+                            : r.customerUnits.length
+                              ? r.customerUnits.join(", ")
+                              : null;
                       const sub = [r.code, unitText].filter(Boolean);
                       const unpaid = paymentLabel(r.payment);
                       const noReply = contactLabel(r.firm.contact);
@@ -822,10 +846,13 @@ export function ReceivablesScreen() {
 /** Grup şirketi (birim: AKER, OSGB…) seçici: Excel'deki filtre gibi. Hiçbiri seçili değilse "Tümü". */
 function UnitBar({
   stats,
+  fromKokpit,
   selected,
   onChange,
 }: {
-  stats: { name: string; firms: number; total: number }[];
+  stats: { name: string; firms: number; total: number; unsplit: boolean }[];
+  /** Dosyada grup şirketi sütunu yok: firmalar Kokpit kaydına göre süzülür */
+  fromKokpit: boolean;
   selected: string[];
   onChange: (next: string[]) => void;
 }) {
@@ -848,10 +875,19 @@ function UnitBar({
         <button key={u.name} type="button" className={chip(selected.includes(u.name))} onClick={() => toggle(u.name)}>
           <span className="font-semibold">{u.name}</span>
           <span className="tabular-nums opacity-80">
-            {u.firms} · {formatMoneyShort(u.total)}
+            {u.firms}
+            {u.firms > 0 && !u.unsplit && ` · ${formatMoneyShort(u.total)}`}
           </span>
         </button>
       ))}
+      {fromKokpit && (
+        <span
+          className="shrink-0 text-[10px] text-muted-foreground"
+          title="DİA bakiye dosyasında grup şirketi sütunu yok. Firmalar Kokpit kaydındaki grup şirketlerine (Cari Aktarımı) göre süzülür; bakiye firmanın toplamıdır, grup şirketlerine bölünemez."
+        >
+          · Kokpit kaydına göre (bakiye bölünmez)
+        </span>
+      )}
     </div>
   );
 }
