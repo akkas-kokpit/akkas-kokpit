@@ -957,8 +957,8 @@ model PersonnelProfile {
   extension String? // Dahili
 
   // --- İletişim: şahsi ---
-  personalEmail String?
-  personalPhone String?
+  personalEmails String[] @default([]) // Birden fazla olabilir
+  personalPhone  String?
 
   // --- İş bilgileri ---
   actualStartDate   DateTime? @db.Date // İşe başlama (gerçek)

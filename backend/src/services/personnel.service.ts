@@ -379,7 +379,6 @@ export class PersonnelService {
             birthDate: toDate(payload.birthDate),
             gender: payload.gender,
             maritalStatus: payload.maritalStatus,
-            bloodType: payload.bloodType,
 
             // Kurum
             companyId: payload.companyId,
@@ -389,18 +388,16 @@ export class PersonnelService {
             // İletişim
             companyGmail: text(payload.companyGmail)?.toLowerCase(),
             extension: text(payload.extension),
-            personalEmail: text(payload.personalEmail)?.toLowerCase(),
+            personalEmails: payload.personalEmails,
             personalPhone: text(payload.personalPhone),
 
             // İş bilgileri
-            actualStartDate: toDate(payload.actualStartDate),
             officialStartDate: toDate(payload.officialStartDate),
             leaveDate: toDate(payload.leaveDate),
             leaveReason: text(payload.leaveReason),
             workType: payload.workType,
             hasBes: payload.hasBes,
             hasIep: payload.hasIep,
-            hasMesem: payload.hasMesem,
 
             // Özlük (şifreli)
             tcNoEnc: tc.enc,
@@ -1058,16 +1055,13 @@ export class PersonnelService {
             sensitive: includeSensitive
                 ? {
                     maritalStatus: p?.maritalStatus ?? null,
-                    bloodType: p?.bloodType ?? null,
-                    personalEmail: p?.personalEmail ?? null,
+                    personalEmails: p?.personalEmails ?? [],
                     personalPhone: p?.personalPhone ?? null,
-                    actualStartDate: fromDate(p?.actualStartDate ?? null),
                     officialStartDate: fromDate(p?.officialStartDate ?? null),
                     leaveDate: fromDate(p?.leaveDate ?? null),
                     leaveReason: p?.leaveReason ?? null,
                     hasBes: p?.hasBes ?? null,
                     hasIep: p?.hasIep ?? null,
-                    hasMesem: p?.hasMesem ?? null,
                     // Standart yanıtta sadece maskeli
                     tcNoMasked: maskOrNull(p?.tcNoEnc, maskTcNo),
                     ibanMasked: maskOrNull(p?.ibanEnc, maskIban),

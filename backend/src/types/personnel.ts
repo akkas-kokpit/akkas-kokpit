@@ -3,15 +3,6 @@ export type MaritalStatusValue = "SINGLE" | "MARRIED";
 export type EmploymentStatusValue = "WORKING" | "LEFT";
 /** Çalışma şekli: tam zamanlı / yarı zamanlı / danışman */
 export type WorkTypeValue = "FULL_TIME" | "PART_TIME" | "CONSULTANT";
-export type BloodTypeValue =
-    | "A_POS"
-    | "A_NEG"
-    | "B_POS"
-    | "B_NEG"
-    | "AB_POS"
-    | "AB_NEG"
-    | "O_POS"
-    | "O_NEG";
 export type DependentRelationValue = "SPOUSE" | "CHILD" | "MOTHER" | "FATHER";
 
 export const PERSONNEL_DOCUMENT_TYPES = [
@@ -87,16 +78,13 @@ export type PersonnelDocumentItem = {
 
 export type PersonnelSensitiveItem = {
     maritalStatus: MaritalStatusValue | null;
-    bloodType: BloodTypeValue | null;
-    personalEmail: string | null;
+    personalEmails: string[];
     personalPhone: string | null;
-    actualStartDate: DateString | null;
     officialStartDate: DateString | null;
     leaveDate: DateString | null;
     leaveReason: string | null;
     hasBes: boolean | null;
     hasIep: boolean | null;
-    hasMesem: boolean | null;
     tcNoMasked: string | null;
     ibanMasked: string | null;
     address: string | null;
@@ -143,17 +131,15 @@ export type UpdateProfileInput = Partial<{
     extension: string | null;
     // hassas kısım
     maritalStatus: MaritalStatusValue | null;
-    bloodType: BloodTypeValue | null;
-    personalEmail: string | null;
+    /** Tam liste gönderilir; boş liste = hepsini sil */
+    personalEmails: string[];
     personalPhone: string | null;
-    actualStartDate: DateString | null;
     officialStartDate: DateString | null;
     leaveDate: DateString | null;
     leaveReason: string | null;
     workType: WorkTypeValue | null;
     hasBes: boolean | null;
     hasIep: boolean | null;
-    hasMesem: boolean | null;
     tcNo: string | null;
     iban: string | null;
     address: string | null;

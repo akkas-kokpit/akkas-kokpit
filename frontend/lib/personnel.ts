@@ -10,11 +10,6 @@ export type MaritalStatus = "SINGLE" | "MARRIED";
 export type EmploymentStatus = "WORKING" | "LEFT";
 /** Çalışma şekli (İş bilgileri) */
 export type WorkType = "FULL_TIME" | "PART_TIME" | "CONSULTANT";
-export type BloodType =
-    | "A_POS" | "A_NEG"
-    | "B_POS" | "B_NEG"
-    | "AB_POS" | "AB_NEG"
-    | "O_POS" | "O_NEG";
 export type DependentRelation = "SPOUSE" | "CHILD" | "MOTHER" | "FATHER";
 
 export const GENDER_LABELS: Record<Gender, string> = {
@@ -39,12 +34,8 @@ export const WORK_TYPE_LABELS: Record<WorkType, string> = {
     CONSULTANT: "Danışman",
 };
 
-export const BLOOD_TYPE_LABELS: Record<BloodType, string> = {
-    A_POS: "A Rh+", A_NEG: "A Rh−",
-    B_POS: "B Rh+", B_NEG: "B Rh−",
-    AB_POS: "AB Rh+", AB_NEG: "AB Rh−",
-    O_POS: "0 Rh+", O_NEG: "0 Rh−",
-};
+/** Bir kişiye en fazla bu kadar şahsi e-posta eklenebilir (backend ile aynı) */
+export const PERSONAL_EMAIL_MAX = 5;
 
 export const DEPENDENT_RELATION_LABELS: Record<DependentRelation, string> = {
     SPOUSE: "Eş",
@@ -155,20 +146,17 @@ export type PersonnelProfile = {
 export type PersonnelSensitive = {
     // Genel
     maritalStatus: MaritalStatus | null;
-    bloodType: BloodType | null;
 
     // İletişim — şahsi
-    personalEmail: string | null;
+    personalEmails: string[]; // birden fazla olabilir
     personalPhone: string | null;
 
     // İş bilgileri
-    actualStartDate: string | null; // İşe başlama (gerçek)
     officialStartDate: string | null; // İşe başlama (resmi)
     leaveDate: string | null; // İşten ayrılış tarihi
     leaveReason: string | null;
     hasBes: boolean | null; // null = bilinmiyor (Excel'deki "?")
     hasIep: boolean | null;
-    hasMesem: boolean | null;
 
     // Özlük — standart yanıtta sadece maskeli; açık hali reveal* ile
     tcNoMasked: string | null;

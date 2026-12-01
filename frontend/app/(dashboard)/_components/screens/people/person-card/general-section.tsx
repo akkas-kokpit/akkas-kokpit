@@ -2,7 +2,6 @@
 
 import { fullName, type Person } from "@/lib/users";
 import {
-    BLOOD_TYPE_LABELS,
     GENDER_LABELS,
     MARITAL_STATUS_LABELS,
     type PersonnelProfile,
@@ -15,7 +14,6 @@ import {
     InputField,
     Section,
     SelectInput,
-    TextInput,
     Value,
 } from "../person-card-ui";
 import { DateField, todayIso } from "./date-field";
@@ -60,18 +58,11 @@ export function GeneralSection({
                         )}
                     </InputField>
                     {showSensitive && (
-                        <>
-                            <InputField label="Medeni durum">
-                                {({ id }) => (
-                                    <SelectInput id={id} value={draft.maritalStatus} onChange={(v) => set("maritalStatus", v)} options={options(MARITAL_STATUS_LABELS)} />
-                                )}
-                            </InputField>
-                            <InputField label="Kan grubu">
-                                {({ id }) => (
-                                    <SelectInput id={id} value={draft.bloodType} onChange={(v) => set("bloodType", v)} options={options(BLOOD_TYPE_LABELS)} />
-                                )}
-                            </InputField>
-                        </>
+                        <InputField label="Medeni durum">
+                            {({ id }) => (
+                                <SelectInput id={id} value={draft.maritalStatus} onChange={(v) => set("maritalStatus", v)} options={options(MARITAL_STATUS_LABELS)} />
+                            )}
+                        </InputField>
                     )}
                 </div>
             ) : (
@@ -83,14 +74,9 @@ export function GeneralSection({
                         <Value>{profile.gender && GENDER_LABELS[profile.gender]}</Value>
                     </Field>
                     {showSensitive && (
-                        <>
-                            <Field label="Medeni durum">
-                                <Value>{s.maritalStatus && MARITAL_STATUS_LABELS[s.maritalStatus]}</Value>
-                            </Field>
-                            <Field label="Kan grubu">
-                                <Value>{s.bloodType && BLOOD_TYPE_LABELS[s.bloodType]}</Value>
-                            </Field>
-                        </>
+                        <Field label="Medeni durum">
+                            <Value>{s.maritalStatus && MARITAL_STATUS_LABELS[s.maritalStatus]}</Value>
+                        </Field>
                     )}
                 </FieldGrid>
             )}

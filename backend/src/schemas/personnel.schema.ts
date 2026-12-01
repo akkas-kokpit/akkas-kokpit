@@ -43,6 +43,28 @@ const optionalEmail = z
 
 const optionalPhone = optionalText(30);
 
+export const MAX_PERSONAL_EMAILS = 5;
+
+/**
+ * Şahsi e-postalar: tam liste gelir. Boş satırlar atılır, küçük harfe
+ * çevrilir, tekrar edenler bir kez tutulur. Boş liste = hepsini sil.
+ */
+const personalEmailList = z
+    .array(z.string().trim().max(254))
+    .transform((list) => [
+        ...new Set(list.filter(Boolean).map((v) => v.toLocaleLowerCase("tr-TR"))),
+    ])
+    .refine((list) => list.length <= MAX_PERSONAL_EMAILS, {
+        message: `En fazla ${MAX_PERSONAL_EMAILS} şahsi e-posta eklenebilir.`,
+    })
+    .refine((list) => list.every((v) => /^[\x21-\x7E]+$/.test(v)), {
+        message: "E-posta adresinde Türkçe karakter olamaz.",
+    })
+    .refine((list) => list.every((v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)), {
+        message: "Geçerli bir e-posta girin.",
+    })
+    .optional();
+
 /** T.C. kimlik no: 11 hane + resmi kontrol hanesi algoritması */
 function isValidTcNo(value: string): boolean {
     if (!/^[1-9]\d{10}$/.test(value)) return false;
@@ -107,16 +129,6 @@ const gender = z.enum(["FEMALE", "MALE"]);
 const maritalStatus = z.enum(["SINGLE", "MARRIED"]);
 const employmentStatus = z.enum(["WORKING", "LEFT"]);
 const workType = z.enum(["FULL_TIME", "PART_TIME", "CONSULTANT"]);
-const bloodType = z.enum([
-    "A_POS",
-    "A_NEG",
-    "B_POS",
-    "B_NEG",
-    "AB_POS",
-    "AB_NEG",
-    "O_POS",
-    "O_NEG",
-]);
 const dependentRelation = z.enum(["SPOUSE", "CHILD", "MOTHER", "FATHER"]);
 
 /* --------------------------------- Profil --------------------------------- */
@@ -136,17 +148,14 @@ export const updateProfileSchema = z.object({
             extension: optionalText(20),
 
             maritalStatus: maritalStatus.nullable().optional(),
-            bloodType: bloodType.nullable().optional(),
-            personalEmail: optionalEmail,
+            personalEmails: personalEmailList,
             personalPhone: optionalPhone,
-            actualStartDate: optionalDate,
             officialStartDate: optionalDate,
             leaveDate: optionalDate,
             leaveReason: optionalText(500),
             workType: workType.nullable().optional(),
             hasBes: optionalBool,
             hasIep: optionalBool,
-            hasMesem: optionalBool,
             tcNo: optionalTcNo,
             iban: optionalIban,
             address: optionalText(500),
