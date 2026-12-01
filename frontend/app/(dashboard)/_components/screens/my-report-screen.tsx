@@ -378,9 +378,10 @@ export function MyReportScreen() {
   const hasRecipients = recipients.length > 0;
   /** Seçilmese de raporu her zaman alanlar (Admin) */
   const autoRecipients = day.autoRecipients ?? [];
-  const autoRecipientNames = autoRecipients
-    .map((person) => person.fullName)
-    .join(", ");
+  // Kimse seçilmediğinde rapor yalnızca otomatik alıcılara gider; bu zaten
+  // etikette yazdığı için ayrıca uyarı gösterilmez. Otomatik alıcı da yoksa
+  // (ör. Erkan Bey kendi raporunu yazarken) rapor kimseye gitmeyeceği için uyarılır.
+  const goesToNobody = hasContent && !hasRecipients && autoRecipients.length === 0;
 
   const canSave =
     !day.isLocked &&
@@ -833,18 +834,16 @@ export function MyReportScreen() {
                     className={cn(
                       "text-xs text-subtle",
                       ((showErrors && (titleError || bodyError)) ||
-                        (hasContent && !hasRecipients)) &&
+                        goesToNobody) &&
                         "font-medium text-warning",
                     )}
                     aria-live="polite"
                   >
                     {showErrors && (titleError || bodyError)
                       ? "Göndermeden önce kırmızı ile işaretli alanları doldur."
-                      : hasContent && !hasRecipients
-                      ? autoRecipients.length > 0
-                        ? `Kimseyi seçmedin. Raporun yalnızca şu kişiye gidecek: ${autoRecipientNames}.`
-                        : "Kimseyi seçmedin. Raporun kimseye gitmeyecek."
-                      : "Gönderilen rapor değiştirilemez. Gün içinde istediğin kadar rapor gönderebilirsin."}
+                      : goesToNobody
+                        ? "Kimseyi seçmedin. Raporun kimseye gitmeyecek."
+                        : "Gönderilen rapor değiştirilemez. Gün içinde istediğin kadar rapor gönderebilirsin."}
                   </p>
                   <div className="flex flex-wrap gap-3">
                     {/* E-postadaki "Yüksek önem" gibi: alanlar raporu bayrakla görür */}
