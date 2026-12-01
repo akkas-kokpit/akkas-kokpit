@@ -12,6 +12,8 @@
  *      müşteri istedi; aynı gün ikinci kez gitmez),
  *      gelmediyse o güne kadar hiçbir mesaj gitmez ("bekliyor").
  * 5. Son resendDays (15) gün içinde mesaj gittiyse → "Gönderildi: tarih", tekrar gitmez.
+ * 5b. Son cevaptan beri art arda maxUnanswered (2) şablona dönüş yoksa → "Aranmalı"
+ *    (kademe: mesaj durur, telefonla takip). Firma cevap verince sayaç sıfırlanır.
  * 6. Borç ≥ en az tutar (5.000 TL) YA DA borç ÷ aylık fatura tutarı ≥ en az ay (3) → gider.
  * 7. Cep numarası yoksa ya da son mesaj bu numaraya iletilemediyse gidecek olan da
  *    "numara yok" / "iletilemedi" olur (numara DİA'da düzelince yeniden gider).
@@ -58,13 +60,18 @@ const badRequest = (message: string, code = "INVALID_INPUT") =>
  * Kural rakamları
  * ================================================================= */
 
-export type RuleSettings = { minAmount: number; minMonths: number; resendDays: number };
+export type RuleSettings = { minAmount: number; minMonths: number; resendDays: number; maxUnanswered: number };
 
 export async function getRuleSettings(db: Db): Promise<RuleSettings> {
   const row = await db.receivableRuleSetting.findUnique({ where: { id: 1 } });
   return row
-    ? { minAmount: Number(row.minAmount), minMonths: row.minMonths, resendDays: row.resendDays }
-    : { minAmount: 5000, minMonths: 3, resendDays: 15 };
+    ? {
+        minAmount: Number(row.minAmount),
+        minMonths: row.minMonths,
+        resendDays: row.resendDays,
+        maxUnanswered: row.maxUnanswered,
+      }
+    : { minAmount: 5000, minMonths: 3, resendDays: 15, maxUnanswered: 2 };
 }
 
 export async function updateRuleSettings(db: Db, input: RuleSettings, userId: number) {
@@ -73,6 +80,9 @@ export async function updateRuleSettings(db: Db, input: RuleSettings, userId: nu
   }
   if (!Number.isInteger(input.minMonths) || input.minMonths < 1 || input.minMonths > 36) {
     throw badRequest("Ay sayısı 1 ile 36 arasında olmalı.");
+  }
+  if (!Number.isInteger(input.maxUnanswered) || input.maxUnanswered < 1 || input.maxUnanswered > 10) {
+    throw badRequest("Dönüşsüz mesaj sınırı 1 ile 10 arasında olmalı.");
   }
   if (!Number.isInteger(input.resendDays) || input.resendDays < 1 || input.resendDays > 180) {
     throw badRequest("Tekrar gönderim aralığı 1 ile 180 gün arasında olmalı.");
@@ -143,6 +153,17 @@ export type FirmState = {
   pendingReply: { action: ReplyAction | null; at: string } | null;
   /** Son mesaj iletilemediyse gönderildiği numara */
   failedPhone: string | null;
+  /** Son cevaptan (hiç yoksa baştan) beri iletilen şablon sayısı */
+  unanswered: number;
+  /** İletişim özeti: gönderilen şablon, okunan, gelen cevap */
+  contact: ContactStats;
+};
+
+export type ContactStats = {
+  sent: number;
+  read: number;
+  replies: number;
+  lastReplyAt: string | null;
 };
 
 export const DEFAULT_FIRM_STATE: FirmState = {
@@ -153,6 +174,8 @@ export const DEFAULT_FIRM_STATE: FirmState = {
   lastSentDay: null,
   pendingReply: null,
   failedPhone: null,
+  unanswered: 0,
+  contact: { sent: 0, read: 0, replies: 0, lastReplyAt: null },
 };
 
 const REPLY_LABELS: Record<ReplyAction | "TEXT", string> = {
@@ -228,6 +251,14 @@ export function decide(
     );
   }
 
+  if (firm.unanswered >= settings.maxUnanswered) {
+    return result(
+      "call",
+      "Aranmalı",
+      `${firm.unanswered} mesaja dönüş yok${firm.contact.read ? ` (${firm.contact.read} okundu)` : ", hiç okunmadı"}`,
+    );
+  }
+
   const reasons: string[] = [];
   if (input.balance >= settings.minAmount) reasons.push(`${money(settings.minAmount)} üzeri`);
   if (months !== null && months >= settings.minMonths) reasons.push(`${months.toLocaleString("tr-TR")} aylık birikmiş`);
@@ -268,6 +299,7 @@ export type FirmSummary = {
   lastMessage: LastMessage | null;
   /** İşlenmemiş cevap */
   reply: { action: ReplyAction | null; text: string | null; at: string } | null;
+  contact: ContactStats & { unanswered: number };
 };
 
 export async function loadFirmStates(db: Db, firmRefs: string[]) {
@@ -284,7 +316,7 @@ export async function loadFirmStates(db: Db, firmRefs: string[]) {
         select: { id: true, kind: true, date: true, monthlyDay: true },
       },
       messages: {
-        where: { fromKapso: false },
+        where: { manual: false },
         orderBy: { sentAt: "desc" },
         take: 1,
         select: { status: true, phone: true, sentAt: true, deliveredAt: true, readAt: true, failedAt: true },
@@ -300,10 +332,27 @@ export async function loadFirmStates(db: Db, firmRefs: string[]) {
   // 15 gün kuralı için: iletilemeyenler hariç son mesaj
   const lastOk = await db.receivableMessage.groupBy({
     by: ["firmId"],
-    where: { firm: { firmRef: { in: firmRefs } }, status: { not: "FAILED" }, fromKapso: false },
+    where: { firm: { firmRef: { in: firmRefs } }, status: { not: "FAILED" }, manual: false },
     _max: { sentAt: true },
   });
   const lastOkByFirm = new Map(lastOk.map((m) => [m.firmId, m._max.sentAt]));
+
+  // İletişim özeti: iletilen şablonlar ve gelen cevaplar
+  const [sentRows, replyStats] = await Promise.all([
+    db.receivableMessage.findMany({
+      where: { firm: { firmRef: { in: firmRefs } }, manual: false, status: { not: "FAILED" } },
+      select: { firmId: true, sentAt: true, status: true },
+    }),
+    db.receivableReply.groupBy({
+      by: ["firmId"],
+      where: { firm: { firmRef: { in: firmRefs } } },
+      _count: { _all: true },
+      _max: { receivedAt: true },
+    }),
+  ]);
+  const replyByFirm = new Map(replyStats.map((r) => [r.firmId, r]));
+  const sentByFirm = new Map<number, { sentAt: Date; status: string }[]>();
+  for (const m of sentRows) sentByFirm.set(m.firmId, [...(sentByFirm.get(m.firmId) ?? []), m]);
 
   const map = new Map<string, FirmState & { lastMessage: LastMessage | null; replyText: string | null }>();
   for (const f of firms) {
@@ -318,6 +367,20 @@ export async function loadFirmStates(db: Db, firmRefs: string[]) {
       lastSentDay: ok ? istanbulDay(ok) : null,
       pendingReply: reply ? { action: reply.action, at: reply.receivedAt.toISOString() } : null,
       failedPhone: m?.status === "FAILED" ? m.phone : null,
+      ...(() => {
+        const sent = sentByFirm.get(f.id) ?? [];
+        const r = replyByFirm.get(f.id);
+        const lastReply = r?._max.receivedAt ?? null;
+        return {
+          unanswered: sent.filter((x) => !lastReply || x.sentAt > lastReply).length,
+          contact: {
+            sent: sent.length,
+            read: sent.filter((x) => x.status === "READ").length,
+            replies: r?._count._all ?? 0,
+            lastReplyAt: lastReply?.toISOString() ?? null,
+          },
+        };
+      })(),
       replyText: reply ? (reply.buttonText ?? reply.text) : null,
       lastMessage: m
         ? {
@@ -347,6 +410,7 @@ export function summarizeFirm(
     reply: state.pendingReply
       ? { action: state.pendingReply.action, text: state.replyText ?? null, at: state.pendingReply.at }
       : null,
+    contact: { ...state.contact, unanswered: state.unanswered },
   };
 }
 
@@ -423,7 +487,7 @@ export async function getFirmDetail(db: Db, firmRef: string) {
             phone: true,
             templateName: true,
             balance: true,
-            fromKapso: true,
+            manual: true,
             text: true,
             status: true,
             error: true,
@@ -479,12 +543,18 @@ export async function getFirmDetail(db: Db, firmRef: string) {
       createdAt: r.createdAt.toISOString(),
       createdBy: userName(r.createdBy),
     })),
+    /** Kokpit'ten serbest cevap yazılabileceği son an (müşterinin son mesajı + 24 saat) */
+    replyWindowUntil: (() => {
+      const lastIn = replies[0]?.receivedAt;
+      const until = lastIn ? lastIn.getTime() + 24 * 3_600_000 : 0;
+      return until > Date.now() ? new Date(until).toISOString() : null;
+    })(),
     messages: messages.map((m) => ({
       id: m.id,
       phone: m.phone,
       templateName: m.templateName,
       balance: m.balance === null ? null : Number(m.balance),
-      fromKapso: m.fromKapso,
+      manual: m.manual,
       text: m.text,
       status: m.status,
       error: m.error,

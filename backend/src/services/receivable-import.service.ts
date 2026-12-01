@@ -69,7 +69,10 @@ const HEADER_ALIASES: Record<Field, string[]> = {
     "unvan", "unvani", "cari unvan", "cari unvani", "cari hesap unvani", "firma unvani",
     "musteri unvani", "cari adi", "cari hesap adi", "musteri", "musteri adi",
   ],
-  unit: ["firma adi", "birim", "sube", "sube adi", "sirket", "sirket adi"],
+  unit: [
+    "firma adi", "birim", "birim adi", "sube", "sube adi", "sirket", "sirket adi", "firma", "firma kodu",
+    "sirket kodu", "isletme", "isletme adi", "isletme kodu", "alt cari", "cari grubu", "grup", "kurum",
+  ],
   code: ["cari kodu", "cari kart kodu", "cari hesap kodu", "cari kod", "kod", "kodu"],
   taxNumber: ["vergi numarasi", "vergi no", "vkn", "vergi kimlik no", "vergi kimlik numarasi"],
   tcNo: ["tc kimlik no", "tc no", "tckn", "tc kimlik numarasi", "tc"],
@@ -854,6 +857,9 @@ export async function listReceivables(db: Db, importId?: number) {
   const before = new Map<string, number>();
   for (const b of previousBalances) before.set(b.firmKey, round2((before.get(b.firmKey) ?? 0) + Number(b.balance)));
 
+  // Ödeme geçmişi: yüklemeler boyunca bakiye düştü mü
+  const payment = await paymentHistory(db, current.id, current.createdAt);
+
   // Mesaj kuralı firma bazında (birimler toplanır)
   const today = todayInIstanbul();
   const firmTotals = new Map<string, { balance: number; hasMobile: boolean; mobile: string | null }>();
@@ -882,6 +888,7 @@ export async function listReceivables(db: Db, importId?: number) {
     rows: balances.map((b) => ({
       firmRef: firmRefOf(b.firmKey),
       ...decisions.get(firmRefOf(b.firmKey))!,
+      payment: payment.get(firmRefOf(b.firmKey)) ?? null,
       id: b.id,
       customerId: b.customerId,
       customerName: b.customer?.name ?? null,
@@ -900,6 +907,41 @@ export async function listReceivables(db: Db, importId?: number) {
       previousBalance: previous ? (before.get(b.firmKey) ?? null) : null,
     })),
   };
+}
+
+/**
+ * Firmanın (bütün birimleri) yüklemeler boyunca bakiyesi, en yeni önce. Her yüklemede
+ * birimlere göre döküm de döner. (Birim seçiliyken ekran yalnız o birimi gösterir.)
+ */
+export async function getFirmBalanceHistory(db: Db, firmRef: string, limit = 24) {
+  const rows = await db.receivableBalance.findMany({
+    where: { firmKey: { startsWith: `${firmRef}|` } },
+    orderBy: { importId: "desc" },
+    select: {
+      unit: true,
+      balance: true,
+      dueDate: true,
+      overdueDays: true,
+      import: { select: { id: true, createdAt: true, fileName: true } },
+    },
+  });
+  const byImport = new Map<
+    number,
+    { importId: number; importedAt: string; fileName: string; balance: number; units: { unit: string | null; balance: number }[] }
+  >();
+  for (const r of rows) {
+    const item = byImport.get(r.import.id) ?? {
+      importId: r.import.id,
+      importedAt: r.import.createdAt.toISOString(),
+      fileName: r.import.fileName,
+      balance: 0,
+      units: [],
+    };
+    item.balance = round2(item.balance + Number(r.balance));
+    item.units.push({ unit: r.unit, balance: Number(r.balance) });
+    byImport.set(r.import.id, item);
+  }
+  return [...byImport.values()].slice(0, limit);
 }
 
 /** Firma + birimin yüklemeler boyunca bakiyesi (en yeni önce) */
@@ -927,4 +969,62 @@ export async function getReceivableHistory(db: Db, firmKey: string, limit = 24) 
     overdueDays: r.overdueDays,
     mobile: r.mobile,
   }));
+}
+
+/* =================================================================
+ * Ödeme geçmişi
+ * ================================================================= */
+
+export type PaymentHistory = {
+  /** Bu tarihten beri bakiye hiç düşmedi (YYYY-MM-DD) */
+  since: string;
+  /** Bugüne kadar geçen ay (tam) */
+  months: number;
+  /** Geçmişin başından beri ödeme görülmedi: gerçek süre daha uzun olabilir */
+  atLeast: boolean;
+  /** Son görülen ödeme (bakiye düşüşü) yüklemesinin tarihi */
+  lastPaymentAt: string | null;
+};
+
+/**
+ * Firma (birimler toplanır) için yüklemeler boyunca bakiye dizisi çıkarılır. Sondan
+ * geriye: bakiye bir öncekinden düşmediği ve sıfıra inmediği sürece "ödeme yok"
+ * sayılır. Düşüş görülen yükleme "son ödeme", sıfırdan borca geçilen yükleme
+ * "borcun başladığı gün"dür. Yüklemeler ne kadar sık yapılırsa sonuç o kadar keskin.
+ */
+async function paymentHistory(db: Db, currentId: number, currentAt: Date) {
+  const imports = await db.receivableImport.findMany({
+    where: { id: { lte: currentId } },
+    orderBy: { id: "asc" },
+    select: { id: true, createdAt: true },
+  });
+  const rows = await db.receivableBalance.findMany({
+    where: { importId: { in: imports.map((i) => i.id) } },
+    select: { importId: true, firmKey: true, balance: true },
+  });
+  const index = new Map(imports.map((imp, i) => [imp.id, i]));
+  const series = new Map<string, number[]>();
+  for (const r of rows) {
+    const ref = firmRefOf(r.firmKey);
+    const s = series.get(ref) ?? new Array<number>(imports.length).fill(0);
+    s[index.get(r.importId)!] += Number(r.balance);
+    series.set(ref, s);
+  }
+
+  const day = (d: Date) => d.toISOString().slice(0, 10);
+  const result = new Map<string, PaymentHistory>();
+  for (const [ref, s] of series) {
+    let i = s.length - 1;
+    if (s[i] <= 0) continue;
+    while (i > 0 && s[i - 1] > 0 && !(s[i] < s[i - 1] - 0.5)) i--;
+    const paid = i > 0 && s[i - 1] > 0 && s[i] < s[i - 1] - 0.5;
+    const since = imports[i].createdAt;
+    result.set(ref, {
+      since: day(since),
+      months: Math.floor((currentAt.getTime() - since.getTime()) / (30.44 * 86_400_000)),
+      atLeast: i === 0,
+      lastPaymentAt: paid ? day(since) : null,
+    });
+  }
+  return result;
 }

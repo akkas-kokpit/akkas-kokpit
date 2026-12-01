@@ -6,6 +6,7 @@ import { authenticate, requirePasswordChanged, requirePermission } from "../midd
 import { customerImportUpload } from "../middlewares/customer-import-upload.js";
 import {
   applyReceivableImport,
+  getFirmBalanceHistory,
   getReceivableHistory,
   getReceivableImportDetails,
   listReceivableImports,
@@ -21,7 +22,12 @@ import {
   updateFirm,
   updateRuleSettings,
 } from "../services/receivable-collection.service.js";
-import { handleReply, kapsoStatus, sendReceivableMessages } from "../services/receivable-message.service.js";
+import {
+  handleReply,
+  kapsoStatus,
+  sendManualReply,
+  sendReceivableMessages,
+} from "../services/receivable-message.service.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 
 /**
@@ -42,6 +48,7 @@ import { HTTP_STATUS } from "../utils/http-status.js";
  * WhatsApp ("receivables:send"):
  *   POST /api/receivables/messages/send { firmRefs } -> Kapso ile şablon gönder
  *   POST /api/receivables/replies/:id/handle         -> cevap Kapso'dan yanıtlandı, "işlendi"
+ *   POST /api/receivables/firm/reply { firmRef, text } -> Kokpit'ten serbest cevap (24 saat içinde)
  * Excel yükleme ("receivables:import"):
  *   POST /api/receivables/import/preview (file) -> veritabanına yazmaz
  *   POST /api/receivables/import         (file) -> aynı dosyayı yazar
@@ -76,6 +83,11 @@ receivableRouter.get("/", requirePermission("receivables:view"), async (req, res
 
 receivableRouter.get("/history", requirePermission("receivables:view"), async (req, res, next) => {
   try {
+    // Firma (bütün birimler): ?firmRef=  ·  tek birim: ?firmKey=
+    if (typeof req.query.firmRef === "string" && req.query.firmRef) {
+      res.status(200).json({ history: await getFirmBalanceHistory(prisma, req.query.firmRef.slice(0, 100)) });
+      return;
+    }
     const firmKey = typeof req.query.firmKey === "string" ? req.query.firmKey.slice(0, 300) : "";
     if (!firmKey) {
       throw new AppError("Firma belirtilmedi.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "FIRM_KEY_REQUIRED" });
@@ -245,6 +257,7 @@ receivableRouter.put("/rules", requirePermission("receivables:manage"), async (r
     const minAmount = optionalNumber(req.body?.minAmount, "En az tutar");
     const minMonths = optionalNumber(req.body?.minMonths, "Ay sayısı");
     const resendDays = optionalNumber(req.body?.resendDays, "Tekrar gönderim aralığı");
+    const maxUnanswered = optionalNumber(req.body?.maxUnanswered, "Dönüşsüz mesaj sınırı") ?? 2;
     if (minAmount == null || minMonths == null || resendDays == null) {
       throw new AppError("Tutar, ay sayısı ve gün aralığını girin.", {
         statusCode: HTTP_STATUS.BAD_REQUEST,
@@ -253,7 +266,9 @@ receivableRouter.put("/rules", requirePermission("receivables:manage"), async (r
     }
     res
       .status(200)
-      .json({ rules: await updateRuleSettings(prisma, { minAmount, minMonths, resendDays }, req.user!.id) });
+      .json({
+        rules: await updateRuleSettings(prisma, { minAmount, minMonths, resendDays, maxUnanswered }, req.user!.id),
+      });
   } catch (error) {
     next(error);
   }
@@ -281,6 +296,17 @@ receivableRouter.post("/replies/:id/handle", requirePermission("receivables:send
     if (!id) throw new AppError("Cevap bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "REPLY_NOT_FOUND" });
     const firmRef = await handleReply(prisma, id, req.user!.id);
     res.status(200).json({ firm: firmRef ? await getFirmDetail(prisma, firmRef) : null });
+  } catch (error) {
+    next(error);
+  }
+});
+
+receivableRouter.post("/firm/reply", requirePermission("receivables:send"), async (req, res, next) => {
+  try {
+    const text = typeof req.body?.text === "string" ? req.body.text : "";
+    const firmRef = firmRefParam(req.body?.firmRef);
+    await sendManualReply(prisma, firmRef, text, req.user!.id);
+    res.status(200).json({ firm: await getFirmDetail(prisma, firmRef) });
   } catch (error) {
     next(error);
   }

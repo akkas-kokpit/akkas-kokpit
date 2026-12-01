@@ -28,6 +28,7 @@ import {
   formatMoney,
   formatMoneyShort,
   MODE_LABELS,
+  paymentLabel,
   updateReceivableRules,
   type DecisionStatus,
   type ReceivableImportSummary,
@@ -64,6 +65,81 @@ type MatchFilter = "all" | "unmatched";
 type Change = "all" | "decreased" | "increased" | "new";
 type SortKey = "balance" | "overdue" | "title" | "change";
 type MessageFilter = "all" | "will_send" | DecisionStatus;
+type Alert = "all" | "unpaid2" | "unpaid3" | "unpaid6" | "no_response" | "answered";
+
+const ALERT_LABELS: Record<Alert, string> = {
+  all: "Tüm uyarılar",
+  unpaid2: "2+ aydır ödeme yok",
+  unpaid3: "3+ aydır ödeme yok",
+  unpaid6: "6+ aydır ödeme yok",
+  no_response: "Mesaja hiç dönüş yok",
+  answered: "Daha önce cevap vermiş",
+};
+
+/** Liste satırı: firma, seçili birimlerin toplamı */
+type DisplayRow = ReceivableRow & { parts: { unit: string | null; balance: number }[] };
+
+/**
+ * Seçili birimlerin satırlarını firma başına tek satırda toplar ("Tümü" seçiliyse
+ * bütün birimler). Bakiye ve önceki bakiye toplanır; vade en eski, gecikme en uzun.
+ */
+function groupByFirm(rows: ReceivableRow[], units: Set<string> | null, hasPrevious: boolean): DisplayRow[] {
+  const map = new Map<string, DisplayRow>();
+  for (const r of rows) {
+    if (units && !units.has(r.unit ?? "")) continue;
+    const g = map.get(r.firmRef);
+    if (!g) {
+      map.set(r.firmRef, { ...r, parts: [{ unit: r.unit, balance: r.balance }] });
+      continue;
+    }
+    g.parts.push({ unit: r.unit, balance: r.balance });
+    g.balance = Math.round((g.balance + r.balance) * 100) / 100;
+    if (hasPrevious) {
+      g.previousBalance =
+        g.previousBalance === null && r.previousBalance === null
+          ? null
+          : Math.round(((g.previousBalance ?? 0) + (r.previousBalance ?? 0)) * 100) / 100;
+    }
+    if (r.overdueAmount !== null) g.overdueAmount = (g.overdueAmount ?? 0) + r.overdueAmount;
+    if (r.dueDate && (!g.dueDate || r.dueDate < g.dueDate)) g.dueDate = r.dueDate;
+    if (r.overdueDays !== null && (g.overdueDays === null || r.overdueDays > g.overdueDays)) g.overdueDays = r.overdueDays;
+    g.mobile ??= r.mobile;
+    g.phoneRaw ??= r.phoneRaw;
+    if (r.code && g.code && !g.code.split(", ").includes(r.code)) g.code = `${g.code}, ${r.code}`;
+    g.code ??= r.code;
+  }
+  for (const g of map.values()) {
+    g.parts.sort((a, b) => b.balance - a.balance);
+    g.unit = g.parts.map((p) => p.unit).filter(Boolean).join(", ") || null;
+  }
+  return [...map.values()];
+}
+
+function matchesAlert(r: DisplayRow, alert: Alert) {
+  const months = r.payment?.months ?? 0;
+  switch (alert) {
+    case "all":
+      return true;
+    case "unpaid2":
+      return months >= 2;
+    case "unpaid3":
+      return months >= 3;
+    case "unpaid6":
+      return months >= 6;
+    case "no_response":
+      return r.firm.contact.sent > 0 && r.firm.contact.replies === 0;
+    case "answered":
+      return r.firm.contact.replies > 0;
+  }
+}
+
+/** "3 mesaj · dönüş yok" */
+function contactLabel(c: ReceivableRow["firm"]["contact"]): string | null {
+  if (c.sent === 0) return null;
+  if (c.replies === 0) return `${c.sent} mesaj · dönüş yok`;
+  if (c.unanswered > 0) return `son ${c.unanswered} mesaja dönüş yok`;
+  return null;
+}
 
 const MESSAGE_LABELS: Record<MessageFilter, string> = {
   all: "Tüm mesaj durumları",
@@ -145,7 +221,9 @@ export function ReceivablesScreen() {
   const [exporting, setExporting] = useState(false);
 
   const [query, setQuery] = useState("");
-  const [unit, setUnit] = useState("all");
+  /** Seçili birimler; boşsa "Tümü" */
+  const [unitSel, setUnitSel] = useState<string[]>([]);
+  const [alert, setAlert] = useState<Alert>("all");
   const [overdue, setOverdue] = useState<Overdue>("all");
   const [phone, setPhone] = useState<PhoneFilter>("all");
   const [match, setMatch] = useState<MatchFilter>("all");
@@ -155,7 +233,7 @@ export function ReceivablesScreen() {
   const [showCredit, setShowCredit] = useState(false);
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "balance", desc: true });
   const [page, setPage] = useState(1);
-  const [opened, setOpened] = useState<ReceivableRow | null>(null);
+  const [opened, setOpened] = useState<DisplayRow | null>(null);
 
   useEffect(() => {
     if (mode !== "list") return;
@@ -179,20 +257,36 @@ export function ReceivablesScreen() {
       .catch(() => undefined);
   }
 
-  const rows = useMemo(() => data?.rows ?? [], [data]);
+  const rawRows = useMemo(() => data?.rows ?? [], [data]);
   const hasPrevious = !!data?.previous;
-  const debtors = useMemo(() => rows.filter((r) => r.balance > 0), [rows]);
-  const units = useMemo(
-    () => [...new Set(rows.map((r) => r.unit).filter((u): u is string => !!u))].sort((a, b) => a.localeCompare(b, "tr")),
-    [rows],
+  // Firma başına tek satır: "Tümü"nde bütün birimler toplanır, birim seçiliyse yalnız o birimler
+  const rows = useMemo(
+    () => groupByFirm(rawRows, unitSel.length ? new Set(unitSel) : null, hasPrevious),
+    [rawRows, unitSel, hasPrevious],
   );
+  const debtors = useMemo(() => rows.filter((r) => r.balance > 0), [rows]);
+  /** Birimler: firma sayısı ve borç toplamı (seçimden bağımsız) */
+  const unitStats = useMemo(() => {
+    const map = new Map<string, { firms: Set<string>; total: number }>();
+    for (const r of rawRows) {
+      if (!r.unit || r.balance <= 0) continue;
+      const u = map.get(r.unit) ?? { firms: new Set<string>(), total: 0 };
+      u.firms.add(r.firmRef);
+      u.total += r.balance;
+      map.set(r.unit, u);
+    }
+    return [...map]
+      .map(([name, u]) => ({ name, firms: u.firms.size, total: u.total }))
+      .sort((a, b) => a.name.localeCompare(b.name, "tr"));
+  }, [rawRows]);
+  const units = useMemo(() => unitStats.map((u) => u.name), [unitStats]);
 
   const filtered = useMemo(() => {
     const q = normalize(query);
     const min = Number(minAmount.replace(/\./g, "").replace(",", "."));
     return rows.filter((r) => {
       if (!showCredit && r.balance <= 0) return false;
-      if (unit !== "all" && (r.unit ?? "") !== unit) return false;
+      if (!matchesAlert(r, alert)) return false;
       if (!matchesOverdue(r.overdueDays, overdue)) return false;
       if (phone === "mobile" && !r.mobile) return false;
       if (phone === "nomobile" && r.mobile) return false;
@@ -212,7 +306,7 @@ export function ReceivablesScreen() {
       }
       return true;
     });
-  }, [rows, query, unit, overdue, phone, match, message, change, minAmount, showCredit, hasPrevious]);
+  }, [rows, query, alert, overdue, phone, match, message, change, minAmount, showCredit, hasPrevious]);
 
   const sorted = useMemo(() => {
     const dir = sort.desc ? -1 : 1;
@@ -245,6 +339,7 @@ export function ReceivablesScreen() {
       [...firms.values()].filter((st) => statuses.includes(st)).length;
     return {
       willSend: countStatus("send", "remind_today"),
+      unpaid3: debtors.filter((r) => (r.payment?.months ?? 0) >= 3).length,
       replied: countStatus("replied"),
       remindToday: countStatus("remind_today"),
       waiting: countStatus("waiting"),
@@ -262,7 +357,7 @@ export function ReceivablesScreen() {
   const { pageRows, pageCount, currentPage, pageStart } = paginate(sorted, page, PAGE_SIZE);
   const anyFilter =
     !!query ||
-    unit !== "all" ||
+    alert !== "all" ||
     overdue !== "all" ||
     phone !== "all" ||
     match !== "all" ||
@@ -273,7 +368,7 @@ export function ReceivablesScreen() {
 
   function resetFilters() {
     setQuery("");
-    setUnit("all");
+    setAlert("all");
     setOverdue("all");
     setPhone("all");
     setMatch("all");
@@ -381,6 +476,13 @@ export function ReceivablesScreen() {
             />
             <Kpi label="Cevap verdi" value={totals.replied} tone="danger" active={message === "replied"} onClick={kpiFilter(() => setMessage("replied"))} />
             <Kpi label="Söz / hatırlatma" value={totals.waiting} active={message === "waiting"} onClick={kpiFilter(() => setMessage("waiting"))} />
+            <Kpi
+              label="3+ ay ödemesiz"
+              value={totals.unpaid3}
+              tone="danger"
+              active={alert === "unpaid3"}
+              onClick={kpiFilter(() => setAlert("unpaid3"))}
+            />
             <Kpi label="Numara yok" value={totals.noMobileWouldSend} tone="warn" active={message === "no_mobile"} onClick={kpiFilter(() => setMessage("no_mobile"))} />
             <Kpi label="Aranacak" value={totals.toCall} active={message === "call"} onClick={kpiFilter(() => setMessage("call"))} />
             <Kpi
@@ -444,6 +546,16 @@ export function ReceivablesScreen() {
         <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
           {/* Liste */}
           <section className="flex min-h-[420px] min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card lg:min-h-0">
+            {unitStats.length > 0 && (
+              <UnitBar
+                stats={unitStats}
+                selected={unitSel}
+                onChange={(next) => {
+                  setUnitSel(next);
+                  setPage(1);
+                }}
+              />
+            )}
             <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-3 py-2">
               <label className="flex h-8 w-full items-center gap-2 rounded-lg border border-input bg-background px-2 focus-within:ring-2 focus-within:ring-ring sm:w-44">
                 <Search className="size-3.5 text-muted-foreground" aria-hidden />
@@ -463,16 +575,13 @@ export function ReceivablesScreen() {
                   </option>
                 ))}
               </Select>
-              {units.length > 0 && (
-                <Select label="Birim" value={unit} onChange={withReset(setUnit)}>
-                  <option value="all">Tüm birimler</option>
-                  {units.map((u) => (
-                    <option key={u} value={u}>
-                      {u}
-                    </option>
-                  ))}
-                </Select>
-              )}
+              <Select label="Uyarı" value={alert} onChange={(v) => withReset(setAlert)(v as Alert)}>
+                {(Object.keys(ALERT_LABELS) as Alert[]).map((k) => (
+                  <option key={k} value={k}>
+                    {ALERT_LABELS[k]}
+                  </option>
+                ))}
+              </Select>
               {showDue && (
                 <Select label="Vade" value={overdue} onChange={(v) => withReset(setOverdue)(v as Overdue)}>
                   {(Object.keys(OVERDUE_LABELS) as Overdue[]).map((k) => (
@@ -576,10 +685,15 @@ export function ReceivablesScreen() {
                   ) : (
                     pageRows.map((r) => {
                       const selected = opened?.id === r.id;
-                      const sub = [
-                        r.code,
-                        showUnit ? r.unit : null,
-                      ].filter(Boolean);
+                      const unitText =
+                        r.parts.length > 1
+                          ? r.parts.map((p) => `${p.unit ?? "–"} ${formatMoneyShort(p.balance)}`).join(" · ")
+                          : showUnit
+                            ? r.unit
+                            : null;
+                      const sub = [r.code, unitText].filter(Boolean);
+                      const unpaid = paymentLabel(r.payment);
+                      const noReply = contactLabel(r.firm.contact);
                       return (
                         <tr
                           key={r.id}
@@ -598,6 +712,16 @@ export function ReceivablesScreen() {
                               {!r.customerId && <span className="text-amber-700">Kokpit&apos;te yok</span>}
                               {r.firm.mode !== "NORMAL" && <span className="text-violet-700">{MODE_LABELS[r.firm.mode]}</span>}
                             </div>
+                            {(unpaid || noReply) && (
+                              <div className="flex gap-1.5 truncate text-[10px] font-medium">
+                                {unpaid && (
+                                  <span className={cn("rounded px-1", (r.payment?.months ?? 0) >= 3 ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-900")}>
+                                    {unpaid}
+                                  </span>
+                                )}
+                                {noReply && <span className="rounded bg-slate-100 px-1 text-slate-700">{noReply}</span>}
+                              </div>
+                            )}
                           </td>
                           <td className="whitespace-nowrap text-right">
                             <div className={cn("font-semibold tabular-nums", r.balance < 0 && "text-emerald-700")}>
@@ -695,6 +819,43 @@ export function ReceivablesScreen() {
   );
 }
 
+/** Alt cari (birim) seçici: Excel'deki filtre gibi. Hiçbiri seçili değilse "Tümü". */
+function UnitBar({
+  stats,
+  selected,
+  onChange,
+}: {
+  stats: { name: string; firms: number; total: number }[];
+  selected: string[];
+  onChange: (next: string[]) => void;
+}) {
+  const all = selected.length === 0;
+  const toggle = (name: string) =>
+    onChange(selected.includes(name) ? selected.filter((u) => u !== name) : [...selected, name]);
+  const chip = (active: boolean) =>
+    cn(
+      "flex items-baseline gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] transition-colors",
+      active ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted/60",
+    );
+  return (
+    <div className="flex items-center gap-1.5 overflow-x-auto border-b border-border px-3 py-1.5">
+      <span className="shrink-0 text-[11px] font-medium text-muted-foreground">Alt cari:</span>
+      <button type="button" className={chip(all)} onClick={() => onChange([])}>
+        <span className="font-semibold">Tümü</span>
+        <span className="opacity-80">firma bazında toplam</span>
+      </button>
+      {stats.map((u) => (
+        <button key={u.name} type="button" className={chip(selected.includes(u.name))} onClick={() => toggle(u.name)}>
+          <span className="font-semibold">{u.name}</span>
+          <span className="tabular-nums opacity-80">
+            {u.firms} · {formatMoneyShort(u.total)}
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function Kpi({
   label,
   value,
@@ -773,17 +934,19 @@ function PanelPlaceholder({
   kapso,
 }: {
   units: number;
-  rows: ReceivableRow[];
+  rows: DisplayRow[];
   kapso: ReceivableList["kapso"];
 }) {
   const byUnit = new Map<string, { count: number; total: number }>();
   for (const r of rows) {
-    if (r.balance <= 0) continue;
-    const key = r.unit ?? "Birimsiz";
-    const u = byUnit.get(key) ?? { count: 0, total: 0 };
-    u.count++;
-    u.total += r.balance;
-    byUnit.set(key, u);
+    for (const part of r.parts) {
+      if (part.balance <= 0) continue;
+      const key = part.unit ?? "Birimsiz";
+      const u = byUnit.get(key) ?? { count: 0, total: 0 };
+      u.count++;
+      u.total += part.balance;
+      byUnit.set(key, u);
+    }
   }
   const top = [...rows].filter((r) => r.balance > 0).sort((a, b) => b.balance - a.balance).slice(0, 8);
   return (
@@ -927,6 +1090,7 @@ function RulePopover({
   const [amount, setAmount] = useState(String(settings.minAmount));
   const [months, setMonths] = useState(String(settings.minMonths));
   const [resend, setResend] = useState(String(settings.resendDays));
+  const [unanswered, setUnanswered] = useState(String(settings.maxUnanswered));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -938,6 +1102,7 @@ function RulePopover({
         minAmount: Number(amount.replace(/\./g, "").replace(",", ".")),
         minMonths: Number(months),
         resendDays: Number(resend),
+        maxUnanswered: Number(unanswered),
       });
       setOpen(false);
       onSaved();
@@ -956,6 +1121,7 @@ function RulePopover({
           setAmount(String(settings.minAmount));
           setMonths(String(settings.minMonths));
           setResend(String(settings.resendDays));
+          setUnanswered(String(settings.maxUnanswered));
           setOpen((o) => !o);
         }}
         className="inline-flex h-6 items-center gap-1 rounded-md border border-border bg-card px-2 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -972,6 +1138,12 @@ function RulePopover({
           <RuleInput label="En az borç (TL)" value={amount} onChange={setAmount} disabled={!canManage} decimal />
           <RuleInput label="En az birikmiş ay" value={months} onChange={setMonths} disabled={!canManage} />
           <RuleInput label="Aynı firmaya tekrar (gün)" value={resend} onChange={setResend} disabled={!canManage} />
+          <RuleInput
+            label="Kaç mesaja dönüş yoksa aransın"
+            value={unanswered}
+            onChange={setUnanswered}
+            disabled={!canManage}
+          />
           {error && <span className="text-destructive">{error}</span>}
           <div className="flex justify-end gap-2">
             <Button variant="outline" className="h-8 px-3 text-xs" onClick={() => setOpen(false)} disabled={busy}>

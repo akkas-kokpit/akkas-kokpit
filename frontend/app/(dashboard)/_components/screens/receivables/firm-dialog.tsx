@@ -10,7 +10,9 @@ import {
   dayLocative,
   dayPossessive,
   fetchReceivableFirm,
-  fetchReceivableHistory,
+  fetchFirmHistory,
+  paymentLabel,
+  sendReceivableReply,
   handleReceivableReply,
   KAPSO_INBOX_URL,
   OUTBOUND_LABELS,
@@ -25,7 +27,7 @@ import {
   updateReceivableFirm,
   type CollectionMode,
   type ReceivableFirmDetail,
-  type ReceivableHistoryItem,
+  type FirmHistoryItem,
   type ReceivableReminder,
   type ReceivableRow,
 } from "@/lib/receivables";
@@ -66,7 +68,8 @@ export function FirmPanel({
   onClose,
   onChanged,
 }: {
-  row: ReceivableRow;
+  /** Liste satırı: seçili birimlerin toplamı ve dökümü */
+  row: ReceivableRow & { parts?: { unit: string | null; balance: number }[] };
   canManage: boolean;
   /** "receivables:send": tek firmaya gönder, cevabı "işlendi" yap */
   canSend: boolean;
@@ -79,7 +82,7 @@ export function FirmPanel({
   const [loaded, setLoaded] = useState<{
     firmKey: string;
     firm: ReceivableFirmDetail | null;
-    history: ReceivableHistoryItem[] | null;
+    history: FirmHistoryItem[] | null;
     error: string | null;
   } | null>(null);
   const current = loaded?.firmKey === row.firmKey ? loaded : null;
@@ -91,7 +94,7 @@ export function FirmPanel({
   useEffect(() => {
     let cancelled = false;
     const firmKey = row.firmKey;
-    Promise.all([fetchReceivableFirm(row.firmRef), fetchReceivableHistory(firmKey)])
+    Promise.all([fetchReceivableFirm(row.firmRef), fetchFirmHistory(row.firmRef)])
       .then(([f, h]) => !cancelled && setLoaded({ firmKey, firm: f, history: h, error: null }))
       .catch(
         (err) =>
@@ -164,8 +167,19 @@ export function FirmPanel({
             <X className="size-4" aria-hidden />
           </button>
         </div>
+        {row.parts && row.parts.length > 1 && (
+          <p className="text-[11px] text-muted-foreground">
+            {row.parts.map((p) => `${p.unit ?? "–"} ${formatMoney(p.balance)}`).join(" · ")}
+          </p>
+        )}
+        <FirmInsights row={row} />
         <div className="grid grid-cols-3 gap-1.5 text-xs">
-          <Info label="Bakiye" value={formatMoney(firm?.balance ?? row.balance)} />
+          {firm && Math.abs(firm.balance - row.balance) > 0.5 ? (
+            // Birim seçiliyken: seçili birimlerin bakiyesi + firmanın toplamı
+            <Info label="Bakiye (seçili birim)" value={formatMoney(row.balance)} hint={`Tüm birimler: ${formatMoney(firm.balance)}`} />
+          ) : (
+            <Info label="Bakiye" value={formatMoney(firm?.balance ?? row.balance)} />
+          )}
           <Info
             label="Aylık fatura"
             value={firm?.monthlyAmount ? formatMoney(firm.monthlyAmount) : "Girilmemiş"}
@@ -205,6 +219,7 @@ export function FirmPanel({
             busy={busy}
             onSend={() => void sendOne()}
             onHandle={(id) => run(async () => (await handleReceivableReply(id)) ?? (await fetchReceivableFirm(row.firmRef)))}
+            onReply={(text) => run(() => sendReceivableReply(row.firmRef, text))}
           />
         )}
 
@@ -282,12 +297,26 @@ export function FirmPanel({
               {current?.history?.length ? (
                 <table className="w-full text-[11px]">
                   <tbody className="[&>tr]:border-b [&>tr:last-child]:border-0 [&_td]:py-1">
-                    {current.history.map((h) => (
-                      <tr key={h.importId}>
-                        <td className="text-muted-foreground">{formatDateTime(h.importedAt)}</td>
-                        <td className="text-right font-medium tabular-nums">{formatMoney(h.balance)}</td>
-                      </tr>
-                    ))}
+                    {current.history.map((h, i) => {
+                      const older = current.history?.[i + 1];
+                      const diff = older ? Math.round((h.balance - older.balance) * 100) / 100 : null;
+                      return (
+                        <tr key={h.importId}>
+                          <td className="text-muted-foreground">{formatDateTime(h.importedAt)}</td>
+                          <td className="text-muted-foreground">
+                            {h.units.length > 1 && h.units.map((u) => `${u.unit ?? "–"} ${formatMoney(u.balance)}`).join(" · ")}
+                          </td>
+                          <td className="text-right font-medium tabular-nums">
+                            {formatMoney(h.balance)}
+                            {diff !== null && diff !== 0 && (
+                              <span className={cn("ml-1", diff < 0 ? "text-emerald-700" : "text-red-700")}>
+                                {diff < 0 ? "↓" : "↑"}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               ) : (
@@ -633,6 +662,7 @@ function WhatsAppSection({
   busy,
   onSend,
   onHandle,
+  onReply,
 }: {
   firm: ReceivableFirmDetail;
   canSend: boolean;
@@ -640,6 +670,7 @@ function WhatsAppSection({
   busy: boolean;
   onSend: () => void;
   onHandle: (id: number) => void;
+  onReply: (text: string) => Promise<boolean>;
 }) {
   const pending = firm.replies.filter((r) => !r.handledAt);
   const timeline: TimelineItem[] = [
@@ -696,6 +727,10 @@ function WhatsAppSection({
         </div>
       ))}
 
+      {canSend && firm.replies.length > 0 && (
+        <ReplyBox key={firm.replies[0]?.id} until={firm.replyWindowUntil} disabled={busy || !kapsoReady} onReply={onReply} />
+      )}
+
       {timeline.length === 0 ? (
         <p className="text-xs text-muted-foreground">Bu firmaya henüz WhatsApp mesajı gönderilmedi.</p>
       ) : (
@@ -704,8 +739,10 @@ function WhatsAppSection({
             item.kind === "out" ? (
               <li key={`o${item.m.id}`} className="flex flex-wrap gap-x-2">
                 <span className="text-muted-foreground">{formatDateTime(item.m.sentAt)}</span>
-                {item.m.fromKapso ? (
-                  <span className="text-sky-900">→ Kapso&apos;dan yazıldı: “{item.m.text ?? "mesaj"}”</span>
+                {item.m.manual ? (
+                  <span className="text-sky-900">
+                    → {item.m.sentBy ? `Kokpit'ten yazıldı (${item.m.sentBy})` : "Kapso'dan yazıldı"}: “{item.m.text ?? "mesaj"}”
+                  </span>
                 ) : (
                   <span>
                     → Şablon gönderildi{item.m.balance !== null && ` (${formatMoney(item.m.balance)})`}
@@ -741,5 +778,95 @@ function WhatsAppSection({
         </ul>
       )}
     </section>
+  );
+}
+
+/* ---------- Geçmişten çıkarım ---------- */
+
+function FirmInsights({ row }: { row: ReceivableRow }) {
+  const unpaid = paymentLabel(row.payment);
+  const c = row.firm.contact;
+  const items: { text: string; tone: string }[] = [];
+  if (unpaid) {
+    items.push({
+      text: `${unpaid[0].toLocaleUpperCase("tr-TR")}${unpaid.slice(1)}${
+        row.payment?.lastPaymentAt ? ` (son ödeme ${formatDate(row.payment.lastPaymentAt)})` : ""
+      }`,
+      tone: (row.payment?.months ?? 0) >= 3 ? "bg-red-50 text-red-800" : "bg-amber-50 text-amber-900",
+    });
+  } else if (row.payment?.lastPaymentAt) {
+    items.push({ text: `Son ödeme görüldü: ${formatDate(row.payment.lastPaymentAt)}`, tone: "bg-emerald-50 text-emerald-800" });
+  }
+  if (c.sent > 0) {
+    items.push({
+      text:
+        c.replies === 0
+          ? `${c.sent} mesaj gitti (${c.read} okundu), hiç dönüş yok`
+          : `${c.sent} mesaj · ${c.replies} cevap${c.lastReplyAt ? `, son ${formatDateTime(c.lastReplyAt)}` : ""}${
+              c.unanswered ? ` · son ${c.unanswered} mesaja dönüş yok` : ""
+            }`,
+      tone: c.replies === 0 ? "bg-slate-100 text-slate-700" : "bg-sky-50 text-sky-900",
+    });
+  }
+  if (!items.length) return null;
+  return (
+    <div className="flex flex-wrap gap-1">
+      {items.map((i) => (
+        <span key={i.text} className={cn("rounded-md px-1.5 py-0.5 text-[11px] font-medium", i.tone)}>
+          {i.text}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/* ---------- Kokpit'ten cevap (WhatsApp 24 saat kuralı) ---------- */
+
+function ReplyBox({
+  until,
+  disabled,
+  onReply,
+}: {
+  until: string | null;
+  disabled: boolean;
+  onReply: (text: string) => Promise<boolean>;
+}) {
+  const [text, setText] = useState("");
+  // Kalan süre açılışta bir kez hesaplanır
+  const [openedAt] = useState(() => Date.now());
+  if (!until) {
+    return (
+      <p className="rounded-lg border border-dashed border-border px-3 py-2 text-[11px] text-muted-foreground">
+        Müşterinin son mesajının üzerinden 24 saat geçti. WhatsApp kuralı gereği artık serbest cevap yazılamaz;
+        yalnızca onaylı şablon gönderilebilir. Müşteri yeniden yazarsa kutu açılır.
+      </p>
+    );
+  }
+  const hours = Math.max(0, Math.floor((Date.parse(until) - openedAt) / 3_600_000));
+  return (
+    <div className="flex flex-col gap-1.5 rounded-lg border border-border p-2">
+      <textarea
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        rows={3}
+        maxLength={4000}
+        placeholder="Müşteriye cevap yazın…"
+        className="resize-none rounded-md border border-input bg-background px-2 py-1.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      />
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[10px] text-muted-foreground">
+          Serbest cevap için {hours > 0 ? `${hours} saat` : "1 saatten az"} kaldı · gönderince bekleyen cevaplar işlenir
+        </span>
+        <Button
+          className="h-7 px-3 text-xs"
+          disabled={disabled || !text.trim()}
+          onClick={async () => {
+            if (await onReply(text)) setText("");
+          }}
+        >
+          Gönder
+        </Button>
+      </div>
+    </div>
   );
 }

@@ -16,7 +16,7 @@
  * - İmza: X-Webhook-Signature = HMAC-SHA256(ham gövde, KAPSO_WEBHOOK_SECRET), hex.
  * - whatsapp.message.sent / delivered / read / failed → mesaj durumu (wamid ile).
  *   Kokpit'ten gitmemiş giden mesaj = Kapso'nun ekranından elle yazılan cevap: firmanın
- *   konuşmasına eklenir (fromKapso; kural ve 15 gün sayımına girmez) ve o firmanın
+ *   konuşmasına eklenir (manual; kural ve 15 gün sayımına girmez) ve o firmanın
  *   bekleyen cevapları "Kapso'dan yanıtlandı" olarak işlenir.
  * - whatsapp.message.received → firmaya bağlanır (önce o numaraya giden son mesaj,
  *   yoksa son yüklemedeki cep numarası). Şablondaki hızlı cevap butonları:
@@ -225,7 +225,7 @@ export async function sendReceivableMessages(
         error: sent.ok ? null : sent.error,
         failedAt: sent.ok ? null : new Date(),
         sentById: userId,
-        fromKapso: false,
+        manual: false,
         text: null,
       };
       if (sent.ok) {
@@ -261,6 +261,91 @@ export async function sendReceivableMessages(
   }
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, jobs.length) }, worker));
   return result;
+}
+
+/* =================================================================
+ * Kokpit'ten serbest cevap
+ * ================================================================= */
+
+/** WhatsApp kuralı: müşterinin son mesajından sonra 24 saat serbest metin yazılabilir */
+export const REPLY_WINDOW_MS = 24 * 3_600_000;
+
+export async function sendManualReply(prisma: PrismaClient, firmRef: string, rawText: string, userId: number) {
+  const text = rawText.trim();
+  if (!text) throw new AppError("Mesaj boş olamaz.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "EMPTY_TEXT" });
+  if (text.length > 4000) {
+    throw new AppError("Mesaj en fazla 4000 karakter olabilir.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "TEXT_TOO_LONG" });
+  }
+  if (!kapsoStatus().canSend) {
+    throw new AppError("Kapso bağlantısı ayarlanmamış.", {
+      statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE,
+      code: "KAPSO_NOT_CONFIGURED",
+    });
+  }
+  const firm = await prisma.receivableFirm.findUnique({ where: { firmRef }, select: { id: true } });
+  const last = firm
+    ? await prisma.receivableReply.findFirst({
+        where: { firmId: firm.id },
+        orderBy: { receivedAt: "desc" },
+        select: { phone: true, receivedAt: true },
+      })
+    : null;
+  if (!firm || !last || Date.now() - last.receivedAt.getTime() > REPLY_WINDOW_MS) {
+    throw new AppError(
+      "Müşterinin son mesajının üzerinden 24 saat geçti; WhatsApp kuralı gereği artık yalnızca onaylı şablon gönderilebilir.",
+      { statusCode: HTTP_STATUS.CONFLICT, code: "REPLY_WINDOW_CLOSED" },
+    );
+  }
+
+  const c = kapsoConfig();
+  let wamid: string | null = null;
+  let error: string | null = null;
+  try {
+    const response = await fetch(`${c.apiBase}/${c.phoneNumberId}/messages`, {
+      method: "POST",
+      headers: { "X-API-Key": c.apiKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", to: last.phone, type: "text", text: { body: text } }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    const body = (await response.json().catch(() => null)) as {
+      messages?: { id?: string }[];
+      error?: { message?: string; error_user_msg?: string };
+    } | null;
+    wamid = body?.messages?.[0]?.id ?? null;
+    if (!response.ok || !wamid) error = body?.error?.error_user_msg || body?.error?.message || `Kapso ${response.status} döndü`;
+  } catch (e) {
+    error = `Kapso'ya ulaşılamadı: ${e instanceof Error ? e.message : "bilinmeyen hata"}`;
+  }
+  if (error || !wamid) {
+    throw new AppError(`Mesaj gönderilemedi: ${error}`, { statusCode: 502, code: "KAPSO_SEND_FAILED" });
+  }
+
+  const record = {
+    firmId: firm.id,
+    phone: last.phone,
+    templateName: "",
+    params: {},
+    manual: true,
+    text,
+    sentById: userId,
+  };
+  // Olay webhook'tan önce geldiyse kayıt açılmış olabilir: yazanı ekle
+  await prisma.receivableMessage.upsert({
+    where: { wamid },
+    create: { ...record, wamid, status: "SENT" },
+    update: record,
+  });
+  const handled = await prisma.receivableReply.updateMany({
+    where: { firmId: firm.id, handledAt: null },
+    data: { handledAt: new Date(), handledById: userId },
+  });
+  await prisma.receivableFirmLog.create({
+    data: {
+      firmId: firm.id,
+      text: `Kokpit'ten cevap yazıldı: "${text.slice(0, 120)}"${handled.count ? ` · ${handled.count} bekleyen cevap işlendi` : ""}`,
+      userId,
+    },
+  });
 }
 
 /* =================================================================
@@ -390,7 +475,7 @@ async function recordKapsoReply(db: Db, msg: KapsoMessage, status: OutboundStatu
         phone,
         templateName: "",
         params: {},
-        fromKapso: true,
+        manual: true,
         text,
         wamid: msg.id,
         status,

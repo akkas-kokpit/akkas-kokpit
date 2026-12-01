@@ -45,7 +45,25 @@ export type Decision = {
   months: number | null;
 };
 
-export type RuleSettings = { minAmount: number; minMonths: number; resendDays: number };
+export type RuleSettings = { minAmount: number; minMonths: number; resendDays: number; maxUnanswered: number };
+
+/** Yüklemeler boyunca bakiye: ne zamandan beri ödeme görülmedi */
+export type PaymentHistory = {
+  since: string;
+  months: number;
+  /** Geçmişin başından beri ödeme yok: gerçek süre daha uzun olabilir */
+  atLeast: boolean;
+  lastPaymentAt: string | null;
+};
+
+export type ContactStats = {
+  sent: number;
+  read: number;
+  replies: number;
+  lastReplyAt: string | null;
+  /** Son cevaptan beri dönüşsüz şablon */
+  unanswered: number;
+};
 
 export type OutboundStatus = "SENT" | "DELIVERED" | "READ" | "FAILED";
 export type ReplyAction = "PAID_CLAIM" | "CALL_ME" | "STATEMENT";
@@ -74,6 +92,7 @@ export type FirmSummary = {
   lastMessage: { status: OutboundStatus; at: string; sentAt: string } | null;
   /** "İşlendi" denmemiş cevap */
   reply: { action: ReplyAction | null; text: string | null; at: string } | null;
+  contact: ContactStats;
 };
 
 export const MODE_LABELS: Record<CollectionMode, string> = {
@@ -108,6 +127,8 @@ export type ReceivableRow = {
   /** Mesaj kuralının sonucu (firma bazında, birimler toplanır) */
   decision: Decision;
   firm: FirmSummary;
+  /** Firma bazında ödeme geçmişi; borcu yoksa boş */
+  payment: PaymentHistory | null;
   customerId: number | null;
   /** Kokpit'teki firma adı; eşleşmediyse boş */
   customerName: string | null;
@@ -210,6 +231,27 @@ export function fetchReceivableHistory(firmKey: string) {
   ).then((d) => d.history);
 }
 
+export type FirmHistoryItem = {
+  importId: number;
+  importedAt: string;
+  fileName: string;
+  balance: number;
+  units: { unit: string | null; balance: number }[];
+};
+
+/** Firmanın bütün birimleriyle bakiye geçmişi */
+export function fetchFirmHistory(firmRef: string) {
+  return apiFetch<{ history: FirmHistoryItem[] }>(`/receivables/history?firmRef=${encodeURIComponent(firmRef)}`).then(
+    (d) => d.history,
+  );
+}
+
+/** "4 aydır ödeme yok" / "en az 2 aydır" */
+export function paymentLabel(p: PaymentHistory | null): string | null {
+  if (!p || p.months < 1) return null;
+  return `${p.atLeast ? "en az " : ""}${p.months} aydır ödeme yok`;
+}
+
 export function fetchReceivableImports() {
   return apiFetch<{ imports: ReceivableImportSummary[] }>("/receivables/imports").then((d) => d.imports);
 }
@@ -241,14 +283,16 @@ export type ReceivableFirmDetail = {
   decision: Decision;
   settings: RuleSettings;
   reminders: ReceivableReminder[];
+  /** Kokpit'ten serbest cevap yazılabilecek son an; kapalıysa boş */
+  replyWindowUntil: string | null;
   messages: {
     id: number;
     phone: string;
     templateName: string;
     /** Kapso'dan elle yazılan mesajda boş */
     balance: number | null;
-    /** Kapso'nun ekranından yazılan cevap */
-    fromKapso: boolean;
+    /** Elle yazılan cevap (Kapso'dan ya da Kokpit'ten; Kokpit'tense sentBy dolu) */
+    manual: boolean;
     text: string | null;
     status: OutboundStatus;
     error: string | null;
@@ -327,6 +371,12 @@ export const MAX_PER_SEND = 300;
 
 export function sendReceivableMessages(firmRefs: string[]) {
   return apiFetch<SendResult>("/receivables/messages/send", json("POST", { firmRefs }));
+}
+
+export function sendReceivableReply(firmRef: string, text: string) {
+  return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/reply", json("POST", { firmRef, text })).then(
+    (d) => d.firm,
+  );
 }
 
 export function handleReceivableReply(id: number) {

@@ -2402,15 +2402,17 @@ model ReceivableFirmLog {
 
 /// Mesaj kuralının rakamları (tek satır, id = 1)
 model ReceivableRuleSetting {
-  id          Int      @id @default(1)
+  id            Int      @id @default(1)
   /// Bu tutarın üzerindeki borca mesaj gider
-  minAmount   Decimal  @default(5000) @db.Decimal(16, 2)
+  minAmount     Decimal  @default(5000) @db.Decimal(16, 2)
   /// Ya da en az bu kadar aylık fatura birikmişse
-  minMonths   Int      @default(3)
+  minMonths     Int      @default(3)
   /// Aynı firmaya en erken kaç gün sonra yeniden mesaj gider
-  resendDays  Int      @default(15)
-  updatedById Int?
-  updatedAt   DateTime @updatedAt
+  resendDays    Int      @default(15)
+  /// Art arda bu kadar şablona dönüş yoksa mesaj durur, firma "Aranmalı" olur
+  maxUnanswered Int      @default(2)
+  updatedById   Int?
+  updatedAt     DateTime @updatedAt
 }
 
 // ============================================================
@@ -2449,8 +2451,9 @@ model ReceivableMessage {
   params       Json
   /// Gönderim anındaki bakiye. Kapso'dan elle yazılan mesajda boş.
   balance      Decimal?       @db.Decimal(16, 2)
-  /// Kapso'nun ekranından elle yazılan mesaj (cevap). Kural ve 15 gün sayımına girmez.
-  fromKapso    Boolean        @default(false)
+  /// Elle yazılan cevap (Kapso'nun ekranından ya da Kokpit'ten). Kural ve 15 gün sayımına girmez.
+  /// Kokpit'ten yazıldıysa sentById dolu.
+  manual       Boolean        @default(false)
   /// Elle yazılan mesajın metni
   text         String?
   /// Müşterinin istediği gün hatırlatmasıyla gittiyse
