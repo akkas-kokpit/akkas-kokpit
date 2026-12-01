@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { BellPlus, CalendarClock, ExternalLink, MessageCircle, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -35,7 +35,7 @@ import { ErrorNote } from "../offers/offer-ui";
 import { DecisionBadge } from "./decision-badge";
 
 /**
- * Firma penceresi (Cari Borçlar'da satıra tıklayınca):
+ * Firma paneli (Cari Borçlar'da satıra tıklayınca sağda açılır):
  * mesaj kuralının sonucu, tahsilat ayarı, aylık fatura tutarı, hatırlatma /
  * ödeme sözü, tahsilat geçmişi ve bakiye geçmişi.
  * Değiştirmek için "receivables:manage" izni gerekir; yoksa yalnızca görüntülenir.
@@ -51,7 +51,13 @@ const MODE_HINTS: Record<CollectionMode, string> = {
 
 type ReminderType = "date" | "promise" | "monthly";
 
-export function FirmDialog({
+type Tab = "whatsapp" | "settings" | "history";
+
+/**
+ * Sağ panel (liste yanında, sayfa kaymaz). Üstte özet, altta sekmeler:
+ * WhatsApp · Ayar ve hatırlatma · Geçmiş. Sekme içeriği kendi içinde kayar.
+ */
+export function FirmPanel({
   row,
   canManage,
   canSend,
@@ -60,7 +66,7 @@ export function FirmDialog({
   onClose,
   onChanged,
 }: {
-  row: ReceivableRow | null;
+  row: ReceivableRow;
   canManage: boolean;
   /** "receivables:send": tek firmaya gönder, cevabı "işlendi" yap */
   canSend: boolean;
@@ -70,27 +76,19 @@ export function FirmDialog({
   /** Ayar ya da hatırlatma değişti: listedeki "mesaj" sütunu yenilensin */
   onChanged: () => void;
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const [loaded, setLoaded] = useState<{
     firmKey: string;
     firm: ReceivableFirmDetail | null;
     history: ReceivableHistoryItem[] | null;
     error: string | null;
   } | null>(null);
-  const current = row && loaded?.firmKey === row.firmKey ? loaded : null;
+  const current = loaded?.firmKey === row.firmKey ? loaded : null;
   const firm = current?.firm ?? null;
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState<Tab>("whatsapp");
 
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (row && !dialog.open) dialog.showModal();
-    else if (!row && dialog.open) dialog.close();
-  }, [row]);
-
-  useEffect(() => {
-    if (!row) return;
     let cancelled = false;
     const firmKey = row.firmKey;
     Promise.all([fetchReceivableFirm(row.firmRef), fetchReceivableHistory(firmKey)])
@@ -103,10 +101,9 @@ export function FirmDialog({
     return () => {
       cancelled = true;
     };
-  }, [row]);
+  }, [row.firmKey, row.firmRef]);
 
   async function sendOne() {
-    if (!row) return;
     setBusy(true);
     setActionError(null);
     try {
@@ -124,7 +121,6 @@ export function FirmDialog({
   }
 
   async function run(action: () => Promise<ReceivableFirmDetail>) {
-    if (!row) return false;
     setBusy(true);
     setActionError(null);
     try {
@@ -140,185 +136,222 @@ export function FirmDialog({
     }
   }
 
-  function close() {
-    setActionError(null);
-    onClose();
-  }
-
   const active = firm?.reminders.filter((r) => r.status === "ACTIVE") ?? [];
   const closed = firm?.reminders.filter((r) => r.status !== "ACTIVE") ?? [];
+  const pendingReplies = firm?.replies.filter((r) => !r.handledAt).length ?? 0;
+  const decision = firm?.decision ?? row.decision;
 
   return (
-    <dialog
-      ref={dialogRef}
-      onCancel={(e) => {
-        e.preventDefault();
-        close();
-      }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) close();
-      }}
-      className="m-auto max-h-[92vh] w-[calc(100%-32px)] max-w-[760px] overflow-y-auto rounded-xl border border-border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/40"
-    >
-      {row && (
-        <div className="flex flex-col gap-5 p-6">
-          {/* Başlık */}
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex flex-col gap-0.5">
-              <h2 className="text-base font-semibold">{row.title}</h2>
-              <p className="text-xs text-muted-foreground">
-                {[row.unit, row.code, row.taxNumber && `VKN ${row.taxNumber}`].filter(Boolean).join(" · ") || "—"}
-              </p>
-              {!row.customerName && <p className="text-xs text-amber-700">Kokpit firma kaydında yok</p>}
-            </div>
-            <button
-              type="button"
-              aria-label="Kapat"
-              onClick={close}
-              className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-            >
-              <X className="size-4" aria-hidden />
-            </button>
+    <div className="flex min-h-0 flex-1 flex-col">
+      {/* Başlık ve özet: sabit */}
+      <div className="flex flex-col gap-2 border-b border-border p-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 flex-col">
+            <h2 className="truncate text-sm font-semibold" title={row.title}>
+              {row.title}
+            </h2>
+            <p className="truncate text-[11px] text-muted-foreground">
+              {[row.unit, row.code, row.taxNumber && `VKN ${row.taxNumber}`].filter(Boolean).join(" · ") || "—"}
+              {!row.customerName && <span className="text-amber-700"> · Kokpit firma kaydında yok</span>}
+            </p>
           </div>
+          <button
+            type="button"
+            aria-label="Kapat"
+            onClick={onClose}
+            className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <X className="size-4" aria-hidden />
+          </button>
+        </div>
+        <div className="grid grid-cols-3 gap-1.5 text-xs">
+          <Info label="Bakiye" value={formatMoney(firm?.balance ?? row.balance)} />
+          <Info
+            label="Aylık fatura"
+            value={firm?.monthlyAmount ? formatMoney(firm.monthlyAmount) : "Girilmemiş"}
+            hint={firm?.decision.months ? `${firm.decision.months.toLocaleString("tr-TR")} aylık` : undefined}
+          />
+          <Info label="WhatsApp" value={row.mobile ? formatMobile(row.mobile) : "Cep yok"} />
+        </div>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
+          <DecisionBadge decision={decision} />
+          {decision.reason && <span className="text-muted-foreground">{decision.reason}</span>}
+        </div>
+        {current?.error && <ErrorNote>{current.error}</ErrorNote>}
+        {actionError && <ErrorNote>{actionError}</ErrorNote>}
+      </div>
 
-          <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-            <Info label="Bakiye" value={formatMoney(firm?.balance ?? row.balance)} />
-            <Info
-              label="Aylık fatura"
-              value={firm?.monthlyAmount ? formatMoney(firm.monthlyAmount) : "Girilmemiş"}
-              hint={firm?.decision.months ? `${firm.decision.months.toLocaleString("tr-TR")} aylık birikmiş` : undefined}
+      {/* Sekmeler */}
+      <div className="flex border-b border-border px-2 text-xs">
+        <TabButton active={tab === "whatsapp"} onClick={() => setTab("whatsapp")} badge={pendingReplies} badgeTone="danger">
+          WhatsApp
+        </TabButton>
+        <TabButton active={tab === "settings"} onClick={() => setTab("settings")} badge={active.length}>
+          Ayar ve hatırlatma
+        </TabButton>
+        <TabButton active={tab === "history"} onClick={() => setTab("history")}>
+          Geçmiş
+        </TabButton>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+        {!current && <p className="text-xs text-muted-foreground">Yükleniyor…</p>}
+
+        {firm && tab === "whatsapp" && (
+          <WhatsAppSection
+            firm={firm}
+            canSend={canSend}
+            kapsoReady={kapsoReady}
+            busy={busy}
+            onSend={() => void sendOne()}
+            onHandle={(id) => run(async () => (await handleReceivableReply(id)) ?? (await fetchReceivableFirm(row.firmRef)))}
+          />
+        )}
+
+        {firm && tab === "settings" && (
+          <div className="flex flex-col gap-4">
+            <SettingsSection
+              key={`${row.firmRef}-${firm.mode}-${firm.modeNote}-${firm.monthlyAmount}`}
+              firm={firm}
+              canManage={canManage}
+              busy={busy}
+              onSave={(input) => run(() => updateReceivableFirm({ firmRef: row.firmRef, ...input }))}
             />
-            <Info label="WhatsApp" value={row.mobile ? formatMobile(row.mobile) : "Cep numarası yok"} />
-            <div className="flex flex-col gap-1 rounded-lg border border-border px-3 py-2">
-              <span className="text-xs text-muted-foreground">Mesaj</span>
-              <DecisionBadge decision={firm?.decision ?? row.decision} />
-            </div>
-          </div>
-          {(firm?.decision.reason ?? row.decision.reason) && (
-            <p className="-mt-2 text-xs text-muted-foreground">{firm?.decision.reason ?? row.decision.reason}</p>
-          )}
 
-          {current?.error && <ErrorNote>{current.error}</ErrorNote>}
-          {actionError && <ErrorNote>{actionError}</ErrorNote>}
-          {!current && <p className="text-sm text-muted-foreground">Yükleniyor…</p>}
-
-          {firm && (
-            <>
-              <WhatsAppSection
-                firm={firm}
-                canSend={canSend}
-                kapsoReady={kapsoReady}
-                busy={busy}
-                onSend={() => void sendOne()}
-                onHandle={(id) =>
-                  run(async () => (await handleReceivableReply(id)) ?? (await fetchReceivableFirm(row.firmRef)))
-                }
-              />
-
-              <SettingsSection
-                key={`${row.firmRef}-${firm.mode}-${firm.modeNote}-${firm.monthlyAmount}`}
-                firm={firm}
-                canManage={canManage}
-                busy={busy}
-                onSave={(input) => run(() => updateReceivableFirm({ firmRef: row.firmRef, ...input }))}
-              />
-
-              <section className="flex flex-col gap-3">
-                <h3 className="flex items-center gap-2 text-sm font-semibold">
-                  <CalendarClock className="size-4" aria-hidden />
-                  Hatırlatma ve ödeme sözü
-                </h3>
-                {active.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">
-                    Açık hatırlatma yok. Müşteri &quot;şu tarihte hatırlatın&quot; ya da &quot;şu tarihte öderim&quot;
-                    derse buradan ekleyin; o güne kadar bu firmaya otomatik mesaj gitmez.
-                  </p>
-                ) : (
-                  <ul className="flex flex-col gap-2">
-                    {active.map((r) => (
-                      <ReminderItem
-                        key={r.id}
-                        reminder={r}
-                        canManage={canManage}
-                        busy={busy}
-                        onCancel={() => run(() => cancelReceivableReminder(r.id))}
-                      />
+            <section className="flex flex-col gap-2">
+              <h3 className="flex items-center gap-1.5 text-xs font-semibold">
+                <CalendarClock className="size-3.5" aria-hidden />
+                Hatırlatma ve ödeme sözü
+              </h3>
+              {active.length === 0 ? (
+                <p className="text-[11px] text-muted-foreground">
+                  Açık hatırlatma yok. Müşteri &quot;şu tarihte hatırlatın&quot; ya da &quot;şu tarihte öderim&quot;
+                  derse ekleyin; o güne kadar otomatik mesaj gitmez.
+                </p>
+              ) : (
+                <ul className="flex flex-col gap-1.5">
+                  {active.map((r) => (
+                    <ReminderItem
+                      key={r.id}
+                      reminder={r}
+                      canManage={canManage}
+                      busy={busy}
+                      onCancel={() => run(() => cancelReceivableReminder(r.id))}
+                    />
+                  ))}
+                </ul>
+              )}
+              {canManage && (
+                <ReminderForm
+                  key={`${row.firmRef}-${active.length}`}
+                  today={today}
+                  busy={busy}
+                  onAdd={(input) => run(() => addReceivableReminder({ firmRef: row.firmRef, ...input }))}
+                />
+              )}
+              {closed.length > 0 && (
+                <details className="text-[11px]">
+                  <summary className="cursor-pointer text-muted-foreground">Kapanan hatırlatmalar ({closed.length})</summary>
+                  <ul className="mt-1.5 flex flex-col gap-1">
+                    {closed.map((r) => (
+                      <li key={r.id} className="flex flex-wrap gap-x-2">
+                        <span className="font-medium">{reminderTitle(r)}</span>
+                        <span
+                          className={cn(
+                            r.status === "PAID" && "text-emerald-700",
+                            r.status === "BROKEN" && "text-red-700",
+                            (r.status === "CANCELLED" || r.status === "SENT") && "text-muted-foreground",
+                          )}
+                        >
+                          {REMINDER_STATUS_LABELS[r.status]}
+                        </span>
+                        {r.closedNote && <span className="text-muted-foreground">· {r.closedNote}</span>}
+                      </li>
                     ))}
                   </ul>
-                )}
-                {canManage && (
-                  <ReminderForm
-                    key={`${row.firmRef}-${active.length}`}
-                    today={today}
-                    busy={busy}
-                    onAdd={(input) => run(() => addReceivableReminder({ firmRef: row.firmRef, ...input }))}
-                  />
-                )}
-                {closed.length > 0 && (
-                  <details className="text-xs">
-                    <summary className="cursor-pointer text-muted-foreground">Kapanan hatırlatmalar ({closed.length})</summary>
-                    <ul className="mt-2 flex flex-col gap-1.5">
-                      {closed.map((r) => (
-                        <li key={r.id} className="flex flex-wrap gap-x-2">
-                          <span className="font-medium">{reminderTitle(r)}</span>
-                          <span
-                            className={cn(
-                              r.status === "PAID" && "text-emerald-700",
-                              r.status === "BROKEN" && "text-red-700",
-                              r.status === "CANCELLED" && "text-muted-foreground",
-                            )}
-                          >
-                            {REMINDER_STATUS_LABELS[r.status]}
-                          </span>
-                          {r.closedNote && <span className="text-muted-foreground">· {r.closedNote}</span>}
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                )}
-              </section>
+                </details>
+              )}
+            </section>
+          </div>
+        )}
 
-              <section className="grid gap-5 sm:grid-cols-2">
-                <div className="flex flex-col gap-2">
-                  <h3 className="text-sm font-semibold">Bakiye geçmişi</h3>
-                  {current?.history?.length ? (
-                    <table className="w-full text-xs">
-                      <tbody className="[&>tr]:border-b [&>tr:last-child]:border-0 [&_td]:py-1.5">
-                        {current.history.map((h) => (
-                          <tr key={h.importId}>
-                            <td className="text-muted-foreground">{formatDateTime(h.importedAt)}</td>
-                            <td className="text-right font-medium tabular-nums">{formatMoney(h.balance)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  ) : (
-                    <p className="text-xs text-muted-foreground">Kayıt yok.</p>
-                  )}
-                </div>
-                <div className="flex flex-col gap-2">
-                  <h3 className="text-sm font-semibold">Tahsilat geçmişi</h3>
-                  {firm.logs.length ? (
-                    <ul className="flex max-h-56 flex-col gap-2 overflow-y-auto text-xs">
-                      {firm.logs.map((l) => (
-                        <li key={l.id} className="flex flex-col">
-                          <span>{l.text}</span>
-                          <span className="text-muted-foreground">
-                            {formatDateTime(l.createdAt)} · {l.user ?? "Otomatik (Excel / WhatsApp)"}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="text-xs text-muted-foreground">Henüz kayıt yok.</p>
-                  )}
-                </div>
-              </section>
-            </>
-          )}
-        </div>
+        {firm && tab === "history" && (
+          <div className="flex flex-col gap-4">
+            <section className="flex flex-col gap-1.5">
+              <h3 className="text-xs font-semibold">Bakiye geçmişi</h3>
+              {current?.history?.length ? (
+                <table className="w-full text-[11px]">
+                  <tbody className="[&>tr]:border-b [&>tr:last-child]:border-0 [&_td]:py-1">
+                    {current.history.map((h) => (
+                      <tr key={h.importId}>
+                        <td className="text-muted-foreground">{formatDateTime(h.importedAt)}</td>
+                        <td className="text-right font-medium tabular-nums">{formatMoney(h.balance)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <p className="text-[11px] text-muted-foreground">Kayıt yok.</p>
+              )}
+            </section>
+            <section className="flex flex-col gap-1.5">
+              <h3 className="text-xs font-semibold">Tahsilat geçmişi</h3>
+              {firm.logs.length ? (
+                <ul className="flex flex-col gap-1.5 text-[11px]">
+                  {firm.logs.map((l) => (
+                    <li key={l.id} className="flex flex-col">
+                      <span>{l.text}</span>
+                      <span className="text-muted-foreground">
+                        {formatDateTime(l.createdAt)} · {l.user ?? "Otomatik (Excel / WhatsApp)"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-[11px] text-muted-foreground">Henüz kayıt yok.</p>
+              )}
+            </section>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TabButton({
+  active,
+  onClick,
+  badge,
+  badgeTone,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  badge?: number;
+  badgeTone?: "danger";
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "-mb-px flex items-center gap-1.5 border-b-2 px-2.5 py-2 font-medium transition-colors",
+        active ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
       )}
-    </dialog>
+    >
+      {children}
+      {!!badge && (
+        <span
+          className={cn(
+            "rounded-full px-1.5 text-[10px] font-semibold",
+            badgeTone === "danger" ? "bg-rose-600 text-white" : "bg-muted text-foreground",
+          )}
+        >
+          {badge}
+        </span>
+      )}
+    </button>
   );
 }
 
@@ -329,10 +362,10 @@ function reminderTitle(r: ReceivableReminder) {
 
 function Info({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div className="flex flex-col rounded-lg border border-border px-3 py-2">
-      <span className="text-xs text-muted-foreground">{label}</span>
-      <span className="font-semibold tabular-nums">{value}</span>
-      {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+    <div className="flex min-w-0 flex-col rounded-lg border border-border px-2 py-1.5">
+      <span className="text-[10px] text-muted-foreground">{label}</span>
+      <span className="truncate font-semibold tabular-nums">{value}</span>
+      {hint && <span className="text-[10px] text-muted-foreground">{hint}</span>}
     </div>
   );
 }
@@ -371,19 +404,19 @@ function SettingsSection({
   }
 
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-border p-4">
-      <h3 className="text-sm font-semibold">Tahsilat ayarı</h3>
-      <div className="grid gap-2 sm:grid-cols-3">
+    <section className="flex flex-col gap-2 rounded-lg border border-border p-3">
+      <h3 className="text-xs font-semibold">Tahsilat ayarı</h3>
+      <div className="grid gap-1.5">
         {(Object.keys(MODE_LABELS) as CollectionMode[]).map((m) => (
           <label
             key={m}
             className={cn(
-              "flex cursor-pointer flex-col gap-0.5 rounded-lg border px-3 py-2 text-xs",
+              "flex cursor-pointer flex-col rounded-lg border px-2.5 py-1.5 text-[11px]",
               mode === m ? "border-primary ring-1 ring-primary" : "border-border",
               !canManage && "cursor-default opacity-80",
             )}
           >
-            <span className="flex items-center gap-2 text-sm font-medium">
+            <span className="flex items-center gap-2 text-xs font-medium">
               <input
                 type="radio"
                 name="collection-mode"
@@ -397,7 +430,7 @@ function SettingsSection({
           </label>
         ))}
       </div>
-      <div className="grid gap-3 sm:grid-cols-[1fr_200px]">
+      <div className="grid grid-cols-[1fr_110px] gap-2">
         <label className="flex flex-col gap-1 text-xs">
           <span className="text-muted-foreground">Not (neden?)</span>
           <input
@@ -507,8 +540,8 @@ function ReminderForm({
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-lg border border-border p-4">
-      <div className="flex flex-wrap gap-2">
+    <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
+      <div className="flex flex-wrap gap-1.5">
         {(
           [
             ["date", "Bu tarihte hatırlat"],
@@ -521,7 +554,7 @@ function ReminderForm({
             type="button"
             onClick={() => setType(t)}
             className={cn(
-              "rounded-full border px-3 py-1.5 text-xs font-medium",
+              "rounded-full border px-2.5 py-1 text-[11px] font-medium",
               type === t ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted/50",
             )}
           >
@@ -529,7 +562,7 @@ function ReminderForm({
           </button>
         ))}
       </div>
-      <div className="grid gap-3 sm:grid-cols-[200px_1fr]">
+      <div className="grid gap-2 sm:grid-cols-[150px_1fr]">
         {type === "monthly" ? (
           <label className="flex flex-col gap-1 text-xs">
             <span className="text-muted-foreground">Ayın kaçında?</span>
@@ -665,7 +698,7 @@ function WhatsAppSection({
       {timeline.length === 0 ? (
         <p className="text-xs text-muted-foreground">Bu firmaya henüz WhatsApp mesajı gönderilmedi.</p>
       ) : (
-        <ul className="flex max-h-56 flex-col gap-1.5 overflow-y-auto text-xs">
+        <ul className="flex flex-col gap-1.5 text-[11px]">
           {timeline.map((item) =>
             item.kind === "out" ? (
               <li key={`o${item.m.id}`} className="flex flex-wrap gap-x-2">

@@ -27,6 +27,7 @@ import {
   formatMobile,
   formatMoney,
   formatMoneyShort,
+  MODE_LABELS,
   updateReceivableRules,
   type DecisionStatus,
   type ReceivableImportSummary,
@@ -40,7 +41,7 @@ import { hasPermission } from "../../_lib/permissions";
 import { ErrorNote } from "./offers/offer-ui";
 import { DecisionBadge, LastMessageLine } from "./receivables/decision-badge";
 import { SendDialog, sendTargets } from "./receivables/send-dialog";
-import { FirmDialog } from "./receivables/firm-dialog";
+import { FirmPanel } from "./receivables/firm-dialog";
 import { ReceivableUploadView } from "./receivables/upload-view";
 
 /**
@@ -54,7 +55,7 @@ import { ReceivableUploadView } from "./receivables/upload-view";
  * Sonraki adım: seçilen firmalara Kapso ile WhatsApp tahsilat mesajı ve mesaj durumu.
  */
 
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 100;
 
 type Mode = "list" | "upload" | "imports";
 type Overdue = "all" | "notdue" | "1-30" | "30+" | "60+" | "90+" | "unknown";
@@ -336,54 +337,92 @@ export function ReceivablesScreen() {
   }
 
   const current = data?.import;
+  const sendCount = sendTargets(sorted).length;
+  // Dosyada olmayan bilgilerin sütunu gösterilmez (yer kazanmak için)
+  const showUnit = units.length > 0;
+  const showDue = rows.some((r) => r.dueDate || r.overdueDays !== null);
+  const colCount = 3 + (showDue ? 1 : 0);
+  const kpiFilter = (set: () => void) => () => {
+    resetFilters();
+    set();
+  };
 
   return (
-    <div className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Cari Borçlar</h1>
-          <p className="text-sm text-muted-foreground">
-            Muhasebenin DİA&apos;dan yüklediği bakiye listesi. Satıra tıklayınca firmanın tahsilat ayarı, hatırlatmaları ve geçmişi açılır.
-          </p>
-          {current && (
-            <p className="mt-1 text-xs text-muted-foreground">
-              {importId ? "Görüntülenen yükleme" : "Son yükleme"}:{" "}
-              <span className="font-medium text-foreground">{formatDateTime(current.createdAt)}</span> ·{" "}
-              {current.fileName} · {current.createdBy ?? "Terminal"}
-            </p>
+    // Masaüstünde tek ekran: sayfa kaymaz; liste ve firma paneli kendi içinde kayar
+    <div className="flex flex-col gap-3 md:h-[calc(100dvh-146px)] md:min-h-[560px]">
+      {/* Üst şerit: başlık, özet rakamlar, işlemler */}
+      <header className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border bg-card px-4 py-2.5">
+        <div className="flex min-w-0 max-w-[260px] flex-col">
+          <h1 className="text-lg font-semibold leading-tight tracking-tight">Cari Borçlar</h1>
+          {current ? (
+            <span className="truncate text-[11px] text-muted-foreground">
+              {importId ? "Eski yükleme" : "Son yükleme"}: {formatDateTime(current.createdAt)} · {current.fileName} ·{" "}
+              {current.createdBy ?? "Terminal"}
+              {importId && (
+                <button type="button" onClick={() => setImportId(null)} className="ml-1 font-medium text-primary hover:underline">
+                  Son yüklemeye dön
+                </button>
+              )}
+            </span>
+          ) : (
+            <span className="text-[11px] text-muted-foreground">DİA bakiye listesi</span>
           )}
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" className="h-10 px-4" onClick={() => setMode("imports")}>
-            <History aria-hidden />
-            Yükleme geçmişi
-          </Button>
+
+        {data && current && (
+          <div className="flex flex-1 flex-wrap items-stretch gap-1">
+            <Kpi label={`Toplam borç · ${debtors.length}`} value={formatMoneyShort(totals.debt)} active={!anyFilter} onClick={resetFilters} />
+            <Kpi
+              label="Mesaj gidecek"
+              value={totals.willSend}
+              tone="good"
+              active={message === "will_send"}
+              onClick={kpiFilter(() => setMessage("will_send"))}
+            />
+            <Kpi label="Cevap verdi" value={totals.replied} tone="danger" active={message === "replied"} onClick={kpiFilter(() => setMessage("replied"))} />
+            <Kpi label="Söz / hatırlatma" value={totals.waiting} active={message === "waiting"} onClick={kpiFilter(() => setMessage("waiting"))} />
+            <Kpi label="Numara yok" value={totals.noMobileWouldSend} tone="warn" active={message === "no_mobile"} onClick={kpiFilter(() => setMessage("no_mobile"))} />
+            <Kpi label="Aranacak" value={totals.toCall} active={message === "call"} onClick={kpiFilter(() => setMessage("call"))} />
+            <Kpi
+              label="Borcu azalan"
+              value={hasPrevious ? totals.decreased : "–"}
+              active={change === "decreased"}
+              disabled={!hasPrevious}
+              onClick={kpiFilter(() => setChange("decreased"))}
+            />
+          </div>
+        )}
+
+        <div className="ml-auto flex items-center gap-1.5">
+          <IconButton label="Yükleme geçmişi" onClick={() => setMode("imports")}>
+            <History className="size-4" aria-hidden />
+          </IconButton>
           {canImport && (
-            <Button className="h-10 px-4 font-semibold" onClick={() => setMode("upload")}>
+            <Button variant="outline" className="h-8 px-3 text-xs" onClick={() => setMode("upload")}>
               <Upload aria-hidden />
-              Excel yükle
+              Yükle
+            </Button>
+          )}
+          {canSend && current && !importId && (
+            <Button
+              className="h-8 px-3 text-xs font-semibold"
+              disabled={sendCount === 0}
+              onClick={() => setSending(true)}
+              title={data && !data.kapso.canSend ? "Kapso bağlantısı sunucuda ayarlanmadı" : undefined}
+            >
+              <MessageCircle aria-hidden />
+              Gönder ({sendCount.toLocaleString("tr-TR")})
             </Button>
           )}
         </div>
       </header>
-
-      {importId && current && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-5 py-3 text-sm text-amber-950">
-          <span>
-            Eski bir yüklemeyi görüntülüyorsunuz ({formatDateTime(current.createdAt)}). Bakiyeler o günkü hâliyle.
-          </span>
-          <Button variant="outline" className="h-9 px-3" onClick={() => setImportId(null)}>
-            Son yüklemeye dön
-          </Button>
-        </div>
-      )}
 
       {error && <ErrorNote>{error}</ErrorNote>}
 
       {!data && !error && <p className="py-12 text-center text-sm text-muted-foreground">Yükleniyor…</p>}
 
       {data && !current && (
-        <section className="flex flex-col items-center gap-3 rounded-2xl border border-border bg-card px-6 py-12 text-center">
+        <section className="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-border bg-card px-6 py-12 text-center">
           <span className="flex size-12 items-center justify-center rounded-full bg-accent text-accent-foreground">
             <Wallet className="size-6" aria-hidden />
           </span>
@@ -402,99 +441,28 @@ export function ReceivablesScreen() {
       )}
 
       {data && current && (
-        <>
-          <RuleBar
-            settings={data.settings}
-            canManage={canManage}
-            onSaved={refreshQuietly}
-          />
-
-          <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            <Card
-              label="Toplam borç"
-              value={formatMoneyShort(totals.debt)}
-              hint={`${debtors.length} borçlu firma / birim`}
-              active={!anyFilter}
-              onClick={resetFilters}
-            />
-            <Card
-              label="Mesaj gidecek"
-              value={String(totals.willSend)}
-              hint={totals.remindToday ? `${totals.remindToday} tanesi bugünkü hatırlatma` : "Kurala uyan firmalar"}
-              tone={totals.willSend ? "good" : undefined}
-              active={message === "will_send"}
-              onClick={() => {
-                resetFilters();
-                setMessage("will_send");
-              }}
-            />
-            <Card
-              label="Hatırlatma / söz bekleyen"
-              value={String(totals.waiting)}
-              hint="Tarihine kadar mesaj gitmez"
-              active={message === "waiting"}
-              onClick={() => {
-                resetFilters();
-                setMessage("waiting");
-              }}
-            />
-            <Card
-              label="Gidecekti, numara yok"
-              value={String(totals.noMobileWouldSend)}
-              hint={`Toplam ${totals.noMobile} borçluda cep yok`}
-              tone={totals.noMobileWouldSend ? "warn" : undefined}
-              active={message === "no_mobile"}
-              onClick={() => {
-                resetFilters();
-                setMessage("no_mobile");
-              }}
-            />
-            <Card
-              label="Cevap verdi"
-              value={String(totals.replied)}
-              hint={totals.toCall ? `Ayrıca ${totals.toCall} firma "sadece aransın"` : "Kapso'dan yanıtlanmayı bekliyor"}
-              tone={totals.replied ? "danger" : undefined}
-              active={message === "replied"}
-              onClick={() => {
-                resetFilters();
-                setMessage("replied");
-              }}
-            />
-            <Card
-              label="Borcu azalan"
-              value={hasPrevious ? String(totals.decreased) : "–"}
-              hint={hasPrevious ? "Önceki yüklemeye göre" : "Karşılaştırma için 2. yükleme gerekli"}
-              active={change === "decreased"}
-              disabled={!hasPrevious}
-              onClick={() => {
-                resetFilters();
-                setChange("decreased");
-              }}
-            />
-          </section>
-
-          {canSend && !importId && (
-            <SendBar
-              count={sendTargets(sorted).length}
-              filtered={anyFilter}
-              kapsoReady={data.kapso.canSend}
-              onSend={() => setSending(true)}
-            />
-          )}
-
-          <section className="flex flex-col overflow-hidden rounded-2xl border border-border bg-card">
-            <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5 sm:px-5">
-              <label className="flex h-9 w-full items-center gap-2 rounded-lg border border-input bg-background px-2.5 focus-within:ring-2 focus-within:ring-ring sm:w-64">
-                <Search className="size-4 text-muted-foreground" aria-hidden />
+        <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
+          {/* Liste */}
+          <section className="flex min-h-[420px] min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card lg:min-h-0">
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-3 py-2">
+              <label className="flex h-8 w-full items-center gap-2 rounded-lg border border-input bg-background px-2 focus-within:ring-2 focus-within:ring-ring sm:w-44">
+                <Search className="size-3.5 text-muted-foreground" aria-hidden />
                 <span className="sr-only">Firma ara</span>
                 <input
                   type="search"
                   value={query}
                   onChange={(e) => withReset(setQuery)(e.target.value)}
                   placeholder="Ünvan, cari kodu, vergi no…"
-                  className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                  className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
                 />
               </label>
+              <Select label="Mesaj" value={message} onChange={(v) => withReset(setMessage)(v as MessageFilter)}>
+                {(Object.keys(MESSAGE_LABELS) as MessageFilter[]).map((k) => (
+                  <option key={k} value={k}>
+                    {MESSAGE_LABELS[k]}
+                  </option>
+                ))}
+              </Select>
               {units.length > 0 && (
                 <Select label="Birim" value={unit} onChange={withReset(setUnit)}>
                   <option value="all">Tüm birimler</option>
@@ -505,28 +473,23 @@ export function ReceivablesScreen() {
                   ))}
                 </Select>
               )}
-              <Select label="Vade" value={overdue} onChange={(v) => withReset(setOverdue)(v as Overdue)}>
-                {(Object.keys(OVERDUE_LABELS) as Overdue[]).map((k) => (
-                  <option key={k} value={k}>
-                    {OVERDUE_LABELS[k]}
-                  </option>
-                ))}
-              </Select>
+              {showDue && (
+                <Select label="Vade" value={overdue} onChange={(v) => withReset(setOverdue)(v as Overdue)}>
+                  {(Object.keys(OVERDUE_LABELS) as Overdue[]).map((k) => (
+                    <option key={k} value={k}>
+                      {OVERDUE_LABELS[k]}
+                    </option>
+                  ))}
+                </Select>
+              )}
               <Select label="Telefon" value={phone} onChange={(v) => withReset(setPhone)(v as PhoneFilter)}>
                 <option value="all">Tüm telefonlar</option>
-                <option value="mobile">Cep numarası var</option>
-                <option value="nomobile">Cep numarası yok</option>
-              </Select>
-              <Select label="Mesaj" value={message} onChange={(v) => withReset(setMessage)(v as MessageFilter)}>
-                {(Object.keys(MESSAGE_LABELS) as MessageFilter[]).map((k) => (
-                  <option key={k} value={k}>
-                    {MESSAGE_LABELS[k]}
-                  </option>
-                ))}
+                <option value="mobile">Cep var</option>
+                <option value="nomobile">Cep yok</option>
               </Select>
               <Select label="Kokpit kaydı" value={match} onChange={(v) => withReset(setMatch)(v as MatchFilter)}>
                 <option value="all">Tüm firmalar</option>
-                <option value="unmatched">Kokpit&apos;te kayıtlı değil</option>
+                <option value="unmatched">Kokpit&apos;te yok</option>
               </Select>
               {hasPrevious && (
                 <Select label="Değişim" value={change} onChange={(v) => withReset(setChange)(v as Change)}>
@@ -536,144 +499,153 @@ export function ReceivablesScreen() {
                   <option value="new">Yeni borçlu</option>
                 </Select>
               )}
-              <label className="flex h-9 items-center gap-1.5 rounded-lg border border-input bg-background px-2.5 text-xs">
+              <label className="flex h-8 items-center gap-1 rounded-lg border border-input bg-background px-2 text-[11px]">
                 <span className="text-muted-foreground">En az</span>
                 <input
                   inputMode="decimal"
                   value={minAmount}
                   onChange={(e) => withReset(setMinAmount)(e.target.value.replace(/[^\d.,]/g, ""))}
                   placeholder="0"
-                  className="w-20 bg-transparent text-right text-sm tabular-nums outline-none"
+                  className="w-12 bg-transparent text-right text-xs tabular-nums outline-none"
                 />
                 <span className="text-muted-foreground">TL</span>
               </label>
-              <label className="flex h-9 items-center gap-2 px-1 text-xs">
-                <input
-                  type="checkbox"
-                  checked={showCredit}
-                  onChange={(e) => withReset(setShowCredit)(e.target.checked)}
-                />
-                Alacaklı / sıfırları da göster
+              <label className="flex h-8 items-center gap-1.5 px-1 text-[11px]">
+                <input type="checkbox" checked={showCredit} onChange={(e) => withReset(setShowCredit)(e.target.checked)} />
+                Alacaklılar
               </label>
               {anyFilter && (
                 <button
                   type="button"
                   onClick={resetFilters}
-                  className="inline-flex h-9 items-center gap-1 px-1 text-xs text-muted-foreground hover:text-foreground"
+                  className="inline-flex h-8 items-center gap-1 px-1 text-[11px] text-muted-foreground hover:text-foreground"
                 >
-                  <X className="size-3.5" aria-hidden />
-                  Filtreleri temizle
+                  <X className="size-3" aria-hidden />
+                  Temizle
                 </button>
               )}
-              <Button
-                variant="outline"
-                className="ml-auto h-9 px-3"
-                onClick={() => void exportExcel()}
-                disabled={exporting || sorted.length === 0}
-              >
-                <Download aria-hidden />
-                {exporting ? "Hazırlanıyor…" : "Excel'e aktar"}
-              </Button>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/30 px-4 py-2 text-xs text-muted-foreground sm:px-5">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-muted/30 px-3 py-1 text-[11px] text-muted-foreground">
               <span>
-                <b className="text-foreground">{sorted.length}</b> kayıt · toplam{" "}
-                <b className="text-foreground">{formatMoney(totals.filteredSum)}</b>
+                <b className="text-foreground">{sorted.length.toLocaleString("tr-TR")}</b> kayıt · toplam{" "}
+                <b className="text-foreground">{formatMoney(totals.filteredSum)}</b> ·{" "}
+                {sorted.filter((r) => r.mobile).length.toLocaleString("tr-TR")} WhatsApp numaralı ·{" "}
+                {sorted.filter((r) => willSend(r.decision.status)).length.toLocaleString("tr-TR")} mesaj gidecek
               </span>
-              <span>
-                {sorted.filter((r) => r.mobile).length} kayıtta WhatsApp numarası var ·{" "}
-                {sorted.filter((r) => willSend(r.decision.status)).length} kayıtta mesaj gidecek
-              </span>
+              <div className="ml-auto flex items-center gap-1.5">
+                <RulePopover settings={data.settings} canManage={canManage} onSaved={refreshQuietly} />
+                <button
+                  type="button"
+                  onClick={() => void exportExcel()}
+                  disabled={exporting || sorted.length === 0}
+                  className="inline-flex h-6 items-center gap-1 rounded-md border border-border bg-card px-2 hover:text-foreground disabled:opacity-40"
+                >
+                  <Download className="size-3" aria-hidden />
+                  {exporting ? "Hazırlanıyor…" : "Excel"}
+                </button>
+              </div>
             </div>
 
-            <div className="max-h-[70vh] overflow-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="text-xs text-muted-foreground">
-                  <tr>
+            <div className="min-h-0 flex-1 overflow-auto">
+              <table className="w-full text-left text-[13px]">
+                <thead className="text-[11px] text-muted-foreground">
+                  <tr className="[&>th]:px-3 [&>th]:py-2">
                     <Th>
                       <SortButton label="Firma" active={sort.key === "title"} desc={sort.desc} onClick={() => toggleSort("title")} />
                     </Th>
-                    <Th>Birim</Th>
                     <Th className="text-right">
-                      <SortButton label="Bakiye" active={sort.key === "balance"} desc={sort.desc} onClick={() => toggleSort("balance")} />
+                      <span className="inline-flex gap-2">
+                        <SortButton label="Bakiye" active={sort.key === "balance"} desc={sort.desc} onClick={() => toggleSort("balance")} />
+                        {hasPrevious && (
+                          <SortButton label="Değişim" active={sort.key === "change"} desc={sort.desc} onClick={() => toggleSort("change")} />
+                        )}
+                      </span>
                     </Th>
-                    {hasPrevious && (
-                      <Th className="text-right">
-                        <SortButton label="Değişim" active={sort.key === "change"} desc={sort.desc} onClick={() => toggleSort("change")} />
+                    {showDue && (
+                      <Th>
+                        <SortButton label="Vade" active={sort.key === "overdue"} desc={sort.desc} onClick={() => toggleSort("overdue")} />
                       </Th>
                     )}
-                    <Th>
-                      <SortButton label="Vade" active={sort.key === "overdue"} desc={sort.desc} onClick={() => toggleSort("overdue")} />
-                    </Th>
-                    <Th>WhatsApp</Th>
-                    <Th>Mesaj</Th>
+                    <Th>WhatsApp / mesaj</Th>
                   </tr>
                 </thead>
-                <tbody className="[&>tr]:border-b [&>tr:last-child]:border-0 [&_td]:px-[18px] [&_td]:py-2.5 [&_td]:align-top">
+                <tbody className="[&>tr]:border-b [&>tr:last-child]:border-0 [&_td]:px-3 [&_td]:py-1.5 [&_td]:align-middle">
                   {pageRows.length === 0 ? (
-                    <EmptyRow colSpan={hasPrevious ? 7 : 6}>Filtreye uyan kayıt yok.</EmptyRow>
+                    <EmptyRow colSpan={colCount}>Filtreye uyan kayıt yok.</EmptyRow>
                   ) : (
-                    pageRows.map((r) => (
-                      <tr
-                        key={r.id}
-                        onClick={() => setOpened(r)}
-                        className="cursor-pointer transition-colors hover:bg-muted/40"
-                      >
-                        <td className="min-w-64">
-                          <div className="font-medium">{r.title}</div>
-                          <div className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-                            {r.code && <span>{r.code}</span>}
-                            {!r.customerId && <span className="text-amber-700">Kokpit&apos;te kayıtlı değil</span>}
-                          </div>
-                        </td>
-                        <td>{r.unit ?? "–"}</td>
-                        <td
+                    pageRows.map((r) => {
+                      const selected = opened?.id === r.id;
+                      const sub = [
+                        r.code,
+                        showUnit ? r.unit : null,
+                      ].filter(Boolean);
+                      return (
+                        <tr
+                          key={r.id}
+                          onClick={() => setOpened(r)}
                           className={cn(
-                            "whitespace-nowrap text-right font-semibold tabular-nums",
-                            r.balance < 0 && "text-emerald-700",
+                            "cursor-pointer transition-colors hover:bg-muted/40",
+                            selected && "bg-accent/60 hover:bg-accent/60",
                           )}
                         >
-                          {formatMoney(r.balance)}
-                        </td>
-                        {hasPrevious && (
-                          <td className="whitespace-nowrap text-right tabular-nums">
-                            <ChangeCell value={changeOf(r, hasPrevious)} />
+                          <td className="max-w-0 w-[42%]">
+                            <div className="truncate font-medium" title={r.title}>
+                              {r.title}
+                            </div>
+                            <div className="flex gap-x-2 truncate text-[11px] text-muted-foreground">
+                              {sub.length > 0 && <span>{sub.join(" · ")}</span>}
+                              {!r.customerId && <span className="text-amber-700">Kokpit&apos;te yok</span>}
+                              {r.firm.mode !== "NORMAL" && <span className="text-violet-700">{MODE_LABELS[r.firm.mode]}</span>}
+                            </div>
                           </td>
-                        )}
-                        <td className="whitespace-nowrap">
-                          <OverdueCell dueDate={r.dueDate} days={r.overdueDays} />
-                        </td>
-                        <td className="whitespace-nowrap">
-                          {r.mobile ? (
-                            <span className="inline-flex items-center gap-1.5">
-                              <Phone className="size-3.5 text-emerald-600" aria-hidden />
-                              {formatMobile(r.mobile)}
-                            </span>
-                          ) : r.phoneRaw ? (
-                            <span className="text-xs text-amber-700" title={r.phoneRaw}>
-                              Yalnız sabit hat
-                            </span>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">Yok</span>
+                          <td className="whitespace-nowrap text-right">
+                            <div className={cn("font-semibold tabular-nums", r.balance < 0 && "text-emerald-700")}>
+                              {formatMoney(r.balance)}
+                            </div>
+                            {hasPrevious && (
+                              <div className="text-[11px] tabular-nums">
+                                <ChangeCell value={changeOf(r, hasPrevious)} />
+                              </div>
+                            )}
+                          </td>
+                          {showDue && (
+                            <td className="whitespace-nowrap">
+                              <OverdueCell dueDate={r.dueDate} days={r.overdueDays} />
+                            </td>
                           )}
-                        </td>
-                        <td className="min-w-44">
-                          <div className="flex flex-col gap-0.5">
-                            <DecisionBadge decision={r.decision} />
-                            {r.firm.reply?.text && (
-                              <span className="max-w-56 truncate text-xs text-rose-800" title={r.firm.reply.text}>
-                                “{r.firm.reply.text}”
-                              </span>
-                            )}
-                            {r.decision.reason && r.decision.status !== "replied" && (
-                              <span className="max-w-56 text-xs text-muted-foreground">{r.decision.reason}</span>
-                            )}
-                            {r.firm.lastMessage && <LastMessageLine message={r.firm.lastMessage} />}
-                          </div>
-                        </td>
-                      </tr>
-                    ))
+                          <td className="max-w-0 w-[38%]">
+                            <div className="flex items-center gap-x-2 overflow-hidden whitespace-nowrap">
+                              <DecisionBadge decision={r.decision} />
+                              {r.firm.lastMessage && <LastMessageLine message={r.firm.lastMessage} />}
+                            </div>
+                            <div className="flex items-center gap-x-2 overflow-hidden whitespace-nowrap text-[11px]">
+                              {r.mobile ? (
+                                <span className="inline-flex shrink-0 items-center gap-1">
+                                  <Phone className="size-3 text-emerald-600" aria-hidden />
+                                  {formatMobile(r.mobile)}
+                                </span>
+                              ) : (
+                                <span className="shrink-0 text-amber-700" title={r.phoneRaw ?? undefined}>
+                                  {r.phoneRaw ? "Sabit hat" : "Telefon yok"}
+                                </span>
+                              )}
+                              {r.firm.reply?.text ? (
+                                <span className="truncate text-rose-800" title={r.firm.reply.text}>
+                                  “{r.firm.reply.text}”
+                                </span>
+                              ) : (
+                                r.decision.reason && (
+                                  <span className="truncate text-muted-foreground" title={r.decision.reason}>
+                                    {r.decision.reason}
+                                  </span>
+                                )
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -688,7 +660,25 @@ export function ReceivablesScreen() {
               onChange={setPage}
             />
           </section>
-        </>
+
+          {/* Firma paneli */}
+          <aside className="flex min-h-[420px] w-full shrink-0 flex-col overflow-hidden rounded-xl border border-border bg-card lg:min-h-0 lg:w-[350px] xl:w-[390px] 2xl:w-[480px]">
+            {opened ? (
+              <FirmPanel
+                key={opened.firmRef}
+                row={opened}
+                canManage={canManage}
+                canSend={canSend}
+                kapsoReady={data.kapso.canSend}
+                today={data.today}
+                onClose={() => setOpened(null)}
+                onChanged={refreshQuietly}
+              />
+            ) : (
+              <PanelPlaceholder units={units.length} rows={rows} kapso={data.kapso} />
+            )}
+          </aside>
+        </div>
       )}
 
       {data && (
@@ -701,25 +691,11 @@ export function ReceivablesScreen() {
           onSent={refreshQuietly}
         />
       )}
-
-      <FirmDialog
-        row={opened}
-        canManage={canManage}
-        canSend={canSend}
-        kapsoReady={data?.kapso.canSend ?? false}
-        today={data?.today ?? new Date().toISOString().slice(0, 10)}
-        onClose={() => setOpened(null)}
-        onChanged={refreshQuietly}
-      />
     </div>
   );
 }
 
-/* =================================================================
- * Parçalar
- * ================================================================= */
-
-function Card({
+function Kpi({
   label,
   value,
   hint,
@@ -729,39 +705,126 @@ function Card({
   onClick,
 }: {
   label: string;
-  value: string;
+  value: string | number;
   hint?: string;
   tone?: "warn" | "danger" | "good";
   active: boolean;
   disabled?: boolean;
   onClick: () => void;
 }) {
+  const zero = value === 0 || value === "–";
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        "flex flex-col items-start gap-0.5 rounded-2xl border bg-card px-4 py-3 text-left transition-colors hover:bg-muted/50 disabled:cursor-default disabled:hover:bg-card",
-        active ? "border-primary ring-1 ring-primary" : "border-border",
-        tone === "warn" && !active && "border-amber-300",
-        tone === "danger" && !active && "border-red-300",
-        tone === "good" && !active && "border-emerald-300",
+        "flex flex-col items-start rounded-lg border px-2 py-0.5 text-left transition-colors hover:bg-muted/50 disabled:cursor-default disabled:hover:bg-transparent",
+        active ? "border-primary bg-accent/40 ring-1 ring-primary" : "border-border",
       )}
     >
       <span
         className={cn(
-          "text-xl font-semibold tabular-nums",
-          tone === "danger" && "text-red-700",
-          tone === "warn" && "text-amber-700",
-          tone === "good" && "text-emerald-700",
+          "text-sm font-semibold leading-tight tabular-nums",
+          !zero && tone === "good" && "text-emerald-700",
+          !zero && tone === "danger" && "text-rose-700",
+          !zero && tone === "warn" && "text-amber-700",
         )}
       >
-        {value}
+        {typeof value === "number" ? value.toLocaleString("tr-TR") : value}
       </span>
-      <span className="text-xs font-medium">{label}</span>
-      {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+      <span className="whitespace-nowrap text-[10px] text-muted-foreground">
+        {label}
+        {hint && ` · ${hint}`}
+      </span>
     </button>
+  );
+}
+
+function IconButton({
+  label,
+  onClick,
+  disabled,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      disabled={disabled}
+      className="flex size-8 items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
+    >
+      {children}
+    </button>
+  );
+}
+
+/** Firma seçilmemişken sağ panel: kısa özet ve ne yapılacağı */
+function PanelPlaceholder({
+  units,
+  rows,
+  kapso,
+}: {
+  units: number;
+  rows: ReceivableRow[];
+  kapso: ReceivableList["kapso"];
+}) {
+  const byUnit = new Map<string, { count: number; total: number }>();
+  for (const r of rows) {
+    if (r.balance <= 0) continue;
+    const key = r.unit ?? "Birimsiz";
+    const u = byUnit.get(key) ?? { count: 0, total: 0 };
+    u.count++;
+    u.total += r.balance;
+    byUnit.set(key, u);
+  }
+  const top = [...rows].filter((r) => r.balance > 0).sort((a, b) => b.balance - a.balance).slice(0, 8);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 text-sm">
+      <p className="text-xs text-muted-foreground">
+        Listeden bir firmaya tıklayın: WhatsApp mesajları ve cevapları, tahsilat ayarı, hatırlatmalar ve bakiye geçmişi
+        burada açılır.
+      </p>
+      {units > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <h3 className="text-xs font-semibold">Birimlere göre borç</h3>
+          {[...byUnit].sort((a, b) => b[1].total - a[1].total).map(([name, u]) => (
+            <div key={name} className="flex justify-between text-xs">
+              <span>{name}</span>
+              <span className="tabular-nums text-muted-foreground">
+                {u.count} · <b className="text-foreground">{formatMoneyShort(u.total)}</b>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="flex flex-col gap-1.5">
+        <h3 className="text-xs font-semibold">En yüksek borçlar</h3>
+        {top.map((r) => (
+          <div key={r.id} className="flex justify-between gap-3 text-xs">
+            <span className="truncate">{r.title}</span>
+            <span className="shrink-0 font-medium tabular-nums">{formatMoneyShort(r.balance)}</span>
+          </div>
+        ))}
+      </div>
+      <div
+        className={cn(
+          "mt-auto rounded-lg border px-3 py-2 text-xs",
+          kapso.canSend ? "border-emerald-200 bg-emerald-50/60" : "border-amber-300 bg-amber-50",
+        )}
+      >
+        {kapso.canSend
+          ? `Kapso bağlı · şablon: ${kapso.template}${kapso.webhook ? " · cevaplar alınıyor" : " · webhook anahtarı eksik, cevaplar alınamaz"}`
+          : "Kapso bağlantısı sunucuda ayarlanmadı (KAPSO_API_KEY, KAPSO_PHONE_NUMBER_ID). Gönderim kapalı."}
+      </div>
+    </div>
   );
 }
 
@@ -781,7 +844,7 @@ function Select({
       aria-label={label}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="h-8 max-w-40 rounded-lg border border-input bg-background px-1.5 text-[11px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       {children}
     </select>
@@ -834,54 +897,24 @@ function OverdueCell({ dueDate, days }: { dueDate: string | null; days: number |
         : days > 30
           ? "bg-amber-100 text-amber-900"
           : "bg-yellow-50 text-yellow-900";
+  // Tek satır: "06.06.26 178 g" (tam tarih üzerine gelince)
   return (
-    <div className="flex flex-col gap-0.5">
-      {dueDate && <span>{formatDate(dueDate)}</span>}
+    <span className="inline-flex items-center gap-1 text-xs" title={dueDate ? formatDate(dueDate) : undefined}>
+      {dueDate && <span className="tabular-nums">{formatDate(dueDate).slice(0, 6) + dueDate.slice(2, 4)}</span>}
       {days !== null && (
-        <span className={cn("w-fit rounded-md px-1.5 py-0.5 text-xs font-medium", tone)}>
-          {days > 0 ? `${days} gün geçti` : days === 0 ? "Bugün" : `${-days} gün var`}
+        <span className={cn("rounded px-1 text-[11px] font-medium tabular-nums", tone)}>
+          {days > 0 ? `${days} g` : days === 0 ? "bugün" : `${-days} g var`}
         </span>
       )}
-    </div>
+    </span>
   );
 }
 
 /* =================================================================
- * WhatsApp gönderim çubuğu
+ * Mesaj kuralı (rakamlar): araç çubuğunda küçük düğme + açılan kutu
  * ================================================================= */
 
-function SendBar({
-  count,
-  filtered,
-  kapsoReady,
-  onSend,
-}: {
-  count: number;
-  filtered: boolean;
-  kapsoReady: boolean;
-  onSend: () => void;
-}) {
-  return (
-    <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/60 px-5 py-3">
-      <p className="text-sm">
-        <b>{count}</b> firmaya WhatsApp mesajı gidecek{filtered ? " (filtredekiler)" : ""}.{" "}
-        {!kapsoReady && (
-          <span className="text-xs text-amber-800">Kapso bağlantısı sunucuda henüz ayarlanmadı.</span>
-        )}
-      </p>
-      <Button className="h-9 px-4 font-semibold" disabled={count === 0} onClick={onSend}>
-        <MessageCircle aria-hidden />
-        WhatsApp gönder
-      </Button>
-    </section>
-  );
-}
-
-/* =================================================================
- * Mesaj kuralı (rakamlar)
- * ================================================================= */
-
-function RuleBar({
+function RulePopover({
   settings,
   canManage,
   onSaved,
@@ -890,7 +923,7 @@ function RuleBar({
   canManage: boolean;
   onSaved: () => void;
 }) {
-  const [editing, setEditing] = useState(false);
+  const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState(String(settings.minAmount));
   const [months, setMonths] = useState(String(settings.minMonths));
   const [resend, setResend] = useState(String(settings.resendDays));
@@ -906,7 +939,7 @@ function RuleBar({
         minMonths: Number(months),
         resendDays: Number(resend),
       });
-      setEditing(false);
+      setOpen(false);
       onSaved();
     } catch (err) {
       setError(errorText(err, "Kaydedilemedi."));
@@ -916,66 +949,70 @@ function RuleBar({
   }
 
   return (
-    <section className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-border bg-card px-5 py-3 text-sm">
-      <span className="font-semibold">Mesaj kuralı:</span>
-      {editing ? (
-        <>
-          <span>borç ≥</span>
-          <input
-            inputMode="decimal"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value.replace(/[^\d.,]/g, ""))}
-            className="h-8 w-24 rounded-lg border border-input bg-background px-2 text-right tabular-nums"
-          />
-          <span>TL ya da en az</span>
-          <input
-            inputMode="numeric"
-            value={months}
-            onChange={(e) => setMonths(e.target.value.replace(/\D/g, ""))}
-            className="h-8 w-14 rounded-lg border border-input bg-background px-2 text-right tabular-nums"
-          />
-          <span>aylık fatura birikmiş · aynı firmaya en erken</span>
-          <input
-            inputMode="numeric"
-            value={resend}
-            onChange={(e) => setResend(e.target.value.replace(/\D/g, ""))}
-            className="h-8 w-14 rounded-lg border border-input bg-background px-2 text-right tabular-nums"
-          />
-          <span>gün sonra tekrar</span>
-          <Button className="h-8 px-3" disabled={busy} onClick={() => void save()}>
-            Kaydet
-          </Button>
-          <Button variant="outline" className="h-8 px-3" disabled={busy} onClick={() => setEditing(false)}>
-            Vazgeç
-          </Button>
-          {error && <span className="text-xs text-destructive">{error}</span>}
-        </>
-      ) : (
-        <>
-          <span className="text-muted-foreground">
-            borç <b className="text-foreground">{formatMoneyShort(settings.minAmount)}</b> ve üzeri{" "}
-            <b className="text-foreground">ya da</b> en az <b className="text-foreground">{settings.minMonths} aylık</b>{" "}
-            fatura birikmiş (aylık tutarı girilen firmalarda). Aynı firmaya en erken{" "}
-            <b className="text-foreground">{settings.resendDays} gün</b> sonra tekrar gider. &quot;Mesaj
-            gönderme&quot; ayarlı, hatırlatma bekleyen ve cevap vermiş firmalara gitmez.
-          </span>
-          {canManage && (
-            <button
-              type="button"
-              onClick={() => {
-                setAmount(String(settings.minAmount));
-                setMonths(String(settings.minMonths));
-                setResend(String(settings.resendDays));
-                setEditing(true);
-              }}
-              className="text-xs font-medium text-primary hover:underline"
-            >
-              Değiştir
-            </button>
-          )}
-        </>
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => {
+          setAmount(String(settings.minAmount));
+          setMonths(String(settings.minMonths));
+          setResend(String(settings.resendDays));
+          setOpen((o) => !o);
+        }}
+        className="inline-flex h-6 items-center gap-1 rounded-md border border-border bg-card px-2 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
+        title="Mesaj kuralı"
+      >
+        Kural: {formatMoneyShort(settings.minAmount)} / {settings.minMonths} ay / {settings.resendDays} gün
+      </button>
+      {open && (
+        <div className="absolute right-0 top-7 z-30 flex w-80 flex-col gap-3 rounded-xl border border-border bg-popover p-4 text-xs shadow-lg">
+          <p className="text-muted-foreground">
+            Borç en az tutarı geçen <b>ya da</b> en az bu kadar aylık faturası biriken (aylık tutarı girilen) firmalara
+            mesaj gider. &quot;Mesaj gönderme&quot; ayarlı, hatırlatma bekleyen ve cevap vermiş firmalara gitmez.
+          </p>
+          <RuleInput label="En az borç (TL)" value={amount} onChange={setAmount} disabled={!canManage} decimal />
+          <RuleInput label="En az birikmiş ay" value={months} onChange={setMonths} disabled={!canManage} />
+          <RuleInput label="Aynı firmaya tekrar (gün)" value={resend} onChange={setResend} disabled={!canManage} />
+          {error && <span className="text-destructive">{error}</span>}
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" className="h-8 px-3 text-xs" onClick={() => setOpen(false)} disabled={busy}>
+              {canManage ? "Vazgeç" : "Kapat"}
+            </Button>
+            {canManage && (
+              <Button className="h-8 px-3 text-xs" onClick={() => void save()} disabled={busy}>
+                Kaydet
+              </Button>
+            )}
+          </div>
+        </div>
       )}
-    </section>
+    </div>
+  );
+}
+
+function RuleInput({
+  label,
+  value,
+  onChange,
+  disabled,
+  decimal,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  disabled?: boolean;
+  decimal?: boolean;
+}) {
+  return (
+    <label className="flex items-center justify-between gap-3">
+      <span>{label}</span>
+      <input
+        inputMode={decimal ? "decimal" : "numeric"}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value.replace(decimal ? /[^\d.,]/g : /\D/g, ""))}
+        className="h-8 w-28 rounded-lg border border-input bg-background px-2 text-right tabular-nums disabled:opacity-70"
+      />
+    </label>
   );
 }
 
