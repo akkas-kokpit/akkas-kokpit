@@ -22,7 +22,7 @@ export function WorkSection({
     ...edit
 }: EditProps & { profile: PersonnelProfile }) {
     const s = profile.sensitive!;
-    const tenure = seniority(s.actualStartDate, s.leaveDate);
+    const tenure = seniority(s.officialStartDate, s.leaveDate);
 
     return (
         <Section id="pc-work" title="İş bilgileri" editing={editing} {...edit}>
@@ -40,11 +40,6 @@ export function WorkSection({
                     </InputField>
 
                     <SubHeading>Tarihler</SubHeading>
-                    <InputField label="İşe başlama (gerçek)">
-                        {({ id }) => (
-                            <DateField id={id} value={draft.actualStartDate} onChange={(v) => set("actualStartDate", v)} />
-                        )}
-                    </InputField>
                     <InputField label="İşe başlama (resmi)">
                         {({ id }) => (
                             <DateField id={id} value={draft.officialStartDate} onChange={(v) => set("officialStartDate", v)} />
@@ -55,7 +50,7 @@ export function WorkSection({
                             <DateField
                                 id={id}
                                 invalid={invalid}
-                                min={draft.actualStartDate || undefined}
+                                min={draft.officialStartDate || undefined}
                                 value={draft.leaveDate}
                                 onChange={(v) => set("leaveDate", v)}
                             />
@@ -87,7 +82,6 @@ export function WorkSection({
                         [
                             { key: "hasBes", label: "BES" },
                             { key: "hasIep", label: "İEP" },
-                            { key: "hasMesem", label: "MESEM" },
                         ] as const
                     ).map(({ key, label }) => (
                         <div key={key} className="flex min-w-0 flex-col gap-0.5">
@@ -101,10 +95,7 @@ export function WorkSection({
                     <Field label="Çalışma şekli">
                         <Value>{profile.workType ? WORK_TYPE_LABELS[profile.workType] : null}</Value>
                     </Field>
-                    <Field label="İşe başlama (gerçek)" hint={tenure ? `Kıdem: ${tenure}` : undefined}>
-                        <Value>{formatDate(s.actualStartDate)}</Value>
-                    </Field>
-                    <Field label="İşe başlama (resmi)">
+                    <Field label="İşe başlama (resmi)" hint={tenure ? `Kıdem: ${tenure}` : undefined}>
                         <Value>{formatDate(s.officialStartDate)}</Value>
                     </Field>
                     <Field label="İşten ayrılış tarihi">
@@ -119,9 +110,6 @@ export function WorkSection({
                         </Field>
                         <Field label="İEP">
                             <TriStateText value={s.hasIep} />
-                        </Field>
-                        <Field label="MESEM">
-                            <TriStateText value={s.hasMesem} />
                         </Field>
                     </div>
                 </FieldGrid>

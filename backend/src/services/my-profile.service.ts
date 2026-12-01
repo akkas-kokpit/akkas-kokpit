@@ -40,7 +40,6 @@ export type MyProfile = {
     gender: string | null;
     birthDate: string | null;
     maritalStatus: string | null;
-    bloodType: string | null;
     // Şirket
     jobTitle: string | null;
     company: string | null;
@@ -54,7 +53,7 @@ export type MyProfile = {
     /** "Diğer (Gmail)" hesapları */
     gmailAccounts: MyAccountItem[];
     // Şahsi iletişim
-    personalEmail: string | null;
+    personalEmails: string[];
     personalPhone: string | null;
     emergencyContacts: EmergencyContactItem[];
     /** Kokpit şifresinin son değiştirildiği an (ISO); hiç değiştirilmediyse null */
@@ -64,7 +63,8 @@ export type MyProfile = {
 /** Kişinin kendi değiştirebildiği alanlar; başka alan gönderilirse yok sayılır */
 export type UpdateMyProfileInput = Partial<{
     birthDate: string | null;
-    personalEmail: string | null;
+    /** Tam liste; boş liste = hepsini sil */
+    personalEmails: unknown;
     personalPhone: string | null;
 }>;
 
@@ -77,6 +77,7 @@ export type EmergencyContactInput = {
 type FieldError = { field: string; message: string };
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_PERSONAL_EMAILS = 5;
 
 function dateOnly(value: Date | null | undefined): string | null {
     return value ? value.toISOString().slice(0, 10) : null;
@@ -155,14 +156,12 @@ export class MyProfileService {
                         gender: true,
                         birthDate: true,
                         maritalStatus: true,
-                        bloodType: true,
                         workType: true,
-                        actualStartDate: true,
                         officialStartDate: true,
                         extension: true,
                         companyGmail: true,
                         outlookPasswordEnc: true,
-                        personalEmail: true,
+                        personalEmails: true,
                         personalPhone: true,
                         company: { select: { name: true } },
                         jobTitle: { select: { nameTr: true } },
@@ -215,16 +214,15 @@ export class MyProfileService {
             gender: profile?.gender ?? null,
             birthDate: dateOnly(profile?.birthDate),
             maritalStatus: profile?.maritalStatus ?? null,
-            bloodType: profile?.bloodType ?? null,
             jobTitle: profile?.jobTitle?.nameTr ?? null,
             company: profile?.company?.name ?? null,
             workType: profile?.workType ?? null,
-            startDate: dateOnly(profile?.actualStartDate ?? profile?.officialStartDate),
+            startDate: dateOnly(profile?.officialStartDate),
             extension: profile?.extension ?? null,
             hasOutlookPassword: Boolean(profile?.outlookPasswordEnc),
             outlookAccounts: accounts.filter((a) => a.kind === "OUTLOOK").map(toItem),
             gmailAccounts,
-            personalEmail: profile?.personalEmail ?? null,
+            personalEmails: profile?.personalEmails ?? [],
             personalPhone: profile?.personalPhone ?? null,
             emergencyContacts: profile?.emergencyContacts ?? [],
             passwordChangedAt: user.passwordChangedAt?.toISOString() ?? null,
@@ -236,7 +234,7 @@ export class MyProfileService {
         const errors: FieldError[] = [];
         const data: {
             birthDate?: Date | null;
-            personalEmail?: string | null;
+            personalEmails?: string[];
             personalPhone?: string | null;
         } = {};
         const has = (key: keyof UpdateMyProfileInput) =>
@@ -259,12 +257,30 @@ export class MyProfileService {
             }
         }
 
-        if (has("personalEmail")) {
-            const email = optionalText(input.personalEmail, "personalEmail", "Şahsi e-posta", 160, errors);
-            if (email && !EMAIL_PATTERN.test(email)) {
-                errors.push({ field: "personalEmail", message: "Şahsi e-posta geçersiz." });
+        if (has("personalEmails")) {
+            const raw = input.personalEmails;
+            if (raw !== null && !Array.isArray(raw)) {
+                errors.push({ field: "personalEmails", message: "Şahsi e-posta geçersiz." });
+            } else {
+                const list: string[] = [];
+                for (const item of raw ?? []) {
+                    const email = optionalText(item, "personalEmails", "Şahsi e-posta", 160, errors);
+                    if (!email) continue;
+                    if (!EMAIL_PATTERN.test(email)) {
+                        errors.push({ field: "personalEmails", message: `Şahsi e-posta geçersiz: ${email}` });
+                        continue;
+                    }
+                    const lower = email.toLocaleLowerCase("tr-TR");
+                    if (!list.includes(lower)) list.push(lower);
+                }
+                if (list.length > MAX_PERSONAL_EMAILS) {
+                    errors.push({
+                        field: "personalEmails",
+                        message: `En fazla ${MAX_PERSONAL_EMAILS} şahsi e-posta eklenebilir.`,
+                    });
+                }
+                data.personalEmails = list;
             }
-            data.personalEmail = email ? email.toLocaleLowerCase("tr-TR") : null;
         }
 
         if (has("personalPhone")) {

@@ -29,7 +29,6 @@ export type MyProfile = {
     /** "YYYY-AA-GG" */
     birthDate: string | null;
     maritalStatus: "SINGLE" | "MARRIED" | null;
-    bloodType: BloodType | null;
     jobTitle: string | null;
     company: string | null;
     workType: "FULL_TIME" | "PART_TIME" | "CONSULTANT" | null;
@@ -42,27 +41,19 @@ export type MyProfile = {
     outlookAccounts: MyAccount[];
     /** "Diğer (Gmail)" hesapları */
     gmailAccounts: MyAccount[];
-    personalEmail: string | null;
+    /** Birden fazla olabilir */
+    personalEmails: string[];
     personalPhone: string | null;
     emergencyContacts: EmergencyContact[];
     /** Kokpit şifresinin son değiştirildiği an (ISO) */
     passwordChangedAt: string | null;
 };
 
-export type BloodType =
-    | "A_POS"
-    | "A_NEG"
-    | "B_POS"
-    | "B_NEG"
-    | "AB_POS"
-    | "AB_NEG"
-    | "O_POS"
-    | "O_NEG";
-
 /** Kişinin kendisinin değiştirebildiği alanlar */
 export type MyProfileInput = Partial<{
     birthDate: string | null;
-    personalEmail: string | null;
+    /** Tam liste gönderilir; boş liste = hepsini sil */
+    personalEmails: string[];
     personalPhone: string | null;
 }>;
 
@@ -79,16 +70,6 @@ export const WORK_TYPE_TEXT = {
     PART_TIME: "Yarı zamanlı",
     CONSULTANT: "Danışman",
 } as const;
-export const BLOOD_TYPE_LABELS: Record<BloodType, string> = {
-    A_POS: "A Rh+",
-    A_NEG: "A Rh−",
-    B_POS: "B Rh+",
-    B_NEG: "B Rh−",
-    AB_POS: "AB Rh+",
-    AB_NEG: "AB Rh−",
-    O_POS: "0 Rh+",
-    O_NEG: "0 Rh−",
-};
 
 type ProfileResponse = { profile: MyProfile };
 

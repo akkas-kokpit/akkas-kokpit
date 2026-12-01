@@ -14,6 +14,7 @@ import {
     type AccountKind,
     type PersonnelGmailAccount,
     type PersonnelProfile,
+    PERSONAL_EMAIL_MAX,
 } from "@/lib/personnel";
 import {
     InputField, MiniButton, ReadonlyField,
@@ -36,15 +37,18 @@ function formatPhone(raw: string): string {
 function useBlurErrors(editing: boolean, draft: EditProps["draft"], errors: NonNullable<EditProps["errors"]>) {
     const [blurred, setBlurred] = useState<Record<string, boolean>>({});
     if (!editing && Object.keys(blurred).length > 0) setBlurred({});
-    const fieldError = (key: "extension" | "personalEmail" | "personalPhone") => {
+    const fieldError = (key: "extension" | "personalEmails" | "personalPhone") => {
         if (!draft) return undefined;
         if (key === "extension") return draft.extension.trim() && !/^\d{2,6}$/.test(draft.extension.trim()) ? "Dahili 2–6 haneli olmalı." : undefined;
-        if (key === "personalEmail") return draft.personalEmail.trim() && !isEmail(draft.personalEmail.trim()) ? "Geçerli bir e-posta girin." : undefined;
+        if (key === "personalEmails") {
+            const bad = draft.personalEmails.map((v) => v.trim()).find((v) => v && !isEmail(v));
+            return bad ? `Geçerli bir e-posta girin: ${bad}` : undefined;
+        }
         return draft.personalPhone.trim() && !/^0\d{10}$/.test(digits(draft.personalPhone)) ? "0 ile başlayan 11 haneli bir numara girin." : undefined;
     };
     return {
-        blur: (key: "extension" | "personalEmail" | "personalPhone") => () => setBlurred((b) => ({ ...b, [key]: true })),
-        live: (key: "extension" | "personalEmail" | "personalPhone") => errors[key] ?? (blurred[key] ? fieldError(key) : undefined),
+        blur: (key: "extension" | "personalEmails" | "personalPhone") => () => setBlurred((b) => ({ ...b, [key]: true })),
+        live: (key: "extension" | "personalEmails" | "personalPhone") => errors[key] ?? (blurred[key] ? fieldError(key) : undefined),
     };
 }
 
@@ -197,19 +201,53 @@ export function ContactSection({
                     {canSeeSensitive && (
                         <MiniCard icon={UserRound} title="Şahsi iletişim">
                             <div className="grid gap-2.5 sm:grid-cols-2">
-                                <InputField label="Şahsi e-posta" error={live("personalEmail")}>
-                                    {({ id, invalid }) => (
-                                        <TextInput
-                                            id={id}
-                                            type="email"
-                                            inputMode="email"
-                                            autoComplete="off"
-                                            placeholder="ornek@mail.com"
-                                            invalid={invalid}
-                                            value={draft.personalEmail}
-                                            onChange={(v) => set("personalEmail", v.replace(/\s/g, ""))}
-                                            onBlur={blur("personalEmail")}
-                                        />
+                                <InputField label="Şahsi e-posta" error={live("personalEmails")}>
+                                    {({ id }) => (
+                                        <div className="flex flex-col gap-1.5">
+                                            {draft.personalEmails.map((email, index) => {
+                                                const list = draft.personalEmails;
+                                                const onlyEmpty = list.length === 1 && !email;
+                                                return (
+                                                    <div key={index} className="flex items-center gap-1">
+                                                        <TextInput
+                                                            id={index === 0 ? id : undefined}
+                                                            type="email"
+                                                            inputMode="email"
+                                                            autoComplete="off"
+                                                            placeholder="ornek@mail.com"
+                                                            aria-label={`Şahsi e-posta ${index + 1}`}
+                                                            invalid={Boolean(live("personalEmails")) && Boolean(email.trim()) && !isEmail(email.trim())}
+                                                            value={email}
+                                                            onChange={(v) =>
+                                                                set("personalEmails", list.map((e, i) => (i === index ? v.replace(/\s/g, "") : e)))
+                                                            }
+                                                            onBlur={blur("personalEmails")}
+                                                        />
+                                                        <MiniButton
+                                                            label="E-postayı kaldır"
+                                                            danger
+                                                            disabled={onlyEmpty}
+                                                            onClick={() => {
+                                                                const next = list.filter((_, i) => i !== index);
+                                                                set("personalEmails", next.length ? next : [""]);
+                                                            }}
+                                                        >
+                                                            <Trash2 className="size-3.5" aria-hidden />
+                                                        </MiniButton>
+                                                    </div>
+                                                );
+                                            })}
+                                            {draft.personalEmails.length < PERSONAL_EMAIL_MAX && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => set("personalEmails", [...draft.personalEmails, ""])}
+                                                    className="inline-flex w-fit items-center gap-1 text-[12px] font-medium text-primary hover:underline"
+                                                >
+                                                    <Plus className="size-3.5" aria-hidden />
+                                                    E-posta ekle
+                                                </button>
+                                            )}
+                                        </div>
                                     )}
                                 </InputField>
                                 <InputField label="Şahsi cep" error={live("personalPhone")}>
@@ -270,7 +308,7 @@ function MiniCard({
 /** Etiket solda, değer sağda */
 function KeyValue({ label, children }: { label: string; children: ReactNode }) {
     return (
-        <div className="flex min-h-5 items-center justify-between gap-3 text-[13px]">
+        <div className="flex min-h-5 items-start justify-between gap-3 text-[13px]">
             <span className="text-muted-foreground">{label}</span>
             <span className="min-w-0 truncate text-right font-medium tabular-nums">{children}</span>
         </div>
@@ -475,11 +513,15 @@ function ContactOverview({ person, profile }: { person: Person; profile: Personn
 
             {s && (
                 <MiniCard icon={UserRound} title="Şahsi iletişim">
-                    <KeyValue label="E-posta">
-                        {s.personalEmail ? (
-                            <a href={`mailto:${s.personalEmail}`} className="hover:underline">
-                                {s.personalEmail}
-                            </a>
+                    <KeyValue label={s.personalEmails.length > 1 ? "E-postalar" : "E-posta"}>
+                        {s.personalEmails.length ? (
+                            <span className="flex flex-col items-end">
+                                {s.personalEmails.map((email) => (
+                                    <a key={email} href={`mailto:${email}`} className="max-w-full truncate hover:underline">
+                                        {email}
+                                    </a>
+                                ))}
+                            </span>
                         ) : (
                             <span className="text-subtle">—</span>
                         )}

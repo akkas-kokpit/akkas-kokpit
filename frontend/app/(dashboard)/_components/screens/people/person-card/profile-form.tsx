@@ -1,6 +1,5 @@
 import { orNull } from "../person-card-ui";
 import type {
-    BloodType,
     EmploymentStatus,
     Gender,
     MaritalStatus,
@@ -8,6 +7,7 @@ import type {
     PersonnelProfileInput,
     WorkType,
 } from "@/lib/personnel";
+import { PERSONAL_EMAIL_MAX } from "@/lib/personnel";
 
 /* ------------------------------------------------------------------ */
 /* Tipler                                                              */
@@ -26,26 +26,24 @@ export type Draft = {
     birthDate: string;
     gender: Gender | "";
     maritalStatus: MaritalStatus | "";
-    bloodType: BloodType | "";
 
     companyId: string;
     jobTitleId: string;
     employmentStatus: EmploymentStatus;
 
     extension: string;
-    personalEmail: string;
+    /** Her satır bir kutu; boş satırlar kaydederken atılır */
+    personalEmails: string[];
     personalPhone: string;
     outlookPassword: string; // boş = değiştirme
     clearOutlookPassword: boolean;
 
-    actualStartDate: string;
     officialStartDate: string;
     leaveDate: string;
     leaveReason: string;
     workType: WorkType | "";
     hasBes: boolean | null;
     hasIep: boolean | null;
-    hasMesem: boolean | null;
 
     tcNo: string; // boş = değiştirme
     clearTcNo: boolean;
@@ -81,6 +79,10 @@ export function isValidIban(value: string): boolean {
 }
 
 const isEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+/** Boş satırları atar, küçük harfe çevirir, tekrarları bir kez tutar */
+export const cleanEmails = (list: string[]) => [
+    ...new Set(list.map((v) => v.trim().toLocaleLowerCase("tr-TR")).filter(Boolean)),
+];
 export const digits = (v: string) => v.replace(/\D/g, "");
 export const ibanClean = (v: string) => v.replace(/\s+/g, "").toUpperCase();
 
@@ -98,26 +100,23 @@ export function toDraft(p: PersonnelProfile): Draft {
         birthDate: p.birthDate ?? "",
         gender: p.gender ?? "",
         maritalStatus: s?.maritalStatus ?? "",
-        bloodType: s?.bloodType ?? "",
 
         companyId: p.company ? String(p.company.id) : "",
         jobTitleId: p.jobTitle ? String(p.jobTitle.id) : "",
         employmentStatus: p.employmentStatus,
 
         extension: p.extension ?? "",
-        personalEmail: s?.personalEmail ?? "",
+        personalEmails: s?.personalEmails.length ? [...s.personalEmails] : [""],
         personalPhone: s?.personalPhone ?? "",
         outlookPassword: "",
         clearOutlookPassword: false,
 
-        actualStartDate: s?.actualStartDate ?? "",
         officialStartDate: s?.officialStartDate ?? "",
         leaveDate: s?.leaveDate ?? "",
         leaveReason: s?.leaveReason ?? "",
         workType: p.workType ?? "",
         hasBes: s?.hasBes ?? null,
         hasIep: s?.hasIep ?? null,
-        hasMesem: s?.hasMesem ?? null,
 
         tcNo: "",
         clearTcNo: false,
@@ -135,7 +134,6 @@ export function buildPayload(section: SectionKey, d: Draft): PersonnelProfileInp
                 birthDate: d.birthDate || null,
                 gender: d.gender || null,
                 maritalStatus: d.maritalStatus || null,
-                bloodType: d.bloodType || null,
             };
         case "org":
             return {
@@ -146,19 +144,17 @@ export function buildPayload(section: SectionKey, d: Draft): PersonnelProfileInp
         case "contact":
             return {
                 extension: orNull(d.extension),
-                personalEmail: orNull(d.personalEmail),
+                personalEmails: cleanEmails(d.personalEmails),
                 personalPhone: orNull(d.personalPhone),
             };
         case "work":
             return {
-                actualStartDate: d.actualStartDate || null,
                 officialStartDate: d.officialStartDate || null,
                 leaveDate: d.leaveDate || null,
                 leaveReason: orNull(d.leaveReason),
                 workType: d.workType || null,
                 hasBes: d.hasBes,
                 hasIep: d.hasIep,
-                hasMesem: d.hasMesem,
                 // Ayrılış tarihi silinirse tekrar "Çalışıyor"
                 ...(d.leaveDate ? {} : { employmentStatus: "WORKING" as const }),
             };
@@ -176,9 +172,13 @@ export function buildPayload(section: SectionKey, d: Draft): PersonnelProfileInp
 /** Tek bir alanın hatası (yazarken/çıkarken ve kaydederken aynı kural) */
 export function fieldError(key: keyof Draft, d: Draft): string | undefined {
     switch (key) {
-        case "personalEmail": {
-            const v = d.personalEmail.trim();
-            return v && !isEmail(v) ? "Geçerli bir e-posta girin." : undefined;
+        case "personalEmails": {
+            const list = cleanEmails(d.personalEmails);
+            const bad = list.find((v) => !isEmail(v));
+            if (bad) return `Geçerli bir e-posta girin: ${bad}`;
+            return list.length > PERSONAL_EMAIL_MAX
+                ? `En fazla ${PERSONAL_EMAIL_MAX} şahsi e-posta eklenebilir.`
+                : undefined;
         }
         case "personalPhone": {
             const v = d.personalPhone.trim();
@@ -189,7 +189,7 @@ export function fieldError(key: keyof Draft, d: Draft): string | undefined {
             return v && !/^\d{2,6}$/.test(v) ? "Dahili 2–6 haneli olmalı." : undefined;
         }
         case "leaveDate":
-            return d.leaveDate && d.actualStartDate && d.leaveDate < d.actualStartDate
+            return d.leaveDate && d.officialStartDate && d.leaveDate < d.officialStartDate
                 ? "Ayrılış tarihi işe başlamadan önce olamaz."
                 : undefined;
         case "tcNo":
@@ -208,7 +208,7 @@ export function fieldError(key: keyof Draft, d: Draft): string | undefined {
 }
 
 const SECTION_FIELDS: Partial<Record<SectionKey, (keyof Draft)[]>> = {
-    contact: ["extension", "personalEmail", "personalPhone"],
+    contact: ["extension", "personalEmails", "personalPhone"],
     work: ["leaveDate"],
     identity: ["tcNo", "iban"],
 };

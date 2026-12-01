@@ -69,6 +69,9 @@ function errorMessage(error: unknown, fallback: string): string {
     return error instanceof Error && error.message ? error.message : fallback;
 }
 
+/** Backend ile aynı sınır */
+const PERSONAL_EMAIL_MAX = 5;
+
 const inputClass =
     "h-10 w-full rounded-lg border border-input bg-popover px-3 text-sm outline-none transition-colors placeholder:text-subtle focus:border-ring focus:ring-2 focus:ring-ring/30 disabled:opacity-60 aria-[invalid=true]:border-red-500";
 
@@ -117,7 +120,7 @@ export function MyProfileScreen() {
         return [
             { key: "photo", label: "Profil fotoğrafı", done: !!photoUrl, action: photo.pickFile },
             { key: "birthDate", label: "Doğum tarihi", done: !!profile.birthDate, action: () => setEditing("personal") },
-            { key: "personalEmail", label: "Şahsi e-posta", done: !!profile.personalEmail, action: () => setEditing("contact") },
+            { key: "personalEmail", label: "Şahsi e-posta", done: profile.personalEmails.length > 0, action: () => setEditing("contact") },
             { key: "personalPhone", label: "Şahsi cep", done: !!profile.personalPhone, action: () => setEditing("contact") },
             {
                 key: "emergency",
@@ -511,11 +514,15 @@ function ContactSection({
                         <ContactForm profile={profile} onCancel={onCancel} onSaved={onSaved} />
                     ) : (
                         <>
-                            <KeyValue label="E-posta">
-                                {profile.personalEmail ? (
-                                    <a href={`mailto:${profile.personalEmail}`} className="hover:text-primary hover:underline">
-                                        {profile.personalEmail}
-                                    </a>
+                            <KeyValue label={profile.personalEmails.length > 1 ? "E-postalar" : "E-posta"}>
+                                {profile.personalEmails.length ? (
+                                    <span className="flex flex-col items-end">
+                                        {profile.personalEmails.map((email) => (
+                                            <a key={email} href={`mailto:${email}`} className="max-w-full truncate hover:text-primary hover:underline">
+                                                {email}
+                                            </a>
+                                        ))}
+                                    </span>
                                 ) : (
                                     <AddLink onClick={onEdit} />
                                 )}
@@ -546,7 +553,9 @@ function ContactForm({
     onCancel: () => void;
     onSaved: (profile: MyProfile) => void;
 }) {
-    const [personalEmail, setPersonalEmail] = useState(profile.personalEmail ?? "");
+    const [personalEmails, setPersonalEmails] = useState<string[]>(
+        profile.personalEmails.length ? profile.personalEmails : [""],
+    );
     const [personalPhone, setPersonalPhone] = useState(maskPhone(profile.personalPhone ?? ""));
     const [saving, setSaving] = useState(false);
     const [errors, setErrors] = useState<Record<string, string>>({});
@@ -559,7 +568,9 @@ function ContactForm({
         try {
             onSaved(
                 await updateMyProfile({
-                    personalEmail: personalEmail.trim() || null,
+                    personalEmails: [
+                        ...new Set(personalEmails.map((v) => v.trim().toLocaleLowerCase("tr-TR")).filter(Boolean)),
+                    ],
                     personalPhone: personalPhone.replace(/\s/g, "") || null,
                 }),
             );
@@ -581,17 +592,54 @@ function ContactForm({
             className="flex flex-col gap-3"
         >
             <div className="grid gap-3">
-                <FormField label="Şahsi e-posta" error={errors.personalEmail}>
-                    <input
-                        type="email"
-                        autoFocus
-                        value={personalEmail}
-                        disabled={saving}
-                        aria-invalid={!!errors.personalEmail}
-                        onChange={(event) => setPersonalEmail(event.target.value)}
-                        placeholder="ornek@gmail.com"
-                        className={inputClass}
-                    />
+                <FormField label="Şahsi e-posta" error={errors.personalEmails}>
+                    <div className="flex flex-col gap-2">
+                        {personalEmails.map((email, index) => (
+                            <div key={index} className="flex items-center gap-1.5">
+                                <input
+                                    type="email"
+                                    autoFocus={index === 0}
+                                    value={email}
+                                    disabled={saving}
+                                    aria-label={`Şahsi e-posta ${index + 1}`}
+                                    aria-invalid={!!errors.personalEmails}
+                                    onChange={(event) =>
+                                        setPersonalEmails((list) =>
+                                            list.map((e, i) => (i === index ? event.target.value.replace(/\s/g, "") : e)),
+                                        )
+                                    }
+                                    placeholder="ornek@gmail.com"
+                                    className={inputClass}
+                                />
+                                <button
+                                    type="button"
+                                    aria-label="E-postayı kaldır"
+                                    title="E-postayı kaldır"
+                                    disabled={saving || (personalEmails.length === 1 && !email)}
+                                    onClick={() =>
+                                        setPersonalEmails((list) => {
+                                            const next = list.filter((_, i) => i !== index);
+                                            return next.length ? next : [""];
+                                        })
+                                    }
+                                    className="flex size-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-red-50 hover:text-red-600 disabled:pointer-events-none disabled:opacity-40 dark:hover:bg-red-950"
+                                >
+                                    <X className="size-4" aria-hidden />
+                                </button>
+                            </div>
+                        ))}
+                        {personalEmails.length < PERSONAL_EMAIL_MAX && (
+                            <button
+                                type="button"
+                                disabled={saving}
+                                onClick={() => setPersonalEmails((list) => [...list, ""])}
+                                className="inline-flex w-fit items-center gap-1 text-sm font-medium text-primary hover:underline disabled:opacity-50"
+                            >
+                                <Plus className="size-3.5" aria-hidden />
+                                E-posta ekle
+                            </button>
+                        )}
+                    </div>
                 </FormField>
                 <FormField label="Şahsi cep" error={errors.personalPhone}>
                     <input
@@ -966,7 +1014,7 @@ function MiniCard({
 /** Etiket solda, değer sağda */
 function KeyValue({ label, children }: { label: string; children: React.ReactNode }) {
     return (
-        <div className="flex min-h-6 items-center justify-between gap-3 text-sm">
+        <div className="flex min-h-6 items-start justify-between gap-3 text-sm">
             <span className="text-muted-foreground">{label}</span>
             <span className="min-w-0 truncate text-right font-medium tabular-nums">{children}</span>
         </div>

@@ -158,7 +158,6 @@ export class PersonnelRepository {
                     { key: "birthDate", label: "Doğum tarihi", section: "Genel Bilgiler", sensitive: true },
                     { key: "gender", label: "Cinsiyet", section: "Genel Bilgiler", sensitive: true },
                     { key: "maritalStatus", label: "Medeni durum", section: "Genel Bilgiler", sensitive: true },
-                    { key: "bloodType", label: "Kan grubu", section: "Genel Bilgiler", sensitive: true },
 
                     // Kurum Bilgileri
                     { key: "companyId", label: "Şirket", section: "Kurum Bilgileri", sensitive: false },
@@ -167,18 +166,16 @@ export class PersonnelRepository {
 
                     { key: "companyGmail", label: "Şirket Gmail", section: "İletişim Bilgileri", sensitive: false },
                     { key: "extension", label: "Dahili telefon", section: "İletişim Bilgileri", sensitive: false },
-                    { key: "personalEmail", label: "Şahsi e-posta", section: "İletişim Bilgileri", sensitive: false },
+                    { key: "personalEmails", label: "Şahsi e-posta", section: "İletişim Bilgileri", sensitive: false },
                     { key: "personalPhone", label: "Şahsi telefon", section: "İletişim Bilgileri", sensitive: false },
 
                     // İş Bilgileri
-                    { key: "actualStartDate", label: "Fiilî işe giriş tarihi", section: "İş Bilgileri", sensitive: false },
                     { key: "officialStartDate", label: "Resmî işe giriş tarihi", section: "İş Bilgileri", sensitive: false },
                     { key: "leaveDate", label: "İşten ayrılış tarihi", section: "İş Bilgileri", sensitive: false },
                     { key: "leaveReason", label: "İşten ayrılış nedeni", section: "İş Bilgileri", sensitive: true },
                     { key: "workType", label: "Çalışma şekli", section: "İş Bilgileri", sensitive: false },
                     { key: "hasBes", label: "BES", section: "İş Bilgileri", sensitive: false },
                     { key: "hasIep", label: "İEP", section: "İş Bilgileri", sensitive: false },
-                    { key: "hasMesem", label: "MESEM", section: "İş Bilgileri", sensitive: false },
 
                     // Özlük Bilgileri
                     { key: "address", label: "Adres", section: "Özlük Bilgileri", sensitive: true },
@@ -187,6 +184,7 @@ export class PersonnelRepository {
 
                 const formatValue = (value: unknown): string | null => {
                     if (value == null) return null;
+                    if (Array.isArray(value)) return value.length ? value.join(", ") : null;
                     if (value instanceof Date) {
                         return value.toISOString().slice(0, 10);
                     }
@@ -198,14 +196,6 @@ export class PersonnelRepository {
                     FEMALE: "Kadın",
                     SINGLE: "Bekâr",
                     MARRIED: "Evli",
-                    AB_POS: "AB Rh (+)",
-                    AB_NEG: "AB Rh (-)",
-                    A_POS: "A Rh (+)",
-                    A_NEG: "A Rh (-)",
-                    B_POS: "B Rh (+)",
-                    B_NEG: "B Rh (-)",
-                    O_POS: "0 Rh (+)",
-                    O_NEG: "0 Rh (-)",
                     WORKING: "Çalışıyor",
                     LEFT: "İşten ayrıldı",
                     FULL_TIME: "Tam zamanlı",
