@@ -2354,6 +2354,9 @@ model ReceivableFirm {
   modeNote      String?
   /// Aylık fatura tutarı: "kaç aylık birikmiş" hesabı için
   monthlyAmount Decimal?       @db.Decimal(16, 2)
+  /// Bugünkü iş sırasından sonucu girildi ("ulaşılamadı", "ödedim dedi"…): bu güne kadar sıraya girmez
+  snoozeUntil   DateTime?      @db.Date
+  snoozeReason  String?
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
 

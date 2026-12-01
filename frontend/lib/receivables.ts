@@ -93,6 +93,10 @@ export type FirmSummary = {
   /** "İşlendi" denmemiş cevap */
   reply: { action: ReplyAction | null; text: string | null; at: string } | null;
   contact: ContactStats;
+  /** Bugün bir kullanıcı bu firma için iş yaptı (mesaj, arama sonucu, hatırlatma…) */
+  actedToday?: boolean;
+  /** Arama sonucuyla sıradan çıkarıldı: bu güne kadar */
+  snooze?: { until: string; reason: string | null } | null;
 };
 
 export const MODE_LABELS: Record<CollectionMode, string> = {
@@ -391,6 +395,15 @@ export function sendReceivableReply(firmRef: string, text: string) {
   );
 }
 
+export type CallOutcome = "unreachable" | "paid_claim" | "talked";
+
+/** İş sırası: arama sonucu (ulaşılamadı → yarın, ödedim dedi / konuşuldu → 7 gün sonra sıraya döner) */
+export function recordCallOutcome(firmRef: string, outcome: CallOutcome, note?: string | null) {
+  return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/outcome", json("POST", { firmRef, outcome, note })).then(
+    (d) => d.firm,
+  );
+}
+
 export function handleReceivableReply(id: number) {
   return apiFetch<{ firm: ReceivableFirmDetail | null }>(`/receivables/replies/${id}/handle`, json("POST", {})).then(
     (d) => d.firm,
@@ -449,6 +462,24 @@ export type PaymentCalendar = {
     source: "movements" | "estimate" | "mixed" | "none";
   };
 };
+
+/** Bütün firmalar: s = her ay bir harf (p ödedi, u ödemedi, n borcu yoktu, - bilgi yok) */
+export type CompactCalendar = {
+  s: string;
+  est: string;
+  paid: (number | null)[];
+  /** Sondan art arda ödenmeyen ay */
+  streak: number;
+  known: number;
+  paidCount: number;
+  lastPaid: string | null;
+};
+
+export type PaymentCalendars = { months: string[]; firms: Record<string, CompactCalendar> };
+
+export function fetchPaymentCalendars() {
+  return apiFetch<PaymentCalendars>("/receivables/payments/calendars");
+}
 
 export function fetchPaymentCalendar(firmRef: string) {
   return apiFetch<{ calendar: PaymentCalendar }>(

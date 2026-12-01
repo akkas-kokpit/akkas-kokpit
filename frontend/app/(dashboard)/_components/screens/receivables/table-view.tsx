@@ -1,0 +1,262 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { Download, Search } from "lucide-react";
+
+import { Pagination, paginate } from "@/components/data-table";
+import { downloadReceivablesExcel, formatMoney, monthLong, monthShort, type PaymentCalendars } from "@/lib/receivables";
+import { cn } from "@/lib/utils";
+
+import { normalize, payStatus, shortMoney, type DisplayRow, type PayTone } from "./rows";
+
+/**
+ * Tüm firmalar (taslak C): satır firma, sütun son 12 ay. Yeşil ödedi, kırmızı
+ * ödemedi, gri borcu yoktu / bilgi yok; kesikli = bakiyeden tahmin.
+ */
+
+const PAGE_SIZE = 50;
+type Filter = "all" | "bad" | "warn" | "good" | "none";
+type Sort = "streak" | "balance" | "title";
+
+const FILTERS: { key: Filter; label: string }[] = [
+  { key: "all", label: "Tümü" },
+  { key: "bad", label: "Ödemiyor" },
+  { key: "warn", label: "Düzensiz / son ay ödemedi" },
+  { key: "good", label: "Düzenli" },
+  { key: "none", label: "Bilgi yok" },
+];
+
+const TONE_TEXT: Record<PayTone, string> = {
+  bad: "text-red-700",
+  warn: "text-amber-700",
+  good: "text-emerald-700",
+  none: "text-muted-foreground",
+};
+
+export function TableView({
+  rows,
+  calendars,
+  onOpen,
+  openedRef,
+  fileDay,
+}: {
+  rows: DisplayRow[];
+  calendars: PaymentCalendars | null;
+  onOpen: (row: DisplayRow) => void;
+  openedRef: string | null;
+  fileDay: string;
+}) {
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
+  const [sort, setSort] = useState<Sort>("streak");
+  const [page, setPage] = useState(1);
+  const [exporting, setExporting] = useState(false);
+  const months = calendars?.months ?? [];
+
+  const list = useMemo(() => {
+    const q = normalize(query);
+    const withStatus = rows
+      .filter((r) => r.balance > 0)
+      .map((r) => {
+        const cal = calendars?.firms[r.firmRef];
+        return { r, cal, status: payStatus(cal) };
+      });
+    const counts = { all: withStatus.length, bad: 0, warn: 0, good: 0, none: 0 } as Record<Filter, number>;
+    for (const x of withStatus) counts[x.status.tone]++;
+    const filtered = withStatus.filter((x) => {
+      if (filter !== "all" && x.status.tone !== filter) return false;
+      if (q && !normalize([x.r.title, x.r.customerName, x.r.code, x.r.taxNumber].filter(Boolean).join(" ")).includes(q))
+        return false;
+      return true;
+    });
+    filtered.sort((a, b) => {
+      if (sort === "title") return a.r.title.localeCompare(b.r.title, "tr");
+      if (sort === "balance") return b.r.balance - a.r.balance;
+      const sa = a.cal?.known ? a.cal.streak : -1;
+      const sb = b.cal?.known ? b.cal.streak : -1;
+      return sb - sa || b.r.balance - a.r.balance;
+    });
+    return { filtered, counts, total: filtered.reduce((s, x) => s + x.r.balance, 0) };
+  }, [rows, calendars, query, filter, sort]);
+
+  const { pageRows, pageCount, currentPage, pageStart } = paginate(list.filtered, page, PAGE_SIZE);
+
+  async function exportExcel() {
+    setExporting(true);
+    try {
+      await downloadReceivablesExcel(
+        list.filtered.map((x) => x.r),
+        `tahsilat-${fileDay}.xlsx`,
+      );
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  return (
+    <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
+        <label className="flex h-9 w-full items-center gap-2 rounded-lg border border-input bg-background px-2.5 focus-within:ring-2 focus-within:ring-ring sm:w-56">
+          <Search className="size-4 text-muted-foreground" aria-hidden />
+          <span className="sr-only">Firma ara</span>
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Firma ara"
+            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+          />
+        </label>
+        <div className="flex flex-wrap gap-1">
+          {FILTERS.map((f) => (
+            <button
+              key={f.key}
+              type="button"
+              onClick={() => {
+                setFilter(f.key);
+                setPage(1);
+              }}
+              className={cn(
+                "h-8 rounded-full border px-3 text-xs transition-colors",
+                filter === f.key ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted/60",
+              )}
+            >
+              {f.label} <span className="tabular-nums opacity-75">{list.counts[f.key].toLocaleString("tr-TR")}</span>
+            </button>
+          ))}
+        </div>
+        <div className="ml-auto flex items-center gap-2 text-xs">
+          <label className="flex items-center gap-1 text-muted-foreground">
+            Sırala
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as Sort)}
+              className="h-8 rounded-lg border border-input bg-background px-1.5 text-xs font-medium text-foreground"
+            >
+              <option value="streak">En uzun süre ödemeyen</option>
+              <option value="balance">En yüksek borç</option>
+              <option value="title">Ada göre</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            onClick={() => void exportExcel()}
+            disabled={exporting || list.filtered.length === 0}
+            className="inline-flex h-8 items-center gap-1 rounded-lg border border-border px-2.5 hover:bg-muted disabled:opacity-40"
+          >
+            <Download className="size-3.5" aria-hidden />
+            {exporting ? "Hazırlanıyor…" : "Excel"}
+          </button>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-muted/30 px-3 py-1.5 text-[11px] text-muted-foreground">
+        <span>
+          <b className="text-foreground">{list.filtered.length.toLocaleString("tr-TR")}</b> firma · toplam{" "}
+          <b className="text-foreground">{formatMoney(list.total)}</b>
+        </span>
+        <Legend className="bg-emerald-200">Ödedi</Legend>
+        <Legend className="bg-red-200">Ödemedi</Legend>
+        <Legend className="bg-muted">Borcu yoktu / bilgi yok</Legend>
+        <Legend className="border border-dashed border-slate-400 bg-transparent">Bakiyeden tahmin</Legend>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-auto">
+        <table className="w-full min-w-[900px] table-fixed text-sm">
+          <colgroup>
+            <col className="w-[26%]" />
+            {months.map((m) => (
+              <col key={m} />
+            ))}
+            <col className="w-[110px]" />
+            <col className="w-[140px]" />
+          </colgroup>
+          <thead className="sticky top-0 z-10 bg-card text-[11px] text-muted-foreground">
+            <tr className="border-b border-border [&>th]:px-1 [&>th]:py-2 [&>th]:font-medium">
+              <th className="pl-3! text-left">Firma</th>
+              {months.map((m) => (
+                <th key={m} className="text-center" title={monthLong(m)}>
+                  {monthShort(m)}
+                </th>
+              ))}
+              <th className="text-right">Borç</th>
+              <th className="pl-3! text-left">Durum</th>
+            </tr>
+          </thead>
+          <tbody>
+            {pageRows.length === 0 && (
+              <tr>
+                <td colSpan={months.length + 3} className="py-10 text-center text-muted-foreground">
+                  Kayıt yok.
+                </td>
+              </tr>
+            )}
+            {pageRows.map(({ r, cal, status }) => (
+              <tr
+                key={r.firmRef}
+                onClick={() => onOpen(r)}
+                className={cn(
+                  "cursor-pointer border-b border-border/60 transition-colors hover:bg-muted/40",
+                  openedRef === r.firmRef && "bg-accent/60 hover:bg-accent/60",
+                )}
+              >
+                <td className="px-3 py-1.5">
+                  <div className="truncate font-medium" title={r.title}>
+                    {r.title}
+                  </div>
+                  <div className="truncate text-[11px] text-muted-foreground">
+                    {[r.unit, r.code].filter(Boolean).join(" · ") || "—"}
+                  </div>
+                </td>
+                {months.map((m, i) => {
+                  const s = cal?.s[i] ?? "-";
+                  const paid = cal?.paid[i];
+                  const est = cal?.est[i] === "1";
+                  return (
+                    <td key={m} className="px-0.5 py-1.5">
+                      <span
+                        title={`${monthLong(m)}: ${s === "p" ? `ödedi ${formatMoney(paid ?? 0)}` : s === "u" ? "ödemedi" : s === "n" ? "borcu yoktu" : "bilgi yok"}${est ? " (tahmin)" : ""}`}
+                        className={cn(
+                          "flex h-8 items-center justify-center rounded text-[10px] font-medium",
+                          s === "p" && "bg-emerald-100 text-emerald-900",
+                          s === "u" && "bg-red-100 text-red-800",
+                          (s === "n" || s === "-") && "bg-muted/60",
+                          est && s !== "-" && "border border-dashed border-current/40",
+                        )}
+                      >
+                        {s === "p" && paid ? shortMoney(paid) : s === "u" ? "✕" : ""}
+                      </span>
+                    </td>
+                  );
+                })}
+                <td className="px-1 py-1.5 text-right font-mono tabular-nums">{formatMoney(r.balance).replace(/,\d{2}$/, "")}</td>
+                <td className={cn("px-3 py-1.5 text-xs font-medium", TONE_TEXT[status.tone])}>{status.label}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Pagination
+        page={currentPage}
+        pageCount={pageCount}
+        from={list.filtered.length ? pageStart + 1 : 0}
+        to={pageStart + pageRows.length}
+        total={list.filtered.length}
+        unit="firma"
+        onChange={setPage}
+      />
+    </section>
+  );
+}
+
+function Legend({ className, children }: { className: string; children: React.ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      <span className={cn("inline-block size-3 rounded-sm", className)} aria-hidden />
+      {children}
+    </span>
+  );
+}

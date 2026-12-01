@@ -157,6 +157,10 @@ export type FirmState = {
   unanswered: number;
   /** İletişim özeti: gönderilen şablon, okunan, gelen cevap */
   contact: ContactStats;
+  /** İş sırasından girilen sonuç: bu güne kadar (dahil değil) sıraya girmez */
+  snooze: { until: string; reason: string | null } | null;
+  /** Bugün bir kullanıcı bu firma için bir şey yaptı (mesaj, arama sonucu, hatırlatma…) */
+  actedToday: boolean;
 };
 
 export type ContactStats = {
@@ -176,6 +180,8 @@ export const DEFAULT_FIRM_STATE: FirmState = {
   failedPhone: null,
   unanswered: 0,
   contact: { sent: 0, read: 0, replies: 0, lastReplyAt: null },
+  snooze: null,
+  actedToday: false,
 };
 
 const REPLY_LABELS: Record<ReplyAction | "TEXT", string> = {
@@ -216,6 +222,9 @@ export function decide(
       REPLY_LABELS[firm.pendingReply.action ?? "TEXT"],
       "Cevap yazılana (Kokpit ya da Kapso) ya da \"işlendi\" denene kadar yeni mesaj gitmez",
     );
+  }
+  if (firm.snooze && firm.snooze.until > today) {
+    return result("waiting", `Bekliyor: ${trFormat(firm.snooze.until)}`, firm.snooze.reason);
   }
   if (firm.mode === "NO_MESSAGE") return result("no_message", "Mesaj gönderilmez", firm.modeNote);
   if (firm.mode === "CALL_ONLY") return result("call", "Aranacak", firm.modeNote);
@@ -300,6 +309,9 @@ export type FirmSummary = {
   /** İşlenmemiş cevap */
   reply: { action: ReplyAction | null; text: string | null; at: string } | null;
   contact: ContactStats & { unanswered: number };
+  /** Bugün bu firma için bir iş yapıldı */
+  actedToday: boolean;
+  snooze: { until: string; reason: string | null } | null;
 };
 
 export async function loadFirmStates(db: Db, firmRefs: string[]) {
@@ -311,6 +323,8 @@ export async function loadFirmStates(db: Db, firmRefs: string[]) {
       mode: true,
       modeNote: true,
       monthlyAmount: true,
+      snoozeUntil: true,
+      snoozeReason: true,
       reminders: {
         where: { status: "ACTIVE" },
         select: { id: true, kind: true, date: true, monthlyDay: true },
@@ -351,6 +365,14 @@ export async function loadFirmStates(db: Db, firmRefs: string[]) {
     }),
   ]);
   const replyByFirm = new Map(replyStats.map((r) => [r.firmId, r]));
+  // Bugün kullanıcı eliyle yapılan iş (otomatik Excel / webhook kayıtları sayılmaz)
+  const dayStart = new Date(`${todayInIstanbul()}T00:00:00+03:00`);
+  const actedRows = await db.receivableFirmLog.findMany({
+    where: { firm: { firmRef: { in: firmRefs } }, userId: { not: null }, createdAt: { gte: dayStart } },
+    distinct: ["firmId"],
+    select: { firmId: true },
+  });
+  const acted = new Set(actedRows.map((r) => r.firmId));
   const sentByFirm = new Map<number, { sentAt: Date; status: string }[]>();
   for (const m of sentRows) sentByFirm.set(m.firmId, [...(sentByFirm.get(m.firmId) ?? []), m]);
 
@@ -364,6 +386,8 @@ export async function loadFirmStates(db: Db, firmRefs: string[]) {
       modeNote: f.modeNote,
       monthlyAmount: f.monthlyAmount === null ? null : Number(f.monthlyAmount),
       reminders: f.reminders,
+      snooze: f.snoozeUntil ? { until: dateOnly(f.snoozeUntil)!, reason: f.snoozeReason } : null,
+      actedToday: acted.has(f.id),
       lastSentDay: ok ? istanbulDay(ok) : null,
       pendingReply: reply ? { action: reply.action, at: reply.receivedAt.toISOString() } : null,
       failedPhone: m?.status === "FAILED" ? m.phone : null,
@@ -411,6 +435,8 @@ export function summarizeFirm(
       ? { action: state.pendingReply.action, text: state.replyText ?? null, at: state.pendingReply.at }
       : null,
     contact: { ...state.contact, unanswered: state.unanswered },
+    actedToday: state.actedToday,
+    snooze: state.snooze && state.snooze.until > today ? state.snooze : null,
   };
 }
 
@@ -670,6 +696,13 @@ export async function addReminder(
   const { balance, title } = await currentFirmBalance(prisma, input.firmRef);
   const firm = await ensureFirm(prisma, input.firmRef, title ?? input.firmRef);
   const note = input.note?.trim().slice(0, 500) || null;
+  if (input.kind === "PROMISE") {
+    // Söz alındı: firma ile konuşuldu, bekleyen WhatsApp cevapları işlenmiş sayılır
+    await prisma.receivableReply.updateMany({
+      where: { firmId: firm.id, handledAt: null },
+      data: { handledAt: new Date(), handledById: userId },
+    });
+  }
   await prisma.receivableReminder.create({
     data: {
       firmId: firm.id,
@@ -719,6 +752,59 @@ export async function cancelReminder(prisma: Db, id: number, note: string | null
 /* =================================================================
  * Yeni yüklemeden çıkarımlar
  * ================================================================= */
+
+/* =================================================================
+ * Bugünkü iş sırası: arama sonucu
+ * ================================================================= */
+
+export type CallOutcome = "unreachable" | "paid_claim" | "talked";
+
+const addDays = (day: string, n: number) => {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+/**
+ * Aranan firmanın sonucu. Firma, verilen güne kadar iş sırasına girmez; işlenmemiş
+ * WhatsApp cevapları işlendi sayılır (firma ile konuşuldu).
+ * - unreachable: yarın tekrar sıraya girer
+ * - paid_claim: 7 gün; sonraki Excel'de borç düştüyse zaten kapanır
+ * - talked: 7 gün (not yazılır)
+ * Ödeme sözü ayrı: addReminder(kind PROMISE).
+ */
+export async function recordCallOutcome(
+  prisma: Db,
+  input: { firmRef: string; outcome: CallOutcome; note?: string | null },
+  userId: number,
+) {
+  const today = todayInIstanbul();
+  const plan: Record<CallOutcome, { days: number; text: string; reason: string }> = {
+    unreachable: { days: 1, text: "Arandı: ulaşılamadı", reason: "Arandı, ulaşılamadı; yarın tekrar" },
+    paid_claim: { days: 7, text: "Arandı: ödediğini söyledi", reason: "Ödediğini söyledi; Excel'de kontrol edilecek" },
+    talked: { days: 7, text: "Arandı: konuşuldu", reason: "Konuşuldu" },
+  };
+  const p = plan[input.outcome];
+  if (!p) throw badRequest("Sonuç geçersiz.");
+  const note = input.note?.trim().slice(0, 500) || null;
+  const { title } = await currentFirmBalance(prisma, input.firmRef);
+  const firm = await ensureFirm(prisma, input.firmRef, title ?? input.firmRef);
+  const until = addDays(today, p.days);
+  await prisma.receivableFirm.update({
+    where: { id: firm.id },
+    data: { snoozeUntil: new Date(`${until}T00:00:00Z`), snoozeReason: note ? `${p.reason} · ${note}` : p.reason },
+  });
+  if (input.outcome !== "unreachable") {
+    await prisma.receivableReply.updateMany({
+      where: { firmId: firm.id, handledAt: null },
+      data: { handledAt: new Date(), handledById: userId },
+    });
+  }
+  await prisma.receivableFirmLog.create({
+    data: { firmId: firm.id, text: `${p.text}${note ? ` · ${note}` : ""} (sıraya dönüş ${trFormat(until)})`, userId },
+  });
+  return getFirmDetail(prisma, input.firmRef);
+}
 
 export type InferenceAction = {
   reminderId: number;

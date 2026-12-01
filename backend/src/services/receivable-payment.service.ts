@@ -478,58 +478,71 @@ function lastMonths(today: string, count: number): string[] {
   return out;
 }
 
-export async function getPaymentCalendar(
-  db: Db,
-  firmRef: string,
-  options: { today?: string; months?: number } = {},
-): Promise<PaymentCalendar> {
-  const today = options.today ?? todayInIstanbul();
-  const months = lastMonths(today, options.months ?? 12);
-  const first = toDateOnly(`${months[0]}-01`);
+type CalendarData = {
+  months: string[];
+  covered: Set<string>;
+  movements: Map<string, Map<string, { paid: number; invoiced: number }>>;
+  /** Firma -> her bakiye yüklemesinde toplam bakiye (yüklemeler eskiden yeniye) */
+  balances: Map<string, number[]>;
+  importMonths: string[];
+};
 
-  // 1) Tahsilat dosyaları: hangi aylar kapsanıyor + firmanın hareketleri
-  const [imports, movements] = await Promise.all([
-    db.receivablePaymentImport.findMany({
-      where: { toDate: { gte: first } },
-      select: { fromDate: true, toDate: true },
-    }),
+async function loadCalendarData(db: Db, firmRefs: string[] | null, today: string, count: number): Promise<CalendarData> {
+  const months = lastMonths(today, count);
+  const first = toDateOnly(`${months[0]}-01`);
+  const [imports, movementRows, balanceImports] = await Promise.all([
+    db.receivablePaymentImport.findMany({ where: { toDate: { gte: first } }, select: { fromDate: true, toDate: true } }),
     db.receivableMovement.findMany({
-      where: { firmRef, date: { gte: first } },
-      select: { date: true, paid: true, invoiced: true },
+      where: { date: { gte: first }, ...(firmRefs ? { firmRef: { in: firmRefs } } : {}) },
+      select: { firmRef: true, date: true, paid: true, invoiced: true },
     }),
+    db.receivableImport.findMany({ orderBy: { id: "asc" }, select: { id: true, createdAt: true } }),
   ]);
   const covered = new Set<string>();
   for (const imp of imports) {
     for (const m of months) {
-      const start = `${m}-01`;
-      const end = `${m}-31`;
-      if (fromDateOnly(imp.fromDate) <= end && fromDateOnly(imp.toDate) >= start) covered.add(m);
+      if (fromDateOnly(imp.fromDate) <= `${m}-31` && fromDateOnly(imp.toDate) >= `${m}-01`) covered.add(m);
     }
   }
-  const byMonth = new Map<string, { paid: number; invoiced: number }>();
-  for (const mv of movements) {
+  const movements = new Map<string, Map<string, { paid: number; invoiced: number }>>();
+  for (const mv of movementRows) {
+    const byMonth = movements.get(mv.firmRef) ?? new Map();
     const m = monthOf(fromDateOnly(mv.date));
     const v = byMonth.get(m) ?? { paid: 0, invoiced: 0 };
     v.paid = round2(v.paid + Number(mv.paid));
     v.invoiced = round2(v.invoiced + Number(mv.invoiced));
     byMonth.set(m, v);
+    movements.set(mv.firmRef, byMonth);
   }
-
-  // 2) Bakiye yüklemeleri: her yüklemede firmanın toplam bakiyesi (yoksa 0)
-  const balanceImports = await db.receivableImport.findMany({
-    orderBy: { id: "asc" },
-    select: { id: true, createdAt: true },
-  });
+  const index = new Map(balanceImports.map((imp, i) => [imp.id, i]));
   const balanceRows = await db.receivableBalance.findMany({
-    where: { firmKey: { startsWith: `${firmRef}|` } },
-    select: { importId: true, balance: true },
+    where: firmRefs
+      ? { OR: firmRefs.map((ref) => ({ firmKey: { startsWith: `${ref}|` } })) }
+      : {},
+    select: { importId: true, firmKey: true, balance: true },
   });
-  const totals = new Map<number, number>();
-  for (const r of balanceRows) totals.set(r.importId, round2((totals.get(r.importId) ?? 0) + Number(r.balance)));
-  const snapshots = balanceImports.map((imp) => ({
-    month: monthOf(istanbulDay.format(imp.createdAt)),
-    balance: totals.get(imp.id) ?? 0,
-  }));
+  const balances = new Map<string, number[]>();
+  for (const r of balanceRows) {
+    const ref = firmRefOf(r.firmKey);
+    const list = balances.get(ref) ?? new Array<number>(balanceImports.length).fill(0);
+    list[index.get(r.importId)!] = round2(list[index.get(r.importId)!] + Number(r.balance));
+    balances.set(ref, list);
+  }
+  return {
+    months,
+    covered,
+    movements,
+    balances,
+    importMonths: balanceImports.map((imp) => monthOf(istanbulDay.format(imp.createdAt))),
+  };
+}
+
+function calendarOf(data: CalendarData, firmRef: string): PaymentCalendar {
+  const { months, covered, importMonths } = data;
+  const byMonth = data.movements.get(firmRef) ?? new Map<string, { paid: number; invoiced: number }>();
+  const hasMovements = byMonth.size > 0;
+  const series = data.balances.get(firmRef) ?? new Array<number>(importMonths.length).fill(0);
+  const snapshots = importMonths.map((month, i) => ({ month, balance: series[i] }));
   /** Ayın son bakiyesi; ay içinde yükleme yoksa null */
   const endOf = (m: string) => {
     const list = snapshots.filter((s) => s.month === m);
@@ -556,7 +569,7 @@ export async function getPaymentCalendar(
             ? "unpaid"
             : balance !== null
               ? "nodebt"
-              : movements.length
+              : hasMovements
                 ? "unpaid"
                 : "none";
       return { month, status, paid: v.paid || null, invoiced: v.invoiced || null, estimated: false, balance };
@@ -568,14 +581,7 @@ export async function getPaymentCalendar(
     if (balance < start - 0.5) {
       return { month, status: "paid", paid: round2(start - balance), invoiced: null, estimated: true, balance };
     }
-    return {
-      month,
-      status: balance > 0 ? "unpaid" : "nodebt",
-      paid: null,
-      invoiced: null,
-      estimated: true,
-      balance,
-    };
+    return { month, status: balance > 0 ? "unpaid" : "nodebt", paid: null, invoiced: null, estimated: true, balance };
   });
 
   // İçinde bulunulan ay bitmedi: ödeme yoksa "ödemedi" değil, "bu ay" (bilgi yok)
@@ -587,9 +593,9 @@ export async function getPaymentCalendar(
   const known = result.filter((m) => m.status === "paid" || m.status === "unpaid");
   let unpaidStreak = 0;
   for (let i = result.length - 1; i >= 0; i--) {
-    const s = result[i].status;
-    if (s === "unpaid") unpaidStreak++;
-    else if (s === "none" && unpaidStreak === 0 && i === result.length - 1) continue; // bu ay henüz bitmedi
+    const st = result[i].status;
+    if (st === "unpaid") unpaidStreak++;
+    else if (st === "none" && unpaidStreak === 0 && i === result.length - 1) continue; // bu ay henüz bitmedi
     else break;
   }
   const paidMonths = known.filter((m) => m.status === "paid");
@@ -605,4 +611,41 @@ export async function getPaymentCalendar(
       source: !withData.length ? "none" : exact === withData.length ? "movements" : exact === 0 ? "estimate" : "mixed",
     },
   };
+}
+
+export async function getPaymentCalendar(
+  db: Db,
+  firmRef: string,
+  options: { today?: string; months?: number } = {},
+): Promise<PaymentCalendar> {
+  const data = await loadCalendarData(db, [firmRef], options.today ?? todayInIstanbul(), options.months ?? 12);
+  return calendarOf(data, firmRef);
+}
+
+/**
+ * Bütün firmaların takvimi tek seferde (Tüm firmalar tablosu ve Genel durum için).
+ * Kısa biçim: s = her ay bir harf (p ödedi, u ödemedi, n borcu yoktu, - bilgi yok),
+ * est = tahmin olan aylar ("1"), paid = ödenen tutarlar.
+ */
+export async function getPaymentCalendars(db: Db, options: { today?: string; months?: number } = {}) {
+  const data = await loadCalendarData(db, null, options.today ?? todayInIstanbul(), options.months ?? 12);
+  const refs = new Set([...data.balances.keys(), ...data.movements.keys()]);
+  const code: Record<CalendarStatus, string> = { paid: "p", unpaid: "u", nodebt: "n", none: "-" };
+  const firms: Record<
+    string,
+    { s: string; est: string; paid: (number | null)[]; streak: number; known: number; paidCount: number; lastPaid: string | null }
+  > = {};
+  for (const ref of refs) {
+    const c = calendarOf(data, ref);
+    firms[ref] = {
+      s: c.months.map((m) => code[m.status]).join(""),
+      est: c.months.map((m) => (m.estimated && m.status !== "none" ? "1" : "0")).join(""),
+      paid: c.months.map((m) => m.paid),
+      streak: c.summary.unpaidStreak,
+      known: c.summary.known,
+      paidCount: c.summary.paid,
+      lastPaid: c.summary.lastPaidMonth,
+    };
+  }
+  return { months: data.months, firms };
 }

@@ -19,6 +19,7 @@ import {
   cancelReminder,
   getFirmDetail,
   getRuleSettings,
+  recordCallOutcome,
   updateFirm,
   updateRuleSettings,
 } from "../services/receivable-collection.service.js";
@@ -31,6 +32,7 @@ import {
 import {
   applyMovementImport,
   getPaymentCalendar,
+  getPaymentCalendars,
   listMovementImports,
   previewMovementImport,
   readMovementWorkbook,
@@ -56,11 +58,13 @@ import { HTTP_STATUS } from "../utils/http-status.js";
  *   POST /api/receivables/messages/send { firmRefs } -> Kapso ile şablon gönder
  *   POST /api/receivables/replies/:id/handle         -> cevap Kapso'dan yanıtlandı, "işlendi"
  *   POST /api/receivables/firm/reply { firmRef, text } -> Kokpit'ten serbest cevap (24 saat içinde)
+ *   POST /api/receivables/firm/outcome { firmRef, outcome, note } -> arama sonucu (iş sırası)
  * Excel yükleme ("receivables:import"):
  *   POST /api/receivables/import/preview (file) -> veritabanına yazmaz
  *   POST /api/receivables/import         (file) -> aynı dosyayı yazar
  * Tahsilat hareketleri (hangi ay ödedi):
  *   GET  /api/receivables/payments/calendar?firmRef= -> son 12 ay ("receivables:view")
+ *   GET  /api/receivables/payments/calendars         -> bütün firmalar, kısa biçim
  *   GET  /api/receivables/payments/imports           -> tahsilat dosyası yüklemeleri
  *   POST /api/receivables/payments/import/preview (file) · /payments/import (file) ("receivables:import")
  *
@@ -382,3 +386,26 @@ receivableRouter.post(
     }
   },
 );
+
+receivableRouter.get("/payments/calendars", requirePermission("receivables:view"), async (_req, res, next) => {
+  try {
+    res.status(200).json(await getPaymentCalendars(prisma));
+  } catch (error) {
+    next(error);
+  }
+});
+
+receivableRouter.post("/firm/outcome", requirePermission("receivables:send"), async (req, res, next) => {
+  try {
+    const outcome = req.body?.outcome;
+    if (outcome !== "unreachable" && outcome !== "paid_claim" && outcome !== "talked") {
+      throw new AppError("Sonuç geçersiz.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "INVALID_INPUT" });
+    }
+    const note = typeof req.body?.note === "string" ? req.body.note : null;
+    res.status(200).json({
+      firm: await recordCallOutcome(prisma, { firmRef: firmRefParam(req.body?.firmRef), outcome, note }, req.user!.id),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
