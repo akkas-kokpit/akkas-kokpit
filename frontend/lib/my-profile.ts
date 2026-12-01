@@ -62,10 +62,7 @@ export type BloodType =
 
 /** Kişinin kendisinin değiştirebildiği alanlar */
 export type MyProfileInput = Partial<{
-    maidenName: string | null;
     birthDate: string | null;
-    maritalStatus: MyProfile["maritalStatus"];
-    bloodType: BloodType | null;
     personalEmail: string | null;
     personalPhone: string | null;
 }>;

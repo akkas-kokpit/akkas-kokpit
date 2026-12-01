@@ -177,14 +177,14 @@ model User {
   offersDeactivated Offer[]         @relation("OfferDeactivatedBy")
 
   // PDKS ilişkileri
-  pdksWorkSessions PdksWorkSession[]
-  pdksWorkSchedule PdksWorkSchedule?
-  pdksOvertimeRequests PdksOvertimeRequest[] @relation("PdksOvertimeRequester")
+  pdksWorkSessions      PdksWorkSession[]
+  pdksWorkSchedule      PdksWorkSchedule?
+  pdksOvertimeRequests  PdksOvertimeRequest[] @relation("PdksOvertimeRequester")
   pdksOvertimeDecisions PdksOvertimeRequest[] @relation("PdksOvertimeDecider")
-  auditLogs        AuditLog[]
-  assetsHeld       Asset[]           @relation("AssetHolder")
-  assetEvents      AssetEvent[]      @relation("AssetEventUser")
-  assetEventsActed AssetEvent[]      @relation("AssetEventActor")
+  auditLogs             AuditLog[]
+  assetsHeld            Asset[]               @relation("AssetHolder")
+  assetEvents           AssetEvent[]          @relation("AssetEventUser")
+  assetEventsActed      AssetEvent[]          @relation("AssetEventActor")
 
   vehicleRequests        VehicleRequest[] @relation("VehicleRequestRequester")
   vehicleRequestsDecided VehicleRequest[] @relation("VehicleRequestDecidedBy")
@@ -192,6 +192,12 @@ model User {
   // Firma kaydı: eklediği kullanıcı firmaları ve firma kişileri
   customersCreated        Customer[]        @relation("CustomerCreatedBy")
   customerContactsCreated CustomerContact[] @relation("CustomerContactCreatedBy")
+
+  // Ziyaretçi takibi: ziyaret edildiği, kaydettiği, giriş ve çıkışını işlediği ziyaretler
+  visitsHosted     Visit[] @relation("VisitHost")
+  visitsCreated    Visit[] @relation("VisitCreatedBy")
+  visitsCheckedIn  Visit[] @relation("VisitCheckedInBy")
+  visitsCheckedOut Visit[] @relation("VisitCheckedOutBy")
 }
 
 model AuthSession {
@@ -1392,9 +1398,9 @@ enum CustomerSource {
 /// Ziyaret / Check-Up firmaya nasıl bağlandı
 enum CustomerLinkType {
   SELECTED // Kullanıcı listeden seçti
-  CREATED  // Listede yoktu; kaydederken yeni kullanıcı firması oluşturuldu
-  AUTO     // Yeni yapıya geçişte eski kayıt, adı aynı olan firmaya bir kerelik bağlandı
-  MANUAL   // Yetkili kişi sonradan bağladı
+  CREATED // Listede yoktu; kaydederken yeni kullanıcı firması oluşturuldu
+  AUTO // Yeni yapıya geçişte eski kayıt, adı aynı olan firmaya bir kerelik bağlandı
+  MANUAL // Yetkili kişi sonradan bağladı
 }
 
 /// Firma kişisi hangi kayıttan geldi
@@ -1407,30 +1413,30 @@ enum ContactSourceType {
 /// Firma kaydı: cari (muhasebe) firmaları ve yetkili kullanıcıların eklediği firmalar.
 /// Firma önerisi ve otomatik doldurma buradan çalışır.
 model Customer {
-  id         Int            @id @default(autoincrement())
+  id           Int            @id @default(autoincrement())
   /// Cari aktarımının anahtarı. Kullanıcı firmalarında boş.
-  importKey  String?        @unique
-  source     CustomerSource @default(CARI)
-  name       String // Firma ünvanı (Excel "Ünvan")
-  title      String? // Kullanılmıyor
+  importKey    String?        @unique
+  source       CustomerSource @default(CARI)
+  name         String // Firma ünvanı (Excel "Ünvan")
+  title        String? // Kullanılmıyor
   /// Carinin kayıtlı olduğu birimlerimiz (AKER, OSGB, DANIŞMANLIK…)
-  units      String[]       @default([])
-  address1   String?
-  address2   String?
-  district   String? // İlçe
-  city       String? // Şehir
-  taxOffice  String? // Vergi Dairesi
-  taxNumber  String? // Vergi Numarası
+  units        String[]       @default([])
+  address1     String?
+  address2     String?
+  district     String? // İlçe
+  city         String? // Şehir
+  taxOffice    String? // Vergi Dairesi
+  taxNumber    String? // Vergi Numarası
   /// TC Kimlik No (şahıs firmaları). Kişisel veri: arama uç noktası döndürmez.
-  tcNo       String?
-  searchText String
-  isActive   Boolean        @default(true)
+  tcNo         String?
+  searchText   String
+  isActive     Boolean        @default(true)
   /// Kullanıcı firmasını kim ekledi
   createdById  Int?
   /// Kopya firma birleştirildiyse asıl firma (kayıt silinmez)
   mergedIntoId Int?
-  createdAt  DateTime       @default(now())
-  updatedAt  DateTime       @updatedAt
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
 
   offers      Offer[]
   contacts    CustomerContact[]
@@ -1668,8 +1674,8 @@ model PdksWorkSession {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  user   User        @relation(fields: [userId], references: [id])
-  events PdksEvent[]
+  user            User                 @relation(fields: [userId], references: [id])
+  events          PdksEvent[]
   overtimeRequest PdksOvertimeRequest?
 
   @@index([userId, startedAt])
@@ -1858,6 +1864,7 @@ enum AuditModule {
   ASSET
   OFFER
   VEHICLE_REQUEST
+  VISITOR
 }
 
 model AuditLog {
@@ -2096,4 +2103,113 @@ model ExternalReportActivity {
 
   @@unique([source, sourceId])
   @@index([userId, reportDate, reportId])
+}
+
+// ============================================================
+// Ziyaretçi takibi: ofise gelen ziyaretçilerin giriş-çıkış kayıtları.
+// Lokasyon, toplantı yeri ve ziyaret amacı listeleri koda gömülü değil,
+// "Ziyaretçi Ayarları" ekranından yönetilir. Kokpit her müşteriye ayrı
+// kurulduğu için bu listeler o firmanın kendi listeleridir.
+// ============================================================
+
+enum VisitStatus {
+  EXPECTED // Ön kayıt: bekleniyor, henüz gelmedi
+  CHECKED_IN // Binada
+  CHECKED_OUT // Çıkış yaptı
+  CANCELLED // Ön kayıt iptal edildi
+}
+
+/// Ziyaret lokasyonu (ofis, şube, kat). Silinmez, pasife alınır.
+model VisitLocation {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  rooms  MeetingRoom[]
+  visits Visit[]
+}
+
+/// Lokasyondaki toplantı yeri (oda, salon). Silinmez, pasife alınır.
+model MeetingRoom {
+  id         Int      @id @default(autoincrement())
+  locationId Int
+  name       String
+  capacity   Int?
+  isActive   Boolean  @default(true)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  location VisitLocation @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  visits   Visit[]
+
+  @@unique([locationId, name])
+}
+
+/// Ziyaret amacı (Toplantı, Mülakat...). Silinmez, pasife alınır.
+model VisitPurpose {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  visits Visit[]
+}
+
+/// Bir ziyaret. Ön kayıtla (EXPECTED) ya da resepsiyonda doğrudan girişle
+/// (CHECKED_IN) başlar. Çıkışı işaretlenmemiş eski kayıtlar CHECKED_IN kalır
+/// ve ekranda "çıkışı işaretlenmemiş" olarak görünür.
+model Visit {
+  id          Int         @id @default(autoincrement())
+  visitorName String
+  company     String?
+  phone       String?
+  /// Toplam kişi sayısı: ziyaretçi + yanındakiler (sistem hesaplar)
+  guestCount  Int         @default(1)
+  /// Ziyaretçiyle birlikte gelenlerin adları
+  companions  String[]    @default([])
+  hostId      Int
+  purposeId   Int
+  locationId  Int
+  roomId      Int?
+  status      VisitStatus
+
+  /// Ön kayıtta beklenen geliş zamanı
+  expectedAt   DateTime?
+  checkedInAt  DateTime?
+  checkedOutAt DateTime?
+  cancelledAt  DateTime?
+
+  badgeNo     String?
+  note        String?
+  /// Aydınlatma metni ziyaretçiye gösterildi mi (resepsiyon işaretler)
+  noticeShown Boolean @default(false)
+
+  createdById    Int
+  checkedInById  Int?
+  checkedOutById Int?
+  /// Ziyaret edilen kişi gelişi gördü mü: "Ziyaretçilerim" rozeti için
+  hostSeenAt     DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  host         User          @relation("VisitHost", fields: [hostId], references: [id])
+  purpose      VisitPurpose  @relation(fields: [purposeId], references: [id])
+  location     VisitLocation @relation(fields: [locationId], references: [id])
+  room         MeetingRoom?  @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  createdBy    User          @relation("VisitCreatedBy", fields: [createdById], references: [id])
+  checkedInBy  User?         @relation("VisitCheckedInBy", fields: [checkedInById], references: [id], onDelete: SetNull)
+  checkedOutBy User?         @relation("VisitCheckedOutBy", fields: [checkedOutById], references: [id], onDelete: SetNull)
+
+  @@index([status, expectedAt])
+  @@index([status, checkedInAt])
+  @@index([status, checkedOutAt])
+  @@index([hostId, createdAt])
+  @@index([locationId, status])
 }

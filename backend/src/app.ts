@@ -26,6 +26,7 @@ import { vehicleRecordRouter } from "./routes/vehicle-record.routes.js";
 import { vehicleRouter } from "./routes/vehicle.routes.js";
 import { vehicleRequestRouter } from "./routes/vehicle-request.routes.js";
 import { externalReportActivityRouter } from "./routes/external-report-activity.routes.js";
+import { visitorRouter } from "./routes/visitor.routes.js";
 
 export const app = express();
 
@@ -81,6 +82,9 @@ app.use("/api/teams", teamRouter);
 // Müşteriler ve şehirler
 app.use("/api/customers", customerRouter);
 app.use("/api/cities", cityRouter);
+
+// Ziyaretçi takibi
+app.use("/api/visitors", visitorRouter);
 
 // Hata yönetimi her zaman en sonda
 app.use(errorHandler);

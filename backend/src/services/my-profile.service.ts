@@ -1,5 +1,3 @@
-import { BloodType, MaritalStatus } from "../generated/prisma/client.js";
-
 import { prisma } from "../config/env.js";
 import { AppError } from "../errors/app-error.js";
 import { decrypt } from "../utils/crypto.js";
@@ -9,9 +7,10 @@ import { photoUrlFor } from "../utils/profile-photo-storage.js";
 
 /**
  * Profilim: kişinin kendi bilgileri.
- * Kişi sadece kendi kişisel bilgilerini (kızlık soyadı, doğum tarihi, medeni durum,
- * kan grubu, şahsi e-posta / cep) ve acil durum kişilerini değiştirebilir.
- * Ad soyad, cinsiyet ve şirket iletişim bilgileri İK / yönetici tarafından yönetilir.
+ * Kişi sadece doğum tarihini ve şahsi e-posta / cebini değiştirebilir;
+ * acil durum kişisi ekleyebilir ama eklenen kişiyi düzenleyemez, silemez.
+ * Ad soyad, cinsiyet, kızlık soyadı, medeni durum, kan grubu ve şirket
+ * iletişim bilgileri İK / yönetici tarafından kişi kartından yönetilir.
  */
 
 export type EmergencyContactItem = {
@@ -64,11 +63,9 @@ export type MyProfile = {
     passwordChangedAt: string | null;
 };
 
+/** Kişinin kendi değiştirebildiği alanlar; başka alan gönderilirse yok sayılır */
 export type UpdateMyProfileInput = Partial<{
-    maidenName: string | null;
     birthDate: string | null;
-    maritalStatus: string | null;
-    bloodType: string | null;
     personalEmail: string | null;
     personalPhone: string | null;
 }>;
@@ -242,19 +239,12 @@ export class MyProfileService {
     async update(userId: number, input: UpdateMyProfileInput): Promise<MyProfile> {
         const errors: FieldError[] = [];
         const data: {
-            maidenName?: string | null;
             birthDate?: Date | null;
-            maritalStatus?: MaritalStatus | null;
-            bloodType?: BloodType | null;
             personalEmail?: string | null;
             personalPhone?: string | null;
         } = {};
         const has = (key: keyof UpdateMyProfileInput) =>
             Object.prototype.hasOwnProperty.call(input, key);
-
-        if (has("maidenName")) {
-            data.maidenName = optionalText(input.maidenName, "maidenName", "Kızlık soyadı", 80, errors);
-        }
 
         if (has("birthDate")) {
             const value = input.birthDate;
@@ -271,20 +261,6 @@ export class MyProfileService {
                     data.birthDate = date;
                 }
             }
-        }
-
-        if (has("maritalStatus")) {
-            const value = input.maritalStatus;
-            if (value === null || value === "") data.maritalStatus = null;
-            else if (Object.values(MaritalStatus).includes(value as MaritalStatus)) data.maritalStatus = value as MaritalStatus;
-            else errors.push({ field: "maritalStatus", message: "Medeni durum geçersiz." });
-        }
-
-        if (has("bloodType")) {
-            const value = input.bloodType;
-            if (value === null || value === "") data.bloodType = null;
-            else if (Object.values(BloodType).includes(value as BloodType)) data.bloodType = value as BloodType;
-            else errors.push({ field: "bloodType", message: "Kan grubu geçersiz." });
         }
 
         if (has("personalEmail")) {
@@ -333,6 +309,7 @@ export class MyProfileService {
         return { fullName: fullName!, relationship: relationship!, phone: phone! };
     }
 
+    /** Eklenen kişi sonradan düzenlenemez ve silinemez */
     async addEmergencyContact(userId: number, input: EmergencyContactInput): Promise<MyProfile> {
         const contact = this.parseContact(input);
 
@@ -353,29 +330,6 @@ export class MyProfileService {
             });
         });
 
-        return this.get(userId);
-    }
-
-    async updateEmergencyContact(
-        userId: number,
-        contactId: number,
-        input: EmergencyContactInput,
-    ): Promise<MyProfile> {
-        const contact = this.parseContact(input);
-        // userId koşulu: kişi sadece kendi acil durum kişisini değiştirebilir
-        const result = await prisma.emergencyContact.updateMany({
-            where: { id: contactId, userId },
-            data: contact,
-        });
-        if (result.count === 0) throw this.contactNotFound();
-        return this.get(userId);
-    }
-
-    async removeEmergencyContact(userId: number, contactId: number): Promise<MyProfile> {
-        const result = await prisma.emergencyContact.deleteMany({
-            where: { id: contactId, userId },
-        });
-        if (result.count === 0) throw this.contactNotFound();
         return this.get(userId);
     }
 
@@ -426,13 +380,6 @@ export class MyProfileService {
         return new AppError("Kayıtlı şifre yok. İK ile iletişime geç.", {
             statusCode: HTTP_STATUS.NOT_FOUND,
             code: "SENSITIVE_VALUE_NOT_FOUND",
-        });
-    }
-
-    private contactNotFound(): AppError {
-        return new AppError("Acil durum kişisi bulunamadı.", {
-            statusCode: HTTP_STATUS.NOT_FOUND,
-            code: "EMERGENCY_CONTACT_NOT_FOUND",
         });
     }
 }

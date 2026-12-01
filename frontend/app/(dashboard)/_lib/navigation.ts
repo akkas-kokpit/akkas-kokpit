@@ -23,6 +23,9 @@ import {
   Laptop,
   MessageSquareText,
   Package,
+  DoorOpen,
+  UserCheck,
+  Settings2,
   type LucideIcon,
 } from "lucide-react";
 
@@ -44,6 +47,7 @@ export const PERMISSION_GROUPS = [
   "Teşvik Check-Up",
   "Müşteri ziyaretleri",
   "Çalışma Süresi Yönetim Sistemi",
+  "Ziyaretçi Takip",
   "Yönetim",
 ] as const;
 
@@ -63,6 +67,7 @@ export const NAVIGATION_GROUPS = {
   visits: { title: "Satış", icon: Handshake },
   pdks: { title: "ÇSYS", icon: Timer },
   signatures: { title: "Mail İmzası", icon: Signature },
+  visitors: { title: "Ziyaretçi Takip", icon: DoorOpen },
 } as const satisfies Record<string, { title: string; icon: LucideIcon }>;
 
 export type NavigationGroup = keyof typeof NAVIGATION_GROUPS;
@@ -391,6 +396,38 @@ export const navigationItems = [
     permissionLabel: "Tüm çalışanların mail imzalarını görüntüle",
     permissionGroup: "Mail İmzası",
     group: "signatures",
+  },
+  /* ---------- Ziyaretçi Takip ---------- */
+  {
+    // Resepsiyon: ziyaretçi kaydı, giriş-çıkış ve "şu an binada" listesi
+    label: "Ziyaretçiler",
+    href: "/ziyaretciler",
+    icon: DoorOpen,
+    permission: "visitors:manage",
+    permissionLabel: "Ziyaretçileri kaydet, giriş ve çıkışlarını yap (resepsiyon)",
+    permissionGroup: "Ziyaretçi Takip",
+    group: "visitors",
+  },
+  {
+    // Çalışan kendi misafirini önceden bildirir, geldiğinde rozet yanar
+    label: "Ziyaretçilerim",
+    href: "/ziyaretcilerim",
+    icon: UserCheck,
+    permission: "my-visitors:view",
+    permissionLabel: "Ziyaretçi bekliyorum (Ziyaretçilerim)",
+    permissionGroup: "Ziyaretçi Takip",
+    personal: true,
+    group: "visitors",
+  },
+  {
+    // Lokasyon, toplantı yeri ve ziyaret amacı listeleri (firmaya özel)
+    label: "Ziyaretçi Ayarları",
+    href: "/ziyaretci-ayarlari",
+    icon: Settings2,
+    permission: "visitors:settings",
+    permissionLabel: "Lokasyon, toplantı yeri ve ziyaret amaçlarını yönet",
+    permissionGroup: "Ziyaretçi Takip",
+    group: "visitors",
   },
   {
     // Kendi izni var: Yetkilendirme'den açılır. Talep açar, kendi taleplerini

@@ -39,3 +39,17 @@ function makeTitleCase(locale: "tr-TR" | "en-US", small: Set<string>) {
 
 export const titleCaseTr = makeTitleCase("tr-TR", TR_SMALL);
 export const titleCaseEn = makeTitleCase("en-US", EN_SMALL);
+
+
+/**
+ * Kişi adı: her kelimenin ve tireyle ayrılan her parçanın ilk harfi büyük,
+ * gerisi küçük. "havin ögel" -> "Havin Ögel", "AYŞE NUR-İNCE" -> "Ayşe Nur-İnce".
+ * Unvanlardan farklı olarak kısaltma ya da bağlaç ayrımı yapılmaz.
+ */
+export function titleCaseName(value: string): string {
+    return value
+        .trim()
+        .replace(/\s+/g, " ")
+        .toLocaleLowerCase("tr-TR")
+        .replace(/(^|[\s-])(\p{L})/gu, (_, sep: string, letter: string) => sep + letter.toLocaleUpperCase("tr-TR"));
+}
