@@ -105,6 +105,15 @@ export const navigationItems = [
     permissionLabel: "Kişi listesini görüntüle",
     permissionGroup: "Kişiler",
   },
+  {
+    // KVKK: kim güncel aydınlatma metnini okudu (metin: backend/src/content/disclosure.ts)
+    label: "Aydınlatma Kayıtları",
+    href: "/aydinlatma-kayitlari",
+    icon: ShieldCheck,
+    permission: "disclosure:view",
+    permissionLabel: "Aydınlatma metni okuma kayıtlarını görüntüle",
+    permissionGroup: "Kişiler",
+  },
 
   /* ---------- Demirbaş Yönetimi ---------- */
   {

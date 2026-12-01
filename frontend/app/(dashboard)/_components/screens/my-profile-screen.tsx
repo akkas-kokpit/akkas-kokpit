@@ -47,6 +47,7 @@ import {
     type MyProfile,
 } from "@/lib/my-profile";
 import { cn } from "@/lib/utils";
+import { DisclosureCard } from "../disclosure";
 
 /* ------------------------------------------------------------------ */
 /* Yardımcılar                                                          */
@@ -298,6 +299,7 @@ export function MyProfileScreen() {
                 {/* Sağ sütun */}
                 <aside className="flex flex-col gap-5 lg:sticky lg:top-4">
                     <CompletenessCard percent={percent} items={checklist} />
+                    <DisclosureCard />
                     <div className="rounded-2xl border border-border bg-card p-4 text-[13px] leading-relaxed text-muted-foreground">
                         <p className="mb-1.5 flex items-center gap-2 font-semibold text-foreground">
                             <Lock className="size-4 text-subtle" aria-hidden />

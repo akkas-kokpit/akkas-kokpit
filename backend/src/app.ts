@@ -14,6 +14,7 @@ import { customerRouter } from "./routes/customer.routes.js";
 import { dailyEntryRouter } from "./routes/daily-entry.routes.js";
 import { dailyOverviewRouter } from "./routes/daily-overview.routes.js";
 import { dailyReportRouter } from "./routes/daily-report.routes.js";
+import { disclosureRouter } from "./routes/disclosure.routes.js";
 import { offerRouter } from "./routes/offer.routes.js";
 import { pdksRouter } from "./routes/pdks.routes.js";
 import { personnelRouter } from "./routes/personnel.routes.js";
@@ -47,6 +48,7 @@ app.get("/api/health", (_req, res) => {
 app.use("/api/auth", authRouter);
 app.use("/api/users", userRouter);
 app.use("/api/personnel", personnelRouter);
+app.use("/api/disclosure", disclosureRouter);
 
 // Araç yönetimi
 app.use("/api/vehicles", vehicleRouter);

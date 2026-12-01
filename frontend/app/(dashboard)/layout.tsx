@@ -8,6 +8,7 @@ import { getHomePath } from "@/lib/auth";
 import { fetchInboxAccess } from "@/lib/work-reports";
 
 import { DashboardShell } from "./_components/dashboard-shell";
+import { DisclosureGate } from "./_components/disclosure";
 import { findNavigationItem } from "./_lib/navigation";
 import { hasPermission } from "./_lib/permissions";
 
@@ -18,6 +19,8 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
   return (
     <RouteGuard>
       <PermissionGate>{children}</PermissionGate>
+      {/* KVKK aydınlatma metni: okunmamış sürüm varsa her sayfanın üstünde açılır */}
+      <DisclosureGate />
     </RouteGuard>
   );
 }

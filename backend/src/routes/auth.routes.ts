@@ -34,6 +34,10 @@ authRouter.put(
 
 authRouter.delete("/me/photo", authenticate, authController.removePhoto);
 
+// KVKK aydınlatma metni: girişte okunmamış sürüm varsa ekranda açılır
+authRouter.get("/me/disclosure", authenticate, authController.getMyDisclosure);
+authRouter.post("/me/disclosure/acknowledge", authenticate, authController.acknowledgeDisclosure);
+
 // Profilim: kişinin kendi bilgileri ve acil durum kişileri
 authRouter.get("/me/profile", authenticate, authController.getMyProfile);
 authRouter.patch("/me/profile", authenticate, authController.updateMyProfile);

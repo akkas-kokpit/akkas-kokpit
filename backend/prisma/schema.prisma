@@ -195,10 +195,32 @@ model User {
   customerImports         CustomerImport[]  @relation("CustomerImportCreatedBy")
 
   // Ziyaretçi takibi: ziyaret edildiği, kaydettiği, giriş ve çıkışını işlediği ziyaretler
-  visitsHosted     Visit[] @relation("VisitHost")
-  visitsCreated    Visit[] @relation("VisitCreatedBy")
-  visitsCheckedIn  Visit[] @relation("VisitCheckedInBy")
-  visitsCheckedOut Visit[] @relation("VisitCheckedOutBy")
+  visitsHosted               Visit[]                     @relation("VisitHost")
+  visitsCreated              Visit[]                     @relation("VisitCreatedBy")
+  visitsCheckedIn            Visit[]                     @relation("VisitCheckedInBy")
+  visitsCheckedOut           Visit[]                     @relation("VisitCheckedOutBy")
+  // KVKK aydınlatma metni: hangi sürümü ne zaman okudu
+  disclosureAcknowledgements DisclosureAcknowledgement[]
+}
+
+/// Aydınlatma metni okuma kaydı (KVKK m.10: bilgilendirmenin ispatı).
+/// "Onay" değil, "okudum/bilgilendirildim" kaydıdır. Yalnızca eklenir,
+/// değiştirilmez; kişi silinemez (kanıt kaybolmasın).
+model DisclosureAcknowledgement {
+  id          Int      @id @default(autoincrement())
+  userId      Int
+  /// Metnin sürümü (backend/src/content/disclosure.ts)
+  version     String
+  /// Okunan metnin SHA-256 özeti: tam olarak hangi metnin gösterildiğinin kanıtı
+  contentHash String
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@unique([userId, version])
+  @@index([userId])
 }
 
 model AuthSession {

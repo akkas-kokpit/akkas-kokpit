@@ -8,6 +8,7 @@ import {
 } from "../services/my-profile.service.js";
 import type { ChangePasswordInput, LoginInput } from "../types/auth.js";
 import { auditLogService } from "../services/audit-log.service.js";
+import { disclosureService } from "../services/disclosure.service.js";
 import { AuditAction, AuditModule } from "../generated/prisma/client.js";
 import { AppError } from "../errors/app-error.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
@@ -125,6 +126,31 @@ export class AuthController {
     if (!userId) throw new Error("Authenticated user information is missing.");
     return userId;
   }
+
+  /** GET /auth/me/disclosure: aydınlatma metni ve kişinin güncel sürümü okuyup okumadığı */
+  getMyDisclosure = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const status = await disclosureService.getStatus(this.requireUserId(req));
+      res.setHeader("Cache-Control", "no-store");
+      res.status(HTTP_STATUS.OK).json(status);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** POST /auth/me/disclosure/acknowledge: "Okudum ve anladım" kaydı */
+  acknowledgeDisclosure = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const body = (req.body ?? {}) as { version?: unknown };
+      const status = await disclosureService.acknowledge(this.requireUserId(req), body.version, {
+        ipAddress: req.ip,
+        userAgent: req.get("user-agent"),
+      });
+      res.status(HTTP_STATUS.OK).json(status);
+    } catch (error) {
+      next(error);
+    }
+  };
 
   /** GET /auth/me/profile: Profilim sayfası */
   getMyProfile = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
