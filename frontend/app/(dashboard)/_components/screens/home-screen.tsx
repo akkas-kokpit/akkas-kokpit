@@ -27,6 +27,13 @@ const QUICK_ACCESS_HREFS = [
 
 const NO_ACCESS_TEXT = "Bu sayfaya erişim yetkiniz yok.";
 
+/**
+ * Yetkisi yoksa kilitli de gösterilmeyen kartlar. İzinlerim, çalışma
+ * durumuna göre bilerek kapatılıyor; kişinin kullanması beklenmediği için
+ * ana sayfada hiç görünmez.
+ */
+const HIDE_WHEN_LOCKED = new Set(["/izinler"]);
+
 type SourceItem = { href: string; label: string };
 
 /** Bekleyen işlerim: kişiden bir işlem bekleyenler (atama, onay, takip) */
@@ -102,7 +109,8 @@ export function HomeScreen() {
 
   const quickAccess = QUICK_ACCESS_HREFS.map(findItem)
     .filter((item): item is NavigationItem => item !== undefined)
-    .map((item) => ({ item, allowed: canOpen(item) }));
+    .map((item) => ({ item, allowed: canOpen(item) }))
+    .filter(({ item, allowed }) => allowed || !HIDE_WHEN_LOCKED.has(item.href));
 
   // Bildirimler sayfası menüde varsa ve kişi açabiliyorsa bantta bağlantı olur
   const notificationsPage = findItem(NOTIFICATIONS_HREF);
