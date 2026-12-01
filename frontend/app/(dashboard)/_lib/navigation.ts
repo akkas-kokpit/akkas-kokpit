@@ -10,6 +10,7 @@ import {
   FileSignature,
   FileSpreadsheet,
   FileText,
+  HandCoins,
   Handshake,
   House,
   Inbox,
@@ -70,6 +71,7 @@ export const NAVIGATION_GROUPS = {
   pdks: { title: "ÇSYS", icon: Timer },
   signatures: { title: "Mail İmzası", icon: Signature },
   visitors: { title: "Ziyaretçi Takip", icon: DoorOpen },
+  collections: { title: "Tahsilat Yönetimi", icon: HandCoins },
 } as const satisfies Record<string, { title: string; icon: LucideIcon }>;
 
 export type NavigationGroup = keyof typeof NAVIGATION_GROUPS;
@@ -433,6 +435,7 @@ export const navigationItems = [
     permissionLabel: "Yazılım talebi aç ve taleplerini gör",
     permissionGroup: "Yazılım Talepleri",
   },
+  /* ---------- Tahsilat Yönetimi ---------- */
   {
     // DİA'dan alınan bakiye Excel'i: firmaların cari borçları. Excel yükleme ayrı
     // izin ("receivables:import", permission-catalog.ts). Kurallar:
@@ -443,6 +446,7 @@ export const navigationItems = [
     permission: "receivables:view",
     permissionLabel: "Cari borçları görüntüle",
     permissionGroup: "Tahsilat",
+    group: "collections",
   },
   {
     // Muhasebeden gelen yeni cari listesini (Excel) yükler. Kurallar:
@@ -453,6 +457,7 @@ export const navigationItems = [
     permission: "companies:import",
     permissionLabel: "Cari listesi yükle (Excel)",
     permissionGroup: "Yönetim",
+    group: "collections",
   },
   {
     label: "Yetkilendirme",
@@ -525,7 +530,7 @@ export function groupNavigation(items: NavigationItem[]): NavigationSection[] {
       .length;
 
   // Bu gruplar tek sayfa kalsa da başlıklarıyla görünür.
-  const alwaysGrouped: string[] = ["checkup", "pdks", "assets"];
+  const alwaysGrouped: string[] = ["checkup", "pdks", "assets", "collections"];
 
   return sections.map(({ key, title, icon, items }) =>
     key &&
