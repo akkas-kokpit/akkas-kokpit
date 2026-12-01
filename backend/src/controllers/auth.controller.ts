@@ -183,7 +183,10 @@ export class AuthController {
     }
   };
 
-  /** POST /auth/me/emergency-contacts */
+  /**
+   * POST /auth/me/emergency-contacts. Eklenen kişi sonradan düzenlenemez
+   * ve silinemez (PATCH / DELETE ucu yok).
+   */
   addEmergencyContact = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = this.requireUserId(req);
@@ -197,56 +200,6 @@ export class AuthController {
         module: AuditModule.PERSONNEL,
         entityId: userId,
         details: "Kullanıcı Profilim'den acil durum kişisi ekledi",
-        ipAddress: req.ip,
-      });
-      res.status(HTTP_STATUS.OK).json({ profile });
-    } catch (error) {
-      next(error);
-    }
-  };
-
-  /** PATCH /auth/me/emergency-contacts/:id */
-  updateEmergencyContact = async (
-    req: Request<{ id: string }>,
-    res: Response,
-    next: NextFunction,
-  ): Promise<void> => {
-    try {
-      const userId = this.requireUserId(req);
-      const profile = await myProfileService.updateEmergencyContact(
-        userId,
-        Number(req.params.id),
-        (req.body ?? {}) as EmergencyContactInput,
-      );
-      await this.writeAuditLog({
-        userId,
-        action: AuditAction.UPDATE,
-        module: AuditModule.PERSONNEL,
-        entityId: userId,
-        details: "Kullanıcı Profilim'den acil durum kişisini güncelledi",
-        ipAddress: req.ip,
-      });
-      res.status(HTTP_STATUS.OK).json({ profile });
-    } catch (error) {
-      next(error);
-    }
-  };
-
-  /** DELETE /auth/me/emergency-contacts/:id */
-  removeEmergencyContact = async (
-    req: Request<{ id: string }>,
-    res: Response,
-    next: NextFunction,
-  ): Promise<void> => {
-    try {
-      const userId = this.requireUserId(req);
-      const profile = await myProfileService.removeEmergencyContact(userId, Number(req.params.id));
-      await this.writeAuditLog({
-        userId,
-        action: AuditAction.DELETE,
-        module: AuditModule.PERSONNEL,
-        entityId: userId,
-        details: "Kullanıcı Profilim'den acil durum kişisini sildi",
         ipAddress: req.ip,
       });
       res.status(HTTP_STATUS.OK).json({ profile });

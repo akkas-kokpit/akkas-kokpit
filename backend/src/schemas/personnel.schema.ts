@@ -135,7 +135,6 @@ export const updateProfileSchema = z.object({
             companyGmail: optionalEmail,
             extension: optionalText(20),
 
-            maidenName: optionalText(100),
             maritalStatus: maritalStatus.nullable().optional(),
             bloodType: bloodType.nullable().optional(),
             personalEmail: optionalEmail,
