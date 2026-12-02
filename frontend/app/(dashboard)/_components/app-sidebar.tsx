@@ -20,8 +20,11 @@ import { fetchInboxAccess, REPORTS_CHANGED_EVENT } from "@/lib/work-reports";
 import {
   groupNavigation,
   isActivePath,
+  isParentSection,
   navigationItems,
+  nestNavigation,
   type NavigationItem,
+  type NavigationSection,
 } from "../_lib/navigation";
 import { hasPermission } from "../_lib/permissions";
 import { BrandMark } from "./brand-mark";
@@ -240,6 +243,98 @@ function NavGroup({
   );
 }
 
+/**
+ * Üst başlık (Resepsiyon Hizmetleri): altında kendi açılır gruplarını
+ * (Ziyaretçi Takip, Kargo ve Evrak Takip) taşır. Gruplar gibi kapalı başlar.
+ */
+function NavParentGroup({
+  title,
+  icon: ParentIcon,
+  sections,
+  pathname,
+  collapsed,
+}: {
+  title: string;
+  icon: LucideIcon;
+  sections: NavigationSection[];
+  pathname: string;
+  collapsed: boolean;
+}) {
+  const items = sections.flatMap((section) => section.items);
+  const hasActive = items.some((item) => isActivePath(pathname, item.href));
+  const [open, setIsOpen] = useState(false);
+
+  const listId = `nav-parent-${title.toLocaleLowerCase("tr-TR").replace(/\s+/g, "-")}`;
+
+  // Dar menüde başlık yok; sayfalar simge olarak art arda
+  if (collapsed) {
+    return (
+      <div className="flex flex-col gap-px">
+        {items.map((item) => (
+          <NavLink key={item.href} item={item} pathname={pathname} collapsed />
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col">
+      <button
+        type="button"
+        onClick={() => setIsOpen((value) => !value)}
+        aria-expanded={open}
+        aria-controls={listId}
+        className={cn(
+          "flex min-h-8 w-full items-center gap-3 rounded-lg px-3 py-1.5 text-left text-sm transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none",
+          hasActive && !open
+            ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+            : "text-sidebar-foreground/75",
+        )}
+      >
+        <ParentIcon className={cn("size-4 shrink-0", hasActive && "text-sidebar-primary")} aria-hidden />
+        <span className="min-w-0 flex-1 leading-snug break-words">{title}</span>
+        {!open && <NavGroupBadge hrefs={items.map((item) => item.href)} />}
+        <ChevronDown
+          className={cn(
+            "size-4 shrink-0 text-sidebar-foreground/60 transition-transform duration-200",
+            !open && "-rotate-90",
+          )}
+          aria-hidden
+        />
+      </button>
+
+      <div
+        id={listId}
+        className={cn(
+          "grid transition-[grid-template-rows,opacity,visibility] duration-200 ease-in-out motion-reduce:transition-none",
+          open ? "visible grid-rows-[1fr] opacity-100" : "invisible grid-rows-[0fr] opacity-0",
+        )}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <div className="mt-1 ml-[1.375rem] flex flex-col gap-0.5 border-l border-sidebar-border pl-2">
+            {sections.map((section, index) =>
+              section.title && section.icon ? (
+                <NavGroup
+                  key={section.title}
+                  title={section.title}
+                  icon={section.icon}
+                  items={section.items}
+                  pathname={pathname}
+                  collapsed={false}
+                />
+              ) : (
+                section.items.map((item) => (
+                  <NavLink key={`${index}-${item.href}`} item={item} pathname={pathname} nested />
+                ))
+              ),
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function AppSidebar() {
   const user = useLiveSessionUser();
   const pathname = usePathname();
@@ -378,8 +473,17 @@ export function AppSidebar() {
           collapsed ? "p-2" : "p-3",
         )}
       >
-        {sections.map((section, index) =>
-          section.title && section.icon ? (
+        {nestNavigation(sections).map((section, index) =>
+          isParentSection(section) ? (
+            <NavParentGroup
+              key={section.title}
+              title={section.title}
+              icon={section.icon}
+              sections={section.children}
+              pathname={pathname}
+              collapsed={collapsed}
+            />
+          ) : section.title && section.icon ? (
             <NavGroup
               key={section.title}
               title={section.title}

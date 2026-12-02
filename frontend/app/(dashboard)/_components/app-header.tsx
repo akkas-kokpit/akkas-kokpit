@@ -13,8 +13,11 @@ import { cn } from "@/lib/utils";
 import {
   groupNavigation,
   isActivePath,
+  isParentSection,
   navigationItems,
+  nestNavigation,
   type NavigationItem,
+  type NavigationSection,
 } from "../_lib/navigation";
 import { hasPermission } from "../_lib/permissions";
 import { BrandMark } from "./brand-mark";
@@ -141,6 +144,80 @@ function MobileNavGroup({
   );
 }
 
+/** Telefondaki menüde üst başlık (Resepsiyon Hizmetleri); kapalı başlar */
+function MobileNavParentGroup({
+  title,
+  icon: ParentIcon,
+  sections,
+  pathname,
+}: {
+  title: string;
+  icon: LucideIcon;
+  sections: NavigationSection[];
+  pathname: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const items = sections.flatMap((section) => section.items);
+  const hasActive = items.some((item) => isActivePath(pathname, item.href));
+
+  const listId = `mobile-nav-parent-${title.toLocaleLowerCase("tr-TR").replace(/\s+/g, "-")}`;
+
+  return (
+    <div className="flex flex-col">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        aria-controls={listId}
+        className={cn(
+          "flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-[15px] transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none",
+          hasActive && !open
+            ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+            : "text-sidebar-foreground/80",
+        )}
+      >
+        <ParentIcon className={cn("size-4 shrink-0", hasActive && "text-sidebar-primary")} aria-hidden />
+        <span className="min-w-0 flex-1 leading-snug break-words">{title}</span>
+        <ChevronDown
+          className={cn(
+            "size-4 shrink-0 text-sidebar-foreground/60 transition-transform duration-200",
+            !open && "-rotate-90",
+          )}
+          aria-hidden
+        />
+      </button>
+
+      <div
+        id={listId}
+        className={cn(
+          "grid transition-[grid-template-rows,opacity,visibility] duration-200 ease-in-out motion-reduce:transition-none",
+          open ? "visible grid-rows-[1fr] opacity-100" : "invisible grid-rows-[0fr] opacity-0",
+        )}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <div className="mt-0.5 ml-[1.375rem] flex flex-col gap-0.5 border-l border-sidebar-border pl-2.5">
+            {sections.map((section, index) =>
+              section.title && section.icon ? (
+                <MobileNavGroup
+                  key={section.title}
+                  title={section.title}
+                  icon={section.icon}
+                  items={section.items}
+                  pathname={pathname}
+                />
+              ) : (
+                section.items.map((item) => (
+                  <MobileNavLink key={`${index}-${item.href}`} item={item} pathname={pathname} nested />
+                ))
+              ),
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function AppHeader({ standalone = false }: AppHeaderProps) {
   const user = useLiveSessionUser();
   const router = useRouter();
@@ -257,8 +334,16 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
             </div>
 
             <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-3">
-              {sections.map((section, index) =>
-                section.title && section.icon ? (
+              {nestNavigation(sections).map((section, index) =>
+                isParentSection(section) ? (
+                  <MobileNavParentGroup
+                    key={section.title}
+                    title={section.title}
+                    icon={section.icon}
+                    sections={section.children}
+                    pathname={pathname}
+                  />
+                ) : section.title && section.icon ? (
                   <MobileNavGroup
                     key={section.title}
                     title={section.title}

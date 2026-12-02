@@ -30,6 +30,7 @@ import { vehicleRecordRouter } from "./routes/vehicle-record.routes.js";
 import { vehicleRouter } from "./routes/vehicle.routes.js";
 import { vehicleRequestRouter } from "./routes/vehicle-request.routes.js";
 import { externalReportActivityRouter } from "./routes/external-report-activity.routes.js";
+import { shipmentRouter } from "./routes/shipment.routes.js";
 import { visitorRouter } from "./routes/visitor.routes.js";
 
 export const app = express();
@@ -94,6 +95,9 @@ app.use("/api/cities", cityRouter);
 
 // Ziyaretçi takibi
 app.use("/api/visitors", visitorRouter);
+
+// Kargo takibi
+app.use("/api/shipments", shipmentRouter);
 
 // Hata yönetimi her zaman en sonda
 app.use(errorHandler);
