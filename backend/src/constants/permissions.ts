@@ -1,6 +1,7 @@
 // Otomatik üretilir, elle düzenlemeyin.
 // Kaynak: frontend navigation.ts (sayfalar) ve permission-catalog.ts (butonlar)
 export const PERMISSIONS = [
+  "kpi:view",
   "home:view",
   "people:view",
   "disclosure:view",
