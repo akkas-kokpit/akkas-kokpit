@@ -99,6 +99,7 @@ enum SalesVisitDayStatus {
 }
 
 model User {
+  kpiHistoricalChanges KpiHistoricalChange[] @relation("KpiHistoricalChangeActor")
   kpiPersonnelSnapshots KpiPersonnelSnapshot[] @relation("KpiSnapshotEmployee")
   kpiSnapshotsVerified KpiPersonnelSnapshot[] @relation("KpiSnapshotVerifier")
   kpiObligationsVerified KpiObligation[] @relation("KpiObligationVerifier")
@@ -2737,6 +2738,7 @@ enum KpiObligationStatus {
 }
 
 model KpiPersonnelSnapshot {
+  historicalChanges KpiHistoricalChange[]
   id                  Int                   @id @default(autoincrement())
   userId              Int
   periodId            Int
@@ -2822,4 +2824,38 @@ model KpiWorkDay {
 
   @@unique([snapshotId, date])
   @@index([snapshotId, verificationStatus])
+}
+
+
+enum KpiHistoricalEntity {
+  PERSONNEL_SNAPSHOT
+  OBLIGATION
+  WORK_DAY
+}
+
+enum KpiHistoricalAction {
+  CORRECTION
+  VERIFICATION_REVOKED
+}
+
+model KpiHistoricalChange {
+  id         Int                 @id @default(autoincrement())
+  snapshotId Int
+  actorId    Int
+  entityType KpiHistoricalEntity
+  entityId   Int
+  action     KpiHistoricalAction
+
+  beforeData Json
+  afterData  Json
+  reason     String              @db.Text
+
+  createdAt  DateTime            @default(now())
+
+  snapshot KpiPersonnelSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Restrict)
+  actor    User                 @relation("KpiHistoricalChangeActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([snapshotId, createdAt])
+  @@index([entityType, entityId])
+  @@index([actorId, createdAt])
 }
