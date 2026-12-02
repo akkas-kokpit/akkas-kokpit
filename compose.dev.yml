@@ -1,6 +1,8 @@
 # Test ortamı: develop dalı, ortak dev veritabanı
 services:
   backend:
+    env_file:
+      - ./.env.pdks-dev
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -13,6 +15,7 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       JWT_EXPIRES_IN: 8h
       CORS_ORIGIN: ${CORS_ORIGIN}
+      API_PUBLIC_URL: http://213.32.21.117:8093
       INITIAL_PASSWORD: ${INITIAL_PASSWORD}
       REPORT_UPLOAD_DIR: /app/uploads/reports
       CHECKUP_REPORT_DIR: /app/uploads/checkup-reports
