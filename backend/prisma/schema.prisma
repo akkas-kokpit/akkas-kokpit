@@ -190,9 +190,15 @@ model User {
   vehicleRequestsDecided VehicleRequest[] @relation("VehicleRequestDecidedBy")
 
   // Firma kaydı: eklediği kullanıcı firmaları ve firma kişileri
-  customersCreated        Customer[]        @relation("CustomerCreatedBy")
-  customerContactsCreated CustomerContact[] @relation("CustomerContactCreatedBy")
-  customerImports         CustomerImport[]  @relation("CustomerImportCreatedBy")
+  customersCreated         Customer[]           @relation("CustomerCreatedBy")
+  customerContactsCreated  CustomerContact[]    @relation("CustomerContactCreatedBy")
+  customerImports          CustomerImport[]     @relation("CustomerImportCreatedBy")
+  receivableImports        ReceivableImport[]   @relation("ReceivableImportCreatedBy")
+  receivablePaymentImports ReceivablePaymentImport[] @relation("ReceivablePaymentImportCreatedBy")
+  receivableReminders      ReceivableReminder[] @relation("ReceivableReminderCreatedBy")
+  receivableFirmLogs       ReceivableFirmLog[]  @relation("ReceivableFirmLogUser")
+  receivableMessagesSent   ReceivableMessage[]  @relation("ReceivableMessageSentBy")
+  receivableRepliesHandled ReceivableReply[]    @relation("ReceivableReplyHandledBy")
 
   // Ziyaretçi takibi: ziyaret edildiği, kaydettiği, giriş ve çıkışını işlediği ziyaretler
   visitsHosted               Visit[]                     @relation("VisitHost")
@@ -1465,9 +1471,10 @@ model Customer {
   contacts    CustomerContact[]
   salesVisits SalesVisit[]
   checkups    Checkup[]
-  createdBy   User?             @relation("CustomerCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  mergedInto  Customer?         @relation("CustomerMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
-  mergedFrom  Customer[]        @relation("CustomerMerge")
+  receivables ReceivableBalance[]
+  createdBy   User?               @relation("CustomerCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  mergedInto  Customer?           @relation("CustomerMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
+  mergedFrom  Customer[]          @relation("CustomerMerge")
 
   @@index([name])
   @@index([taxNumber])
@@ -2262,4 +2269,304 @@ model Visit {
   @@index([status, checkedOutAt])
   @@index([hostId, createdAt])
   @@index([locationId, status])
+}
+
+// ============================================================
+// Cari borçlar: muhasebenin DİA'dan aldığı bakiye Excel'i.
+// Her yükleme o günün fotoğrafıdır; ekranda en son yükleme görünür,
+// eskiler firma geçmişi için kalır. Kurallar: services/receivable-import.service.ts
+// ============================================================
+
+model ReceivableImport {
+  id          Int      @id @default(autoincrement())
+  fileName    String
+  sheetName   String?
+  /// Excel'deki veri satırı sayısı (boş ve ünvansız satırlar dahil)
+  excelRows   Int
+  /// Kaydedilen bakiye satırı
+  rowCount    Int
+  /// Kokpit firmasıyla eşleşen satır
+  matched     Int
+  /// Bakiyesi borç (> 0) olan satır ve toplamı
+  debtorCount Int
+  totalDebt   Decimal  @db.Decimal(16, 2)
+  /// Borçlu satırlardan WhatsApp'a uygun cep numarası olanlar
+  withMobile  Int
+  /// { columns: { alan: "Excel başlığı" }, warnings: string[] }
+  details     Json
+  /// Yükleyen kişi. Terminalden yüklendiyse boş.
+  createdById Int?
+  createdBy   User?    @relation("ReceivableImportCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+
+  balances ReceivableBalance[]
+
+  @@index([createdAt])
+}
+
+/// Bir yüklemedeki tek bakiye satırı: firma + birim.
+model ReceivableBalance {
+  id            Int              @id @default(autoincrement())
+  importId      Int
+  import        ReceivableImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+  excelRow      Int
+  /// Kokpit firması (Customer). Eşleşmediyse boş.
+  customerId    Int?
+  customer      Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  /// Yüklemeler arasında aynı firma + birimi bulmak için: firma no, yoksa vergi no / ünvan + birim
+  firmKey       String
+  /// Excel'deki ünvan (o günkü hâli)
+  title         String
+  /// Birim (AKER, OSGB…): Excel "Firma Adı"
+  unit          String?
+  /// DİA cari kodu
+  code          String?
+  taxNumber     String?
+  /// Excel'deki telefon(lar) olduğu gibi
+  phoneRaw      String?
+  /// WhatsApp'a uygun cep numarası: 905XXXXXXXXX. Yoksa boş.
+  mobile        String?
+  /// Bakiye: artı = firma bize borçlu, eksi = alacaklı
+  balance       Decimal          @db.Decimal(16, 2)
+  /// Vadesi geçen tutar (Excel'de varsa)
+  overdueAmount Decimal?         @db.Decimal(16, 2)
+  dueDate       DateTime?        @db.Date
+  /// Gecikme günü: Excel'de varsa o, yoksa vade tarihinden yükleme gününe
+  overdueDays   Int?
+
+  @@index([importId])
+  @@index([customerId])
+  @@index([firmKey])
+}
+
+/// Firmanın tahsilat ayarı: Excel'den gelmez, Kokpit'te kalıcıdır.
+enum CollectionMode {
+  /// Kurallara uyuyorsa mesaj gider
+  NORMAL
+  /// Hiçbir koşulda otomatik mesaj gitmez (düzenli ödeyenler…)
+  NO_MESSAGE
+  /// Mesaj yerine aranacaklar listesine düşer
+  CALL_ONLY
+}
+
+enum ReminderKind {
+  /// "Bana şu tarihte hatırlatın"
+  REMIND
+  /// "Şu tarihte ödeyeceğim"
+  PROMISE
+}
+
+enum ReminderStatus {
+  ACTIVE
+  /// Yeni yüklemede borç düştü / kapandı
+  PAID
+  /// Ödeme sözü tarihi geçti, borç düşmedi
+  BROKEN
+  /// Elle kapatıldı
+  CANCELLED
+  /// Hatırlatma günü WhatsApp mesajı gönderildi (tek seferlik)
+  SENT
+}
+
+/// Cari Borçlar'daki firma (birimden bağımsız). Anahtar firmRef: ReceivableBalance.firmKey'in
+/// "|" öncesi (c:<firma no> / n:<vergi no özeti> / t:<ünvan özeti>).
+model ReceivableFirm {
+  id            Int            @id @default(autoincrement())
+  firmRef       String         @unique
+  /// Son görülen ünvan (listede ve geçmişte gösterilir)
+  title         String
+  mode          CollectionMode @default(NORMAL)
+  modeNote      String?
+  /// Aylık fatura tutarı: "kaç aylık birikmiş" hesabı için
+  monthlyAmount Decimal?       @db.Decimal(16, 2)
+  /// Bugünkü iş sırasından sonucu girildi ("ulaşılamadı", "ödedim dedi"…): bu güne kadar sıraya girmez
+  snoozeUntil   DateTime?      @db.Date
+  snoozeReason  String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  reminders ReceivableReminder[]
+  logs      ReceivableFirmLog[]
+  messages  ReceivableMessage[]
+  replies   ReceivableReply[]
+}
+
+/// Müşterinin istediği tarihte hatırlatma ya da ödeme sözü.
+model ReceivableReminder {
+  id             Int            @id @default(autoincrement())
+  firmId         Int
+  firm           ReceivableFirm @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  kind           ReminderKind
+  /// Tek seferlik tarih. Tekrarlayanda boş.
+  date           DateTime?      @db.Date
+  /// Tekrarlayan: her ayın bu günü (1-28)
+  monthlyDay     Int?
+  note           String?
+  status         ReminderStatus @default(ACTIVE)
+  /// Kayıt anındaki bakiye: sonraki yüklemede "ödeme geldi mi" buna göre
+  balanceAtStart Decimal        @db.Decimal(16, 2)
+  closedAt       DateTime?
+  closedNote     String?
+  createdById    Int?
+  createdBy      User?          @relation("ReceivableReminderCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime       @default(now())
+
+  @@index([firmId, status])
+  @@index([status])
+}
+
+/// Firmanın tahsilat geçmişi: ayar değişiklikleri, hatırlatmalar, yüklemeden çıkan sonuçlar.
+model ReceivableFirmLog {
+  id        Int            @id @default(autoincrement())
+  firmId    Int
+  firm      ReceivableFirm @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  text      String
+  /// Yükleme sonucu yazıldıysa boş
+  userId    Int?
+  user      User?          @relation("ReceivableFirmLogUser", fields: [userId], references: [id], onDelete: SetNull)
+  createdAt DateTime       @default(now())
+
+  @@index([firmId, createdAt])
+}
+
+/// Mesaj kuralının rakamları (tek satır, id = 1)
+model ReceivableRuleSetting {
+  id            Int      @id @default(1)
+  /// Bu tutarın üzerindeki borca mesaj gider
+  minAmount     Decimal  @default(5000) @db.Decimal(16, 2)
+  /// Ya da en az bu kadar aylık fatura birikmişse
+  minMonths     Int      @default(3)
+  /// Aynı firmaya en erken kaç gün sonra yeniden mesaj gider
+  resendDays    Int      @default(15)
+  /// Art arda bu kadar şablona dönüş yoksa mesaj durur, firma "Aranmalı" olur
+  maxUnanswered Int      @default(2)
+  updatedById   Int?
+  updatedAt     DateTime @updatedAt
+}
+
+// ============================================================
+// Kapso (WhatsApp) mesajları. Cevaplar Kapso'dan yazılır; Kokpit gönderir,
+// durumları ve gelen cevapları webhook ile izler.
+// Kurallar: services/receivable-message.service.ts
+// ============================================================
+
+enum OutboundStatus {
+  /// Kapso'ya iletildi
+  SENT
+  DELIVERED
+  READ
+  FAILED
+}
+
+/// Şablondaki hızlı cevap butonları
+enum ReplyAction {
+  /// "Ödeme yaptım"
+  PAID_CLAIM
+  /// "Beni arayın"
+  CALL_ME
+  /// "Ekstre istiyorum"
+  STATEMENT
+}
+
+model ReceivableMessage {
+  id           Int            @id @default(autoincrement())
+  firmId       Int
+  firm         ReceivableFirm @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  /// 905XXXXXXXXX
+  phone        String
+  /// Kapso'dan elle yazılan mesajda boş
+  templateName String
+  /// Mesaja yazılan değerler: { title, balance, date }
+  params       Json
+  /// Gönderim anındaki bakiye. Kapso'dan elle yazılan mesajda boş.
+  balance      Decimal?       @db.Decimal(16, 2)
+  /// Elle yazılan cevap (Kapso'nun ekranından ya da Kokpit'ten). Kural ve 15 gün sayımına girmez.
+  /// Kokpit'ten yazıldıysa sentById dolu.
+  manual       Boolean        @default(false)
+  /// Elle yazılan mesajın metni
+  text         String?
+  /// Müşterinin istediği gün hatırlatmasıyla gittiyse
+  reminderId   Int?
+  /// WhatsApp mesaj numarası (wamid). Kapso'ya iletilemediyse boş.
+  wamid        String?        @unique
+  status       OutboundStatus
+  error        String?
+  sentById     Int?
+  sentBy       User?          @relation("ReceivableMessageSentBy", fields: [sentById], references: [id], onDelete: SetNull)
+  sentAt       DateTime       @default(now())
+  deliveredAt  DateTime?
+  readAt       DateTime?
+  failedAt     DateTime?
+
+  @@index([firmId, sentAt])
+  @@index([phone, sentAt])
+}
+
+/// Firmadan gelen WhatsApp mesajı (cevap ya da buton)
+model ReceivableReply {
+  id             Int             @id @default(autoincrement())
+  /// Numara bir firmayla eşleşmediyse boş
+  firmId         Int?
+  firm           ReceivableFirm? @relation(fields: [firmId], references: [id], onDelete: SetNull)
+  phone          String
+  wamid          String          @unique
+  text           String?
+  /// Basılan butonun yazısı
+  buttonText     String?
+  action         ReplyAction?
+  conversationId String?
+  receivedAt     DateTime        @default(now())
+  /// "İşlendi" denince dolar; boşsa cevap bekliyor
+  handledAt      DateTime?
+  handledById    Int?
+  handledBy      User?           @relation("ReceivableReplyHandledBy", fields: [handledById], references: [id], onDelete: SetNull)
+
+  @@index([firmId, handledAt])
+  @@index([handledAt])
+}
+
+/// DİA tahsilat / cari hareket Excel'i yüklemesi. Firma panelindeki "ödeme takvimi"
+/// (hangi ay ödedi) buradan gelir; dosya yoksa bakiye yüklemelerinden tahmin edilir.
+model ReceivablePaymentImport {
+  id            Int      @id @default(autoincrement())
+  fileName      String
+  /// Dosyanın grup şirketi (yükleme ekranında seçildiyse)
+  unit          String?
+  /// Dosyadaki ilk ve son hareket tarihi: bu aralıktaki eski hareketlerin yerine geçer
+  fromDate      DateTime @db.Date
+  toDate        DateTime @db.Date
+  rowCount      Int
+  matched       Int
+  totalPaid     Decimal  @db.Decimal(16, 2)
+  totalInvoiced Decimal  @db.Decimal(16, 2)
+  details       Json
+  createdById   Int?
+  createdBy     User?    @relation("ReceivablePaymentImportCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt     DateTime @default(now())
+
+  movements ReceivableMovement[]
+
+  @@index([createdAt])
+}
+
+/// Tek cari hareket: tahsilat (paid) ya da fatura (invoiced)
+model ReceivableMovement {
+  id         Int      @id @default(autoincrement())
+  importId   Int
+  import     ReceivablePaymentImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+  excelRow   Int
+  /// firmKey'in "|" öncesi (c:<id> / n:<hash> / t:<hash>)
+  firmRef    String
+  customerId Int?
+  title      String
+  unit       String?
+  /// normalizeSearch(unit) — aynı aralık yeniden yüklenince silmek için
+  unitKey    String   @default("")
+  date       DateTime @db.Date
+  paid       Decimal  @default(0) @db.Decimal(16, 2)
+  invoiced   Decimal  @default(0) @db.Decimal(16, 2)
+
+  @@index([firmRef, date])
+  @@index([unitKey, date])
+  @@index([importId])
 }
