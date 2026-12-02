@@ -51,6 +51,7 @@ export const PERMISSION_GROUPS = [
   "Çalışma Süresi Yönetim Sistemi",
   "Ziyaretçi Takip",
   "Tahsilat",
+  "KPI ve Performans",
   "Yönetim",
 ] as const;
 
@@ -98,8 +99,8 @@ export const navigationItems = [
     href: "/kpi-performans",
     icon: ClipboardList,
     permission: "kpi:view",
-    permissionLabel: "KPI ve performans ekranini goruntule",
-    permissionGroup: "Yönetim",
+    permissionLabel: "KPI ve performans ekranını görüntüle",
+    permissionGroup: "KPI ve Performans",
   },
   {
     label: "Ana sayfa",
