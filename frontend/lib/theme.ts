@@ -1,6 +1,7 @@
 /**
  * Açık / koyu tema.
- * Seçim tarayıcıda saklanır; hiç seçilmediyse cihazın ayarı (sistem teması) kullanılır.
+ * Seçim tarayıcıda saklanır; hiç seçilmediyse her zaman açık temayla başlar
+ * (cihaz koyu modda olsa bile).
  * <html data-theme="dark"> bütün renkleri değiştirir (globals.css).
  * Sınıf yerine nitelik kullanılır: React sayfa geçişlerinde <html> sınıfını yeniden yazar.
  */
@@ -13,7 +14,7 @@ export const THEME_STORAGE_KEY = "kokpit-theme";
  * Sayfa çizilmeden önce çalışan küçük betik (layout.tsx <head> içinde).
  * Böylece koyu temada sayfa bir an beyaz yanıp sönmez.
  */
-export const themeInitScript = `(function(){try{var t=localStorage.getItem("${THEME_STORAGE_KEY}");if(t!=="light"&&t!=="dark"){t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}var r=document.documentElement;r.dataset.theme=t;r.style.colorScheme=t}catch(e){}})();`;
+export const themeInitScript = `(function(){try{var t=localStorage.getItem("${THEME_STORAGE_KEY}");if(t!=="dark"){t="light"}var r=document.documentElement;r.dataset.theme=t;r.style.colorScheme=t}catch(e){}})();`;
 
 export function getCurrentTheme(): Theme {
   return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
