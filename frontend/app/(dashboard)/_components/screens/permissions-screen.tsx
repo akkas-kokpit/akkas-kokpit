@@ -14,6 +14,7 @@ import {
 import { fetchTeams, type Team } from "@/lib/teams";
 import { cn } from "@/lib/utils";
 
+import { useTrainingTab } from "../training/training-context";
 import { PermissionMatrix } from "./permissions/permission-matrix";
 import { RoleEditor } from "./permissions/role-editor";
 import { TeamEditor } from "./permissions/team-editor";
@@ -33,6 +34,8 @@ export function PermissionsScreen() {
   const { toasts, showToast, dismissToast } = useToasts();
 
   const [tab, setTab] = useState<Tab>("matrix");
+  // "Nasıl kullanılır?" açık sekmenin videosunu açsın
+  useTrainingTab(TABS.find((item) => item.value === tab)?.label);
   /** Matristen bir kişiye tıklanınca Kullanıcı rolleri o kişiyle açılır */
   const [focusPersonId, setFocusPersonId] = useState<number | null>(null);
   /** Açık sekmede kaydedilmemiş değişiklik var mı */

@@ -39,6 +39,8 @@ export const PERMISSIONS = [
   "companies:import",
   "permissions:manage",
   "disclosure:view",
+  "trainings:view",
+  "trainings:manage",
   "receivables:send",
   "receivables:manage",
   "receivables:import",
@@ -68,7 +70,8 @@ export type Permission = (typeof PERMISSIONS)[number];
 export const BASE_PERMISSIONS: readonly Permission[] = [
   "home:view",
   "my-report:write",
-  "pdks:manage"
+  "pdks:manage",
+  "trainings:view"
 ];
 
 /** Çalışanın kendi sayfaları (menüde personal: true). Admin'de kapalı başlar. */
