@@ -3,10 +3,10 @@
 import { useMemo, useState } from "react";
 import { Download, Search } from "lucide-react";
 
-import { Pagination, paginate } from "@/components/data-table";
 import { downloadReceivablesExcel, formatMoney, monthLong, monthShort, type PaymentCalendars } from "@/lib/receivables";
 import { cn } from "@/lib/utils";
 
+import { useReveal } from "./use-reveal";
 import { normalize, payStatus, shortMoney, type DisplayRow, type PayTone } from "./rows";
 
 /**
@@ -14,7 +14,6 @@ import { normalize, payStatus, shortMoney, type DisplayRow, type PayTone } from 
  * ödemedi, gri borcu yoktu / bilgi yok; kesikli = bakiyeden tahmin.
  */
 
-const PAGE_SIZE = 50;
 type Filter = "all" | "bad" | "warn" | "good" | "none";
 type Sort = "streak" | "balance" | "title";
 
@@ -49,7 +48,6 @@ export function TableView({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("streak");
-  const [page, setPage] = useState(1);
   const [exporting, setExporting] = useState(false);
   const months = calendars?.months ?? [];
 
@@ -79,7 +77,8 @@ export function TableView({
     return { filtered, counts, total: filtered.reduce((s, x) => s + x.r.balance, 0) };
   }, [rows, calendars, query, filter, sort]);
 
-  const { pageRows, pageCount, currentPage, pageStart } = paginate(list.filtered, page, PAGE_SIZE);
+  const { count, more, sentinel } = useReveal(list.filtered.length, `${query}|${filter}|${sort}`);
+  const pageRows = list.filtered.slice(0, count);
 
   async function exportExcel() {
     setExporting(true);
@@ -104,7 +103,6 @@ export function TableView({
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
-              setPage(1);
             }}
             placeholder="Firma ara"
             className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
@@ -117,7 +115,6 @@ export function TableView({
               type="button"
               onClick={() => {
                 setFilter(f.key);
-                setPage(1);
               }}
               className={cn(
                 "h-8 rounded-full border px-3 text-xs transition-colors",
@@ -236,18 +233,16 @@ export function TableView({
                 <td className={cn("px-3 py-1.5 text-xs font-medium", TONE_TEXT[status.tone])}>{status.label}</td>
               </tr>
             ))}
+            {more && (
+              <tr ref={sentinel as React.RefObject<HTMLTableRowElement>}>
+                <td colSpan={months.length + 3} className="py-3 text-center text-xs text-muted-foreground">
+                  Yükleniyor…
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
-      <Pagination
-        page={currentPage}
-        pageCount={pageCount}
-        from={list.filtered.length ? pageStart + 1 : 0}
-        to={pageStart + pageRows.length}
-        total={list.filtered.length}
-        unit="firma"
-        onChange={setPage}
-      />
     </section>
   );
 }

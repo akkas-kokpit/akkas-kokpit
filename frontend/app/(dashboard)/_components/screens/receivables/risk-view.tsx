@@ -3,10 +3,10 @@
 import { useMemo, useState } from "react";
 import { Search } from "lucide-react";
 
-import { Pagination, paginate } from "@/components/data-table";
 import { formatMoney, formatMoneyShort, monthShort, type PaymentCalendars } from "@/lib/receivables";
 import { cn } from "@/lib/utils";
 
+import { useReveal } from "./use-reveal";
 import { normalize, payStatus, RISK_META, riskOf, type DisplayRow, type Risk } from "./rows";
 
 /**
@@ -16,7 +16,6 @@ import { normalize, payStatus, RISK_META, riskOf, type DisplayRow, type Risk } f
  */
 
 const RISKS: Risk[] = ["high", "mid", "low", "unknown"];
-const PAGE_SIZE = 50;
 
 export function RiskView({
   rows,
@@ -30,7 +29,6 @@ export function RiskView({
   /** Seçilen grup; seçilmediyse firması olan ilk grup (yüksek riskten başlayarak) */
   const [picked, setPicked] = useState<Risk | null>(null);
   const [query, setQuery] = useState("");
-  const [page, setPage] = useState(1);
   const months = calendars?.months ?? [];
   const last6 = months.slice(-6);
 
@@ -51,11 +49,11 @@ export function RiskView({
   const list = q
     ? groups[risk].filter((r) => normalize([r.title, r.customerName, r.code].filter(Boolean).join(" ")).includes(q))
     : groups[risk];
-  const { pageRows, pageCount, currentPage, pageStart } = paginate(list, page, PAGE_SIZE);
+  const { count, more, sentinel } = useReveal(list.length, `${risk}|${query}`);
+  const pageRows = list.slice(0, count);
 
   function choose(k: Risk) {
     setPicked(k);
-    setPage(1);
   }
 
   return (
@@ -118,7 +116,6 @@ export function RiskView({
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
-                setPage(1);
               }}
               placeholder="Bu grupta ara"
               className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
@@ -198,18 +195,16 @@ export function RiskView({
                   </tr>
                 );
               })}
-            </tbody>
+              {more && (
+              <tr ref={sentinel as React.RefObject<HTMLTableRowElement>}>
+                <td colSpan={5} className="py-3 text-center text-xs text-muted-foreground">
+                  Yükleniyor…
+                </td>
+              </tr>
+            )}
+          </tbody>
           </table>
         </div>
-        <Pagination
-          page={currentPage}
-          pageCount={pageCount}
-          from={list.length ? pageStart + 1 : 0}
-          to={pageStart + pageRows.length}
-          total={list.length}
-          unit="firma"
-          onChange={setPage}
-        />
       </section>
     </div>
   );
