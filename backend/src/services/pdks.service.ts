@@ -20,7 +20,7 @@ type PdksSession = {
   events: PdksEvent[];
 };
 
-const SCHEDULED_BREAKS = [
+export const SCHEDULED_BREAKS = [
   [10 * 60, 10 * 60 + 5],
   [11 * 60, 11 * 60 + 5],
   [12 * 60 + 20, 13 * 60],
@@ -28,19 +28,19 @@ const SCHEDULED_BREAKS = [
   [16 * 60, 16 * 60 + 5],
   [17 * 60 + 30, 17 * 60 + 35],
 ] as const;
-const DAILY_TARGET_MINUTES = 9 * 60 + 45 -
+export const DAILY_TARGET_MINUTES = 9 * 60 + 45 -
   SCHEDULED_BREAKS.reduce((total, [start, end]) => total + end - start, 0);
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ISTANBUL_OFFSET_MS = 3 * 60 * 60 * 1000;
 
-function getIstanbulDate(date: Date): string {
+export function getIstanbulDate(date: Date): string {
   return new Date(date.getTime() + ISTANBUL_OFFSET_MS)
     .toISOString()
     .slice(0, 10);
 }
 
-function getDayRange(date: string) {
+export function getDayRange(date: string) {
   const start = new Date(`${date}T00:00:00+03:00`);
 
   if (
@@ -84,7 +84,7 @@ function getLastEvent(session: PdksSession) {
   ).at(-1);
 }
 
-function calculateSession(
+export function calculateSession(
   session: PdksSession,
   now: Date,
   rangeStart?: Date,
