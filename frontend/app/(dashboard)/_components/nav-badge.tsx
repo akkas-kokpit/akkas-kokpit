@@ -38,6 +38,11 @@ import {
   VISITORS_CHANGED_EVENT,
 } from "@/lib/visitors";
 import {
+  fetchUnseenShipmentCount,
+  fetchWaitingShipmentCount,
+  SHIPMENTS_CHANGED_EVENT,
+} from "@/lib/shipments";
+import {
   fetchVehicleAlerts,
   VEHICLE_RECORDS_CHANGED,
 } from "@/lib/vehicle-records";
@@ -87,6 +92,16 @@ async function loadExpectedVisitors(): Promise<number> {
 /** Ziyaretçilerim: gelmiş ama henüz görülmemiş ziyaretçiler */
 async function loadVisitorArrivals(): Promise<number> {
   return fetchUnseenArrivalCount().catch(() => 0);
+}
+
+/** Kargolar (resepsiyon): resepsiyonda alıcısını bekleyen gelen kargolar */
+async function loadWaitingShipments(): Promise<number> {
+  return fetchWaitingShipmentCount().catch(() => 0);
+}
+
+/** Kargolarım: gelmiş ama henüz görülmemiş kargolar */
+async function loadShipmentArrivals(): Promise<number> {
+  return fetchUnseenShipmentCount().catch(() => 0);
 }
 
 async function loadNewVisits(): Promise<number> {
@@ -186,6 +201,18 @@ const BADGES: Record<string, BadgeDef> = {
     events: [VISITORS_CHANGED_EVENT],
     className: "bg-emerald-500",
     label: "ziyaretçin geldi",
+  },
+  "/kargolar": {
+    load: loadWaitingShipments,
+    events: [SHIPMENTS_CHANGED_EVENT],
+    className: "bg-sky-500",
+    label: "resepsiyonda bekleyen kargo",
+  },
+  "/kargolarim": {
+    load: loadShipmentArrivals,
+    events: [SHIPMENTS_CHANGED_EVENT],
+    className: "bg-emerald-500",
+    label: "kargon geldi",
   },
   "/arac-yaklasanlar": {
     load: loadVehicleAlerts,
