@@ -60,7 +60,7 @@ const errMsg = (err: unknown, fallback: string) =>
     err instanceof Error && err.message ? err.message : fallback;
 
 function ClearToggle({ active, onToggle }: { active: boolean; onToggle: () => void }) {
-    return <Button type="button" variant="outline" size="sm" className={cn("h-8 shrink-0", active && "border-red-500 text-red-600")} onClick={onToggle}>{active ? "Vazgeç" : "Sil"}</Button>;
+    return <Button type="button" variant="outline" size="sm" className={cn("h-8 shrink-0", active && "border-red-500 text-red-600 dark:text-red-400")} onClick={onToggle}>{active ? "Vazgeç" : "Sil"}</Button>;
 }
 
 /** Şifre kutusu: sağdaki göz ile yazarken görünür/gizli yapılır */
@@ -444,7 +444,7 @@ function AccountLine({
                                             title="Kopyala"
                                             className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
                                         >
-                                            {copied ? <Check className="size-3.5 text-emerald-600" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
+                                            {copied ? <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
                                         </button>
                                         <span className="text-[11px] tabular-nums text-subtle">{left} sn</span>
                                     </>

@@ -83,22 +83,22 @@ function SummaryCard({
   tone: "blue" | "green" | "purple" | "slate";
 }) {
   const tones = {
-    blue: "bg-[#eaf5fc] text-[#1676b2]",
-    green: "bg-[#eaf8f0] text-[#159b57]",
-    purple: "bg-[#f2edfc] text-[#8056ca]",
-    slate: "bg-[#f0f3f5] text-[#647687]",
+    blue: "bg-[#eaf5fc] dark:bg-muted text-[#1676b2] dark:text-sky-400",
+    green: "bg-[#eaf8f0] dark:bg-muted text-[#159b57] dark:text-emerald-400",
+    purple: "bg-[#f2edfc] dark:bg-muted text-[#8056ca] dark:text-violet-300",
+    slate: "bg-[#f0f3f5] dark:bg-muted text-[#647687] dark:text-muted-foreground",
   };
 
   return (
-    <article className="flex min-h-14 min-w-0 items-center gap-2 rounded-xl border border-[#dce8ed] bg-white px-2.5 py-2 shadow-sm">
+    <article className="flex min-h-14 min-w-0 items-center gap-2 rounded-xl border border-[#dce8ed] dark:border-border bg-white dark:bg-card px-2.5 py-2 shadow-sm">
       <span
         className={`hidden h-8 w-8 shrink-0 items-center justify-center rounded-full sm:flex ${tones[tone]}`}
       >
         <Icon className="h-4 w-4" strokeWidth={1.8} />
       </span>
       <div className="min-w-0">
-        <p className="text-xs leading-4 text-[#40576b]">{title}</p>
-        <p className="text-base font-semibold leading-tight tabular-nums text-[#122a45] sm:text-lg">
+        <p className="text-xs leading-4 text-[#40576b] dark:text-muted-foreground">{title}</p>
+        <p className="text-base font-semibold leading-tight tabular-nums text-[#122a45] dark:text-foreground sm:text-lg">
           {value}
         </p>
       </div>
@@ -122,10 +122,10 @@ function ActionButton({
   onClick: () => void;
 }) {
   const variants = {
-    entry: "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100",
-    exit: "border-red-200 bg-red-50 text-red-600 hover:bg-red-100",
-    break: "border-sky-200 bg-sky-50 text-[#1474b6] hover:bg-sky-100",
-    resume: "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100",
+    entry: "border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40",
+    exit: "border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/40",
+    break: "border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 text-[#1474b6] dark:text-sky-400 hover:bg-sky-100 dark:hover:bg-sky-900/40",
+    resume: "border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40",
   };
 
   return (
@@ -133,7 +133,7 @@ function ActionButton({
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className={`flex min-h-9 items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-[#f2f4f6] disabled:text-[#9ba6b2] ${variants[variant]}`}
+      className={`flex min-h-9 items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:border-slate-200 dark:disabled:border-border disabled:bg-[#f2f4f6] dark:disabled:bg-accent disabled:text-[#9ba6b2] dark:disabled:text-muted-foreground ${variants[variant]}`}
     >
       {loading ? (
         <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
@@ -608,22 +608,22 @@ navigator.geolocation.getCurrentPosition(
     .find((event) => event.type === "BREAK_START");
 
   return (
-    <main className="w-full min-w-0 space-y-2.5 pb-4 text-[#183047]">
+    <main className="w-full min-w-0 space-y-2.5 pb-4 text-[#183047] dark:text-foreground">
       <header className="flex flex-wrap items-center justify-between gap-2 px-1">
         <div className="flex items-center gap-2">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#e9f5f7] text-[#126577]">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#e9f5f7] dark:bg-muted text-[#126577] dark:text-primary">
             <Clock3 className="h-5 w-5" strokeWidth={1.8} />
           </span>
           <div>
-            <h1 className="text-xl font-semibold leading-tight tracking-tight text-[#123447]">
+            <h1 className="text-xl font-semibold leading-tight tracking-tight text-[#123447] dark:text-foreground">
               Çalışma Süresi Yönetim Sistemi (ÇSYS)
             </h1>
           </div>
         </div>
 
         <div className="flex min-w-0 items-center gap-1.5">
-          <div className="flex min-w-0 items-center gap-1.5 rounded-lg border border-[#dce8ed] bg-white px-2.5 py-1.5 shadow-sm">
-            <CalendarDays className="h-4 w-4 shrink-0 text-[#216b7c]" />
+          <div className="flex min-w-0 items-center gap-1.5 rounded-lg border border-[#dce8ed] dark:border-border bg-white dark:bg-card px-2.5 py-1.5 shadow-sm">
+            <CalendarDays className="h-4 w-4 shrink-0 text-[#216b7c] dark:text-primary" />
             <span className="text-xs font-medium">
               {today ? displayDate(today.date) : "Bugün"}
             </span>
@@ -636,7 +636,7 @@ navigator.geolocation.getCurrentPosition(
             onClick={() => {
               void loadToday(true);
             }}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#dce8ed] bg-white text-[#216b7c] shadow-sm disabled:opacity-50"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#dce8ed] dark:border-border bg-white dark:bg-card text-[#216b7c] dark:text-primary shadow-sm disabled:opacity-50"
           >
             <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
           </button>
@@ -646,7 +646,7 @@ navigator.geolocation.getCurrentPosition(
       {error && (
         <div
           role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+          className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/40 px-3 py-2 text-xs text-red-700 dark:text-red-300"
         >
           {error}
         </div>
@@ -654,15 +654,15 @@ navigator.geolocation.getCurrentPosition(
 
       {(qrReadPending || success) && createPortal(
         <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center p-4">
-          <div className="pointer-events-auto flex aspect-square max-h-[calc(100dvh-2rem)] w-full max-w-[19rem] flex-col items-center gap-3 overflow-y-auto rounded-2xl border border-emerald-200 bg-white p-4 text-center text-slate-900 shadow-2xl sm:p-6">
+          <div className="pointer-events-auto flex aspect-square max-h-[calc(100dvh-2rem)] w-full max-w-[19rem] flex-col items-center gap-3 overflow-y-auto rounded-2xl border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-card p-4 text-center text-slate-900 dark:text-foreground shadow-2xl sm:p-6">
             <div role="status" className={`${qrReadPending ? "my-auto" : "mt-auto"} flex w-full shrink-0 flex-col items-center gap-3 break-words`}>
-              <span className="grid h-14 w-14 place-items-center rounded-full bg-emerald-100 text-emerald-700">
+              <span className="grid h-14 w-14 place-items-center rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300">
                 {qrReadPending
                   ? <Loader2 className="h-8 w-8 animate-spin" aria-hidden="true" />
                   : <CheckCircle2 className="h-8 w-8" aria-hidden="true" />}
               </span>
               <p className="text-lg font-semibold">{qrReadPending ? "Konum doğrulanıyor" : success}</p>
-              {qrReadPending && <p className="text-sm text-slate-600">Konum onaylanınca mesai işlemi kaydedilecek.</p>}
+              {qrReadPending && <p className="text-sm text-slate-600 dark:text-muted-foreground">Konum onaylanınca mesai işlemi kaydedilecek.</p>}
             </div>
             {success && (
               <button
@@ -687,20 +687,20 @@ navigator.geolocation.getCurrentPosition(
 
 
       <section className="grid min-w-0 gap-2.5 md:grid-cols-2">
-        <div className="min-w-0 rounded-xl border border-[#dce8ed] bg-white p-2.5 shadow-sm">
+        <div className="min-w-0 rounded-xl border border-[#dce8ed] dark:border-border bg-white dark:bg-card p-2.5 shadow-sm">
           <div
             className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 ${
               working
-                ? "border-green-100 bg-[#effcf3]"
+                ? "border-green-100 dark:border-green-800 bg-[#effcf3] dark:bg-muted"
                 : onBreak
-                  ? "border-amber-100 bg-[#fff9ed]"
-                  : "border-slate-200 bg-[#f4f7f8]"
+                  ? "border-amber-100 dark:border-amber-800 bg-[#fff9ed] dark:bg-muted"
+                  : "border-slate-200 dark:border-border bg-[#f4f7f8] dark:bg-muted"
             }`}
           >
             <div className="flex min-w-0 items-center gap-2">
               <span
                 className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
-                  working ? "bg-green-100" : onBreak ? "bg-amber-100" : "bg-slate-200"
+                  working ? "bg-green-100 dark:bg-green-900/40" : onBreak ? "bg-amber-100 dark:bg-amber-900/40" : "bg-slate-200 dark:bg-muted"
                 }`}
               >
                 <span
@@ -710,7 +710,7 @@ navigator.geolocation.getCurrentPosition(
                 />
               </span>
               <div className="min-w-0">
-                <p className="text-sm font-semibold text-[#183047]">
+                <p className="text-sm font-semibold text-[#183047] dark:text-foreground">
                   {loading && !today
                     ? "Yükleniyor..."
                     : working
@@ -719,7 +719,7 @@ navigator.geolocation.getCurrentPosition(
                         ? "Şu an moladasınız"
                         : "Şu an mesaide değilsiniz"}
                 </p>
-                <p className="text-xs text-[#567368]">
+                <p className="text-xs text-[#567368] dark:text-muted-foreground">
                   {working && firstClockIn
                     ? `Başlangıç: ${formatPdksTime(firstClockIn.occurredAt)}`
                     : onBreak && lastBreak
@@ -729,19 +729,19 @@ navigator.geolocation.getCurrentPosition(
               </div>
             </div>
             <Monitor
-              className="hidden h-6 w-6 shrink-0 text-[#8b9daf] sm:block"
+              className="hidden h-6 w-6 shrink-0 text-[#8b9daf] dark:text-muted-foreground sm:block"
               strokeWidth={1.5}
             />
           </div>
 
           <div className="py-2.5 text-center">
-            <p className="text-[11px] font-medium uppercase tracking-wide text-[#647987]">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-[#647987] dark:text-muted-foreground">
               Toplam geçen süre
             </p>
-            <p className="text-3xl font-medium leading-tight tracking-tight tabular-nums text-[#142a45]">
+            <p className="text-3xl font-medium leading-tight tracking-tight tabular-nums text-[#142a45] dark:text-foreground">
               {duration(net)}
             </p>
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[11px] text-slate-500 dark:text-muted-foreground">
               {working
                 ? "Sayaç çalışıyor"
                 : onBreak
@@ -753,7 +753,7 @@ navigator.geolocation.getCurrentPosition(
           {remoteSessionId != null && (
             <div className="mb-2 space-y-2 rounded-md border p-2 text-sm">
               <p>Uzaktan Mesai</p>
-              <p className="text-slate-600">Hareketsizlik teyidi için Kokpit sekmesini açık tutun.</p>
+              <p className="text-slate-600 dark:text-muted-foreground">Hareketsizlik teyidi için Kokpit sekmesini açık tutun.</p>
               {!idleEnabled && (
                 <button type="button" className="rounded-md border px-2 py-1" onClick={() => void enablePresenceMonitoring()}>
                   Hareketsizlik Algılamayı Aç
@@ -765,21 +765,21 @@ navigator.geolocation.getCurrentPosition(
                   aria-labelledby="pdks-presence-title"
                   aria-describedby="pdks-presence-description"
                   onCancel={(event) => event.preventDefault()}
-                  className="fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-amber-200 bg-white p-6 text-slate-900 shadow-2xl backdrop:bg-transparent"
+                  className="fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-amber-200 dark:border-amber-800 bg-white dark:bg-card p-6 text-slate-900 dark:text-foreground shadow-2xl backdrop:bg-transparent"
                 >
                   <div className="space-y-4">
                     <h2 id="pdks-presence-title" className="text-xl font-semibold">
                       Mesaiye devam ediyor musunuz?
                     </h2>
-                    <p id="pdks-presence-description" className="text-sm text-slate-600">
+                    <p id="pdks-presence-description" className="text-sm text-slate-600 dark:text-muted-foreground">
                       Uzaktan mesainizi teyit etmek için aşağıdaki düğmeye basın.
                     </p>
-                    <p className="rounded-md bg-amber-50 px-3 py-2 font-semibold text-amber-900">
+                    <p className="rounded-md bg-amber-50 dark:bg-amber-950/40 px-3 py-2 font-semibold text-amber-900 dark:text-amber-300">
                       Kalan süre: {presenceSecondsLeft} saniye
                     </p>
                     <button
                       type="button"
-                      className="w-full rounded-md bg-[#142a45] px-4 py-3 font-semibold text-white disabled:opacity-50"
+                      className="w-full rounded-md bg-[#142a45] px-4 py-3 font-semibold text-white dark:bg-primary dark:text-primary-foreground disabled:opacity-50"
                       disabled={confirmingPresence}
                       onClick={() => void confirmPresence()}
                     >
@@ -811,7 +811,7 @@ navigator.geolocation.getCurrentPosition(
             <div className="col-span-2">
               <button
                 type="button"
-                className="w-full rounded-md bg-[#142a45] px-3 py-2 text-sm text-white disabled:opacity-50"
+                className="w-full rounded-md bg-[#142a45] px-3 py-2 text-sm text-white dark:bg-primary dark:text-primary-foreground disabled:opacity-50"
                 disabled={!today || loading || busy || onBreak}
                 onClick={() => void handleQrScan()}
               >
@@ -850,7 +850,7 @@ navigator.geolocation.getCurrentPosition(
                       className="absolute inset-0 h-full w-full object-contain"
                     />
                     <div aria-hidden="true" className="pointer-events-none absolute inset-0 grid place-items-center">
-                      <div className="aspect-square w-[min(76vw,40dvh,21rem)] rounded-2xl border-2 border-emerald-300 shadow-lg" />
+                      <div className="aspect-square w-[min(76vw,40dvh,21rem)] rounded-2xl border-2 border-emerald-300 dark:border-emerald-700 shadow-lg" />
                     </div>
                   </div>
                   <p className="shrink-0 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] text-center text-sm">
@@ -897,17 +897,17 @@ navigator.geolocation.getCurrentPosition(
           </div>
         </div>
 
-        <div className="min-w-0 rounded-xl border border-[#dce8ed] bg-white p-2.5 shadow-sm">
+        <div className="min-w-0 rounded-xl border border-[#dce8ed] dark:border-border bg-white dark:bg-card p-2.5 shadow-sm">
           <div className="flex items-center gap-2">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#e9f5f7] text-[#216b7c]">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#e9f5f7] dark:bg-muted text-[#216b7c] dark:text-primary">
               <List className="h-4 w-4" />
             </span>
             <h2 className="text-sm font-semibold">Bugünkü Hareketlerim</h2>
           </div>
 
           {(working || onBreak) && (
-            <div className="mt-2 flex min-w-0 items-center gap-2 rounded-lg bg-[#eef6fa] px-2 py-1.5 text-xs font-medium text-[#344b62]">
-              <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-blue-100">
+            <div className="mt-2 flex min-w-0 items-center gap-2 rounded-lg bg-[#eef6fa] dark:bg-muted px-2 py-1.5 text-xs font-medium text-[#344b62] dark:text-foreground">
+              <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-blue-100 dark:bg-blue-900/40">
                 <span className="h-2 w-2 rounded-full bg-blue-500" />
               </span>
               <span className="min-w-0 break-words">
@@ -923,22 +923,22 @@ navigator.geolocation.getCurrentPosition(
                   const Icon = EVENT_ICONS[event.type];
                   const circleStyle =
                     event.type === "BREAK_START"
-                      ? "bg-orange-100 text-orange-500"
+                      ? "bg-orange-100 dark:bg-orange-900/40 text-orange-500"
                       : event.type === "CLOCK_OUT"
-                        ? "bg-slate-100 text-slate-600"
-                        : "bg-green-100 text-green-600";
+                        ? "bg-slate-100 dark:bg-muted text-slate-600 dark:text-muted-foreground"
+                        : "bg-green-100 dark:bg-green-900/40 text-green-600 dark:text-green-400";
 
                   return (
                     <div key={event.id} className="relative flex min-h-8 items-start gap-2">
                       {index < newestEvents.length - 1 && (
-                        <div className="absolute inset-y-0 left-[11px] w-0.5 bg-[#dce9ec]" />
+                        <div className="absolute inset-y-0 left-[11px] w-0.5 bg-[#dce9ec] dark:bg-muted" />
                       )}
                       <span
                         className={`relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${circleStyle}`}
                       >
                         <Icon className="h-3.5 w-3.5" />
                       </span>
-                      <div className="flex min-w-0 flex-1 items-center justify-between gap-2 border-b border-[#edf1f3] py-1 text-xs">
+                      <div className="flex min-w-0 flex-1 items-center justify-between gap-2 border-b border-[#edf1f3] dark:border-border py-1 text-xs">
                         <span className="font-medium">{EVENT_LABELS[event.type]}</span>
                         <span className="shrink-0 tabular-nums">
                           {formatPdksTime(event.occurredAt)}
@@ -950,7 +950,7 @@ navigator.geolocation.getCurrentPosition(
 
               </>
             ) : !(working || onBreak) && (
-              <p className="py-6 text-center text-xs text-slate-500">
+              <p className="py-6 text-center text-xs text-slate-500 dark:text-muted-foreground">
                 Bugün henüz hareket kaydı bulunmuyor.
               </p>
             )}

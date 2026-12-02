@@ -2,7 +2,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:is([data-theme="dark"], [data-theme="dark"] *));
 
 @theme inline {
   --color-background: var(--background);
@@ -113,10 +113,82 @@
   --sidebar-ring: #6ad6f0;
 }
 
-/* Bazı tarih/saat kutularında koyu ayar elle yazılı; açık temada hepsi açık görünsün */
+/*
+ * Koyu tema: header'daki ay/güneş butonu <html> etiketine data-theme="dark" yazar.
+ * (Sınıf değil nitelik: React sayfa geçişlerinde <html> sınıfını yeniden yazıyor.)
+ * Aynı isimler, gece petrolü zemin üzerinde açık turkuaz vurgular.
+ *   Primary koyu temada turkuaza döner; koyu zeminde koyu petrol buton görünmezdi.
+ */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Zemin ve yazı */
+  --background: #071c23;
+  --foreground: #e2f2f4;
+
+  --card: #0c2730;
+  --card-foreground: #e2f2f4;
+  --popover: #0f2d37;
+  --popover-foreground: #e2f2f4;
+
+  /* Ana buton: turkuaz, üstünde koyu yazı */
+  --primary: #3cbfcc;
+  --primary-foreground: #03242c;
+
+  /* İkincil zeminler: kartın biraz açığı */
+  --secondary: #133945;
+  --secondary-foreground: #e2f2f4;
+  --muted: #123540;
+  --muted-foreground: #9bbcc3;
+  --subtle: #86a4aa;
+
+  /* Seçili / aktif durumlar */
+  --accent: #154553;
+  --accent-foreground: #e2f2f4;
+
+  --destructive: #f2665d;
+
+  --border: #1c4350;
+  --input: #275566;
+  --ring: #4fd0dc;
+
+  --warning: #f3c46a;
+  --warning-muted: #36280b;
+  --warning-border: #6e5214;
+
+  /* Grafikler: koyu zeminde açık turkuazdan beyaza yakın */
+  --chart-1: #3cbfcc;
+  --chart-2: #a7e3ea;
+  --chart-3: #1f8794;
+  --chart-4: #6ad6f0;
+  --chart-5: #d4f4f7;
+
+  /* Sidebar ve üst çubuk: zeminden bir ton koyu */
+  --sidebar: #05171d;
+  --sidebar-foreground: #c6e9f0;
+  --sidebar-primary: #6ad6f0;
+  --sidebar-primary-foreground: #06323d;
+  --sidebar-accent: #12404c;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #143440;
+  --sidebar-ring: #6ad6f0;
+}
+
+/* Bazı tarih/saat kutularında koyu ayar elle yazılı; takvim ikonu temaya uysun */
 input[type="date"],
 input[type="time"] {
   color-scheme: light !important;
+}
+
+[data-theme="dark"] input[type="date"],
+[data-theme="dark"] input[type="time"] {
+  color-scheme: dark !important;
+}
+
+/* Tema değişirken her şey aynı anda dönsün, renkler tek tek kaymasın */
+.theme-switching,
+.theme-switching * {
+  transition: none !important;
 }
 
 @layer base {
@@ -160,6 +232,10 @@ input[type="time"] {
   color: inherit;
   border-radius: 2px;
   padding: 0 1px;
+}
+
+[data-theme="dark"] .report-content mark {
+  background-color: #7a5d12;
 }
 
 .report-content .tiptap p.is-editor-empty:first-child::before {

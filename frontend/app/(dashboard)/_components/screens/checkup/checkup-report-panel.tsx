@@ -70,9 +70,9 @@ function errorMessage(error: unknown, fallback: string): string {
 /** Sekmedeki ve listedeki durum etiketi */
 export const REPORT_STATUS = {
   NONE: { label: "Hazırlanıyor", className: "bg-secondary text-muted-foreground" },
-  DRAFT: { label: "Onay bekliyor", className: "bg-amber-50 text-amber-800" },
-  APPROVED: { label: "Onaylandı", className: "bg-emerald-50 text-emerald-700" },
-  OUTDATED: { label: "Güncelleme gerekli", className: "bg-orange-50 text-orange-800" },
+  DRAFT: { label: "Onay bekliyor", className: "bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300" },
+  APPROVED: { label: "Onaylandı", className: "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300" },
+  OUTDATED: { label: "Güncelleme gerekli", className: "bg-orange-50 dark:bg-orange-950/40 text-orange-800 dark:text-orange-300" },
 } as const satisfies Record<CheckupReportBadge, { label: string; className: string }>;
 
 export function ReportStatusBadge({
@@ -127,7 +127,7 @@ function Step({
         <span
           className={cn(
             "flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
-            state === "done" && "bg-emerald-50 text-emerald-700",
+            state === "done" && "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300",
             state === "active" && "bg-primary text-primary-foreground",
             state === "waiting" && "border border-border text-muted-foreground",
           )}
@@ -359,7 +359,7 @@ export function CheckupReportPanel({
   return (
     <div className="flex flex-col gap-4">
       {isDirty && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-4 py-2.5 text-sm text-amber-800 dark:text-amber-300">
           <span className="flex items-center gap-2">
             <CircleAlert className="size-4 shrink-0" aria-hidden />
             Firma bilgilerinde kaydedilmemiş değişiklikler var. Word raporu kayıtlı
@@ -376,7 +376,7 @@ export function CheckupReportPanel({
       {error && (
         <p
           role="alert"
-          className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700"
+          className="flex items-start gap-2 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/40 px-4 py-2.5 text-sm text-red-700 dark:text-red-300"
         >
           <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
           {error}
@@ -385,7 +385,7 @@ export function CheckupReportPanel({
       {notice && !error && (
         <p
           role="status"
-          className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800"
+          className="flex items-center gap-2 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-2.5 text-sm text-emerald-800 dark:text-emerald-300"
         >
           <CircleCheck className="size-4 shrink-0" aria-hidden />
           {notice}
@@ -394,8 +394,8 @@ export function CheckupReportPanel({
 
       {/* Firma bilgileri son yüklemeden sonra değişti */}
       {isOutdated && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3">
-          <div className="flex items-start gap-2.5 text-sm text-orange-900">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-orange-200 dark:border-orange-800 bg-orange-50 dark:bg-orange-950/40 px-4 py-3">
+          <div className="flex items-start gap-2.5 text-sm text-orange-900 dark:text-orange-300">
             <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
             <span>
               Firma bilgileri son rapor yüklendikten sonra değişti. Raporu güncel
@@ -417,12 +417,12 @@ export function CheckupReportPanel({
 
       {/* Onaylandı: PDF en üstte */}
       {status === "APPROVED" && approval && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-3">
           <div className="flex items-center gap-3">
-            <CircleCheck className="size-6 shrink-0 text-emerald-700" aria-hidden />
+            <CircleCheck className="size-6 shrink-0 text-emerald-700 dark:text-emerald-300" aria-hidden />
             <div className="flex flex-col">
-              <span className="text-sm font-semibold text-emerald-800">Rapor onaylandı</span>
-              <span className="text-xs text-emerald-700">
+              <span className="text-sm font-semibold text-emerald-800 dark:text-emerald-300">Rapor onaylandı</span>
+              <span className="text-xs text-emerald-700 dark:text-emerald-300">
                 {personName(approval.approvedBy)} · {formatDateTime(approval.approvedAt)}
               </span>
             </div>
@@ -598,7 +598,7 @@ export function CheckupReportPanel({
                           </span>
                         )}
                         {approval?.sourceFileId === file.id && (
-                          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                          <span className="rounded-full bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
                             Onaylanan
                           </span>
                         )}
@@ -648,7 +648,7 @@ export function CheckupReportPanel({
             tarihinde {personName(latest.createdBy)} tarafından yüklenen son sürüm
             PDF&apos;e çevrilecek.
             {isOutdated && (
-              <span className="mt-2 block font-medium text-orange-800">
+              <span className="mt-2 block font-medium text-orange-800 dark:text-orange-300">
                 Dikkat: firma bilgileri bu sürüm yüklendikten sonra değişti. Değişiklikler
                 bu raporda yer almıyor.
               </span>

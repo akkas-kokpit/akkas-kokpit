@@ -169,7 +169,7 @@ export function ReportDrawer({
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
               {report.status === "SUBMITTED" ? (
-                <span className="inline-flex items-center gap-1.5 font-medium text-emerald-600">
+                <span className="inline-flex items-center gap-1.5 font-medium text-emerald-600 dark:text-emerald-400">
                   <span
                     className="size-2 rounded-full bg-emerald-500"
                     aria-hidden

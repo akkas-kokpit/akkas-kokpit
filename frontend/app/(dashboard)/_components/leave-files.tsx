@@ -26,7 +26,7 @@ export function LeaveFiles({
           rel="noreferrer"
           title={file.fileName}
           className={cn(
-            "inline-flex max-w-[180px] items-center gap-1 rounded-md border border-border bg-card px-1.5 py-0.5 text-[11px] font-medium text-foreground hover:border-teal-500 hover:text-teal-700",
+            "inline-flex max-w-[180px] items-center gap-1 rounded-md border border-border bg-card px-1.5 py-0.5 text-[11px] font-medium text-foreground hover:border-teal-500 hover:text-teal-700 dark:hover:text-teal-300",
             compact && "max-w-[120px]",
           )}
         >

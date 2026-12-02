@@ -192,7 +192,7 @@ export function useProfilePhotoEditor() {
                                     type="button"
                                     variant="outline"
                                     onClick={() => setDialog("remove")}
-                                    className="h-9 gap-2 text-red-600 hover:text-red-700"
+                                    className="h-9 gap-2 text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300"
                                 >
                                     <Trash2 className="size-4" aria-hidden />
                                     Kaldır

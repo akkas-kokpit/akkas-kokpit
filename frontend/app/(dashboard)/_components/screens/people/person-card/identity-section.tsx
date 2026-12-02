@@ -225,7 +225,7 @@ function ClearToggle({ active, onToggle }: { active: boolean; onToggle: () => vo
             type="button"
             variant="outline"
             size="sm"
-            className={cn("h-8 shrink-0", active && "border-red-500 text-red-600")}
+            className={cn("h-8 shrink-0", active && "border-red-500 text-red-600 dark:text-red-400")}
             onClick={onToggle}
         >
             {active ? "Vazgeç" : "Sil"}
