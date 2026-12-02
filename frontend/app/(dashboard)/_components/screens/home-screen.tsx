@@ -121,7 +121,7 @@ export function HomeScreen() {
       {/* Karşılama bandı */}
       <section
         aria-labelledby="welcome-title"
-        className="relative flex flex-wrap items-center justify-between gap-4 overflow-hidden rounded-2xl bg-[#0b3f46] px-6 py-5 text-white md:px-8"
+        className="relative flex flex-wrap items-center justify-between gap-4 overflow-hidden rounded-2xl bg-[#0b3f46] dark:bg-[#16284a] px-6 py-5 text-white md:px-8"
       >
         <svg
           aria-hidden="true"
