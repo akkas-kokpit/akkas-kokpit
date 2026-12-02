@@ -503,6 +503,285 @@ async function main() {
 
     pass("Real personnel profile remains unchanged");
 
+    // Reopen temporary test period only.
+    await prisma.kpiPeriod.update({
+      where: { id: period.id },
+      data: {
+        status: "OPEN",
+        lockedAt: null,
+      },
+    });
+
+    await kpiVerificationService.verifyObligation(
+      manager.id,
+      obligation.id,
+      note,
+    );
+
+    const revocationReason =
+      "Independent verification revoked for historical review.";
+
+    await assert.rejects(
+      () => kpiHistoricalCorrectionService.revokeVerification(
+        viewer.id,
+        "WORK_DAY",
+        day.id,
+        revocationReason,
+      ),
+      expectError("KPI_PERMISSION_REQUIRED"),
+    );
+
+    pass("Unauthorized revocation rejected");
+
+    await assert.rejects(
+      () => kpiHistoricalCorrectionService.revokeVerification(
+        managerOnly.id,
+        "WORK_DAY",
+        day.id,
+        revocationReason,
+      ),
+      expectError("KPI_PERMISSION_REQUIRED"),
+    );
+
+    pass("Management permission alone cannot revoke");
+
+    await assert.rejects(
+      () => kpiHistoricalCorrectionService.revokeVerification(
+        employee.id,
+        "WORK_DAY",
+        day.id,
+        revocationReason,
+      ),
+      expectError("KPI_SELF_APPROVAL_FORBIDDEN"),
+    );
+
+    pass("Self revocation rejected");
+
+    await assert.rejects(
+      () => kpiHistoricalCorrectionService.revokeVerification(
+        manager.id,
+        "WORK_DAY",
+        day.id,
+        "short",
+      ),
+      expectError("KPI_INVALID_HISTORICAL_CORRECTION"),
+    );
+
+    pass("Short revocation reason rejected");
+
+    await assert.rejects(
+      () => kpiHistoricalCorrectionService.revokeVerification(
+        manager.id,
+        "WORK_DAY",
+        0,
+        revocationReason,
+      ),
+      expectError("KPI_INVALID_HISTORICAL_CORRECTION"),
+    );
+
+    pass("Invalid revocation entity ID rejected");
+
+    const revokedDay =
+      await kpiHistoricalCorrectionService.revokeVerification(
+        manager.id,
+        "WORK_DAY",
+        day.id,
+        revocationReason,
+      );
+
+    assert.equal(
+      revokedDay.record.verificationStatus,
+      "PENDING",
+    );
+
+    assert.equal(revokedDay.record.verifiedById, null);
+    assert.equal(revokedDay.record.verifiedAt, null);
+    assert.equal(revokedDay.requiresReverification, true);
+
+    pass("Independent work day revocation succeeds");
+
+    const unchangedSnapshot =
+      await prisma.kpiPersonnelSnapshot.findUniqueOrThrow({
+        where: { id: snapshot.id },
+      });
+
+    assert.equal(
+      unchangedSnapshot.verificationStatus,
+      "VERIFIED",
+    );
+
+    pass("Independent revocation preserves snapshot verification");
+
+    const unchangedObligation =
+      await prisma.kpiObligation.findUniqueOrThrow({
+        where: { id: obligation.id },
+      });
+
+    assert.equal(
+      unchangedObligation.verificationStatus,
+      "VERIFIED",
+    );
+
+    pass("Unrelated obligation remains verified");
+
+    await assert.rejects(
+      () => kpiHistoricalCorrectionService.revokeVerification(
+        manager.id,
+        "WORK_DAY",
+        day.id,
+        revocationReason,
+      ),
+      expectError("KPI_RECORD_NOT_VERIFIED"),
+    );
+
+    pass("Duplicate revocation rejected");
+
+    const revokedObligation =
+      await kpiHistoricalCorrectionService.revokeVerification(
+        manager.id,
+        "OBLIGATION",
+        obligation.id,
+        revocationReason,
+      );
+
+    assert.equal(
+      revokedObligation.record.verificationStatus,
+      "PENDING",
+    );
+
+    assert.equal(
+      revokedObligation.record.verifiedById,
+      null,
+    );
+
+    pass("Independent obligation revocation succeeds");
+
+    const independentHistory =
+      await prisma.kpiHistoricalChange.findMany({
+        where: {
+          snapshotId: snapshot.id,
+          reason: revocationReason,
+        },
+      });
+
+    assert.equal(independentHistory.length, 2);
+
+    for (const event of independentHistory) {
+      assert.equal(
+        event.action,
+        "VERIFICATION_REVOKED",
+      );
+
+      assert.equal(event.actorId, manager.id);
+
+      const before =
+        event.beforeData as Record<string, unknown>;
+
+      const after =
+        event.afterData as Record<string, unknown>;
+
+      assert.equal(before.verificationStatus, "VERIFIED");
+      assert.equal(after.verificationStatus, "PENDING");
+    }
+
+    pass("Independent revocation audit records preserved");
+
+    const preservedDay =
+      await prisma.kpiWorkDay.findUniqueOrThrow({
+        where: { id: day.id },
+      });
+
+    assert.equal(preservedDay.expectedMinutes, 260);
+
+    pass("Revocation preserves work day target");
+
+    const preservedObligation =
+      await prisma.kpiObligation.findUniqueOrThrow({
+        where: { id: obligation.id },
+      });
+
+    assert.equal(
+      preservedObligation.obligationStatus,
+      "REQUIRED",
+    );
+
+    pass("Revocation preserves obligation status");
+
+    const approvedAgain =
+      await kpiVerificationService.verifyWorkDay(
+        manager.id,
+        day.id,
+        note,
+      );
+
+    assert.equal(
+      approvedAgain.verificationStatus,
+      "VERIFIED",
+    );
+
+    pass("Revoked work day can be reverified");
+
+    const approvedObligationAgain =
+      await kpiVerificationService.verifyObligation(
+        manager.id,
+        obligation.id,
+        note,
+      );
+
+    assert.equal(
+      approvedObligationAgain.verificationStatus,
+      "VERIFIED",
+    );
+
+    pass("Revoked obligation can be reverified");
+
+    await prisma.kpiPeriod.update({
+      where: { id: period.id },
+      data: { status: "CLOSED" },
+    });
+
+    await assert.rejects(
+      () => kpiHistoricalCorrectionService.revokeVerification(
+        manager.id,
+        "WORK_DAY",
+        day.id,
+        revocationReason,
+      ),
+      expectError("KPI_PERIOD_NOT_EDITABLE"),
+    );
+
+    pass("Closed period revocation rejected");
+
+    await prisma.kpiPeriod.update({
+      where: { id: period.id },
+      data: {
+        status: "LOCKED",
+        lockedAt: new Date(),
+      },
+    });
+
+    await assert.rejects(
+      () => kpiHistoricalCorrectionService.revokeVerification(
+        manager.id,
+        "OBLIGATION",
+        obligation.id,
+        revocationReason,
+      ),
+      expectError("KPI_PERIOD_NOT_EDITABLE"),
+    );
+
+    pass("Locked period revocation rejected");
+
+    assert.equal(
+      await prisma.kpiHistoricalChange.count({
+        where: { snapshotId: snapshot.id },
+      }),
+      6,
+    );
+
+    pass("Rejected revocations do not create audit records");
+
+
   } finally {
     if (periodId !== undefined) {
       const current = await prisma.kpiPeriod.findUnique({

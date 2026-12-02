@@ -94,6 +94,180 @@ export class KpiHistoricalCorrectionService {
     ) as Prisma.InputJsonObject;
   }
 
+  async revokeVerification(
+    actorId: number,
+    entityType: "OBLIGATION" | "WORK_DAY",
+    entityId: number,
+    reason: string,
+  ) {
+    if (
+      !Number.isSafeInteger(entityId) ||
+      entityId < 1
+    ) {
+      this.invalid("Invalid historical entity ID.");
+    }
+
+    if (
+      entityType !== "OBLIGATION" &&
+      entityType !== "WORK_DAY"
+    ) {
+      this.invalid("Invalid historical entity type.");
+    }
+
+    const note =
+      typeof reason === "string"
+        ? reason.trim()
+        : "";
+
+    if (note.length < 10 || note.length > 2000) {
+      this.invalid(
+        "Revocation reason must contain 10-2000 characters.",
+      );
+    }
+
+    return prisma.$transaction(async (tx) => {
+      await kpiAccessService.assertPermission(
+        tx,
+        actorId,
+        "kpi:verify",
+      );
+
+      await kpiAccessService.assertPermission(
+        tx,
+        actorId,
+        "kpi:manage",
+      );
+
+      const record =
+        entityType === "OBLIGATION"
+          ? await tx.kpiObligation.findUnique({
+              where: { id: entityId },
+            })
+          : await tx.kpiWorkDay.findUnique({
+              where: { id: entityId },
+            });
+
+      if (!record) {
+        throw new AppError(
+          "Historical record not found.",
+          {
+            statusCode: HTTP_STATUS.NOT_FOUND,
+            code: "KPI_HISTORICAL_RECORD_NOT_FOUND",
+          },
+        );
+      }
+
+      const snapshot =
+        await tx.kpiPersonnelSnapshot.findUniqueOrThrow({
+          where: { id: record.snapshotId },
+          include: { period: true },
+        });
+
+      await kpiAccessService.assertPermission(
+        tx,
+        actorId,
+        "kpi:verify",
+        snapshot.userId,
+      );
+
+      if (snapshot.period.status !== "OPEN") {
+        this.conflict(
+          "KPI period is not editable.",
+          "KPI_PERIOD_NOT_EDITABLE",
+        );
+      }
+
+      if (record.verificationStatus !== "VERIFIED") {
+        this.conflict(
+          "Historical record is not verified.",
+          "KPI_RECORD_NOT_VERIFIED",
+        );
+      }
+
+      const evaluation =
+        await tx.kpiEvaluation.findUnique({
+          where: {
+            userId_periodId: {
+              userId: snapshot.userId,
+              periodId: snapshot.periodId,
+            },
+          },
+        });
+
+      if (evaluation) {
+        this.conflict(
+          "Existing evaluation prevents revocation.",
+          "KPI_EVALUATION_EXISTS",
+        );
+      }
+
+      const reset = {
+        verificationStatus: "PENDING" as const,
+        verifiedById: null,
+        verifiedAt: null,
+        verificationNote:
+          "Verification revoked. Reverification required.",
+      };
+
+      const where = {
+        id: entityId,
+        verificationStatus: "VERIFIED" as const,
+        updatedAt: record.updatedAt,
+      };
+
+      const result =
+        entityType === "OBLIGATION"
+          ? await tx.kpiObligation.updateMany({
+              where,
+              data: reset,
+            })
+          : await tx.kpiWorkDay.updateMany({
+              where,
+              data: reset,
+            });
+
+      if (result.count !== 1) {
+        this.conflict(
+          "Historical record changed during revocation.",
+          "KPI_CORRECTION_CONFLICT",
+        );
+      }
+
+      const updated =
+        entityType === "OBLIGATION"
+          ? await tx.kpiObligation.findUniqueOrThrow({
+              where: { id: entityId },
+            })
+          : await tx.kpiWorkDay.findUniqueOrThrow({
+              where: { id: entityId },
+            });
+
+      await tx.kpiHistoricalChange.create({
+        data: {
+          snapshotId: snapshot.id,
+          actorId,
+          entityType,
+          entityId,
+          action: "VERIFICATION_REVOKED",
+          beforeData: this.auditData(record),
+          afterData: this.auditData(updated),
+          reason: note,
+        },
+      });
+
+      return {
+        entityType,
+        entityId,
+        record: updated,
+        requiresReverification: true,
+      };
+
+    }, {
+      isolationLevel: "Serializable",
+    });
+  }
+
+
   async correctEmployment(
     actorId: number,
     snapshotId: number,
