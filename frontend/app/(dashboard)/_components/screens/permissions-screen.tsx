@@ -14,13 +14,15 @@ import {
 import { fetchTeams, type Team } from "@/lib/teams";
 import { cn } from "@/lib/utils";
 
+import { PermissionMatrix } from "./permissions/permission-matrix";
 import { RoleEditor } from "./permissions/role-editor";
 import { TeamEditor } from "./permissions/team-editor";
 import { UserRoles } from "./permissions/user-roles";
 
-type Tab = "roles" | "users" | "teams";
+type Tab = "matrix" | "roles" | "users" | "teams";
 
 const TABS: { value: Tab; label: string }[] = [
+  { value: "matrix", label: "Yetki matrisi" },
   { value: "roles", label: "Roller" },
   { value: "users", label: "Kullanıcı rolleri" },
   { value: "teams", label: "Ekipler" },
@@ -30,12 +32,14 @@ export function PermissionsScreen() {
   const user = useSessionUser();
   const { toasts, showToast, dismissToast } = useToasts();
 
-  const [tab, setTab] = useState<Tab>("roles");
+  const [tab, setTab] = useState<Tab>("matrix");
+  /** Matristen bir kişiye tıklanınca Kullanıcı rolleri o kişiyle açılır */
+  const [focusPersonId, setFocusPersonId] = useState<number | null>(null);
   /** Açık sekmede kaydedilmemiş değişiklik var mı */
   const [isDirty, setIsDirty] = useState(false);
 
   // Sekme değiştirirken: Roller, Kullanıcı rolleri ve Ekipler'deki uyarının aynısı
-  function changeTab(next: Tab) {
+  function changeTab(next: Tab, personId: number | null = null) {
     if (next === tab) return;
     if (isDirty) {
       showToast({
@@ -46,11 +50,13 @@ export function PermissionsScreen() {
         danger: true,
         onAction: () => {
           setIsDirty(false);
+          setFocusPersonId(personId);
           setTab(next);
         },
       });
       return;
     }
+    setFocusPersonId(personId);
     setTab(next);
   }
 
@@ -106,7 +112,9 @@ export function PermissionsScreen() {
             Yetkilendirme
           </h1>
           <p className="text-sm text-muted-foreground">
-            {tab === "roles"
+            {tab === "matrix"
+              ? "Kimin hangi yetkisi var, tek tabloda: satırlar izinler, sütunlar roller ya da kişiler."
+              : tab === "roles"
               ? "Rolleri ve her rolün hangi sayfaları göreceğini belirle."
               : tab === "users"
                 ? "Kişiye bir veya birden fazla rol ver; gerekirse rolünde olmayan bir izni sadece ona aç."
@@ -156,7 +164,17 @@ export function PermissionsScreen() {
           <Loader2 className="size-5 animate-spin" aria-hidden />
           Yetkiler yükleniyor...
         </div>
-      ) : loadError ? null : tab === "roles" ? (
+      ) : loadError ? null : tab === "matrix" ? (
+        <PermissionMatrix
+          roles={roles}
+          people={people}
+          myRoleIds={myRoleIds}
+          onRolesChange={setRoles}
+          onEditPerson={(personId) => changeTab("users", personId)}
+          showToast={showToast}
+          onDirtyChange={setIsDirty}
+        />
+      ) : tab === "roles" ? (
         <RoleEditor
           roles={roles}
           onRolesChange={setRoles}
@@ -192,6 +210,7 @@ export function PermissionsScreen() {
           onEditRoles={() => changeTab("roles")}
           showToast={showToast}
           onDirtyChange={setIsDirty}
+          initialPersonId={focusPersonId}
         />
       )}
     </div>
