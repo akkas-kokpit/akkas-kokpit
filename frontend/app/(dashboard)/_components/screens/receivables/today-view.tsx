@@ -15,6 +15,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { ErrorNote } from "../offers/offer-ui";
+import { ReplyTag } from "./reply-tag";
 import { normalize, taskKind, TASK_TITLES, type DisplayRow, type TaskKind } from "./rows";
 import { useReveal } from "./use-reveal";
 
@@ -195,8 +196,9 @@ export function TodayView({
                       <span className={cn("block truncate font-medium hover:underline", !it.kind && "line-through")} title={it.row.title}>
                         {it.row.title}
                       </span>
-                      <span className="block truncate text-[11px] text-muted-foreground">
-                        {it.row.unit ?? "Grup şirketi belirtilmemiş"}
+                      <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+                        <span className="truncate">{it.row.unit ?? "Grup şirketi belirtilmemiş"}</span>
+                        <ReplyTag reply={it.row.firm.lastReply} className="min-w-0" />
                       </span>
                     </button>
                   </td>

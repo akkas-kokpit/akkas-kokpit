@@ -157,6 +157,8 @@ export type FirmState = {
   unanswered: number;
   /** İletişim özeti: gönderilen şablon, okunan, gelen cevap */
   contact: ContactStats;
+  /** Firmanın son WhatsApp cevabı (işlenmiş olsa da) */
+  lastReply: LastReply | null;
   /** İş sırasından girilen sonuç: bu güne kadar (dahil değil) sıraya girmez */
   snooze: { until: string; reason: string | null } | null;
   /** Bugün bir kullanıcı bu firma için bir şey yaptı (mesaj, arama sonucu, hatırlatma…) */
@@ -181,6 +183,7 @@ export const DEFAULT_FIRM_STATE: FirmState = {
   unanswered: 0,
   contact: { sent: 0, read: 0, replies: 0, lastReplyAt: null },
   snooze: null,
+  lastReply: null,
   actedToday: false,
 };
 
@@ -298,6 +301,8 @@ export type LastMessage = {
   sentAt: string;
 };
 
+export type LastReply = { action: ReplyAction | null; text: string | null; at: string; handled: boolean };
+
 export type FirmSummary = {
   mode: CollectionMode;
   modeNote: string | null;
@@ -311,6 +316,8 @@ export type FirmSummary = {
   contact: ContactStats & { unanswered: number };
   /** Bugün bu firma için bir iş yapıldı */
   actedToday: boolean;
+  /** Son WhatsApp cevabı (işlenmiş olsa da) */
+  lastReply?: LastReply | null;
   snooze: { until: string; reason: string | null } | null;
 };
 
@@ -365,6 +372,14 @@ export async function loadFirmStates(db: Db, firmRefs: string[]) {
     }),
   ]);
   const replyByFirm = new Map(replyStats.map((r) => [r.firmId, r]));
+  // Son WhatsApp cevabı (işlenmiş olsa da): listelerde "WhatsApp'tan döndü" göstermek için
+  const lastReplies = await db.receivableReply.findMany({
+    where: { firm: { firmRef: { in: firmRefs } } },
+    orderBy: [{ firmId: "asc" }, { receivedAt: "desc" }],
+    distinct: ["firmId"],
+    select: { firmId: true, text: true, buttonText: true, action: true, receivedAt: true, handledAt: true },
+  });
+  const lastReplyByFirm = new Map(lastReplies.map((r) => [r.firmId, r]));
   // Bugün kullanıcı eliyle yapılan iş (otomatik Excel / webhook kayıtları sayılmaz)
   const dayStart = new Date(`${todayInIstanbul()}T00:00:00+03:00`);
   const actedRows = await db.receivableFirmLog.findMany({
@@ -406,6 +421,17 @@ export async function loadFirmStates(db: Db, firmRefs: string[]) {
         };
       })(),
       replyText: reply ? (reply.buttonText ?? reply.text) : null,
+      lastReply: (() => {
+        const r = lastReplyByFirm.get(f.id);
+        return r
+          ? {
+              action: r.action,
+              text: r.buttonText ?? r.text,
+              at: r.receivedAt.toISOString(),
+              handled: r.handledAt !== null,
+            }
+          : null;
+      })(),
       lastMessage: m
         ? {
             status: m.status,
@@ -435,6 +461,7 @@ export function summarizeFirm(
       ? { action: state.pendingReply.action, text: state.replyText ?? null, at: state.pendingReply.at }
       : null,
     contact: { ...state.contact, unanswered: state.unanswered },
+    lastReply: state.lastReply ?? null,
     actedToday: state.actedToday,
     snooze: state.snooze && state.snooze.until > today ? state.snooze : null,
   };

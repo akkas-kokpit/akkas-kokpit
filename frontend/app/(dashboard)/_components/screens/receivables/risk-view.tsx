@@ -6,6 +6,7 @@ import { Search } from "lucide-react";
 import { formatMoney, formatMoneyShort, monthShort, type PaymentCalendars } from "@/lib/receivables";
 import { cn } from "@/lib/utils";
 
+import { ReplyTag } from "./reply-tag";
 import { useReveal } from "./use-reveal";
 import { normalize, payStatus, RISK_META, riskOf, type DisplayRow, type Risk } from "./rows";
 
@@ -157,7 +158,10 @@ export function RiskView({
                       <div className="truncate font-medium" title={r.title}>
                         {r.title}
                       </div>
-                      <div className="truncate text-[11px] text-muted-foreground">{r.unit ?? "Grup şirketi belirtilmemiş"}</div>
+                      <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+                        <span className="truncate">{r.unit ?? "Grup şirketi belirtilmemiş"}</span>
+                        <ReplyTag reply={r.firm.lastReply} className="min-w-0" />
+                      </div>
                     </td>
                     <td className="px-3 py-1.5 text-right font-mono tabular-nums">{formatMoney(r.balance).replace(/,\d{2}$/, "")}</td>
                     <td className="px-3 py-1.5">

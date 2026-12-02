@@ -93,6 +93,8 @@ export type FirmSummary = {
   /** "İşlendi" denmemiş cevap */
   reply: { action: ReplyAction | null; text: string | null; at: string } | null;
   contact: ContactStats;
+  /** Son WhatsApp cevabı (işlenmiş olsa da) */
+  lastReply?: { action: ReplyAction | null; text: string | null; at: string; handled: boolean } | null;
   /** Bugün bir kullanıcı bu firma için iş yaptı (mesaj, arama sonucu, hatırlatma…) */
   actedToday?: boolean;
   /** Arama sonucuyla sıradan çıkarıldı: bu güne kadar */

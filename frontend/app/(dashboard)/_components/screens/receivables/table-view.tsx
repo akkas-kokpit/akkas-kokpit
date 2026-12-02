@@ -1,11 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Download, Search } from "lucide-react";
+import { Download, MessageCircle, Search } from "lucide-react";
 
 import { downloadReceivablesExcel, formatMoney, monthLong, monthShort, type PaymentCalendars } from "@/lib/receivables";
 import { cn } from "@/lib/utils";
 
+import { ReplyTag } from "./reply-tag";
 import { useReveal } from "./use-reveal";
 import { normalize, payStatus, shortMoney, type DisplayRow, type PayTone } from "./rows";
 
@@ -47,6 +48,8 @@ export function TableView({
 }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  /** Yalnız WhatsApp'tan dönüş yapanlar */
+  const [replied, setReplied] = useState(false);
   const [sort, setSort] = useState<Sort>("streak");
   const [exporting, setExporting] = useState(false);
   const months = calendars?.months ?? [];
@@ -61,8 +64,10 @@ export function TableView({
       });
     const counts = { all: withStatus.length, bad: 0, warn: 0, good: 0, none: 0 } as Record<Filter, number>;
     for (const x of withStatus) counts[x.status.tone]++;
+    const repliedCount = withStatus.filter((x) => x.r.firm.lastReply).length;
     const filtered = withStatus.filter((x) => {
       if (filter !== "all" && x.status.tone !== filter) return false;
+      if (replied && !x.r.firm.lastReply) return false;
       if (q && !normalize([x.r.title, x.r.customerName, x.r.code, x.r.taxNumber].filter(Boolean).join(" ")).includes(q))
         return false;
       return true;
@@ -74,10 +79,10 @@ export function TableView({
       const sb = b.cal?.known ? b.cal.streak : -1;
       return sb - sa || b.r.balance - a.r.balance;
     });
-    return { filtered, counts, total: filtered.reduce((s, x) => s + x.r.balance, 0) };
-  }, [rows, calendars, query, filter, sort]);
+    return { filtered, counts, repliedCount, total: filtered.reduce((s, x) => s + x.r.balance, 0) };
+  }, [rows, calendars, query, filter, sort, replied]);
 
-  const { count, more, sentinel } = useReveal(list.filtered.length, `${query}|${filter}|${sort}`);
+  const { count, more, sentinel } = useReveal(list.filtered.length, `${query}|${filter}|${sort}|${replied}`);
   const pageRows = list.filtered.slice(0, count);
 
   async function exportExcel() {
@@ -124,6 +129,18 @@ export function TableView({
               {f.label} <span className="tabular-nums opacity-75">{list.counts[f.key].toLocaleString("tr-TR")}</span>
             </button>
           ))}
+          <button
+            type="button"
+            aria-pressed={replied}
+            onClick={() => setReplied((v) => !v)}
+            className={cn(
+              "inline-flex h-8 items-center gap-1 rounded-full border px-3 text-xs transition-colors",
+              replied ? "border-emerald-600 bg-emerald-600 text-white" : "border-emerald-300 text-emerald-800 hover:bg-emerald-50",
+            )}
+          >
+            <MessageCircle className="size-3.5" aria-hidden />
+            WhatsApp&apos;tan dönenler <span className="tabular-nums opacity-75">{list.repliedCount.toLocaleString("tr-TR")}</span>
+          </button>
         </div>
         <div className="ml-auto flex items-center gap-2 text-xs">
           <label className="flex items-center gap-1 text-muted-foreground">
@@ -204,8 +221,9 @@ export function TableView({
                   <div className="truncate font-medium" title={r.title}>
                     {r.title}
                   </div>
-                  <div className="truncate text-[11px] text-muted-foreground">
-                    {[r.unit, r.code].filter(Boolean).join(" · ") || "—"}
+                  <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+                    <span className="truncate">{[r.unit, r.code].filter(Boolean).join(" · ") || "—"}</span>
+                    <ReplyTag reply={r.firm.lastReply} className="min-w-0" />
                   </div>
                 </td>
                 {months.map((m, i) => {
