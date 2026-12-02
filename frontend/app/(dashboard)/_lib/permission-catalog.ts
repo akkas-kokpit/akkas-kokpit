@@ -24,21 +24,6 @@ export type PermissionInfo = {
  * buraya yazılmaz; navigation.ts'teki menü listesinden kendiliğinden gelir.
  */
 const ACTION_PERMISSIONS = {
-  "receivables:send": {
-    label: "Tahsilat WhatsApp mesajı gönder (Kapso)",
-    group: "Tahsilat",
-    note: "Cari Borçlar'da \"Mesaj gidecek\" firmalara Kapso üzerinden WhatsApp şablonu gönderme ve gelen cevapları \"işlendi\" olarak işaretleme",
-  },
-  "receivables:manage": {
-    label: "Tahsilat ayarı, hatırlatma ve aylık tutar gir",
-    group: "Tahsilat",
-    note: "Cari Borçlar'da firmaya mesaj gönderme / sadece aransın ayarı, müşterinin istediği tarihte hatırlatma ve ödeme sözü, aylık fatura tutarı ve kural rakamları (5.000 TL, 3 ay)",
-  },
-  "receivables:import": {
-    label: "Cari borç Excel'i yükle (DİA)",
-    group: "Tahsilat",
-    note: "Cari Borçlar sayfasında DİA bakiye Excel'ini yükleme. Sayfayı açmak için \"Cari borçları görüntüle\" de verilmeli",
-  },
 
   "assets:edit": {
     label: "Zimmet bilgilerini düzenle",
