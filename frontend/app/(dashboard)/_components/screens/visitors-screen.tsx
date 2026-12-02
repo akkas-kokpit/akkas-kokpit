@@ -7,6 +7,7 @@ import {
     ChevronRight,
     CircleAlert,
     DoorOpen,
+    FileDown,
     History,
     LogIn,
     LogOut,
@@ -188,6 +189,32 @@ export function VisitorsScreen() {
         }
     }
 
+    const [pdfBusy, setPdfBusy] = useState(false);
+
+    /** Seçilen günün gelen ziyaretçilerini PDF olarak indirir */
+    async function downloadDayPdf() {
+        if (pdfBusy) return;
+        setPdfBusy(true);
+        try {
+            const { downloadVisitorDayPdf } = await import(
+                "@/app/(dashboard)/_components/visitors/visitor-day-pdf"
+            );
+            await downloadVisitorDayPdf({
+                day,
+                today,
+                locationId,
+                locationName: options?.locations.find((l) => l.id === locationId)?.name ?? null,
+            });
+        } catch (err) {
+            showToast({
+                kind: "error",
+                title: err instanceof Error ? err.message : "PDF oluşturulamadı.",
+            });
+        } finally {
+            setPdfBusy(false);
+        }
+    }
+
     function printInside() {
         // Tahliye/yoklama için her kişi ayrı satır: ziyaretçi, sonra yanındakiler
         const row = (name: string, v: Visit, sub = false) =>
@@ -279,6 +306,16 @@ export function VisitorsScreen() {
                             ))}
                         </select>
                     )}
+                    <Button
+                        variant="outline"
+                        size="lg"
+                        onClick={() => void downloadDayPdf()}
+                        disabled={pdfBusy || day > today}
+                        title={day > today ? "İleri tarihli gün için liste oluşmaz" : undefined}
+                    >
+                        <FileDown aria-hidden />
+                        {pdfBusy ? "Hazırlanıyor…" : "Günün listesi (PDF)"}
+                    </Button>
                     <Button size="lg" onClick={() => setPanel({ mode: "create" })} disabled={!options}>
                         <UserPlus aria-hidden />
                         Yeni ziyaretçi
