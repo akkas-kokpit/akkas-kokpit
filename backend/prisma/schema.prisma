@@ -190,21 +190,25 @@ model User {
   vehicleRequestsDecided VehicleRequest[] @relation("VehicleRequestDecidedBy")
 
   // Firma kaydı: eklediği kullanıcı firmaları ve firma kişileri
-  customersCreated         Customer[]           @relation("CustomerCreatedBy")
-  customerContactsCreated  CustomerContact[]    @relation("CustomerContactCreatedBy")
-  customerImports          CustomerImport[]     @relation("CustomerImportCreatedBy")
-  receivableImports        ReceivableImport[]   @relation("ReceivableImportCreatedBy")
+  customersCreated         Customer[]                @relation("CustomerCreatedBy")
+  customerContactsCreated  CustomerContact[]         @relation("CustomerContactCreatedBy")
+  customerImports          CustomerImport[]          @relation("CustomerImportCreatedBy")
+  receivableImports        ReceivableImport[]        @relation("ReceivableImportCreatedBy")
   receivablePaymentImports ReceivablePaymentImport[] @relation("ReceivablePaymentImportCreatedBy")
-  receivableReminders      ReceivableReminder[] @relation("ReceivableReminderCreatedBy")
-  receivableFirmLogs       ReceivableFirmLog[]  @relation("ReceivableFirmLogUser")
-  receivableMessagesSent   ReceivableMessage[]  @relation("ReceivableMessageSentBy")
-  receivableRepliesHandled ReceivableReply[]    @relation("ReceivableReplyHandledBy")
+  receivableReminders      ReceivableReminder[]      @relation("ReceivableReminderCreatedBy")
+  receivableFirmLogs       ReceivableFirmLog[]       @relation("ReceivableFirmLogUser")
+  receivableMessagesSent   ReceivableMessage[]       @relation("ReceivableMessageSentBy")
+  receivableRepliesHandled ReceivableReply[]         @relation("ReceivableReplyHandledBy")
 
   // Ziyaretçi takibi: ziyaret edildiği, kaydettiği, giriş ve çıkışını işlediği ziyaretler
   visitsHosted               Visit[]                     @relation("VisitHost")
   visitsCreated              Visit[]                     @relation("VisitCreatedBy")
   visitsCheckedIn            Visit[]                     @relation("VisitCheckedInBy")
   visitsCheckedOut           Visit[]                     @relation("VisitCheckedOutBy")
+  // Kargo takibi: kendisine gelen / adına giden, kaydettiği ve kapattığı kargolar
+  shipments                  Shipment[]                  @relation("ShipmentEmployee")
+  shipmentsCreated           Shipment[]                  @relation("ShipmentCreatedBy")
+  shipmentsClosed            Shipment[]                  @relation("ShipmentClosedBy")
   // KVKK aydınlatma metni: hangi sürümü ne zaman okudu
   disclosureAcknowledgements DisclosureAcknowledgement[]
 
@@ -1899,6 +1903,7 @@ enum AuditModule {
   OFFER
   VEHICLE_REQUEST
   VISITOR
+  SHIPMENT
 }
 
 model AuditLog {
@@ -2188,8 +2193,10 @@ model VisitLocation {
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
-  rooms  MeetingRoom[]
-  visits Visit[]
+  rooms     MeetingRoom[]
+  visits    Visit[]
+  /// Kargo takibi de aynı lokasyon listesini kullanır
+  shipments Shipment[]
 }
 
 /// Lokasyondaki toplantı yeri (oda, salon). Silinmez, pasife alınır.
@@ -2699,7 +2706,7 @@ model ReceivablePaymentImport {
 
 /// Tek cari hareket: tahsilat (paid) ya da fatura (invoiced)
 model ReceivableMovement {
-  id         Int      @id @default(autoincrement())
+  id         Int                     @id @default(autoincrement())
   importId   Int
   import     ReceivablePaymentImport @relation(fields: [importId], references: [id], onDelete: Cascade)
   excelRow   Int
@@ -2709,12 +2716,117 @@ model ReceivableMovement {
   title      String
   unit       String?
   /// normalizeSearch(unit) — aynı aralık yeniden yüklenince silmek için
-  unitKey    String   @default("")
-  date       DateTime @db.Date
-  paid       Decimal  @default(0) @db.Decimal(16, 2)
-  invoiced   Decimal  @default(0) @db.Decimal(16, 2)
+  unitKey    String                  @default("")
+  date       DateTime                @db.Date
+  paid       Decimal                 @default(0) @db.Decimal(16, 2)
+  invoiced   Decimal                 @default(0) @db.Decimal(16, 2)
 
   @@index([firmRef, date])
   @@index([unitKey, date])
   @@index([importId])
+}
+
+enum ShipmentDirection {
+  INCOMING // Gelen: resepsiyona bırakılan paket
+  OUTGOING // Giden: şirketten gönderilen paket
+}
+
+enum ShipmentStatus {
+  WAITING // Gelen: resepsiyonda alıcısını bekliyor
+  SHIPPED // Giden: kargoya verildi, yolda
+  DELIVERED // Gelen: alıcı teslim aldı. Giden: alıcısına ulaştı
+  FORWARDED // Gelen: başka bir ofise / adrese yönlendirildi
+  RETURNED // Gelen: göndericiye iade edildi. Giden: iade döndü
+  CANCELLED // Giden: gönderim iptal edildi
+}
+
+/// Kargo firması (Yurtiçi, Aras, kurye...). Silinmez, pasife alınır.
+model ShipmentCarrier {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique
+  /// Takip sayfası adresi; {takipNo} yerine takip numarası yazılır. Boşsa bağlantı gösterilmez.
+  trackingUrl String?
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  shipments Shipment[]
+}
+
+/// Paket türü (Zarf, Koli, Tebligat...). Silinmez, pasife alınır.
+model ShipmentPackageType {
+  id         Int      @id @default(autoincrement())
+  name       String   @unique
+  /// Tebligat / resmi evrak: listede öne çıkar, süresi geliş günü işleyebilir
+  isOfficial Boolean  @default(false)
+  isActive   Boolean  @default(true)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  shipments Shipment[]
+}
+
+/// Kargo modülünün tek satırlık ayarları (id her zaman 1)
+model ShipmentSettings {
+  id           Int      @id @default(1)
+  /// Gelen kargo bu kadar iş gününden uzun beklerse geciken sayılır
+  reminderDays Int      @default(3)
+  updatedAt    DateTime @updatedAt
+}
+
+/// Bir gelen ya da giden kargo.
+model Shipment {
+  id            Int               @id @default(autoincrement())
+  direction     ShipmentDirection
+  status        ShipmentStatus
+  carrierId     Int?
+  trackingNo    String?
+  packageTypeId Int
+  pieces        Int               @default(1)
+  locationId    Int?
+
+  /// Gelen: alıcı çalışan. Giden: kimin adına gönderildi (isteğe bağlı)
+  employeeId Int?
+
+  /// Gelen: gönderen firma ya da kişi
+  senderName String?
+
+  /// Giden: alıcı bilgileri
+  recipientName    String?
+  recipientCompany String?
+  recipientAddress String?
+  recipientPhone   String?
+
+  note String?
+
+  /// Gelen: resepsiyona geliş. Giden: kargoya veriliş
+  registeredAt DateTime  @default(now())
+  closedAt     DateTime?
+  /// Gelen teslimde paketi teslim alan kişi (alıcının kendisi ya da başkası)
+  deliveredTo  String?
+  /// Kapanış notu: yönlendirildiği yer, iade ya da iptal sebebi
+  closeNote    String?
+
+  createdById    Int
+  closedById     Int?
+  /// Alıcı çalışan gelen kargoyu gördü mü: "Kargolarım" rozeti için
+  employeeSeenAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  carrier     ShipmentCarrier?    @relation(fields: [carrierId], references: [id], onDelete: SetNull)
+  packageType ShipmentPackageType @relation(fields: [packageTypeId], references: [id])
+  location    VisitLocation?      @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  employee    User?               @relation("ShipmentEmployee", fields: [employeeId], references: [id], onDelete: SetNull)
+  createdBy   User                @relation("ShipmentCreatedBy", fields: [createdById], references: [id])
+  closedBy    User?               @relation("ShipmentClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
+
+  @@index([direction, status])
+  @@index([status, registeredAt])
+  @@index([employeeId, registeredAt])
+  @@index([closedAt])
+  @@index([trackingNo])
 }
