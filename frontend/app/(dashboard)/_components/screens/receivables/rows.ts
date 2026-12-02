@@ -84,6 +84,8 @@ export type PayTone = "bad" | "warn" | "good" | "none";
 export function payStatus(c: CompactCalendar | undefined): { label: string; tone: PayTone } {
   if (!c || c.known === 0) return { label: "Bilgi yok", tone: "none" };
   if (c.streak >= 2) return { label: `${c.streak} aydır ödemiyor`, tone: "bad" };
+  // 1-2 aylık bilgiyle "düzenli" denmez
+  if (c.known < 3) return { label: "Bilgi az", tone: "none" };
   if (c.paidCount === 0) return { label: "Hiç ödemedi", tone: "bad" };
   if (c.streak === 1) return { label: "Son ay ödemedi", tone: "warn" };
   if (c.known >= 3 && c.paidCount / c.known < 0.75) return { label: "Düzensiz", tone: "warn" };
@@ -96,7 +98,7 @@ export const RISK_META: Record<Risk, { title: string; hint: string; bar: string;
   high: { title: "Yüksek risk", hint: "4+ aydır ödemiyor", bar: "bg-red-500", text: "text-red-700" },
   mid: { title: "Takip", hint: "2–3 ay ya da düzensiz", bar: "bg-amber-400", text: "text-amber-700" },
   low: { title: "Düzenli", hint: "her ay ödüyor", bar: "bg-emerald-500", text: "text-emerald-700" },
-  unknown: { title: "Bilgi yok", hint: "ödeme geçmişi yok", bar: "bg-slate-300", text: "text-slate-600" },
+  unknown: { title: "Bilgi az", hint: "3 aydan az ödeme bilgisi", bar: "bg-slate-300", text: "text-slate-600" },
 };
 
 /**
@@ -105,6 +107,7 @@ export const RISK_META: Record<Risk, { title: string; hint: string; bar: string;
 export function riskOf(r: ReceivableRow, c: CompactCalendar | undefined): Risk {
   if (c && c.known > 0) {
     if (c.streak >= 4 || (c.paidCount === 0 && c.known >= 4)) return "high";
+    if (c.known < 3) return c.streak >= 2 ? "mid" : "unknown";
     if (c.streak >= 2 || c.paidCount === 0 || (c.known >= 3 && c.paidCount / c.known < 0.75)) return "mid";
     return "low";
   }
