@@ -144,6 +144,27 @@ export type MyReportSummaryItem = {
   isImportant: boolean;
 };
 
+/** Kendi raporlarında arama sonucu */
+export type MyReportSearchItem = {
+  id: number;
+  reportDate: string;
+  title: string;
+  status: ReportStatusValue;
+  submittedAt: string | null;
+  isImportant: boolean;
+  /** Aranan kelimenin geçtiği yerin çevresi (düz metin); yalnız başlıkta ya da ek adında geçiyorsa raporun başı */
+  snippet: string;
+  /** Kelimenin geçtiği ekler (dosya adları) */
+  matchedAttachments: string[];
+};
+
+export type MyReportSearchResponse = {
+  query: string;
+  reports: MyReportSearchItem[];
+  /** Sonuç sınırı aşıldı mı (yalnız en yeni sonuçlar döner) */
+  hasMore: boolean;
+};
+
 /** Kişinin üyesi olduğu ekip (Yetkilendirme > Ekipler) */
 export type TeamRef = {
   id: number;
