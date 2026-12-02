@@ -532,7 +532,7 @@ export function LeaveRequestsScreen({
             />
             {pending.length === 0 ? (
               <div className="flex items-center gap-2.5 rounded-xl border border-border bg-card px-3 py-2 text-sm text-muted-foreground">
-                <span className="flex size-7 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600">
+                <span className="flex size-7 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
                   <PartyPopper className="size-3.5" aria-hidden />
                 </span>
                 Şu an onayını bekleyen izin talebi yok.
@@ -1161,7 +1161,7 @@ function PendingRow({
       )}
       {isFinal && leave.managerApprovedBy && (
         <span className="flex items-center gap-1 text-xs whitespace-nowrap text-muted-foreground">
-          <Check className="size-3 text-emerald-600" aria-hidden />
+          <Check className="size-3 text-emerald-600 dark:text-emerald-400" aria-hidden />
           {leave.managerApprovedBy.fullName}
         </span>
       )}

@@ -458,8 +458,8 @@ export function CheckupReportScreen() {
                             className={cn(
                               "whitespace-nowrap px-5 py-3",
                               field.kind === "text" && "max-w-[280px] truncate",
-                              tone === "positive" && "text-emerald-700",
-                              tone === "negative" && "text-red-700",
+                              tone === "positive" && "text-emerald-700 dark:text-emerald-300",
+                              tone === "negative" && "text-red-700 dark:text-red-300",
                               tone === "empty" && "text-subtle",
                             )}
                           >

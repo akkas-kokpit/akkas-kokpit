@@ -41,7 +41,7 @@ function PlateBadge({
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-stretch overflow-hidden rounded-[5px] border border-black/20 bg-[#F4F4F5] text-[#0E0E10]",
+        "inline-flex shrink-0 items-stretch overflow-hidden rounded-[5px] border border-black/20 bg-[#F4F4F5] dark:bg-muted text-[#0E0E10] dark:text-foreground",
         small ? "h-6" : "h-7",
       )}
     >

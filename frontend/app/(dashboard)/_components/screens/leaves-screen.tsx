@@ -252,7 +252,7 @@ export function LeavesScreen() {
           className="flex flex-col gap-1.5 rounded-2xl border border-teal-500/40 bg-teal-500/[0.06] px-4 py-3"
         >
           <h2 className="flex items-center gap-2 text-sm font-semibold">
-            <BellRing className="size-4 text-teal-600" aria-hidden />
+            <BellRing className="size-4 text-teal-600 dark:text-teal-400" aria-hidden />
             Yeni bildirim
           </h2>
           <ul className="flex flex-col gap-1 text-sm">
@@ -261,7 +261,7 @@ export function LeavesScreen() {
               .map((leave) => (
                 <li key={leave.id} className="flex flex-wrap items-center gap-x-2">
                   {leave.status === "APPROVED" ? (
-                    <Check className="size-4 text-emerald-600" aria-hidden />
+                    <Check className="size-4 text-emerald-600 dark:text-emerald-400" aria-hidden />
                   ) : (
                     <X className="size-4 text-destructive" aria-hidden />
                   )}

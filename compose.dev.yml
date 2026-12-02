@@ -1,6 +1,8 @@
 # Test ortamı: develop dalı, ortak dev veritabanı
 services:
   backend:
+    env_file:
+      - ./.env.pdks-dev
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -13,6 +15,7 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       JWT_EXPIRES_IN: 8h
       CORS_ORIGIN: ${CORS_ORIGIN}
+      API_PUBLIC_URL: http://213.32.21.117:8093
       INITIAL_PASSWORD: ${INITIAL_PASSWORD}
       REPORT_UPLOAD_DIR: /app/uploads/reports
       CHECKUP_REPORT_DIR: /app/uploads/checkup-reports
@@ -20,6 +23,13 @@ services:
       GOTENBERG_URL: http://gotenberg:3000
       PERSONNEL_ENCRYPTION_KEY: ${PERSONNEL_ENCRYPTION_KEY}
       TESVIK_INTEGRATION_API_KEY: ${TESVIK_INTEGRATION_API_KEY}
+      # Kapso (WhatsApp tahsilat). Boşsa Cari Borçlar'da gönderim kapalı kalır.
+      KAPSO_API_KEY: "${KAPSO_API_KEY:-}"
+      KAPSO_PHONE_NUMBER_ID: "${KAPSO_PHONE_NUMBER_ID:-}"
+      KAPSO_WEBHOOK_SECRET: "${KAPSO_WEBHOOK_SECRET:-}"
+      KAPSO_TEMPLATE: "${KAPSO_TEMPLATE:-odeme_hatirlatma}"
+      KAPSO_REMINDER_TEMPLATE: "${KAPSO_REMINDER_TEMPLATE:-talep_uzerine_hatirlatma}"
+      KAPSO_TEMPLATE_LANG: "${KAPSO_TEMPLATE_LANG:-tr}"
     ports:
       - "127.0.0.1:8094:4001"
     volumes:

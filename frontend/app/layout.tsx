@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
+import { themeInitScript } from "@/lib/theme";
 import "./globals.css";
 
 const plexSans = IBM_Plex_Sans({
@@ -46,8 +47,16 @@ export default function RootLayout({
   children: ReactNode;
 }>) {
   return (
-    <html lang="tr" className={`${plexSans.variable} ${plexMono.variable}`}>
-<body>{children}</body>
+    // data-theme sayfa yüklenirken betikle eklenir; sunucu çıktısıyla farkı normal
+    <html
+      lang="tr"
+      className={`${plexSans.variable} ${plexMono.variable}`}
+      suppressHydrationWarning
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+      </head>
+      <body>{children}</body>
     </html>
   );
 }
