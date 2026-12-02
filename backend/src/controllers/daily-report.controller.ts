@@ -106,6 +106,25 @@ export class DailyReportController {
     }
   };
 
+  /** Raporlarımda ara: GET /daily-reports/me/search?q=compro */
+  searchMine = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const query = typeof req.query.q === "string" ? req.query.q : "";
+      const result = await this.dailyReportService.searchMine(
+        requireUserId(req),
+        query,
+      );
+
+      res.status(HTTP_STATUS.OK).json(result);
+    } catch (error) {
+      next(error);
+    }
+  };
+
   saveDraft = async (
     req: Request<Record<string, never>, unknown, SaveReportInput>,
     res: Response,
