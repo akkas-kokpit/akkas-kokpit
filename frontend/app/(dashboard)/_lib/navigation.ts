@@ -11,6 +11,7 @@ import {
   FileSignature,
   FileSpreadsheet,
   FileText,
+  HandCoins,
   Handshake,
   House,
   Inbox,
@@ -28,6 +29,7 @@ import {
   UserCheck,
   UserCog,
   Settings2,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
 
@@ -50,6 +52,7 @@ export const PERMISSION_GROUPS = [
   "Müşteri ziyaretleri",
   "Çalışma Süresi Yönetim Sistemi",
   "Ziyaretçi Takip",
+  "Tahsilat",
   "Yönetim",
 ] as const;
 
@@ -71,6 +74,7 @@ export const NAVIGATION_GROUPS = {
   signatures: { title: "Mail İmzası", icon: Signature },
   visitors: { title: "Ziyaretçi Takip", icon: DoorOpen },
   account: { title: "Hesap Yönetimi", icon: UserCog },
+  collections: { title: "Tahsilat Yönetimi", icon: HandCoins },
 } as const satisfies Record<string, { title: string; icon: LucideIcon }>;
 
 export type NavigationGroup = keyof typeof NAVIGATION_GROUPS;
@@ -433,6 +437,19 @@ export const navigationItems = [
     permissionLabel: "Yazılım talebi aç ve taleplerini gör",
     permissionGroup: "Yazılım Talepleri",
   },
+  /* ---------- Tahsilat Yönetimi ---------- */
+  {
+    // DİA'dan alınan bakiye Excel'i: firmaların cari borçları. Excel yükleme ayrı
+    // izin ("receivables:import", permission-catalog.ts). Kurallar:
+    // backend/src/services/receivable-import.service.ts
+    label: "Cari Borçlar",
+    href: "/cari-borclar",
+    icon: Wallet,
+    permission: "receivables:view",
+    permissionLabel: "Cari borçları görüntüle",
+    permissionGroup: "Tahsilat",
+    group: "collections",
+  },
   {
     // Muhasebeden gelen yeni cari listesini (Excel) yükler. Kurallar:
     // backend/src/services/customer-import.service.ts
@@ -442,6 +459,7 @@ export const navigationItems = [
     permission: "companies:import",
     permissionLabel: "Cari listesi yükle (Excel)",
     permissionGroup: "Yönetim",
+    group: "collections",
   },
   /* ---------- Hesap Yönetimi ---------- */
   {
@@ -526,7 +544,7 @@ export function groupNavigation(items: NavigationItem[]): NavigationSection[] {
       .length;
 
   // Bu gruplar tek sayfa kalsa da başlıklarıyla görünür.
-  const alwaysGrouped: string[] = ["checkup", "pdks", "assets", "account"];
+  const alwaysGrouped: string[] = ["checkup", "pdks", "assets","collections", "account"];
 
   return sections.map(({ key, title, icon, items }) =>
     key &&
