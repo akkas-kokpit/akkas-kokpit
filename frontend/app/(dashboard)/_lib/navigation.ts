@@ -97,6 +97,14 @@ export type NavigationGroup = keyof typeof NAVIGATION_GROUPS;
  */
 export const navigationItems = [
   {
+    label: "KPI ve Performans",
+    href: "/kpi-performans",
+    icon: ClipboardList,
+    permission: "kpi:view",
+    permissionLabel: "KPI ve performans ekranini goruntule",
+    permissionGroup: "Yönetim",
+  },
+  {
     label: "Ana sayfa",
     href: "/anasayfa",
     icon: House,

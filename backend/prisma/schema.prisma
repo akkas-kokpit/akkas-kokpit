@@ -207,6 +207,11 @@ model User {
   visitsCheckedOut           Visit[]                     @relation("VisitCheckedOutBy")
   // KVKK aydınlatma metni: hangi sürümü ne zaman okudu
   disclosureAcknowledgements DisclosureAcknowledgement[]
+
+  // KPI ve performans iliskileri
+  kpiAssignments KpiAssignment[]
+  kpiEvaluations KpiEvaluation[]
+  kpiAdjustments KpiAdjustment[] @relation("KpiAdjustmentActor")
 }
 
 /// Aydınlatma metni okuma kaydı (KVKK m.10: bilgilendirmenin ispatı).
@@ -2269,6 +2274,149 @@ model Visit {
   @@index([status, checkedOutAt])
   @@index([hostId, createdAt])
   @@index([locationId, status])
+}
+
+// ======================================================
+// KPI VE PERFORMANS YONETIMI
+// ======================================================
+
+enum KpiCategory {
+  ATTENDANCE
+  DAILY_REPORT
+  CHECKUP
+  SALES_VISIT
+  OFFER
+}
+
+enum KpiPeriodStatus {
+  OPEN
+  CLOSED
+  LOCKED
+}
+
+enum KpiDirection {
+  HIGHER_IS_BETTER
+  LOWER_IS_BETTER
+}
+
+enum KpiEvaluationStatus {
+  DRAFT
+  FINALIZED
+}
+
+model KpiDefinition {
+  id                 Int          @id @default(autoincrement())
+  code               String       @unique
+  name               String
+  description        String?
+  category           KpiCategory
+  requiredPermission String
+  unit               String
+  direction          KpiDirection
+  isActive           Boolean      @default(true)
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  assignments KpiAssignment[]
+
+  @@index([category, isActive])
+}
+
+model KpiPeriod {
+  id        Int             @id @default(autoincrement())
+  name      String
+  startDate DateTime        @db.Date
+  endDate   DateTime        @db.Date
+  status    KpiPeriodStatus @default(OPEN)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  lockedAt  DateTime?
+
+  assignments KpiAssignment[]
+  evaluations KpiEvaluation[]
+
+  @@unique([startDate, endDate])
+  @@index([status])
+}
+
+model KpiAssignment {
+  id           Int      @id @default(autoincrement())
+  userId       Int
+  definitionId Int
+  periodId     Int
+  targetValue  Decimal  @db.Decimal(14, 4)
+  weight       Decimal  @db.Decimal(7, 4)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user       User          @relation(fields: [userId], references: [id])
+  definition KpiDefinition @relation(fields: [definitionId], references: [id])
+  period     KpiPeriod     @relation(fields: [periodId], references: [id])
+
+  evaluationItems KpiEvaluationItem[]
+
+  @@unique([userId, definitionId, periodId])
+  @@index([periodId, userId])
+}
+
+model KpiEvaluation {
+  id             Int                 @id @default(autoincrement())
+  userId         Int
+  periodId       Int
+  totalScore     Decimal?            @db.Decimal(7, 4)
+  finalScore     Decimal?            @db.Decimal(7, 4)
+  status         KpiEvaluationStatus @default(DRAFT)
+  calculatedAt   DateTime            @default(now())
+  finalizedAt    DateTime?
+  formulaVersion Int                 @default(1)
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  user   User      @relation(fields: [userId], references: [id])
+  period KpiPeriod @relation(fields: [periodId], references: [id])
+
+  items       KpiEvaluationItem[]
+  adjustments KpiAdjustment[]
+
+  @@unique([userId, periodId])
+  @@index([periodId, status])
+}
+
+model KpiEvaluationItem {
+  id                Int      @id @default(autoincrement())
+  evaluationId      Int
+  assignmentId      Int
+  criterionCode     String
+  criterionName     String
+  targetValue       Decimal  @db.Decimal(14, 4)
+  actualValue       Decimal? @db.Decimal(14, 4)
+  weight            Decimal  @db.Decimal(7, 4)
+  score             Decimal? @db.Decimal(7, 4)
+  weightedScore     Decimal? @db.Decimal(7, 4)
+  isApplicable      Boolean  @default(true)
+  exclusionReason   String?
+  calculationDetail Json?
+  createdAt         DateTime @default(now())
+
+  evaluation KpiEvaluation @relation(fields: [evaluationId], references: [id])
+  assignment KpiAssignment @relation(fields: [assignmentId], references: [id])
+
+  @@unique([evaluationId, assignmentId])
+}
+
+model KpiAdjustment {
+  id           Int      @id @default(autoincrement())
+  evaluationId Int
+  createdById  Int
+  scoreDelta   Decimal  @db.Decimal(7, 4)
+  reason       String   @db.Text
+  createdAt    DateTime @default(now())
+
+  evaluation KpiEvaluation @relation(fields: [evaluationId], references: [id])
+  createdBy  User          @relation("KpiAdjustmentActor", fields: [createdById], references: [id])
+
+  @@index([evaluationId])
 }
 
 // ============================================================
