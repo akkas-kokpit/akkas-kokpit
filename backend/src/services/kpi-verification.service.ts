@@ -190,6 +190,224 @@ export class KpiVerificationService {
   }
 
 
+  async verifyWorkDay(
+    actorId: number,
+    workDayId: number,
+    verificationNote: string,
+  ) {
+    this.validateId(workDayId, "work day");
+
+    const note = this.validateNote(
+      verificationNote,
+    );
+
+    return prisma.$transaction(async (tx) => {
+      await kpiAccessService.assertPermission(
+        tx,
+        actorId,
+        "kpi:verify",
+      );
+
+      const workDay =
+        await tx.kpiWorkDay.findUnique({
+          where: { id: workDayId },
+
+          include: {
+            snapshot: {
+              include: {
+                period: true,
+              },
+            },
+          },
+        });
+
+      if (!workDay) {
+        throw new AppError(
+          "KPI work day not found.",
+          {
+            statusCode: HTTP_STATUS.NOT_FOUND,
+            code: "KPI_WORK_DAY_NOT_FOUND",
+          },
+        );
+      }
+
+      const snapshot = workDay.snapshot;
+
+      await kpiAccessService.assertPermission(
+        tx,
+        actorId,
+        "kpi:verify",
+        snapshot.userId,
+      );
+
+      if (snapshot.period.status !== "OPEN") {
+        this.conflict(
+          "KPI period is not editable.",
+          "KPI_PERIOD_NOT_EDITABLE",
+        );
+      }
+
+      if (workDay.verificationStatus !== "PENDING") {
+        this.conflict(
+          "Work day is already verified.",
+          "KPI_ALREADY_VERIFIED",
+        );
+      }
+
+      if (snapshot.verificationStatus !== "VERIFIED") {
+        this.conflict(
+          "Personnel snapshot must be verified first.",
+          "KPI_SNAPSHOT_NOT_VERIFIED",
+        );
+      }
+
+      if (
+        workDay.date < snapshot.period.startDate ||
+        workDay.date > snapshot.period.endDate
+      ) {
+        this.conflict(
+          "Work day is outside the KPI period.",
+          "KPI_WORK_DAY_DATE_MISMATCH",
+        );
+      }
+
+      const today = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Europe/Istanbul",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date());
+
+      const date =
+        workDay.date.toISOString().slice(0, 10);
+
+      if (date >= today) {
+        this.conflict(
+          "Today or future work days cannot be verified.",
+          "KPI_WORK_DAY_NOT_COMPLETED",
+        );
+      }
+
+      if (
+        workDay.attendanceRequired === null ||
+        workDay.dailyReportRequired === null ||
+        workDay.expectedMinutes === null
+      ) {
+        this.conflict(
+          "Work day obligations are incomplete.",
+          "KPI_WORK_DAY_DATA_INCOMPLETE",
+        );
+      }
+
+      if (
+        !Number.isInteger(workDay.expectedMinutes) ||
+        workDay.expectedMinutes < 0 ||
+        workDay.expectedMinutes > 1440 ||
+        (
+          workDay.attendanceRequired &&
+          workDay.expectedMinutes <= 0
+        ) ||
+        (
+          !workDay.attendanceRequired &&
+          workDay.expectedMinutes !== 0
+        )
+      ) {
+        this.conflict(
+          "Invalid expected working minutes.",
+          "KPI_WORK_DAY_MINUTES_MISMATCH",
+        );
+      }
+
+      if (
+        (
+          !workDay.attendanceRequired ||
+          !workDay.dailyReportRequired
+        ) &&
+        !workDay.exclusionReason?.trim()
+      ) {
+        this.conflict(
+          "Excluded obligations require a reason.",
+          "KPI_WORK_DAY_EXCLUSION_REASON_REQUIRED",
+        );
+      }
+
+      if (!snapshot.employmentStartDate) {
+        this.conflict(
+          "Employment start date must be known.",
+          "KPI_EMPLOYMENT_DATA_INCOMPLETE",
+        );
+      }
+
+      const outsideEmployment =
+        workDay.date < snapshot.employmentStartDate ||
+        (
+          snapshot.employmentEndDate !== null &&
+          workDay.date > snapshot.employmentEndDate
+        );
+
+      if (
+        outsideEmployment &&
+        (
+          workDay.attendanceRequired ||
+          workDay.dailyReportRequired
+        )
+      ) {
+        this.conflict(
+          "Obligations cannot be required outside employment.",
+          "KPI_WORK_DAY_OUTSIDE_EMPLOYMENT",
+        );
+      }
+
+      const evaluation =
+        await tx.kpiEvaluation.findUnique({
+          where: {
+            userId_periodId: {
+              userId: snapshot.userId,
+              periodId: snapshot.periodId,
+            },
+          },
+        });
+
+      if (evaluation) {
+        this.conflict(
+          "Existing evaluation prevents verification.",
+          "KPI_EVALUATION_EXISTS",
+        );
+      }
+
+      const updated =
+        await tx.kpiWorkDay.updateMany({
+          where: {
+            id: workDay.id,
+            verificationStatus: "PENDING",
+          },
+          data: {
+            verificationStatus: "VERIFIED",
+            verifiedById: actorId,
+            verifiedAt: new Date(),
+            verificationNote: note,
+          },
+        });
+
+      if (updated.count !== 1) {
+        this.conflict(
+          "Work day changed during verification.",
+          "KPI_VERIFICATION_CONFLICT",
+        );
+      }
+
+      return tx.kpiWorkDay.findUniqueOrThrow({
+        where: {
+          id: workDay.id,
+        },
+      });
+
+    }, {
+      isolationLevel: "Serializable",
+    });
+  }
+
+
   async verifyObligation(
     actorId: number,
     obligationId: number,
