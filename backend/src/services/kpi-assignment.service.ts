@@ -211,6 +211,36 @@ export class KpiAssignmentService {
         );
       }
 
+      const historicalObligation =
+        await tx.kpiObligation.findFirst({
+          where: {
+            OR: [
+              {
+                assignment: {
+                  userId,
+                  periodId,
+                },
+              },
+              {
+                snapshot: {
+                  userId,
+                  periodId,
+                },
+              },
+            ],
+          },
+          select: {
+            id: true,
+          },
+        });
+
+      if (historicalObligation) {
+        throw new Error(
+          "Existing historical obligations prevent assignment changes.",
+        );
+      }
+
+
       const definitions =
         await tx.kpiDefinition.findMany({
           where: {
