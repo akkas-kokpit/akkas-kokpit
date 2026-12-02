@@ -138,7 +138,7 @@ export function HomeScreen() {
           <h1 id="welcome-title" className="text-2xl font-semibold leading-tight">
             Hoş geldiniz{fullName ? `, Sayın ${fullName}` : ""}
           </h1>
-          <p className="text-sm text-[#8fe3ee]">{today}</p>
+          <p className="text-sm text-[#8fe3ee] dark:text-[#a9c8fb]">{today}</p>
         </div>
 
         {loaded && (
@@ -151,7 +151,7 @@ export function HomeScreen() {
                 {actionTotal > 0 && infoTotal > 0 && ", "}
                 {infoTotal > 0 &&
                   (showAllNotifications ? (
-                    <Link href={NOTIFICATIONS_HREF} className="font-semibold text-white underline underline-offset-2 hover:text-[#8fe3ee]">
+                    <Link href={NOTIFICATIONS_HREF} className="font-semibold text-white underline underline-offset-2 hover:text-[#8fe3ee] dark:hover:text-[#a9c8fb]">
                       {infoTotal} yeni bildiriminiz
                     </Link>
                   ) : (
