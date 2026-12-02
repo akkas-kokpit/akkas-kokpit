@@ -5,11 +5,12 @@
 // egitim-klavuzu.json listesindedir. Videolar adlarıyla aranır; klasör
 // adları (Windows'un bozabildiği Türkçe harfler) önemli değildir.
 //
-// Kokpit'in kendi API'sini kullanır (girişi yapan kişide "Eğitim İçerikleri"
+// Giriş istemeyen yerel sürüm: npm run import:trainings (src/scripts/import-trainings.ts).
+// Bu sürüm Kokpit'in kendi API'sini kullanır (girişi yapan kişide "Eğitim İçerikleri"
 // yetkisi olmalı). Böylece aynı komut yerelde de canlıda da çalışır:
 //
-//   npm run import:trainings -- --klasor "C:\...\KOKPİT KULLANIM KLAVUZU.zip"
-//   npm run import:trainings -- --klasor "..." --api https://kokpit.akkasgroup.com/api
+//   npm run import:trainings:api -- --klasor "C:\...\KOKPİT KULLANIM KLAVUZU.zip"
+//   npm run import:trainings:api -- --klasor "..." --api https://kokpit.akkasgroup.com/api
 //
 // --klasor zip dosyasının kendisi (ayıklamaya gerek yok) ya da ayıklandığı
 // klasör olabilir.
@@ -50,7 +51,7 @@ const LIST_PATH =
 
 if (!ROOT_ARG) {
   console.error(
-    'Kılavuz zip\'ini ya da klasörünü yazın: npm run import:trainings -- --klasor "C:\\...\\KOKPİT KULLANIM KLAVUZU.zip"',
+    'Kılavuz zip\'ini ya da klasörünü yazın: npm run import:trainings:api -- --klasor "C:\\...\\KOKPİT KULLANIM KLAVUZU.zip"',
   );
   process.exit(1);
 }

@@ -14,7 +14,8 @@
     "prisma:generate": "prisma generate",
     "prisma:studio": "prisma studio",
     "sync:permissions": "node scripts/sync-permissions.mjs",
-    "import:trainings": "node scripts/import-trainings.mjs",
+    "import:trainings": "tsx src/scripts/import-trainings.ts",
+    "import:trainings:api": "node scripts/import-trainings.mjs",
     "predev": "npm run sync:permissions",
     "prebuild": "npm run sync:permissions"
   },
