@@ -23,6 +23,13 @@ services:
       GOTENBERG_URL: http://gotenberg:3000
       PERSONNEL_ENCRYPTION_KEY: ${PERSONNEL_ENCRYPTION_KEY}
       TESVIK_INTEGRATION_API_KEY: ${TESVIK_INTEGRATION_API_KEY}
+      # Kapso (WhatsApp tahsilat). Boşsa Cari Borçlar'da gönderim kapalı kalır.
+      KAPSO_API_KEY: "${KAPSO_API_KEY:-}"
+      KAPSO_PHONE_NUMBER_ID: "${KAPSO_PHONE_NUMBER_ID:-}"
+      KAPSO_WEBHOOK_SECRET: "${KAPSO_WEBHOOK_SECRET:-}"
+      KAPSO_TEMPLATE: "${KAPSO_TEMPLATE:-odeme_hatirlatma}"
+      KAPSO_REMINDER_TEMPLATE: "${KAPSO_REMINDER_TEMPLATE:-talep_uzerine_hatirlatma}"
+      KAPSO_TEMPLATE_LANG: "${KAPSO_TEMPLATE_LANG:-tr}"
     ports:
       - "127.0.0.1:8094:4001"
     volumes:

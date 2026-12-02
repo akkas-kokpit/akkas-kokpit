@@ -46,6 +46,13 @@ services:
       PDKS_SECOND_OFFICE_LONGITUDE: "${PDKS_SECOND_OFFICE_LONGITUDE:-}"
       PDKS_SECOND_OFFICE_RADIUS_METERS: "${PDKS_SECOND_OFFICE_RADIUS_METERS:-}"
       PDKS_OFFICE_RADIUS_METERS: "${PDKS_OFFICE_RADIUS_METERS}"
+      # Kapso (WhatsApp tahsilat). Boşsa Cari Borçlar'da gönderim kapalı kalır.
+      KAPSO_API_KEY: "${KAPSO_API_KEY:-}"
+      KAPSO_PHONE_NUMBER_ID: "${KAPSO_PHONE_NUMBER_ID:-}"
+      KAPSO_WEBHOOK_SECRET: "${KAPSO_WEBHOOK_SECRET:-}"
+      KAPSO_TEMPLATE: "${KAPSO_TEMPLATE:-odeme_hatirlatma}"
+      KAPSO_REMINDER_TEMPLATE: "${KAPSO_REMINDER_TEMPLATE:-talep_uzerine_hatirlatma}"
+      KAPSO_TEMPLATE_LANG: "${KAPSO_TEMPLATE_LANG:-tr}"
     ports:
       - "127.0.0.1:8091:4001"
     volumes:
