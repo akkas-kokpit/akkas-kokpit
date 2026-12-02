@@ -531,7 +531,7 @@ function ContactForm({
                                             return next.length ? next : [""];
                                         })
                                     }
-                                    className="flex size-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-red-50 hover:text-red-600 disabled:pointer-events-none disabled:opacity-40 dark:hover:bg-red-950"
+                                    className="flex size-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:text-red-400 disabled:pointer-events-none disabled:opacity-40 dark:hover:bg-red-950"
                                 >
                                     <X className="size-4" aria-hidden />
                                 </button>
@@ -1061,7 +1061,7 @@ function AccountLine({
                                             title="Kopyala"
                                             className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
                                         >
-                                            {copied ? <Check className="size-3.5 text-emerald-600" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
+                                            {copied ? <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
                                         </button>
                                         <span className="text-[11px] tabular-nums text-subtle">{left} sn</span>
                                     </>

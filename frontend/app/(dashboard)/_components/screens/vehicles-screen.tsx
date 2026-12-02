@@ -1025,7 +1025,7 @@ function LocationPicker({
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
           "disabled:cursor-not-allowed disabled:opacity-60",
           isUnset || !tone
-            ? "border-dashed border-amber-400 bg-amber-50 pl-1.5 text-amber-800"
+            ? "border-dashed border-amber-400 bg-amber-50 dark:bg-amber-950/40 pl-1.5 text-amber-800 dark:text-amber-300"
             : tone.trigger,
           open && "ring-2 ring-ring ring-offset-1",
         )}
@@ -1237,10 +1237,10 @@ function UsageSelect({
       className={cn(
         "h-6 w-[112px] max-w-full cursor-pointer rounded-md border px-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 disabled:opacity-60",
         isUnset
-          ? "border-dashed border-amber-400 bg-amber-50 text-amber-800" // Seçilmedi: sarı
+          ? "border-dashed border-amber-400 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300" // Seçilmedi: sarı
           : vehicle.usageType === "POOL"
-            ? "border-cyan-400 bg-cyan-50 text-cyan-800" // Değişken: turkuaz
-            : "border-emerald-400 bg-emerald-50 text-emerald-800", // Sabit: yeşil
+            ? "border-cyan-400 bg-cyan-50 dark:bg-cyan-950/40 text-cyan-800 dark:text-cyan-300" // Değişken: turkuaz
+            : "border-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300", // Sabit: yeşil
       )}
     >
       {/* Açılan listede seçenekler her zaman beyaz zeminde, koyu yazıyla */}
@@ -1294,7 +1294,7 @@ function ActiveSwitch({
       >
         <span
           className={cn(
-            "inline-block size-3.5 rounded-full bg-white shadow-sm transition-transform",
+            "inline-block size-3.5 rounded-full bg-white dark:bg-card shadow-sm transition-transform",
             checked ? "translate-x-[18px]" : "translate-x-[2px]",
           )}
         />

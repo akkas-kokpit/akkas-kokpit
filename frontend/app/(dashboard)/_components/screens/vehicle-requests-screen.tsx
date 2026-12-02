@@ -357,7 +357,7 @@ export function VehicleRequestsScreen() {
                     ) : list.length === 0 ? (
                         view === "pending" ? (
                             <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border bg-card px-4 py-14 text-center text-sm text-muted-foreground">
-                                <span className="flex size-10 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600">
+                                <span className="flex size-10 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
                                     <PartyPopper className="size-5" aria-hidden />
                                 </span>
                                 Bekleyen araç talebi yok.

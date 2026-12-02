@@ -599,7 +599,7 @@ export function SensitiveValue({
                             </MiniButton>
                             <MiniButton label={`${label} kopyala`} onClick={copy}>
                                 {copied ? (
-                                    <Check className="size-3.5 text-emerald-600" aria-hidden />
+                                    <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden />
                                 ) : (
                                     <Copy className="size-3.5" aria-hidden />
                                 )}
@@ -657,7 +657,7 @@ export function MiniButton({
             disabled={disabled}
             className={cn(
                 "flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:pointer-events-none disabled:opacity-40",
-                danger && "hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950",
+                danger && "hover:bg-red-50 hover:text-red-600 dark:hover:text-red-400 dark:hover:bg-red-950",
             )}
         >
             {children}

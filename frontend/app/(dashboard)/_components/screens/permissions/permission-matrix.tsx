@@ -317,7 +317,7 @@ export function PermissionMatrix({
           {isExporting ? (
             <Loader2 className="size-4 animate-spin" aria-hidden />
           ) : (
-            <FileSpreadsheet className="size-4 text-[#1D6F42]" aria-hidden />
+            <FileSpreadsheet className="size-4 text-[#1D6F42] dark:text-emerald-400" aria-hidden />
           )}
           Excel&apos;e aktar
         </Button>
@@ -422,7 +422,7 @@ export function PermissionMatrix({
                     <tr key={permission} className="group">
                       <th
                         scope="row"
-                        className="sticky left-0 z-10 w-[300px] min-w-[300px] border-r border-b border-border bg-card p-0 text-left font-normal group-hover:bg-[#eaf6f8]"
+                        className="sticky left-0 z-10 w-[300px] min-w-[300px] border-r border-b border-border bg-card p-0 text-left font-normal group-hover:bg-[#eaf6f8] dark:group-hover:bg-accent"
                       >
                         <button
                           type="button"
@@ -455,8 +455,8 @@ export function PermissionMatrix({
                               changed
                                 ? "bg-warning-muted"
                                 : hoverCol === `r${role.id}`
-                                  ? "bg-[#eaf6f8] group-hover:bg-accent"
-                                  : "bg-card group-hover:bg-[#eaf6f8]",
+                                  ? "bg-[#eaf6f8] dark:bg-muted group-hover:bg-accent"
+                                  : "bg-card group-hover:bg-[#eaf6f8] dark:group-hover:bg-accent",
                             )}
                           >
                             <label
@@ -483,7 +483,7 @@ export function PermissionMatrix({
                           </td>
                         );
                       })}
-                      <td className="border-b border-border bg-card px-2 text-center text-xs font-semibold text-muted-foreground tabular-nums group-hover:bg-[#eaf6f8]">
+                      <td className="border-b border-border bg-card px-2 text-center text-xs font-semibold text-muted-foreground tabular-nums group-hover:bg-[#eaf6f8] dark:group-hover:bg-accent">
                         {count} / {roles.length}
                       </td>
                     </tr>
@@ -556,7 +556,7 @@ export function PermissionMatrix({
                         "sticky left-0 z-10 w-[220px] min-w-[220px] border-r border-b border-border p-0 text-left font-normal",
                         pinned
                           ? "bg-accent shadow-[inset_4px_0_0_var(--chart-4)]"
-                          : "bg-card group-hover:bg-[#eaf6f8]",
+                          : "bg-card group-hover:bg-[#eaf6f8] dark:group-hover:bg-accent",
                       )}
                     >
                       <span className="flex items-center">
@@ -606,8 +606,8 @@ export function PermissionMatrix({
                                 : pinned
                                   ? "bg-accent"
                                   : hoverCol === permission
-                                    ? "bg-[#eaf6f8] group-hover:bg-accent"
-                                    : "bg-card group-hover:bg-[#eaf6f8]",
+                                    ? "bg-[#eaf6f8] dark:bg-muted group-hover:bg-accent"
+                                    : "bg-card group-hover:bg-[#eaf6f8] dark:group-hover:bg-accent",
                             )}
                           >
                             <span className="mx-auto flex size-9 items-center justify-center">

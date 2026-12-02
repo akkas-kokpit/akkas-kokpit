@@ -83,25 +83,25 @@ export default function AktiviteTakibiPage() {
 
   return (
     <section className="space-y-4">
-      <header className="space-y-2.5 rounded-xl border border-[#dce8ed] bg-white p-3">
-        <h1 className="text-lg font-semibold text-[#183047]">Aktivite Takibi</h1>
+      <header className="space-y-2.5 rounded-xl border border-[#dce8ed] dark:border-border bg-white dark:bg-card p-3">
+        <h1 className="text-lg font-semibold text-[#183047] dark:text-foreground">Aktivite Takibi</h1>
         <div className="flex flex-wrap items-center gap-2">
           <input type="date" aria-label="Tarih" value={date} max={istanbulDate()}
             onChange={(event) => { if (event.target.value) setDate(event.target.value); }}
-            className="h-10 rounded-xl border border-[#d8e2e9] bg-white px-3 text-sm text-[#21374b] focus:border-[#228b93]" />
+            className="h-10 rounded-xl border border-[#d8e2e9] dark:border-border bg-white dark:bg-card px-3 text-sm text-[#21374b] dark:text-foreground focus:border-[#228b93]" />
           <button type="button" onClick={() => setRefresh((value) => value + 1)} disabled={loading}
-            className="h-10 rounded-xl border border-[#d8e2e9] bg-white px-3 text-sm text-[#21374b] hover:bg-slate-50 disabled:opacity-50">Yenile</button>
+            className="h-10 rounded-xl border border-[#d8e2e9] dark:border-border bg-white dark:bg-card px-3 text-sm text-[#21374b] dark:text-foreground hover:bg-slate-50 dark:hover:bg-accent disabled:opacity-50">Yenile</button>
         </div>
         <div className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_10rem_12rem]">
           <div className="relative col-span-2 min-w-0 sm:col-span-1">
-            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8da0af]" />
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8da0af] dark:text-muted-foreground" />
             <input type="search" aria-label="Personel ara" placeholder="Personel ara (ad, soyad...)"
               value={search} onChange={(event) => setSearch(event.target.value)}
-              className="h-10 w-full min-w-0 rounded-xl border border-[#d8e2e9] bg-white pl-9 pr-3 text-sm text-[#21374b] placeholder:text-[#92a0ae] focus:border-[#228b93]" />
+              className="h-10 w-full min-w-0 rounded-xl border border-[#d8e2e9] dark:border-border bg-white dark:bg-card pl-9 pr-3 text-sm text-[#21374b] dark:text-foreground placeholder:text-[#92a0ae] dark:placeholder:text-muted-foreground focus:border-[#228b93]" />
           </div>
           <select aria-label="Mesai durumuna göre filtrele" value={activityStatus}
             onChange={(event) => setActivityStatus(event.target.value)}
-            className="h-10 w-full min-w-0 rounded-xl border border-[#d8e2e9] bg-white px-3 text-sm text-[#21374b] focus:border-[#228b93]">
+            className="h-10 w-full min-w-0 rounded-xl border border-[#d8e2e9] dark:border-border bg-white dark:bg-card px-3 text-sm text-[#21374b] dark:text-foreground focus:border-[#228b93]">
             <option value="">Tüm Durumlar</option>
             <option value="WORKING">Çalışıyor</option>
             <option value="ON_BREAK">Molada</option>
@@ -110,32 +110,32 @@ export default function AktiviteTakibiPage() {
           </select>
           <select aria-label="Departmana göre filtrele" value={activityDepartment}
             onChange={(event) => setActivityDepartment(event.target.value)}
-            className="h-10 w-full min-w-0 rounded-xl border border-[#d8e2e9] bg-white px-3 text-sm text-[#21374b] focus:border-[#228b93]">
+            className="h-10 w-full min-w-0 rounded-xl border border-[#d8e2e9] dark:border-border bg-white dark:bg-card px-3 text-sm text-[#21374b] dark:text-foreground focus:border-[#228b93]">
             <option value="">Tüm departmanlar</option>
             {activityDepartments.map((name) => <option key={name} value={name}>{name}</option>)}
           </select>
         </div>
       </header>
-      {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-      {loading && <p role="status" className="text-sm text-slate-600">Yükleniyor…</p>}
+      {error && <p role="alert" className="rounded-lg bg-red-50 dark:bg-red-950/40 p-3 text-sm text-red-700 dark:text-red-300">{error}</p>}
+      {loading && <p role="status" className="text-sm text-slate-600 dark:text-muted-foreground">Yükleniyor…</p>}
       {!loading && !error && (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+        <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-border bg-white dark:bg-card">
           <table className="w-full min-w-[30rem] text-left text-sm">
-            <thead className="bg-slate-50 text-slate-700">
+            <thead className="bg-slate-50 dark:bg-muted text-slate-700 dark:text-foreground">
               <tr><th scope="col" className="px-4 py-3">Personel</th><th scope="col" className="px-4 py-3">Giriş ve çıkış işlemleri</th></tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-100 dark:divide-border">
               {activityFilterRows.map((employee) => (
                 <tr key={employee.userId}>
-                  <th scope="row" className="px-4 py-3 align-top font-medium">{employee.firstName} {employee.lastName}<span className="mt-0.5 block text-xs font-normal text-slate-500">{departmentOf(employee) ?? "Departman belirtilmemiş"}</span></th>
+                  <th scope="row" className="px-4 py-3 align-top font-medium">{employee.firstName} {employee.lastName}<span className="mt-0.5 block text-xs font-normal text-slate-500 dark:text-muted-foreground">{departmentOf(employee) ?? "Departman belirtilmemiş"}</span></th>
                   <td className="px-4 py-3">
                     {employee.activities?.length ? (
                       <ul className="space-y-1">
                         {employee.activities.map((activity) => (
                           <li key={activity.id} className="flex items-center gap-3">
-                            <time dateTime={activity.occurredAt} className="tabular-nums text-slate-700">{formatPdksTime(activity.occurredAt)}</time>
-                            <span className={activity.kind === "AUTO_OUT" ? "font-medium text-amber-800" : "text-slate-900"}>{labels[activity.kind] ?? "Mesai işlemi"}</span>
-                            <span className="text-xs text-slate-600 tabular-nums">
+                            <time dateTime={activity.occurredAt} className="tabular-nums text-slate-700 dark:text-foreground">{formatPdksTime(activity.occurredAt)}</time>
+                            <span className={activity.kind === "AUTO_OUT" ? "font-medium text-amber-800 dark:text-amber-300" : "text-slate-900 dark:text-foreground"}>{labels[activity.kind] ?? "Mesai işlemi"}</span>
+                            <span className="text-xs text-slate-600 dark:text-muted-foreground tabular-nums">
                               {activity.latitude != null && activity.longitude != null
                                 ? `${activity.latitude.toFixed(6)}, ${activity.longitude.toFixed(6)}`
                                 : "Konum yok"}
@@ -143,11 +143,11 @@ export default function AktiviteTakibiPage() {
                           </li>
                         ))}
                       </ul>
-                    ) : <span className="text-slate-500">Kayıt yok</span>}
+                    ) : <span className="text-slate-500 dark:text-muted-foreground">Kayıt yok</span>}
                   </td>
                 </tr>
               ))}
-              {!activityFilterRows.length && <tr><td colSpan={2} className="px-4 py-4 text-slate-500">{query ? "Aramaya uygun personel bulunamadı." : "Listelenecek personel yok."}</td></tr>}
+              {!activityFilterRows.length && <tr><td colSpan={2} className="px-4 py-4 text-slate-500 dark:text-muted-foreground">{query ? "Aramaya uygun personel bulunamadı." : "Listelenecek personel yok."}</td></tr>}
             </tbody>
           </table>
         </div>

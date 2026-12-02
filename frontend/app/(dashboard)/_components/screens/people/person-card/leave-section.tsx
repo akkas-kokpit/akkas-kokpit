@@ -276,7 +276,7 @@ function BalanceView({ balance }: { balance: AnnualBalance }) {
     return (
       <div className="flex flex-col gap-1.5 text-[13px] text-muted-foreground">
         <p className="flex items-start gap-2">
-          <CircleAlert className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden />
+          <CircleAlert className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
           <span>
             <strong className="text-foreground">Kalan yıllık izin henüz girilmedi.</strong>{" "}
             Düzenle ile kişinin şu anki kalan iznini ve bu sayının hangi tarihe ait olduğunu
