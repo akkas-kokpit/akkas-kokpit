@@ -30,6 +30,9 @@ export const PERMISSIONS = [
   "visitors:manage",
   "my-visitors:view",
   "visitors:settings",
+  "shipments:manage",
+  "my-shipments:view",
+  "shipments:settings",
   "requests:view",
   "companies:import",
   "permissions:manage",
@@ -71,7 +74,8 @@ export const EMPLOYEE_ONLY_PERMISSIONS: readonly Permission[] = [
   "sales-visits:write",
   "pdks:manage",
   "my-signature:view",
-  "my-visitors:view"
+  "my-visitors:view",
+  "my-shipments:view"
 ];
 
 export function isPermission(value: string): value is Permission {
