@@ -1,3 +1,7 @@
+import { prisma } from "../config/env.js";
+import type { Prisma } from "../generated/prisma/client.js";
+import { kpiAccessService } from "./kpi-access.service.js";
+
 import { AppError } from "../errors/app-error.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { PERMISSIONS } from "../constants/permissions.js";
@@ -81,6 +85,324 @@ export class KpiHistoricalContextService {
 
     return trimmed;
   }
+
+  private conflict(message: string, code: string): never {
+    throw new AppError(message, {
+      statusCode: HTTP_STATUS.CONFLICT,
+      code,
+    });
+  }
+
+  private auditData(value: object): Prisma.InputJsonObject {
+    return JSON.parse(
+      JSON.stringify(value),
+    ) as Prisma.InputJsonObject;
+  }
+
+  async savePending(
+    actorId: number,
+    snapshotId: number,
+    input: KpiHistoricalContextInput,
+    expectedUpdatedAt: string,
+  ) {
+    this.validateId(snapshotId);
+
+    if (typeof expectedUpdatedAt !== "string") {
+      this.invalid("Historical record version is required.");
+    }
+
+    const expectedVersion = new Date(expectedUpdatedAt);
+
+    if (
+      !Number.isFinite(expectedVersion.getTime()) ||
+      expectedVersion.toISOString() !== expectedUpdatedAt
+    ) {
+      this.invalid("Invalid historical record version.");
+    }
+
+    return prisma.$transaction(async (tx) => {
+      await kpiAccessService.assertPermission(
+        tx,
+        actorId,
+        "kpi:manage",
+      );
+
+      await kpiAccessService.assertPermission(
+        tx,
+        actorId,
+        "kpi:verify",
+      );
+
+      const snapshot =
+        await tx.kpiPersonnelSnapshot.findUnique({
+          where: { id: snapshotId },
+          include: { period: true },
+        });
+
+      if (!snapshot) {
+        throw new AppError(
+          "Personnel snapshot not found.",
+          {
+            statusCode: HTTP_STATUS.NOT_FOUND,
+            code: "KPI_SNAPSHOT_NOT_FOUND",
+          },
+        );
+      }
+
+      await kpiAccessService.assertPermission(
+        tx,
+        actorId,
+        "kpi:verify",
+        snapshot.userId,
+      );
+
+      if (snapshot.period.status !== "OPEN") {
+        this.conflict(
+          "KPI period is not editable.",
+          "KPI_PERIOD_NOT_EDITABLE",
+        );
+      }
+
+      if (
+        snapshot.updatedAt.getTime() !==
+        expectedVersion.getTime()
+      ) {
+        this.conflict(
+          "Historical context version is outdated.",
+          "KPI_CORRECTION_CONFLICT",
+        );
+      }
+
+      const evaluation =
+        await tx.kpiEvaluation.findUnique({
+          where: {
+            userId_periodId: {
+              userId: snapshot.userId,
+              periodId: snapshot.periodId,
+            },
+          },
+        });
+
+      if (evaluation) {
+        this.conflict(
+          "Existing evaluation prevents correction.",
+          "KPI_EVALUATION_EXISTS",
+        );
+      }
+
+      if (!snapshot.employmentStartDate) {
+        this.conflict(
+          "Employment start date must be established first.",
+          "KPI_EMPLOYMENT_DATA_INCOMPLETE",
+        );
+      }
+
+      const periodStart =
+        snapshot.period.startDate.toISOString().slice(0, 10);
+
+      const periodEnd =
+        snapshot.period.endDate.toISOString().slice(0, 10);
+
+      const employmentStart =
+        snapshot.employmentStartDate.toISOString().slice(0, 10);
+
+      const employmentEnd =
+        snapshot.employmentEndDate?.toISOString().slice(0, 10)
+        ?? periodEnd;
+
+      const coverageStart =
+        employmentStart > periodStart
+          ? employmentStart
+          : periodStart;
+
+      const coverageEnd =
+        employmentEnd < periodEnd
+          ? employmentEnd
+          : periodEnd;
+
+      if (coverageStart > coverageEnd) {
+        this.conflict(
+          "Employment does not overlap KPI period.",
+          "KPI_EMPLOYMENT_OUTSIDE_PERIOD",
+        );
+      }
+
+      const validated = this.validateInput(
+        input,
+        coverageStart,
+        coverageEnd,
+      );
+
+      const capturedAt = new Date().toISOString();
+
+      const common = {
+        schemaVersion: 1,
+        source: "MANUAL_HISTORICAL",
+        capturedAt,
+        recordedById: actorId,
+        historicalVerified: false,
+        coverageStart,
+        coverageEnd,
+        coveredDayCount: validated.coveredDayCount,
+        missingDates: validated.missingDates,
+        hasFullCoverage: validated.hasFullCoverage,
+      };
+
+      const teamSnapshot = {
+        ...common,
+        slices: validated.slices.map((slice) => ({
+          validFrom: slice.validFrom,
+          validUntil: slice.validUntil,
+          teams: slice.teams,
+          evidence: slice.evidence,
+        })),
+      };
+
+      const permissionSnapshot = {
+        ...common,
+        slices: validated.slices.map((slice) => ({
+          validFrom: slice.validFrom,
+          validUntil: slice.validUntil,
+          permissions: slice.permissions,
+          evidence: slice.evidence,
+        })),
+      };
+
+      const scheduleSnapshot = {
+        ...common,
+        slices: validated.slices.map((slice) => ({
+          validFrom: slice.validFrom,
+          validUntil: slice.validUntil,
+          workType: slice.workType,
+          workingWeekdays: slice.workingWeekdays,
+          dailyTargetMinutes: slice.dailyTargetMinutes,
+          evidence: slice.evidence,
+        })),
+      };
+
+      const reset = {
+        verificationStatus: "PENDING" as const,
+        verifiedById: null,
+        verifiedAt: null,
+        verificationNote:
+          "Historical context changed. Reverification required.",
+      };
+
+      const obligations =
+        await tx.kpiObligation.findMany({
+          where: {
+            snapshotId,
+            verificationStatus: "VERIFIED",
+          },
+        });
+
+      const workDays =
+        await tx.kpiWorkDay.findMany({
+          where: {
+            snapshotId,
+            verificationStatus: "VERIFIED",
+          },
+        });
+
+      const {
+        period: _period,
+        ...beforeSnapshot
+      } = snapshot;
+
+      const result =
+        await tx.kpiPersonnelSnapshot.updateMany({
+          where: {
+            id: snapshotId,
+            updatedAt: expectedVersion,
+          },
+          data: {
+            teamSnapshot,
+            permissionSnapshot,
+            scheduleSnapshot,
+            ...reset,
+          },
+        });
+
+      if (result.count !== 1) {
+        this.conflict(
+          "Historical context changed during correction.",
+          "KPI_CORRECTION_CONFLICT",
+        );
+      }
+
+      const updated =
+        await tx.kpiPersonnelSnapshot.findUniqueOrThrow({
+          where: { id: snapshotId },
+        });
+
+      await tx.kpiHistoricalChange.create({
+        data: {
+          snapshotId,
+          actorId,
+          entityType: "PERSONNEL_SNAPSHOT",
+          entityId: snapshotId,
+          action: "CORRECTION",
+          beforeData: this.auditData(beforeSnapshot),
+          afterData: this.auditData(updated),
+          reason: validated.reason,
+        },
+      });
+
+      for (const obligation of obligations) {
+        const changed = await tx.kpiObligation.update({
+          where: { id: obligation.id },
+          data: reset,
+        });
+
+        await tx.kpiHistoricalChange.create({
+          data: {
+            snapshotId,
+            actorId,
+            entityType: "OBLIGATION",
+            entityId: obligation.id,
+            action: "VERIFICATION_REVOKED",
+            beforeData: this.auditData(obligation),
+            afterData: this.auditData(changed),
+            reason: validated.reason,
+          },
+        });
+      }
+
+      for (const day of workDays) {
+        const changed = await tx.kpiWorkDay.update({
+          where: { id: day.id },
+          data: reset,
+        });
+
+        await tx.kpiHistoricalChange.create({
+          data: {
+            snapshotId,
+            actorId,
+            entityType: "WORK_DAY",
+            entityId: day.id,
+            action: "VERIFICATION_REVOKED",
+            beforeData: this.auditData(day),
+            afterData: this.auditData(changed),
+            reason: validated.reason,
+          },
+        });
+      }
+
+      return {
+        snapshot: updated,
+        coveredDayCount: validated.coveredDayCount,
+        missingDates: validated.missingDates,
+        hasFullCoverage: validated.hasFullCoverage,
+        revokedObligationCount: obligations.length,
+        revokedWorkDayCount: workDays.length,
+        requiresReverification: true,
+      };
+
+    }, {
+      isolationLevel: "Serializable",
+    });
+  }
+
 
   validateSlice(input: KpiHistoricalContextSlice) {
     if (!input || typeof input !== "object") {

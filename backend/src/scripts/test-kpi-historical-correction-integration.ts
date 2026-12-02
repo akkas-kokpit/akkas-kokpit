@@ -1,3 +1,8 @@
+import {
+  kpiHistoricalContextService,
+  type KpiHistoricalContextInput,
+} from "../services/kpi-historical-context.service.js";
+
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
@@ -780,6 +785,491 @@ async function main() {
     );
 
     pass("Rejected revocations do not create audit records");
+
+    // Reopen temporary test period only.
+    await prisma.kpiPeriod.update({
+      where: { id: period.id },
+      data: {
+        status: "OPEN",
+        lockedAt: null,
+      },
+    });
+
+    const contextSnapshot =
+      await prisma.kpiPersonnelSnapshot.findUniqueOrThrow({
+        where: { id: snapshot.id },
+      });
+
+    const version =
+      contextSnapshot.updatedAt.toISOString();
+
+    const historicalContext: KpiHistoricalContextInput = {
+      reason:
+        "Historical team and schedule information reviewed.",
+      slices: [
+        {
+          validFrom: "2026-04-01",
+          validUntil: "2026-04-15",
+          teams: [
+            {
+              id: 1,
+              name: "Synthetic Sales Team",
+              managerId: manager.id,
+            },
+          ],
+          permissions: [
+            "pdks:manage",
+            "sales-visits:write",
+          ],
+          workType: "PART_TIME",
+          workingWeekdays: [1, 2, 3, 4, 5],
+          dailyTargetMinutes: 260,
+          evidence:
+            "Synthetic historical sales department records.",
+        },
+        {
+          validFrom: "2026-04-16",
+          validUntil: "2026-04-30",
+          teams: [
+            {
+              id: 2,
+              name: "Synthetic Incentives Team",
+              managerId: manager.id,
+            },
+          ],
+          permissions: [
+            "pdks:manage",
+            "checkup:manage",
+            "my-report:write",
+          ],
+          workType: "PART_TIME",
+          workingWeekdays: [1, 2, 3, 4, 5],
+          dailyTargetMinutes: 300,
+          evidence:
+            "Synthetic historical incentives department records.",
+        },
+      ],
+    };
+
+    await assert.rejects(
+      () => kpiHistoricalContextService.savePending(
+        viewer.id,
+        snapshot.id,
+        historicalContext,
+        version,
+      ),
+      expectError("KPI_PERMISSION_REQUIRED"),
+    );
+
+    pass("Unauthorized historical context update rejected");
+
+    await assert.rejects(
+      () => kpiHistoricalContextService.savePending(
+        managerOnly.id,
+        snapshot.id,
+        historicalContext,
+        version,
+      ),
+      expectError("KPI_PERMISSION_REQUIRED"),
+    );
+
+    pass("Management permission alone cannot update context");
+
+    await assert.rejects(
+      () => kpiHistoricalContextService.savePending(
+        employee.id,
+        snapshot.id,
+        historicalContext,
+        version,
+      ),
+      expectError("KPI_SELF_APPROVAL_FORBIDDEN"),
+    );
+
+    pass("Self historical context update rejected");
+
+    await assert.rejects(
+      () => kpiHistoricalContextService.savePending(
+        manager.id,
+        snapshot.id,
+        historicalContext,
+        "invalid-version",
+      ),
+      expectError("KPI_INVALID_HISTORICAL_CONTEXT"),
+    );
+
+    pass("Invalid record version rejected");
+
+    await assert.rejects(
+      () => kpiHistoricalContextService.savePending(
+        manager.id,
+        snapshot.id,
+        historicalContext,
+        "2020-01-01T00:00:00.000Z",
+      ),
+      expectError("KPI_CORRECTION_CONFLICT"),
+    );
+
+    pass("Outdated record version rejected");
+
+    await assert.rejects(
+      () => kpiHistoricalContextService.savePending(
+        manager.id,
+        snapshot.id,
+        {
+          ...historicalContext,
+          slices: [
+            {
+              ...historicalContext.slices[0]!,
+              validFrom: "2026-03-31",
+            },
+          ],
+        },
+        version,
+      ),
+      expectError("KPI_INVALID_HISTORICAL_CONTEXT"),
+    );
+
+    pass("Context outside employment period rejected");
+
+    const beforeContextHistory =
+      await prisma.kpiHistoricalChange.count({
+        where: { snapshotId: snapshot.id },
+      });
+
+    assert.equal(beforeContextHistory, 6);
+
+    pass("Rejected context changes create no audit records");
+
+    const savedContext =
+      await kpiHistoricalContextService.savePending(
+        manager.id,
+        snapshot.id,
+        historicalContext,
+        version,
+      );
+
+    assert.equal(
+      savedContext.snapshot.verificationStatus,
+      "PENDING",
+    );
+
+    pass("Historical context saved successfully");
+
+    assert.equal(savedContext.hasFullCoverage, true);
+    assert.equal(savedContext.coveredDayCount, 30);
+    assert.equal(savedContext.missingDates.length, 0);
+
+    pass("Complete employment period coverage recorded");
+
+    const teamContext =
+      savedContext.snapshot.teamSnapshot as {
+        source: string;
+        schemaVersion: number;
+        historicalVerified: boolean;
+        recordedById: number;
+        slices: {
+          teams: { name: string }[];
+        }[];
+      };
+
+    assert.equal(
+      teamContext.source,
+      "MANUAL_HISTORICAL",
+    );
+
+    assert.equal(teamContext.schemaVersion, 1);
+    assert.equal(teamContext.recordedById, manager.id);
+
+    pass("Historical context source and author recorded");
+
+    assert.equal(
+      teamContext.historicalVerified,
+      false,
+    );
+
+    pass("Saved historical context is not automatically verified");
+
+    assert.equal(
+      teamContext.slices[0]?.teams[0]?.name,
+      "Synthetic Sales Team",
+    );
+
+    assert.equal(
+      teamContext.slices[1]?.teams[0]?.name,
+      "Synthetic Incentives Team",
+    );
+
+    pass("Historical team transitions preserved");
+
+    const permissionContext =
+      savedContext.snapshot.permissionSnapshot as {
+        historicalVerified: boolean;
+        slices: { permissions: string[] }[];
+      };
+
+    assert.equal(
+      permissionContext.historicalVerified,
+      false,
+    );
+
+    assert.ok(
+      permissionContext.slices[0]?.permissions.includes(
+        "sales-visits:write",
+      ),
+    );
+
+    assert.ok(
+      !permissionContext.slices[1]?.permissions.includes(
+        "sales-visits:write",
+      ),
+    );
+
+    assert.ok(
+      permissionContext.slices[1]?.permissions.includes(
+        "checkup:manage",
+      ),
+    );
+
+    pass("Historical permission transitions preserved");
+
+    const scheduleContext =
+      savedContext.snapshot.scheduleSnapshot as {
+        historicalVerified: boolean;
+        slices: {
+          dailyTargetMinutes: number;
+          workType: string;
+        }[];
+      };
+
+    assert.equal(
+      scheduleContext.historicalVerified,
+      false,
+    );
+
+    assert.equal(
+      scheduleContext.slices[0]?.dailyTargetMinutes,
+      260,
+    );
+
+    assert.equal(
+      scheduleContext.slices[1]?.dailyTargetMinutes,
+      300,
+    );
+
+    pass("Historical schedule transitions preserved");
+
+    assert.equal(
+      savedContext.revokedObligationCount,
+      1,
+    );
+
+    assert.equal(
+      savedContext.revokedWorkDayCount,
+      1,
+    );
+
+    pass("Context update revokes dependent verifications");
+
+    const contextObligation =
+      await prisma.kpiObligation.findUniqueOrThrow({
+        where: { id: obligation.id },
+      });
+
+    const contextDay =
+      await prisma.kpiWorkDay.findUniqueOrThrow({
+        where: { id: day.id },
+      });
+
+    assert.equal(
+      contextObligation.verificationStatus,
+      "PENDING",
+    );
+
+    assert.equal(
+      contextDay.verificationStatus,
+      "PENDING",
+    );
+
+    assert.equal(contextDay.verifiedById, null);
+    assert.equal(contextObligation.verifiedById, null);
+
+    pass("Dependent verification metadata cleared");
+
+    const contextAudit =
+      await prisma.kpiHistoricalChange.findMany({
+        where: {
+          snapshotId: snapshot.id,
+          reason: historicalContext.reason,
+        },
+      });
+
+    assert.equal(contextAudit.length, 3);
+
+    pass("Context correction and dependent revocations audited");
+
+    const contextCorrection = contextAudit.find(
+      (item) => item.entityType === "PERSONNEL_SNAPSHOT",
+    );
+
+    assert.ok(contextCorrection);
+
+    const oldContext =
+      contextCorrection.beforeData as {
+        teamSnapshot: { source: string };
+      };
+
+    const newContext =
+      contextCorrection.afterData as {
+        teamSnapshot: { source: string };
+      };
+
+    assert.equal(
+      oldContext.teamSnapshot.source,
+      "CURRENT_STATE",
+    );
+
+    assert.equal(
+      newContext.teamSnapshot.source,
+      "MANUAL_HISTORICAL",
+    );
+
+    pass("Previous context preserved in audit history");
+
+    await assert.rejects(
+      () => kpiHistoricalContextService.savePending(
+        manager.id,
+        snapshot.id,
+        historicalContext,
+        version,
+      ),
+      expectError("KPI_CORRECTION_CONFLICT"),
+    );
+
+    pass("Old version cannot overwrite saved historical context");
+
+    const incompleteContext =
+      await kpiHistoricalContextService.savePending(
+        manager.id,
+        snapshot.id,
+        {
+          ...historicalContext,
+          slices: [historicalContext.slices[0]!],
+          reason: "Partial historical context for coverage review.",
+        },
+        savedContext.snapshot.updatedAt.toISOString(),
+      );
+
+    assert.equal(
+      incompleteContext.hasFullCoverage,
+      false,
+    );
+
+    assert.equal(
+      incompleteContext.coveredDayCount,
+      15,
+    );
+
+    assert.equal(
+      incompleteContext.missingDates.length,
+      15,
+    );
+
+    assert.equal(
+      incompleteContext.missingDates[0],
+      "2026-04-16",
+    );
+
+    pass("Incomplete historical context remains identifiable");
+
+    assert.equal(
+      incompleteContext.snapshot.verificationStatus,
+      "PENDING",
+    );
+
+    pass("Incomplete historical context stays pending");
+
+    const actualMemberships =
+      await prisma.teamMember.count({
+        where: { userId: employee.id },
+      });
+
+    assert.equal(actualMemberships, 0);
+
+    pass("Real employee team memberships unchanged");
+
+    const actualPermissions =
+      await prisma.userPermission.findMany({
+        where: { userId: employee.id },
+      });
+
+    assert.deepEqual(
+      actualPermissions.map(
+        (item) => item.permission,
+      ).sort(),
+      [
+        "kpi:view",
+        "kpi:manage",
+        "kpi:verify",
+      ].sort(),
+    );
+
+    pass("Real employee permissions unchanged");
+
+    const actualSchedule =
+      await prisma.pdksWorkSchedule.findUnique({
+        where: { userId: employee.id },
+      });
+
+    assert.equal(actualSchedule, null);
+
+    pass("Real employee work schedule unchanged");
+
+    await prisma.kpiPeriod.update({
+      where: { id: period.id },
+      data: { status: "CLOSED" },
+    });
+
+    await assert.rejects(
+      () => kpiHistoricalContextService.savePending(
+        manager.id,
+        snapshot.id,
+        historicalContext,
+        incompleteContext.snapshot.updatedAt.toISOString(),
+      ),
+      expectError("KPI_PERIOD_NOT_EDITABLE"),
+    );
+
+    pass("Closed period context changes rejected");
+
+    await prisma.kpiPeriod.update({
+      where: { id: period.id },
+      data: {
+        status: "LOCKED",
+        lockedAt: new Date(),
+      },
+    });
+
+    await assert.rejects(
+      () => kpiHistoricalContextService.savePending(
+        manager.id,
+        snapshot.id,
+        historicalContext,
+        incompleteContext.snapshot.updatedAt.toISOString(),
+      ),
+      expectError("KPI_PERIOD_NOT_EDITABLE"),
+    );
+
+    pass("Locked period context changes rejected");
+
+    assert.equal(
+      await prisma.kpiHistoricalChange.count({
+        where: { snapshotId: snapshot.id },
+      }),
+      10,
+    );
+
+    pass("Historical context audit count remains consistent");
+
 
 
   } finally {
