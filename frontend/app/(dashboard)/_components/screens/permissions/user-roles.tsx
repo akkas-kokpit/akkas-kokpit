@@ -45,6 +45,7 @@ export function UserRoles({
   onEditRoles,
   showToast,
   onDirtyChange,
+  initialPersonId,
 }: {
   people: UserAccess[];
   roles: Role[];
@@ -56,10 +57,15 @@ export function UserRoles({
   showToast: (toast: ToastInput) => void;
   /** Kaydedilmemiş değişiklik: sekme değiştirirken uyarı için */
   onDirtyChange?: (dirty: boolean) => void;
+  /** Açılışta seçili kişi (Yetki matrisinden kişiye tıklanınca) */
+  initialPersonId?: number | null;
 }) {
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(
-    () => people.find((p) => p.isActive && p.id !== currentUserId)?.id ?? null,
+    () =>
+      initialPersonId ??
+      people.find((p) => p.isActive && p.id !== currentUserId)?.id ??
+      null,
   );
   /** Seçili kişide kaydedilmemiş değişiklik var mı */
   const [isDirty, setIsDirty] = useState(false);
@@ -560,4 +566,4 @@ function PersonAccess({
       </aside>
     </>
   );
-}
+}
