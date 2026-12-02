@@ -21,6 +21,7 @@ import { BrandMark } from "./brand-mark";
 import { UserMenu } from "./user-menu";
 import { HeaderNotifications } from "./header-notifications";
 import { NavBadge } from "./nav-badge";
+import { ThemeToggle } from "./theme-toggle";
 
 interface AppHeaderProps {
   /** Şifre değiştirme sayfasında sidebar ve menü yok. */
@@ -206,6 +207,9 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
         <div className="ml-auto flex items-center gap-2">
           {/* Bütün bildirimler tek zilde; basınca Bildirimler sayfası açılır */}
           {!standalone && <HeaderNotifications />}
+
+          {/* Açık / koyu tema */}
+          <ThemeToggle />
 
           {/* Kullanıcı kartı: tıklayınca hesap menüsü açılır (Profilim, Fotoğrafı Görüntüle, Fotoğrafı Değiştir) */}
           <UserMenu teamsLabel={teamsLabel} />

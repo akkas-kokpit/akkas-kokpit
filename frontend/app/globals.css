@@ -2,7 +2,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:is([data-theme="dark"], [data-theme="dark"] *));
 
 @theme inline {
   --color-background: var(--background);
@@ -113,10 +113,101 @@
   --sidebar-ring: #6ad6f0;
 }
 
-/* Bazı tarih/saat kutularında koyu ayar elle yazılı; açık temada hepsi açık görünsün */
+/*
+ * Koyu tema: header'daki ay/güneş butonu <html> etiketine data-theme="dark" yazar.
+ * (Sınıf değil nitelik: React sayfa geçişlerinde <html> sınıfını yeniden yazıyor.)
+ * Aynı isimler, lacivert zemin üzerinde kurumsal mavi vurgular.
+ *   Primary koyu temada maviye döner; koyu zeminde koyu petrol buton görünmezdi.
+ */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Zemin ve yazı */
+  --background: #0b1426;
+  --foreground: #e4ebf5;
+
+  --card: #111d35;
+  --card-foreground: #e4ebf5;
+  --popover: #14223d;
+  --popover-foreground: #e4ebf5;
+
+  /* Ana buton: kurumsal mavi, üstünde beyaz yazı */
+  --primary: #4c8df6;
+  --primary-foreground: #ffffff;
+
+  /* İkincil zeminler: kartın biraz açığı */
+  --secondary: #1a2946;
+  --secondary-foreground: #e4ebf5;
+  --muted: #172540;
+  --muted-foreground: #a0b0c9;
+  --subtle: #8898b3;
+
+  /* Seçili / aktif durumlar */
+  --accent: #1d3050;
+  --accent-foreground: #e4ebf5;
+
+  --destructive: #f2665d;
+
+  --border: #23345a;
+  --input: #2e4470;
+  --ring: #5b9bff;
+
+  --warning: #f3c46a;
+  --warning-muted: #2e2510;
+  --warning-border: #6e5214;
+
+  /* Grafikler: maviden açık maviye */
+  --chart-1: #4c8df6;
+  --chart-2: #a9c8fb;
+  --chart-3: #2c5fb8;
+  --chart-4: #7fb0ff;
+  --chart-5: #d6e4fd;
+
+  /* Sidebar ve üst çubuk: zeminden bir ton koyu */
+  --sidebar: #081020;
+  --sidebar-foreground: #c9d6ea;
+  --sidebar-primary: #7fb0ff;
+  --sidebar-primary-foreground: #0a1a38;
+  --sidebar-accent: #1a2c4d;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #18264a;
+  --sidebar-ring: #7fb0ff;
+}
+
+/*
+ * Koyu temada ekranlardaki sabit "teal" sınıfları (seçili çipler, rozetler…) maviye döner;
+ * böylece lacivert zeminde yeşilimsi vurgu kalmaz. Açık temada teal olduğu gibi.
+ * Değerler Tailwind'in blue paletiyle aynı.
+ */
+[data-theme="dark"] {
+  --color-teal-50: oklch(97% 0.014 254.604);
+  --color-teal-100: oklch(93.2% 0.032 255.585);
+  --color-teal-200: oklch(88.2% 0.059 254.128);
+  --color-teal-300: oklch(80.9% 0.105 251.813);
+  --color-teal-400: oklch(70.7% 0.165 254.624);
+  --color-teal-500: oklch(62.3% 0.214 259.815);
+  --color-teal-600: oklch(54.6% 0.245 262.881);
+  --color-teal-700: oklch(48.8% 0.243 264.376);
+  --color-teal-800: oklch(42.4% 0.199 265.638);
+  --color-teal-900: oklch(37.9% 0.146 265.522);
+  --color-teal-950: oklch(28.2% 0.091 267.935);
+}
+
+/* Bazı tarih/saat kutularında koyu ayar elle yazılı; takvim ikonu temaya uysun */
 input[type="date"],
 input[type="time"] {
   color-scheme: light !important;
+}
+
+[data-theme="dark"] input[type="date"],
+[data-theme="dark"] input[type="time"] {
+  color-scheme: dark !important;
+}
+
+/* Tema değişirken her şey aynı anda dönsün, renkler tek tek kaymasın */
+.theme-switching,
+.theme-switching * {
+  transition: none !important;
 }
 
 @layer base {
@@ -160,6 +251,10 @@ input[type="time"] {
   color: inherit;
   border-radius: 2px;
   padding: 0 1px;
+}
+
+[data-theme="dark"] .report-content mark {
+  background-color: #7a5d12;
 }
 
 .report-content .tiptap p.is-editor-empty:first-child::before {

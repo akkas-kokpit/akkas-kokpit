@@ -52,23 +52,23 @@ function DayCard({ date, report }: { date: string; report: DayReport }) {
   const exits = report.events.filter(({ type }) => type === "CLOCK_OUT");
   const movement = report.events.filter(({ type }) => type === "CLOCK_IN" || type === "CLOCK_OUT");
   return (
-    <article className="rounded-xl border border-slate-200 p-4">
+    <article className="rounded-xl border border-slate-200 dark:border-border p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold">{dateLabel.format(new Date(date))}</h3>
-        <span className={status === "leave" ? "font-semibold text-violet-800" : status === "complete" ? "font-semibold text-emerald-800"
-          : status === "short" ? "font-semibold text-red-700" : "text-slate-600"}>
+        <span className={status === "leave" ? "font-semibold text-violet-800 dark:text-violet-300" : status === "complete" ? "font-semibold text-emerald-800 dark:text-emerald-300"
+          : status === "short" ? "font-semibold text-red-700 dark:text-red-300" : "text-slate-600 dark:text-muted-foreground"}>
           {status === "leave" ? leaveLabel(report) : status === "complete" ? "Hedef tamamlandı" : status === "short"
             ? `Eksik ${formatPdksDuration(report.remainingSeconds)}` : "Hafta sonu · Kayıt yok"}
         </span>
       </div>
       <dl className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
-        <div><dt className="text-slate-600">İlk giriş</dt><dd className="font-medium">{entries[0] ? formatPdksTime(entries[0].occurredAt) : "—"}</dd></div>
-        <div><dt className="text-slate-600">Son çıkış</dt><dd className="font-medium">{exits.length ? formatPdksTime(exits[exits.length - 1].occurredAt) : "—"}</dd></div>
-        <div><dt className="text-slate-600">Net çalışma</dt><dd className="font-medium">{formatPdksDuration(report.netSeconds)}</dd></div>
+        <div><dt className="text-slate-600 dark:text-muted-foreground">İlk giriş</dt><dd className="font-medium">{entries[0] ? formatPdksTime(entries[0].occurredAt) : "—"}</dd></div>
+        <div><dt className="text-slate-600 dark:text-muted-foreground">Son çıkış</dt><dd className="font-medium">{exits.length ? formatPdksTime(exits[exits.length - 1].occurredAt) : "—"}</dd></div>
+        <div><dt className="text-slate-600 dark:text-muted-foreground">Net çalışma</dt><dd className="font-medium">{formatPdksDuration(report.netSeconds)}</dd></div>
       </dl>
       {movement.length > 1 && (
         <details className="mt-3 text-sm">
-          <summary className="cursor-pointer font-medium text-[#07616a]">Tüm giriş ve çıkışlar</summary>
+          <summary className="cursor-pointer font-medium text-[#07616a] dark:text-primary">Tüm giriş ve çıkışlar</summary>
           <ul className="mt-2 space-y-1">
             {movement.map((event) => (
               <li key={event.id}>{event.type === "CLOCK_IN" ? "Giriş" : "Çıkış"} · {formatPdksTime(event.occurredAt)}</li>
@@ -130,10 +130,10 @@ export function PdksMesaiTakvimi({ employeeId }: { employeeId?: number } = {}) {
   const offset = dates.length ? (new Date(dates[0]).getUTCDay() + 6) % 7 : 0;
   const cards = selected ? [selected] : [...dates].reverse();
   return (
-    <section className="rounded-xl border border-[#dce8ed] bg-white p-3 shadow-sm">
+    <section className="rounded-xl border border-[#dce8ed] dark:border-border bg-white dark:bg-card p-3 shadow-sm">
       <button type="button" aria-expanded={open} aria-controls="pdks-calendar-panel"
         onClick={() => setOpen(!open)}
-        className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#e9f5f7] px-3 text-sm font-semibold text-[#12576a]">
+        className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#e9f5f7] dark:bg-muted px-3 text-sm font-semibold text-[#12576a] dark:text-primary">
         <CalendarDays className="h-4 w-4" aria-hidden="true" /> Mesai Takvimi
       </button>
       {open && (
@@ -146,19 +146,19 @@ export function PdksMesaiTakvimi({ employeeId }: { employeeId?: number } = {}) {
             setRefresh((value) => value + 1);
           }}>
             <label className="grid gap-1 text-sm">Başlangıç
-              <input type="date" required value={start} max={today} onChange={(event) => setStart(event.target.value)} className="rounded-md border border-slate-300 px-2 py-2" />
+              <input type="date" required value={start} max={today} onChange={(event) => setStart(event.target.value)} className="rounded-md border border-slate-300 dark:border-border px-2 py-2" />
             </label>
             <label className="grid gap-1 text-sm">Bitiş
-              <input type="date" required value={end} min={start} max={today} onChange={(event) => setEnd(event.target.value)} className="rounded-md border border-slate-300 px-2 py-2" />
+              <input type="date" required value={end} min={start} max={today} onChange={(event) => setEnd(event.target.value)} className="rounded-md border border-slate-300 dark:border-border px-2 py-2" />
             </label>
             <button type="submit" disabled={!validRange} className="rounded-lg bg-[#07616a] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Göster</button>
           </form>
           {loading && <p role="status" className="text-sm">Günlük kayıtlar yükleniyor…</p>}
-          {error && <p role="alert" className="text-sm text-red-700">Mesai kayıtları yüklenemedi. Tekrar Göster’e basın.</p>}
+          {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">Mesai kayıtları yüklenemedi. Tekrar Göster’e basın.</p>}
           {Object.keys(reports).length > 0 && (
             <>
               <div className="grid grid-cols-7 gap-1 text-center text-xs sm:gap-2">
-                {WEEKDAYS.map((day) => <span key={day} className="py-1 font-medium text-slate-600">{day}</span>)}
+                {WEEKDAYS.map((day) => <span key={day} className="py-1 font-medium text-slate-600 dark:text-muted-foreground">{day}</span>)}
                 {Array.from({ length: offset }, (_, index) => <span key={index} />)}
                 {dates.map((date) => {
                   const report = reports[date];
@@ -171,9 +171,9 @@ export function PdksMesaiTakvimi({ employeeId }: { employeeId?: number } = {}) {
                       aria-label={`${dateLabel.format(new Date(date))} · ${label}`}
                       title={label}
                       onClick={() => setSelected((current) => current === date ? null : date)}
-                      className={`min-w-0 rounded-md border px-0.5 py-2 font-semibold aria-pressed:ring-2 aria-pressed:ring-[#07616a] ${status === "leave" ? "border-violet-200 bg-violet-50 text-violet-900" : status === "complete"
-                        ? "border-emerald-200 bg-emerald-50 text-emerald-900" : status === "short"
-                          ? "border-red-200 bg-red-50 text-red-900" : "border-slate-200 bg-slate-50 text-slate-600"}`}>
+                      className={`min-w-0 rounded-md border px-0.5 py-2 font-semibold aria-pressed:ring-2 aria-pressed:ring-[#07616a] ${status === "leave" ? "border-violet-200 dark:border-violet-800 bg-violet-50 dark:bg-violet-950/40 text-violet-900 dark:text-violet-300" : status === "complete"
+                        ? "border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-300" : status === "short"
+                          ? "border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-900 dark:text-red-300" : "border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-slate-600 dark:text-muted-foreground"}`}>
                       {date.slice(8)}.{date.slice(5, 7)}
                       {status === "leave" && <span className="mt-1 block text-[9px]">İzinli</span>}
                       {status === "short" && <span className="mt-1 block text-[9px] tabular-nums sm:text-xs">{formatPdksDuration(report.remainingSeconds)}</span>}
@@ -181,7 +181,7 @@ export function PdksMesaiTakvimi({ employeeId }: { employeeId?: number } = {}) {
                   );
                 })}
               </div>
-              {selected && <button type="button" onClick={() => setSelected(null)} className="text-sm font-semibold text-[#07616a]">Tarih aralığındaki tüm günleri göster</button>}
+              {selected && <button type="button" onClick={() => setSelected(null)} className="text-sm font-semibold text-[#07616a] dark:text-primary">Tarih aralığındaki tüm günleri göster</button>}
               <div className="grid gap-2 lg:grid-cols-2">
                 {cards.map((date) => reports[date] && <DayCard key={date} date={date} report={reports[date]} />)}
               </div>

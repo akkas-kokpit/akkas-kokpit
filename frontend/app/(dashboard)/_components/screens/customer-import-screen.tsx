@@ -257,7 +257,7 @@ export function CustomerImportScreen() {
       {result && (
         <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:p-6">
           <div className="flex items-center gap-3">
-            <span className="flex size-10 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+            <span className="flex size-10 items-center justify-center rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400">
               <CircleCheck className="size-5" aria-hidden />
             </span>
             <div className="flex flex-col">
@@ -404,7 +404,7 @@ function PreviewBody({
               key={unit.name}
               className={cn(
                 "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs",
-                unit.isNew ? "border-amber-300 bg-amber-50 text-amber-900" : "border-border bg-muted/40",
+                unit.isNew ? "border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-300" : "border-border bg-muted/40",
               )}
             >
               <span className="font-semibold">{unit.name}</span>
@@ -455,7 +455,7 @@ function Stat({
       className={cn(
         "flex flex-col items-start gap-0.5 rounded-2xl border bg-card px-4 py-3 text-left transition-colors hover:bg-muted/50",
         active ? "border-primary ring-1 ring-primary" : "border-border",
-        tone === "warn" && "border-amber-300 bg-amber-50 hover:bg-amber-100/70",
+        tone === "warn" && "border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100/70",
       )}
     >
       <span className="text-2xl font-semibold tabular-nums">{value.toLocaleString("tr-TR")}</span>
@@ -473,7 +473,7 @@ function UnitChips({ units, added }: { units: string[]; added?: boolean }) {
           key={unit}
           className={cn(
             "rounded-md px-1.5 py-0.5 text-xs font-medium",
-            added ? "bg-emerald-100 text-emerald-800" : "bg-muted text-foreground",
+            added ? "bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300" : "bg-muted text-foreground",
           )}
         >
           {added && "+ "}
@@ -595,7 +595,7 @@ function PreviewList({ preview, tab, title }: { preview: PreviewData; tab: Tab; 
               <td className="text-muted-foreground">{m.createdBy ?? "—"}</td>
               <td>
                 {m.intoName}
-                {m.intoIsNew && <span className="ml-1.5 text-xs text-emerald-700">(bu dosyadan)</span>}
+                {m.intoIsNew && <span className="ml-1.5 text-xs text-emerald-700 dark:text-emerald-300">(bu dosyadan)</span>}
               </td>
             </tr>
           ))}
@@ -630,7 +630,7 @@ function PreviewList({ preview, tab, title }: { preview: PreviewData; tab: Tab; 
 
 function WarnMark() {
   return (
-    <span className="ml-1.5 inline-flex items-center gap-1 text-xs font-medium text-amber-700">
+    <span className="ml-1.5 inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-300">
       <TriangleAlert className="size-3.5" aria-hidden />
       kontrol
     </span>

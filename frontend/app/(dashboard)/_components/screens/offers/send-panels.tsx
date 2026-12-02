@@ -476,7 +476,7 @@ export function EmailPanel({
           </p>
 
           <div className="flex items-center gap-2.5 rounded-lg border border-border bg-secondary/40 px-3 py-2.5 text-sm">
-            <FileText className="size-4 shrink-0 text-red-600" aria-hidden />
+            <FileText className="size-4 shrink-0 text-red-600 dark:text-red-400" aria-hidden />
             <span className="min-w-0 flex-1 truncate font-medium">
               {asciiFileName(
                 `${customer.replace(/\.+$/, "")} - ${document === "contract" ? "Sozlesme" : `${offer.type.name} Teklifi`}.pdf`,

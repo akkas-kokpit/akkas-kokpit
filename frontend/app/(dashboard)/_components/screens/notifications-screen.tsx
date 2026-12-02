@@ -105,7 +105,7 @@ export function NotificationsScreen() {
         </section>
       ) : sources.length === 0 ? (
         <section className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-border bg-card px-6 py-16 text-center">
-          <span className="flex size-10 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600">
+          <span className="flex size-10 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
             <PartyPopper className="size-5" aria-hidden />
           </span>
           <p className="text-sm text-muted-foreground">
@@ -192,9 +192,9 @@ export function NotificationsScreen() {
 
 const TONE_STYLES: Record<DetailTone, { dot: string; tag: string }> = {
   danger: { dot: "bg-destructive", tag: "bg-destructive/10 text-destructive" },
-  warn: { dot: "bg-orange-500", tag: "bg-orange-500/10 text-orange-600" },
-  info: { dot: "bg-sky-500", tag: "bg-sky-500/10 text-sky-700" },
-  ok: { dot: "bg-emerald-500", tag: "bg-emerald-500/10 text-emerald-700" },
+  warn: { dot: "bg-orange-500", tag: "bg-orange-500/10 text-orange-600 dark:text-orange-400" },
+  info: { dot: "bg-sky-500", tag: "bg-sky-500/10 text-sky-700 dark:text-sky-300" },
+  ok: { dot: "bg-emerald-500", tag: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" },
 };
 
 /** Bir kaynağın altındaki kayıtlar (ilk birkaçı, en acili üstte) */

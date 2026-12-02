@@ -71,7 +71,7 @@ export function ConfirmDialog({
           <span
             className={cn(
               "flex size-10 shrink-0 items-center justify-center rounded-full",
-              isDanger ? "bg-red-50 text-red-600" : "bg-accent text-accent-foreground",
+              isDanger ? "bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400" : "bg-accent text-accent-foreground",
             )}
           >
             <TriangleAlert className="size-5" aria-hidden />

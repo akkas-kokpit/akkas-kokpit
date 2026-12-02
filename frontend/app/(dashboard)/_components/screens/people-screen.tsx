@@ -935,7 +935,7 @@ function ActiveSwitch({
       >
         <span
           className={cn(
-            "inline-block size-3.5 rounded-full bg-white shadow-sm transition-transform",
+            "inline-block size-3.5 rounded-full bg-white dark:bg-card shadow-sm transition-transform",
             checked ? "translate-x-[18px]" : "translate-x-[2px]",
           )}
         />
@@ -1198,4 +1198,4 @@ function StatusLabel({ person }: { person: Person }) {
       )}
     </div>
   );
-}
+}

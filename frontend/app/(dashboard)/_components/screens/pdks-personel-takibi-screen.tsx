@@ -59,10 +59,10 @@ const STATUS_LABELS: Record<EmployeeStatus, string> = {
 };
 
 const STATUS_COLORS: Record<EmployeeStatus, string> = {
-  NOT_STARTED: "bg-slate-100 text-slate-600",
-  WORKING: "bg-emerald-50 text-emerald-700",
-  ON_BREAK: "bg-amber-50 text-amber-700",
-  COMPLETED: "bg-sky-50 text-sky-700",
+  NOT_STARTED: "bg-slate-100 dark:bg-muted text-slate-600 dark:text-muted-foreground",
+  WORKING: "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300",
+  ON_BREAK: "bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300",
+  COMPLETED: "bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300",
 };
 
 const STATUS_DOTS: Record<EmployeeStatus, string> = {
@@ -110,11 +110,11 @@ function SummaryCard({
   onClick: () => void;
 }) {
   const colors = {
-    blue: "bg-blue-50 text-blue-600",
-    green: "bg-emerald-50 text-emerald-600",
-    orange: "bg-orange-50 text-orange-500",
-    teal: "bg-teal-50 text-teal-600",
-    red: "bg-red-50 text-red-500",
+    blue: "bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400",
+    green: "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400",
+    orange: "bg-orange-50 dark:bg-orange-950/40 text-orange-500",
+    teal: "bg-teal-50 dark:bg-teal-950/40 text-teal-600 dark:text-teal-400",
+    red: "bg-red-50 dark:bg-red-950/40 text-red-500",
   };
 
   return (
@@ -122,7 +122,7 @@ function SummaryCard({
       type="button"
       aria-pressed={selected}
       onClick={onClick}
-      className="flex min-h-14 min-w-0 items-center gap-2 rounded-xl border border-[#dce6eb] bg-white px-2.5 py-2 text-left shadow-sm hover:bg-[#f0f8fa] focus-visible:outline-2 focus-visible:outline-[#07616a] aria-pressed:border-[#07616a] aria-pressed:bg-[#e9f5f7]"
+      className="flex min-h-14 min-w-0 items-center gap-2 rounded-xl border border-[#dce6eb] dark:border-border bg-white dark:bg-card px-2.5 py-2 text-left shadow-sm hover:bg-[#f0f8fa] dark:hover:bg-accent focus-visible:outline-2 focus-visible:outline-[#07616a] aria-pressed:border-[#07616a] aria-pressed:bg-[#e9f5f7] dark:aria-pressed:bg-accent"
     >
       <span
         className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${colors[tone]}`}
@@ -131,10 +131,10 @@ function SummaryCard({
       </span>
 
       <div className="min-w-0">
-        <p className="text-xs font-medium leading-4 text-[#526679] [overflow-wrap:anywhere]">
+        <p className="text-xs font-medium leading-4 text-[#526679] dark:text-muted-foreground [overflow-wrap:anywhere]">
           {title}
         </p>
-        <p className="mt-1 text-xl font-semibold leading-none tabular-nums text-[#132c45]">
+        <p className="mt-1 text-xl font-semibold leading-none tabular-nums text-[#132c45] dark:text-foreground">
           {value}
         </p>
       </div>
@@ -357,23 +357,23 @@ export function PdksPersonelTakibiScreen({
   const missedCount = employees.reduce((total, employee) => total + (employee.missedPresences?.length ?? 0), 0);
 
   return (
-    <main className="w-full min-w-0 space-y-2.5 pb-4 text-[#142b43]">
+    <main className="w-full min-w-0 space-y-2.5 pb-4 text-[#142b43] dark:text-foreground">
       <header className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <div className="mb-1 flex items-center gap-1.5 text-xs text-[#718398]">
+          <div className="mb-1 flex items-center gap-1.5 text-xs text-[#718398] dark:text-muted-foreground">
             <span>Çalışma Süresi Yönetim Sistemi</span>
             <span>/</span>
-            <span className="font-medium text-[#1b495b]">{title}</span>
+            <span className="font-medium text-[#1b495b] dark:text-foreground">{title}</span>
           </div>
 
           <div className="flex items-center gap-2">
-            <Users className="h-6 w-6 text-[#103f51]" strokeWidth={1.8} />
+            <Users className="h-6 w-6 text-[#103f51] dark:text-foreground" strokeWidth={1.8} />
             <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
               {title}
             </h1>
           </div>
 
-          <p className="mt-1 text-xs text-[#60748b]">
+          <p className="mt-1 text-xs text-[#60748b] dark:text-muted-foreground">
             {missedOnly
               ? "Seçili tarihte teyit alınamayan uzaktan mesailer."
               : "Tüm personellerin günlük mesai, giriş-çıkış ve mola durumlarını takip edin."}
@@ -384,7 +384,7 @@ export function PdksPersonelTakibiScreen({
           {missedOnly && (
             <Link
               href="/csys/personel-takibi"
-              className="rounded-lg border border-[#07616a] px-3 py-2 text-xs font-semibold text-[#07616a] hover:bg-[#e5f3f4]"
+              className="rounded-lg border border-[#07616a] px-3 py-2 text-xs font-semibold text-[#07616a] dark:text-primary hover:bg-[#e5f3f4] dark:hover:bg-accent"
             >
               Personel Takibi
             </Link>
@@ -394,7 +394,7 @@ export function PdksPersonelTakibiScreen({
               type="button"
               disabled={!canExport}
               onClick={() => void downloadExcel()}
-              className="flex h-8 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60"
+              className="flex h-8 items-center gap-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 text-xs font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 disabled:opacity-60"
             >
               {exporting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 : <Download className="h-4 w-4" aria-hidden="true" />}
@@ -416,7 +416,7 @@ export function PdksPersonelTakibiScreen({
             Yenile
           </button>
 
-          <span className="basis-full text-xs text-[#7c8da0] sm:text-right">
+          <span className="basis-full text-xs text-[#7c8da0] dark:text-muted-foreground sm:text-right">
             {serverTime
               ? `Son güncelleme: ${formatPdksTime(serverTime)}`
               : "Veriler yükleniyor"}
@@ -425,11 +425,11 @@ export function PdksPersonelTakibiScreen({
       </header>
 
       {missedOnly && (
-        <section aria-label="Planlı mola saatleri" className="rounded-xl border border-slate-200 bg-white p-4">
+        <section aria-label="Planlı mola saatleri" className="rounded-xl border border-slate-200 dark:border-border bg-white dark:bg-card p-4">
           <dl className="flex flex-wrap gap-x-8 gap-y-3 text-sm">
             <div>
-              <dt className="text-slate-600">Günlük net hedef</dt>
-              <dd className="font-semibold text-slate-900">
+              <dt className="text-slate-600 dark:text-muted-foreground">Günlük net hedef</dt>
+              <dd className="font-semibold text-slate-900 dark:text-foreground">
                 {formatPdksDuration((9 * 60 + 45 - PDKS_SCHEDULED_BREAKS.reduce(
                   (total, [start, end]) => total + end - start,
                   0,
@@ -437,15 +437,15 @@ export function PdksPersonelTakibiScreen({
               </dd>
             </div>
             <div>
-              <dt className="text-slate-600">Toplam planlı mola</dt>
-              <dd className="font-semibold text-slate-900">
+              <dt className="text-slate-600 dark:text-muted-foreground">Toplam planlı mola</dt>
+              <dd className="font-semibold text-slate-900 dark:text-foreground">
                 {PDKS_SCHEDULED_BREAKS.reduce((total, [start, end]) => total + end - start, 0)} dk
               </dd>
             </div>
           </dl>
-          <ul className="mt-3 flex flex-wrap gap-2 text-xs text-slate-700">
+          <ul className="mt-3 flex flex-wrap gap-2 text-xs text-slate-700 dark:text-foreground">
             {PDKS_SCHEDULED_BREAKS.map(([start, end]) => (
-              <li key={start} className="rounded-md bg-slate-100 px-2 py-1">
+              <li key={start} className="rounded-md bg-slate-100 dark:bg-muted px-2 py-1">
                 {formatPdksDuration(start * 60).slice(0, 5)}–{formatPdksDuration(end * 60).slice(0, 5)}
                 {" · "}{end - start} dk
               </li>
@@ -458,7 +458,7 @@ export function PdksPersonelTakibiScreen({
         id="pdks-employee-calendar"
         aria-labelledby="pdks-employee-calendar-title"
         onClose={() => setCalendarEmployee(null)}
-        className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-3xl overflow-y-auto rounded-xl bg-white p-4 shadow-xl backdrop:bg-slate-900/40"
+        className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-3xl overflow-y-auto rounded-xl bg-white dark:bg-card p-4 shadow-xl backdrop:bg-slate-900/40"
       >
         {calendarEmployee && (
           <>
@@ -478,14 +478,14 @@ export function PdksPersonelTakibiScreen({
       {(error || exportError) && (
         <div
           role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+          className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/40 px-3 py-2 text-xs text-red-700 dark:text-red-300"
         >
           {error ?? exportError}
         </div>
       )}
 
       {missedOnly ? (
-        <section className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950">
+        <section className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-3 text-amber-950 dark:text-amber-300">
           <p className="text-xs font-semibold">Teyit Alınamayan Denemeler</p>
           <p className="mt-1 text-xl font-semibold tabular-nums">{loading || error ? "—" : missedCount}</p>
         </section>
@@ -506,36 +506,36 @@ export function PdksPersonelTakibiScreen({
         </section>
       )}
 
-      <section className="min-w-0 overflow-hidden rounded-xl border border-[#dce6eb] bg-white shadow-sm">
-        <div className="grid gap-2 border-b border-[#e7edf1] p-2.5 md:grid-cols-[150px_minmax(0,1fr)_145px]">
+      <section className="min-w-0 overflow-hidden rounded-xl border border-[#dce6eb] dark:border-border bg-white dark:bg-card shadow-sm">
+        <div className="grid gap-2 border-b border-[#e7edf1] dark:border-border p-2.5 md:grid-cols-[150px_minmax(0,1fr)_145px]">
           <div className="relative min-w-0">
-            <CalendarDays className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-[#698499]" />
+            <CalendarDays className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-[#698499] dark:text-muted-foreground" />
             <input
               aria-label="Tarih seç"
               type="date"
               value={date}
               onChange={(event) => setDate(event.target.value)}
-              className="h-8 w-full min-w-0 rounded-lg border border-[#d8e2e9] bg-white pl-8 pr-2 text-xs text-[#263c52] outline-none focus:border-[#228b93]"
+              className="h-8 w-full min-w-0 rounded-lg border border-[#d8e2e9] dark:border-border bg-white dark:bg-card pl-8 pr-2 text-xs text-[#263c52] dark:text-foreground outline-none focus:border-[#228b93]"
             />
           </div>
 
           <div className="grid col-span-full w-full min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,6rem)_minmax(0,7rem)] items-center gap-1.5 sm:grid-cols-[minmax(0,1fr)_8rem_10rem]">
             <div className="relative min-w-0">
-              <Search className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8da0af]" />
+              <Search className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8da0af] dark:text-muted-foreground" />
               <input
                 type="search"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Personel ara (ad, soyad...)"
                 aria-label="Personel ara"
-                className="h-8 w-full min-w-0 rounded-lg border border-[#d8e2e9] bg-white pl-8 pr-2 text-xs outline-none placeholder:text-[#92a0ae] focus:border-[#228b93]"
+                className="h-8 w-full min-w-0 rounded-lg border border-[#d8e2e9] dark:border-border bg-white dark:bg-card pl-8 pr-2 text-xs outline-none placeholder:text-[#92a0ae] dark:placeholder:text-muted-foreground focus:border-[#228b93]"
               />
             </div>
             <select
               aria-label="Mesai durumuna göre filtrele"
               value={statusFilter}
               onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
-              className="h-8 w-full min-w-0 rounded-lg border border-[#d8e2e9] bg-white px-2 text-xs outline-none focus:border-[#228b93]"
+              className="h-8 w-full min-w-0 rounded-lg border border-[#d8e2e9] dark:border-border bg-white dark:bg-card px-2 text-xs outline-none focus:border-[#228b93]"
             >
               <option value="ALL">Tüm Durumlar</option>
               <option value="WORKING">Çalışıyor</option>
@@ -546,7 +546,7 @@ export function PdksPersonelTakibiScreen({
             {!missedOnly && (
             <select aria-label="Departmana göre filtrele" value={departmentFilter}
               onChange={(event) => setDepartmentFilter(event.target.value)}
-              className="h-8 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 text-xs">
+              className="h-8 w-full min-w-0 rounded-lg border border-slate-200 dark:border-border bg-white dark:bg-card px-2 text-xs">
               <option value="">Tüm departmanlar</option>
               {departments.map((name) => <option key={name} value={name}>{name}</option>)}
             </select>
@@ -573,7 +573,7 @@ export function PdksPersonelTakibiScreen({
             <col className="w-[13%]" />
           </colgroup>
 
-          <thead className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-[#f2f6f8] bg-[#f2f6f8] text-[#3a5268] [&_th]:px-1 [&_th]:py-1.5 [&_th]:font-medium [&_th]:[overflow-wrap:anywhere] sm:[&_th]:px-2">
+          <thead className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-[#f2f6f8] bg-[#f2f6f8] dark:bg-muted text-[#3a5268] dark:text-muted-foreground [&_th]:px-1 [&_th]:py-1.5 [&_th]:font-medium [&_th]:[overflow-wrap:anywhere] sm:[&_th]:px-2">
             <tr>
               <th scope="col">#</th>
               <th scope="col">Personel</th>
@@ -587,17 +587,17 @@ export function PdksPersonelTakibiScreen({
             </tr>
           </thead>
 
-          <tbody className="divide-y divide-[#e8eef2] [&_td]:px-1 [&_td]:[overflow-wrap:anywhere] sm:[&_td]:px-2">
+          <tbody className="divide-y divide-[#e8eef2] dark:divide-border [&_td]:px-1 [&_td]:[overflow-wrap:anywhere] sm:[&_td]:px-2">
             {loading ? (
               <tr>
-                <td colSpan={9} className="py-8 text-center text-[#71859a]">
+                <td colSpan={9} className="py-8 text-center text-[#71859a] dark:text-muted-foreground">
                   <Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin" />
                   Personel kayıtları yükleniyor...
                 </td>
               </tr>
             ) : displayedEmployees.length === 0 ? (
               <tr>
-                <td colSpan={9} className="py-8 text-center text-[#71859a]">
+                <td colSpan={9} className="py-8 text-center text-[#71859a] dark:text-muted-foreground">
                   {missedOnly
                     ? "Bu tarihte ve filtrelerde teyit alınamayan personel yok."
                     : "Bu filtrelere uygun personel bulunamadı."}
@@ -607,26 +607,26 @@ export function PdksPersonelTakibiScreen({
               displayedEmployees.map((employee, index) => (
                 <PdksDepartmentFragment key={missedOnly ? `${employee.userId}-${employee.presence?.requestedAt}` : employee.userId}>
                   {!missedOnly && (index === 0 || departmentFor(displayedEmployees[index - 1]) !== departmentFor(employee)) && (
-                    <tr className="bg-slate-100">
-                      <th colSpan={100} scope="row" className="px-3 py-2 text-left text-xs font-semibold text-slate-700">
+                    <tr className="bg-slate-100 dark:bg-muted">
+                      <th colSpan={100} scope="row" className="px-3 py-2 text-left text-xs font-semibold text-slate-700 dark:text-foreground">
                         {departmentFor(employee)}
                       </th>
                     </tr>
                   )}
                   <tr
                   key={missedOnly ? `${employee.userId}-${employee.presence?.requestedAt}` : employee.userId}
-                  className="transition-colors hover:bg-[#f7fafb] [&_td]:py-1.5"
+                  className="transition-colors hover:bg-[#f7fafb] dark:hover:bg-accent [&_td]:py-1.5"
                 >
-                  <td className="text-[#718398]">{index + 1}</td>
+                  <td className="text-[#718398] dark:text-muted-foreground">{index + 1}</td>
 
                   <td>
                     <div className="flex min-w-0 items-center gap-2">
                       <div className="space-y-1.5">
-                        <span className="block font-medium text-[#21374b]">{employee.firstName} {employee.lastName}</span>
+                        <span className="block font-medium text-[#21374b] dark:text-foreground">{employee.firstName} {employee.lastName}</span>
                         <button
                         type="button"
                         aria-haspopup="dialog"
-                        className="block w-fit rounded-md border border-[#b9dde3] px-2 py-1 text-xs font-semibold text-[#07616a] hover:bg-[#e9f5f7]"
+                        className="block w-fit rounded-md border border-[#b9dde3] dark:border-border px-2 py-1 text-xs font-semibold text-[#07616a] dark:text-primary hover:bg-[#e9f5f7] dark:hover:bg-accent"
                         onClick={() => {
                           const dialog = document.getElementById("pdks-employee-calendar");
                           if (dialog instanceof HTMLDialogElement) {
@@ -652,25 +652,25 @@ export function PdksPersonelTakibiScreen({
                     </span>
                   </td>
 
-                  <td className="tabular-nums text-[#465e75]">
+                  <td className="tabular-nums text-[#465e75] dark:text-muted-foreground">
                     {clockTime(employee.firstClockIn)}
                   </td>
-                  <td className="tabular-nums text-[#465e75]">
+                  <td className="tabular-nums text-[#465e75] dark:text-muted-foreground">
                     {clockTime(employee.lastClockOut)}
                   </td>
-                  <td className="font-medium tabular-nums text-[#203b52]">
+                  <td className="font-medium tabular-nums text-[#203b52] dark:text-foreground">
                     {formatSeconds(employee.netSeconds)}
                   </td>
-                  <td className="tabular-nums text-[#465e75]">
+                  <td className="tabular-nums text-[#465e75] dark:text-muted-foreground">
                     {formatSeconds(employee.breakSeconds)}
                   </td>
-                  <td className="font-medium tabular-nums text-[#203b52]">
+                  <td className="font-medium tabular-nums text-[#203b52] dark:text-foreground">
                     {formatSeconds(employee.grossSeconds)}
                   </td>
-                  <td className="tabular-nums text-[#465e75]">
+                  <td className="tabular-nums text-[#465e75] dark:text-muted-foreground">
                     {employee.presence && employee.presence.status !== "CONFIRMED" && (
                       <>
-                        <p className="font-semibold text-amber-800">
+                        <p className="font-semibold text-amber-800 dark:text-amber-300">
                           {clockTime(new Date(Date.parse(employee.presence.requestedAt) - 5 * 60_000).toISOString())} itibarıyla pasif
                         </p>
                         <p>
@@ -693,12 +693,12 @@ export function PdksPersonelTakibiScreen({
         </table>
         </div>
 
-        <p className="border-t border-[#e8eef2] px-3 py-1.5 text-xs text-[#61758a]">
+        <p className="border-t border-[#e8eef2] dark:border-border px-3 py-1.5 text-xs text-[#61758a] dark:text-muted-foreground">
           Toplam {displayedEmployees.length} {missedOnly ? "teyit uyarısı" : "personel"}
         </p>
       </section>
 
-      <p className="flex items-center gap-1.5 px-1 text-xs text-[#7b8c9b]">
+      <p className="flex items-center gap-1.5 px-1 text-xs text-[#7b8c9b] dark:text-muted-foreground">
         <Clock3 className="h-3.5 w-3.5 shrink-0" />
         Veriler 30 saniyede bir yenilenir. Aktif mesai süreleri ekranda saniye
         saniye güncellenir.

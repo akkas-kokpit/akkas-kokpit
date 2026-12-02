@@ -1309,7 +1309,7 @@ export function AssignmentFormPanel({
               onClick={() => setPendingAction(action.key)}
               disabled={isSubmitting}
               className={cn(
-                "h-10 text-red-600 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950",
+                "h-10 text-red-600 hover:bg-red-50 hover:text-red-700 dark:hover:text-red-300 dark:text-red-400 dark:hover:bg-red-950",
                 pendingAction === action.key && "bg-red-50 dark:bg-red-950",
               )}
             >

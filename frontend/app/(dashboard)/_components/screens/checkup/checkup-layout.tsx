@@ -609,7 +609,7 @@ export function CheckupFooter({
           disabled={isDeleting || isSaving}
           aria-label="Firmayı sil"
           title="Firmayı sil"
-          className="h-10 gap-2 border-red-200 px-3 text-red-600 hover:bg-red-50 hover:text-red-700"
+          className="h-10 gap-2 border-red-200 dark:border-red-800 px-3 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-700 dark:hover:text-red-300"
         >
           <Trash2 className="size-4" aria-hidden />
           <span className="hidden sm:inline">
@@ -632,7 +632,7 @@ export function CheckupFooter({
             Kaydedilmemiş değişiklikler var
           </span>
         ) : savedAt ? (
-          <span className="flex items-center gap-1.5 font-medium text-green-700">
+          <span className="flex items-center gap-1.5 font-medium text-green-700 dark:text-green-300">
             <CircleCheck className="size-4" aria-hidden />
             Kaydedildi ·{" "}
             {savedAt.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}
@@ -729,15 +729,15 @@ export function SaveToast({
     <div
       role="status"
       aria-live="polite"
-      className="fixed right-4 top-20 z-50 flex max-w-[calc(100%-32px)] items-start gap-3 sm:right-6 sm:top-24 sm:max-w-[calc(100%-48px)] rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800 shadow-lg"
+      className="fixed right-4 top-20 z-50 flex max-w-[calc(100%-32px)] items-start gap-3 sm:right-6 sm:top-24 sm:max-w-[calc(100%-48px)] rounded-xl border border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-950/40 px-4 py-3 text-sm text-green-800 dark:text-green-300 shadow-lg"
     >
-      <CircleCheck className="mt-0.5 size-5 shrink-0 text-green-600" aria-hidden />
+      <CircleCheck className="mt-0.5 size-5 shrink-0 text-green-600 dark:text-green-400" aria-hidden />
       <span className="flex-1 font-medium">{message}</span>
       <button
         type="button"
         onClick={onClose}
         aria-label="Bildirimi kapat"
-        className="text-green-700 hover:text-green-900"
+        className="text-green-700 dark:text-green-300 hover:text-green-900 dark:hover:text-green-300"
       >
         <X className="size-4" aria-hidden />
       </button>

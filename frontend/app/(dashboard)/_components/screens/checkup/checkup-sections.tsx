@@ -536,7 +536,7 @@ function PartnersField({
       )}
 
       {fieldErrors.partners && (
-        <p className="text-xs text-red-600">{fieldErrors.partners}</p>
+        <p className="text-xs text-red-600 dark:text-red-400">{fieldErrors.partners}</p>
       )}
     </div>
   );
@@ -807,7 +807,7 @@ export function EmploymentSection(props: SectionProps) {
         </select>
 
         {fieldErrors.annualRevenue && (
-          <p className="text-xs text-red-600">{fieldErrors.annualRevenue}</p>
+          <p className="text-xs text-red-600 dark:text-red-400">{fieldErrors.annualRevenue}</p>
         )}
       </div>
     </FormSection>
