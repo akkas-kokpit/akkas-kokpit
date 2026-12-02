@@ -26,6 +26,7 @@ import {
   requestLeaveSchema,
   reportIdSchema,
   saveReportSchema,
+  searchMyReportsSchema,
 } from "../schemas/daily-report.schema.js";
 
 export const dailyReportRouter = Router();
@@ -115,6 +116,14 @@ dailyReportRouter.get(
   "/me/recent",
   reportWriters,
   dailyReportController.getRecent,
+);
+
+/** Raporlarımda ara: kişinin kendi raporlarında başlık, içerik ve ek adı */
+dailyReportRouter.get(
+  "/me/search",
+  reportWriters,
+  validate(searchMyReportsSchema),
+  dailyReportController.searchMine,
 );
 
 /** Görülmemiş cevaplar: menüdeki rozet ve rapor listeleri için (herkes) */
