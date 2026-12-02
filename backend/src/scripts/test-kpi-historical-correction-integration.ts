@@ -1270,6 +1270,411 @@ async function main() {
 
     pass("Historical context audit count remains consistent");
 
+    // Reopen temporary test period only.
+    await prisma.kpiPeriod.update({
+      where: { id: period.id },
+      data: {
+        status: "OPEN",
+        lockedAt: null,
+      },
+    });
+
+    await assert.rejects(
+      () => kpiHistoricalContextService.verifyContext(
+        manager.id,
+        snapshot.id,
+        note,
+        incompleteContext.snapshot.updatedAt.toISOString(),
+      ),
+      expectError("KPI_SNAPSHOT_NOT_VERIFIED"),
+    );
+
+    pass("Context requires verified personnel snapshot");
+
+    const partialVerifiedSnapshot =
+      await kpiVerificationService.verifySnapshot(
+        manager.id,
+        snapshot.id,
+        note,
+      );
+
+    await assert.rejects(
+      () => kpiHistoricalContextService.verifyContext(
+        manager.id,
+        snapshot.id,
+        note,
+        partialVerifiedSnapshot.updatedAt.toISOString(),
+      ),
+      expectError("KPI_HISTORICAL_CONTEXT_INCOMPLETE"),
+    );
+
+    pass("Incomplete historical context cannot be verified");
+
+    const completeContext =
+      await kpiHistoricalContextService.savePending(
+        manager.id,
+        snapshot.id,
+        historicalContext,
+        partialVerifiedSnapshot.updatedAt.toISOString(),
+      );
+
+    const personnelVerified =
+      await kpiVerificationService.verifySnapshot(
+        manager.id,
+        snapshot.id,
+        note,
+      );
+
+    const contextVersion =
+      personnelVerified.updatedAt.toISOString();
+
+    await assert.rejects(
+      () => kpiHistoricalContextService.verifyContext(
+        viewer.id,
+        snapshot.id,
+        note,
+        contextVersion,
+      ),
+      expectError("KPI_PERMISSION_REQUIRED"),
+    );
+
+    pass("Unauthorized context verification rejected");
+
+    await assert.rejects(
+      () => kpiHistoricalContextService.verifyContext(
+        managerOnly.id,
+        snapshot.id,
+        note,
+        contextVersion,
+      ),
+      expectError("KPI_PERMISSION_REQUIRED"),
+    );
+
+    pass("Management permission cannot verify context");
+
+    await assert.rejects(
+      () => kpiHistoricalContextService.verifyContext(
+        employee.id,
+        snapshot.id,
+        note,
+        contextVersion,
+      ),
+      expectError("KPI_SELF_APPROVAL_FORBIDDEN"),
+    );
+
+    pass("Self context verification rejected");
+
+    await assert.rejects(
+      () => kpiHistoricalContextService.verifyContext(
+        manager.id,
+        snapshot.id,
+        note,
+        "invalid-version",
+      ),
+      expectError("KPI_INVALID_HISTORICAL_CONTEXT"),
+    );
+
+    pass("Invalid context verification version rejected");
+
+    await assert.rejects(
+      () => kpiHistoricalContextService.verifyContext(
+        manager.id,
+        snapshot.id,
+        note,
+        "2020-01-01T00:00:00.000Z",
+      ),
+      expectError("KPI_CORRECTION_CONFLICT"),
+    );
+
+    pass("Outdated context verification version rejected");
+
+    await assert.rejects(
+      () => kpiHistoricalContextService.verifyContext(
+        manager.id,
+        snapshot.id,
+        "short",
+        contextVersion,
+      ),
+      expectError("KPI_INVALID_HISTORICAL_CONTEXT"),
+    );
+
+    pass("Invalid context verification note rejected");
+
+    const verifiedContext =
+      await kpiHistoricalContextService.verifyContext(
+        manager.id,
+        snapshot.id,
+        note,
+        contextVersion,
+      );
+
+    assert.equal(
+      verifiedContext.verificationStatus,
+      "VERIFIED",
+    );
+
+    pass("Historical context verification succeeds");
+
+    const verifiedSections = [
+      verifiedContext.teamSnapshot,
+      verifiedContext.permissionSnapshot,
+      verifiedContext.scheduleSnapshot,
+    ];
+
+    for (const section of verifiedSections) {
+      const data =
+        section as Record<string, unknown>;
+
+      assert.equal(data.historicalVerified, true);
+      assert.equal(
+        data.historicalVerifiedById,
+        manager.id,
+      );
+      assert.equal(
+        data.historicalVerificationNote,
+        note,
+      );
+      assert.equal(
+        typeof data.historicalVerifiedAt,
+        "string",
+      );
+    }
+
+    pass("All historical context verification metadata recorded");
+
+    const checkedContext =
+      kpiHistoricalContextService.validateStoredContext({
+        ...verifiedContext,
+        period,
+      });
+
+    assert.equal(checkedContext.hasFullCoverage, true);
+    assert.equal(checkedContext.coveredDayCount, 30);
+
+    pass("Verified historical context remains structurally valid");
+
+    await assert.rejects(
+      () => kpiHistoricalContextService.verifyContext(
+        manager.id,
+        snapshot.id,
+        note,
+        verifiedContext.updatedAt.toISOString(),
+      ),
+      expectError("KPI_ALREADY_VERIFIED"),
+    );
+
+    pass("Duplicate historical context verification rejected");
+
+    assert.throws(
+      () =>
+        kpiHistoricalContextService.validateStoredContext({
+          ...verifiedContext,
+          period,
+          teamSnapshot: {
+            source: "CURRENT_STATE",
+            historicalVerified: false,
+          },
+        }),
+      expectError("KPI_HISTORICAL_CONTEXT_REQUIRED"),
+    );
+
+    pass("Current state cannot be treated as verified history");
+
+    const invalidPermissionContext = {
+      ...(verifiedContext.permissionSnapshot as
+        Record<string, unknown>),
+      slices: [],
+    };
+
+    assert.throws(
+      () =>
+        kpiHistoricalContextService.validateStoredContext({
+          ...verifiedContext,
+          period,
+          permissionSnapshot: invalidPermissionContext,
+        }),
+      expectError("KPI_INVALID_HISTORICAL_CONTEXT"),
+    );
+
+    pass("Invalid stored historical slices rejected");
+
+    const changedSchedule = {
+      ...(verifiedContext.scheduleSnapshot as
+        Record<string, unknown>),
+      coverageEnd: "2026-04-29",
+    };
+
+    assert.throws(
+      () =>
+        kpiHistoricalContextService.validateStoredContext({
+          ...verifiedContext,
+          period,
+          scheduleSnapshot: changedSchedule,
+        }),
+      expectError(
+        "KPI_HISTORICAL_CONTEXT_COVERAGE_MISMATCH",
+      ),
+    );
+
+    pass("Mismatched historical coverage rejected");
+
+    const employmentCorrection =
+      await kpiHistoricalCorrectionService.correctEmployment(
+        manager.id,
+        snapshot.id,
+        {
+          employmentStartDate: "2026-04-02",
+          employmentEndDate: null,
+          workType: "PART_TIME",
+          reason:
+            "Employment start corrected after historical review.",
+        },
+      );
+
+    assert.equal(
+      employmentCorrection.snapshot.verificationStatus,
+      "PENDING",
+    );
+
+    pass("Employment correction resets personnel verification");
+
+    const resetSections = [
+      employmentCorrection.snapshot.teamSnapshot,
+      employmentCorrection.snapshot.permissionSnapshot,
+      employmentCorrection.snapshot.scheduleSnapshot,
+    ];
+
+    for (const section of resetSections) {
+      const data =
+        section as Record<string, unknown>;
+
+      assert.equal(data.historicalVerified, false);
+
+      assert.equal(
+        data.historicalVerifiedById,
+        undefined,
+      );
+
+      assert.equal(
+        data.historicalVerifiedAt,
+        undefined,
+      );
+
+      assert.equal(
+        data.historicalVerificationNote,
+        undefined,
+      );
+    }
+
+    pass("Employment correction resets historical context verification");
+
+    const preservedTeams =
+      employmentCorrection.snapshot.teamSnapshot as {
+        slices: unknown[];
+      };
+
+    assert.equal(preservedTeams.slices.length, 2);
+
+    pass("Historical context data preserved after verification reset");
+
+    const employmentAudit =
+      await prisma.kpiHistoricalChange.findFirstOrThrow({
+        where: {
+          snapshotId: snapshot.id,
+          reason:
+            "Employment start corrected after historical review.",
+        },
+      });
+
+    const oldVerifiedContext =
+      employmentAudit.beforeData as {
+        teamSnapshot: {
+          historicalVerified: boolean;
+          historicalVerifiedById: number;
+        };
+      };
+
+    assert.equal(
+      oldVerifiedContext.teamSnapshot.historicalVerified,
+      true,
+    );
+
+    assert.equal(
+      oldVerifiedContext.teamSnapshot.historicalVerifiedById,
+      manager.id,
+    );
+
+    pass("Previous historical verification preserved in audit");
+
+    const reverifiedEmployment =
+      await kpiVerificationService.verifySnapshot(
+        manager.id,
+        snapshot.id,
+        note,
+      );
+
+    await assert.rejects(
+      () => kpiHistoricalContextService.verifyContext(
+        manager.id,
+        snapshot.id,
+        note,
+        reverifiedEmployment.updatedAt.toISOString(),
+      ),
+      expectError(
+        "KPI_HISTORICAL_CONTEXT_COVERAGE_MISMATCH",
+      ),
+    );
+
+    pass("Changed employment requires updated historical coverage");
+
+    const revisedContext =
+      await kpiHistoricalContextService.savePending(
+        manager.id,
+        snapshot.id,
+        {
+          ...historicalContext,
+          slices: [
+            {
+              ...historicalContext.slices[0]!,
+              validFrom: "2026-04-02",
+            },
+            historicalContext.slices[1]!,
+          ],
+          reason:
+            "Historical coverage adjusted to corrected employment.",
+        },
+        reverifiedEmployment.updatedAt.toISOString(),
+      );
+
+    assert.equal(revisedContext.coveredDayCount, 29);
+    assert.equal(revisedContext.hasFullCoverage, true);
+
+    pass("Historical coverage corrected to employment dates");
+
+    const finalPersonnel =
+      await kpiVerificationService.verifySnapshot(
+        manager.id,
+        snapshot.id,
+        note,
+      );
+
+    const finalContext =
+      await kpiHistoricalContextService.verifyContext(
+        manager.id,
+        snapshot.id,
+        note,
+        finalPersonnel.updatedAt.toISOString(),
+      );
+
+    assert.equal(
+      (finalContext.teamSnapshot as
+        Record<string, unknown>).historicalVerified,
+      true,
+    );
+
+    pass("Corrected historical context can be reverified");
+
+
 
 
   } finally {

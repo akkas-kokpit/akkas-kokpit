@@ -268,6 +268,33 @@ export class KpiHistoricalCorrectionService {
   }
 
 
+  private resetHistoricalContextVerification(
+    value: Prisma.JsonValue,
+  ): Prisma.InputJsonObject | undefined {
+    if (
+      !value ||
+      typeof value !== "object" ||
+      Array.isArray(value)
+    ) {
+      return undefined;
+    }
+
+    const context = value as Record<string, unknown>;
+
+    const {
+      historicalVerifiedById: _verifiedBy,
+      historicalVerifiedAt: _verifiedAt,
+      historicalVerificationNote: _verificationNote,
+      ...remaining
+    } = context;
+
+    return this.auditData({
+      ...remaining,
+      historicalVerified: false,
+    });
+  }
+
+
   async correctEmployment(
     actorId: number,
     snapshotId: number,
@@ -408,7 +435,20 @@ export class KpiHistoricalCorrectionService {
               validated.employmentStartDate,
             employmentEndDate:
               validated.employmentEndDate,
+
             workType: validated.workType,
+            teamSnapshot:
+              this.resetHistoricalContextVerification(
+                snapshot.teamSnapshot,
+              ),
+            permissionSnapshot:
+              this.resetHistoricalContextVerification(
+                snapshot.permissionSnapshot,
+              ),
+            scheduleSnapshot:
+              this.resetHistoricalContextVerification(
+                snapshot.scheduleSnapshot,
+              ),
             ...reset,
           },
         });

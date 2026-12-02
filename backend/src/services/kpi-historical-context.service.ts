@@ -99,6 +99,380 @@ export class KpiHistoricalContextService {
     ) as Prisma.InputJsonObject;
   }
 
+  validateStoredContext(snapshot: {
+    employmentStartDate: Date | null;
+    employmentEndDate: Date | null;
+    teamSnapshot: unknown;
+    permissionSnapshot: unknown;
+    scheduleSnapshot: unknown;
+    period: {
+      startDate: Date;
+      endDate: Date;
+    };
+  }) {
+    if (!snapshot.employmentStartDate) {
+      this.conflict(
+        "Employment data is incomplete.",
+        "KPI_EMPLOYMENT_DATA_INCOMPLETE",
+      );
+    }
+
+    const periodStart =
+      snapshot.period.startDate.toISOString().slice(0, 10);
+
+    const periodEnd =
+      snapshot.period.endDate.toISOString().slice(0, 10);
+
+    const employmentStart =
+      snapshot.employmentStartDate.toISOString().slice(0, 10);
+
+    const employmentEnd =
+      snapshot.employmentEndDate?.toISOString().slice(0, 10)
+      ?? periodEnd;
+
+    const coverageStart =
+      employmentStart > periodStart
+        ? employmentStart
+        : periodStart;
+
+    const coverageEnd =
+      employmentEnd < periodEnd
+        ? employmentEnd
+        : periodEnd;
+
+    if (
+      employmentStart > employmentEnd ||
+      coverageStart > coverageEnd
+    ) {
+      this.conflict(
+        "Invalid historical employment coverage.",
+        "KPI_EMPLOYMENT_OUTSIDE_PERIOD",
+      );
+    }
+
+    const readObject = (
+      value: unknown,
+    ): Record<string, unknown> => {
+      if (
+        !value ||
+        typeof value !== "object" ||
+        Array.isArray(value)
+      ) {
+        this.invalid("Invalid stored historical context.");
+      }
+
+      return value as Record<string, unknown>;
+    };
+
+    const readContext = (value: unknown) => {
+      const context = readObject(value);
+
+      if (
+        context.source !== "MANUAL_HISTORICAL" ||
+        context.schemaVersion !== 1
+      ) {
+        this.conflict(
+          "Manual historical context is required.",
+          "KPI_HISTORICAL_CONTEXT_REQUIRED",
+        );
+      }
+
+      if (
+        context.coverageStart !== coverageStart ||
+        context.coverageEnd !== coverageEnd
+      ) {
+        this.conflict(
+          "Historical context coverage has changed.",
+          "KPI_HISTORICAL_CONTEXT_COVERAGE_MISMATCH",
+        );
+      }
+
+      if (
+        !Array.isArray(context.slices) ||
+        context.slices.length === 0 ||
+        context.slices.length > 366
+      ) {
+        this.invalid("Invalid stored context slices.");
+      }
+
+      return {
+        context,
+        slices: context.slices.map(readObject),
+      };
+    };
+
+    const team = readContext(snapshot.teamSnapshot);
+
+    const permission =
+      readContext(snapshot.permissionSnapshot);
+
+    const schedule =
+      readContext(snapshot.scheduleSnapshot);
+
+    if (
+      team.slices.length !== permission.slices.length ||
+      team.slices.length !== schedule.slices.length
+    ) {
+      this.conflict(
+        "Historical context slices do not match.",
+        "KPI_HISTORICAL_CONTEXT_MISMATCH",
+      );
+    }
+
+    for (const key of [
+      "capturedAt",
+      "recordedById",
+      "historicalVerified",
+    ]) {
+      if (
+        team.context[key] !== permission.context[key] ||
+        team.context[key] !== schedule.context[key]
+      ) {
+        this.conflict(
+          "Historical context metadata does not match.",
+          "KPI_HISTORICAL_CONTEXT_MISMATCH",
+        );
+      }
+    }
+
+    const slices = team.slices.map((item, index) => {
+      const permissionSlice = permission.slices[index]!;
+      const scheduleSlice = schedule.slices[index]!;
+
+      for (const key of [
+        "validFrom",
+        "validUntil",
+        "evidence",
+      ]) {
+        if (
+          item[key] !== permissionSlice[key] ||
+          item[key] !== scheduleSlice[key]
+        ) {
+          this.conflict(
+            "Historical context date ranges do not match.",
+            "KPI_HISTORICAL_CONTEXT_MISMATCH",
+          );
+        }
+      }
+
+      return this.validateSlice({
+        validFrom: item.validFrom as string,
+        validUntil: item.validUntil as string,
+        teams: item.teams as KpiHistoricalTeam[],
+        permissions:
+          permissionSlice.permissions as string[],
+        workType:
+          scheduleSlice.workType as
+            KpiHistoricalContextSlice["workType"],
+        workingWeekdays:
+          scheduleSlice.workingWeekdays as number[],
+        dailyTargetMinutes:
+          scheduleSlice.dailyTargetMinutes as number,
+        evidence: item.evidence as string,
+      });
+    });
+
+    const validated = this.validateInput(
+      {
+        slices,
+        reason: "Stored historical context integrity review.",
+      },
+      coverageStart,
+      coverageEnd,
+    );
+
+    if (!validated.hasFullCoverage) {
+      this.conflict(
+        "Historical context has missing dates.",
+        "KPI_HISTORICAL_CONTEXT_INCOMPLETE",
+      );
+    }
+
+    return {
+      ...validated,
+      coverageStart,
+      coverageEnd,
+      teamSnapshot: team.context,
+      permissionSnapshot: permission.context,
+      scheduleSnapshot: schedule.context,
+    };
+  }
+
+
+  async verifyContext(
+    actorId: number,
+    snapshotId: number,
+    verificationNote: string,
+    expectedUpdatedAt: string,
+  ) {
+    this.validateId(snapshotId);
+
+    const note = this.validateText(
+      verificationNote,
+      10,
+      2000,
+      "verification note",
+    );
+
+    if (typeof expectedUpdatedAt !== "string") {
+      this.invalid("Historical record version is required.");
+    }
+
+    const expectedVersion = new Date(expectedUpdatedAt);
+
+    if (
+      !Number.isFinite(expectedVersion.getTime()) ||
+      expectedVersion.toISOString() !== expectedUpdatedAt
+    ) {
+      this.invalid("Invalid historical record version.");
+    }
+
+    return prisma.$transaction(async (tx) => {
+      await kpiAccessService.assertPermission(
+        tx,
+        actorId,
+        "kpi:verify",
+      );
+
+      const snapshot =
+        await tx.kpiPersonnelSnapshot.findUnique({
+          where: { id: snapshotId },
+          include: { period: true },
+        });
+
+      if (!snapshot) {
+        throw new AppError(
+          "Personnel snapshot not found.",
+          {
+            statusCode: HTTP_STATUS.NOT_FOUND,
+            code: "KPI_SNAPSHOT_NOT_FOUND",
+          },
+        );
+      }
+
+      await kpiAccessService.assertPermission(
+        tx,
+        actorId,
+        "kpi:verify",
+        snapshot.userId,
+      );
+
+      if (snapshot.period.status !== "OPEN") {
+        this.conflict(
+          "KPI period is not editable.",
+          "KPI_PERIOD_NOT_EDITABLE",
+        );
+      }
+
+      if (
+        snapshot.updatedAt.getTime() !==
+        expectedVersion.getTime()
+      ) {
+        this.conflict(
+          "Historical context version is outdated.",
+          "KPI_CORRECTION_CONFLICT",
+        );
+      }
+
+      if (snapshot.verificationStatus !== "VERIFIED") {
+        this.conflict(
+          "Personnel snapshot must be verified first.",
+          "KPI_SNAPSHOT_NOT_VERIFIED",
+        );
+      }
+
+      const evaluation =
+        await tx.kpiEvaluation.findUnique({
+          where: {
+            userId_periodId: {
+              userId: snapshot.userId,
+              periodId: snapshot.periodId,
+            },
+          },
+        });
+
+      if (evaluation) {
+        this.conflict(
+          "Existing evaluation prevents verification.",
+          "KPI_EVALUATION_EXISTS",
+        );
+      }
+
+      const validated =
+        this.validateStoredContext(snapshot);
+
+      if (
+        validated.teamSnapshot.historicalVerified === true ||
+        validated.permissionSnapshot.historicalVerified === true ||
+        validated.scheduleSnapshot.historicalVerified === true
+      ) {
+        this.conflict(
+          "Historical context is already verified.",
+          "KPI_ALREADY_VERIFIED",
+        );
+      }
+
+      const today = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Europe/Istanbul",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date());
+
+      if (validated.coverageEnd >= today) {
+        this.conflict(
+          "Historical coverage period is not completed.",
+          "KPI_HISTORICAL_CONTEXT_NOT_COMPLETED",
+        );
+      }
+
+      const verification = {
+        historicalVerified: true,
+        historicalVerifiedById: actorId,
+        historicalVerifiedAt: new Date().toISOString(),
+        historicalVerificationNote: note,
+      };
+
+      const result =
+        await tx.kpiPersonnelSnapshot.updateMany({
+          where: {
+            id: snapshotId,
+            updatedAt: expectedVersion,
+            verificationStatus: "VERIFIED",
+          },
+          data: {
+            teamSnapshot: this.auditData({
+              ...validated.teamSnapshot,
+              ...verification,
+            }),
+            permissionSnapshot: this.auditData({
+              ...validated.permissionSnapshot,
+              ...verification,
+            }),
+            scheduleSnapshot: this.auditData({
+              ...validated.scheduleSnapshot,
+              ...verification,
+            }),
+          },
+        });
+
+      if (result.count !== 1) {
+        this.conflict(
+          "Historical context changed during verification.",
+          "KPI_VERIFICATION_CONFLICT",
+        );
+      }
+
+      return tx.kpiPersonnelSnapshot.findUniqueOrThrow({
+        where: { id: snapshotId },
+      });
+
+    }, {
+      isolationLevel: "Serializable",
+    });
+  }
+
+
   async savePending(
     actorId: number,
     snapshotId: number,
