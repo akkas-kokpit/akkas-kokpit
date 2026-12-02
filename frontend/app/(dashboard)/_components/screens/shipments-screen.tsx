@@ -146,7 +146,7 @@ export function ShipmentsScreen() {
     ];
 
     return (
-        <div className="flex flex-col gap-5">
+        <div className="flex flex-col gap-3">
             <Toaster toasts={toasts} onDismiss={dismissToast} />
 
             <CloseShipmentDialog
@@ -164,9 +164,9 @@ export function ShipmentsScreen() {
                 }}
             />
 
-            <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6">
+            <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-2.5">
                 <div className="flex flex-col gap-0.5">
-                    <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Kargolar</h1>
+                    <h1 className="text-lg font-semibold tracking-tight sm:text-xl">Kargolar</h1>
                     <p className="text-sm text-muted-foreground">
                         Gelen paketi kaydet, alıcısı alınca teslim et. Giden paketi takip numarasıyla kaydet.
                     </p>
@@ -177,7 +177,7 @@ export function ShipmentsScreen() {
                             aria-label="Lokasyon"
                             value={locationId ?? ""}
                             onChange={(e) => setLocationId(e.target.value ? Number(e.target.value) : undefined)}
-                            className="h-9 rounded-lg border border-input bg-background px-2.5 text-sm"
+                            className="h-8 rounded-lg border border-input bg-background px-2.5 text-sm"
                         >
                             <option value="">Tüm lokasyonlar</option>
                             {options.locations.map((item) => (
@@ -189,14 +189,14 @@ export function ShipmentsScreen() {
                     )}
                     <Button
                         variant="outline"
-                        size="lg"
+                        size="default"
                         onClick={() => setPanel({ mode: "create", direction: "OUTGOING" })}
                         disabled={!options}
                     >
                         <Truck aria-hidden />
                         Giden kargo
                     </Button>
-                    <Button size="lg" onClick={() => setPanel({ mode: "create", direction: "INCOMING" })} disabled={!options}>
+                    <Button size="default" onClick={() => setPanel({ mode: "create", direction: "INCOMING" })} disabled={!options}>
                         <PackagePlus aria-hidden />
                         Gelen kargo
                     </Button>
@@ -210,7 +210,7 @@ export function ShipmentsScreen() {
                 </p>
             )}
 
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
                 <Stat
                     label="Resepsiyonda bekleyen"
                     value={groups.incoming.length}
@@ -228,7 +228,7 @@ export function ShipmentsScreen() {
             </div>
 
             <section className="flex flex-col rounded-2xl border border-border bg-card">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
                     <div role="tablist" aria-label="Kargolar" className="flex flex-wrap gap-1 rounded-lg bg-secondary/60 p-1">
                         {tabs.map((item) => (
                             <button
@@ -282,7 +282,7 @@ export function ShipmentsScreen() {
                 )}
 
                 {tab === "incoming" && overdueCount > 0 && (
-                    <p className="border-t border-border px-4 py-2.5 text-xs text-muted-foreground">
+                    <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
                         Turuncu işaretli kargolar {options?.reminderDays} iş gününden uzun süredir bekliyor. Alıcıya
                         tekrar haber verin.
                     </p>
@@ -362,12 +362,12 @@ function Stat({
     return (
         <div
             className={cn(
-                "flex flex-col gap-1 rounded-2xl border px-4 py-3",
+                "flex flex-col rounded-xl border px-3 py-2",
                 highlight ? "border-transparent bg-sidebar text-sidebar-foreground" : "border-border bg-card",
             )}
         >
             <span className={cn("text-xs", highlight ? "opacity-80" : "text-muted-foreground")}>{label}</span>
-            <span className={cn("text-2xl font-semibold tabular-nums", warn && "text-orange-700 dark:text-orange-300")}>
+            <span className={cn("text-xl font-semibold tabular-nums leading-tight", warn && "text-orange-700 dark:text-orange-300")}>
                 {value}
             </span>
             <span className={cn("text-xs", highlight ? "opacity-80" : "text-muted-foreground")}>{note}</span>
@@ -385,7 +385,7 @@ function SearchBox({ value, onChange }: { value: string; onChange: (value: strin
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
                 placeholder="Alıcı, gönderen veya takip no"
-                className="h-9 w-64 max-w-full rounded-lg border border-input bg-background pr-8 pl-8 text-sm placeholder:text-subtle"
+                className="h-8 w-64 max-w-full rounded-lg border border-input bg-background pr-8 pl-8 text-sm placeholder:text-subtle"
             />
             {value && (
                 <button
@@ -401,8 +401,8 @@ function SearchBox({ value, onChange }: { value: string; onChange: (value: strin
     );
 }
 
-const th = "px-4 py-2.5 font-medium";
-const td = "px-4 py-3 align-middle";
+const th = "px-3 py-2 font-medium";
+const td = "px-3 py-1.5 align-middle";
 
 function EmployeeCell({ shipment, empty = "—" }: { shipment: Shipment; empty?: string }) {
     if (!shipment.employee) return <span className="text-muted-foreground">{empty}</span>;
@@ -478,7 +478,7 @@ function IncomingTable({
                             </td>
                             <td className={cn(td, "text-right whitespace-nowrap")}>
                                 <div className="flex items-center justify-end gap-1.5">
-                                    <Button size="lg" onClick={() => onAction("deliver", shipment)}>
+                                    <Button size="default" onClick={() => onAction("deliver", shipment)}>
                                         <PackageCheck aria-hidden />
                                         Teslim et
                                     </Button>
@@ -490,10 +490,10 @@ function IncomingTable({
                                     >
                                         <Pencil aria-hidden />
                                     </Button>
-                                    <Button variant="ghost" size="lg" onClick={() => onAction("forward", shipment)}>
+                                    <Button variant="ghost" size="default" onClick={() => onAction("forward", shipment)}>
                                         Yönlendir
                                     </Button>
-                                    <Button variant="ghost" size="lg" onClick={() => onAction("return", shipment)}>
+                                    <Button variant="ghost" size="default" onClick={() => onAction("return", shipment)}>
                                         İade
                                     </Button>
                                 </div>
@@ -556,7 +556,7 @@ function OutgoingTable({
                             </td>
                             <td className={cn(td, "text-right whitespace-nowrap")}>
                                 <div className="flex items-center justify-end gap-1.5">
-                                    <Button variant="outline" size="lg" onClick={() => onAction("deliver", shipment)}>
+                                    <Button variant="outline" size="default" onClick={() => onAction("deliver", shipment)}>
                                         <CheckCheck aria-hidden />
                                         Ulaştı
                                     </Button>
@@ -568,12 +568,12 @@ function OutgoingTable({
                                     >
                                         <Pencil aria-hidden />
                                     </Button>
-                                    <Button variant="ghost" size="lg" onClick={() => onAction("return", shipment)}>
+                                    <Button variant="ghost" size="default" onClick={() => onAction("return", shipment)}>
                                         İade döndü
                                     </Button>
                                     <Button
                                         variant="ghost"
-                                        size="lg"
+                                        size="default"
                                         className="text-destructive"
                                         onClick={() => onAction("cancel", shipment)}
                                     >
@@ -694,11 +694,11 @@ function HistoryView() {
         };
     }, [from, to, query, direction]);
 
-    const inputClass = "h-9 rounded-lg border border-input bg-background px-2.5 text-sm";
+    const inputClass = "h-8 rounded-lg border border-input bg-background px-2.5 text-sm";
 
     return (
         <div className="flex flex-col">
-            <div className="flex flex-wrap items-end gap-2 border-b border-border px-4 py-3">
+            <div className="flex flex-wrap items-end gap-2 border-b border-border px-3 py-2">
                 <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                     Başlangıç
                     <input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} className={inputClass} />
