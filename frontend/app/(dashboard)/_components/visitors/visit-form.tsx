@@ -19,7 +19,23 @@ import {
     type VisitOptions,
 } from "@/lib/visitors";
 
+import {
+    VISIT_LIMITS,
+    formatPhone,
+    sanitizeBadgeInput,
+    sanitizePhoneInput,
+    validateBadgeNo,
+    validateCompany,
+    validateExpected,
+    validateNote,
+    validatePersonName,
+    validatePhone,
+} from "@/lib/visitor-validation";
+
 import { CompanionsInput } from "./companions-input";
+
+/** Ön kayıt en fazla bu kadar gün ileriye yapılabilir */
+const MAX_DAYS_AHEAD = 90;
 
 /**
  * Ziyaretçi formu. Üç kullanım:
@@ -49,6 +65,7 @@ export function VisitForm({
 }) {
     const isReception = mode === "reception";
     const today = todayInIstanbul();
+    const maxExpectedDate = addDays(today, MAX_DAYS_AHEAD);
     const initialExpected = editing?.expectedAt ? splitIso(editing.expectedAt) : defaultExpected();
 
     const [checkInNow, setCheckInNow] = useState(isReception && !editing);
@@ -71,6 +88,7 @@ export function VisitForm({
     const [expectedTime, setExpectedTime] = useState(initialExpected.time);
 
     const [triedSubmit, setTriedSubmit] = useState(false);
+    const [phoneTouched, setPhoneTouched] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [isSaving, setIsSaving] = useState(false);
 
@@ -99,21 +117,31 @@ export function VisitForm({
     );
 
     const errors = {
-        visitorName: visitorName.trim().length < 2 ? "Ziyaretçinin adını yazın." : null,
+        visitorName: validatePersonName(visitorName),
+        company: validateCompany(company),
+        phone: validatePhone(phone),
+        badgeNo: isReception ? validateBadgeNo(badgeNo) : null,
+        note: validateNote(note),
         hostId: isReception && hostId === "" ? "Ziyaret edilen kişiyi seçin." : null,
         purposeId: purposeId === "" ? "Ziyaret amacını seçin." : null,
         locationId: locationId === "" ? "Lokasyonu seçin." : null,
-        expected:
-            !isPreRegistration
-                ? null
-                : !expectedDate || !expectedTime
-                    ? "Beklenen tarihi ve saati seçin."
-                    : expectedDate < today
-                        ? "Geçmiş bir gün seçilemez."
-                        : null,
+        // Düzenlemede tarih/saat değişmediyse kontrol edilmez: geç kalan ziyaretçinin kaydı kilitlenmesin
+        expected: !isPreRegistration ||
+            (editing && expectedDate === initialExpected.date && expectedTime === initialExpected.time)
+            ? null
+            : validateExpected(
+                expectedDate,
+                expectedTime,
+                today,
+                splitIso(new Date()).time,
+                MAX_DAYS_AHEAD,
+                maxExpectedDate,
+            ),
     };
     const isValid = Object.values(errors).every((value) => value === null);
     const show = (key: keyof typeof errors) => (triedSubmit ? errors[key] : null);
+    // Telefon hatası alandan çıkınca hemen gösterilir, kaydetmeyi beklemez
+    const phoneError = triedSubmit || phoneTouched ? errors.phone : null;
 
     async function handleSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -121,9 +149,9 @@ export function VisitForm({
         if (!isValid || isSaving || locationId === "" || purposeId === "") return;
 
         const base = {
-            visitorName: visitorName.trim(),
-            company: company.trim() || null,
-            phone: phone.trim() || null,
+            visitorName: formatPersonName(visitorName.trim().replace(/\s+/g, " ")),
+            company: company.trim().replace(/\s+/g, " ") || null,
+            phone: phone.trim() ? formatPhone(phone) : null,
             companions,
             purposeId,
             locationId,
@@ -145,7 +173,7 @@ export function VisitForm({
                 const visit = await updateVisit(editing.id, {
                     ...base,
                     hostId: hostId === "" ? undefined : hostId,
-                    badgeNo: badgeNo.trim() || null,
+                    badgeNo: sanitizeBadgeInput(badgeNo) || null,
                     noticeShown,
                     ...(editing.status === "EXPECTED" ? { expectedAt } : {}),
                 });
@@ -157,7 +185,7 @@ export function VisitForm({
                 ...base,
                 hostId: hostId as number,
                 expectedAt,
-                badgeNo: badgeNo.trim() || null,
+                badgeNo: sanitizeBadgeInput(badgeNo) || null,
                 noticeShown,
                 checkInNow,
             });
@@ -235,7 +263,7 @@ export function VisitForm({
                     <input
                         id="visit-name"
                         className={cn(inputClass, show("visitorName") && "border-destructive")}
-                        maxLength={120}
+                        maxLength={VISIT_LIMITS.visitorName.max}
                         autoComplete="off"
                         value={visitorName}
                         onChange={(e) => setVisitorName(e.target.value)}
@@ -245,24 +273,32 @@ export function VisitForm({
                 </Field>
 
                 <div className="grid gap-3 sm:grid-cols-2">
-                    <Field id="visit-company" label="Firma / kurum">
+                    <Field id="visit-company" label="Firma / kurum" error={show("company")}>
                         <input
                             id="visit-company"
-                            className={inputClass}
-                            maxLength={150}
+                            className={cn(inputClass, show("company") && "border-destructive")}
+                            maxLength={VISIT_LIMITS.company.max}
                             value={company}
                             onChange={(e) => setCompany(e.target.value)}
+                            aria-invalid={!!show("company")}
                         />
                     </Field>
-                    <Field id="visit-phone" label="Telefon">
+                    <Field id="visit-phone" label="Telefon" error={phoneError}>
                         <input
                             id="visit-phone"
                             type="tel"
                             inputMode="tel"
-                            className={inputClass}
-                            maxLength={30}
+                            autoComplete="off"
+                            placeholder="0532 123 45 67"
+                            className={cn(inputClass, phoneError && "border-destructive")}
+                            maxLength={VISIT_LIMITS.phoneInput}
                             value={phone}
-                            onChange={(e) => setPhone(e.target.value)}
+                            onChange={(e) => setPhone(sanitizePhoneInput(e.target.value))}
+                            onBlur={() => {
+                                setPhoneTouched(true);
+                                setPhone((value) => (value.trim() ? formatPhone(value) : ""));
+                            }}
+                            aria-invalid={!!phoneError}
                         />
                     </Field>
                 </div>
@@ -336,6 +372,7 @@ export function VisitForm({
                                 type="date"
                                 aria-label="Beklenen tarih"
                                 min={today}
+                                max={maxExpectedDate}
                                 value={expectedDate}
                                 onChange={(e) => setExpectedDate(e.target.value)}
                                 aria-invalid={!!show("expected")}
@@ -413,28 +450,35 @@ export function VisitForm({
                 )}
 
                 {isReception && (
-                    <Field id="visit-badge" label="Ziyaretçi kartı">
+                    <Field id="visit-badge" label="Ziyaretçi kartı" error={show("badgeNo")}>
                         <input
                             id="visit-badge"
-                            className={cn(inputClass, "sm:max-w-40")}
-                            maxLength={30}
+                            className={cn(inputClass, "sm:max-w-40", show("badgeNo") && "border-destructive")}
+                            maxLength={VISIT_LIMITS.badgeNo.max}
+                            autoComplete="off"
                             placeholder="Örn. 07"
                             value={badgeNo}
-                            onChange={(e) => setBadgeNo(e.target.value)}
+                            onChange={(e) => setBadgeNo(sanitizeBadgeInput(e.target.value))}
+                            aria-invalid={!!show("badgeNo")}
                         />
                     </Field>
                 )}
 
-                <Field id="visit-note" label={isReception ? "Not" : "Resepsiyona not"}>
+                <Field id="visit-note" label={isReception ? "Not" : "Resepsiyona not"} error={show("note")}>
                     <textarea
                         id="visit-note"
                         rows={2}
-                        maxLength={500}
+                        maxLength={VISIT_LIMITS.note.max}
                         className="resize-y rounded-lg border border-input bg-background px-3 py-2 text-sm placeholder:text-subtle"
                         placeholder={isReception ? "Örn. otopark bileti verildi" : "Örn. araçla gelecekler, otopark ayarlansın"}
                         value={note}
                         onChange={(e) => setNote(e.target.value)}
                     />
+                    {note.length > VISIT_LIMITS.note.max - 100 && (
+                        <span className="self-end text-xs text-muted-foreground tabular-nums">
+                            {note.length}/{VISIT_LIMITS.note.max}
+                        </span>
+                    )}
                 </Field>
 
                 {isReception && (
