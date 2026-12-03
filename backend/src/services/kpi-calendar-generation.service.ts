@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import type { Prisma } from "../generated/prisma/client.js";
+
 import { prisma } from "../config/env.js";
 import { AppError } from "../errors/app-error.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
@@ -15,7 +18,138 @@ export class KpiCalendarGenerationService {
     });
   }
 
+  private fingerprint(value: unknown): string {
+    return createHash("sha256")
+      .update(JSON.stringify(value))
+      .digest("hex");
+  }
+
   async preview(actorId: number, snapshotId: number) {
+    return prisma.$transaction(async (tx) => {
+      const result = await this.buildPreview(
+        tx, actorId, snapshotId,
+      );
+
+      return {
+        ...result,
+        previewToken: this.fingerprint(result),
+      };
+    }, {
+      isolationLevel: "RepeatableRead",
+    });
+  }
+
+  async createPendingDays(
+    actorId: number,
+    snapshotId: number,
+    expectedPreviewToken: string,
+  ) {
+    if (
+      typeof expectedPreviewToken !== "string" ||
+      !/^[a-f0-9]{64}$/.test(expectedPreviewToken)
+    ) {
+      throw new AppError("Invalid calendar preview token.", {
+        statusCode: HTTP_STATUS.BAD_REQUEST,
+        code: "KPI_INVALID_CALENDAR_PREVIEW_TOKEN",
+      });
+    }
+
+    return prisma.$transaction(async (tx) => {
+      const preview = await this.buildPreview(
+        tx, actorId, snapshotId,
+      );
+
+      const currentToken = this.fingerprint(preview);
+
+      if (currentToken !== expectedPreviewToken) {
+        this.conflict(
+          "Calendar sources changed. Generate a new preview.",
+          "KPI_CALENDAR_PREVIEW_OUTDATED",
+        );
+      }
+
+      const pending = preview.days.filter(
+        (day) => day.action === "CREATE_PENDING",
+      );
+
+      if (pending.length === 0) {
+        return {
+          snapshotId,
+          createdCount: 0,
+          preservedCount: preview.existingDayCount,
+          reviewDayCount: 0,
+          canFinalize: false,
+        };
+      }
+
+      const generatedAt = new Date().toISOString();
+
+      const records = pending.map((day) => {
+        const validated =
+          kpiWorkDayService.validateInput(day.proposal);
+
+        return {
+          snapshotId,
+          date: validated.date,
+          attendanceRequired:
+            validated.attendanceRequired,
+          expectedMinutes:
+            validated.expectedMinutes,
+          dailyReportRequired:
+            validated.dailyReportRequired,
+          exclusionReason:
+            validated.exclusionReason ?? null,
+
+          verificationStatus: "PENDING" as const,
+
+          teamSnapshot: {
+            schemaVersion: 1,
+            calendarGeneration: {
+              source: "VERIFIED_HISTORICAL_CONTEXT",
+              snapshotVersion: preview.snapshotVersion,
+              sourceFingerprint: preview.sourceFingerprint,
+              previewToken: currentToken,
+              generatedAt,
+              generatedById: actorId,
+              reviewReasons: day.reviewReasons,
+              leaveDecisions: day.leaveDecisions,
+              requiresReview: day.requiresReview,
+            },
+          },
+        };
+      });
+
+      const created = await tx.kpiWorkDay.createMany({
+        data: records,
+      });
+
+      if (created.count !== pending.length) {
+        this.conflict(
+          "Calendar generation was incomplete.",
+          "KPI_CALENDAR_GENERATION_CONFLICT",
+        );
+      }
+
+      return {
+        snapshotId,
+        createdCount: created.count,
+        preservedCount: preview.existingDayCount,
+        reviewDayCount: pending.filter(
+          (day) => day.requiresReview,
+        ).length,
+        verificationStatus: "PENDING" as const,
+        canFinalize: false,
+      };
+    }, {
+      isolationLevel: "Serializable",
+    });
+  }
+
+  private async buildPreview(
+    tx: Prisma.TransactionClient,
+    actorId: number,
+    snapshotId: number,
+  ) {
     if (!Number.isSafeInteger(snapshotId) || snapshotId < 1) {
       throw new AppError("Invalid snapshot ID.", {
         statusCode: HTTP_STATUS.BAD_REQUEST,
@@ -23,7 +157,6 @@ export class KpiCalendarGenerationService {
       });
     }
 
-    return prisma.$transaction(async (tx) => {
       await kpiAccessService.assertPermission(
         tx, actorId, "kpi:manage",
       );
@@ -313,6 +446,20 @@ export class KpiCalendarGenerationService {
         periodId: snapshot.periodId,
         snapshotVersion: snapshot.updatedAt.toISOString(),
         source: "VERIFIED_HISTORICAL_CONTEXT",
+        sourceFingerprint: this.fingerprint({
+          snapshotVersion: snapshot.updatedAt.toISOString(),
+          period: snapshot.period,
+          assignments: [...assignments].sort(
+            (a, b) => a.id - b.id,
+          ),
+          obligations: [...snapshot.obligations].sort(
+            (a, b) => a.id - b.id,
+          ),
+          workDays: [...snapshot.workDays].sort(
+            (a, b) => a.id - b.id,
+          ),
+          leaves: leaveRows,
+        }),
         preview: true,
         canFinalize: false,
         totalDays: days.length,
@@ -327,9 +474,6 @@ export class KpiCalendarGenerationService {
         ).length,
         days,
       };
-    }, {
-      isolationLevel: "RepeatableRead",
-    });
   }
 }
 

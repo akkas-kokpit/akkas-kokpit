@@ -2125,6 +2125,194 @@ async function main() {
 
       pass("Calendar generation counters are consistent");
 
+      assert.match(preview.previewToken, /^[a-f0-9]{64}$/);
+      pass("Calendar preview token generated");
+
+      const repeatedPreview =
+        await kpiCalendarGenerationService.preview(
+          manager.id, snapshot.id,
+        );
+
+      assert.equal(repeatedPreview.previewToken, preview.previewToken);
+      pass("Calendar preview token is stable");
+
+      await assert.rejects(
+        () => kpiCalendarGenerationService.createPendingDays(
+          manager.id, snapshot.id, "invalid-token",
+        ),
+        expectError("KPI_INVALID_CALENDAR_PREVIEW_TOKEN"),
+      );
+      pass("Invalid bulk calendar token rejected");
+
+      await assert.rejects(
+        () => kpiCalendarGenerationService.createPendingDays(
+          viewer.id, snapshot.id, preview.previewToken,
+        ),
+        expectError("KPI_PERMISSION_REQUIRED"),
+      );
+      pass("Unauthorized bulk calendar creation rejected");
+
+      await assert.rejects(
+        () => kpiCalendarGenerationService.createPendingDays(
+          managerOnly.id, snapshot.id, preview.previewToken,
+        ),
+        expectError("KPI_PERMISSION_REQUIRED"),
+      );
+      pass("Bulk calendar requires view-all permission");
+
+      await prisma.userLeave.update({
+        where: { id: full.id },
+        data: { attendanceStatus: "WORKED" },
+      });
+
+      await assert.rejects(
+        () => kpiCalendarGenerationService.createPendingDays(
+          manager.id, snapshot.id, preview.previewToken,
+        ),
+        expectError("KPI_CALENDAR_PREVIEW_OUTDATED"),
+      );
+      pass("Changed leave invalidates calendar preview");
+
+      assert.deepEqual(
+        await prisma.kpiWorkDay.findMany({
+          where: { snapshotId: snapshot.id },
+          orderBy: { id: "asc" },
+        }),
+        beforePreview,
+      );
+      pass("Rejected bulk generation creates no records");
+
+      await prisma.userLeave.update({
+        where: { id: full.id },
+        data: { attendanceStatus: "OK" },
+      });
+
+      const freshPreview =
+        await kpiCalendarGenerationService.preview(
+          manager.id, snapshot.id,
+        );
+
+      assert.notEqual(freshPreview.previewToken, preview.previewToken);
+      pass("Updated source produces new token");
+
+      const generated =
+        await kpiCalendarGenerationService.createPendingDays(
+          manager.id, snapshot.id, freshPreview.previewToken,
+        );
+
+      assert.equal(generated.createdCount, freshPreview.newDayCount);
+      assert.equal(generated.preservedCount, freshPreview.existingDayCount);
+      assert.equal(generated.canFinalize, false);
+      pass("Bulk calendar creation succeeds");
+
+      const storedDays = await prisma.kpiWorkDay.findMany({
+        where: { snapshotId: snapshot.id },
+        orderBy: { id: "asc" },
+      });
+
+      assert.equal(storedDays.length, freshPreview.totalDays);
+      pass("All completed calendar days stored");
+
+      assert.equal(
+        new Set(storedDays.map(d => d.date.toISOString())).size,
+        storedDays.length,
+      );
+      pass("Duplicate calendar days prevented");
+
+      for (const previous of beforePreview) {
+        assert.deepEqual(
+          storedDays.find(d => d.id === previous.id),
+          previous,
+        );
+      }
+      pass("Existing work days preserved");
+
+      const previousIds = new Set(beforePreview.map(d => d.id));
+      const newDays = storedDays.filter(d => !previousIds.has(d.id));
+
+      for (const day of newDays) {
+        assert.equal(day.verificationStatus, "PENDING");
+        assert.equal(day.verifiedById, null);
+        assert.equal(day.verifiedAt, null);
+      }
+      pass("Generated calendar days remain pending");
+
+      for (const day of newDays) {
+        const proposal = getDay(
+          freshPreview,
+          day.date.toISOString().slice(0, 10),
+        ).proposal;
+
+        assert.equal(day.expectedMinutes, proposal.expectedMinutes);
+        assert.equal(day.attendanceRequired, proposal.attendanceRequired);
+        assert.equal(day.dailyReportRequired, proposal.dailyReportRequired);
+        assert.equal(day.exclusionReason, proposal.exclusionReason ?? null);
+      }
+      pass("Stored values match calendar preview");
+
+      for (const day of newDays) {
+        const metadata = day.teamSnapshot as {
+          schemaVersion: number;
+          calendarGeneration: {
+            source: string;
+            previewToken: string;
+            generatedById: number;
+            sourceFingerprint: string;
+            snapshotVersion: string;
+          };
+        };
+
+        assert.equal(metadata.schemaVersion, 1);
+        assert.equal(metadata.calendarGeneration.source, "VERIFIED_HISTORICAL_CONTEXT");
+        assert.equal(metadata.calendarGeneration.generatedById, manager.id);
+        assert.equal(metadata.calendarGeneration.previewToken, freshPreview.previewToken);
+        assert.equal(metadata.calendarGeneration.sourceFingerprint, freshPreview.sourceFingerprint);
+        assert.equal(metadata.calendarGeneration.snapshotVersion, freshPreview.snapshotVersion);
+      }
+      pass("Calendar generation provenance preserved");
+
+      const storedConflict = storedDays.find(
+        d => d.date.toISOString().slice(0, 10) === "2026-04-22",
+      )!;
+
+      assert.equal(storedConflict.expectedMinutes, null);
+      assert.equal(storedConflict.verificationStatus, "PENDING");
+      pass("Unresolved leave remains pending");
+
+      await assert.rejects(
+        () => kpiCalendarGenerationService.createPendingDays(
+          manager.id, snapshot.id, freshPreview.previewToken,
+        ),
+        expectError("KPI_CALENDAR_PREVIEW_OUTDATED"),
+      );
+      pass("Consumed preview cannot create duplicates");
+
+      const completedPreview =
+        await kpiCalendarGenerationService.preview(
+          manager.id, snapshot.id,
+        );
+
+      assert.equal(completedPreview.newDayCount, 0);
+
+      const repeatedGeneration =
+        await kpiCalendarGenerationService.createPendingDays(
+          manager.id, snapshot.id, completedPreview.previewToken,
+        );
+
+      assert.equal(repeatedGeneration.createdCount, 0);
+      assert.equal(repeatedGeneration.preservedCount, storedDays.length);
+      pass("Repeated calendar generation is idempotent");
+
+      assert.deepEqual(
+        await prisma.kpiWorkDay.findMany({
+          where: { snapshotId: snapshot.id },
+          orderBy: { id: "asc" },
+        }),
+        storedDays,
+      );
+      pass("Repeated generation leaves database unchanged");
+
+
       await prisma.kpiPeriod.update({
         where: { id: period.id },
         data: { status: "CLOSED" },
