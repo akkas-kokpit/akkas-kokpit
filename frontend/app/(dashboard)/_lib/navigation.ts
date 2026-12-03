@@ -59,7 +59,7 @@ export const PERMISSION_GROUPS = [
   "Ziyaretçi Takip",
   "Tahsilat",
   "Kargo ve Evrak Takip",
-  "Eğitim Araçları",
+  "Bilgi Merkezi",
   "Yönetim",
 ] as const;
 
@@ -83,7 +83,7 @@ export const NAVIGATION_GROUPS = {
   shipments: { title: "Kargo ve Evrak Takip", icon: PackageOpen, parent: "reception" },
   collections: { title: "Tahsilat Yönetimi", icon: HandCoins },
   account: { title: "Hesap Yönetimi", icon: UserCog },
-  trainings: { title: "Eğitim Araçları", icon: GraduationCap },
+  trainings: { title: "Bilgi Merkezi", icon: GraduationCap },
 } as const satisfies Record<
   string,
   { title: string; icon: LucideIcon; parent?: NavigationParent }
@@ -413,25 +413,15 @@ export const navigationItems = [
     permissionGroup: "Yönetim",
   },
   {
-    // Kendi izni var: Yetkilendirme'den açılır
-    label: "Mail İmzam",
-    href: "/mail-imzam",
-    icon: Signature,
-    permission: "my-signature:view",
-    permissionLabel: "Kendi mail imzasını görüntüle (Mail İmzam)",
-    permissionGroup: "Mail İmzası",
-    personal: true,
-    group: "signatures",
-  },
-  {
-    // Herkesin imzası, kişi kartlarından otomatik. Yalnızca izin verilenler görür.
-    label: "Mail İmzaları",
-    href: "/mail-imzalari",
-    icon: SquareUserRound,
-    permission: "signatures:view-all",
-    permissionLabel: "Tüm çalışanların mail imzalarını görüntüle",
-    permissionGroup: "Mail İmzası",
-    group: "signatures",
+    // Kendi izni var: Yetkilendirme'den açılır. Talep açar, kendi taleplerini
+    // ve kendine gelenleri görür. Tüm talepleri görmek ve yönetmek ayrı izin:
+    // "requests:manage" (permission-catalog.ts); o da bu izinle birlikte verilir.
+    label: "Yazılım Talepleri",
+    href: "/talepler",
+    icon: MessageSquareText,
+    permission: "requests:view",
+    permissionLabel: "Yazılım talebi aç ve taleplerini gör",
+    permissionGroup: "Yazılım Talepleri",
   },
   /* ---------- Ziyaretçi Takip ---------- */
   {
@@ -497,16 +487,47 @@ export const navigationItems = [
     permissionGroup: "Kargo ve Evrak Takip",
     group: "shipments",
   },
+  /* ---------- Bilgi Merkezi ---------- */
   {
-    // Kendi izni var: Yetkilendirme'den açılır. Talep açar, kendi taleplerini
-    // ve kendine gelenleri görür. Tüm talepleri görmek ve yönetmek ayrı izin:
-    // "requests:manage" (permission-catalog.ts); o da bu izinle birlikte verilir.
-    label: "Yazılım Talepleri",
-    href: "/talepler",
-    icon: MessageSquareText,
-    permission: "requests:view",
-    permissionLabel: "Yazılım talebi aç ve taleplerini gör",
-    permissionGroup: "Yazılım Talepleri",
+    // Yetkilendirme'den verilir. Kişi yalnızca yetkili olduğu sayfaların
+    // eğitimlerini görür; yetkisi yoksa "Nasıl kullanılır?" düğmesi de çıkmaz.
+    label: "Eğitimler",
+    href: "/egitimler",
+    icon: GraduationCap,
+    permission: "trainings:view",
+    permissionLabel: "Eğitimleri izle (yetkili olduğu sayfaların videoları ve kılavuzları, Nasıl kullanılır? düğmesi)",
+    permissionGroup: "Bilgi Merkezi",
+    group: "trainings",
+  },
+  {
+    label: "Eğitim İçerikleri",
+    href: "/egitim-icerikleri",
+    icon: LibraryBig,
+    permission: "trainings:manage",
+    permissionLabel: "Eğitim videolarını ve kılavuzlarını yükle, düzenle",
+    permissionGroup: "Bilgi Merkezi",
+    group: "trainings",
+  },
+  {
+    // Kendi izni var: Yetkilendirme'den açılır
+    label: "Mail İmzam",
+    href: "/mail-imzam",
+    icon: Signature,
+    permission: "my-signature:view",
+    permissionLabel: "Kendi mail imzasını görüntüle (Mail İmzam)",
+    permissionGroup: "Mail İmzası",
+    personal: true,
+    group: "signatures",
+  },
+  {
+    // Herkesin imzası, kişi kartlarından otomatik. Yalnızca izin verilenler görür.
+    label: "Mail İmzaları",
+    href: "/mail-imzalari",
+    icon: SquareUserRound,
+    permission: "signatures:view-all",
+    permissionLabel: "Tüm çalışanların mail imzalarını görüntüle",
+    permissionGroup: "Mail İmzası",
+    group: "signatures",
   },
   /* ---------- Hesap Yönetimi ---------- */
   {
@@ -529,27 +550,6 @@ export const navigationItems = [
     group: "account",
   },
 
-  /* ---------- Eğitim Araçları ---------- */
-  {
-    // Yetkilendirme'den verilir. Kişi yalnızca yetkili olduğu sayfaların
-    // eğitimlerini görür; yetkisi yoksa "Nasıl kullanılır?" düğmesi de çıkmaz.
-    label: "Eğitimler",
-    href: "/egitimler",
-    icon: GraduationCap,
-    permission: "trainings:view",
-    permissionLabel: "Eğitimleri izle (yetkili olduğu sayfaların videoları ve kılavuzları, Nasıl kullanılır? düğmesi)",
-    permissionGroup: "Eğitim Araçları",
-    group: "trainings",
-  },
-  {
-    label: "Eğitim İçerikleri",
-    href: "/egitim-icerikleri",
-    icon: LibraryBig,
-    permission: "trainings:manage",
-    permissionLabel: "Eğitim videolarını ve kılavuzlarını yükle, düzenle",
-    permissionGroup: "Eğitim Araçları",
-    group: "trainings",
-  },
 ] satisfies Array<{
   label: string;
   href: string;
