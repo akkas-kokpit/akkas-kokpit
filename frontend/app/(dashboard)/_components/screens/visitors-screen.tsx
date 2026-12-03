@@ -7,7 +7,8 @@ import {
     ChevronRight,
     CircleAlert,
     DoorOpen,
-    FileDown,
+    FileSpreadsheet,
+    FileText,
     History,
     LogIn,
     LogOut,
@@ -189,29 +190,42 @@ export function VisitorsScreen() {
         }
     }
 
-    const [pdfBusy, setPdfBusy] = useState(false);
+    const [exportBusy, setExportBusy] = useState<"pdf" | "excel" | null>(null);
 
-    /** Seçilen günün gelen ziyaretçilerini PDF olarak indirir */
-    async function downloadDayPdf() {
-        if (pdfBusy) return;
-        setPdfBusy(true);
+    /** Seçilen günün ziyaretçi listesini PDF ya da Excel olarak indirir */
+    async function downloadDay(format: "pdf" | "excel") {
+        if (exportBusy) return;
+        setExportBusy(format);
+        const dayOptions = {
+            day,
+            today,
+            locationId,
+            locationName: options?.locations.find((l) => l.id === locationId)?.name ?? null,
+        };
         try {
-            const { downloadVisitorDayPdf } = await import(
-                "@/app/(dashboard)/_components/visitors/visitor-day-pdf"
-            );
-            await downloadVisitorDayPdf({
-                day,
-                today,
-                locationId,
-                locationName: options?.locations.find((l) => l.id === locationId)?.name ?? null,
-            });
+            if (format === "pdf") {
+                const { downloadVisitorDayPdf } = await import(
+                    "@/app/(dashboard)/_components/visitors/visitor-day-pdf"
+                );
+                await downloadVisitorDayPdf(dayOptions);
+            } else {
+                const { downloadVisitorDayExcel } = await import(
+                    "@/app/(dashboard)/_components/visitors/visitor-day-excel"
+                );
+                await downloadVisitorDayExcel(dayOptions);
+            }
         } catch (err) {
             showToast({
                 kind: "error",
-                title: err instanceof Error ? err.message : "PDF oluşturulamadı.",
+                title:
+                    err instanceof Error
+                        ? err.message
+                        : format === "pdf"
+                            ? "PDF oluşturulamadı."
+                            : "Excel oluşturulamadı.",
             });
         } finally {
-            setPdfBusy(false);
+            setExportBusy(null);
         }
     }
 
@@ -309,12 +323,32 @@ export function VisitorsScreen() {
                     <Button
                         variant="outline"
                         size="default"
-                        onClick={() => void downloadDayPdf()}
-                        disabled={pdfBusy || day > today}
-                        title={day > today ? "İleri tarihli gün için liste oluşmaz" : undefined}
+                        onClick={() => void downloadDay("pdf")}
+                        disabled={exportBusy !== null || day > today}
+                        title={
+                            day > today
+                                ? "İleri tarihli gün için liste oluşmaz"
+                                : "Seçili günün ziyaretçi listesini PDF olarak indir"
+                        }
+                        className="border-red-200 bg-red-50 text-red-700 hover:bg-red-100 hover:text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-950/70 dark:hover:text-red-200"
                     >
-                        <FileDown aria-hidden />
-                        {pdfBusy ? "Hazırlanıyor…" : "Günün listesi (PDF)"}
+                        <FileText aria-hidden />
+                        {exportBusy === "pdf" ? "Hazırlanıyor…" : "Günlük liste · PDF"}
+                    </Button>
+                    <Button
+                        variant="outline"
+                        size="default"
+                        onClick={() => void downloadDay("excel")}
+                        disabled={exportBusy !== null || day > today}
+                        title={
+                            day > today
+                                ? "İleri tarihli gün için liste oluşmaz"
+                                : "Seçili günün ziyaretçi listesini Excel olarak indir"
+                        }
+                        className="border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/70 dark:hover:text-emerald-200"
+                    >
+                        <FileSpreadsheet aria-hidden />
+                        {exportBusy === "excel" ? "Hazırlanıyor…" : "Günlük liste · Excel"}
                     </Button>
                     <Button size="default" onClick={() => setPanel({ mode: "create" })} disabled={!options}>
                         <UserPlus aria-hidden />
