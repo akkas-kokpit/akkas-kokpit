@@ -25,6 +25,7 @@ import { UserMenu } from "./user-menu";
 import { HeaderNotifications } from "./header-notifications";
 import { NavBadge } from "./nav-badge";
 import { ThemeToggle } from "./theme-toggle";
+import { TrainingHelpButton } from "./training/training-help-button";
 
 interface AppHeaderProps {
   /** Şifre değiştirme sayfasında sidebar ve menü yok. */
@@ -282,6 +283,9 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
         </div>
 
         <div className="ml-auto flex items-center gap-2">
+          {/* Açık sayfanın eğitimi varsa: videosu ve kılavuzu sağdan açılır */}
+          {!standalone && <TrainingHelpButton />}
+
           {/* Bütün bildirimler tek zilde; basınca Bildirimler sayfası açılır */}
           {!standalone && <HeaderNotifications />}
 

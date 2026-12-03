@@ -182,6 +182,7 @@ model User {
   pdksOvertimeRequests  PdksOvertimeRequest[] @relation("PdksOvertimeRequester")
   pdksOvertimeDecisions PdksOvertimeRequest[] @relation("PdksOvertimeDecider")
   auditLogs             AuditLog[]
+  trainingViews         TrainingView[]
   assetsHeld            Asset[]               @relation("AssetHolder")
   assetEvents           AssetEvent[]          @relation("AssetEventUser")
   assetEventsActed      AssetEvent[]          @relation("AssetEventActor")
@@ -2829,4 +2830,59 @@ model Shipment {
   @@index([employeeId, registeredAt])
   @@index([closedAt])
   @@index([trackingNo])
+}
+
+// ============================================================
+// Eğitim Araçları: menüdeki her sayfanın alt başlıkları (sekmeler),
+// her başlığın videosu ve PDF kılavuzu. Dosyalar TRAINING_UPLOAD_DIR'da.
+// ============================================================
+
+/// Bir eğitim başlığı. İki türü var:
+/// - Kokpit sayfası: pageHref menüdeki adres ("/cari-borclar"), pagePermission
+///   o sayfanın izni; başlığı yalnızca bu izni olan görür.
+/// - Kokpit dışı konu (DİA, Outlook…): pageHref ve pagePermission boş,
+///   category konunun adı; Eğitimler'i açan herkes görür.
+model TrainingTopic {
+  id             Int     @id @default(autoincrement())
+  pageHref       String?
+  pagePermission String?
+  category       String?
+  /// Sayfadaki sekmenin adıyla aynı yazılırsa "Nasıl kullanılır?" o sekmede bu videoyu açar
+  title          String
+  description    String? @db.Text
+  sortOrder      Int     @default(0)
+  /// Sayfanın üstündeki "Nasıl kullanılır?" panelinde görünsün mü
+  showInPage     Boolean @default(true)
+
+  videoStoredName String?
+  videoFileName   String?
+  videoSize       Int?
+  /// Saniye; yüklenirken tarayıcı ölçer
+  videoDuration   Int?
+  guideStoredName String?
+  guideFileName   String?
+  guideSize       Int?
+
+  createdById Int?
+  updatedById Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  views TrainingView[]
+
+  @@index([pageHref, sortOrder])
+  @@index([category, sortOrder])
+}
+
+/// Kişinin "İzledim" işareti
+model TrainingView {
+  userId    Int
+  topicId   Int
+  watchedAt DateTime @default(now())
+
+  user  User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topic TrainingTopic @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@id([userId, topicId])
+  @@index([topicId])
 }

@@ -11,6 +11,8 @@ import {
   FileSignature,
   FileSpreadsheet,
   FileText,
+  GraduationCap,
+  LibraryBig,
   HandCoins,
   Handshake,
   House,
@@ -57,6 +59,7 @@ export const PERMISSION_GROUPS = [
   "Ziyaretçi Takip",
   "Tahsilat",
   "Kargo ve Evrak Takip",
+  "Eğitim Araçları",
   "Yönetim",
 ] as const;
 
@@ -80,6 +83,7 @@ export const NAVIGATION_GROUPS = {
   shipments: { title: "Kargo ve Evrak Takip", icon: PackageOpen, parent: "reception" },
   collections: { title: "Tahsilat Yönetimi", icon: HandCoins },
   account: { title: "Hesap Yönetimi", icon: UserCog },
+  trainings: { title: "Eğitim Araçları", icon: GraduationCap },
 } as const satisfies Record<
   string,
   { title: string; icon: LucideIcon; parent?: NavigationParent }
@@ -523,6 +527,28 @@ export const navigationItems = [
     permissionLabel: "Aydınlatma metni okuma kayıtlarını görüntüle",
     permissionGroup: "Yönetim",
     group: "account",
+  },
+
+  /* ---------- Eğitim Araçları ---------- */
+  {
+    // Yetkilendirme'den verilir. Kişi yalnızca yetkili olduğu sayfaların
+    // eğitimlerini görür; yetkisi yoksa "Nasıl kullanılır?" düğmesi de çıkmaz.
+    label: "Eğitimler",
+    href: "/egitimler",
+    icon: GraduationCap,
+    permission: "trainings:view",
+    permissionLabel: "Eğitimleri izle (yetkili olduğu sayfaların videoları ve kılavuzları, Nasıl kullanılır? düğmesi)",
+    permissionGroup: "Eğitim Araçları",
+    group: "trainings",
+  },
+  {
+    label: "Eğitim İçerikleri",
+    href: "/egitim-icerikleri",
+    icon: LibraryBig,
+    permission: "trainings:manage",
+    permissionLabel: "Eğitim videolarını ve kılavuzlarını yükle, düzenle",
+    permissionGroup: "Eğitim Araçları",
+    group: "trainings",
   },
 ] satisfies Array<{
   label: string;

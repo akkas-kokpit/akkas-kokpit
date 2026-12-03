@@ -23,6 +23,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { hasPermission } from "../../_lib/permissions";
+import { useTrainingTab } from "../training/training-context";
 import { ErrorNote } from "./offers/offer-ui";
 import { FirmPanel } from "./receivables/firm-dialog";
 import { RiskView } from "./receivables/risk-view";
@@ -61,6 +62,8 @@ export function ReceivablesScreen() {
 
   const [mode, setMode] = useState<Mode>("list");
   const [view, setView] = useState<View>("today");
+  // "Nasıl kullanılır?" açık sekmenin videosunu açsın
+  useTrainingTab(VIEWS.find((item) => item.key === view)?.label);
   /** Geçmişten açılan eski yükleme; boşsa en son yükleme */
   const [importId, setImportId] = useState<number | null>(null);
   const [reload, setReload] = useState(0);
