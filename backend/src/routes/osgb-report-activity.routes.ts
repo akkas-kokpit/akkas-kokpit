@@ -76,8 +76,8 @@ const osgbContactSchema = z.object({
 const osgbBaseSchema = z.object({
     /** OSGB tarafındaki olayın (outbox satırının) kimliği; her olay bir kez kaydedilir */
     eventId: z.string().trim().min(1).max(100),
-    /** İşlemi yapan kullanıcının e-postası; olay onun raporuna düşer */
-    actorEmail: z.email().trim().toLowerCase(),
+    /** İşlemi yapan kullanıcının OSGB giriş kullanıcı adı; olay onun raporuna düşer */
+    actorUsername: z.string().trim().min(1).max(100),
     companyName: z.string().trim().min(1).max(1000),
     occurredAt: z.iso.datetime({ offset: true }),
 });
@@ -127,11 +127,11 @@ osgbReportActivityRouter.post(
             const data = parsed.data;
             const occurredAt = new Date(data.occurredAt);
 
-            // OSGB kullanıcısını Kokpit'te e-posta ile eşleştir.
+            // OSGB kullanıcısını Kokpit'te, kişi kartındaki "OSGB kullanıcı adı" ile eşleştir.
             const users = await prisma.user.findMany({
                 where: {
-                    email: {
-                        equals: data.actorEmail,
+                    osgbUsername: {
+                        equals: data.actorUsername,
                         mode: "insensitive",
                     },
                     isActive: true,
@@ -146,7 +146,7 @@ osgbReportActivityRouter.post(
             if (users.length !== 1) {
                 return res.status(422).json({
                     success: false,
-                    message: "Active user match not found or ambiguous",
+                    message: "No active Kokpit user with this OSGB username",
                 });
             }
 

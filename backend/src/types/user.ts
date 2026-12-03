@@ -7,6 +7,8 @@ export type UserListItem = {
   lastName: string;
   email: string;
   phone: string | null;
+  /** OSGB giriş kullanıcı adı (OSGB hareketlerini rapora eşlemek için) */
+  osgbUsername: string | null;
   role: UserRoleValue;
   isActive: boolean;
   mustChangePassword: boolean;
@@ -21,6 +23,7 @@ export type CreateUserInput = {
   lastName: string;
   email: string;
   phone?: string | null;
+  osgbUsername?: string | null;
   role?: UserRoleValue;
   teamIds?: number[];
 };
@@ -30,6 +33,7 @@ export type UpdateUserInput = {
   lastName?: string;
   email?: string;
   phone?: string | null;
+  osgbUsername?: string | null;
   role?: UserRoleValue;
   isActive?: boolean;
   teamIds?: number[];
