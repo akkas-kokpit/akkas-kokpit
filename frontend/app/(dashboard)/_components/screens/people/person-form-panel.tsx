@@ -80,6 +80,7 @@ export function PersonFormPanel({
   const [lastName, setLastName] = useState(person?.lastName ?? "");
   const [email, setEmail] = useState(person?.email ?? "");
   const [phone, setPhone] = useState(formatPhone(person?.phone ?? ""));
+  const [osgbUsername, setOsgbUsername] = useState(person?.osgbUsername ?? "");
   const [role, setRole] = useState<UserRole>(person?.role ?? "USER");
 
   /**
@@ -134,6 +135,7 @@ export function PersonFormPanel({
       lastName: lastName.trim(),
       email: email.trim(),
       phone: phone.trim() || null,
+      osgbUsername: osgbUsername.trim() || null,
       role,
     };
 
@@ -227,6 +229,22 @@ export function PersonFormPanel({
           maxLength={14}
           aria-invalid={!!phoneErr}
           className="h-11 bg-background tabular-nums placeholder:text-subtle placeholder:opacity-60"
+        />
+      </Field>
+
+      <Field
+        id="osgb-username"
+        label="OSGB Kullanıcı Adı"
+        error={fieldErrors.osgbUsername}
+      >
+        <Input
+          id="osgb-username"
+          value={osgbUsername}
+          onChange={(e) => setOsgbUsername(e.target.value)}
+          placeholder="OSGB'ye giriş yaptığı kullanıcı adı"
+          autoComplete="off"
+          maxLength={100}
+          className="h-11 bg-background placeholder:text-subtle placeholder:opacity-60"
         />
       </Field>
 

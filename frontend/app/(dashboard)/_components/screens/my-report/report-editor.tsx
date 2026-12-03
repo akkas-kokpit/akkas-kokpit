@@ -351,7 +351,8 @@ function Toolbar({ editor, end }: { editor: Editor; end?: ReactNode }) {
       {buttons.map((button) => (
         <span key={button.key} className="flex items-center gap-1">
           {button.separatorBefore && (
-            <span className="mx-0.5 h-5 w-px bg-input" aria-hidden />
+            // Telefonda araç çubuğu iki satıra iner; ayırıcı satır başında kalmasın
+            <span className="mx-0.5 hidden h-5 w-px bg-input sm:block" aria-hidden />
           )}
           <ToolbarButton button={button} />
         </span>

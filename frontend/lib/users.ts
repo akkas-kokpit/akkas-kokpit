@@ -15,6 +15,8 @@ export type Person = {
   lastName: string;
   email: string;
   phone: string | null;
+  /** OSGB (web/mobil) giriş kullanıcı adı; OSGB hareketleri bu kişinin raporuna düşer */
+  osgbUsername: string | null;
   role: UserRole;
   isActive: boolean;
   mustChangePassword: boolean;
@@ -34,6 +36,8 @@ export type PersonInput = {
   lastName: string;
   email: string;
   phone: string | null;
+  /** Boş bırakılırsa (null) OSGB eşleştirmesi kaldırılır */
+  osgbUsername: string | null;
   role: UserRole;
   /**
    * Kişinin ekipleri (modülleri). Gönderilmezse ekipler değişmez,
