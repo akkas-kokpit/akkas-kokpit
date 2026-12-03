@@ -1,3 +1,4 @@
+import { kpiCalendarGenerationService } from "../services/kpi-calendar-generation.service.js";
 import {
   kpiHistoricalContextService,
   type KpiHistoricalContextInput,
@@ -1673,6 +1674,486 @@ async function main() {
     );
 
     pass("Corrected historical context can be reverified");
+
+    // Calendar generation integration tests.
+
+    await assert.rejects(
+      () => kpiCalendarGenerationService.preview(
+        viewer.id, snapshot.id,
+      ),
+      expectError("KPI_PERMISSION_REQUIRED"),
+    );
+
+    pass("Unauthorized calendar preview rejected");
+
+    await assert.rejects(
+      () => kpiCalendarGenerationService.preview(
+        managerOnly.id, snapshot.id,
+      ),
+      expectError("KPI_PERMISSION_REQUIRED"),
+    );
+
+    pass("Calendar preview requires view-all permission");
+
+    await assert.rejects(
+      () => kpiCalendarGenerationService.preview(
+        manager.id, 0,
+      ),
+      expectError("KPI_INVALID_ID"),
+    );
+
+    pass("Invalid calendar snapshot ID rejected");
+
+    const initialPreview =
+      await kpiCalendarGenerationService.preview(
+        manager.id, snapshot.id,
+      );
+
+    assert.equal(initialPreview.preview, true);
+    assert.equal(initialPreview.canFinalize, false);
+    assert.equal(initialPreview.totalDays, 30);
+
+    pass("Verified historical calendar preview generated");
+
+    const firstDay = initialPreview.days.find(
+      (item) => item.date === "2026-04-01",
+    )!;
+
+    assert.equal(firstDay.proposal.expectedMinutes, 0);
+    assert.equal(firstDay.proposal.attendanceRequired, false);
+    assert.equal(firstDay.proposal.dailyReportRequired, false);
+
+    pass("Days before corrected employment excluded");
+
+    const unknownDay = initialPreview.days.find(
+      (item) => item.date === "2026-04-06",
+    )!;
+
+    assert.equal(
+      unknownDay.proposal.attendanceRequired,
+      null,
+    );
+
+    assert.equal(
+      unknownDay.proposal.dailyReportRequired,
+      null,
+    );
+
+    assert.equal(unknownDay.requiresReview, true);
+
+    pass("Unassigned KPI categories do not imply obligations");
+
+    const existingDays =
+      await prisma.kpiWorkDay.findMany({
+        where: { snapshotId: snapshot.id },
+        orderBy: { id: "asc" },
+      });
+
+    assert.ok(existingDays.length > 0);
+
+    for (const existing of existingDays) {
+      const item = initialPreview.days.find(
+        (candidate) =>
+          candidate.date ===
+            existing.date.toISOString().slice(0, 10),
+      )!;
+
+      assert.equal(item.action, "PRESERVE_EXISTING");
+      assert.equal(item.existingRecordId, existing.id);
+      assert.equal(
+        item.existingVerificationStatus,
+        existing.verificationStatus,
+      );
+    }
+
+    pass("Existing work day records marked for preservation");
+
+    const attendanceDefinition =
+      await prisma.kpiDefinition.findUniqueOrThrow({
+        where: {
+          code: "ATTENDANCE_COMPLETION_RATE",
+        },
+      });
+
+    const reportDefinition =
+      await prisma.kpiDefinition.findUniqueOrThrow({
+        where: {
+          code: "DAILY_REPORT_SUBMISSION_RATE",
+        },
+      });
+
+    // Direct fixture setup, only for this temporary employee.
+    const newAssignments =
+      await prisma.$transaction(async (tx) => {
+        await tx.kpiAssignment.update({
+          where: { id: assignment.id },
+          data: { weight: 20 },
+        });
+
+        const attendance =
+          await tx.kpiAssignment.create({
+            data: {
+              userId: employee.id,
+              periodId: period.id,
+              definitionId: attendanceDefinition.id,
+              targetValue: 100,
+              weight: 40,
+            },
+          });
+
+        const report =
+          await tx.kpiAssignment.create({
+            data: {
+              userId: employee.id,
+              periodId: period.id,
+              definitionId: reportDefinition.id,
+              targetValue: 100,
+              weight: 40,
+            },
+          });
+
+        return { attendance, report };
+      });
+
+    const standardContext =
+      await kpiHistoricalContextService.savePending(
+        manager.id,
+        snapshot.id,
+        {
+          reason:
+            "Synthetic standard calendar integration fixture.",
+          slices: [
+            {
+              ...historicalContext.slices[0]!,
+              validFrom: "2026-04-02",
+              permissions: [
+                "pdks:manage",
+                "my-report:write",
+              ],
+            },
+            {
+              ...historicalContext.slices[1]!,
+              dailyTargetMinutes: 520,
+              workType: "FULL_TIME",
+            },
+          ],
+        },
+        finalContext.updatedAt.toISOString(),
+      );
+
+    await assert.rejects(
+      () => kpiCalendarGenerationService.preview(
+        manager.id, snapshot.id,
+      ),
+      expectError("KPI_SNAPSHOT_NOT_VERIFIED"),
+    );
+
+    pass("Unverified personnel snapshot blocks preview");
+
+    const calendarPersonnel =
+      await kpiVerificationService.verifySnapshot(
+        manager.id,
+        snapshot.id,
+        note,
+      );
+
+    await assert.rejects(
+      () => kpiCalendarGenerationService.preview(
+        manager.id, snapshot.id,
+      ),
+      expectError("KPI_HISTORICAL_CONTEXT_NOT_VERIFIED"),
+    );
+
+    pass("Unverified historical context blocks preview");
+
+    await kpiHistoricalContextService.verifyContext(
+      manager.id,
+      snapshot.id,
+      note,
+      calendarPersonnel.updatedAt.toISOString(),
+    );
+
+    for (const item of [
+      newAssignments.attendance,
+      newAssignments.report,
+    ]) {
+      const pending =
+        await kpiObligationService.createPending(
+          snapshot.id,
+          {
+            assignmentId: item.id,
+            validFrom: "2026-04-02",
+            validUntil: "2026-04-30",
+            obligationStatus: "REQUIRED",
+          },
+        );
+
+      await kpiVerificationService.verifyObligation(
+        manager.id,
+        pending.id,
+        note,
+      );
+    }
+
+    const assignedPreview =
+      await kpiCalendarGenerationService.preview(
+        manager.id, snapshot.id,
+      );
+
+    const getDay = (
+      result: typeof assignedPreview,
+      date: string,
+    ) => {
+      const found = result.days.find(
+        (item) => item.date === date,
+      );
+
+      assert.ok(found, `Missing calendar day: ${date}`);
+
+      return found;
+    };
+
+    const customDay =
+      getDay(assignedPreview, "2026-04-06");
+
+    assert.equal(customDay.proposal.expectedMinutes, 260);
+    assert.equal(customDay.proposal.attendanceRequired, true);
+    assert.equal(customDay.proposal.dailyReportRequired, true);
+
+    pass("Verified custom schedule and obligations integrated");
+
+    const standardDay =
+      getDay(assignedPreview, "2026-04-17");
+
+    assert.equal(standardDay.proposal.expectedMinutes, 520);
+    assert.equal(standardDay.proposal.dailyReportRequired, true);
+
+    pass("Historical schedule changes applied by date");
+
+    const holiday =
+      getDay(assignedPreview, "2026-04-23");
+
+    assert.equal(holiday.proposal.expectedMinutes, 0);
+    assert.equal(holiday.proposal.dailyReportRequired, null);
+
+    pass("Public holiday attendance excluded with report review");
+
+    const leaveDate = (date: string) =>
+      new Date(`${date}T00:00:00.000Z`);
+
+    const temporaryLeaveIds: number[] = [];
+
+    async function createCalendarLeave(
+      date: string,
+      status:
+        "APPROVED" |
+        "PENDING" |
+        "REJECTED" |
+        "CANCELLED",
+      attendanceStatus: string | null,
+      leavePeriod:
+        "FULL_DAY" |
+        "MORNING" |
+        "AFTERNOON" |
+        "HOURS" = "FULL_DAY",
+      startTime: string | null = null,
+      endTime: string | null = null,
+    ) {
+      const created = await prisma.userLeave.create({
+        data: {
+          userId: employee.id,
+          createdById: manager.id,
+          type: "ANNUAL",
+          status,
+          attendanceStatus,
+          period: leavePeriod,
+          startDate: leaveDate(date),
+          endDate: leaveDate(date),
+          startTime,
+          endTime,
+          note: `KPI CALENDAR TEST ${token}`,
+        },
+      });
+
+      temporaryLeaveIds.push(created.id);
+
+      return created;
+    }
+
+    try {
+      const full = await createCalendarLeave(
+        "2026-04-16", "APPROVED", "OK",
+      );
+
+      await createCalendarLeave(
+        "2026-04-17", "APPROVED", "VALID",
+        "MORNING",
+      );
+
+      await createCalendarLeave(
+        "2026-04-20", "APPROVED", "OK",
+        "AFTERNOON",
+      );
+
+      await createCalendarLeave(
+        "2026-04-21", "APPROVED", "OK",
+        "HOURS", "14:00", "16:00",
+      );
+
+      await createCalendarLeave(
+        "2026-04-22", "APPROVED", "CONFLICT",
+      );
+
+      await createCalendarLeave(
+        "2026-04-24", "APPROVED", "WORKED",
+      );
+
+      await createCalendarLeave(
+        "2026-04-27", "REJECTED", null,
+      );
+
+      await createCalendarLeave(
+        "2026-04-28", "CANCELLED", null,
+      );
+
+      await createCalendarLeave(
+        "2026-04-29", "PENDING", null,
+      );
+
+      await createCalendarLeave(
+        "2026-04-30", "APPROVED", null,
+      );
+
+      const beforePreview =
+        await prisma.kpiWorkDay.findMany({
+          where: { snapshotId: snapshot.id },
+          orderBy: { id: "asc" },
+        });
+
+      const preview =
+        await kpiCalendarGenerationService.preview(
+          manager.id, snapshot.id,
+        );
+
+      const fullDay = getDay(preview, "2026-04-16");
+
+      assert.equal(fullDay.proposal.expectedMinutes, 0);
+      assert.equal(fullDay.proposal.attendanceRequired, false);
+      assert.equal(fullDay.proposal.dailyReportRequired, null);
+      assert.ok(
+        fullDay.leaveDecisions.some(
+          (item) =>
+            item.id === full.id &&
+            item.decision === "APPLY",
+        ),
+      );
+
+      pass("Real approved full day leave applied");
+
+      assert.equal(
+        getDay(preview, "2026-04-17").proposal.expectedMinutes,
+        300,
+      );
+
+      pass("Real morning leave leaves 300 working minutes");
+
+      assert.equal(
+        getDay(preview, "2026-04-20").proposal.expectedMinutes,
+        220,
+      );
+
+      pass("Real afternoon leave leaves 220 working minutes");
+
+      const hourly = getDay(preview, "2026-04-21");
+
+      assert.equal(hourly.proposal.expectedMinutes, 405);
+      assert.equal(hourly.proposal.dailyReportRequired, null);
+
+      pass("Real hourly leave deducts only working minutes");
+
+      const conflict = getDay(preview, "2026-04-22");
+
+      assert.equal(conflict.proposal.expectedMinutes, null);
+      assert.equal(conflict.requiresReview, true);
+
+      pass("Real conflicting leave requires review");
+
+      assert.equal(
+        getDay(preview, "2026-04-24").proposal.expectedMinutes,
+        520,
+      );
+
+      pass("Real worked leave does not reduce attendance target");
+
+      for (const date of ["2026-04-27", "2026-04-28"]) {
+        const item = getDay(preview, date);
+
+        assert.equal(item.proposal.expectedMinutes, 520);
+        assert.equal(item.leaveDecisions.length, 0);
+      }
+
+      pass("Rejected and cancelled database leaves excluded");
+
+      assert.equal(
+        getDay(preview, "2026-04-29").requiresReview,
+        true,
+      );
+
+      pass("Pending database leave requires review");
+
+      assert.equal(
+        getDay(preview, "2026-04-30").requiresReview,
+        true,
+      );
+
+      pass("Unchecked database leave requires review");
+
+      const afterPreview =
+        await prisma.kpiWorkDay.findMany({
+          where: { snapshotId: snapshot.id },
+          orderBy: { id: "asc" },
+        });
+
+      assert.deepEqual(afterPreview, beforePreview);
+
+      pass("Calendar preview is read-only");
+
+      assert.equal(
+        preview.existingDayCount + preview.newDayCount,
+        preview.totalDays,
+      );
+
+      pass("Calendar generation counters are consistent");
+
+      await prisma.kpiPeriod.update({
+        where: { id: period.id },
+        data: { status: "CLOSED" },
+      });
+
+      await assert.rejects(
+        () => kpiCalendarGenerationService.preview(
+          manager.id, snapshot.id,
+        ),
+        expectError("KPI_PERIOD_NOT_EDITABLE"),
+      );
+
+      pass("Closed period blocks calendar generation");
+
+      await prisma.kpiPeriod.update({
+        where: { id: period.id },
+        data: { status: "OPEN" },
+      });
+
+    } finally {
+      await prisma.userLeave.deleteMany({
+        where: {
+          id: { in: temporaryLeaveIds },
+          userId: employee.id,
+          note: `KPI CALENDAR TEST ${token}`,
+        },
+      });
+    }
+
 
 
 
