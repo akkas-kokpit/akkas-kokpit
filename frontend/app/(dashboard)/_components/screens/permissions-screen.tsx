@@ -107,7 +107,14 @@ export function PermissionsScreen() {
   const iAmAdmin = roles.some((r) => r.isSystem && myRoleIds.includes(r.id));
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div
+      className={cn(
+        "flex min-w-0 flex-col gap-4",
+        // Yetki matrisi bilgisayarda tek ekrana sığar: sayfa kaymaz, tablo kendi içinde kayar.
+        // 145px = üst çubuk (80px + 1px çizgi) + sayfanın üst ve alt boşluğu (2 × 32px)
+        tab === "matrix" && "md:h-[calc(100dvh-145px)]",
+      )}
+    >
       {/* Başlık: dar ekranda sekmeler alta iner, tam genişlik olur */}
       <header className="flex flex-wrap items-center justify-between gap-3 sm:rounded-2xl sm:border sm:border-border sm:bg-card sm:px-6 sm:py-4">
         <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-0.5">

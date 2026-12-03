@@ -758,6 +758,7 @@ export function PeopleScreen() {
               teams={teamOptions}
               onCancel={() => setPanel(null)}
               onDone={handleDone}
+              canEditWorkType={hasPermission(user, "people:profile:edit")}
             />
           </aside>
         )}

@@ -569,10 +569,12 @@ export function PersonProfileScreen() {
                             currentUserId={user.id}
                             teams={teamOptions}
                             onCancel={() => setAccountOpen(false)}
+                            canEditWorkType={canEdit}
                             onDone={async (message) => {
                                 setAccountOpen(false);
                                 notify({ kind: "success", title: message });
-                                await loadPerson();
+                                // Çalışma şekli kişi kartında da görünür: ikisini birden yenile
+                                await Promise.all([loadPerson(), pp.load()]);
                             }}
                         />
                     </div>

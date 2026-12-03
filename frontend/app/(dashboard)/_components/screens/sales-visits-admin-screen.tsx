@@ -909,20 +909,21 @@ export function SalesVisitsAdminScreen() {
             {isLoading ? "Yükleniyor..." : "Satış ekibinde kimse yok."}
           </p>
         ) : (
-          <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          // Telefonda yana kaydırılan tek sıra; geniş ekranda ızgara
+          <ul className="-mx-4 flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:scroll-px-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-3 xl:grid-cols-4">
             {sortedTeam.map((member) => {
               const stats = statsByRep.get(member.user.id);
               const isOn = filters.reps.includes(member.user.id);
               const status = STATUS_STYLES[member.status];
               return (
-                <li key={member.user.id}>
+                <li key={member.user.id} className="w-40 shrink-0 snap-start sm:w-auto">
                   <button
                     type="button"
                     aria-pressed={isOn}
                     onClick={() => toggleRep(member.user.id)}
                     title={`${personName(member.user)}: listeyi bu kişiye süz`}
                     className={cn(
-                      "flex w-full flex-col gap-1 rounded-xl border px-4 py-3 text-left transition-colors",
+                      "flex h-full w-full flex-col gap-0.5 rounded-xl border px-3 py-2 text-left transition-colors sm:gap-1 sm:px-4 sm:py-3",
                       isOn
                         ? "border-ring bg-secondary"
                         : "border-border bg-card hover:border-ring/60 hover:bg-secondary/30",
@@ -944,12 +945,12 @@ export function SalesVisitsAdminScreen() {
                       )}
                     </span>
                     <span className="flex items-baseline gap-1.5">
-                      <span className="text-xl font-semibold tabular-nums">
+                      <span className="text-lg font-semibold tabular-nums sm:text-xl">
                         {stats?.count ?? 0}
                       </span>
                       <span className="text-sm text-muted-foreground">ziyaret</span>
                     </span>
-                    <span className="text-xs text-subtle">
+                    <span className="hidden text-xs text-subtle sm:block">
                       {isTodayView
                         ? member.status === "SUBMITTED" && member.submittedAt
                           ? `${formatClock(member.submittedAt)} saatinde gönderildi`

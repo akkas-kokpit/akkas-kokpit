@@ -17,6 +17,8 @@ import {
 import { LeaveDialog } from "@/app/(dashboard)/_components/leave-dialog";
 import { LeaveFiles } from "@/app/(dashboard)/_components/leave-files";
 import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/ui/page-header";
+import { StatCard } from "@/components/ui/stat-card";
 import {
   cancelLeave,
   fetchMyLeaves,
@@ -192,7 +194,7 @@ export function LeavesScreen() {
     });
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4 sm:gap-6">
       <ConfirmDialog
         open={cancelTarget !== null}
         title="İzin talebini iptal et"
@@ -219,25 +221,21 @@ export function LeavesScreen() {
         )}
       </ConfirmDialog>
       {/* Başlık */}
-      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6">
-        <div className="flex flex-col gap-0.5">
-          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
-            İzinlerim
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            İzin talebini gönder, onay durumunu buradan takip et.
-          </p>
-        </div>
-        <Button
-          type="button"
-          onClick={() => setIsDialogOpen(true)}
-          disabled={!data}
-          className="gap-2"
-        >
-          <CalendarPlus className="size-4" aria-hidden />
-          İzin talep et
-        </Button>
-      </header>
+      <PageHeader
+        title="İzinlerim"
+        description="İzin talebini gönder, onay durumunu buradan takip et."
+        actions={
+          <Button
+            type="button"
+            onClick={() => setIsDialogOpen(true)}
+            disabled={!data}
+            className="gap-2"
+          >
+            <CalendarPlus className="size-4" aria-hidden />
+            İzin talep et
+          </Button>
+        }
+      />
 
       {error && (
         <p role="alert" className="text-sm text-destructive">
@@ -294,7 +292,7 @@ export function LeavesScreen() {
       {/* Özet kartları */}
       <section
         aria-label="Özet"
-        className={cn("grid gap-3", data?.balance ? "sm:grid-cols-3" : "sm:grid-cols-2")}
+        className={cn("grid grid-cols-2 gap-2 sm:gap-3", data?.balance && "sm:grid-cols-3")}
       >
         {/* Kalan izin yalnızca gün bilgisi açıksa (çalışan görmez) */}
         {data?.balance && (
@@ -327,6 +325,7 @@ export function LeavesScreen() {
           icon={CalendarClock}
           tone="sky"
           label="Sıradaki iznim"
+          className={data?.balance ? "col-span-2 sm:col-span-1" : undefined}
           value={nextLeave ? leaveDateRange(nextLeave) : "—"}
           hint={
             nextLeave
@@ -471,71 +470,6 @@ function annualHint(data: MyLeaves | null): string {
 }
 
 /* ---------- Parçalar ---------- */
-
-const TONES = {
-  teal: "bg-teal-500/10 text-teal-700 dark:text-teal-300",
-  amber: "bg-amber-500/10 text-amber-700 dark:text-amber-300",
-  sky: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
-} as const;
-
-function StatCard({
-  icon: Icon,
-  tone,
-  label,
-  value,
-  hint,
-  active = false,
-  onClick,
-}: {
-  icon: typeof CalendarCheck;
-  tone: keyof typeof TONES;
-  label: string;
-  value: string;
-  hint: string;
-  active?: boolean;
-  onClick?: () => void;
-}) {
-  const content = (
-    <>
-      <span
-        className={cn(
-          "flex size-10 shrink-0 items-center justify-center rounded-xl",
-          TONES[tone],
-        )}
-      >
-        <Icon className="size-5" aria-hidden />
-      </span>
-      <div className="flex min-w-0 flex-col">
-        <span className="text-xs font-medium text-muted-foreground">{label}</span>
-        <span className="truncate text-xl font-semibold tabular-nums">{value}</span>
-        <span className="truncate text-xs text-muted-foreground">{hint}</span>
-      </div>
-    </>
-  );
-
-  // Tıklanmayan kart (yalnızca bilgi): düğme gibi davranmaz
-  if (!onClick) {
-    return (
-      <div className="flex items-start gap-3 rounded-2xl border border-border bg-card p-4">
-        {content}
-      </div>
-    );
-  }
-
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={cn(
-        "flex items-start gap-3 rounded-2xl border bg-card p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-        active ? "border-teal-500 ring-1 ring-teal-500/40" : "border-border",
-      )}
-    >
-      {content}
-    </button>
-  );
-}
 
 const DEDUCTION_TONES = {
   done: "text-teal-700 dark:text-teal-300",

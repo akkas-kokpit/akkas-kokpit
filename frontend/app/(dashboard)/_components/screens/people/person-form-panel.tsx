@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getFieldErrors } from "@/lib/api";
 import type { UserRole } from "@/lib/auth-storage";
+import { updateProfile, WORK_TYPE_LABELS, type WorkType } from "@/lib/personnel";
 import { cn } from "@/lib/utils";
 import {
   createUser,
@@ -24,7 +25,14 @@ interface PersonFormPanelProps {
   teams: { id: number; name: string }[];
   onCancel: () => void;
   onDone: (message: string) => void | Promise<void>;
+  /**
+   * Çalışma şekli (kişi kartı > İş bilgileri) burada da düzenlenebilsin mi?
+   * Kişi kartını düzenleme yetkisi (people:profile:edit) olanlara açılır.
+   */
+  canEditWorkType?: boolean;
 }
+
+const WORK_TYPES = Object.keys(WORK_TYPE_LABELS) as WorkType[];
 
 const ROLES: UserRole[] = ["USER", "VEHICLE_MANAGER", "ADMIN"];
 
@@ -72,6 +80,7 @@ export function PersonFormPanel({
   teams,
   onCancel,
   onDone,
+  canEditWorkType = false,
 }: PersonFormPanelProps) {
   const isEdit = person !== null;
   const isSelf = person?.id === currentUserId;
@@ -82,6 +91,12 @@ export function PersonFormPanel({
   const [phone, setPhone] = useState(formatPhone(person?.phone ?? ""));
   const [osgbUsername, setOsgbUsername] = useState(person?.osgbUsername ?? "");
   const [role, setRole] = useState<UserRole>(person?.role ?? "USER");
+
+  // Çalışma şekli kişi kartında (personel profili) tutulur; ayrı istekle kaydedilir.
+  // Düzenlemede kişi listesinden gelmediyse (undefined) alan gösterilmez.
+  const showWorkType = canEditWorkType && (!isEdit || person?.workType !== undefined);
+  const initialWorkType: WorkType | "" = person?.workType ?? "";
+  const [workType, setWorkType] = useState<WorkType | "">(initialWorkType);
 
   /**
    * Ekipler (modüller): isteğe bağlı, birden fazla seçilebilir.
@@ -146,9 +161,33 @@ export function PersonFormPanel({
           // Ekipler değiştiyse gönderilir (boş liste = ekipleri kaldır)
           ...(teamChanged ? { teamIds } : {}),
         });
+        if (showWorkType && workType !== initialWorkType) {
+          try {
+            await updateProfile(person.id, { workType: workType || null });
+          } catch (err) {
+            await onDone(
+              `${fullName(updated)} bilgileri güncellendi, ama çalışma şekli kaydedilemedi: ${
+                err instanceof Error ? err.message : "bilinmeyen hata"
+              }. Kişi kartından tekrar deneyin.`,
+            );
+            return;
+          }
+        }
         await onDone(`${fullName(updated)} bilgileri güncellendi.`);
       } else {
         const created = await createUser({ ...input, teamIds });
+        if (showWorkType && workType) {
+          try {
+            await updateProfile(created.id, { workType });
+          } catch (err) {
+            await onDone(
+              `${fullName(created)} eklendi, ama çalışma şekli kaydedilemedi: ${
+                err instanceof Error ? err.message : "bilinmeyen hata"
+              }. Kişi kartından seçin.`,
+            );
+            return;
+          }
+        }
         await onDone(
           `${fullName(created)} eklendi. İlk girişte başlangıç şifresiyle girip kendi şifresini belirleyecek.`,
         );
@@ -247,6 +286,29 @@ export function PersonFormPanel({
           className="h-11 bg-background placeholder:text-subtle placeholder:opacity-60"
         />
       </Field>
+
+      {showWorkType && (
+        <Field id="work-type" label="Çalışma şekli">
+          <select
+            id="work-type"
+            value={workType}
+            onChange={(e) => setWorkType(e.target.value as WorkType | "")}
+            className="h-11 rounded-lg border border-input bg-background px-3 text-[15px]"
+          >
+            <option value="">Seçilmedi</option>
+            {WORK_TYPES.map((value) => (
+              <option key={value} value={value}>
+                {WORK_TYPE_LABELS[value]}
+              </option>
+            ))}
+          </select>
+          {(workType === "PART_TIME" || workType === "CONSULTANT") && (
+            <p className="text-xs text-subtle">
+              Bu kişide izin modülü kapalı olur (izin talep edemez).
+            </p>
+          )}
+        </Field>
+      )}
 
       <Field id="role" label="Rol" error={fieldErrors.role}>
         <select
