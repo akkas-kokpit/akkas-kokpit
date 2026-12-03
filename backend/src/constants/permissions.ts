@@ -39,6 +39,8 @@ export const PERMISSIONS = [
   "companies:import",
   "permissions:manage",
   "disclosure:view",
+  "trainings:view",
+  "trainings:manage",
   "receivables:send",
   "receivables:manage",
   "receivables:import",
