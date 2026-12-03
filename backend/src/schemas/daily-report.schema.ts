@@ -12,6 +12,17 @@ export const myReportSchema = z.object({
   }),
 });
 
+/** Kendi raporlarında arama (Gmail'deki gibi: başlık, içerik ve ek adları) */
+export const searchMyReportsSchema = z.object({
+  query: z.object({
+    q: z
+      .string()
+      .trim()
+      .min(2, "Aramak için en az 2 harf yazın.")
+      .max(100, "Arama en fazla 100 karakter olabilir."),
+  }),
+});
+
 export const saveReportSchema = z.object({
   body: z.object({
     reportDate: dateString,
@@ -175,4 +186,4 @@ export const listLeavesSchema = z.object({
     /** team: yalnızca yönettiğim ekip · all (varsayılan): görebildiğim herkes */
     scope: z.enum(["team", "all"]).optional(),
   }),
-});
+});

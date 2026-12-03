@@ -26,11 +26,19 @@ import {
     type VisitOptions,
 } from "@/lib/visitors";
 
-/**
- * Ziyaretçilerim (çalışan). Misafirini önceden bildirir, şu an yanında
- * olanları, yaklaşan ön kayıtlarını ve son 90 günün ziyaretlerini görür.
- * Sayfa açılınca "ziyaretçin geldi" rozeti söner.
- */
+const dayFormatter = new Intl.DateTimeFormat("tr-TR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    weekday: "short",
+    timeZone: "Europe/Istanbul",
+});
+
+/** "02.12.2026 Çar" */
+function dayOf(value: string): string {
+    return dayFormatter.format(new Date(value));
+}
+
 export function MyVisitorsScreen() {
     const [visits, setVisits] = useState<Visit[] | null>(null);
     const [options, setOptions] = useState<VisitOptions | null>(null);
@@ -106,7 +114,7 @@ export function MyVisitorsScreen() {
     }
 
     return (
-        <div className="flex flex-col gap-5">
+        <div className="flex flex-col gap-3">
             <Toaster toasts={toasts} onDismiss={dismissToast} />
 
             <ConfirmDialog
@@ -128,14 +136,14 @@ export function MyVisitorsScreen() {
                 )}
             </ConfirmDialog>
 
-            <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6">
+            <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-2.5">
                 <div className="flex flex-col gap-0.5">
-                    <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Ziyaretçilerim</h1>
+                    <h1 className="text-lg font-semibold tracking-tight sm:text-xl">Ziyaretçilerim</h1>
                     <p className="text-sm text-muted-foreground">
                         Misafir bekliyorsan önceden bildir, resepsiyon hazır karşılasın.
                     </p>
                 </div>
-                <Button size="lg" onClick={() => setIsFormOpen(true)} disabled={!options}>
+                <Button size="default" onClick={() => setIsFormOpen(true)} disabled={!options}>
                     <UserPlus aria-hidden />
                     Ziyaretçi bekliyorum
                 </Button>
@@ -153,24 +161,24 @@ export function MyVisitorsScreen() {
                     {groups.inside.map((visit) => (
                         <div
                             key={visit.id}
-                            className="flex flex-wrap items-center gap-3 rounded-2xl bg-sidebar px-5 py-4 text-sidebar-foreground"
+                            className="flex flex-wrap items-center gap-3 rounded-xl bg-sidebar px-4 py-2.5 text-sidebar-foreground"
                         >
-                            <DoorOpen className="size-6 shrink-0 opacity-80" aria-hidden />
-                            <div className="flex min-w-[200px] flex-1 flex-col gap-0.5">
+                            <DoorOpen className="size-5 shrink-0 opacity-80" aria-hidden />
+                            <div className="flex min-w-[200px] flex-1 flex-col">
                                 <span className="text-xs font-semibold tracking-wide uppercase opacity-80">Şu an binada</span>
-                                <span className="text-base font-semibold">
+                                <span className="text-sm font-semibold">
                                     {visit.visitorName}
                                     {visit.company && <> · {visit.company}</>}
                                 </span>
-                                <CompanionList visit={visit} tone="inverted" className="my-1" />
-                                <span className="text-sm opacity-80">
-                                    {visit.checkedInAt && <>{visitTime(visit.checkedInAt)}&apos;de giriş yaptı</>}
+                                <CompanionList visit={visit} tone="inverted" className="my-0.5" />
+                                <span className="text-xs opacity-80">
+                                    {visit.checkedInAt && <>{dayOf(visit.checkedInAt)} {visitTime(visit.checkedInAt)}&apos;de giriş yaptı</>}
                                     {visit.room && <> · {visit.room.name}</>}
                                     {visit.badgeNo && <> · Kart {visit.badgeNo}</>}
                                 </span>
                             </div>
                             {visit.checkedInAt && (
-                                <span className="rounded-full bg-white/15 px-3 py-1 text-sm font-semibold tabular-nums">
+                                <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-semibold tabular-nums">
                                     {visitDuration(visit.checkedInAt)}
                                 </span>
                             )}
@@ -179,40 +187,47 @@ export function MyVisitorsScreen() {
                 </section>
             )}
 
-            <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
-                <h2 className="flex items-center gap-2 text-base font-semibold">
+            <section className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-3 sm:p-4">
+                <h2 className="flex items-center gap-2 text-sm font-semibold">
                     <CalendarClock className="size-4 text-muted-foreground" aria-hidden />
                     Yaklaşan ziyaretler
                 </h2>
                 {visits === null ? (
                     <p className="text-sm text-muted-foreground">Yükleniyor...</p>
                 ) : groups.upcoming.length === 0 ? (
-                    <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border px-4 py-8 text-center">
-                        <Users className="size-7 text-muted-foreground" aria-hidden />
+                    <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border px-4 py-4 text-center">
+                        <Users className="size-5 text-muted-foreground" aria-hidden />
                         <p className="text-sm text-muted-foreground">Beklediğin ziyaretçi yok.</p>
                     </div>
                 ) : (
-                    <ul className="flex flex-col gap-2">
+                    <ul className="flex flex-col gap-1">
                         {groups.upcoming.map((visit) => (
                             <li
                                 key={visit.id}
-                                className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border p-3"
+                                className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border px-2.5 py-1.5 text-sm"
                             >
-                                <span className="w-28 shrink-0 font-semibold tabular-nums">
-                                    {visit.expectedAt ? visitDateTime(visit.expectedAt) : "—"}
+                                <span className="flex w-24 shrink-0 flex-col leading-tight">
+                                    {visit.expectedAt ? (
+                                        <>
+                                            <span className="text-[11px] text-muted-foreground">{dayOf(visit.expectedAt)}</span>
+                                            <span className="font-semibold tabular-nums">{visitTime(visit.expectedAt)}</span>
+                                        </>
+                                    ) : (
+                                        "—"
+                                    )}
                                 </span>
-                                <div className="flex min-w-[180px] flex-1 flex-col gap-0.5">
+                                <div className="flex min-w-[180px] flex-1 flex-col">
                                     <span className="font-medium">
                                         {visit.visitorName}
                                     </span>
-                                    <span className="text-sm text-muted-foreground">
+                                    <span className="text-[11px] text-muted-foreground">
                                         {[visit.company, visit.purpose.name, visit.room?.name ?? visit.location.name]
                                             .filter(Boolean)
                                             .join(" · ")}
                                     </span>
-                                    <CompanionList visit={visit} className="mt-1" />
+                                    <CompanionList visit={visit} className="mt-0.5" />
                                 </div>
-                                <Button variant="ghost" size="lg" className="text-destructive" onClick={() => setCancelTarget(visit)}>
+                                <Button variant="ghost" size="sm" className="text-destructive" onClick={() => setCancelTarget(visit)}>
                                     İptal et
                                 </Button>
                             </li>
@@ -221,8 +236,8 @@ export function MyVisitorsScreen() {
                 )}
             </section>
 
-            <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
-                <h2 className="flex items-center gap-2 text-base font-semibold">
+            <section className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-3 sm:p-4">
+                <h2 className="flex items-center gap-2 text-sm font-semibold">
                     <History className="size-4 text-muted-foreground" aria-hidden />
                     Geçmiş ziyaretlerim
                     <span className="text-xs font-normal text-muted-foreground">son 90 gün</span>
@@ -231,37 +246,37 @@ export function MyVisitorsScreen() {
                     <p className="text-sm text-muted-foreground">Henüz kayıt yok.</p>
                 ) : (
                     <div className="overflow-x-auto">
-                        <table className="w-full min-w-[640px] border-collapse text-sm">
+                        <table className="w-full min-w-[640px] border-collapse text-xs">
                             <thead>
-                                <tr className="border-b border-border text-left text-xs text-muted-foreground">
-                                    <th className="py-2 pr-4 font-medium">Tarih</th>
-                                    <th className="py-2 pr-4 font-medium">Ziyaretçi</th>
-                                    <th className="py-2 pr-4 font-medium">Amaç</th>
-                                    <th className="py-2 pr-4 font-medium">Yer</th>
-                                    <th className="py-2 pr-4 font-medium">Süre</th>
-                                    <th className="py-2 font-medium">Durum</th>
+                                <tr className="border-b border-border text-left text-[11px] text-muted-foreground">
+                                    <th className="py-1 pr-3 font-medium">Tarih</th>
+                                    <th className="py-1 pr-3 font-medium">Ziyaretçi</th>
+                                    <th className="py-1 pr-3 font-medium">Amaç</th>
+                                    <th className="py-1 pr-3 font-medium">Yer</th>
+                                    <th className="py-1 pr-3 font-medium">Süre</th>
+                                    <th className="py-1 font-medium">Durum</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {groups.past.map((visit) => (
                                     <tr key={visit.id} className="border-b border-border/60 last:border-0">
-                                        <td className="py-2.5 pr-4 tabular-nums">
+                                        <td className="py-1 pr-3 tabular-nums">
                                             {visitDateTime(visit.checkedInAt ?? visit.expectedAt ?? visit.createdAt)}
                                         </td>
-                                        <td className="py-2.5 pr-4">
+                                        <td className="py-1 pr-3">
                                             <span className="font-medium">{visit.visitorName}</span>
                                             {visit.company && (
-                                                <span className="block text-xs text-muted-foreground">{visit.company}</span>
+                                                <span className="block text-[11px] text-muted-foreground">{visit.company}</span>
                                             )}
                                         </td>
-                                        <td className="py-2.5 pr-4">{visit.purpose.name}</td>
-                                        <td className="py-2.5 pr-4">{visit.room?.name ?? visit.location.name}</td>
-                                        <td className="py-2.5 pr-4 text-muted-foreground tabular-nums">
+                                        <td className="py-1 pr-3">{visit.purpose.name}</td>
+                                        <td className="py-1 pr-3">{visit.room?.name ?? visit.location.name}</td>
+                                        <td className="py-1 pr-3 text-muted-foreground tabular-nums">
                                             {visit.checkedInAt && visit.checkedOutAt
                                                 ? visitDuration(visit.checkedInAt, visit.checkedOutAt)
                                                 : "—"}
                                         </td>
-                                        <td className="py-2.5">
+                                        <td className="py-1">
                                             <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", VISIT_STATUS_STYLES[visit.status])}>
                                                 {VISIT_STATUS_LABELS[visit.status]}
                                             </span>

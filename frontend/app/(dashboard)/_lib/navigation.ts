@@ -7,9 +7,12 @@ import {
   CarFront,
   ClipboardCheck,
   ClipboardList,
+  FileCheck,
   FileSignature,
   FileSpreadsheet,
   FileText,
+  GraduationCap,
+  LibraryBig,
   HandCoins,
   Handshake,
   House,
@@ -26,8 +29,12 @@ import {
   Package,
   DoorOpen,
   UserCheck,
+  UserCog,
   Settings2,
   Wallet,
+  PackageOpen,
+  PackageCheck,
+  ConciergeBell,
   type LucideIcon,
 } from "lucide-react";
 
@@ -51,6 +58,8 @@ export const PERMISSION_GROUPS = [
   "Çalışma Süresi Yönetim Sistemi",
   "Ziyaretçi Takip",
   "Tahsilat",
+  "Kargo ve Evrak Takip",
+  "Eğitim Araçları",
   "Yönetim",
 ] as const;
 
@@ -70,29 +79,38 @@ export const NAVIGATION_GROUPS = {
   visits: { title: "Satış", icon: Handshake },
   pdks: { title: "ÇSYS", icon: Timer },
   signatures: { title: "Mail İmzası", icon: Signature },
-  visitors: { title: "Ziyaretçi Takip", icon: DoorOpen },
+  visitors: { title: "Ziyaretçi Takip", icon: DoorOpen, parent: "reception" },
+  shipments: { title: "Kargo ve Evrak Takip", icon: PackageOpen, parent: "reception" },
   collections: { title: "Tahsilat Yönetimi", icon: HandCoins },
-} as const satisfies Record<string, { title: string; icon: LucideIcon }>;
+  account: { title: "Hesap Yönetimi", icon: UserCog },
+  trainings: { title: "Eğitim Araçları", icon: GraduationCap },
+} as const satisfies Record<
+  string,
+  { title: string; icon: LucideIcon; parent?: NavigationParent }
+>;
 
 export type NavigationGroup = keyof typeof NAVIGATION_GROUPS;
 
 /**
- * Menü ve sayfa izinleri. YENİ SAYFA EKLERKEN SADECE BURAYA YAZ; her madde
- * aynı alanları taşır:
- * - label / href / icon: menüde görünen ad, adres ve ikon
- * - permission: sayfanın izni ("kaynak:işlem"). Yeni bir ad yazarsan izin
- *   kendiliğinden oluşur; backend `npm run dev` ile açılırken onu öğrenir.
- * - permissionLabel: Yetkilendirme ekranındaki açıklama ("... görüntüle")
- * - permissionGroup: Yetkilendirme ekranındaki başlık (PERMISSION_GROUPS)
- * - personal: true → çalışanın kendi sayfası. Admin görmez; isterse
- *   Yetkilendirme → Roller → Admin'den kendine açar. Değilse hiç yazma.
- * - Herkeste kapatılamaz şekilde açık olan sayfalar yalnızca şunlar:
- *   Ana sayfa, Günlük Raporum, Mesai Takibim (BASE_PERMISSIONS:
- *   _lib/permissions.ts ve backend/scripts/sync-permissions.mjs). Diğer her
- *   sayfaya kendi iznini ver; "home:view" kullanma, yoksa herkese açılır.
- * Backend'de sayfanın API'sine requirePermission("...") yazmayı unutma.
+ * Birden fazla grubu kapsayan üst başlıklar. Bir grubu üst başlığın altına
+ * almak için NAVIGATION_GROUPS'ta gruba `parent: "..."` yaz; o gruplar
+ * menüde art arda durmalı.
  */
+export const NAVIGATION_PARENTS = {
+  reception: { title: "Resepsiyon Hizmetleri", icon: ConciergeBell },
+} as const satisfies Record<string, { title: string; icon: LucideIcon }>;
+
+export type NavigationParent = keyof typeof NAVIGATION_PARENTS;
+
 export const navigationItems = [
+  {
+    label: "KPI ve Performans",
+    href: "/kpi-performans",
+    icon: ClipboardList,
+    permission: "kpi:view",
+    permissionLabel: "KPI ve performans ekranini goruntule",
+    permissionGroup: "Yönetim",
+  },
   {
     label: "Ana sayfa",
     href: "/anasayfa",
@@ -109,16 +127,6 @@ export const navigationItems = [
     permissionLabel: "Kişi listesini görüntüle",
     permissionGroup: "Kişiler",
   },
-  {
-    // KVKK: kim güncel aydınlatma metnini okudu (metin: backend/src/content/disclosure.ts)
-    label: "Aydınlatma Kayıtları",
-    href: "/aydinlatma-kayitlari",
-    icon: ShieldCheck,
-    permission: "disclosure:view",
-    permissionLabel: "Aydınlatma metni okuma kayıtlarını görüntüle",
-    permissionGroup: "Kişiler",
-  },
-
   /* ---------- Demirbaş Yönetimi ---------- */
   {
     label: "İş Envanterim",
@@ -433,6 +441,38 @@ export const navigationItems = [
     permissionGroup: "Ziyaretçi Takip",
     group: "visitors",
   },
+  /* ---------- Kargo Takip ---------- */
+  {
+    // Resepsiyon: gelen kargoyu kaydedip alıcısına teslim eder, gideni takip numarasıyla kaydeder
+    label: "Kargolar",
+    href: "/kargolar",
+    icon: PackageOpen,
+    permission: "shipments:manage",
+    permissionLabel: "Gelen ve giden kargoları kaydet, teslim et (resepsiyon)",
+    permissionGroup: "Kargo ve Evrak Takip",
+    group: "shipments",
+  },
+  {
+    // Çalışan kendisine gelen ve adına gönderilen kargoları görür, kargo gelince rozet yanar
+    label: "Kargolarım",
+    href: "/kargolarim",
+    icon: PackageCheck,
+    permission: "my-shipments:view",
+    permissionLabel: "Kendine gelen ve adına giden kargoları gör (Kargolarım)",
+    permissionGroup: "Kargo ve Evrak Takip",
+    personal: true,
+    group: "shipments",
+  },
+  {
+    // Kargo firmaları (takip adresleriyle), paket türleri ve hatırlatma süresi (firmaya özel)
+    label: "Kargo Ayarları",
+    href: "/kargo-ayarlari",
+    icon: Settings2,
+    permission: "shipments:settings",
+    permissionLabel: "Kargo firmalarını, paket türlerini ve hatırlatma süresini yönet",
+    permissionGroup: "Kargo ve Evrak Takip",
+    group: "shipments",
+  },
   {
     // Kendi izni var: Yetkilendirme'den açılır. Talep açar, kendi taleplerini
     // ve kendine gelenleri görür. Tüm talepleri görmek ve yönetmek ayrı izin:
@@ -468,6 +508,7 @@ export const navigationItems = [
     permissionGroup: "Yönetim",
     group: "collections",
   },
+  /* ---------- Hesap Yönetimi ---------- */
   {
     label: "Yetkilendirme",
     href: "/yetkilendirme",
@@ -475,6 +516,39 @@ export const navigationItems = [
     permission: "permissions:manage",
     permissionLabel: "Rol izinlerini değiştir",
     permissionGroup: "Yönetim",
+    group: "account",
+  },
+  {
+    // KVKK: kim güncel aydınlatma metnini okudu (metin: backend/src/content/disclosure.ts)
+    label: "Aydınlatma Kayıtları",
+    href: "/aydinlatma-kayitlari",
+    icon: FileCheck,
+    permission: "disclosure:view",
+    permissionLabel: "Aydınlatma metni okuma kayıtlarını görüntüle",
+    permissionGroup: "Yönetim",
+    group: "account",
+  },
+
+  /* ---------- Eğitim Araçları ---------- */
+  {
+    // Yetkilendirme'den verilir. Kişi yalnızca yetkili olduğu sayfaların
+    // eğitimlerini görür; yetkisi yoksa "Nasıl kullanılır?" düğmesi de çıkmaz.
+    label: "Eğitimler",
+    href: "/egitimler",
+    icon: GraduationCap,
+    permission: "trainings:view",
+    permissionLabel: "Eğitimleri izle (yetkili olduğu sayfaların videoları ve kılavuzları, Nasıl kullanılır? düğmesi)",
+    permissionGroup: "Eğitim Araçları",
+    group: "trainings",
+  },
+  {
+    label: "Eğitim İçerikleri",
+    href: "/egitim-icerikleri",
+    icon: LibraryBig,
+    permission: "trainings:manage",
+    permissionLabel: "Eğitim videolarını ve kılavuzlarını yükle, düzenle",
+    permissionGroup: "Eğitim Araçları",
+    group: "trainings",
   },
 ] satisfies Array<{
   label: string;
@@ -502,8 +576,16 @@ export type NavigationSection = {
   title: string | null;
   icon: LucideIcon | null;
   items: NavigationItem[];
+  /** Bölümün grubu (başlıksız gösterilse de); üst başlığa yerleştirmek için */
+  group?: NavigationGroup | null;
 };
 
+/** Üst başlık: altında kendi başlıklı grupları olan bölüm (Resepsiyon Hizmetleri) */
+export type NavigationParentSection = {
+  title: string;
+  icon: LucideIcon;
+  children: NavigationSection[];
+};
 /**
  * Maddeleri sırasını bozmadan bölümlere ayırır.
  * Art arda gelen aynı gruptaki maddeler tek bölüm oluşturur.
@@ -539,16 +621,61 @@ export function groupNavigation(items: NavigationItem[]): NavigationSection[] {
       .length;
 
   // Bu gruplar tek sayfa kalsa da başlıklarıyla görünür.
-  const alwaysGrouped: string[] = ["checkup", "pdks", "assets", "collections"];
+  const alwaysGrouped: string[] = ["checkup", "pdks", "assets", "collections", "account"];
 
-  return sections.map(({ key, title, icon, items }) =>
-    key &&
+  return sections.map(({ key, title, icon, items }) => {
+    const group = key as NavigationGroup | null;
+    return key &&
       items.length === 1 &&
       groupSize(key) > 1 &&
       !alwaysGrouped.includes(key)
-      ? { title: null, icon: null, items }
-      : { title, icon, items },
-  );
+      ? { title: null, icon: null, items, group }
+      : { title, icon, items, group };
+  });
+}
+
+/**
+ * groupNavigation'ın bölümlerini üst başlıklar altında toplar: art arda gelen
+ * ve aynı üst başlığa bağlı gruplar tek "üst başlık" olur.
+ */
+export function nestNavigation(
+  sections: NavigationSection[],
+): (NavigationSection | NavigationParentSection)[] {
+  const result: (NavigationSection | NavigationParentSection)[] = [];
+  let lastParent: { key: NavigationParent; section: NavigationParentSection } | null = null;
+
+  for (const section of sections) {
+    const groupDef = section.group ? NAVIGATION_GROUPS[section.group] : null;
+    const parentKey =
+      groupDef && "parent" in groupDef ? (groupDef.parent as NavigationParent) : null;
+
+    if (!parentKey) {
+      result.push(section);
+      lastParent = null;
+      continue;
+    }
+
+    if (lastParent && lastParent.key === parentKey) {
+      lastParent.section.children.push(section);
+    } else {
+      const parent = NAVIGATION_PARENTS[parentKey];
+      const created: NavigationParentSection = {
+        title: parent.title,
+        icon: parent.icon,
+        children: [section],
+      };
+      result.push(created);
+      lastParent = { key: parentKey, section: created };
+    }
+  }
+
+  return result;
+}
+
+export function isParentSection(
+  section: NavigationSection | NavigationParentSection,
+): section is NavigationParentSection {
+  return "children" in section;
 }
 
 export function isActivePath(pathname: string, href: string): boolean {

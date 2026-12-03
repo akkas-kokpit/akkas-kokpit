@@ -58,11 +58,11 @@ export function VisitorSettingsScreen() {
     );
 
     return (
-        <div className="flex flex-col gap-5">
+        <div className="flex flex-col gap-3">
             <Toaster toasts={toasts} onDismiss={dismissToast} />
 
-            <header className="flex flex-col gap-0.5 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6">
-                <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Ziyaretçi Ayarları</h1>
+            <header className="flex flex-col gap-0.5 rounded-2xl border border-border bg-card px-4 py-2.5">
+                <h1 className="text-lg font-semibold tracking-tight sm:text-xl">Ziyaretçi Ayarları</h1>
                 <p className="text-sm text-muted-foreground">
                     Ziyaretçi formlarındaki lokasyon, toplantı yeri ve ziyaret amacı seçenekleri. Kullanılmayanı
                     silmek yerine pasife al; eski kayıtlarda görünmeye devam eder.
@@ -79,8 +79,8 @@ export function VisitorSettingsScreen() {
             {!settings ? (
                 <p className="text-sm text-muted-foreground">Yükleniyor...</p>
             ) : (
-                <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-                    <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4 sm:p-5">
+                <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+                    <section className="flex flex-col gap-2.5 rounded-2xl border border-border bg-card p-3 sm:p-4">
                         <div className="flex flex-col gap-0.5">
                             <h2 className="flex items-center gap-2 text-base font-semibold">
                                 <MapPin className="size-4 text-muted-foreground" aria-hidden />
@@ -92,7 +92,7 @@ export function VisitorSettingsScreen() {
                         </div>
 
                         {settings.locations.map((location) => (
-                            <div key={location.id} className="flex flex-col gap-2 rounded-xl border border-border p-3">
+                            <div key={location.id} className="flex flex-col gap-1.5 rounded-xl border border-border p-2.5">
                                 <EditableRow
                                     item={location}
                                     strong
@@ -117,7 +117,7 @@ export function VisitorSettingsScreen() {
                                         )
                                     }
                                 />
-                                <ul className="flex flex-col gap-1 border-l-2 border-border pl-3">
+                                <ul className="flex flex-col border-l-2 border-border pl-3">
                                     {location.rooms.map((room) => (
                                         <li key={room.id}>
                                             <EditableRow
@@ -159,12 +159,12 @@ export function VisitorSettingsScreen() {
                         />
                     </section>
 
-                    <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4 sm:p-5">
+                    <section className="flex flex-col gap-2.5 rounded-2xl border border-border bg-card p-3 sm:p-4">
                         <h2 className="flex items-center gap-2 text-base font-semibold">
                             <Tag className="size-4 text-muted-foreground" aria-hidden />
                             Ziyaret amaçları
                         </h2>
-                        <ul className="flex flex-col gap-1">
+                        <ul className="flex flex-col">
                             {settings.purposes.map((purpose) => (
                                 <li key={purpose.id}>
                                     <EditableRow
@@ -194,7 +194,7 @@ export function VisitorSettingsScreen() {
 
 /* ---------- Satırlar ---------- */
 
-const inputClass = "h-9 rounded-lg border border-input bg-background px-2.5 text-sm placeholder:text-subtle";
+const inputClass = "h-8 rounded-lg border border-input bg-background px-2.5 text-sm placeholder:text-subtle";
 
 /**
  * Lokasyonun otomatik çıkış saati: açıkken içeride görünen ziyaretler bu saatte
@@ -228,7 +228,7 @@ function AutoCheckoutRow({
     }
 
     return (
-        <form onSubmit={submit} className="flex flex-col gap-1 rounded-lg bg-secondary/40 px-2.5 py-2">
+        <form onSubmit={submit} className="flex flex-col gap-1 rounded-lg bg-secondary/40 px-2.5 py-1.5">
             <div className="flex flex-wrap items-center gap-2 text-sm">
                 <Clock className="size-4 text-muted-foreground" aria-hidden />
                 <label className="flex items-center gap-2">
@@ -252,7 +252,7 @@ function AutoCheckoutRow({
                             setTime(e.target.value);
                             setError(null);
                         }}
-                        className="h-8 rounded-md border border-input bg-background px-2 text-sm"
+                        className="h-7 rounded-md border border-input bg-background px-2 text-sm"
                     />
                 ) : (
                     <span className="text-xs text-muted-foreground">Kapalı</span>
@@ -321,7 +321,7 @@ function EditableRow({
 
     if (isEditing) {
         return (
-            <form onSubmit={submit} className="flex flex-col gap-1 py-1">
+            <form onSubmit={submit} className="flex flex-col gap-1 py-0.5">
                 <div className="flex flex-wrap items-center gap-2">
                     <input
                         aria-label="Ad"
@@ -341,13 +341,13 @@ function EditableRow({
                             className={cn(inputClass, "w-20")}
                         />
                     )}
-                    <Button type="submit" size="icon-lg" aria-label="Kaydet" disabled={isBusy}>
+                    <Button type="submit" size="icon-sm" aria-label="Kaydet" disabled={isBusy}>
                         <Check aria-hidden />
                     </Button>
                     <Button
                         type="button"
                         variant="ghost"
-                        size="icon-lg"
+                        size="icon-sm"
                         aria-label="Vazgeç"
                         onClick={() => {
                             setIsEditing(false);
@@ -366,7 +366,7 @@ function EditableRow({
 
     return (
         <div className="flex flex-col gap-1">
-            <div className={cn("flex items-center gap-2 py-1", !item.isActive && "opacity-60")}>
+            <div className={cn("flex items-center gap-1.5 py-0.5", !item.isActive && "opacity-60")}>
                 <span className={cn("min-w-0 flex-1 truncate text-sm", strong && "font-semibold")}>
                     {item.name}
                     {hasCapacity && capacity && (
@@ -380,13 +380,13 @@ function EditableRow({
                 </span>
                 <Button
                     variant="ghost"
-                    size="icon-lg"
+                    size="icon-sm"
                     aria-label={`${item.name} adını düzenle`}
                     onClick={() => setIsEditing(true)}
                 >
                     <Pencil aria-hidden />
                 </Button>
-                <Button variant="outline" size="lg" onClick={() => void toggle()} disabled={isBusy}>
+                <Button variant="outline" size="sm" onClick={() => void toggle()} disabled={isBusy}>
                     {item.isActive ? "Pasife al" : "Aktif et"}
                 </Button>
             </div>
@@ -429,7 +429,7 @@ function AddRow({
     }
 
     return (
-        <form onSubmit={submit} className="flex flex-col gap-1 pt-1">
+        <form onSubmit={submit} className="flex flex-col gap-1">
             <div className="flex flex-wrap items-center gap-2">
                 <input
                     aria-label={label}
@@ -449,7 +449,7 @@ function AddRow({
                         className={cn(inputClass, "w-20")}
                     />
                 )}
-                <Button type="submit" variant="outline" size="lg" disabled={isBusy}>
+                <Button type="submit" variant="outline" size="sm" disabled={isBusy}>
                     <Plus aria-hidden />
                     Ekle
                 </Button>
