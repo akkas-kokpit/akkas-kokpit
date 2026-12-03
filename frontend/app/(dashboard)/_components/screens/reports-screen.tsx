@@ -236,7 +236,9 @@ function Segmented<T extends string>({
     <div
       role="group"
       aria-label={label}
-      className="inline-flex shrink-0 rounded-lg bg-secondary/60 p-0.5"
+      // Sığmayan seçenekler (ör. çok sayıda ekip) sayfayı yana kaydırmasın:
+      // grup ekran genişliğinde kalır, kendi içinde yana kaydırılır.
+      className="inline-flex max-w-full shrink-0 overflow-x-auto overscroll-x-contain rounded-lg bg-secondary/60 p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {options.map((item) => (
         <button
@@ -245,7 +247,7 @@ function Segmented<T extends string>({
           aria-pressed={value === item.value}
           onClick={() => onChange(item.value)}
           className={cn(
-            "h-9 rounded-md px-2.5 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:h-7",
+            "h-9 shrink-0 rounded-md px-2.5 text-xs whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset sm:h-7",
             value === item.value
               ? "bg-background font-medium text-foreground shadow-sm"
               : "text-muted-foreground hover:text-foreground",
@@ -745,12 +747,12 @@ export function ReportsScreen() {
           : "Aramana uygun rapor yok.";
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2 sm:gap-3">
 
       {/* Üst bar: başlık + özet solda, tarih sağda */}
-      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border pb-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5">
-          <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-b border-border pb-2 sm:gap-y-2 sm:pb-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+          <h1 className="flex items-center gap-2 text-lg font-semibold tracking-tight sm:text-xl">
             Günlük Çalışma Raporları
             {isToday && (
               <span
@@ -804,7 +806,7 @@ export function ReportsScreen() {
             variant="outline"
             aria-label="Önceki gün"
             onClick={() => void load(addDays(data.date, -1))}
-            className="size-10 sm:size-8"
+            className="size-9 sm:size-8"
           >
             <ChevronLeft aria-hidden />
           </Button>
@@ -820,7 +822,7 @@ export function ReportsScreen() {
             aria-label="Sonraki gün"
             disabled={isToday}
             onClick={() => void load(addDays(data.date, 1))}
-            className="size-10 sm:size-8"
+            className="size-9 sm:size-8"
           >
             <ChevronRight aria-hidden />
           </Button>
@@ -828,7 +830,7 @@ export function ReportsScreen() {
             <Button
               variant="outline"
               onClick={() => void load()}
-              className="h-10 px-3 sm:h-8"
+              className="h-9 px-3 sm:h-8"
             >
               Bugün
             </Button>
@@ -839,8 +841,8 @@ export function ReportsScreen() {
       <>
         {/* Ekip sekmeleri: yalnızca birden fazla seçenek varsa */}
         {teamTabs.length > 1 && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs text-subtle">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="hidden items-center gap-1.5 text-xs text-subtle sm:inline-flex">
               <Users className="size-3.5" aria-hidden />
               Ekip
             </span>
@@ -901,6 +903,12 @@ export function ReportsScreen() {
           {/* Sol: ekip üyeleri ve durumları */}
           {hasTeams && teamKey !== OTHER && (
             <TeamPanel
+              title={
+                teamKey === ALL_TEAMS
+                  ? "Tüm ekipler"
+                  : (teamTabs.find((tab) => tab.value === teamKey)?.label ??
+                    "Ekip")
+              }
               members={members}
               selectedId={personId}
               isToday={isToday}
@@ -911,7 +919,7 @@ export function ReportsScreen() {
           {/* Sağ: raporlar */}
           <div className="flex min-w-0 flex-col gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <label className="flex min-w-[180px] flex-1 items-center gap-2 rounded-lg border border-input bg-background px-3 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40 sm:max-w-sm">
+              <label className="flex min-w-0 flex-1 basis-48 items-center gap-2 rounded-lg border border-input bg-background px-3 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40 sm:max-w-sm sm:min-w-[180px] sm:basis-auto">
                 <Search className="size-4 shrink-0 text-subtle" aria-hidden />
                 <span className="sr-only">Raporlarda ara</span>
                 <input
@@ -934,13 +942,17 @@ export function ReportsScreen() {
                 </button>
               )}
 
-              <label className="relative inline-flex h-10 shrink-0 items-center rounded-lg border border-input bg-background pr-2 pl-2.5 text-xs focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40 sm:h-8">
-                <ArrowDownUp className="size-3.5 text-subtle" aria-hidden />
+              {/* Telefonda yalnız simge (dokununca seçenekler açılır), arama kutusunun yanında */}
+              <label
+                title="Sıralama"
+                className="relative inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-input bg-background text-xs focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40 sm:h-8 sm:w-auto sm:justify-start sm:pr-2 sm:pl-2.5"
+              >
+                <ArrowDownUp className="size-4 text-subtle sm:size-3.5" aria-hidden />
                 <span className="sr-only">Sıralama</span>
                 <select
                   value={sort}
                   onChange={(event) => setSort(event.target.value as SortKey)}
-                  className="h-full cursor-pointer appearance-none bg-transparent pr-5 pl-1.5 font-medium outline-none"
+                  className="absolute inset-0 cursor-pointer appearance-none bg-transparent font-medium opacity-0 outline-none sm:static sm:h-full sm:pr-5 sm:pl-1.5 sm:opacity-100"
                 >
                   {SORTS.map((item) => (
                     <option key={item.value} value={item.value}>
@@ -949,7 +961,7 @@ export function ReportsScreen() {
                   ))}
                 </select>
                 <ChevronDown
-                  className="pointer-events-none absolute right-2 size-3.5 text-subtle"
+                  className="pointer-events-none absolute right-2 hidden size-3.5 text-subtle sm:block"
                   aria-hidden
                 />
               </label>
@@ -1149,11 +1161,14 @@ export function ReportsScreen() {
 /* ---------- Sol panel: ekip üyeleri ---------- */
 
 function TeamPanel({
+  title,
   members,
   selectedId,
   isToday,
   onSelect,
 }: {
+  /** Seçili birimin adı (ör. "Yazılım"); "Tümü" seçiliyse "Tüm ekipler" */
+  title: string;
   members: MyTeamMember[];
   selectedId: number | null;
   isToday: boolean;
@@ -1166,22 +1181,64 @@ function TeamPanel({
     (a, b) =>
       rank(a) - rank(b) || fullName(a).localeCompare(fullName(b), "tr"),
   );
+  /*
+    Telefonda liste raporların üstünde bütün ekranı kaplamasın: kapalı başlar,
+    başlıkta özet görünür. Masaüstünde (lg) liste her zaman açıktır.
+  */
+  const [isOpen, setIsOpen] = useState(false);
+  const onLeaveCount = members.filter(isFullDayLeave).length;
+  const sentCount = members.filter(
+    (member) => member.reportCount > 0 && !isFullDayLeave(member),
+  ).length;
+  const notSentCount = members.length - onLeaveCount - sentCount;
+  const summary = [
+    sentCount > 0 && `${sentCount} gönderdi`,
+    notSentCount > 0 && `${notSentCount} göndermedi`,
+    onLeaveCount > 0 && `${onLeaveCount} izinli`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <section
-      aria-label="Ekip"
+      aria-label={title}
       className="flex flex-col overflow-hidden rounded-xl border border-border bg-card lg:sticky lg:top-3"
     >
-      <h2 className="flex items-center justify-between border-b border-border px-3 py-2 text-xs font-semibold text-muted-foreground">
-        <span className="flex items-center gap-1.5">
-          <Users className="size-3.5" aria-hidden />
-          Ekip ({members.length})
-        </span>
+      <h2
+        className={cn(
+          "flex items-center justify-between gap-2 border-border text-xs font-semibold text-muted-foreground lg:border-b",
+          isOpen && "border-b",
+        )}
+      >
+        <button
+          type="button"
+          onClick={() => setIsOpen((current) => !current)}
+          aria-expanded={isOpen}
+          aria-controls="team-panel-list"
+          className="flex min-h-10 min-w-0 flex-1 items-center gap-1.5 px-3 py-2 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none lg:pointer-events-none lg:min-h-0"
+        >
+          <Users className="size-3.5 shrink-0" aria-hidden />
+          <span className="min-w-0 shrink truncate">
+            {title} ({members.length})
+          </span>
+          {summary && (
+            <span className="min-w-0 truncate font-normal text-subtle lg:hidden">
+              · {summary}
+            </span>
+          )}
+          <ChevronDown
+            className={cn(
+              "ml-auto size-4 shrink-0 transition-transform lg:hidden",
+              isOpen && "rotate-180",
+            )}
+            aria-hidden
+          />
+        </button>
         {selectedId !== null && (
           <button
             type="button"
             onClick={() => onSelect(selectedId)}
-            className="font-medium text-teal-700 hover:underline dark:text-teal-300"
+            className="shrink-0 px-3 py-2 font-medium text-teal-700 hover:underline dark:text-teal-300"
           >
             Tüm kişiler
           </button>
@@ -1189,11 +1246,23 @@ function TeamPanel({
       </h2>
 
       {sorted.length === 0 ? (
-        <p className="px-3 py-6 text-sm text-muted-foreground">
+        <p
+          id="team-panel-list"
+          className={cn(
+            "px-3 py-6 text-sm text-muted-foreground lg:block",
+            !isOpen && "hidden",
+          )}
+        >
           Bu ekipte üye yok.
         </p>
       ) : (
-        <ul className="max-h-[70vh] divide-y divide-border overflow-y-auto">
+        <ul
+          id="team-panel-list"
+          className={cn(
+            "max-h-[60vh] divide-y divide-border overflow-y-auto lg:block lg:max-h-[70vh]",
+            !isOpen && "hidden",
+          )}
+        >
           {sorted.map((member) => (
             <li
               key={member.id}
@@ -1204,7 +1273,10 @@ function TeamPanel({
             >
               <button
                 type="button"
-                onClick={() => onSelect(member.id)}
+                onClick={() => {
+                  onSelect(member.id);
+                  setIsOpen(false);
+                }}
                 aria-pressed={member.id === selectedId}
                 className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-none"
               >
@@ -1409,7 +1481,7 @@ function ReportRow({
       onClick={handleRowClick}
       aria-current={isSelected ? "true" : undefined}
       className={cn(
-        "group relative grid w-full cursor-pointer gap-x-5 gap-y-0.5 px-4 py-1.5 transition-colors hover:bg-secondary/30 md:grid-cols-[200px_minmax(0,1fr)]",
+        "group relative grid w-full cursor-pointer gap-x-5 gap-y-0.5 px-3 py-1.5 transition-colors sm:px-4 hover:bg-secondary/30 md:grid-cols-[200px_minmax(0,1fr)]",
         isUnread && "bg-teal-500/[0.03]",
         isExpanded && "bg-secondary/20",
         isSelected && "bg-secondary/60",
@@ -1429,8 +1501,8 @@ function ReportRow({
         aria-hidden
       />
 
-      {/* Sol sütun: kişi + meta */}
-      <div className="flex min-w-0 items-start gap-2">
+      {/* Sol sütun: kişi + meta. Telefonda sağdaki düğmeler bu satırların yanına çıkar. */}
+      <div className="flex min-w-0 items-start gap-2 pr-28 md:pr-0">
         <Avatar author={report.author} size="xs" />
         <div className="flex min-w-0 flex-col leading-tight">
           <span className="flex min-w-0 items-baseline gap-1.5">
@@ -1485,7 +1557,8 @@ function ReportRow({
             {newReplies === 0 && (report.commentCount ?? 0) > 0 && (
               <span
                 title="Bu raporda yazışma var"
-                className="inline-flex items-center gap-1 rounded border border-teal-500/40 bg-teal-500/10 px-1.5 py-px text-[11px] font-medium text-teal-700 tabular-nums dark:text-teal-300"
+                // Telefonda sayı zaten yanıt düğmesinde görünüyor
+                className="hidden items-center gap-1 rounded border md:inline-flex border-teal-500/40 bg-teal-500/10 px-1.5 py-px text-[11px] font-medium text-teal-700 tabular-nums dark:text-teal-300"
               >
                 <MessageSquare className="size-3" aria-hidden />
                 {report.commentCount} mesaj
@@ -1512,31 +1585,46 @@ function ReportRow({
           <h3
             title={report.title}
             className={cn(
-              "min-w-0 truncate text-sm leading-5",
+              "line-clamp-2 min-w-0 text-sm leading-5 break-words md:line-clamp-none md:truncate",
               isUnread ? "font-semibold text-foreground" : "font-medium",
             )}
           >
             {report.title}
           </h3>
-          <div className="-my-0.5 flex shrink-0 items-center gap-1">
+          <div className="absolute top-1.5 right-2 flex shrink-0 items-center gap-1 md:static md:-my-0.5">
             <button
               type="button"
               onClick={onOpen}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground opacity-100 transition-[opacity,color,background-color] hover:bg-secondary hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:h-7 md:opacity-0 md:group-hover:opacity-100"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground opacity-100 transition-[opacity,color,background-color] hover:bg-secondary hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:h-7 md:opacity-0 md:group-hover:opacity-100"
             >
               <Maximize2 className="size-3.5" aria-hidden />
-              Detay
+              <span className="sr-only md:not-sr-only">Detay</span>
             </button>
             {/* Her zaman görünür: raporu yazan kişiye cevap */}
             <button
               type="button"
               onClick={onReply}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-teal-500/40 bg-teal-500/10 px-2.5 text-xs font-medium text-teal-700 transition-colors hover:bg-teal-500/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:h-7 dark:text-teal-300"
+              aria-label={
+                (report.commentCount ?? 0) > 0
+                  ? `Yazışma (${report.commentCount})`
+                  : "Cevapla"
+              }
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-teal-500/40 bg-teal-500/10 px-2 text-xs font-medium sm:px-2.5 text-teal-700 transition-colors hover:bg-teal-500/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:h-7 dark:text-teal-300"
             >
               <MessageSquare className="size-3.5" aria-hidden />
-              {(report.commentCount ?? 0) > 0
-                ? `Yazışma (${report.commentCount})`
-                : "Cevapla"}
+              {/* Telefonda kısa: mesaj sayısı ya da "Cevapla" */}
+              <span aria-hidden>
+                {(report.commentCount ?? 0) > 0 ? (
+                  <>
+                    <span className="md:hidden">{report.commentCount}</span>
+                    <span className="hidden md:inline">
+                      Yazışma ({report.commentCount})
+                    </span>
+                  </>
+                ) : (
+                  "Cevapla"
+                )}
+              </span>
             </button>
           </div>
         </div>
@@ -1572,7 +1660,7 @@ function ReportRow({
                 onClick={onToggle}
                 aria-expanded={isExpanded}
                 aria-controls={previewId}
-                className="-ml-1.5 inline-flex h-8 w-fit items-center gap-1 rounded-md px-1.5 text-[11px] font-medium text-teal-700 transition-colors hover:bg-teal-500/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:h-5 dark:text-teal-300"
+                className="-ml-1.5 inline-flex h-7 w-fit items-center gap-1 rounded-md px-1.5 text-[11px] font-medium text-teal-700 transition-colors hover:bg-teal-500/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:h-5 dark:text-teal-300"
               >
                 {isExpanded ? "Daralt" : "Devamını oku"}
                 <ChevronDown
