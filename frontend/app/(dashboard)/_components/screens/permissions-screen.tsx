@@ -109,12 +109,12 @@ export function PermissionsScreen() {
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {/* Başlık: dar ekranda sekmeler alta iner, tam genişlik olur */}
-      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-4 sm:px-6">
+      <header className="flex flex-wrap items-center justify-between gap-3 sm:rounded-2xl sm:border sm:border-border sm:bg-card sm:px-6 sm:py-4">
         <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-0.5">
-          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
+          <h1 className="text-lg font-semibold tracking-tight sm:text-2xl">
             Yetkilendirme
           </h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="hidden text-sm text-muted-foreground sm:block">
             {tab === "matrix"
               ? "Kimin hangi yetkisi var, tek tabloda: satırlar izinler, sütunlar roller ya da kişiler."
               : tab === "roles"
@@ -176,6 +176,10 @@ export function PermissionsScreen() {
           onEditPerson={(personId) => changeTab("users", personId)}
           showToast={showToast}
           onDirtyChange={setIsDirty}
+          currentUserId={user.id}
+          onPeopleChange={(updated) =>
+            setPeople((list) => list.map((p) => updated.find((u) => u.id === p.id) ?? p))
+          }
         />
       ) : tab === "roles" ? (
         <RoleEditor

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ChevronDown, LogOut, Menu, X, type LucideIcon } from "lucide-react";
@@ -312,9 +313,12 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
         </div>
       </div>
 
-      {/* Telefondaki açılır menü: soldan kayar, sidebar ile aynı görünüm */}
-      {menuOpen && (
-        <div className="fixed inset-0 z-50 md:hidden" id="mobile-menu">
+      {/* Telefondaki açılır menü: soldan kayar, sidebar ile aynı görünüm.
+          body'ye taşınır (portal): üst çubuğun içinde kalırsa sayfadaki yapışkan
+          tablo başlıkları (ör. Yetki matrisi) menünün üstüne çıkıyordu. */}
+      {menuOpen &&
+        createPortal(
+        <div className="fixed inset-0 z-[100] md:hidden" id="mobile-menu">
           <button
             type="button"
             aria-label="Menüyü kapat"
@@ -409,8 +413,9 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
               </button>
             </div>
           </nav>
-        </div>
-      )}
+        </div>,
+          document.body,
+        )}
     </header>
   );
 }

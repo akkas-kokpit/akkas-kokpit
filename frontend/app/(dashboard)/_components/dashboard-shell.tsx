@@ -12,7 +12,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
         <AppSidebar />
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="sticky top-0 z-30 md:static md:z-auto">
+          <div className="sticky top-0 z-40 md:static md:z-auto">
             <AppHeader />
           </div>
 

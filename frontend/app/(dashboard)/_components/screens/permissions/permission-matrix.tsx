@@ -14,6 +14,7 @@ import {
   permissionsFromRoles,
   sameSet,
   updateRole,
+  updateUserAccess,
   type Role,
   type UserAccess,
 } from "@/lib/role-permissions";
@@ -50,6 +51,8 @@ export function PermissionMatrix({
   onEditPerson,
   showToast,
   onDirtyChange,
+  currentUserId,
+  onPeopleChange,
 }: {
   roles: Role[];
   people: UserAccess[];
@@ -60,6 +63,10 @@ export function PermissionMatrix({
   onEditPerson: (personId: number) => void;
   showToast: (toast: ToastInput) => void;
   onDirtyChange?: (dirty: boolean) => void;
+  /** Ekranı kullanan kişi: kendi yetkisini değiştiremez */
+  currentUserId: number;
+  /** Telefonda kişiye özel izin kaydedilince güncellenen kişiler */
+  onPeopleChange?: (updated: UserAccess[]) => void;
 }) {
   const [mode, setMode] = useState<Mode>("roles");
   const [query, setQuery] = useState("");
@@ -72,6 +79,17 @@ export function PermissionMatrix({
   const [hoverCol, setHoverCol] = useState<string | null>(null);
   /** Adına dokunulan kişi: satırı işaretli kalır (tekrar dokununca kalkar) */
   const [pinnedId, setPinnedId] = useState<number | null>(null);
+  /** Telefon görünümü: tek seferde bir rol / bir kişi gösterilir */
+  const [mobileRoleId, setMobileRoleId] = useState<number | null>(null);
+  const [mobilePersonId, setMobilePersonId] = useState<number | null>(null);
+  /** Telefonda kişiye özel izin taslakları: kişi id → kişiye özel izinler */
+  const [extraDraft, setExtraDraft] = useState<Record<number, Permission[]>>({});
+
+  // Kişiler dışarıdan değişirse (ör. Kullanıcı rolleri sekmesinde kaydedildi) taslağı sıfırla
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setExtraDraft({});
+  }, [people]);
 
   // Rollerin taslak izinleri: kaydedilene kadar burada tutulur
   const [draft, setDraft] = useState<Record<number, Permission[]>>(() =>
@@ -89,7 +107,36 @@ export function PermissionMatrix({
   const changedRoles = roles.filter(
     (role) => !sameSet(draft[role.id] ?? role.permissions, role.permissions),
   );
-  const isDirty = changedRoles.length > 0;
+  const rolesDirty = changedRoles.length > 0;
+
+  const adminRoleIds = roles.filter((r) => r.isSystem).map((r) => r.id);
+  function extrasOf(person: UserAccess): Permission[] {
+    return extraDraft[person.id] ?? person.extraPermissions;
+  }
+  /** Kullanıcı rolleri sekmesindeki kuralın aynısı */
+  function isPersonReadOnly(person: UserAccess): boolean {
+    return (
+      person.id === currentUserId ||
+      (!iAmAdmin && person.roleIds.some((id) => adminRoleIds.includes(id)))
+    );
+  }
+  function toggleExtra(person: UserAccess, permission: Permission) {
+    if (isPersonReadOnly(person)) return;
+    const list = extrasOf(person);
+    setExtraDraft((current) => ({
+      ...current,
+      [person.id]: list.includes(permission)
+        ? list.filter((p) => p !== permission)
+        : [...list, permission],
+    }));
+  }
+  const dirtyPeople = people.filter(
+    (person) => !sameSet(extrasOf(person), person.extraPermissions),
+  );
+  const peopleDirty = dirtyPeople.length > 0;
+  const isDirty = rolesDirty || peopleDirty;
+  /** Kaydet çubuğu açık görünümdeki değişikliğe göre */
+  const viewDirty = mode === "roles" ? rolesDirty : peopleDirty;
 
   useEffect(() => {
     onDirtyChange?.(isDirty);
@@ -127,6 +174,39 @@ export function PermissionMatrix({
     if (editable.length === 0) return;
     const turnOn = editable.some((role) => !isOn(role, permission));
     for (const role of editable) setCell(role.id, permission, turnOn);
+  }
+
+  async function savePeople() {
+    setIsSaving(true);
+    const saved: UserAccess[] = [];
+    try {
+      for (const person of dirtyPeople) {
+        saved.push(
+          await updateUserAccess(person.id, {
+            roleIds: person.roleIds,
+            extraPermissions: extrasOf(person),
+          }),
+        );
+      }
+      showToast({
+        kind: "success",
+        title:
+          saved.length === 1
+            ? `${fullName(saved[0])} kaydedildi.`
+            : `${saved.length} kişi kaydedildi.`,
+        description: "Sayfayı yenilediğinde yeni menüsünü görür.",
+      });
+    } catch (err) {
+      showToast({
+        kind: "error",
+        title: "Bazı kişiler kaydedilemedi.",
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      // Kaydedilenler listeye yazılır (taslak sıfırlanır); hata olursa kalanlar yeniden seçilebilir
+      if (saved.length > 0) onPeopleChange?.(saved);
+      setIsSaving(false);
+    }
   }
 
   async function save() {
@@ -193,6 +273,11 @@ export function PermissionMatrix({
     return map;
   }, [people, roles]);
 
+  const mobileRole = roles.find((r) => r.id === mobileRoleId) ?? roles[0];
+  const mobilePerson =
+    visiblePeople.find((p) => p.id === mobilePersonId) ?? visiblePeople[0];
+  const mobileReadOnly = mobilePerson ? isPersonReadOnly(mobilePerson) : true;
+
   async function exportExcel() {
     setIsExporting(true);
     try {
@@ -211,7 +296,7 @@ export function PermissionMatrix({
   return (
     <section
       aria-label="Yetki matrisi"
-      className="min-w-0 overflow-hidden rounded-xl border border-border bg-card"
+      className="min-w-0 overflow-clip rounded-xl border border-border bg-card"
     >
       {/* Araç çubuğu */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-3 py-2.5 sm:px-4">
@@ -324,7 +409,13 @@ export function PermissionMatrix({
       </div>
 
       {/* Açıklama */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-secondary/30 px-3 py-1.5 text-xs text-muted-foreground sm:px-4">
+      {/* Roller görünümündeki kullanım ipuçları telefonda gizli; kişiler görünümündeki renk açıklaması kalır */}
+      <div
+        className={cn(
+          "flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-secondary/30 px-3 py-1.5 text-xs text-muted-foreground sm:flex sm:px-4",
+          mode === "roles" ? "hidden" : "flex",
+        )}
+      >
         {mode === "roles" ? (
           <>
             <span>Kutuya tıkla: izni aç / kapat. İzin adına tıkla: o izni bütün rollerde aç / kapat.</span>
@@ -344,8 +435,214 @@ export function PermissionMatrix({
         )}
       </div>
 
-      {/* Tablo: kendi içinde kayar, başlıklar ve ilk sütun sabit kalır */}
-      <div className="max-h-[calc(100vh-300px)] min-h-[320px] overflow-auto overscroll-contain">
+      {/* Telefon: tablo yerine liste. Üstten rol (ya da kişi) seçilir, altında izinler. */}
+      <div className="sm:hidden">
+        {rowCount === 0 || (mode === "people" && !mobilePerson) ? (
+          <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+            {rowCount === 0 ? "Bu filtreye uyan izin yok." : "Bu filtreye uyan kişi yok."}
+          </p>
+        ) : mode === "roles" ? (
+          mobileRole && (
+            <>
+              <div
+                role="tablist"
+                aria-label="Rol seç"
+                className="flex gap-1.5 overflow-x-auto border-b border-border px-3 py-2"
+              >
+                {roles.map((role) => {
+                  const selected = role.id === mobileRole.id;
+                  const changed = changedRoles.some((r) => r.id === role.id);
+                  return (
+                    <button
+                      key={role.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => setMobileRoleId(role.id)}
+                      className={cn(
+                        "flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] whitespace-nowrap transition-colors",
+                        selected
+                          ? "border-chart-4 bg-chart-4 font-medium text-white"
+                          : "border-border bg-card text-foreground",
+                      )}
+                    >
+                      {role.name}
+                      <span className={cn("text-[11px] tabular-nums", selected ? "text-white/80" : "text-subtle")}>
+                        {role.userCount}
+                      </span>
+                      {(role.isSystem || myRoleIds.includes(role.id)) && (
+                        <Lock className="size-3 shrink-0" aria-label="Değiştirilemez" />
+                      )}
+                      {changed && <span className="size-1.5 rounded-full bg-warning" title="Kaydedilmedi" />}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {groups.map((group) => (
+                <section key={group.title}>
+                  <h3 className="sticky top-14 z-10 border-b border-border bg-muted px-3 py-1.5 text-[11px] font-bold tracking-wide text-chart-4 uppercase">
+                    {group.title}
+                  </h3>
+                  <ul>
+                    {group.permissions.map((permission) => {
+                      const info = PERMISSION_CATALOG[permission];
+                      const pages = pagesForPermission(permission);
+                      const on = isOn(mobileRole, permission);
+                      const editable = canEdit(mobileRole, permission);
+                      const changed =
+                        on !==
+                        ((!mobileRole.isSystem && BASE_PERMISSIONS.includes(permission)) ||
+                          mobileRole.permissions.includes(permission));
+                      return (
+                        <li key={permission}>
+                          <label
+                            className={cn(
+                              "flex min-h-12 items-center gap-3 border-b border-border px-3 py-2",
+                              changed && "bg-warning-muted",
+                              editable ? "cursor-pointer" : "cursor-default",
+                            )}
+                          >
+                            <span className="flex min-w-0 flex-1 flex-col">
+                              <span className="text-[13px] leading-snug font-medium">{info.label}</span>
+                              <span className="truncate text-[11px] text-subtle">
+                                {pages.length > 0 ? pages.join(", ") : "Sayfa içi işlem"}
+                              </span>
+                            </span>
+                            <input
+                              type="checkbox"
+                              checked={on}
+                              disabled={!editable}
+                              onChange={() => setCell(mobileRole.id, permission, !on)}
+                              aria-label={`${mobileRole.name}: ${info.label}`}
+                              className="size-5 shrink-0 cursor-pointer accent-chart-4 disabled:cursor-default disabled:opacity-50"
+                            />
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              ))}
+            </>
+          )
+        ) : (
+          mobilePerson && (
+            <>
+              {/* Kişi seçimi: aşağı kaydırırken üstte sabit kalır */}
+              <div className="sticky top-14 z-20 flex h-[76px] flex-col justify-center gap-1 border-b border-border bg-card px-3">
+                <div className="flex items-center gap-2">
+                  <label className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg border border-input bg-popover px-2.5">
+                    <span className="text-xs text-muted-foreground">Kişi</span>
+                    <select
+                      value={mobilePerson.id}
+                      onChange={(event) => setMobilePersonId(Number(event.target.value))}
+                      className="h-full min-w-0 flex-1 bg-transparent text-sm font-medium outline-none"
+                    >
+                      {visiblePeople.map((person) => (
+                        <option key={person.id} value={person.id}>
+                          {fullName(person)}
+                          {person.isActive ? "" : " (pasif)"}
+                          {dirtyPeople.some((d) => d.id === person.id) ? " •" : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <Button
+                    variant="outline"
+                    className="h-10 gap-1.5"
+                    onClick={() => onEditPerson(mobilePerson.id)}
+                  >
+                    <Pencil className="size-3.5" aria-hidden />
+                    Roller
+                  </Button>
+                </div>
+                <p className="truncate text-[11px] text-muted-foreground">
+                  {!mobilePerson.isActive
+                    ? "Pasif"
+                    : `Rolleri: ${roleNames(mobilePerson, roles) || "yok"}`}
+                  {mobileReadOnly &&
+                    (mobilePerson.id === currentUserId
+                      ? " · Kendi yetkini değiştiremezsin"
+                      : " · Admin'in yetkisini yalnızca Admin değiştirir")}
+                </p>
+              </div>
+
+              {groups.map((group) => {
+                const extras = extrasOf(mobilePerson);
+                const resolve = cellResolver({ ...mobilePerson, extraPermissions: extras }, roles);
+                return (
+                  <section key={group.title}>
+                    <h3 className="sticky top-[132px] z-10 border-b border-border bg-muted px-3 py-1.5 text-[11px] font-bold tracking-wide text-chart-4 uppercase">
+                      {group.title}
+                    </h3>
+                    <ul>
+                      {group.permissions.map((permission) => {
+                        const cell = resolve(permission);
+                        const info = PERMISSION_CATALOG[permission];
+                        const isExtra = extras.includes(permission);
+                        // Rolden gelen izin buradan kaldırılamaz (rolü değiştirmek gerekir)
+                        const fromRole = cell === "role" || (cell === "blocked" && !isExtra);
+                        const changed = isExtra !== mobilePerson.extraPermissions.includes(permission);
+                        const toggle = !fromRole && !mobileReadOnly && !isSaving;
+                        return (
+                          <li key={permission}>
+                            <label
+                              className={cn(
+                                "flex min-h-12 items-center gap-3 border-b border-border px-3 py-2",
+                                (cell === "extra" || changed) && "bg-warning-muted",
+                                toggle ? "cursor-pointer" : "cursor-default",
+                              )}
+                            >
+                              <span className="flex min-w-0 flex-1 flex-col">
+                                <span className="text-[13px] leading-snug font-medium">{info.label}</span>
+                                <span className="text-[11px] text-subtle">
+                                  {cell === "role"
+                                    ? BASE_PERMISSIONS.includes(permission)
+                                      ? "Herkese açık"
+                                      : "Rolünden geliyor"
+                                    : cell === "extra"
+                                      ? "Kişiye özel"
+                                      : cell === "inbox"
+                                        ? "Ekip yöneticisi / rapor aldığı için açık"
+                                        : cell === "blocked"
+                                          ? "Çalışma şekli yüzünden kapalı"
+                                          : "Yok"}
+                                </span>
+                              </span>
+                              {fromRole ? (
+                                <span className="flex size-6 shrink-0 items-center justify-center">
+                                  <CellMark
+                                    cell={cell}
+                                    label={`${fullName(mobilePerson)}: ${info.label}`}
+                                    person={mobilePerson}
+                                  />
+                                </span>
+                              ) : (
+                                <input
+                                  type="checkbox"
+                                  checked={isExtra}
+                                  disabled={!toggle}
+                                  onChange={() => toggleExtra(mobilePerson, permission)}
+                                  aria-label={`${fullName(mobilePerson)}: ${info.label} (kişiye özel)`}
+                                  className="size-5 shrink-0 cursor-pointer accent-amber-600 disabled:cursor-default disabled:opacity-50"
+                                />
+                              )}
+                            </label>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </section>
+                );
+              })}
+            </>
+          )
+        )}
+      </div>
+
+      {/* Tablo (tablet ve bilgisayar): kendi içinde kayar, başlıklar ve ilk sütun sabit kalır */}
+      <div className="hidden max-h-[calc(100vh-300px)] min-h-[320px] overflow-auto overscroll-contain sm:block">
         {rowCount === 0 || (mode === "people" && visiblePeople.length === 0) ? (
           <p className="px-4 py-10 text-center text-sm text-muted-foreground">
             {rowCount === 0 ? "Bu filtreye uyan izin yok." : "Bu filtreye uyan kişi yok."}
@@ -584,7 +881,7 @@ export function PermissionMatrix({
                         onClick={() => onEditPerson(person.id)}
                         aria-label={`${fullName(person)}: rollerini değiştir`}
                         title="Rollerini ve kişiye özel izinlerini değiştir"
-                        className="mr-1 flex size-8 shrink-0 items-center justify-center rounded-md text-subtle opacity-0 transition-opacity group-hover:opacity-100 hover:bg-card hover:text-foreground focus-visible:opacity-100"
+                        className="mr-1 flex size-8 shrink-0 items-center justify-center rounded-md text-subtle transition-opacity sm:opacity-0 sm:group-hover:opacity-100 hover:bg-card hover:text-foreground focus-visible:opacity-100"
                       >
                         <Pencil className="size-3.5" aria-hidden />
                       </button>
@@ -629,34 +926,44 @@ export function PermissionMatrix({
         )}
       </div>
       {/* Alt: kaydet */}
-      <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-3 py-3 sm:px-4">
+      <div
+        className={cn(
+          "sticky bottom-0 z-20 flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-3 py-3 sm:flex sm:px-4",
+          // Telefonda yalnızca kaydedilecek bir şey varsa görünür
+          viewDirty ? "flex" : "hidden",
+        )}
+      >
         <p
           aria-live="polite"
           className={cn(
             "text-sm",
-            mode === "roles" && isDirty ? "font-medium text-warning" : "text-muted-foreground",
+            viewDirty ? "font-medium text-warning" : "hidden text-muted-foreground sm:block",
           )}
         >
           {mode === "people"
-            ? `${visiblePeople.length} kişi. Bu görünüm salt okunur; kaydedilmiş rollere göre gösterir.`
-            : isDirty
+            ? peopleDirty
+              ? `${dirtyPeople.length} kişide kaydedilmemiş değişiklik var: ${dirtyPeople.map(fullName).join(", ")}`
+              : `${visiblePeople.length} kişi. Bu görünüm salt okunur; kaydedilmiş rollere göre gösterir.`
+            : rolesDirty
               ? `${changedRoles.length} rolde kaydedilmemiş değişiklik var: ${changedRoles.map((r) => r.name).join(", ")}`
               : "Değişiklik yok."}
         </p>
-        {mode === "roles" && (
+        {(mode === "roles" || peopleDirty) && (
           <div className="flex gap-2">
             <Button
               variant="outline"
               className="h-9"
-              disabled={!isDirty || isSaving}
-              onClick={() => setDraft(initialDraft(roles))}
+              disabled={!viewDirty || isSaving}
+              onClick={() =>
+                mode === "roles" ? setDraft(initialDraft(roles)) : setExtraDraft({})
+              }
             >
               Geri al
             </Button>
             <Button
               className="h-9 gap-2"
-              disabled={!isDirty || isSaving}
-              onClick={() => void save()}
+              disabled={!viewDirty || isSaving}
+              onClick={() => void (mode === "roles" ? save() : savePeople())}
             >
               {isSaving && <Loader2 className="size-4 animate-spin" aria-hidden />}
               Değişiklikleri kaydet
