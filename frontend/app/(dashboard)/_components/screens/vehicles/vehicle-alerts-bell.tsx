@@ -226,7 +226,9 @@ export function AlertsBellView({
         <div
           role="dialog"
           aria-label="Araç bildirimleri"
-          className="absolute right-0 z-30 mt-2 flex max-h-[min(520px,calc(100dvh-140px))] w-[min(380px,calc(100vw-32px))] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-lg"
+          // Telefonda zil satırın ortasında kaldığı için zile hizalanınca ekranın soluna taşıyordu:
+          // orada ekranın iki kenarından 16px içeride, üst çubuğun altında açılır.
+          className="fixed inset-x-4 top-[7.5rem] z-30 flex max-h-[min(520px,calc(100dvh-140px))] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-lg sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 sm:mt-2 sm:w-[min(380px,calc(100vw-32px))]"
         >
           <header className="flex flex-col gap-0.5 border-b border-border px-3.5 py-2.5">
             <div className="flex items-baseline justify-between gap-2">

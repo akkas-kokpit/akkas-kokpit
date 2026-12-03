@@ -23,6 +23,8 @@ import {
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/ui/page-header";
+import { StatCard } from "@/components/ui/stat-card";
 import { addDays, formatDayLong } from "@/lib/daily-entries";
 import {
   decideLeave,
@@ -425,39 +427,37 @@ export function LeaveRequestsScreen({
     "h-9 rounded-lg border border-input bg-background px-2.5 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4 sm:gap-6">
       <LeaveConfirmDialog action={action} onClose={() => setAction(null)} />
 
-      {/* Başlık */}
-      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6">
-        <div className="flex flex-col gap-0.5">
-          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
-            {isAllPage ? "Tüm izinler" : "İzin talepleri"}
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            {isAllPage
-              ? "Şirketteki herkesin izinleri: kim ne zaman izinli, listede, ekiplere göre ya da takvimde."
-              : "Ekibinin izin taleplerini onayla, kimin ne zaman izinde olduğunu gör."}
-          </p>
-        </div>
-        {data?.canManage && (
-          <Button
-            type="button"
-            variant="outline"
-            className="gap-1.5"
-            disabled={isExporting}
-            onClick={() => void exportExcel()}
-            title="Her çalışan için kalan, kullanılan, planlanan yıllık izin ve mazeret hakları"
-          >
-            {isExporting ? (
-              <Loader2 className="size-4 animate-spin" aria-hidden />
-            ) : (
-              <Download className="size-4" aria-hidden />
-            )}
-            Excel&apos;e aktar
-          </Button>
-        )}
-      </header>
+      <PageHeader
+        title={isAllPage ? "Tüm izinler" : "İzin talepleri"}
+        description={
+          isAllPage
+            ? "Şirketteki herkesin izinleri: kim ne zaman izinli, listede, ekiplere göre ya da takvimde."
+            : "Ekibinin izin taleplerini onayla, kimin ne zaman izinde olduğunu gör."
+        }
+        actions={
+          data?.canManage && (
+            <Button
+              type="button"
+              variant="outline"
+              className="gap-1.5"
+              disabled={isExporting}
+              onClick={() => void exportExcel()}
+              title="Her çalışan için kalan, kullanılan, planlanan yıllık izin ve mazeret hakları"
+            >
+              {isExporting ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden />
+              ) : (
+                <Download className="size-4" aria-hidden />
+              )}
+              <span className="sm:hidden">Excel</span>
+              <span className="hidden sm:inline">Excel&apos;e aktar</span>
+            </Button>
+          )
+        }
+      />
 
       {error && (
         <p className="flex items-start gap-2.5 rounded-xl border border-warning-border bg-warning-muted px-3 py-2 text-sm text-warning">
@@ -480,7 +480,10 @@ export function LeaveRequestsScreen({
           {/* Özet kartları */}
           <section
             aria-label="Özet"
-            className={cn("grid gap-3 sm:grid-cols-2", isAllPage ? "xl:grid-cols-3" : "xl:grid-cols-4")}
+            className={cn(
+              "grid gap-2 sm:gap-3",
+              isAllPage ? "grid-cols-3" : "grid-cols-2 xl:grid-cols-4",
+            )}
           >
             {!isAllPage && (
             <StatCard
@@ -973,50 +976,6 @@ const TONES = {
   sky: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
   violet: "bg-violet-500/10 text-violet-700 dark:text-violet-300",
 } as const;
-
-function StatCard({
-  icon: Icon,
-  tone,
-  label,
-  value,
-  hint,
-  active = false,
-  onClick,
-}: {
-  icon: typeof Hourglass;
-  tone: keyof typeof TONES;
-  label: string;
-  value: string;
-  hint: string;
-  active?: boolean;
-  onClick?: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={cn(
-        "flex items-start gap-3 rounded-2xl border bg-card p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-        active ? "border-teal-500 ring-1 ring-teal-500/40" : "border-border",
-      )}
-    >
-      <span
-        className={cn(
-          "flex size-10 shrink-0 items-center justify-center rounded-xl",
-          TONES[tone],
-        )}
-      >
-        <Icon className="size-5" aria-hidden />
-      </span>
-      <div className="flex min-w-0 flex-col">
-        <span className="text-xs font-medium text-muted-foreground">{label}</span>
-        <span className="truncate text-xl font-semibold tabular-nums">{value}</span>
-        <span className="truncate text-xs text-muted-foreground">{hint}</span>
-      </div>
-    </button>
-  );
-}
 
 function SectionTitle({
   title,

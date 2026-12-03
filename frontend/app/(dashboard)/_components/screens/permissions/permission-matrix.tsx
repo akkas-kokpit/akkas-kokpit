@@ -296,7 +296,7 @@ export function PermissionMatrix({
   return (
     <section
       aria-label="Yetki matrisi"
-      className="min-w-0 overflow-clip rounded-xl border border-border bg-card"
+      className="min-w-0 overflow-clip rounded-xl border border-border bg-card md:flex md:min-h-0 md:flex-1 md:flex-col"
     >
       {/* Araç çubuğu */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-3 py-2.5 sm:px-4">
@@ -332,7 +332,13 @@ export function PermissionMatrix({
             ))}
           </div>
 
-          <label className="flex h-9 min-w-[200px] flex-1 items-center gap-2 rounded-lg border border-input bg-popover px-2.5 sm:flex-none sm:w-64">
+          {/* Telefonda Kişiler görünümünde gizli: kişi zaten aşağıdaki "Kişi" listesinden seçiliyor */}
+          <label
+            className={cn(
+              "h-9 min-w-[200px] flex-1 items-center gap-2 rounded-lg border border-input bg-popover px-2.5 sm:flex sm:w-64 sm:flex-none",
+              mode === "people" ? "hidden" : "flex",
+            )}
+          >
             <Search className="size-4 shrink-0 text-subtle" aria-hidden />
             <span className="sr-only">{mode === "roles" ? "İzin ara" : "Kişi ara"}</span>
             <input
@@ -409,13 +415,8 @@ export function PermissionMatrix({
       </div>
 
       {/* Açıklama */}
-      {/* Roller görünümündeki kullanım ipuçları telefonda gizli; kişiler görünümündeki renk açıklaması kalır */}
-      <div
-        className={cn(
-          "flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-secondary/30 px-3 py-1.5 text-xs text-muted-foreground sm:flex sm:px-4",
-          mode === "roles" ? "hidden" : "flex",
-        )}
-      >
+      {/* Telefonda gizli: listede her satırın altında zaten "Rolünden geliyor", "Kişiye özel" gibi yazıyor */}
+      <div className="hidden flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-secondary/30 px-3 py-1.5 text-xs text-muted-foreground sm:flex sm:px-4">
         {mode === "roles" ? (
           <>
             <span>Kutuya tıkla: izni aç / kapat. İzin adına tıkla: o izni bütün rollerde aç / kapat.</span>
@@ -642,7 +643,8 @@ export function PermissionMatrix({
       </div>
 
       {/* Tablo (tablet ve bilgisayar): kendi içinde kayar, başlıklar ve ilk sütun sabit kalır */}
-      <div className="hidden max-h-[calc(100vh-300px)] min-h-[320px] overflow-auto overscroll-contain sm:block">
+      {/* relative: hücrelerdeki ekran okuyucu yazıları (sr-only, absolute) tablonun dışına taşıp sayfayı uzatmasın */}
+      <div className="relative hidden max-h-[calc(100vh-300px)] min-h-[320px] overflow-auto overscroll-contain sm:block md:max-h-none md:min-h-[200px] md:flex-1">
         {rowCount === 0 || (mode === "people" && visiblePeople.length === 0) ? (
           <p className="px-4 py-10 text-center text-sm text-muted-foreground">
             {rowCount === 0 ? "Bu filtreye uyan izin yok." : "Bu filtreye uyan kişi yok."}
@@ -928,7 +930,9 @@ export function PermissionMatrix({
       {/* Alt: kaydet */}
       <div
         className={cn(
-          "sticky bottom-0 z-20 flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-3 py-3 sm:flex sm:px-4",
+          // Telefonda ekranın altına yapışır; tablet ve bilgisayarda tablonun altında sabit durur
+          // (orada tablo kendi içinde kaydığı için yapışırsa tablonun üstüne biniyordu)
+          "sticky bottom-0 z-20 flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-3 py-3 sm:static sm:z-auto sm:flex sm:px-4",
           // Telefonda yalnızca kaydedilecek bir şey varsa görünür
           viewDirty ? "flex" : "hidden",
         )}
