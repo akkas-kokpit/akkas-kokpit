@@ -1,4 +1,6 @@
 import { buildTesvikReportHtml } from "../utils/tesvik-report-html.js";
+import { buildOsgbReportHtml } from "../utils/osgb-report-html.js";
+import { OsgbReportActivityRepository } from "./osgb-report-activity.repository.js";
 import {
   sanitizeReportHtml,
   reportPlainText,
@@ -94,6 +96,8 @@ export type TeamReportWithRelations = Prisma.DailyReportGetPayload<{
 const MANAGERS_GROUP = { id: -1, name: "Yöneticiler" };
 
 export class DailyReportRepository {
+  private readonly osgbActivities = new OsgbReportActivityRepository();
+
 
   /** Kişinin o günkü taslağı. Aynı anda en fazla bir taslak tutulur. */
   findDraft(
@@ -192,6 +196,7 @@ export class DailyReportRepository {
 
       let finalBody = fields.body;
       let tesvikNoteIds: number[] = [];
+      let osgbActivityIds: number[] = [];
 
       if (fields.status === "SUBMITTED") {
         // Kullanıcı satırı yukarıda kilitli: aynı anda iki gönderim olmaz,
@@ -246,10 +251,19 @@ export class DailyReportRepository {
             },
           });
 
+        // OSGB olayları Teşvik notlarının altına eklenir.
+        const osgbActivities =
+          await this.osgbActivities.lockPendingForReport(
+            tx,
+            fields.userId,
+            fields.reportDate,
+          );
+
         finalBody = sanitizeReportHtml(
           fields.body +
           autoHtml +
-          buildTesvikReportHtml(tesvikNotes, fields.reportDate),
+          buildTesvikReportHtml(tesvikNotes, fields.reportDate) +
+          buildOsgbReportHtml(osgbActivities, fields.reportDate),
         );
 
         if (!fields.title.trim() || !reportPlainText(finalBody)) {
@@ -263,6 +277,7 @@ export class DailyReportRepository {
         }
 
         tesvikNoteIds = tesvikNotes.map((note) => note.id);
+        osgbActivityIds = osgbActivities.map((activity) => activity.id);
       }
 
       const reportFields = {
@@ -330,6 +345,15 @@ export class DailyReportRepository {
             },
           );
         }
+      }
+
+      if (fields.status === "SUBMITTED") {
+        await this.osgbActivities.linkToReport(
+          tx,
+          osgbActivityIds,
+          fields.userId,
+          report.id,
+        );
       }
 
       return tx.dailyReport.findUniqueOrThrow({

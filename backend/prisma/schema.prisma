@@ -2130,6 +2130,10 @@ model ExternalReportActivity {
   userId          Int
   companyName     String
   note            String    @db.Text
+  /// OSGB olay türü (VISIT_COMPLETED, NOTE_CREATED...). Teşvik notlarında boş.
+  activityType    String?
+  /// OSGB olayının o anki verisi (ziyaret / not / iletişim bilgileri)
+  details         Json?
   activityAt      DateTime
   sourceUpdatedAt DateTime?
   reportDate      DateTime  @db.Date
