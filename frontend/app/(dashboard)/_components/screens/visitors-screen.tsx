@@ -324,12 +324,8 @@ export function VisitorsScreen() {
                         variant="outline"
                         size="default"
                         onClick={() => void downloadDay("pdf")}
-                        disabled={exportBusy !== null || day > today}
-                        title={
-                            day > today
-                                ? "İleri tarihli gün için liste oluşmaz"
-                                : "Seçili günün ziyaretçi listesini PDF olarak indir"
-                        }
+                        disabled={exportBusy !== null}
+                        title="Seçili günün ziyaretçi listesini PDF olarak indir"
                         className="border-red-200 bg-red-50 text-red-700 hover:bg-red-100 hover:text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-950/70 dark:hover:text-red-200"
                     >
                         <FileText aria-hidden />
@@ -339,12 +335,8 @@ export function VisitorsScreen() {
                         variant="outline"
                         size="default"
                         onClick={() => void downloadDay("excel")}
-                        disabled={exportBusy !== null || day > today}
-                        title={
-                            day > today
-                                ? "İleri tarihli gün için liste oluşmaz"
-                                : "Seçili günün ziyaretçi listesini Excel olarak indir"
-                        }
+                        disabled={exportBusy !== null}
+                        title="Seçili günün ziyaretçi listesini Excel olarak indir"
                         className="border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/70 dark:hover:text-emerald-200"
                     >
                         <FileSpreadsheet aria-hidden />
@@ -441,9 +433,18 @@ export function VisitorsScreen() {
                         tab={tab}
                         busyId={busyId}
                         dayState={isToday ? "today" : isPastDay ? "past" : "future"}
-                        onCheckIn={(visit) =>
-                            void runAction(visit, () => checkInVisit(visit.id), `${visit.visitorName} giriş yaptı.`)
-                        }
+                        onCheckIn={(visit) => {
+                            // Telefonsuz eski ön kayıt: önce kayda telefon eklenmeli
+                            if (!visit.phone?.trim()) {
+                                showToast({
+                                    kind: "error",
+                                    title: `${visit.visitorName} için önce telefon numarasını ekleyin.`,
+                                });
+                                setPanel({ mode: "edit", visit });
+                                return;
+                            }
+                            void runAction(visit, () => checkInVisit(visit.id), `${visit.visitorName} giriş yaptı.`);
+                        }}
                         onCheckOut={(visit) => setConfirm({ kind: "check-out", visit })}
                         onCancel={(visit) => setConfirm({ kind: "cancel", visit })}
                         onEdit={(visit) => setPanel({ mode: "edit", visit })}

@@ -88,7 +88,7 @@ export function parsePhone(raw: string): PhoneResult {
 }
 
 export function validatePhone(raw: string): string | null {
-    if (!raw.trim()) return null; // telefon zorunlu değil
+    if (!raw.trim()) return "Telefon numarasını yazın."; // gelen her ziyaretçiden telefon alınır
     const result = parsePhone(raw);
     return result.ok ? null : result.error;
 }
