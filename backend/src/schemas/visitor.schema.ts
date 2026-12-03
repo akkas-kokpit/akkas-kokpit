@@ -1,5 +1,14 @@
 import { z } from "zod";
 
+import {
+    formatPhone,
+    validateBadgeNo,
+    validateCompany,
+    validateNote,
+    validatePersonName,
+    validatePhone,
+} from "../utils/visitor-validation.js";
+
 /*
  * Ziyaretçi takibi uçlarının istek kontrolleri. validate() middleware'i
  * { body, params, query } biçiminde şema bekler. Metinler serviste ayrıca kırpılır.
@@ -13,40 +22,82 @@ const dateTime = z.iso.datetime({
     error: "Geçerli bir tarih ve saat girin.",
 });
 
-const optionalText = (max: number, label: string) =>
-    z
-        .string()
-        .trim()
-        .max(max, `${label} en fazla ${max} karakter olabilir.`)
-        .nullable()
-        .optional();
+/** Ortak kuralı (null: geçerli, metin: hata) Zod'a bağlar. Kurallar frontend ile aynı dosyadan gelir. */
+const rule =
+    (fn: (value: string) => string | null) =>
+        (value: string, ctx: z.RefinementCtx) => {
+            const message = fn(value);
+            if (message) ctx.addIssue({ code: "custom", message });
+        };
+
+const optionalText = (
+    max: number,
+    label: string,
+    check?: (value: string) => string | null,
+) => {
+    const base = z.string().trim().max(max, `${label} en fazla ${max} karakter olabilir.`);
+    return (check ? base.superRefine(rule(check)) : base).nullable().optional();
+};
 
 const visitorName = z
     .string({ error: "Ziyaretçinin adını yazın." })
     .trim()
-    .min(2, "Ziyaretçinin adını yazın.")
-    .max(120, "Ad soyad en fazla 120 karakter olabilir.");
+    .max(120, "Ad soyad en fazla 120 karakter olabilir.")
+    .superRefine(rule(validatePersonName));
 
 const companions = z
     .array(
         z
             .string({ error: "Yanındaki kişinin adını yazın." })
             .trim()
-            .min(2, "Yanındaki kişinin adını yazın.")
-            .max(120, "Ad soyad en fazla 120 karakter olabilir."),
+            .max(120, "Ad soyad en fazla 120 karakter olabilir.")
+            .superRefine(rule((value) => (validatePersonName(value) ? "Yanındaki kişinin adını doğru yazın." : null))),
         { error: "Yanındakiler listesi geçersiz." },
     )
     .max(50, "En fazla 50 kişi eklenebilir.");
 
+/** Boşsa null; geçerliyse "0532 123 45 67" / "+49301234567" biçimine çevrilir */
+const phone = z
+    .string()
+    .trim()
+    .max(30, "Telefon en fazla 30 karakter olabilir.")
+    .superRefine(rule(validatePhone))
+    .transform((value) => (value ? formatPhone(value) : null))
+    .nullable()
+    .optional();
+
+/** Kart no büyük harfe çevrilip kontrol edilir ("a7" → "A7") */
+const badgeNo = z
+    .string()
+    .trim()
+    .transform((value) => value.toLocaleUpperCase("tr-TR"))
+    .superRefine(rule(validateBadgeNo))
+    .nullable()
+    .optional();
+
+/** Yeni kayıtta beklenen zaman: en fazla 15 dk geçmiş, en fazla 90 gün ileri */
+const EXPECTED_PAST_TOLERANCE_MS = 15 * 60 * 1000;
+const EXPECTED_MAX_AHEAD_MS = 91 * 24 * 60 * 60 * 1000; // 90 gün + gün sonu payı
+
+const futureDateTime = dateTime.superRefine((value, ctx) => {
+    const at = Date.parse(value);
+    const now = Date.now();
+    if (at < now - EXPECTED_PAST_TOLERANCE_MS) {
+        ctx.addIssue({ code: "custom", message: "Geçmiş bir zaman seçilemez." });
+    } else if (at > now + EXPECTED_MAX_AHEAD_MS) {
+        ctx.addIssue({ code: "custom", message: "En fazla 90 gün sonrası için ön kayıt yapılabilir." });
+    }
+});
+
 const visitFields = {
     visitorName,
-    company: optionalText(150, "Firma"),
-    phone: optionalText(30, "Telefon"),
+    company: optionalText(150, "Firma", validateCompany),
+    phone,
     companions: companions.optional(),
     purposeId: id("Ziyaret amacını seçin."),
     locationId: id("Lokasyonu seçin."),
     roomId: id("Geçersiz toplantı yeri.").nullable().optional(),
-    note: optionalText(500, "Not"),
+    note: optionalText(500, "Not", validateNote),
 };
 
 const visitParams = z.object({ id: id("Geçersiz ziyaret numarası.") });
@@ -58,8 +109,8 @@ export const createVisitSchema = z.object({
         .object({
             ...visitFields,
             hostId: id("Ziyaret edilen kişiyi seçin."),
-            expectedAt: dateTime.nullable().optional(),
-            badgeNo: optionalText(30, "Kart numarası"),
+            expectedAt: futureDateTime.nullable().optional(),
+            badgeNo,
             noticeShown: z.boolean().optional(),
             checkInNow: z.boolean({ error: "Kayıt türü belirtilmeli." }),
         })
@@ -81,8 +132,9 @@ export const updateVisitSchema = z.object({
             purposeId: id("Ziyaret amacını seçin.").optional(),
             locationId: id("Lokasyonu seçin.").optional(),
             roomId: visitFields.roomId,
+            // Düzenlemede geçmiş kontrolü yok: geç kalan ziyaretçinin kaydı kilitlenmesin
             expectedAt: dateTime.nullable().optional(),
-            badgeNo: optionalText(30, "Kart numarası"),
+            badgeNo,
             note: visitFields.note,
             noticeShown: z.boolean().optional(),
         })
@@ -94,7 +146,7 @@ export const checkInVisitSchema = z.object({
     body: z
         .object({
             roomId: visitFields.roomId,
-            badgeNo: optionalText(30, "Kart numarası"),
+            badgeNo,
             noticeShown: z.boolean().optional(),
         })
         .strict()
@@ -122,7 +174,7 @@ export const createMyVisitSchema = z.object({
     body: z
         .object({
             ...visitFields,
-            expectedAt: dateTime,
+            expectedAt: futureDateTime,
         })
         .strict(),
 });
