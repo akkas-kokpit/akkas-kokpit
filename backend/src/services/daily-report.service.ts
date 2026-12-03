@@ -29,6 +29,8 @@ import type {
 import type {
   DailyReportItem,
   MyReportDayResponse,
+  MyReportSearchItem,
+  MyReportSearchResponse,
   MyReportSummaryItem,
   PersonItem,
   ReportOfferItem,
@@ -83,6 +85,82 @@ import {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RECENT_DAYS = 30;
+/** Raporlarımda arama: en fazla bu kadar sonuç (en yeniler) */
+const SEARCH_LIMIT = 50;
+/** Arama sonucundaki alıntının kelimeden önceki / sonraki uzunluğu */
+const SNIPPET_BEFORE = 60;
+const SNIPPET_AFTER = 140;
+
+/**
+ * Türkçe büyük-küçük harf farkını kaldırır. I, İ ve ı "i" olur
+ * (veritabanındaki aramayla aynı); harf sayısı değişmez, böylece
+ * bulunan konum özgün metinde de kullanılabilir.
+ */
+function foldTurkish(text: string): string {
+  return text.replace(/[İIı]/g, "i").toLocaleLowerCase("tr-TR");
+}
+
+/** ILIKE kalıbındaki özel karakterleri (%, _, \) etkisiz kılar */
+function escapeLike(text: string): string {
+  return text.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
+
+const HTML_ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+};
+
+/**
+ * Rapor HTML'ini arama sonucundaki alıntı için düz metne çevirir
+ * (paragraflar arasına ayraç koyar, &amp; gibi kodları çözer).
+ */
+function searchPlainText(html: string): string {
+  return html
+    .replace(/<\/(p|li|h[1-6]|div|tr)>/gi, " · ")
+    .replace(/<br\s*\/?>/gi, " ")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, (entity, code: string) => {
+      if (code.startsWith("#x") || code.startsWith("#X")) {
+        return String.fromCodePoint(parseInt(code.slice(2), 16));
+      }
+      if (code.startsWith("#")) {
+        return String.fromCodePoint(parseInt(code.slice(1), 10));
+      }
+      return HTML_ENTITIES[code.toLowerCase()] ?? entity;
+    })
+    .replace(/\s+/g, " ")
+    .replace(/(\s·)+/g, " ·")
+    .replace(/^[\s·]+|[\s·]+$/g, "");
+}
+
+/** Aranan kelimenin geçtiği yerin çevresi; geçmiyorsa metnin başı */
+function searchSnippet(text: string, foldedQuery: string): string {
+  const index = foldTurkish(text).indexOf(foldedQuery);
+
+  if (index < 0) {
+    const head = text.slice(0, SNIPPET_BEFORE + SNIPPET_AFTER);
+    return head.length < text.length ? `${head.trimEnd()}…` : head;
+  }
+
+  let start = Math.max(0, index - SNIPPET_BEFORE);
+  let end = Math.min(text.length, index + foldedQuery.length + SNIPPET_AFTER);
+
+  // Kelimelerin ortasından kesmemek için en yakın boşluğa kaydır.
+  if (start > 0) {
+    const space = text.indexOf(" ", start);
+    if (space >= 0 && space < index) start = space + 1;
+  }
+  if (end < text.length) {
+    const space = text.lastIndexOf(" ", end);
+    if (space > index + foldedQuery.length) end = space;
+  }
+
+  return `${start > 0 ? "…" : ""}${text.slice(start, end).trim()}${end < text.length ? "…" : ""}`;
+}
 /** "Rapor göndermeyenler" için: son kaç günde sana rapor göndermiş olanlara bakılır */
 const USUAL_SENDER_DAYS = 30;
 /** Menüdeki okunmamış rapor sayısı için: son kaç güne bakılır */
@@ -727,6 +805,41 @@ export class DailyReportService {
       readCount: report._count.reads,
       attachmentCount: report._count.attachments,
     }, { commentCount: commentCounts.get(report.id) ?? 0 }));
+  }
+
+  /**
+   * Kişinin kendi raporlarında arama (Gmail'deki gibi): başlıkta, içerikte
+   * (otomatik eklenen bölümler dahil) ya da ek adında kelimenin geçtiği
+   * raporlar, yeniden eskiye. Taslaklar da çıkar.
+   */
+  async searchMine(
+    userId: number,
+    query: string,
+  ): Promise<MyReportSearchResponse> {
+    const text = query.trim().replace(/\s+/g, " ");
+    const folded = foldTurkish(text);
+    const rows = await this.dailyReportRepository.searchOwn(
+      userId,
+      `%${escapeLike(folded)}%`,
+      SEARCH_LIMIT + 1,
+    );
+
+    const reports: MyReportSearchItem[] = rows
+      .slice(0, SEARCH_LIMIT)
+      .map((row) => ({
+        id: row.id,
+        reportDate: fromDateOnly(row.reportDate),
+        title: row.title,
+        status: row.status,
+        submittedAt: row.submittedAt?.toISOString() ?? null,
+        isImportant: row.isImportant,
+        snippet: searchSnippet(searchPlainText(row.body), folded),
+        matchedAttachments: row.attachmentNames.filter((name) =>
+          foldTurkish(name).includes(folded),
+        ),
+      }));
+
+    return { query: text, reports, hasMore: rows.length > SEARCH_LIMIT };
   }
 
   /** Taslağı kaydeder (yoksa oluşturur). */

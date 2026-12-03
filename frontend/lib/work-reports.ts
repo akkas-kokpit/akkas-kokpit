@@ -323,6 +323,49 @@ export async function fetchMyRecentReports(): Promise<MyReportSummary[]> {
   return result.reports;
 }
 
+/** Raporlarımda arama sonucu */
+export type MyReportSearchItem = {
+  id: number;
+  reportDate: string;
+  title: string;
+  status: ReportStatus;
+  submittedAt: string | null;
+  isImportant: boolean;
+  /** Kelimenin geçtiği yerin çevresi (düz metin) */
+  snippet: string;
+  /** Kelimenin geçtiği eklerin adları */
+  matchedAttachments: string[];
+};
+
+export type MyReportSearchResult = {
+  query: string;
+  reports: MyReportSearchItem[];
+  /** Daha fazla sonuç var (yalnız en yeni 50 rapor döner) */
+  hasMore: boolean;
+};
+
+/**
+ * Kendi raporlarımda ara (Gmail'deki gibi): başlıkta, içerikte ya da
+ * ek adında kelimenin geçtiği bütün raporlar, yeniden eskiye.
+ */
+export function searchMyReports(
+  query: string,
+  signal?: AbortSignal,
+): Promise<MyReportSearchResult> {
+  return apiFetch<MyReportSearchResult>(
+    `/daily-reports/me/search?q=${encodeURIComponent(query)}`,
+    { signal },
+  );
+}
+
+/**
+ * Türkçe büyük-küçük harf farkını kaldırır (I, İ, ı → i). Harf sayısı
+ * değişmez; vurgulamada bulunan konum özgün metinde kullanılır.
+ */
+export function foldTurkish(text: string): string {
+  return text.replace(/[İIı]/g, "i").toLocaleLowerCase("tr-TR");
+}
+
 /* ---------- Gelen raporlar ---------- */
 
 /** Kişinin üyesi olduğu ekip (Yetkilendirme > Ekipler) */

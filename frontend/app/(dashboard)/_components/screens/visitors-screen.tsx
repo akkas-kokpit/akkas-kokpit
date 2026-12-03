@@ -248,7 +248,7 @@ export function VisitorsScreen() {
     ];
 
     return (
-        <div className="flex flex-col gap-5">
+        <div className="flex flex-col gap-3">
             <Toaster toasts={toasts} onDismiss={dismissToast} />
 
             <ConfirmDialog
@@ -283,9 +283,9 @@ export function VisitorsScreen() {
                 )}
             </ConfirmDialog>
 
-            <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6">
+            <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-2.5">
                 <div className="flex flex-col gap-0.5">
-                    <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Ziyaretçiler</h1>
+                    <h1 className="text-lg font-semibold tracking-tight sm:text-xl">Ziyaretçiler</h1>
                     <p className="text-sm text-muted-foreground">
                         Gelen ziyaretçinin girişini yap, ayrılınca çıkış ver. Ziyaret edilen kişiye menüden bildirim gider.
                     </p>
@@ -296,7 +296,7 @@ export function VisitorsScreen() {
                             aria-label="Lokasyon"
                             value={locationId ?? ""}
                             onChange={(e) => setLocationId(e.target.value ? Number(e.target.value) : undefined)}
-                            className="h-9 rounded-lg border border-input bg-background px-2.5 text-sm"
+                            className="h-8 rounded-lg border border-input bg-background px-2.5 text-sm"
                         >
                             <option value="">Tüm lokasyonlar</option>
                             {options.locations.map((item) => (
@@ -308,7 +308,7 @@ export function VisitorsScreen() {
                     )}
                     <Button
                         variant="outline"
-                        size="lg"
+                        size="default"
                         onClick={() => void downloadDayPdf()}
                         disabled={pdfBusy || day > today}
                         title={day > today ? "İleri tarihli gün için liste oluşmaz" : undefined}
@@ -316,7 +316,7 @@ export function VisitorsScreen() {
                         <FileDown aria-hidden />
                         {pdfBusy ? "Hazırlanıyor…" : "Günün listesi (PDF)"}
                     </Button>
-                    <Button size="lg" onClick={() => setPanel({ mode: "create" })} disabled={!options}>
+                    <Button size="default" onClick={() => setPanel({ mode: "create" })} disabled={!options}>
                         <UserPlus aria-hidden />
                         Yeni ziyaretçi
                     </Button>
@@ -332,7 +332,7 @@ export function VisitorsScreen() {
 
             <DayNav day={day} today={today} onChange={setDay} />
 
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
                 <Stat
                     label="Beklenen"
                     value={groups.expected.length}
@@ -354,7 +354,7 @@ export function VisitorsScreen() {
             </div>
 
             <section className="flex flex-col rounded-2xl border border-border bg-card">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
                     <div role="tablist" aria-label="Ziyaretler" className="flex flex-wrap gap-1 rounded-lg bg-secondary/60 p-1">
                         {tabs.map((item) => (
                             <button
@@ -384,7 +384,7 @@ export function VisitorsScreen() {
                         <div className="flex flex-wrap items-center gap-2">
                             <SearchBox value={search} onChange={setSearch} />
                             {tab === "inside" && groups.inside.length > 0 && (
-                                <Button variant="outline" size="lg" onClick={printInside}>
+                                <Button variant="outline" size="default" onClick={printInside}>
                                     <Printer aria-hidden />
                                     Binadakiler listesi
                                 </Button>
@@ -417,7 +417,7 @@ export function VisitorsScreen() {
                 )}
 
                 {tab === "inside" && staleCount > 0 && (
-                    <p className="border-t border-border px-4 py-2.5 text-xs text-muted-foreground">
+                    <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
                         Turuncu işaretli kayıtlar önceki günlerden kalmış. Ziyaretçi çıktıysa çıkışını verin.
                     </p>
                 )}
@@ -516,7 +516,7 @@ function DayNav({ day, today, onChange }: { day: string; today: string; onChange
                 </span>
             )}
             {day !== today && (
-                <Button variant="outline" size="lg" className="ml-auto" onClick={() => onChange(today)}>
+                <Button variant="outline" size="default" className="ml-auto" onClick={() => onChange(today)}>
                     Bugüne dön
                 </Button>
             )}
@@ -540,14 +540,14 @@ function Stat({
     return (
         <div
             className={cn(
-                "flex flex-col gap-1 rounded-2xl border px-4 py-3",
+                "flex flex-col rounded-xl border px-3 py-2",
                 highlight ? "border-transparent bg-sidebar text-sidebar-foreground" : "border-border bg-card",
             )}
         >
             <span className={cn("text-xs", highlight ? "opacity-80" : "text-muted-foreground")}>{label}</span>
             <span
                 className={cn(
-                    "text-2xl font-semibold tabular-nums",
+                    "text-xl font-semibold tabular-nums leading-tight",
                     warn && "text-orange-700 dark:text-orange-300",
                 )}
             >
@@ -568,7 +568,7 @@ function SearchBox({ value, onChange }: { value: string; onChange: (value: strin
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
                 placeholder="Ad, firma veya ziyaret edilen"
-                className="h-9 w-64 max-w-full rounded-lg border border-input bg-background pr-8 pl-8 text-sm placeholder:text-subtle"
+                className="h-8 w-64 max-w-full rounded-lg border border-input bg-background pr-8 pl-8 text-sm placeholder:text-subtle"
             />
             {value && (
                 <button
@@ -618,14 +618,14 @@ function VisitTable({
             <table className="w-full min-w-[860px] border-collapse text-sm">
                 <thead>
                     <tr className="border-b border-border text-left text-xs text-muted-foreground">
-                        <th className="px-4 py-2.5 font-medium">{timeHeader}</th>
-                        <th className="px-4 py-2.5 font-medium">Ziyaretçi</th>
-                        <th className="px-4 py-2.5 font-medium">Ziyaret edilen</th>
-                        <th className="px-4 py-2.5 font-medium">Amaç</th>
-                        <th className="px-4 py-2.5 font-medium">Yer</th>
-                        <th className="px-4 py-2.5 font-medium">Kart</th>
-                        <th className="px-4 py-2.5 font-medium">{tab === "history" ? "Durum" : "Süre"}</th>
-                        <th className="px-4 py-2.5">
+                        <th className="px-3 py-2 font-medium">{timeHeader}</th>
+                        <th className="px-3 py-2 font-medium">Ziyaretçi</th>
+                        <th className="px-3 py-2 font-medium">Ziyaret edilen</th>
+                        <th className="px-3 py-2 font-medium">Amaç</th>
+                        <th className="px-3 py-2 font-medium">Yer</th>
+                        <th className="px-3 py-2 font-medium">Kart</th>
+                        <th className="px-3 py-2 font-medium">{tab === "history" ? "Durum" : "Süre"}</th>
+                        <th className="px-3 py-2">
                             <span className="sr-only">İşlemler</span>
                         </th>
                     </tr>
@@ -639,34 +639,34 @@ function VisitTable({
                                 visit.isStale && "bg-orange-500/[0.06]",
                             )}
                         >
-                            <td className="px-4 py-3 align-middle font-medium tabular-nums">
+                            <td className="px-3 py-1.5 align-middle font-medium tabular-nums">
                                 <TimeCell visit={visit} tab={tab} />
                             </td>
-                            <td className="px-4 py-3 align-middle">
+                            <td className="px-3 py-1.5 align-middle">
                                 <span className="font-medium">{visit.visitorName}</span>
                                 {visit.company && (
                                     <span className="block text-xs text-muted-foreground">{visit.company}</span>
                                 )}
                                 <CompanionList visit={visit} className="mt-1.5" />
                             </td>
-                            <td className="px-4 py-3 align-middle">
+                            <td className="px-3 py-1.5 align-middle">
                                 {personName(visit.host)}
                                 {visit.host.team && (
                                     <span className="block text-xs text-muted-foreground">{visit.host.team}</span>
                                 )}
                             </td>
-                            <td className="px-4 py-3 align-middle">
+                            <td className="px-3 py-1.5 align-middle">
                                 <span className="rounded-full bg-secondary px-2 py-0.5 text-xs font-medium">
                                     {visit.purpose.name}
                                 </span>
                             </td>
-                            <td className="px-4 py-3 align-middle">
+                            <td className="px-3 py-1.5 align-middle">
                                 {visit.room?.name ?? <span className="text-muted-foreground">—</span>}
                             </td>
-                            <td className="px-4 py-3 align-middle tabular-nums">
+                            <td className="px-3 py-1.5 align-middle tabular-nums">
                                 {visit.badgeNo ?? <span className="text-muted-foreground">—</span>}
                             </td>
-                            <td className="px-4 py-3 align-middle text-muted-foreground tabular-nums">
+                            <td className="px-3 py-1.5 align-middle text-muted-foreground tabular-nums">
                                 {tab === "history" ? (
                                     <>
                                         <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", VISIT_STATUS_STYLES[visit.status])}>
@@ -682,10 +682,10 @@ function VisitTable({
                                     "—"
                                 )}
                             </td>
-                            <td className="px-4 py-3 text-right align-middle whitespace-nowrap">
+                            <td className="px-3 py-1.5 text-right align-middle whitespace-nowrap">
                                 <div className="flex items-center justify-end gap-1.5">
                                     {visit.status === "EXPECTED" && tab === "expected" && dayState === "today" && onCheckIn && (
-                                        <Button size="lg" onClick={() => onCheckIn(visit)} disabled={busyId === visit.id}>
+                                        <Button size="default" onClick={() => onCheckIn(visit)} disabled={busyId === visit.id}>
                                             <LogIn aria-hidden />
                                             Giriş ver
                                         </Button>
@@ -693,7 +693,7 @@ function VisitTable({
                                     {visit.status === "CHECKED_IN" && onCheckOut && (
                                         <Button
                                             variant="outline"
-                                            size="lg"
+                                            size="default"
                                             onClick={() => onCheckOut(visit)}
                                             disabled={busyId === visit.id}
                                         >
@@ -714,7 +714,7 @@ function VisitTable({
                                     {visit.status === "EXPECTED" && onCancel && (
                                         <Button
                                             variant="ghost"
-                                            size="lg"
+                                            size="default"
                                             onClick={() => onCancel(visit)}
                                             className="text-destructive"
                                         >
@@ -787,11 +787,11 @@ function HistoryView({ onEdit }: { onEdit: (visit: Visit) => void }) {
         };
     }, [from, to, query]);
 
-    const inputClass = "h-9 rounded-lg border border-input bg-background px-2.5 text-sm";
+    const inputClass = "h-8 rounded-lg border border-input bg-background px-2.5 text-sm";
 
     return (
         <div className="flex flex-col">
-            <div className="flex flex-wrap items-end gap-2 border-b border-border px-4 py-3">
+            <div className="flex flex-wrap items-end gap-2 border-b border-border px-3 py-2">
                 <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                     Başlangıç
                     <input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} className={inputClass} />

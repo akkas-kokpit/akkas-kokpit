@@ -11,6 +11,8 @@ import {
   FileSignature,
   FileSpreadsheet,
   FileText,
+  GraduationCap,
+  LibraryBig,
   HandCoins,
   Handshake,
   House,
@@ -57,6 +59,7 @@ export const PERMISSION_GROUPS = [
   "Ziyaretçi Takip",
   "Tahsilat",
   "Kargo ve Evrak Takip",
+  "Bilgi Merkezi",
   "Yönetim",
 ] as const;
 
@@ -80,6 +83,7 @@ export const NAVIGATION_GROUPS = {
   shipments: { title: "Kargo ve Evrak Takip", icon: PackageOpen, parent: "reception" },
   collections: { title: "Tahsilat Yönetimi", icon: HandCoins },
   account: { title: "Hesap Yönetimi", icon: UserCog },
+  trainings: { title: "Bilgi Merkezi", icon: GraduationCap },
 } as const satisfies Record<
   string,
   { title: string; icon: LucideIcon; parent?: NavigationParent }
@@ -99,14 +103,6 @@ export const NAVIGATION_PARENTS = {
 export type NavigationParent = keyof typeof NAVIGATION_PARENTS;
 
 export const navigationItems = [
-  {
-    label: "KPI ve Performans",
-    href: "/kpi-performans",
-    icon: ClipboardList,
-    permission: "kpi:view",
-    permissionLabel: "KPI ve performans ekranini goruntule",
-    permissionGroup: "Yönetim",
-  },
   {
     label: "Ana sayfa",
     href: "/anasayfa",
@@ -384,26 +380,48 @@ export const navigationItems = [
     permissionGroup: "Çalışma Süresi Yönetim Sistemi",
     group: "pdks",
   },
+  /* ---------- Tahsilat Yönetimi ---------- */
   {
-    // Kendi izni var: Yetkilendirme'den açılır
-    label: "Mail İmzam",
-    href: "/mail-imzam",
-    icon: Signature,
-    permission: "my-signature:view",
-    permissionLabel: "Kendi mail imzasını görüntüle (Mail İmzam)",
-    permissionGroup: "Mail İmzası",
-    personal: true,
-    group: "signatures",
+    // DİA'dan alınan bakiye Excel'i: firmaların cari borçları. Excel yükleme ayrı
+    // izin ("receivables:import", permission-catalog.ts). Kurallar:
+    // backend/src/services/receivable-import.service.ts
+    label: "Cari Borçlar",
+    href: "/cari-borclar",
+    icon: Wallet,
+    permission: "receivables:view",
+    permissionLabel: "Cari borçları görüntüle",
+    permissionGroup: "Tahsilat",
+    group: "collections",
   },
   {
-    // Herkesin imzası, kişi kartlarından otomatik. Yalnızca izin verilenler görür.
-    label: "Mail İmzaları",
-    href: "/mail-imzalari",
-    icon: SquareUserRound,
-    permission: "signatures:view-all",
-    permissionLabel: "Tüm çalışanların mail imzalarını görüntüle",
-    permissionGroup: "Mail İmzası",
-    group: "signatures",
+    // Muhasebeden gelen yeni cari listesini (Excel) yükler. Kurallar:
+    // backend/src/services/customer-import.service.ts
+    label: "Cari Aktarımı",
+    href: "/cari-aktarimi",
+    icon: FileSpreadsheet,
+    permission: "companies:import",
+    permissionLabel: "Cari listesi yükle (Excel)",
+    permissionGroup: "Yönetim",
+    group: "collections",
+  },
+  {
+    label: "KPI ve Performans",
+    href: "/kpi-performans",
+    icon: ClipboardList,
+    permission: "kpi:view",
+    permissionLabel: "KPI ve performans ekranini goruntule",
+    permissionGroup: "Yönetim",
+  },
+  {
+    // Kendi izni var: Yetkilendirme'den açılır. Talep açar, kendi taleplerini
+    // ve kendine gelenleri görür. Tüm talepleri görmek ve yönetmek ayrı izin:
+    // "requests:manage" (permission-catalog.ts); o da bu izinle birlikte verilir.
+    label: "Yazılım Talepleri",
+    href: "/talepler",
+    icon: MessageSquareText,
+    permission: "requests:view",
+    permissionLabel: "Yazılım talebi aç ve taleplerini gör",
+    permissionGroup: "Yazılım Talepleri",
   },
   /* ---------- Ziyaretçi Takip ---------- */
   {
@@ -469,40 +487,47 @@ export const navigationItems = [
     permissionGroup: "Kargo ve Evrak Takip",
     group: "shipments",
   },
+  /* ---------- Bilgi Merkezi ---------- */
   {
-    // Kendi izni var: Yetkilendirme'den açılır. Talep açar, kendi taleplerini
-    // ve kendine gelenleri görür. Tüm talepleri görmek ve yönetmek ayrı izin:
-    // "requests:manage" (permission-catalog.ts); o da bu izinle birlikte verilir.
-    label: "Yazılım Talepleri",
-    href: "/talepler",
-    icon: MessageSquareText,
-    permission: "requests:view",
-    permissionLabel: "Yazılım talebi aç ve taleplerini gör",
-    permissionGroup: "Yazılım Talepleri",
-  },
-  /* ---------- Tahsilat Yönetimi ---------- */
-  {
-    // DİA'dan alınan bakiye Excel'i: firmaların cari borçları. Excel yükleme ayrı
-    // izin ("receivables:import", permission-catalog.ts). Kurallar:
-    // backend/src/services/receivable-import.service.ts
-    label: "Cari Borçlar",
-    href: "/cari-borclar",
-    icon: Wallet,
-    permission: "receivables:view",
-    permissionLabel: "Cari borçları görüntüle",
-    permissionGroup: "Tahsilat",
-    group: "collections",
+    // Yetkilendirme'den verilir. Kişi yalnızca yetkili olduğu sayfaların
+    // eğitimlerini görür; yetkisi yoksa "Nasıl kullanılır?" düğmesi de çıkmaz.
+    label: "Eğitimler",
+    href: "/egitimler",
+    icon: GraduationCap,
+    permission: "trainings:view",
+    permissionLabel: "Eğitimleri izle (yetkili olduğu sayfaların videoları ve kılavuzları, Nasıl kullanılır? düğmesi)",
+    permissionGroup: "Bilgi Merkezi",
+    group: "trainings",
   },
   {
-    // Muhasebeden gelen yeni cari listesini (Excel) yükler. Kurallar:
-    // backend/src/services/customer-import.service.ts
-    label: "Cari Aktarımı",
-    href: "/cari-aktarimi",
-    icon: FileSpreadsheet,
-    permission: "companies:import",
-    permissionLabel: "Cari listesi yükle (Excel)",
-    permissionGroup: "Yönetim",
-    group: "collections",
+    label: "Eğitim İçerikleri",
+    href: "/egitim-icerikleri",
+    icon: LibraryBig,
+    permission: "trainings:manage",
+    permissionLabel: "Eğitim videolarını ve kılavuzlarını yükle, düzenle",
+    permissionGroup: "Bilgi Merkezi",
+    group: "trainings",
+  },
+  {
+    // Kendi izni var: Yetkilendirme'den açılır
+    label: "Mail İmzam",
+    href: "/mail-imzam",
+    icon: Signature,
+    permission: "my-signature:view",
+    permissionLabel: "Kendi mail imzasını görüntüle (Mail İmzam)",
+    permissionGroup: "Mail İmzası",
+    personal: true,
+    group: "signatures",
+  },
+  {
+    // Herkesin imzası, kişi kartlarından otomatik. Yalnızca izin verilenler görür.
+    label: "Mail İmzaları",
+    href: "/mail-imzalari",
+    icon: SquareUserRound,
+    permission: "signatures:view-all",
+    permissionLabel: "Tüm çalışanların mail imzalarını görüntüle",
+    permissionGroup: "Mail İmzası",
+    group: "signatures",
   },
   /* ---------- Hesap Yönetimi ---------- */
   {
@@ -524,6 +549,7 @@ export const navigationItems = [
     permissionGroup: "Yönetim",
     group: "account",
   },
+
 ] satisfies Array<{
   label: string;
   href: string;

@@ -6,6 +6,7 @@
     "test": "echo \"Error: no test specified\" && exit 1",
     "dev": "tsx watch src/server.ts",
     "create:user": "tsx src/scripts/create-user.ts",
+    "demo:tahsilat": "tsx src/scripts/demo-tahsilat.ts",
     "import:customers": "tsx src/scripts/import-customers.ts",
     "backfill:customers": "tsx src/scripts/backfill-customer-registry.ts",
     "build": "tsc",
@@ -14,6 +15,8 @@
     "prisma:generate": "prisma generate",
     "prisma:studio": "prisma studio",
     "sync:permissions": "node scripts/sync-permissions.mjs",
+    "import:trainings": "tsx src/scripts/import-trainings.ts",
+    "import:trainings:api": "node scripts/import-trainings.mjs",
     "predev": "npm run sync:permissions",
     "prebuild": "npm run sync:permissions"
   },

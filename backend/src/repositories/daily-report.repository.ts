@@ -479,6 +479,58 @@ export class DailyReportRepository {
     });
   }
 
+  /**
+   * Kişinin kendi raporlarında arama: başlık, içerik (HTML etiketleri hariç)
+   * ya da ek adı. pattern küçük harfe indirilmiş ILIKE kalıbıdır (I, İ, ı → i).
+   * Türkçe büyük harfler sütunlarda translate ile küçültülür; böylece sonuç
+   * veritabanının dil ayarına (collation) bağlı kalmaz.
+   */
+  searchOwn(userId: number, pattern: string, limit: number) {
+    return prisma.$queryRaw<
+      {
+        id: number;
+        reportDate: Date;
+        title: string;
+        body: string;
+        status: "DRAFT" | "SUBMITTED";
+        submittedAt: Date | null;
+        isImportant: boolean;
+        attachmentNames: string[];
+      }[]
+    >`
+      SELECT
+        r."id",
+        r."reportDate",
+        r."title",
+        r."body",
+        r."status"::text AS "status",
+        r."submittedAt",
+        r."isImportant",
+        COALESCE(
+          ARRAY(
+            SELECT a."fileName" FROM "ReportAttachment" a
+            WHERE a."reportId" = r."id"
+            ORDER BY a."id"
+          ),
+          ARRAY[]::text[]
+        ) AS "attachmentNames"
+      FROM "DailyReport" r
+      WHERE r."userId" = ${userId}
+        AND (
+          translate(r."title", 'İIıŞĞÜÖÇÂÎÛ', 'iiişğüöçâîû') ILIKE ${pattern} ESCAPE '\\'
+          OR translate(regexp_replace(r."body", '<[^>]*>', ' ', 'g'), 'İIıŞĞÜÖÇÂÎÛ', 'iiişğüöçâîû')
+            ILIKE ${pattern} ESCAPE '\\'
+          OR EXISTS (
+            SELECT 1 FROM "ReportAttachment" a
+            WHERE a."reportId" = r."id"
+              AND translate(a."fileName", 'İIıŞĞÜÖÇÂÎÛ', 'iiişğüöçâîû') ILIKE ${pattern} ESCAPE '\\'
+          )
+        )
+      ORDER BY r."reportDate" DESC, r."submittedAt" DESC NULLS FIRST
+      LIMIT ${limit}
+    `;
+  }
+
   /** Kişinin o güne (İstanbul saatiyle) denk gelen, iptal edilmemiş atamaları */
   findAssignmentsForDay(userId: number, date: string) {
     const dayStart = istanbulDayStart(date);
