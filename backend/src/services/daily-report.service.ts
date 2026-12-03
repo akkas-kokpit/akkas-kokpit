@@ -72,6 +72,8 @@ import {
 import { reportPlainText, sanitizeReportHtml } from "../utils/report-html.js";
 import { buildAutoReportHtml } from "../utils/report-auto-html.js";
 import { buildTesvikReportHtml } from "../utils/tesvik-report-html.js";
+import { buildOsgbReportHtml } from "../utils/osgb-report-html.js";
+import { OsgbReportActivityRepository } from "../repositories/osgb-report-activity.repository.js";
 import {
   ATTACHMENT_MAX_COUNT,
   cleanFileName,
@@ -588,7 +590,10 @@ function groupVisitsByRep(
 }
 
 export class DailyReportService {
-  constructor(private readonly dailyReportRepository: DailyReportRepository) { }
+  constructor(
+    private readonly dailyReportRepository: DailyReportRepository,
+    private readonly osgbActivityRepository = new OsgbReportActivityRepository(),
+  ) { }
   /** Bir günün taslağı ve o gün gönderilen raporlar */
   async getMyDay(
     userId: number,
@@ -606,6 +611,7 @@ export class DailyReportService {
       salesVisits,
       offers,
       tesvikNotes,
+      osgbActivities,
     ] = await Promise.all([
       this.dailyReportRepository.findDraft(userId, dayDate),
 
@@ -633,6 +639,11 @@ export class DailyReportService {
           userId,
           dayDate,
         )
+        : Promise.resolve([]),
+
+      // OSGB olayları da Teşvik notları gibi yalnızca bugünkü rapora eklenir.
+      day === today
+        ? this.osgbActivityRepository.findPending(userId, dayDate)
         : Promise.resolve([]),
     ]);
 
@@ -666,7 +677,9 @@ export class DailyReportService {
           salesVisits,
           offers,
           lastSubmittedAt(sent),
-        ) + buildTesvikReportHtml(tesvikNotes, dayDate)
+        ) +
+        buildTesvikReportHtml(tesvikNotes, dayDate) +
+        buildOsgbReportHtml(osgbActivities, dayDate)
         : "";
 
     return {
@@ -709,6 +722,16 @@ export class DailyReportService {
         sourceUpdatedAt:
           note.sourceUpdatedAt?.toISOString() ?? null,
         reportDate: fromDateOnly(note.reportDate),
+      })),
+
+      osgbActivities: osgbActivities.map((activity) => ({
+        id: activity.id,
+        sourceId: activity.sourceId,
+        companyName: activity.companyName,
+        activityType: activity.activityType ?? "",
+        note: activity.note,
+        activityAt: activity.activityAt.toISOString(),
+        reportDate: fromDateOnly(activity.reportDate),
       })),
 
       autoHtml,

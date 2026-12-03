@@ -26,6 +26,13 @@ export class UserRepository {
     });
   }
 
+  /** OSGB kullanıcı adının başka bir kişide olup olmadığı (büyük/küçük harf duyarsız) */
+  async findByOsgbUsername(osgbUsername: string): Promise<User | null> {
+    return prisma.user.findFirst({
+      where: { osgbUsername: { equals: osgbUsername, mode: "insensitive" } },
+    });
+  }
+
   async findById(id: number): Promise<User | null> {
     return prisma.user.findUnique({
       where: { id },
