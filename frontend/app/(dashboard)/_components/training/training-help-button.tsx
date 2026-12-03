@@ -64,40 +64,45 @@ export function TrainingHelpButton() {
         <SidePanel
           label={`${page.label} eğitimi`}
           onClose={() => setOpen(false)}
-          size="lg"
+          size="xl"
         >
-          <div className="flex flex-col gap-5 p-5 sm:p-6">
-            <div className="flex flex-col gap-1 pr-10">
-              <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                Eğitim · {page.label}
-              </span>
-              <h2 className="text-lg font-semibold">{current.title}</h2>
+          {/* Tek ekran: üstte başlık, konular ve düğmeler; altta video ya da PDF */}
+          <div className="flex h-dvh flex-col gap-3 p-4 sm:p-5">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pr-10">
+              <h2 className="text-base font-semibold">
+                {page.label}
+                {current.title !== "Sayfa tanıtımı" && (
+                  <span className="font-normal text-muted-foreground"> › {current.title}</span>
+                )}
+              </h2>
+              <Link
+                href={`/egitimler?konu=${current.id}`}
+                onClick={() => setOpen(false)}
+                className="text-[13px] font-medium text-primary underline-offset-4 hover:underline dark:text-ring"
+              >
+                Tüm eğitimler →
+              </Link>
             </div>
 
-            <TrainingPlayer
-              topic={current}
-              onWatchedChange={(watched) => void setWatched(current.id, watched)}
-            />
-
             {pageTopics.length > 1 && (
-              <div className="flex flex-col gap-1 border-t border-border pt-4">
-                <h3 className="pb-1 text-xs font-semibold text-muted-foreground">
-                  Bu sayfadaki konular
-                </h3>
+              <div role="tablist" aria-label="Bu sayfadaki konular" className="flex flex-wrap gap-1.5">
                 {pageTopics.map((topic) => (
                   <button
                     key={topic.id}
                     type="button"
+                    role="tab"
+                    aria-selected={topic.id === current.id}
                     onClick={() => setSelectedId(topic.id)}
-                    aria-current={topic.id === current.id ? "true" : undefined}
                     className={cn(
-                      "flex min-h-10 items-center gap-3 rounded-lg px-3 py-1.5 text-left text-sm transition-colors hover:bg-muted",
-                      topic.id === current.id && "bg-accent font-semibold hover:bg-accent",
+                      "flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors",
+                      topic.id === current.id
+                        ? "border-ring bg-accent font-semibold"
+                        : "border-border hover:bg-muted",
                     )}
                   >
                     <WatchDot watched={topic.watched} />
-                    <span className="min-w-0 flex-1">{topic.title}</span>
-                    <span className="font-mono text-xs text-muted-foreground">
+                    {topic.title}
+                    <span className="font-mono text-[11px] text-muted-foreground">
                       {formatDuration(topic.video?.duration) || (topic.video ? "Video" : topic.guide ? "PDF" : "")}
                     </span>
                   </button>
@@ -105,13 +110,12 @@ export function TrainingHelpButton() {
               </div>
             )}
 
-            <Link
-              href={`/egitimler?konu=${current.id}`}
-              onClick={() => setOpen(false)}
-              className="self-start text-sm font-medium text-primary underline-offset-4 hover:underline"
-            >
-              Tüm eğitimleri gör →
-            </Link>
+            <TrainingPlayer
+              fill
+              className="min-h-0 flex-1"
+              topic={current}
+              onWatchedChange={(watched) => void setWatched(current.id, watched)}
+            />
           </div>
         </SidePanel>
       )}
@@ -126,7 +130,7 @@ export function WatchDot({ watched }: { watched: boolean }) {
       aria-label={watched ? "İzlendi" : "İzlenmedi"}
       role="img"
       className={cn(
-        "size-3.5 shrink-0 rounded-full",
+        "size-3 shrink-0 rounded-full",
         watched ? "bg-ring" : "border-2 border-ring",
       )}
     />

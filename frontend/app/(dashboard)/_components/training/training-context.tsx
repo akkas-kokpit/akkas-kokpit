@@ -11,11 +11,15 @@ import {
 } from "react";
 import { usePathname } from "next/navigation";
 
+import { useSessionUser } from "@/components/auth/route-guard";
+
 import {
   fetchTrainings,
   setTrainingWatched,
   type TrainingTopic,
 } from "@/lib/trainings";
+
+import { hasPermission } from "../../_lib/permissions";
 
 /**
  * Eğitimler bir kez yüklenir; "Nasıl kullanılır?" düğmesi ve Eğitimler
@@ -35,6 +39,10 @@ type TrainingContextValue = {
 const TrainingContext = createContext<TrainingContextValue | null>(null);
 
 export function TrainingProvider({ children }: { children: ReactNode }) {
+  const user = useSessionUser();
+  // Eğitimler yetkisi yoksa hiç istenmez: "Nasıl kullanılır?" düğmesi de çıkmaz
+  const canView =
+    hasPermission(user, "trainings:view") || hasPermission(user, "trainings:manage");
   const [topics, setTopics] = useState<TrainingTopic[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,6 +51,11 @@ export function TrainingProvider({ children }: { children: ReactNode }) {
   );
 
   const refresh = useCallback(async () => {
+    if (!canView) {
+      setTopics([]);
+      setLoaded(true);
+      return;
+    }
     try {
       setTopics(await fetchTrainings());
       setError(null);
@@ -53,7 +66,7 @@ export function TrainingProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoaded(true);
     }
-  }, []);
+  }, [canView]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect

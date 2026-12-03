@@ -82,8 +82,9 @@ const canManage = (viewer: Viewer) =>
   viewer.permissions.includes(TRAINING_MANAGE_PERMISSION);
 
 /**
- * Başlığı görebilir mi: Kokpit sayfasıysa o sayfanın izni gerekir; Kokpit
- * dışı konuları Eğitimler'i açan herkes görür. Yöneticiler hepsini görür.
+ * Başlığı görebilir mi (Eğitimler yetkisi route'ta kontrol edilir): Kokpit
+ * sayfasıysa o sayfanın izni de gerekir; Kokpit dışı konuları Eğitimler
+ * yetkisi olan herkes görür. Yöneticiler hepsini görür.
  */
 const visibleTo = (viewer: Viewer, topic: TrainingTopic) =>
   !topic.pagePermission || viewer.permissions.includes(topic.pagePermission);

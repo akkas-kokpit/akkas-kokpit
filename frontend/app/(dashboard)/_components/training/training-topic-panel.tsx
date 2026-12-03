@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type DragEvent } from "react";
-import { FileText, Trash2, Upload, Video } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Eye, EyeOff, FileText, Trash2, Upload, Video, X } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { SidePanel } from "@/components/side-panel";
@@ -9,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import {
   createTraining,
   deleteTraining,
+  fetchTrainingFileUrl,
   deleteTrainingFile,
   formatDuration,
   formatFileSize,
@@ -23,6 +25,7 @@ import {
 } from "@/lib/trainings";
 import { cn } from "@/lib/utils";
 
+import { useUnsavedChangesGuard } from "../screens/checkup/checkup-hooks";
 import { groupPages, OTHER_MODULE, pageByHref, TRAINING_PAGES } from "./training-pages";
 
 /** Yeni başlık: bir Kokpit sayfasına ya da Kokpit dışı bir konuya (DİA, Outlook…) */
@@ -46,6 +49,7 @@ export function TrainingTopicPanel({
   state,
   topic,
   categories,
+  onDirtyChange,
   onClose,
   onChanged,
 }: {
@@ -53,6 +57,8 @@ export function TrainingTopicPanel({
   topic: TrainingTopic | null;
   /** Var olan Kokpit dışı konular: konu kutusunda öneri olarak çıkar */
   categories: string[];
+  /** Kaydedilmemiş değişiklik ya da süren yükleme olunca true */
+  onDirtyChange?: (dirty: boolean) => void;
   onClose: () => void;
   onChanged: (topic: TrainingTopic | null, removedId?: number) => void;
 }) {
@@ -108,11 +114,22 @@ export function TrainingTopicPanel({
       (description.trim() || null) !== (topic.description ?? null) ||
       showInPage !== topic.showInPage ||
       (isCategory && categoryName !== (topic.category ?? ""))
-    : Boolean(title.trim());
+    : Boolean(title.trim() || description.trim() || (isCategory && categoryName));
   const busy = uploading.video || uploading.guide;
+  const unsaved = dirty || busy;
+
+  // Ekran (başka satıra geçerken sormak için) panelin durumunu bilir
+  useEffect(() => {
+    onDirtyChange?.(unsaved);
+  }, [unsaved, onDirtyChange]);
+
+  // Menüden başka sayfaya geçerken ya da sekme kapanırken de sorulur
+  const router = useRouter();
+  const [leaveHref, setLeaveHref] = useState<string | null>(null);
+  useUnsavedChangesGuard(unsaved, setLeaveHref);
 
   function requestClose() {
-    if (dirty || busy) setConfirm("close");
+    if (unsaved) setConfirm("close");
     else onClose();
   }
 
@@ -167,21 +184,58 @@ export function TrainingTopicPanel({
   const pageGroups = groupPages(TRAINING_PAGES);
 
   return (
-    <SidePanel label={isNew ? "Alt başlık ekle" : "Başlığı düzenle"} onClose={requestClose} size="lg">
-      <div className="flex flex-col gap-5 p-5 sm:p-6">
-        <div className="flex flex-col gap-1 pr-10">
-          <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-            {isCategory
-              ? `${OTHER_MODULE.title}${categoryName ? ` › ${categoryName}` : ""}`
-              : page
-                ? `${page.moduleTitle} › ${page.label}`
-                : "Yeni alt başlık"}
+    <SidePanel
+      label={isNew ? "Alt başlık ekle" : "Başlığı düzenle"}
+      onClose={requestClose}
+      size="lg"
+      showClose={false}
+    >
+      <div className="flex flex-col">
+        {/* Üst çubuk hep görünür: başlık, durum, Kaydet ve Kapat */}
+        <div className="sticky top-0 z-20 flex items-center gap-3 border-b border-border bg-card px-4 py-2.5 sm:px-5">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+              {isCategory
+                ? `${OTHER_MODULE.title}${categoryName ? ` › ${categoryName}` : ""}`
+                : page
+                  ? `${page.moduleTitle} › ${page.label}`
+                  : "Yeni alt başlık"}
+            </span>
+            <h2 className="truncate text-base font-semibold">{isNew ? "Alt başlık ekle" : topic.title}</h2>
+          </div>
+          <span
+            role="status"
+            className={cn(
+              "hidden text-[12px] sm:inline",
+              unsaved ? "font-semibold text-warning" : "text-muted-foreground",
+            )}
+          >
+            {busy ? "Yükleniyor…" : dirty ? "Kaydedilmedi" : saved ? "Kaydedildi" : ""}
           </span>
-          <h2 className="text-lg font-semibold">{isNew ? "Alt başlık ekle" : topic.title}</h2>
+          <Button
+            type="submit"
+            form="training-topic-form"
+            size="sm"
+            className="h-9"
+            disabled={saving || (!isNew && !dirty)}
+          >
+            {saving ? "Kaydediliyor…" : "Kaydet"}
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-9"
+            aria-label="Paneli kapat"
+            onClick={requestClose}
+          >
+            <X aria-hidden />
+          </Button>
         </div>
 
+      <div className="flex flex-col gap-4 p-4 sm:p-5">
         <form
-          className="flex flex-col gap-4"
+          id="training-topic-form"
+          className="flex flex-col gap-3.5"
           onSubmit={(event) => {
             event.preventDefault();
             void save();
@@ -239,7 +293,7 @@ export function TrainingTopicPanel({
               <span className="text-xs text-muted-foreground">
                 Aynı programın eğitimleri aynı adın altında toplanır; var olan
                 bir konuyu listeden seçebilirsin. Bu eğitimleri Eğitimler
-                sayfasını açan herkes görür.
+                yetkisi olan herkes görür.
               </span>
             </label>
           )}
@@ -324,21 +378,6 @@ export function TrainingTopicPanel({
             </p>
           )}
 
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            {saved && !dirty && (
-              <span role="status" className="mr-auto text-sm text-muted-foreground">
-                Kaydedildi.
-              </span>
-            )}
-            <Button
-              type="submit"
-              size="lg"
-              className="h-10 px-4"
-              disabled={saving || (!isNew && !dirty)}
-            >
-              {saving ? "Kaydediliyor…" : isNew ? "Başlığı kaydet" : "Değişiklikleri kaydet"}
-            </Button>
-          </div>
         </form>
 
         {topic ? (
@@ -375,7 +414,26 @@ export function TrainingTopicPanel({
           </p>
         )}
       </div>
+      </div>
 
+      <ConfirmDialog
+        open={leaveHref !== null}
+        title={busy ? "Yükleme sürüyor" : "Kaydedilmemiş değişiklik var"}
+        description={
+          busy
+            ? "Sayfadan çıkarsan yükleme yarıda kalır."
+            : "Eğitim başlığında yaptığın değişiklikler kaydedilmedi. Sayfadan çıkılsın mı?"
+        }
+        confirmLabel="Kaydetmeden çık"
+        destructive
+        onConfirm={() => {
+          const href = leaveHref;
+          setLeaveHref(null);
+          onDirtyChange?.(false);
+          if (href) router.push(href);
+        }}
+        onCancel={() => setLeaveHref(null)}
+      />
       <ConfirmDialog
         open={confirm === "close"}
         title={busy ? "Yükleme sürüyor" : "Kaydedilmemiş değişiklik var"}
@@ -384,7 +442,7 @@ export function TrainingTopicPanel({
             ? "Panel kapanırsa yükleme yarıda kalır."
             : "Başlıkta yaptığın değişiklikler kaydedilmedi. Yine de kapatılsın mı?"
         }
-        confirmLabel="Kapat"
+        confirmLabel="Kaydetmeden kapat"
         destructive
         onConfirm={() => {
           setConfirm(null);
@@ -445,6 +503,26 @@ function FileSection({
 
   const current = kind === "video" ? topic.video : topic.guide;
   const uploading = progress !== null;
+  /** Panelin içinde önizleme (video oynatıcı ya da PDF) */
+  const [preview, setPreview] = useState<{ key: string; url: string } | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const previewKey = current ? `${topic.id}-${kind}-${topic.updatedAt}` : null;
+  const previewUrl = preview && preview.key === previewKey ? preview.url : null;
+
+  useEffect(() => {
+    if (!previewOpen || !previewKey || previewUrl) return;
+    let cancelled = false;
+    fetchTrainingFileUrl(topic.id, kind)
+      .then((url) => {
+        if (!cancelled) setPreview({ key: previewKey, url });
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) setError(errorText(caught, "Önizleme açılamadı."));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [previewOpen, previewKey, previewUrl, topic.id, kind]);
 
   // Panel kapanırsa yarım kalan yükleme durdurulur
   useEffect(() => () => abortRef.current?.abort(), []);
@@ -540,9 +618,10 @@ function FileSection({
           </span>
         </div>
       ) : current ? (
-        <div className="flex items-center gap-3 rounded-xl border border-border p-3">
-          <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-muted">
-            <Icon className="size-5 text-muted-foreground" aria-hidden />
+        <div className="flex flex-col gap-2">
+        <div className="flex items-center gap-2.5 rounded-lg border border-border p-2.5">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted">
+            <Icon className="size-4 text-muted-foreground" aria-hidden />
           </span>
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate text-sm font-medium">{current.fileName}</span>
@@ -555,17 +634,59 @@ function FileSection({
                 .join(" · ")}
             </span>
           </span>
-          <Button variant="outline" size="lg" className="h-9" onClick={() => inputRef.current?.click()}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8"
+            aria-pressed={previewOpen}
+            onClick={() => setPreviewOpen((open) => !open)}
+          >
+            {previewOpen ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+            {previewOpen ? "Gizle" : "Önizle"}
+          </Button>
+          <Button variant="outline" size="sm" className="h-8" onClick={() => inputRef.current?.click()}>
             Değiştir
           </Button>
           <Button
             variant="ghost"
-            size="icon-lg"
+            size="icon"
+            className="size-8"
             aria-label={`${text.title} dosyasını kaldır`}
             onClick={() => setConfirmRemove(true)}
           >
             <Trash2 aria-hidden />
           </Button>
+        </div>
+        {previewOpen && (
+          <div
+            className={cn(
+              "relative overflow-hidden rounded-lg border border-border",
+              kind === "video" ? "aspect-video bg-black" : "h-[60vh] bg-muted",
+            )}
+          >
+            {!previewUrl ? (
+              <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+                Önizleme açılıyor…
+              </div>
+            ) : kind === "video" ? (
+              <video
+                key={previewUrl}
+                src={previewUrl}
+                controls
+                playsInline
+                preload="metadata"
+                className="absolute inset-0 h-full w-full object-contain"
+              />
+            ) : (
+              <iframe
+                key={previewUrl}
+                src={`${previewUrl}#view=FitH`}
+                title={`${topic.title} kılavuzu önizleme`}
+                className="absolute inset-0 h-full w-full bg-white"
+              />
+            )}
+          </div>
+        )}
         </div>
       ) : (
         <button

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Search } from "lucide-react";
 
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import {
   fetchAllTrainings,
@@ -29,6 +30,8 @@ import {
 } from "../training/training-pages";
 
 type Filter = "all" | "missing";
+/** Tablo: Kokpit sayfaları ya da Kokpit dışı programlar (DİA, Outlook…) */
+type Area = "kokpit" | "other";
 
 /** Video ya da kılavuzu eksik başlık */
 const isMissing = (topic: TrainingTopic) => !topic.video || !topic.guide;
@@ -43,8 +46,13 @@ export function TrainingAdminScreen() {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
+  const [area, setArea] = useState<Area>("kokpit");
   const [query, setQuery] = useState("");
   const [panel, setPanel] = useState<TopicPanelState | null>(null);
+  /** Açık panelde kaydedilmemiş değişiklik ya da süren yükleme var mı */
+  const [panelDirty, setPanelDirty] = useState(false);
+  /** Kaydedilmemiş değişiklik varken istenen panel (onay bekliyor) */
+  const [pendingPanel, setPendingPanel] = useState<{ next: TopicPanelState | null } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -113,9 +121,17 @@ export function TrainingAdminScreen() {
     return { ...page, topics: pageTopics, total: (byPage.get(page.key) ?? []).length };
   }).filter((row): row is TrainingSection & { topics: TrainingTopic[]; total: number } => row !== null);
 
-  const modules = groupPages(rows);
+  const areaOf = (moduleKey: string): Area =>
+    moduleKey === OTHER_MODULE.key ? "other" : "kokpit";
+  // Aramada iki alan birlikte aranır
+  const modules = groupPages(search ? rows : rows.filter((row) => areaOf(row.moduleKey) === area));
   const showOtherEmpty =
-    filter === "all" && !search && !modules.some((module) => module.key === OTHER_MODULE.key);
+    area === "other" &&
+    filter === "all" &&
+    !search &&
+    !modules.some((module) => module.key === OTHER_MODULE.key);
+  const areaCount = (which: Area) =>
+    topics.filter((topic) => (topic.pageHref ? "kokpit" : "other") === which).length;
   const pagesWithoutTopic = PAGE_SECTIONS.filter((page) => !byPage.has(page.key)).length;
   // Menüden kalkmış sayfaların başlıkları sayılmaz
   const knownTopics = topics.filter((topic) =>
@@ -145,55 +161,84 @@ export function TrainingAdminScreen() {
     }
   }
 
+  /**
+   * Panel açma / değiştirme: panelde kaydedilmemiş değişiklik ya da süren
+   * yükleme varsa önce sorulur, bir anda kapanmaz.
+   */
+  function openPanel(next: TopicPanelState | null) {
+    if (panelDirty) {
+      setPendingPanel({ next });
+      return;
+    }
+    setPanel(next);
+  }
+
   const tabClass = (active: boolean) =>
     cn(
-      "h-8 rounded-md px-3.5 text-[13px] transition-colors",
+      "h-7 rounded-md px-3 text-[13px] transition-colors",
       active ? "bg-accent font-semibold" : "text-muted-foreground hover:text-foreground",
     );
 
+  const missingCount = knownTopics.filter(isMissing).length;
+
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex max-w-3xl flex-col gap-1">
-          <h1 className="text-2xl font-semibold tracking-tight">Eğitim İçerikleri</h1>
-          <p className="text-sm text-muted-foreground">
-            Menüdeki her sayfaya alt başlıklar ekle, her başlığa video ve PDF
-            kılavuz yükle. Çalışanlar bunları Eğitimler sayfasında ve sayfanın
-            üstündeki &quot;Nasıl kullanılır?&quot; düğmesinde görür. DİA, Outlook
-            gibi Kokpit dışı programların eğitimleri en altta, Diğer programlar
-            bölümünde durur.
-          </p>
+    // Geniş ekranda tek ekran: tablo kendi içinde kayar, başlık satırı sabit
+    <div className="flex flex-col gap-3 lg:h-[calc(100dvh-9.25rem)]">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h1 className="text-xl font-semibold tracking-tight">Eğitim İçerikleri</h1>
+          <div className="flex flex-wrap gap-1.5 text-[12px]">
+            <Chip label="Başlık" value={knownTopics.length} />
+            <Chip label="Video" value={knownTopics.filter((topic) => topic.video).length} />
+            <Chip label="Kılavuz" value={knownTopics.filter((topic) => topic.guide).length} />
+            <Chip label="Eksik dosya" value={missingCount} warning={missingCount > 0} />
+            <Chip label="Başlıksız sayfa" value={pagesWithoutTopic} warning={pagesWithoutTopic > 0} />
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
             variant="outline"
-            size="lg"
-            className="h-10 px-4"
-            onClick={() => setPanel({ mode: "create", kind: "category" })}
+            size="sm"
+            className="h-9"
+            onClick={() => {
+              setArea("other");
+              openPanel({ mode: "create", kind: "category" });
+            }}
           >
             <Plus aria-hidden />
             Diğer program eğitimi
           </Button>
-          <Button size="lg" className="h-10 px-4" onClick={() => setPanel({ mode: "create" })}>
+          <Button size="sm" className="h-9" onClick={() => openPanel({ mode: "create" })}>
             <Plus aria-hidden />
             Alt başlık ekle
           </Button>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Başlık" value={knownTopics.length} />
-        <Stat label="Videosu var" value={knownTopics.filter((topic) => topic.video).length} />
-        <Stat label="Kılavuzu var" value={knownTopics.filter((topic) => topic.guide).length} />
-        <Stat
-          label="Başlığı olmayan sayfa"
-          value={pagesWithoutTopic}
-          warning={pagesWithoutTopic > 0}
-        />
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="tablist" aria-label="Süzgeç" className="flex gap-0.5 rounded-lg border border-border bg-card p-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <div role="tablist" aria-label="Alan" className="flex gap-0.5 rounded-lg border border-border bg-card p-0.5">
+          {(
+            [
+              ["kokpit", "Kokpit"],
+              ["other", "Diğer programlar"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={area === value}
+              onClick={() => setArea(value)}
+              className={tabClass(area === value)}
+            >
+              {label}
+              <span className="ml-1.5 font-mono text-[11px] font-normal text-muted-foreground">
+                {areaCount(value)}
+              </span>
+            </button>
+          ))}
+        </div>
+        <div role="tablist" aria-label="Süzgeç" className="flex gap-0.5 rounded-lg border border-border bg-card p-0.5">
           <button type="button" role="tab" aria-selected={filter === "all"} onClick={() => setFilter("all")} className={tabClass(filter === "all")}>
             Tümü
           </button>
@@ -201,46 +246,46 @@ export function TrainingAdminScreen() {
             Eksik olanlar
           </button>
         </div>
-        <label className="relative block w-full max-w-72">
+        <label className="relative block w-full max-w-64">
           <span className="sr-only">Sayfa ya da başlık ara</span>
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" aria-hidden />
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-subtle" aria-hidden />
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Sayfa ya da başlık ara"
-            className="h-10 w-full rounded-lg border border-input bg-background pr-3 pl-9 text-sm outline-none placeholder:text-subtle focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-8 w-full rounded-md border border-input bg-background pr-3 pl-8 text-[13px] outline-none placeholder:text-subtle focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
       </div>
 
       {error && (
-        <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {error}
         </p>
       )}
 
       {!loaded ? (
-        <div className="flex min-h-[30vh] items-center justify-center">
+        <div className="flex min-h-[30vh] flex-1 items-center justify-center">
           <div className="size-8 animate-spin rounded-full border-[3px] border-border border-t-foreground" />
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-border bg-card">
-          <table className="w-full min-w-[820px] border-collapse text-sm">
-            <thead>
-              <tr className="bg-muted text-left text-xs font-semibold text-muted-foreground">
-                <th scope="col" className="px-4 py-3 font-semibold">Sayfa</th>
-                <th scope="col" className="px-4 py-3 font-semibold">Alt başlık</th>
-                <th scope="col" className="px-4 py-3 font-semibold">Video</th>
-                <th scope="col" className="px-4 py-3 font-semibold">Kılavuz</th>
-                <th scope="col" className="px-4 py-3 font-semibold">İzleyen</th>
-                <th scope="col" className="px-4 py-3 font-semibold">Güncelleme</th>
-                <th scope="col" className="w-24 px-4 py-3"><span className="sr-only">Sıra</span></th>
+        <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-border bg-card">
+          <table className="w-full min-w-[820px] border-collapse text-[13px]">
+            <thead className="sticky top-0 z-10 bg-muted">
+              <tr className="text-left text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+                <th scope="col" className="px-3 py-2 font-semibold">Sayfa</th>
+                <th scope="col" className="px-3 py-2 font-semibold">Alt başlık</th>
+                <th scope="col" className="px-3 py-2 font-semibold">Video</th>
+                <th scope="col" className="px-3 py-2 font-semibold">Kılavuz</th>
+                <th scope="col" className="px-3 py-2 font-semibold">İzleyen</th>
+                <th scope="col" className="px-3 py-2 font-semibold">Güncelleme</th>
+                <th scope="col" className="w-20 px-3 py-2"><span className="sr-only">Sıra</span></th>
               </tr>
             </thead>
             {modules.length === 0 && (
               <tbody>
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-muted-foreground">
+                  <td colSpan={7} className="px-3 py-10 text-center text-muted-foreground">
                     {filter === "missing" ? "Eksik içerik yok." : "Aramana uyan sayfa yok."}
                   </td>
                 </tr>
@@ -249,21 +294,21 @@ export function TrainingAdminScreen() {
             {modules.map((module) => (
               <tbody key={module.key}>
                 <tr>
-                  <th colSpan={7} scope="colgroup" className="border-t border-border px-4 pt-4 pb-2 text-left text-[13px] font-bold">
+                  <th colSpan={7} scope="colgroup" className="border-t border-border bg-card px-3 pt-2.5 pb-1 text-left text-[12px] font-bold">
                     {module.title}
                   </th>
                 </tr>
                 {module.pages.map((page) =>
                   page.topics.length === 0 ? (
                     <tr key={page.key} className="border-t border-border/60">
-                      <td className="px-4 py-2.5 text-muted-foreground">{page.label}</td>
-                      <td colSpan={6} className="px-4 py-2.5">
+                      <td className="px-3 py-1.5 text-muted-foreground">{page.label}</td>
+                      <td colSpan={6} className="px-3 py-1.5">
                         <button
                           type="button"
-                          onClick={() => setPanel({ mode: "create", place: page.place })}
-                          className="inline-flex items-center gap-1.5 font-medium text-primary underline-offset-4 hover:underline dark:text-ring"
+                          onClick={() => openPanel({ mode: "create", place: page.place })}
+                          className="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline dark:text-ring"
                         >
-                          <Plus className="size-4" aria-hidden />
+                          <Plus className="size-3.5" aria-hidden />
                           Başlık ekle
                         </button>
                       </td>
@@ -276,60 +321,61 @@ export function TrainingAdminScreen() {
                           "cursor-pointer border-t border-border/60 transition-colors hover:bg-muted/60",
                           panel?.mode === "edit" && panel.id === topic.id && "bg-accent hover:bg-accent",
                         )}
-                        onClick={() => setPanel({ mode: "edit", id: topic.id })}
+                        onClick={() => openPanel({ mode: "edit", id: topic.id })}
                       >
-                        <td className="px-4 py-2.5 align-top text-muted-foreground">
+                        <td className="px-3 py-1.5 align-top text-muted-foreground">
                           {index === 0 && (
-                            <span className="flex flex-col items-start gap-1">
+                            <span className="flex items-center gap-2">
                               {page.label}
                               <button
                                 type="button"
+                                title="Bu sayfaya alt başlık ekle"
+                                aria-label={`${page.label} sayfasına alt başlık ekle`}
                                 onClick={(event) => {
                                   event.stopPropagation();
-                                  setPanel({ mode: "create", place: page.place });
+                                  openPanel({ mode: "create", place: page.place });
                                 }}
-                                className="inline-flex items-center gap-1 text-xs font-medium text-primary underline-offset-4 hover:underline dark:text-ring"
+                                className="inline-flex size-5 items-center justify-center rounded text-primary hover:bg-accent dark:text-ring"
                               >
                                 <Plus className="size-3.5" aria-hidden />
-                                Alt başlık
                               </button>
                             </span>
                           )}
                         </td>
-                        <td className="px-4 py-2.5 font-medium">
+                        <td className="px-3 py-1.5 font-medium">
                           <button
                             type="button"
                             onClick={(event) => {
                               event.stopPropagation();
-                              setPanel({ mode: "edit", id: topic.id });
+                              openPanel({ mode: "edit", id: topic.id });
                             }}
                             className="text-left underline-offset-4 hover:underline"
                           >
                             {topic.title}
                           </button>
                           {!topic.showInPage && (
-                            <span className="ml-2 text-xs font-normal text-muted-foreground">
+                            <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">
                               (sayfada gizli)
                             </span>
                           )}
                         </td>
-                        <td className="px-4 py-2.5">
+                        <td className="px-3 py-1.5">
                           <Pill ok={Boolean(topic.video)}>
                             {topic.video ? `Var${topic.video.duration ? ` · ${formatDuration(topic.video.duration)}` : ""}` : "Eksik"}
                           </Pill>
                         </td>
-                        <td className="px-4 py-2.5">
+                        <td className="px-3 py-1.5">
                           <Pill ok={Boolean(topic.guide)}>{topic.guide ? "Var · PDF" : "Eksik"}</Pill>
                         </td>
-                        <td className="px-4 py-2.5 font-mono text-muted-foreground">
+                        <td className="px-3 py-1.5 font-mono text-muted-foreground">
                           {topic.watchCount ?? 0}
                         </td>
-                        <td className="px-4 py-2.5 text-muted-foreground">
+                        <td className="px-3 py-1.5 text-muted-foreground">
                           {new Date(topic.updatedAt).toLocaleDateString("tr-TR")}
                         </td>
-                        <td className="px-4 py-2.5">
+                        <td className="px-3 py-1">
                           {page.total > 1 && filter === "all" && !search && (
-                            <span className="flex gap-1">
+                            <span className="flex gap-0.5">
                               <Button
                                 variant="ghost"
                                 size="icon-sm"
@@ -366,19 +412,19 @@ export function TrainingAdminScreen() {
             {showOtherEmpty && (
               <tbody>
                 <tr>
-                  <th colSpan={7} scope="colgroup" className="border-t border-border px-4 pt-4 pb-2 text-left text-[13px] font-bold">
+                  <th colSpan={7} scope="colgroup" className="border-t border-border bg-card px-3 pt-2.5 pb-1 text-left text-[12px] font-bold">
                     {OTHER_MODULE.title}
                   </th>
                 </tr>
                 <tr className="border-t border-border/60">
-                  <td className="px-4 py-2.5 text-muted-foreground">DİA, Outlook…</td>
-                  <td colSpan={6} className="px-4 py-2.5">
+                  <td className="px-3 py-1.5 text-muted-foreground">DİA, Outlook…</td>
+                  <td colSpan={6} className="px-3 py-1.5">
                     <button
                       type="button"
-                      onClick={() => setPanel({ mode: "create", kind: "category" })}
-                      className="inline-flex items-center gap-1.5 font-medium text-primary underline-offset-4 hover:underline dark:text-ring"
+                      onClick={() => openPanel({ mode: "create", kind: "category" })}
+                      className="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline dark:text-ring"
                     >
-                      <Plus className="size-4" aria-hidden />
+                      <Plus className="size-3.5" aria-hidden />
                       Konu ekle
                     </button>
                   </td>
@@ -391,33 +437,57 @@ export function TrainingAdminScreen() {
 
       {panel && (
         <TrainingTopicPanel
+          // Her başlık kendi panelinde açılır: eski formun yazıları karışmaz
+          key={panel.mode === "edit" ? `edit-${panel.id}` : `create-${JSON.stringify(panel)}`}
           state={panel}
           topic={panel.mode === "edit" ? topics.find((topic) => topic.id === panel.id) ?? null : null}
           categories={categoryNames(topics)}
-          onClose={() => setPanel(null)}
+          onDirtyChange={setPanelDirty}
+          onClose={() => {
+            setPanelDirty(false);
+            setPanel(null);
+          }}
           onChanged={(topic, removedId) => {
             handleChanged(topic, removedId);
-            if (removedId) setPanel(null);
+            if (removedId) {
+              setPanelDirty(false);
+              setPanel(null);
+            }
             // Yeni başlık kaydedilince panel o başlıkta açık kalır: dosya yüklenebilsin
             else if (topic && panel.mode === "create") setPanel({ mode: "edit", id: topic.id });
           }}
         />
       )}
+
+      <ConfirmDialog
+        open={pendingPanel !== null}
+        title="Kaydedilmemiş değişiklik var"
+        description="Açık başlıkta kaydetmediğin değişiklik ya da süren bir yükleme var. Yine de başka başlığa geçilsin mi?"
+        confirmLabel="Kaydetmeden geç"
+        destructive
+        onConfirm={() => {
+          const next = pendingPanel?.next ?? null;
+          setPendingPanel(null);
+          setPanelDirty(false);
+          setPanel(next);
+        }}
+        onCancel={() => setPendingPanel(null)}
+      />
     </div>
   );
 }
 
-function Stat({ label, value, warning = false }: { label: string; value: number; warning?: boolean }) {
+function Chip({ label, value, warning = false }: { label: string; value: number; warning?: boolean }) {
   return (
-    <div
+    <span
       className={cn(
-        "flex flex-col gap-1 rounded-xl border px-4 py-3",
-        warning ? "border-warning-border bg-warning-muted text-warning" : "border-border bg-card",
+        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5",
+        warning ? "border-warning-border bg-warning-muted text-warning" : "border-border bg-card text-muted-foreground",
       )}
     >
-      <span className={cn("text-sm", !warning && "text-muted-foreground")}>{label}</span>
-      <strong className="font-mono text-2xl">{value}</strong>
-    </div>
+      {label}
+      <strong className={cn("font-mono", !warning && "text-foreground")}>{value}</strong>
+    </span>
   );
 }
 
@@ -425,7 +495,7 @@ function Pill({ ok, children }: { ok: boolean; children: React.ReactNode }) {
   return (
     <span
       className={cn(
-        "inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap",
+        "inline-flex rounded-full px-2 py-px text-[11px] font-semibold whitespace-nowrap",
         ok ? "bg-accent text-accent-foreground" : "border border-warning-border bg-warning-muted text-warning",
       )}
     >

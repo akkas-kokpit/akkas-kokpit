@@ -531,12 +531,13 @@ export const navigationItems = [
 
   /* ---------- Eğitim Araçları ---------- */
   {
-    // Herkeste açık (temel izin); yalnızca yetkili olduğu sayfaların eğitimleri görünür
+    // Yetkilendirme'den verilir. Kişi yalnızca yetkili olduğu sayfaların
+    // eğitimlerini görür; yetkisi yoksa "Nasıl kullanılır?" düğmesi de çıkmaz.
     label: "Eğitimler",
     href: "/egitimler",
     icon: GraduationCap,
     permission: "trainings:view",
-    permissionLabel: "Eğitimler (sayfaların videoları ve kılavuzları)",
+    permissionLabel: "Eğitimleri izle (yetkili olduğu sayfaların videoları ve kılavuzları, Nasıl kullanılır? düğmesi)",
     permissionGroup: "Eğitim Araçları",
     group: "trainings",
   },

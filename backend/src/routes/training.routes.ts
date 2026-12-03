@@ -22,6 +22,8 @@ export const trainingRouter = Router();
 
 /** Eğitim İçerikleri sayfasının izni */
 const manage = requirePermission("trainings:manage");
+/** Eğitimler: izlemek için "trainings:view" (yükleyen yönetici de izleyebilir) */
+const view = requirePermission("trainings:view", "trainings:manage");
 
 /* ---------- Oturumsuz: süreli bağlantıyla dosya ---------- */
 
@@ -33,10 +35,10 @@ trainingRouter.get("/files/:token", trainingController.serveFile);
 
 trainingRouter.use(authenticate, requirePasswordChanged);
 
-// Herkes: kendi sayfalarının eğitimleri (Eğitimler ve "Nasıl kullanılır?")
-trainingRouter.get("/", trainingController.list);
-trainingRouter.post("/:id/watched", validate(watchedSchema), trainingController.setWatched);
-trainingRouter.get("/:id/:kind/link", validate(fileKindSchema), trainingController.fileLink);
+// Eğitimler yetkisi olan: kendi sayfalarının eğitimleri (Eğitimler ve "Nasıl kullanılır?")
+trainingRouter.get("/", view, trainingController.list);
+trainingRouter.post("/:id/watched", view, validate(watchedSchema), trainingController.setWatched);
+trainingRouter.get("/:id/:kind/link", view, validate(fileKindSchema), trainingController.fileLink);
 
 // Eğitim İçerikleri
 trainingRouter.get("/manage", manage, trainingController.listAll);

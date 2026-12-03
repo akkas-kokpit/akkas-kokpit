@@ -14,7 +14,8 @@ interface SidePanelProps {
   /** İçerik kendi kapatma düğmesini gösteriyorsa false yap */
   showClose?: boolean;
   /** Panel genişliği (telefonda her zaman tam ekran) */
-  size?: "md" | "lg";
+  /** xl: geniş içerik (PDF önizleme gibi) */
+  size?: "md" | "lg" | "xl";
 }
 
 /**
@@ -69,7 +70,11 @@ export function SidePanel({
       <div
         className={cn(
           "relative ml-auto flex h-dvh w-full flex-col overflow-y-auto border-l border-border bg-card shadow-xl",
-          size === "lg" ? "sm:max-w-2xl" : "sm:max-w-lg",
+          size === "xl"
+            ? "sm:max-w-[min(1100px,94vw)]"
+            : size === "lg"
+              ? "sm:max-w-2xl"
+              : "sm:max-w-lg",
         )}
       >
         {showClose && (

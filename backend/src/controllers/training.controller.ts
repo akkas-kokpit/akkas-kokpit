@@ -168,10 +168,12 @@ export class TrainingController {
     try {
       const file = await this.trainingService.resolveFileToken(req.params.token);
 
+      // ?indir=1: tarayıcı açmak yerine indirir (İndir düğmesi)
+      const disposition = req.query.indir === "1" ? "attachment" : "inline";
       res.setHeader("Content-Type", file.mimeType);
       res.setHeader(
         "Content-Disposition",
-        `inline; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
+        `${disposition}; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
       );
       res.setHeader("Cache-Control", "private, max-age=3600");
       res.setHeader("X-Content-Type-Options", "nosniff");
