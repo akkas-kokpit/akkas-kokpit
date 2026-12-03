@@ -56,15 +56,13 @@ const companions = z
     )
     .max(50, "En fazla 50 kişi eklenebilir.");
 
-/** Boşsa null; geçerliyse "0532 123 45 67" / "+49301234567" biçimine çevrilir */
+/** Zorunlu; "0532 123 45 67" / "+49301234567" biçimine çevrilir */
 const phone = z
-    .string()
+    .string({ error: "Telefon numarasını yazın." })
     .trim()
     .max(30, "Telefon en fazla 30 karakter olabilir.")
     .superRefine(rule(validatePhone))
-    .transform((value) => (value ? formatPhone(value) : null))
-    .nullable()
-    .optional();
+    .transform((value) => formatPhone(value));
 
 /** Kart no büyük harfe çevrilip kontrol edilir ("a7" → "A7") */
 const badgeNo = z
@@ -126,7 +124,7 @@ export const updateVisitSchema = z.object({
         .object({
             visitorName: visitorName.optional(),
             company: visitFields.company,
-            phone: visitFields.phone,
+            phone: visitFields.phone.optional(),
             companions: companions.optional(),
             hostId: id("Ziyaret edilen kişiyi seçin.").optional(),
             purposeId: id("Ziyaret amacını seçin.").optional(),

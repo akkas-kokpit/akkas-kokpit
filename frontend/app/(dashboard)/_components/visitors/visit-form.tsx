@@ -151,7 +151,7 @@ export function VisitForm({
         const base = {
             visitorName: formatPersonName(visitorName.trim().replace(/\s+/g, " ")),
             company: company.trim().replace(/\s+/g, " ") || null,
-            phone: phone.trim() ? formatPhone(phone) : null,
+            phone: formatPhone(phone),
             companions,
             purposeId,
             locationId,
@@ -283,7 +283,7 @@ export function VisitForm({
                             aria-invalid={!!show("company")}
                         />
                     </Field>
-                    <Field id="visit-phone" label="Telefon" error={phoneError}>
+                    <Field id="visit-phone" label="Telefon" required error={phoneError}>
                         <input
                             id="visit-phone"
                             type="tel"

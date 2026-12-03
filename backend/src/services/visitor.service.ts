@@ -342,6 +342,13 @@ export class VisitorService {
         const existing = await this.repository.findById(id);
         if (!existing) throw notFound();
         if (existing.status !== "EXPECTED") throw stateChanged(existing);
+        // Eski ön kayıtlarda telefon olmayabilir: girişten önce kayda eklenmeli
+        if (!existing.phone?.trim()) {
+            throw unprocessable(
+                "Telefon numarası olmadan giriş yapılamaz. Kaydı düzenleyip ziyaretçinin telefonunu ekleyin.",
+                "PHONE_REQUIRED",
+            );
+        }
 
         let roomId = existing.roomId;
         if (input.roomId !== undefined) {
