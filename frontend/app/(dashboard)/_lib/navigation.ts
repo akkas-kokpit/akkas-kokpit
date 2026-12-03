@@ -104,14 +104,6 @@ export type NavigationParent = keyof typeof NAVIGATION_PARENTS;
 
 export const navigationItems = [
   {
-    label: "KPI ve Performans",
-    href: "/kpi-performans",
-    icon: ClipboardList,
-    permission: "kpi:view",
-    permissionLabel: "KPI ve performans ekranini goruntule",
-    permissionGroup: "Yönetim",
-  },
-  {
     label: "Ana sayfa",
     href: "/anasayfa",
     icon: House,
@@ -388,6 +380,38 @@ export const navigationItems = [
     permissionGroup: "Çalışma Süresi Yönetim Sistemi",
     group: "pdks",
   },
+  /* ---------- Tahsilat Yönetimi ---------- */
+  {
+    // DİA'dan alınan bakiye Excel'i: firmaların cari borçları. Excel yükleme ayrı
+    // izin ("receivables:import", permission-catalog.ts). Kurallar:
+    // backend/src/services/receivable-import.service.ts
+    label: "Cari Borçlar",
+    href: "/cari-borclar",
+    icon: Wallet,
+    permission: "receivables:view",
+    permissionLabel: "Cari borçları görüntüle",
+    permissionGroup: "Tahsilat",
+    group: "collections",
+  },
+  {
+    // Muhasebeden gelen yeni cari listesini (Excel) yükler. Kurallar:
+    // backend/src/services/customer-import.service.ts
+    label: "Cari Aktarımı",
+    href: "/cari-aktarimi",
+    icon: FileSpreadsheet,
+    permission: "companies:import",
+    permissionLabel: "Cari listesi yükle (Excel)",
+    permissionGroup: "Yönetim",
+    group: "collections",
+  },
+  {
+    label: "KPI ve Performans",
+    href: "/kpi-performans",
+    icon: ClipboardList,
+    permission: "kpi:view",
+    permissionLabel: "KPI ve performans ekranini goruntule",
+    permissionGroup: "Yönetim",
+  },
   {
     // Kendi izni var: Yetkilendirme'den açılır
     label: "Mail İmzam",
@@ -483,30 +507,6 @@ export const navigationItems = [
     permission: "requests:view",
     permissionLabel: "Yazılım talebi aç ve taleplerini gör",
     permissionGroup: "Yazılım Talepleri",
-  },
-  /* ---------- Tahsilat Yönetimi ---------- */
-  {
-    // DİA'dan alınan bakiye Excel'i: firmaların cari borçları. Excel yükleme ayrı
-    // izin ("receivables:import", permission-catalog.ts). Kurallar:
-    // backend/src/services/receivable-import.service.ts
-    label: "Cari Borçlar",
-    href: "/cari-borclar",
-    icon: Wallet,
-    permission: "receivables:view",
-    permissionLabel: "Cari borçları görüntüle",
-    permissionGroup: "Tahsilat",
-    group: "collections",
-  },
-  {
-    // Muhasebeden gelen yeni cari listesini (Excel) yükler. Kurallar:
-    // backend/src/services/customer-import.service.ts
-    label: "Cari Aktarımı",
-    href: "/cari-aktarimi",
-    icon: FileSpreadsheet,
-    permission: "companies:import",
-    permissionLabel: "Cari listesi yükle (Excel)",
-    permissionGroup: "Yönetim",
-    group: "collections",
   },
   /* ---------- Hesap Yönetimi ---------- */
   {
