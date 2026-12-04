@@ -264,3 +264,31 @@ input[type="time"] {
   height: 0;
   pointer-events: none;
 }
+/* Menüdeki "Yeni" etiketi: üzerinden geçen parıltı ve göz kırpan yıldız (nav-new.tsx) */
+@keyframes nav-new-shine {
+  0% { transform: translateX(-150%) skewX(-20deg); }
+  55%, 100% { transform: translateX(250%) skewX(-20deg); }
+}
+@keyframes nav-new-twinkle {
+  0%, 100% { opacity: 1; transform: scale(1) rotate(0deg); }
+  50% { opacity: 0.55; transform: scale(0.75) rotate(20deg); }
+}
+.nav-new-pill {
+  position: relative;
+  overflow: hidden;
+}
+.nav-new-pill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.85), transparent);
+  animation: nav-new-shine 2.6s ease-in-out infinite;
+}
+.nav-new-twinkle {
+  animation: nav-new-twinkle 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-new-pill::after { display: none; }
+  .nav-new-twinkle { animation: none; }
+}

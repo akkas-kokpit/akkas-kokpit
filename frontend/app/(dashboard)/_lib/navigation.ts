@@ -392,6 +392,7 @@ export const navigationItems = [
     permissionLabel: "Cari borçları görüntüle",
     permissionGroup: "Tahsilat",
     group: "collections",
+    newUntil: "2027-01-04",
   },
   {
     // Muhasebeden gelen yeni cari listesini (Excel) yükler. Kurallar:
@@ -498,6 +499,7 @@ export const navigationItems = [
     permissionLabel: "Eğitimleri izle (yetkili olduğu sayfaların videoları ve kılavuzları, Nasıl kullanılır? düğmesi)",
     permissionGroup: "Bilgi Merkezi",
     group: "trainings",
+    newUntil: "2027-01-04",
   },
   {
     label: "Eğitim İçerikleri",
@@ -565,6 +567,11 @@ export const navigationItems = [
   parent?: string;
   /** Çalışanın kendi sayfası: Admin görmez, isterse kendine açar */
   personal?: boolean;
+  /**
+   * Menüde "Yeni" etiketi bu günün sonuna kadar görünür ("YYYY-MM-DD").
+   * Kişi sayfayı bir kez açınca onda kaybolur. Ayrıntı: _components/nav-new.tsx
+   */
+  newUntil?: `${number}-${number}-${number}`;
 }>;
 
 /** Menüdeki sayfaların izinleri (navigationItems'tan üretilir) */

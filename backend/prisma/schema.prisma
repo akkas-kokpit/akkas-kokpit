@@ -128,6 +128,7 @@ model User {
   // Yetkilendirme: kişinin rolleri ve kişiye özel ek izinleri
   roleAssignments          UserRoleAssignment[]
   extraPermissions         UserPermission[]
+  knownPermissions         UserKnownPermission[]
   managedTeams             Team[]                           @relation("TeamManager")
   teamMemberships          TeamMember[]
   salesVisits              SalesVisit[]                     @relation("SalesVisitRep")
@@ -782,7 +783,10 @@ model Role {
 model RolePermission {
   roleId     Int
   permission String
-  role       Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  /// Rolün bu izni aldığı an (menüdeki "Yeni" etiketi için). Kayıtta yalnız
+  /// eklenen izinler yazılır; mevcutlar korunur, böylece tarih değişmez.
+  createdAt  DateTime @default(now())
+  role       Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
 
   @@id([roleId, permission])
 }
@@ -801,6 +805,18 @@ model UserRoleAssignment {
 
 /// Rolünden gelmeyen, sadece bu kişiye açılmış ek izinler.
 model UserPermission {
+  userId     Int
+  permission String
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, permission])
+}
+
+/// Kişinin daha önce erişip girdiği sayfaların izinleri. Menüdeki "Yeni"
+/// etiketi yalnız burada olmayan (hiç girilmemiş) yeni yetkilerde çıkar.
+/// Kayıt silinmez: yetki alınıp yeniden verilse ya da rol değişse de kalır.
+model UserKnownPermission {
   userId     Int
   permission String
   createdAt  DateTime @default(now())

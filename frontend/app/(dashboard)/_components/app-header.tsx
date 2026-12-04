@@ -25,6 +25,7 @@ import { BrandMark } from "./brand-mark";
 import { UserMenu } from "./user-menu";
 import { HeaderNotifications } from "./header-notifications";
 import { NavBadge } from "./nav-badge";
+import { NavNewBadge, NavNewGroupBadge } from "./nav-new";
 import { ThemeToggle } from "./theme-toggle";
 import { TrainingHelpButton } from "./training/training-help-button";
 
@@ -58,10 +59,13 @@ function MobileNavLink({
           : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
       )}
     >
-      <Icon
-        className={cn("size-4 shrink-0", isActive && "text-sidebar-primary")}
-        aria-hidden
-      />
+      <span className="relative inline-flex shrink-0">
+        <Icon
+          className={cn("size-4 shrink-0", isActive && "text-sidebar-primary")}
+          aria-hidden
+        />
+        <NavNewBadge href={item.href} />
+      </span>
       <span className="min-w-0 flex-1 leading-snug break-words">{item.label}</span>
       <NavBadge href={item.href} />
     </Link>
@@ -105,10 +109,13 @@ function MobileNavGroup({
             : "text-sidebar-foreground/80",
         )}
       >
-        <GroupIcon
-          className={cn("size-4 shrink-0", hasActive && "text-sidebar-primary")}
-          aria-hidden
-        />
+        <span className="relative inline-flex shrink-0">
+          <GroupIcon
+            className={cn("size-4 shrink-0", hasActive && "text-sidebar-primary")}
+            aria-hidden
+          />
+          {!open && <NavNewGroupBadge hrefs={items.map((item) => item.href)} />}
+        </span>
         <span className="min-w-0 flex-1 leading-snug break-words">{title}</span>
         <ChevronDown
           className={cn(
@@ -178,7 +185,10 @@ function MobileNavParentGroup({
             : "text-sidebar-foreground/80",
         )}
       >
-        <ParentIcon className={cn("size-4 shrink-0", hasActive && "text-sidebar-primary")} aria-hidden />
+        <span className="relative inline-flex shrink-0">
+          <ParentIcon className={cn("size-4 shrink-0", hasActive && "text-sidebar-primary")} aria-hidden />
+          {!open && <NavNewGroupBadge hrefs={items.map((item) => item.href)} />}
+        </span>
         <span className="min-w-0 flex-1 leading-snug break-words">{title}</span>
         <ChevronDown
           className={cn(

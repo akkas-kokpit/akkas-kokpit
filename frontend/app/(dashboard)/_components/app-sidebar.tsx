@@ -29,6 +29,7 @@ import {
 import { hasPermission } from "../_lib/permissions";
 import { BrandMark } from "./brand-mark";
 import { NavBadge, NavGroupBadge } from "./nav-badge";
+import { NavNewBadge, NavNewGroupBadge, useNavNewTracker } from "./nav-new";
 
 const SIDEBAR_STORAGE_KEY = "akkas-sidebar-collapsed";
 const INBOX_PERMISSION = "work-reports:view";
@@ -109,14 +110,18 @@ function NavLink({
         className,
       )}
     >
-      <Icon
-        className={cn(
-          "shrink-0",
-          nested && !collapsed ? "size-[15px]" : "size-4",
-          isActive && "text-sidebar-primary",
-        )}
-        aria-hidden
-      />
+      {/* "Yeni" işareti simgenin köşesinde: yazıya yer kaplamaz */}
+      <span className="relative inline-flex shrink-0">
+        <Icon
+          className={cn(
+            "shrink-0",
+            nested && !collapsed ? "size-[15px]" : "size-4",
+            isActive && "text-sidebar-primary",
+          )}
+          aria-hidden
+        />
+        <NavNewBadge href={item.href} />
+      </span>
 
       {!collapsed && (
         <>
@@ -180,10 +185,13 @@ function NavGroup({
               : "text-sidebar-foreground/75",
           )}
         >
-          <GroupIcon
-            className={cn("size-4 shrink-0", hasActive && "text-sidebar-primary")}
-            aria-hidden
-          />
+          <span className="relative inline-flex shrink-0">
+            <GroupIcon
+              className={cn("size-4 shrink-0", hasActive && "text-sidebar-primary")}
+              aria-hidden
+            />
+            {!open && <NavNewGroupBadge hrefs={items.map((item) => item.href)} />}
+          </span>
 
           <span className="min-w-0 flex-1 leading-snug break-words">
             {title}
@@ -291,7 +299,10 @@ function NavParentGroup({
             : "text-sidebar-foreground/75",
         )}
       >
-        <ParentIcon className={cn("size-4 shrink-0", hasActive && "text-sidebar-primary")} aria-hidden />
+        <span className="relative inline-flex shrink-0">
+          <ParentIcon className={cn("size-4 shrink-0", hasActive && "text-sidebar-primary")} aria-hidden />
+          {!open && <NavNewGroupBadge hrefs={items.map((item) => item.href)} />}
+        </span>
         <span className="min-w-0 flex-1 leading-snug break-words">{title}</span>
         {!open && <NavGroupBadge hrefs={items.map((item) => item.href)} />}
         <ChevronDown
@@ -339,6 +350,10 @@ export function AppSidebar() {
   const user = useLiveSessionUser();
   const pathname = usePathname();
   const router = useRouter();
+
+  // "Yeni" etiketleri: kişiye yeni açılan yetkileri alır; yeni sayfa açılınca
+  // etiketi kaldırır (sidebar telefonda gizli olsa da çizilir; telefon menüsü de bundan beslenir)
+  useNavNewTracker(pathname, user.permissions ?? []);
 
   const [collapsed, setCollapsed] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);

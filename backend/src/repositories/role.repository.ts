@@ -73,16 +73,21 @@ export class RoleRepository {
     });
   }
 
-  /** Adı ve/veya izin listesini değiştirir; izinler verilirse tamamen yenilenir */
+  /**
+   * Adı ve/veya izin listesini değiştirir. İzinler verilirse liste bununla
+   * eşitlenir: çıkarılanlar silinir, yalnız yeni eklenenler yazılır. Mevcut
+   * izinler silinip yeniden yazılmaz; verilme tarihleri (menüdeki "Yeni") korunur.
+   */
   update(id: number, data: { name?: string; permissions?: string[] }) {
     return prisma.$transaction(async (tx) => {
       if (data.permissions) {
-        await tx.rolePermission.deleteMany({ where: { roleId: id } });
+        const wanted = [...new Set(data.permissions)];
+        await tx.rolePermission.deleteMany({
+          where: { roleId: id, permission: { notIn: wanted } },
+        });
         await tx.rolePermission.createMany({
-          data: data.permissions.map((permission) => ({
-            roleId: id,
-            permission,
-          })),
+          data: wanted.map((permission) => ({ roleId: id, permission })),
+          skipDuplicates: true,
         });
       }
 
@@ -147,7 +152,9 @@ export class RoleRepository {
   }
 
   /**
-   * Kişinin rollerini ve özel izinlerini tamamen yeniler.
+   * Kişinin rollerini ve özel izinlerini verilen listeyle eşitler: çıkarılanlar
+   * silinir, yalnız yeni eklenenler yazılır (mevcutların verilme tarihi korunur;
+   * menüdeki "Yeni" etiketi buna bakar).
    * legacyRole: eski `role` alanı; bütün ekranlar yeni izinlere geçene
    * kadar onunla uyumlu tutulur.
    */
@@ -158,14 +165,22 @@ export class RoleRepository {
     legacyRole: UserRole,
   ) {
     return prisma.$transaction(async (tx) => {
-      await tx.userRoleAssignment.deleteMany({ where: { userId } });
+      const wantedRoles = [...new Set(roleIds)];
+      await tx.userRoleAssignment.deleteMany({
+        where: { userId, roleId: { notIn: wantedRoles } },
+      });
       await tx.userRoleAssignment.createMany({
-        data: roleIds.map((roleId) => ({ userId, roleId })),
+        data: wantedRoles.map((roleId) => ({ userId, roleId })),
+        skipDuplicates: true,
       });
 
-      await tx.userPermission.deleteMany({ where: { userId } });
+      const wantedExtras = [...new Set(extraPermissions)];
+      await tx.userPermission.deleteMany({
+        where: { userId, permission: { notIn: wantedExtras } },
+      });
       await tx.userPermission.createMany({
-        data: extraPermissions.map((permission) => ({ userId, permission })),
+        data: wantedExtras.map((permission) => ({ userId, permission })),
+        skipDuplicates: true,
       });
 
       await tx.user.update({
