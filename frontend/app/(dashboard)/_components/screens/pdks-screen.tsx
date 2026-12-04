@@ -1,7 +1,6 @@
 "use client";
 
 import { pdksLunchSeconds, pdksCountedSince } from "@/lib/pdks-lunch";
-import { useIsMobileDevice } from "@/lib/device";
 
 import { PdksMesaiTakvimi } from "./pdks-mesai-takvimi";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -445,8 +444,6 @@ navigator.geolocation.getCurrentPosition(
   const outside = today?.status === "NOT_WORKING";
   const busy = action !== null;
 
-  // Uzaktan mesai sadece bilgisayardan başlatılır; telefonda (PWA) QR okutulur
-  const isMobile = useIsMobileDevice();
   const remoteSessionId = today?.activeSessionIsRemote ? today.activeSessionId : null;
   const presence = today?.presence;
   const estimatedServerNow = today
@@ -882,11 +879,9 @@ navigator.geolocation.getCurrentPosition(
               label="Uzaktan Mesaiye Başla"
               icon={LogIn}
               variant="entry"
-              disabled={isMobile || !outside || loading || busy}
+              disabled={!outside || loading || busy}
               loading={action === "clock-in"}
-              title={isMobile ? "Uzaktan mesai sadece bilgisayardan başlatılabilir." : undefined}
               onClick={() => {
-                if (isMobile) return;
                 void enablePresenceMonitoring();
                 void handleAction("clock-in");
               }}
@@ -915,11 +910,6 @@ navigator.geolocation.getCurrentPosition(
               loading={action === "break-end"}
               onClick={() => void handleAction("break-end")}
             />
-            {isMobile && outside && (
-              <p className="col-span-2 text-center text-[11px] text-[#567368] dark:text-muted-foreground">
-                Telefonda mesaiye QR okutarak başlayın. Uzaktan mesai sadece bilgisayardan başlatılabilir.
-              </p>
-            )}
           </div>
         </div>
 
