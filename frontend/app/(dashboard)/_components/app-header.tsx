@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ChevronDown, LogOut, Menu, X, type LucideIcon } from "lucide-react";
@@ -13,15 +14,20 @@ import { cn } from "@/lib/utils";
 import {
   groupNavigation,
   isActivePath,
+  isParentSection,
   navigationItems,
+  nestNavigation,
   type NavigationItem,
+  type NavigationSection,
 } from "../_lib/navigation";
 import { hasPermission } from "../_lib/permissions";
 import { BrandMark } from "./brand-mark";
 import { UserMenu } from "./user-menu";
 import { HeaderNotifications } from "./header-notifications";
-import { NavBadge } from "./nav-badge";
+import { NavBadge, NavGroupBadge } from "./nav-badge";
+import { NavNewBadge, NavNewGroupBadge } from "./nav-new";
 import { ThemeToggle } from "./theme-toggle";
+import { TrainingHelpButton } from "./training/training-help-button";
 
 interface AppHeaderProps {
   /** Şifre değiştirme sayfasında sidebar ve menü yok. */
@@ -53,10 +59,13 @@ function MobileNavLink({
           : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
       )}
     >
-      <Icon
-        className={cn("size-4 shrink-0", isActive && "text-sidebar-primary")}
-        aria-hidden
-      />
+      <span className="relative inline-flex shrink-0">
+        <Icon
+          className={cn("size-4 shrink-0", isActive && "text-sidebar-primary")}
+          aria-hidden
+        />
+        <NavNewBadge href={item.href} />
+      </span>
       <span className="min-w-0 flex-1 leading-snug break-words">{item.label}</span>
       <NavBadge href={item.href} />
     </Link>
@@ -100,11 +109,16 @@ function MobileNavGroup({
             : "text-sidebar-foreground/80",
         )}
       >
-        <GroupIcon
-          className={cn("size-4 shrink-0", hasActive && "text-sidebar-primary")}
-          aria-hidden
-        />
+        <span className="relative inline-flex shrink-0">
+          <GroupIcon
+            className={cn("size-4 shrink-0", hasActive && "text-sidebar-primary")}
+            aria-hidden
+          />
+          {!open && <NavNewGroupBadge hrefs={items.map((item) => item.href)} />}
+        </span>
         <span className="min-w-0 flex-1 leading-snug break-words">{title}</span>
+        {/* Grup kapalıyken içindeki sayfaların bildirim sayıları (masaüstündeki gibi) */}
+        {!open && <NavGroupBadge hrefs={items.map((item) => item.href)} />}
         <ChevronDown
           className={cn(
             "size-4 shrink-0 text-sidebar-foreground/60 transition-transform duration-200",
@@ -134,6 +148,85 @@ function MobileNavGroup({
                 nested
               />
             ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Telefondaki menüde üst başlık (Resepsiyon Hizmetleri); kapalı başlar */
+function MobileNavParentGroup({
+  title,
+  icon: ParentIcon,
+  sections,
+  pathname,
+}: {
+  title: string;
+  icon: LucideIcon;
+  sections: NavigationSection[];
+  pathname: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const items = sections.flatMap((section) => section.items);
+  const hasActive = items.some((item) => isActivePath(pathname, item.href));
+
+  const listId = `mobile-nav-parent-${title.toLocaleLowerCase("tr-TR").replace(/\s+/g, "-")}`;
+
+  return (
+    <div className="flex flex-col">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        aria-controls={listId}
+        className={cn(
+          "flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-[15px] transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none",
+          hasActive && !open
+            ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+            : "text-sidebar-foreground/80",
+        )}
+      >
+        <span className="relative inline-flex shrink-0">
+          <ParentIcon className={cn("size-4 shrink-0", hasActive && "text-sidebar-primary")} aria-hidden />
+          {!open && <NavNewGroupBadge hrefs={items.map((item) => item.href)} />}
+        </span>
+        <span className="min-w-0 flex-1 leading-snug break-words">{title}</span>
+        {/* Grup kapalıyken içindeki sayfaların bildirim sayıları (masaüstündeki gibi) */}
+        {!open && <NavGroupBadge hrefs={items.map((item) => item.href)} />}
+        <ChevronDown
+          className={cn(
+            "size-4 shrink-0 text-sidebar-foreground/60 transition-transform duration-200",
+            !open && "-rotate-90",
+          )}
+          aria-hidden
+        />
+      </button>
+
+      <div
+        id={listId}
+        className={cn(
+          "grid transition-[grid-template-rows,opacity,visibility] duration-200 ease-in-out motion-reduce:transition-none",
+          open ? "visible grid-rows-[1fr] opacity-100" : "invisible grid-rows-[0fr] opacity-0",
+        )}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <div className="mt-0.5 ml-[1.375rem] flex flex-col gap-0.5 border-l border-sidebar-border pl-2.5">
+            {sections.map((section, index) =>
+              section.title && section.icon ? (
+                <MobileNavGroup
+                  key={section.title}
+                  title={section.title}
+                  icon={section.icon}
+                  items={section.items}
+                  pathname={pathname}
+                />
+              ) : (
+                section.items.map((item) => (
+                  <MobileNavLink key={`${index}-${item.href}`} item={item} pathname={pathname} nested />
+                ))
+              ),
+            )}
           </div>
         </div>
       </div>
@@ -205,10 +298,13 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
         </div>
 
         <div className="ml-auto flex items-center gap-2">
+          {/* Açık sayfanın eğitimi varsa: videosu ve kılavuzu sağdan açılır */}
+          {!standalone && <TrainingHelpButton />}
+
           {/* Bütün bildirimler tek zilde; basınca Bildirimler sayfası açılır */}
           {!standalone && <HeaderNotifications />}
 
-          {/* Açık / koyu tema */}
+          {/* Görünüm: açık / koyu tema ve ana renk */}
           <ThemeToggle />
 
           {/* Kullanıcı kartı: tıklayınca hesap menüsü açılır (Profilim, Fotoğrafı Görüntüle, Fotoğrafı Değiştir) */}
@@ -231,9 +327,12 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
         </div>
       </div>
 
-      {/* Telefondaki açılır menü: soldan kayar, sidebar ile aynı görünüm */}
-      {menuOpen && (
-        <div className="fixed inset-0 z-50 md:hidden" id="mobile-menu">
+      {/* Telefondaki açılır menü: soldan kayar, sidebar ile aynı görünüm.
+          body'ye taşınır (portal): üst çubuğun içinde kalırsa sayfadaki yapışkan
+          tablo başlıkları (ör. Yetki matrisi) menünün üstüne çıkıyordu. */}
+      {menuOpen &&
+        createPortal(
+        <div className="fixed inset-0 z-[100] md:hidden" id="mobile-menu">
           <button
             type="button"
             aria-label="Menüyü kapat"
@@ -257,8 +356,16 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
             </div>
 
             <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-3">
-              {sections.map((section, index) =>
-                section.title && section.icon ? (
+              {nestNavigation(sections).map((section, index) =>
+                isParentSection(section) ? (
+                  <MobileNavParentGroup
+                    key={section.title}
+                    title={section.title}
+                    icon={section.icon}
+                    sections={section.children}
+                    pathname={pathname}
+                  />
+                ) : section.title && section.icon ? (
                   <MobileNavGroup
                     key={section.title}
                     title={section.title}
@@ -320,8 +427,9 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
               </button>
             </div>
           </nav>
-        </div>
-      )}
+        </div>,
+          document.body,
+        )}
     </header>
   );
 }

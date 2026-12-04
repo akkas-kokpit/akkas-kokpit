@@ -36,6 +36,9 @@ authRouter.delete("/me/photo", authenticate, authController.removePhoto);
 
 // KVKK aydınlatma metni: girişte okunmamış sürüm varsa ekranda açılır
 authRouter.get("/me/disclosure", authenticate, authController.getMyDisclosure);
+// Son 30 günde açılan yetkiler: menüde "Yeni" etiketi
+authRouter.get("/me/new-permissions", authenticate, authController.getMyNewPermissions);
+authRouter.post("/me/known-permissions", authenticate, authController.markMyPermissionKnown);
 authRouter.post("/me/disclosure/acknowledge", authenticate, authController.acknowledgeDisclosure);
 
 // Profilim: kişinin kendi bilgileri ve acil durum kişileri

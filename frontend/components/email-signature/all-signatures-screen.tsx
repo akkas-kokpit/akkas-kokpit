@@ -16,6 +16,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+    ArrowLeft,
     Briefcase,
     Building2,
     Check,
@@ -84,6 +85,8 @@ export function AllSignaturesScreen() {
     const [query, setQuery] = useState("");
     const [filter, setFilter] = useState<Filter>("all");
     const [selectedId, setSelectedId] = useState<number | null>(null);
+    /** Telefon / tablet: liste ile kişi paneli aynı anda sığmaz; biri gösterilir */
+    const [showDetail, setShowDetail] = useState(false);
 
     const load = useCallback(async () => {
         setRefreshing(true);
@@ -148,10 +151,10 @@ export function AllSignaturesScreen() {
 
     return (
         <div className="flex flex-col gap-4">
-            <div className="flex flex-wrap items-end justify-between gap-3">
-                <div className="flex flex-col gap-0.5">
-                    <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Mail İmzaları</h1>
-                    <p className="text-[13px] text-muted-foreground">
+            <div className="flex items-center justify-between gap-3 sm:items-end">
+                <div className="flex min-w-0 flex-col gap-0.5">
+                    <h1 className="truncate text-lg font-semibold tracking-tight sm:text-2xl">Mail İmzaları</h1>
+                    <p className="hidden text-[13px] text-muted-foreground sm:block">
                         Çalışanların imzaları kişi kartlarından otomatik oluşur.
                     </p>
                 </div>
@@ -192,7 +195,10 @@ export function AllSignaturesScreen() {
                     {/* ---------------- Kişi listesi ---------------- */}
                     <section
                         aria-label="Kişiler"
-                        className="flex flex-col gap-2.5 rounded-lg border border-border bg-card p-3 shadow-sm lg:sticky lg:top-4"
+                        className={cn(
+                            "flex-col gap-2.5 rounded-lg border border-border bg-card p-3 shadow-sm lg:sticky lg:top-4 lg:flex",
+                            showDetail ? "hidden" : "flex",
+                        )}
                     >
                         <label className="relative block">
                             <span className="sr-only">Kişi ara</span>
@@ -251,7 +257,7 @@ export function AllSignaturesScreen() {
                             ))}
                         </div>
 
-                        <ul className="-mx-1 flex max-h-[calc(100dvh-300px)] min-h-40 flex-col gap-0.5 overflow-y-auto px-1 py-0.5">
+                        <ul className="relative -mx-1 flex max-h-[calc(100dvh-300px)] min-h-40 flex-col gap-0.5 overflow-y-auto px-1 py-0.5">
                             {visible.length === 0 ? (
                                 <li className="px-2 py-10 text-center text-sm text-muted-foreground">
                                     Aramaya uyan kişi yok.
@@ -262,7 +268,13 @@ export function AllSignaturesScreen() {
                                         key={p.userId}
                                         person={p}
                                         active={p.userId === selectedId}
-                                        onSelect={() => setSelectedId(p.userId)}
+                                        onSelect={() => {
+                                            setSelectedId(p.userId);
+                                            // Dar ekranda kişi paneline geç ve sayfanın başına dön
+                                            setShowDetail(true);
+                                            window.scrollTo({ top: 0 });
+                                            document.querySelector("main")?.scrollTo({ top: 0 });
+                                        }}
                                     />
                                 ))
                             )}
@@ -270,7 +282,16 @@ export function AllSignaturesScreen() {
                     </section>
 
                     {/* ---------------- Seçilen kişi ---------------- */}
-                    <div className="flex min-w-0 flex-col gap-4">
+                    <div className={cn("min-w-0 flex-col gap-4 lg:flex", showDetail ? "flex" : "hidden")}>
+                        {/* Dar ekranda listeye dönüş */}
+                        <button
+                            type="button"
+                            onClick={() => setShowDetail(false)}
+                            className="inline-flex h-9 w-fit items-center gap-1.5 rounded-md border border-border bg-card px-3 text-sm font-medium lg:hidden"
+                        >
+                            <ArrowLeft className="size-4" aria-hidden />
+                            Kişiler
+                        </button>
                         {selected ? (
                             <PersonPanel
                                 key={selected.userId}
@@ -655,4 +676,4 @@ function PreviewCard({
             )}
         </Card>
     );
-}
+}

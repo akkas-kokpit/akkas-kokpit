@@ -1,10 +1,8 @@
 // Otomatik üretilir, elle düzenlemeyin.
 // Kaynak: frontend navigation.ts (sayfalar) ve permission-catalog.ts (butonlar)
 export const PERMISSIONS = [
-  "kpi:view",
   "home:view",
   "people:view",
-  "disclosure:view",
   "my-assets:view",
   "assets:view",
   "vehicles:manage",
@@ -27,15 +25,22 @@ export const PERMISSIONS = [
   "sales-visits:view-all",
   "pdks:manage",
   "pdks:admin",
-  "my-signature:view",
-  "signatures:view-all",
+  "receivables:view",
+  "companies:import",
+  "kpi:view",
+  "requests:view",
   "visitors:manage",
   "my-visitors:view",
   "visitors:settings",
-  "requests:view",
-  "receivables:view",
-  "companies:import",
+  "shipments:manage",
+  "my-shipments:view",
+  "shipments:settings",
+  "trainings:view",
+  "trainings:manage",
+  "my-signature:view",
+  "signatures:view-all",
   "permissions:manage",
+  "disclosure:view",
   "kpi:view-all",
   "kpi:manage",
   "kpi:verify",
@@ -82,8 +87,9 @@ export const EMPLOYEE_ONLY_PERMISSIONS: readonly Permission[] = [
   "my-report:write",
   "sales-visits:write",
   "pdks:manage",
-  "my-signature:view",
-  "my-visitors:view"
+  "my-visitors:view",
+  "my-shipments:view",
+  "my-signature:view"
 ];
 
 export function isPermission(value: string): value is Permission {

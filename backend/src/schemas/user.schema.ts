@@ -28,6 +28,18 @@ const phone = z
   .nullable()
   .optional();
 
+/**
+ * OSGB (web/mobil) giriş kullanıcı adı. OSGB'den gelen ziyaret, not ve
+ * iletişim hareketleri bu kullanıcı adıyla kişinin günlük raporuna eşleşir.
+ * Boş bırakılırsa (veya null) eşleştirme kaldırılır.
+ */
+const osgbUsername = z
+  .string()
+  .trim()
+  .max(100, "OSGB kullanıcı adı en fazla 100 karakter olabilir.")
+  .nullable()
+  .optional();
+
 const role = z.enum(["ADMIN", "VEHICLE_MANAGER", "USER"], {
   error: "Geçersiz rol.",
 });
@@ -52,6 +64,7 @@ export const createUserSchema = z.object({
     lastName: name("Soyad"),
     email,
     phone,
+    osgbUsername,
     role: role.optional(),
     teamIds,
   }),
@@ -65,6 +78,7 @@ export const updateUserSchema = z.object({
       lastName: name("Soyad").optional(),
       email: email.optional(),
       phone,
+      osgbUsername,
       role: role.optional(),
       isActive: z.boolean().optional(),
       teamIds,

@@ -14,6 +14,7 @@ import {
 import { fetchTeams, type Team } from "@/lib/teams";
 import { cn } from "@/lib/utils";
 
+import { useTrainingTab } from "../training/training-context";
 import { PermissionMatrix } from "./permissions/permission-matrix";
 import { RoleEditor } from "./permissions/role-editor";
 import { TeamEditor } from "./permissions/team-editor";
@@ -33,6 +34,8 @@ export function PermissionsScreen() {
   const { toasts, showToast, dismissToast } = useToasts();
 
   const [tab, setTab] = useState<Tab>("matrix");
+  // "Nasıl kullanılır?" açık sekmenin videosunu açsın
+  useTrainingTab(TABS.find((item) => item.value === tab)?.label);
   /** Matristen bir kişiye tıklanınca Kullanıcı rolleri o kişiyle açılır */
   const [focusPersonId, setFocusPersonId] = useState<number | null>(null);
   /** Açık sekmede kaydedilmemiş değişiklik var mı */
@@ -104,14 +107,21 @@ export function PermissionsScreen() {
   const iAmAdmin = roles.some((r) => r.isSystem && myRoleIds.includes(r.id));
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div
+      className={cn(
+        "flex min-w-0 flex-col gap-4",
+        // Yetki matrisi bilgisayarda tek ekrana sığar: sayfa kaymaz, tablo kendi içinde kayar.
+        // 145px = üst çubuk (80px + 1px çizgi) + sayfanın üst ve alt boşluğu (2 × 32px)
+        tab === "matrix" && "md:h-[calc(100dvh-145px)]",
+      )}
+    >
       {/* Başlık: dar ekranda sekmeler alta iner, tam genişlik olur */}
-      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-4 sm:px-6">
+      <header className="flex flex-wrap items-center justify-between gap-3 sm:rounded-2xl sm:border sm:border-border sm:bg-card sm:px-6 sm:py-4">
         <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-0.5">
-          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
+          <h1 className="text-lg font-semibold tracking-tight sm:text-2xl">
             Yetkilendirme
           </h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="hidden text-sm text-muted-foreground sm:block">
             {tab === "matrix"
               ? "Kimin hangi yetkisi var, tek tabloda: satırlar izinler, sütunlar roller ya da kişiler."
               : tab === "roles"
@@ -173,6 +183,10 @@ export function PermissionsScreen() {
           onEditPerson={(personId) => changeTab("users", personId)}
           showToast={showToast}
           onDirtyChange={setIsDirty}
+          currentUserId={user.id}
+          onPeopleChange={(updated) =>
+            setPeople((list) => list.map((p) => updated.find((u) => u.id === p.id) ?? p))
+          }
         />
       ) : tab === "roles" ? (
         <RoleEditor

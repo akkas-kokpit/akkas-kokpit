@@ -38,9 +38,19 @@ import {
   VISITORS_CHANGED_EVENT,
 } from "@/lib/visitors";
 import {
+  fetchUnseenShipmentCount,
+  fetchWaitingShipmentCount,
+  SHIPMENTS_CHANGED_EVENT,
+} from "@/lib/shipments";
+import {
   fetchVehicleAlerts,
   VEHICLE_RECORDS_CHANGED,
 } from "@/lib/vehicle-records";
+import {
+  fetchUnseenLateAlertCount,
+  LATE_ALERTS_CHANGED_EVENT,
+  LATE_ALERTS_HREF,
+} from "@/lib/pdks";
 
 import { ALERT_DAYS } from "./screens/vehicles/vehicle-alerts-bell";
 
@@ -89,6 +99,16 @@ async function loadVisitorArrivals(): Promise<number> {
   return fetchUnseenArrivalCount().catch(() => 0);
 }
 
+/** Kargolar (resepsiyon): resepsiyonda alıcısını bekleyen gelen kargolar */
+async function loadWaitingShipments(): Promise<number> {
+  return fetchWaitingShipmentCount().catch(() => 0);
+}
+
+/** Kargolarım: gelmiş ama henüz görülmemiş kargolar */
+async function loadShipmentArrivals(): Promise<number> {
+  return fetchUnseenShipmentCount().catch(() => 0);
+}
+
 async function loadNewVisits(): Promise<number> {
   return fetchUnreadVisitCount().catch(() => 0);
 }
@@ -102,6 +122,11 @@ async function loadVehicleAlerts(): Promise<number> {
   return fetchVehicleAlerts(ALERT_DAYS)
     .then((list) => list.length)
     .catch(() => 0);
+}
+
+/** Geç kalma uyarıları: Erkan Bey ve bölüm yöneticisine gelen, görülmemiş */
+async function loadLateAlerts(): Promise<number> {
+  return fetchUnseenLateAlertCount().catch(() => 0);
 }
 
 type BadgeDef = {
@@ -186,6 +211,24 @@ const BADGES: Record<string, BadgeDef> = {
     events: [VISITORS_CHANGED_EVENT],
     className: "bg-emerald-500",
     label: "ziyaretçin geldi",
+  },
+  "/kargolar": {
+    load: loadWaitingShipments,
+    events: [SHIPMENTS_CHANGED_EVENT],
+    className: "bg-sky-500",
+    label: "resepsiyonda bekleyen kargo",
+  },
+  "/kargolarim": {
+    load: loadShipmentArrivals,
+    events: [SHIPMENTS_CHANGED_EVENT],
+    className: "bg-emerald-500",
+    label: "kargon geldi",
+  },
+  [LATE_ALERTS_HREF]: {
+    load: loadLateAlerts,
+    events: [LATE_ALERTS_CHANGED_EVENT],
+    className: "bg-amber-500",
+    label: "geç kalma uyarısı",
   },
   "/arac-yaklasanlar": {
     load: loadVehicleAlerts,

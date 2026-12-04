@@ -15,6 +15,7 @@ import {
     createRoomSchema,
     createVisitSchema,
     listVisitHistorySchema,
+    roomBookingsSchema,
     updateLocationSchema,
     updatePurposeSchema,
     updateRoomSchema,
@@ -43,6 +44,12 @@ visitorRouter.get(
 
 visitorRouter.get("/mine", employee, visitorController.listMine);
 visitorRouter.get("/mine/unseen-count", employee, visitorController.unseenCount);
+visitorRouter.get(
+    "/mine/room-bookings",
+    employee,
+    validate(roomBookingsSchema),
+    visitorController.myRoomBookings,
+);
 // "Ziyaretçilerim" açılınca gelen ziyaretçiler görüldü sayılır
 visitorRouter.post("/mine/seen", employee, visitorController.markSeen);
 visitorRouter.post(
@@ -103,6 +110,12 @@ visitorRouter.patch(
 visitorRouter.get("/hosts", reception, visitorController.hosts);
 visitorRouter.get("/today", reception, visitorController.today);
 visitorRouter.get("/expected-count", reception, visitorController.expectedCount);
+visitorRouter.get(
+    "/room-bookings",
+    reception,
+    validate(roomBookingsSchema),
+    visitorController.roomBookings,
+);
 visitorRouter.get(
     "/history",
     reception,

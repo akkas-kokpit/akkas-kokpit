@@ -25,11 +25,14 @@ import { requestRouter } from "./routes/request.routes.js";
 import { roleRouter } from "./routes/role.routes.js";
 import { salesVisitRouter } from "./routes/sales-visit.routes.js";
 import { teamRouter } from "./routes/team.routes.js";
+import { trainingRouter } from "./routes/training.routes.js";
 import { userRouter } from "./routes/user.routes.js";
 import { vehicleRecordRouter } from "./routes/vehicle-record.routes.js";
 import { vehicleRouter } from "./routes/vehicle.routes.js";
 import { vehicleRequestRouter } from "./routes/vehicle-request.routes.js";
 import { externalReportActivityRouter } from "./routes/external-report-activity.routes.js";
+import { shipmentRouter } from "./routes/shipment.routes.js";
+import { osgbReportActivityRouter } from "./routes/osgb-report-activity.routes.js";
 import { visitorRouter } from "./routes/visitor.routes.js";
 
 export const app = express();
@@ -64,6 +67,7 @@ app.use("/api/vehicle-records", vehicleRecordRouter);
 app.use("/api/daily-entries", dailyEntryRouter);
 app.use("/api/daily-reports", dailyReportRouter);
 app.use("/api/internal/report-activities", externalReportActivityRouter);
+app.use("/api/internal/report-activities", osgbReportActivityRouter);
 app.use("/api/daily-overview", dailyOverviewRouter);
 app.use("/api/reports", reportRouter);
 
@@ -94,6 +98,12 @@ app.use("/api/cities", cityRouter);
 
 // Ziyaretçi takibi
 app.use("/api/visitors", visitorRouter);
+
+// Kargo takibi
+app.use("/api/shipments", shipmentRouter);
+
+// Eğitim Araçları
+app.use("/api/trainings", trainingRouter);
 
 // Hata yönetimi her zaman en sonda
 app.use(errorHandler);

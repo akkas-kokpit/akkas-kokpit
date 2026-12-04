@@ -109,6 +109,8 @@ model User {
   lastName                 String
   email                    String                           @unique
   phone                    String?
+  /// OSGB (web/mobil) giriş kullanıcı adı: OSGB olayları bu kişinin raporuna düşer
+  osgbUsername             String?                          @unique
   passwordHash             String
   role                     UserRole                         @default(USER)
   mustChangePassword       Boolean                          @default(true)
@@ -131,6 +133,7 @@ model User {
   // Yetkilendirme: kişinin rolleri ve kişiye özel ek izinleri
   roleAssignments          UserRoleAssignment[]
   extraPermissions         UserPermission[]
+  knownPermissions         UserKnownPermission[]
   managedTeams             Team[]                           @relation("TeamManager")
   teamMemberships          TeamMember[]
   salesVisits              SalesVisit[]                     @relation("SalesVisitRep")
@@ -184,9 +187,13 @@ model User {
   // PDKS ilişkileri
   pdksWorkSessions      PdksWorkSession[]
   pdksWorkSchedule      PdksWorkSchedule?
+  pdksLateNotices       PdksLateNotice[]
+  pdksLateAlerts        PdksLateAlert[] @relation("PdksLateAlertRecipient")
+  pdksLateAlertsAbout   PdksLateAlert[] @relation("PdksLateAlertEmployee")
   pdksOvertimeRequests  PdksOvertimeRequest[] @relation("PdksOvertimeRequester")
   pdksOvertimeDecisions PdksOvertimeRequest[] @relation("PdksOvertimeDecider")
   auditLogs             AuditLog[]
+  trainingViews         TrainingView[]
   assetsHeld            Asset[]               @relation("AssetHolder")
   assetEvents           AssetEvent[]          @relation("AssetEventUser")
   assetEventsActed      AssetEvent[]          @relation("AssetEventActor")
@@ -195,21 +202,25 @@ model User {
   vehicleRequestsDecided VehicleRequest[] @relation("VehicleRequestDecidedBy")
 
   // Firma kaydı: eklediği kullanıcı firmaları ve firma kişileri
-  customersCreated         Customer[]           @relation("CustomerCreatedBy")
-  customerContactsCreated  CustomerContact[]    @relation("CustomerContactCreatedBy")
-  customerImports          CustomerImport[]     @relation("CustomerImportCreatedBy")
-  receivableImports        ReceivableImport[]   @relation("ReceivableImportCreatedBy")
+  customersCreated         Customer[]                @relation("CustomerCreatedBy")
+  customerContactsCreated  CustomerContact[]         @relation("CustomerContactCreatedBy")
+  customerImports          CustomerImport[]          @relation("CustomerImportCreatedBy")
+  receivableImports        ReceivableImport[]        @relation("ReceivableImportCreatedBy")
   receivablePaymentImports ReceivablePaymentImport[] @relation("ReceivablePaymentImportCreatedBy")
-  receivableReminders      ReceivableReminder[] @relation("ReceivableReminderCreatedBy")
-  receivableFirmLogs       ReceivableFirmLog[]  @relation("ReceivableFirmLogUser")
-  receivableMessagesSent   ReceivableMessage[]  @relation("ReceivableMessageSentBy")
-  receivableRepliesHandled ReceivableReply[]    @relation("ReceivableReplyHandledBy")
+  receivableReminders      ReceivableReminder[]      @relation("ReceivableReminderCreatedBy")
+  receivableFirmLogs       ReceivableFirmLog[]       @relation("ReceivableFirmLogUser")
+  receivableMessagesSent   ReceivableMessage[]       @relation("ReceivableMessageSentBy")
+  receivableRepliesHandled ReceivableReply[]         @relation("ReceivableReplyHandledBy")
 
   // Ziyaretçi takibi: ziyaret edildiği, kaydettiği, giriş ve çıkışını işlediği ziyaretler
   visitsHosted               Visit[]                     @relation("VisitHost")
   visitsCreated              Visit[]                     @relation("VisitCreatedBy")
   visitsCheckedIn            Visit[]                     @relation("VisitCheckedInBy")
   visitsCheckedOut           Visit[]                     @relation("VisitCheckedOutBy")
+  // Kargo takibi: kendisine gelen / adına giden, kaydettiği ve kapattığı kargolar
+  shipments                  Shipment[]                  @relation("ShipmentEmployee")
+  shipmentsCreated           Shipment[]                  @relation("ShipmentCreatedBy")
+  shipmentsClosed            Shipment[]                  @relation("ShipmentClosedBy")
   // KVKK aydınlatma metni: hangi sürümü ne zaman okudu
   disclosureAcknowledgements DisclosureAcknowledgement[]
 
@@ -780,7 +791,10 @@ model Role {
 model RolePermission {
   roleId     Int
   permission String
-  role       Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  /// Rolün bu izni aldığı an (menüdeki "Yeni" etiketi için). Kayıtta yalnız
+  /// eklenen izinler yazılır; mevcutlar korunur, böylece tarih değişmez.
+  createdAt  DateTime @default(now())
+  role       Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
 
   @@id([roleId, permission])
 }
@@ -799,6 +813,18 @@ model UserRoleAssignment {
 
 /// Rolünden gelmeyen, sadece bu kişiye açılmış ek izinler.
 model UserPermission {
+  userId     Int
+  permission String
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, permission])
+}
+
+/// Kişinin daha önce erişip girdiği sayfaların izinleri. Menüdeki "Yeni"
+/// etiketi yalnız burada olmayan (hiç girilmemiş) yeni yetkilerde çıkar.
+/// Kayıt silinmez: yetki alınıp yeniden verilse ya da rol değişse de kalır.
+model UserKnownPermission {
   userId     Int
   permission String
   createdAt  DateTime @default(now())
@@ -1007,6 +1033,13 @@ model PersonnelProfile {
   hasBes            Boolean?
   hasIep            Boolean?
   hasMesem          Boolean?
+
+  // --- Mesai / vardiya bilgisi (yönetici girer) ---
+  // Saatler İstanbul saatiyle "SS:DD". Başlangıçtan önceki QR girişleri çalışmaya sayılmaz.
+  shiftName         String? // Örn. "Merkez ofis", "Sabah vardiyası"
+  shiftStartTime    String? // Mesai başlama saati
+  shiftEndTime      String? // Mesai bitiş saati
+  shiftDailyMinutes Int? // Günlük net çalışma süresi (dk); boşsa saatlerden hesaplanır
 
   // --- Yıllık izin devri (Excel'den açılış bakiyesi) ---
   leaveOpeningDays      Float? // Bu tarih itibarıyla kalan yıllık izin (gün)
@@ -1741,6 +1774,42 @@ enum PdksLocationStatus {
   UNVERIFIED
 }
 
+/// Uygulama içi geç kalma uyarısı: alıcı başına bir satır (Erkan Bey, bölüm yöneticisi).
+/// Geç Kalma Uyarıları sayfası açılınca görüldü sayılır.
+model PdksLateAlert {
+  id          Int       @id @default(autoincrement())
+  recipientId Int
+  employeeId  Int
+  /// Haftanın pazartesi günü (İstanbul) "YYYY-MM-DD"
+  weekStart   String
+  lateCount   Int
+  /// Geç kalınan günler: [{ date, shiftStart, clockIn, minutes }]
+  days        Json
+  createdAt   DateTime  @default(now())
+  seenAt      DateTime?
+
+  recipient User @relation("PdksLateAlertRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  employee  User @relation("PdksLateAlertEmployee", fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([recipientId, seenAt])
+}
+
+/// Haftada 2'den fazla geç kalma bildirimi: kişi + hafta başına bir kayıt.
+/// Aynı sayı için ikinci kez e-posta gitmez; yeni bir geç kalmada yeniden gider.
+model PdksLateNotice {
+  id            Int      @id @default(autoincrement())
+  userId        Int
+  /// Haftanın pazartesi günü (İstanbul) "YYYY-MM-DD"
+  weekStart     String
+  /// En son bildirilen geç kalma sayısı
+  notifiedCount Int
+  notifiedAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, weekStart])
+}
+
 model PdksWorkSchedule {
   id                 Int @id @default(autoincrement())
   userId             Int @unique
@@ -1904,6 +1973,7 @@ enum AuditModule {
   OFFER
   VEHICLE_REQUEST
   VISITOR
+  SHIPMENT
 }
 
 model AuditLog {
@@ -2130,6 +2200,10 @@ model ExternalReportActivity {
   userId          Int
   companyName     String
   note            String    @db.Text
+  /// OSGB olay türü (VISIT_COMPLETED, NOTE_CREATED...). Teşvik notlarında boş.
+  activityType    String?
+  /// OSGB olayının o anki verisi (ziyaret / not / iletişim bilgileri)
+  details         Json?
   activityAt      DateTime
   sourceUpdatedAt DateTime?
   reportDate      DateTime  @db.Date
@@ -2193,8 +2267,10 @@ model VisitLocation {
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
-  rooms  MeetingRoom[]
-  visits Visit[]
+  rooms     MeetingRoom[]
+  visits    Visit[]
+  /// Kargo takibi de aynı lokasyon listesini kullanır
+  shipments Shipment[]
 }
 
 /// Lokasyondaki toplantı yeri (oda, salon). Silinmez, pasife alınır.
@@ -2245,10 +2321,12 @@ model Visit {
   status      VisitStatus
 
   /// Ön kayıtta beklenen geliş zamanı
-  expectedAt   DateTime?
-  checkedInAt  DateTime?
-  checkedOutAt DateTime?
-  cancelledAt  DateTime?
+  expectedAt    DateTime?
+  /// Planlanan toplantı bitişi (ön kayıtta ve girişte seçilir)
+  expectedEndAt DateTime?
+  checkedInAt   DateTime?
+  checkedOutAt  DateTime?
+  cancelledAt   DateTime?
 
   badgeNo     String?
   note        String?
@@ -2279,6 +2357,7 @@ model Visit {
   @@index([status, checkedOutAt])
   @@index([hostId, createdAt])
   @@index([locationId, status])
+  @@index([roomId, status])
 }
 
 // ======================================================
@@ -2706,7 +2785,7 @@ model ReceivablePaymentImport {
 
 /// Tek cari hareket: tahsilat (paid) ya da fatura (invoiced)
 model ReceivableMovement {
-  id         Int      @id @default(autoincrement())
+  id         Int                     @id @default(autoincrement())
   importId   Int
   import     ReceivablePaymentImport @relation(fields: [importId], references: [id], onDelete: Cascade)
   excelRow   Int
@@ -2716,10 +2795,10 @@ model ReceivableMovement {
   title      String
   unit       String?
   /// normalizeSearch(unit) — aynı aralık yeniden yüklenince silmek için
-  unitKey    String   @default("")
-  date       DateTime @db.Date
-  paid       Decimal  @default(0) @db.Decimal(16, 2)
-  invoiced   Decimal  @default(0) @db.Decimal(16, 2)
+  unitKey    String                  @default("")
+  date       DateTime                @db.Date
+  paid       Decimal                 @default(0) @db.Decimal(16, 2)
+  invoiced   Decimal                 @default(0) @db.Decimal(16, 2)
 
   @@index([firmRef, date])
   @@index([unitKey, date])
@@ -2858,4 +2937,164 @@ model KpiHistoricalChange {
   @@index([snapshotId, createdAt])
   @@index([entityType, entityId])
   @@index([actorId, createdAt])
+}
+
+enum ShipmentDirection {
+  INCOMING // Gelen: resepsiyona bırakılan paket
+  OUTGOING // Giden: şirketten gönderilen paket
+}
+
+enum ShipmentStatus {
+  WAITING // Gelen: resepsiyonda alıcısını bekliyor
+  SHIPPED // Giden: kargoya verildi, yolda
+  DELIVERED // Gelen: alıcı teslim aldı. Giden: alıcısına ulaştı
+  FORWARDED // Gelen: başka bir ofise / adrese yönlendirildi
+  RETURNED // Gelen: göndericiye iade edildi. Giden: iade döndü
+  CANCELLED // Giden: gönderim iptal edildi
+}
+
+/// Kargo firması (Yurtiçi, Aras, kurye...). Silinmez, pasife alınır.
+model ShipmentCarrier {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique
+  /// Takip sayfası adresi; {takipNo} yerine takip numarası yazılır. Boşsa bağlantı gösterilmez.
+  trackingUrl String?
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  shipments Shipment[]
+}
+
+/// Paket türü (Zarf, Koli, Tebligat...). Silinmez, pasife alınır.
+model ShipmentPackageType {
+  id         Int      @id @default(autoincrement())
+  name       String   @unique
+  /// Tebligat / resmi evrak: listede öne çıkar, süresi geliş günü işleyebilir
+  isOfficial Boolean  @default(false)
+  isActive   Boolean  @default(true)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  shipments Shipment[]
+}
+
+/// Kargo modülünün tek satırlık ayarları (id her zaman 1)
+model ShipmentSettings {
+  id           Int      @id @default(1)
+  /// Gelen kargo bu kadar iş gününden uzun beklerse geciken sayılır
+  reminderDays Int      @default(3)
+  updatedAt    DateTime @updatedAt
+}
+
+/// Bir gelen ya da giden kargo.
+model Shipment {
+  id            Int               @id @default(autoincrement())
+  direction     ShipmentDirection
+  status        ShipmentStatus
+  carrierId     Int?
+  trackingNo    String?
+  packageTypeId Int
+  pieces        Int               @default(1)
+  locationId    Int?
+
+  /// Gelen: alıcı çalışan. Giden: kimin adına gönderildi (isteğe bağlı)
+  employeeId Int?
+
+  /// Gelen: gönderen firma ya da kişi
+  senderName String?
+
+  /// Giden: alıcı bilgileri
+  recipientName    String?
+  recipientCompany String?
+  recipientAddress String?
+  recipientPhone   String?
+
+  note String?
+
+  /// Gelen: resepsiyona geliş. Giden: kargoya veriliş
+  registeredAt DateTime  @default(now())
+  closedAt     DateTime?
+  /// Gelen teslimde paketi teslim alan kişi (alıcının kendisi ya da başkası)
+  deliveredTo  String?
+  /// Kapanış notu: yönlendirildiği yer, iade ya da iptal sebebi
+  closeNote    String?
+
+  createdById    Int
+  closedById     Int?
+  /// Alıcı çalışan gelen kargoyu gördü mü: "Kargolarım" rozeti için
+  employeeSeenAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  carrier     ShipmentCarrier?    @relation(fields: [carrierId], references: [id], onDelete: SetNull)
+  packageType ShipmentPackageType @relation(fields: [packageTypeId], references: [id])
+  location    VisitLocation?      @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  employee    User?               @relation("ShipmentEmployee", fields: [employeeId], references: [id], onDelete: SetNull)
+  createdBy   User                @relation("ShipmentCreatedBy", fields: [createdById], references: [id])
+  closedBy    User?               @relation("ShipmentClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
+
+  @@index([direction, status])
+  @@index([status, registeredAt])
+  @@index([employeeId, registeredAt])
+  @@index([closedAt])
+  @@index([trackingNo])
+}
+
+// ============================================================
+// Eğitim Araçları: menüdeki her sayfanın alt başlıkları (sekmeler),
+// her başlığın videosu ve PDF kılavuzu. Dosyalar TRAINING_UPLOAD_DIR'da.
+// ============================================================
+
+/// Bir eğitim başlığı. İki türü var:
+/// - Kokpit sayfası: pageHref menüdeki adres ("/cari-borclar"), pagePermission
+///   o sayfanın izni; başlığı yalnızca bu izni olan görür.
+/// - Kokpit dışı konu (DİA, Outlook…): pageHref ve pagePermission boş,
+///   category konunun adı; Eğitimler'i açan herkes görür.
+model TrainingTopic {
+  id             Int     @id @default(autoincrement())
+  pageHref       String?
+  pagePermission String?
+  category       String?
+  /// Sayfadaki sekmenin adıyla aynı yazılırsa "Nasıl kullanılır?" o sekmede bu videoyu açar
+  title          String
+  description    String? @db.Text
+  sortOrder      Int     @default(0)
+  /// Sayfanın üstündeki "Nasıl kullanılır?" panelinde görünsün mü
+  showInPage     Boolean @default(true)
+
+  videoStoredName String?
+  videoFileName   String?
+  videoSize       Int?
+  /// Saniye; yüklenirken tarayıcı ölçer
+  videoDuration   Int?
+  guideStoredName String?
+  guideFileName   String?
+  guideSize       Int?
+
+  createdById Int?
+  updatedById Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  views TrainingView[]
+
+  @@index([pageHref, sortOrder])
+  @@index([category, sortOrder])
+}
+
+/// Kişinin "İzledim" işareti
+model TrainingView {
+  userId    Int
+  topicId   Int
+  watchedAt DateTime @default(now())
+
+  user  User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topic TrainingTopic @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@id([userId, topicId])
+  @@index([topicId])
 }

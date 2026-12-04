@@ -8,7 +8,14 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { ArrowLeft, CircleAlert, CircleCheck, Flag, Lock } from "lucide-react";
+import {
+  ArrowLeft,
+  ChevronDown,
+  CircleAlert,
+  CircleCheck,
+  Flag,
+  Lock,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -72,6 +79,8 @@ const fieldClass =
 
 export function MyReportScreen() {
   const [day, setDay] = useState<MyReportDay | null>(null);
+  /** Telefonda "raporun sonuna eklenecek" bölümü kapalı başlar (masaüstünde hep açık) */
+  const [isAutoOpen, setIsAutoOpen] = useState(false);
   const [recent, setRecent] = useState<MyReportSummary[]>([]);
   const [options, setOptions] = useState<PersonItem[]>([]);
   const [title, setTitle] = useState("");
@@ -793,26 +802,48 @@ export function MyReportScreen() {
                     aria-labelledby="report-auto-label"
                     className="flex flex-col gap-2 rounded-xl border border-border bg-secondary/40 px-4 py-3.5"
                   >
-                    <h3
-                      id="report-auto-label"
-                      className="flex items-center gap-2 text-sm font-medium"
-                    >
-                      <Lock
-                        className="size-4 shrink-0 text-muted-foreground"
-                        aria-hidden
-                      />
-                      Gönderdiğinde raporun sonuna eklenecek
+                    <h3 id="report-auto-label" className="text-sm font-medium">
+                      <button
+                        type="button"
+                        onClick={() => setIsAutoOpen((current) => !current)}
+                        aria-expanded={isAutoOpen}
+                        aria-controls="report-auto-content"
+                        className="-my-2 flex min-h-11 w-full items-center gap-2 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:pointer-events-none md:min-h-0"
+                      >
+                        <Lock
+                          className="size-4 shrink-0 text-muted-foreground"
+                          aria-hidden
+                        />
+                        <span className="flex-1">
+                          Gönderdiğinde raporun sonuna eklenecek
+                        </span>
+                        <ChevronDown
+                          className={cn(
+                            "size-4 shrink-0 text-muted-foreground transition-transform md:hidden",
+                            isAutoOpen && "rotate-180",
+                          )}
+                          aria-hidden
+                        />
+                      </button>
                     </h3>
-                    <p className="text-xs leading-normal text-muted-foreground">
-                      Araç Planı, müşteri ziyaretleri, teklifler ve Teşvik
-                      Akkaş kayıtlarından otomatik gelir; burada
-                      değiştirilemez. Bir bilgi yanlışsa kaydın kendisini
-                      düzelt, rapora düzeltilmiş hali gider.
-                    </p>
-                    <ReportContent
-                      html={day.autoHtml ?? ""}
-                      className="text-muted-foreground"
-                    />
+                    <div
+                      id="report-auto-content"
+                      className={cn(
+                        "flex-col gap-2 md:flex",
+                        isAutoOpen ? "flex" : "hidden",
+                      )}
+                    >
+                      <p className="text-xs leading-normal text-muted-foreground">
+                        Araç Planı, müşteri ziyaretleri, teklifler ve Teşvik
+                        Akkaş kayıtlarından otomatik gelir; burada
+                        değiştirilemez. Bir bilgi yanlışsa kaydın kendisini
+                        düzelt, rapora düzeltilmiş hali gider.
+                      </p>
+                      <ReportContent
+                        html={day.autoHtml ?? ""}
+                        className="text-muted-foreground"
+                      />
+                    </div>
                   </section>
                 )}
 

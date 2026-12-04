@@ -1,4 +1,6 @@
 import { buildTesvikReportHtml } from "../utils/tesvik-report-html.js";
+import { buildOsgbReportHtml } from "../utils/osgb-report-html.js";
+import { OsgbReportActivityRepository } from "./osgb-report-activity.repository.js";
 import {
   sanitizeReportHtml,
   reportPlainText,
@@ -94,6 +96,8 @@ export type TeamReportWithRelations = Prisma.DailyReportGetPayload<{
 const MANAGERS_GROUP = { id: -1, name: "Yöneticiler" };
 
 export class DailyReportRepository {
+  private readonly osgbActivities = new OsgbReportActivityRepository();
+
 
   /** Kişinin o günkü taslağı. Aynı anda en fazla bir taslak tutulur. */
   findDraft(
@@ -192,6 +196,7 @@ export class DailyReportRepository {
 
       let finalBody = fields.body;
       let tesvikNoteIds: number[] = [];
+      let osgbActivityIds: number[] = [];
 
       if (fields.status === "SUBMITTED") {
         // Kullanıcı satırı yukarıda kilitli: aynı anda iki gönderim olmaz,
@@ -246,10 +251,19 @@ export class DailyReportRepository {
             },
           });
 
+        // OSGB olayları Teşvik notlarının altına eklenir.
+        const osgbActivities =
+          await this.osgbActivities.lockPendingForReport(
+            tx,
+            fields.userId,
+            fields.reportDate,
+          );
+
         finalBody = sanitizeReportHtml(
           fields.body +
           autoHtml +
-          buildTesvikReportHtml(tesvikNotes, fields.reportDate),
+          buildTesvikReportHtml(tesvikNotes, fields.reportDate) +
+          buildOsgbReportHtml(osgbActivities, fields.reportDate),
         );
 
         if (!fields.title.trim() || !reportPlainText(finalBody)) {
@@ -263,6 +277,7 @@ export class DailyReportRepository {
         }
 
         tesvikNoteIds = tesvikNotes.map((note) => note.id);
+        osgbActivityIds = osgbActivities.map((activity) => activity.id);
       }
 
       const reportFields = {
@@ -330,6 +345,15 @@ export class DailyReportRepository {
             },
           );
         }
+      }
+
+      if (fields.status === "SUBMITTED") {
+        await this.osgbActivities.linkToReport(
+          tx,
+          osgbActivityIds,
+          fields.userId,
+          report.id,
+        );
       }
 
       return tx.dailyReport.findUniqueOrThrow({
@@ -453,6 +477,58 @@ export class DailyReportRepository {
         _count: { select: { attachments: true, reads: true } },
       },
     });
+  }
+
+  /**
+   * Kişinin kendi raporlarında arama: başlık, içerik (HTML etiketleri hariç)
+   * ya da ek adı. pattern küçük harfe indirilmiş ILIKE kalıbıdır (I, İ, ı → i).
+   * Türkçe büyük harfler sütunlarda translate ile küçültülür; böylece sonuç
+   * veritabanının dil ayarına (collation) bağlı kalmaz.
+   */
+  searchOwn(userId: number, pattern: string, limit: number) {
+    return prisma.$queryRaw<
+      {
+        id: number;
+        reportDate: Date;
+        title: string;
+        body: string;
+        status: "DRAFT" | "SUBMITTED";
+        submittedAt: Date | null;
+        isImportant: boolean;
+        attachmentNames: string[];
+      }[]
+    >`
+      SELECT
+        r."id",
+        r."reportDate",
+        r."title",
+        r."body",
+        r."status"::text AS "status",
+        r."submittedAt",
+        r."isImportant",
+        COALESCE(
+          ARRAY(
+            SELECT a."fileName" FROM "ReportAttachment" a
+            WHERE a."reportId" = r."id"
+            ORDER BY a."id"
+          ),
+          ARRAY[]::text[]
+        ) AS "attachmentNames"
+      FROM "DailyReport" r
+      WHERE r."userId" = ${userId}
+        AND (
+          translate(r."title", 'İIıŞĞÜÖÇÂÎÛ', 'iiişğüöçâîû') ILIKE ${pattern} ESCAPE '\\'
+          OR translate(regexp_replace(r."body", '<[^>]*>', ' ', 'g'), 'İIıŞĞÜÖÇÂÎÛ', 'iiişğüöçâîû')
+            ILIKE ${pattern} ESCAPE '\\'
+          OR EXISTS (
+            SELECT 1 FROM "ReportAttachment" a
+            WHERE a."reportId" = r."id"
+              AND translate(a."fileName", 'İIıŞĞÜÖÇÂÎÛ', 'iiişğüöçâîû') ILIKE ${pattern} ESCAPE '\\'
+          )
+        )
+      ORDER BY r."reportDate" DESC, r."submittedAt" DESC NULLS FIRST
+      LIMIT ${limit}
+    `;
   }
 
   /** Kişinin o güne (İstanbul saatiyle) denk gelen, iptal edilmemiş atamaları */

@@ -19,6 +19,7 @@ export type VisitItem = {
     location: { id: number; name: string };
     room: { id: number; name: string } | null;
     expectedAt: string | null;
+    expectedEndAt: string | null;
     checkedInAt: string | null;
     checkedOutAt: string | null;
     /** Çıkışı sistem otomatik çıkış saatinde verdi (çıkış saati tahmini) */
@@ -46,6 +47,7 @@ export type CreateVisitInput = {
     locationId: number;
     roomId?: number | null;
     expectedAt?: string | null;
+    expectedEndAt?: string | null;
     badgeNo?: string | null;
     note?: string | null;
     noticeShown?: boolean;
@@ -62,6 +64,7 @@ export type CreateMyVisitInput = {
     locationId: number;
     roomId?: number | null;
     expectedAt: string;
+    expectedEndAt?: string | null;
     note?: string | null;
 };
 
@@ -85,6 +88,19 @@ export type VisitOptions = {
 };
 
 export type VisitHost = PersonSummary & { team: string | null };
+
+
+/** Toplantı yerinin bir gündeki dolu aralığı (formda dolu salonları göstermek için) */
+export type RoomBooking = {
+    roomId: number;
+    visitId: number;
+    start: string;
+    end: string;
+    /** Bitiş saati girilmemiş eski kayıt: varsayılan süre kullanıldı */
+    assumedEnd: boolean;
+    /** Resepsiyona ziyaretçi adı; çalışana boş */
+    visitorName: string | null;
+};
 
 /* ---------- Ayarlar ---------- */
 

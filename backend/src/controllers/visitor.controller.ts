@@ -70,6 +70,26 @@ export class VisitorController {
         res.status(HTTP_STATUS.OK).json(result);
     });
 
+    /** Resepsiyon: dolu toplantı yerleri, ziyaretçi adlarıyla */
+    roomBookings = handle(async (req, res) => {
+        const bookings = await this.service.roomBookings(
+            queryText(req.query.date) ?? "",
+            positiveInt(req.query.locationId),
+            true,
+        );
+        res.status(HTTP_STATUS.OK).json({ bookings });
+    });
+
+    /** Çalışan: dolu toplantı yerleri, yalnızca saatler */
+    myRoomBookings = handle(async (req, res) => {
+        const bookings = await this.service.roomBookings(
+            queryText(req.query.date) ?? "",
+            positiveInt(req.query.locationId),
+            false,
+        );
+        res.status(HTTP_STATUS.OK).json({ bookings });
+    });
+
     history = handle(async (req, res) => {
         const visits = await this.service.history({
             from: queryText(req.query.from),

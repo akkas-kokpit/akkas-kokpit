@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Ban, Check, Loader2, Search } from "lucide-react";
+import { ArrowLeft, Ban, Check, ChevronDown, Loader2, Search } from "lucide-react";
 
 
 import type { ToastInput } from "@/components/toaster";
@@ -69,6 +69,20 @@ export function UserRoles({
   );
   /** Seçili kişide kaydedilmemiş değişiklik var mı */
   const [isDirty, setIsDirty] = useState(false);
+  /**
+   * Telefon / tablet: liste ile kişi paneli aynı anda sığmaz, biri gösterilir.
+   * Yetki matrisinden bir kişi için gelindiyse doğrudan o kişi açılır.
+   */
+  const [showDetail, setShowDetail] = useState(initialPersonId != null);
+
+  function openDetail() {
+    setShowDetail(true);
+    // Dar ekranda kişi paneli sayfanın başından görünsün
+    if (window.matchMedia("(max-width: 1023px)").matches) {
+      window.scrollTo({ top: 0 });
+      document.querySelector("main")?.scrollTo({ top: 0 });
+    }
+  }
 
   useEffect(() => {
     onDirtyChange?.(isDirty);
@@ -76,7 +90,10 @@ export function UserRoles({
 
   // Rollerdeki ve ekiplerdeki uyarının aynısı
   function selectPerson(id: number) {
-    if (id === selectedId) return;
+    if (id === selectedId) {
+      openDetail();
+      return;
+    }
     if (isDirty) {
       showToast({
         kind: "confirm",
@@ -87,11 +104,13 @@ export function UserRoles({
         onAction: () => {
           setIsDirty(false);
           setSelectedId(id);
+          openDetail();
         },
       });
       return;
     }
     setSelectedId(id);
+    openDetail();
   }
 
   const roleName = useMemo(
@@ -117,7 +136,10 @@ export function UserRoles({
       {/* Kişi listesi */}
       <section
         aria-label="Kullanıcılar"
-        className="flex min-w-0 flex-[1_1_260px] flex-col gap-3 rounded-xl border border-border bg-card p-3 lg:max-w-[320px]"
+        className={cn(
+          "min-w-0 flex-[1_1_260px] flex-col gap-3 rounded-xl border border-border bg-card p-3 lg:flex lg:max-w-[320px]",
+          showDetail ? "hidden" : "flex",
+        )}
       >
         <div className="flex h-10 items-center gap-2.5 rounded-lg border border-input bg-popover px-3 focus-within:border-ring">
           <Search className="size-4 text-subtle" aria-hidden />
@@ -194,6 +216,22 @@ export function UserRoles({
         </ul>
       </section>
 
+      {/* Geniş ekranda "contents": kişi paneli ve menü önizlemesi eskisi gibi listenin yanında ayrı sütunlar */}
+      <div
+        className={cn(
+          "min-w-0 flex-col gap-3 lg:contents",
+          showDetail ? "flex" : "hidden",
+        )}
+      >
+      {/* Dar ekranda listeye dönüş */}
+      <button
+        type="button"
+        onClick={() => setShowDetail(false)}
+        className="inline-flex h-9 w-fit items-center gap-1.5 rounded-md border border-border bg-card px-3 text-sm font-medium lg:hidden"
+      >
+        <ArrowLeft className="size-4" aria-hidden />
+        Kişiler
+      </button>
       {selected ? (
         <PersonAccess
           key={selected.id}
@@ -207,10 +245,11 @@ export function UserRoles({
           onDirtyChange={setIsDirty}
         />
       ) : (
-        <section className="flex min-h-[200px] min-w-0 flex-[3_1_420px] items-center justify-center rounded-xl border border-border bg-card px-5 text-sm text-muted-foreground">
+        <section className="flex min-h-[200px] min-w-0 items-center justify-center rounded-xl lg:flex-[3_1_420px] border border-border bg-card px-5 text-sm text-muted-foreground">
           Soldan bir kişi seç.
         </section>
       )}
+      </div>
     </div>
   );
 }
@@ -238,6 +277,8 @@ function PersonAccess({
   const [roleIds, setRoleIds] = useState<number[]>(person.roleIds);
   const [extras, setExtras] = useState<Permission[]>(person.extraPermissions);
   const [isSaving, setIsSaving] = useState(false);
+  /** Telefonda menü önizlemesi kapalı başlar (üstte tek satır); geniş ekranda hep açık */
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   const adminRoleIds = roles.filter((r) => r.isSystem).map((r) => r.id);
   const targetIsAdmin = person.roleIds.some((id) => adminRoleIds.includes(id));
@@ -333,7 +374,7 @@ function PersonAccess({
     <>
       <section
         aria-label={`${fullName(person)} yetkileri`}
-        className="min-w-0 flex-[3_1_420px] overflow-hidden rounded-xl border border-border bg-card"
+        className="order-2 min-w-0 overflow-hidden rounded-xl border border-border bg-card lg:order-none lg:flex-[3_1_420px]"
       >
         <div className="flex flex-col border-b border-border px-5 py-4">
           <h2 className="truncate text-base font-semibold">
@@ -520,19 +561,33 @@ function PersonAccess({
         )}
       </section>
 
-      {/* Menü önizlemesi */}
+      {/* Menü önizlemesi: geniş ekranda sağ sütun; telefonda kişi panelinin üstünde, açılır kapanır tek satır */}
       <aside
         aria-label="Menü önizlemesi"
-        className="flex min-w-0 flex-[1_1_220px] flex-col gap-3 rounded-xl border border-border bg-card p-4 lg:max-w-[280px]"
+        className="order-1 flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-4 lg:order-none lg:max-w-[280px] lg:flex-[1_1_220px]"
       >
-        <div className="flex flex-col gap-0.5">
-          <h2 className="text-sm font-semibold">Menü önizlemesi</h2>
-          <p className="text-xs text-muted-foreground">Giriş yapınca {pageCount} sayfa görür.</p>
-        </div>
+        <button
+          type="button"
+          aria-expanded={previewOpen}
+          onClick={() => setPreviewOpen((open) => !open)}
+          className="flex items-center justify-between gap-3 text-left lg:pointer-events-none"
+        >
+          <span className="flex flex-col gap-0.5">
+            <span className="text-sm font-semibold">Menü önizlemesi</span>
+            <span className="text-xs text-muted-foreground">Giriş yapınca {pageCount} sayfa görür.</span>
+          </span>
+          <ChevronDown
+            className={cn("size-4 shrink-0 text-subtle transition-transform lg:hidden", previewOpen && "rotate-180")}
+            aria-hidden
+          />
+        </button>
 
         <nav
           aria-label={`${fullName(person)} menüsü`}
-          className="flex flex-col gap-1 rounded-lg border border-sidebar-border bg-sidebar p-2"
+          className={cn(
+            "flex-col gap-1 rounded-lg border border-sidebar-border bg-sidebar p-2 lg:flex",
+            previewOpen ? "flex" : "hidden",
+          )}
         >
           {menu.length === 0 && (
             <span className="px-2 py-3 text-xs text-subtle">Hiç sayfa görmez.</span>
@@ -560,7 +615,7 @@ function PersonAccess({
           ))}
         </nav>
 
-        <p className="text-xs leading-5 text-subtle">
+        <p className={cn("text-xs leading-5 text-subtle lg:block", previewOpen ? "block" : "hidden")}>
           İzni olmayan bir sayfanın adresine doğrudan gidilirse izni olan ilk sayfaya yönlendirilir.
         </p>
       </aside>

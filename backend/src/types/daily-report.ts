@@ -69,6 +69,18 @@ export type ReportTesvikNoteItem = {
   reportDate: string;
 };
 
+/** OSGB Akkaş'tan günlük rapora aktarılan olay (ziyaret, not, iletişim) */
+export type ReportOsgbActivityItem = {
+  id: number;
+  sourceId: string;
+  companyName: string;
+  /** VISIT_COMPLETED, NOTE_CREATED, CONTACT_DELETED... */
+  activityType: string;
+  note: string;
+  activityAt: string;
+  reportDate: string;
+};
+
 export type ReportReaderItem = {
   userId: number;
   fullName: string;
@@ -119,6 +131,8 @@ export type MyReportDayResponse = {
   offers: ReportOfferItem[];
   /** Teşvik Akkaş'tan gelen, henüz raporlanmamış firma notları */
   tesvikNotes: ReportTesvikNoteItem[];
+  /** OSGB Akkaş'tan gelen, henüz raporlanmamış olaylar */
+  osgbActivities: ReportOsgbActivityItem[];
   /**
    * Gönderilince raporun sonuna eklenecek otomatik içerik (günün işleri,
    * müşteri görüşmeleri, teklifler ve Teşvik notları). Editöre girmez,
@@ -142,6 +156,27 @@ export type MyReportSummaryItem = {
   readCount: number;
   attachmentCount: number;
   isImportant: boolean;
+};
+
+/** Kendi raporlarında arama sonucu */
+export type MyReportSearchItem = {
+  id: number;
+  reportDate: string;
+  title: string;
+  status: ReportStatusValue;
+  submittedAt: string | null;
+  isImportant: boolean;
+  /** Aranan kelimenin geçtiği yerin çevresi (düz metin); yalnız başlıkta ya da ek adında geçiyorsa raporun başı */
+  snippet: string;
+  /** Kelimenin geçtiği ekler (dosya adları) */
+  matchedAttachments: string[];
+};
+
+export type MyReportSearchResponse = {
+  query: string;
+  reports: MyReportSearchItem[];
+  /** Sonuç sınırı aşıldı mı (yalnız en yeni sonuçlar döner) */
+  hasMore: boolean;
 };
 
 /** Kişinin üyesi olduğu ekip (Yetkilendirme > Ekipler) */

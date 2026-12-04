@@ -24,6 +24,12 @@ export type UserTeamTag = { id: number; name: string; isManager: boolean };
 
 export type UserListItemWithTeams = UserListRow & { teams: UserTeamTag[] };
 
+/** Boş OSGB kullanıcı adı eşleştirmeyi kaldırır (null) */
+function normalizeOsgbUsername(value: string | null | undefined): string | null {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : null;
+}
+
 function normalizePhone(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
   return trimmed ? trimmed : null;
@@ -86,6 +92,9 @@ export class UserService {
     // Aynı şirket cebi iki kişide olmasın
     await assertPhoneAvailable(payload.phone, { field: "phone", revealOwner: true });
 
+    const osgbUsername = normalizeOsgbUsername(payload.osgbUsername);
+    await this.assertOsgbUsernameAvailable(osgbUsername);
+
     // Ekipler kişi oluşturulmadan kontrol edilir: hatalı ekipte yarım kayıt kalmasın
     if (payload.teamIds?.length) {
       await this.assertTeamsExist(payload.teamIds);
@@ -97,6 +106,7 @@ export class UserService {
         lastName: payload.lastName.trim(),
         email,
         phone: normalizePhone(payload.phone),
+        osgbUsername,
         role: payload.role ?? "USER",
         passwordHash: await hashPassword(this.getInitialPassword()),
         mustChangePassword: true,
@@ -155,6 +165,12 @@ export class UserService {
       await assertPhoneAvailable(payload.phone, { exceptUserId: userId, field: "phone", revealOwner: true });
     }
 
+    const osgbUsername =
+      payload.osgbUsername === undefined
+        ? undefined
+        : normalizeOsgbUsername(payload.osgbUsername);
+    await this.assertOsgbUsernameAvailable(osgbUsername, userId);
+
     if (payload.teamIds?.length) {
       await this.assertTeamsExist(payload.teamIds);
     }
@@ -168,6 +184,7 @@ export class UserService {
           payload.phone === undefined
             ? undefined
             : normalizePhone(payload.phone),
+        osgbUsername,
         role: payload.role,
         isActive: payload.isActive,
       });
@@ -270,6 +287,27 @@ export class UserService {
     return env.initialPassword;
   }
 
+  /** Aynı OSGB kullanıcı adı iki kişide olamaz: olay kimin raporuna düşeceğini bilemez */
+  private async assertOsgbUsernameAvailable(
+    osgbUsername: string | null | undefined,
+    exceptUserId?: number,
+  ): Promise<void> {
+    if (!osgbUsername) return;
+
+    const owner = await this.userRepository.findByOsgbUsername(osgbUsername);
+
+    if (owner && owner.id !== exceptUserId) {
+      throw new AppError(
+        `Bu OSGB kullanıcı adı ${owner.firstName} ${owner.lastName} kişisine tanımlı.`,
+        {
+          statusCode: HTTP_STATUS.CONFLICT,
+          code: "OSGB_USERNAME_IN_USE",
+          errors: [{ field: "osgbUsername", message: "Bu OSGB kullanıcı adı başka bir kişide." }],
+        },
+      );
+    }
+  }
+
   private createEmailInUseError(): AppError {
     return new AppError("Bu e-posta adresiyle kayıtlı bir kişi zaten var.", {
       statusCode: HTTP_STATUS.CONFLICT,
@@ -285,6 +323,7 @@ export class UserService {
       lastName: user.lastName,
       email: user.email,
       phone: user.phone,
+      osgbUsername: user.osgbUsername,
       role: user.role,
       isActive: user.isActive,
       mustChangePassword: user.mustChangePassword,

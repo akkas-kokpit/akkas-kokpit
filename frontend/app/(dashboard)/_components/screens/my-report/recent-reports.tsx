@@ -11,6 +11,8 @@ import {
 } from "@/lib/work-reports";
 import { cn } from "@/lib/utils";
 
+import { ReportSearchBox, ReportSearchResults } from "./report-search";
+
 /** Yeni cevap kontrolü aralığı */
 const REPLIES_POLL_MS = 60_000;
 
@@ -81,6 +83,9 @@ export function RecentReports({
   onSelect,
 }: RecentReportsProps) {
   const unreadReplies = useUnreadReplies();
+  /** "Raporlarımda ara" kutusu; doluyken liste yerine sonuçlar görünür */
+  const [query, setQuery] = useState("");
+  const isSearching = query.trim().length > 0;
 
   return (
     <section
@@ -88,10 +93,14 @@ export function RecentReports({
       className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5"
     >
       <h2 id="recent-reports-title" className="text-base font-semibold">
-        Son raporların
+        {isSearching ? "Arama sonuçları" : "Son raporların"}
       </h2>
 
-      {reports.length === 0 ? (
+      <ReportSearchBox value={query} onChange={setQuery} />
+
+      {isSearching ? (
+        <ReportSearchResults query={query} today={today} onSelect={onSelect} />
+      ) : reports.length === 0 ? (
         <p className="text-sm leading-relaxed text-muted-foreground">
           Henüz raporun yok.
         </p>

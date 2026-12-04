@@ -1,6 +1,7 @@
 import { AppError } from "../errors/app-error.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import type {
+    VisitBookingRow,
     VisitorRepository,
     VisitWithRelations,
 } from "../repositories/visitor.repository.js";
@@ -8,6 +9,7 @@ import type {
     CheckInVisitInput,
     CreateMyVisitInput,
     CreateVisitInput,
+    RoomBooking,
     SaveLocationInput,
     SavePurposeInput,
     SaveRoomInput,
@@ -29,6 +31,35 @@ import { titleCaseName } from "../utils/title-case.js";
 import { auditLogService } from "./audit-log.service.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** Bir toplantı en fazla bu kadar sürebilir */
+const MAX_DURATION_MS = 12 * 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+/** Bitiş saati girilmemiş ziyaretin salonu tuttuğu varsayılan süre */
+const DEFAULT_DURATION_MS = 60 * MINUTE_MS;
+
+const istanbulTime = new Intl.DateTimeFormat("tr-TR", {
+    timeZone: "Europe/Istanbul",
+    hour: "2-digit",
+    minute: "2-digit",
+});
+
+/**
+ * Ziyaretin salonu tuttuğu aralık: giriş yaptıysa girişten, yoksa beklenen
+ * zamandan başlar. Çıkış yaptıysa çıkışta, yoksa planlanan bitişte biter;
+ * bitiş girilmemişse varsayılan süre kullanılır.
+ */
+function bookingSpan(row: VisitBookingRow): { start: Date; end: Date; assumedEnd: boolean } | null {
+    const start = row.checkedInAt ?? row.expectedAt;
+    if (!start) return null;
+    const planned = row.status === "CHECKED_OUT" && row.checkedOutAt ? row.checkedOutAt : row.expectedEndAt;
+    const end = planned ?? new Date(start.getTime() + DEFAULT_DURATION_MS);
+    // Planlanan bitişten sonra gelen ziyaretçi en az birkaç dakika salonu tutar
+    return {
+        start,
+        end: end > start ? end : new Date(start.getTime() + 15 * MINUTE_MS),
+        assumedEnd: !planned,
+    };
+}
 /** Geçmiş aramasında en fazla bu kadar günlük aralık */
 const MAX_HISTORY_DAYS = 366;
 
@@ -193,6 +224,34 @@ export class VisitorService {
         return list.map((visit) => this.serialize(visit, start));
     }
 
+    /**
+ * Seçilen günün toplantı yeri dolulukları (ziyaret formunda dolu salonları
+ * göstermek için). Ziyaretçi adı yalnızca resepsiyona gider.
+ */
+    async roomBookings(date: string, locationId: number | undefined, withNames: boolean): Promise<RoomBooking[]> {
+        if (!isValidDateString(date)) {
+            throw unprocessable("Geçerli bir gün seçin.", "INVALID_DATE", "date");
+        }
+        const from = istanbulDayStart(date);
+        const to = new Date(from.getTime() + DAY_MS);
+        const rows = await this.repository.listRoomBookings({ from, to, locationId });
+
+        const result: RoomBooking[] = [];
+        for (const row of rows) {
+            const span = bookingSpan(row);
+            if (row.roomId === null || !span || span.end <= from || span.start >= to) continue;
+            result.push({
+                roomId: row.roomId,
+                visitId: row.id,
+                start: span.start.toISOString(),
+                end: span.end.toISOString(),
+                assumedEnd: span.assumedEnd,
+                visitorName: withNames ? row.visitorName : null,
+            });
+        }
+        return result;
+    }
+
     async create(actorId: number, input: CreateVisitInput): Promise<VisitItem> {
         const hostId = Number(input.hostId);
         await this.assertHost(hostId);
@@ -208,11 +267,16 @@ export class VisitorService {
         if (!input.checkInNow) {
             expectedAt = parseDateTime(input.expectedAt ?? "", "expectedAt");
             this.assertNotPastDay(expectedAt);
+        } else if (input.expectedAt) {
+            // Şimdi girişte formda seçilen toplantı başlangıcı (giriş saati yine şu an)
+            expectedAt = parseDateTime(input.expectedAt, "expectedAt");
         }
 
+        const expectedEndAt = this.resolveEnd(expectedAt ?? now, input.expectedEndAt);
         const companions = cleanCompanions(input.companions);
 
-        const created = await this.repository.create({
+        const start = expectedAt ?? now;
+        const data = {
             visitorName: titleCaseName(input.visitorName),
             company: text(input.company),
             phone: text(input.phone),
@@ -222,13 +286,24 @@ export class VisitorService {
             ...refs,
             status: input.checkInNow ? "CHECKED_IN" : "EXPECTED",
             expectedAt,
+            expectedEndAt,
             checkedInAt: input.checkInNow ? now : null,
             badgeNo: text(input.badgeNo),
             note: text(input.note),
             noticeShown: input.noticeShown ?? false,
             createdById: actorId,
             checkedInById: input.checkInNow ? actorId : null,
-        });
+        } as const;
+
+        // Toplantı yeri seçildiyse o saat aralığında boş olmalı
+        const roomId = refs.roomId;
+        const created =
+            roomId === null
+                ? await this.repository.create(data)
+                : await this.repository.withRoomLock(roomId, async (tx) => {
+                    await this.assertRoomFree(tx, roomId, start, expectedEndAt);
+                    return this.repository.create(data, tx);
+                });
 
         await auditLogService.create({
             userId: actorId,
@@ -325,7 +400,35 @@ export class VisitorService {
             data.expectedAt = expectedAt;
         }
 
-        const updated = await this.repository.update(id, data);
+        // Başlangıç: içerideyse giriş saati, değilse (yeni ya da eski) beklenen zaman
+        const newExpectedAt = data.expectedAt instanceof Date ? data.expectedAt : null;
+        const start =
+            existing.status === "CHECKED_IN"
+                ? existing.checkedInAt
+                : (newExpectedAt ?? existing.expectedAt);
+
+        let expectedEndAt = existing.expectedEndAt;
+        if (input.expectedEndAt !== undefined) {
+            expectedEndAt = start
+                ? this.resolveEnd(start, input.expectedEndAt)
+                : input.expectedEndAt === null
+                    ? null
+                    : parseDateTime(input.expectedEndAt, "expectedEndAt");
+            data.expectedEndAt = expectedEndAt;
+        }
+
+        // Salon, başlangıç ya da bitiş değiştiyse yeni aralıkta salon boş olmalı
+        const roomId = data.roomId !== undefined ? (data.roomId as number | null) : existing.roomId;
+        const timeOrRoomChanged =
+            roomId !== existing.roomId || newExpectedAt !== null || input.expectedEndAt !== undefined;
+
+        const updated =
+            roomId !== null && start && timeOrRoomChanged
+                ? await this.repository.withRoomLock(roomId, async (tx) => {
+                    await this.assertRoomFree(tx, roomId, start, expectedEndAt, id);
+                    return this.repository.update(id, data, tx);
+                })
+                : await this.repository.update(id, data);
 
         await auditLogService.create({
             userId: actorId,
@@ -342,6 +445,13 @@ export class VisitorService {
         const existing = await this.repository.findById(id);
         if (!existing) throw notFound();
         if (existing.status !== "EXPECTED") throw stateChanged(existing);
+        // Eski ön kayıtlarda telefon olmayabilir: girişten önce kayda eklenmeli
+        if (!existing.phone?.trim()) {
+            throw unprocessable(
+                "Telefon numarası olmadan giriş yapılamaz. Kaydı düzenleyip ziyaretçinin telefonunu ekleyin.",
+                "PHONE_REQUIRED",
+            );
+        }
 
         let roomId = existing.roomId;
         if (input.roomId !== undefined) {
@@ -704,6 +814,49 @@ export class VisitorService {
         return refs;
     }
 
+    /** Bitiş saati: başlangıçtan sonra ve en fazla 12 saat; verilmezse boş */
+    private resolveEnd(start: Date, value: string | null | undefined): Date | null {
+        if (value == null) return null;
+        const end = parseDateTime(value, "expectedEndAt");
+        if (end <= start) {
+            throw unprocessable("Bitiş saati başlangıçtan sonra olmalı.", "INVALID_END", "expectedEndAt");
+        }
+        if (end.getTime() - start.getTime() > MAX_DURATION_MS) {
+            throw unprocessable("Toplantı en fazla 12 saat sürebilir.", "INVALID_END", "expectedEndAt");
+        }
+        return end;
+    }
+
+    /**
+     * Toplantı yeri bu aralıkta başka bir ziyarete ayrılmış mı. Bitiş
+     * verilmezse varsayılan süre kadar tutulduğu kabul edilir.
+     */
+    private async assertRoomFree(
+        db: Parameters<VisitorRepository["listRoomBookings"]>[1],
+        roomId: number,
+        start: Date,
+        end: Date | null,
+        excludeId?: number,
+    ): Promise<void> {
+        const until = end ?? new Date(start.getTime() + DEFAULT_DURATION_MS);
+        const rows = await this.repository.listRoomBookings(
+            { from: start, to: until, roomId, excludeId },
+            db,
+        );
+        for (const row of rows) {
+            const span = bookingSpan(row);
+            if (!span || span.start >= until || span.end <= start) continue;
+            const message =
+                `Bu toplantı yeri ${istanbulTime.format(span.start)}–${istanbulTime.format(span.end)} arasında dolu. ` +
+                "Başka bir saat ya da toplantı yeri seçin.";
+            throw new AppError(message, {
+                statusCode: HTTP_STATUS.CONFLICT,
+                code: "ROOM_BUSY",
+                errors: [{ field: "roomId", message }],
+            });
+        }
+    }
+
     /** Ön kayıt bugünden önceki bir güne yapılamaz */
     private assertNotPastDay(expectedAt: Date): void {
         if (expectedAt < todayRange().start) {
@@ -734,6 +887,7 @@ export class VisitorService {
             location: visit.location,
             room: visit.room,
             expectedAt: visit.expectedAt?.toISOString() ?? null,
+            expectedEndAt: visit.expectedEndAt?.toISOString() ?? null,
             checkedInAt: visit.checkedInAt?.toISOString() ?? null,
             checkedOutAt: visit.checkedOutAt?.toISOString() ?? null,
             checkedOutAutomatically: visit.checkedOutAutomatically,
