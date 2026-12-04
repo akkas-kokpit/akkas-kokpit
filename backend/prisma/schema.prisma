@@ -2261,10 +2261,12 @@ model Visit {
   status      VisitStatus
 
   /// Ön kayıtta beklenen geliş zamanı
-  expectedAt   DateTime?
-  checkedInAt  DateTime?
-  checkedOutAt DateTime?
-  cancelledAt  DateTime?
+  expectedAt    DateTime?
+  /// Planlanan toplantı bitişi (ön kayıtta ve girişte seçilir)
+  expectedEndAt DateTime?
+  checkedInAt   DateTime?
+  checkedOutAt  DateTime?
+  cancelledAt   DateTime?
 
   badgeNo     String?
   note        String?
@@ -2295,6 +2297,7 @@ model Visit {
   @@index([status, checkedOutAt])
   @@index([hostId, createdAt])
   @@index([locationId, status])
+  @@index([roomId, status])
 }
 
 // ======================================================

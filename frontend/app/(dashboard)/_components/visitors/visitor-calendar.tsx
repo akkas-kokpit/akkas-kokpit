@@ -408,6 +408,11 @@ function visitSpan(visit: Visit, day: string, isToday: boolean) {
         const end = istanbulDate(visit.checkedOutAt) === day ? minuteOfDay(visit.checkedOutAt) : 24 * 60;
         return { start, end: Math.max(end, start + 15), assumed: false };
     }
+    if (visit.expectedEndAt) {
+        // Kayıttaki planlanan bitiş
+        const end = istanbulDate(visit.expectedEndAt) === day ? minuteOfDay(visit.expectedEndAt) : 24 * 60;
+        return { start, end: Math.max(end, start + 15), assumed: false };
+    }
     if (visit.status === "CHECKED_IN" && isToday) {
         // İçeride: şu ana kadar dolu, en az varsayılan süre kadar
         return { start, end: Math.max(minuteOfDay(new Date()), start + DEFAULT_DURATION), assumed: true };
@@ -624,7 +629,7 @@ function PlanCard({
                 <span className="flex items-center gap-1.5 text-xs">
                     <span className="font-semibold tabular-nums">
                         {start ? visitTime(start) : "—"}
-                        {end && `–${visitTime(end)}`}
+                        {end ? `–${visitTime(end)}` : visit.expectedEndAt && `–${visitTime(visit.expectedEndAt)}`}
                     </span>
                     <span
                         className={cn(
