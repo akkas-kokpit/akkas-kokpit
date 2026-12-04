@@ -1,6 +1,7 @@
 "use client";
 
 import { pdksLunchSeconds, pdksCountedSince } from "@/lib/pdks-lunch";
+import { useIsMobileDevice } from "@/lib/device";
 
 import { PdksMesaiTakvimi } from "./pdks-mesai-takvimi";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -112,6 +113,7 @@ function ActionButton({
   disabled,
   loading,
   variant,
+  title,
   onClick,
 }: {
   label: string;
@@ -119,6 +121,7 @@ function ActionButton({
   disabled: boolean;
   loading: boolean;
   variant: "entry" | "exit" | "break" | "resume";
+  title?: string;
   onClick: () => void;
 }) {
   const variants = {
@@ -132,6 +135,7 @@ function ActionButton({
     <button
       type="button"
       disabled={disabled}
+      title={title}
       onClick={onClick}
       className={`flex min-h-9 items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:border-slate-200 dark:disabled:border-border disabled:bg-[#f2f4f6] dark:disabled:bg-accent disabled:text-[#9ba6b2] dark:disabled:text-muted-foreground ${variants[variant]}`}
     >
@@ -441,6 +445,8 @@ navigator.geolocation.getCurrentPosition(
   const outside = today?.status === "NOT_WORKING";
   const busy = action !== null;
 
+  // Uzaktan mesai sadece bilgisayardan başlatılır; telefonda (PWA) QR okutulur
+  const isMobile = useIsMobileDevice();
   const remoteSessionId = today?.activeSessionIsRemote ? today.activeSessionId : null;
   const presence = today?.presence;
   const estimatedServerNow = today
@@ -876,9 +882,11 @@ navigator.geolocation.getCurrentPosition(
               label="Uzaktan Mesaiye Başla"
               icon={LogIn}
               variant="entry"
-              disabled={!outside || loading || busy}
+              disabled={isMobile || !outside || loading || busy}
               loading={action === "clock-in"}
+              title={isMobile ? "Uzaktan mesai sadece bilgisayardan başlatılabilir." : undefined}
               onClick={() => {
+                if (isMobile) return;
                 void enablePresenceMonitoring();
                 void handleAction("clock-in");
               }}
@@ -907,6 +915,11 @@ navigator.geolocation.getCurrentPosition(
               loading={action === "break-end"}
               onClick={() => void handleAction("break-end")}
             />
+            {isMobile && outside && (
+              <p className="col-span-2 text-center text-[11px] text-[#567368] dark:text-muted-foreground">
+                Telefonda mesaiye QR okutarak başlayın. Uzaktan mesai sadece bilgisayardan başlatılabilir.
+              </p>
+            )}
           </div>
         </div>
 
