@@ -93,6 +93,15 @@ export type PersonnelSensitiveItem = {
     documents: PersonnelDocumentItem[];
 };
 
+export type PersonnelShiftItem = {
+    name: string | null;
+    /** "SS:DD", İstanbul saati */
+    startTime: string | null;
+    endTime: string | null;
+    /** Elle girilen günlük net süre (dk); null ise saatlerden hesaplanır */
+    dailyMinutes: number | null;
+};
+
 export type PersonnelProfileItem = {
     userId: number;
     /** İmzadaki cep: şirket cebi, yoksa şahsi telefon (imzada zaten yazdığı için herkese gelir) */
@@ -105,6 +114,8 @@ export type PersonnelProfileItem = {
     employmentStatus: EmploymentStatusValue;
     /** Çalışma şekli. Kişi listesinde filtre olduğu için hassas değil, herkese gelir. */
     workType: WorkTypeValue | null;
+    /** Mesai / vardiya bilgisi (İş bilgileri). Kişinin kendi mesaisi olduğu için hassas değil. */
+    shift: PersonnelShiftItem;
     companyGmail: string | null;
     gmailAccounts: PersonnelGmailAccountItem[];
     extension: string | null;
@@ -140,6 +151,10 @@ export type UpdateProfileInput = Partial<{
     workType: WorkTypeValue | null;
     hasBes: boolean | null;
     hasIep: boolean | null;
+    shiftName: string | null;
+    shiftStartTime: string | null;
+    shiftEndTime: string | null;
+    shiftDailyMinutes: number | null;
     tcNo: string | null;
     iban: string | null;
     address: string | null;

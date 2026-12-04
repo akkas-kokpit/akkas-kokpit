@@ -10,6 +10,13 @@ type PdksTransaction = Prisma.TransactionClient;
 
 type PdksDatabase = typeof prisma | PdksTransaction;
 
+const shiftSelect = {
+  shiftName: true,
+  shiftStartTime: true,
+  shiftEndTime: true,
+  shiftDailyMinutes: true,
+} as const;
+
 export class PdksRepository {
   // Kullanıcının aktif mesaisini bul
   // Transaction verilirse sorgu aynı transaction içinde çalışır
@@ -156,6 +163,29 @@ export class PdksRepository {
         { startedAt: "asc" },
         { id: "asc" },
       ],
+    });
+  }
+
+  // Kişi kartındaki mesai / vardiya bilgisi
+  findShift(userId: number, tx: PdksDatabase = prisma) {
+    return tx.personnelProfile.findUnique({
+      where: { userId },
+      select: shiftSelect,
+    });
+  }
+
+  // Tüm kişilerin mesai / vardiya bilgisi (sadece girilmiş olanlar)
+  findShifts() {
+    return prisma.personnelProfile.findMany({
+      where: {
+        OR: [
+          { shiftStartTime: { not: null } },
+          { shiftEndTime: { not: null } },
+          { shiftDailyMinutes: { not: null } },
+          { shiftName: { not: null } },
+        ],
+      },
+      select: { userId: true, ...shiftSelect },
     });
   }
 

@@ -41,6 +41,12 @@ export type PdksSession = {
   events: PdksEvent[];
 };
 
+export type PdksShiftInfo = {
+  name: string | null;
+  startTime: string | null;
+  endTime: string | null;
+};
+
 // Günlük PDKS özeti
 export type PdksToday = {
   date: string;
@@ -52,6 +58,10 @@ export type PdksToday = {
   activeSessionIsOvertime?: boolean;
   approvedOvertimeSeconds?: number;
   dailyTargetMinutes: number;
+  /** Kişi kartındaki mesai / vardiya bilgisi (girilmemişse alanlar null) */
+  shift?: PdksShiftInfo;
+  /** Çalışmanın sayılmaya başladığı an; mesai başlangıcından önceki giriş sayılmaz */
+  countingStartsAt?: string;
   approvedLeaves?: { period: "FULL_DAY" | "MORNING" | "AFTERNOON" | "HOURS"; startTime: string | null; endTime: string | null }[];
   grossSeconds: number;
   breakSeconds: number;

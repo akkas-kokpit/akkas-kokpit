@@ -2,7 +2,7 @@
 
 import { Fragment as PdksDepartmentFragment } from "react";
 
-import { PDKS_SCHEDULED_BREAKS, pdksLunchSeconds } from "@/lib/pdks-lunch";
+import { PDKS_SCHEDULED_BREAKS, pdksCountedSince, pdksLunchSeconds } from "@/lib/pdks-lunch";
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -35,6 +35,10 @@ type Employee = {
   missedPresences?: PdksPresence[];
   firstClockIn: string | null;
   lastClockOut: string | null;
+  /** Mesai / vardiya bilgisi (kişi kartı) */
+  shift?: { name: string | null; startTime: string | null; endTime: string | null };
+  /** Çalışmanın sayılmaya başladığı an (mesai başlama saati) */
+  countingStartsAt?: string;
   grossSeconds: number;
   breakSeconds: number;
   netSeconds: number;
@@ -221,26 +225,27 @@ export function PdksPersonelTakibiScreen({
     ? Math.max(0, Math.floor((now - snapshotAt) / 1000))
     : 0;
 
-  const lunchSeconds = pdksLunchSeconds(Date.parse(serverTime), elapsedSeconds);
-
   const liveEmployees = useMemo(
     () =>
       employees.map((employee) => {
         const isWorking = employee.status === "WORKING";
         const isOnBreak = employee.status === "ON_BREAK";
+        // Mesai başlama saatinden önceki süre sayılmaz
+        const counted = pdksCountedSince(Date.parse(serverTime), elapsedSeconds, employee.countingStartsAt);
+        const lunchSeconds = pdksLunchSeconds(counted.from, counted.seconds);
 
         return {
           ...employee,
           grossSeconds:
             employee.grossSeconds +
-            (isWorking || isOnBreak ? elapsedSeconds : 0),
+            (isWorking || isOnBreak ? counted.seconds : 0),
           breakSeconds:
-            employee.breakSeconds + (isOnBreak ? elapsedSeconds : isWorking ? lunchSeconds : 0),
+            employee.breakSeconds + (isOnBreak ? counted.seconds : isWorking ? lunchSeconds : 0),
           netSeconds:
-            employee.netSeconds + (isWorking ? elapsedSeconds - lunchSeconds : 0),
+            employee.netSeconds + (isWorking ? counted.seconds - lunchSeconds : 0),
         };
       }),
-    [employees, elapsedSeconds, lunchSeconds],
+    [employees, elapsedSeconds, serverTime],
   );
 
   const totals = useMemo(
@@ -654,6 +659,14 @@ export function PdksPersonelTakibiScreen({
 
                   <td className="tabular-nums text-[#465e75] dark:text-muted-foreground">
                     {clockTime(employee.firstClockIn)}
+                    {employee.shift?.startTime && (
+                      <span
+                        className="block text-[10px] text-[#8b9daf] dark:text-muted-foreground"
+                        title="Mesai başlama saatinden önceki süre çalışmaya sayılmaz"
+                      >
+                        Mesai {employee.shift.startTime}
+                      </span>
+                    )}
                   </td>
                   <td className="tabular-nums text-[#465e75] dark:text-muted-foreground">
                     {clockTime(employee.lastClockOut)}
