@@ -65,6 +65,9 @@ function longDay(date: string): string {
  * rengiyle görünür; bir güne tıklanınca sağda o günün detay paneli açılır
  * (Liste: saate göre, Çizelge: toplantı yerlerinin doluluğu). Seçilen gün
  * ekranın gün seçicisiyle ortaktır.
+ *
+ * `source` verilirse takvim kendisi yüklemez, verilen ziyaretleri gösterir
+ * (Ziyaretçilerim: çalışanın yalnızca kendi ziyaretleri).
  */
 export function VisitorCalendar({
     day,
@@ -72,18 +75,27 @@ export function VisitorCalendar({
     locationId,
     options,
     onSelectDay,
+    source,
     onEdit,
+    onCancel,
 }: {
     day: string;
     today: string;
     locationId?: number;
     options: VisitOptions | null;
     onSelectDay: (day: string) => void;
-    onEdit: (visit: Visit) => void;
+    /** Dışarıdan gelen ziyaret listesi; null = yükleniyor */
+    source?: Visit[] | null;
+    /** Verilmezse düzenleme düğmesi görünmez */
+    onEdit?: (visit: Visit) => void;
+    /** Verilirse beklenen ziyaretlerde "İptal" düğmesi görünür */
+    onCancel?: (visit: Visit) => void;
 }) {
     const [month, setMonth] = useState(() => monthStart(day));
     const [roomFilter, setRoomFilter] = useState<string>("all");
-    const [visits, setVisits] = useState<Visit[] | null>(null);
+    const [fetchedVisits, setFetchedVisits] = useState<Visit[] | null>(null);
+    const external = source !== undefined;
+    const visits = external ? source : fetchedVisits;
     const [error, setError] = useState<string | null>(null);
     const [reloadKey, setReloadKey] = useState(0);
     // Gün detay paneli: sayfa açılınca seçili gün (bugün) için açık gelir
@@ -114,11 +126,12 @@ export function VisitorCalendar({
     }, []);
 
     useEffect(() => {
+        if (external) return;
         let cancelled = false;
         fetchVisitHistory({ from: gridStart, to: gridEnd })
             .then((list) => {
                 if (cancelled) return;
-                setVisits(list);
+                setFetchedVisits(list);
                 setError(null);
             })
             .catch((err) => {
@@ -127,7 +140,7 @@ export function VisitorCalendar({
         return () => {
             cancelled = true;
         };
-    }, [gridStart, gridEnd, reloadKey]);
+    }, [gridStart, gridEnd, reloadKey, external]);
 
     // Seçilen lokasyonun (yoksa tümünün) toplantı yerleri, sabit renk sırasıyla
     const rooms = useMemo(() => {
@@ -173,7 +186,7 @@ export function VisitorCalendar({
     }, [byDay, month]);
 
     const selectedVisits = byDay.get(day) ?? [];
-    const truncated = visits !== null && visits.length >= FETCH_LIMIT;
+    const truncated = !external && visits !== null && visits.length >= FETCH_LIMIT;
 
     return (
         <div className="flex flex-col">
@@ -352,6 +365,7 @@ export function VisitorCalendar({
                         rooms={roomFilter === "all" ? rooms : rooms.filter((r) => String(r.id) === roomFilter)}
                         colorOf={colorOf}
                         onEdit={onEdit}
+                        onCancel={onCancel}
                         onClose={() => setDetailOpen(false)}
                     />
                 )}
@@ -443,6 +457,7 @@ function DayDetail({
     rooms,
     colorOf,
     onEdit,
+    onCancel,
     onClose,
 }: {
     day: string;
@@ -451,7 +466,8 @@ function DayDetail({
     loading: boolean;
     rooms: RoomRef[];
     colorOf: ColorOf;
-    onEdit: (visit: Visit) => void;
+    onEdit?: (visit: Visit) => void;
+    onCancel?: (visit: Visit) => void;
     onClose: () => void;
 }) {
     const [view, setView] = useState<"list" | "timeline">("list");
@@ -504,7 +520,14 @@ function DayDetail({
                 {loading ? (
                     <p className="py-4 text-sm text-muted-foreground">Yükleniyor...</p>
                 ) : view === "list" ? (
-                    <DayList visits={visits} isPast={isPast} isToday={isToday} colorOf={colorOf} onEdit={onEdit} />
+                    <DayList
+                        visits={visits}
+                        isPast={isPast}
+                        isToday={isToday}
+                        colorOf={colorOf}
+                        onEdit={onEdit}
+                        onCancel={onCancel}
+                    />
                 ) : (
                     <DayTimeline
                         day={day}
@@ -528,12 +551,14 @@ function DayList({
     isToday,
     colorOf,
     onEdit,
+    onCancel,
 }: {
     visits: Visit[];
     isPast: boolean;
     isToday: boolean;
     colorOf: ColorOf;
-    onEdit: (visit: Visit) => void;
+    onEdit?: (visit: Visit) => void;
+    onCancel?: (visit: Visit) => void;
 }) {
     if (visits.length === 0) {
         return <p className="py-6 text-center text-sm text-muted-foreground">Bu gün için ziyaret yok.</p>;
@@ -553,7 +578,13 @@ function DayList({
                 <Fragment key={visit.id}>
                     {isToday && i === nextIndex && <NowDivider />}
                     <li>
-                        <PlanCard visit={visit} chip={colorOf(visit.room?.id).chip} isPast={isPast} onEdit={onEdit} />
+                        <PlanCard
+                            visit={visit}
+                            chip={colorOf(visit.room?.id).chip}
+                            isPast={isPast}
+                            onEdit={onEdit}
+                            onCancel={onCancel}
+                        />
                     </li>
                 </Fragment>
             ))}
@@ -576,11 +607,13 @@ function PlanCard({
     chip,
     isPast,
     onEdit,
+    onCancel,
 }: {
     visit: Visit;
     chip: string;
     isPast: boolean;
-    onEdit: (visit: Visit) => void;
+    onEdit?: (visit: Visit) => void;
+    onCancel?: (visit: Visit) => void;
 }) {
     const start = visitAt(visit);
     const end = visit.checkedOutAt;
@@ -612,7 +645,17 @@ function PlanCard({
                         .join(" · ")}
                 </span>
             </div>
-            {isEditable(visit) && (
+            {onCancel && visit.status === "EXPECTED" && !isPast && (
+                <Button
+                    variant="ghost"
+                    size="default"
+                    className="text-destructive"
+                    onClick={() => onCancel(visit)}
+                >
+                    İptal
+                </Button>
+            )}
+            {onEdit && isEditable(visit) && (
                 <Button
                     variant="ghost"
                     size="icon-sm"
@@ -642,7 +685,7 @@ function DayTimeline({
     isPast: boolean;
     isToday: boolean;
     colorOf: ColorOf;
-    onEdit: (visit: Visit) => void;
+    onEdit?: (visit: Visit) => void;
 }) {
     const groups = groupByRoom(rooms, visits);
     if (groups.length === 0) {
@@ -710,14 +753,14 @@ function DayTimeline({
                                 ]
                                     .filter(Boolean)
                                     .join(" · ");
-                                const editable = isEditable(visit);
+                                const editable = onEdit !== undefined && isEditable(visit);
                                 return (
                                     <button
                                         key={visit.id}
                                         type="button"
                                         title={info}
                                         aria-label={editable ? `${info}. Düzenle` : info}
-                                        onClick={editable ? () => onEdit(visit) : undefined}
+                                        onClick={editable ? () => onEdit?.(visit) : undefined}
                                         className={cn(
                                             "absolute inset-y-0.5 rounded-sm border",
                                             color.chip,
