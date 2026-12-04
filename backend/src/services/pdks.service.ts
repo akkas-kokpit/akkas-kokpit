@@ -98,10 +98,19 @@ function scheduledBreakMinutesBetween(from: number, to: number) {
   );
 }
 
+const formatShiftTime = (minutes: number) =>
+  `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+
 export function resolveShift(source: PdksShiftSource): PdksShift {
-  const startMinutes = parseShiftTime(source?.shiftStartTime);
-  let endMinutes = parseShiftTime(source?.shiftEndTime);
-  if (startMinutes !== null && endMinutes !== null && endMinutes <= startMinutes) endMinutes = null;
+  const ownStart = parseShiftTime(source?.shiftStartTime);
+  let ownEnd = parseShiftTime(source?.shiftEndTime);
+  if (ownStart !== null && ownEnd !== null && ownEnd <= ownStart) ownEnd = null;
+
+  // Mesai giriş/çıkış girilmemişse genel mesai: 08.30–18.15, günlük net 8 sa 40 dk.
+  // Herkes için başlangıçtan önceki QR girişi çalışmaya sayılmaz.
+  const usesDefault = ownStart === null && ownEnd === null;
+  const startMinutes = ownStart ?? (usesDefault ? DEFAULT_WORKDAY_START : null);
+  const endMinutes = ownEnd ?? (usesDefault ? DEFAULT_WORKDAY_END : null);
 
   const windowStart = startMinutes ?? DEFAULT_WORKDAY_START;
   const windowEnd = endMinutes ??
@@ -109,14 +118,14 @@ export function resolveShift(source: PdksShiftSource): PdksShift {
 
   // Günlük hedef: elle girildiyse o; yoksa saatlerden (planlı molalar düşülerek); yoksa genel hedef
   const dailyTargetMinutes = source?.shiftDailyMinutes ??
-    (startMinutes !== null && endMinutes !== null
+    (!usesDefault && startMinutes !== null && endMinutes !== null
       ? endMinutes - startMinutes - scheduledBreakMinutesBetween(startMinutes, endMinutes)
       : DAILY_TARGET_MINUTES);
 
   return {
     name: source?.shiftName ?? null,
-    startTime: startMinutes !== null ? source!.shiftStartTime : null,
-    endTime: endMinutes !== null ? source!.shiftEndTime : null,
+    startTime: startMinutes !== null ? formatShiftTime(startMinutes) : null,
+    endTime: endMinutes !== null ? formatShiftTime(endMinutes) : null,
     startMinutes,
     windowStart,
     windowEnd: Math.min(windowEnd, 24 * 60),
