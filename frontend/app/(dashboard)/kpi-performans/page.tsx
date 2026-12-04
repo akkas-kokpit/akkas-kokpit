@@ -5,7 +5,6 @@ import {
   Building2,
   CalendarDays,
   CheckCircle2,
-  ClipboardCheck,
   ClipboardList,
   FileSpreadsheet,
   FileText,
@@ -66,11 +65,10 @@ const bandOf = (score: number) =>
 
 // Kategori puanları ve ağırlıkları (örnek)
 const categories = [
-  { name: "ÇSYS / Mesai Takibi", score: 94, weight: 30, icon: Timer },
+  { name: "ÇSYS / Mesai Takibi", score: 94, weight: 35, icon: Timer },
   { name: "Günlük Rapor", score: 88, weight: 20, icon: FileText },
-  { name: "Teşvik Check-Up", score: 85, weight: 15, icon: ClipboardCheck },
-  { name: "Müşteri Ziyaretleri", score: 82, weight: 20, icon: UserCheck },
-  { name: "Teklifler", score: 71, weight: 15, icon: Handshake },
+  { name: "Müşteri Ziyaretleri", score: 82, weight: 25, icon: UserCheck },
+  { name: "Teklifler", score: 71, weight: 20, icon: Handshake },
 ];
 
 const totalWeight = categories.reduce((sum, c) => sum + c.weight, 0);
@@ -96,9 +94,8 @@ const criteria: Criterion[] = [
   { name: "Mesaiye Katılım Oranı", category: "Mesai", unit: "%", direction: "up", target: 98, actual: 100, weight: 10 },
   { name: "Günlük Rapor Gönderme Oranı", category: "Günlük Rapor", unit: "%", direction: "up", target: 100, actual: 90.5, weight: 15 },
   { name: "Gönderilmeyen Günlük Rapor", category: "Günlük Rapor", unit: "gün", direction: "down", target: 1, actual: 2, weight: 5 },
-  { name: "Oluşturulan Check-Up Formu", category: "Check-Up", unit: "adet", direction: "up", target: 20, actual: 17, weight: 15 },
-  { name: "Yüz Yüze Müşteri Görüşmesi", category: "Ziyaret", unit: "adet", direction: "up", target: 12, actual: 10, weight: 10 },
-  { name: "Gönderilen Müşteri Ziyaret Raporu", category: "Ziyaret", unit: "adet", direction: "up", target: 15, actual: 12, weight: 10 },
+  { name: "Yüz Yüze Müşteri Görüşmesi", category: "Ziyaret", unit: "adet", direction: "up", target: 12, actual: 10, weight: 15 },
+  { name: "Gönderilen Müşteri Ziyaret Raporu", category: "Ziyaret", unit: "adet", direction: "up", target: 15, actual: 12, weight: 20 },
   { name: "Hazırlanan Teklif", category: "Teklif", unit: "adet", direction: "up", target: 14, actual: 10, weight: 15 },
 ];
 
@@ -302,7 +299,7 @@ export default function KpiPerformancePage() {
   const stats = [
     { label: "Değerlendirilen Personel", value: "42", hint: "6 kişi inceleme bekliyor", icon: Users },
     { label: "Hedefe Ulaşan", value: `%${reachedTarget}`, hint: `Hedef puan ≥ ${TARGET_SCORE}`, icon: Target },
-    { label: "Aktif KPI Kriteri", value: "15", hint: "5 kategori", icon: Gauge },
+    { label: "Aktif KPI Kriteri", value: "12", hint: "4 kategori", icon: Gauge },
   ];
 
   return (
