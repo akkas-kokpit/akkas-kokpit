@@ -17,6 +17,8 @@ type PdksSession = {
   startedAt: Date;
   endedAt: Date | null;
   status: "ACTIVE" | "COMPLETED";
+  /** Uzaktan mesaide planlı molalar (öğle arası, 5 dk'lık molalar) düşülmez */
+  isRemote?: boolean;
   events: PdksEvent[];
 };
 
@@ -170,14 +172,19 @@ export function calculateSession(
   );
   const grossSeconds = Math.max(0, Math.floor((end - start) / 1000));
 
-  let breakMilliseconds = scheduledBreakMilliseconds(start, end);
+  // Uzaktan mesaide planlı molalar otomatik düşülmez; sadece elle başlatılan mola sayılır
+  const scheduled = session.isRemote
+    ? () => 0
+    : scheduledBreakMilliseconds;
+
+  let breakMilliseconds = scheduled(start, end);
   let breakStart: Date | null = null;
 
   function addManualBreak(from: Date, to: Date) {
     const breakFrom = Math.max(start, from.getTime());
     const breakTo = Math.min(end, to.getTime());
     if (breakTo > breakFrom) {
-      breakMilliseconds += breakTo - breakFrom - scheduledBreakMilliseconds(breakFrom, breakTo);
+      breakMilliseconds += breakTo - breakFrom - scheduled(breakFrom, breakTo);
     }
   }
 
@@ -1016,6 +1023,7 @@ if (action === "CLOCK_OUT" && !active) {
           : "NOT_STARTED";
 
       const firstSession = userSessions[0];
+      const activeSessionIsRemote = activeSession?.isRemote ?? false;
       const lastSession =
         userSessions[userSessions.length - 1];
 
@@ -1087,6 +1095,7 @@ if (action === "CLOCK_OUT" && !active) {
           : lastSession?.endedAt ?? null,
         shift: { name: shift.name, startTime: shift.startTime, endTime: shift.endTime },
         countingStartsAt,
+        activeSessionIsRemote,
         grossSeconds,
         breakSeconds,
         netSeconds,

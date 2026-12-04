@@ -446,7 +446,8 @@ navigator.geolocation.getCurrentPosition(
   const estimatedServerNow = today
     ? Date.parse(today.serverTime) + Math.max(0, now - snapshotAt)
     : 0;
-  const isLunchBreak = working && pdksLunchSeconds(estimatedServerNow, 1) > 0;
+  // Uzaktan mesaide planlı molalar uygulanmaz: sayaç ve teyit 12.20'de durmaz
+  const isLunchBreak = working && !today?.activeSessionIsRemote && pdksLunchSeconds(estimatedServerNow, 1) > 0;
   const remoteWorking = remoteSessionId != null && working && !isLunchBreak;
   const pendingPresence = remoteWorking && presence?.status === "PENDING" &&
     Date.parse(presence.expiresAt) > estimatedServerNow ? presence : null;
@@ -598,7 +599,9 @@ navigator.geolocation.getCurrentPosition(
     ? pdksCountedSince(Date.parse(today.serverTime), elapsed, today.countingStartsAt)
     : { from: 0, seconds: 0 };
   const gross = (today?.grossSeconds ?? 0) + (working || onBreak ? counted.seconds : 0);
-  const lunch = today && working ? pdksLunchSeconds(counted.from, counted.seconds) : 0;
+  const lunch = today && working && !today.activeSessionIsRemote
+    ? pdksLunchSeconds(counted.from, counted.seconds)
+    : 0;
   const breaks = (today?.breakSeconds ?? 0) + (onBreak ? counted.seconds : lunch);
   const target = (today?.dailyTargetMinutes ?? 520) * 60;
   const net = (today?.netSeconds ?? 0) + (working ? counted.seconds - lunch : 0);
