@@ -649,18 +649,18 @@ function VisitTable({
                     : "Giriş";
 
     return (
-        <div className="overflow-x-auto">
+        <div className="max-h-[calc(100dvh-18rem)] min-h-64 overflow-auto">
             <table className="w-full min-w-[860px] border-collapse text-sm">
                 <thead>
-                    <tr className="border-b border-border text-left text-xs text-muted-foreground">
-                        <th className="px-3 py-2 font-medium">{timeHeader}</th>
-                        <th className="px-3 py-2 font-medium">Ziyaretçi</th>
-                        <th className="px-3 py-2 font-medium">Ziyaret edilen</th>
-                        <th className="px-3 py-2 font-medium">Amaç</th>
-                        <th className="px-3 py-2 font-medium">Yer</th>
-                        <th className="px-3 py-2 font-medium">Kart</th>
-                        <th className="px-3 py-2 font-medium">{tab === "history" ? "Durum" : "Süre"}</th>
-                        <th className="px-3 py-2">
+                    <tr className="text-left text-xs text-muted-foreground">
+                        <th className="sticky top-0 z-10 bg-card px-3 py-2 shadow-[inset_0_-1px_0_var(--color-border)] font-medium">{timeHeader}</th>
+                        <th className="sticky top-0 z-10 bg-card px-3 py-2 shadow-[inset_0_-1px_0_var(--color-border)] font-medium">Ziyaretçi</th>
+                        <th className="sticky top-0 z-10 bg-card px-3 py-2 shadow-[inset_0_-1px_0_var(--color-border)] font-medium">Ziyaret edilen</th>
+                        <th className="sticky top-0 z-10 bg-card px-3 py-2 shadow-[inset_0_-1px_0_var(--color-border)] font-medium">Amaç</th>
+                        <th className="sticky top-0 z-10 bg-card px-3 py-2 shadow-[inset_0_-1px_0_var(--color-border)] font-medium">Yer</th>
+                        <th className="sticky top-0 z-10 bg-card px-3 py-2 shadow-[inset_0_-1px_0_var(--color-border)] font-medium">Kart</th>
+                        <th className="sticky top-0 z-10 bg-card px-3 py-2 shadow-[inset_0_-1px_0_var(--color-border)] font-medium">{tab === "history" ? "Durum" : "Süre"}</th>
+                        <th className="sticky top-0 z-10 bg-card px-3 py-2 shadow-[inset_0_-1px_0_var(--color-border)]">
                             <span className="sr-only">İşlemler</span>
                         </th>
                     </tr>
