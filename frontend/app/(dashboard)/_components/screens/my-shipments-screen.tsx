@@ -197,16 +197,16 @@ export function MyShipmentsScreen() {
                 {shipments !== null && groups.past.length === 0 ? (
                     <p className="text-sm text-muted-foreground">Henüz kayıt yok.</p>
                 ) : (
-                    <div className="overflow-x-auto">
+                    <div className="max-h-[60vh] overflow-auto">
                         <table className="w-full min-w-[680px] border-collapse text-xs">
                             <thead>
-                                <tr className="border-b border-border text-left text-[11px] text-muted-foreground">
-                                    <th className="py-1 pr-3 font-medium">Tarih</th>
-                                    <th className="py-1 pr-3 font-medium">Yön</th>
-                                    <th className="py-1 pr-3 font-medium">Gönderen / alıcı</th>
-                                    <th className="py-1 pr-3 font-medium">Kargo / takip no</th>
-                                    <th className="py-1 pr-3 font-medium">Paket</th>
-                                    <th className="py-1 font-medium">Durum</th>
+                                <tr className="text-left text-[11px] text-muted-foreground">
+                                    <th className="sticky top-0 z-10 bg-card py-1 pr-3 font-medium shadow-[inset_0_-1px_0_var(--color-border)]">Tarih</th>
+                                    <th className="sticky top-0 z-10 bg-card py-1 pr-3 font-medium shadow-[inset_0_-1px_0_var(--color-border)]">Yön</th>
+                                    <th className="sticky top-0 z-10 bg-card py-1 pr-3 font-medium shadow-[inset_0_-1px_0_var(--color-border)]">Gönderen / alıcı</th>
+                                    <th className="sticky top-0 z-10 bg-card py-1 pr-3 font-medium shadow-[inset_0_-1px_0_var(--color-border)]">Kargo / takip no</th>
+                                    <th className="sticky top-0 z-10 bg-card py-1 pr-3 font-medium shadow-[inset_0_-1px_0_var(--color-border)]">Paket</th>
+                                    <th className="sticky top-0 z-10 bg-card py-1 font-medium shadow-[inset_0_-1px_0_var(--color-border)]">Durum</th>
                                 </tr>
                             </thead>
                             <tbody>

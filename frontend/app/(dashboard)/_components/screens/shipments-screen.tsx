@@ -401,8 +401,9 @@ function SearchBox({ value, onChange }: { value: string; onChange: (value: strin
     );
 }
 
-const th = "px-3 py-2 font-medium";
+const th = "sticky top-0 z-10 bg-card px-3 py-2 font-medium shadow-[inset_0_-1px_0_var(--color-border)]";
 const td = "px-3 py-1.5 align-middle";
+const scrollBox = "max-h-[calc(100dvh-18rem)] min-h-64 overflow-auto";
 
 function EmployeeCell({ shipment, empty = "—" }: { shipment: Shipment; empty?: string }) {
     if (!shipment.employee) return <span className="text-muted-foreground">{empty}</span>;
@@ -426,10 +427,10 @@ function IncomingTable({
     onEdit: (shipment: Shipment) => void;
 }) {
     return (
-        <div className="overflow-x-auto">
+        <div className={scrollBox}>
             <table className="w-full min-w-[900px] border-collapse text-sm">
                 <thead>
-                    <tr className="border-b border-border text-left text-xs text-muted-foreground">
+                    <tr className="text-left text-xs text-muted-foreground">
                         <th className={th}>Geliş</th>
                         <th className={th}>Alıcı</th>
                         <th className={th}>Gönderen</th>
@@ -516,10 +517,10 @@ function OutgoingTable({
     onEdit: (shipment: Shipment) => void;
 }) {
     return (
-        <div className="overflow-x-auto">
+        <div className={scrollBox}>
             <table className="w-full min-w-[900px] border-collapse text-sm">
                 <thead>
-                    <tr className="border-b border-border text-left text-xs text-muted-foreground">
+                    <tr className="text-left text-xs text-muted-foreground">
                         <th className={th}>Gönderim</th>
                         <th className={th}>Alıcı</th>
                         <th className={th}>Kimin adına</th>
@@ -592,10 +593,10 @@ function OutgoingTable({
 /** Bugün kapananlar ve geçmiş: iki yön birlikte, durumla */
 function ClosedTable({ shipments }: { shipments: Shipment[] }) {
     return (
-        <div className="overflow-x-auto">
+        <div className={scrollBox}>
             <table className="w-full min-w-[860px] border-collapse text-sm">
                 <thead>
-                    <tr className="border-b border-border text-left text-xs text-muted-foreground">
+                    <tr className="text-left text-xs text-muted-foreground">
                         <th className={th}>Kayıt</th>
                         <th className={th}>Yön</th>
                         <th className={th}>Kimden → kime</th>
