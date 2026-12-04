@@ -51,6 +51,7 @@ import {
     StatusChip,
     usePersonProfile,
     WorkSection,
+    ShiftSection,
     type Notify,
 } from "./people/person-sections";
 import { EmailSignatureSection } from "./people/email-signature-section";
@@ -82,7 +83,7 @@ const TABS: {
         {
             id: "is",
             label: "İş bilgileri",
-            description: "İşe giriş, çalışma şekli ve görev bilgileri",
+            description: "İşe giriş, çalışma şekli, mesai / vardiya ve görev bilgileri",
             sensitive: true,
             icon: Briefcase,
         },
@@ -492,7 +493,10 @@ export function PersonProfileScreen() {
                         )}
 
                         {sensitive && activeTab === "is" && (
-                            <WorkSection profile={profile} {...pp.editProps("work", canEdit)} />
+                            <>
+                                <WorkSection profile={profile} {...pp.editProps("work", canEdit)} />
+                                <ShiftSection profile={profile} {...pp.editProps("shift", canEdit)} />
+                            </>
                         )}
 
                         {sensitive && activeTab === "ozluk" && (

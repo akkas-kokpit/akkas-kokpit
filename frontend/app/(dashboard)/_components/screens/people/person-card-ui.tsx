@@ -38,6 +38,7 @@ import {
     ShieldPlus,
     Smartphone,
     Tag,
+    Timer,
     UserRound,
     Users,
     type LucideIcon,
@@ -57,6 +58,7 @@ const SECTION_ICONS: Record<string, LucideIcon> = {
     Kurum: Building2,
     "İletişim": PhoneCall,
     "İş bilgileri": Briefcase,
+    "Mesai / vardiya": Timer,
     "Özlük": IdCard,
     Evraklar: FolderOpen,
     Aile: Users,
@@ -96,6 +98,12 @@ const FIELD_ICONS: Record<string, LucideIcon> = {
     "Ayrılış nedeni": DoorOpen,
     BES: PiggyBank,
     "İEP": ShieldPlus,
+    // Mesai / vardiya
+    "Mesai / vardiya adı": Tag,
+    "Mesai başlama saati": Clock,
+    "Mesai bitiş saati": Clock,
+    "Günlük toplam çalışma": CalendarClock,
+    "Günlük toplam çalışma (S:DD)": CalendarClock,
     // Özlük
     "TC kimlik no": IdCard,
     IBAN: Landmark,

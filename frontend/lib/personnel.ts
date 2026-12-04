@@ -1,5 +1,6 @@
 import { API_URL, ApiError, apiFetch } from "@/lib/api";
 import { clearSession, getAccessToken } from "@/lib/auth-storage";
+import { PDKS_SCHEDULED_BREAKS } from "@/lib/pdks-lunch";
 
 /* ------------------------------------------------------------------ */
 /* Sabit listeler                                                      */
@@ -120,6 +121,8 @@ export type PersonnelProfile = {
     employmentStatus: EmploymentStatus;
     /** Çalışma şekli; İş bilgileri'nde düzenlenir, hassas değildir */
     workType: WorkType | null;
+    /** Mesai / vardiya bilgisi; İş bilgileri'nde yönetici girer */
+    shift: PersonnelShift;
 
     // İletişim — şirket
     companyGmail: string | null; // Geçiş dönemi için eski alan
@@ -142,6 +145,42 @@ export type PersonnelProfile = {
     /** Kart hiç doldurulmadıysa null */
     updatedAt: string | null;
 };
+
+/**
+ * Mesai / vardiya bilgisi. Saatler İstanbul saatiyle "SS:DD".
+ * ÇSYS, başlangıç saatinden önceki QR girişlerini çalışmaya saymaz.
+ */
+export type PersonnelShift = {
+    name: string | null;
+    startTime: string | null;
+    endTime: string | null;
+    /** Elle girilen günlük net süre (dk); null ise saatlerden hesaplanır */
+    dailyMinutes: number | null;
+};
+
+/** ÇSYS'deki planlı molalar (dk aralıkları) düşülerek günlük net süre */
+export function shiftNetMinutes(startTime: string, endTime: string): number | null {
+    const toMin = (v: string) => {
+        const m = /^(\d{2}):(\d{2})$/.exec(v);
+        return m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
+    };
+    const from = toMin(startTime);
+    const to = toMin(endTime);
+    if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) return null;
+    const breaks = PDKS_SCHEDULED_BREAKS.reduce(
+        (total, [s, e]) => total + Math.max(0, Math.min(to, e) - Math.max(from, s)),
+        0,
+    );
+    return to - from - breaks;
+}
+
+/** 510 → "8 sa 30 dk" */
+export function formatShiftMinutes(minutes: number | null | undefined): string | null {
+    if (minutes == null) return null;
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    return [h ? `${h} sa` : "", m ? `${m} dk` : ""].filter(Boolean).join(" ") || "0 dk";
+}
 
 export type PersonnelSensitive = {
     // Genel
@@ -216,6 +255,10 @@ export type PersonnelProfileInput = Partial<{
     jobTitleId: number | null;
     employmentStatus: EmploymentStatus;
     workType: WorkType | null;
+    shiftName: string | null;
+    shiftStartTime: string | null;
+    shiftEndTime: string | null;
+    shiftDailyMinutes: number | null;
     companyGmail: string | null;
     extension: string | null;
     tcNo: string | null; // gönderilmezse dokunulmaz, "" / null = sil
