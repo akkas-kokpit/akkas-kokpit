@@ -9,6 +9,7 @@ import {
 import type { ChangePasswordInput, LoginInput } from "../types/auth.js";
 import { auditLogService } from "../services/audit-log.service.js";
 import { disclosureService } from "../services/disclosure.service.js";
+import { findPermissionNews, markPermissionKnown } from "../utils/permission-grants.js";
 import { AuditAction, AuditModule } from "../generated/prisma/client.js";
 import { AppError } from "../errors/app-error.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
@@ -126,6 +127,28 @@ export class AuthController {
     if (!userId) throw new Error("Authenticated user information is missing.");
     return userId;
   }
+
+  /** GET /auth/me/new-permissions: yeni verilmiş ve hiç girilmemiş yetkiler (menüde "Yeni" etiketi) */
+  getMyNewPermissions = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const news = await findPermissionNews(this.requireUserId(req));
+      res.setHeader("Cache-Control", "no-store");
+      res.status(HTTP_STATUS.OK).json(news);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** POST /auth/me/known-permissions {permission}: kişi bu sayfaya girdi, artık "Yeni" değil */
+  markMyPermissionKnown = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const body = (req.body ?? {}) as { permission?: unknown };
+      const ok = await markPermissionKnown(this.requireUserId(req), body.permission);
+      res.status(ok ? HTTP_STATUS.NO_CONTENT : HTTP_STATUS.BAD_REQUEST).end();
+    } catch (error) {
+      next(error);
+    }
+  };
 
   /** GET /auth/me/disclosure: aydınlatma metni ve kişinin güncel sürümü okuyup okumadığı */
   getMyDisclosure = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
