@@ -99,6 +99,11 @@ enum SalesVisitDayStatus {
 }
 
 model User {
+  kpiHistoricalChanges KpiHistoricalChange[] @relation("KpiHistoricalChangeActor")
+  kpiPersonnelSnapshots KpiPersonnelSnapshot[] @relation("KpiSnapshotEmployee")
+  kpiSnapshotsVerified KpiPersonnelSnapshot[] @relation("KpiSnapshotVerifier")
+  kpiObligationsVerified KpiObligation[] @relation("KpiObligationVerifier")
+  kpiWorkDaysVerified KpiWorkDay[] @relation("KpiWorkDayVerifier")
   id                       Int                              @id @default(autoincrement())
   firstName                String
   lastName                 String
@@ -2402,6 +2407,7 @@ model KpiDefinition {
 }
 
 model KpiPeriod {
+  personnelSnapshots KpiPersonnelSnapshot[]
   id        Int             @id @default(autoincrement())
   name      String
   startDate DateTime        @db.Date
@@ -2419,6 +2425,7 @@ model KpiPeriod {
 }
 
 model KpiAssignment {
+  obligations KpiObligation[]
   id           Int      @id @default(autoincrement())
   userId       Int
   definitionId Int
@@ -2796,6 +2803,140 @@ model ReceivableMovement {
   @@index([firmRef, date])
   @@index([unitKey, date])
   @@index([importId])
+}
+
+
+enum KpiVerificationStatus {
+  PENDING
+  VERIFIED
+}
+
+enum KpiObligationStatus {
+  REQUIRED
+  NOT_REQUIRED
+}
+
+model KpiPersonnelSnapshot {
+  historicalChanges KpiHistoricalChange[]
+  id                  Int                   @id @default(autoincrement())
+  userId              Int
+  periodId            Int
+
+  employeeName        String
+
+  employmentStartDate DateTime?             @db.Date
+  employmentEndDate   DateTime?             @db.Date
+  workType            WorkType?
+
+  teamSnapshot        Json?
+  permissionSnapshot  Json?
+  scheduleSnapshot    Json?
+
+  verificationStatus  KpiVerificationStatus @default(PENDING)
+  verifiedById        Int?
+  verifiedAt          DateTime?
+  verificationNote    String?               @db.Text
+
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+
+  user       User      @relation("KpiSnapshotEmployee", fields: [userId], references: [id])
+  period     KpiPeriod @relation(fields: [periodId], references: [id])
+  verifiedBy User?     @relation("KpiSnapshotVerifier", fields: [verifiedById], references: [id])
+
+  obligations KpiObligation[]
+  workDays    KpiWorkDay[]
+
+  @@unique([userId, periodId])
+  @@index([periodId, verificationStatus])
+}
+
+model KpiObligation {
+  id                 Int                   @id @default(autoincrement())
+  snapshotId         Int
+  assignmentId       Int
+
+  validFrom          DateTime              @db.Date
+  validUntil         DateTime              @db.Date
+
+  obligationStatus   KpiObligationStatus   @default(REQUIRED)
+  verificationStatus KpiVerificationStatus @default(PENDING)
+
+  verifiedById       Int?
+  verifiedAt         DateTime?
+  verificationNote   String?               @db.Text
+
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+
+  snapshot   KpiPersonnelSnapshot @relation(fields: [snapshotId], references: [id])
+  assignment KpiAssignment        @relation(fields: [assignmentId], references: [id])
+  verifiedBy User?                @relation("KpiObligationVerifier", fields: [verifiedById], references: [id])
+
+  @@unique([assignmentId, validFrom, validUntil])
+  @@index([snapshotId, verificationStatus])
+  @@index([assignmentId, validFrom, validUntil])
+}
+
+model KpiWorkDay {
+  id                   Int                   @id @default(autoincrement())
+  snapshotId           Int
+  date                 DateTime              @db.Date
+
+  attendanceRequired   Boolean?
+  expectedMinutes      Int?
+  dailyReportRequired  Boolean?
+
+  teamSnapshot         Json?
+  exclusionReason      String?
+
+  verificationStatus   KpiVerificationStatus @default(PENDING)
+  verifiedById         Int?
+  verifiedAt           DateTime?
+  verificationNote     String?               @db.Text
+
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+
+  snapshot   KpiPersonnelSnapshot @relation(fields: [snapshotId], references: [id])
+  verifiedBy User?                @relation("KpiWorkDayVerifier", fields: [verifiedById], references: [id])
+
+  @@unique([snapshotId, date])
+  @@index([snapshotId, verificationStatus])
+}
+
+
+enum KpiHistoricalEntity {
+  PERSONNEL_SNAPSHOT
+  OBLIGATION
+  WORK_DAY
+}
+
+enum KpiHistoricalAction {
+  CORRECTION
+  VERIFICATION_REVOKED
+}
+
+model KpiHistoricalChange {
+  id         Int                 @id @default(autoincrement())
+  snapshotId Int
+  actorId    Int
+  entityType KpiHistoricalEntity
+  entityId   Int
+  action     KpiHistoricalAction
+
+  beforeData Json
+  afterData  Json
+  reason     String              @db.Text
+
+  createdAt  DateTime            @default(now())
+
+  snapshot KpiPersonnelSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Restrict)
+  actor    User                 @relation("KpiHistoricalChangeActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([snapshotId, createdAt])
+  @@index([entityType, entityId])
+  @@index([actorId, createdAt])
 }
 
 enum ShipmentDirection {
