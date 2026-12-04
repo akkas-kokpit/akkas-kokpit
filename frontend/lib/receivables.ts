@@ -35,7 +35,8 @@ export type DecisionStatus =
   | "below"
   | "no_debt"
   | "replied"
-  | "recent";
+  | "recent"
+  | "check";
 
 export type Decision = {
   status: DecisionStatus;
@@ -45,7 +46,14 @@ export type Decision = {
   months: number | null;
 };
 
-export type RuleSettings = { minAmount: number; minMonths: number; resendDays: number; maxUnanswered: number };
+export type RuleSettings = {
+  minAmount: number;
+  minMonths: number;
+  resendDays: number;
+  maxUnanswered: number;
+  /** Son 24 saatte en fazla bu kadar farklı numaraya şablon (WhatsApp numara sınırı) */
+  dailyLimit: number;
+};
 
 /** Yüklemeler boyunca bakiye: ne zamandan beri ödeme görülmedi */
 export type PaymentHistory = {
@@ -81,7 +89,8 @@ export const REPLY_ACTION_LABELS: Record<ReplyAction, string> = {
   STATEMENT: "Ekstre istiyorum",
 };
 
-export type KapsoStatus = { canSend: boolean; webhook: boolean; template: string; reminderTemplate: string };
+/** templates: grup şirketi (sadeleştirilmiş ad) → Kapso şablon adı */
+export type KapsoStatus = { canSend: boolean; webhook: boolean; templates: Record<string, string> };
 
 export type FirmSummary = {
   mode: CollectionMode;
@@ -157,6 +166,14 @@ export type ReceivableRow = {
   overdueDays: number | null;
   /** Önceki yüklemedeki bakiye; önceki yükleme yoksa ya da firma orada yoksa null */
   previousBalance: number | null;
+  /** Son yüklenen dosyada yoktu: önceki yüklemeden eski bakiyesiyle duruyor */
+  missing: boolean;
+  /** Bakiyenin Excel'den en son okunduğu an (ISO) */
+  seenAt: string;
+  /** Firma bu bakiye okunurken ilk kez geldi */
+  isNew: boolean;
+  /** "Son yüklemede yok" bakiyesi için "bakiye güncel" onayı (ISO) */
+  confirmedAt: string | null;
 };
 
 export type ReceivableList = {
@@ -168,8 +185,32 @@ export type ReceivableList = {
   kapso: KapsoStatus;
   /** Kokpit'teki grup şirketleri (AKER, OSGB…): dosyada sütun olmasa da seçicide çıkar */
   groupCompanies: string[];
+  /** Grup şirketi → bakiyelerin en son okunduğu an (ISO); "" = grup şirketi belirtilmemiş */
+  unitDates: Record<string, string>;
   rows: ReceivableRow[];
 };
+
+/** Yeni dosyanın son yüklemeyle karşılaştırması */
+export type FreshnessRow = {
+  title: string;
+  unit: string | null;
+  balance: number;
+  prevBalance: number | null;
+  seenAt: string | null;
+};
+export type Freshness = {
+  missing: { count: number; total: number; newlyMissing: number; rows: FreshnessRow[] };
+  added: { count: number; total: number; rows: FreshnessRow[] };
+  paid: { count: number; total: number; rows: FreshnessRow[] };
+  increased: { count: number; total: number };
+  previousDebtors: number;
+  suspicious: boolean;
+};
+
+/** Bu kadar günden eski bakiye "eski" sayılır (sarı uyarı) */
+export const STALE_DAYS = 7;
+export const daysSince = (iso: string, today: string) =>
+  Math.floor((Date.parse(`${today}T12:00:00+03:00`) - Date.parse(iso)) / 86_400_000);
 
 export type ReceivablePreviewRow = {
   row: number;
@@ -223,9 +264,11 @@ export type ReceivablePreview = {
     unit: string | null;
     /** Dosyada grup şirketi sütunu vardı, seçim yok sayıldı */
     ignored: boolean;
-    /** Önceki yüklemeden olduğu gibi kalan grup şirketleri */
-    carried: { name: string; rows: number; total: number }[];
+    /** Bu dosyada olmayan, son hâliyle duran grup şirketleri */
+    carried: { name: string; rows: number; total: number; seenAt?: string | null }[];
   };
+  /** Son yüklemeyle karşılaştırma (eski yüklemelerde yok) */
+  freshness?: Freshness;
 };
 
 export type ReceivableHistoryItem = {
@@ -385,10 +428,53 @@ export type SendResult = {
 };
 
 /** Bir seferde en fazla bu kadar firma */
-export const MAX_PER_SEND = 300;
+/** Toplu gönderim: sunucuda arka planda çalışan iş */
+export type SendJob = {
+  id: number;
+  /** RUNNING sürüyor · DONE bitti · STOPPED durduruldu · LIMIT günlük sınır doldu · FAILED hata */
+  status: "RUNNING" | "DONE" | "STOPPED" | "LIMIT" | "FAILED";
+  units: string[];
+  total: number;
+  /** İşlenen firma */
+  done: number;
+  /** Gönderilen mesaj */
+  sent: number;
+  failed: number;
+  skipped: number;
+  results: { title: string; kind: "failed" | "skipped"; text: string }[];
+  stopRequested: boolean;
+  error: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+};
 
-export function sendReceivableMessages(firmRefs: string[]) {
-  return apiFetch<SendResult>("/receivables/messages/send", json("POST", { firmRefs }));
+export function startSendJob(firmRefs: string[], units?: string[] | null) {
+  return apiFetch<{ job: SendJob }>(
+    "/receivables/messages/jobs",
+    json("POST", { firmRefs, units: units?.length ? units : undefined }),
+  ).then((d) => d.job);
+}
+
+export function fetchSendJob() {
+  return apiFetch<{ job: SendJob | null }>("/receivables/messages/jobs/current").then((d) => d.job);
+}
+
+export function stopSendJob(id: number) {
+  return apiFetch<{ job: SendJob | null }>(`/receivables/messages/jobs/${id}/stop`, json("POST", {})).then((d) => d.job);
+}
+
+/** units: yalnız bu grup şirketlerinin borçlarına (şirket sayfasından) */
+export function sendReceivableMessages(firmRefs: string[], units?: string[] | null) {
+  return apiFetch<SendResult>("/receivables/messages/send", json("POST", { firmRefs, units: units?.length ? units : undefined }));
+}
+
+/** Son yüklemede olmayan bakiye: confirm = "bakiye güncel", close = "ödedi, kapat" */
+export function resolveMissingBalance(firmRef: string, action: "confirm" | "close", units?: string[] | null) {
+  return apiFetch<{ count: number }>(
+    "/receivables/firm/missing",
+    json("POST", { firmRef, action, units: units?.length ? units : undefined }),
+  );
 }
 
 export function sendReceivableReply(firmRef: string, text: string) {
@@ -534,6 +620,30 @@ export const monthShort = (month: string) => MONTHS_SHORT[Number(month.slice(5, 
 /** "2026-03" -> "Mart 2026" */
 export const monthLong = (month: string) => `${MONTHS_LONG[Number(month.slice(5, 7)) - 1] ?? month} ${month.slice(0, 4)}`;
 
+/* ---------- WhatsApp şablonu (grup şirketi başına) ---------- */
+
+/** Grup şirketi adını eşleştirme için sadeleştirir (backend unitKey ile aynı) */
+export function unitKey(unit: string): string {
+  return unit
+    .trim()
+    .toLocaleUpperCase("tr-TR")
+    .replace(/İ/g, "I")
+    .replace(/Ş/g, "S")
+    .replace(/Ğ/g, "G")
+    .replace(/Ü/g, "U")
+    .replace(/Ö/g, "O")
+    .replace(/Ç/g, "C")
+    .replace(/\s+/g, " ");
+}
+
+export function templateFor(kapso: KapsoStatus, unit: string | null): string | null {
+  return unit ? (kapso.templates[unitKey(unit)] ?? null) : null;
+}
+
+/** Şablondaki tutar (backend moneyText ile aynı): 1250 → "1.250", 1250.5 → "1.250,50" */
+export const templateMoney = (n: number) =>
+  n.toLocaleString("tr-TR", Number.isInteger(n) ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 /* ---------- Biçimlendirme ---------- */
 
 const money = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 2 });
@@ -553,6 +663,10 @@ export function formatDate(value: string) {
   const [y, m, d] = value.split("-");
   return `${d}.${m}.${y}`;
 }
+
+/** ISO zaman → İstanbul günü "04.12.2026" */
+export const formatDay = (iso: string) =>
+  new Date(iso).toLocaleDateString("tr-TR", { timeZone: "Europe/Istanbul", day: "2-digit", month: "2-digit", year: "numeric" });
 
 export const formatDateTime = (value: string) =>
   new Date(value).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" });

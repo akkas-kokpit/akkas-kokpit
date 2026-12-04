@@ -5,11 +5,31 @@ import type { CompactCalendar, DecisionStatus, ReceivableRow } from "@/lib/recei
  * iş sırası grupları, ödeme durumu ve risk sınıfı.
  */
 
+export type Part = {
+  unit: string | null;
+  balance: number;
+  /** Son yüklenen dosyada yoktu (eski bakiye) */
+  missing: boolean;
+  /** Eski bakiye için "bakiye güncel" denildi */
+  confirmed: boolean;
+  seenAt: string;
+  previousBalance: number | null;
+  isNew: boolean;
+};
+
 export type DisplayRow = ReceivableRow & {
   /** Seçili grup şirketlerinin dökümü */
-  parts: { unit: string | null; balance: number }[];
+  parts: Part[];
   /** Hiçbir satırda grup şirketi yok */
   unsplit: boolean;
+  /** Kontrol edilmemiş eski bakiye (son yüklemede olmayan) toplamı */
+  unchecked: number;
+  /** Eski bakiyelerin en eski okunma tarihi */
+  oldestMissing: string | null;
+  /** Dosyadan okunan bakiyelerin önceki yüklemeye göre değişimi (− ödeme geldi, + yeni borç); bilinmiyorsa null */
+  change: number | null;
+  /** Dosyadan okunan bakiyelerin en eski okunma tarihi */
+  oldestSeen: string | null;
 };
 
 export const unitKey = (u: string) => u.toLocaleUpperCase("tr-TR").trim();
@@ -30,14 +50,31 @@ export const normalize = (value: string) =>
  */
 export function groupByFirm(rows: ReceivableRow[], units: Set<string> | null): DisplayRow[] {
   const map = new Map<string, DisplayRow>();
+  const partOf = (r: ReceivableRow): Part => ({
+    unit: r.unit,
+    balance: r.balance,
+    missing: r.missing,
+    confirmed: !!r.confirmedAt,
+    seenAt: r.seenAt,
+    previousBalance: r.previousBalance,
+    isNew: r.isNew,
+  });
   for (const r of rows) {
     if (units && !rowUnits(r).some((u) => units.has(unitKey(u)))) continue;
     const g = map.get(r.firmRef);
     if (!g) {
-      map.set(r.firmRef, { ...r, parts: [{ unit: r.unit, balance: r.balance }], unsplit: !r.unit });
+      map.set(r.firmRef, {
+        ...r,
+        parts: [partOf(r)],
+        unsplit: !r.unit,
+        unchecked: 0,
+        oldestMissing: null,
+        change: null,
+        oldestSeen: null,
+      });
       continue;
     }
-    g.parts.push({ unit: r.unit, balance: r.balance });
+    g.parts.push(partOf(r));
     g.balance = Math.round((g.balance + r.balance) * 100) / 100;
     g.previousBalance =
       g.previousBalance === null && r.previousBalance === null
@@ -54,16 +91,29 @@ export function groupByFirm(rows: ReceivableRow[], units: Set<string> | null): D
     g.parts.sort((a, b) => b.balance - a.balance);
     g.unit = g.parts.map((p) => p.unit).filter(Boolean).join(", ") || null;
     g.unsplit = g.parts.every((p) => !p.unit);
+    const fresh = g.parts.filter((p) => !p.missing);
+    const old = g.parts.filter((p) => p.missing);
+    g.missing = old.length > 0 && fresh.length === 0;
+    g.unchecked = round2(old.filter((p) => !p.confirmed && p.balance > 0).reduce((t, p) => t + p.balance, 0));
+    g.oldestMissing = old.map((p) => p.seenAt).sort()[0] ?? null;
+    g.oldestSeen = fresh.map((p) => p.seenAt).sort()[0] ?? null;
+    g.isNew = fresh.length > 0 && fresh.every((p) => p.isNew);
+    const known = fresh.filter((p) => p.previousBalance !== null);
+    const delta = round2(known.reduce((t, p) => t + p.balance - p.previousBalance!, 0));
+    g.change = known.length && Math.abs(delta) >= 1 ? delta : null;
   }
   return [...map.values()];
 }
 
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
 /* ---------- Bugünkü iş sırası ---------- */
 
-export type TaskKind = "replied" | "call" | "nomobile" | "send";
+export type TaskKind = "replied" | "check" | "call" | "nomobile" | "send";
 
 export const TASK_TITLES: Record<TaskKind, string> = {
   replied: "Cevap verdi",
+  check: "Kontrol et · son yüklemede yok",
   call: "Aranacak",
   nomobile: "Cep numarası yok · aranmalı",
   send: "Mesaj gidecek",
@@ -71,6 +121,7 @@ export const TASK_TITLES: Record<TaskKind, string> = {
 
 export function taskKind(status: DecisionStatus): TaskKind | null {
   if (status === "replied") return "replied";
+  if (status === "check") return "check";
   if (status === "call") return "call";
   if (status === "no_mobile") return "nomobile";
   if (status === "send" || status === "remind_today") return "send";

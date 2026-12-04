@@ -20,6 +20,7 @@ import {
   getFirmDetail,
   getRuleSettings,
   recordCallOutcome,
+  resolveMissing,
   updateFirm,
   updateRuleSettings,
 } from "../services/receivable-collection.service.js";
@@ -37,6 +38,7 @@ import {
   previewMovementImport,
   readMovementWorkbook,
 } from "../services/receivable-payment.service.js";
+import { currentSendJob, startSendJob, stopSendJob } from "../services/receivable-send-job.service.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 
 /**
@@ -58,7 +60,11 @@ import { HTTP_STATUS } from "../utils/http-status.js";
  *   POST /api/receivables/messages/send { firmRefs } -> Kapso ile şablon gönder
  *   POST /api/receivables/replies/:id/handle         -> cevap Kapso'dan yanıtlandı, "işlendi"
  *   POST /api/receivables/firm/reply { firmRef, text } -> Kokpit'ten serbest cevap (24 saat içinde)
+ *   POST /api/receivables/messages/jobs { firmRefs, units? } -> toplu gönderim arka planda (iş)
+ *   GET  /api/receivables/messages/jobs/current · POST /messages/jobs/:id/stop
  *   POST /api/receivables/firm/outcome { firmRef, outcome, note } -> arama sonucu (iş sırası)
+ *   POST /api/receivables/firm/missing { firmRef, action: confirm|close, units? } -> son yüklemede
+ *        olmayan bakiye: "borç devam ediyor" ya da "ödedi" (bakiye 0; firma silinmez)
  * Excel yükleme ("receivables:import"):
  *   POST /api/receivables/import/preview (file) -> veritabanına yazmaz
  *   POST /api/receivables/import         (file) -> aynı dosyayı yazar
@@ -276,6 +282,8 @@ receivableRouter.put("/rules", requirePermission("receivables:manage"), async (r
     const minMonths = optionalNumber(req.body?.minMonths, "Ay sayısı");
     const resendDays = optionalNumber(req.body?.resendDays, "Tekrar gönderim aralığı");
     const maxUnanswered = optionalNumber(req.body?.maxUnanswered, "Dönüşsüz mesaj sınırı") ?? 2;
+    const dailyLimit =
+      optionalNumber(req.body?.dailyLimit, "Günlük WhatsApp sınırı") ?? (await getRuleSettings(prisma)).dailyLimit;
     if (minAmount == null || minMonths == null || resendDays == null) {
       throw new AppError("Tutar, ay sayısı ve gün aralığını girin.", {
         statusCode: HTTP_STATUS.BAD_REQUEST,
@@ -285,7 +293,7 @@ receivableRouter.put("/rules", requirePermission("receivables:manage"), async (r
     res
       .status(200)
       .json({
-        rules: await updateRuleSettings(prisma, { minAmount, minMonths, resendDays, maxUnanswered }, req.user!.id),
+        rules: await updateRuleSettings(prisma, { minAmount, minMonths, resendDays, maxUnanswered, dailyLimit }, req.user!.id),
       });
   } catch (error) {
     next(error);
@@ -294,10 +302,46 @@ receivableRouter.put("/rules", requirePermission("receivables:manage"), async (r
 
 /* ---------- WhatsApp (Kapso) ---------- */
 
+/* Toplu gönderim arka planda: iş başlat / durum / durdur */
+receivableRouter.post("/messages/jobs", requirePermission("receivables:send"), async (req, res, next) => {
+  try {
+    const firmRefs = Array.isArray(req.body?.firmRefs)
+      ? (req.body.firmRefs as unknown[]).filter((r): r is string => typeof r === "string")
+      : [];
+    const units = Array.isArray(req.body?.units)
+      ? (req.body.units as unknown[]).filter((u): u is string => typeof u === "string").slice(0, 20)
+      : null;
+    res.status(201).json({ job: await startSendJob(prisma, { firmRefs, units }, req.user!.id) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+receivableRouter.get("/messages/jobs/current", requirePermission("receivables:view"), async (_req, res, next) => {
+  try {
+    res.status(200).json({ job: await currentSendJob(prisma) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+receivableRouter.post("/messages/jobs/:id/stop", requirePermission("receivables:send"), async (req, res, next) => {
+  try {
+    const id = positiveInt(req.params.id);
+    if (!id) throw new AppError("İş bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "NOT_FOUND" });
+    res.status(200).json({ job: await stopSendJob(prisma, id) });
+  } catch (error) {
+    next(error);
+  }
+});
+
 receivableRouter.post("/messages/send", requirePermission("receivables:send"), async (req, res, next) => {
   try {
     const refs = Array.isArray(req.body?.firmRefs) ? req.body.firmRefs.filter((r: unknown) => typeof r === "string") : [];
-    const result = await sendReceivableMessages(prisma, refs, req.user!.id);
+    const units = Array.isArray(req.body?.units)
+      ? (req.body.units as unknown[]).filter((u): u is string => typeof u === "string").slice(0, 20)
+      : null;
+    const result = await sendReceivableMessages(prisma, refs, req.user!.id, units);
     console.info(
       `[cari-borclar] kullanıcı ${req.user!.id} WhatsApp: ${result.sent} gönderildi, ` +
         `${result.failed.length} hata, ${result.skipped.length} atlandı`,
@@ -390,6 +434,21 @@ receivableRouter.post(
 receivableRouter.get("/payments/calendars", requirePermission("receivables:view"), async (_req, res, next) => {
   try {
     res.status(200).json(await getPaymentCalendars(prisma));
+  } catch (error) {
+    next(error);
+  }
+});
+
+receivableRouter.post("/firm/missing", requirePermission("receivables:send"), async (req, res, next) => {
+  try {
+    const action = req.body?.action;
+    if (action !== "confirm" && action !== "close") {
+      throw new AppError("İşlem geçersiz.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "INVALID_INPUT" });
+    }
+    const units = Array.isArray(req.body?.units)
+      ? (req.body.units as unknown[]).filter((u): u is string => typeof u === "string").slice(0, 20)
+      : null;
+    res.status(200).json(await resolveMissing(prisma, { firmRef: firmRefParam(req.body?.firmRef), action, units }, req.user!.id));
   } catch (error) {
     next(error);
   }

@@ -13,6 +13,7 @@ export const DECISION_TONES: Record<DecisionStatus, string> = {
   no_debt: "bg-muted/60 text-muted-foreground",
   replied: "bg-rose-100 text-rose-800",
   recent: "bg-teal-50 text-teal-800",
+  check: "bg-amber-100 text-amber-900",
 };
 
 export function DecisionBadge({ decision, className }: { decision: Decision; className?: string }) {

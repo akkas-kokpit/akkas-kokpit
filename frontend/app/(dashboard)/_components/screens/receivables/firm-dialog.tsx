@@ -19,6 +19,7 @@ import {
   OUTBOUND_LABELS,
   REPLY_ACTION_LABELS,
   sendReceivableMessages,
+  formatDay,
   formatDate,
   formatDateTime,
   formatMobile,
@@ -37,6 +38,8 @@ import { cn } from "@/lib/utils";
 
 import { ErrorNote } from "../offers/offer-ui";
 import { DecisionBadge } from "./decision-badge";
+import { MissingActions } from "./missing-actions";
+import type { DisplayRow } from "./rows";
 import { PaymentCalendarStrip } from "./payment-calendar";
 
 /**
@@ -72,7 +75,7 @@ export function FirmPanel({
   onChanged,
 }: {
   /** Liste satırı: seçili birimlerin toplamı ve dökümü */
-  row: ReceivableRow & { parts?: { unit: string | null; balance: number }[] };
+  row: DisplayRow;
   canManage: boolean;
   /** "receivables:send": tek firmaya gönder, cevabı "işlendi" yap */
   canSend: boolean;
@@ -193,6 +196,17 @@ export function FirmPanel({
             {row.parts.map((p) => `${p.unit ?? "–"} ${formatMoney(p.balance)}`).join(" · ")}
           </p>
         )}
+        <MissingNotice
+          row={row}
+          canAct={canSend}
+          busy={busy}
+          onError={setActionError}
+          onDone={(text) => {
+            setActionError(null);
+            onChanged();
+            return text;
+          }}
+        />
         <FirmInsights row={row} />
         <PaymentCalendarStrip calendar={current ? current.calendar : undefined} />
         <div className="grid grid-cols-3 gap-1.5 text-xs">
@@ -902,6 +916,67 @@ function ReplyBox({
           Gönder
         </Button>
       </div>
+    </div>
+  );
+}
+
+/** Son yüklemede olmayan (eski) bakiyeler: kontrol edilene kadar mesaj gitmez */
+function MissingNotice({
+  row,
+  canAct,
+  busy,
+  onDone,
+  onError,
+}: {
+  row: DisplayRow;
+  canAct: boolean;
+  busy: boolean;
+  onDone: (note: string) => string;
+  onError: (message: string) => void;
+}) {
+  const [note, setNote] = useState<string | null>(null);
+  const old = row.parts.filter((p) => p.missing);
+  if (!old.length && !note) return null;
+  const unchecked = old.some((p) => !p.confirmed && p.balance > 0);
+  return (
+    <div
+      className={cn(
+        "flex flex-col gap-1.5 rounded-lg border p-2.5 text-xs",
+        unchecked ? "border-amber-300 bg-amber-50 text-amber-950" : "border-border bg-muted/40",
+      )}
+    >
+      {note && <p className="font-medium text-emerald-800">{note}</p>}
+      {old.length > 0 && (
+        <>
+          <p className="font-semibold">{unchecked ? "Son yüklenen Excel'de yok: kontrol edin" : "Son yüklenen Excel'de yoktu"}</p>
+          <ul className="flex flex-col gap-0.5">
+            {old.map((p, i) => (
+              <li key={i}>
+                {p.unit ?? "Grup şirketi yok"} · <b>{formatMoney(p.balance)}</b> · son görüldüğü dosya {formatDay(p.seenAt)}
+                {p.confirmed && (p.balance > 0 ? " · borç devam ediyor (onaylandı)" : " · ödendi, bakiye sıfırlandı")}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {unchecked && (
+        <>
+          <p className="text-[11px]">
+            DİA&apos;da bakın: borç sürüyorsa &quot;Borç devam ediyor&quot; (mesaj gidebilir), ödendiyse &quot;Ödedi&quot;
+            (bakiye 0 olur). Firma hiçbir durumda silinmez.
+          </p>
+          {canAct && (
+            <MissingActions
+              row={row}
+              units={null}
+              disabled={busy}
+              size="md"
+              onError={onError}
+              onDone={(text) => setNote(onDone(text))}
+            />
+          )}
+        </>
+      )}
     </div>
   );
 }

@@ -6,6 +6,7 @@ import { Download, MessageCircle, Search } from "lucide-react";
 import { downloadReceivablesExcel, formatMoney, monthLong, monthShort, type PaymentCalendars } from "@/lib/receivables";
 import { cn } from "@/lib/utils";
 
+import { FreshTag } from "./fresh-tag";
 import { ReplyTag } from "./reply-tag";
 import { useReveal } from "./use-reveal";
 import { normalize, payStatus, shortMoney, type DisplayRow, type PayTone } from "./rows";
@@ -17,6 +18,32 @@ import { normalize, payStatus, shortMoney, type DisplayRow, type PayTone } from 
 
 type Filter = "all" | "bad" | "warn" | "good" | "none";
 type Sort = "streak" | "balance" | "title";
+/** Bakiye güncelliği süzgeci */
+type Fresh = "missing" | "new" | "paid";
+
+const FRESH: { key: Fresh; label: string; on: string; off: string; test: (r: DisplayRow) => boolean }[] = [
+  {
+    key: "missing",
+    label: "Son yüklemede yok",
+    on: "border-amber-600 bg-amber-600 text-white",
+    off: "border-amber-300 text-amber-900 hover:bg-amber-50",
+    test: (r) => r.parts.some((p) => p.missing),
+  },
+  {
+    key: "new",
+    label: "Yeni gelen",
+    on: "border-sky-700 bg-sky-700 text-white",
+    off: "border-sky-300 text-sky-800 hover:bg-sky-50",
+    test: (r) => r.isNew && !r.missing,
+  },
+  {
+    key: "paid",
+    label: "Ödeme geldi",
+    on: "border-emerald-600 bg-emerald-600 text-white",
+    off: "border-emerald-300 text-emerald-800 hover:bg-emerald-50",
+    test: (r) => r.change !== null && r.change < 0,
+  },
+];
 
 const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "Tümü" },
@@ -35,12 +62,14 @@ const TONE_TEXT: Record<PayTone, string> = {
 
 export function TableView({
   rows,
+  today,
   calendars,
   onOpen,
   openedRef,
   fileDay,
 }: {
   rows: DisplayRow[];
+  today: string;
   calendars: PaymentCalendars | null;
   onOpen: (row: DisplayRow) => void;
   openedRef: string | null;
@@ -50,26 +79,39 @@ export function TableView({
   const [filter, setFilter] = useState<Filter>("all");
   /** Yalnız WhatsApp'tan dönüş yapanlar */
   const [replied, setReplied] = useState(false);
+  const [fresh, setFresh] = useState<Fresh | null>(null);
   const [sort, setSort] = useState<Sort>("streak");
   const [exporting, setExporting] = useState(false);
   const months = calendars?.months ?? [];
 
   const list = useMemo(() => {
     const q = normalize(query);
+    const matches = (r: DisplayRow) =>
+      normalize([r.title, r.customerName, r.code, r.taxNumber].filter(Boolean).join(" ")).includes(q);
+    // Borçlular; aranınca borcu olmayan (ödenmiş, sıfırlanmış) firmalar da bulunur
     const withStatus = rows
-      .filter((r) => r.balance > 0)
+      .filter((r) => r.balance > 0 || (q && matches(r)))
       .map((r) => {
         const cal = calendars?.firms[r.firmRef];
-        return { r, cal, status: payStatus(cal) };
+        const status =
+          r.balance > 0
+            ? payStatus(cal)
+            : { label: r.balance < 0 ? "Alacaklı" : "Borcu yok", tone: "none" as PayTone };
+        return { r, cal, status };
       });
     const counts = { all: withStatus.length, bad: 0, warn: 0, good: 0, none: 0 } as Record<Filter, number>;
     for (const x of withStatus) counts[x.status.tone]++;
     const repliedCount = withStatus.filter((x) => x.r.firm.lastReply).length;
+    const freshCounts = Object.fromEntries(FRESH.map((f) => [f.key, withStatus.filter((x) => f.test(x.r)).length])) as Record<
+      Fresh,
+      number
+    >;
+    const freshTest = FRESH.find((f) => f.key === fresh)?.test;
     const filtered = withStatus.filter((x) => {
       if (filter !== "all" && x.status.tone !== filter) return false;
       if (replied && !x.r.firm.lastReply) return false;
-      if (q && !normalize([x.r.title, x.r.customerName, x.r.code, x.r.taxNumber].filter(Boolean).join(" ")).includes(q))
-        return false;
+      if (freshTest && !freshTest(x.r)) return false;
+      if (q && !matches(x.r)) return false;
       return true;
     });
     filtered.sort((a, b) => {
@@ -79,10 +121,10 @@ export function TableView({
       const sb = b.cal?.known ? b.cal.streak : -1;
       return sb - sa || b.r.balance - a.r.balance;
     });
-    return { filtered, counts, repliedCount, total: filtered.reduce((s, x) => s + x.r.balance, 0) };
-  }, [rows, calendars, query, filter, sort, replied]);
+    return { filtered, counts, repliedCount, freshCounts, total: filtered.reduce((s, x) => s + x.r.balance, 0) };
+  }, [rows, calendars, query, filter, sort, replied, fresh]);
 
-  const { count, more, sentinel } = useReveal(list.filtered.length, `${query}|${filter}|${sort}|${replied}`);
+  const { count, more, sentinel } = useReveal(list.filtered.length, `${query}|${filter}|${sort}|${replied}|${fresh}`);
   const pageRows = list.filtered.slice(0, count);
 
   async function exportExcel() {
@@ -109,7 +151,7 @@ export function TableView({
             onChange={(e) => {
               setQuery(e.target.value);
             }}
-            placeholder="Firma ara"
+            placeholder="Firma ara (borcu olmayanlar da)"
             className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           />
         </label>
@@ -141,6 +183,17 @@ export function TableView({
             <MessageCircle className="size-3.5" aria-hidden />
             WhatsApp&apos;tan dönenler <span className="tabular-nums opacity-75">{list.repliedCount.toLocaleString("tr-TR")}</span>
           </button>
+          {FRESH.map((f) => (
+            <button
+              key={f.key}
+              type="button"
+              aria-pressed={fresh === f.key}
+              onClick={() => setFresh((v) => (v === f.key ? null : f.key))}
+              className={cn("inline-flex h-8 items-center gap-1 rounded-full border px-3 text-xs transition-colors", fresh === f.key ? f.on : f.off)}
+            >
+              {f.label} <span className="tabular-nums opacity-75">{list.freshCounts[f.key].toLocaleString("tr-TR")}</span>
+            </button>
+          ))}
         </div>
         <div className="ml-auto flex items-center gap-2 text-xs">
           <label className="flex items-center gap-1 text-muted-foreground">
@@ -185,7 +238,7 @@ export function TableView({
             {months.map((m) => (
               <col key={m} />
             ))}
-            <col className="w-[110px]" />
+            <col className="w-[132px]" />
             <col className="w-[140px]" />
           </colgroup>
           <thead className="sticky top-0 z-10 bg-card text-[11px] text-muted-foreground">
@@ -247,7 +300,10 @@ export function TableView({
                     </td>
                   );
                 })}
-                <td className="px-1 py-1.5 text-right font-mono tabular-nums">{formatMoney(r.balance).replace(/,\d{2}$/, "")}</td>
+                <td className="px-1 py-1.5 text-right">
+                  <span className="block font-mono tabular-nums">{formatMoney(r.balance).replace(/,\d{2}$/, "")}</span>
+                  <FreshTag row={r} today={today} />
+                </td>
                 <td className={cn("px-3 py-1.5 text-xs font-medium", TONE_TEXT[status.tone])}>{status.label}</td>
               </tr>
             ))}

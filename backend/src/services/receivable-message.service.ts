@@ -5,10 +5,15 @@
  * - Yalnızca kuralın "Mesaj gidecek" ya da "Bugün hatırlatılacak" dediği firmalara
  *   (receivable-collection.service.ts → decide). Bir istekte en fazla MAX_PER_SEND firma.
  * - Kapso'nun Meta uyumlu API'si: POST {KAPSO_API_BASE}/{KAPSO_PHONE_NUMBER_ID}/messages,
- *   başlık X-API-Key. Onaylı şablon (UTILITY) gönderilir; gövde değişkenleri sırayla:
- *     {{1}} firma ünvanı · {{2}} bakiye ("12.450,00") · {{3}} bakiye tarihi (son yükleme günü)
- *   Meta'da açılan şablonlar tam bu üç değişkenle olmalı.
- * - "Bugün hatırlatılacak" firmalara KAPSO_REMINDER_TEMPLATE gider; tek seferlik
+ *   başlık X-API-Key. Onaylı şablon (UTILITY) gönderilir.
+ * - Her grup şirketinin kendi şablonu var (IBAN'ı ve "Akkaş OSGB'den size ulaşıyoruz"
+ *   cümlesi şablonun sabit metninde). Eşleşme .env'de:
+ *     KAPSO_TEMPLATES=OSGB=osgb_bakiye_v2,AKER=aker_bakiye,…
+ *   (sol taraf bakiye Excel'indeki grup şirketi adı; büyük/küçük harf ve Türkçe harf farkı önemsiz)
+ * - Firmanın borcu olan her grup şirketi için ayrı mesaj gider, o şirketin bakiyesiyle.
+ *   Gövde değişkenleri: {{1}} firma ünvanı · {{2}} bakiye ("12.450" ya da "12.450,50"; TL metinde)
+ *   Şablonu tanımlı olmayan ya da grup şirketi belirtilmemiş borca mesaj gitmez (atlandı).
+ * - "Bugün hatırlatılacak" firmalara da aynı şablonlar gider; tek seferlik
  *   hatırlatma "gönderildi" (SENT) olur.
  * - Cevaplar Kapso'nun ekranından yazılır; Kokpit yalnızca izler.
  *
@@ -35,6 +40,7 @@ import type { Db } from "./customer-registry.js";
 import {
   decide,
   DEFAULT_FIRM_STATE,
+  effectiveBalance,
   firmRefOf,
   getRuleSettings,
   loadFirmStates,
@@ -45,14 +51,45 @@ import {
  * Ayarlar (.env)
  * ================================================================= */
 
+/** Grup şirketi adını eşleştirme için sadeleştirir: "Danışmanlık" = "DANISMANLIK" */
+export function unitKey(unit: string): string {
+  return unit
+    .trim()
+    .toLocaleUpperCase("tr-TR")
+    .replace(/İ/g, "I")
+    .replace(/Ş/g, "S")
+    .replace(/Ğ/g, "G")
+    .replace(/Ü/g, "U")
+    .replace(/Ö/g, "O")
+    .replace(/Ç/g, "C")
+    .replace(/\s+/g, " ");
+}
+
+/** "OSGB=osgb_bakiye_v2, AKER=aker_bakiye" → { OSGB: "osgb_bakiye_v2", AKER: "aker_bakiye" } */
+export function parseTemplates(raw: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const part of raw.split(/[,;\n]/)) {
+    const i = part.indexOf("=");
+    if (i < 1) continue;
+    const unit = unitKey(part.slice(0, i));
+    const name = part.slice(i + 1).trim();
+    if (unit && /^[a-z0-9_]{1,512}$/.test(name)) out[unit] = name;
+  }
+  return out;
+}
+
+export function templateFor(unit: string | null): string | null {
+  if (!unit) return null;
+  return kapsoConfig().templates[unitKey(unit)] ?? null;
+}
+
 export function kapsoConfig() {
   return {
     apiKey: process.env.KAPSO_API_KEY ?? "",
     phoneNumberId: process.env.KAPSO_PHONE_NUMBER_ID ?? "",
     webhookSecret: process.env.KAPSO_WEBHOOK_SECRET ?? "",
     apiBase: (process.env.KAPSO_API_BASE ?? "https://api.kapso.ai/meta/whatsapp/v24.0").replace(/\/$/, ""),
-    template: process.env.KAPSO_TEMPLATE ?? "odeme_hatirlatma",
-    reminderTemplate: process.env.KAPSO_REMINDER_TEMPLATE ?? "talep_uzerine_hatirlatma",
+    templates: parseTemplates(process.env.KAPSO_TEMPLATES ?? ""),
     language: process.env.KAPSO_TEMPLATE_LANG ?? "tr",
   };
 }
@@ -62,8 +99,7 @@ export function kapsoStatus() {
   return {
     canSend: !!(c.apiKey && c.phoneNumberId),
     webhook: !!c.webhookSecret,
-    template: c.template,
-    reminderTemplate: c.reminderTemplate,
+    templates: c.templates,
   };
 }
 
@@ -74,10 +110,23 @@ export function kapsoStatus() {
 const MAX_PER_SEND = 300;
 const CONCURRENCY = 5;
 
-const moneyText = (n: number) => n.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const trDate = (iso: string) => iso.split("-").reverse().join(".");
+/** 1250 → "1.250", 1250.5 → "1.250,50" */
+export const moneyText = (n: number) =>
+  n.toLocaleString("tr-TR", Number.isInteger(n) ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-type SendResult = {
+export const DAILY_LIMIT_REASON = "Günlük WhatsApp sınırı doldu";
+
+/** Son 24 saatte Kokpit'ten şablon giden (iletilemeyenler hariç) farklı numaralar */
+export async function recentTemplatePhones(db: Db) {
+  const rows = await db.receivableMessage.findMany({
+    where: { manual: false, status: { not: "FAILED" }, sentAt: { gte: new Date(Date.now() - 24 * 3_600_000) } },
+    select: { phone: true },
+    distinct: ["phone"],
+  });
+  return new Set(rows.map((r) => r.phone));
+}
+
+export type SendResult = {
   sent: number;
   failed: { title: string; error: string }[];
   skipped: { title: string; reason: string }[];
@@ -131,6 +180,8 @@ export async function sendReceivableMessages(
   prisma: PrismaClient,
   firmRefs: string[],
   userId: number,
+  /** Yalnız bu grup şirketlerinin borçlarına (şirket sayfasından gönderim); boşsa hepsi */
+  onlyUnits: string[] | null = null,
 ): Promise<SendResult> {
   if (!kapsoStatus().canSend) {
     throw new AppError(
@@ -154,24 +205,40 @@ export async function sendReceivableMessages(
 
   const balances = await prisma.receivableBalance.findMany({
     where: { importId: last.id, OR: refs.map((r) => ({ firmKey: { startsWith: `${r}|` } })) },
-    select: { firmKey: true, title: true, balance: true, mobile: true },
+    select: { firmKey: true, title: true, balance: true, mobile: true, unit: true, missing: true, confirmedAt: true },
   });
-  const firms = new Map<string, { title: string; balance: number; mobile: string | null }>();
+  type Unit = { unit: string | null; balance: number; unchecked: boolean };
+  const firms = new Map<
+    string,
+    { title: string; mobile: string | null; rows: typeof balances; units: Unit[] }
+  >();
   for (const b of balances) {
     const ref = firmRefOf(b.firmKey);
-    const f = firms.get(ref) ?? { title: b.title, balance: 0, mobile: null };
-    f.balance = Math.round((f.balance + Number(b.balance)) * 100) / 100;
+    const f = firms.get(ref) ?? { title: b.title, mobile: null, rows: [], units: [] };
+    f.rows.push(b);
+    f.units.push({ unit: b.unit, balance: Number(b.balance), unchecked: b.missing && !b.confirmedAt });
     f.mobile ??= b.mobile;
     firms.set(ref, f);
   }
+  const unitFilter = onlyUnits?.length ? new Set(onlyUnits.map(unitKey)) : null;
+
+  // WhatsApp günlük sınırı: son 24 saatte şablon giden farklı numaralar
+  const phones24h = await recentTemplatePhones(prisma);
 
   const today = todayInIstanbul();
   const [settings, states] = await Promise.all([getRuleSettings(prisma), loadFirmStates(prisma, refs)]);
-  const config = kapsoConfig();
-  const balanceDate = trDate(today);
 
   const result: SendResult = { sent: 0, failed: [], skipped: [] };
-  type Job = { ref: string; title: string; balance: number; mobile: string; reminderId: number | null; oneTime: boolean };
+  type Job = {
+    ref: string;
+    title: string;
+    unit: string;
+    template: string;
+    balance: number;
+    mobile: string;
+    reminderId: number | null;
+    oneTime: boolean;
+  };
   const jobs: Job[] = [];
   for (const ref of refs) {
     const f = firms.get(ref);
@@ -180,68 +247,124 @@ export async function sendReceivableMessages(
       continue;
     }
     const state = states.get(ref) ?? DEFAULT_FIRM_STATE;
-    const d = decide({ balance: f.balance, hasMobile: !!f.mobile, mobile: f.mobile }, state, settings, today);
+    const d = decide({ ...effectiveBalance(f.rows), hasMobile: !!f.mobile, mobile: f.mobile }, state, settings, today);
     if (d.status !== "send" && d.status !== "remind_today") {
       result.skipped.push({ title: f.title, reason: d.label });
+      continue;
+    }
+    // Sınır dolduysa daha önce yazılmamış numaraya gitmez (aynı numaraya ikinci şirketin mesajı sayılmaz)
+    if (!phones24h.has(f.mobile!) && phones24h.size >= settings.dailyLimit) {
+      result.skipped.push({ title: f.title, reason: DAILY_LIMIT_REASON });
       continue;
     }
     const due =
       d.status === "remind_today"
         ? state.reminders.find((r) => reminderDate(r, today) <= today) ?? null
         : null;
-    jobs.push({
-      ref,
-      title: f.title,
-      balance: f.balance,
-      mobile: f.mobile!,
-      reminderId: due?.id ?? null,
-      oneTime: !!due && !due.monthlyDay,
+    // Borcu olan her grup şirketi kendi şablonuyla, kendi bakiyesi için
+    const owed = f.units
+      .filter((u) => u.balance > 0 && (!unitFilter || unitFilter.has(unitKey(u.unit ?? ""))))
+      .sort((a, b) => b.balance - a.balance);
+    const missing: string[] = [];
+    let queued = 0;
+    for (const u of owed) {
+      if (u.unchecked) {
+        missing.push(`${u.unit ?? "Grup şirketi yok"} son yüklemede yok, kontrol edilmedi`);
+        continue;
+      }
+      const template = templateFor(u.unit);
+      if (!template) {
+        missing.push(u.unit ? `${u.unit} için şablon tanımlı değil` : "Grup şirketi belirtilmemiş");
+        continue;
+      }
+      queued++;
+      phones24h.add(f.mobile!);
+      jobs.push({
+        ref,
+        title: f.title,
+        unit: u.unit!,
+        template,
+        balance: Math.round(u.balance * 100) / 100,
+        mobile: f.mobile!,
+        reminderId: due?.id ?? null,
+        oneTime: !!due && !due.monthlyDay,
+      });
+    }
+    if (missing.length) {
+      result.skipped.push({
+        title: f.title,
+        reason: queued ? `Kısmen: ${missing.join(", ")}` : missing.join(", "),
+      });
+    }
+  }
+
+  // Firma kayıtları önceden: aynı firmanın birden çok mesajı aynı anda gidebilir
+  const firmIds = new Map<string, number>();
+  for (const job of jobs) {
+    if (firmIds.has(job.ref)) continue;
+    const firm = await prisma.receivableFirm.upsert({
+      where: { firmRef: job.ref },
+      create: { firmRef: job.ref, title: job.title.slice(0, 500) },
+      update: {},
+      select: { id: true },
     });
+    firmIds.set(job.ref, firm.id);
   }
 
   // Kapso'ya aynı anda en fazla CONCURRENCY istek
   let index = 0;
+  const closedReminders = new Set<number>();
   async function worker() {
     while (index < jobs.length) {
       const job = jobs[index++];
-      const template = job.reminderId ? config.reminderTemplate : config.template;
-      const params = [job.title.slice(0, 200), moneyText(job.balance), balanceDate];
-      const sent = await postTemplate(job.mobile, template, params);
-
-      const firm = await prisma.receivableFirm.upsert({
-        where: { firmRef: job.ref },
-        create: { firmRef: job.ref, title: job.title.slice(0, 500) },
-        update: {},
+      const template = job.template;
+      const params = [job.title.slice(0, 200), moneyText(job.balance)];
+      const firm = { id: firmIds.get(job.ref)! };
+      // Kayıt göndermeden ÖNCE yazılır: sunucu tam bu anda yeniden başlarsa (çıkış) toplu
+      // gönderim devam ettiğinde firma "bugün gönderildi" görünür ve aynı mesaj iki kez gitmez.
+      const pending = await prisma.receivableMessage.create({
+        data: {
+          firmId: firm.id,
+          phone: job.mobile,
+          templateName: template,
+          params: { unit: job.unit, title: params[0], balance: params[1] },
+          balance: job.balance,
+          reminderId: job.reminderId,
+          status: "SENT",
+          sentById: userId,
+          manual: false,
+          text: null,
+        },
         select: { id: true },
       });
-      const record = {
-        firmId: firm.id,
-        phone: job.mobile,
-        templateName: template,
-        params: { title: params[0], balance: params[1], date: params[2] },
-        balance: job.balance,
-        reminderId: job.reminderId,
-        status: (sent.ok ? "SENT" : "FAILED") as OutboundStatus,
-        error: sent.ok ? null : sent.error,
-        failedAt: sent.ok ? null : new Date(),
-        sentById: userId,
-        manual: false,
-        text: null,
-      };
+      const sent = await postTemplate(job.mobile, template, params);
       if (sent.ok) {
-        // Olay webhook'tan önce geldiyse "Kapso'dan yazıldı" sanılmış olabilir: düzelt
-        const { status: _s, ...rest } = record;
-        await prisma.receivableMessage.upsert({
+        // Olay webhook'tan önce geldiyse "Kapso'dan yazıldı" sanılıp ayrı kaydedilmiş olabilir:
+        // onun durumunu (iletildi/okundu) bu kayda alıp sil
+        const early = await prisma.receivableMessage.findUnique({
           where: { wamid: sent.wamid },
-          create: { ...record, wamid: sent.wamid },
-          update: rest,
+          select: { id: true, status: true, deliveredAt: true, readAt: true, failedAt: true, error: true },
+        });
+        if (early && early.id !== pending.id) await prisma.receivableMessage.delete({ where: { id: early.id } });
+        await prisma.receivableMessage.update({
+          where: { id: pending.id },
+          data: {
+            wamid: sent.wamid,
+            ...(early && early.id !== pending.id
+              ? { status: early.status, deliveredAt: early.deliveredAt, readAt: early.readAt, failedAt: early.failedAt, error: early.error }
+              : {}),
+          },
         });
       } else {
-        await prisma.receivableMessage.create({ data: record });
+        await prisma.receivableMessage.update({
+          where: { id: pending.id },
+          data: { status: "FAILED", error: sent.error, failedAt: new Date() },
+        });
       }
       if (sent.ok) {
         result.sent++;
-        if (job.reminderId && job.oneTime) {
+        if (job.reminderId && job.oneTime && !closedReminders.has(job.reminderId)) {
+          closedReminders.add(job.reminderId);
           await prisma.receivableReminder.update({
             where: { id: job.reminderId },
             data: { status: "SENT", closedAt: new Date(), closedNote: "Hatırlatma WhatsApp ile gönderildi" },
@@ -250,12 +373,12 @@ export async function sendReceivableMessages(
         await prisma.receivableFirmLog.create({
           data: {
             firmId: firm.id,
-            text: `WhatsApp mesajı gönderildi (${template}, bakiye ${params[1]} TL)`,
+            text: `WhatsApp mesajı gönderildi (${job.unit} · ${template}, bakiye ${params[1]} TL)`,
             userId,
           },
         });
       } else {
-        result.failed.push({ title: job.title, error: sent.error });
+        result.failed.push({ title: `${job.title} (${job.unit})`, error: sent.error });
       }
     }
   }

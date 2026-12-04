@@ -60,7 +60,14 @@ const badRequest = (message: string, code = "INVALID_INPUT") =>
  * Kural rakamları
  * ================================================================= */
 
-export type RuleSettings = { minAmount: number; minMonths: number; resendDays: number; maxUnanswered: number };
+export type RuleSettings = {
+  minAmount: number;
+  minMonths: number;
+  resendDays: number;
+  maxUnanswered: number;
+  /** Son 24 saatte en fazla bu kadar farklı numaraya şablon (WhatsApp numara sınırı) */
+  dailyLimit: number;
+};
 
 export async function getRuleSettings(db: Db): Promise<RuleSettings> {
   const row = await db.receivableRuleSetting.findUnique({ where: { id: 1 } });
@@ -70,8 +77,9 @@ export async function getRuleSettings(db: Db): Promise<RuleSettings> {
         minMonths: row.minMonths,
         resendDays: row.resendDays,
         maxUnanswered: row.maxUnanswered,
+        dailyLimit: row.dailyLimit,
       }
-    : { minAmount: 5000, minMonths: 3, resendDays: 15, maxUnanswered: 2 };
+    : { minAmount: 5000, minMonths: 3, resendDays: 15, maxUnanswered: 2, dailyLimit: 250 };
 }
 
 export async function updateRuleSettings(db: Db, input: RuleSettings, userId: number) {
@@ -86,6 +94,9 @@ export async function updateRuleSettings(db: Db, input: RuleSettings, userId: nu
   }
   if (!Number.isInteger(input.resendDays) || input.resendDays < 1 || input.resendDays > 180) {
     throw badRequest("Tekrar gönderim aralığı 1 ile 180 gün arasında olmalı.");
+  }
+  if (!Number.isInteger(input.dailyLimit) || input.dailyLimit < 1 || input.dailyLimit > 100_000) {
+    throw badRequest("Günlük WhatsApp sınırı 1 ile 100.000 arasında olmalı.");
   }
   await db.receivableRuleSetting.upsert({
     where: { id: 1 },
@@ -132,7 +143,8 @@ export type DecisionStatus =
   | "below" // kurala uymuyor
   | "no_debt" // borç yok
   | "replied" // WhatsApp'tan cevap verdi, işlenmedi
-  | "recent"; // son 15 günde mesaj gitti
+  | "recent" // son 15 günde mesaj gitti
+  | "check"; // borç yalnız son yüklemede olmayan (eski) bakiyede: kontrol edilmeli
 
 export type Decision = {
   status: DecisionStatus;
@@ -201,8 +213,24 @@ const daysBetween = (from: string, to: string) =>
 /** Tarihin İstanbul'daki günü */
 export const istanbulDay = (d: Date) => new Date(d.getTime() + 3 * 3_600_000).toISOString().slice(0, 10);
 
+/**
+ * Mesaj kuralına giren bakiye: "son yüklemede yok" satırları kullanıcı "borç devam ediyor"
+ * demedikçe sayılmaz (unconfirmed). Satırlar firma ya da grup şirketi satırlarıdır.
+ */
+export function effectiveBalance(rows: { balance: number | { toString(): string }; missing: boolean; confirmedAt: Date | null }[]) {
+  let balance = 0;
+  let unconfirmed = 0;
+  for (const r of rows) {
+    const b = Number(r.balance);
+    if (r.missing && !r.confirmedAt) {
+      if (b > 0) unconfirmed += b;
+    } else balance += b;
+  }
+  return { balance: round2(balance), unconfirmed: round2(unconfirmed) };
+}
+
 export function decide(
-  input: { balance: number; hasMobile: boolean; mobile?: string | null },
+  input: { balance: number; hasMobile: boolean; mobile?: string | null; unconfirmed?: number },
   firm: FirmState,
   settings: RuleSettings,
   today: string,
@@ -218,7 +246,16 @@ export function decide(
     months,
   });
 
-  if (input.balance <= 0) return result("no_debt", "Borcu yok");
+  if (input.balance <= 0) {
+    if (input.unconfirmed && input.unconfirmed > 0) {
+      return result(
+        "check",
+        "Kontrol et",
+        `Son yüklemede yok: eski bakiye ${money(input.unconfirmed)}. DİA'da bakın: borç devam ediyorsa onaylayın, ödendiyse sıfırlayın`,
+      );
+    }
+    return result("no_debt", "Borcu yok");
+  }
   if (firm.pendingReply) {
     return result(
       "replied",
@@ -411,7 +448,8 @@ export async function loadFirmStates(db: Db, firmRefs: string[]) {
         const r = replyByFirm.get(f.id);
         const lastReply = r?._max.receivedAt ?? null;
         return {
-          unanswered: sent.filter((x) => !lastReply || x.sentAt > lastReply).length,
+          // Aynı gün giden mesajlar (grup şirketi başına ayrı şablon) tek tur sayılır
+          unanswered: new Set(sent.filter((x) => !lastReply || x.sentAt > lastReply).map((x) => istanbulDay(x.sentAt))).size,
           contact: {
             sent: sent.length,
             read: sent.filter((x) => x.status === "READ").length,
@@ -474,13 +512,13 @@ export function summarizeFirm(
 /** Firmanın en son yüklemedeki toplam bakiyesi ve son ünvanı (birimler toplanır) */
 async function currentFirmBalance(db: Db, firmRef: string) {
   const last = await db.receivableImport.findFirst({ orderBy: { id: "desc" }, select: { id: true } });
-  if (!last) return { balance: 0, title: null as string | null, hasMobile: false, mobile: null as string | null };
+  if (!last) return { balance: 0, unconfirmed: 0, title: null as string | null, hasMobile: false, mobile: null as string | null };
   const rows = await db.receivableBalance.findMany({
     where: { importId: last.id, firmKey: { startsWith: `${firmRef}|` } },
-    select: { balance: true, title: true, mobile: true },
+    select: { balance: true, title: true, mobile: true, missing: true, confirmedAt: true },
   });
   return {
-    balance: round2(rows.reduce((s, r) => s + Number(r.balance), 0)),
+    ...effectiveBalance(rows),
     title: rows[0]?.title ?? null,
     hasMobile: rows.some((r) => !!r.mobile),
     mobile: rows.find((r) => r.mobile)?.mobile ?? null,
@@ -574,9 +612,10 @@ export async function getFirmDetail(db: Db, firmRef: string) {
     mode: state.mode,
     modeNote: state.modeNote,
     monthlyAmount: state.monthlyAmount,
-    balance: current.balance,
+    /** Toplam bakiye (kontrol bekleyen eski bakiye dahil); kural yalnız güncel/onaylı bakiyeye bakar */
+    balance: Math.round((current.balance + current.unconfirmed) * 100) / 100,
     decision: decide(
-      { balance: current.balance, hasMobile: current.hasMobile, mobile: current.mobile },
+      { balance: current.balance, hasMobile: current.hasMobile, mobile: current.mobile, unconfirmed: current.unconfirmed },
       state,
       settings,
       today,
@@ -800,6 +839,68 @@ const addDays = (day: string, n: number) => {
  * - talked: 7 gün (not yazılır)
  * Ödeme sözü ayrı: addReminder(kind PROMISE).
  */
+/**
+ * "Son yüklemede yok" satırları (en son yüklemede):
+ * - confirm → "borç devam ediyor": eski bakiye onaylanır, mesaj gidebilir
+ * - close → "ödedi": bakiye 0 olur. Firma ve satır SİLİNMEZ (geçmiş, mesajlar, aramada bulunur);
+ *   önceki bakiye prevBalance'ta kalır.
+ * units verilirse yalnız o grup şirketleri. İkisi de firma geçmişine yazılır.
+ */
+export async function resolveMissing(
+  prisma: Db,
+  input: { firmRef: string; action: "confirm" | "close"; units?: string[] | null },
+  userId: number,
+) {
+  const last = await prisma.receivableImport.findFirst({ orderBy: { id: "desc" }, select: { id: true } });
+  if (!last) throw badRequest("Önce bakiye listesi yüklenmeli.");
+  const norm = (u: string | null) => (u ?? "").toLocaleUpperCase("tr-TR").trim();
+  const wanted = input.units?.length ? new Set(input.units.map(norm)) : null;
+  const rows = (
+    await prisma.receivableBalance.findMany({
+      where: {
+        importId: last.id,
+        firmKey: { startsWith: `${input.firmRef}|` },
+        missing: true,
+        confirmedAt: null,
+        balance: { gt: 0 },
+      },
+      select: { id: true, title: true, unit: true, balance: true, seenAt: true },
+    })
+  ).filter((r) => !wanted || wanted.has(norm(r.unit)));
+  if (!rows.length) throw badRequest("Bu firmanın kontrol bekleyen eski bakiyesi yok.");
+
+  const now = new Date();
+  for (const r of rows) {
+    await prisma.receivableBalance.update({
+      where: { id: r.id },
+      data:
+        input.action === "confirm"
+          ? { confirmedAt: now }
+          : { confirmedAt: now, balance: 0, prevBalance: r.balance },
+    });
+  }
+  const firm = await prisma.receivableFirm.upsert({
+    where: { firmRef: input.firmRef },
+    create: { firmRef: input.firmRef, title: rows[0].title.slice(0, 500) },
+    update: {},
+    select: { id: true },
+  });
+  const what = rows
+    .map((r) => `${r.unit ?? "grup şirketi yok"} ${money(Number(r.balance))}${r.seenAt ? ` (${trFormat(istanbulDay(r.seenAt))} dosyasından)` : ""}`)
+    .join(", ");
+  await prisma.receivableFirmLog.create({
+    data: {
+      firmId: firm.id,
+      text:
+        input.action === "confirm"
+          ? `Son yüklemede yoktu; borç devam ediyor olarak onaylandı: ${what}`
+          : `Son yüklemede yoktu; ödendi, bakiye sıfırlandı: ${what} → 0`,
+      userId,
+    },
+  });
+  return { count: rows.length, total: round2(rows.reduce((t, r) => t + Number(r.balance), 0)) };
+}
+
 export async function recordCallOutcome(
   prisma: Db,
   input: { firmRef: string; outcome: CallOutcome; note?: string | null },
@@ -850,7 +951,7 @@ export type InferenceAction = {
  */
 export async function inferFromImport(
   db: Db,
-  rows: { firmKey: string; balance: number }[],
+  rows: { firmKey: string; balance: number; missing?: boolean }[],
   today: string = todayInIstanbul(),
 ): Promise<InferenceAction[]> {
   const reminders = await db.receivableReminder.findMany({
@@ -867,13 +968,17 @@ export async function inferFromImport(
   if (!reminders.length) return [];
 
   const balances = new Map<string, number>();
+  // Yalnız "son yüklemede yok" satırları olan firma: güncel bakiye bilinmiyor, sonuç çıkarılmaz
+  const seen = new Set<string>();
   for (const r of rows) {
     const ref = firmRefOf(r.firmKey);
     balances.set(ref, round2((balances.get(ref) ?? 0) + r.balance));
+    if (!r.missing) seen.add(ref);
   }
 
   const actions: InferenceAction[] = [];
   for (const r of reminders) {
+    if (balances.has(r.firm.firmRef) && !seen.has(r.firm.firmRef)) continue;
     const inFile = balances.has(r.firm.firmRef);
     const now = balances.get(r.firm.firmRef) ?? 0;
     const before = Number(r.balanceAtStart);

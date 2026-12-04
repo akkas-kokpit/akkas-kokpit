@@ -202,6 +202,7 @@ model User {
   receivableFirmLogs       ReceivableFirmLog[]       @relation("ReceivableFirmLogUser")
   receivableMessagesSent   ReceivableMessage[]       @relation("ReceivableMessageSentBy")
   receivableRepliesHandled ReceivableReply[]         @relation("ReceivableReplyHandledBy")
+  receivableSendJobs       ReceivableSendJob[]       @relation("ReceivableSendJobCreatedBy")
 
   // Ziyaretçi takibi: ziyaret edildiği, kaydettiği, giriş ve çıkışını işlediği ziyaretler
   visitsHosted               Visit[]                     @relation("VisitHost")
@@ -2495,6 +2496,18 @@ model ReceivableBalance {
   dueDate       DateTime?        @db.Date
   /// Gecikme günü: Excel'de varsa o, yoksa vade tarihinden yükleme gününe
   overdueDays   Int?
+  /// Bu yüklemenin dosyasında yoktu: önceki yüklemeden eski bakiyesiyle taşındı.
+  /// Onaylanmadıkça (confirmedAt) mesaj gitmez; "Ödedi, kapat" denince satır silinir.
+  missing       Boolean          @default(false)
+  /// Bakiyenin bir Excel'den en son okunduğu an (taşınan satırda eski tarih kalır).
+  /// Eski kayıtlarda boş: yüklemenin tarihi geçerli.
+  seenAt        DateTime?
+  /// Okunduğu andaki bir önceki bakiye (değişim: ödeme geldi / yeni borç). Önceki yüklemede yoksa boş.
+  prevBalance   Decimal?         @db.Decimal(16, 2)
+  /// Okunduğunda önceki yüklemede yoktu: yeni gelen firma
+  isNew         Boolean          @default(false)
+  /// "Son yüklemede yok" satırı için kullanıcı "bakiye güncel" dedi: mesaj gidebilir
+  confirmedAt   DateTime?
 
   @@index([importId])
   @@index([customerId])
@@ -2602,6 +2615,8 @@ model ReceivableRuleSetting {
   resendDays    Int      @default(15)
   /// Art arda bu kadar şablona dönüş yoksa mesaj durur, firma "Aranmalı" olur
   maxUnanswered Int      @default(2)
+  /// WhatsApp günlük sınırı: son 24 saatte en fazla bu kadar farklı numaraya şablon (Meta numara sınırı)
+  dailyLimit    Int      @default(250)
   updatedById   Int?
   updatedAt     DateTime @updatedAt
 }
@@ -2891,4 +2906,45 @@ model TrainingView {
 
   @@id([userId, topicId])
   @@index([topicId])
+}
+
+enum SendJobStatus {
+  /// Arka planda gönderiliyor
+  RUNNING
+  /// Bütün firmalar işlendi
+  DONE
+  /// Kullanıcı durdurdu
+  STOPPED
+  /// Günlük WhatsApp sınırı doldu; kalanlar sonra
+  LIMIT
+  /// Beklenmeyen hata
+  FAILED
+}
+
+/// Toplu WhatsApp gönderimi: "Hepsine gönder" bir iş başlatır, sunucu arka planda sırayla gönderir.
+/// Sunucu yeniden başlarsa RUNNING iş kaldığı yerden devam eder (cursor).
+model ReceivableSendJob {
+  id            Int           @id @default(autoincrement())
+  status        SendJobStatus @default(RUNNING)
+  /// Gönderilecek firmalar (firmRef), sırayla
+  firmRefs      Json
+  /// Şirket sayfasından başlatıldıysa yalnız bu grup şirketleri
+  units         String[]      @default([])
+  /// İşlenen firma sayısı (sıradaki firmanın indeksi)
+  cursor        Int           @default(0)
+  total         Int
+  /// Gönderilen mesaj, hata ve atlanan firma
+  sent          Int           @default(0)
+  failed        Int           @default(0)
+  skipped       Int           @default(0)
+  /// Son hatalar ve atlananlar: [{ title, reason, error }]
+  results       Json          @default("[]")
+  stopRequested Boolean       @default(false)
+  error         String?
+  createdById   Int?
+  createdBy     User?         @relation("ReceivableSendJobCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt     DateTime      @default(now())
+  finishedAt    DateTime?
+
+  @@index([status])
 }

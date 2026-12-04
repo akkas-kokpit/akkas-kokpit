@@ -15,8 +15,10 @@ import {
 import { cn } from "@/lib/utils";
 
 import { ErrorNote } from "../offers/offer-ui";
+import { FreshTag } from "./fresh-tag";
+import { MissingActions } from "./missing-actions";
 import { ReplyTag } from "./reply-tag";
-import { normalize, taskKind, TASK_TITLES, type DisplayRow, type TaskKind } from "./rows";
+import { normalize, taskKind, type DisplayRow, type TaskKind } from "./rows";
 import { useReveal } from "./use-reveal";
 
 /**
@@ -27,23 +29,52 @@ import { useReveal } from "./use-reveal";
  */
 
 const errorText = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
-const ORDER: TaskKind[] = ["replied", "call", "send", "nomobile"];
-type Item = { type: "head"; kind: TaskKind | "done"; count: number } | { type: "row"; row: DisplayRow; kind: TaskKind | null };
+const ORDER: TaskKind[] = ["replied", "check", "call", "send", "nomobile"];
+type Item = { type: "row"; row: DisplayRow; kind: TaskKind | null };
+type Group = TaskKind | "done";
+
+const GROUP_LABELS: Record<Group, string> = {
+  replied: "Cevap verdi",
+  check: "Kontrol et",
+  call: "Aranacak",
+  send: "Mesaj gidecek",
+  nomobile: "Numarası yok",
+  done: "Bugün yapılanlar",
+};
+const GROUP_HINTS: Record<Group, string> = {
+  replied: "WhatsApp'tan cevap yazan firmalar: cevabı okuyup sonucu girin.",
+  check: "Son yüklenen Excel'de olmayan firmalar. DİA'da bakın: borç sürüyorsa \"Borç devam ediyor\", ödendiyse \"Ödedi\" (bakiye 0 olur, firma silinmez).",
+  call: "Aranması gereken firmalar: arayıp sonucu girin.",
+  send: "Kurala uyan, WhatsApp mesajı gidecek firmalar.",
+  nomobile: "Mesaj gidecekti ama cep numarası yok: arayın ya da numarayı DİA'da düzeltin.",
+  done: "Bugün sonucu girilen firmalar.",
+};
+const TONES: Record<Group, string> = {
+  replied: "bg-rose-600",
+  check: "bg-amber-500",
+  call: "bg-violet-600",
+  send: "bg-emerald-600",
+  nomobile: "bg-slate-500",
+  done: "bg-slate-400",
+};
 
 export function TodayView({
   rows,
   calendars,
   today,
+  units,
   kapsoReady,
   canSend,
   onOpen,
   onChanged,
   onSendAll,
 }: {
-  /** Firma başına tek satır (bütün grup şirketleri) */
+  /** Firma başına tek satır (seçili grup şirketleri) */
   rows: DisplayRow[];
   calendars: PaymentCalendars | null;
   today: string;
+  /** Şirket sayfası: gönderim ve işlemler yalnız bu grup şirketleri için; boşsa hepsi */
+  units: string[] | null;
   kapsoReady: boolean;
   canSend: boolean;
   canManage: boolean;
@@ -53,41 +84,47 @@ export function TodayView({
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Son işlemin sonucu: firma nereye geçti */
+  const [notice, setNotice] = useState<string | null>(null);
   const [promiseFor, setPromiseFor] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  /** Seçili grup; boşsa ilk dolu grup */
+  const [picked, setPicked] = useState<Group | null>(null);
   const months = calendars?.months ?? [];
   const last6 = months.slice(-6);
 
-  const { items, counts, done } = useMemo(() => {
+  const { lists, counts, done } = useMemo(() => {
     const q = normalize(query);
     const debtors = rows.filter(
       (r) => r.balance > 0 && (!q || normalize([r.title, r.customerName, r.code].filter(Boolean).join(" ")).includes(q)),
     );
-    const counts = {} as Record<TaskKind, number>;
-    const items: Item[] = [];
+    const lists = {} as Record<Group, Item[]>;
+    const counts = {} as Record<Group, number>;
     for (const kind of ORDER) {
-      const list = debtors
+      lists[kind] = debtors
         .filter((r) => taskKind(r.decision.status) === kind)
         .sort((a, b) => {
           const ra = a.decision.status === "remind_today" ? 0 : 1;
           const rb = b.decision.status === "remind_today" ? 0 : 1;
           return ra - rb || b.balance - a.balance;
-        });
-      counts[kind] = list.length;
-      if (!list.length) continue;
-      items.push({ type: "head", kind, count: list.length });
-      for (const row of list) items.push({ type: "row", row, kind });
+        })
+        .map((row) => ({ type: "row" as const, row, kind }));
+      counts[kind] = lists[kind].length;
     }
     const done = debtors.filter((r) => r.firm.actedToday && !taskKind(r.decision.status));
-    if (done.length) {
-      items.push({ type: "head", kind: "done", count: done.length });
-      for (const row of done) items.push({ type: "row", row, kind: null });
-    }
-    return { items, counts, done };
+    lists.done = done.map((row) => ({ type: "row" as const, row, kind: null }));
+    counts.done = done.length;
+    return { lists, counts, done };
   }, [rows, query]);
 
-  const { count, more, sentinel } = useReveal(items.length, query);
-  const personal = (counts.replied ?? 0) + (counts.call ?? 0);
+  const groups: Group[] = [...ORDER, "done"];
+  // Seçilen grup boşaldıysa (hepsi işlendi) sıradaki dolu gruba geç
+  const group: Group =
+    picked && counts[picked] > 0 ? picked : (groups.find((g) => counts[g] > 0) ?? picked ?? "replied");
+  const items = lists[group] ?? [];
+
+  const { count, more, sentinel } = useReveal(items.length, `${query}|${group}`);
+  const personal = (counts.replied ?? 0) + (counts.call ?? 0) + (counts.check ?? 0);
   const total = personal + done.length;
 
   async function act(ref: string, action: () => Promise<unknown>) {
@@ -105,13 +142,14 @@ export function TodayView({
   }
 
   async function sendOne(ref: string) {
-    const result = await sendReceivableMessages([ref]);
+    const result = await sendReceivableMessages([ref], units);
     if (result.failed.length) throw new Error(`Gönderilemedi: ${result.failed[0].error}`);
     if (result.skipped.length) throw new Error(`Gönderilmedi: ${result.skipped[0].reason}`);
   }
 
   const summary = [
     counts.replied && `${counts.replied} cevap`,
+    counts.check && `${counts.check} kontrol`,
     counts.call && `${counts.call} arama`,
     counts.send && `${counts.send.toLocaleString("tr-TR")} mesaj`,
     counts.nomobile && `${counts.nomobile.toLocaleString("tr-TR")} numarasız`,
@@ -121,7 +159,25 @@ export function TodayView({
     // @container: dar ekranda sonuç düğmeleri yalnız simge (üzerine gelince adı görünür)
     <section className="@container flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-3 py-2">
-        <h2 className="text-sm font-semibold">{summary.length ? `Bugün: ${summary.join(" · ")}` : "Bugünün işleri bitti"}</h2>
+        <nav className="flex flex-wrap gap-1" aria-label="Bugünün işleri">
+          {groups.map((g) => (
+            <button
+              key={g}
+              type="button"
+              aria-current={group === g ? "page" : undefined}
+              onClick={() => setPicked(g)}
+              disabled={counts[g] === 0}
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors disabled:opacity-40",
+                group === g ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted/60",
+              )}
+            >
+              {g !== "done" && <span className={cn("size-2 rounded-full", TONES[g])} aria-hidden />}
+              {GROUP_LABELS[g]}
+              <span className="tabular-nums opacity-80">{counts[g].toLocaleString("tr-TR")}</span>
+            </button>
+          ))}
+        </nav>
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <div className="h-1.5 w-28 rounded-full bg-secondary">
             <div className="h-1.5 rounded-full bg-ring" style={{ width: `${total ? Math.round((done.length / total) * 100) : 0}%` }} />
@@ -143,6 +199,22 @@ export function TodayView({
           />
         </label>
       </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
+        <span>{summary.length || counts.done ? GROUP_HINTS[group] : "Bugünün işleri bitti."}</span>
+        {group === "send" && counts.send > 0 && canSend && kapsoReady && (
+          <button type="button" onClick={onSendAll} className="font-semibold text-primary hover:underline">
+            Hepsine gönder ({counts.send.toLocaleString("tr-TR")})
+          </button>
+        )}
+      </div>
+      {notice && (
+        <div className="flex items-start gap-2 border-b border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-900">
+          <span className="flex-1">{notice}</span>
+          <button type="button" onClick={() => setNotice(null)} className="font-medium hover:underline">
+            Tamam
+          </button>
+        </div>
+      )}
       {error && (
         <div className="px-3 pt-2">
           <ErrorNote>{error}</ErrorNote>
@@ -152,8 +224,8 @@ export function TodayView({
       <div className="min-h-0 flex-1 overflow-auto">
         <table className="w-full min-w-[820px] table-fixed text-sm">
           <colgroup>
-            <col className="w-[30%]" />
-            <col className="w-[96px]" />
+            <col className="w-[28%]" />
+            <col className="w-[150px]" />
             <col className="w-[92px]" />
             <col />
             <col className="w-[120px]" />
@@ -173,23 +245,12 @@ export function TodayView({
             {items.length === 0 && (
               <tr>
                 <td colSpan={6} className="py-10 text-center text-muted-foreground">
-                  {query ? "Aramaya uyan iş yok." : "Bugün yapılacak iş yok."}
+                  {query ? "Aramaya uyan firma yok." : "Bu grupta iş yok."}
                 </td>
               </tr>
             )}
             {items.slice(0, count).map((it) =>
-              it.type === "head" ? (
-                <tr key={`h-${it.kind}`} className="bg-muted/70">
-                  <td colSpan={6} className="px-3 py-1 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-                    {it.kind === "done" ? "Bugün yapılanlar" : TASK_TITLES[it.kind]} · {it.count.toLocaleString("tr-TR")}
-                    {it.kind === "send" && canSend && kapsoReady && (
-                      <button type="button" onClick={onSendAll} className="ml-3 normal-case text-primary hover:underline">
-                        Hepsine gönder
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ) : (
+              (
                 <tr key={it.row.firmRef} className={cn("border-b border-border/60 hover:bg-muted/30", !it.kind && "text-muted-foreground")}>
                   <td className="px-2 py-1 pl-3">
                     <button type="button" onClick={() => onOpen(it.row)} className="block w-full text-left">
@@ -202,7 +263,10 @@ export function TodayView({
                       </span>
                     </button>
                   </td>
-                  <td className="px-2 py-1 text-right font-mono tabular-nums">{formatMoney(it.row.balance).replace(/,\d{2}$/, "")}</td>
+                  <td className="px-2 py-1 text-right">
+                    <span className="block font-mono tabular-nums">{formatMoney(it.row.balance).replace(/,\d{2}$/, "")}</span>
+                    <FreshTag row={it.row} today={today} />
+                  </td>
                   <td className="px-2 py-1">
                     <span className="flex gap-0.5">
                       {last6.map((m, j) => {
@@ -264,6 +328,18 @@ export function TodayView({
                           <X />
                         </Act>
                       </form>
+                    ) : it.kind === "check" ? (
+                      <MissingActions
+                        row={it.row}
+                        units={units}
+                        disabled={busy !== null}
+                        onError={setError}
+                        onDone={async (text) => {
+                          setError(null);
+                          setNotice(text);
+                          await onChanged();
+                        }}
+                      />
                     ) : (
                       <div className="flex flex-wrap gap-1">
                         {it.kind === "send" && (

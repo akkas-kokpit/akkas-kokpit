@@ -34,6 +34,7 @@ import { kapsoStatus } from "./receivable-message.service.js";
 import {
   applyInferences,
   decide,
+  effectiveBalance,
   DEFAULT_FIRM_STATE,
   firmRefOf,
   getRuleSettings,
@@ -682,94 +683,250 @@ async function latestImport(db: Db) {
 }
 
 /* -----------------------------------------------------------------
- * Grup şirketi dosyası: "Bu dosya OSGB'ye ait"
+ * Yükleme kapsamı ve güncellik
  * -----------------------------------------------------------------
- * DİA'da her grup şirketi ayrı firma olduğu için bakiye listesi genelde
- * grup şirketi başına ayrı dosya gelir. Yüklerken grup şirketi seçilirse:
- * - dosyadaki bütün satırlar o grup şirketine yazılır (dosyada sütun varsa seçim yok sayılır),
- * - yeni yükleme, önceki son yüklemedeki DİĞER grup şirketlerinin satırlarını
- *   olduğu gibi taşır: ekranda her zaman bütün grup şirketlerinin güncel hâli görünür.
- * Grup şirketi belirtilmemiş eski satırlar taşınmaz (aynı borç iki kez sayılmasın).
- * Seçim yapılmazsa yükleme eskisi gibi her şeyin yerini alır.
+ * Bakiye dosyası iki türlü gelebilir: tek grup şirketinin dosyası (yüklerken
+ * "Bu dosya OSGB'ye ait" seçilir) ya da grup şirketi sütunlu tek dosya.
+ * - Dosyanın kapsamı: seçilen grup şirketi ya da dosyada geçen grup şirketleri.
+ *   (Grup şirketi yoksa ve seçilmediyse kapsam hepsidir.)
+ * - Kapsam DIŞINDAKİ grup şirketlerinin satırları son yüklemeden olduğu gibi
+ *   taşınır (okunduğu tarihleriyle): ekranda her şirketin en son hâli görünür.
+ * - Kapsam İÇİNDE olup bu dosyada OLMAYAN borçlu firma listeden düşmez:
+ *   eski bakiyesiyle "son yüklemede yok" (missing) olarak taşınır. Kullanıcı
+ *   "borç devam ediyor" demedikçe mesaj gitmez; "ödedi" denince bakiyesi 0 olur.
+ *   Firma (satır) hiçbir yüklemede silinmez: dosyada olmayan satırlar son bilinen bakiyesiyle kalır.
+ * - Dosyadaki her satıra önceki bakiyesi (değişim: ödeme geldi / yeni borç) ve
+ *   firma ilk kez geldiyse "yeni" işareti yazılır.
+ * Grup şirketi belirtilmemiş eski satırlar, kapsamda "belirtilmemiş" yoksa bakiyesi 0
+ * olarak taşınır (aynı borç bu kez grup şirketiyle gelmiştir; iki kez sayılmasın; firma kalır).
  */
+
+/** Dosyadaki satır + güncellik bilgisi (yazılacak hâli) */
+export type ImportRow = MatchedRow & {
+  missing: boolean;
+  /** Taşınan satırın okunduğu tarih; dosyadan gelende boş (yüklemenin tarihi yazılır) */
+  seenAt: Date | null;
+  prevBalance: number | null;
+  isNew: boolean;
+  confirmedAt: Date | null;
+};
 
 export type GroupUpload = {
   /** Uygulanan grup şirketi (dosyada sütun varsa boş) */
   unit: string | null;
   /** Dosyada grup şirketi sütunu vardı, seçim yok sayıldı */
   ignored: boolean;
-  /** Önceki yüklemeden olduğu gibi taşınan grup şirketleri */
-  carried: { name: string; rows: number; total: number }[];
+  /** Bu dosyada olmayan, son hâliyle duran grup şirketleri (en eski okunma tarihiyle) */
+  carried: { name: string; rows: number; total: number; seenAt: string | null }[];
 };
 
-const unitNorm = (u: string) => u.toLocaleUpperCase("tr-TR").trim();
+export type FreshnessRow = {
+  title: string;
+  unit: string | null;
+  balance: number;
+  prevBalance: number | null;
+  /** Son yüklemede yok satırları için: en son hangi dosyada görüldü */
+  seenAt: string | null;
+};
 
-async function prepareGroupUpload(db: Db, sheet: ParsedReceivableSheet, unitInput: string | null | undefined) {
+export type Freshness = {
+  /** Önceki yüklemede borçluydu, bu dosyada yok: eski bakiyesiyle kalır */
+  missing: { count: number; total: number; newlyMissing: number; rows: FreshnessRow[] };
+  /** İlk kez gelen borçlu firmalar */
+  added: { count: number; total: number; rows: FreshnessRow[] };
+  /** Bakiyesi düşenler (ödeme geldi) */
+  paid: { count: number; total: number; rows: FreshnessRow[] };
+  /** Bakiyesi artanlar (yeni fatura) */
+  increased: { count: number; total: number };
+  /** Önceki yüklemede bu kapsamdaki borçlu sayısı */
+  previousDebtors: number;
+  /** Dosya eksik olabilir: önceki borçluların çoğu yok */
+  suspicious: boolean;
+};
+
+const unitNorm = (u: string | null) => (u ?? "").toLocaleUpperCase("tr-TR").trim();
+
+type LatestRow = Awaited<ReturnType<typeof latestRows>>[number];
+
+async function latestRows(db: Db) {
+  const last = await db.receivableImport.findFirst({ orderBy: { id: "desc" }, select: { id: true, createdAt: true } });
+  if (!last) return [];
+  const rows = await db.receivableBalance.findMany({ where: { importId: last.id }, orderBy: { id: "asc" } });
+  return rows.map((b) => ({ ...b, seenAt: b.seenAt ?? last.createdAt }));
+}
+
+const fromLatest = (b: LatestRow, missing: boolean): ImportRow => ({
+  row: b.excelRow,
+  title: b.title,
+  unit: b.unit,
+  code: b.code,
+  taxNumber: b.taxNumber,
+  tcNo: null,
+  phoneRaw: b.phoneRaw,
+  mobile: b.mobile,
+  hasOtherPhone: !b.mobile && !!b.phoneRaw,
+  balance: Number(b.balance),
+  overdueAmount: b.overdueAmount === null ? null : Number(b.overdueAmount),
+  dueDate: b.dueDate ? b.dueDate.toISOString().slice(0, 10) : null,
+  overdueDays: b.overdueDays,
+  customerId: b.customerId,
+  customerName: null,
+  firmKey: b.firmKey,
+  missing,
+  seenAt: b.seenAt,
+  prevBalance: b.prevBalance === null ? null : Number(b.prevBalance),
+  isNew: missing ? false : b.isNew,
+  confirmedAt: b.confirmedAt,
+});
+
+const freshnessRow = (r: ImportRow): FreshnessRow => ({
+  title: r.title,
+  unit: r.unit,
+  balance: r.balance,
+  prevBalance: r.prevBalance,
+  seenAt: r.seenAt ? r.seenAt.toISOString() : null,
+});
+
+/** Grup şirketi seçimini uygular (dosyada sütun yoksa bütün satırlar o şirkete) */
+function applyUnitChoice(sheet: ParsedReceivableSheet, unitInput: string | null | undefined) {
   const unit = unitInput?.trim() || null;
   const hasColumn = sheet.columns.some((c) => c.field === "unit");
-  if (!unit || hasColumn) {
-    return { rows: sheet.rows, carried: [] as MatchedRow[], info: { unit: null, ignored: !!unit && hasColumn, carried: [] } };
+  if (!unit || hasColumn) return { rows: sheet.rows, unit: null, ignored: !!unit && hasColumn, hasColumn };
+  return { rows: sheet.rows.map((r) => ({ ...r, unit })), unit, ignored: false, hasColumn };
+}
+
+/**
+ * Dosyayı son yüklemeyle karşılaştırır: dosya satırlarına önceki bakiye / yeni
+ * işareti, kapsam dışı ve dosyada olmayan satırlar taşınır. Veritabanına yazmaz.
+ */
+async function planUpload(db: Db, sheet: ParsedReceivableSheet, unitInput: string | null | undefined) {
+  const choice = applyUnitChoice(sheet, unitInput);
+  const matched = await matchReceivables(db, choice.rows);
+  const previous = await latestRows(db);
+
+  // Kapsam: seçilen şirket · dosyadaki şirketler · (hiçbiri yoksa) hepsi
+  const scope: Set<string> | null = choice.unit
+    ? new Set([unitNorm(choice.unit)])
+    : choice.hasColumn
+      ? new Set(matched.map((r) => unitNorm(r.unit)))
+      : null;
+  const inScope = (unit: string | null) => !scope || scope.has(unitNorm(unit));
+
+  const prevByKey = new Map<string, number>();
+  const prevRefs = new Set<string>();
+  for (const b of previous) {
+    prevByKey.set(b.firmKey, round2((prevByKey.get(b.firmKey) ?? 0) + Number(b.balance)));
+    prevRefs.add(firmRefOf(b.firmKey));
   }
-  const rows = sheet.rows.map((r) => ({ ...r, unit }));
-  const last = await db.receivableImport.findFirst({ orderBy: { id: "desc" }, select: { id: true } });
-  const others = last
-    ? await db.receivableBalance.findMany({
-        where: { importId: last.id, unit: { not: null } },
-        orderBy: { id: "asc" },
-      })
-    : [];
-  const carried: MatchedRow[] = others
-    .filter((b) => unitNorm(b.unit!) !== unitNorm(unit))
-    .map((b) => ({
-      row: b.excelRow,
-      title: b.title,
-      unit: b.unit,
-      code: b.code,
-      taxNumber: b.taxNumber,
-      tcNo: null,
-      phoneRaw: b.phoneRaw,
-      mobile: b.mobile,
-      hasOtherPhone: !b.mobile && !!b.phoneRaw,
-      balance: Number(b.balance),
-      overdueAmount: b.overdueAmount === null ? null : Number(b.overdueAmount),
-      dueDate: b.dueDate ? b.dueDate.toISOString().slice(0, 10) : null,
-      overdueDays: b.overdueDays,
-      customerId: b.customerId,
-      customerName: null,
-      firmKey: b.firmKey,
-    }));
-  const byUnit = new Map<string, { name: string; rows: number; total: number }>();
+  const hadPrevious = previous.length > 0;
+
+  const fileKeys = new Set(matched.map((r) => r.firmKey));
+  const fileRows: ImportRow[] = matched.map((r) => ({
+    ...r,
+    missing: false,
+    seenAt: null,
+    prevBalance: prevByKey.has(r.firmKey) ? prevByKey.get(r.firmKey)! : null,
+    isNew: hadPrevious && !prevRefs.has(firmRefOf(r.firmKey)),
+    confirmedAt: null,
+  }));
+
+  const carried: ImportRow[] = [];
+  const missing: ImportRow[] = [];
+  // Firma hiçbir yüklemede silinmez: dosyada olmayan her satır son bilinen bakiyesiyle kalır
+  for (const b of previous) {
+    if (!inScope(b.unit)) {
+      if (b.unit === null && scope) {
+        // Grup şirketi belirtilmemiş eski borç, bu kez grup şirketiyle geliyor: iki kez
+        // sayılmasın diye bakiyesi 0'a iner, satır (firma) kalır
+        carried.push({ ...fromLatest(b, true), balance: 0, prevBalance: Number(b.balance) });
+        continue;
+      }
+      carried.push(fromLatest(b, b.missing));
+    } else if (!fileKeys.has(b.firmKey)) {
+      missing.push(fromLatest(b, true));
+    }
+  }
+
+  // Önizleme özeti: yalnız borçlu olup dosyada olmayanlar uyarılır
+  const missingDebt = missing.filter((r) => r.balance > 0);
+  const inScopePrevDebtors = previous.filter((b) => inScope(b.unit) && Number(b.balance) > 0 && !b.missing);
+  const newlyMissing = missingDebt.filter((m) => !previous.find((b) => b.firmKey === m.firmKey)?.missing).length;
+  const debtorsIn = fileRows.filter((r) => r.balance > 0);
+  const added = debtorsIn.filter((r) => r.isNew);
+  const paid = fileRows.filter((r) => r.prevBalance !== null && r.prevBalance > 0 && r.balance < r.prevBalance - 0.5);
+  const increased = fileRows.filter((r) => r.prevBalance !== null && r.balance > r.prevBalance + 0.5);
+  const byAmount = (a: ImportRow, b: ImportRow) => b.balance - a.balance;
+  const sum = (rows: ImportRow[], f: (r: ImportRow) => number) => round2(rows.reduce((t, r) => t + f(r), 0));
+  const freshness: Freshness = {
+    missing: {
+      count: missingDebt.length,
+      total: sum(missingDebt, (r) => r.balance),
+      newlyMissing,
+      rows: [...missingDebt].sort(byAmount).slice(0, LIST_LIMIT).map(freshnessRow),
+    },
+    added: { count: added.length, total: sum(added, (r) => r.balance), rows: [...added].sort(byAmount).slice(0, LIST_LIMIT).map(freshnessRow) },
+    paid: {
+      count: paid.length,
+      total: sum(paid, (r) => r.prevBalance! - r.balance),
+      rows: [...paid]
+        .sort((a, b) => b.prevBalance! - b.balance - (a.prevBalance! - a.balance))
+        .slice(0, LIST_LIMIT)
+        .map(freshnessRow),
+    },
+    increased: { count: increased.length, total: sum(increased, (r) => r.balance - r.prevBalance!) },
+    previousDebtors: inScopePrevDebtors.length,
+    suspicious: newlyMissing >= 5 && newlyMissing >= inScopePrevDebtors.length * 0.2,
+  };
+
+  const byUnit = new Map<string, { name: string; rows: number; total: number; seenAt: string | null }>();
   for (const r of carried) {
-    const u = byUnit.get(r.unit!) ?? { name: r.unit!, rows: 0, total: 0 };
+    const name = r.unit ?? "Grup şirketi yok";
+    const u = byUnit.get(name) ?? { name, rows: 0, total: 0, seenAt: null };
     u.rows++;
     if (r.balance > 0) u.total = round2(u.total + r.balance);
-    byUnit.set(r.unit!, u);
+    const seen = r.seenAt?.toISOString() ?? null;
+    if (seen && (!u.seenAt || seen < u.seenAt)) u.seenAt = seen;
+    byUnit.set(name, u);
+  }
+  const group: GroupUpload = {
+    unit: choice.unit,
+    ignored: choice.ignored,
+    carried: [...byUnit.values()].sort((a, b) => a.name.localeCompare(b.name, "tr")),
+  };
+  return { fileRows, carried, missing, freshness, group };
+}
+
+/** Grup şirketi seçildiyse "grup şirketi sütunu yok" uyarısı anlamsız; güncellik uyarıları eklenir */
+function finishPreview(preview: ReceivablePreview, group: GroupUpload, freshness: Freshness) {
+  const warnings = group.unit
+    ? preview.warnings.filter((w) => !w.startsWith("Grup şirketleri sütunu yok"))
+    : [...preview.warnings];
+  if (freshness.missing.count) {
+    warnings.unshift(
+      (freshness.suspicious ? "Dosya eksik olabilir! " : "") +
+        `Önceki yüklemede borçlu olan ${freshness.missing.count} firma (${money(freshness.missing.total)}) bu dosyada yok. ` +
+        "Listeden düşmez; eski bakiyesiyle \"Son yüklemede yok\" olarak kalır ve siz kontrol edene kadar mesaj gitmez.",
+    );
   }
   return {
-    rows,
-    carried,
-    info: { unit, ignored: false, carried: [...byUnit.values()].sort((a, b) => a.name.localeCompare(b.name, "tr")) },
+    ...preview,
+    warnings,
+    missingColumns: group.unit ? preview.missingColumns.filter((c) => c !== FIELD_LABELS.unit) : preview.missingColumns,
+    group,
+    freshness,
   };
 }
 
-/** Grup şirketi seçildiyse "grup şirketi sütunu yok" uyarısı anlamsız */
-function withGroup(preview: ReceivablePreview, info: GroupUpload) {
-  if (!info.unit) return { ...preview, group: info };
-  return {
-    ...preview,
-    warnings: preview.warnings.filter((w) => !w.startsWith("Grup şirketleri sütunu yok")),
-    missingColumns: preview.missingColumns.filter((c) => c !== FIELD_LABELS.unit),
-    group: info,
-  };
-}
+const money = (n: number) =>
+  n.toLocaleString("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 0 });
 
 export async function previewReceivableImport(db: Db, sheet: ParsedReceivableSheet, unit?: string | null) {
-  const group = await prepareGroupUpload(db, sheet, unit);
-  const rows = await matchReceivables(db, group.rows);
-  const actions = await inferFromImport(db, [...rows, ...group.carried]);
-  return withGroup(
-    buildReceivablePreview(sheet, rows, await latestImport(db), summarizeInferences(actions)),
-    group.info as GroupUpload,
+  const plan = await planUpload(db, sheet, unit);
+  const actions = await inferFromImport(db, [...plan.fileRows, ...plan.carried, ...plan.missing]);
+  return finishPreview(
+    buildReceivablePreview(sheet, plan.fileRows, await latestImport(db), summarizeInferences(actions)),
+    plan.group,
+    plan.freshness,
   );
 }
 
@@ -777,24 +934,24 @@ export async function applyReceivableImport(
   prisma: PrismaClient,
   sheet: ParsedReceivableSheet,
   meta: { fileName: string; userId: number | null; unit?: string | null },
-): Promise<{ importId: number; preview: ReceivablePreview & { group: GroupUpload } }> {
+): Promise<{ importId: number; preview: ReturnType<typeof finishPreview> }> {
   return prisma.$transaction(
     async (tx) => {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(${IMPORT_LOCK_ID}::bigint)::text AS locked`;
-      const group = await prepareGroupUpload(tx, sheet, meta.unit);
-      const fileRows = await matchReceivables(tx, group.rows);
-      const rows = [...fileRows, ...group.carried];
+      const plan = await planUpload(tx, sheet, meta.unit);
+      const rows = [...plan.fileRows, ...plan.carried, ...plan.missing];
       const actions = await inferFromImport(tx, rows);
-      const preview = withGroup(
-        buildReceivablePreview(sheet, fileRows, await latestImport(tx), summarizeInferences(actions)),
-        group.info as GroupUpload,
+      const preview = finishPreview(
+        buildReceivablePreview(sheet, plan.fileRows, await latestImport(tx), summarizeInferences(actions)),
+        plan.group,
+        plan.freshness,
       );
       // Geçmiş listesindeki rakamlar bütün grup şirketlerini (taşınanlar dahil) kapsar
       const debtors = rows.filter((r) => r.balance > 0);
 
       const created = await tx.receivableImport.create({
         data: {
-          fileName: (group.info.unit ? `${group.info.unit} · ${meta.fileName}` : meta.fileName).slice(0, 255),
+          fileName: (plan.group.unit ? `${plan.group.unit} · ${meta.fileName}` : meta.fileName).slice(0, 255),
           sheetName: sheet.sheetName,
           excelRows: sheet.excelRows,
           rowCount: rows.length,
@@ -803,10 +960,10 @@ export async function applyReceivableImport(
           totalDebt: round2(debtors.reduce((sum, r) => sum + r.balance, 0)),
           withMobile: debtors.filter((r) => r.mobile).length,
           // Önizlemenin aynısı (listeler dahil): geçmişte gösterilir. TC içermez.
-          details: { version: 1, preview } as unknown as Prisma.InputJsonObject,
+          details: { version: 2, preview } as unknown as Prisma.InputJsonObject,
           createdById: meta.userId,
         },
-        select: { id: true },
+        select: { id: true, createdAt: true },
       });
 
       for (let i = 0; i < rows.length; i += BATCH_SIZE) {
@@ -826,6 +983,11 @@ export async function applyReceivableImport(
             overdueAmount: r.overdueAmount,
             dueDate: r.dueDate ? new Date(`${r.dueDate}T00:00:00Z`) : null,
             overdueDays: r.overdueDays,
+            missing: r.missing,
+            seenAt: r.seenAt ?? created.createdAt,
+            prevBalance: r.prevBalance,
+            isNew: r.isNew,
+            confirmedAt: r.confirmedAt,
           })),
         });
       }
@@ -910,6 +1072,7 @@ export async function listReceivables(db: Db, importId?: number) {
       today: todayInIstanbul(),
       kapso: kapsoStatus(),
       groupCompanies: await groupCompanies(db),
+      unitDates: {} as Record<string, string>,
       rows: [],
     };
   }
@@ -939,6 +1102,11 @@ export async function listReceivables(db: Db, importId?: number) {
         overdueAmount: true,
         dueDate: true,
         overdueDays: true,
+        missing: true,
+        seenAt: true,
+        prevBalance: true,
+        isNew: true,
+        confirmedAt: true,
       },
     }),
     previous
@@ -957,14 +1125,28 @@ export async function listReceivables(db: Db, importId?: number) {
 
   // Mesaj kuralı firma bazında (birimler toplanır)
   const today = todayInIstanbul();
-  const firmTotals = new Map<string, { balance: number; hasMobile: boolean; mobile: string | null }>();
+  const firmRows = new Map<string, typeof balances>();
   for (const b of balances) {
     const ref = firmRefOf(b.firmKey);
-    const t = firmTotals.get(ref) ?? { balance: 0, hasMobile: false, mobile: null };
-    t.balance = round2(t.balance + Number(b.balance));
-    t.hasMobile ||= !!b.mobile;
-    t.mobile ??= b.mobile;
-    firmTotals.set(ref, t);
+    firmRows.set(ref, [...(firmRows.get(ref) ?? []), b]);
+  }
+  const firmTotals = new Map(
+    [...firmRows].map(([ref, list]) => [
+      ref,
+      {
+        ...effectiveBalance(list),
+        hasMobile: list.some((b) => !!b.mobile),
+        mobile: list.find((b) => b.mobile)?.mobile ?? null,
+      },
+    ]),
+  );
+  // Grup şirketi başına son güncelleme: o şirketin dosyadan okunan satırlarının en yenisi
+  const unitDates = new Map<string, string>();
+  for (const b of balances) {
+    if (b.missing) continue;
+    const seen = (b.seenAt ?? current.createdAt).toISOString();
+    const name = b.unit ?? "";
+    if (!unitDates.has(name) || unitDates.get(name)! < seen) unitDates.set(name, seen);
   }
   const [settings, states] = await Promise.all([getRuleSettings(db), loadFirmStates(db, [...firmTotals.keys()])]);
   const decisions = new Map(
@@ -981,6 +1163,8 @@ export async function listReceivables(db: Db, importId?: number) {
     today,
     kapso: kapsoStatus(),
     groupCompanies: await groupCompanies(db),
+    /** Grup şirketi → bakiyelerin en son okunduğu an ("" = grup şirketi belirtilmemiş) */
+    unitDates: Object.fromEntries(unitDates),
     rows: balances.map((b) => ({
       firmRef: firmRefOf(b.firmKey),
       ...decisions.get(firmRefOf(b.firmKey))!,
@@ -1001,8 +1185,20 @@ export async function listReceivables(db: Db, importId?: number) {
       overdueAmount: b.overdueAmount === null ? null : Number(b.overdueAmount),
       dueDate: dateOnly(b.dueDate),
       overdueDays: b.overdueDays,
-      /** Önceki yüklemede yoksa null */
-      previousBalance: previous ? (before.get(b.firmKey) ?? null) : null,
+      /** Önceki bakiye (okunduğu andaki). Önceki yüklemede yoksa null */
+      previousBalance: b.seenAt
+        ? b.prevBalance === null
+          ? null
+          : Number(b.prevBalance)
+        : previous
+          ? (before.get(b.firmKey) ?? null)
+          : null,
+      /** Bu satır son dosyada yoktu: eski bakiyesiyle duruyor */
+      missing: b.missing,
+      /** Bakiyenin Excel'den en son okunduğu an */
+      seenAt: (b.seenAt ?? current.createdAt).toISOString(),
+      isNew: b.isNew,
+      confirmedAt: b.confirmedAt?.toISOString() ?? null,
     })),
   };
 }

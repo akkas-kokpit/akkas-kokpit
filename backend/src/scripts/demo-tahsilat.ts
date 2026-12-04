@@ -21,7 +21,13 @@ import ExcelJS from "exceljs";
 import { prisma } from "../config/env.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { todayInIstanbul } from "../utils/istanbul-date.js";
-import { addReminder, firmRefOf, recordCallOutcome, updateFirm } from "../services/receivable-collection.service.js";
+import {
+  addReminder,
+  firmRefOf,
+  recordCallOutcome,
+  resolveMissing,
+  updateFirm,
+} from "../services/receivable-collection.service.js";
 import {
   buildReceivablePreview,
   matchReceivables,
@@ -60,6 +66,10 @@ type Demo = {
   noMovements?: boolean;
   /** Yalnız bugünkü yüklemede var (yeni firma) */
   onlyNow?: boolean;
+  /** Bugünkü dosyada yok: eski bakiyesiyle "son yüklemede yok" */
+  onlyPast?: boolean;
+  /** Bu ay ödenen tutar (yalnız bugünkü bakiyeden düşer): "ödeme geldi" */
+  paidNow?: number;
   scenario: string;
 };
 
@@ -91,7 +101,14 @@ const firms: Demo[] = [
   { n: 24, title: "DEMO Dalgıç Denizcilik A.Ş.", units: [{ unit: "OSGB", balance: 8_000 }], mobile: true, pattern: "ppppppppppup", monthly: 4_000, noMovements: true, scenario: "Tahsilat listesi yok: takvim tahmini (kesikli)" },
   { n: 25, title: "DEMO Sarp Madencilik A.Ş.", units: [{ unit: "AKER", balance: 64_000 }], mobile: true, pattern: "ppppuuuuuuuu", monthly: 8_000, scenario: "Yüksek risk: 8 aydır ödemiyor" },
   { n: 26, title: "DEMO Irmak Tekstil Ltd. Şti.", units: [{ unit: "PATENT", balance: 10_500 }], mobile: true, pattern: "pupupuppupup", monthly: 3_500, scenario: "Takip: düzensiz ödüyor" },
+  { n: 27, title: "DEMO Kartal Güvenlik A.Ş.", units: [{ unit: "OSGB", balance: 12_000 }], mobile: true, pattern: "ppppppppppuu", monthly: 6_000, onlyPast: true, scenario: "Son yüklemede yok: kontrol et (mesaj gitmez)" },
+  { n: 28, title: "DEMO Lodos Enerji Ltd. Şti.", units: [{ unit: "DANIŞMANLIK", balance: 9_000 }], mobile: true, pattern: "pppppppppuuu", monthly: 3_000, onlyPast: true, scenario: "Son yüklemede yok, borç devam ediyor onaylandı" },
+  { n: 29, title: "DEMO Poyraz Makine A.Ş.", units: [{ unit: "OSGB", balance: 14_000 }], mobile: true, pattern: "------------", monthly: 14_000, onlyNow: true, noMovements: true, scenario: "Yeni gelen firma (Yeni etiketi)" },
+  { n: 30, title: "DEMO Rota Kargo A.Ş.", units: [{ unit: "OSGB", balance: 5_000 }], mobile: true, pattern: "ppppppppppuu", monthly: 5_000, paidNow: 10_000, scenario: "Ödeme geldi: bakiye 10.000 düştü" },
 ];
+/** Bu grup şirketinin bakiyesi bugün yüklenmedi: 12 gün önceki dosyadan (eski bakiye uyarısı) */
+const STALE_UNIT = "AKER";
+const STALE_DAYS_AGO = 12;
 
 // Dolgu: listeler dolu görünsün
 const FILL_NAMES = [
@@ -112,6 +129,7 @@ FILL_NAMES.forEach((name, i) => {
     mobile: i % 5 !== 3,
     pattern,
     monthly,
+    paidNow: i % 4 === 1 ? monthly : undefined,
     scenario: "Dolgu",
   });
 });
@@ -122,11 +140,13 @@ FILL_NAMES.forEach((name, i) => {
  * Ay sonu bakiyesi = monthly × (o aya kadar ödenmeyen ay sayısı). Birden çok grup
  * şirketinde borç varsa toplam, units'teki oranlarla bölünür. Defne: sabit alacak.
  */
-function balanceAt(f: Demo, unitIndex: number, monthsBack: number) {
+function balanceAt(f: Demo, unitIndex: number, monthsBack: number): number {
   if (f.n === 18) return -1_500;
+  // Eski kalan grup şirketi: bugünkü dosya yerine geçen ayın bakiyesi
+  if (monthsBack === 0 && f.units[unitIndex].unit === STALE_UNIT) return balanceAt(f, unitIndex, 1);
   const months = monthsBack === 0 ? 12 : 13 - monthsBack;
   const unpaid = [...f.pattern.slice(0, months)].filter((c) => c === "u").length;
-  const total = f.monthly * (unpaid + (monthsBack === 0 ? 1 : 0));
+  const total = Math.max(0, f.monthly * (unpaid + (monthsBack === 0 ? 1 : 0)) - (monthsBack === 0 ? (f.paidNow ?? 0) : 0));
   const weights = f.units.map((u) => Math.max(u.balance, 0));
   const sum = weights.reduce((a, b) => a + b, 0) || 1;
   return Math.round(((total * weights[unitIndex]) / sum) * 100) / 100;
@@ -140,6 +160,7 @@ async function balanceSheet(monthsBack: number) {
   ws.addRow(["Ünvan", "Grup Şirketi", "Vergi No", "Cep Telefonu", "Bakiye"]);
   for (const f of firms) {
     if (f.onlyNow && monthsBack > 0) continue;
+    if (f.onlyPast && monthsBack === 0) continue;
     for (const [ui, u] of f.units.entries()) {
       ws.addRow([
         f.title,
@@ -175,9 +196,19 @@ async function movementSheet() {
 
 /* ---------- Yükleme (Excel'den çıkarım olmadan) ---------- */
 
-async function writeImport(buffer: Buffer, fileName: string, createdAt: Date, userId: number | null) {
+type Written = { id: number; createdAt: Date; rows: Awaited<ReturnType<typeof matchReceivables>> };
+
+async function writeImport(buffer: Buffer, fileName: string, createdAt: Date, userId: number | null, prev: Written | null) {
   const sheet = await readReceivableWorkbook(buffer);
-  const rows = await matchReceivables(prisma, sheet.rows);
+  const fileRows = await matchReceivables(prisma, sheet.rows);
+  // Önceki demo yüklemesinde olup bu dosyada olmayan borçlular: "son yüklemede yok" olarak taşınır
+  const fileKeys = new Set(fileRows.map((r) => r.firmKey));
+  const carried = (prev?.rows ?? []).filter((r) => !fileKeys.has(r.firmKey) && r.balance > 0);
+  const rows = [...fileRows, ...carried];
+  const prevBalance = new Map((prev?.rows ?? []).map((r) => [r.firmKey, r.balance]));
+  const prevRefs = new Set((prev?.rows ?? []).map((r) => firmRefOf(r.firmKey)));
+  const staleAt = new Date(createdAt.getTime() - STALE_DAYS_AGO * 86_400_000);
+  const isLatest = Date.now() - createdAt.getTime() < 3_600_000;
   const debtors = rows.filter((r) => r.balance > 0);
   const preview = buildReceivablePreview(sheet, rows, null);
   const imp = await prisma.receivableImport.create({
@@ -196,7 +227,15 @@ async function writeImport(buffer: Buffer, fileName: string, createdAt: Date, us
     },
   });
   await prisma.receivableBalance.createMany({
-    data: rows.map((r) => ({
+    data: rows.map((r) => {
+      const missing = !fileKeys.has(r.firmKey);
+      const stale = isLatest && !missing && r.unit === STALE_UNIT;
+      return {
+      missing,
+      // Taşınan satır önceki dosyanın tarihini; eski kalan grup şirketi 12 gün önceyi taşır
+      seenAt: missing ? prev!.createdAt : stale ? staleAt : createdAt,
+      prevBalance: missing ? null : stale ? r.balance : (prevBalance.get(r.firmKey) ?? null),
+      isNew: !missing && !!prev && !prevRefs.has(firmRefOf(r.firmKey)),
       importId: imp.id,
       excelRow: r.row,
       customerId: r.customerId,
@@ -211,9 +250,10 @@ async function writeImport(buffer: Buffer, fileName: string, createdAt: Date, us
       overdueAmount: r.overdueAmount,
       dueDate: r.dueDate ? new Date(`${r.dueDate}T00:00:00Z`) : null,
       overdueDays: r.overdueDays,
-    })),
+      };
+    }),
   });
-  return { id: imp.id, rows };
+  return { id: imp.id, createdAt, rows };
 }
 
 /* ---------- Sil ---------- */
@@ -252,11 +292,11 @@ async function load() {
   const uid = user.id;
 
   // 1) Dört bakiye yüklemesi: 3 ay öncesinin sonu … bugün
-  let last: { id: number; rows: Awaited<ReturnType<typeof matchReceivables>> } | null = null;
+  let last: Written | null = null;
   for (const back of [3, 2, 1, 0]) {
     const at = back === 0 ? new Date() : new Date(`${ymd(monthEnd(back))}T15:00:00+03:00`);
     const label = back === 0 ? "bugün" : ymd(monthEnd(back));
-    last = await writeImport(await balanceSheet(back), `${DEMO} · bakiye ${label}.xlsx`, at, uid);
+    last = await writeImport(await balanceSheet(back), `${DEMO} · bakiye ${label}.xlsx`, at, uid, last);
   }
   // 2) 12 aylık tahsilat listesi
   await applyMovementImport(prisma, await readMovementWorkbook(await movementSheet()), {
@@ -383,10 +423,13 @@ async function load() {
   // Bugün yapılanlar: iki arama sonucu
   await recordCallOutcome(prisma, { firmRef: ref(21), outcome: "unreachable" }, uid);
   await recordCallOutcome(prisma, { firmRef: ref(22), outcome: "paid_claim", note: "Dün havale yaptık dedi" }, uid);
+  // Son yüklemede yok: biri onaylandı (borç devam ediyor)
+  await resolveMissing(prisma, { firmRef: ref(28), action: "confirm" }, uid);
   // Dolgu: birkaç firmaya eski mesaj (iletişim özeti dolu görünsün)
   for (const f of firms.filter((x) => x.n >= 40 && x.n % 3 === 0 && x.mobile)) await msg(f.n, 20 + (f.n % 7), "DELIVERED");
 
   console.log(`Yüklendi: ${firms.length} DEMO firma, 4 bakiye yüklemesi (son: bugün), 12 aylık tahsilat listesi.`);
+  console.log(`${STALE_UNIT} bakiyeleri ${STALE_DAYS_AGO} gün önceki dosyadan (eski bakiye uyarısı).`);
   console.log("Senaryolar:");
   for (const f of firms.filter((x) => x.scenario !== "Dolgu")) console.log(`  · ${f.title}: ${f.scenario}`);
   console.log('Silmek için: … demo-tahsilat sil');
