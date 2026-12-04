@@ -181,6 +181,9 @@ model User {
   // PDKS ilişkileri
   pdksWorkSessions      PdksWorkSession[]
   pdksWorkSchedule      PdksWorkSchedule?
+  pdksLateNotices       PdksLateNotice[]
+  pdksLateAlerts        PdksLateAlert[] @relation("PdksLateAlertRecipient")
+  pdksLateAlertsAbout   PdksLateAlert[] @relation("PdksLateAlertEmployee")
   pdksOvertimeRequests  PdksOvertimeRequest[] @relation("PdksOvertimeRequester")
   pdksOvertimeDecisions PdksOvertimeRequest[] @relation("PdksOvertimeDecider")
   auditLogs             AuditLog[]
@@ -1748,6 +1751,42 @@ enum PdksLocationStatus {
   INSIDE
   OUTSIDE
   UNVERIFIED
+}
+
+/// Uygulama içi geç kalma uyarısı: alıcı başına bir satır (Erkan Bey, bölüm yöneticisi).
+/// Geç Kalma Uyarıları sayfası açılınca görüldü sayılır.
+model PdksLateAlert {
+  id          Int       @id @default(autoincrement())
+  recipientId Int
+  employeeId  Int
+  /// Haftanın pazartesi günü (İstanbul) "YYYY-MM-DD"
+  weekStart   String
+  lateCount   Int
+  /// Geç kalınan günler: [{ date, shiftStart, clockIn, minutes }]
+  days        Json
+  createdAt   DateTime  @default(now())
+  seenAt      DateTime?
+
+  recipient User @relation("PdksLateAlertRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  employee  User @relation("PdksLateAlertEmployee", fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([recipientId, seenAt])
+}
+
+/// Haftada 2'den fazla geç kalma bildirimi: kişi + hafta başına bir kayıt.
+/// Aynı sayı için ikinci kez e-posta gitmez; yeni bir geç kalmada yeniden gider.
+model PdksLateNotice {
+  id            Int      @id @default(autoincrement())
+  userId        Int
+  /// Haftanın pazartesi günü (İstanbul) "YYYY-MM-DD"
+  weekStart     String
+  /// En son bildirilen geç kalma sayısı
+  notifiedCount Int
+  notifiedAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, weekStart])
 }
 
 model PdksWorkSchedule {

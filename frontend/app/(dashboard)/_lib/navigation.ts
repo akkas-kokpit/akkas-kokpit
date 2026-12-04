@@ -23,6 +23,7 @@ import {
   Signature,
   SquareUserRound,
   Timer,
+  AlarmClock,
   Users,
   Laptop,
   MessageSquareText,
@@ -368,6 +369,17 @@ export const navigationItems = [
     icon: Timer,
     permission: "pdks:admin",
     permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
+    group: "pdks",
+  },
+  {
+    // Erkan Bey ve bölüm yöneticileri görür (menüde yalnızca onlara açılır):
+    // haftada 2'den fazla geç kalan personel uyarıları
+    label: "Geç Kalma Uyarıları",
+    href: "/csys/gec-kalma-uyarilari",
+    icon: AlarmClock,
+    permission: "pdks:manage",
+    permissionLabel: "Kendi mesai ve mola kayıtlarını yönet",
     permissionGroup: "Çalışma Süresi Yönetim Sistemi",
     group: "pdks",
   },

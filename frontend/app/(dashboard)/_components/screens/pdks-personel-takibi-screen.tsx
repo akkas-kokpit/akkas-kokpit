@@ -651,6 +651,7 @@ export function PdksPersonelTakibiScreen({
                     <div className="flex min-w-0 items-center gap-2">
                       <div className="space-y-1.5">
                         <span className="block font-medium text-[#21374b] dark:text-foreground">{employee.firstName} {employee.lastName}</span>
+                        <div className="flex flex-wrap gap-1.5">
                         <button
                         type="button"
                         aria-haspopup="dialog"
@@ -665,6 +666,13 @@ export function PdksPersonelTakibiScreen({
                       >
                           Mesai Takvimini Gör
                         </button>
+                        <Link
+                          href={`/csys/personel-takibi/${employee.userId}?ay=${date.slice(0, 7)}`}
+                          className="block w-fit rounded-md border border-[#b9dde3] dark:border-border px-2 py-1 text-xs font-semibold text-[#07616a] dark:text-primary hover:bg-[#e9f5f7] dark:hover:bg-accent"
+                        >
+                          Aylık Rapor
+                        </Link>
+                        </div>
                       </div>
                     </div>
                   </td>

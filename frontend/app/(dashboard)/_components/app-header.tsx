@@ -290,7 +290,7 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
           {/* Bütün bildirimler tek zilde; basınca Bildirimler sayfası açılır */}
           {!standalone && <HeaderNotifications />}
 
-          {/* Açık / koyu tema */}
+          {/* Görünüm: açık / koyu tema ve ana renk */}
           <ThemeToggle />
 
           {/* Kullanıcı kartı: tıklayınca hesap menüsü açılır (Profilim, Fotoğrafı Görüntüle, Fotoğrafı Değiştir) */}
