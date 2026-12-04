@@ -193,6 +193,114 @@
   --color-teal-950: oklch(28.2% 0.091 267.935);
 }
 
+/*
+ * Hazır renkler: header'daki görünüm panelinden seçilir, <html data-accent="pembe"> yazar.
+ * Kurumsal renkte nitelik yazılmaz; yukarıdaki :root ve koyu tema renkleri olduğu gibi kalır.
+ * Her renk sadece bir ton (--tema-h, 0–360) ve doygunluk çarpanı (--tema-c) verir;
+ * bütün değişkenler aşağıda bu ikisinden hesaplanır.
+ * Yeni renk: buraya bir satır, lib/theme.ts → ACCENTS listesine aynı adla bir kayıt.
+ */
+[data-accent="mavi"]   { --tema-h: 255; --tema-c: 1; }
+[data-accent="lila"]   { --tema-h: 300; --tema-c: 0.85; }
+[data-accent="pembe"]  { --tema-h: 352; --tema-c: 0.95; }
+[data-accent="mercan"] { --tema-h: 30;  --tema-c: 0.95; }
+[data-accent="yesil"]  { --tema-h: 155; --tema-c: 0.8; }
+[data-accent="grafit"] { --tema-h: 250; --tema-c: 0.12; }
+
+/* Açık tema + seçili renk */
+:root[data-accent] {
+  --background: oklch(0.975 calc(0.012 * var(--tema-c)) var(--tema-h));
+  --foreground: oklch(0.26 calc(0.04 * var(--tema-c)) var(--tema-h));
+  --card-foreground: var(--foreground);
+  --popover-foreground: var(--foreground);
+
+  --primary: oklch(0.44 calc(0.13 * var(--tema-c)) var(--tema-h));
+  --primary-foreground: #ffffff;
+
+  --secondary: oklch(0.95 calc(0.025 * var(--tema-c)) var(--tema-h));
+  --secondary-foreground: var(--foreground);
+  --muted: oklch(0.95 calc(0.025 * var(--tema-c)) var(--tema-h));
+  --muted-foreground: oklch(0.46 calc(0.04 * var(--tema-c)) var(--tema-h));
+  --subtle: oklch(0.54 calc(0.03 * var(--tema-c)) var(--tema-h));
+
+  --accent: oklch(0.925 calc(0.045 * var(--tema-c)) var(--tema-h));
+  --accent-foreground: var(--foreground);
+
+  --border: oklch(0.9 calc(0.025 * var(--tema-c)) var(--tema-h));
+  --input: oklch(0.84 calc(0.04 * var(--tema-c)) var(--tema-h));
+  --ring: oklch(0.62 calc(0.15 * var(--tema-c)) var(--tema-h));
+
+  --chart-1: oklch(0.62 calc(0.15 * var(--tema-c)) var(--tema-h));
+  --chart-2: oklch(0.42 calc(0.12 * var(--tema-c)) var(--tema-h));
+  --chart-3: oklch(0.76 calc(0.11 * var(--tema-c)) var(--tema-h));
+  --chart-4: oklch(0.52 calc(0.13 * var(--tema-c)) var(--tema-h));
+  --chart-5: oklch(0.88 calc(0.06 * var(--tema-c)) var(--tema-h));
+
+  --sidebar: oklch(0.32 calc(0.09 * var(--tema-c)) var(--tema-h));
+  --sidebar-foreground: oklch(0.93 calc(0.03 * var(--tema-c)) var(--tema-h));
+  --sidebar-primary: oklch(0.82 calc(0.11 * var(--tema-c)) var(--tema-h));
+  --sidebar-primary-foreground: oklch(0.26 calc(0.06 * var(--tema-c)) var(--tema-h));
+  --sidebar-accent: oklch(0.41 calc(0.1 * var(--tema-c)) var(--tema-h));
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: oklch(0.38 calc(0.09 * var(--tema-c)) var(--tema-h));
+  --sidebar-ring: oklch(0.82 calc(0.11 * var(--tema-c)) var(--tema-h));
+}
+
+/* Koyu tema + seçili renk */
+:root[data-accent][data-theme="dark"] {
+  --background: oklch(0.19 calc(0.035 * var(--tema-c)) var(--tema-h));
+  --foreground: oklch(0.94 calc(0.015 * var(--tema-c)) var(--tema-h));
+  --card: oklch(0.235 calc(0.04 * var(--tema-c)) var(--tema-h));
+  --popover: oklch(0.255 calc(0.045 * var(--tema-c)) var(--tema-h));
+
+  --primary: oklch(0.64 calc(0.15 * var(--tema-c)) var(--tema-h));
+  --primary-foreground: #ffffff;
+
+  --secondary: oklch(0.28 calc(0.045 * var(--tema-c)) var(--tema-h));
+  --muted: oklch(0.265 calc(0.042 * var(--tema-c)) var(--tema-h));
+  --muted-foreground: oklch(0.77 calc(0.03 * var(--tema-c)) var(--tema-h));
+  --subtle: oklch(0.68 calc(0.03 * var(--tema-c)) var(--tema-h));
+
+  --accent: oklch(0.31 calc(0.05 * var(--tema-c)) var(--tema-h));
+
+  --border: oklch(0.33 calc(0.05 * var(--tema-c)) var(--tema-h));
+  --input: oklch(0.39 calc(0.06 * var(--tema-c)) var(--tema-h));
+  --ring: oklch(0.7 calc(0.15 * var(--tema-c)) var(--tema-h));
+
+  --chart-1: oklch(0.66 calc(0.15 * var(--tema-c)) var(--tema-h));
+  --chart-2: oklch(0.83 calc(0.08 * var(--tema-c)) var(--tema-h));
+  --chart-3: oklch(0.5 calc(0.14 * var(--tema-c)) var(--tema-h));
+  --chart-4: oklch(0.75 calc(0.12 * var(--tema-c)) var(--tema-h));
+  --chart-5: oklch(0.91 calc(0.04 * var(--tema-c)) var(--tema-h));
+
+  --sidebar: oklch(0.16 calc(0.03 * var(--tema-c)) var(--tema-h));
+  --sidebar-foreground: oklch(0.88 calc(0.03 * var(--tema-c)) var(--tema-h));
+  --sidebar-primary: oklch(0.78 calc(0.12 * var(--tema-c)) var(--tema-h));
+  --sidebar-primary-foreground: oklch(0.22 calc(0.06 * var(--tema-c)) var(--tema-h));
+  --sidebar-accent: oklch(0.29 calc(0.05 * var(--tema-c)) var(--tema-h));
+  --sidebar-border: oklch(0.26 calc(0.05 * var(--tema-c)) var(--tema-h));
+  --sidebar-ring: oklch(0.78 calc(0.12 * var(--tema-c)) var(--tema-h));
+}
+
+/*
+ * Ekranlarda sabit yazılmış "teal" sınıfları (seçili çipler, rozetler…) seçili renge döner.
+ * Açıklık/doygunluk adımları Tailwind paletiyle aynı; açık ve koyu temada geçerli.
+ */
+:root[data-accent],
+:root[data-accent][data-theme="dark"] {
+  --color-teal-50: oklch(97% calc(0.014 * var(--tema-c)) var(--tema-h));
+  --color-teal-100: oklch(93.2% calc(0.032 * var(--tema-c)) var(--tema-h));
+  --color-teal-200: oklch(88.2% calc(0.059 * var(--tema-c)) var(--tema-h));
+  --color-teal-300: oklch(80.9% calc(0.105 * var(--tema-c)) var(--tema-h));
+  --color-teal-400: oklch(70.7% calc(0.15 * var(--tema-c)) var(--tema-h));
+  --color-teal-500: oklch(62.3% calc(0.17 * var(--tema-c)) var(--tema-h));
+  --color-teal-600: oklch(54.6% calc(0.18 * var(--tema-c)) var(--tema-h));
+  --color-teal-700: oklch(48.8% calc(0.17 * var(--tema-c)) var(--tema-h));
+  --color-teal-800: oklch(42.4% calc(0.14 * var(--tema-c)) var(--tema-h));
+  --color-teal-900: oklch(37.9% calc(0.11 * var(--tema-c)) var(--tema-h));
+  --color-teal-950: oklch(28.2% calc(0.07 * var(--tema-c)) var(--tema-h));
+}
+
 /* Bazı tarih/saat kutularında koyu ayar elle yazılı; takvim ikonu temaya uysun */
 input[type="date"],
 input[type="time"] {
