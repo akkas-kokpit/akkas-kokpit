@@ -8,6 +8,7 @@ import type {
     WorkType,
 } from "@/lib/personnel";
 import { PERSONAL_EMAIL_MAX } from "@/lib/personnel";
+import { PDKS_DEFAULT_END_TIME, PDKS_DEFAULT_START_TIME } from "@/lib/pdks-lunch";
 
 /* ------------------------------------------------------------------ */
 /* Tipler                                                              */
@@ -139,8 +140,9 @@ export function toDraft(p: PersonnelProfile): Draft {
         hasIep: s?.hasIep ?? null,
 
         shiftName: p.shift?.name ?? "",
-        shiftStartTime: p.shift?.startTime ?? "",
-        shiftEndTime: p.shift?.endTime ?? "",
+        // Girilmemişse genel mesai hazır gelir (08:45–18:30); kaydedince kişiye yazılır
+        shiftStartTime: p.shift?.startTime ?? PDKS_DEFAULT_START_TIME,
+        shiftEndTime: p.shift?.endTime ?? PDKS_DEFAULT_END_TIME,
         shiftDaily: minutesToDuration(p.shift?.dailyMinutes ?? null),
 
         tcNo: "",

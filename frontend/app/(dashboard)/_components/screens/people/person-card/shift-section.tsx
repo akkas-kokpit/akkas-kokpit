@@ -76,7 +76,7 @@ export function ShiftSection({
                         hint={
                             draftComputed != null
                                 ? `Boşsa saatlerden: ${formatShiftMinutes(draftComputed)}`
-                                : "Boşsa 8:40 (genel günlük hedef)"
+                                : "Boşsa genel mesaiye göre hesaplanır"
                         }
                     >
                         {({ id, invalid }) => (
@@ -93,8 +93,8 @@ export function ShiftSection({
                     <p className="col-span-full flex items-start gap-1.5 rounded-lg bg-accent/40 px-3 py-2 text-[11px] leading-4 text-muted-foreground">
                         <Info className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
                         Günlük süre, planlı molalar (öğle arası ve 5 dakikalık molalar) düşülerek hesaplanır.
-                        Giriş/çıkış saati boş bırakılırsa genel mesai (08:30–18:15, günlük net 8 sa 40 dk) geçerlidir;
-                        08:30'dan önceki QR girişleri sayılmaz.
+                        Giriş/çıkış saati boş bırakılırsa genel mesai (08:45–18:30) geçerlidir;
+                        08:45'ten önceki QR girişleri sayılmaz.
                     </p>
                 </div>
             ) : hasShift ? (
@@ -117,8 +117,8 @@ export function ShiftSection({
                 </FieldGrid>
             ) : (
                 <p className="text-xs text-muted-foreground">
-                    Mesai / vardiya bilgisi girilmemiş; genel mesai geçerli: 08:30–18:15, günlük net 8 sa 40 dk.
-                    08:30'dan önceki QR girişleri çalışmaya sayılmaz.
+                    Mesai / vardiya bilgisi girilmemiş; genel mesai geçerli: 08:45–18:30, günlük net{" "}
+                    {formatShiftMinutes(shiftNetMinutes("08:45", "18:30"))}. 08:45'ten önceki QR girişleri çalışmaya sayılmaz.
                 </p>
             )}
         </Section>
