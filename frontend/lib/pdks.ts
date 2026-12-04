@@ -27,6 +27,8 @@ export type PdksEvent = {
   type: PdksEventType;
   occurredAt: string;
   locationStatus?: PdksLocationStatus | null;
+  /** Hareketin ait olduğu mesai uzaktan mı */
+  isRemote?: boolean;
 };
 
 // Mesai oturumu
@@ -62,6 +64,12 @@ export type PdksToday = {
   shift?: PdksShiftInfo;
   /** Çalışmanın sayılmaya başladığı an; mesai başlangıcından önceki giriş sayılmaz */
   countingStartsAt?: string;
+  firstClockIn?: string | null;
+  lastClockOut?: string | null;
+  /** İlk girişin mesai başlangıcından kaç dk sonra olduğu (tolerans sonrası); 0 = geç değil */
+  lateMinutes?: number;
+  hasRemote?: boolean;
+  holiday?: { date: string; name: string; half?: boolean } | null;
   approvedLeaves?: { period: "FULL_DAY" | "MORNING" | "AFTERNOON" | "HOURS"; startTime: string | null; endTime: string | null }[];
   grossSeconds: number;
   breakSeconds: number;
@@ -282,4 +290,33 @@ export function formatPdksDate(
     month: "2-digit",
     year: "numeric",
   });
+}
+
+// Bir personelin aylık mesai raporu (Tüm Personel Takibi > kişi)
+export type PdksMonthDay = {
+  date: string;
+  /** 0 = Pazar … 6 = Cumartesi */
+  weekday: number;
+  holiday: { date: string; name: string; half?: boolean } | null;
+  /** Gelecek günler için null */
+  report: PdksToday | null;
+};
+
+export type PdksMonthReport = {
+  month: string;
+  today: string;
+  lateToleranceMinutes: number;
+  /** Kişinin mesaisi (girilmemişse genel mesai) */
+  shift: PdksShiftInfo;
+  /** Kişinin günlük net hedefi (dk); gelecek iş günlerinin hesabında kullanılır */
+  dailyTargetMinutes: number;
+  employee: { id: number; firstName: string; lastName: string; departments: string[] };
+  days: PdksMonthDay[];
+};
+
+export async function getPdksEmployeeMonth(userId: number, month: string): Promise<PdksMonthReport> {
+  const response = await apiFetch<ApiResponse<PdksMonthReport>>(
+    `/pdks/admin/employees/${userId}/month?month=${encodeURIComponent(month)}`,
+  );
+  return response.data;
 }

@@ -219,6 +219,30 @@ export class PdksController {
   // ==========================================
 
   // Admin: Personellerin günlük mesai durumları
+  getAdminEmployeeMonth = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const rawUserId = req.params.userId;
+      const userId = Number(rawUserId);
+      if (typeof rawUserId !== "string" || !/^[1-9]\d*$/.test(rawUserId) ||
+          !Number.isSafeInteger(userId) || userId > 2_147_483_647) {
+        throw new AppError("Geçersiz personel numarası.", {
+          statusCode: 400,
+          code: "INVALID_EMPLOYEE_ID",
+        });
+      }
+      const month = typeof req.query.month === "string" ? req.query.month : undefined;
+      const result = await this.pdksService.getMonth(userId, month);
+
+      res.status(200).json({ data: result });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   getAdminEmployeeToday = async (
     req: Request,
     res: Response,

@@ -36,6 +36,12 @@ pdksRouter.get(
 );
 
 pdksRouter.get(
+  "/admin/employees/:userId/month",
+  requirePermission("pdks:admin"),
+  pdksController.getAdminEmployeeMonth,
+);
+
+pdksRouter.get(
   "/admin/employees/:userId/today",
   requirePermission("pdks:admin"),
   pdksController.getAdminEmployeeToday,
