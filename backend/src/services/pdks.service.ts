@@ -34,9 +34,9 @@ export const SCHEDULED_BREAKS = [
 export const DAILY_TARGET_MINUTES = 9 * 60 + 45 -
   SCHEDULED_BREAKS.reduce((total, [start, end]) => total + end - start, 0);
 
-/** Kişiye mesai girilmemişse kullanılan genel mesai: 08.30–18.15 */
-const DEFAULT_WORKDAY_START = 8 * 60 + 30;
-const DEFAULT_WORKDAY_END = 18 * 60 + 15;
+/** Kişiye mesai girilmemişse kullanılan genel mesai: 08.45–18.30 */
+export const DEFAULT_WORKDAY_START = 8 * 60 + 45;
+export const DEFAULT_WORKDAY_END = 18 * 60 + 30;
 
 /** Mesai başlangıcından bu kadar dakika sonrasına kadar giriş geç sayılmaz */
 export const LATE_TOLERANCE_MINUTES = 5;
@@ -110,7 +110,8 @@ export function resolveShift(source: PdksShiftSource): PdksShift {
   let ownEnd = parseShiftTime(source?.shiftEndTime);
   if (ownStart !== null && ownEnd !== null && ownEnd <= ownStart) ownEnd = null;
 
-  // Mesai giriş/çıkış girilmemişse genel mesai: 08.30–18.15, günlük net 8 sa 40 dk.
+  // Mesai giriş/çıkış girilmemişse genel mesai: 08.45–18.30 (günlük net, molalar düşülerek).
+  // Sadece başlangıç girildiyse süre genel mesainin günlük net süresi kadardır.
   // Herkes için başlangıçtan önceki QR girişi çalışmaya sayılmaz.
   const usesDefault = ownStart === null && ownEnd === null;
   const startMinutes = ownStart ?? (usesDefault ? DEFAULT_WORKDAY_START : null);
@@ -122,9 +123,10 @@ export function resolveShift(source: PdksShiftSource): PdksShift {
 
   // Günlük hedef: elle girildiyse o; yoksa saatlerden (planlı molalar düşülerek); yoksa genel hedef
   const dailyTargetMinutes = source?.shiftDailyMinutes ??
-    (!usesDefault && startMinutes !== null && endMinutes !== null
+    (startMinutes !== null && endMinutes !== null
       ? endMinutes - startMinutes - scheduledBreakMinutesBetween(startMinutes, endMinutes)
-      : DAILY_TARGET_MINUTES);
+      : DEFAULT_WORKDAY_END - DEFAULT_WORKDAY_START -
+        scheduledBreakMinutesBetween(DEFAULT_WORKDAY_START, DEFAULT_WORKDAY_END));
 
   return {
     name: source?.shiftName ?? null,

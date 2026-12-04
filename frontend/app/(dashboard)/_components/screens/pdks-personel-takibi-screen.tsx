@@ -2,7 +2,7 @@
 
 import { Fragment as PdksDepartmentFragment } from "react";
 
-import { PDKS_SCHEDULED_BREAKS, pdksCountedSince, pdksLunchSeconds } from "@/lib/pdks-lunch";
+import { PDKS_DEFAULT_WORKDAY, PDKS_SCHEDULED_BREAKS, pdksCountedSince, pdksLunchSeconds } from "@/lib/pdks-lunch";
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -456,7 +456,7 @@ export function PdksPersonelTakibiScreen({
             <div>
               <dt className="text-slate-600 dark:text-muted-foreground">Günlük net hedef</dt>
               <dd className="font-semibold text-slate-900 dark:text-foreground">
-                {formatPdksDuration((9 * 60 + 45 - PDKS_SCHEDULED_BREAKS.reduce(
+                {formatPdksDuration((PDKS_DEFAULT_WORKDAY[1] - PDKS_DEFAULT_WORKDAY[0] - PDKS_SCHEDULED_BREAKS.reduce(
                   (total, [start, end]) => total + end - start,
                   0,
                 )) * 60)}

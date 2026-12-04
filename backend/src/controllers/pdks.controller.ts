@@ -8,14 +8,6 @@ import type {
 import { AppError } from "../errors/app-error.js";
 import { PdksService } from "../services/pdks.service.js";
 
-// Telefon / tablet tarayıcısı ya da mobil PWA mı?
-const MOBILE_UA = /Android|iPhone|iPad|iPod|Mobile|Windows Phone|Opera Mini|IEMobile/i;
-
-function isMobileRequest(req: Request): boolean {
-  if (req.get("sec-ch-ua-mobile") === "?1") return true;
-  return MOBILE_UA.test(req.get("user-agent") ?? "");
-}
-
 // Giriş yapan kullanıcının ID bilgisini al
 function requireUserId(req: Request): number {
   const userId = req.user?.id;
@@ -101,14 +93,6 @@ export class PdksController {
     next: NextFunction,
   ): Promise<void> => {
     try {
-      // Uzaktan mesai sadece bilgisayardan başlatılır; telefonda QR okutulur
-      if (isMobileRequest(req)) {
-        throw new AppError("Uzaktan mesai sadece bilgisayardan başlatılabilir. Telefonda QR okutun.", {
-          statusCode: 403,
-          code: "PDKS_REMOTE_DESKTOP_ONLY",
-        });
-      }
-
       const result = await this.pdksService.clockIn(
         requireUserId(req),
         req.body,
