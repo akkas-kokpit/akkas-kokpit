@@ -51,7 +51,6 @@ export const PERMISSION_GROUPS = [
   "Çalışma Süresi Yönetim Sistemi",
   "Ziyaretçi Takip",
   "Tahsilat",
-  "KPI ve Performans",
   "Yönetim",
 ] as const;
 
@@ -94,14 +93,6 @@ export type NavigationGroup = keyof typeof NAVIGATION_GROUPS;
  * Backend'de sayfanın API'sine requirePermission("...") yazmayı unutma.
  */
 export const navigationItems = [
-  {
-    label: "KPI ve Performans",
-    href: "/kpi-performans",
-    icon: ClipboardList,
-    permission: "kpi:view",
-    permissionLabel: "KPI ve performans ekranını görüntüle",
-    permissionGroup: "KPI ve Performans",
-  },
   {
     label: "Ana sayfa",
     href: "/anasayfa",
@@ -476,6 +467,14 @@ export const navigationItems = [
     permissionLabel: "Cari listesi yükle (Excel)",
     permissionGroup: "Yönetim",
     group: "collections",
+  },
+  {
+    label: "KPI ve Performans",
+    href: "/kpi-performans",
+    icon: ClipboardList,
+    permission: "kpi:view",
+    permissionLabel: "KPI ve performans ekranini goruntule",
+    permissionGroup: "Yönetim",
   },
   {
     label: "Yetkilendirme",
