@@ -1008,6 +1008,13 @@ model PersonnelProfile {
   hasIep            Boolean?
   hasMesem          Boolean?
 
+  // --- Mesai / vardiya bilgisi (yönetici girer) ---
+  // Saatler İstanbul saatiyle "SS:DD". Başlangıçtan önceki QR girişleri çalışmaya sayılmaz.
+  shiftName         String? // Örn. "Merkez ofis", "Sabah vardiyası"
+  shiftStartTime    String? // Mesai başlama saati
+  shiftEndTime      String? // Mesai bitiş saati
+  shiftDailyMinutes Int? // Günlük net çalışma süresi (dk); boşsa saatlerden hesaplanır
+
   // --- Yıllık izin devri (Excel'den açılış bakiyesi) ---
   leaveOpeningDays      Float? // Bu tarih itibarıyla kalan yıllık izin (gün)
   leaveOpeningDate      DateTime? @db.Date

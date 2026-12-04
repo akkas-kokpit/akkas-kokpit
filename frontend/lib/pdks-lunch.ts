@@ -21,6 +21,21 @@ function elapsedScheduledBreak(timestamp: number) {
   }, 0);
 }
 
+/**
+ * Canlı sayaç: son yanıttan (serverTime) bu yana geçen sürenin, çalışmanın sayılmaya
+ * başladığı andan (mesai başlama saati) sonraki kısmı. Öncesi çalışmaya sayılmaz.
+ */
+export function pdksCountedSince(
+  serverTimeMs: number,
+  elapsedSeconds: number,
+  countingStartsAt?: string | null,
+) {
+  const startMs = countingStartsAt ? Date.parse(countingStartsAt) : NaN;
+  const from = Number.isFinite(startMs) ? Math.max(serverTimeMs, startMs) : serverTimeMs;
+  const seconds = Math.max(0, Math.floor((serverTimeMs + elapsedSeconds * 1000 - from) / 1000));
+  return { from, seconds };
+}
+
 export function pdksLunchSeconds(from: number, elapsedSeconds: number) {
   if (!Number.isFinite(from) || elapsedSeconds <= 0) return 0;
   return elapsedScheduledBreak(from + elapsedSeconds * 1000) - elapsedScheduledBreak(from);

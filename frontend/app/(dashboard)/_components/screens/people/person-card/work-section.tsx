@@ -1,6 +1,8 @@
 "use client";
 
-import { WORK_TYPE_LABELS, type PersonnelProfile, type WorkType } from "@/lib/personnel";
+import {
+    formatShiftMinutes, shiftNetMinutes, WORK_TYPE_LABELS, type PersonnelProfile, type WorkType,
+} from "@/lib/personnel";
 import {
     Field, FieldGrid, formatDate, InputField, Section, SelectInput, seniority,
     SubHeading, TextInput, TriState, TriStateText, Value,
@@ -23,6 +25,12 @@ export function WorkSection({
 }: EditProps & { profile: PersonnelProfile }) {
     const s = profile.sensitive!;
     const tenure = seniority(s.officialStartDate, s.leaveDate);
+    const shift = profile.shift;
+    const shiftDailyMinutes = shift?.dailyMinutes ??
+        (shift?.startTime && shift.endTime ? shiftNetMinutes(shift.startTime, shift.endTime) : null);
+    const draftComputedMinutes = draft?.shiftStartTime && draft.shiftEndTime
+        ? shiftNetMinutes(draft.shiftStartTime, draft.shiftEndTime)
+        : null;
 
     return (
         <Section id="pc-work" title="İş bilgileri" editing={editing} {...edit}>
@@ -77,6 +85,63 @@ export function WorkSection({
                         </InputField>
                     </div>
 
+                    <SubHeading>Mesai / vardiya bilgisi</SubHeading>
+                    <InputField label="Mesai / vardiya adı">
+                        {({ id }) => (
+                            <TextInput
+                                id={id}
+                                maxLength={100}
+                                placeholder="Örn. Merkez ofis, Sabah vardiyası"
+                                value={draft.shiftName}
+                                onChange={(v) => set("shiftName", v)}
+                            />
+                        )}
+                    </InputField>
+                    <InputField
+                        label="Mesai başlama saati"
+                        hint="Bu saatten önce QR okutulsa bile ÇSYS'de çalışma sayılmaz."
+                    >
+                        {({ id }) => (
+                            <TextInput
+                                id={id}
+                                type="time"
+                                value={draft.shiftStartTime}
+                                onChange={(v) => set("shiftStartTime", v)}
+                            />
+                        )}
+                    </InputField>
+                    <InputField label="Mesai bitiş saati" error={errors.shiftEndTime}>
+                        {({ id, invalid }) => (
+                            <TextInput
+                                id={id}
+                                type="time"
+                                invalid={invalid}
+                                value={draft.shiftEndTime}
+                                onChange={(v) => set("shiftEndTime", v)}
+                            />
+                        )}
+                    </InputField>
+                    <InputField
+                        label="Günlük toplam çalışma (S:DD)"
+                        error={errors.shiftDaily}
+                        hint={
+                            draftComputedMinutes != null
+                                ? `Boş bırakılırsa saatlerden hesaplanır: ${formatShiftMinutes(draftComputedMinutes)} (molalar düşülerek)`
+                                : "Boş bırakılırsa genel günlük hedef kullanılır."
+                        }
+                    >
+                        {({ id, invalid }) => (
+                            <TextInput
+                                id={id}
+                                inputMode="numeric"
+                                invalid={invalid}
+                                placeholder="Örn. 8:00"
+                                value={draft.shiftDaily}
+                                onChange={(v) => set("shiftDaily", v)}
+                            />
+                        )}
+                    </InputField>
+
                     <SubHeading>Haklar</SubHeading>
                     {(
                         [
@@ -103,6 +168,25 @@ export function WorkSection({
                     </Field>
                     <Field label="Ayrılış nedeni">
                         <Value>{s.leaveReason}</Value>
+                    </Field>
+                    <Field label="Mesai / vardiya">
+                        <Value>{shift?.name}</Value>
+                    </Field>
+                    <Field
+                        label="Mesai saatleri"
+                        hint={shift?.startTime ? "Başlangıçtan önceki QR girişleri çalışmaya sayılmaz." : undefined}
+                    >
+                        <Value>
+                            {shift?.startTime || shift?.endTime
+                                ? `${shift.startTime ?? "—"} – ${shift.endTime ?? "—"}`
+                                : null}
+                        </Value>
+                    </Field>
+                    <Field
+                        label="Günlük toplam çalışma"
+                        hint={shift?.dailyMinutes == null && shiftDailyMinutes != null ? "Saatlerden hesaplandı" : undefined}
+                    >
+                        <Value>{formatShiftMinutes(shiftDailyMinutes)}</Value>
                     </Field>
                     <div className="contents">
                         <Field label="BES">

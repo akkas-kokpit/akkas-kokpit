@@ -45,6 +45,13 @@ export type Draft = {
     hasBes: boolean | null;
     hasIep: boolean | null;
 
+    // Mesai / vardiya bilgisi
+    shiftName: string;
+    shiftStartTime: string; // "SS:DD"
+    shiftEndTime: string;
+    /** Günlük net çalışma süresi "S:DD"; boş = saatlerden hesapla */
+    shiftDaily: string;
+
     tcNo: string; // boş = değiştirme
     clearTcNo: boolean;
     iban: string; // boş = değiştirme
@@ -76,6 +83,19 @@ export function isValidIban(value: string): boolean {
     let rem = 0;
     for (const ch of r) rem = (rem * 10 + Number(ch)) % 97;
     return rem === 1;
+}
+
+/** "8:30" / "8" → 510 dk; boş veya geçersiz → null */
+export function durationToMinutes(value: string): number | null {
+    const m = /^(\d{1,2})(?::([0-5]\d))?$/.exec(value.trim());
+    if (!m) return null;
+    return Number(m[1]) * 60 + Number(m[2] ?? 0);
+}
+
+/** 510 → "8:30" */
+export function minutesToDuration(minutes: number | null): string {
+    if (minutes == null) return "";
+    return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
 }
 
 const isEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
@@ -118,6 +138,11 @@ export function toDraft(p: PersonnelProfile): Draft {
         hasBes: s?.hasBes ?? null,
         hasIep: s?.hasIep ?? null,
 
+        shiftName: p.shift?.name ?? "",
+        shiftStartTime: p.shift?.startTime ?? "",
+        shiftEndTime: p.shift?.endTime ?? "",
+        shiftDaily: minutesToDuration(p.shift?.dailyMinutes ?? null),
+
         tcNo: "",
         clearTcNo: false,
         iban: "",
@@ -155,6 +180,10 @@ export function buildPayload(section: SectionKey, d: Draft): PersonnelProfileInp
                 workType: d.workType || null,
                 hasBes: d.hasBes,
                 hasIep: d.hasIep,
+                shiftName: orNull(d.shiftName),
+                shiftStartTime: d.shiftStartTime || null,
+                shiftEndTime: d.shiftEndTime || null,
+                shiftDailyMinutes: durationToMinutes(d.shiftDaily),
                 // Ayrılış tarihi silinirse tekrar "Çalışıyor"
                 ...(d.leaveDate ? {} : { employmentStatus: "WORKING" as const }),
             };
@@ -189,6 +218,18 @@ export function fieldError(key: keyof Draft, d: Draft): string | undefined {
             const v = d.extension.trim();
             return v && !/^\d{2,6}$/.test(v) ? "Dahili 2–6 haneli olmalı." : undefined;
         }
+        case "shiftEndTime":
+            return d.shiftStartTime && d.shiftEndTime && d.shiftEndTime <= d.shiftStartTime
+                ? "Bitiş saati başlangıçtan sonra olmalı."
+                : undefined;
+        case "shiftDaily": {
+            const v = d.shiftDaily.trim();
+            if (!v) return undefined;
+            const minutes = durationToMinutes(v);
+            return minutes == null || minutes < 1 || minutes > 24 * 60
+                ? "Süreyi S:DD biçiminde girin (örn. 8:30)."
+                : undefined;
+        }
         case "leaveDate":
             return d.leaveDate && d.officialStartDate && d.leaveDate < d.officialStartDate
                 ? "Ayrılış tarihi işe başlamadan önce olamaz."
@@ -210,7 +251,7 @@ export function fieldError(key: keyof Draft, d: Draft): string | undefined {
 
 const SECTION_FIELDS: Partial<Record<SectionKey, (keyof Draft)[]>> = {
     contact: ["extension", "personalEmails", "personalPhone"],
-    work: ["leaveDate"],
+    work: ["leaveDate", "shiftEndTime", "shiftDaily"],
     identity: ["tcNo", "iban"],
 };
 

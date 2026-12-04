@@ -30,6 +30,17 @@ const optionalDate = z
 
 const optionalBool = z.boolean().nullable().optional();
 
+/** Mesai saati: "SS:DD" (00:00–23:59); boş metin = temizle */
+const optionalShiftTime = z
+    .string()
+    .trim()
+    .transform((v) => (v === "" ? null : v))
+    .nullable()
+    .optional()
+    .refine((v) => v == null || /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v), {
+        message: "Saat SS:DD biçiminde olmalı (örn. 08:30).",
+    });
+
 const optionalEmail = z
     .string()
     .trim()
@@ -156,6 +167,11 @@ export const updateProfileSchema = z.object({
             workType: workType.nullable().optional(),
             hasBes: optionalBool,
             hasIep: optionalBool,
+            shiftName: optionalText(100),
+            shiftStartTime: optionalShiftTime,
+            shiftEndTime: optionalShiftTime,
+            // Günlük net çalışma süresi (dakika): en fazla 24 saat
+            shiftDailyMinutes: z.number().int().min(1).max(24 * 60).nullable().optional(),
             tcNo: optionalTcNo,
             iban: optionalIban,
             address: optionalText(500),

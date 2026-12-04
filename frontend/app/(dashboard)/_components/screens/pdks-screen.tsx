@@ -1,6 +1,6 @@
 "use client";
 
-import { pdksLunchSeconds } from "@/lib/pdks-lunch";
+import { pdksLunchSeconds, pdksCountedSince } from "@/lib/pdks-lunch";
 
 import { PdksMesaiTakvimi } from "./pdks-mesai-takvimi";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -593,11 +593,19 @@ navigator.geolocation.getCurrentPosition(
     ? Math.max(0, Math.floor((now - snapshotAt) / 1000))
     : 0;
 
-  const gross = (today?.grossSeconds ?? 0) + (working || onBreak ? elapsed : 0);
-  const lunch = today && working ? pdksLunchSeconds(Date.parse(today.serverTime), elapsed) : 0;
-  const breaks = (today?.breakSeconds ?? 0) + (onBreak ? elapsed : lunch);
+  // Mesai başlama saatinden önceki süre sayılmaz
+  const counted = today
+    ? pdksCountedSince(Date.parse(today.serverTime), elapsed, today.countingStartsAt)
+    : { from: 0, seconds: 0 };
+  const gross = (today?.grossSeconds ?? 0) + (working || onBreak ? counted.seconds : 0);
+  const lunch = today && working ? pdksLunchSeconds(counted.from, counted.seconds) : 0;
+  const breaks = (today?.breakSeconds ?? 0) + (onBreak ? counted.seconds : lunch);
   const target = (today?.dailyTargetMinutes ?? 520) * 60;
-  const net = (today?.netSeconds ?? 0) + (working ? elapsed - lunch : 0);
+  const net = (today?.netSeconds ?? 0) + (working ? counted.seconds - lunch : 0);
+  const beforeShiftStart = Boolean(
+    today?.shift?.startTime && today.countingStartsAt &&
+    (working || onBreak) && estimatedServerNow < Date.parse(today.countingStartsAt),
+  );
   const remaining = Math.max(0, target - net);
 
   const newestEvents = [...(today?.events ?? [])].reverse();
@@ -720,7 +728,9 @@ navigator.geolocation.getCurrentPosition(
                         : "Şu an mesaide değilsiniz"}
                 </p>
                 <p className="text-xs text-[#567368] dark:text-muted-foreground">
-                  {working && firstClockIn
+                  {beforeShiftStart
+                    ? `Mesainiz ${today?.shift?.startTime}'da başlıyor; bu saatten önceki süre çalışmaya sayılmaz.`
+                    : working && firstClockIn
                     ? `Başlangıç: ${formatPdksTime(firstClockIn.occurredAt)}`
                     : onBreak && lastBreak
                       ? `Mola başlangıcı: ${formatPdksTime(lastBreak.occurredAt)}`
