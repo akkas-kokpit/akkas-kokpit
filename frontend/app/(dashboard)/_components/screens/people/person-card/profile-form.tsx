@@ -19,7 +19,7 @@ export type Notify = (input: {
     description?: string;
 }) => void;
 
-export type SectionKey = "general" | "org" | "contact" | "work" | "identity";
+export type SectionKey = "general" | "org" | "contact" | "work" | "shift" | "identity";
 
 /** Düzenleme formu: tüm alanlar metin; boş metin = temizle */
 export type Draft = {
@@ -180,12 +180,15 @@ export function buildPayload(section: SectionKey, d: Draft): PersonnelProfileInp
                 workType: d.workType || null,
                 hasBes: d.hasBes,
                 hasIep: d.hasIep,
+                // Ayrılış tarihi silinirse tekrar "Çalışıyor"
+                ...(d.leaveDate ? {} : { employmentStatus: "WORKING" as const }),
+            };
+        case "shift":
+            return {
                 shiftName: orNull(d.shiftName),
                 shiftStartTime: d.shiftStartTime || null,
                 shiftEndTime: d.shiftEndTime || null,
                 shiftDailyMinutes: durationToMinutes(d.shiftDaily),
-                // Ayrılış tarihi silinirse tekrar "Çalışıyor"
-                ...(d.leaveDate ? {} : { employmentStatus: "WORKING" as const }),
             };
         case "identity": {
             const payload: PersonnelProfileInput = { address: orNull(d.address) };
@@ -251,7 +254,8 @@ export function fieldError(key: keyof Draft, d: Draft): string | undefined {
 
 const SECTION_FIELDS: Partial<Record<SectionKey, (keyof Draft)[]>> = {
     contact: ["extension", "personalEmails", "personalPhone"],
-    work: ["leaveDate", "shiftEndTime", "shiftDaily"],
+    work: ["leaveDate"],
+    shift: ["shiftEndTime", "shiftDaily"],
     identity: ["tcNo", "iban"],
 };
 

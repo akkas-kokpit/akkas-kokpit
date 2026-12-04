@@ -39,6 +39,8 @@ type Employee = {
   shift?: { name: string | null; startTime: string | null; endTime: string | null };
   /** Çalışmanın sayılmaya başladığı an (mesai başlama saati) */
   countingStartsAt?: string;
+  /** Aktif mesai uzaktan mı (planlı molalar düşülmez) */
+  activeSessionIsRemote?: boolean;
   grossSeconds: number;
   breakSeconds: number;
   netSeconds: number;
@@ -232,7 +234,9 @@ export function PdksPersonelTakibiScreen({
         const isOnBreak = employee.status === "ON_BREAK";
         // Mesai başlama saatinden önceki süre sayılmaz
         const counted = pdksCountedSince(Date.parse(serverTime), elapsedSeconds, employee.countingStartsAt);
-        const lunchSeconds = pdksLunchSeconds(counted.from, counted.seconds);
+        const lunchSeconds = employee.activeSessionIsRemote
+          ? 0
+          : pdksLunchSeconds(counted.from, counted.seconds);
 
         return {
           ...employee,

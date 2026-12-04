@@ -14,6 +14,7 @@ export { GeneralSection } from "./person-card/general-section";
 export { OrgSection } from "./person-card/org-section";
 export { ContactSection } from "./person-card/contact-section";
 export { WorkSection } from "./person-card/work-section";
+export { ShiftSection } from "./person-card/shift-section";
 export { FamilySection } from "./person-card/family-section";
 export { EmergencySection } from "./person-card/emergency-section";
 export { LogsSection } from "./person-card/logs-section";
