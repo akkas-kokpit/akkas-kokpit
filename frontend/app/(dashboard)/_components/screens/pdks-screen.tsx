@@ -1,6 +1,7 @@
 "use client";
 
-import { pdksLunchSeconds } from "@/lib/pdks-lunch";
+import { pdksLunchSeconds, pdksCountedSince } from "@/lib/pdks-lunch";
+import { useIsMobileDevice } from "@/lib/device";
 
 import { PdksMesaiTakvimi } from "./pdks-mesai-takvimi";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -112,6 +113,7 @@ function ActionButton({
   disabled,
   loading,
   variant,
+  title,
   onClick,
 }: {
   label: string;
@@ -119,6 +121,7 @@ function ActionButton({
   disabled: boolean;
   loading: boolean;
   variant: "entry" | "exit" | "break" | "resume";
+  title?: string;
   onClick: () => void;
 }) {
   const variants = {
@@ -132,6 +135,7 @@ function ActionButton({
     <button
       type="button"
       disabled={disabled}
+      title={title}
       onClick={onClick}
       className={`flex min-h-9 items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:border-slate-200 dark:disabled:border-border disabled:bg-[#f2f4f6] dark:disabled:bg-accent disabled:text-[#9ba6b2] dark:disabled:text-muted-foreground ${variants[variant]}`}
     >
@@ -441,12 +445,15 @@ navigator.geolocation.getCurrentPosition(
   const outside = today?.status === "NOT_WORKING";
   const busy = action !== null;
 
+  // Uzaktan mesai sadece bilgisayardan başlatılır; telefonda (PWA) QR okutulur
+  const isMobile = useIsMobileDevice();
   const remoteSessionId = today?.activeSessionIsRemote ? today.activeSessionId : null;
   const presence = today?.presence;
   const estimatedServerNow = today
     ? Date.parse(today.serverTime) + Math.max(0, now - snapshotAt)
     : 0;
-  const isLunchBreak = working && pdksLunchSeconds(estimatedServerNow, 1) > 0;
+  // Uzaktan mesaide planlı molalar uygulanmaz: sayaç ve teyit 12.20'de durmaz
+  const isLunchBreak = working && !today?.activeSessionIsRemote && pdksLunchSeconds(estimatedServerNow, 1) > 0;
   const remoteWorking = remoteSessionId != null && working && !isLunchBreak;
   const pendingPresence = remoteWorking && presence?.status === "PENDING" &&
     Date.parse(presence.expiresAt) > estimatedServerNow ? presence : null;
@@ -593,11 +600,21 @@ navigator.geolocation.getCurrentPosition(
     ? Math.max(0, Math.floor((now - snapshotAt) / 1000))
     : 0;
 
-  const gross = (today?.grossSeconds ?? 0) + (working || onBreak ? elapsed : 0);
-  const lunch = today && working ? pdksLunchSeconds(Date.parse(today.serverTime), elapsed) : 0;
-  const breaks = (today?.breakSeconds ?? 0) + (onBreak ? elapsed : lunch);
+  // Mesai başlama saatinden önceki süre sayılmaz
+  const counted = today
+    ? pdksCountedSince(Date.parse(today.serverTime), elapsed, today.countingStartsAt)
+    : { from: 0, seconds: 0 };
+  const gross = (today?.grossSeconds ?? 0) + (working || onBreak ? counted.seconds : 0);
+  const lunch = today && working && !today.activeSessionIsRemote
+    ? pdksLunchSeconds(counted.from, counted.seconds)
+    : 0;
+  const breaks = (today?.breakSeconds ?? 0) + (onBreak ? counted.seconds : lunch);
   const target = (today?.dailyTargetMinutes ?? 520) * 60;
-  const net = (today?.netSeconds ?? 0) + (working ? elapsed - lunch : 0);
+  const net = (today?.netSeconds ?? 0) + (working ? counted.seconds - lunch : 0);
+  const beforeShiftStart = Boolean(
+    today?.shift?.startTime && today.countingStartsAt &&
+    (working || onBreak) && estimatedServerNow < Date.parse(today.countingStartsAt),
+  );
   const remaining = Math.max(0, target - net);
 
   const newestEvents = [...(today?.events ?? [])].reverse();
@@ -720,7 +737,9 @@ navigator.geolocation.getCurrentPosition(
                         : "Şu an mesaide değilsiniz"}
                 </p>
                 <p className="text-xs text-[#567368] dark:text-muted-foreground">
-                  {working && firstClockIn
+                  {beforeShiftStart
+                    ? `Mesainiz ${today?.shift?.startTime}'da başlıyor; bu saatten önceki süre çalışmaya sayılmaz.`
+                    : working && firstClockIn
                     ? `Başlangıç: ${formatPdksTime(firstClockIn.occurredAt)}`
                     : onBreak && lastBreak
                       ? `Mola başlangıcı: ${formatPdksTime(lastBreak.occurredAt)}`
@@ -863,9 +882,11 @@ navigator.geolocation.getCurrentPosition(
               label="Uzaktan Mesaiye Başla"
               icon={LogIn}
               variant="entry"
-              disabled={!outside || loading || busy}
+              disabled={isMobile || !outside || loading || busy}
               loading={action === "clock-in"}
+              title={isMobile ? "Uzaktan mesai sadece bilgisayardan başlatılabilir." : undefined}
               onClick={() => {
+                if (isMobile) return;
                 void enablePresenceMonitoring();
                 void handleAction("clock-in");
               }}
@@ -894,6 +915,11 @@ navigator.geolocation.getCurrentPosition(
               loading={action === "break-end"}
               onClick={() => void handleAction("break-end")}
             />
+            {isMobile && outside && (
+              <p className="col-span-2 text-center text-[11px] text-[#567368] dark:text-muted-foreground">
+                Telefonda mesaiye QR okutarak başlayın. Uzaktan mesai sadece bilgisayardan başlatılabilir.
+              </p>
+            )}
           </div>
         </div>
 

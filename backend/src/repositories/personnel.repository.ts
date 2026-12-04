@@ -176,6 +176,10 @@ export class PersonnelRepository {
                     { key: "workType", label: "Çalışma şekli", section: "İş Bilgileri", sensitive: false },
                     { key: "hasBes", label: "BES", section: "İş Bilgileri", sensitive: false },
                     { key: "hasIep", label: "İEP", section: "İş Bilgileri", sensitive: false },
+                    { key: "shiftName", label: "Mesai / vardiya adı", section: "İş Bilgileri", sensitive: false },
+                    { key: "shiftStartTime", label: "Mesai başlama saati", section: "İş Bilgileri", sensitive: false },
+                    { key: "shiftEndTime", label: "Mesai bitiş saati", section: "İş Bilgileri", sensitive: false },
+                    { key: "shiftDailyMinutes", label: "Günlük çalışma süresi (dk)", section: "İş Bilgileri", sensitive: false },
 
                     // Özlük Bilgileri
                     { key: "address", label: "Adres", section: "Özlük Bilgileri", sensitive: true },

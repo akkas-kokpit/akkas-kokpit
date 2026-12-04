@@ -17,6 +17,8 @@ type PdksSession = {
   startedAt: Date;
   endedAt: Date | null;
   status: "ACTIVE" | "COMPLETED";
+  /** Uzaktan mesaide planlı molalar (öğle arası, 5 dk'lık molalar) düşülmez */
+  isRemote?: boolean;
   events: PdksEvent[];
 };
 
@@ -30,6 +32,10 @@ export const SCHEDULED_BREAKS = [
 ] as const;
 export const DAILY_TARGET_MINUTES = 9 * 60 + 45 -
   SCHEDULED_BREAKS.reduce((total, [start, end]) => total + end - start, 0);
+
+/** Kişiye mesai girilmemişse kullanılan genel mesai: 08.30–18.15 */
+const DEFAULT_WORKDAY_START = 8 * 60 + 30;
+const DEFAULT_WORKDAY_END = 18 * 60 + 15;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ISTANBUL_OFFSET_MS = 3 * 60 * 60 * 1000;
@@ -58,6 +64,84 @@ export function getDayRange(date: string) {
     start,
     end: new Date(start.getTime() + DAY_MS),
   };
+}
+
+/** Kişi kartı > İş bilgileri > Mesai / vardiya bilgisi */
+export type PdksShiftSource = {
+  shiftName: string | null;
+  shiftStartTime: string | null;
+  shiftEndTime: string | null;
+  shiftDailyMinutes: number | null;
+} | null | undefined;
+
+export type PdksShift = {
+  name: string | null;
+  startTime: string | null;
+  endTime: string | null;
+  /** Gün içindeki dakika; null = başlangıç sınırı yok */
+  startMinutes: number | null;
+  windowStart: number;
+  windowEnd: number;
+  dailyTargetMinutes: number;
+};
+
+function parseShiftTime(value: string | null | undefined): number | null {
+  if (!value || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)) return null;
+  const [hour, minute] = value.split(":").map(Number);
+  return hour * 60 + minute;
+}
+
+function scheduledBreakMinutesBetween(from: number, to: number) {
+  return SCHEDULED_BREAKS.reduce(
+    (total, [start, end]) => total + Math.max(0, Math.min(to, end) - Math.max(from, start)),
+    0,
+  );
+}
+
+const formatShiftTime = (minutes: number) =>
+  `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+
+export function resolveShift(source: PdksShiftSource): PdksShift {
+  const ownStart = parseShiftTime(source?.shiftStartTime);
+  let ownEnd = parseShiftTime(source?.shiftEndTime);
+  if (ownStart !== null && ownEnd !== null && ownEnd <= ownStart) ownEnd = null;
+
+  // Mesai giriş/çıkış girilmemişse genel mesai: 08.30–18.15, günlük net 8 sa 40 dk.
+  // Herkes için başlangıçtan önceki QR girişi çalışmaya sayılmaz.
+  const usesDefault = ownStart === null && ownEnd === null;
+  const startMinutes = ownStart ?? (usesDefault ? DEFAULT_WORKDAY_START : null);
+  const endMinutes = ownEnd ?? (usesDefault ? DEFAULT_WORKDAY_END : null);
+
+  const windowStart = startMinutes ?? DEFAULT_WORKDAY_START;
+  const windowEnd = endMinutes ??
+    (startMinutes !== null ? startMinutes + (DEFAULT_WORKDAY_END - DEFAULT_WORKDAY_START) : DEFAULT_WORKDAY_END);
+
+  // Günlük hedef: elle girildiyse o; yoksa saatlerden (planlı molalar düşülerek); yoksa genel hedef
+  const dailyTargetMinutes = source?.shiftDailyMinutes ??
+    (!usesDefault && startMinutes !== null && endMinutes !== null
+      ? endMinutes - startMinutes - scheduledBreakMinutesBetween(startMinutes, endMinutes)
+      : DAILY_TARGET_MINUTES);
+
+  return {
+    name: source?.shiftName ?? null,
+    startTime: startMinutes !== null ? formatShiftTime(startMinutes) : null,
+    endTime: endMinutes !== null ? formatShiftTime(endMinutes) : null,
+    startMinutes,
+    windowStart,
+    windowEnd: Math.min(windowEnd, 24 * 60),
+    dailyTargetMinutes,
+  };
+}
+
+/**
+ * O gün çalışma süresinin sayılmaya başladığı an.
+ * Mesai başlangıcından önce QR okutulsa bile o süre çalışmaya sayılmaz.
+ */
+export function countingStartOn(date: string, shift: PdksShift): Date {
+  const { start } = getDayRange(date);
+  return shift.startMinutes === null
+    ? start
+    : new Date(start.getTime() + shift.startMinutes * 60_000);
 }
 
 function scheduledBreakMilliseconds(start: number, end: number): number {
@@ -97,14 +181,19 @@ export function calculateSession(
   );
   const grossSeconds = Math.max(0, Math.floor((end - start) / 1000));
 
-  let breakMilliseconds = scheduledBreakMilliseconds(start, end);
+  // Uzaktan mesaide planlı molalar otomatik düşülmez; sadece elle başlatılan mola sayılır
+  const scheduled = session.isRemote
+    ? () => 0
+    : scheduledBreakMilliseconds;
+
+  let breakMilliseconds = scheduled(start, end);
   let breakStart: Date | null = null;
 
   function addManualBreak(from: Date, to: Date) {
     const breakFrom = Math.max(start, from.getTime());
     const breakTo = Math.min(end, to.getTime());
     if (breakTo > breakFrom) {
-      breakMilliseconds += breakTo - breakFrom - scheduledBreakMilliseconds(breakFrom, breakTo);
+      breakMilliseconds += breakTo - breakFrom - scheduled(breakFrom, breakTo);
     }
   }
 
@@ -184,8 +273,10 @@ export class PdksService {
     });
   }
 
-  private async dailyNetSeconds(userId: number, now: Date, tx: Prisma.TransactionClient) {
-    const { start, end } = getDayRange(getIstanbulDate(now));
+  private async dailyNetSeconds(userId: number, now: Date, tx: Prisma.TransactionClient, shift: PdksShift) {
+    const date = getIstanbulDate(now);
+    const { end } = getDayRange(date);
+    const start = countingStartOn(date, shift);
     const sessions = await tx.pdksWorkSession.findMany({
       where: {
         userId,
@@ -285,7 +376,8 @@ export class PdksService {
       const date = getIstanbulDate(now);
       const existing = await tx.pdksOvertimeRequest.findUnique({ where: { userId_date: { userId, date } } });
       if (existing) return existing;
-      if (await this.dailyNetSeconds(userId, now, tx) < DAILY_TARGET_MINUTES * 60) {
+      const shift = resolveShift(await this.repository.findShift(userId, tx));
+      if (await this.dailyNetSeconds(userId, now, tx, shift) < shift.dailyTargetMinutes * 60) {
         throw new AppError("Ek mesai talebi için günlük hedefi tamamlayın.", { statusCode: 409, code: "PDKS_OVERTIME_TARGET_INCOMPLETE" });
       }
       const hasManager = await tx.teamMember.findFirst({
@@ -700,7 +792,7 @@ if (action === "CLOCK_OUT" && !active) {
     const { start, end } = getDayRange(date);
 
     if (await this.repository.findActiveSession(userId)) await this.closeFinishedSession(userId, now);
-    const [sessions, activeSession, overtimeRequest] =
+    const [sessions, activeSession, overtimeRequest, shiftSource] =
       await Promise.all([
         this.repository.findSessionsByDateRange(
           userId,
@@ -709,7 +801,11 @@ if (action === "CLOCK_OUT" && !active) {
         ),
         this.repository.findActiveSession(userId),
         prisma.pdksOvertimeRequest.findUnique({ where: { userId_date: { userId, date } } }),
+        this.repository.findShift(userId),
       ]);
+
+    const shift = resolveShift(shiftSource);
+    const countingStartsAt = countingStartOn(date, shift);
 
     const calculationEnd =
       now.getTime() < end.getTime() ? now : end;
@@ -723,7 +819,7 @@ if (action === "CLOCK_OUT" && !active) {
       const result = calculateSession(
         session,
         calculationEnd,
-        start,
+        countingStartsAt,
         end,
       );
 
@@ -764,13 +860,13 @@ if (action === "CLOCK_OUT" && !active) {
 
     // Say each scheduled work minute at most once, even if leaves overlap.
     let leaveMinutes = 0;
-    for (let minute = 8 * 60 + 30; minute < 18 * 60 + 15; minute++) {
+    for (let minute = shift.windowStart; minute < shift.windowEnd; minute++) {
       const covered = leaveRanges.some(([from, to]) => minute >= from && minute < to);
       const isBreak = SCHEDULED_BREAKS.some(([from, to]) => minute >= from && minute < to);
       if (covered && !isBreak) leaveMinutes++;
     }
 
-    const dailyTargetMinutes = Math.max(0, DAILY_TARGET_MINUTES - leaveMinutes);
+    const dailyTargetMinutes = Math.max(0, shift.dailyTargetMinutes - leaveMinutes);
     const targetSeconds = dailyTargetMinutes * 60;
     const remainingSeconds = Math.max(
       0,
@@ -816,6 +912,8 @@ if (action === "CLOCK_OUT" && !active) {
       activeSessionIsRemote: activeSession?.isRemote ?? false,
       presence: activeSession?.isRemote ? getPresence(activeSession, now) : null,
       dailyTargetMinutes,
+      shift: { name: shift.name, startTime: shift.startTime, endTime: shift.endTime },
+      countingStartsAt,
       approvedLeaves,
       grossSeconds,
       breakSeconds,
@@ -838,17 +936,23 @@ if (action === "CLOCK_OUT" && !active) {
 
     const skip = (safePage - 1) * safeLimit;
 
-    const [sessions, total] = await Promise.all([
+    const [sessions, total, shiftSource] = await Promise.all([
       this.repository.findHistory(userId, safeLimit, skip),
       this.repository.countHistory(userId),
+      this.repository.findShift(userId),
     ]);
 
     const now = new Date();
+    const shift = resolveShift(shiftSource);
 
     return {
       items: sessions.map((session) => ({
         ...session,
-        ...calculateSession(session, now),
+        ...calculateSession(
+          session,
+          now,
+          countingStartOn(getIstanbulDate(session.startedAt), shift),
+        ),
       })),
       total,
       page: safePage,
@@ -863,13 +967,15 @@ if (action === "CLOCK_OUT" && !active) {
     const date = requestedDate ?? getIstanbulDate(now);
     const { start, end } = getDayRange(date);
 
-    const [employees, sessions] = await Promise.all([
+    const [employees, sessions, shiftRows] = await Promise.all([
       this.repository.findAdminEmployees(),
       this.repository.findAdminSessionsByDateRange(
         start,
         end,
       ),
+      this.repository.findShifts(),
     ]);
+    const shiftsByUser = new Map<number, PdksShiftSource>(shiftRows.map((row) => [row.userId, row]));
 
     const calculationEnd =
       now.getTime() < end.getTime() ? now : end;
@@ -891,6 +997,9 @@ if (action === "CLOCK_OUT" && !active) {
       const userSessions =
         sessionsByUser.get(employee.id) ?? [];
 
+      const shift = resolveShift(shiftsByUser.get(employee.id));
+      const countingStartsAt = countingStartOn(date, shift);
+
       let grossSeconds = 0;
       let breakSeconds = 0;
       let netSeconds = 0;
@@ -899,7 +1008,7 @@ if (action === "CLOCK_OUT" && !active) {
         const result = calculateSession(
           session,
           calculationEnd,
-          start,
+          countingStartsAt,
           end,
         );
 
@@ -923,6 +1032,7 @@ if (action === "CLOCK_OUT" && !active) {
           : "NOT_STARTED";
 
       const firstSession = userSessions[0];
+      const activeSessionIsRemote = activeSession?.isRemote ?? false;
       const lastSession =
         userSessions[userSessions.length - 1];
 
@@ -992,6 +1102,9 @@ if (action === "CLOCK_OUT" && !active) {
         lastClockOut: activeSession
           ? null
           : lastSession?.endedAt ?? null,
+        shift: { name: shift.name, startTime: shift.startTime, endTime: shift.endTime },
+        countingStartsAt,
+        activeSessionIsRemote,
         grossSeconds,
         breakSeconds,
         netSeconds,
