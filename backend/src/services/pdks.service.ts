@@ -3,6 +3,7 @@ import { AppError } from "../errors/app-error.js";
 import { PdksRepository } from "../repositories/pdks.repository.js";
 
 import { prisma } from "../config/env.js";
+import { LEAVE_HOLIDAYS } from "../constants/leave-holidays.js";
 import type { Prisma } from "../generated/prisma/client.js";
 
 type PdksEvent = {
@@ -36,6 +37,9 @@ export const DAILY_TARGET_MINUTES = 9 * 60 + 45 -
 /** Kişiye mesai girilmemişse kullanılan genel mesai: 08.30–18.15 */
 const DEFAULT_WORKDAY_START = 8 * 60 + 30;
 const DEFAULT_WORKDAY_END = 18 * 60 + 15;
+
+/** Mesai başlangıcından bu kadar dakika sonrasına kadar giriş geç sayılmaz */
+export const LATE_TOLERANCE_MINUTES = 5;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ISTANBUL_OFFSET_MS = 3 * 60 * 60 * 1000;
@@ -967,14 +971,40 @@ if (action === "CLOCK_OUT" && !active) {
     const date = requestedDate ?? getIstanbulDate(now);
     const { start, end } = getDayRange(date);
 
-    const [employees, sessions, shiftRows] = await Promise.all([
+    const leaveDate = new Date(`${date}T00:00:00Z`);
+    const [employees, sessions, shiftRows, approvedLeaves] = await Promise.all([
       this.repository.findAdminEmployees(),
       this.repository.findAdminSessionsByDateRange(
         start,
         end,
       ),
       this.repository.findShifts(),
+      prisma.userLeave.findMany({
+        where: {
+          status: "APPROVED",
+          startDate: { lte: leaveDate },
+          endDate: { gte: leaveDate },
+        },
+        select: { userId: true, period: true, startTime: true, endTime: true },
+      }),
     ]);
+
+    // Geç kalma: hafta sonu ve tam gün resmi tatilde aranmaz
+    const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
+    const holiday = LEAVE_HOLIDAYS.get(date);
+    const lateCheckDay = weekday !== 0 && weekday !== 6 && !(holiday && !holiday.half);
+
+    // Mesai başlangıcını kapsayan onaylı izni olan geç sayılmaz
+    const leaveCoversMinute = (userId: number, minute: number) =>
+      approvedLeaves.some((leave) => {
+        if (leave.userId !== userId) return false;
+        if (leave.period === "FULL_DAY") return true;
+        if (leave.period === "MORNING") return minute < 780;
+        if (leave.period === "AFTERNOON") return minute >= 780;
+        const from = parseShiftTime(leave.startTime);
+        const to = leave.endTime === "24:00" ? 1440 : parseShiftTime(leave.endTime);
+        return from !== null && to !== null && minute >= from && minute < to;
+      });
     const shiftsByUser = new Map<number, PdksShiftSource>(shiftRows.map((row) => [row.userId, row]));
 
     const calculationEnd =
@@ -1033,6 +1063,16 @@ if (action === "CLOCK_OUT" && !active) {
 
       const firstSession = userSessions[0];
       const activeSessionIsRemote = activeSession?.isRemote ?? false;
+
+      // İlk giriş, mesai başlangıcı + toleranstan sonraysa geç kalmıştır
+      let lateMinutes = 0;
+      if (lateCheckDay && firstSession && shift.startMinutes !== null &&
+          !leaveCoversMinute(employee.id, shift.startMinutes)) {
+        const minutesLate = Math.floor(
+          (firstSession.startedAt.getTime() - countingStartsAt.getTime()) / 60_000,
+        );
+        if (minutesLate > LATE_TOLERANCE_MINUTES) lateMinutes = minutesLate;
+      }
       const lastSession =
         userSessions[userSessions.length - 1];
 
@@ -1105,6 +1145,8 @@ if (action === "CLOCK_OUT" && !active) {
         shift: { name: shift.name, startTime: shift.startTime, endTime: shift.endTime },
         countingStartsAt,
         activeSessionIsRemote,
+        /** İlk girişin mesai başlangıcından kaç dakika sonra olduğu; 0 = geç değil */
+        lateMinutes,
         grossSeconds,
         breakSeconds,
         netSeconds,
@@ -1115,6 +1157,7 @@ if (action === "CLOCK_OUT" && !active) {
       date,
       serverTime: now,
       total: items.length,
+      lateToleranceMinutes: LATE_TOLERANCE_MINUTES,
       items,
     };
   }

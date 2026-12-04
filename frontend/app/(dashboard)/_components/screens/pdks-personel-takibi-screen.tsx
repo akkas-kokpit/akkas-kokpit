@@ -7,6 +7,7 @@ import { PDKS_SCHEDULED_BREAKS, pdksCountedSince, pdksLunchSeconds } from "@/lib
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AlarmClock,
   CalendarDays,
   CheckCircle2,
   Clock3,
@@ -41,6 +42,8 @@ type Employee = {
   countingStartsAt?: string;
   /** Aktif mesai uzaktan mı (planlı molalar düşülmez) */
   activeSessionIsRemote?: boolean;
+  /** İlk girişin mesai başlangıcından kaç dakika sonra olduğu; 0 = geç değil */
+  lateMinutes?: number;
   grossSeconds: number;
   breakSeconds: number;
   netSeconds: number;
@@ -55,7 +58,14 @@ type AdminResponse = {
   };
 };
 
-type StatusFilter = "ALL" | EmployeeStatus;
+/** "LATE": mesai başlangıcından (tolerans sonrası) geç giriş yapanlar */
+type StatusFilter = "ALL" | "LATE" | EmployeeStatus;
+
+function lateLabel(minutes: number) {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return `${h ? `${h} sa ` : ""}${m ? `${m} dk` : ""}`.trim() + " geç";
+}
 
 const STATUS_LABELS: Record<EmployeeStatus, string> = {
   NOT_STARTED: "Başlamadı",
@@ -111,7 +121,7 @@ function SummaryCard({
   title: string;
   value: number;
   icon: typeof Users;
-  tone: "blue" | "green" | "orange" | "teal" | "red";
+  tone: "blue" | "green" | "orange" | "teal" | "red" | "amber";
   selected: boolean;
   onClick: () => void;
 }) {
@@ -121,6 +131,7 @@ function SummaryCard({
     orange: "bg-orange-50 dark:bg-orange-950/40 text-orange-500",
     teal: "bg-teal-50 dark:bg-teal-950/40 text-teal-600 dark:text-teal-400",
     red: "bg-red-50 dark:bg-red-950/40 text-red-500",
+    amber: "bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400",
   };
 
   return (
@@ -259,6 +270,7 @@ export function PdksPersonelTakibiScreen({
       onBreak: employees.filter((item) => item.status === "ON_BREAK").length,
       completed: employees.filter((item) => item.status === "COMPLETED").length,
       notStarted: employees.filter((item) => item.status === "NOT_STARTED").length,
+      late: employees.filter((item) => (item.lateMinutes ?? 0) > 0).length,
     }),
     [employees],
   );
@@ -272,7 +284,8 @@ export function PdksPersonelTakibiScreen({
 
       const matchesSearch = !query || fullName.includes(query);
       const matchesStatus =
-        statusFilter === "ALL" || employee.status === statusFilter;
+        statusFilter === "ALL" ||
+        (statusFilter === "LATE" ? (employee.lateMinutes ?? 0) > 0 : employee.status === statusFilter);
 
       return matchesSearch && matchesStatus;
     });
@@ -304,6 +317,7 @@ export function PdksPersonelTakibiScreen({
         { header: "Personel", key: "employee", width: 34 },
         { header: "Durum", key: "status", width: 18 },
         { header: "İlk Giriş", key: "firstClockIn", width: 14 },
+        { header: "Geç Kalma (dk)", key: "late", width: 16 },
         { header: "Son Çıkış", key: "lastClockOut", width: 14 },
         { header: "Çalışma Süresi", key: "net", width: 19 },
         { header: "Mola Süresi", key: "break", width: 18 },
@@ -324,6 +338,7 @@ export function PdksPersonelTakibiScreen({
           employee: `${employee.firstName} ${employee.lastName}`,
           status: STATUS_LABELS[employee.status],
           firstClockIn: employee.firstClockIn ? formatPdksTime(employee.firstClockIn) : "",
+          late: employee.lateMinutes || "",
           lastClockOut: employee.lastClockOut ? formatPdksTime(employee.lastClockOut) : "",
           net: employee.netSeconds / 86400,
           break: employee.breakSeconds / 86400,
@@ -361,7 +376,9 @@ export function PdksPersonelTakibiScreen({
     departmentFilter || employee.departments?.[0] || "Departman belirtilmemiş";
   const displayedEmployees = missedOnly ? filteredEmployees : filteredEmployees
     .filter((employee) => !departmentFilter || employee.departments?.includes(departmentFilter))
-    .sort((a, b) => departmentFor(a).localeCompare(departmentFor(b), "tr"));
+    .sort((a, b) => departmentFor(a).localeCompare(departmentFor(b), "tr") ||
+      // Geç kalanlar listesinde en çok geç kalan üstte
+      (statusFilter === "LATE" ? (b.lateMinutes ?? 0) - (a.lateMinutes ?? 0) : 0));
 
   const missedCount = employees.reduce((total, employee) => total + (employee.missedPresences?.length ?? 0), 0);
 
@@ -499,7 +516,7 @@ export function PdksPersonelTakibiScreen({
           <p className="mt-1 text-xl font-semibold tabular-nums">{loading || error ? "—" : missedCount}</p>
         </section>
       ) : (
-        <section className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+        <section className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
         <SummaryCard title="Toplam Personel" value={totals.total} selected={statusFilter === "ALL"} onClick={() => setStatusFilter("ALL")} icon={Users} tone="blue" />
         <SummaryCard title="Çalışan" value={totals.working} selected={statusFilter === "WORKING"} onClick={() => setStatusFilter("WORKING")} icon={Play} tone="green" />
         <SummaryCard title="Molada" value={totals.onBreak} selected={statusFilter === "ON_BREAK"} onClick={() => setStatusFilter("ON_BREAK")} icon={Coffee} tone="orange" />
@@ -512,6 +529,7 @@ export function PdksPersonelTakibiScreen({
             tone="teal"
           />
         <SummaryCard title="Başlamayan" value={totals.notStarted} selected={statusFilter === "NOT_STARTED"} onClick={() => setStatusFilter("NOT_STARTED")} icon={XCircle} tone="red" />
+        <SummaryCard title="Geç Kalanlar" value={totals.late} selected={statusFilter === "LATE"} onClick={() => setStatusFilter("LATE")} icon={AlarmClock} tone="amber" />
         </section>
       )}
 
@@ -551,6 +569,7 @@ export function PdksPersonelTakibiScreen({
               <option value="ON_BREAK">Molada</option>
               <option value="COMPLETED">Tamamlandı</option>
               <option value="NOT_STARTED">Başlamadı</option>
+              <option value="LATE">Geç kalanlar</option>
             </select>
             {!missedOnly && (
             <select aria-label="Departmana göre filtrele" value={departmentFilter}
@@ -663,6 +682,11 @@ export function PdksPersonelTakibiScreen({
 
                   <td className="tabular-nums text-[#465e75] dark:text-muted-foreground">
                     {clockTime(employee.firstClockIn)}
+                    {(employee.lateMinutes ?? 0) > 0 && (
+                      <span className="ml-1 inline-flex items-center rounded-md bg-amber-50 dark:bg-amber-950/40 px-1 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                        {lateLabel(employee.lateMinutes ?? 0)}
+                      </span>
+                    )}
                     {employee.shift?.startTime && (
                       <span
                         className="block text-[10px] text-[#8b9daf] dark:text-muted-foreground"
