@@ -3,8 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     CalendarClock,
-    ChevronLeft,
-    ChevronRight,
+    CalendarDays,
     CircleAlert,
     DoorOpen,
     FileSpreadsheet,
@@ -24,6 +23,9 @@ import { ConfirmDialog } from "@/app/(dashboard)/_components/confirm-dialog";
 import { AutoCheckoutBadge } from "@/app/(dashboard)/_components/visitors/auto-checkout-badge";
 import { CompanionList } from "@/app/(dashboard)/_components/visitors/companion-list";
 import { VisitForm } from "@/app/(dashboard)/_components/visitors/visit-form";
+import { useRoomColors, type ColorOf } from "@/app/(dashboard)/_components/visitors/room-colors";
+import { VisitorCalendar } from "@/app/(dashboard)/_components/visitors/visitor-calendar";
+import { WeekStrip } from "@/app/(dashboard)/_components/visitors/week-strip";
 import { SidePanel } from "@/components/side-panel";
 import { Toaster, useToasts } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
@@ -53,7 +55,7 @@ import {
     type VisitOptions,
 } from "@/lib/visitors";
 
-type Tab = "expected" | "inside" | "left" | "history";
+type Tab = "expected" | "inside" | "left" | "history" | "calendar";
 
 type Panel = { mode: "create" } | { mode: "edit"; visit: Visit };
 
@@ -66,7 +68,8 @@ type Confirm = { kind: "check-out" | "cancel"; visit: Visit };
  * Kayıt ve düzenleme sağdan açılan panelde yapılır.
  */
 export function VisitorsScreen() {
-    const [tab, setTab] = useState<Tab>("inside");
+    // Sayfa takvimle açılır
+    const [tab, setTab] = useState<Tab>("calendar");
     const [options, setOptions] = useState<VisitOptions | null>(null);
     const [hosts, setHosts] = useState<VisitHost[]>([]);
     const [locationId, setLocationId] = useState<number | undefined>(undefined);
@@ -80,10 +83,13 @@ export function VisitorsScreen() {
     const [confirm, setConfirm] = useState<Confirm | null>(null);
     const [busyId, setBusyId] = useState<number | null>(null);
     const [, setTick] = useState(0);
+    // Hafta şeridi ana veriyle birlikte yenilensin diye
+    const [reloadKey, setReloadKey] = useState(0);
     const busyLock = useRef(false);
     const todayRef = useRef(today);
 
     const { toasts, showToast, dismissToast } = useToasts();
+    const colorOf = useRoomColors(options);
 
     const load = useCallback(async () => {
         try {
@@ -91,6 +97,7 @@ export function VisitorsScreen() {
             setVisits(result.visits);
             setOccupiedRooms(result.occupiedRooms);
             setError(null);
+            setReloadKey((k) => k + 1);
         } catch (err) {
             setError(err instanceof Error ? err.message : "Ziyaretçiler yüklenemedi.");
         }
@@ -158,7 +165,7 @@ export function VisitorsScreen() {
     const staleCount = groups.inside.filter((v) => v.isStale).length;
 
     const shown = useMemo(() => {
-        const source = tab === "history" ? [] : groups[tab];
+        const source = tab === "history" || tab === "calendar" ? [] : groups[tab];
         const q = search.trim().toLocaleLowerCase("tr-TR");
         if (!q) return source;
         return source.filter((v) =>
@@ -255,6 +262,7 @@ export function VisitorsScreen() {
     }
 
     const tabs: { value: Tab; label: string; icon: typeof Users; count?: number }[] = [
+        { value: "calendar", label: "Takvim", icon: CalendarDays },
         { value: "expected", label: "Beklenenler", icon: CalendarClock, count: groups.expected.length },
         { value: "inside", label: "İçeride", icon: DoorOpen, count: groups.inside.length },
         { value: "left", label: "Çıkış yaptı", icon: LogOut, count: groups.left.length },
@@ -262,7 +270,7 @@ export function VisitorsScreen() {
     ];
 
     return (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-2">
             <Toaster toasts={toasts} onDismiss={dismissToast} />
 
             <ConfirmDialog
@@ -297,13 +305,8 @@ export function VisitorsScreen() {
                 )}
             </ConfirmDialog>
 
-            <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-2.5">
-                <div className="flex flex-col gap-0.5">
-                    <h1 className="text-lg font-semibold tracking-tight sm:text-xl">Ziyaretçiler</h1>
-                    <p className="text-sm text-muted-foreground">
-                        Gelen ziyaretçinin girişini yap, ayrılınca çıkış ver. Ziyaret edilen kişiye menüden bildirim gider.
-                    </p>
-                </div>
+            <header className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card px-3 py-1.5">
+                <h1 className="text-lg font-semibold tracking-tight">Ziyaretçiler</h1>
                 <div className="flex flex-wrap items-center gap-2">
                     {options && options.locations.length > 1 && (
                         <select
@@ -329,7 +332,7 @@ export function VisitorsScreen() {
                         className="border-red-200 bg-red-50 text-red-700 hover:bg-red-100 hover:text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-950/70 dark:hover:text-red-200"
                     >
                         <FileText aria-hidden />
-                        {exportBusy === "pdf" ? "Hazırlanıyor…" : "Günlük liste · PDF"}
+                        {exportBusy === "pdf" ? "Hazırlanıyor…" : "PDF"}
                     </Button>
                     <Button
                         variant="outline"
@@ -340,7 +343,7 @@ export function VisitorsScreen() {
                         className="border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/70 dark:hover:text-emerald-200"
                     >
                         <FileSpreadsheet aria-hidden />
-                        {exportBusy === "excel" ? "Hazırlanıyor…" : "Günlük liste · Excel"}
+                        {exportBusy === "excel" ? "Hazırlanıyor…" : "Excel"}
                     </Button>
                     <Button size="default" onClick={() => setPanel({ mode: "create" })} disabled={!options}>
                         <UserPlus aria-hidden />
@@ -356,31 +359,20 @@ export function VisitorsScreen() {
                 </p>
             )}
 
-            <DayNav day={day} today={today} onChange={setDay} />
-
-            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-                <Stat
-                    label="Beklenen"
-                    value={groups.expected.length}
-                    note={isPastDay ? `${label}, gelmedi` : isToday ? "Bugün, henüz gelmedi" : label}
+            {/* Takvim sekmesinde gün, ay takviminden seçilir; ikinci bir gün seçici gösterilmez */}
+            {tab !== "calendar" && tab !== "history" && (
+                <WeekStrip
+                    day={day}
+                    today={today}
+                    locationId={locationId}
+                    colorOf={colorOf}
+                    reloadKey={reloadKey}
+                    onChange={setDay}
                 />
-                <Stat
-                    label="Şu an binada"
-                    value={`${peopleInside} kişi`}
-                    note={`${groups.inside.length} kayıt`}
-                    highlight
-                />
-                <Stat label="Çıkış yaptı" value={groups.left.length} note={label} />
-                <Stat
-                    label="Çıkışı işaretlenmemiş"
-                    value={staleCount}
-                    note="Önceki günlerden kalan"
-                    warn={staleCount > 0}
-                />
-            </div>
+            )}
 
             <section className="flex flex-col rounded-2xl border border-border bg-card">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-2 py-1.5">
                     <div role="tablist" aria-label="Ziyaretler" className="flex flex-wrap gap-1 rounded-lg bg-secondary/60 p-1">
                         {tabs.map((item) => (
                             <button
@@ -406,7 +398,7 @@ export function VisitorsScreen() {
                             </button>
                         ))}
                     </div>
-                    {tab !== "history" && (
+                    {tab !== "history" && tab !== "calendar" && (
                         <div className="flex flex-wrap items-center gap-2">
                             <SearchBox value={search} onChange={setSearch} />
                             {tab === "inside" && groups.inside.length > 0 && (
@@ -420,7 +412,16 @@ export function VisitorsScreen() {
                 </div>
 
                 {tab === "history" ? (
-                    <HistoryView onEdit={(visit) => setPanel({ mode: "edit", visit })} />
+                    <HistoryView colorOf={colorOf} onEdit={(visit) => setPanel({ mode: "edit", visit })} />
+                ) : tab === "calendar" ? (
+                    <VisitorCalendar
+                        day={day}
+                        today={today}
+                        locationId={locationId}
+                        options={options}
+                        onSelectDay={setDay}
+                        onEdit={(visit) => setPanel({ mode: "edit", visit })}
+                    />
                 ) : visits === null ? (
                     <p className="px-4 py-6 text-sm text-muted-foreground">Yükleniyor...</p>
                 ) : shown.length === 0 ? (
@@ -431,6 +432,7 @@ export function VisitorsScreen() {
                     <VisitTable
                         visits={shown}
                         tab={tab}
+                        colorOf={colorOf}
                         busyId={busyId}
                         dayState={isToday ? "today" : isPastDay ? "past" : "future"}
                         onCheckIn={(visit) => {
@@ -485,9 +487,9 @@ export function VisitorsScreen() {
                             });
                             if (kind === "checked-in") setTab("inside");
                             if (kind === "expected" && visit.expectedAt) {
-                                // Ön kayıt hangi güne yapıldıysa o gün açılır
+                                // Ön kayıt hangi güne yapıldıysa o gün açılır (takvimdeyse takvimde kalır)
                                 setDay(istanbulDate(visit.expectedAt));
-                                setTab("expected");
+                                if (tab !== "calendar") setTab("expected");
                             }
                             await load();
                         }}
@@ -498,7 +500,7 @@ export function VisitorsScreen() {
     );
 }
 
-function emptyText(tab: Exclude<Tab, "history">, label: string, isPastDay: boolean): string {
+function emptyText(tab: Exclude<Tab, "history" | "calendar">, label: string, isPastDay: boolean): string {
     if (tab === "inside") return "Şu an binada ziyaretçi yok.";
     if (tab === "left") return `${label} çıkış yapan ziyaretçi yok.`;
     return isPastDay ? `${label} gelmeyen ön kayıt yok.` : `${label} beklenen ziyaretçi yok.`;
@@ -509,89 +511,6 @@ function escapeHtml(value: string): string {
 }
 
 /* ---------- Parçalar ---------- */
-
-/** Gün seçici: oklarla bir gün ileri-geri, takvimden doğrudan gün, "Bugüne dön" */
-function DayNav({ day, today, onChange }: { day: string; today: string; onChange: (day: string) => void }) {
-    const label = dayLabel(day, today);
-    const fullDate = new Intl.DateTimeFormat("tr-TR", {
-        day: "numeric",
-        month: "long",
-        year: "numeric",
-        weekday: "long",
-        timeZone: "UTC",
-    }).format(new Date(`${day}T00:00:00Z`));
-
-    return (
-        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-card px-3 py-2">
-            <Button variant="ghost" size="icon-lg" onClick={() => onChange(addDays(day, -1))} aria-label="Önceki gün">
-                <ChevronLeft aria-hidden />
-            </Button>
-            <label className="relative flex items-center gap-2 rounded-lg px-2 py-1 hover:bg-secondary/60">
-                <CalendarClock className="size-4 text-muted-foreground" aria-hidden />
-                <span className="text-sm font-semibold">{fullDate}</span>
-                <input
-                    type="date"
-                    value={day}
-                    onChange={(e) => e.target.value && onChange(e.target.value)}
-                    aria-label="Gün seç"
-                    className="absolute inset-0 cursor-pointer opacity-0"
-                />
-            </label>
-            <Button variant="ghost" size="icon-lg" onClick={() => onChange(addDays(day, 1))} aria-label="Sonraki gün">
-                <ChevronRight aria-hidden />
-            </Button>
-            {["Bugün", "Yarın", "Dün"].includes(label) && (
-                <span
-                    className={cn(
-                        "rounded-full px-2 py-0.5 text-xs font-semibold",
-                        day === today ? "bg-primary/10 text-primary" : "bg-secondary text-muted-foreground",
-                    )}
-                >
-                    {label}
-                </span>
-            )}
-            {day !== today && (
-                <Button variant="outline" size="default" className="ml-auto" onClick={() => onChange(today)}>
-                    Bugüne dön
-                </Button>
-            )}
-        </div>
-    );
-}
-
-function Stat({
-    label,
-    value,
-    note,
-    highlight = false,
-    warn = false,
-}: {
-    label: string;
-    value: string | number;
-    note: string;
-    highlight?: boolean;
-    warn?: boolean;
-}) {
-    return (
-        <div
-            className={cn(
-                "flex flex-col rounded-xl border px-3 py-2",
-                highlight ? "border-transparent bg-sidebar text-sidebar-foreground" : "border-border bg-card",
-            )}
-        >
-            <span className={cn("text-xs", highlight ? "opacity-80" : "text-muted-foreground")}>{label}</span>
-            <span
-                className={cn(
-                    "text-xl font-semibold tabular-nums leading-tight",
-                    warn && "text-orange-700 dark:text-orange-300",
-                )}
-            >
-                {value}
-            </span>
-            <span className={cn("text-xs", highlight ? "opacity-80" : "text-muted-foreground")}>{note}</span>
-        </div>
-    );
-}
 
 function SearchBox({ value, onChange }: { value: string; onChange: (value: string) => void }) {
     return (
@@ -622,6 +541,7 @@ function SearchBox({ value, onChange }: { value: string; onChange: (value: strin
 function VisitTable({
     visits,
     tab,
+    colorOf,
     busyId,
     dayState = "today",
     onCheckIn,
@@ -631,6 +551,7 @@ function VisitTable({
 }: {
     visits: Visit[];
     tab: Tab;
+    colorOf: ColorOf;
     busyId: number | null;
     /** Beklenenler sekmesinde giriş yalnızca bugün verilir */
     dayState?: "today" | "past" | "future";
@@ -696,7 +617,10 @@ function VisitTable({
                                 </span>
                             </td>
                             <td className="px-3 py-1.5 align-middle">
-                                {visit.room?.name ?? <span className="text-muted-foreground">—</span>}
+                                <span className="flex items-center gap-1.5">
+                                    <span className={cn("size-2 shrink-0 rounded-full", colorOf(visit.room?.id).dot)} aria-hidden />
+                                    {visit.room?.name ?? <span className="text-muted-foreground">Yer belirtilmemiş</span>}
+                                </span>
                             </td>
                             <td className="px-3 py-1.5 align-middle tabular-nums">
                                 {visit.badgeNo ?? <span className="text-muted-foreground">—</span>}
@@ -794,7 +718,7 @@ function TimeCell({ visit, tab }: { visit: Visit; tab: Tab }) {
 
 /* ---------- Geçmiş ---------- */
 
-function HistoryView({ onEdit }: { onEdit: (visit: Visit) => void }) {
+function HistoryView({ colorOf, onEdit }: { colorOf: ColorOf; onEdit: (visit: Visit) => void }) {
     const today = todayInIstanbul();
     const [from, setFrom] = useState(addDays(today, -30));
     const [to, setTo] = useState(today);
@@ -845,7 +769,7 @@ function HistoryView({ onEdit }: { onEdit: (visit: Visit) => void }) {
             ) : list.length === 0 ? (
                 <p className="px-4 py-10 text-center text-sm text-muted-foreground">Bu aralıkta kayıt yok.</p>
             ) : (
-                <VisitTable visits={list} tab="history" busyId={null} onEdit={onEdit} />
+                <VisitTable visits={list} tab="history" colorOf={colorOf} busyId={null} onEdit={onEdit} />
             )}
         </div>
     );
