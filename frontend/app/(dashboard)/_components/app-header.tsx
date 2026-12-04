@@ -24,7 +24,7 @@ import { hasPermission } from "../_lib/permissions";
 import { BrandMark } from "./brand-mark";
 import { UserMenu } from "./user-menu";
 import { HeaderNotifications } from "./header-notifications";
-import { NavBadge } from "./nav-badge";
+import { NavBadge, NavGroupBadge } from "./nav-badge";
 import { NavNewBadge, NavNewGroupBadge } from "./nav-new";
 import { ThemeToggle } from "./theme-toggle";
 import { TrainingHelpButton } from "./training/training-help-button";
@@ -117,6 +117,8 @@ function MobileNavGroup({
           {!open && <NavNewGroupBadge hrefs={items.map((item) => item.href)} />}
         </span>
         <span className="min-w-0 flex-1 leading-snug break-words">{title}</span>
+        {/* Grup kapalıyken içindeki sayfaların bildirim sayıları (masaüstündeki gibi) */}
+        {!open && <NavGroupBadge hrefs={items.map((item) => item.href)} />}
         <ChevronDown
           className={cn(
             "size-4 shrink-0 text-sidebar-foreground/60 transition-transform duration-200",
@@ -190,6 +192,8 @@ function MobileNavParentGroup({
           {!open && <NavNewGroupBadge hrefs={items.map((item) => item.href)} />}
         </span>
         <span className="min-w-0 flex-1 leading-snug break-words">{title}</span>
+        {/* Grup kapalıyken içindeki sayfaların bildirim sayıları (masaüstündeki gibi) */}
+        {!open && <NavGroupBadge hrefs={items.map((item) => item.href)} />}
         <ChevronDown
           className={cn(
             "size-4 shrink-0 text-sidebar-foreground/60 transition-transform duration-200",
