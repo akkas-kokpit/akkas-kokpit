@@ -320,3 +320,47 @@ export async function getPdksEmployeeMonth(userId: number, month: string): Promi
   );
   return response.data;
 }
+
+/* ---------- Geç kalma uyarıları (Erkan Bey, bölüm yöneticileri) ---------- */
+
+export const LATE_ALERTS_HREF = "/csys/gec-kalma-uyarilari";
+/** Uyarılar görülünce rozet hemen yenilensin */
+export const LATE_ALERTS_CHANGED_EVENT = "pdks-late-alerts-changed";
+
+export type PdksLateAlert = {
+  id: number;
+  weekStart: string;
+  lateCount: number;
+  days: { date: string; shiftStart: string; clockIn: string; minutes: number }[];
+  createdAt: string;
+  seenAt: string | null;
+  employee: { id: number; firstName: string; lastName: string; departments: string[] };
+};
+
+export async function fetchLateAlertsAccess(): Promise<boolean> {
+  const result = await apiFetch<{ canView: boolean }>("/pdks/late-alerts/access");
+  return result.canView;
+}
+
+export async function fetchUnseenLateAlertCount(): Promise<number> {
+  const result = await apiFetch<{ count: number }>("/pdks/late-alerts/unseen-count");
+  return result.count;
+}
+
+export async function fetchLateAlerts(): Promise<PdksLateAlert[]> {
+  const result = await apiFetch<ApiResponse<PdksLateAlert[]>>("/pdks/late-alerts");
+  return result.data;
+}
+
+/** Geç Kalma Uyarıları sayfası açılınca hepsi görüldü sayılır */
+export async function markLateAlertsSeen(): Promise<void> {
+  await apiFetch("/pdks/late-alerts/seen", { method: "POST" });
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(LATE_ALERTS_CHANGED_EVENT));
+}
+
+/** 80 → "1 sa 20 dk" */
+export function formatLateMinutes(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return `${h ? `${h} sa ` : ""}${m ? `${m} dk` : ""}`.trim() || "0 dk";
+}
