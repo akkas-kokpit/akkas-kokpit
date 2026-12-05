@@ -823,7 +823,7 @@ export function OffersScreen() {
                     <td className="px-4 py-2.5 sm:pl-5">
                       {/* Unvan kısaltılarak en fazla iki satırda; tam unvan üzerine gelince görünür.
                           Genişlik iç kutuda sınırlanır, yoksa uzun adlar sütunu genişletir. */}
-                      <div className="line-clamp-2 max-w-[14rem] break-words 2xl:max-w-[22rem]" title={item.customerName}>
+                      <div className="line-clamp-2 w-[14rem] break-words" title={item.customerName}>
                         <Link
                           href={`/teklifler/${item.id}`}
                           onClick={(event) => event.stopPropagation()}
