@@ -129,7 +129,7 @@ export function MyEntriesScreen() {
       <section className="flex flex-wrap items-center justify-between gap-6 rounded-2xl border border-border bg-card px-6 py-6 sm:px-8 sm:py-7">
         <div className="flex max-w-[52ch] min-w-0 flex-col gap-2">
           <h1 className="text-2xl font-semibold tracking-tight sm:text-[28px]">
-            {greeting()}, sayın {[user.firstName, user.lastName].filter(Boolean).join(" ")}
+            {greeting()}, Sayın {[user.firstName, user.lastName].filter(Boolean).join(" ")}
           </h1>
           <p className="text-[15px] leading-relaxed text-muted-foreground">
             {vehicle
