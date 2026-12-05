@@ -18,6 +18,7 @@ import {
 import { Toaster, useToasts } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
+import { tidyAddress } from "@/lib/company-title";
 import {
   deactivateOffer,
   DEACTIVATION_REASONS,
@@ -29,7 +30,7 @@ import {
   formatPrice,
   notifyOffersChanged,
   OFFER_EVENT_LABELS,
-  priceUnitHint,
+  priceUnitLabel,
   reactivateOffer,
   type DeactivationReason,
   type OfferDetail,
@@ -163,7 +164,7 @@ export function OfferDetailScreen() {
     );
   }
 
-  const actionClass = "h-10 px-3.5";
+  const actionClass = "h-9 px-3";
 
   /** İndir / e-posta / WhatsApp düğmeleri (teklif ve sözleşme için aynı) */
   const documentActions = (document: OfferDocument) => (
@@ -206,7 +207,7 @@ export function OfferDetailScreen() {
   );
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       <Toaster toasts={toasts} onDismiss={dismissToast} />
 
       <ConfirmDialog
@@ -305,7 +306,7 @@ export function OfferDetailScreen() {
         />
       )}
 
-      <header className="flex flex-col gap-3 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6">
+      <header className="flex flex-col gap-2 rounded-2xl border border-border bg-card px-5 pt-4 pb-3 sm:px-6">
         <Link
           href="/teklifler"
           className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
@@ -314,7 +315,7 @@ export function OfferDetailScreen() {
           Teklifler
         </Link>
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{offer.customerName}</h1>
+          <h1 className="text-lg font-semibold tracking-tight sm:text-xl">{offer.customerName}</h1>
           <OfferStatusBadge status={offer.status} />
           {!offer.isActive && (
             <span className="inline-flex items-center rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-800 dark:text-amber-300">
@@ -327,10 +328,31 @@ export function OfferDetailScreen() {
           {offer.usesNumber && (
             <>
               {" "}
-              · <span className="font-mono">{offer.number}</span>
+              · {offer.number}
             </>
           )}
         </p>
+        {/* İşlemler ayrı kart yerine başlığın içinde: sayfa ilk ekrana sığar */}
+        <div
+          role="group"
+          aria-label="Teklif işlemleri"
+          className="mt-1 flex flex-wrap gap-2 border-t border-border pt-3"
+        >
+          {documentActions("offer")}
+          <span className="flex-1" />
+          {offer.canEdit && (
+            <Button variant="outline" className={actionClass} onClick={() => setPanel({ kind: "edit" })}>
+              <Pencil aria-hidden />
+              Düzenle
+            </Button>
+          )}
+          {offer.canDeactivate && (
+            <Button variant="outline" className={actionClass} onClick={openDeactivate}>
+              <Archive aria-hidden />
+              Pasife al
+            </Button>
+          )}
+        </div>
       </header>
 
       {offer.deactivation && (
@@ -360,37 +382,21 @@ export function OfferDetailScreen() {
         </p>
       )}
 
-      <section aria-label="Teklif işlemleri" className="flex flex-wrap gap-2 rounded-2xl border border-border bg-card p-3">
-        {documentActions("offer")}
-        <span className="flex-1" />
-        {offer.canEdit && (
-          <Button variant="outline" className={actionClass} onClick={() => setPanel({ kind: "edit" })}>
-            <Pencil aria-hidden />
-            Düzenle
-          </Button>
-        )}
-        {offer.canDeactivate && (
-          <Button variant="outline" className={actionClass} onClick={openDeactivate}>
-            <Archive aria-hidden />
-            Pasife al
-          </Button>
-        )}
-      </section>
 
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] [&>*]:min-w-0">
-        <section aria-labelledby="offer-info" className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:p-6">
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] [&>*]:min-w-0">
+        <section aria-labelledby="offer-info" className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5">
           <h2 id="offer-info" className="text-base font-semibold">
             Teklif bilgileri
           </h2>
-          <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[160px_1fr]">
+          <dl className="grid gap-x-8 gap-y-2.5 text-sm sm:grid-cols-[auto_minmax(0,1fr)]">
             <dt className="text-muted-foreground">Müşteri unvanı</dt>
-            <dd className="font-medium">{offer.customerName}</dd>
+            <dd>{offer.customerName}</dd>
             <dt className="text-muted-foreground">Adres</dt>
-            <dd>{offer.customerAddress || <span className="text-muted-foreground">—</span>}</dd>
+            <dd>{offer.customerAddress ? tidyAddress(offer.customerAddress) : <span className="text-muted-foreground">—</span>}</dd>
             {offer.usesNumber && (
               <>
                 <dt className="text-muted-foreground">Teklif no</dt>
-                <dd className="font-mono">{offer.number}</dd>
+                <dd>{offer.number}</dd>
               </>
             )}
             <dt className="text-muted-foreground">Teklif tarihi</dt>
@@ -416,18 +422,21 @@ export function OfferDetailScreen() {
                 </dd>
                 <dt className="text-muted-foreground">Toplam</dt>
                 <dd>
-                  <span className="font-semibold">{formatPrice(offer.totalPrice ?? offer.price)}</span>{" "}
-                  <span className="text-muted-foreground">· {priceUnitHint(offer.priceUnit, offer.details?.odeme_donemi)}</span>
+                  <span className="font-semibold tabular-nums">{formatPrice(offer.totalPrice ?? offer.price)}</span>{" "}
+                  <span className="font-medium">+ KDV</span>
+                  <span className="text-muted-foreground"> · {priceUnitLabel(offer.priceUnit, offer.details?.odeme_donemi)}</span>
                 </dd>
               </>
             ) : (
               <>
                 <dt className="text-muted-foreground">Tutar</dt>
                 <dd>
-                  <span className="font-semibold">{formatPrice(offer.price)}</span>{" "}
+                  <span className="font-semibold tabular-nums">{formatPrice(offer.price)}</span>{" "}
+                  <span className="font-medium">+ KDV</span>
                   <span className="text-muted-foreground">
-                    · {offer.details?.pricing === "fixed" ? "sabit fiyat · " : ""}
-                    {priceUnitHint(offer.priceUnit, offer.details?.odeme_donemi)}
+                    {" "}
+                    · {offer.details?.pricing === "fixed" ? "Sabit fiyat · " : ""}
+                    {priceUnitLabel(offer.priceUnit, offer.details?.odeme_donemi)}
                   </span>
                 </dd>
               </>
@@ -443,7 +452,7 @@ export function OfferDetailScreen() {
               )}
             </dd>
             <dt className="text-muted-foreground">Şablon</dt>
-            <dd className="text-muted-foreground">{offer.templateFileName}</dd>
+            <dd>{offer.templateFileName}</dd>
           </dl>
           {!offer.canEdit && offer.isActive && (
             <p className="text-xs text-muted-foreground">
@@ -452,8 +461,8 @@ export function OfferDetailScreen() {
           )}
         </section>
 
-        <div className="flex flex-col gap-6">
-          <section aria-labelledby="offer-contract" className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 sm:p-6">
+        <div className="flex flex-col gap-4">
+          <section aria-labelledby="offer-contract" className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5">
             <h2 id="offer-contract" className="text-base font-semibold">
               Sözleşme
             </h2>
@@ -466,7 +475,7 @@ export function OfferDetailScreen() {
                   <dd>
                     {offer.contract.details?.pricing === "per_person"
                       ? `${offer.contract.details.kisi_araligi} kişi için ${formatPrice(offer.contract.price)}, ilave kişi başı ${formatPrice(offer.contract.details.ilave_kisi_fiyati ?? 0)}`
-                      : `${formatPrice(offer.contract.price)} · ${priceUnitHint(offer.priceUnit, offer.details?.odeme_donemi)}`}
+                      : `${formatPrice(offer.contract.price)} + KDV · ${priceUnitLabel(offer.priceUnit, offer.details?.odeme_donemi)}`}
                   </dd>
                   <dt className="text-muted-foreground">Tarih</dt>
                   <dd>{formatDay(offer.contract.contractDate)}</dd>
@@ -489,12 +498,11 @@ export function OfferDetailScreen() {
             ) : offer.contractOptions.length > 0 ? (
               <>
                 <p className="text-sm leading-relaxed text-muted-foreground">
-                  Henüz sözleşme oluşturulmadı. Firma teklifi kabul ederse teklifteki firma ve fiyat
-                  bilgileriyle sözleşme hazırlanır; teklifin durumu da “Sözleşme yapıldı” olur.
+                  Firma teklifi kabul ederse sözleşme, teklifteki bilgilerle hazırlanır.
                 </p>
                 <Button
                   variant="outline"
-                  className="h-10 w-fit border-primary px-4 font-semibold text-primary"
+                  className="h-9 w-fit border-primary px-3 font-semibold text-primary"
                   onClick={() => setPanel({ kind: "contract" })}
                 >
                   <FilePlus2 aria-hidden />
@@ -507,7 +515,7 @@ export function OfferDetailScreen() {
           </section>
 
           {offer.extras.length > 0 && (
-            <section aria-labelledby="offer-extras" className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 sm:p-6">
+            <section aria-labelledby="offer-extras" className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5">
               <h2 id="offer-extras" className="text-base font-semibold">
                 Ek belgeler
               </h2>
@@ -543,7 +551,7 @@ export function OfferDetailScreen() {
             </section>
           )}
 
-          <section aria-labelledby="offer-log" className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 sm:p-6">
+          <section aria-labelledby="offer-log" className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5">
             <h2 id="offer-log" className="text-base font-semibold">
               Geçmiş
             </h2>

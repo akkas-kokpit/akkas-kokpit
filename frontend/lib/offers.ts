@@ -299,6 +299,14 @@ export function priceUnitHint(unit: OfferPriceUnit, period?: string | null): str
   return `${label} · KDV hariç`;
 }
 
+/**
+ * Listede tutarın altındaki kısa dönem yazısı: "Aylık", "Yıllık", "Tek seferlik".
+ * KDV bilgisi tutarın yanında "+ KDV" olarak gösterilir (bütün fiyatlar KDV hariç).
+ */
+export function priceUnitLabel(unit: OfferPriceUnit, period?: string | null): string {
+  return period || PRICE_UNIT_LABELS[unit];
+}
+
 /** "2026-11-18" → "18.11.2026" */
 export function formatDay(value: string): string {
   const [year, month, day] = value.slice(0, 10).split("-");
