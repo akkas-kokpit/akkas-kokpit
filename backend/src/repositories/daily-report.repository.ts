@@ -16,6 +16,7 @@ import type {
   ReportStatus,
 } from "../generated/prisma/client.js";
 import { istanbulDayStart } from "../utils/istanbul-date.js";
+import { permissionHolderWhere } from "../utils/effective-permissions.js";
 
 const vehicleSummarySelect = {
   id: true,
@@ -1280,12 +1281,7 @@ export class DailyReportRepository {
         isActive: true,
         OR: [
           { role: "ADMIN" },
-          { extraPermissions: { some: { permission } } },
-          {
-            roleAssignments: {
-              some: { role: { permissions: { some: { permission } } } },
-            },
-          },
+          ...permissionHolderWhere(permission),
         ],
       },
     });
@@ -1325,12 +1321,7 @@ export class DailyReportRepository {
         isActive: true,
         OR: [
           { role: "ADMIN" },
-          { extraPermissions: { some: { permission } } },
-          {
-            roleAssignments: {
-              some: { role: { permissions: { some: { permission } } } },
-            },
-          },
+          ...permissionHolderWhere(permission),
         ],
       },
       select: { id: true, email: true },

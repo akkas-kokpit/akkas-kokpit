@@ -12,8 +12,10 @@ export type Role = {
   name: string;
   /** Admin gibi sabit rol: silinemez, adı ve izinleri değiştirilemez */
   isSystem: boolean;
-  /** Bu role sahip kişi sayısı */
+  /** Bu role doğrudan sahip kişi sayısı (ekipten gelenler hariç) */
   userCount: number;
+  /** Bu rolün verildiği ekip sayısı (eski backend göndermezse undefined) */
+  teamCount?: number;
   permissions: Permission[];
 };
 
@@ -30,6 +32,11 @@ export type UserAccess = {
   email: string;
   isActive: boolean;
   roleIds: number[];
+  /**
+   * Ekiplerinden gelen roller: kişi o ekibin yöneticisi ya da üyesi olduğu
+   * sürece bu rollerin izinlerine sahip. Ekipler sekmesinden değişir.
+   */
+  teamRoles?: TeamRoleSource[];
   /** Rolünden gelmeyen, sadece bu kişiye açılmış izinler */
   extraPermissions: Permission[];
   /**
@@ -40,6 +47,8 @@ export type UserAccess = {
   /** İzin modülü neden kapalı: yarı zamanlı ya da danışman (değilse null) */
   leaveBlock?: LeaveBlockReason | null;
 };
+
+export type TeamRoleSource = { roleId: number; teamId: number; teamName: string };
 
 export type LeaveBlockReason = "PART_TIME" | "CONSULTANT";
 
@@ -156,6 +165,26 @@ export function permissionsFromRoles(
   }
 
   return set;
+}
+
+/** Kişinin kendi rolleri + ekiplerinden gelen roller (tekrarsız) */
+export function effectiveRoleIds(person: {
+  roleIds: number[];
+  teamRoles?: TeamRoleSource[];
+}): number[] {
+  return [
+    ...new Set([...person.roleIds, ...(person.teamRoles ?? []).map((t) => t.roleId)]),
+  ];
+}
+
+/** Bir rolün kişiye hangi ekiplerden geldiği ("Satış ekibi, Saha ekibi") */
+export function teamsGivingRole(
+  person: { teamRoles?: TeamRoleSource[] },
+  roleId: number,
+): string[] {
+  return (person.teamRoles ?? [])
+    .filter((t) => t.roleId === roleId)
+    .map((t) => t.teamName);
 }
 
 export function sameSet<T>(a: T[], b: T[]): boolean {

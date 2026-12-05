@@ -11,6 +11,7 @@ import {
   INBOX_PERMISSION,
   LEAVE_BLOCK_LABELS,
   LEAVE_MODULE_PERMISSIONS,
+  effectiveRoleIds,
   permissionsFromRoles,
   sameSet,
   updateRole,
@@ -258,7 +259,7 @@ export function PermissionMatrix({
     () =>
       people
         .filter((p) => showInactive || p.isActive)
-        .filter((p) => roleFilter === "all" || p.roleIds.includes(roleFilter))
+        .filter((p) => roleFilter === "all" || effectiveRoleIds(p).includes(roleFilter))
         .filter((p) => mode === "roles" || !query.trim() || normalize(fullName(p)).includes(normalize(query)))
         .sort((a, b) => fullName(a).localeCompare(fullName(b), "tr")),
     [people, showInactive, roleFilter, mode, query],
@@ -682,6 +683,7 @@ export function PermissionMatrix({
                         </span>
                         <span className="text-[11px] font-normal text-subtle tabular-nums">
                           {role.userCount} kişi
+                          {(role.teamCount ?? 0) > 0 && ` · ${role.teamCount} ekip`}
                           {changed && (
                             <span className="ml-1 inline-block size-1.5 rounded-full bg-warning align-middle" />
                           )}
@@ -1085,8 +1087,12 @@ function filterGroups(query: string): CatalogGroup[] {
   })).filter((group) => group.permissions.length > 0);
 }
 
+/** Kişinin rolleri; ekipten gelenlerin yanında "(ekip)" yazar */
 function roleNames(person: UserAccess, roles: Role[]): string {
-  const names = roles.filter((r) => person.roleIds.includes(r.id)).map((r) => r.name);
+  const all = effectiveRoleIds(person);
+  const names = roles
+    .filter((r) => all.includes(r.id))
+    .map((r) => (person.roleIds.includes(r.id) ? r.name : `${r.name} (ekip)`));
   return names.length > 0 ? names.join(", ") : "Rolü yok";
 }
 
@@ -1095,7 +1101,8 @@ function cellResolver(
   person: UserAccess,
   roles: Role[],
 ): (permission: Permission) => PersonCell {
-  const fromRoles = permissionsFromRoles(person.roleIds, roles);
+  // Ekiplerinden gelen roller de "rolünden geliyor" sayılır
+  const fromRoles = permissionsFromRoles(effectiveRoleIds(person), roles);
   const extra = new Set(person.extraPermissions);
   const leaveBlock = person.leaveBlock ?? null;
 

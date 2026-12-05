@@ -153,7 +153,9 @@ export function RoleEditor({
                       )}
                     </span>
                     <span className="text-xs text-subtle">
-                      {item.userCount} kişi · {item.permissions.length} izin
+                      {item.userCount} kişi
+                      {(item.teamCount ?? 0) > 0 && ` · ${item.teamCount} ekip`} ·{" "}
+                      {item.permissions.length} izin
                     </span>
                   </span>
                   {active && isDirty && (
@@ -347,6 +349,7 @@ function RoleForm({
           {!isNew && (
             <span className="text-sm text-muted-foreground tabular-nums">
               {role.userCount} kişide ·{" "}
+              {(role.teamCount ?? 0) > 0 && `${role.teamCount} ekipte · `}
               {new Set([...(locked ? [] : BASE_PERMISSIONS), ...permissions]).size} /{" "}
               {ALL_PERMISSIONS.length} izin
             </span>
@@ -356,11 +359,13 @@ function RoleForm({
               variant="outline"
               size="sm"
               className="h-8 gap-1.5 text-destructive"
-              disabled={role.userCount > 0 || isSaving}
+              disabled={role.userCount > 0 || (role.teamCount ?? 0) > 0 || isSaving}
               title={
                 role.userCount > 0
                   ? "Bu rolde kişiler var; önce onları başka bir role taşıyın."
-                  : undefined
+                  : (role.teamCount ?? 0) > 0
+                    ? "Bu rol bir ekibe verilmiş; önce Ekipler'den kaldırın."
+                    : undefined
               }
               onClick={handleDelete}
             >

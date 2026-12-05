@@ -3,7 +3,14 @@ import type { UserRole } from "../generated/prisma/client.js";
 
 const roleWithDetails = {
   permissions: { select: { permission: true } },
-  _count: { select: { users: true } },
+  _count: { select: { users: true, teams: true } },
+} as const;
+
+/** Bir ekibin adı ve rolleri (kişinin ekipten gelen rolleri için) */
+const TEAM_ROLE_IDS = {
+  id: true,
+  name: true,
+  roles: { select: { roleId: true } },
 } as const;
 
 export class RoleRepository {
@@ -113,6 +120,9 @@ export class RoleRepository {
         email: true,
         isActive: true,
         roleAssignments: { select: { roleId: true } },
+        // Ekiplerinden gelen roller (yönetici ya da üye olduğu ekipler)
+        teamMemberships: { select: { team: { select: TEAM_ROLE_IDS } } },
+        managedTeams: { select: TEAM_ROLE_IDS },
         extraPermissions: { select: { permission: true } },
         // Yarı zamanlı / danışman: izin modülü kapalı (Yetkilendirme'de gösterilir)
         profile: { select: { workType: true } },
@@ -137,6 +147,9 @@ export class RoleRepository {
         roleAssignments: {
           select: { roleId: true, role: { select: { isSystem: true } } },
         },
+        // Ekiplerinden gelen roller (yönetici ya da üye olduğu ekipler)
+        teamMemberships: { select: { team: { select: TEAM_ROLE_IDS } } },
+        managedTeams: { select: TEAM_ROLE_IDS },
         extraPermissions: { select: { permission: true } },
         profile: { select: { workType: true } },
       },
