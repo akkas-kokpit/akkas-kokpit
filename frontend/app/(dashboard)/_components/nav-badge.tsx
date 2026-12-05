@@ -124,6 +124,9 @@ async function loadVehicleAlerts(): Promise<number> {
     .catch(() => 0);
 }
 
+/** Geç kalma uyarıları menüde/bildirimlerde gösterilsin mi (şimdilik kapalı) */
+const LATE_ALERTS_IN_MENU = false;
+
 /** Geç kalma uyarıları: Erkan Bey ve bölüm yöneticisine gelen, görülmemiş */
 async function loadLateAlerts(): Promise<number> {
   return fetchUnseenLateAlertCount().catch(() => 0);
@@ -224,12 +227,18 @@ const BADGES: Record<string, BadgeDef> = {
     className: "bg-emerald-500",
     label: "kargon geldi",
   },
-  [LATE_ALERTS_HREF]: {
-    load: loadLateAlerts,
-    events: [LATE_ALERTS_CHANGED_EVENT],
-    className: "bg-amber-500",
-    label: "geç kalma uyarısı",
-  },
+  // Geç kalma uyarıları şimdilik menüden kaldırıldı; rozet ve bildirim de gizli.
+  // Geri açmak için LATE_ALERTS_IN_MENU'yu true yapın (navigation.ts'i de açın).
+  ...(LATE_ALERTS_IN_MENU
+    ? {
+        [LATE_ALERTS_HREF]: {
+          load: loadLateAlerts,
+          events: [LATE_ALERTS_CHANGED_EVENT],
+          className: "bg-amber-500",
+          label: "geç kalma uyarısı",
+        },
+      }
+    : {}),
   "/arac-yaklasanlar": {
     load: loadVehicleAlerts,
     events: [VEHICLE_RECORDS_CHANGED],
