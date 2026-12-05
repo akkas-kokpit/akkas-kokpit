@@ -11,11 +11,17 @@
  *     KAPSO_TEMPLATES=OSGB=osgb_bakiye_v2,AKER=aker_bakiye,…
  *   (sol taraf bakiye Excel'indeki grup şirketi adı; büyük/küçük harf ve Türkçe harf farkı önemsiz)
  * - Firmanın borcu olan her grup şirketi için ayrı mesaj gider, o şirketin bakiyesiyle.
+ *   "Mesaj gidecek" firmada yalnız kendi bakiyesi kurala uyan şirketin mesajı gider
+ *   (≥ en az tutar ya da ≥ en az ay); "Bugün hatırlatılacak"ta borcu olan her şirketin.
  *   Gövde değişkenleri: {{1}} firma ünvanı · {{2}} bakiye ("12.450" ya da "12.450,50"; TL metinde)
  *   Şablonu tanımlı olmayan ya da grup şirketi belirtilmemiş borca mesaj gitmez (atlandı).
  * - "Bugün hatırlatılacak" firmalara da aynı şablonlar gider; tek seferlik
  *   hatırlatma "gönderildi" (SENT) olur.
  * - Cevaplar Kapso'nun ekranından yazılır; Kokpit yalnızca izler.
+ * - Test modu: KAPSO_TEST_TO=905XXXXXXXXX doluysa bütün mesajlar (şablon ve serbest cevap)
+ *   firmanın numarasına değil yalnız bu numaraya gider (MAIL_TEST_TO gibi). Bir seferde en
+ *   fazla TEST_MAX_PER_SEND firma; toplu gönderim kapalı. Kayıtta gidilen numara (test) yazılır,
+ *   böylece test numarasından gelen cevap o firmaya bağlanır.
  *
  * Webhook (POST /api/kapso/webhook, Kapso'da telefon numarasının webhook'u)
  * - İmza: X-Webhook-Signature = HMAC-SHA256(ham gövde, KAPSO_WEBHOOK_SECRET), hex.
@@ -40,6 +46,7 @@ import type { Db } from "./customer-registry.js";
 import {
   decide,
   DEFAULT_FIRM_STATE,
+  unitRuleReason,
   effectiveBalance,
   firmRefOf,
   getRuleSettings,
@@ -91,15 +98,35 @@ export function kapsoConfig() {
     apiBase: (process.env.KAPSO_API_BASE ?? "https://api.kapso.ai/meta/whatsapp/v24.0").replace(/\/$/, ""),
     templates: parseTemplates(process.env.KAPSO_TEMPLATES ?? ""),
     language: process.env.KAPSO_TEMPLATE_LANG ?? "tr",
+    testTo: testNumber(process.env.KAPSO_TEST_TO),
   };
 }
+
+/** Test modu numarası: "0532 123 45 67", "+90 532…" → 905321234567; geçersizse boş */
+export function testNumber(raw: string | undefined): string | null {
+  if (!raw?.trim()) return null;
+  let d = raw.replace(/\D/g, "");
+  if (d.startsWith("0")) d = `90${d.slice(1)}`;
+  if (d.length === 10 && d.startsWith("5")) d = `90${d}`;
+  if (!/^905\d{9}$/.test(d)) {
+    console.warn("[cari-borclar] KAPSO_TEST_TO geçerli bir cep numarası değil; gönderim kapalı tutuluyor");
+    return "invalid";
+  }
+  return d;
+}
+
+/** Test modunda bir istekte en fazla bu kadar firma */
+export const TEST_MAX_PER_SEND = 3;
 
 export function kapsoStatus() {
   const c = kapsoConfig();
   return {
-    canSend: !!(c.apiKey && c.phoneNumberId),
+    // Test numarası yazılmış ama geçersizse yanlışlıkla gerçek firmaya gitmesin: gönderim kapalı
+    canSend: !!(c.apiKey && c.phoneNumberId) && c.testTo !== "invalid",
     webhook: !!c.webhookSecret,
     templates: c.templates,
+    /** Test modu: mesajlar yalnız bu numaraya gider */
+    testTo: c.testTo === "invalid" ? null : c.testTo,
   };
 }
 
@@ -193,6 +220,13 @@ export async function sendReceivableMessages(
   if (refs.length === 0) {
     throw new AppError("Gönderilecek firma seçilmedi.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "NO_FIRMS" });
   }
+  const testTo = kapsoStatus().testTo;
+  if (testTo && refs.length > TEST_MAX_PER_SEND) {
+    throw new AppError(
+      `Test modu açık (mesajlar yalnız +${testTo} numarasına gider): bir seferde en fazla ${TEST_MAX_PER_SEND} firma seçin.`,
+      { statusCode: HTTP_STATUS.BAD_REQUEST, code: "TEST_MODE_LIMIT" },
+    );
+  }
   if (refs.length > MAX_PER_SEND) {
     throw new AppError(`Bir seferde en fazla ${MAX_PER_SEND} firmaya gönderilebilir.`, {
       statusCode: HTTP_STATUS.BAD_REQUEST,
@@ -262,9 +296,17 @@ export async function sendReceivableMessages(
         ? state.reminders.find((r) => reminderDate(r, today) <= today) ?? null
         : null;
     // Borcu olan her grup şirketi kendi şablonuyla, kendi bakiyesi için
+    // "Mesaj gidecek": yalnız kendi bakiyesi kurala uyan grup şirketleri (küçük bakiyeye gitmez)
     const owed = f.units
       .filter((u) => u.balance > 0 && (!unitFilter || unitFilter.has(unitKey(u.unit ?? ""))))
+      .filter(
+        (u) => d.status === "remind_today" || u.unchecked || unitRuleReason(u.balance, state.monthlyAmount, settings) !== null,
+      )
       .sort((a, b) => b.balance - a.balance);
+    if (!owed.length) {
+      result.skipped.push({ title: f.title, reason: "Bu grup şirketindeki borç kurala uymuyor" });
+      continue;
+    }
     const missing: string[] = [];
     let queued = 0;
     for (const u of owed) {
@@ -325,7 +367,7 @@ export async function sendReceivableMessages(
       const pending = await prisma.receivableMessage.create({
         data: {
           firmId: firm.id,
-          phone: job.mobile,
+          phone: testTo ?? job.mobile,
           templateName: template,
           params: { unit: job.unit, title: params[0], balance: params[1] },
           balance: job.balance,
@@ -337,7 +379,8 @@ export async function sendReceivableMessages(
         },
         select: { id: true },
       });
-      const sent = await postTemplate(job.mobile, template, params);
+      // Test modunda firmanın numarasına değil yalnız test numarasına
+      const sent = await postTemplate(testTo ?? job.mobile, template, params);
       if (sent.ok) {
         // Olay webhook'tan önce geldiyse "Kapso'dan yazıldı" sanılıp ayrı kaydedilmiş olabilir:
         // onun durumunu (iletildi/okundu) bu kayda alıp sil
@@ -373,7 +416,7 @@ export async function sendReceivableMessages(
         await prisma.receivableFirmLog.create({
           data: {
             firmId: firm.id,
-            text: `WhatsApp mesajı gönderildi (${job.unit} · ${template}, bakiye ${params[1]} TL)`,
+            text: `WhatsApp mesajı gönderildi (${job.unit} · ${template}, bakiye ${params[1]} TL)${testTo ? ` · TEST: +${testTo} numarasına` : ""}`,
             userId,
           },
         });
@@ -427,7 +470,12 @@ export async function sendManualReply(prisma: PrismaClient, firmRef: string, raw
     const response = await fetch(`${c.apiBase}/${c.phoneNumberId}/messages`, {
       method: "POST",
       headers: { "X-API-Key": c.apiKey, "Content-Type": "application/json" },
-      body: JSON.stringify({ messaging_product: "whatsapp", to: last.phone, type: "text", text: { body: text } }),
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        to: kapsoStatus().testTo ?? last.phone,
+        type: "text",
+        text: { body: text },
+      }),
       signal: AbortSignal.timeout(20_000),
     });
     const body = (await response.json().catch(() => null)) as {

@@ -90,7 +90,13 @@ export const REPLY_ACTION_LABELS: Record<ReplyAction, string> = {
 };
 
 /** templates: grup şirketi (sadeleştirilmiş ad) → Kapso şablon adı */
-export type KapsoStatus = { canSend: boolean; webhook: boolean; templates: Record<string, string> };
+export type KapsoStatus = {
+  canSend: boolean;
+  webhook: boolean;
+  templates: Record<string, string>;
+  /** Test modu: bütün mesajlar yalnız bu numaraya gider */
+  testTo?: string | null;
+};
 
 export type FirmSummary = {
   mode: CollectionMode;

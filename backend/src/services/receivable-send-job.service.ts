@@ -53,6 +53,13 @@ export async function startSendJob(
       code: "KAPSO_NOT_CONFIGURED",
     });
   }
+  const testTo = kapsoStatus().testTo;
+  if (testTo) {
+    throw new AppError(
+      `Test modu açık (mesajlar yalnız +${testTo} numarasına gider): toplu gönderim kapalı. Firmaları tek tek gönderin.`,
+      { statusCode: HTTP_STATUS.BAD_REQUEST, code: "TEST_MODE_LIMIT" },
+    );
+  }
   const refs = [...new Set(input.firmRefs)].filter((r) => /^[cnt]:[\w-]{1,64}$/.test(r)).slice(0, 20_000);
   if (!refs.length) {
     throw new AppError("Gönderilecek firma seçilmedi.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "NO_FIRMS" });

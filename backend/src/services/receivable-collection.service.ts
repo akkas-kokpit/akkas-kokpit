@@ -14,7 +14,10 @@
  * 5. Son resendDays (15) gün içinde mesaj gittiyse → "Gönderildi: tarih", tekrar gitmez.
  * 5b. Son cevaptan beri art arda maxUnanswered (2) şablona dönüş yoksa → "Aranmalı"
  *    (kademe: mesaj durur, telefonla takip). Firma cevap verince sayaç sıfırlanır.
- * 6. Borç ≥ en az tutar (5.000 TL) YA DA borç ÷ aylık fatura tutarı ≥ en az ay (3) → gider.
+ * 6. Grup şirketi başına bakılır: o şirketteki borç ≥ en az tutar (5.000 TL) YA DA
+ *    o şirketteki borç ÷ aylık fatura tutarı ≥ en az ay (3) → o şirketin mesajı gider.
+ *    Kurala uymayan şirketin (ör. 80 TL) mesajı gitmez; hiçbir şirket uymuyorsa
+ *    "Kurala uymuyor". Müşterinin istediği gün (4) bu sınıra bakılmaz.
  * 7. Cep numarası yoksa ya da son mesaj bu numaraya iletilemediyse gidecek olan da
  *    "numara yok" / "iletilemedi" olur (numara DİA'da düzelince yeniden gider).
  *
@@ -22,7 +25,8 @@
  * - Borç kapandı ya da düştü → tek seferlik hatırlatma / söz "ödeme geldi" olarak kapanır.
  *   Tekrarlayan hatırlatma açık kalır, karşılaştırma bakiyesi güncellenir.
  * - Ödeme sözü tarihi geçti, borç düşmedi → "sözü tutulmadı".
- * Firma yeni dosyada hiç yoksa borcu kapanmış sayılır.
+ * Firma yeni dosyada yoksa satırı "son yüklemede yok" olarak taşınır; kontrol edilene
+ * kadar sonuç çıkarılmaz (bkz. effectiveBalance).
  *
  * Firma anahtarı (firmRef): ReceivableBalance.firmKey'in "|" öncesi; birimden bağımsız.
  */
@@ -217,20 +221,52 @@ export const istanbulDay = (d: Date) => new Date(d.getTime() + 3 * 3_600_000).to
  * Mesaj kuralına giren bakiye: "son yüklemede yok" satırları kullanıcı "borç devam ediyor"
  * demedikçe sayılmaz (unconfirmed). Satırlar firma ya da grup şirketi satırlarıdır.
  */
-export function effectiveBalance(rows: { balance: number | { toString(): string }; missing: boolean; confirmedAt: Date | null }[]) {
+export function effectiveBalance(
+  rows: { balance: number | { toString(): string }; missing: boolean; confirmedAt: Date | null; unit?: string | null }[],
+) {
   let balance = 0;
   let unconfirmed = 0;
+  const byUnit = new Map<string | null, number>();
   for (const r of rows) {
     const b = Number(r.balance);
     if (r.missing && !r.confirmedAt) {
       if (b > 0) unconfirmed += b;
-    } else balance += b;
+    } else {
+      balance += b;
+      const u = r.unit ?? null;
+      byUnit.set(u, (byUnit.get(u) ?? 0) + b);
+    }
   }
-  return { balance: round2(balance), unconfirmed: round2(unconfirmed) };
+  return {
+    balance: round2(balance),
+    unconfirmed: round2(unconfirmed),
+    /** Grup şirketi başına mesaj kuralına giren bakiye */
+    units: [...byUnit].map(([unit, b]) => ({ unit, balance: round2(b) })),
+  };
+}
+
+export type UnitBalance = { unit: string | null; balance: number };
+
+/** Grup şirketindeki borç kurala uyuyor mu: tutar ya da birikmiş ay; uymuyorsa null */
+export function unitRuleReason(balance: number, monthlyAmount: number | null, settings: RuleSettings): string | null {
+  if (balance <= 0) return null;
+  if (balance >= settings.minAmount) return `${money(settings.minAmount)} üzeri`;
+  if (monthlyAmount && monthlyAmount > 0) {
+    const months = Math.round((balance / monthlyAmount) * 10) / 10;
+    if (months >= settings.minMonths) return `${months.toLocaleString("tr-TR")} aylık birikmiş`;
+  }
+  return null;
 }
 
 export function decide(
-  input: { balance: number; hasMobile: boolean; mobile?: string | null; unconfirmed?: number },
+  input: {
+    balance: number;
+    hasMobile: boolean;
+    mobile?: string | null;
+    unconfirmed?: number;
+    /** Grup şirketi bakiyeleri; yoksa tüm borç tek şirket sayılır */
+    units?: UnitBalance[];
+  },
   firm: FirmState,
   settings: RuleSettings,
   today: string,
@@ -308,15 +344,26 @@ export function decide(
     );
   }
 
+  // Kural grup şirketi başına: her şirketin kendi bakiyesi
+  const units = input.units?.length ? input.units : [{ unit: null, balance: input.balance }];
+  const named = units.some((u) => u.unit);
   const reasons: string[] = [];
-  if (input.balance >= settings.minAmount) reasons.push(`${money(settings.minAmount)} üzeri`);
-  if (months !== null && months >= settings.minMonths) reasons.push(`${months.toLocaleString("tr-TR")} aylık birikmiş`);
+  for (const u of [...units].sort((a, b) => b.balance - a.balance)) {
+    const why = unitRuleReason(u.balance, firm.monthlyAmount, settings);
+    if (why) reasons.push(named && u.unit ? `${u.unit}: ${why}` : why);
+  }
   const failed = !!firm.failedPhone && !!input.mobile && firm.failedPhone === input.mobile;
   if (!reasons.length) {
+    const owed = units.filter((u) => u.balance > 0).length;
     return result(
       "below",
       "Kurala uymuyor",
-      firm.monthlyAmount ? null : "Aylık fatura tutarı girilmemiş; yalnızca tutar kuralı uygulandı",
+      [
+        owed > 1 ? "Hiçbir grup şirketindeki borç kuralı tutmuyor" : null,
+        firm.monthlyAmount ? null : "Aylık fatura tutarı girilmemiş; yalnızca tutar kuralı uygulandı",
+      ]
+        .filter(Boolean)
+        .join(". ") || null,
     );
   }
   if (failed) {
@@ -512,10 +559,19 @@ export function summarizeFirm(
 /** Firmanın en son yüklemedeki toplam bakiyesi ve son ünvanı (birimler toplanır) */
 async function currentFirmBalance(db: Db, firmRef: string) {
   const last = await db.receivableImport.findFirst({ orderBy: { id: "desc" }, select: { id: true } });
-  if (!last) return { balance: 0, unconfirmed: 0, title: null as string | null, hasMobile: false, mobile: null as string | null };
+  if (!last) {
+    return {
+      balance: 0,
+      unconfirmed: 0,
+      units: [] as UnitBalance[],
+      title: null as string | null,
+      hasMobile: false,
+      mobile: null as string | null,
+    };
+  }
   const rows = await db.receivableBalance.findMany({
     where: { importId: last.id, firmKey: { startsWith: `${firmRef}|` } },
-    select: { balance: true, title: true, mobile: true, missing: true, confirmedAt: true },
+    select: { balance: true, title: true, mobile: true, missing: true, confirmedAt: true, unit: true },
   });
   return {
     ...effectiveBalance(rows),
@@ -615,7 +671,13 @@ export async function getFirmDetail(db: Db, firmRef: string) {
     /** Toplam bakiye (kontrol bekleyen eski bakiye dahil); kural yalnız güncel/onaylı bakiyeye bakar */
     balance: Math.round((current.balance + current.unconfirmed) * 100) / 100,
     decision: decide(
-      { balance: current.balance, hasMobile: current.hasMobile, mobile: current.mobile, unconfirmed: current.unconfirmed },
+      {
+        balance: current.balance,
+        hasMobile: current.hasMobile,
+        mobile: current.mobile,
+        unconfirmed: current.unconfirmed,
+        units: current.units,
+      },
       state,
       settings,
       today,

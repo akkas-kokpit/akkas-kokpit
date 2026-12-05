@@ -29,6 +29,8 @@ services:
       KAPSO_WEBHOOK_SECRET: "${KAPSO_WEBHOOK_SECRET:-}"
       KAPSO_TEMPLATES: "${KAPSO_TEMPLATES:-}"
       KAPSO_TEMPLATE_LANG: "${KAPSO_TEMPLATE_LANG:-tr}"
+      # Doluysa bütün WhatsApp mesajları yalnız bu numaraya gider (deneme)
+      KAPSO_TEST_TO: "${KAPSO_TEST_TO:-}"
       OSGB_INTEGRATION_API_KEY: ${OSGB_INTEGRATION_API_KEY}
     ports:
       - "127.0.0.1:8094:4001"

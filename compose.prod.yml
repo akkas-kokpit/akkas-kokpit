@@ -53,6 +53,8 @@ services:
       KAPSO_WEBHOOK_SECRET: "${KAPSO_WEBHOOK_SECRET:-}"
       KAPSO_TEMPLATES: "${KAPSO_TEMPLATES:-}"
       KAPSO_TEMPLATE_LANG: "${KAPSO_TEMPLATE_LANG:-tr}"
+      # Doluysa bütün WhatsApp mesajları yalnız bu numaraya gider (deneme)
+      KAPSO_TEST_TO: "${KAPSO_TEST_TO:-}"
     ports:
       - "127.0.0.1:8091:4001"
     volumes:

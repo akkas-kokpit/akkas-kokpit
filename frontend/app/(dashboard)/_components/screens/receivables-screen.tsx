@@ -271,6 +271,14 @@ export function ReceivablesScreen() {
               WhatsApp kapalı
             </span>
           )}
+          {data?.kapso.canSend && data.kapso.testTo && (
+            <span
+              className="rounded-md bg-sky-100 px-2 py-1 text-[11px] font-medium text-sky-900"
+              title="KAPSO_TEST_TO dolu: hangi firmaya gönderilirse gönderilsin mesaj yalnız bu numaraya gider. Toplu gönderim kapalı."
+            >
+              Test modu · yalnız +{data.kapso.testTo}
+            </span>
+          )}
           {data && <RulePopover settings={data.settings} canManage={canManage} onSaved={() => void refreshQuietly()} />}
           <IconButton label="Yükleme geçmişi" onClick={() => setMode("imports")}>
             <History className="size-4" aria-hidden />
@@ -551,8 +559,8 @@ function RulePopover({
       {open && (
         <div className="absolute right-0 top-9 z-30 flex w-80 flex-col gap-3 rounded-xl border border-border bg-popover p-4 text-xs shadow-lg">
           <p className="text-muted-foreground">
-            Borç en az tutarı geçen <b>ya da</b> en az bu kadar aylık faturası biriken (aylık tutarı girilen) firmalara
-            mesaj gider. &quot;Mesaj gönderme&quot; ayarlı, hatırlatma bekleyen ve cevap vermiş firmalara gitmez.
+            Kural her grup şirketine ayrı bakar: o şirketteki borç en az tutarı geçiyorsa <b>ya da</b> en az bu kadar
+            aylık fatura birikmişse (aylık tutarı girilen firmada) o şirketin mesajı gider; küçük bakiyeye gitmez. &quot;Mesaj gönderme&quot; ayarlı, hatırlatma bekleyen ve cevap vermiş firmalara gitmez.
           </p>
           <RuleInput label="En az borç (TL)" value={amount} onChange={setAmount} disabled={!canManage} decimal />
           <RuleInput label="En az birikmiş ay" value={months} onChange={setMonths} disabled={!canManage} />
