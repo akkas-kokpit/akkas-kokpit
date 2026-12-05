@@ -776,6 +776,7 @@ model Role {
   updatedAt   DateTime             @updatedAt
   permissions RolePermission[]
   users       UserRoleAssignment[]
+  teams       TeamRole[]
 }
 
 /// Bir rolün sahip olduğu izinler. permission: "vehicles:manage" gibi
@@ -900,9 +901,25 @@ model Team {
 
   manager            User                    @relation("TeamManager", fields: [managerId], references: [id], onDelete: Restrict)
   members            TeamMember[]
+  /// Ekibe verilen roller: üyeler ve yönetici bu rollerin izinlerini alır
+  roles              TeamRole[]
   vehicleAssignments VehicleAssignmentTeam[]
 
   @@index([managerId])
+}
+
+/// Ekip-rol eşleşmesi. Ekibin yöneticisi ve üyeleri, ekipte oldukları sürece
+/// bu rolün izinlerine sahip olur; ekipten çıkınca kendiliğinden kaybeder.
+/// Sabit (Admin) rol ekibe verilemez.
+model TeamRole {
+  teamId    Int
+  roleId    Int
+  createdAt DateTime @default(now())
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@id([teamId, roleId])
+  @@index([roleId])
 }
 
 model TeamMember {

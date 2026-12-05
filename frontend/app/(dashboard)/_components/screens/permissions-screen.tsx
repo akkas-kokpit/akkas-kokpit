@@ -7,6 +7,7 @@ import { useSessionUser } from "@/components/auth/route-guard";
 import { Toaster, useToasts } from "@/components/toaster";
 import {
   fetchRoles,
+  effectiveRoleIds,
   fetchUserAccess,
   type Role,
   type UserAccess,
@@ -103,7 +104,8 @@ export function PermissionsScreen() {
 
   // Ekranı kullanan kişinin rolleri: kendi rolünü / Admin'i düzenleyemez
   const me = people.find((p) => p.id === user.id);
-  const myRoleIds = me?.roleIds ?? [];
+  // Ekibinden gelen roller de "kendi rolü": izinlerini değiştiremez
+  const myRoleIds = me ? effectiveRoleIds(me) : [];
   const iAmAdmin = roles.some((r) => r.isSystem && myRoleIds.includes(r.id));
 
   return (
@@ -200,10 +202,12 @@ export function PermissionsScreen() {
         <TeamEditor
           teams={teams}
           people={people}
+          roles={roles}
           onTeamsChange={setTeams}
           onAccessChanged={() => {
-            // Yöneticiye rapor okuma izni verilmiş olabilir
+            // Ekip rolleri ve yöneticinin rapor okuma izni kişilerin yetkisini değiştirir
             void fetchUserAccess().then(setPeople).catch(() => {});
+            void fetchRoles().then(setRoles).catch(() => {});
           }}
           showToast={showToast}
           onDirtyChange={setIsDirty}

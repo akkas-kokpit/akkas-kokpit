@@ -1,4 +1,5 @@
 import { prisma } from "../config/env.js";
+import { permissionHolderWhere } from "../utils/effective-permissions.js";
 
 const person = { id: true, firstName: true, lastName: true } as const;
 
@@ -7,6 +8,10 @@ const teamWithPeople = {
   members: {
     select: { user: { select: person } },
     orderBy: { user: { firstName: "asc" } },
+  },
+  roles: {
+    select: { role: { select: { id: true, name: true } } },
+    orderBy: { role: { name: "asc" } },
   },
 } as const;
 
@@ -27,7 +32,28 @@ export class TeamRepository {
     return prisma.user.count({ where: { id: { in: ids }, isActive: true } });
   }
 
-  create(data: { name: string; managerId: number; memberIds: number[] }) {
+  /** Verilen rollerin id ve "sabit (Admin) mi" bilgisi */
+  findRoles(ids: number[]) {
+    return prisma.role.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, isSystem: true },
+    });
+  }
+
+  /** Kişinin Admin rolü var mı */
+  async isAdmin(userId: number): Promise<boolean> {
+    const count = await prisma.userRoleAssignment.count({
+      where: { userId, role: { isSystem: true } },
+    });
+    return count > 0;
+  }
+
+  create(data: {
+    name: string;
+    managerId: number;
+    memberIds: number[];
+    roleIds: number[];
+  }) {
     return prisma.team.create({
       data: {
         name: data.name,
@@ -35,21 +61,46 @@ export class TeamRepository {
         members: {
           create: data.memberIds.map((userId) => ({ userId })),
         },
+        roles: {
+          create: data.roleIds.map((roleId) => ({ roleId })),
+        },
       },
       include: teamWithPeople,
     });
   }
 
-  /** Üye listesi verilirse tamamen yenilenir */
+  /**
+   * Üye ya da rol listesi verilirse o listeyle eşitlenir: çıkarılanlar
+   * silinir, yalnız yeni eklenenler yazılır. Kalanların ekleme tarihi
+   * korunur (menüdeki "Yeni" etiketi buna bakar).
+   */
   update(
     id: number,
-    data: { name?: string; managerId?: number; memberIds?: number[] },
+    data: {
+      name?: string;
+      managerId?: number;
+      memberIds?: number[];
+      roleIds?: number[];
+    },
   ) {
     return prisma.$transaction(async (tx) => {
       if (data.memberIds) {
-        await tx.teamMember.deleteMany({ where: { teamId: id } });
+        await tx.teamMember.deleteMany({
+          where: { teamId: id, userId: { notIn: data.memberIds } },
+        });
         await tx.teamMember.createMany({
           data: data.memberIds.map((userId) => ({ teamId: id, userId })),
+          skipDuplicates: true,
+        });
+      }
+
+      if (data.roleIds) {
+        await tx.teamRole.deleteMany({
+          where: { teamId: id, roleId: { notIn: data.roleIds } },
+        });
+        await tx.teamRole.createMany({
+          data: data.roleIds.map((roleId) => ({ teamId: id, roleId })),
+          skipDuplicates: true,
         });
       }
 
@@ -75,16 +126,7 @@ export class TeamRepository {
         id: userId,
         OR: [
           { roleAssignments: { some: { role: { isSystem: true } } } },
-          {
-            roleAssignments: {
-              some: {
-                role: {
-                  permissions: { some: { permission: "work-reports:view" } },
-                },
-              },
-            },
-          },
-          { extraPermissions: { some: { permission: "work-reports:view" } } },
+          ...permissionHolderWhere("work-reports:view"),
         ],
       },
     });

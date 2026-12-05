@@ -14,12 +14,18 @@ export type Team = {
   name: string;
   manager: TeamPerson;
   members: TeamPerson[];
+  /**
+   * Ekibe verilen roller: yönetici ve üyeler, ekipte oldukları sürece bu
+   * rollerin izinlerini alır. Eski backend göndermezse undefined.
+   */
+  roles?: { id: number; name: string }[];
 };
 
 export type TeamInput = {
   name: string;
   managerId: number;
   memberIds: number[];
+  roleIds: number[];
 };
 
 /* ---------- İstekler ---------- */
