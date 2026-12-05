@@ -5,6 +5,28 @@ import {
 } from "../constants/permissions.js";
 import { adminEffectivePermissions } from "../constants/admin-permissions.js";
 
+/** Bir ekibin rolleri ve o rollerin izinleri */
+const TEAM_ROLE_SOURCE = {
+  id: true,
+  roles: {
+    select: {
+      role: {
+        select: {
+          isSystem: true,
+          permissions: { select: { permission: true } },
+        },
+      },
+    },
+  },
+} as const;
+
+type TeamRoleSource = {
+  id: number;
+  roles?: {
+    role: { isSystem: boolean; permissions: { permission: string }[] };
+  }[];
+};
+
 /**
  * Bir kişinin izinlerini hesaplamak için veritabanından okunacak alanlar.
  * Prisma sorgularında `include` / `select` olarak kullanılır.
@@ -21,8 +43,10 @@ export const PERMISSION_SOURCES = {
     },
   },
   extraPermissions: { select: { permission: true } },
-  // İzin sayfalarının otomatik açılması için: kişi bir ekibin yöneticisi mi?
-  managedTeams: { select: { id: true }, take: 1 },
+  // Ekip rolleri: kişi üyesi olduğu ekiplerin rollerini alır
+  teamMemberships: { select: { team: { select: TEAM_ROLE_SOURCE } } },
+  // Yönettiği ekipler: hem ekip rolleri hem izin sayfalarının otomatik açılması için
+  managedTeams: { select: TEAM_ROLE_SOURCE },
   // Yarı zamanlı ve danışmanlarda izin modülü kapalı: çalışma şekli
   profile: { select: { workType: true } },
 } as const;
@@ -38,13 +62,18 @@ type PermissionSourceUser = {
     role: { isSystem: boolean; permissions: { permission: string }[] };
   }[];
   extraPermissions: { permission: string }[];
-  managedTeams: { id: number }[];
+  /** Üyesi olduğu ekipler (rolleriyle). Eski sorgularda olmayabilir. */
+  teamMemberships?: { team: TeamRoleSource }[];
+  /** Yönettiği ekipler; roles yoksa yalnız "yönetici mi" bilgisi için kullanılır */
+  managedTeams: TeamRoleSource[];
   /** Kişi kartı; yoksa çalışma şekli bilinmez (izin modülü kısıtlanmaz) */
   profile?: { workType: string | null } | null;
 };
 
 /**
- * Kişinin geçerli izinleri = rollerinin izinleri + kişiye özel izinler.
+ * Kişinin geçerli izinleri = rollerinin izinleri + ekiplerinin rolleri +
+ * kişiye özel izinler. Ekip rolleri ekibin yöneticisine ve üyelerine geçer;
+ * ekipten çıkınca kendiliğinden düşer. Admin rolü ekibe verilemez.
  * Sabit (isSystem) bir rolü varsa (Admin) çalışan sayfaları dışındaki bütün
  * izinleri alır; ileride eklenen yeni izinler Admin'e otomatik açılır.
  *
@@ -71,6 +100,10 @@ export function collectPermissions(user: PermissionSourceUser): Permission[] {
     for (const { permission } of role.permissions) granted.add(permission);
   }
 
+  for (const role of teamRoles(user)) {
+    for (const { permission } of role.permissions) granted.add(permission);
+  }
+
   for (const { permission } of user.extraPermissions) granted.add(permission);
 
   // İzin modülü otomatik kuralı
@@ -87,4 +120,34 @@ export function collectPermissions(user: PermissionSourceUser): Permission[] {
 
   // Listede olmayan (eski / yanlış yazılmış) değerler yok sayılır
   return PERMISSIONS.filter((permission) => granted.has(permission));
+}
+
+/** Kişinin ekiplerinden (üyesi ya da yöneticisi olduğu) gelen roller */
+export function teamRoles(user: {
+  teamMemberships?: { team: TeamRoleSource }[];
+  managedTeams?: TeamRoleSource[];
+}): { isSystem: boolean; permissions: { permission: string }[] }[] {
+  const teams = [
+    ...(user.teamMemberships ?? []).map((item) => item.team),
+    ...(user.managedTeams ?? []),
+  ];
+  return teams
+    .flatMap((team) => team.roles ?? [])
+    .map((item) => item.role)
+    .filter((role) => !role.isSystem);
+}
+
+/**
+ * Prisma "bu izni kim taşıyor" koşulu: rolünden, ekip rolünden ya da kişiye
+ * özel. Admin'i ayrıca eklemek gerekiyorsa çağıran yer ekler.
+ * `OR: permissionHolderWhere("requests:manage")` biçiminde kullanılır.
+ */
+export function permissionHolderWhere(permission: string) {
+  const viaRole = { role: { permissions: { some: { permission } } } };
+  return [
+    { extraPermissions: { some: { permission } } },
+    { roleAssignments: { some: viaRole } },
+    { teamMemberships: { some: { team: { roles: { some: viaRole } } } } },
+    { managedTeams: { some: { roles: { some: viaRole } } } },
+  ];
 }

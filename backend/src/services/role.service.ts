@@ -15,10 +15,13 @@ import type {
   CreateRoleInput,
   InboxAccessSource,
   RoleListItem,
+  TeamRoleSource,
   UpdateRoleInput,
   UpdateUserAccessInput,
   UserAccessItem,
 } from "../types/role.js";
+
+type TeamWithRoleIds = { id: number; name: string; roles: { roleId: number }[] };
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { isUniqueConstraintError } from "../utils/prisma-errors.js";
 
@@ -143,6 +146,16 @@ export class RoleService {
       );
     }
 
+    if (role._count.teams > 0) {
+      throw new AppError(
+        "Bu rol bir ekibe verilmiş. Silmeden önce Ekipler'den kaldırın.",
+        {
+          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          code: "ROLE_IN_USE_BY_TEAM",
+        },
+      );
+    }
+
     await this.roleRepository.delete(roleId);
   }
 
@@ -226,6 +239,28 @@ export class RoleService {
 
   /* ---------- Yardımcılar ---------- */
 
+  /** Kişinin yönettiği ve üyesi olduğu ekiplerden gelen roller (tekrarsız) */
+  private teamRolesOf(user: {
+    teamMemberships: { team: TeamWithRoleIds }[];
+    managedTeams: TeamWithRoleIds[];
+  }): TeamRoleSource[] {
+    const teams = [
+      ...user.managedTeams,
+      ...user.teamMemberships.map((item) => item.team),
+    ];
+    const seen = new Set<string>();
+    const result: TeamRoleSource[] = [];
+    for (const team of teams) {
+      for (const { roleId } of team.roles) {
+        const key = `${team.id}:${roleId}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        result.push({ roleId, teamId: team.id, teamName: team.name });
+      }
+    }
+    return result;
+  }
+
   private async findRoleOrThrow(roleId: number): Promise<RoleRow> {
     const role = await this.roleRepository.findById(roleId);
 
@@ -241,7 +276,12 @@ export class RoleService {
 
   private async actorHasRole(actorId: number, roleId: number) {
     const actor = await this.roleRepository.findUserWithAccess(actorId);
-    return actor?.roleAssignments.some((a) => a.roleId === roleId) ?? false;
+    if (!actor) return false;
+    // Ekibinden gelen rol de "kendi rolü" sayılır
+    return (
+      actor.roleAssignments.some((a) => a.roleId === roleId) ||
+      this.teamRolesOf(actor).some((item) => item.roleId === roleId)
+    );
   }
 
   private async permissionsOfRoles(roleIds: number[]): Promise<Set<string>> {
@@ -282,6 +322,7 @@ export class RoleService {
       name: role.name,
       isSystem: role.isSystem,
       userCount: role._count.users,
+      teamCount: role._count.teams,
       permissions: role.isSystem
         ? adminEffectivePermissions(
             role.permissions.map((item) => item.permission),
@@ -299,6 +340,8 @@ export class RoleService {
     email: string;
     isActive: boolean;
     roleAssignments: { roleId: number }[];
+    teamMemberships: { team: TeamWithRoleIds }[];
+    managedTeams: TeamWithRoleIds[];
     extraPermissions: { permission: string }[];
     profile?: { workType: string | null } | null;
   }, inbox: InboxAccessSources): UserAccessItem {
@@ -310,6 +353,7 @@ export class RoleService {
       email: user.email,
       isActive: user.isActive,
       roleIds: user.roleAssignments.map((item) => item.roleId),
+      teamRoles: this.teamRolesOf(user),
       extraPermissions: user.extraPermissions
         .map((item) => item.permission)
         .filter((p): p is Permission => isPermission(p)),

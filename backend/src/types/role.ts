@@ -5,8 +5,10 @@ export type RoleListItem = {
   name: string;
   /** Admin gibi sabit rol: silinemez, adı ve izinleri değiştirilemez */
   isSystem: boolean;
-  /** Bu role sahip kişi sayısı */
+  /** Bu role doğrudan sahip kişi sayısı */
   userCount: number;
+  /** Bu rolün verildiği ekip sayısı */
+  teamCount: number;
   permissions: Permission[];
 };
 
@@ -28,6 +30,11 @@ export type UserAccessItem = {
   email: string;
   isActive: boolean;
   roleIds: number[];
+  /**
+   * Ekiplerinden gelen roller: kişi o ekibin yöneticisi ya da üyesi olduğu
+   * sürece bu rollerin izinlerine sahiptir. Buradan değiştirilmez, Ekipler'den.
+   */
+  teamRoles: TeamRoleSource[];
   /** Rolünden gelmeyen, sadece bu kişiye açılmış izinler */
   extraPermissions: Permission[];
   /**
@@ -42,6 +49,8 @@ export type UserAccessItem = {
    */
   leaveBlock: LeaveBlockReason | null;
 };
+
+export type TeamRoleSource = { roleId: number; teamId: number; teamName: string };
 
 export type LeaveBlockReason = "PART_TIME" | "CONSULTANT";
 

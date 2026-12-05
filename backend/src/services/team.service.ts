@@ -20,18 +20,27 @@ export class TeamService {
     return teams.map((team) => this.serialize(team));
   }
 
-  async create(payload: CreateTeamInput): Promise<TeamItem> {
+  async create(actorId: number, payload: CreateTeamInput): Promise<TeamItem> {
     // Yönetici aynı zamanda üye olarak tutulmaz
     const memberIds = unique(payload.memberIds).filter(
       (id) => id !== payload.managerId,
     );
+    const roleIds = unique(payload.roleIds);
     await this.assertActive([payload.managerId, ...memberIds]);
+    await this.assertRoles(roleIds);
+    await this.assertNotSelfGrant(actorId, {
+      peopleBefore: [],
+      peopleAfter: [payload.managerId, ...memberIds],
+      rolesBefore: [],
+      rolesAfter: roleIds,
+    });
 
     try {
       const team = await this.teamRepository.create({
         name: payload.name.trim(),
         managerId: payload.managerId,
         memberIds,
+        roleIds,
       });
       await this.teamRepository.ensureReportReader(payload.managerId);
       return this.serialize(team);
@@ -41,7 +50,11 @@ export class TeamService {
     }
   }
 
-  async update(teamId: number, payload: UpdateTeamInput): Promise<TeamItem> {
+  async update(
+    actorId: number,
+    teamId: number,
+    payload: UpdateTeamInput,
+  ): Promise<TeamItem> {
     const current = await this.teamRepository.findById(teamId);
 
     if (!current) {
@@ -64,6 +77,17 @@ export class TeamService {
       await this.assertActive(cleanMembers);
     }
 
+    const rolesBefore = current.roles.map((item) => item.role.id);
+    const roleIds = payload.roleIds ? unique(payload.roleIds) : undefined;
+    if (roleIds) await this.assertRoles(roleIds);
+
+    await this.assertNotSelfGrant(actorId, {
+      peopleBefore: [current.managerId, ...current.members.map((m) => m.user.id)],
+      peopleAfter: [managerId, ...cleanMembers],
+      rolesBefore,
+      rolesAfter: roleIds ?? rolesBefore,
+    });
+
     try {
       const team = await this.teamRepository.update(teamId, {
         name: payload.name?.trim(),
@@ -73,6 +97,7 @@ export class TeamService {
           payload.memberIds || payload.managerId !== undefined
             ? cleanMembers
             : undefined,
+        roleIds,
       });
       await this.teamRepository.ensureReportReader(managerId);
       return this.serialize(team);
@@ -109,6 +134,65 @@ export class TeamService {
     }
   }
 
+  /** Roller var olmalı; Admin (sabit) rol ekibe verilemez */
+  private async assertRoles(roleIds: number[]): Promise<void> {
+    if (roleIds.length === 0) return;
+    const roles = await this.teamRepository.findRoles(roleIds);
+
+    if (roles.length !== roleIds.length) {
+      throw new AppError("Seçilen rollerden biri bulunamadı.", {
+        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        code: "ROLE_NOT_FOUND",
+        errors: [{ field: "roleIds", message: "Geçersiz rol." }],
+      });
+    }
+
+    if (roles.some((role) => role.isSystem)) {
+      throw new AppError("Admin rolü ekibe verilemez; kişiye tek tek verilir.", {
+        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        code: "SYSTEM_ROLE_NOT_FOR_TEAM",
+        errors: [{ field: "roleIds", message: "Admin rolü ekibe verilemez." }],
+      });
+    }
+  }
+
+  /**
+   * Kişi kendi yetkisini ekip üzerinden değiştiremesin (kişiye rol verirken
+   * olduğu gibi). Admin hariç: kendisinin içinde olduğu (ya da olacağı) bir
+   * ekibin rollerini değiştiremez, rolü olan bir ekibe kendini ekleyemez ya da
+   * kendini çıkaramaz.
+   */
+  private async assertNotSelfGrant(
+    actorId: number,
+    change: {
+      peopleBefore: number[];
+      peopleAfter: number[];
+      rolesBefore: number[];
+      rolesAfter: number[];
+    },
+  ): Promise<void> {
+    const inBefore = change.peopleBefore.includes(actorId);
+    const inAfter = change.peopleAfter.includes(actorId);
+    if (!inBefore && !inAfter) return;
+
+    const rolesChanged =
+      change.rolesBefore.length !== change.rolesAfter.length ||
+      change.rolesBefore.some((id) => !change.rolesAfter.includes(id));
+    const hasRoles = change.rolesBefore.length > 0 || change.rolesAfter.length > 0;
+    const affectsMe = rolesChanged || (inBefore !== inAfter && hasRoles);
+    if (!affectsMe) return;
+
+    if (await this.teamRepository.isAdmin(actorId)) return;
+
+    throw new AppError(
+      "Bu değişiklik sizin kendi yetkilerinizi değiştirir (ekibin içindesiniz); bunu başka bir yetkili yapmalı.",
+      {
+        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        code: "CANNOT_CHANGE_OWN_ACCESS",
+      },
+    );
+  }
+
   private nameInUseError(): AppError {
     return new AppError("Bu adda bir ekip zaten var.", {
       statusCode: HTTP_STATUS.CONFLICT,
@@ -122,6 +206,7 @@ export class TeamService {
       name: team.name,
       manager: team.manager,
       members: team.members.map((member) => member.user),
+      roles: team.roles.map((item) => item.role),
     };
   }
 }

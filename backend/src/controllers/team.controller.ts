@@ -6,6 +6,16 @@ import { HTTP_STATUS } from "../utils/http-status.js";
 
 type IdParams = { id: string };
 
+function requireActorId(req: Request): number {
+  const actorId = req.user?.id;
+
+  if (!actorId) {
+    throw new Error("Authenticated user information is missing.");
+  }
+
+  return actorId;
+}
+
 export class TeamController {
   constructor(private readonly teamService: TeamService) {}
 
@@ -28,7 +38,7 @@ export class TeamController {
     next: NextFunction,
   ): Promise<void> => {
     try {
-      const team = await this.teamService.create(req.body);
+      const team = await this.teamService.create(requireActorId(req), req.body);
       res.status(HTTP_STATUS.CREATED).json({ team });
     } catch (error) {
       next(error);
@@ -42,6 +52,7 @@ export class TeamController {
   ): Promise<void> => {
     try {
       const team = await this.teamService.update(
+        requireActorId(req),
         Number(req.params.id),
         req.body,
       );
