@@ -2,6 +2,22 @@ import { prisma } from "../config/env.js";
 import { BASE_PERMISSIONS, PERMISSIONS } from "../constants/permissions.js";
 import { collectPermissions, PERMISSION_SOURCES } from "./effective-permissions.js";
 
+/** Ekip rolleri, verilme tarihleriyle ("Yeni" etiketi için) */
+const TEAM_ROLES_WITH_DATES = {
+  id: true,
+  roles: {
+    select: {
+      createdAt: true,
+      role: {
+        select: {
+          isSystem: true,
+          permissions: { select: { permission: true, createdAt: true } },
+        },
+      },
+    },
+  },
+} as const;
+
 /** Bir yetki verildikten sonra en fazla bu kadar gün menüde "Yeni" sayılır */
 export const NEW_PERMISSION_DAYS = 30;
 
@@ -38,6 +54,8 @@ export type RecentGrant = { permission: string; grantedAt: string | null };
  * - Kişiye özel izin → UserPermission.createdAt
  * - Rolden gelen izin → rolün kişiye verildiği an ile iznin role eklendiği
  *   andan geç olanı
+ * - Ekip rolünden gelen izin → kişinin ekibe girdiği (yöneticide: rolün ekibe
+ *   verildiği) an, rolün ekibe verildiği an ve iznin role eklendiği andan geç olanı
  * Temel izinler ve otomatik kurallarla açılanlar yeni sayılmaz.
  */
 export async function findPermissionNews(
@@ -58,6 +76,10 @@ export async function findPermissionNews(
           },
         },
       },
+      teamMemberships: {
+        select: { createdAt: true, team: { select: TEAM_ROLES_WITH_DATES } },
+      },
+      managedTeams: { select: TEAM_ROLES_WITH_DATES },
       extraPermissions: { select: { permission: true, createdAt: true } },
       knownPermissions: { select: { permission: true } },
     },
@@ -90,6 +112,24 @@ export async function findPermissionNews(
     }
   }
   if (!isAdmin) {
+    const teamSources = [
+      ...user.teamMemberships.map((item) => ({
+        joinedAt: item.createdAt.getTime(),
+        team: item.team,
+      })),
+      ...user.managedTeams.map((team) => ({ joinedAt: 0, team })),
+    ];
+    for (const { joinedAt, team } of teamSources) {
+      for (const teamRole of team.roles) {
+        if (teamRole.role.isSystem) continue;
+        for (const item of teamRole.role.permissions) {
+          note(
+            item.permission,
+            Math.max(joinedAt, teamRole.createdAt.getTime(), item.createdAt.getTime()),
+          );
+        }
+      }
+    }
     for (const item of user.extraPermissions) {
       note(item.permission, item.createdAt.getTime());
     }

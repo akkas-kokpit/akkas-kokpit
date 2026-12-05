@@ -8,6 +8,8 @@ const teamName = z
 
 const personId = z.number().int().positive("Geçersiz kişi.");
 
+const roleIds = z.array(z.number().int().positive("Geçersiz rol.")).max(50);
+
 const idParams = z.object({
   id: z.coerce.number().int().positive("Geçersiz numara."),
 });
@@ -17,6 +19,7 @@ export const createTeamSchema = z.object({
     name: teamName,
     managerId: personId,
     memberIds: z.array(personId).max(500).optional(),
+    roleIds: roleIds.optional(),
   }),
 });
 
@@ -27,12 +30,14 @@ export const updateTeamSchema = z.object({
       name: teamName.optional(),
       managerId: personId.optional(),
       memberIds: z.array(personId).max(500).optional(),
+      roleIds: roleIds.optional(),
     })
     .refine(
       (data) =>
         data.name !== undefined ||
         data.managerId !== undefined ||
-        data.memberIds !== undefined,
+        data.memberIds !== undefined ||
+        data.roleIds !== undefined,
       "Değiştirilecek bir alan gönderilmelidir.",
     ),
 });

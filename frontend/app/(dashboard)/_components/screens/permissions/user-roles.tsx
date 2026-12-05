@@ -15,6 +15,7 @@ import {
   LEAVE_MODULE_PERMISSIONS,
   permissionsFromRoles,
   sameSet,
+  teamsGivingRole,
   updateUserAccess,
   type Role,
   type UserAccess,
@@ -164,9 +165,16 @@ export function UserRoles({
           )}
           {filtered.map((person) => {
             const active = person.id === selectedId;
+            const teamRoleNames = (person.teamRoles ?? [])
+              .filter((t) => !person.roleIds.includes(t.roleId))
+              .map((t) => roleName.get(t.roleId))
+              .filter(Boolean)
+              .map((name) => `${name} (ekip)`);
             const roleText =
-              person.roleIds.map((id) => roleName.get(id)).filter(Boolean).join(" · ") ||
-              "Rolü yok";
+              [
+                ...person.roleIds.map((id) => roleName.get(id)).filter(Boolean),
+                ...new Set(teamRoleNames),
+              ].join(" · ") || "Rolü yok";
             return (
               <li key={person.id}>
                 <button
@@ -285,9 +293,15 @@ function PersonAccess({
   // Kendi yetkisini değiştiremez; Admin olmayan biri Admin'e dokunamaz
   const readOnly = isSelf || (!iAmAdmin && targetIsAdmin);
 
+  // Ekiplerinden gelen roller: buradan değişmez, Ekipler sekmesinden
+  const teamRoleIds = useMemo(
+    () => [...new Set((person.teamRoles ?? []).map((t) => t.roleId))],
+    [person.teamRoles],
+  );
+
   const fromRoles = useMemo(
-    () => permissionsFromRoles(roleIds, roles),
-    [roleIds, roles],
+    () => permissionsFromRoles([...roleIds, ...teamRoleIds], roles),
+    [roleIds, teamRoleIds, roles],
   );
 
   const granted = useMemo(() => {
@@ -423,6 +437,33 @@ function PersonAccess({
               );
             })}
           </div>
+          {teamRoleIds.length > 0 && (
+            <div className="flex flex-col gap-1.5 rounded-lg bg-secondary/50 px-3 py-2.5">
+              <span className="text-xs font-semibold text-muted-foreground">
+                Ekiplerinden gelen roller
+              </span>
+              <ul className="flex flex-wrap gap-1.5">
+                {teamRoleIds.map((roleId) => {
+                  const role = roles.find((r) => r.id === roleId);
+                  if (!role) return null;
+                  return (
+                    <li
+                      key={roleId}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-full border border-dashed border-chart-4 px-3 text-[13px] text-chart-4"
+                    >
+                      <span className="font-medium">{role.name}</span>
+                      <span className="text-xs text-muted-foreground">
+                        · {teamsGivingRole(person, roleId).join(", ")}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+              <span className="text-xs text-subtle">
+                Kişi bu ekiplerde kaldıkça geçerli. Değiştirmek için Ekipler sekmesi.
+              </span>
+            </div>
+          )}
           {isSelf && (
             <p className="text-xs text-subtle">
               Kendi rollerini ve izinlerini değiştiremezsin; bunu başka bir yetkili yapmalı.
@@ -463,8 +504,14 @@ function PersonAccess({
                   // Yarı zamanlı / danışman: izin modülü işaretli olsa bile kapalı
                   const blocked = LEAVE_MODULE_PERMISSIONS.includes(permission) && !!leaveBlock;
                   const sources = roles
-                    .filter((r) => roleIds.includes(r.id) && r.permissions.includes(permission))
-                    .map((r) => r.name);
+                    .filter(
+                      (r) =>
+                        (roleIds.includes(r.id) || teamRoleIds.includes(r.id)) &&
+                        r.permissions.includes(permission),
+                    )
+                    .map((r) =>
+                      roleIds.includes(r.id) ? r.name : `${r.name} (ekip)`,
+                    );
                   const id = `extra-${permission}`;
 
                   return (

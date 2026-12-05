@@ -7,6 +7,7 @@ import type {
 } from "../generated/prisma/client.js";
 import {
   collectPermissions,
+  permissionHolderWhere,
   PERMISSION_SOURCES,
 } from "../utils/effective-permissions.js";
 
@@ -317,14 +318,7 @@ export class RequestRepository {
       where: {
         isActive: true,
         OR: [
-          { extraPermissions: { some: { permission: "requests:manage" } } },
-          {
-            roleAssignments: {
-              some: {
-                role: { permissions: { some: { permission: "requests:manage" } } },
-              },
-            },
-          },
+          ...permissionHolderWhere("requests:manage"),
         ],
       },
       select: { id: true, email: true },
