@@ -265,10 +265,10 @@ export function PdksAylikExcelButton({ people, disabled = false }: { people: Per
         type="button"
         disabled={disabled || busy}
         onClick={() => setOpen((v) => !v)}
-        className="flex h-8 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/40"
+        className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/40"
       >
         {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <CalendarRange className="h-4 w-4" aria-hidden="true" />}
-        {busy ? `Hazırlanıyor ${progress.done}/${progress.total}` : "Aylık Excel İndir"}
+        {busy ? `Hazırlanıyor ${progress.done}/${progress.total}` : <>Aylık Excel<span className="hidden sm:inline"> İndir</span></>}
       </button>
 
       {open && (

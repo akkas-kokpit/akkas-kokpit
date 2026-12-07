@@ -157,7 +157,8 @@ function SummaryCard({
       type="button"
       aria-pressed={selected}
       onClick={onClick}
-      className="flex min-h-14 min-w-0 items-center gap-2 rounded-xl border border-[#dce6eb] dark:border-border bg-white dark:bg-card px-2.5 py-2 text-left shadow-sm hover:bg-[#f0f8fa] dark:hover:bg-accent focus-visible:outline-2 focus-visible:outline-[#07616a] aria-pressed:border-[#07616a] aria-pressed:bg-[#e9f5f7] dark:aria-pressed:bg-accent"
+      title={title}
+      className="flex min-h-14 min-w-0 flex-[1_1_140px] items-center gap-2.5 rounded-xl border border-[#dce6eb] dark:border-border bg-white dark:bg-card px-2.5 py-2 text-left shadow-sm hover:bg-[#f0f8fa] dark:hover:bg-accent focus-visible:outline-2 focus-visible:outline-[#07616a] aria-pressed:border-[#07616a] aria-pressed:bg-[#e9f5f7] dark:aria-pressed:bg-accent"
     >
       <span
         className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${colors[tone]}`}
@@ -166,10 +167,10 @@ function SummaryCard({
       </span>
 
       <div className="min-w-0">
-        <p className="text-xs font-medium leading-4 text-[#526679] dark:text-muted-foreground [overflow-wrap:anywhere]">
+        <p className="line-clamp-2 text-xs font-medium leading-tight text-[#526679] dark:text-muted-foreground">
           {title}
         </p>
-        <p className="mt-1 text-xl font-semibold leading-none tabular-nums text-[#132c45] dark:text-foreground">
+        <p className="mt-1 text-2xl font-semibold leading-none tabular-nums text-[#132c45] dark:text-foreground">
           {value}
         </p>
       </div>
@@ -445,11 +446,11 @@ export function PdksPersonelTakibiScreen({
               type="button"
               disabled={!canExport}
               onClick={() => void downloadExcel()}
-              className="flex h-8 items-center gap-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 text-xs font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 disabled:opacity-60"
+              className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 text-xs font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 disabled:opacity-60"
             >
               {exporting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 : <Download className="h-4 w-4" aria-hidden="true" />}
-              {exporting ? "Hazırlanıyor…" : "Günlük Excel İndir"}
+              {exporting ? "Hazırlanıyor…" : <>Günlük Excel<span className="hidden sm:inline"> İndir</span></>}
             </button>
           )}
           {!missedOnly && (
@@ -545,7 +546,7 @@ export function PdksPersonelTakibiScreen({
           <p className="mt-1 text-xl font-semibold tabular-nums">{loading || error ? "—" : missedCount}</p>
         </section>
       ) : (
-        <section className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+        <section className="flex flex-wrap gap-2">
         <SummaryCard title="Toplam Personel" value={totals.total} selected={statusFilter === "ALL"} onClick={() => setStatusFilter("ALL")} icon={Users} tone="blue" />
         <SummaryCard title="Çalışan" value={totals.working} selected={statusFilter === "WORKING"} onClick={() => setStatusFilter("WORKING")} icon={Play} tone="green" />
         <SummaryCard title="Molada" value={totals.onBreak} selected={statusFilter === "ON_BREAK"} onClick={() => setStatusFilter("ON_BREAK")} icon={Coffee} tone="orange" />
@@ -623,9 +624,9 @@ export function PdksPersonelTakibiScreen({
           <colgroup>
             <col className="w-[5%]" />
             <col className="w-[19%]" />
-            <col className="w-[13%]" />
-            <col className="w-[11%]" />
-            <col className="w-[11%]" />
+            <col className="w-[12%]" />
+            <col className="w-[14%]" />
+            <col className="w-[9%]" />
             <col className="w-[13%]" />
             <col className="w-[9%]" />
             <col className="w-[10%]" />
@@ -720,14 +721,17 @@ export function PdksPersonelTakibiScreen({
                   </td>
 
                   <td className="tabular-nums text-[#465e75] dark:text-muted-foreground">
-                    {clockTime(employee.firstClockIn)}
+                    <span className="block font-medium text-[#132c45] dark:text-foreground">
+                      {clockTime(employee.firstClockIn)}
+                    </span>
+                    {/* Geç / erken etiketi saatin altında; dar sütunda satır kırılmasın */}
                     {(employee.lateMinutes ?? 0) > 0 && (
-                      <span className="ml-1 inline-flex items-center rounded-md bg-amber-50 dark:bg-amber-950/40 px-1 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                      <span className="mt-0.5 inline-flex items-center whitespace-nowrap rounded-full bg-amber-50 dark:bg-amber-950/40 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-amber-700 dark:text-amber-300">
                         {lateLabel(employee.lateMinutes ?? 0)}
                       </span>
                     )}
                     {earlyMinutesOf(employee) > 0 && (
-                      <span className="ml-1 inline-flex items-center rounded-md bg-emerald-50 dark:bg-emerald-950/40 px-1 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                      <span className="mt-0.5 inline-flex items-center whitespace-nowrap rounded-full bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-emerald-700 dark:text-emerald-300">
                         {earlyLabel(earlyMinutesOf(employee))}
                       </span>
                     )}
