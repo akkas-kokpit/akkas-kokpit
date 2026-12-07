@@ -491,7 +491,7 @@ export function AppSidebar() {
               className="size-9 object-contain"
             />
           ) : (
-            <BrandMark className="w-28 max-w-full" />
+            <BrandMark className="w-20 max-w-full" />
           )}
         </div>
 
