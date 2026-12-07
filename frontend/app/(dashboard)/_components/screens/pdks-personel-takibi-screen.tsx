@@ -17,6 +17,7 @@ import {
   Play,
   RefreshCw,
   Search,
+  Sunrise,
   Users,
   XCircle,
 } from "lucide-react";
@@ -59,8 +60,24 @@ type AdminResponse = {
   };
 };
 
-/** "LATE": mesai başlangıcından (tolerans sonrası) geç giriş yapanlar */
-type StatusFilter = "ALL" | "LATE" | EmployeeStatus;
+/**
+ * "LATE": mesai başlangıcından (tolerans sonrası) geç giriş yapanlar
+ * "EARLY": ilk girişi mesai başlangıcından önce olanlar
+ */
+type StatusFilter = "ALL" | "LATE" | "EARLY" | EmployeeStatus;
+
+/** İlk giriş mesai başlangıcından kaç dakika önce; erken değilse 0 */
+function earlyMinutesOf(employee: Pick<Employee, "firstClockIn" | "countingStartsAt">) {
+  if (!employee.firstClockIn || !employee.countingStartsAt) return 0;
+  const diff = Date.parse(employee.countingStartsAt) - Date.parse(employee.firstClockIn);
+  return diff >= 60_000 ? Math.floor(diff / 60_000) : 0;
+}
+
+function earlyLabel(minutes: number) {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return `${h ? `${h} sa ` : ""}${m ? `${m} dk` : ""}`.trim() + " erken";
+}
 
 function lateLabel(minutes: number) {
   const h = Math.floor(minutes / 60);
@@ -272,6 +289,7 @@ export function PdksPersonelTakibiScreen({
       completed: employees.filter((item) => item.status === "COMPLETED").length,
       notStarted: employees.filter((item) => item.status === "NOT_STARTED").length,
       late: employees.filter((item) => (item.lateMinutes ?? 0) > 0).length,
+      early: employees.filter((item) => earlyMinutesOf(item) > 0).length,
     }),
     [employees],
   );
@@ -286,7 +304,9 @@ export function PdksPersonelTakibiScreen({
       const matchesSearch = !query || fullName.includes(query);
       const matchesStatus =
         statusFilter === "ALL" ||
-        (statusFilter === "LATE" ? (employee.lateMinutes ?? 0) > 0 : employee.status === statusFilter);
+        (statusFilter === "LATE" ? (employee.lateMinutes ?? 0) > 0
+          : statusFilter === "EARLY" ? earlyMinutesOf(employee) > 0
+          : employee.status === statusFilter);
 
       return matchesSearch && matchesStatus;
     });
@@ -319,6 +339,7 @@ export function PdksPersonelTakibiScreen({
         { header: "Durum", key: "status", width: 18 },
         { header: "İlk Giriş", key: "firstClockIn", width: 14 },
         { header: "Geç Kalma (dk)", key: "late", width: 16 },
+        { header: "Erken Gelme (dk)", key: "early", width: 17 },
         { header: "Son Çıkış", key: "lastClockOut", width: 14 },
         { header: "Çalışma Süresi", key: "net", width: 19 },
         { header: "Mola Süresi", key: "break", width: 18 },
@@ -340,6 +361,7 @@ export function PdksPersonelTakibiScreen({
           status: STATUS_LABELS[employee.status],
           firstClockIn: employee.firstClockIn ? formatPdksTime(employee.firstClockIn) : "",
           late: employee.lateMinutes || "",
+          early: earlyMinutesOf(employee) || "",
           lastClockOut: employee.lastClockOut ? formatPdksTime(employee.lastClockOut) : "",
           net: employee.netSeconds / 86400,
           break: employee.breakSeconds / 86400,
@@ -351,7 +373,7 @@ export function PdksPersonelTakibiScreen({
             : presence?.status === "CONFIRMED" ? formatPdksTime(presence.confirmedAt) : "",
         });
       }
-      sheet.autoFilter = { from: "A1", to: "J1" };
+      sheet.autoFilter = { from: "A1", to: "L1" };
 
       const buffer = await workbook.xlsx.writeBuffer();
       const url = URL.createObjectURL(new Blob([buffer], {
@@ -379,7 +401,9 @@ export function PdksPersonelTakibiScreen({
     .filter((employee) => !departmentFilter || employee.departments?.includes(departmentFilter))
     .sort((a, b) => departmentFor(a).localeCompare(departmentFor(b), "tr") ||
       // Geç kalanlar listesinde en çok geç kalan üstte
-      (statusFilter === "LATE" ? (b.lateMinutes ?? 0) - (a.lateMinutes ?? 0) : 0));
+      (statusFilter === "LATE" ? (b.lateMinutes ?? 0) - (a.lateMinutes ?? 0)
+        // Erken gelenler listesinde en erken gelen üstte
+        : statusFilter === "EARLY" ? earlyMinutesOf(b) - earlyMinutesOf(a) : 0));
 
   const missedCount = employees.reduce((total, employee) => total + (employee.missedPresences?.length ?? 0), 0);
 
@@ -425,7 +449,7 @@ export function PdksPersonelTakibiScreen({
             >
               {exporting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 : <Download className="h-4 w-4" aria-hidden="true" />}
-              {exporting ? "Hazırlanıyor…" : "Excel İndir"}
+              {exporting ? "Hazırlanıyor…" : "Günlük Excel İndir"}
             </button>
           )}
           {!missedOnly && (
@@ -521,7 +545,7 @@ export function PdksPersonelTakibiScreen({
           <p className="mt-1 text-xl font-semibold tabular-nums">{loading || error ? "—" : missedCount}</p>
         </section>
       ) : (
-        <section className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+        <section className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
         <SummaryCard title="Toplam Personel" value={totals.total} selected={statusFilter === "ALL"} onClick={() => setStatusFilter("ALL")} icon={Users} tone="blue" />
         <SummaryCard title="Çalışan" value={totals.working} selected={statusFilter === "WORKING"} onClick={() => setStatusFilter("WORKING")} icon={Play} tone="green" />
         <SummaryCard title="Molada" value={totals.onBreak} selected={statusFilter === "ON_BREAK"} onClick={() => setStatusFilter("ON_BREAK")} icon={Coffee} tone="orange" />
@@ -535,6 +559,7 @@ export function PdksPersonelTakibiScreen({
           />
         <SummaryCard title="Başlamayan" value={totals.notStarted} selected={statusFilter === "NOT_STARTED"} onClick={() => setStatusFilter("NOT_STARTED")} icon={XCircle} tone="red" />
         <SummaryCard title="Geç Kalanlar" value={totals.late} selected={statusFilter === "LATE"} onClick={() => setStatusFilter("LATE")} icon={AlarmClock} tone="amber" />
+        <SummaryCard title="Erken Gelenler" value={totals.early} selected={statusFilter === "EARLY"} onClick={() => setStatusFilter("EARLY")} icon={Sunrise} tone="green" />
         </section>
       )}
 
@@ -575,6 +600,7 @@ export function PdksPersonelTakibiScreen({
               <option value="COMPLETED">Tamamlandı</option>
               <option value="NOT_STARTED">Başlamadı</option>
               <option value="LATE">Geç kalanlar</option>
+              <option value="EARLY">Erken gelenler</option>
             </select>
             {!missedOnly && (
             <select aria-label="Departmana göre filtrele" value={departmentFilter}
@@ -698,6 +724,11 @@ export function PdksPersonelTakibiScreen({
                     {(employee.lateMinutes ?? 0) > 0 && (
                       <span className="ml-1 inline-flex items-center rounded-md bg-amber-50 dark:bg-amber-950/40 px-1 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
                         {lateLabel(employee.lateMinutes ?? 0)}
+                      </span>
+                    )}
+                    {earlyMinutesOf(employee) > 0 && (
+                      <span className="ml-1 inline-flex items-center rounded-md bg-emerald-50 dark:bg-emerald-950/40 px-1 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                        {earlyLabel(earlyMinutesOf(employee))}
                       </span>
                     )}
                     {employee.shift?.startTime && (

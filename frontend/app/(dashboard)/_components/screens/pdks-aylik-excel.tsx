@@ -44,6 +44,15 @@ async function loadAll(people: Person[], month: string, onProgress: (done: numbe
   return results;
 }
 
+/** İlk giriş mesai başlangıcından kaç dakika önce (İstanbul saati); erken değilse 0 */
+function earlyMinutes(firstClockIn: string | null | undefined, shiftStart: string | null | undefined): number {
+  if (!firstClockIn || !shiftStart) return 0;
+  const [h, m] = formatPdksTime(firstClockIn).split(":").map(Number);
+  const [sh, sm] = shiftStart.split(":").map(Number);
+  const diff = sh * 60 + sm - (h * 60 + m);
+  return diff > 0 ? diff : 0;
+}
+
 const fullName = (p: { firstName: string; lastName: string }) => `${p.firstName} ${p.lastName}`;
 const trDate = (date: string) => date.split("-").reverse().join(".");
 
@@ -80,6 +89,7 @@ export async function buildWorkbook(month: string, loaded: Loaded[]) {
     { header: "Uzaktan Gün", key: "remote", width: 9 },
     { header: "Geç Kalınan Gün", key: "lateDays", width: 10 },
     { header: "Geç Kalma (dk)", key: "lateMin", width: 10 },
+    { header: "Erken Gelinen Gün", key: "earlyDays", width: 10 },
     { header: "Toplam Mola", key: "break", width: 11 },
     { header: "Not", key: "note", width: 24 },
   ];
@@ -100,6 +110,7 @@ export async function buildWorkbook(month: string, loaded: Loaded[]) {
     { header: "İlk Giriş", key: "first", width: 9 },
     { header: "Son Çıkış", key: "last", width: 9 },
     { header: "Geç (dk)", key: "late", width: 8 },
+    { header: "Erken (dk)", key: "early", width: 8 },
     { header: "Net Çalışma", key: "net", width: 11 },
     { header: "Mola", key: "break", width: 9 },
     { header: "Toplam", key: "gross", width: 9 },
@@ -137,6 +148,9 @@ export async function buildWorkbook(month: string, loaded: Loaded[]) {
     const rows: DayRow[] = report.days.map((day) => buildRow(day, report.today));
     const t = sumRows(rows, report.dailyTargetMinutes * 60);
     const shift = report.shift?.startTime ? `${report.shift.startTime}–${report.shift.endTime ?? ""}` : "";
+    const earlyOf = (row: DayRow) =>
+      earlyMinutes(row.day.report?.firstClockIn, row.day.report?.shift?.startTime ?? report.shift?.startTime);
+    const earlyDays = rows.filter((row) => row.kind !== "future" && earlyOf(row) > 0).length;
 
     const summaryRow = summary.addRow({
       name, dept, shift,
@@ -153,6 +167,7 @@ export async function buildWorkbook(month: string, loaded: Loaded[]) {
       remote: t.remoteDays,
       lateDays: t.lateDays,
       lateMin: t.lateMinutes,
+      earlyDays,
       break: t.breakSeconds / DAY,
     });
     if (t.net < t.expected) summaryRow.getCell("diff").font = { color: { argb: "FFB91C1C" } };
@@ -170,6 +185,7 @@ export async function buildWorkbook(month: string, loaded: Loaded[]) {
         first: r?.firstClockIn ? formatPdksTime(r.firstClockIn) : "",
         last: r?.lastClockOut ? formatPdksTime(r.lastClockOut) : "",
         late: row.late || "",
+        early: earlyOf(row) || "",
         net: row.net / DAY,
         break: row.breakSeconds / DAY,
         gross: row.gross / DAY,
@@ -190,8 +206,8 @@ export async function buildWorkbook(month: string, loaded: Loaded[]) {
     }
   }
 
-  summary.autoFilter = { from: "A1", to: "R1" };
-  daily.autoFilter = { from: "A1", to: "P1" };
+  summary.autoFilter = { from: "A1", to: "S1" };
+  daily.autoFilter = { from: "A1", to: "Q1" };
   moves.autoFilter = { from: "A1", to: "E1" };
 
   const buffer = await workbook.xlsx.writeBuffer();
@@ -252,7 +268,7 @@ export function PdksAylikExcelButton({ people, disabled = false }: { people: Per
         className="flex h-8 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/40"
       >
         {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <CalendarRange className="h-4 w-4" aria-hidden="true" />}
-        {busy ? `Hazırlanıyor ${progress.done}/${progress.total}` : "Aylık Excel"}
+        {busy ? `Hazırlanıyor ${progress.done}/${progress.total}` : "Aylık Excel İndir"}
       </button>
 
       {open && (
