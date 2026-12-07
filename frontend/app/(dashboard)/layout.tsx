@@ -11,6 +11,7 @@ import { DashboardShell } from "./_components/dashboard-shell";
 import { DisclosureGate } from "./_components/disclosure";
 import { findNavigationItem } from "./_lib/navigation";
 import { hasPermission } from "./_lib/permissions";
+import { RECORD_ACCESS_HREFS, useRecordAccess } from "./_lib/record-access";
 
 /** "Günlük Çalışma Raporları" (gelen raporlar) sayfasının izni */
 const INBOX_PERMISSION = "work-reports:view";
@@ -31,8 +32,19 @@ function PermissionGate({ children }: { children: ReactNode }) {
   const router = useRouter();
 
   const item = findNavigationItem(pathname);
-  const hasItemPermission = !item || hasPermission(user, item.permission);
   const isInboxPage = item?.permission === INBOX_PERMISSION;
+
+  /**
+   * Kargolarım / Ziyaretçilerim, izni olmayan ama adına kargo ya da ziyaret
+   * kaydı olan kişiye de açıktır (menüdeki kuralla aynı; backend: /mine/access).
+   */
+  const recordAccess = useRecordAccess();
+  const isRecordPage = item !== undefined && RECORD_ACCESS_HREFS.has(item.href);
+
+  const hasItemPermission =
+    !item ||
+    hasPermission(user, item.permission) ||
+    (isRecordPage && recordAccess.granted.has(item.href));
 
   /**
    * Gelen raporlar, izni olmayan ama kendisine rapor gönderilmiş kişiye de
@@ -74,7 +86,10 @@ function PermissionGate({ children }: { children: ReactNode }) {
   }, [deniedPath, pathname]);
 
   const isAllowed = hasItemPermission || (isInboxPage && inboxAllowed);
-  const isChecking = !isAllowed && needsInboxCheck && deniedPath !== pathname;
+  const isChecking =
+    (!isAllowed && needsInboxCheck && deniedPath !== pathname) ||
+    // İlk kontrol bitmeden yönlendirme yapılmaz
+    (!isAllowed && isRecordPage && !recordAccess.loaded);
 
   useEffect(() => {
     if (!isAllowed && !isChecking) {

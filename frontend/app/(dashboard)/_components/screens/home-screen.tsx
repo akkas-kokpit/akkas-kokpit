@@ -8,7 +8,7 @@ import { ChevronRight, Lock } from "lucide-react";
 import { useSessionUser } from "@/components/auth/route-guard";
 
 import { navigationItems, type NavigationItem } from "../../_lib/navigation";
-import { hasPermission } from "../../_lib/permissions";
+import { canSeeNavItem, useRecordAccess } from "../../_lib/record-access";
 import { NOTIFICATIONS_HREF, NOTIFICATION_SOURCES, useNotificationCounts } from "../nav-badge";
 
 /**
@@ -85,7 +85,9 @@ export function HomeScreen() {
     year: "numeric",
   });
 
-  const canOpen = (item: NavigationItem) => hasPermission(user, item.permission);
+  // Kargolarım / Ziyaretçilerim: izni olmasa da adına kaydı olan açabilir
+  const recordAccess = useRecordAccess();
+  const canOpen = (item: NavigationItem) => canSeeNavItem(user, item, recordAccess);
 
   // Sayılar menüdeki rozetlerle aynı ortak sayaçtan gelir (ayrıca istek atılmaz)
   const { counts, loaded } = useNotificationCounts();
