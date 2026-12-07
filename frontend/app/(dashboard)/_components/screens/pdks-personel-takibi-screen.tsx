@@ -158,16 +158,16 @@ function SummaryCard({
       aria-pressed={selected}
       onClick={onClick}
       title={title}
-      className="flex min-h-14 min-w-0 flex-[1_1_140px] items-center gap-2.5 rounded-xl border border-[#dce6eb] dark:border-border bg-white dark:bg-card px-2.5 py-2 text-left shadow-sm hover:bg-[#f0f8fa] dark:hover:bg-accent focus-visible:outline-2 focus-visible:outline-[#07616a] aria-pressed:border-[#07616a] aria-pressed:bg-[#e9f5f7] dark:aria-pressed:bg-accent"
+      className="flex min-h-14 min-w-0 items-center gap-2 rounded-xl border last:col-span-2 sm:last:col-span-1 border-[#dce6eb] dark:border-border bg-white dark:bg-card px-2.5 py-2 text-left shadow-sm hover:bg-[#f0f8fa] dark:hover:bg-accent focus-visible:outline-2 focus-visible:outline-[#07616a] aria-pressed:border-[#07616a] aria-pressed:bg-[#e9f5f7] dark:aria-pressed:bg-accent"
     >
       <span
-        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${colors[tone]}`}
+        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${colors[tone]}`}
       >
         <Icon className="h-4 w-4" strokeWidth={1.8} />
       </span>
 
       <div className="min-w-0">
-        <p className="line-clamp-2 text-xs font-medium leading-tight text-[#526679] dark:text-muted-foreground">
+        <p className="truncate whitespace-nowrap text-xs font-medium leading-4 text-[#526679] dark:text-muted-foreground">
           {title}
         </p>
         <p className="mt-1 text-2xl font-semibold leading-none tabular-nums text-[#132c45] dark:text-foreground">
@@ -546,12 +546,12 @@ export function PdksPersonelTakibiScreen({
           <p className="mt-1 text-xl font-semibold tabular-nums">{loading || error ? "—" : missedCount}</p>
         </section>
       ) : (
-        <section className="flex flex-wrap gap-2">
-        <SummaryCard title="Toplam Personel" value={totals.total} selected={statusFilter === "ALL"} onClick={() => setStatusFilter("ALL")} icon={Users} tone="blue" />
+        <section className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
+        <SummaryCard title="Toplam" value={totals.total} selected={statusFilter === "ALL"} onClick={() => setStatusFilter("ALL")} icon={Users} tone="blue" />
         <SummaryCard title="Çalışan" value={totals.working} selected={statusFilter === "WORKING"} onClick={() => setStatusFilter("WORKING")} icon={Play} tone="green" />
         <SummaryCard title="Molada" value={totals.onBreak} selected={statusFilter === "ON_BREAK"} onClick={() => setStatusFilter("ON_BREAK")} icon={Coffee} tone="orange" />
           <SummaryCard
-            title="Mesaisi Tamamlanan"
+            title="Tamamlanan"
             value={totals.completed}
           selected={statusFilter === "COMPLETED"}
           onClick={() => setStatusFilter("COMPLETED")}
@@ -559,8 +559,8 @@ export function PdksPersonelTakibiScreen({
             tone="teal"
           />
         <SummaryCard title="Başlamayan" value={totals.notStarted} selected={statusFilter === "NOT_STARTED"} onClick={() => setStatusFilter("NOT_STARTED")} icon={XCircle} tone="red" />
-        <SummaryCard title="Geç Kalanlar" value={totals.late} selected={statusFilter === "LATE"} onClick={() => setStatusFilter("LATE")} icon={AlarmClock} tone="amber" />
-        <SummaryCard title="Erken Gelenler" value={totals.early} selected={statusFilter === "EARLY"} onClick={() => setStatusFilter("EARLY")} icon={Sunrise} tone="green" />
+        <SummaryCard title="Geç Kalan" value={totals.late} selected={statusFilter === "LATE"} onClick={() => setStatusFilter("LATE")} icon={AlarmClock} tone="amber" />
+        <SummaryCard title="Erken Gelen" value={totals.early} selected={statusFilter === "EARLY"} onClick={() => setStatusFilter("EARLY")} icon={Sunrise} tone="green" />
         </section>
       )}
 
@@ -620,20 +620,9 @@ export function PdksPersonelTakibiScreen({
           tabIndex={0}
           className="max-h-[65dvh] min-h-32 overflow-auto focus-visible:outline-2 focus-visible:outline-[#07616a]"
         >
-        <table className="w-full min-w-[42rem] table-fixed text-left text-[10px] sm:text-[11px] lg:text-xs">
-          <colgroup>
-            <col className="w-[5%]" />
-            <col className="w-[19%]" />
-            <col className="w-[12%]" />
-            <col className="w-[14%]" />
-            <col className="w-[9%]" />
-            <col className="w-[13%]" />
-            <col className="w-[9%]" />
-            <col className="w-[10%]" />
-            <col className="w-[13%]" />
-          </colgroup>
+        <table className="w-full min-w-[42rem] text-left text-[10px] sm:text-[11px] lg:text-xs">
 
-          <thead className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-[#f2f6f8] bg-[#f2f6f8] dark:bg-muted text-[#3a5268] dark:text-muted-foreground [&_th]:px-1 [&_th]:py-1.5 [&_th]:font-medium [&_th]:[overflow-wrap:anywhere] sm:[&_th]:px-2">
+          <thead className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-[#f2f6f8] bg-[#f2f6f8] dark:bg-muted text-[#3a5268] dark:text-muted-foreground [&_th]:px-1 [&_th]:py-1.5 [&_th]:font-medium [&_th]:whitespace-nowrap sm:[&_th]:px-2">
             <tr>
               <th scope="col">#</th>
               <th scope="col">Personel</th>
@@ -647,7 +636,7 @@ export function PdksPersonelTakibiScreen({
             </tr>
           </thead>
 
-          <tbody className="divide-y divide-[#e8eef2] dark:divide-border [&_td]:px-1 [&_td]:[overflow-wrap:anywhere] sm:[&_td]:px-2">
+          <tbody className="divide-y divide-[#e8eef2] dark:divide-border [&_td]:px-1 [&_td]:whitespace-nowrap sm:[&_td]:px-2">
             {loading ? (
               <tr>
                 <td colSpan={9} className="py-8 text-center text-[#71859a] dark:text-muted-foreground">
@@ -683,7 +672,7 @@ export function PdksPersonelTakibiScreen({
                     <div className="flex min-w-0 items-center gap-2">
                       <div className="space-y-1.5">
                         <span className="block font-medium text-[#21374b] dark:text-foreground">{employee.firstName} {employee.lastName}</span>
-                        <div className="flex flex-wrap gap-1.5">
+                        <div className="flex gap-1.5">
                         <button
                         type="button"
                         aria-haspopup="dialog"
