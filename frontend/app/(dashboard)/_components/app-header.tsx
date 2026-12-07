@@ -297,7 +297,7 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
               <Menu className="size-5" aria-hidden />
             </button>
           )}
-          <BrandMark className="w-[76px] sm:w-24" />
+          <BrandMark className="w-[76px] sm:w-[72px] md:w-24" />
         </div>
 
         <div className="ml-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
@@ -349,7 +349,7 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
             className="absolute inset-y-0 left-0 flex w-[min(320px,88vw)] flex-col bg-sidebar text-sidebar-foreground shadow-2xl animate-in slide-in-from-left"
           >
             <div className="flex h-14 shrink-0 items-center justify-between border-b border-sidebar-border px-3">
-              <BrandMark className="w-20" />
+              <BrandMark className="w-[68px]" />
               <button
                 type="button"
                 onClick={() => setMenuOpen(false)}

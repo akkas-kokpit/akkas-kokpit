@@ -17,8 +17,8 @@ export function KokpitLogo({
           : "/akkas-kokpit-logo.png"
       }
       alt="Akkaş Kokpit"
-      width={640}
-      height={346}
+      width={994}
+      height={701}
       priority
       className={cn("h-auto w-40", className)}
     />
