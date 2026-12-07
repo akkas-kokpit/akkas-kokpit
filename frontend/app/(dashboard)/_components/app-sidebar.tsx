@@ -438,9 +438,9 @@ export function AppSidebar() {
     // "Gelen raporlar": izni olanlara ve kendisine rapor gönderilmiş olanlara
     item.permission === INBOX_PERMISSION
       ? canViewInbox
-      // "Geç Kalma Uyarıları": yalnızca Erkan Bey ve yöneticiler
+      // "Geç Kalma Uyarıları": yalnızca adminler
       : item.href === LATE_ALERTS_HREF
-        ? canViewLateAlerts && hasPermission(user, item.permission)
+        ? user.role === "ADMIN" && canViewLateAlerts
         // Kargolarım / Ziyaretçilerim: izni olanlara ve adına kaydı olanlara
         : canSeeNavItem(user, item, recordAccess),
   );

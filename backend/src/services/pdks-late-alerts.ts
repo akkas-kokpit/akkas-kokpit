@@ -12,16 +12,7 @@ import {
 /** Bir haftada bu sayıdan fazla geç kalınırsa bildirim gider (3. geç kalmada) */
 export const WEEKLY_LATE_LIMIT = 2;
 
-/**
- * Geç kalma uyarısını her zaman alan kişiler (ad soyad, küçük harf).
- * Bunlara ek olarak kişinin bölüm (ekip) yöneticisi(leri) alır.
- */
-const LATE_NOTICE_NAMES = ["erkan akkaş"];
-
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-const normalizeName = (first: string, last: string) =>
-  `${first} ${last}`.trim().replace(/\s+/g, " ").toLocaleLowerCase("tr-TR");
 
 /** İstanbul'a göre bu haftanın pazartesisinden bugüne kadar olan günler */
 function weekDates(today: string): string[] {
@@ -40,7 +31,7 @@ type LateDay = { date: string; shiftStart: string; clockIn: Date; minutes: numbe
 
 /**
  * Haftalık geç kalma kontrolü: bu hafta (pazartesiden bugüne) 2'den fazla geç
- * kalan kişiler için Erkan Bey'e ve kişinin bölüm yöneticisine uygulama içi uyarı
+ * kalan kişiler için adminlere uygulama içi uyarı
  * oluşturur (ÇSYS > Geç Kalma Uyarıları, menü rozeti ve Bildirimler).
  * Aynı sayı için bir kez oluşur; kişi hafta içinde yeniden geç kalırsa yeni sayıyla
  * tekrar oluşur. .env'de PDKS_LATE_ALERTS=off yazılırsa hiç çalışmaz.
@@ -123,23 +114,13 @@ export async function notifyWeeklyLateArrivals(now = new Date()): Promise<number
   return sent;
 }
 
-/** Uyarıyı alacak kişiler: Erkan Bey + kişinin aktif ekip yöneticileri (kişinin kendisi hariç) */
+/** Uyarıyı alacak kişiler: yalnızca aktif adminler (kişinin kendisi hariç) */
 async function findRecipients(userId: number): Promise<number[]> {
-  const [teams, people] = await Promise.all([
-    prisma.team.findMany({
-      where: { members: { some: { userId } }, manager: { isActive: true } },
-      select: { managerId: true },
-    }),
-    prisma.user.findMany({
-      where: { isActive: true },
-      select: { id: true, firstName: true, lastName: true },
-    }),
-  ]);
-  const fixed = people
-    .filter((p) => LATE_NOTICE_NAMES.includes(normalizeName(p.firstName, p.lastName)))
-    .map((p) => p.id);
-  const managers = teams.map((t) => t.managerId);
-  return [...new Set([...fixed, ...managers])].filter((id) => id !== userId);
+  const admins = await prisma.user.findMany({
+    where: { isActive: true, role: "ADMIN" },
+    select: { id: true },
+  });
+  return admins.map((a) => a.id).filter((id) => id !== userId);
 }
 
 /** Alıcılara uygulama içi uyarı yazar; alıcı yoksa false */
@@ -171,16 +152,9 @@ async function createLateAlerts(userId: number, lateDays: LateDay[], weekStart: 
 /* Uyarıları okuma (Geç Kalma Uyarıları sayfası, rozet, Bildirimler)   */
 /* ------------------------------------------------------------------ */
 
-/** Sayfayı görebilir mi: Erkan Bey, Admin, ekip yöneticisi ya da daha önce uyarı almış */
-export async function canViewLateAlerts(user: { id: number; role: string }): Promise<boolean> {
-  if (user.role === "ADMIN") return true;
-  const [me, managed, received] = await Promise.all([
-    prisma.user.findUnique({ where: { id: user.id }, select: { firstName: true, lastName: true } }),
-    prisma.team.count({ where: { managerId: user.id } }),
-    prisma.pdksLateAlert.count({ where: { recipientId: user.id } }),
-  ]);
-  return managed > 0 || received > 0 ||
-    Boolean(me && LATE_NOTICE_NAMES.includes(normalizeName(me.firstName, me.lastName)));
+/** Sayfayı, rozeti ve bildirimleri yalnızca adminler görür */
+export function canViewLateAlerts(user: { role: string }): boolean {
+  return user.role === "ADMIN";
 }
 
 export function countUnseenLateAlerts(recipientId: number): Promise<number> {
