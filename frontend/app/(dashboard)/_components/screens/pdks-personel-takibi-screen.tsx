@@ -23,6 +23,7 @@ import {
 
 import { apiFetch } from "@/lib/api";
 import { PdksMesaiTakvimi } from "./pdks-mesai-takvimi";
+import { PdksAylikExcelButton } from "./pdks-aylik-excel";
 import { formatPdksDuration, formatPdksTime, type PdksPresence } from "@/lib/pdks";
 
 type EmployeeStatus = "NOT_STARTED" | "WORKING" | "ON_BREAK" | "COMPLETED";
@@ -426,6 +427,10 @@ export function PdksPersonelTakibiScreen({
                 : <Download className="h-4 w-4" aria-hidden="true" />}
               {exporting ? "Hazırlanıyor…" : "Excel İndir"}
             </button>
+          )}
+          {!missedOnly && (
+            // Seçilen ayın herkes için günlük çalışma süreleri (Özet, Günlük, Hareketler)
+            <PdksAylikExcelButton people={employees} disabled={loading || employees.length === 0} />
           )}
 
           <button
