@@ -104,6 +104,8 @@ export async function createSignatureJobTitle(
 export type SignatureInfoInput = {
   jobTitleId?: number;
   phone?: string;
+  /** Numara başkasının şirket cebiyse de kaydet (ortak hat; kullanıcı onayladı) */
+  allowSharedPhone?: boolean;
 };
 
 /**
@@ -158,4 +160,39 @@ export function toSignatureRow(
     titleEn: profile.jobTitle?.nameEn ?? null,
     company: profile.company?.name ?? null,
   };
+}
+
+/**
+ * Telefon karşılaştırma anahtarı: son 10 hane ("0532 123 45 67", "+90 532…"
+ * aynı sayılır). Backend'deki phoneKey (utils/phone-owner.ts) ile aynı kural.
+ */
+export function phoneKey(value: string | null | undefined): string | null {
+  let digits = (value ?? "").replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("90")) digits = digits.slice(2);
+  if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
+  return digits.length === 10 ? digits : null;
+}
+
+/**
+ * İmzasında başka biriyle aynı numara görünen kişiler: kişi -> diğer kişilerin adları.
+ * Yeni girişleri backend zaten engelliyor; bu, eskiden girilmiş tekrarları bulmak için.
+ */
+export function duplicatePhones(people: SignaturePersonRow[]): Map<number, string[]> {
+  const byKey = new Map<string, SignaturePersonRow[]>();
+  for (const p of people) {
+    const key = phoneKey(p.signaturePhone);
+    if (!key) continue;
+    byKey.set(key, [...(byKey.get(key) ?? []), p]);
+  }
+  const result = new Map<number, string[]>();
+  for (const group of byKey.values()) {
+    if (group.length < 2) continue;
+    for (const p of group) {
+      result.set(
+        p.userId,
+        group.filter((o) => o.userId !== p.userId).map((o) => o.fullName),
+      );
+    }
+  }
+  return result;
 }

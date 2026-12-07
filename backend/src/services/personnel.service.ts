@@ -112,6 +112,8 @@ export type SignatureJobTitleItem = JobTitleItem & { userCount: number };
 export type UpdateSignatureInput = {
     jobTitleId?: number;
     phone?: string;
+    /** Numara başkasının şirket cebiyse de kaydet (ortak hat; kullanıcı onayladı) */
+    allowSharedPhone?: boolean;
 };
 
 /** Şirket cebi değiştiyse eski ve yeni değer (kayıt geçmişi için) */
@@ -322,7 +324,12 @@ export class PersonnelService {
         let phoneChange: SignatureUpdateResult["phoneChange"] = null;
         const phone = payload.phone?.trim();
         if (phone && phone !== user.phone) {
-            await assertPhoneAvailable(phone, { exceptUserId: userId, field: "phone", revealOwner: true });
+            await assertPhoneAvailable(phone, {
+                exceptUserId: userId,
+                field: "phone",
+                revealOwner: true,
+                allowSharedCompany: payload.allowSharedPhone === true,
+            });
             await this.userRepository.update(userId, { phone });
             phoneChange = { from: user.phone, to: phone };
             // Kişide zimmetli cep telefonu varsa onun numarası da güncellenir
