@@ -375,7 +375,7 @@ export const navigationItems = [
   },
   {
     // Yalnızca adminler görür (menüde, rozette ve Bildirimler'de):
-    // haftada 2'den fazla geç kalan personel uyarıları
+    // haftada 3'ten fazla geç kalan personel uyarıları
     label: "Geç Kalma Uyarıları",
     href: "/csys/gec-kalma-uyarilari",
     icon: AlarmClock,

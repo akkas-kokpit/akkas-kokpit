@@ -9,8 +9,8 @@ import {
   type PdksShiftSource,
 } from "./pdks.service.js";
 
-/** Bir haftada bu sayıdan fazla geç kalınırsa bildirim gider (3. geç kalmada) */
-export const WEEKLY_LATE_LIMIT = 2;
+/** Bir haftada bu sayıdan fazla geç kalınırsa bildirim gider (4. geç kalmada) */
+export const WEEKLY_LATE_LIMIT = 3;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -30,7 +30,7 @@ function formatTime(date: Date): string {
 type LateDay = { date: string; shiftStart: string; clockIn: Date; minutes: number };
 
 /**
- * Haftalık geç kalma kontrolü: bu hafta (pazartesiden bugüne) 2'den fazla geç
+ * Haftalık geç kalma kontrolü: bu hafta (pazartesiden bugüne) 3'ten fazla geç
  * kalan kişiler için adminlere uygulama içi uyarı
  * oluşturur (ÇSYS > Geç Kalma Uyarıları, menü rozeti ve Bildirimler).
  * Aynı sayı için bir kez oluşur; kişi hafta içinde yeniden geç kalırsa yeni sayıyla

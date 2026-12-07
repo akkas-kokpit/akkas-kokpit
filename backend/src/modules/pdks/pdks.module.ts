@@ -22,7 +22,7 @@ export function startPdksJobs(): () => void {
     }
   }
 
-  // Haftada 2'den fazla geç kalanlar: Erkan Bey + bölüm yöneticisine uygulama içi uyarı (5 dk'da bir)
+  // Haftada 3'ten fazla geç kalanlar: adminlere uygulama içi uyarı (5 dk'da bir)
   let lateRunning = false;
   async function checkLate() {
     if (lateRunning) return;
