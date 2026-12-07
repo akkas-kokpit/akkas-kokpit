@@ -230,7 +230,7 @@ export class ShipmentService {
         const employeeId = input.employeeId == null ? null : Number(input.employeeId);
         if (employeeId !== null) await this.assertEmployee(employeeId);
         const refs = await this.assertRefs({
-            carrierId: Number(input.carrierId),
+            carrierId: input.carrierId == null ? null : Number(input.carrierId),
             packageTypeId: Number(input.packageTypeId),
             locationId: input.locationId == null ? null : Number(input.locationId),
         });
@@ -302,9 +302,6 @@ export class ShipmentService {
                 input.carrierId !== undefined
                     ? input.carrierId === null ? null : Number(input.carrierId)
                     : existing.carrierId;
-            if (!isIncoming && carrierId === null) {
-                throw unprocessable("Kargo firmasını seçin.", "CARRIER_REQUIRED", "carrierId");
-            }
             const refs = await this.assertRefs(
                 {
                     carrierId,
@@ -418,6 +415,16 @@ export class ShipmentService {
     }
 
     /* ---------- Çalışan ---------- */
+
+    /**
+     * "Kargolarım" bu kişiye açık mı: izni varsa ya da adına (gelen alıcısı
+     * ya da giden "kimin adına") en az bir kargo kaydı varsa. Kayıt bir kez
+     * olunca sayfa açık kalır; kargo geldiğinde izin vermeye gerek kalmaz.
+     */
+    async canViewMine(employeeId: number, hasPermission: boolean): Promise<boolean> {
+        if (hasPermission) return true;
+        return this.repository.hasAnyForEmployee(employeeId);
+    }
 
     async listMine(employeeId: number): Promise<{ shipments: ShipmentItem[]; unseenCount: number }> {
         const [list, unseenCount, settings] = await Promise.all([
@@ -594,7 +601,7 @@ export class ShipmentService {
         ]);
 
         if (refs.carrierId !== null && (!carrier || (!carrier.isActive && carrier.id !== keep.carrierId))) {
-            throw unprocessable("Kargo firmasını seçin.", "CARRIER_NOT_FOUND", "carrierId");
+            throw unprocessable("Kargo firması bulunamadı.", "CARRIER_NOT_FOUND", "carrierId");
         }
         if (!packageType || (!packageType.isActive && packageType.id !== keep.packageTypeId)) {
             throw unprocessable("Paket türünü seçin.", "PACKAGE_TYPE_NOT_FOUND", "packageTypeId");

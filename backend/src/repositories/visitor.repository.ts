@@ -240,6 +240,15 @@ export class VisitorRepository {
         });
     }
 
+    /** Ziyaretçilerim erişimi: kişinin ziyaret edilen olarak herhangi bir kaydı var mı */
+    async hasAnyForHost(hostId: number): Promise<boolean> {
+        const found = await prisma.visit.findFirst({
+            where: { hostId },
+            select: { id: true },
+        });
+        return found !== null;
+    }
+
     /** Menü rozeti (çalışan): gelmiş ama henüz görülmemiş ziyaretçiler */
     countUnseenArrivals(hostId: number): Promise<number> {
         return prisma.visit.count({

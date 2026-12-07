@@ -1,5 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 
+import type { Permission } from "../constants/permissions.js";
+import { AppError } from "../errors/app-error.js";
 import type { ShipmentService } from "../services/shipment.service.js";
 import type {
     CloseShipmentInput,
@@ -14,6 +16,9 @@ import type {
 import { HTTP_STATUS } from "../utils/http-status.js";
 
 type IdParams = { id: string };
+
+/** "Kargolarım" sayfasının izni; izni olmayan, adına kargo kaydı varsa yine görür */
+const MINE_PERMISSION: Permission = "my-shipments:view";
 
 function actorIdOf(req: { user?: { id: number } }): number {
     const actorId = req.user?.id;
@@ -149,6 +154,46 @@ export class ShipmentController {
     });
 
     /* ---------- Çalışan ---------- */
+
+    /**
+     * Kargolarım uçlarının koruması: "my-shipments:view" izni olan ya da adına
+     * en az bir kargo kaydı olan kişi geçer. alsoAllowed: bu izinlerden biri de yeterli.
+     */
+    requireMineAccess =
+        (...alsoAllowed: Permission[]) =>
+            async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
+                try {
+                    const permissions = req.user?.permissions ?? [];
+                    if (alsoAllowed.some((permission) => permissions.includes(permission))) {
+                        next();
+                        return;
+                    }
+
+                    const canView = await this.service.canViewMine(
+                        actorIdOf(req),
+                        permissions.includes(MINE_PERMISSION),
+                    );
+                    if (!canView) {
+                        throw new AppError("Bu işlem için yetkiniz bulunmuyor.", {
+                            statusCode: HTTP_STATUS.FORBIDDEN,
+                            code: "FORBIDDEN",
+                        });
+                    }
+
+                    next();
+                } catch (error) {
+                    next(error);
+                }
+            };
+
+    /** Menü için: "Kargolarım" bu kişide görünsün mü? */
+    mineAccess = handle(async (req, res) => {
+        const canView = await this.service.canViewMine(
+            actorIdOf(req),
+            req.user?.permissions.includes(MINE_PERMISSION) ?? false,
+        );
+        res.status(HTTP_STATUS.OK).json({ canView });
+    });
 
     listMine = handle(async (req, res) => {
         res.status(HTTP_STATUS.OK).json(await this.service.listMine(actorIdOf(req)));

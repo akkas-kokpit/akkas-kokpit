@@ -609,6 +609,15 @@ export class VisitorService {
 
     /* ---------- Çalışan ---------- */
 
+    /**
+     * "Ziyaretçilerim" bu kişiye açık mı: izni varsa ya da adına (ziyaret edilen
+     * kişi olarak) en az bir ziyaret kaydı varsa. Kayıt bir kez olunca sayfa açık kalır.
+     */
+    async canViewMine(hostId: number, hasPermission: boolean): Promise<boolean> {
+        if (hasPermission) return true;
+        return this.repository.hasAnyForHost(hostId);
+    }
+
     async createMine(hostId: number, input: CreateMyVisitInput): Promise<VisitItem> {
         return this.create(hostId, { ...input, hostId, checkInNow: false, badgeNo: null, noticeShown: false });
     }

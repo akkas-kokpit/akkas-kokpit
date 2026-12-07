@@ -27,20 +27,23 @@ export const shipmentRouter = Router();
 shipmentRouter.use(authenticate, requirePasswordChanged);
 
 const reception = requirePermission("shipments:manage");
-const employee = requirePermission("my-shipments:view");
+// Kargolarım: izni olan ya da adına en az bir kargo kaydı olan kişi
+const employee = shipmentController.requireMineAccess();
 const settings = requirePermission("shipments:settings");
 
 /* ---------- Formlardaki seçenekler: kargo firması, paket türü, lokasyon ---------- */
 
 shipmentRouter.get(
     "/options",
-    requirePermission("shipments:manage", "my-shipments:view", "shipments:settings"),
+    shipmentController.requireMineAccess("shipments:manage", "shipments:settings"),
     shipmentController.options,
 );
 
 /* ---------- Çalışan: Kargolarım ---------- */
 // "/mine" yolları "/:id" yollarından önce tanımlanmalı
 
+// Menü için: "Kargolarım" görünsün mü (izin ya da adına kargo kaydı); herkes sorabilir
+shipmentRouter.get("/mine/access", shipmentController.mineAccess);
 shipmentRouter.get("/mine", employee, shipmentController.listMine);
 shipmentRouter.get("/mine/unseen-count", employee, shipmentController.unseenCount);
 // "Kargolarım" açılınca gelen kargolar görüldü sayılır

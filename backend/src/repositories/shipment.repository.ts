@@ -152,6 +152,15 @@ export class ShipmentRepository {
         });
     }
 
+    /** Kargolarım erişimi: kişinin adına herhangi bir kargo kaydı var mı */
+    async hasAnyForEmployee(employeeId: number): Promise<boolean> {
+        const found = await prisma.shipment.findFirst({
+            where: { employeeId },
+            select: { id: true },
+        });
+        return found !== null;
+    }
+
     /** Menü rozeti (resepsiyon): resepsiyonda alıcısını bekleyen gelen kargolar */
     countWaiting(): Promise<number> {
         return prisma.shipment.count({ where: { direction: "INCOMING", status: "WAITING" } });

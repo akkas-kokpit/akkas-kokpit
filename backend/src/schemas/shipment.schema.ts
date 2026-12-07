@@ -69,7 +69,7 @@ export const createOutgoingSchema = z.object({
             ...commonFields,
             ...outgoingRecipient,
             employeeId: optionalId("Geçersiz çalışan."),
-            carrierId: id("Kargo firmasını seçin."),
+            carrierId: optionalId("Geçersiz kargo firması."),
         })
         .strict(),
 });
