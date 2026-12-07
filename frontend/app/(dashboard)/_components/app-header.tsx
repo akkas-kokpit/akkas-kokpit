@@ -282,8 +282,8 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
   return (
     // Üst çubuk sidebar ile aynı koyu renk
     <header className="sticky top-0 z-30 border-b border-sidebar-border bg-sidebar text-sidebar-foreground">
-      <div className="flex h-14 items-center justify-between gap-3 px-3 sm:px-8 md:h-20">
-        <div className={cn("flex items-center gap-2", !standalone && "md:hidden")}>
+      <div className="flex h-[60px] items-center justify-between gap-2 px-3 sm:h-14 sm:gap-3 sm:px-8 md:h-20">
+        <div className={cn("flex shrink-0 items-center gap-1 sm:gap-2", !standalone && "md:hidden")}>
           {/* Telefonda menü butonu */}
           {visibleItems.length > 0 && (
             <button
@@ -297,10 +297,10 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
               <Menu className="size-5" aria-hidden />
             </button>
           )}
-          <BrandMark className="w-20 sm:w-24" />
+          <BrandMark className="w-[76px] sm:w-24" />
         </div>
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
           {/* Açık sayfanın eğitimi varsa: videosu ve kılavuzu sağdan açılır */}
           {!standalone && <TrainingHelpButton />}
 
@@ -313,7 +313,9 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
           {/* Kullanıcı kartı: tıklayınca hesap menüsü açılır (Profilim, Fotoğrafı Görüntüle, Fotoğrafı Değiştir) */}
           <UserMenu teamsLabel={teamsLabel} />
 
-          {/* Masaüstünde çıkış sidebar'da; burada sadece mobilde ve şifre sayfasında */}
+          {/* Çıkış: masaüstünde sidebar'da, telefonda açılır menünün altında
+              ("Oturumu kapat"). Burada sadece şifre sayfasında görünür;
+              telefonda üst çubuk sığmıyordu. */}
           <button
             type="button"
             onClick={handleLogout}
@@ -322,7 +324,7 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
             title="Çıkış yap"
             className={cn(
               "flex size-10 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-sidebar-foreground transition-colors hover:border-red-300/40 hover:bg-red-500/15 hover:text-red-200 focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none disabled:opacity-60 sm:size-[50px]",
-              !standalone && "md:hidden",
+              !standalone && "hidden",
             )}
           >
             <LogOut className="size-4" aria-hidden />
