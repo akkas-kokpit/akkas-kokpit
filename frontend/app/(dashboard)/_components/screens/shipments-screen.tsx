@@ -164,10 +164,6 @@ export function ShipmentsScreen() {
         .filter((date) => date !== day)
         .sort()[0];
 
-    const overdueCount = groups.incoming.filter((s) => s.isOverdue).length;
-    const officialCount = groups.incoming.filter((s) => s.packageType.isOfficial).length;
-    const deliveredOnDay = groups.closed.filter((s) => s.direction === "INCOMING" && s.status === "DELIVERED").length;
-    const isToday = day === today;
     const label = dayLabel(day, today);
 
     const shown = useMemo(() => {
@@ -248,28 +244,7 @@ export function ShipmentsScreen() {
                     {error}
                 </p>
             )}
-
-            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-                <Stat
-                    label="Resepsiyonda bekleyen"
-                    value={groups.incoming.length}
-                    note={officialCount > 0 ? `${officialCount} tebligat / resmi evrak` : "Alıcısına teslim edilmedi"}
-                    highlight
-                />
-                <Stat
-                    label="Geciken"
-                    value={overdueCount}
-                    note={options ? `${options.reminderDays} iş günü ve üstü` : "Uzun bekleyen"}
-                    warn={overdueCount > 0}
-                />
-                <Stat label="Yoldaki giden" value={groups.outgoing.length} note="Kargoya verildi, ulaşmadı" />
-                <Stat
-                    label={isToday ? "Bugün teslim edilen" : "Teslim edilen"}
-                    value={deliveredOnDay}
-                    note={isToday ? "Gelen kargo" : `${label} · gelen kargo`}
-                />
-            </div>
-
+            
             {tab !== "history" && (
                 <ShipmentWeekStrip
                     day={day}
@@ -415,34 +390,6 @@ function searchText(s: Shipment): string {
 
 /* ---------- Parçalar ---------- */
 
-function Stat({
-    label,
-    value,
-    note,
-    highlight = false,
-    warn = false,
-}: {
-    label: string;
-    value: string | number;
-    note: string;
-    highlight?: boolean;
-    warn?: boolean;
-}) {
-    return (
-        <div
-            className={cn(
-                "flex flex-col rounded-xl border px-3 py-2",
-                highlight ? "border-transparent bg-sidebar text-sidebar-foreground" : "border-border bg-card",
-            )}
-        >
-            <span className={cn("text-xs", highlight ? "opacity-80" : "text-muted-foreground")}>{label}</span>
-            <span className={cn("text-xl font-semibold tabular-nums leading-tight", warn && "text-orange-700 dark:text-orange-300")}>
-                {value}
-            </span>
-            <span className={cn("text-xs", highlight ? "opacity-80" : "text-muted-foreground")}>{note}</span>
-        </div>
-    );
-}
 
 function SearchBox({ value, onChange }: { value: string; onChange: (value: string) => void }) {
     return (
