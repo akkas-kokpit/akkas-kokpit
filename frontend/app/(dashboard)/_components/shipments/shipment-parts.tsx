@@ -30,7 +30,9 @@ export function TrackingInfo({ shipment, tone = "default" }: { shipment: Shipmen
         }
     }
 
-    if (!shipment.carrier && !shipment.trackingNo) {
+    const missingTracking = shipment.direction === "OUTGOING" && shipment.status === "SHIPPED";
+
+    if (!shipment.carrier && !shipment.trackingNo && !missingTracking) {
         return <span className={muted}>—</span>;
     }
 
@@ -72,8 +74,7 @@ export function TrackingInfo({ shipment, tone = "default" }: { shipment: Shipmen
                     </button>
                 </span>
             ) : (
-                shipment.direction === "OUTGOING" &&
-                shipment.status === "SHIPPED" && (
+                missingTracking && (
                     <span className="text-[11px] font-semibold text-orange-700 dark:text-orange-300">
                         Takip no girilmedi
                     </span>

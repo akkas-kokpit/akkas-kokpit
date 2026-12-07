@@ -76,14 +76,12 @@ export function ShipmentForm({
             ? [...options.locations, editing.location]
             : options.locations;
 
-    const selectedCarrier = carrierChoices.find((c) => c.id === carrierId);
     const piecesNumber = Number(pieces);
 
     const errors = {
         employeeId: isIncoming && employeeId === "" ? "Alıcı çalışanı seçin." : null,
         senderName: isIncoming && senderName.trim().length < 2 ? "Göndereni yazın." : null,
         recipientName: !isIncoming && recipientName.trim().length < 2 ? "Alıcının adını yazın." : null,
-        carrierId: !isIncoming && carrierId === "" ? "Kargo firmasını seçin." : null,
         packageTypeId: packageTypeId === "" ? "Paket türünü seçin." : null,
         pieces:
             !Number.isInteger(piecesNumber) || piecesNumber < 1 || piecesNumber > 999
@@ -117,7 +115,6 @@ export function ShipmentForm({
             } else {
                 const body = {
                     ...common,
-                    carrierId: carrierId as number,
                     recipientName: recipientName.trim(),
                     recipientCompany: recipientCompany.trim() || null,
                     recipientAddress: recipientAddress.trim() || null,
@@ -278,20 +275,14 @@ export function ShipmentForm({
                 )}
 
                 <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-                    <Field
-                        id="shipment-carrier"
-                        label="Kargo firması"
-                        required={!isIncoming}
-                        error={show("carrierId")}
-                    >
+                    <Field id="shipment-carrier" label="Kargo firması">
                         <select
                             id="shipment-carrier"
-                            className={cn(inputClass, show("carrierId") && "border-destructive")}
+                            className={inputClass}
                             value={carrierId}
                             onChange={(e) => setCarrierId(e.target.value ? Number(e.target.value) : "")}
-                            aria-invalid={!!show("carrierId")}
                         >
-                            <option value="">{isIncoming ? "Bilinmiyor / seçilmedi" : "Firma seçin"}</option>
+                            <option value="">Bilinmiyor / seçilmedi</option>
                             {carrierChoices.map((carrier) => (
                                 <option key={carrier.id} value={carrier.id}>
                                     {carrier.name}
@@ -310,7 +301,7 @@ export function ShipmentForm({
                         />
                     </Field>
                 </div>
-                {!isIncoming && selectedCarrier?.hasTracking && !trackingNo.trim() && (
+                {!isIncoming && !trackingNo.trim() && (
                     <p className="-mt-2 text-xs text-muted-foreground">
                         Takip numarası boş kalırsa listede &ldquo;Takip no girilmedi&rdquo; görünür; sonra düzenleyip
                         ekleyebilirsin.

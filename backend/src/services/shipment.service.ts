@@ -230,7 +230,7 @@ export class ShipmentService {
         const employeeId = input.employeeId == null ? null : Number(input.employeeId);
         if (employeeId !== null) await this.assertEmployee(employeeId);
         const refs = await this.assertRefs({
-            carrierId: Number(input.carrierId),
+            carrierId: input.carrierId == null ? null : Number(input.carrierId),
             packageTypeId: Number(input.packageTypeId),
             locationId: input.locationId == null ? null : Number(input.locationId),
         });
@@ -302,9 +302,6 @@ export class ShipmentService {
                 input.carrierId !== undefined
                     ? input.carrierId === null ? null : Number(input.carrierId)
                     : existing.carrierId;
-            if (!isIncoming && carrierId === null) {
-                throw unprocessable("Kargo firmasını seçin.", "CARRIER_REQUIRED", "carrierId");
-            }
             const refs = await this.assertRefs(
                 {
                     carrierId,
@@ -594,7 +591,7 @@ export class ShipmentService {
         ]);
 
         if (refs.carrierId !== null && (!carrier || (!carrier.isActive && carrier.id !== keep.carrierId))) {
-            throw unprocessable("Kargo firmasını seçin.", "CARRIER_NOT_FOUND", "carrierId");
+            throw unprocessable("Kargo firması bulunamadı.", "CARRIER_NOT_FOUND", "carrierId");
         }
         if (!packageType || (!packageType.isActive && packageType.id !== keep.packageTypeId)) {
             throw unprocessable("Paket türünü seçin.", "PACKAGE_TYPE_NOT_FOUND", "packageTypeId");
