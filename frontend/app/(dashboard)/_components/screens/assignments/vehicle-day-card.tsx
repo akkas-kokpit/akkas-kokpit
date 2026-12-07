@@ -96,14 +96,21 @@ export function VehicleDayCard({
           {withDative(fullName(nextAssignment.user))} atanacak.
         </p>
       )}
-
       {assignments.length > 0 && (
-        <ul className="-mx-2 flex flex-col">
+        <ul className="-mx-2 flex min-w-0 flex-col">
           {assignments.map((assignment) => (
-            <li key={assignment.id}>
+            <li
+              key={assignment.id}
+              // Kart dar: içerideki tarih/saat satırı kartı taşırmasın, alt satıra insin
+              className="min-w-0 [&_*]:min-w-0 [&_*]:whitespace-normal [&_*]:break-words"
+            >
               <AssignmentLine
                 assignment={assignment}
-                timeLabel={rangeLabel(assignment, date)}
+                // Tarih ile saat ayrılmasın: satır sadece "–" işaretinden bölünsün
+                timeLabel={rangeLabel(assignment, date).replace(
+                  /(\d{2}\/\d{2}) (\d{2}:\d{2})/g,
+                  "$1\u00A0$2",
+                )}
                 now={now}
                 isSelected={selectedAssignmentId === assignment.id}
                 onClick={() => onEdit(assignment)}
