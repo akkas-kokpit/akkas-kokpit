@@ -28,6 +28,16 @@ function requireUserId(req: Request): number {
   return userId;
 }
 
+// Geç kalma uyarılarını yalnızca adminler görür
+function requireLateAlertsAdmin(req: Request): void {
+  if (!canViewLateAlerts(req.user!)) {
+    throw new AppError("Geç kalma uyarılarını yalnızca adminler görebilir.", {
+      statusCode: 403,
+      code: "FORBIDDEN",
+    });
+  }
+}
+
 export class PdksController {
   constructor(
     private readonly pdksService: PdksService,
@@ -229,7 +239,7 @@ export class PdksController {
   lateAlertsAccess = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       requireUserId(req);
-      res.status(200).json({ canView: await canViewLateAlerts(req.user!) });
+      res.status(200).json({ canView: canViewLateAlerts(req.user!) });
     } catch (error) {
       next(error);
     }
@@ -237,7 +247,10 @@ export class PdksController {
 
   lateAlertsUnseenCount = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      res.status(200).json({ count: await countUnseenLateAlerts(requireUserId(req)) });
+      const userId = requireUserId(req);
+      // Admin olmayanlarda rozet hiç çıkmasın
+      const count = canViewLateAlerts(req.user!) ? await countUnseenLateAlerts(userId) : 0;
+      res.status(200).json({ count });
     } catch (error) {
       next(error);
     }
@@ -245,7 +258,9 @@ export class PdksController {
 
   lateAlerts = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      res.status(200).json({ data: await listLateAlerts(requireUserId(req)) });
+      const userId = requireUserId(req);
+      requireLateAlertsAdmin(req);
+      res.status(200).json({ data: await listLateAlerts(userId) });
     } catch (error) {
       next(error);
     }
@@ -253,7 +268,9 @@ export class PdksController {
 
   markLateAlertsSeen = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      await markLateAlertsSeen(requireUserId(req));
+      const userId = requireUserId(req);
+      requireLateAlertsAdmin(req);
+      await markLateAlertsSeen(userId);
       res.status(204).end();
     } catch (error) {
       next(error);

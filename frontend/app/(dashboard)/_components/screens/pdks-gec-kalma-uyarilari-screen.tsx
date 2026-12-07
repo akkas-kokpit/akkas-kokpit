@@ -31,8 +31,8 @@ function weekLabel(weekStart: string) {
 }
 
 /**
- * Geç Kalma Uyarıları: haftada 2'den fazla geç kalan personel için Erkan Bey'e
- * ve bölüm yöneticisine düşen uyarılar. Sayfa açılınca hepsi görüldü sayılır.
+ * Geç Kalma Uyarıları: haftada 3'ten fazla geç kalan personel için adminlere
+ * düşen uyarılar. Yalnızca adminler görür. Sayfa açılınca hepsi görüldü sayılır.
  */
 export function PdksGecKalmaUyarilariScreen() {
   const user = useSessionUser();
@@ -68,7 +68,7 @@ export function PdksGecKalmaUyarilariScreen() {
             Geç Kalma Uyarıları
           </h1>
           <p className="mt-1 text-xs text-[#60748b] dark:text-muted-foreground">
-            Bir hafta içinde 2 kereden fazla geç kalan personel. Uyarı, kişinin bölüm yöneticisine ve Erkan Bey&apos;e gelir.
+            Bir hafta içinde 3 kereden fazla geç kalan personel. Uyarılar yalnızca adminlere gelir.
           </p>
         </div>
         <button

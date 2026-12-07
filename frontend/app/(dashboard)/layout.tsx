@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 
 import RouteGuard, { useSessionUser } from "@/components/auth/route-guard";
 import { getHomePath } from "@/lib/auth";
+import { LATE_ALERTS_HREF } from "@/lib/pdks";
 import { fetchInboxAccess } from "@/lib/work-reports";
 
 import { DashboardShell } from "./_components/dashboard-shell";
@@ -41,10 +42,14 @@ function PermissionGate({ children }: { children: ReactNode }) {
   const recordAccess = useRecordAccess();
   const isRecordPage = item !== undefined && RECORD_ACCESS_HREFS.has(item.href);
 
+  // Geç Kalma Uyarıları yalnızca adminlere açık (menüdeki kuralla aynı;
+  // backend de admin olmayana 403 döner)
   const hasItemPermission =
     !item ||
-    hasPermission(user, item.permission) ||
-    (isRecordPage && recordAccess.granted.has(item.href));
+    (item.href === LATE_ALERTS_HREF
+      ? user.role === "ADMIN"
+      : hasPermission(user, item.permission) ||
+        (isRecordPage && recordAccess.granted.has(item.href)));
 
   /**
    * Gelen raporlar, izni olmayan ama kendisine rapor gönderilmiş kişiye de
