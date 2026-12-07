@@ -31,6 +31,8 @@ import { auditLogService } from "./audit-log.service.js";
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Geçmiş aramasında en fazla bu kadar günlük aralık */
 const MAX_HISTORY_DAYS = 366;
+/** Hafta şeridi sayılarında en fazla bu kadar günlük aralık */
+const MAX_COUNT_DAYS = 42;
 /** Takip bağlantısında takip numarasının yerine geçen işaret */
 const TRACKING_PLACEHOLDER = "{takipNo}";
 
@@ -152,11 +154,19 @@ export class ShipmentService {
 
     /* ---------- Resepsiyon ---------- */
 
-    /** Açık kargolar ve bugün kapananlar */
-    async open(locationId?: number): Promise<ShipmentItem[]> {
-        const todayStart = istanbulDayStart(todayInIstanbul());
+    /**
+     * Açık kargolar (tarihten bağımsız) ve seçilen günde kapananlar.
+     * Gün verilmezse bugün.
+     */
+    async open(locationId?: number, day?: string): Promise<ShipmentItem[]> {
+        const date = day ?? todayInIstanbul();
+        if (!isValidDateString(date)) {
+            throw unprocessable("Geçerli bir tarih seçin.", "INVALID_DATE");
+        }
+        const dayStart = istanbulDayStart(date);
+        const dayEnd = new Date(dayStart.getTime() + DAY_MS);
         const [list, settings] = await Promise.all([
-            this.repository.listOpen(todayStart, locationId),
+            this.repository.listOpen(dayStart, dayEnd, locationId),
             this.repository.getSettings(),
         ]);
         return list.map((item) => this.serialize(item, settings.reminderDays));
@@ -191,6 +201,34 @@ export class ShipmentService {
             this.repository.getSettings(),
         ]);
         return list.map((item) => this.serialize(item, settings.reminderDays));
+    }
+
+    /** Hafta şeridi: aralıktaki her günde kaydedilen kargo sayısı ("2026-12-07" → 3) */
+    async dayCounts(filter: {
+        from?: string;
+        to?: string;
+        locationId?: number;
+    }): Promise<Record<string, number>> {
+        const today = todayInIstanbul();
+        const fromDay = filter.from ?? today;
+        const toDay = filter.to ?? today;
+        if (!isValidDateString(fromDay) || !isValidDateString(toDay)) {
+            throw unprocessable("Geçerli bir tarih aralığı seçin.", "INVALID_RANGE");
+        }
+
+        const from = istanbulDayStart(fromDay);
+        const to = new Date(istanbulDayStart(toDay).getTime() + DAY_MS);
+        if (to <= from || to.getTime() - from.getTime() > MAX_COUNT_DAYS * DAY_MS) {
+            throw unprocessable("Geçerli bir tarih aralığı seçin.", "INVALID_RANGE");
+        }
+
+        const times = await this.repository.listRegisteredTimes(from, to, filter.locationId);
+        const counts: Record<string, number> = {};
+        for (const time of times) {
+            const key = istanbulDay(time);
+            counts[key] = (counts[key] ?? 0) + 1;
+        }
+        return counts;
     }
 
     countWaiting(): Promise<number> {

@@ -73,8 +73,20 @@ export class ShipmentController {
     /* ---------- Resepsiyon ---------- */
 
     open = handle(async (req, res) => {
-        const shipments = await this.service.open(positiveInt(req.query.locationId));
+        const shipments = await this.service.open(
+            positiveInt(req.query.locationId),
+            queryText(req.query.date),
+        );
         res.status(HTTP_STATUS.OK).json({ shipments });
+    });
+
+    dayCounts = handle(async (req, res) => {
+        const counts = await this.service.dayCounts({
+            from: queryText(req.query.from),
+            to: queryText(req.query.to),
+            locationId: positiveInt(req.query.locationId),
+        });
+        res.status(HTTP_STATUS.OK).json({ counts });
     });
 
     history = handle(async (req, res) => {

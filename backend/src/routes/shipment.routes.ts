@@ -86,7 +86,10 @@ shipmentRouter.patch(
 /* ---------- Resepsiyon: Kargolar ---------- */
 
 shipmentRouter.get("/employees", reception, shipmentController.employees);
+// ?date=YYYY-MM-DD: o günde kapananlar (verilmezse bugün); açıklar her zaman gelir
 shipmentRouter.get("/open", reception, shipmentController.open);
+// Hafta şeridi: ?from&to (en fazla 42 gün), gün gün kaydedilen kargo sayısı
+shipmentRouter.get("/day-counts", reception, shipmentController.dayCounts);
 shipmentRouter.get("/waiting-count", reception, shipmentController.waitingCount);
 shipmentRouter.get(
     "/history",

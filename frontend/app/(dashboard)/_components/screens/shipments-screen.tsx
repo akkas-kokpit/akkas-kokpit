@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     ArrowDownToLine,
     ArrowUpFromLine,
@@ -27,13 +27,14 @@ import {
     WaitInfo,
 } from "@/app/(dashboard)/_components/shipments/shipment-parts";
 import { ShipmentForm } from "@/app/(dashboard)/_components/shipments/shipment-form";
+import { ShipmentWeekStrip } from "@/app/(dashboard)/_components/shipments/week-strip";
 import { SidePanel } from "@/components/side-panel";
 import { Toaster, useToasts } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import { todayInIstanbul } from "@/lib/assignments";
 import { addDays } from "@/lib/daily-entries";
 import { cn } from "@/lib/utils";
-import { visitDateTime } from "@/lib/visitors";
+import { dayLabel, istanbulDate, visitDateTime } from "@/lib/visitors";
 import {
     SHIPMENTS_CHANGED_EVENT,
     fetchOpenShipments,
@@ -67,17 +68,24 @@ export function ShipmentsScreen() {
     const [search, setSearch] = useState("");
     const [panel, setPanel] = useState<Panel | null>(null);
     const [closeTarget, setCloseTarget] = useState<{ action: CloseAction; shipment: Shipment } | null>(null);
+    // Teslim edilenler sekmesinin günü (açık kargolar günden bağımsız gelir)
+    const [today, setToday] = useState(todayInIstanbul);
+    const [day, setDay] = useState(today);
+    // Hafta şeridi ana veriyle birlikte yenilensin diye
+    const [reloadKey, setReloadKey] = useState(0);
+    const todayRef = useRef(today);
 
     const { toasts, showToast, dismissToast } = useToasts();
 
     const load = useCallback(async () => {
         try {
-            setShipments(await fetchOpenShipments(locationId));
+            setShipments(await fetchOpenShipments(locationId, day));
             setError(null);
+            setReloadKey((k) => k + 1);
         } catch (err) {
             setError(err instanceof Error ? err.message : "Kargolar yüklenemedi.");
         }
-    }, [locationId]);
+    }, [locationId, day]);
 
     useEffect(() => {
         let cancelled = false;
@@ -100,7 +108,17 @@ export function ShipmentsScreen() {
         void load();
         const reload = () => void load();
         window.addEventListener(SHIPMENTS_CHANGED_EVENT, reload);
-        const timer = window.setInterval(reload, 60_000);
+        const timer = window.setInterval(() => {
+            // Gece yarısı geçtiyse "bugün" ilerler; bugünü izleyen ekran da ilerler
+            const now = todayInIstanbul();
+            if (now !== todayRef.current) {
+                const previous = todayRef.current;
+                todayRef.current = now;
+                setToday(now);
+                setDay((current) => (current === previous ? now : current));
+            }
+            reload();
+        }, 60_000);
         return () => {
             window.removeEventListener(SHIPMENTS_CHANGED_EVENT, reload);
             window.clearInterval(timer);
@@ -127,21 +145,42 @@ export function ShipmentsScreen() {
         };
     }, [shipments]);
 
+
+    // Sekmelerde görünen: seçilen günde kaydedilen açık kargolar ve o gün kapananlar
+    const dayGroups = useMemo(() => {
+        const onDay = (s: Shipment) => istanbulDate(s.registeredAt) === day;
+        return {
+            incoming: groups.incoming.filter(onDay),
+            outgoing: groups.outgoing.filter(onDay),
+            closed: groups.closed,
+        };
+    }, [groups, day]);
+
+    /** Başka günlerde kaydedilmiş, hâlâ resepsiyonda bekleyen gelen kargolar */
+    const waitingOtherDays = groups.incoming.length - dayGroups.incoming.length;
+    /** Bekleyenlerden en eski geliş günü (uyarıdaki "o güne git" için) */
+    const oldestWaitingDay = groups.incoming
+        .map((s) => istanbulDate(s.registeredAt))
+        .filter((date) => date !== day)
+        .sort()[0];
+
     const overdueCount = groups.incoming.filter((s) => s.isOverdue).length;
     const officialCount = groups.incoming.filter((s) => s.packageType.isOfficial).length;
-    const deliveredToday = groups.closed.filter((s) => s.direction === "INCOMING" && s.status === "DELIVERED").length;
+    const deliveredOnDay = groups.closed.filter((s) => s.direction === "INCOMING" && s.status === "DELIVERED").length;
+    const isToday = day === today;
+    const label = dayLabel(day, today);
 
     const shown = useMemo(() => {
-        const source = tab === "history" ? [] : groups[tab];
+        const source = tab === "history" ? [] : dayGroups[tab];
         const q = search.trim().toLocaleLowerCase("tr-TR");
         if (!q) return source;
         return source.filter((s) => searchText(s).includes(q));
-    }, [tab, groups, search]);
+    }, [tab, dayGroups, search]);
 
     const tabs: { value: Tab; label: string; icon: typeof Truck; count?: number }[] = [
-        { value: "incoming", label: "Gelen", icon: ArrowDownToLine, count: groups.incoming.length },
-        { value: "outgoing", label: "Giden", icon: ArrowUpFromLine, count: groups.outgoing.length },
-        { value: "closed", label: "Teslim edilenler", icon: CheckCheck, count: groups.closed.length },
+        { value: "incoming", label: "Gelen", icon: ArrowDownToLine, count: dayGroups.incoming.length },
+        { value: "outgoing", label: "Giden", icon: ArrowUpFromLine, count: dayGroups.outgoing.length },
+        { value: "closed", label: "Teslim edilenler", icon: CheckCheck, count: dayGroups.closed.length },
         { value: "history", label: "Geçmiş", icon: History },
     ];
 
@@ -224,8 +263,22 @@ export function ShipmentsScreen() {
                     warn={overdueCount > 0}
                 />
                 <Stat label="Yoldaki giden" value={groups.outgoing.length} note="Kargoya verildi, ulaşmadı" />
-                <Stat label="Bugün teslim edilen" value={deliveredToday} note="Gelen kargo" />
+                <Stat
+                    label={isToday ? "Bugün teslim edilen" : "Teslim edilen"}
+                    value={deliveredOnDay}
+                    note={isToday ? "Gelen kargo" : `${label} · gelen kargo`}
+                />
             </div>
+
+            {tab !== "history" && (
+                <ShipmentWeekStrip
+                    day={day}
+                    today={today}
+                    locationId={locationId}
+                    reloadKey={reloadKey}
+                    onChange={setDay}
+                />
+            )}
 
             <section className="flex flex-col rounded-2xl border border-border bg-card">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
@@ -263,7 +316,7 @@ export function ShipmentsScreen() {
                     <p className="px-4 py-6 text-sm text-muted-foreground">Yükleniyor...</p>
                 ) : shown.length === 0 ? (
                     <p className="px-4 py-10 text-center text-sm text-muted-foreground">
-                        {search ? "Aramaya uyan kayıt yok." : EMPTY_TEXT[tab]}
+                        {search ? "Aramaya uyan kayıt yok." : `${label} ${EMPTY_TEXT[tab]}`}
                     </p>
                 ) : tab === "incoming" ? (
                     <IncomingTable
@@ -281,7 +334,22 @@ export function ShipmentsScreen() {
                     <ClosedTable shipments={shown} />
                 )}
 
-                {tab === "incoming" && overdueCount > 0 && (
+                {tab === "incoming" && waitingOtherDays > 0 && oldestWaitingDay && (
+                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border px-3 py-2 text-xs text-muted-foreground">
+                        <span>
+                            Başka günlerde gelmiş, hâlâ resepsiyonda bekleyen{" "}
+                            <span className="font-semibold text-foreground tabular-nums">{waitingOtherDays}</span> kargo var.
+                        </span>
+                        <button
+                            type="button"
+                            onClick={() => setDay(oldestWaitingDay)}
+                            className="font-medium text-primary underline-offset-2 hover:underline"
+                        >
+                            En eskisine git ({dayLabel(oldestWaitingDay, today)})
+                        </button>
+                    </p>
+                )}
+                {tab === "incoming" && dayGroups.incoming.some((s) => s.isOverdue) && (
                     <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
                         Turuncu işaretli kargolar {options?.reminderDays} iş gününden uzun süredir bekliyor. Alıcıya
                         tekrar haber verin.
@@ -323,10 +391,11 @@ export function ShipmentsScreen() {
     );
 }
 
+/** Boş liste mesajı, günün adından sonra: "Bugün gelen ve bekleyen kargo yok." */
 const EMPTY_TEXT: Record<Exclude<Tab, "history">, string> = {
-    incoming: "Resepsiyonda bekleyen kargo yok.",
-    outgoing: "Yolda olan giden kargo yok.",
-    closed: "Bugün kapanan kargo yok.",
+    incoming: "gelen ve bekleyen kargo yok.",
+    outgoing: "gönderilen ve yolda olan kargo yok.",
+    closed: "kapanan kargo yok.",
 };
 
 function searchText(s: Shipment): string {
