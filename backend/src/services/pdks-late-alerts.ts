@@ -161,14 +161,21 @@ export function countUnseenLateAlerts(recipientId: number): Promise<number> {
   return prisma.pdksLateAlert.count({ where: { recipientId, seenAt: null } });
 }
 
-/** Son 60 günün uyarıları, en yenisi üstte */
-export async function listLateAlerts(recipientId: number) {
+/**
+ * Son 60 günün uyarıları, en yenisi üstte. Sayfa yalnızca adminlere açık olduğu için
+ * alıcıya bakılmaz: herkese giden uyarılar tek listede (eskiden Erkan Bey ve ekip
+ * yöneticilerine gidenler dahil). Aynı kişi + hafta + sayı için tek kayıt döner;
+ * "yeni" bilgisi görüntüleyen adminin kendi kopyasına göre belirlenir.
+ */
+export async function listLateAlerts(viewerId: number) {
   const alerts = await prisma.pdksLateAlert.findMany({
-    where: { recipientId, createdAt: { gte: new Date(Date.now() - 60 * DAY_MS) } },
+    where: { createdAt: { gte: new Date(Date.now() - 60 * DAY_MS) } },
     orderBy: { createdAt: "desc" },
-    take: 200,
+    take: 2000,
     select: {
       id: true,
+      recipientId: true,
+      employeeId: true,
       weekStart: true,
       lateCount: true,
       days: true,
@@ -184,8 +191,21 @@ export async function listLateAlerts(recipientId: number) {
       },
     },
   });
-  return alerts.map(({ employee, ...alert }) => ({
+
+  // Aynı uyarının alıcı başına kopyalarından birini seç (görüntüleyeninki öncelikli)
+  const unique = new Map<string, (typeof alerts)[number]>();
+  for (const alert of alerts) {
+    const key = `${alert.employeeId}|${alert.weekStart}|${alert.lateCount}`;
+    const current = unique.get(key);
+    if (!current || (alert.recipientId === viewerId && current.recipientId !== viewerId)) {
+      unique.set(key, alert);
+    }
+  }
+
+  return [...unique.values()].map(({ employee, recipientId, employeeId: _employeeId, seenAt, ...alert }) => ({
     ...alert,
+    // Başkasına gitmiş eski uyarılar bu admin için "yeni" sayılmaz
+    seenAt: recipientId === viewerId ? seenAt : (seenAt ?? alert.createdAt),
     employee: {
       id: employee.id,
       firstName: employee.firstName,
