@@ -69,10 +69,20 @@ export async function findPhoneOwner(
  */
 export async function assertPhoneAvailable(
     value: string | null | undefined,
-    options: { exceptUserId?: number; field: string; revealOwner: boolean },
+    options: {
+        exceptUserId?: number;
+        field: string;
+        revealOwner: boolean;
+        /**
+         * Ortak hat: numara başkasının şirket cebiyse ve kullanıcı onayladıysa izin ver.
+         * Başkasının şahsi cebi hiçbir zaman ortak kullanılamaz.
+         */
+        allowSharedCompany?: boolean;
+    },
 ): Promise<void> {
     const owner = await findPhoneOwner(value, options.exceptUserId);
     if (!owner) return;
+    if (owner.kind === "company" && options.allowSharedCompany) return;
 
     const where = owner.kind === "company" ? "şirket cebi" : "şahsi cebi";
     const showName = options.revealOwner || owner.kind === "company";
