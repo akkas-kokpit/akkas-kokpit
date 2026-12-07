@@ -182,6 +182,15 @@ export async function fetchUnseenShipmentCount(): Promise<number> {
     return result.count;
 }
 
+/**
+ * "Kargolarım" bu kişide görünsün mü? İzni olanlarda ve adına en az bir
+ * kargo kaydı olanlarda (gelen kargonun alıcısı ya da giden kargonun sahibi) true döner.
+ */
+export async function fetchMyShipmentsAccess(): Promise<boolean> {
+    const result = await apiFetch<{ canView: boolean }>("/shipments/mine/access");
+    return result.canView;
+}
+
 /** "Kargolarım" açılınca gelen kargolar görüldü sayılır */
 export async function markShipmentsSeen(): Promise<void> {
     await apiFetch("/shipments/mine/seen", { method: "POST" });

@@ -20,7 +20,7 @@ import {
   type NavigationItem,
   type NavigationSection,
 } from "../_lib/navigation";
-import { hasPermission } from "../_lib/permissions";
+import { canSeeNavItem, useRecordAccess } from "../_lib/record-access";
 import { BrandMark } from "./brand-mark";
 import { UserMenu } from "./user-menu";
 import { HeaderNotifications } from "./header-notifications";
@@ -241,10 +241,13 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
+  // Kargolarım / Ziyaretçilerim: izni olanlara ve adına kaydı olanlara da görünür
+  const recordAccess = useRecordAccess();
+
   const visibleItems = standalone
     ? []
     : navigationItems.filter((item) =>
-      hasPermission(user, item.permission),
+      canSeeNavItem(user, item, recordAccess),
     );
   const sections = groupNavigation(visibleItems);
   // Kartta ismin altında: "OSGB · KVK"

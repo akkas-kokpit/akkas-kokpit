@@ -229,6 +229,15 @@ export async function fetchUnseenArrivalCount(): Promise<number> {
     return result.count;
 }
 
+/**
+ * "Ziyaretçilerim" bu kişide görünsün mü? İzni olanlarda ve adına
+ * (ziyaret edilen kişi olarak) en az bir ziyaret kaydı olanlarda true döner.
+ */
+export async function fetchMyVisitorsAccess(): Promise<boolean> {
+    const result = await apiFetch<{ canView: boolean }>("/visitors/mine/access");
+    return result.canView;
+}
+
 /** "Ziyaretçilerim" açılınca gelen ziyaretçiler görüldü sayılır */
 export async function markArrivalsSeen(): Promise<void> {
     await apiFetch("/visitors/mine/seen", { method: "POST" });

@@ -28,6 +28,7 @@ import {
   type NavigationSection,
 } from "../_lib/navigation";
 import { hasPermission } from "../_lib/permissions";
+import { canSeeNavItem, useRecordAccess } from "../_lib/record-access";
 import { BrandMark } from "./brand-mark";
 import { NavBadge, NavGroupBadge } from "./nav-badge";
 import { NavNewBadge, NavNewGroupBadge, useNavNewTracker } from "./nav-new";
@@ -431,6 +432,7 @@ export function AppSidebar() {
 
   const canViewInbox = useInboxAccess(hasPermission(user, INBOX_PERMISSION));
   const canViewLateAlerts = useLateAlertsAccess();
+  const recordAccess = useRecordAccess();
 
   const visibleItems = navigationItems.filter((item) =>
     // "Gelen raporlar": izni olanlara ve kendisine rapor gönderilmiş olanlara
@@ -439,7 +441,8 @@ export function AppSidebar() {
       // "Geç Kalma Uyarıları": yalnızca Erkan Bey ve yöneticiler
       : item.href === LATE_ALERTS_HREF
         ? canViewLateAlerts && hasPermission(user, item.permission)
-        : hasPermission(user, item.permission),
+        // Kargolarım / Ziyaretçilerim: izni olanlara ve adına kaydı olanlara
+        : canSeeNavItem(user, item, recordAccess),
   );
 
   const sections = groupNavigation(visibleItems);

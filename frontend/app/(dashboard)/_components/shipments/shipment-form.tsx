@@ -15,6 +15,15 @@ import {
     type ShipmentOptions,
 } from "@/lib/shipments";
 
+/** Gelen kargoda "Belli değil" seçilirse kayıt bu kişiye düşer (ad soyad, büyük/küçük harf fark etmez) */
+const FALLBACK_RECIPIENT_NAME = "Onur Başkurt";
+/** Alıcı listesindeki "Belli değil" seçeneğinin değeri */
+const UNKNOWN_RECIPIENT = "unknown";
+
+function normalizeName(value: string): string {
+    return value.trim().replace(/\s+/g, " ").toLocaleLowerCase("tr-TR");
+}
+
 /**
  * Kargo formu (resepsiyon). Yeni kayıtta "Gelen" ya da "Giden" seçilir;
  * düzenlemede yön değişmez. Panelin içinde (SidePanel) gösterilir.
@@ -41,7 +50,9 @@ export function ShipmentForm({
     const [direction, setDirection] = useState<ShipmentDirection>(editing?.direction ?? initialDirection);
     const isIncoming = direction === "INCOMING";
 
-    const [employeeId, setEmployeeId] = useState<number | "">(editing?.employee?.id ?? "");
+    const [employeeId, setEmployeeId] = useState<number | "" | typeof UNKNOWN_RECIPIENT>(
+        editing?.employee?.id ?? "",
+    );
     const [senderName, setSenderName] = useState(editing?.senderName ?? "");
     const [recipientName, setRecipientName] = useState(editing?.recipientName ?? "");
     const [recipientCompany, setRecipientCompany] = useState(editing?.recipientCompany ?? "");
@@ -78,8 +89,15 @@ export function ShipmentForm({
 
     const piecesNumber = Number(pieces);
 
+    // "Belli değil" seçilirse gelen kargo bu kişiye yazılır; listede bulunamazsa seçenek görünmez
+    const fallbackRecipient = employees.find(
+        (person) =>
+            normalizeName(`${person.firstName} ${person.lastName}`) === normalizeName(FALLBACK_RECIPIENT_NAME),
+    );
+    const incomingEmployeeId = employeeId === UNKNOWN_RECIPIENT ? (fallbackRecipient?.id ?? "") : employeeId;
+
     const errors = {
-        employeeId: isIncoming && employeeId === "" ? "Alıcı çalışanı seçin." : null,
+        employeeId: isIncoming && incomingEmployeeId === "" ? "Alıcı çalışanı seçin." : null,
         senderName: isIncoming && senderName.trim().length < 2 ? "Göndereni yazın." : null,
         recipientName: !isIncoming && recipientName.trim().length < 2 ? "Alıcının adını yazın." : null,
         packageTypeId: packageTypeId === "" ? "Paket türünü seçin." : null,
@@ -110,7 +128,7 @@ export function ShipmentForm({
         try {
             let saved: Shipment;
             if (isIncoming) {
-                const body = { ...common, employeeId: employeeId as number, senderName: senderName.trim() };
+                const body = { ...common, employeeId: incomingEmployeeId as number, senderName: senderName.trim() };
                 saved = editing ? await updateShipment(editing.id, body) : await createIncoming(body);
             } else {
                 const body = {
@@ -119,7 +137,7 @@ export function ShipmentForm({
                     recipientCompany: recipientCompany.trim() || null,
                     recipientAddress: recipientAddress.trim() || null,
                     recipientPhone: recipientPhone.trim() || null,
-                    employeeId: employeeId === "" ? null : employeeId,
+                    employeeId: employeeId === "" || employeeId === UNKNOWN_RECIPIENT ? null : employeeId,
                 };
                 saved = editing ? await updateShipment(editing.id, body) : await createOutgoing(body);
             }
@@ -140,16 +158,24 @@ export function ShipmentForm({
             ? "Kurye paketi bıraktığında kaydet. Alıcının menüsünde bildirim yanar, teslim alınca listeden kapatırsın."
             : "Paketi kuryeye verdiğinde kaydet. Takip numarasını şimdi ya da sonra girebilirsin.";
 
-    const employeeSelect = (label: string, required: boolean, placeholder: string) => (
+    const employeeSelect = (label: string, required: boolean, placeholder: string, showUnknown = false) => (
         <Field id="shipment-employee" label={label} required={required} error={show("employeeId")}>
             <select
                 id="shipment-employee"
                 className={cn(inputClass, show("employeeId") && "border-destructive")}
                 value={employeeId}
-                onChange={(e) => setEmployeeId(e.target.value ? Number(e.target.value) : "")}
+                onChange={(e) => {
+                    const value = e.target.value;
+                    setEmployeeId(value === "" ? "" : value === UNKNOWN_RECIPIENT ? UNKNOWN_RECIPIENT : Number(value));
+                }}
                 aria-invalid={!!show("employeeId")}
             >
                 <option value="">{placeholder}</option>
+                {showUnknown && fallbackRecipient && (
+                    <option value={UNKNOWN_RECIPIENT}>
+                        {`Alıcı belli değil (${fallbackRecipient.firstName} ${fallbackRecipient.lastName}'a düşer)`}
+                    </option>
+                )}
                 {employees.map((person) => (
                     <option key={person.id} value={person.id}>
                         {person.firstName} {person.lastName}
@@ -195,6 +221,8 @@ export function ShipmentForm({
                                 aria-selected={direction === item.value}
                                 onClick={() => {
                                     setDirection(item.value);
+                                    // "Belli değil" yalnızca gelen kargoda var
+                                    if (employeeId === UNKNOWN_RECIPIENT) setEmployeeId("");
                                     setTriedSubmit(false);
                                 }}
                                 className={cn(
@@ -212,7 +240,7 @@ export function ShipmentForm({
 
                 {isIncoming ? (
                     <>
-                        {employeeSelect("Alıcı (kime geldi)", true, "Çalışan seçin")}
+                        {employeeSelect("Alıcı (kime geldi)", true, "Çalışan seçin", true)}
                         <Field id="shipment-sender" label="Gönderen" required error={show("senderName")}>
                             <input
                                 id="shipment-sender"

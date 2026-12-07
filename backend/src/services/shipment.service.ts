@@ -416,6 +416,16 @@ export class ShipmentService {
 
     /* ---------- Çalışan ---------- */
 
+    /**
+     * "Kargolarım" bu kişiye açık mı: izni varsa ya da adına (gelen alıcısı
+     * ya da giden "kimin adına") en az bir kargo kaydı varsa. Kayıt bir kez
+     * olunca sayfa açık kalır; kargo geldiğinde izin vermeye gerek kalmaz.
+     */
+    async canViewMine(employeeId: number, hasPermission: boolean): Promise<boolean> {
+        if (hasPermission) return true;
+        return this.repository.hasAnyForEmployee(employeeId);
+    }
+
     async listMine(employeeId: number): Promise<{ shipments: ShipmentItem[]; unseenCount: number }> {
         const [list, unseenCount, settings] = await Promise.all([
             this.repository.listForEmployee(employeeId),
