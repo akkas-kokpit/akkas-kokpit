@@ -18,7 +18,8 @@ export type TrainingPage = {
 };
 
 /** Eğitim Araçları'nın kendi sayfalarına eğitim eklenmez */
-const EXCLUDED = new Set(["/egitimler", "/egitim-icerikleri"]);
+// Geç Kalma Uyarıları yalnızca adminlere açık; herkese açık eğitim listesinde yer almaz
+const EXCLUDED = new Set(["/egitimler", "/egitim-icerikleri", "/csys/gec-kalma-uyarilari"]);
 
 /**
  * Menüde olmayan ama herkesin açtığı sayfalar: üst çubuktaki zil ve

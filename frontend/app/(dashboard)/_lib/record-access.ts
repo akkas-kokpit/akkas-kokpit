@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 
 import type { AuthUser } from "@/lib/auth-storage";
+import { LATE_ALERTS_HREF } from "@/lib/pdks";
 import { fetchMyShipmentsAccess, SHIPMENTS_CHANGED_EVENT } from "@/lib/shipments";
 import { fetchMyVisitorsAccess, VISITORS_CHANGED_EVENT } from "@/lib/visitors";
 
@@ -106,5 +107,8 @@ export function canSeeNavItem(
   item: NavigationItem,
   access: RecordAccess,
 ): boolean {
+  // Geç Kalma Uyarıları yalnızca adminlere: menü öğesi herkeste açık "pdks:manage"
+  // iznine bağlı olduğu için izne bakılmaz (Mesai Takibim herkeste kalır)
+  if (item.href === LATE_ALERTS_HREF) return user.role === "ADMIN";
   return hasPermission(user, item.permission) || access.granted.has(item.href);
 }

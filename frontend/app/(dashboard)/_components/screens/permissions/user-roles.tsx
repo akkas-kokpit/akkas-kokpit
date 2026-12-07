@@ -320,6 +320,8 @@ function PersonAccess({
       groupNavigation(
         navigationItems.filter(
           (item) =>
+            // Geç Kalma Uyarıları yetkiyle değil Admin rolüyle açılır; önizlemede yok
+            item.href !== "/csys/gec-kalma-uyarilari" &&
             !(LEAVE_MODULE_PERMISSIONS.includes(item.permission) && leaveBlock !== null) &&
             (granted.has(item.permission) ||
               (item.permission === INBOX_PERMISSION && inboxAccess !== null)),

@@ -137,6 +137,8 @@ function allReasons(): Map<string, NewReason[]> {
   for (const grant of grants) {
     for (const item of navigationItems) {
       if (item.permission !== grant.permission) continue;
+      // Yalnızca adminlere açık; "pdks:manage" herkese verildiği için atlanır
+      if (item.href === "/csys/gec-kalma-uyarilari") continue;
       add(item.href, {
         key: `grant:${item.href}@${grant.grantedAt ?? "eski"}`,
         title: grant.grantedAt
