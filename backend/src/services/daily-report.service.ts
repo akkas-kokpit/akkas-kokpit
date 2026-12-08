@@ -21,6 +21,7 @@ import type {
   PersonLeavesResponse,
   LeaveHolidaysResponse,
   MyTeamsResponse,
+  ReportCalendarResponse,
 } from "../types/my-teams.js";
 import type {
   ReportCommentItem,
@@ -1111,8 +1112,9 @@ export class DailyReportService {
 
   /**
    * Ekipler, üyeleri, o gün rapor gönderip göndermedikleri ve izinleri.
-   * Yönetici yalnızca yönettiği ekipleri görür. Admin bütün ekipleri,
-   * ayrıca "Yöneticiler" ve "Ekipsiz" gruplarını görür.
+   * Yönetici yalnızca yönettiği ekipleri görür. Admin bütün ekipleri ve
+   * "Ekipsiz" grubunu görür. Ekibin yöneticisi de ekibin listesindedir
+   * (ayrı bir "Yöneticiler" grubu yok); kim olduğu team.manager'dan anlaşılır.
    * Rapor içeriği dönmez; yalnızca gönderim saatleri.
    */
   async getMyTeams(
@@ -1128,26 +1130,38 @@ export class DailyReportService {
       ReturnType<DailyReportRepository["findAllTeamManagers"]>
     >[number];
 
-    const teams: { id: number; name: string; people: Person[] }[] = (
+    const teams: {
+      id: number;
+      name: string;
+      manager: { id: number; fullName: string } | null;
+      people: Person[];
+    }[] = (
       await this.dailyReportRepository.findTeamsWithMembers(
         isAdmin ? null : viewerId,
       )
-    ).map((team) => ({
-      id: team.id,
-      name: team.name,
-      people: team.members.map((member) => member.user),
-    }));
+    ).map((team) => {
+      const people = team.members.map((member) => member.user);
+      // Yönetici ekibin üyesi olarak kayıtlı değilse listenin başına eklenir
+      const { isActive: managerIsActive, ...manager } = team.manager;
+      if (managerIsActive && !people.some((person) => person.id === manager.id)) {
+        people.unshift(manager);
+      }
+      return {
+        id: team.id,
+        name: team.name,
+        manager: {
+          id: team.manager.id,
+          fullName: `${team.manager.firstName} ${team.manager.lastName}`,
+        },
+        people,
+      };
+    });
 
     if (isAdmin) {
-      const [managers, withoutTeam] = await Promise.all([
-        this.dailyReportRepository.findAllTeamManagers(),
-        this.dailyReportRepository.findPeopleWithoutTeam(),
-      ]);
-      if (managers.length > 0) {
-        teams.push({ id: -1, name: "Yöneticiler", people: managers });
-      }
+      const withoutTeam =
+        await this.dailyReportRepository.findPeopleWithoutTeam();
       if (withoutTeam.length > 0) {
-        teams.push({ id: -2, name: "Ekipsiz", people: withoutTeam });
+        teams.push({ id: -2, name: "Ekipsiz", manager: null, people: withoutTeam });
       }
     }
 
@@ -1187,6 +1201,7 @@ export class DailyReportService {
       teams: teams.map((team) => ({
         id: team.id,
         name: team.name,
+        manager: team.manager,
         members: team.people
           .filter((person) => person.id !== viewerId)
           .map((person) => {
@@ -1204,6 +1219,125 @@ export class DailyReportService {
             };
           }),
       })),
+    };
+  }
+
+  // ---------- Rapor takvimi ----------
+
+  /**
+   * Kişiler × günler: kim hangi gün rapor gönderdi, kim izinliydi.
+   * Yalnız "Rapor takvimini görüntüle" yetkisi olanlar çağırır (route'ta).
+   * - "Herkesi görüntüle" yetkisi olan: bütün ekipler ve Ekipsiz. Admin de
+   *   bu yetkiye bağlıdır (Yetkilendirme'den kaldırılabilir).
+   * - Diğerleri: yönettiği ekipler (Ekip ekranıyla aynı) ve kendisine rapor
+   *   gönderen ekip dışı kişiler ("Diğer").
+   * Rapor içeriği dönmez; açma yetkisi (Admin ya da alıcı) raporla birlikte
+   * bildirilir: takvim yetkisiyle rapor içeriği açılmaz.
+   */
+  async getReportCalendar(
+    viewerId: number,
+    role: string,
+    from: string,
+    to: string,
+    canSeeAll = false,
+  ): Promise<ReportCalendarResponse> {
+    const isAdmin = role === "ADMIN";
+    // Admin olmak tek başına yetmez: herkesi görmek yetkiye bağlı
+    const seeAll = canSeeAll;
+    // Herkesi görebilen Admin görünümünü alır; diğerleri (Admin dahil)
+    // yalnız yönettiği ekipleri
+    const teamsData = await this.getMyTeams(
+      viewerId,
+      seeAll ? "ADMIN" : "USER",
+      to,
+    );
+
+    const people = new Map<number, { id: number; firstName: string; lastName: string }>();
+    for (const team of teamsData.teams) {
+      for (const member of team.members) {
+        people.set(member.id, {
+          id: member.id,
+          firstName: member.firstName,
+          lastName: member.lastName,
+        });
+      }
+    }
+
+    const fromDate = toDateOnly(from);
+    const toDate = toDateOnly(to);
+    const [rows, leaves] = await Promise.all([
+      this.dailyReportRepository.findCalendarReports({
+        viewerId,
+        isAdmin: seeAll,
+        userIds: [...people.keys()],
+        from: fromDate,
+        to: toDate,
+      }),
+      people.size === 0
+        ? Promise.resolve([])
+        : this.dailyReportRepository.findLeavesInRange(
+          [...people.keys()],
+          fromDate,
+          toDate,
+        ),
+    ]);
+
+    // Ekip dışından gelen raporların yazarları "Diğer" grubunda
+    const otherIds: number[] = [];
+    for (const row of rows) {
+      if (!people.has(row.userId)) {
+        people.set(row.userId, {
+          id: row.user.id,
+          firstName: row.user.firstName,
+          lastName: row.user.lastName,
+        });
+        otherIds.push(row.userId);
+      }
+    }
+
+    const teams = teamsData.teams.map((team) => ({
+      id: team.id,
+      name: team.name,
+      manager: team.manager,
+      memberIds: team.members.map((member) => member.id),
+    }));
+    if (otherIds.length > 0) {
+      teams.push({ id: -3, name: "Diğer", manager: null, memberIds: otherIds });
+    }
+
+    const holidays = [...LEAVE_HOLIDAYS.values()]
+      .filter((holiday) => holiday.date >= from && holiday.date <= to)
+      .map((holiday) => ({
+        date: holiday.date,
+        name: holiday.name,
+        half: holiday.half ?? false,
+      }));
+
+    return {
+      from,
+      to,
+      today: todayInIstanbul(),
+      holidays,
+      teams,
+      people: [...people.values()].sort((a, b) =>
+        `${a.firstName} ${a.lastName}`.localeCompare(
+          `${b.firstName} ${b.lastName}`,
+          "tr",
+        ),
+      ),
+      reports: rows.map((row) => ({
+        id: row.id,
+        userId: row.userId,
+        reportDate: fromDateOnly(row.reportDate),
+        title: row.title,
+        isImportant: row.isImportant,
+        submittedAt: row.submittedAt?.toISOString() ?? null,
+        canOpen: isAdmin || row.recipients.length > 0,
+        isReadByMe: row.reads.length > 0,
+      })),
+      leaves: leaves
+        .filter((leave) => leave.status === "APPROVED")
+        .map((leave) => ({ ...this.serializeLeave(leave), userId: leave.userId })),
     };
   }
 

@@ -24,6 +24,9 @@ import {
   Signature,
   SquareUserRound,
   Timer,
+  AlarmClock,
+  PhoneIncoming,
+  PhoneCall,
   Users,
   Laptop,
   MessageSquareText,
@@ -36,8 +39,8 @@ import {
   PackageOpen,
   PackageCheck,
   ConciergeBell,
-  AlarmClock,
   type LucideIcon,
+  Gauge,
 } from "lucide-react";
 
 /**
@@ -60,6 +63,7 @@ export const PERMISSION_GROUPS = [
   "Müşteri ziyaretleri",
   "Çalışma Süresi Yönetim Sistemi",
   "Ziyaretçi Takip",
+  "İletişim Merkezi",
   "Tahsilat",
   "Kargo ve Evrak Takip",
   "Bilgi Merkezi",
@@ -84,10 +88,12 @@ export const NAVIGATION_GROUPS = {
   pdks: { title: "ÇSYS", icon: Timer },
   signatures: { title: "Mail İmzası", icon: Signature },
   visitors: { title: "Ziyaretçi Takip", icon: DoorOpen, parent: "reception" },
+  calls: { title: "İletişim Merkezi", icon: PhoneIncoming, parent: "reception" },
   shipments: { title: "Kargo ve Evrak Takip", icon: PackageOpen, parent: "reception" },
   collections: { title: "Tahsilat Yönetimi", icon: HandCoins },
   account: { title: "Hesap Yönetimi", icon: UserCog },
   trainings: { title: "Bilgi Merkezi", icon: GraduationCap },
+  performance: { title: "KPI ve Performans", icon: Gauge },
   announcements: { title: "Duyurular", icon: Megaphone },
 } as const satisfies Record<
   string,
@@ -287,6 +293,19 @@ export const navigationItems = [
     permissionGroup: "Günlük raporlar",
     group: "reports",
   },
+  {
+    // Kişiler × günler: kim hangi gün rapor gönderdi. Ayrı yetki; Admin'de
+    // açık, başkasına Yetkilendirme'den verilir. Yönetici kendi ekiplerini
+    // görür; herkesi görmek için ayrıca "report-calendar:view-all" gerekir.
+    // Rapor içeriği yine yalnız alıcıya / Admin'e açılır.
+    label: "Rapor Takvimi",
+    href: "/rapor-takvimi",
+    icon: CalendarDays,
+    permission: "report-calendar:view",
+    permissionLabel: "Rapor takvimini görüntüle (ekibinin hangi gün rapor gönderdiği)",
+    permissionGroup: "Günlük raporlar",
+    group: "reports",
+  },
 
   /* ---------- İzinler ---------- */
   {
@@ -444,13 +463,30 @@ export const navigationItems = [
     permissionGroup: "Yönetim",
     group: "collections",
   },
+  /* ---------- Performans ---------- */
   {
-    label: "KPI ve Performans",
+    // Yetkilendirme'den verilir (otomatik açık değil). İzni olan kişi KPI
+    // sistemine dahil olur: karnesi çıkar, form doldurur, departman puanlar.
+    // Kurallar: backend/src/services/performance.service.ts
+    label: "Performansım",
+    href: "/performansim",
+    icon: Gauge,
+    permission: "my-performance:view",
+    permissionLabel: "Kendi performansını görüntüle ve değerlendirmeleri doldur",
+    permissionGroup: "KPI ve Performans",
+    personal: true,
+    group: "performance",
+  },
+  {
+    // Yönetici ve İK: ekip karneleri, aylık değerlendirme, departman sonuçları.
+    // Ekip yöneticisi kendi ekibini, "kpi:view-all" olan herkesi görür.
+    label: "Performans Yönetimi",
     href: "/kpi-performans",
     icon: ClipboardList,
     permission: "kpi:view",
-    permissionLabel: "KPI ve performans ekranını görüntüle",
+    permissionLabel: "Performans Yönetimi ekranını görüntüle (yönetici / İK)",
     permissionGroup: "KPI ve Performans",
+    group: "performance",
   },
   {
     // Kendi izni var: Yetkilendirme'den açılır. Talep açar, kendi taleplerini
@@ -494,6 +530,30 @@ export const navigationItems = [
     permissionLabel: "Lokasyon, toplantı yeri ve ziyaret amaçlarını yönet",
     permissionGroup: "Ziyaretçi Takip",
     group: "visitors",
+  },
+  /* ---------- İletişim Merkezi ---------- */
+  {
+    // Resepsiyon: santrale gelen dış aramaları kaydeder (nereden, kim, kime aktarıldı, not)
+    label: "Gelen Aramalar",
+    href: "/iletisim-merkezi",
+    icon: PhoneIncoming,
+    permission: "calls:manage",
+    permissionLabel: "Santrale gelen aramaları kaydet ve geçmişi görüntüle (resepsiyon)",
+    permissionGroup: "İletişim Merkezi",
+    group: "calls",
+    newUntil: "2027-01-08",
+  },
+  {
+    // Çalışan kendisine aktarılan aramaları görür; ulaşılamayınca "geri dön" rozeti yanar
+    label: "Aramalarım",
+    href: "/aramalarim",
+    icon: PhoneCall,
+    permission: "my-calls:view",
+    permissionLabel: "Kendisine aktarılan santral aramalarını gör (Aramalarım)",
+    permissionGroup: "İletişim Merkezi",
+    personal: true,
+    group: "calls",
+    newUntil: "2027-01-08",
   },
   /* ---------- Kargo Takip ---------- */
   {
@@ -667,7 +727,7 @@ export function groupNavigation(items: NavigationItem[]): NavigationSection[] {
       .length;
 
   // Bu gruplar tek sayfa kalsa da başlıklarıyla görünür.
-  const alwaysGrouped: string[] = ["checkup", "pdks", "assets", "collections", "account"];
+  const alwaysGrouped: string[] = ["checkup", "pdks", "assets", "collections", "account", "calls"];
 
   return sections.map(({ key, title, icon, items }) => {
     const group = key as NavigationGroup | null;

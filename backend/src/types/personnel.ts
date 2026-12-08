@@ -3,6 +3,7 @@ export type MaritalStatusValue = "SINGLE" | "MARRIED";
 export type EmploymentStatusValue = "WORKING" | "LEFT";
 /** Çalışma şekli: tam zamanlı / yarı zamanlı / danışman */
 export type WorkTypeValue = "FULL_TIME" | "PART_TIME" | "CONSULTANT";
+export type WorkLocationValue = "OFFICE" | "REMOTE" | "HYBRID" | "FIELD";
 export type DependentRelationValue = "SPOUSE" | "CHILD" | "MOTHER" | "FATHER";
 
 export const PERSONNEL_DOCUMENT_TYPES = [
@@ -114,6 +115,8 @@ export type PersonnelProfileItem = {
     employmentStatus: EmploymentStatusValue;
     /** Çalışma şekli. Kişi listesinde filtre olduğu için hassas değil, herkese gelir. */
     workType: WorkTypeValue | null;
+    /** Çalışma modeli (ofis / home office / hibrit / saha). Hassas değil. */
+    workLocation: WorkLocationValue | null;
     /** Mesai / vardiya bilgisi (İş bilgileri). Kişinin kendi mesaisi olduğu için hassas değil. */
     shift: PersonnelShiftItem;
     companyGmail: string | null;
@@ -149,6 +152,7 @@ export type UpdateProfileInput = Partial<{
     leaveDate: DateString | null;
     leaveReason: string | null;
     workType: WorkTypeValue | null;
+    workLocation: WorkLocationValue | null;
     hasBes: boolean | null;
     hasIep: boolean | null;
     shiftName: string | null;

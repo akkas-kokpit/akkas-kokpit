@@ -20,6 +20,7 @@ import { dailyReportRouter } from "./routes/daily-report.routes.js";
 import { disclosureRouter } from "./routes/disclosure.routes.js";
 import { offerRouter } from "./routes/offer.routes.js";
 import { pdksRouter } from "./routes/pdks.routes.js";
+import { performanceRouter } from "./routes/performance.routes.js";
 import { personnelRouter } from "./routes/personnel.routes.js";
 import { reportRouter } from "./routes/report.routes.js";
 import { requestRouter } from "./routes/request.routes.js";
@@ -33,6 +34,7 @@ import { vehicleRouter } from "./routes/vehicle.routes.js";
 import { vehicleRequestRouter } from "./routes/vehicle-request.routes.js";
 import { externalReportActivityRouter } from "./routes/external-report-activity.routes.js";
 import { shipmentRouter } from "./routes/shipment.routes.js";
+import { switchboardCallRouter } from "./routes/switchboard-call.routes.js";
 import { osgbReportActivityRouter } from "./routes/osgb-report-activity.routes.js";
 import { visitorRouter } from "./routes/visitor.routes.js";
 
@@ -102,6 +104,12 @@ app.use("/api/visitors", visitorRouter);
 
 // Kargo takibi
 app.use("/api/shipments", shipmentRouter);
+
+// KPI ve performans değerlendirmesi
+app.use("/api/performance", performanceRouter);
+// Santral aramaları
+app.use("/api/calls", switchboardCallRouter);
+
 
 // Eğitim Araçları
 app.use("/api/trainings", trainingRouter);

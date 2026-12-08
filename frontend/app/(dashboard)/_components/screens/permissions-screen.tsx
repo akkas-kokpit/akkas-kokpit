@@ -126,19 +126,25 @@ export function PermissionsScreen() {
   return (
     <div
       className={cn(
-        "flex min-w-0 flex-col gap-4",
+        "flex min-w-0 flex-col gap-2 sm:gap-3",
         // Yetki matrisi bilgisayarda tek ekrana sığar: sayfa kaymaz, tablo kendi içinde kayar.
         // 145px = üst çubuk (80px + 1px çizgi) + sayfanın üst ve alt boşluğu (2 × 32px)
         tab === "matrix" && "md:h-[calc(100dvh-145px)]",
       )}
     >
       {/* Başlık: dar ekranda sekmeler alta iner, tam genişlik olur */}
-      <header className="flex flex-wrap items-center justify-between gap-3 sm:rounded-2xl sm:border sm:border-border sm:bg-card sm:px-6 sm:py-4">
+      {/* Başlık tek satır: açıklama yalnız Yetki matrisi dışındaki sekmelerde (matriste tabloya yer kalsın) */}
+      <header className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-0.5">
-          <h1 className="text-lg font-semibold tracking-tight sm:text-2xl">
+          <h1 className="text-lg font-semibold tracking-tight sm:text-xl">
             Yetkilendirme
           </h1>
-          <p className="hidden text-sm text-muted-foreground sm:block">
+          <p
+            className={cn(
+              "hidden text-sm text-muted-foreground",
+              tab !== "matrix" && "sm:block",
+            )}
+          >
             {tab === "matrix"
               ? "Kimin hangi yetkisi var, tek tabloda: satırlar izinler, sütunlar roller ya da kişiler."
               : tab === "roles"
