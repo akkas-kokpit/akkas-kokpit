@@ -321,7 +321,7 @@ export async function getPdksEmployeeMonth(userId: number, month: string): Promi
   return response.data;
 }
 
-/* ---------- Geç kalma uyarıları (Erkan Bey, bölüm yöneticileri) ---------- */
+/* ---------- Geç kalma uyarıları ("pdks:late-alerts" izni olanlar) ---------- */
 
 export const LATE_ALERTS_HREF = "/csys/gec-kalma-uyarilari";
 /** Uyarılar görülünce rozet hemen yenilensin */
@@ -336,11 +336,6 @@ export type PdksLateAlert = {
   seenAt: string | null;
   employee: { id: number; firstName: string; lastName: string; departments: string[] };
 };
-
-export async function fetchLateAlertsAccess(): Promise<boolean> {
-  const result = await apiFetch<{ canView: boolean }>("/pdks/late-alerts/access");
-  return result.canView;
-}
 
 export async function fetchUnseenLateAlertCount(): Promise<number> {
   const result = await apiFetch<{ count: number }>("/pdks/late-alerts/unseen-count");

@@ -93,8 +93,8 @@ function heatClass(minutes: number): string {
 }
 
 /**
- * Geç Kalma Uyarıları: haftada 3'ten fazla geç kalan personel. Yalnızca adminler
- * görür. Hafta hafta gezilir; tabloda kişiler ve Pzt–Cum günleri, hücrede gecikme
+ * Geç Kalma Uyarıları: haftada 3'ten fazla geç kalan personel. Yalnızca
+ * "Geç kalma uyarılarını görüntüle" izni verilenler görür (Yetkilendirme). Hafta hafta gezilir; tabloda kişiler ve Pzt–Cum günleri, hücrede gecikme
  * ve giriş saati. Sayfa açılınca uyarılar görüldü sayılır.
  */
 export function PdksGecKalmaUyarilariScreen() {
