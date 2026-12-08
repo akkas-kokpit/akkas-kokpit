@@ -21,7 +21,7 @@ type Employee = {
   lastName: string;
   departments?: string[];
   status?: string;
-  activities: { id: number; occurredAt: string; kind: string; latitude: number | null; longitude: number | null }[];
+  activities: { id: number; occurredAt: string; kind: string }[];
 };
 
 function istanbulDate() {
@@ -135,11 +135,6 @@ export default function AktiviteTakibiPage() {
                           <li key={activity.id} className="flex items-center gap-3">
                             <time dateTime={activity.occurredAt} className="tabular-nums text-slate-700 dark:text-foreground">{formatPdksTime(activity.occurredAt)}</time>
                             <span className={activity.kind === "AUTO_OUT" ? "font-medium text-amber-800 dark:text-amber-300" : "text-slate-900 dark:text-foreground"}>{labels[activity.kind] ?? "Mesai işlemi"}</span>
-                            <span className="text-xs text-slate-600 dark:text-muted-foreground tabular-nums">
-                              {activity.latitude != null && activity.longitude != null
-                                ? `${activity.latitude.toFixed(6)}, ${activity.longitude.toFixed(6)}`
-                                : "Konum yok"}
-                            </span>
                           </li>
                         ))}
                       </ul>
