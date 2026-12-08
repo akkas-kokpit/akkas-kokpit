@@ -32,6 +32,7 @@ import {
     fetchCallEmployees,
     fetchCallHistory,
     fetchDayCalls,
+    isCallEditable,
     personName,
     telHref,
     type CallEmployee,
@@ -440,9 +441,11 @@ function PendingCallbacks({
                                 <CheckCheck aria-hidden />
                                 Geri dönüldü
                             </Button>
-                            <Button variant="ghost" size="icon-lg" onClick={() => onEdit(call)} aria-label="Kaydı düzenle">
-                                <Pencil aria-hidden />
-                            </Button>
+                            {isCallEditable(call) && (
+                                <Button variant="ghost" size="icon-lg" onClick={() => onEdit(call)} aria-label="Kaydı düzenle">
+                                    <Pencil aria-hidden />
+                                </Button>
+                            )}
                         </div>
                     </li>
                 ))}
@@ -546,9 +549,11 @@ function CallsTable({
                                             Geri dönüldü
                                         </Button>
                                     )}
-                                    <Button variant="ghost" size="icon-sm" onClick={() => onEdit(call)} aria-label="Kaydı düzenle">
-                                        <Pencil aria-hidden />
-                                    </Button>
+                                    {isCallEditable(call) && (
+                                        <Button variant="ghost" size="icon-sm" onClick={() => onEdit(call)} aria-label="Kaydı düzenle">
+                                            <Pencil aria-hidden />
+                                        </Button>
+                                    )}
                                     {onDelete && (
                                         <Button
                                             variant="ghost"
