@@ -140,6 +140,7 @@ const gender = z.enum(["FEMALE", "MALE"]);
 const maritalStatus = z.enum(["SINGLE", "MARRIED"]);
 const employmentStatus = z.enum(["WORKING", "LEFT"]);
 const workType = z.enum(["FULL_TIME", "PART_TIME", "CONSULTANT"]);
+const workLocation = z.enum(["OFFICE", "REMOTE", "HYBRID", "FIELD"]);
 const dependentRelation = z.enum(["SPOUSE", "CHILD", "MOTHER", "FATHER"]);
 
 /* --------------------------------- Profil --------------------------------- */
@@ -165,6 +166,7 @@ export const updateProfileSchema = z.object({
             leaveDate: optionalDate,
             leaveReason: optionalText(500),
             workType: workType.nullable().optional(),
+            workLocation: workLocation.nullable().optional(),
             hasBes: optionalBool,
             hasIep: optionalBool,
             shiftName: optionalText(100),

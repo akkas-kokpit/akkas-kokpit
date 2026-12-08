@@ -11,6 +11,8 @@ export type MaritalStatus = "SINGLE" | "MARRIED";
 export type EmploymentStatus = "WORKING" | "LEFT";
 /** Çalışma şekli (İş bilgileri) */
 export type WorkType = "FULL_TIME" | "PART_TIME" | "CONSULTANT";
+/** Çalışma modeli (İş bilgileri): kişinin nerede çalıştığı */
+export type WorkLocation = "OFFICE" | "REMOTE" | "HYBRID" | "FIELD";
 export type DependentRelation = "SPOUSE" | "CHILD" | "MOTHER" | "FATHER";
 
 export const GENDER_LABELS: Record<Gender, string> = {
@@ -33,6 +35,14 @@ export const WORK_TYPE_LABELS: Record<WorkType, string> = {
     FULL_TIME: "Tam zamanlı",
     PART_TIME: "Yarı zamanlı",
     CONSULTANT: "Danışman",
+};
+
+/** Açılır listede bu sırayla görünür */
+export const WORK_LOCATION_LABELS: Record<WorkLocation, string> = {
+    OFFICE: "Ofis",
+    REMOTE: "Home office",
+    HYBRID: "Hibrit",
+    FIELD: "Saha",
 };
 
 /** Bir kişiye en fazla bu kadar şahsi e-posta eklenebilir (backend ile aynı) */
@@ -121,6 +131,8 @@ export type PersonnelProfile = {
     employmentStatus: EmploymentStatus;
     /** Çalışma şekli; İş bilgileri'nde düzenlenir, hassas değildir */
     workType: WorkType | null;
+    /** Çalışma modeli; İş bilgileri'nde düzenlenir, hassas değildir */
+    workLocation: WorkLocation | null;
     /** Mesai / vardiya bilgisi; İş bilgileri'nde yönetici girer */
     shift: PersonnelShift;
 
@@ -255,6 +267,7 @@ export type PersonnelProfileInput = Partial<{
     jobTitleId: number | null;
     employmentStatus: EmploymentStatus;
     workType: WorkType | null;
+    workLocation: WorkLocation | null;
     shiftName: string | null;
     shiftStartTime: string | null;
     shiftEndTime: string | null;

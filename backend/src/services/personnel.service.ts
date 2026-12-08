@@ -405,6 +405,7 @@ export class PersonnelService {
             leaveDate: toDate(payload.leaveDate),
             leaveReason: text(payload.leaveReason),
             workType: payload.workType,
+            workLocation: payload.workLocation,
             hasBes: payload.hasBes,
             hasIep: payload.hasIep,
 
@@ -1071,6 +1072,7 @@ export class PersonnelService {
                 : null,
             employmentStatus: p?.employmentStatus ?? "WORKING",
             workType: p?.workType ?? null,
+            workLocation: p?.workLocation ?? null,
             shift: {
                 name: p?.shiftName ?? null,
                 startTime: p?.shiftStartTime ?? null,

@@ -174,6 +174,7 @@ export class PersonnelRepository {
                     { key: "leaveDate", label: "İşten ayrılış tarihi", section: "İş Bilgileri", sensitive: false },
                     { key: "leaveReason", label: "İşten ayrılış nedeni", section: "İş Bilgileri", sensitive: true },
                     { key: "workType", label: "Çalışma şekli", section: "İş Bilgileri", sensitive: false },
+                    { key: "workLocation", label: "Çalışma modeli", section: "İş Bilgileri", sensitive: false },
                     { key: "hasBes", label: "BES", section: "İş Bilgileri", sensitive: false },
                     { key: "hasIep", label: "İEP", section: "İş Bilgileri", sensitive: false },
                     { key: "shiftName", label: "Mesai / vardiya adı", section: "İş Bilgileri", sensitive: false },
