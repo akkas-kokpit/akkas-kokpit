@@ -4,7 +4,7 @@ import path from "node:path";
 import JSZip from "jszip";
 
 import type { CheckupDetail } from "../../types/checkup.js";
-import { renderCoverPng } from "./cover.js";
+import { renderCoverPng, type CoverInfo } from "./cover.js";
 import { buildIntroParagraphs, buildResultRows } from "./results.js";
 
 /**
@@ -161,6 +161,8 @@ const COVER_LOGO_MEDIA = "word/media/checkup-kapak-logo.png";
 const BRAND_DARK = "164D5B";
 const BRAND = "168A9B";
 const GRAY = "6B7C83";
+/** Gövde metni ve alt başlıklar (şablondaki "Normal" ve "Başlık 3/4" ile aynı) */
+const BODY_TEXT = "2B3A40";
 /** Sonuçlar tablosu: başlık satırı ve konu sütunu (sabit rapordaki tablolarla aynı renkler) */
 const BRAND_TABLE = "1D616E";
 const TOPIC_FILL = "F3F7F8";
@@ -279,27 +281,35 @@ const COVER_IMAGE_REL_ID = "rIdCheckupCoverImage";
 const COVER_IMAGE_MEDIA = "word/media/checkup-kapak.png";
 
 /**
- * Resim kapak: tam sayfa (A4, kenar boşluğu yok) ayrı bir bölüm.
+ * Resim kapak: tam sayfa (A4) ayrı bir bölüm.
+ * Resim satır içine değil, sayfanın sol üst köşesine sabitlenmiş ve metnin
+ * arkasında duran bir görsel olarak yerleştirilir. Bu yapı, dosya Word'de
+ * açılıp kaydedildikten sonra da LibreOffice/Gotenberg PDF'inde bozulmaz.
  * Bu bölümün üst/alt bilgisi olmadığı için kapakta antet görünmez; rapor
  * ikinci sayfadan itibaren şablondaki antetle devam eder.
  */
 function imageCoverXml(): string {
-  const cx = 7560000; // 21 cm
-  const cy = 10690200; // ~29,7 cm (sayfaya taşmasın diye çok az kısa)
+  const cx = 7560310; // 21 cm
+  const cy = 10692130; // 29,7 cm
   return (
     '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>' +
     '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>' +
-    '<w:pgMar w:top="0" w:right="0" w:bottom="0" w:left="0" w:header="0" w:footer="0" w:gutter="0"/>' +
+    '<w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="0" w:footer="0" w:gutter="0"/>' +
     '<w:cols w:space="708"/><w:docGrid w:linePitch="360"/></w:sectPr></w:pPr>' +
-    '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">' +
-    `<wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="9002" name="Kapak"/>` +
+    '<w:r><w:drawing>' +
+    '<wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="251658240" behindDoc="1" locked="1" layoutInCell="1" allowOverlap="1">' +
+    '<wp:simplePos x="0" y="0"/>' +
+    '<wp:positionH relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionH>' +
+    '<wp:positionV relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionV>' +
+    `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>` +
+    '<wp:docPr id="9002" name="Kapak"/><wp:cNvGraphicFramePr/>' +
     '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
     '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
     '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
     '<pic:nvPicPr><pic:cNvPr id="9002" name="Kapak"/><pic:cNvPicPr/></pic:nvPicPr>' +
     `<pic:blipFill><a:blip r:embed="${COVER_IMAGE_REL_ID}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
     `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
-    "</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
+    "</pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>"
   );
 }
 
@@ -334,7 +344,7 @@ function resultsXml(checkup: CheckupDetail, brandXml: string | null): string {
   }
 
   parts.push(
-    paragraph(run("Tespit edilen eksiklikler ve öneriler aşağıdaki gibidir:", { bold: true, color: BRAND_DARK }), {
+    paragraph(run("Tespit edilen eksiklikler ve öneriler aşağıdaki gibidir:", { bold: true, color: BODY_TEXT }), {
       align: "left",
       before: 160,
       after: 160,
@@ -362,7 +372,7 @@ function resultsXml(checkup: CheckupDetail, brandXml: string | null): string {
 
   const body = rows
     .map((row) => {
-      const topic = paragraph(run(row.topic, { bold: true, size: 10.5, color: BRAND_DARK }), {
+      const topic = paragraph(run(row.topic, { bold: true, size: 10.5, color: BODY_TEXT }), {
         align: "left",
         before: 0,
         after: 0,
@@ -371,7 +381,7 @@ function resultsXml(checkup: CheckupDetail, brandXml: string | null): string {
       const items = row.items
         .map((item, index) =>
           paragraph(
-            run("•", { size: 10.5, color: BRAND, bold: true }) + "<w:r><w:tab/></w:r>" + run(item, { size: 10.5 }),
+            run("•", { size: 10.5, color: BODY_TEXT }) + "<w:r><w:tab/></w:r>" + run(item, { size: 10.5 }),
             {
               align: "left",
               indentLeft: 260,
@@ -558,6 +568,8 @@ export async function buildCheckupReportDocx(
   checkup: CheckupDetail,
   date = new Date(),
   brand: BrandSection | null = null,
+  /** Kapaktaki firma logosu (yüklenmediyse null) */
+  companyLogo: CoverInfo["companyLogo"] = null,
 ): Promise<Buffer> {
   const zip = await JSZip.loadAsync(await readFile(REPORT_TEMPLATE_PATH));
   const documentFile = zip.file("word/document.xml");
@@ -583,6 +595,7 @@ export async function buildCheckupReportDocx(
     location: [checkup.district, checkup.city].filter(Boolean).join(" / ") || null,
     reportDate: formatDate(date),
     naceCode: checkup.naceCode ?? null,
+    companyLogo,
   });
 
   let logoAspect: number | null = null;
