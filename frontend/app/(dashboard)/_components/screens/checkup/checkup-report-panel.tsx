@@ -37,6 +37,7 @@ import { cn } from "@/lib/utils";
 
 import { hasPermission } from "../../../_lib/permissions";
 import { ConfirmDialog } from "../../confirm-dialog";
+import { CheckupCoverLogo } from "./checkup-cover-logo";
 
 // ===============================================================
 // Biçimlendirme
@@ -438,6 +439,23 @@ export function CheckupReportPanel({
           </Button>
         </div>
       )}
+
+      {/* Kapaktaki firma logosu: Word indirilmeden önce yüklenir */}
+      <CheckupCoverLogo
+        checkupId={checkupId}
+        logo={report?.coverLogo ?? null}
+        canEdit={canUpload || canApprove}
+        disabled={isBusy}
+        onChange={(next, message) => {
+          applyReport(next);
+          setError(null);
+          setNotice(message);
+        }}
+        onError={(message) => {
+          setNotice(null);
+          setError(message);
+        }}
+      />
 
       {/* Adımlar */}
       <div className="grid grid-cols-1 gap-3 rounded-xl border border-border bg-card p-3 md:grid-cols-2 md:p-4">

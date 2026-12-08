@@ -39,6 +39,8 @@ export type CheckupReport = {
   approval: CheckupReportApproval | null;
   /** Son rapor yüklendikten sonra firma bilgileri değişti mi */
   isOutdated: boolean;
+  /** Kapaktaki firma logosu (yüklenmediyse null) */
+  coverLogo: { updatedAt: string } | null;
 };
 
 /** Ekranda gösterilen durum: bilgiler değiştiyse "güncelleme gerekli" */
@@ -160,4 +162,41 @@ export async function downloadCheckupReportDraft(
 
 export async function downloadCheckupReportPdf(checkupId: number): Promise<void> {
   await downloadFile(`${base(checkupId)}/pdf`, "Firma Analiz Raporu.pdf");
+}
+
+// ---------------------------------------------------------------
+// Kapak logosu
+// ---------------------------------------------------------------
+
+/** Kapaktaki firma logosunu yükler (PNG ya da JPG, en fazla 2 MB) */
+export async function uploadCheckupCoverLogo(checkupId: number, file: File): Promise<CheckupReport> {
+  const form = new FormData();
+  form.append("file", file);
+  const data = await apiFetch<{ report: CheckupReport }>(`${base(checkupId)}/logo`, {
+    method: "POST",
+    body: form,
+  });
+  return data.report;
+}
+
+export async function removeCheckupCoverLogo(checkupId: number): Promise<CheckupReport> {
+  const data = await apiFetch<{ report: CheckupReport }>(`${base(checkupId)}/logo`, {
+    method: "DELETE",
+  });
+  return data.report;
+}
+
+/**
+ * Önizleme için logo. Giriş bilgisiyle alınır ve tarayıcıda geçici bir adres
+ * (blob:) olarak döner; işi bitince URL.revokeObjectURL ile bırakılmalı.
+ */
+export async function fetchCheckupCoverLogoUrl(checkupId: number): Promise<string> {
+  const token = getAccessToken();
+  const response = await fetch(`${API_URL}${base(checkupId)}/logo`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!response.ok) {
+    throw new ApiError("Logo alınamadı.", response.status);
+  }
+  return URL.createObjectURL(await response.blob());
 }

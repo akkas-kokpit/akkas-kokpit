@@ -25,6 +25,7 @@ export const PERMISSIONS = [
   "sales-visits:view-all",
   "pdks:manage",
   "pdks:admin",
+  "pdks:late-alerts",
   "receivables:view",
   "companies:import",
   "kpi:view",
@@ -75,8 +76,7 @@ export type Permission = (typeof PERMISSIONS)[number];
 
 export const BASE_PERMISSIONS: readonly Permission[] = [
   "home:view",
-  "my-report:write",
-  "pdks:manage"
+  "my-report:write"
 ];
 
 /** Çalışanın kendi sayfaları (menüde personal: true). Admin'de kapalı başlar. */

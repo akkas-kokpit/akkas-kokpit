@@ -1,6 +1,5 @@
 
 import { apiFetch } from "./api";
-import { getPdksActionLocation } from "./pdks-location";
 
 // PDKS hareket türleri
 export type PdksEventType =
@@ -136,13 +135,13 @@ export async function recordPdksPresence(
 
 // Mesai başlat
 export async function pdksClockIn(): Promise<PdksSession> {
-  const location = await getPdksActionLocation();
+  // Aktivite takibi için konum alınmaz
   const response = await apiFetch<ApiResponse<PdksSession>>(
     "/pdks/clock-in",
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(location ?? {}),
+      body: JSON.stringify({}),
     },
   );
 
@@ -175,13 +174,13 @@ export async function pdksBreakEnd(): Promise<PdksEvent> {
 
 // Mesai bitir
 export async function pdksClockOut(): Promise<PdksSession> {
-  const location = await getPdksActionLocation();
+  // Aktivite takibi için konum alınmaz
   const response = await apiFetch<ApiResponse<PdksSession>>(
     "/pdks/clock-out",
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(location ?? {}),
+      body: JSON.stringify({}),
     },
   );
 
@@ -321,7 +320,7 @@ export async function getPdksEmployeeMonth(userId: number, month: string): Promi
   return response.data;
 }
 
-/* ---------- Geç kalma uyarıları (Erkan Bey, bölüm yöneticileri) ---------- */
+/* ---------- Geç kalma uyarıları ("pdks:late-alerts" izni olanlar) ---------- */
 
 export const LATE_ALERTS_HREF = "/csys/gec-kalma-uyarilari";
 /** Uyarılar görülünce rozet hemen yenilensin */
@@ -336,11 +335,6 @@ export type PdksLateAlert = {
   seenAt: string | null;
   employee: { id: number; firstName: string; lastName: string; departments: string[] };
 };
-
-export async function fetchLateAlertsAccess(): Promise<boolean> {
-  const result = await apiFetch<{ canView: boolean }>("/pdks/late-alerts/access");
-  return result.canView;
-}
 
 export async function fetchUnseenLateAlertCount(): Promise<number> {
   const result = await apiFetch<{ count: number }>("/pdks/late-alerts/unseen-count");

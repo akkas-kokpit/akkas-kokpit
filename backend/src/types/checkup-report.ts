@@ -33,6 +33,8 @@ export type CheckupReportState = {
   approval: CheckupReportApprovalItem | null;
   /** Son rapor yüklendikten sonra firma bilgileri değişti mi */
   isOutdated: boolean;
+  /** Kapaktaki firma logosu (yüklenmediyse null) */
+  coverLogo: { updatedAt: string } | null;
 };
 
 /** Liste ekranındaki özet */

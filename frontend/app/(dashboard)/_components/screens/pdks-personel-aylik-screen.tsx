@@ -35,10 +35,10 @@ import {
 /* Yardımcılar                                                         */
 /* ------------------------------------------------------------------ */
 
-const WEEKDAYS = ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"];
-const monthTitle = new Intl.DateTimeFormat("tr-TR", { month: "long", year: "numeric", timeZone: "UTC" });
+export const WEEKDAYS = ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"];
+export const monthTitle = new Intl.DateTimeFormat("tr-TR", { month: "long", year: "numeric", timeZone: "UTC" });
 
-function istanbulMonth() {
+export function istanbulMonth() {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Europe/Istanbul", year: "numeric", month: "2-digit",
   }).formatToParts();
@@ -53,7 +53,7 @@ function shiftMonth(month: string, delta: number) {
 }
 
 /** Saniye → "8 sa 05 dk" ya da negatifse "-1 sa 10 dk" */
-function hm(seconds: number) {
+export function hm(seconds: number) {
   const sign = seconds < 0 ? "-" : "";
   const total = Math.round(Math.abs(seconds) / 60);
   const h = Math.floor(total / 60);
@@ -67,11 +67,11 @@ function lateText(minutes: number) {
   return `${h ? `${h} sa ` : ""}${m ? `${m} dk` : ""}`.trim();
 }
 
-type DayKind =
+export type DayKind =
   | "future" | "today" | "holiday" | "weekend" | "leave"
   | "absent" | "complete" | "short" | "extra";
 
-const KIND_LABEL: Record<DayKind, string> = {
+export const KIND_LABEL: Record<DayKind, string> = {
   future: "—",
   today: "Bugün",
   holiday: "Resmi tatil",
@@ -95,7 +95,7 @@ const KIND_STYLE: Record<DayKind, string> = {
   extra: "bg-teal-50 text-teal-700 dark:bg-teal-950/40 dark:text-teal-300",
 };
 
-type DayRow = {
+export type DayRow = {
   day: PdksMonthDay;
   kind: DayKind;
   /** Bu gün için beklenen net çalışma (sn); hafta sonu / tatil / tam gün izin 0 */
@@ -117,7 +117,7 @@ function leaveText(day: PdksMonthDay) {
   }).join(", ");
 }
 
-function buildRow(day: PdksMonthDay, today: string): DayRow {
+export function buildRow(day: PdksMonthDay, today: string): DayRow {
   const report = day.report;
   const leave = leaveText(day);
   if (!report) {
@@ -154,7 +154,7 @@ const LOCATION_TEXT: Record<string, string> = {
   UNVERIFIED: "konum doğrulanamadı",
 };
 
-function eventText(event: PdksEvent) {
+export function eventText(event: PdksEvent) {
   const source = event.isRemote
     ? "uzaktan"
     : event.locationStatus
@@ -306,7 +306,7 @@ async function downloadExcel(data: PdksMonthReport, rows: DayRow[], totals: Retu
 const isWorkday = (day: PdksMonthDay) =>
   day.weekday !== 0 && day.weekday !== 6 && !(day.holiday && !day.holiday.half);
 
-function sumRows(rows: DayRow[], dailyTargetSeconds: number) {
+export function sumRows(rows: DayRow[], dailyTargetSeconds: number) {
   const counted = rows.filter((row) => row.kind !== "future" && row.kind !== "today");
   const started = rows.filter((row) => row.kind !== "future");
   const futureWorkdays = rows.filter((row) => row.kind === "future" && isWorkday(row.day)).length;

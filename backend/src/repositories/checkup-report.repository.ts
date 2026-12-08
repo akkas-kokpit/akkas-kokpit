@@ -68,9 +68,32 @@ export class CheckupReportRepository {
     return prisma.checkupReportApproval.create({ data, include: approvalInclude });
   }
 
+  /** Kapaktaki firma logosu */
+  findCoverLogo(checkupId: number) {
+    return prisma.checkup.findUnique({
+      where: { id: checkupId },
+      select: { coverLogoStoredName: true, coverLogoMimeType: true, coverLogoUpdatedAt: true },
+    });
+  }
+
+  /** Logoyu kaydeder (null: kaldırır) */
+  async setCoverLogo(
+    checkupId: number,
+    logo: { storedName: string; mimeType: string } | null,
+  ): Promise<void> {
+    await prisma.checkup.update({
+      where: { id: checkupId },
+      data: {
+        coverLogoStoredName: logo?.storedName ?? null,
+        coverLogoMimeType: logo?.mimeType ?? null,
+        coverLogoUpdatedAt: logo ? new Date() : null,
+      },
+    });
+  }
+
   /** Firma silinmeden önce diskteki dosyaları temizlemek için */
   async storedNames(checkupId: number): Promise<string[]> {
-    const [files, approvals] = await Promise.all([
+    const [files, approvals, logo] = await Promise.all([
       prisma.checkupReportFile.findMany({
         where: { checkupId },
         select: { storedName: true },
@@ -79,11 +102,13 @@ export class CheckupReportRepository {
         where: { checkupId },
         select: { pdfStoredName: true },
       }),
+      this.findCoverLogo(checkupId),
     ]);
 
     return [
       ...files.map((file) => file.storedName),
       ...approvals.map((approval) => approval.pdfStoredName),
+      ...(logo?.coverLogoStoredName ? [logo.coverLogoStoredName] : []),
     ];
   }
 }

@@ -5,6 +5,7 @@ import {
   requirePasswordChanged,
   requirePermission,
 } from "../middlewares/auth.js";
+import { checkupLogoUpload } from "../middlewares/checkup-logo-upload.js";
 import { checkupReportUpload } from "../middlewares/checkup-report-upload.js";
 import { validate } from "../middlewares/validate.js";
 import {
@@ -106,6 +107,29 @@ checkupRouter.post(
   requirePermission("checkup:approve"),
   validate(approveCheckupReportSchema),
   checkupReportController.approve,
+);
+
+// Rapor kapağındaki firma logosu (Analiz raporu sekmesini görebilenler yönetir)
+checkupRouter.get(
+  "/:id/report/logo",
+  analysisReportUsers,
+  validate(checkupIdSchema),
+  checkupReportController.downloadLogo,
+);
+
+checkupRouter.post(
+  "/:id/report/logo",
+  analysisReportUsers,
+  validate(checkupIdSchema),
+  checkupLogoUpload,
+  checkupReportController.uploadLogo,
+);
+
+checkupRouter.delete(
+  "/:id/report/logo",
+  analysisReportUsers,
+  validate(checkupIdSchema),
+  checkupReportController.removeLogo,
 );
 
 checkupRouter.get(

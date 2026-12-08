@@ -374,13 +374,13 @@ export const navigationItems = [
     group: "pdks",
   },
   {
-    // Yalnızca adminler görür (menüde, rozette ve Bildirimler'de):
-    // haftada 3'ten fazla geç kalan personel uyarıları
+    // Haftada 3'ten fazla geç kalan personel uyarıları. Kimin göreceği ve
+    // uyarıyı kimin alacağı Yetkilendirme ekranından seçilir (rol ya da kişiye özel).
     label: "Geç Kalma Uyarıları",
     href: "/csys/gec-kalma-uyarilari",
     icon: AlarmClock,
-    permission: "pdks:manage",
-    permissionLabel: "Kendi mesai ve mola kayıtlarını yönet",
+    permission: "pdks:late-alerts",
+    permissionLabel: "Geç kalma uyarılarını görüntüle ve uyarı al",
     permissionGroup: "Çalışma Süresi Yönetim Sistemi",
     group: "pdks",
   },

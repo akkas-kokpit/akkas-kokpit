@@ -16,7 +16,6 @@ import { PersonAvatar } from "@/components/person-avatar";
 import { logout } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { fetchInboxAccess, REPORTS_CHANGED_EVENT } from "@/lib/work-reports";
-import { fetchLateAlertsAccess, LATE_ALERTS_HREF } from "@/lib/pdks";
 
 import {
   groupNavigation,
@@ -72,37 +71,6 @@ function useInboxAccess(hasInboxPermission: boolean): boolean {
   }, [hasInboxPermission, hasReceived]);
 
   return hasInboxPermission || hasReceived;
-}
-
-/**
- * "Geç Kalma Uyarıları" menüde görünsün mü? Erkan Bey, Admin, ekip yöneticileri
- * ve daha önce uyarı almış kişilerde görünür; diğer personelde gizli kalır.
- */
-function useLateAlertsAccess(): boolean {
-  const [canView, setCanView] = useState(false);
-
-  useEffect(() => {
-    if (canView) return;
-    let cancelled = false;
-
-    async function check() {
-      try {
-        const allowed = await fetchLateAlertsAccess();
-        if (!cancelled && allowed) setCanView(true);
-      } catch {
-        // Kontrol başarısız olursa bir sonraki denemeye kadar gizli kalır.
-      }
-    }
-
-    void check();
-    const timer = window.setInterval(check, 5 * INBOX_CHECK_MS);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [canView]);
-
-  return canView;
 }
 
 function NavLink({
@@ -431,18 +399,14 @@ export function AppSidebar() {
   }
 
   const canViewInbox = useInboxAccess(hasPermission(user, INBOX_PERMISSION));
-  const canViewLateAlerts = useLateAlertsAccess();
   const recordAccess = useRecordAccess();
 
   const visibleItems = navigationItems.filter((item) =>
     // "Gelen raporlar": izni olanlara ve kendisine rapor gönderilmiş olanlara
     item.permission === INBOX_PERMISSION
       ? canViewInbox
-      // "Geç Kalma Uyarıları": yalnızca adminler
-      : item.href === LATE_ALERTS_HREF
-        ? user.role === "ADMIN" && canViewLateAlerts
-        // Kargolarım / Ziyaretçilerim: izni olanlara ve adına kaydı olanlara
-        : canSeeNavItem(user, item, recordAccess),
+      // Kargolarım / Ziyaretçilerim: izni olanlara ve adına kaydı olanlara
+      : canSeeNavItem(user, item, recordAccess),
   );
 
   const sections = groupNavigation(visibleItems);

@@ -5,6 +5,7 @@ import type {
   PdksLocationStatus,
   Prisma,
 } from "../generated/prisma/client.js";
+import { findCsysUserIds } from "../utils/csys-users.js";
 
 type PdksTransaction = Prisma.TransactionClient;
 
@@ -51,7 +52,6 @@ export class PdksRepository {
     tx: PdksDatabase = prisma,
     locationStatus?: PdksLocationStatus,
     isRemote = false,
-    coordinates?: { latitude: number; longitude: number },
   ) {
     return tx.pdksWorkSession.create({
       data: {
@@ -64,7 +64,6 @@ export class PdksRepository {
             type: "CLOCK_IN",
             occurredAt: now,
             ...(locationStatus !== undefined ? { locationStatus } : {}),
-            ...coordinates,
           },
         },
       },
@@ -104,7 +103,6 @@ export class PdksRepository {
     now: Date,
     tx: PdksDatabase = prisma,
     locationStatus?: PdksLocationStatus,
-    coordinates?: { latitude: number; longitude: number },
   ) {
     return tx.pdksWorkSession.update({
       where: {
@@ -118,7 +116,6 @@ export class PdksRepository {
             type: "CLOCK_OUT",
             occurredAt: now,
             ...(locationStatus !== undefined ? { locationStatus } : {}),
-            ...coordinates,
           },
         },
       },
@@ -269,10 +266,13 @@ export class PdksRepository {
   }
 
   // Admin: Sistemdeki aktif kullanıcıları listele
-  findAdminEmployees() {
+  // Yalnızca ÇSYS izni verilmiş aktif kişiler (utils/csys-users.ts)
+  async findAdminEmployees() {
+    const csysUserIds = await findCsysUserIds();
     return prisma.user.findMany({
       where: {
         isActive: true,
+        id: { in: [...csysUserIds] },
       },
       select: {
         id: true,

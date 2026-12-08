@@ -17,12 +17,14 @@ import {
   Play,
   RefreshCw,
   Search,
+  Sunrise,
   Users,
   XCircle,
 } from "lucide-react";
 
 import { apiFetch } from "@/lib/api";
 import { PdksMesaiTakvimi } from "./pdks-mesai-takvimi";
+import { PdksAylikExcelButton } from "./pdks-aylik-excel";
 import { formatPdksDuration, formatPdksTime, type PdksPresence } from "@/lib/pdks";
 
 type EmployeeStatus = "NOT_STARTED" | "WORKING" | "ON_BREAK" | "COMPLETED";
@@ -58,8 +60,24 @@ type AdminResponse = {
   };
 };
 
-/** "LATE": mesai başlangıcından (tolerans sonrası) geç giriş yapanlar */
-type StatusFilter = "ALL" | "LATE" | EmployeeStatus;
+/**
+ * "LATE": mesai başlangıcından (tolerans sonrası) geç giriş yapanlar
+ * "EARLY": ilk girişi mesai başlangıcından önce olanlar
+ */
+type StatusFilter = "ALL" | "LATE" | "EARLY" | EmployeeStatus;
+
+/** İlk giriş mesai başlangıcından kaç dakika önce; erken değilse 0 */
+function earlyMinutesOf(employee: Pick<Employee, "firstClockIn" | "countingStartsAt">) {
+  if (!employee.firstClockIn || !employee.countingStartsAt) return 0;
+  const diff = Date.parse(employee.countingStartsAt) - Date.parse(employee.firstClockIn);
+  return diff >= 60_000 ? Math.floor(diff / 60_000) : 0;
+}
+
+function earlyLabel(minutes: number) {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return `${h ? `${h} sa ` : ""}${m ? `${m} dk` : ""}`.trim() + " erken";
+}
 
 function lateLabel(minutes: number) {
   const h = Math.floor(minutes / 60);
@@ -139,19 +157,20 @@ function SummaryCard({
       type="button"
       aria-pressed={selected}
       onClick={onClick}
-      className="flex min-h-14 min-w-0 items-center gap-2 rounded-xl border border-[#dce6eb] dark:border-border bg-white dark:bg-card px-2.5 py-2 text-left shadow-sm hover:bg-[#f0f8fa] dark:hover:bg-accent focus-visible:outline-2 focus-visible:outline-[#07616a] aria-pressed:border-[#07616a] aria-pressed:bg-[#e9f5f7] dark:aria-pressed:bg-accent"
+      title={title}
+      className="flex min-h-14 min-w-0 items-center gap-2 rounded-xl border last:col-span-2 sm:last:col-span-1 border-[#dce6eb] dark:border-border bg-white dark:bg-card px-2.5 py-2 text-left shadow-sm hover:bg-[#f0f8fa] dark:hover:bg-accent focus-visible:outline-2 focus-visible:outline-[#07616a] aria-pressed:border-[#07616a] aria-pressed:bg-[#e9f5f7] dark:aria-pressed:bg-accent"
     >
       <span
-        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${colors[tone]}`}
+        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${colors[tone]}`}
       >
         <Icon className="h-4 w-4" strokeWidth={1.8} />
       </span>
 
       <div className="min-w-0">
-        <p className="text-xs font-medium leading-4 text-[#526679] dark:text-muted-foreground [overflow-wrap:anywhere]">
+        <p className="truncate whitespace-nowrap text-xs font-medium leading-4 text-[#526679] dark:text-muted-foreground">
           {title}
         </p>
-        <p className="mt-1 text-xl font-semibold leading-none tabular-nums text-[#132c45] dark:text-foreground">
+        <p className="mt-1 text-2xl font-semibold leading-none tabular-nums text-[#132c45] dark:text-foreground">
           {value}
         </p>
       </div>
@@ -271,6 +290,7 @@ export function PdksPersonelTakibiScreen({
       completed: employees.filter((item) => item.status === "COMPLETED").length,
       notStarted: employees.filter((item) => item.status === "NOT_STARTED").length,
       late: employees.filter((item) => (item.lateMinutes ?? 0) > 0).length,
+      early: employees.filter((item) => earlyMinutesOf(item) > 0).length,
     }),
     [employees],
   );
@@ -285,7 +305,9 @@ export function PdksPersonelTakibiScreen({
       const matchesSearch = !query || fullName.includes(query);
       const matchesStatus =
         statusFilter === "ALL" ||
-        (statusFilter === "LATE" ? (employee.lateMinutes ?? 0) > 0 : employee.status === statusFilter);
+        (statusFilter === "LATE" ? (employee.lateMinutes ?? 0) > 0
+          : statusFilter === "EARLY" ? earlyMinutesOf(employee) > 0
+          : employee.status === statusFilter);
 
       return matchesSearch && matchesStatus;
     });
@@ -318,6 +340,7 @@ export function PdksPersonelTakibiScreen({
         { header: "Durum", key: "status", width: 18 },
         { header: "İlk Giriş", key: "firstClockIn", width: 14 },
         { header: "Geç Kalma (dk)", key: "late", width: 16 },
+        { header: "Erken Gelme (dk)", key: "early", width: 17 },
         { header: "Son Çıkış", key: "lastClockOut", width: 14 },
         { header: "Çalışma Süresi", key: "net", width: 19 },
         { header: "Mola Süresi", key: "break", width: 18 },
@@ -339,6 +362,7 @@ export function PdksPersonelTakibiScreen({
           status: STATUS_LABELS[employee.status],
           firstClockIn: employee.firstClockIn ? formatPdksTime(employee.firstClockIn) : "",
           late: employee.lateMinutes || "",
+          early: earlyMinutesOf(employee) || "",
           lastClockOut: employee.lastClockOut ? formatPdksTime(employee.lastClockOut) : "",
           net: employee.netSeconds / 86400,
           break: employee.breakSeconds / 86400,
@@ -350,7 +374,7 @@ export function PdksPersonelTakibiScreen({
             : presence?.status === "CONFIRMED" ? formatPdksTime(presence.confirmedAt) : "",
         });
       }
-      sheet.autoFilter = { from: "A1", to: "J1" };
+      sheet.autoFilter = { from: "A1", to: "L1" };
 
       const buffer = await workbook.xlsx.writeBuffer();
       const url = URL.createObjectURL(new Blob([buffer], {
@@ -378,7 +402,9 @@ export function PdksPersonelTakibiScreen({
     .filter((employee) => !departmentFilter || employee.departments?.includes(departmentFilter))
     .sort((a, b) => departmentFor(a).localeCompare(departmentFor(b), "tr") ||
       // Geç kalanlar listesinde en çok geç kalan üstte
-      (statusFilter === "LATE" ? (b.lateMinutes ?? 0) - (a.lateMinutes ?? 0) : 0));
+      (statusFilter === "LATE" ? (b.lateMinutes ?? 0) - (a.lateMinutes ?? 0)
+        // Erken gelenler listesinde en erken gelen üstte
+        : statusFilter === "EARLY" ? earlyMinutesOf(b) - earlyMinutesOf(a) : 0));
 
   const missedCount = employees.reduce((total, employee) => total + (employee.missedPresences?.length ?? 0), 0);
 
@@ -420,12 +446,16 @@ export function PdksPersonelTakibiScreen({
               type="button"
               disabled={!canExport}
               onClick={() => void downloadExcel()}
-              className="flex h-8 items-center gap-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 text-xs font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 disabled:opacity-60"
+              className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 text-xs font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 disabled:opacity-60"
             >
               {exporting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 : <Download className="h-4 w-4" aria-hidden="true" />}
-              {exporting ? "Hazırlanıyor…" : "Excel İndir"}
+              {exporting ? "Hazırlanıyor…" : <>Günlük Excel<span className="hidden sm:inline"> İndir</span></>}
             </button>
+          )}
+          {!missedOnly && (
+            // Seçilen ayın herkes için günlük çalışma süreleri (Özet, Günlük, Hareketler)
+            <PdksAylikExcelButton people={employees} disabled={loading || employees.length === 0} />
           )}
 
           <button
@@ -516,12 +546,12 @@ export function PdksPersonelTakibiScreen({
           <p className="mt-1 text-xl font-semibold tabular-nums">{loading || error ? "—" : missedCount}</p>
         </section>
       ) : (
-        <section className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-        <SummaryCard title="Toplam Personel" value={totals.total} selected={statusFilter === "ALL"} onClick={() => setStatusFilter("ALL")} icon={Users} tone="blue" />
+        <section className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
+        <SummaryCard title="Toplam" value={totals.total} selected={statusFilter === "ALL"} onClick={() => setStatusFilter("ALL")} icon={Users} tone="blue" />
         <SummaryCard title="Çalışan" value={totals.working} selected={statusFilter === "WORKING"} onClick={() => setStatusFilter("WORKING")} icon={Play} tone="green" />
         <SummaryCard title="Molada" value={totals.onBreak} selected={statusFilter === "ON_BREAK"} onClick={() => setStatusFilter("ON_BREAK")} icon={Coffee} tone="orange" />
           <SummaryCard
-            title="Mesaisi Tamamlanan"
+            title="Tamamlanan"
             value={totals.completed}
           selected={statusFilter === "COMPLETED"}
           onClick={() => setStatusFilter("COMPLETED")}
@@ -529,7 +559,8 @@ export function PdksPersonelTakibiScreen({
             tone="teal"
           />
         <SummaryCard title="Başlamayan" value={totals.notStarted} selected={statusFilter === "NOT_STARTED"} onClick={() => setStatusFilter("NOT_STARTED")} icon={XCircle} tone="red" />
-        <SummaryCard title="Geç Kalanlar" value={totals.late} selected={statusFilter === "LATE"} onClick={() => setStatusFilter("LATE")} icon={AlarmClock} tone="amber" />
+        <SummaryCard title="Geç Kalan" value={totals.late} selected={statusFilter === "LATE"} onClick={() => setStatusFilter("LATE")} icon={AlarmClock} tone="amber" />
+        <SummaryCard title="Erken Gelen" value={totals.early} selected={statusFilter === "EARLY"} onClick={() => setStatusFilter("EARLY")} icon={Sunrise} tone="green" />
         </section>
       )}
 
@@ -570,6 +601,7 @@ export function PdksPersonelTakibiScreen({
               <option value="COMPLETED">Tamamlandı</option>
               <option value="NOT_STARTED">Başlamadı</option>
               <option value="LATE">Geç kalanlar</option>
+              <option value="EARLY">Erken gelenler</option>
             </select>
             {!missedOnly && (
             <select aria-label="Departmana göre filtrele" value={departmentFilter}
@@ -588,20 +620,9 @@ export function PdksPersonelTakibiScreen({
           tabIndex={0}
           className="max-h-[65dvh] min-h-32 overflow-auto focus-visible:outline-2 focus-visible:outline-[#07616a]"
         >
-        <table className="w-full min-w-[42rem] table-fixed text-left text-[10px] sm:text-[11px] lg:text-xs">
-          <colgroup>
-            <col className="w-[5%]" />
-            <col className="w-[19%]" />
-            <col className="w-[13%]" />
-            <col className="w-[11%]" />
-            <col className="w-[11%]" />
-            <col className="w-[13%]" />
-            <col className="w-[9%]" />
-            <col className="w-[10%]" />
-            <col className="w-[13%]" />
-          </colgroup>
+        <table className="w-full min-w-[42rem] text-left text-[10px] sm:text-[11px] lg:text-xs">
 
-          <thead className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-[#f2f6f8] bg-[#f2f6f8] dark:bg-muted text-[#3a5268] dark:text-muted-foreground [&_th]:px-1 [&_th]:py-1.5 [&_th]:font-medium [&_th]:[overflow-wrap:anywhere] sm:[&_th]:px-2">
+          <thead className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-[#f2f6f8] bg-[#f2f6f8] dark:bg-muted text-[#3a5268] dark:text-muted-foreground [&_th]:px-1 [&_th]:py-1.5 [&_th]:font-medium [&_th]:whitespace-nowrap sm:[&_th]:px-2">
             <tr>
               <th scope="col">#</th>
               <th scope="col">Personel</th>
@@ -615,7 +636,7 @@ export function PdksPersonelTakibiScreen({
             </tr>
           </thead>
 
-          <tbody className="divide-y divide-[#e8eef2] dark:divide-border [&_td]:px-1 [&_td]:[overflow-wrap:anywhere] sm:[&_td]:px-2">
+          <tbody className="divide-y divide-[#e8eef2] dark:divide-border [&_td]:px-1 [&_td]:whitespace-nowrap sm:[&_td]:px-2">
             {loading ? (
               <tr>
                 <td colSpan={9} className="py-8 text-center text-[#71859a] dark:text-muted-foreground">
@@ -651,7 +672,7 @@ export function PdksPersonelTakibiScreen({
                     <div className="flex min-w-0 items-center gap-2">
                       <div className="space-y-1.5">
                         <span className="block font-medium text-[#21374b] dark:text-foreground">{employee.firstName} {employee.lastName}</span>
-                        <div className="flex flex-wrap gap-1.5">
+                        <div className="flex gap-1.5">
                         <button
                         type="button"
                         aria-haspopup="dialog"
@@ -689,10 +710,18 @@ export function PdksPersonelTakibiScreen({
                   </td>
 
                   <td className="tabular-nums text-[#465e75] dark:text-muted-foreground">
-                    {clockTime(employee.firstClockIn)}
+                    <span className="block font-medium text-[#132c45] dark:text-foreground">
+                      {clockTime(employee.firstClockIn)}
+                    </span>
+                    {/* Geç / erken etiketi saatin altında; dar sütunda satır kırılmasın */}
                     {(employee.lateMinutes ?? 0) > 0 && (
-                      <span className="ml-1 inline-flex items-center rounded-md bg-amber-50 dark:bg-amber-950/40 px-1 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                      <span className="mt-0.5 inline-flex items-center whitespace-nowrap rounded-full bg-amber-50 dark:bg-amber-950/40 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-amber-700 dark:text-amber-300">
                         {lateLabel(employee.lateMinutes ?? 0)}
+                      </span>
+                    )}
+                    {earlyMinutesOf(employee) > 0 && (
+                      <span className="mt-0.5 inline-flex items-center whitespace-nowrap rounded-full bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-emerald-700 dark:text-emerald-300">
+                        {earlyLabel(earlyMinutesOf(employee))}
                       </span>
                     )}
                     {employee.shift?.startTime && (
