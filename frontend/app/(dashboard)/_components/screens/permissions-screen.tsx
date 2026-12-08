@@ -103,6 +103,20 @@ export function PermissionsScreen() {
     void load();
   }, [load]);
 
+  // Başka sekmeden (ör. Kişiler'de birini pasife aldıktan sonra) dönünce
+  // ekipler ve kişiler yeniden yüklenir. Kaydedilmemiş değişiklik varsa dokunulmaz.
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === "visible" && !isDirty) void load();
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [load, isDirty]);
+
   // Ekranı kullanan kişinin rolleri: kendi rolünü / Admin'i düzenleyemez
   const me = people.find((p) => p.id === user.id);
   // Ekibinden gelen roller de "kendi rolü": izinlerini değiştiremez

@@ -21,9 +21,10 @@ export class TeamService {
   }
 
   async create(actorId: number, payload: CreateTeamInput): Promise<TeamItem> {
-    // Yönetici aynı zamanda üye olarak tutulmaz
-    const memberIds = unique(payload.memberIds).filter(
-      (id) => id !== payload.managerId,
+    // Yönetici aynı zamanda üye olarak tutulmaz; pasif (işten ayrılmış)
+    // kişiler ekibe hiç yazılmaz (ekran eski listeyi göndermiş olabilir)
+    const memberIds = await this.withoutInactive(
+      unique(payload.memberIds).filter((id) => id !== payload.managerId),
     );
     const roleIds = unique(payload.roleIds);
     await this.assertActive([payload.managerId], "manager");
@@ -74,13 +75,13 @@ export class TeamService {
       ...current.members.map((member) => member.user.id),
     ]);
 
-    // İşten ayrılmış (pasif) ama ekipte kalmış üyeler kaydederken
-    // kendiliğinden çıkarılır; kullanıcının elle çıkarması gerekmez.
+    // İşten ayrılmış (pasif) üyeler kaydederken kendiliğinden çıkarılır:
+    // ekipte kalmış olsun ya da ekran eski listeyi göndermiş olsun, hata verilmez.
     const statuses = await this.teamRepository.findPeopleStatus(
       memberIds.filter((id) => id !== managerId),
     );
     const droppedInactive = statuses
-      .filter((person) => !person.isActive && existing.has(person.id))
+      .filter((person) => !person.isActive)
       .map((person) => person.id);
     const cleanMembers = memberIds.filter(
       (id) => id !== managerId && !droppedInactive.includes(id),
@@ -138,6 +139,14 @@ export class TeamService {
     }
 
     await this.teamRepository.remove(teamId);
+  }
+
+  /** Pasif (işten ayrılmış) kişileri listeden atar */
+  private async withoutInactive(ids: number[]): Promise<number[]> {
+    if (ids.length === 0) return ids;
+    const statuses = await this.teamRepository.findPeopleStatus(ids);
+    const inactive = new Set(statuses.filter((p) => !p.isActive).map((p) => p.id));
+    return ids.filter((id) => !inactive.has(id));
   }
 
   /**

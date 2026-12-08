@@ -243,7 +243,8 @@ export function TeamEditor({
         </section>
       ) : (
         <TeamForm
-          key={String(selected)}
+          // Ekip yeniden yüklenince (ör. biri pasife alındı) form da tazelenir
+          key={`${String(selected)}:${team ? `${team.manager.id}-${team.members.map((m) => m.id).join(",")}-${(team.roles ?? []).map((r) => r.id).join(",")}` : ""}:${inactiveIds.size}`}
           team={team}
           people={people}
           roles={roles}
