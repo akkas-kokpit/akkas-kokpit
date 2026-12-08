@@ -1,4 +1,5 @@
 import { prisma } from "../config/env.js";
+import { findCsysUserIds } from "../utils/csys-users.js";
 import { collectPermissions, PERMISSION_SOURCES } from "../utils/effective-permissions.js";
 import {
   countingStartOn,
@@ -51,9 +52,16 @@ export async function notifyWeeklyLateArrivals(now = new Date()): Promise<number
   const rangeStart = getDayRange(days[0]).start;
   const rangeEnd = getDayRange(today).end;
 
+  // Yalnızca ÇSYS izni verilmiş kişiler kontrol edilir
+  const csysUserIds = await findCsysUserIds();
+
   const [sessions, profiles, leaves, notices] = await Promise.all([
     prisma.pdksWorkSession.findMany({
-      where: { startedAt: { gte: rangeStart, lt: rangeEnd }, user: { isActive: true } },
+      where: {
+        startedAt: { gte: rangeStart, lt: rangeEnd },
+        user: { isActive: true },
+        userId: { in: [...csysUserIds] },
+      },
       select: { userId: true, startedAt: true },
       orderBy: { startedAt: "asc" },
     }),
