@@ -48,9 +48,10 @@ export function PermissionsScreen() {
     if (isDirty) {
       showToast({
         kind: "confirm",
-        title: "Kaydedilmemiş değişiklikler var.",
-        description: "Başka bir sekmeye geçersen bu değişiklikler kaybolur.",
-        actionLabel: "Değişiklikleri bırak",
+        title: "Kaydetmediğin değişiklikler var",
+        description: "Bu sekmede yaptığın değişiklikleri henüz kaydetmedin. Başka sekmeye geçersen kaydedilmeden silinir.",
+        actionLabel: "Kaydetmeden geç",
+        cancelLabel: "Kal, kaydedeceğim",
         danger: true,
         onAction: () => {
           setIsDirty(false);

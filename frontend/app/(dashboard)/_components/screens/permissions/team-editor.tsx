@@ -107,9 +107,10 @@ export function TeamEditor({
     if (isDirty) {
       showToast({
         kind: "confirm",
-        title: "Kaydedilmemiş değişiklikler var.",
-        description: "Başka bir ekibe geçersen bu değişiklikler kaybolur.",
-        actionLabel: "Değişiklikleri bırak",
+        title: "Kaydetmediğin değişiklikler var",
+        description: "Bu ekipte yaptığın değişiklikleri henüz kaydetmedin. Başka ekibe geçersen kaydedilmeden silinir.",
+        actionLabel: "Kaydetmeden geç",
+        cancelLabel: "Kal, kaydedeceğim",
         danger: true,
         onAction: () => {
           setIsDirty(false);

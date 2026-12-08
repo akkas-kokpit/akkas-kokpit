@@ -27,9 +27,12 @@ export class TeamRepository {
     return prisma.team.findUnique({ where: { id }, include: teamWithPeople });
   }
 
-  /** Verilen id'lerden kaçı aktif kişi */
-  countActiveUsers(ids: number[]) {
-    return prisma.user.count({ where: { id: { in: ids }, isActive: true } });
+  /** Verilen kişilerin adı ve aktif olup olmadığı (bulunamayan listede olmaz) */
+  findPeopleStatus(ids: number[]) {
+    return prisma.user.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, firstName: true, lastName: true, isActive: true },
+    });
   }
 
   /** Verilen rollerin id ve "sabit (Admin) mi" bilgisi */
