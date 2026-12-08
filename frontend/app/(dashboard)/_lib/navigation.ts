@@ -23,6 +23,9 @@ import {
   Signature,
   SquareUserRound,
   Timer,
+  AlarmClock,
+  PhoneIncoming,
+  PhoneCall,
   Users,
   Laptop,
   MessageSquareText,
@@ -35,7 +38,6 @@ import {
   PackageOpen,
   PackageCheck,
   ConciergeBell,
-  AlarmClock,
   type LucideIcon,
   Gauge,
 } from "lucide-react";
@@ -59,6 +61,7 @@ export const PERMISSION_GROUPS = [
   "Müşteri ziyaretleri",
   "Çalışma Süresi Yönetim Sistemi",
   "Ziyaretçi Takip",
+  "İletişim Merkezi",
   "Tahsilat",
   "Kargo ve Evrak Takip",
   "Bilgi Merkezi",
@@ -83,6 +86,7 @@ export const NAVIGATION_GROUPS = {
   pdks: { title: "ÇSYS", icon: Timer },
   signatures: { title: "Mail İmzası", icon: Signature },
   visitors: { title: "Ziyaretçi Takip", icon: DoorOpen, parent: "reception" },
+  calls: { title: "İletişim Merkezi", icon: PhoneIncoming, parent: "reception" },
   shipments: { title: "Kargo ve Evrak Takip", icon: PackageOpen, parent: "reception" },
   collections: { title: "Tahsilat Yönetimi", icon: HandCoins },
   account: { title: "Hesap Yönetimi", icon: UserCog },
@@ -500,6 +504,30 @@ export const navigationItems = [
     permissionGroup: "Ziyaretçi Takip",
     group: "visitors",
   },
+  /* ---------- İletişim Merkezi ---------- */
+  {
+    // Resepsiyon: santrale gelen dış aramaları kaydeder (nereden, kim, kime aktarıldı, not)
+    label: "Gelen Aramalar",
+    href: "/iletisim-merkezi",
+    icon: PhoneIncoming,
+    permission: "calls:manage",
+    permissionLabel: "Santrale gelen aramaları kaydet ve geçmişi görüntüle (resepsiyon)",
+    permissionGroup: "İletişim Merkezi",
+    group: "calls",
+    newUntil: "2027-01-08",
+  },
+  {
+    // Çalışan kendisine aktarılan aramaları görür; ulaşılamayınca "geri dön" rozeti yanar
+    label: "Aramalarım",
+    href: "/aramalarim",
+    icon: PhoneCall,
+    permission: "my-calls:view",
+    permissionLabel: "Kendisine aktarılan santral aramalarını gör (Aramalarım)",
+    permissionGroup: "İletişim Merkezi",
+    personal: true,
+    group: "calls",
+    newUntil: "2027-01-08",
+  },
   /* ---------- Kargo Takip ---------- */
   {
     // Resepsiyon: gelen kargoyu kaydedip alıcısına teslim eder, gideni takip numarasıyla kaydeder
@@ -672,7 +700,7 @@ export function groupNavigation(items: NavigationItem[]): NavigationSection[] {
       .length;
 
   // Bu gruplar tek sayfa kalsa da başlıklarıyla görünür.
-  const alwaysGrouped: string[] = ["checkup", "pdks", "assets", "collections", "account"];
+  const alwaysGrouped: string[] = ["checkup", "pdks", "assets", "collections", "account", "calls"];
 
   return sections.map(({ key, title, icon, items }) => {
     const group = key as NavigationGroup | null;

@@ -33,6 +33,7 @@ import { vehicleRouter } from "./routes/vehicle.routes.js";
 import { vehicleRequestRouter } from "./routes/vehicle-request.routes.js";
 import { externalReportActivityRouter } from "./routes/external-report-activity.routes.js";
 import { shipmentRouter } from "./routes/shipment.routes.js";
+import { switchboardCallRouter } from "./routes/switchboard-call.routes.js";
 import { osgbReportActivityRouter } from "./routes/osgb-report-activity.routes.js";
 import { visitorRouter } from "./routes/visitor.routes.js";
 
@@ -105,6 +106,9 @@ app.use("/api/shipments", shipmentRouter);
 
 // KPI ve performans değerlendirmesi
 app.use("/api/performance", performanceRouter);
+// Santral aramaları
+app.use("/api/calls", switchboardCallRouter);
+
 
 // Eğitim Araçları
 app.use("/api/trainings", trainingRouter);
