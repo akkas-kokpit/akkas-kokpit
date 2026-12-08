@@ -245,7 +245,7 @@ function writeHeader(sheet: Worksheet, workbook: Workbook, data: VisitorDayData,
 
     if (logo) {
         const imageId = workbook.addImage({ base64: logo, extension: "png" });
-        sheet.addImage(imageId, { tl: { col: 0.15, row: 0.1 }, ext: { width: 89, height: 48 } });
+        sheet.addImage(imageId, { tl: { col: 0.15, row: 0.1 }, ext: { width: 76, height: 48 } });
     }
 }
 

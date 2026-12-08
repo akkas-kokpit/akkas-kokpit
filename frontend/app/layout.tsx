@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+﻿import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 import { themeInitScript } from "@/lib/theme";
@@ -27,16 +27,16 @@ appleWebApp: {
   title: "Akkaş Kokpit",
   startupImage: [
     {
-      url: "/icons/ios-startup-1170x2532.png",
+      url: "/icons/ios-startup-1170x2532.png?v=4",
       media:
         "(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)",
     },
   ],
 },
   icons: {
-    // Tarayıcı sekmesindeki ikon: menüdeki "A" logosu
-    icon: "/brand/akkas-a-mark.png?v=1",
-    apple: "/icons/apple-touch-icon-ios.png",
+    // Tarayıcı sekmesindeki ikon: turkuaz qp simgesi
+    icon: "/brand/akkas-a-mark.png?v=2",
+    apple: "/icons/apple-touch-icon-ios.png?v=4",
   },
 
 };

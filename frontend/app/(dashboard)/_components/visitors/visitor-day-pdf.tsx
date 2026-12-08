@@ -67,7 +67,7 @@ const styles = StyleSheet.create({
         paddingVertical: 10,
         paddingHorizontal: 14,
     },
-    logo: { height: 34, width: 68, objectFit: "contain", marginRight: 14 },
+    logo: { height: 34, width: 54, objectFit: "contain", marginRight: 14 },
     bandText: { flex: 1 },
     title: { fontSize: 16, fontWeight: 700, color: "#ffffff" },
     subtitle: { fontSize: 10, marginTop: 2, color: C.accent },
