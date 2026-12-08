@@ -48,9 +48,10 @@ export function PermissionsScreen() {
     if (isDirty) {
       showToast({
         kind: "confirm",
-        title: "Kaydedilmemiş değişiklikler var.",
-        description: "Başka bir sekmeye geçersen bu değişiklikler kaybolur.",
-        actionLabel: "Değişiklikleri bırak",
+        title: "Kaydetmediğin değişiklikler var",
+        description: "Bu sekmede yaptığın değişiklikleri henüz kaydetmedin. Başka sekmeye geçersen kaydedilmeden silinir.",
+        actionLabel: "Kaydetmeden geç",
+        cancelLabel: "Kal, kaydedeceğim",
         danger: true,
         onAction: () => {
           setIsDirty(false);
@@ -101,6 +102,20 @@ export function PermissionsScreen() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
+
+  // Başka sekmeden (ör. Kişiler'de birini pasife aldıktan sonra) dönünce
+  // ekipler ve kişiler yeniden yüklenir. Kaydedilmemiş değişiklik varsa dokunulmaz.
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === "visible" && !isDirty) void load();
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [load, isDirty]);
 
   // Ekranı kullanan kişinin rolleri: kendi rolünü / Admin'i düzenleyemez
   const me = people.find((p) => p.id === user.id);

@@ -57,6 +57,10 @@ export function TeamEditor({
     () => teams[0]?.id ?? null,
   );
   const [isDirty, setIsDirty] = useState(false);
+  const inactiveIds = useMemo(
+    () => new Set(people.filter((p) => !p.isActive).map((p) => p.id)),
+    [people],
+  );
   /** Ekip adı ya da kişi adı: kişinin hangi ekipte olduğunu bulmak için */
   const [search, setSearch] = useState("");
 
@@ -107,9 +111,10 @@ export function TeamEditor({
     if (isDirty) {
       showToast({
         kind: "confirm",
-        title: "Kaydedilmemiş değişiklikler var.",
-        description: "Başka bir ekibe geçersen bu değişiklikler kaybolur.",
-        actionLabel: "Değişiklikleri bırak",
+        title: "Kaydetmediğin değişiklikler var",
+        description: "Bu ekipte yaptığın değişiklikleri henüz kaydetmedin. Başka ekibe geçersen kaydedilmeden silinir.",
+        actionLabel: "Kaydetmeden geç",
+        cancelLabel: "Kal, kaydedeceğim",
         danger: true,
         onAction: () => {
           setIsDirty(false);
@@ -197,7 +202,8 @@ export function TeamEditor({
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate text-sm font-medium">{item.name}</span>
                     <span className="truncate text-xs text-subtle">
-                      {fullName(item.manager)} · {item.members.length} üye
+                      {fullName(item.manager)} ·{" "}
+                      {item.members.filter((m) => !inactiveIds.has(m.id)).length} üye
                     </span>
                     {(item.roles?.length ?? 0) > 0 && (
                       <span className="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-chart-4">
@@ -237,7 +243,8 @@ export function TeamEditor({
         </section>
       ) : (
         <TeamForm
-          key={String(selected)}
+          // Ekip yeniden yüklenince (ör. biri pasife alındı) form da tazelenir
+          key={`${String(selected)}:${team ? `${team.manager.id}-${team.members.map((m) => m.id).join(",")}-${(team.roles ?? []).map((r) => r.id).join(",")}` : ""}:${inactiveIds.size}`}
           team={team}
           people={people}
           roles={roles}
@@ -275,10 +282,11 @@ function TeamForm({
   const isNew = team === null;
   const initialName = team?.name ?? "";
   const initialManagerId = team?.manager.id ?? null;
-  const initialMemberIds = useMemo(
-    () => team?.members.map((m) => m.id) ?? [],
-    [team],
-  );
+  // İşten ayrılmış (pasif) üyeler hiç gösterilmez; kaydedince ekipten de silinir
+  const initialMemberIds = useMemo(() => {
+    const inactive = new Set(people.filter((p) => !p.isActive).map((p) => p.id));
+    return team?.members.map((m) => m.id).filter((id) => !inactive.has(id)) ?? [];
+  }, [team, people]);
   const initialRoleIds = useMemo(
     () => team?.roles?.map((r) => r.id) ?? [],
     [team],
@@ -457,7 +465,7 @@ function TeamForm({
         {!isNew && (
           <div className="flex flex-col items-end gap-1.5">
             <span className="text-sm text-muted-foreground tabular-nums">
-              {team.members.length} üye
+              {initialMemberIds.length} üye
             </span>
             <Button
               variant="outline"
