@@ -84,6 +84,12 @@ type PermissionSourceUser = {
  * - "İzin talepleri" (leave-requests:view) kişi o anda bir ekibin yöneticisiyse
  *   ya da son onay (leaves:approve) yetkisi varsa açılır. Ekip yöneticiliği
  *   bitince sayfa bir sonraki işlemde kendiliğinden kapanır.
+ *
+ * Performans için otomatik kural:
+ * - "Performans Yönetimi" (kpi:view) kişi o anda bir ekibin yöneticisiyse
+ *   açılır. Ekranda yalnızca kendi ekibini görür ve değerlendirir; herkesi
+ *   görmek için "kpi:view-all" Yetkilendirme'den verilir
+ *   (bkz. services/performance.service.ts).
  */
 export function collectPermissions(user: PermissionSourceUser): Permission[] {
   const adminRole = user.roleAssignments.find((item) => item.role.isSystem);
@@ -109,6 +115,11 @@ export function collectPermissions(user: PermissionSourceUser): Permission[] {
   // İzin modülü otomatik kuralı
   if (user.managedTeams.length > 0 || granted.has("leaves:approve")) {
     granted.add("leave-requests:view");
+  }
+
+  // Performans otomatik kuralı: ekip yöneticisi kendi ekibini yönetir
+  if (user.managedTeams.length > 0) {
+    granted.add("kpi:view");
   }
 
   // Yarı zamanlı ve danışman: izin modülünün hiçbir sayfası açılmaz
