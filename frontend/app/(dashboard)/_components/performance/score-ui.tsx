@@ -1,5 +1,9 @@
 "use client";
 
+import { useState } from "react";
+import { Download } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
 import { BANDS, bandOf, formatScore, type TrendPoint } from "@/lib/performance";
 import { cn } from "@/lib/utils";
 
@@ -270,5 +274,39 @@ export function BANDS_LEGEND() {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Excel indirme düğmesi: hazırlanırken bekler, hata olursa bildirir */
+export function DownloadButton({
+  label = "Excel indir",
+  run,
+  onError,
+  size = "sm",
+}: {
+  label?: string;
+  run: () => Promise<void>;
+  onError?: (message: string) => void;
+  size?: "sm" | "default";
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Button
+      size={size}
+      variant="outline"
+      disabled={busy}
+      onClick={async () => {
+        setBusy(true);
+        try {
+          await run();
+        } catch {
+          onError?.("Dosya hazırlanamadı. Tekrar deneyin.");
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <Download /> {busy ? "Hazırlanıyor…" : label}
+    </Button>
   );
 }

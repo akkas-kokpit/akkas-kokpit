@@ -26,12 +26,17 @@ import {
   RateDepartmentsTab,
 } from "@/app/(dashboard)/_components/performance/department-tabs";
 import { EmployeePanel } from "@/app/(dashboard)/_components/performance/employee-panel";
+import {
+  downloadPersonExcel,
+  downloadTeamExcel,
+} from "@/app/(dashboard)/_components/performance/performance-excel";
 import { ManagementTab } from "@/app/(dashboard)/_components/performance/management-tab";
 import { ReviewFormPanel } from "@/app/(dashboard)/_components/performance/review-form-panel";
 import {
   BandChip,
   BANDS_LEGEND,
   ComponentRow,
+  DownloadButton,
   Progress,
   ScoreBar,
   ScoreRing,
@@ -261,6 +266,7 @@ export function PerformanceScreen({ mode }: { mode: Section }) {
       {period && tab === "me" && (
         <MyPerformance
           data={data}
+          notify={notify}
           onOpenTask={(id) => setOpenForm({ id, kind: "review" })}
           onOpenDetail={() => setOpenEmployee(-1)}
         />
@@ -284,7 +290,7 @@ export function PerformanceScreen({ mode }: { mode: Section }) {
 
       {/* Yönetici */}
       {period && tab === "team" && data.team && (
-        <TeamTab data={data} onOpen={(id) => setOpenEmployee(id)} />
+        <TeamTab data={data} notify={notify} onOpen={(id) => setOpenEmployee(id)} />
       )}
       {period && tab === "evaluate" && (
         <Tasks
@@ -349,10 +355,12 @@ export function PerformanceScreen({ mode }: { mode: Section }) {
 
 function MyPerformance({
   data,
+  notify,
   onOpenTask,
   onOpenDetail,
 }: {
   data: Dashboard;
+  notify: (kind: "success" | "error", title: string) => void;
   onOpenTask: (id: number) => void;
   onOpenDetail: () => void;
 }) {
@@ -437,9 +445,16 @@ function MyPerformance({
             <p className="text-xs text-muted-foreground">
               Hedef puan: <span className="font-semibold text-foreground">{settings.targetScore}</span>
             </p>
-            <Button size="sm" variant="outline" onClick={onOpenDetail}>
-              Ayrıntılı karne ve geri bildirimler <ChevronRight />
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={onOpenDetail}>
+                Ayrıntılı karne <ChevronRight />
+              </Button>
+              <DownloadButton
+                label="Karnemi indir"
+                run={async () => downloadPersonExcel(await fetchEmployeeDetail(period!.id, card.userId))}
+                onError={(message) => notify("error", message)}
+              />
+            </div>
           </div>
         </div>
         <div className={cardClass}>
@@ -654,7 +669,15 @@ function TaskRow({ task, onOpen }: { task: ReviewTask; onOpen: (id: number) => v
 // Ekibim / Personel
 // ------------------------------------------------------------------
 
-function TeamTab({ data, onOpen }: { data: Dashboard; onOpen: (id: number) => void }) {
+function TeamTab({
+  data,
+  notify,
+  onOpen,
+}: {
+  data: Dashboard;
+  notify: (kind: "success" | "error", title: string) => void;
+  onOpen: (id: number) => void;
+}) {
   const team = data.team!;
   const { settings } = data;
   const [query, setQuery] = useState("");
@@ -721,6 +744,11 @@ function TeamTab({ data, onOpen }: { data: Dashboard; onOpen: (id: number) => vo
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
+            <DownloadButton
+              label="Listeyi indir (Excel)"
+              run={() => downloadTeamExcel(data)}
+              onError={(message) => notify("error", message)}
+            />
             <div className="relative">
               <Search className="absolute left-2.5 top-2 h-4 w-4 text-muted-foreground" />
               <input

@@ -21,9 +21,11 @@ import {
 import { cn } from "@/lib/utils";
 
 import { ActivityCharts } from "./activity-charts";
+import { downloadPersonExcel } from "./performance-excel";
 import {
   BandChip,
   ComponentRow,
+  DownloadButton,
   PointBar,
   ScoreRing,
   TrendChart,
@@ -109,10 +111,10 @@ export function EmployeePanel({
                   .filter(Boolean)
                   .join(" · ")}
               </p>
+              <div className="mt-3 flex flex-wrap gap-2">
               {evaluateTask && onEvaluate && (
                 <Button
                   size="sm"
-                  className="mt-3"
                   variant={evaluateTask.status === "PENDING" ? "default" : "outline"}
                   onClick={() => onEvaluate(evaluateTask.id)}
                 >
@@ -120,6 +122,12 @@ export function EmployeePanel({
                   {evaluateTask.status === "PENDING" ? "Bu ayı değerlendir" : "Değerlendirmemi gör"}
                 </Button>
               )}
+                <DownloadButton
+                  label="Karneyi indir (Excel)"
+                  run={() => downloadPersonExcel(detail)}
+                  onError={(message) => notify("error", message)}
+                />
+              </div>
             </>
           ) : (
             <p className="text-sm text-muted-foreground">{error ?? "Karne yükleniyor…"}</p>
