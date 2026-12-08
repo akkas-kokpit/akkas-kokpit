@@ -134,7 +134,7 @@ const permissions = [...pagePermissions, ...actionPermissions];
 // Herkeste kapatılamaz şekilde açık olanlar: Ana sayfa, Günlük Raporum.
 // ÇSYS (Mesai Takibim) otomatik açılmaz; Yetkilendirme'den seçilir.
 // Frontend'deki BASE_PERMISSIONS (_lib/permissions.ts) ile aynı olmalı.
-const basePermissions = ["home:view", "my-report:write"];
+const basePermissions = ["home:view", "my-report:write", "my-performance:view"];
 
 for (const permission of basePermissions) {
   if (!permissions.includes(permission)) {

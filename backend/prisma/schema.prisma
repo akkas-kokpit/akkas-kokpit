@@ -228,6 +228,15 @@ model User {
   kpiAssignments KpiAssignment[]
   kpiEvaluations KpiEvaluation[]
   kpiAdjustments KpiAdjustment[] @relation("KpiAdjustmentActor")
+
+  // Performans değerlendirmesi: hakkında yapılanlar, yaptıkları ve istedikleri
+  performanceReviewsReceived  PerformanceReview[] @relation("PerformanceReviewEmployee")
+  performanceReviewsGiven     PerformanceReview[] @relation("PerformanceReviewReviewer")
+  performanceReviewsRequested PerformanceReview[] @relation("PerformanceReviewRequestedBy")
+  departmentRatingsGiven      DepartmentRating[]
+  departmentKpiEntries        DepartmentKpiResult[]
+  developmentGoals            DevelopmentGoal[]   @relation("DevelopmentGoalUser")
+  developmentGoalsCreated     DevelopmentGoal[]   @relation("DevelopmentGoalCreatedBy")
 }
 
 /// Aydınlatma metni okuma kaydı (KVKK m.10: bilgilendirmenin ispatı).
@@ -918,6 +927,10 @@ model Team {
   /// Ekibe verilen roller: üyeler ve yönetici bu rollerin izinlerini alır
   roles              TeamRole[]
   vehicleAssignments VehicleAssignmentTeam[]
+  /// Diğer departmanlardan bu ekibe verilen puanlar
+  departmentRatings  DepartmentRating[]
+  /// Departman KPI'ları (şablondan ya da elle)
+  departmentKpis     DepartmentKpi[]
 
   @@index([managerId])
 }
@@ -2442,6 +2455,12 @@ model KpiPeriod {
 
   assignments KpiAssignment[]
   evaluations KpiEvaluation[]
+  /// Yönetici, departmanlar arası ve öz değerlendirmeler
+  performanceReviews PerformanceReview[]
+  /// Çalışanların diğer departmanlara verdiği puanlar
+  departmentRatings  DepartmentRating[]
+  departmentKpiResults DepartmentKpiResult[]
+  developmentGoals   DevelopmentGoal[]
 
   @@unique([startDate, endDate])
   @@index([status])
@@ -2526,6 +2545,262 @@ model KpiAdjustment {
   createdBy  User          @relation("KpiAdjustmentActor", fields: [createdById], references: [id])
 
   @@index([evaluationId])
+}
+
+// ======================================================
+// PERFORMANS DEĞERLENDİRMESİ (yönetici / departmanlar arası / öz)
+// KPI puanıyla birlikte aylık karneyi oluşturur.
+// Kurallar: services/performance.service.ts
+// ======================================================
+
+enum PerformanceReviewType {
+  /// Ekip yöneticisinin aylık değerlendirmesi
+  MANAGER
+  /// Başka departmandan (ekipten) bir çalışanın değerlendirmesi
+  PEER
+  /// Kişinin kendini değerlendirmesi
+  SELF
+}
+
+enum PerformanceReviewStatus {
+  /// Atandı; taslak cevaplar kaydedilebilir
+  PENDING
+  /// Gönderildi; artık değişmez
+  SUBMITTED
+}
+
+/// Değerlendirme formundaki yetkinlik (1-5 puanlanır). Silinmez, pasife alınır.
+model PerformanceCompetency {
+  id          Int      @id @default(autoincrement())
+  name        String
+  description String?
+  /// Hangi formlarda sorulur
+  forManager  Boolean  @default(true)
+  forPeer     Boolean  @default(false)
+  forSelf     Boolean  @default(true)
+  /// Departman puanlama formunda sorulur (çalışan diğer departmanı puanlar)
+  forDepartment Boolean  @default(false)
+  /// Yönetici ve öz değerlendirme formundaki ağırlığı (%). Ortak KPI'lar: toplam 100.
+  weight        Int      @default(0)
+  /// Yönetici KPI'sı: ekip yöneticileri ortak KPI'lar yerine bunlarla değerlendirilir (ağırlık toplamı 100)
+  forLeader     Boolean  @default(false)
+  /// Formda gösterilecek sistem önerisi: DEPARTMENT_KPI, TEAM_WORK, DEPARTMENT_RATING
+  systemHint    String?
+  sortOrder   Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  answers           PerformanceReviewAnswer[]
+  departmentAnswers DepartmentRatingAnswer[]
+
+  @@index([isActive, sortOrder])
+}
+
+/// Bir dönemde bir kişinin bir kişi tarafından değerlendirilmesi
+model PerformanceReview {
+  id            Int                     @id @default(autoincrement())
+  periodId      Int
+  employeeId    Int
+  reviewerId    Int
+  type          PerformanceReviewType
+  status        PerformanceReviewStatus @default(PENDING)
+  /// Puan ölçeği: 100 = her kriter 0-100 (yönetici / öz, ortak KPI'lar), 5 = 1-5 (departmanlar arası)
+  scoreScale    Int                     @default(5)
+  /// Yönetici / öz formunda hangi kriterler: EMPLOYEE (ortak KPI'lar) ya da LEADER (yönetici KPI'ları)
+  criteriaSet   String                  @default("EMPLOYEE")
+  /// Gönderilince yazılır. Ölçek 100 ise ağırlıklı puan (0-100), 5 ise cevap ortalaması (1-5).
+  averageScore  Decimal?                @db.Decimal(5, 2)
+  strengths     String?                 @db.Text
+  improvements  String?                 @db.Text
+  comment       String?                 @db.Text
+  /// Departmanlar arası değerlendirmeyi kim istedi (yönetici / İK)
+  requestedById Int?
+  /// İstek anındaki departmanlar (ekip adları): sonradan ekip değişse de kalır
+  employeeTeam  String?
+  reviewerTeam  String?
+  submittedAt   DateTime?
+  createdAt     DateTime                @default(now())
+  updatedAt     DateTime                @updatedAt
+
+  period      KpiPeriod @relation(fields: [periodId], references: [id], onDelete: Restrict)
+  employee    User      @relation("PerformanceReviewEmployee", fields: [employeeId], references: [id], onDelete: Restrict)
+  reviewer    User      @relation("PerformanceReviewReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+  requestedBy User?     @relation("PerformanceReviewRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
+
+  answers PerformanceReviewAnswer[]
+
+  @@unique([periodId, employeeId, reviewerId, type])
+  @@index([periodId, employeeId])
+  @@index([reviewerId, status])
+}
+
+model PerformanceReviewAnswer {
+  id             Int     @id @default(autoincrement())
+  reviewId       Int
+  competencyId   Int
+  /// Yetkinliğin o günkü adı (sonradan değişse de karne bozulmasın)
+  competencyName String
+  /// 1: Beklentinin çok altında … 5: Beklentinin çok üstünde
+  score          Int
+  comment        String? @db.Text
+
+  review     PerformanceReview     @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  competency PerformanceCompetency @relation(fields: [competencyId], references: [id], onDelete: Restrict)
+
+  @@unique([reviewId, competencyId])
+  @@index([competencyId])
+}
+
+/// Çalışanın bir dönemde başka bir departmanı (ekibi) puanlaması. İsimsiz gösterilir.
+model DepartmentRating {
+  id           Int                     @id @default(autoincrement())
+  periodId     Int
+  raterId      Int
+  /// Puanlanan ekip. Ekip silinirse boşalır, ad kalır.
+  teamId       Int?
+  teamName     String
+  /// Puanlayanın o günkü departmanı
+  raterTeam    String?
+  status       PerformanceReviewStatus @default(PENDING)
+  averageScore Decimal?                @db.Decimal(4, 2)
+  comment      String?                 @db.Text
+  submittedAt  DateTime?
+  createdAt    DateTime                @default(now())
+  updatedAt    DateTime                @updatedAt
+
+  period KpiPeriod @relation(fields: [periodId], references: [id], onDelete: Restrict)
+  rater  User      @relation(fields: [raterId], references: [id], onDelete: Restrict)
+  team   Team?     @relation(fields: [teamId], references: [id], onDelete: SetNull)
+
+  answers DepartmentRatingAnswer[]
+
+  @@unique([periodId, raterId, teamId])
+  @@index([periodId, teamId])
+}
+
+model DepartmentRatingAnswer {
+  id             Int     @id @default(autoincrement())
+  ratingId       Int
+  competencyId   Int
+  competencyName String
+  score          Int
+  comment        String? @db.Text
+
+  rating     DepartmentRating      @relation(fields: [ratingId], references: [id], onDelete: Cascade)
+  competency PerformanceCompetency @relation(fields: [competencyId], references: [id], onDelete: Restrict)
+
+  @@unique([ratingId, competencyId])
+  @@index([competencyId])
+}
+
+enum DepartmentKpiSource {
+  /// Gerçekleşeni ekip yöneticisi girer
+  MANUAL
+  /// Ekibin dönemde hazırladığı teklif sayısı
+  OFFER_COUNT
+  /// Ekibin dönemde hazırladığı tekliflerden sözleşmeye dönenlerin oranı (%)
+  OFFER_CONVERSION
+  /// Ekibin müşteri ziyareti sayısı
+  VISIT_COUNT
+  /// Ekibin günlük rapor gönderme oranı (%)
+  REPORT_RATE
+}
+
+/// Departmanın (ekibin) KPI'sı. Şablondan kopyalanır ya da elle eklenir.
+model DepartmentKpi {
+  id          Int                 @id @default(autoincrement())
+  teamId      Int
+  name        String
+  description String?
+  /// adet, %, TL, gün, saat …
+  unit        String
+  /// HIGHER_IS_BETTER: gerçekleşen / hedef; LOWER_IS_BETTER: hedef / gerçekleşen (hata, süre, maliyet)
+  direction   KpiDirection        @default(HIGHER_IS_BETTER)
+  source      DepartmentKpiSource @default(MANUAL)
+  /// Varsayılan aylık hedef (dönem için değiştirilebilir)
+  target      Decimal             @db.Decimal(14, 2)
+  /// Departman puanındaki ağırlığı (%)
+  weight      Int
+  sortOrder   Int                 @default(0)
+  isActive    Boolean             @default(true)
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  team    Team                  @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  results DepartmentKpiResult[]
+
+  @@index([teamId, isActive])
+}
+
+/// Bir departman KPI'sının bir dönemdeki hedefi ve gerçekleşeni
+model DepartmentKpiResult {
+  id          Int      @id @default(autoincrement())
+  kpiId       Int
+  periodId    Int
+  /// Dönem için hedef; boşsa KPI'nın varsayılan hedefi
+  target      Decimal? @db.Decimal(14, 2)
+  /// Elle girilen gerçekleşen (otomatik kaynaklılarda boş)
+  actual      Decimal? @db.Decimal(14, 2)
+  note        String?
+  enteredById Int?
+  updatedAt   DateTime @updatedAt
+
+  kpi       DepartmentKpi @relation(fields: [kpiId], references: [id], onDelete: Cascade)
+  period    KpiPeriod     @relation(fields: [periodId], references: [id], onDelete: Restrict)
+  enteredBy User?         @relation(fields: [enteredById], references: [id], onDelete: SetNull)
+
+  @@unique([kpiId, periodId])
+}
+
+/// Çalışanın aylık kişisel gelişim hedefi; yönetici dönem sonunda puanlar
+model DevelopmentGoal {
+  id             Int      @id @default(autoincrement())
+  userId         Int
+  periodId       Int
+  title          String
+  description    String?  @db.Text
+  /// Çalışanın ilerleme notu
+  employeeNote   String?  @db.Text
+  /// Yöneticinin puanı (0-100) ve yorumu
+  score          Int?
+  managerComment String?  @db.Text
+  createdById    Int
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user      User      @relation("DevelopmentGoalUser", fields: [userId], references: [id], onDelete: Cascade)
+  createdBy User      @relation("DevelopmentGoalCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  period    KpiPeriod @relation(fields: [periodId], references: [id], onDelete: Restrict)
+
+  @@index([userId, periodId])
+}
+
+/// Karne ağırlıkları ve kurallar (tek satır, id = 1)
+model PerformanceSetting {
+  id                Int      @id @default(1)
+  /// Genel puandaki paylar (%). Verisi olmayan bileşen düşülür, kalanlar oranlanır.
+  kpiWeight         Int      @default(40)
+  managerWeight     Int      @default(40)
+  peerWeight        Int      @default(20)
+  selfWeight        Int      @default(0)
+  /// Dakiklik (geç kalma) payı (%). ÇSYS girişlerinden otomatik hesaplanır.
+  punctualityWeight Int      @default(10)
+  /// Geç kalınan her gün için dakiklik puanından düşülen puan
+  latePenaltyPerDay Int      @default(10)
+  /// İş hedefleri: Müşteri Ziyaret Raporum izni olanlar için aylık ziyaret hedefi
+  visitTargetMonthly Int     @default(20)
+  /// İş hedefleri: Teklifler izni olanlar için aylık teklif hedefi
+  offerTargetMonthly Int     @default(8)
+  /// Oturma dönemi: ekranlarda "puanlar prim / maaşa bağlanmaz" uyarısı
+  trialMode         Boolean  @default(true)
+  /// Hedef genel puan (0-100)
+  targetScore       Int      @default(80)
+  /// Dönem başlatılınca herkese öz değerlendirme açılsın mı
+  selfReviewEnabled Boolean  @default(true)
+  /// Departmanlar arası puan kişiye en az bu kadar değerlendirme gelince gösterilir (gizlilik)
+  peerMinCount      Int      @default(2)
+  updatedAt         DateTime @updatedAt
 }
 
 // ============================================================
