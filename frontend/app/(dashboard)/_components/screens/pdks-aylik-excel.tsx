@@ -3,16 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import { CalendarRange, Download, Loader2 } from "lucide-react";
 
-import { formatPdksTime, getPdksEmployeeMonth, type PdksMonthReport } from "@/lib/pdks";
+import { getPdksEmployeeMonth, type PdksMonthReport } from "@/lib/pdks";
 
 import {
   buildRow,
-  eventText,
   istanbulMonth,
-  KIND_LABEL,
   monthTitle,
   sumRows,
-  WEEKDAYS,
   type DayRow,
 } from "./pdks-personel-aylik-screen";
 
@@ -44,95 +41,32 @@ async function loadAll(people: Person[], month: string, onProgress: (done: numbe
   return results;
 }
 
-/** İlk giriş mesai başlangıcından kaç dakika önce (İstanbul saati); erken değilse 0 */
-function earlyMinutes(firstClockIn: string | null | undefined, shiftStart: string | null | undefined): number {
-  if (!firstClockIn || !shiftStart) return 0;
-  const [h, m] = formatPdksTime(firstClockIn).split(":").map(Number);
-  const [sh, sm] = shiftStart.split(":").map(Number);
-  const diff = sh * 60 + sm - (h * 60 + m);
-  return diff > 0 ? diff : 0;
-}
-
 const fullName = (p: { firstName: string; lastName: string }) => `${p.firstName} ${p.lastName}`;
-const trDate = (date: string) => date.split("-").reverse().join(".");
 
 /**
- * Tüm personelin aylık çalışma süresi raporu (Excel). Her kişi için kişi bazlı
- * Aylık Rapor'daki hesaplar kullanılır.
- * Sayfalar: Özet (kişi başına bir satır), Günlük (kişi x gün), Hareketler (giriş/çıkış/mola).
+ * Tüm personelin aylık çalışma özeti (Excel). Her kişi için kişi bazlı Aylık
+ * Rapor'daki hesaplar kullanılır. Tek sayfa, kişi başına bir satır: aylık hedef,
+ * tamamlanan, eksik saat, iş günü ve gelmediği gün.
  */
 export async function buildWorkbook(month: string, loaded: Loaded[]) {
   const { default: ExcelJS } = await import("exceljs");
   const workbook = new ExcelJS.Workbook();
-  const header = (sheet: import("exceljs").Worksheet) => {
-    sheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
-    sheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF07616A" } };
-    sheet.getRow(1).alignment = { vertical: "middle", wrapText: true };
-  };
 
-  /* ---------- Özet ---------- */
-  const summary = workbook.addWorksheet("Özet", { views: [{ state: "frozen", ySplit: 1, xSplit: 1 }] });
-  summary.columns = [
+  const sheet = workbook.addWorksheet("Aylık Özet", { views: [{ state: "frozen", ySplit: 1, xSplit: 1 }] });
+  sheet.columns = [
     { header: "Personel", key: "name", width: 26 },
     { header: "Departman", key: "dept", width: 22 },
-    { header: "Mesai", key: "shift", width: 14 },
+    { header: "Aylık Hedef", key: "target", width: 12 },
+    { header: "Tamamlanan", key: "net", width: 12 },
+    { header: "Eksik Saat", key: "missing", width: 12 },
     { header: "İş Günü", key: "workdays", width: 9 },
-    { header: "Ay Hedefi", key: "target", width: 11 },
-    { header: "Bugüne Kadar Beklenen", key: "expected", width: 13 },
-    { header: "Çalışılan (Net)", key: "net", width: 12 },
-    { header: "Fark (Fazla / Eksik)", key: "diff", width: 12 },
-    { header: "İlerleme %", key: "progress", width: 10 },
-    { header: "Çalışılan Gün", key: "worked", width: 10 },
-    { header: "Eksik Gün", key: "short", width: 9 },
-    { header: "Gelmediği Gün", key: "absent", width: 10 },
-    { header: "İzinli Gün", key: "leave", width: 9 },
-    { header: "Uzaktan Gün", key: "remote", width: 9 },
-    { header: "Geç Kalınan Gün", key: "lateDays", width: 10 },
-    { header: "Geç Kalma (dk)", key: "lateMin", width: 10 },
-    { header: "Erken Gelinen Gün", key: "earlyDays", width: 10 },
-    { header: "Toplam Mola", key: "break", width: 11 },
-    { header: "Not", key: "note", width: 24 },
+    { header: "Gelmediği Gün", key: "absent", width: 13 },
   ];
-  header(summary);
-  summary.getRow(1).height = 32;
-  for (const key of ["target", "expected", "net", "break"]) summary.getColumn(key).numFmt = "[h]:mm";
-  summary.getColumn("diff").numFmt = "[h]:mm;-[h]:mm";
-
-  /* ---------- Günlük ---------- */
-  const daily = workbook.addWorksheet("Günlük", { views: [{ state: "frozen", ySplit: 1, xSplit: 1 }] });
-  daily.columns = [
-    { header: "Personel", key: "name", width: 26 },
-    { header: "Departman", key: "dept", width: 20 },
-    { header: "Tarih", key: "date", width: 11 },
-    { header: "Gün", key: "weekday", width: 6 },
-    { header: "Durum", key: "status", width: 13 },
-    { header: "Mesai", key: "shift", width: 12 },
-    { header: "İlk Giriş", key: "first", width: 9 },
-    { header: "Son Çıkış", key: "last", width: 9 },
-    { header: "Geç (dk)", key: "late", width: 8 },
-    { header: "Erken (dk)", key: "early", width: 8 },
-    { header: "Net Çalışma", key: "net", width: 11 },
-    { header: "Mola", key: "break", width: 9 },
-    { header: "Toplam", key: "gross", width: 9 },
-    { header: "Beklenen", key: "expected", width: 10 },
-    { header: "Fark", key: "diff", width: 9 },
-    { header: "Uzaktan", key: "remote", width: 8 },
-    { header: "İzin / Tatil", key: "note", width: 28 },
-  ];
-  header(daily);
-  for (const key of ["net", "break", "gross", "expected"]) daily.getColumn(key).numFmt = "[h]:mm";
-  daily.getColumn("diff").numFmt = "[h]:mm;-[h]:mm";
-
-  /* ---------- Hareketler ---------- */
-  const moves = workbook.addWorksheet("Hareketler", { views: [{ state: "frozen", ySplit: 1 }] });
-  moves.columns = [
-    { header: "Personel", key: "name", width: 26 },
-    { header: "Tarih", key: "date", width: 11 },
-    { header: "Saat", key: "time", width: 8 },
-    { header: "Hareket", key: "label", width: 24 },
-    { header: "Kaynak / Konum", key: "source", width: 28 },
-  ];
-  header(moves);
+  sheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
+  sheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF07616A" } };
+  sheet.getRow(1).alignment = { vertical: "middle" };
+  sheet.getRow(1).height = 22;
+  for (const key of ["target", "net", "missing"]) sheet.getColumn(key).numFmt = "[h]:mm";
 
   const sorted = [...loaded].sort((a, b) =>
     (a.person.departments?.[0] ?? "").localeCompare(b.person.departments?.[0] ?? "", "tr") ||
@@ -141,74 +75,27 @@ export async function buildWorkbook(month: string, loaded: Loaded[]) {
   for (const { person, report } of sorted) {
     const name = fullName(person);
     if (!report) {
-      summary.addRow({ name, dept: (person.departments ?? []).join(", "), note: "Rapor alınamadı" });
+      sheet.addRow({ name, dept: (person.departments ?? []).join(", ") });
       continue;
     }
-    const dept = report.employee.departments.join(", ");
     const rows: DayRow[] = report.days.map((day) => buildRow(day, report.today));
     const t = sumRows(rows, report.dailyTargetMinutes * 60);
-    const shift = report.shift?.startTime ? `${report.shift.startTime}–${report.shift.endTime ?? ""}` : "";
-    const earlyOf = (row: DayRow) =>
-      earlyMinutes(row.day.report?.firstClockIn, row.day.report?.shift?.startTime ?? report.shift?.startTime);
-    const earlyDays = rows.filter((row) => row.kind !== "future" && earlyOf(row) > 0).length;
+    const missing = Math.max(0, t.monthTarget - t.net);
 
-    const summaryRow = summary.addRow({
-      name, dept, shift,
-      workdays: t.monthWorkdays,
+    const row = sheet.addRow({
+      name,
+      dept: report.employee.departments.join(", "),
       target: t.monthTarget / DAY,
-      expected: t.expected / DAY,
       net: t.net / DAY,
-      diff: (t.net - t.expected) / DAY,
-      progress: t.progress,
-      worked: t.workedDays,
-      short: t.shortDays,
+      missing: missing / DAY,
+      workdays: t.monthWorkdays,
       absent: t.absentDays,
-      leave: t.leaveDays,
-      remote: t.remoteDays,
-      lateDays: t.lateDays,
-      lateMin: t.lateMinutes,
-      earlyDays,
-      break: t.breakSeconds / DAY,
     });
-    if (t.net < t.expected) summaryRow.getCell("diff").font = { color: { argb: "FFB91C1C" } };
-
-    for (const row of rows) {
-      // Gelecek günler ve çalışılmamış hafta sonu / tatil satırları yazılmaz
-      if (row.kind === "future" || row.kind === "weekend" || row.kind === "holiday") continue;
-      const r = row.day.report;
-      const dayRow = daily.addRow({
-        name, dept,
-        date: trDate(row.day.date),
-        weekday: WEEKDAYS[row.day.weekday],
-        status: KIND_LABEL[row.kind],
-        shift: r?.shift?.startTime ? `${r.shift.startTime}–${r.shift.endTime ?? ""}` : "",
-        first: r?.firstClockIn ? formatPdksTime(r.firstClockIn) : "",
-        last: r?.lastClockOut ? formatPdksTime(r.lastClockOut) : "",
-        late: row.late || "",
-        early: earlyOf(row) || "",
-        net: row.net / DAY,
-        break: row.breakSeconds / DAY,
-        gross: row.gross / DAY,
-        expected: row.expected / DAY,
-        diff: row.kind !== "today" ? (row.net - row.expected) / DAY : "",
-        remote: row.remote ? "Evet" : "",
-        note: [row.day.holiday?.name, row.leaveText].filter(Boolean).join(" · "),
-      });
-      if (row.kind === "absent" || row.kind === "short") {
-        dayRow.getCell("status").font = { color: { argb: "FFB91C1C" } };
-      }
-      if (row.late) dayRow.getCell("late").font = { color: { argb: "FFB45309" } };
-
-      for (const event of r?.events ?? []) {
-        const { label, source } = eventText(event);
-        moves.addRow({ name, date: trDate(row.day.date), time: formatPdksTime(event.occurredAt), label, source });
-      }
-    }
+    if (missing > 0) row.getCell("missing").font = { color: { argb: "FFB91C1C" } };
+    if (t.absentDays > 0) row.getCell("absent").font = { color: { argb: "FFB91C1C" } };
   }
 
-  summary.autoFilter = { from: "A1", to: "S1" };
-  daily.autoFilter = { from: "A1", to: "Q1" };
-  moves.autoFilter = { from: "A1", to: "E1" };
+  sheet.autoFilter = { from: "A1", to: "G1" };
 
   const buffer = await workbook.xlsx.writeBuffer();
   const url = URL.createObjectURL(new Blob([buffer], {
@@ -275,7 +162,7 @@ export function PdksAylikExcelButton({ people, disabled = false }: { people: Per
         <div className="absolute right-0 z-30 mt-1 w-64 rounded-xl border border-[#dce6eb] bg-white p-3 text-xs shadow-lg dark:border-border dark:bg-card">
           <p className="font-semibold">Aylık çalışma raporu</p>
           <p className="mt-0.5 text-[#60748b] dark:text-muted-foreground">
-            {people.length} personelin günlük giriş-çıkış, çalışma ve mola süreleri tek dosyada.
+            {people.length} personelin aylık hedefi, tamamlanan ve eksik saati, iş günü ve gelmediği günleri tek sayfada.
           </p>
           <label className="mt-2 block">
             <span className="text-[#60748b] dark:text-muted-foreground">Ay</span>

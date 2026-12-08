@@ -52,7 +52,6 @@ export class PdksRepository {
     tx: PdksDatabase = prisma,
     locationStatus?: PdksLocationStatus,
     isRemote = false,
-    coordinates?: { latitude: number; longitude: number },
   ) {
     return tx.pdksWorkSession.create({
       data: {
@@ -65,7 +64,6 @@ export class PdksRepository {
             type: "CLOCK_IN",
             occurredAt: now,
             ...(locationStatus !== undefined ? { locationStatus } : {}),
-            ...coordinates,
           },
         },
       },
@@ -105,7 +103,6 @@ export class PdksRepository {
     now: Date,
     tx: PdksDatabase = prisma,
     locationStatus?: PdksLocationStatus,
-    coordinates?: { latitude: number; longitude: number },
   ) {
     return tx.pdksWorkSession.update({
       where: {
@@ -119,7 +116,6 @@ export class PdksRepository {
             type: "CLOCK_OUT",
             occurredAt: now,
             ...(locationStatus !== undefined ? { locationStatus } : {}),
-            ...coordinates,
           },
         },
       },
