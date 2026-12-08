@@ -57,6 +57,10 @@ export function TeamEditor({
     () => teams[0]?.id ?? null,
   );
   const [isDirty, setIsDirty] = useState(false);
+  const inactiveIds = useMemo(
+    () => new Set(people.filter((p) => !p.isActive).map((p) => p.id)),
+    [people],
+  );
   /** Ekip adı ya da kişi adı: kişinin hangi ekipte olduğunu bulmak için */
   const [search, setSearch] = useState("");
 
@@ -198,7 +202,8 @@ export function TeamEditor({
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate text-sm font-medium">{item.name}</span>
                     <span className="truncate text-xs text-subtle">
-                      {fullName(item.manager)} · {item.members.length} üye
+                      {fullName(item.manager)} ·{" "}
+                      {item.members.filter((m) => !inactiveIds.has(m.id)).length} üye
                     </span>
                     {(item.roles?.length ?? 0) > 0 && (
                       <span className="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-chart-4">
@@ -276,10 +281,11 @@ function TeamForm({
   const isNew = team === null;
   const initialName = team?.name ?? "";
   const initialManagerId = team?.manager.id ?? null;
-  const initialMemberIds = useMemo(
-    () => team?.members.map((m) => m.id) ?? [],
-    [team],
-  );
+  // İşten ayrılmış (pasif) üyeler hiç gösterilmez; kaydedince ekipten de silinir
+  const initialMemberIds = useMemo(() => {
+    const inactive = new Set(people.filter((p) => !p.isActive).map((p) => p.id));
+    return team?.members.map((m) => m.id).filter((id) => !inactive.has(id)) ?? [];
+  }, [team, people]);
   const initialRoleIds = useMemo(
     () => team?.roles?.map((r) => r.id) ?? [],
     [team],
@@ -458,7 +464,7 @@ function TeamForm({
         {!isNew && (
           <div className="flex flex-col items-end gap-1.5">
             <span className="text-sm text-muted-foreground tabular-nums">
-              {team.members.length} üye
+              {initialMemberIds.length} üye
             </span>
             <Button
               variant="outline"
@@ -567,8 +573,6 @@ function TeamForm({
           const others = (teamsOf.get(person.id) ?? []).filter(
             (n) => n !== initialName,
           );
-          // İşten ayrılmış (pasife alınmış) ama ekipte kalmış kişi
-          const inactive = personById.get(person.id)?.isActive === false;
           return (
             <li
               key={person.id}
@@ -581,27 +585,9 @@ function TeamForm({
                 {initials(person)}
               </span>
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className="flex min-w-0 items-center gap-2">
-                  <span
-                    className={cn(
-                      "truncate text-sm font-medium",
-                      inactive && "text-muted-foreground line-through",
-                    )}
-                  >
-                    {fullName(person)}
-                  </span>
-                  {inactive && (
-                    <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                      Pasif
-                    </span>
-                  )}
-                </span>
+                <span className="truncate text-sm font-medium">{fullName(person)}</span>
                 <span className="truncate text-xs text-subtle">
-                  {inactive
-                    ? "İşten ayrılmış; kaydedince ekipten kendiliğinden çıkar"
-                    : others.length > 0
-                      ? `Ayrıca: ${others.join(", ")}`
-                      : "Sadece bu ekipte"}
+                  {others.length > 0 ? `Ayrıca: ${others.join(", ")}` : "Sadece bu ekipte"}
                 </span>
               </span>
               <Button
