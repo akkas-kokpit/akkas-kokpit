@@ -21,12 +21,14 @@ export class TeamService {
   }
 
   async create(actorId: number, payload: CreateTeamInput): Promise<TeamItem> {
-    // Yönetici aynı zamanda üye olarak tutulmaz
-    const memberIds = unique(payload.memberIds).filter(
-      (id) => id !== payload.managerId,
+    // Yönetici aynı zamanda üye olarak tutulmaz; pasif (işten ayrılmış)
+    // kişiler ekibe hiç yazılmaz (ekran eski listeyi göndermiş olabilir)
+    const memberIds = await this.withoutInactive(
+      unique(payload.memberIds).filter((id) => id !== payload.managerId),
     );
     const roleIds = unique(payload.roleIds);
-    await this.assertActive([payload.managerId, ...memberIds]);
+    await this.assertActive([payload.managerId], "manager");
+    await this.assertActive(memberIds, "member");
     await this.assertRoles(roleIds);
     await this.assertNotSelfGrant(actorId, {
       peopleBefore: [],
@@ -68,14 +70,31 @@ export class TeamService {
     const memberIds = payload.memberIds
       ? unique(payload.memberIds)
       : current.members.map((member) => member.user.id);
-    const cleanMembers = memberIds.filter((id) => id !== managerId);
+    const existing = new Set([
+      current.managerId,
+      ...current.members.map((member) => member.user.id),
+    ]);
 
-    if (payload.managerId !== undefined) {
-      await this.assertActive([payload.managerId]);
+    // İşten ayrılmış (pasif) üyeler kaydederken kendiliğinden çıkarılır:
+    // ekipte kalmış olsun ya da ekran eski listeyi göndermiş olsun, hata verilmez.
+    const statuses = await this.teamRepository.findPeopleStatus(
+      memberIds.filter((id) => id !== managerId),
+    );
+    const droppedInactive = statuses
+      .filter((person) => !person.isActive)
+      .map((person) => person.id);
+    const cleanMembers = memberIds.filter(
+      (id) => id !== managerId && !droppedInactive.includes(id),
+    );
+
+    // Yeni seçilen yönetici ve yeni eklenen üyeler aktif olmalı
+    if (payload.managerId !== undefined && payload.managerId !== current.managerId) {
+      await this.assertActive([payload.managerId], "manager");
     }
-    if (payload.memberIds) {
-      await this.assertActive(cleanMembers);
-    }
+    await this.assertActive(
+      cleanMembers.filter((id) => !existing.has(id)),
+      "member",
+    );
 
     const rolesBefore = current.roles.map((item) => item.role.id);
     const roleIds = payload.roleIds ? unique(payload.roleIds) : undefined;
@@ -94,7 +113,9 @@ export class TeamService {
         managerId: payload.managerId,
         // Yönetici değişip eski üyelerden biri yönetici olduysa listeden çıkar
         memberIds:
-          payload.memberIds || payload.managerId !== undefined
+          payload.memberIds ||
+          payload.managerId !== undefined ||
+          droppedInactive.length > 0
             ? cleanMembers
             : undefined,
         roleIds,
@@ -120,16 +141,53 @@ export class TeamService {
     await this.teamRepository.remove(teamId);
   }
 
-  private async assertActive(ids: number[]): Promise<void> {
+  /** Pasif (işten ayrılmış) kişileri listeden atar */
+  private async withoutInactive(ids: number[]): Promise<number[]> {
+    if (ids.length === 0) return ids;
+    const statuses = await this.teamRepository.findPeopleStatus(ids);
+    const inactive = new Set(statuses.filter((p) => !p.isActive).map((p) => p.id));
+    return ids.filter((id) => !inactive.has(id));
+  }
+
+  /**
+   * Yeni seçilen yönetici ya da üyeler aktif olmalı. Hata mesajı kimin,
+   * neden ve ne yapılacağını söyler ("Seçilen kişilerden biri…" yerine).
+   */
+  private async assertActive(
+    ids: number[],
+    as: "manager" | "member",
+  ): Promise<void> {
     const wanted = unique(ids);
     if (wanted.length === 0) return;
 
-    const found = await this.teamRepository.countActiveUsers(wanted);
+    const people = await this.teamRepository.findPeopleStatus(wanted);
+    const inactive = people.filter((person) => !person.isActive);
+    const missingCount = wanted.length - people.length;
+    const names = inactive.map((p) => `${p.firstName} ${p.lastName}`.trim());
 
-    if (found !== wanted.length) {
-      throw new AppError("Seçilen kişilerden biri bulunamadı ya da pasif.", {
+    if (inactive.length > 0) {
+      const who = names.join(", ");
+      const plural = inactive.length > 1;
+      const message =
+        as === "manager"
+          ? `${who} pasif (işten ayrılmış) olduğu için ekip yöneticisi yapılamaz. Başka birini seç ya da önce Kişiler'den aktif yap.`
+          : `${who} pasif (işten ayrılmış) ${plural ? "oldukları" : "olduğu"} için ekibe eklenemez. Üye listesinden çıkarıp tekrar kaydet.`;
+      throw new AppError(message, {
         statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
-        code: "TEAM_PERSON_INVALID",
+        code: "TEAM_PERSON_INACTIVE",
+        errors: [{ field: as === "manager" ? "managerId" : "memberIds", message }],
+      });
+    }
+
+    if (missingCount > 0) {
+      const message =
+        as === "manager"
+          ? "Seçilen yönetici sistemde bulunamadı (silinmiş olabilir). Sayfayı yenileyip yeniden seç."
+          : "Seçilen üyelerden biri sistemde bulunamadı (silinmiş olabilir). Sayfayı yenileyip tekrar dene.";
+      throw new AppError(message, {
+        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        code: "TEAM_PERSON_NOT_FOUND",
+        errors: [{ field: as === "manager" ? "managerId" : "memberIds", message }],
       });
     }
   }

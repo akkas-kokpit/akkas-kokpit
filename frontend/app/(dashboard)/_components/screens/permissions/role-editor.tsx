@@ -67,9 +67,10 @@ export function RoleEditor({
     if (isDirty) {
       showToast({
         kind: "confirm",
-        title: "Kaydedilmemiş değişiklikler var.",
-        description: "Başka bir role geçersen bu değişiklikler kaybolur.",
-        actionLabel: "Değişiklikleri bırak",
+        title: "Kaydetmediğin değişiklikler var",
+        description: "Bu rolde yaptığın değişiklikleri henüz kaydetmedin. Başka role geçersen kaydedilmeden silinir.",
+        actionLabel: "Kaydetmeden geç",
+        cancelLabel: "Kal, kaydedeceğim",
         danger: true,
         onAction: () => {
           setIsDirty(false);

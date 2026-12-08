@@ -12,6 +12,8 @@ export type Toast = {
   title: string;
   description?: string;
   actionLabel?: string;
+  /** Onay kutusunda vazgeçme düğmesinin yazısı (varsayılan: "Vazgeç") */
+  cancelLabel?: string;
   danger?: boolean;
   onAction?: () => void;
 };
@@ -104,15 +106,17 @@ export function Toaster({
                   type="button"
                   size="sm"
                   variant="outline"
+                  // Geri alınamayan işlemde Enter yanlışlıkla onaylamasın
+                  autoFocus={toast.danger}
                   onClick={() => onDismiss(toast.id)}
                   className="h-8"
                 >
-                  Vazgeç
+                  {toast.cancelLabel ?? "Vazgeç"}
                 </Button>
                 <Button
                   type="button"
                   size="sm"
-                  autoFocus
+                  autoFocus={!toast.danger}
                   onClick={() => {
                     onDismiss(toast.id);
                     toast.onAction?.();

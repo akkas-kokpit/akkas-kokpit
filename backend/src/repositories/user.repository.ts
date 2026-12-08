@@ -145,6 +145,14 @@ export class UserRepository {
     return profile?.gender ?? null;
   }
 
+  /**
+   * Kişiyi üyesi olduğu bütün ekiplerden çıkarır (pasife alınınca).
+   * Yöneticisi olduğu ekiplere dokunmaz: ekip yöneticisiz kalamaz.
+   */
+  removeFromAllTeams(userId: number) {
+    return prisma.teamMember.deleteMany({ where: { userId } });
+  }
+
   /** Kişinin üyesi ya da yöneticisi olduğu ekiplerin adları */
   async findTeamNames(userId: number): Promise<string[]> {
     const memberships = await prisma.teamMember.findMany({
