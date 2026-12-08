@@ -5,6 +5,7 @@ import type {
   PdksLocationStatus,
   Prisma,
 } from "../generated/prisma/client.js";
+import { findCsysUserIds } from "../utils/csys-users.js";
 
 type PdksTransaction = Prisma.TransactionClient;
 
@@ -269,10 +270,13 @@ export class PdksRepository {
   }
 
   // Admin: Sistemdeki aktif kullanıcıları listele
-  findAdminEmployees() {
+  // Yalnızca ÇSYS izni verilmiş aktif kişiler (utils/csys-users.ts)
+  async findAdminEmployees() {
+    const csysUserIds = await findCsysUserIds();
     return prisma.user.findMany({
       where: {
         isActive: true,
+        id: { in: [...csysUserIds] },
       },
       select: {
         id: true,
