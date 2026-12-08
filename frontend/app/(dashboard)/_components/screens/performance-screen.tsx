@@ -42,6 +42,7 @@ import {
   ScoreBar,
   ScoreRing,
   TrendChart,
+  WorkBreakdown,
   cardClass,
 } from "@/app/(dashboard)/_components/performance/score-ui";
 import { hasPermission } from "@/app/(dashboard)/_lib/permissions";
@@ -427,7 +428,16 @@ function MyPerformance({
             </div>
           )}
         </div>
-        <div className={cardClass}>
+        {me.work && (
+          <div className={cardClass}>
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-base font-semibold">Bu ayki iş hedeflerim</h2>
+              <span className="text-sm font-semibold tabular-nums">{formatScore(me.work.score)}</span>
+            </div>
+            <WorkBreakdown work={me.work} live />
+          </div>
+        )}
+        <div className={cn(cardClass, me.work && "lg:col-span-2")}>
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-base font-semibold">Önceki dönemler</h2>
             <TrendingUp className="h-5 w-5 text-teal-600" />
@@ -482,7 +492,13 @@ function MyPerformance({
         <div className={cardClass}>
           <h2 className="mb-4 text-base font-semibold">Puanın bileşenleri</h2>
           <div className="space-y-4">
-            <ComponentRow label="KPI hedefleri" weight={settings.kpiWeight} score={card.kpiScore} target={settings.targetScore} />
+            <ComponentRow
+              label="İş hedefleri"
+              hint={card.work ? "rapor · ziyaret · teklif" : undefined}
+              weight={settings.kpiWeight}
+              score={card.kpiScore}
+              target={settings.targetScore}
+            />
             <ComponentRow label="Ortak KPI'lar (yönetici puanı)" weight={settings.managerWeight} score={card.managerScore} target={settings.targetScore} />
             <ComponentRow
               label="Departmanlar arası"
@@ -509,6 +525,15 @@ function MyPerformance({
         </div>
       </div>
       <MyCriteria periodId={period!.id} userId={card.userId} />
+      {card.work && (
+        <div className={cardClass}>
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-base font-semibold">İş hedefleri</h2>
+            <span className="text-sm font-semibold tabular-nums">{formatScore(card.work.score)}</span>
+          </div>
+          <WorkBreakdown work={card.work} />
+        </div>
+      )}
       <div className="grid gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <div className={cardClass}>
           <div className="mb-3 flex items-center justify-between">
@@ -816,7 +841,7 @@ function TeamTab({
             <thead>
               <tr className="border-b text-left text-xs text-muted-foreground">
                 <th className="px-5 py-2 font-medium">Personel</th>
-                <th className="px-3 py-2 text-right font-medium">KPI</th>
+                <th className="px-3 py-2 text-right font-medium">İş hedefi</th>
                 <th className="px-3 py-2 text-right font-medium">Yönetici</th>
                 <th className="px-3 py-2 text-right font-medium">Dep. arası</th>
                 <th className="px-3 py-2 text-right font-medium">Öz</th>
@@ -922,7 +947,7 @@ function Departments({ data }: { data: Dashboard }) {
               </div>
               <ScoreBar score={item.overall} target={settings.targetScore} />
               <p className="mt-1 text-[11px] text-muted-foreground">
-                KPI {formatScore(item.kpiScore)} · Yönetici {formatScore(item.managerScore)} · Departmanlar arası{" "}
+                İş hedefi {formatScore(item.kpiScore)} · Yönetici {formatScore(item.managerScore)} · Departmanlar arası{" "}
                 {formatScore(item.peerScore)} · Dakiklik {formatScore(item.punctualityScore, 0)}
                 {item.lateDays > 0 && ` (${item.lateDays} geç gün)`}
               </p>

@@ -23,12 +23,28 @@ export type PerformanceSettings = {
   selfWeight: number;
   punctualityWeight: number;
   latePenaltyPerDay: number;
+  visitTargetMonthly: number;
+  offerTargetMonthly: number;
   targetScore: number;
   selfReviewEnabled: boolean;
   peerMinCount: number;
 };
 
 type Progress = { total: number; submitted: number };
+
+/** Gerçekleşen / beklenen; puan 0-100 */
+export type WorkMetric = { actual: number; expected: number; score: number };
+
+/**
+ * İş hedefleri: günlük rapor (herkes), müşteri ziyareti ve teklif (yalnızca
+ * o sayfaların izni olanlar). Uygulanmayan ölçü null.
+ */
+export type WorkScore = {
+  score: number | null;
+  reports: WorkMetric | null;
+  visits: WorkMetric | null;
+  offers: WorkMetric | null;
+};
 
 export type Scorecard = {
   userId: number;
@@ -37,6 +53,7 @@ export type Scorecard = {
   department: string | null;
   kpiScore: number | null;
   kpiFinalized: boolean;
+  work: WorkScore | null;
   managerScore: number | null;
   peerScore: number | null;
   peerCount: number;
@@ -95,6 +112,7 @@ export type Dashboard = {
     released: boolean;
     progress: Scorecard["progress"];
     /** Dönem sürerken de görünür */
+    work: WorkScore | null;
     punctuality: { score: number | null; lateDays: number; lateMinutes: number };
     scorecard: Scorecard | null;
     trend: TrendPoint[];

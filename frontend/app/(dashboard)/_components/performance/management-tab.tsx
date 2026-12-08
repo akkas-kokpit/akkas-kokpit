@@ -234,7 +234,7 @@ function PeriodsCard({
 }
 
 const WEIGHT_FIELDS: { key: keyof PerformanceSettings; label: string }[] = [
-  { key: "kpiWeight", label: "KPI hedefleri" },
+  { key: "kpiWeight", label: "İş hedefleri (rapor, ziyaret, teklif)" },
   { key: "managerWeight", label: "Yönetici" },
   { key: "peerWeight", label: "Departmanlar arası" },
   { key: "selfWeight", label: "Öz değerlendirme" },
@@ -291,6 +291,8 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
         selfWeight,
         punctualityWeight,
         latePenaltyPerDay,
+        visitTargetMonthly,
+        offerTargetMonthly,
         targetScore,
         selfReviewEnabled,
         peerMinCount,
@@ -303,6 +305,8 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
           selfWeight,
           punctualityWeight,
           latePenaltyPerDay,
+          visitTargetMonthly,
+          offerTargetMonthly,
           targetScore,
           selfReviewEnabled,
           peerMinCount,
@@ -368,6 +372,34 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
           <p className={cn("text-right text-xs", total === 100 ? "text-muted-foreground" : "font-medium text-red-600")}>
             Toplam %{total} {total !== 100 && "(100 olmalı)"}
           </p>
+          <div className="space-y-3 border-t pt-3">
+            <p className="text-xs text-muted-foreground">
+              İş hedefleri: günlük rapor herkese; ziyaret ve teklif yalnızca Müşteri Ziyaret Raporum / Teklifler izni
+              olanlara uygulanır. Hedef, kişinin izinli günleri düşülerek oranlanır.
+            </p>
+            <label className="flex items-center justify-between gap-3 text-sm">
+              Aylık müşteri ziyareti hedefi
+              <input
+                type="number"
+                min={1}
+                max={1000}
+                className={cn(inputClass, "w-20 text-right")}
+                value={settings.visitTargetMonthly}
+                onChange={(event) => setSettings({ ...settings, visitTargetMonthly: Number(event.target.value) })}
+              />
+            </label>
+            <label className="flex items-center justify-between gap-3 text-sm">
+              Aylık teklif hedefi
+              <input
+                type="number"
+                min={1}
+                max={1000}
+                className={cn(inputClass, "w-20 text-right")}
+                value={settings.offerTargetMonthly}
+                onChange={(event) => setSettings({ ...settings, offerTargetMonthly: Number(event.target.value) })}
+              />
+            </label>
+          </div>
           <div className="space-y-3 border-t pt-3">
             <label className="flex items-center justify-between gap-3 text-sm">
               <span>

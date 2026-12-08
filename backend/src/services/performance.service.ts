@@ -8,12 +8,15 @@ import type {
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { isUniqueConstraintError } from "../utils/prisma-errors.js";
 import { punctualityFor } from "./performance-punctuality.service.js";
+import { workScoresFor, type WorkScore } from "./performance-work.service.js";
 
 /**
  * Performans değerlendirmesi (aylık karne).
  *
  * Karne dört bileşenden oluşur, hepsi 0-100 puana çevrilir:
- * - KPI: sistemin ölçtüğü hedefler (KpiEvaluation; kesinleşmişse finalScore)
+ * - KPI / iş hedefleri: kesinleşmiş KpiEvaluation varsa o; yoksa sistem
+ *   kayıtlarından günlük rapor, müşteri ziyareti ve teklif (kişinin erişimi
+ *   olan bölümlerden; bkz. performance-work.service.ts)
  * - Yönetici: kişinin ekip yöneticisinin aylık değerlendirmesi
  * - Departmanlar arası: başka ekiplerden istenen değerlendirmeler
  * - Öz değerlendirme: kişinin kendisi (varsayılan ağırlığı 0; karşılaştırma için)
@@ -193,6 +196,8 @@ export type Scorecard = {
   department: string | null;
   kpiScore: number | null;
   kpiFinalized: boolean;
+  /** İş hedefleri ayrıntısı (rapor / ziyaret / teklif); KPI değerlendirmesi varsa o kullanılır */
+  work: WorkScore | null;
   managerScore: number | null;
   peerScore: number | null;
   /** Gelen departmanlar arası değerlendirme sayısı */
@@ -233,6 +238,8 @@ export type SettingsInput = {
   selfWeight: number;
   punctualityWeight: number;
   latePenaltyPerDay: number;
+  visitTargetMonthly: number;
+  offerTargetMonthly: number;
   targetScore: number;
   selfReviewEnabled: boolean;
   peerMinCount: number;
@@ -406,7 +413,7 @@ export class PerformanceService {
       where: { id: periodId },
       select: { startDate: true, endDate: true },
     });
-    const [reviews, evaluations, punctuality] = await Promise.all([
+    const [reviews, evaluations, punctuality, work] = await Promise.all([
       prisma.performanceReview.findMany({
         where: { periodId, employeeId: { in: ids } },
         select: {
@@ -427,6 +434,7 @@ export class PerformanceService {
         },
       }),
       punctualityFor(period, ids, settings.latePenaltyPerDay),
+      workScoresFor(period, ids, settings),
     ]);
 
     const kpiByUser = new Map(evaluations.map((item) => [item.userId, item]));
@@ -457,7 +465,9 @@ export class PerformanceService {
 
       const evaluation = kpiByUser.get(person.id);
       const kpiRaw = evaluation?.finalScore ?? evaluation?.totalScore ?? null;
-      const kpiScore = kpiRaw === null ? null : round1(Number(kpiRaw));
+      const personWork = work.get(person.id) ?? null;
+      const kpiScore =
+        kpiRaw === null ? (personWork?.score ?? null) : round1(Number(kpiRaw));
 
       const peerScore = peerVisible ? peer.score : null;
       const late = punctuality.get(person.id);
@@ -469,6 +479,7 @@ export class PerformanceService {
         department: person.department,
         kpiScore,
         kpiFinalized: evaluation?.status === "FINALIZED",
+        work: kpiRaw === null ? personWork : null,
         managerScore: manager.score,
         peerScore,
         peerCount: peer.progress.submitted,
@@ -749,6 +760,8 @@ export class PerformanceService {
         released,
         progress: card.progress,
         // Geç kalma objektif veridir: dönem sürerken de kişiye gösterilir
+        // İş hedefleri de sistem kayıtlarıdır: dönem sürerken görünür
+        work: card.work,
         punctuality: {
           score: card.punctualityScore,
           lateDays: card.lateDays,

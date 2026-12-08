@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Download } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { BANDS, bandOf, formatScore, type TrendPoint } from "@/lib/performance";
+import { BANDS, bandOf, formatScore, type TrendPoint, type WorkScore } from "@/lib/performance";
 import { cn } from "@/lib/utils";
 
 export const cardClass = "rounded-xl border bg-card p-5 shadow-sm";
@@ -308,5 +308,43 @@ export function DownloadButton({
     >
       <Download /> {busy ? "Hazırlanıyor…" : label}
     </Button>
+  );
+}
+
+/**
+ * İş hedefleri ayrıntısı: günlük rapor (herkes), müşteri ziyareti ve teklif
+ * (yalnızca o sayfaların izni olanlar). Kaynak: performance-work.service.ts
+ */
+export function WorkBreakdown({ work, live = false }: { work: WorkScore; live?: boolean }) {
+  const rows = [
+    { key: "reports", label: "Günlük rapor", unit: "gün", metric: work.reports, hint: "Gönderilen rapor / iş günü" },
+    { key: "visits", label: "Müşteri ziyareti", unit: "ziyaret", metric: work.visits, hint: "Aylık hedefe göre" },
+    { key: "offers", label: "Teklif", unit: "teklif", metric: work.offers, hint: "Aylık hedefe göre" },
+  ].filter((row) => row.metric !== null);
+  if (!rows.length) return null;
+  return (
+    <div className="space-y-3">
+      {rows.map((row) => (
+        <div key={row.key}>
+          <div className="mb-1.5 flex items-center justify-between gap-2 text-sm">
+            <span className="min-w-0">
+              {row.label}
+              <span className="ml-1.5 text-xs text-muted-foreground">{row.hint}</span>
+            </span>
+            <span className="flex shrink-0 items-center gap-3">
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {row.metric!.actual}/{row.metric!.expected.toLocaleString("tr-TR", { maximumFractionDigits: 1 })} {row.unit}
+              </span>
+              <span className="w-10 text-right font-semibold tabular-nums">{formatScore(row.metric!.score, 0)}</span>
+            </span>
+          </div>
+          <ScoreBar score={row.metric!.score} />
+        </div>
+      ))}
+      <p className="text-[11px] text-muted-foreground">
+        {live ? "Bugüne kadarki iş günleri sayılır. " : ""}İzin ve tatil günleri beklenenden düşülür; ziyaret ve teklif yalnızca o
+        sayfalara erişimi olanlarda ölçülür.
+      </p>
+    </div>
   );
 }

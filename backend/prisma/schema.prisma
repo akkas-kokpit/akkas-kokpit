@@ -2693,6 +2693,10 @@ model PerformanceSetting {
   punctualityWeight Int      @default(10)
   /// Geç kalınan her gün için dakiklik puanından düşülen puan
   latePenaltyPerDay Int      @default(10)
+  /// İş hedefleri: Müşteri Ziyaret Raporum izni olanlar için aylık ziyaret hedefi
+  visitTargetMonthly Int     @default(20)
+  /// İş hedefleri: Teklifler izni olanlar için aylık teklif hedefi
+  offerTargetMonthly Int     @default(8)
   /// Hedef genel puan (0-100)
   targetScore       Int      @default(80)
   /// Dönem başlatılınca herkese öz değerlendirme açılsın mı

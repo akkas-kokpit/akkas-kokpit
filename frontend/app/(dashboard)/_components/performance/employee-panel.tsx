@@ -29,6 +29,7 @@ import {
   PointBar,
   ScoreRing,
   TrendChart,
+  WorkBreakdown,
 } from "./score-ui";
 
 /**
@@ -144,8 +145,16 @@ export function EmployeePanel({
               </div>
               <div className="min-w-0 flex-1 space-y-3">
                 <ComponentRow
-                  label="KPI hedefleri"
-                  hint={card.kpiScore === null ? "veri yok" : card.kpiFinalized ? "kesin" : "taslak"}
+                  label="İş hedefleri"
+                  hint={
+                    card.kpiScore === null
+                      ? "veri yok"
+                      : card.work
+                        ? "rapor · ziyaret · teklif"
+                        : card.kpiFinalized
+                          ? "kesin"
+                          : "taslak"
+                  }
                   weight={s.kpiWeight}
                   score={card.kpiScore}
                   target={s.targetScore}
@@ -189,6 +198,14 @@ export function EmployeePanel({
                 />
               </div>
             </section>
+
+            {/* İş hedefleri ayrıntısı */}
+            {card.work && (
+              <section className="rounded-xl border p-4">
+                <h3 className="mb-3 text-sm font-semibold">İş hedefleri</h3>
+                <WorkBreakdown work={card.work} live={detail.period.status === "OPEN"} />
+              </section>
+            )}
 
             {/* Geç kalınan günler */}
             {detail.punctuality && detail.punctuality.lateDays > 0 && (
