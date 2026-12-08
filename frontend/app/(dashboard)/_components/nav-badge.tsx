@@ -43,6 +43,11 @@ import {
   SHIPMENTS_CHANGED_EVENT,
 } from "@/lib/shipments";
 import {
+  CALLS_CHANGED_EVENT,
+  fetchMyPendingCallCount,
+  fetchPendingCallCount,
+} from "@/lib/calls";
+import {
   fetchVehicleAlerts,
   VEHICLE_RECORDS_CHANGED,
 } from "@/lib/vehicle-records";
@@ -108,7 +113,15 @@ async function loadWaitingShipments(): Promise<number> {
 async function loadShipmentArrivals(): Promise<number> {
   return fetchUnseenShipmentCount().catch(() => 0);
 }
+/** Gelen aramalar (resepsiyon): geri dönüş bekleyen aramalar */
+async function loadPendingCalls(): Promise<number> {
+  return fetchPendingCallCount().catch(() => 0);
+}
 
+/** Aramalarım: bana düşen, geri dönülmemiş aramalar */
+async function loadMyPendingCalls(): Promise<number> {
+  return fetchMyPendingCallCount().catch(() => 0);
+}
 async function loadNewVisits(): Promise<number> {
   return fetchUnreadVisitCount().catch(() => 0);
 }
@@ -223,6 +236,18 @@ const BADGES: Record<string, BadgeDef> = {
     events: [SHIPMENTS_CHANGED_EVENT],
     className: "bg-emerald-500",
     label: "kargon geldi",
+  },
+  "/iletisim-merkezi": {
+    load: loadPendingCalls,
+    events: [CALLS_CHANGED_EVENT],
+    className: "bg-amber-500",
+    label: "geri dönüş bekleyen arama",
+  },
+  "/aramalarim": {
+    load: loadMyPendingCalls,
+    events: [CALLS_CHANGED_EVENT],
+    className: "bg-amber-500",
+    label: "geri dönmen gereken arama",
   },
   [LATE_ALERTS_HREF]: {
     load: loadLateAlerts,

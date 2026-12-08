@@ -32,6 +32,8 @@ export const PERMISSIONS = [
   "visitors:manage",
   "my-visitors:view",
   "visitors:settings",
+  "calls:manage",
+  "my-calls:view",
   "shipments:manage",
   "my-shipments:view",
   "shipments:settings",
@@ -88,6 +90,7 @@ export const EMPLOYEE_ONLY_PERMISSIONS: readonly Permission[] = [
   "sales-visits:write",
   "pdks:manage",
   "my-visitors:view",
+  "my-calls:view",
   "my-shipments:view",
   "my-signature:view"
 ];
