@@ -439,8 +439,9 @@ export const navigationItems = [
   },
   /* ---------- Performans ---------- */
   {
-    // Herkeste açık (temel izin): kendi karnesi, grafikleri, formları,
-    // departman puanlama. Kurallar: backend/src/services/performance.service.ts
+    // Yetkilendirme'den verilir (otomatik açık değil). İzni olan kişi KPI
+    // sistemine dahil olur: karnesi çıkar, form doldurur, departman puanlar.
+    // Kurallar: backend/src/services/performance.service.ts
     label: "Performansım",
     href: "/performansim",
     icon: Gauge,
