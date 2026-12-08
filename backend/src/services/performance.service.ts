@@ -6,6 +6,7 @@ import type {
   PerformanceReviewType,
 } from "../generated/prisma/client.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
+import { collectPermissions, PERMISSION_SOURCES } from "../utils/effective-permissions.js";
 import { isUniqueConstraintError } from "../utils/prisma-errors.js";
 import { punctualityFor } from "./performance-punctuality.service.js";
 import { workScoresFor, type WorkScore } from "./performance-work.service.js";
@@ -30,6 +31,9 @@ import { workScoresFor, type WorkScore } from "./performance-work.service.js";
  * hesaba katılmaz, kalanların ağırlıkları oranlanır (eksik veri 0 sayılmaz).
  *
  * Kurallar:
+ * - KPI'ya tabi personel: "Performansım" (my-performance:view) ya da
+ *   "Performans Yönetimi" (kpi:view; ekip yöneticisinde otomatik) izni olanlar.
+ *   İzni olmayan kişiye form açılmaz, karnesi çıkmaz (ÇSYS'deki gibi).
  * - Departman = ekip (Team). Kişinin yöneticisi, üyesi olduğu ekibin yöneticisidir.
  * - Ekip yöneticisi olan kişi yönetici ve öz değerlendirmede ortak KPI'lar
  *   yerine yönetici KPI'larıyla (forLeader) puanlanır (criteriaSet = LEADER).
@@ -302,9 +306,12 @@ export class PerformanceService {
     );
   }
 
-  /** Değerlendirmeye girebilecek kişiler: aktif, çalışıyor, Admin değil */
+  /**
+   * Değerlendirmeye girebilecek kişiler: aktif, çalışıyor, Admin değil ve
+   * KPI izni (Performansım ya da Performans Yönetimi) verilmiş
+   */
   async loadPeople(org: OrgChart): Promise<Map<number, Person>> {
-    const users = await prisma.user.findMany({
+    const found = await prisma.user.findMany({
       where: {
         isActive: true,
         role: { not: "ADMIN" },
@@ -315,8 +322,19 @@ export class PerformanceService {
         id: true,
         firstName: true,
         lastName: true,
-        profile: { select: { jobTitle: { select: { nameTr: true } } } },
+        ...PERMISSION_SOURCES,
+        // İzin hesabı workType ister; unvan da ekranda gösterilir
+        profile: {
+          select: { workType: true, jobTitle: { select: { nameTr: true } } },
+        },
       },
+    });
+    const users = found.filter((user) => {
+      const permissions = collectPermissions(user) as string[];
+      return (
+        permissions.includes("my-performance:view") ||
+        permissions.includes("kpi:view")
+      );
     });
     return new Map(
       users.map((user) => [
