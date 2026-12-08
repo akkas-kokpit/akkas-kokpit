@@ -22,7 +22,7 @@ export function startPdksJobs(): () => void {
     }
   }
 
-  // Haftada 3'ten fazla geç kalanlar: adminlere uygulama içi uyarı (5 dk'da bir)
+  // Haftada 3'ten fazla geç kalanlar: "pdks:late-alerts" izni olanlara uygulama içi uyarı (5 dk'da bir)
   let lateRunning = false;
   async function checkLate() {
     if (lateRunning) return;
