@@ -247,6 +247,7 @@ const emptyCompetency: CompetencyInput = {
   forPeer: false,
   forSelf: true,
   forDepartment: false,
+  weight: 0,
 };
 
 function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => void }) {
@@ -267,6 +268,10 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
   useEffect(load, [load]);
 
   if (!settings) return <div className={cardClass}>Ayarlar yükleniyor…</div>;
+
+  const managerWeightTotal = competencies
+    .filter((item) => item.isActive && item.forManager)
+    .reduce((sum, item) => sum + item.weight, 0);
 
   const total =
     settings.kpiWeight + settings.managerWeight + settings.peerWeight + settings.selfWeight;
@@ -401,8 +406,20 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
       <div className={cardClass}>
         <div className="mb-4 flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold">Yetkinlikler</h2>
-            <p className="text-xs text-muted-foreground">Formlarda 1-5 arası puanlanan maddeler.</p>
+            <h2 className="text-base font-semibold">Kriterler</h2>
+            <p className="text-xs text-muted-foreground">
+              Yönetici ve öz değerlendirmede ortak KPI&apos;lar 0-100 puanlanır ve ağırlıklarıyla toplanır.
+              Departmanlar arası ve departman formlarında maddeler 1-5 puanlanır.
+            </p>
+            <p
+              className={cn(
+                "mt-1 text-xs font-medium",
+                managerWeightTotal === 100 ? "text-muted-foreground" : "text-red-600",
+              )}
+            >
+              Ortak KPI ağırlıkları toplamı: %{managerWeightTotal}
+              {managerWeightTotal !== 100 && " (100 olmalı)"}
+            </p>
           </div>
           <Button size="sm" variant="outline" onClick={() => setEditing({ id: null, value: emptyCompetency })}>
             <Plus /> Ekle
@@ -447,6 +464,21 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
                 </label>
               ))}
             </div>
+            {(editing.value.forManager || editing.value.forSelf) && (
+              <label className="flex items-center gap-2 text-sm">
+                Ortak KPI ağırlığı %
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  className={cn(inputClass, "w-20 text-right")}
+                  value={editing.value.weight}
+                  onChange={(event) =>
+                    setEditing({ ...editing, value: { ...editing.value, weight: Number(event.target.value) } })
+                  }
+                />
+              </label>
+            )}
             <div className="flex justify-end gap-2">
               <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
                 Vazgeç
@@ -462,9 +494,15 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
           {competencies.map((item) => (
             <li key={item.id} className={cn("flex items-center gap-3 py-2.5", !item.isActive && "opacity-50")}>
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium">{item.name}</p>
+                <p className="text-sm font-medium">
+                  {item.name}
+                  {item.forManager && item.weight > 0 && (
+                    <span className="ml-1.5 text-xs font-semibold text-teal-700 dark:text-teal-300">%{item.weight}</span>
+                  )}
+                </p>
+                {item.description && <p className="text-xs text-muted-foreground">{item.description}</p>}
                 <p className="flex flex-wrap gap-1 pt-0.5">
-                  {item.forManager && <Tag>Yönetici</Tag>}
+                  {item.forManager && <Tag>Ortak KPI · Yönetici</Tag>}
                   {item.forPeer && <Tag>Departmanlar arası</Tag>}
                   {item.forSelf && <Tag>Öz</Tag>}
                   {item.forDepartment && <Tag>Departman</Tag>}
@@ -485,6 +523,7 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
                       forPeer: item.forPeer,
                       forSelf: item.forSelf,
                       forDepartment: item.forDepartment,
+                      weight: item.weight,
                     },
                   })
                 }

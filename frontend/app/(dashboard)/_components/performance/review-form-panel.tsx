@@ -10,6 +10,7 @@ import { ApiError } from "@/lib/api";
 import {
   REVIEW_TYPE_LABELS,
   SCORE_LABELS,
+  bandOf,
   fetchDepartmentRatingForm,
   fetchReviewForm,
   saveDepartmentRatingForm,
@@ -27,10 +28,10 @@ const INTRO: Record<ReviewForm["type"], string> = {
   DEPARTMENT:
     "Bu ay bu departmanla çalışma deneyiminizi puanlayın. Puanlarınız isimsiz olarak departmanın ortalamasına katılır.",
   MANAGER:
-    "Bu ayki çalışmasını yetkinlik bazında puanlayın. Puanlar kişinin karnesinde yönetici puanı olarak yer alır.",
+    "Ortak KPI'ları bu ayki çalışmasına göre 100 üzerinden puanlayın. Ağırlıklı toplam, kişinin karnesinde yönetici puanı olur.",
   PEER:
     "Bu kişiyle başka bir departmandan çalışıyorsunuz. Değerlendirmeniz isimsiz olarak paylaşılır.",
-  SELF: "Bu ayı kendi gözünüzden değerlendirin. Yöneticinizin değerlendirmesiyle karşılaştırılır.",
+  SELF: "Ortak KPI'larda bu ayınızı 100 üzerinden değerlendirin. Yöneticinizin puanıyla karşılaştırılır.",
 };
 
 /**
@@ -92,12 +93,21 @@ export function ReviewFormPanel({
     [answers],
   );
   const total = form?.competencies.length ?? 0;
+  const hundred = form?.scoreScale === 100;
+  /** 100'lük formda ağırlıklı puan, 5'li formda ortalama */
   const average = useMemo(() => {
-    const scores = Object.values(answers)
-      .map((answer) => answer.score)
-      .filter((score): score is number => score !== null);
-    return scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
-  }, [answers]);
+    if (!form) return null;
+    const rows = form.competencies
+      .map((competency) => ({
+        score: answers[competency.id]?.score ?? null,
+        weight: form.scoreScale === 100 ? competency.weight ?? 0 : 1,
+      }))
+      .filter((row): row is { score: number; weight: number } => row.score !== null);
+    if (!rows.length) return null;
+    const totalWeight = rows.reduce((sum, row) => sum + row.weight, 0);
+    if (!totalWeight) return rows.reduce((sum, row) => sum + row.score, 0) / rows.length;
+    return rows.reduce((sum, row) => sum + row.score * row.weight, 0) / totalWeight;
+  }, [answers, form]);
 
   const setAnswer = (id: number, patch: Partial<Answer>) => {
     setDirty(true);
@@ -201,7 +211,7 @@ export function ReviewFormPanel({
             {form.competencies.map((competency, index) => {
               const answer = answers[competency.id];
               const score = answer?.score ?? null;
-              const needsComment = score !== null && score <= 2;
+              const needsComment = score !== null && (hundred ? score < 60 : score <= 2);
               const fieldError = fieldErrors[`answers.${competency.id}`];
               return (
                 <fieldset
@@ -217,12 +227,26 @@ export function ReviewFormPanel({
                       <p className="text-sm font-medium">
                         <span className="mr-1.5 text-muted-foreground">{index + 1}.</span>
                         {competency.name}
+                        {hundred && competency.weight ? (
+                          <span className="ml-2 rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                            %{competency.weight}
+                          </span>
+                        ) : null}
                       </p>
                       {competency.description && (
                         <p className="mt-0.5 text-xs text-muted-foreground">{competency.description}</p>
                       )}
                     </div>
                   </div>
+                  {hundred ? (
+                    <HundredInput
+                      label={competency.name}
+                      value={score}
+                      disabled={!editable}
+                      onChange={(value) => setAnswer(competency.id, { score: value })}
+                    />
+                  ) : (
+                  <>
                   <div className="mt-3 grid grid-cols-5 gap-1.5" role="radiogroup" aria-label={competency.name}>
                     {[1, 2, 3, 4, 5].map((value) => (
                       <button
@@ -251,6 +275,8 @@ export function ReviewFormPanel({
                   <p className="mt-1.5 h-4 text-xs text-muted-foreground">
                     {score !== null ? SCORE_LABELS[score] : ""}
                   </p>
+                  </>
+                  )}
                   {(needsComment || answer?.comment) && (
                     <textarea
                       className={cn(textareaClass, "mt-2")}
@@ -352,16 +378,25 @@ export function ReviewFormPanel({
             )}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-xs text-muted-foreground">
-                {answered}/{total} yetkinlik puanlandı
-                {average !== null && (
-                  <>
-                    {" · "}Ortalama{" "}
-                    <span className="font-semibold text-foreground">
-                      {average.toLocaleString("tr-TR", { maximumFractionDigits: 2 })}
-                    </span>
-                    {" "}({Math.round(average * 20)}/100)
-                  </>
-                )}
+                {answered}/{total} kriter puanlandı
+                {average !== null &&
+                  (hundred ? (
+                    <>
+                      {" · "}Ağırlıklı puan{" "}
+                      <span className="font-semibold text-foreground">
+                        {average.toLocaleString("tr-TR", { maximumFractionDigits: 1 })}/100
+                      </span>{" "}
+                      ({bandOf(average).label})
+                    </>
+                  ) : (
+                    <>
+                      {" · "}Ortalama{" "}
+                      <span className="font-semibold text-foreground">
+                        {average.toLocaleString("tr-TR", { maximumFractionDigits: 2 })}
+                      </span>
+                      {" "}({Math.round(average * 20)}/100)
+                    </>
+                  ))}
               </p>
               {editable ? (
                 <div className="flex gap-2">
@@ -411,5 +446,61 @@ export function ReviewFormPanel({
         Kapatırsanız son değişiklikleriniz silinir. Sonra devam etmek için “Taslak kaydet”i kullanın.
       </ConfirmDialog>
     </SidePanel>
+  );
+}
+
+/** 0-100 puan: kaydırıcı + sayı kutusu, altında skaladaki karşılığı */
+function HundredInput({
+  label,
+  value,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value: number | null;
+  disabled: boolean;
+  onChange: (value: number) => void;
+}) {
+  const band = value === null ? null : bandOf(value);
+  return (
+    <div className="mt-3">
+      <div className="flex items-center gap-3">
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={5}
+          disabled={disabled}
+          value={value ?? 0}
+          onChange={(event) => onChange(Number(event.target.value))}
+          aria-label={`${label} puanı`}
+          className={cn("h-2 flex-1 cursor-pointer accent-teal-600 disabled:cursor-default", value === null && "opacity-40")}
+        />
+        <input
+          type="number"
+          min={0}
+          max={100}
+          disabled={disabled}
+          value={value ?? ""}
+          placeholder="—"
+          onChange={(event) => {
+            if (event.target.value === "") return;
+            onChange(Math.max(0, Math.min(100, Math.round(Number(event.target.value)))));
+          }}
+          aria-label={`${label} puanı (sayı)`}
+          className="h-9 w-16 rounded-lg border bg-background px-2 text-right text-sm font-semibold tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        />
+      </div>
+      <p className="mt-1.5 flex h-5 items-center gap-2 text-xs text-muted-foreground">
+        {band ? (
+          <>
+            <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", band.chip)}>{band.label}</span>
+            {band.meaning}
+          </>
+        ) : (
+          "Puan verilmedi"
+        )}
+      </p>
+    </div>
   );
 }

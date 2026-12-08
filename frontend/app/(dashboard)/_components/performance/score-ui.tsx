@@ -229,8 +229,8 @@ export function TrendChart({
   );
 }
 
-/** 1-5 ortalamasını gösteren küçük çubuk (yetkinlik karşılaştırması) */
-export function FivePointBar({
+/** 0-100 puanı gösteren küçük çubuk (yönetici / departmanlar arası / öz karşılaştırması) */
+export function PointBar({
   value,
   tone,
 }: {
@@ -246,12 +246,10 @@ export function FivePointBar({
     <div className="flex items-center gap-2">
       <div className="h-1.5 flex-1 rounded-full bg-muted">
         {value !== null && (
-          <div className={cn("h-full rounded-full", color)} style={{ width: `${(value / 5) * 100}%` }} />
+          <div className={cn("h-full rounded-full", color)} style={{ width: `${Math.min(100, value)}%` }} />
         )}
       </div>
-      <span className="w-7 text-right text-xs tabular-nums">
-        {value === null ? "—" : value.toLocaleString("tr-TR", { maximumFractionDigits: 1 })}
-      </span>
+      <span className="w-9 text-right text-xs tabular-nums">{formatScore(value, 0)}</span>
     </div>
   );
 }
@@ -259,12 +257,18 @@ export function FivePointBar({
 /** Bant açıklaması: Mükemmel 90+, İyi 75-89 … */
 export function BANDS_LEGEND() {
   return (
-    <div className="flex flex-wrap gap-1.5">
+    <ul className="space-y-1.5">
       {BANDS.map((band, i) => (
-        <span key={band.label} className={cn("rounded-full px-2 py-0.5 text-[11px] font-medium", band.chip)}>
-          {band.label} {i === 0 ? `${band.min}+` : `${band.min}–${BANDS[i - 1].min - 1}`}
-        </span>
+        <li key={band.label} className="flex items-center gap-2 text-xs">
+          <span className={cn("w-24 shrink-0 rounded-full px-2 py-0.5 text-center text-[11px] font-semibold", band.chip)}>
+            {band.label}
+          </span>
+          <span className="w-14 shrink-0 tabular-nums text-muted-foreground">
+            {i === 0 ? `${band.min}–100` : `${band.min}–${BANDS[i - 1].min - 1}`}
+          </span>
+          <span className="text-muted-foreground">{band.meaning}</span>
+        </li>
       ))}
-    </div>
+    </ul>
   );
 }

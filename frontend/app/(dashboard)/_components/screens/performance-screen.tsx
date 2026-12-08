@@ -1,8 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Briefcase,
   Building2,
   CalendarDays,
   CheckCircle2,
@@ -38,15 +38,19 @@ import {
   TrendChart,
   cardClass,
 } from "@/app/(dashboard)/_components/performance/score-ui";
+import { hasPermission } from "@/app/(dashboard)/_lib/permissions";
+import { useSessionUser } from "@/components/auth/route-guard";
 import { Toaster, useToasts } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
 import {
   PERIOD_STATUS_LABELS,
   REVIEW_TYPE_LABELS,
+  fetchEmployeeDetail,
   fetchPerformanceDashboard,
   formatScore,
   type Dashboard,
+  type EmployeeDetail,
   type ReviewTask,
   type ReviewType,
 } from "@/lib/performance";
@@ -62,20 +66,33 @@ const STATUS_CHIP: Record<string, string> = {
   LOCKED: "bg-muted text-muted-foreground",
 };
 
+const PAGE_TEXT: Record<Section, { title: string; subtitle: string }> = {
+  employee: {
+    title: "Performansım",
+    subtitle: "Aylık karnem, çalışma grafiklerim ve değerlendirmelerim",
+  },
+  manager: {
+    title: "Performans Yönetimi",
+    subtitle: "Ekibimin karneleri, aylık değerlendirme ve departman sonuçları",
+  },
+};
+
 /**
- * KPI ve Performans. İki bölüm:
- * - Çalışan: kendi karnesi, haftalık/aylık grafikler, kendisine gelen formlar
- *   (öz ve departmanlar arası), diğer departmanları puanlama
- * - Yönetici: ekibinin karneleri, aylık yönetici değerlendirmesi, departman
- *   sonuçları ve (yetkisi varsa) dönem/ayar yönetimi
+ * Performans ekranı. Menüde iki ayrı sayfa:
+ * - Performansım (mode="employee", herkes): kendi karnesi, ortak KPI puanları,
+ *   haftalık/aylık grafikler, kendisine gelen formlar, departmanları puanlama
+ * - Performans Yönetimi (mode="manager", kpi:view): ekibinin karneleri, aylık
+ *   yönetici değerlendirmesi, departman sonuçları ve dönem/ayar yönetimi
  * Kurallar: backend/src/services/performance.service.ts
  */
-export function PerformanceScreen() {
+export function PerformanceScreen({ mode }: { mode: Section }) {
   const [data, setData] = useState<Dashboard | null>(null);
   const [periodId, setPeriodId] = useState<number | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
-  const [section, setSection] = useState<Section>("employee");
-  const [tab, setTab] = useState<Tab>("me");
+  const section = mode;
+  const [tab, setTab] = useState<Tab>(mode === "employee" ? "me" : "team");
+  const sessionUser = useSessionUser();
+  const canOpenManagement = hasPermission(sessionUser, "kpi:view");
   const [openForm, setOpenForm] = useState<OpenForm | null>(null);
   const [openEmployee, setOpenEmployee] = useState<number | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -94,21 +111,21 @@ export function PerformanceScreen() {
           const open = result.period?.status === "OPEN";
           const pending = (types: ReviewType[]) =>
             result.tasks.some((task) => task.status === "PENDING" && types.includes(task.type));
-          if (open && pending(["MANAGER"])) {
-            setSection("manager");
-            setTab("evaluate");
-          } else if (open && pending(["SELF", "PEER"])) {
-            setTab("tasks");
+          if (mode === "employee") {
+            if (open && pending(["SELF", "PEER"])) setTab("tasks");
           } else if (!result.period && (result.flags.canManage || result.flags.canLock)) {
-            setSection("manager");
             setTab("manage");
+          } else if (open && pending(["MANAGER"])) {
+            setTab("evaluate");
+          } else if (!result.team) {
+            setTab(result.tasks.some((task) => task.type === "MANAGER") ? "evaluate" : "departments");
           }
         }
       })
       .catch((reason) =>
         setError(reason instanceof ApiError ? reason.message : "Performans verileri alınamadı."),
       );
-  }, []);
+  }, [mode]);
 
   useEffect(() => load(periodId), [load, periodId]);
 
@@ -122,11 +139,6 @@ export function PerformanceScreen() {
     data?.tasks.filter((task) => task.status === "PENDING" && types.includes(task.type)).length ?? 0;
   const employeePending = pendingOf(["SELF", "PEER"]);
   const managerPending = pendingOf(["MANAGER"]);
-
-  const hasManagerSection = Boolean(
-    data &&
-      (data.flags.isManager || data.flags.canViewAll || data.flags.canManage || data.flags.canLock),
-  );
 
   const tabs = useMemo(() => {
     if (!data) return [];
@@ -152,18 +164,10 @@ export function PerformanceScreen() {
     return list;
   }, [data, section, employeePending, managerPending]);
 
-  const switchSection = (next: Section) => {
-    setSection(next);
-    if (next === "employee") setTab("me");
-    else if (data?.team) setTab("team");
-    else if (managerPending) setTab("evaluate");
-    else setTab("departments");
-  };
-
   if (!data) {
     return (
       <div className="p-4 md:p-6">
-        <h1 className="text-2xl font-semibold">KPI ve Performans</h1>
+        <h1 className="text-2xl font-semibold">{PAGE_TEXT[mode].title}</h1>
         <p className="mt-4 text-sm text-muted-foreground">{error ?? "Yükleniyor…"}</p>
       </div>
     );
@@ -178,10 +182,8 @@ export function PerformanceScreen() {
       {/* Başlık */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">KPI ve Performans</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Aylık karne: KPI hedefleri, yönetici ve departmanlar arası değerlendirme
-          </p>
+          <h1 className="text-2xl font-semibold">{PAGE_TEXT[mode].title}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">{PAGE_TEXT[mode].subtitle}</p>
         </div>
         {period && (
           <div className="flex flex-wrap items-center gap-2">
@@ -207,36 +209,19 @@ export function PerformanceScreen() {
         )}
       </div>
 
-      {/* Bölüm seçimi: Çalışan / Yönetici */}
-      {hasManagerSection && (
-        <div className="grid max-w-md grid-cols-2 gap-1 rounded-xl border bg-muted/40 p-1" role="tablist" aria-label="Bölüm">
-          {(
-            [
-              ["employee", "Çalışan", UserRound, employeePending],
-              ["manager", "Yönetici", Briefcase, managerPending],
-            ] as const
-          ).map(([value, label, Icon, badge]) => (
-            <button
-              key={value}
-              type="button"
-              role="tab"
-              aria-selected={section === value}
-              onClick={() => switchSection(value)}
-              className={cn(
-                "inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-colors",
-                section === value
-                  ? "bg-background text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              <Icon className="h-4 w-4" />
-              {label}
-              {badge > 0 && (
-                <span className="rounded-full bg-red-600 px-1.5 text-[11px] font-bold text-white">{badge}</span>
-              )}
-            </button>
-          ))}
-        </div>
+      {/* Yöneticiye hatırlatma: değerlendirmesi bekleyen çalışanlar */}
+      {mode === "employee" && managerPending > 0 && canOpenManagement && (
+        <Link
+          href="/kpi-performans"
+          className="flex items-center justify-between gap-3 rounded-xl border border-teal-200 bg-teal-50/70 p-3 text-sm hover:bg-teal-50 dark:border-teal-900 dark:bg-teal-950/30"
+        >
+          <span>
+            Ekibinizden <span className="font-semibold">{managerPending} kişinin</span> bu ayki değerlendirmesi bekliyor.
+          </span>
+          <span className="inline-flex items-center gap-1 font-medium text-teal-700 dark:text-teal-300">
+            Performans Yönetimi <ChevronRight className="h-4 w-4" />
+          </span>
+        </Link>
       )}
 
       {/* Sekmeler */}
@@ -265,7 +250,10 @@ export function PerformanceScreen() {
       {!period && tab !== "manage" && (
         <div className={cn(cardClass, "text-sm text-muted-foreground")}>
           Henüz değerlendirme dönemi açılmadı.
-          {(data.flags.canManage || data.flags.canLock) && " “Yönetici → Yönetim” sekmesinden ilk dönemi açabilirsiniz."}
+          {(data.flags.canManage || data.flags.canLock) &&
+            (mode === "manager"
+              ? " “Yönetim” sekmesinden ilk dönemi açabilirsiniz."
+              : " Performans Yönetimi → Yönetim sekmesinden ilk dönemi açabilirsiniz.")}
         </div>
       )}
 
@@ -458,7 +446,7 @@ function MyPerformance({
           <h2 className="mb-4 text-base font-semibold">Puanın bileşenleri</h2>
           <div className="space-y-4">
             <ComponentRow label="KPI hedefleri" weight={settings.kpiWeight} score={card.kpiScore} target={settings.targetScore} />
-            <ComponentRow label="Yönetici değerlendirmesi" weight={settings.managerWeight} score={card.managerScore} target={settings.targetScore} />
+            <ComponentRow label="Ortak KPI'lar (yönetici puanı)" weight={settings.managerWeight} score={card.managerScore} target={settings.targetScore} />
             <ComponentRow
               label="Departmanlar arası"
               hint={card.peerScore === null && card.peerCount > 0 ? `en az ${settings.peerMinCount} gerekir` : undefined}
@@ -470,6 +458,7 @@ function MyPerformance({
           </div>
         </div>
       </div>
+      <MyCriteria periodId={period!.id} userId={card.userId} />
       <div className="grid gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <div className={cardClass}>
           <div className="mb-3 flex items-center justify-between">
@@ -479,6 +468,83 @@ function MyPerformance({
           <TrendChart points={me.trend} target={settings.targetScore} />
         </div>
         <ActivityCharts />
+      </div>
+    </div>
+  );
+}
+
+/** Ortak KPI'lar: kriter, ağırlık, yönetici ve öz puanı, genel puana katkı */
+function MyCriteria({ periodId, userId }: { periodId: number; userId: number }) {
+  const [detail, setDetail] = useState<EmployeeDetail | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchEmployeeDetail(periodId, userId)
+      .then((result) => active && setDetail(result))
+      .catch(() => active && setDetail(null));
+    return () => {
+      active = false;
+    };
+  }, [periodId, userId]);
+
+  const rows = detail?.competencies.filter((item) => item.weight > 0) ?? [];
+  if (!rows.length) return null;
+
+  const strongest = [...rows].filter((row) => row.manager !== null).sort((a, b) => b.manager! - a.manager!)[0];
+  const weakest = [...rows].filter((row) => row.manager !== null).sort((a, b) => a.manager! - b.manager!)[0];
+
+  return (
+    <div className={cardClass}>
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="text-base font-semibold">Ortak KPI&apos;lar</h2>
+          <p className="text-xs text-muted-foreground">
+            Tüm çalışanlar için aynı 7 kriter. Yönetici puanı ağırlığıyla genel puana katılır.
+          </p>
+        </div>
+        {strongest && weakest && strongest !== weakest && (
+          <div className="flex flex-wrap gap-2 text-xs">
+            <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+              En güçlü: {strongest.name}
+            </span>
+            <span className="rounded-full bg-amber-100 px-2.5 py-1 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+              Gelişim alanı: {weakest.name}
+            </span>
+          </div>
+        )}
+      </div>
+      <div className="-mx-5 overflow-x-auto">
+        <table className="w-full min-w-[640px] text-sm">
+          <thead>
+            <tr className="border-b text-left text-xs text-muted-foreground">
+              <th className="px-5 py-2 font-medium">Kriter</th>
+              <th className="px-3 py-2 text-right font-medium">Ağırlık</th>
+              <th className="w-56 px-3 py-2 font-medium">Yönetici puanı</th>
+              <th className="px-3 py-2 text-right font-medium">Öz puanım</th>
+              <th className="px-5 py-2 text-right font-medium">Katkı</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.competencyId} className="border-b last:border-0">
+                <td className="px-5 py-2.5 font-medium">{row.name}</td>
+                <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">%{row.weight}</td>
+                <td className="px-3 py-2.5">
+                  <div className="flex items-center gap-2">
+                    <ScoreBar score={row.manager} className="h-1.5 flex-1" />
+                    <span className="w-8 text-right font-semibold tabular-nums">{formatScore(row.manager, 0)}</span>
+                  </div>
+                </td>
+                <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">
+                  {formatScore(row.self, 0)}
+                </td>
+                <td className="px-5 py-2.5 text-right tabular-nums">
+                  {row.manager === null ? "—" : formatScore((row.manager * row.weight) / 100)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </div>
   );

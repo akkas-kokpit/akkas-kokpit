@@ -104,11 +104,19 @@ export type Dashboard = {
   } | null;
 };
 
-export type Competency = { id: number; name: string; description: string | null };
+export type Competency = {
+  id: number;
+  name: string;
+  description: string | null;
+  /** Ortak KPI ağırlığı (%), yönetici ve öz değerlendirmede */
+  weight?: number;
+};
 
 export type ReviewForm = {
   id: number;
   type: FormType;
+  /** 100: her kriter 0-100 (ortak KPI'lar), 5: 1-5 */
+  scoreScale: number;
   status: ReviewStatus;
   editable: boolean;
   period: Period;
@@ -141,9 +149,11 @@ export type EmployeeDetail = {
   person: Person;
   scorecard: Scorecard;
   peerVisible: boolean;
+  /** Puanlar 0-100 */
   competencies: {
     competencyId: number;
     name: string;
+    weight: number;
     manager: number | null;
     peer: number | null;
     self: number | null;
@@ -188,6 +198,7 @@ export type Person = {
 };
 
 export type CompetencyConfig = Competency & {
+  weight: number;
   forManager: boolean;
   forPeer: boolean;
   forSelf: boolean;
@@ -203,6 +214,7 @@ export type CompetencyInput = {
   forPeer: boolean;
   forSelf: boolean;
   forDepartment: boolean;
+  weight: number;
   isActive?: boolean;
 };
 
@@ -402,6 +414,7 @@ export type DepartmentResult = {
   score: number | null;
   previousScore: number | null;
   change: number | null;
+  /** 0-100 */
   competencies: { competencyId: number; name: string; average: number }[];
   comments: string[];
 };
@@ -449,29 +462,43 @@ export const SCORE_LABELS: Record<number, string> = {
 export type Band = {
   min: number;
   label: string;
+  /** Skaladaki açıklama */
+  meaning: string;
   chip: string;
   bar: string;
   stroke: string;
 };
 
+/** Performans değerlendirme skalası (Akkaş Group KPI önerisi) */
 export const BANDS: Band[] = [
   {
     min: 90,
     label: "Mükemmel",
+    meaning: "Hedeflerin üzerinde performans",
     chip: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300",
-    bar: "bg-emerald-500",
-    stroke: "stroke-emerald-500",
+    bar: "bg-emerald-600",
+    stroke: "stroke-emerald-600",
   },
   {
-    min: 75,
-    label: "İyi",
+    min: 80,
+    label: "Çok iyi",
+    meaning: "Hedefler büyük ölçüde karşılandı",
     chip: "bg-teal-100 text-teal-700 dark:bg-teal-950/40 dark:text-teal-300",
-    bar: "bg-teal-600",
-    stroke: "stroke-teal-600",
+    bar: "bg-teal-500",
+    stroke: "stroke-teal-500",
+  },
+  {
+    min: 70,
+    label: "İyi",
+    meaning: "Beklenen performans sağlandı",
+    chip: "bg-sky-100 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300",
+    bar: "bg-sky-500",
+    stroke: "stroke-sky-500",
   },
   {
     min: 60,
-    label: "Gelişmeli",
+    label: "Geliştirilmeli",
+    meaning: "Bazı hedefler karşılanmadı",
     chip: "bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300",
     bar: "bg-amber-500",
     stroke: "stroke-amber-500",
@@ -479,6 +506,7 @@ export const BANDS: Band[] = [
   {
     min: 0,
     label: "Yetersiz",
+    meaning: "Performans iyileştirme gerekiyor",
     chip: "bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300",
     bar: "bg-red-500",
     stroke: "stroke-red-500",

@@ -148,6 +148,7 @@ export class DepartmentRatingService {
     return {
       id: rating.id,
       type: "DEPARTMENT" as const,
+      scoreScale: 5,
       status: rating.status,
       editable: rating.status === "PENDING" && rating.period.status === "OPEN",
       period: performanceService.serializePeriod(rating.period),
@@ -189,6 +190,13 @@ export class DepartmentRatingService {
           HTTP_STATUS.UNPROCESSABLE_ENTITY,
           "PERFORMANCE_INVALID_COMPETENCY",
           "Formda olmayan bir madde gönderildi.",
+        );
+      }
+      if (answer.score < 1 || answer.score > 5) {
+        throw fail(
+          HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          "PERFORMANCE_INVALID_SCORE",
+          "Puan 1-5 arasında olmalı.",
         );
       }
       answers.set(answer.competencyId, answer);
@@ -363,7 +371,8 @@ export class DepartmentRatingService {
           ? [...competencies.entries()].map(([id, item]) => ({
               competencyId: id,
               name: item.name,
-              average: Math.round(average(item.scores)! * 100) / 100,
+              // 0-100 (1-5 ortalaması × 20)
+              average: round1(average(item.scores)! * 20),
             }))
           : [],
         comments,

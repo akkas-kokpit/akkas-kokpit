@@ -2573,6 +2573,8 @@ model PerformanceCompetency {
   forSelf     Boolean  @default(true)
   /// Departman puanlama formunda sorulur (çalışan diğer departmanı puanlar)
   forDepartment Boolean  @default(false)
+  /// Yönetici ve öz değerlendirme formundaki ağırlığı (%). Ortak KPI'lar: toplam 100.
+  weight        Int      @default(0)
   sortOrder   Int      @default(0)
   isActive    Boolean  @default(true)
   createdAt   DateTime @default(now())
@@ -2592,8 +2594,10 @@ model PerformanceReview {
   reviewerId    Int
   type          PerformanceReviewType
   status        PerformanceReviewStatus @default(PENDING)
-  /// Cevapların ortalaması (1-5). Gönderilince yazılır.
-  averageScore  Decimal?                @db.Decimal(4, 2)
+  /// Puan ölçeği: 100 = her kriter 0-100 (yönetici / öz, ortak KPI'lar), 5 = 1-5 (departmanlar arası)
+  scoreScale    Int                     @default(5)
+  /// Gönderilince yazılır. Ölçek 100 ise ağırlıklı puan (0-100), 5 ise cevap ortalaması (1-5).
+  averageScore  Decimal?                @db.Decimal(5, 2)
   strengths     String?                 @db.Text
   improvements  String?                 @db.Text
   comment       String?                 @db.Text

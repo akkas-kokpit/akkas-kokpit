@@ -37,6 +37,7 @@ import {
   ConciergeBell,
   AlarmClock,
   type LucideIcon,
+  Gauge,
 } from "lucide-react";
 
 /**
@@ -86,6 +87,7 @@ export const NAVIGATION_GROUPS = {
   collections: { title: "Tahsilat Yönetimi", icon: HandCoins },
   account: { title: "Hesap Yönetimi", icon: UserCog },
   trainings: { title: "Bilgi Merkezi", icon: GraduationCap },
+  performance: { title: "Performans", icon: Gauge },
 } as const satisfies Record<
   string,
   { title: string; icon: LucideIcon; parent?: NavigationParent }
@@ -418,13 +420,29 @@ export const navigationItems = [
     permissionGroup: "Yönetim",
     group: "collections",
   },
+  /* ---------- Performans ---------- */
   {
-    label: "KPI ve Performans",
+    // Herkeste açık (temel izin): kendi karnesi, grafikleri, formları,
+    // departman puanlama. Kurallar: backend/src/services/performance.service.ts
+    label: "Performansım",
+    href: "/performansim",
+    icon: Gauge,
+    permission: "my-performance:view",
+    permissionLabel: "Kendi performansını görüntüle ve değerlendirmeleri doldur",
+    permissionGroup: "KPI ve Performans",
+    personal: true,
+    group: "performance",
+  },
+  {
+    // Yönetici ve İK: ekip karneleri, aylık değerlendirme, departman sonuçları.
+    // Ekip yöneticisi kendi ekibini, "kpi:view-all" olan herkesi görür.
+    label: "Performans Yönetimi",
     href: "/kpi-performans",
     icon: ClipboardList,
     permission: "kpi:view",
-    permissionLabel: "KPI ve performans ekranını görüntüle",
+    permissionLabel: "Performans Yönetimi ekranını görüntüle (yönetici / İK)",
     permissionGroup: "KPI ve Performans",
+    group: "performance",
   },
   {
     // Kendi izni var: Yetkilendirme'den açılır. Talep açar, kendi taleplerini

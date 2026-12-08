@@ -28,6 +28,7 @@ export const PERMISSIONS = [
   "pdks:late-alerts",
   "receivables:view",
   "companies:import",
+  "my-performance:view",
   "kpi:view",
   "requests:view",
   "visitors:manage",
@@ -76,7 +77,8 @@ export type Permission = (typeof PERMISSIONS)[number];
 
 export const BASE_PERMISSIONS: readonly Permission[] = [
   "home:view",
-  "my-report:write"
+  "my-report:write",
+  "my-performance:view"
 ];
 
 /** Çalışanın kendi sayfaları (menüde personal: true). Admin'de kapalı başlar. */
@@ -87,6 +89,7 @@ export const EMPLOYEE_ONLY_PERMISSIONS: readonly Permission[] = [
   "my-report:write",
   "sales-visits:write",
   "pdks:manage",
+  "my-performance:view",
   "my-visitors:view",
   "my-shipments:view",
   "my-signature:view"

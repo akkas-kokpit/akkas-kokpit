@@ -24,7 +24,7 @@ import { ActivityCharts } from "./activity-charts";
 import {
   BandChip,
   ComponentRow,
-  FivePointBar,
+  PointBar,
   ScoreRing,
   TrendChart,
 } from "./score-ui";
@@ -143,7 +143,7 @@ export function EmployeePanel({
                   target={s.targetScore}
                 />
                 <ComponentRow
-                  label="Yönetici"
+                  label="Ortak KPI'lar (yönetici)"
                   hint={`${card.progress.manager.submitted}/${card.progress.manager.total}`}
                   weight={s.managerWeight}
                   score={card.managerScore}
@@ -176,7 +176,7 @@ export function EmployeePanel({
             {detail.competencies.length > 0 && (
               <section className="rounded-xl border p-4">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold">Yetkinlikler (1-5)</h3>
+                  <h3 className="text-sm font-semibold">Kriterler (0-100)</h3>
                   <div className="flex gap-3 text-[11px] text-muted-foreground">
                     <span className="flex items-center gap-1">
                       <span className="h-2 w-2 rounded-full bg-teal-600" /> Yönetici
@@ -192,11 +192,16 @@ export function EmployeePanel({
                 <div className="space-y-3">
                   {detail.competencies.map((item) => (
                     <div key={item.competencyId} className="grid gap-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] sm:gap-3">
-                      <p className="text-sm">{item.name}</p>
+                      <p className="text-sm">
+                        {item.name}
+                        {item.weight > 0 && (
+                          <span className="ml-1.5 text-xs text-muted-foreground">%{item.weight}</span>
+                        )}
+                      </p>
                       <div className="space-y-1">
-                        {item.manager !== null && <FivePointBar value={item.manager} tone="manager" />}
-                        {item.peer !== null && <FivePointBar value={item.peer} tone="peer" />}
-                        {item.self !== null && <FivePointBar value={item.self} tone="self" />}
+                        {item.manager !== null && <PointBar value={item.manager} tone="manager" />}
+                        {item.peer !== null && <PointBar value={item.peer} tone="peer" />}
+                        {item.self !== null && <PointBar value={item.self} tone="self" />}
                       </div>
                     </div>
                   ))}

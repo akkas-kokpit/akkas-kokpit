@@ -17,7 +17,9 @@ import { isUniqueConstraintError } from "../utils/prisma-errors.js";
  * - Departmanlar arası: başka ekiplerden istenen değerlendirmeler
  * - Öz değerlendirme: kişinin kendisi (varsayılan ağırlığı 0; karşılaştırma için)
  *
- * Formlar 1-5 puanlıdır; 0-100'e çevirirken puan × 20 alınır.
+ * Yönetici ve öz değerlendirme formu ortak KPI'lardır: her kriter 0-100
+ * puanlanır, kriter ağırlıklarıyla (toplam %100) tek puana çevrilir.
+ * Departmanlar arası form 1-5 puanlıdır; 100'e çevirirken puan × 20 alınır.
  * Genel puan, ayarlardaki ağırlıklarla hesaplanır. Verisi olmayan bileşen
  * hesaba katılmaz, kalanların ağırlıkları oranlanır (eksik veri 0 sayılmaz).
  *
@@ -29,7 +31,7 @@ import { isUniqueConstraintError } from "../utils/prisma-errors.js";
  * - Departmanlar arası puan ve yorumlar, en az "peerMinCount" değerlendirme
  *   gelmişse gösterilir ve hep isimsizdir (kimden istendiği görünür, kimin ne
  *   yazdığı görünmez).
- * - 1 veya 2 puan verilen yetkinlikte açıklama zorunludur.
+ * - Düşük puanda (100'lükte 60 altı, 5'lide 1-2) açıklama zorunludur.
  */
 
 export type PerformanceActor = { id: number; permissions: Permission[] };
@@ -50,6 +52,18 @@ const TR_MONTHS = [
 ];
 
 const MAX_PEER_REVIEWERS = 10;
+
+/** Formun ölçeği: yönetici ve öz değerlendirme 100'lük, departmanlar arası 5'li */
+export const scaleOf = (type: PerformanceReviewType) =>
+  type === "PEER" ? 5 : 100;
+
+/** Formdaki tek puanı 0-100'e çevirir */
+export const normalize = (value: number, scale: number) =>
+  scale === 100 ? value : value * 20;
+
+/** Ölçeğe göre "düşük puan" (açıklama zorunlu) */
+export const isLowScore = (value: number, scale: number) =>
+  scale === 100 ? value < 60 : value <= 2;
 const TREND_PERIODS = 6;
 
 export const fail = (statusCode: number, code: string, message: string) =>
@@ -222,6 +236,7 @@ export type CompetencyInput = {
   forPeer: boolean;
   forSelf: boolean;
   forDepartment?: boolean;
+  weight?: number;
   sortOrder?: number;
   isActive?: boolean;
 };
@@ -384,6 +399,7 @@ export class PerformanceService {
           type: true,
           status: true,
           averageScore: true,
+          scoreScale: true,
         },
       }),
       prisma.kpiEvaluation.findMany({
@@ -408,10 +424,13 @@ export class PerformanceService {
             (review) =>
               review.status === "SUBMITTED" && review.averageScore !== null,
           )
-          .map((review) => Number(review.averageScore));
+          .map((review) =>
+            normalize(Number(review.averageScore), review.scoreScale),
+          );
+        const avg = average(scores);
         return {
           progress: { total: list.length, submitted: scores.length },
-          score: toHundred(average(scores)),
+          score: avg === null ? null : round1(avg),
         };
       };
 
@@ -609,6 +628,7 @@ export class PerformanceService {
       data: managerRows.map((row) => ({
         ...base(row.employeeId, row.reviewerId),
         type: "MANAGER" as const,
+        scoreScale: scaleOf("MANAGER"),
       })),
       skipDuplicates: true,
     });
@@ -618,6 +638,7 @@ export class PerformanceService {
           data: [...people.keys()].map((id) => ({
             ...base(id, id),
             type: "SELF" as const,
+            scoreScale: scaleOf("SELF"),
           })),
           skipDuplicates: true,
         })
@@ -825,6 +846,7 @@ export class PerformanceService {
         type: true,
         status: true,
         averageScore: true,
+        scoreScale: true,
         strengths: true,
         improvements: true,
         comment: true,
@@ -872,17 +894,34 @@ export class PerformanceService {
           PEER: [],
           SELF: [],
         };
-        item[review.type].push(answer.score);
+        item[review.type].push(normalize(answer.score, review.scoreScale));
         competencies.set(answer.competencyId, item);
       }
     }
-    const competencyRows = [...competencies.values()].map((item) => ({
-      competencyId: item.competencyId,
-      name: item.name,
-      manager: average(item.MANAGER),
-      peer: average(item.PEER),
-      self: average(item.SELF),
-    }));
+    // Puanlar 0-100. Ağırlık: kriterin şu anki ağırlığı (ortak KPI'lar)
+    const weights = new Map(
+      (
+        await prisma.performanceCompetency.findMany({
+          where: { id: { in: [...competencies.keys()] } },
+          select: { id: true, weight: true, sortOrder: true },
+        })
+      ).map((item) => [item.id, item]),
+    );
+    const avg1 = (list: number[]) => {
+      const value = average(list);
+      return value === null ? null : round1(value);
+    };
+    const competencyRows = [...competencies.values()]
+      .map((item) => ({
+        competencyId: item.competencyId,
+        name: item.name,
+        weight: weights.get(item.competencyId)?.weight ?? 0,
+        sortOrder: weights.get(item.competencyId)?.sortOrder ?? 0,
+        manager: avg1(item.MANAGER),
+        peer: avg1(item.PEER),
+        self: avg1(item.SELF),
+      }))
+      .sort((a, b) => a.sortOrder - b.sortOrder);
 
     // Yorumlar: yönetici ve öz isimli, departmanlar arası isimsiz
     const feedback = submitted
@@ -904,7 +943,7 @@ export class PerformanceService {
           .filter((answer) => answer.comment)
           .map((answer) => ({
             competency: answer.competencyName,
-            score: answer.score,
+            score: normalize(answer.score, review.scoreScale),
             comment: answer.comment,
           })),
         submittedAt: review.submittedAt,
@@ -1046,6 +1085,7 @@ export class PerformanceService {
         employeeId,
         reviewerId,
         type: "PEER" as const,
+        scoreScale: scaleOf("PEER"),
         requestedById: actor.id,
         employeeTeam: org.departmentOf(employeeId),
         reviewerTeam: org.departmentOf(reviewerId),
@@ -1104,6 +1144,7 @@ export class PerformanceService {
         type: true,
         status: true,
         reviewerId: true,
+        scoreScale: true,
         employeeTeam: true,
         strengths: true,
         improvements: true,
@@ -1150,7 +1191,7 @@ export class PerformanceService {
         ],
       },
       orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
-      select: { id: true, name: true, description: true },
+      select: { id: true, name: true, description: true, weight: true },
     });
   }
 
@@ -1163,6 +1204,7 @@ export class PerformanceService {
     return {
       id: review.id,
       type: review.type,
+      scoreScale: review.scoreScale,
       status: review.status,
       editable: review.status === "PENDING" && review.period.status === "OPEN",
       period: this.serializePeriod(review.period),
@@ -1204,6 +1246,7 @@ export class PerformanceService {
     );
     const byId = new Map(competencies.map((item) => [item.id, item]));
 
+    const scale = review.scoreScale;
     const answers = new Map<number, ReviewAnswerInput>();
     for (const answer of input.answers) {
       if (!byId.has(answer.competencyId)) {
@@ -1211,6 +1254,14 @@ export class PerformanceService {
           HTTP_STATUS.UNPROCESSABLE_ENTITY,
           "PERFORMANCE_INVALID_COMPETENCY",
           "Formda olmayan bir yetkinlik gönderildi.",
+        );
+      }
+      const min = scale === 100 ? 0 : 1;
+      if (answer.score < min || answer.score > scale) {
+        throw fail(
+          HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          "PERFORMANCE_INVALID_SCORE",
+          `Puan ${min}-${scale} arasında olmalı.`,
         );
       }
       answers.set(answer.competencyId, answer);
@@ -1225,7 +1276,7 @@ export class PerformanceService {
             field: `answers.${competency.id}`,
             message: `"${competency.name}" puanlanmadı.`,
           });
-        } else if (answer.score <= 2 && !cleanText(answer.comment)) {
+        } else if (isLowScore(answer.score, scale) && !cleanText(answer.comment)) {
           problems.push({
             field: `answers.${competency.id}`,
             message: `"${competency.name}" için düşük puanın nedenini yazın.`,
@@ -1242,9 +1293,21 @@ export class PerformanceService {
     }
 
     const list = [...answers.values()];
-    const averageScore = input.submit
-      ? Math.round(average(list.map((answer) => answer.score))! * 100) / 100
-      : null;
+    // 100'lük formda kriter ağırlıklarıyla, 5'li formda düz ortalama
+    const weightOf = (id: number) =>
+      scale === 100 ? byId.get(id)!.weight : 1;
+    const totalWeight = list.reduce(
+      (sum, answer) => sum + weightOf(answer.competencyId),
+      0,
+    );
+    const weighted = totalWeight
+      ? list.reduce(
+          (sum, answer) => sum + answer.score * weightOf(answer.competencyId),
+          0,
+        ) / totalWeight
+      : average(list.map((answer) => answer.score));
+    const averageScore =
+      input.submit && weighted !== null ? Math.round(weighted * 100) / 100 : null;
 
     await prisma.$transaction(async (tx) => {
       // Aynı anda iki sekmeden gönderime karşı: yalnızca hâlâ bekleyen form güncellenir
@@ -1306,6 +1369,7 @@ export class PerformanceService {
           forPeer: true,
           forSelf: true,
           forDepartment: true,
+          weight: true,
           sortOrder: true,
           isActive: true,
         },
@@ -1362,6 +1426,7 @@ export class PerformanceService {
         forPeer: input.forPeer,
         forSelf: input.forSelf,
         forDepartment: input.forDepartment ?? false,
+        weight: input.weight ?? 0,
         sortOrder: input.sortOrder ?? (last._max.sortOrder ?? 0) + 10,
         isActive: input.isActive ?? true,
       },

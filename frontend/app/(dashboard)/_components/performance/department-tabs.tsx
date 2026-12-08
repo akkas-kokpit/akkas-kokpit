@@ -16,7 +16,7 @@ import {
 } from "@/lib/performance";
 import { cn } from "@/lib/utils";
 
-import { BandChip, FivePointBar, ScoreBar, cardClass } from "./score-ui";
+import { BandChip, PointBar, ScoreBar, cardClass } from "./score-ui";
 
 type Notify = (kind: "success" | "error", title: string) => void;
 
@@ -268,7 +268,7 @@ function ResultRow({
             {item.competencies.map((competency) => (
               <div key={competency.competencyId}>
                 <p className="text-xs">{competency.name}</p>
-                <FivePointBar value={competency.average} tone="peer" />
+                <PointBar value={competency.average} tone="peer" />
               </div>
             ))}
           </div>

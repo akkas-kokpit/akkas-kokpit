@@ -51,7 +51,8 @@ export const saveReviewSchema = z.object({
       .array(
         z.object({
           competencyId: z.number().int().positive(),
-          score: z.number().int().min(1, "Puan 1-5 arası olmalı.").max(5, "Puan 1-5 arası olmalı."),
+          // Ölçek forma göre serviste kontrol edilir (0-100 ya da 1-5)
+          score: z.number().int().min(0, "Geçersiz puan.").max(100, "Geçersiz puan."),
           comment: text(1000),
         }),
       )
@@ -82,6 +83,7 @@ const competencyBody = z.object({
   forPeer: z.boolean(),
   forSelf: z.boolean(),
   forDepartment: z.boolean().optional(),
+  weight: z.number().int().min(0).max(100).optional(),
   sortOrder: z.number().int().min(0).max(10000).optional(),
   isActive: z.boolean().optional(),
 });

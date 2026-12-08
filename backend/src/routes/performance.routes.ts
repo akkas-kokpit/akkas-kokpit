@@ -41,15 +41,19 @@ performanceRouter.use(authenticate, requirePasswordChanged);
 performanceRouter.get("/reviews/:reviewId", validate(reviewIdSchema), c.getReview);
 performanceRouter.put("/reviews/:reviewId", validate(saveReviewSchema), c.saveReview);
 
+/** Performansım (herkes) ya da Performans Yönetimi */
+const self = requirePermission("my-performance:view", "kpi:view");
+/** Performans Yönetimi (yönetici / İK) */
 const view = requirePermission("kpi:view");
 const manage = requirePermission("kpi:manage");
 
-performanceRouter.get("/dashboard", view, validate(dashboardSchema), c.dashboard);
+// Ekip ve kurum verileri serviste kişinin yetkisine göre süzülür
+performanceRouter.get("/dashboard", self, validate(dashboardSchema), c.dashboard);
 performanceRouter.get("/people", view, c.listPeople);
 performanceRouter.get("/configuration", view, c.getConfiguration);
 
 // Dönemler
-performanceRouter.get("/periods", view, c.listPeriods);
+performanceRouter.get("/periods", self, c.listPeriods);
 performanceRouter.post("/periods", manage, validate(createPeriodSchema), c.createPeriod);
 performanceRouter.patch(
   "/periods/:periodId/status",
@@ -65,9 +69,10 @@ performanceRouter.post(
 );
 
 // Kişi karnesi ve departmanlar arası istekler (yönetici ya da İK; serviste kontrol edilir)
+// Kişi kendi karnesini (dönem kapanınca), yönetici ekibini görür: serviste kontrol edilir
 performanceRouter.get(
   "/periods/:periodId/employees/:employeeId",
-  view,
+  self,
   validate(employeeDetailSchema),
   c.employeeDetail,
 );
@@ -80,31 +85,31 @@ performanceRouter.post(
 performanceRouter.delete("/reviews/:reviewId", view, validate(reviewIdSchema), c.deleteReview);
 
 // Haftalık / aylık grafikler (kendisi, yöneticisi, tüm personeli görenler)
-performanceRouter.get("/activity", view, validate(activitySchema), c.activity);
+performanceRouter.get("/activity", self, validate(activitySchema), c.activity);
 
 // Departman puanlama (çalışan diğer departmanları puanlar)
 performanceRouter.get(
   "/periods/:periodId/department-ratings",
-  view,
+  self,
   validate(periodIdSchema),
   c.listDepartmentsToRate,
 );
 performanceRouter.post(
   "/periods/:periodId/department-ratings",
-  view,
+  self,
   validate(startDepartmentRatingSchema),
   c.startDepartmentRating,
 );
 performanceRouter.get(
   "/periods/:periodId/department-results",
-  view,
+  self,
   validate(periodIdSchema),
   c.departmentResults,
 );
-performanceRouter.get("/department-ratings/:ratingId", view, validate(ratingIdSchema), c.getDepartmentRating);
+performanceRouter.get("/department-ratings/:ratingId", self, validate(ratingIdSchema), c.getDepartmentRating);
 performanceRouter.put(
   "/department-ratings/:ratingId",
-  view,
+  self,
   validate(saveDepartmentRatingSchema),
   c.saveDepartmentRating,
 );
