@@ -28,6 +28,16 @@ function requireUserId(req: Request): number {
   return userId;
 }
 
+// Geç kalma uyarılarını yalnızca "pdks:late-alerts" izni olanlar görür
+function requireLateAlertsPermission(req: Request): void {
+  if (!canViewLateAlerts(req.user!)) {
+    throw new AppError("Geç kalma uyarılarını görme yetkiniz yok.", {
+      statusCode: 403,
+      code: "FORBIDDEN",
+    });
+  }
+}
+
 export class PdksController {
   constructor(
     private readonly pdksService: PdksService,
@@ -225,11 +235,11 @@ export class PdksController {
   // ==========================================
 
   // Admin: Personellerin günlük mesai durumları
-  // Geç Kalma Uyarıları (Erkan Bey ve bölüm yöneticileri)
+  // Geç Kalma Uyarıları ("pdks:late-alerts" izni olanlar)
   lateAlertsAccess = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       requireUserId(req);
-      res.status(200).json({ canView: await canViewLateAlerts(req.user!) });
+      res.status(200).json({ canView: canViewLateAlerts(req.user!) });
     } catch (error) {
       next(error);
     }
@@ -237,7 +247,10 @@ export class PdksController {
 
   lateAlertsUnseenCount = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      res.status(200).json({ count: await countUnseenLateAlerts(requireUserId(req)) });
+      const userId = requireUserId(req);
+      // İzni olmayanlarda rozet hiç çıkmasın
+      const count = canViewLateAlerts(req.user!) ? await countUnseenLateAlerts(userId) : 0;
+      res.status(200).json({ count });
     } catch (error) {
       next(error);
     }
@@ -245,7 +258,9 @@ export class PdksController {
 
   lateAlerts = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      res.status(200).json({ data: await listLateAlerts(requireUserId(req)) });
+      const userId = requireUserId(req);
+      requireLateAlertsPermission(req);
+      res.status(200).json({ data: await listLateAlerts(userId) });
     } catch (error) {
       next(error);
     }
@@ -253,7 +268,9 @@ export class PdksController {
 
   markLateAlertsSeen = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      await markLateAlertsSeen(requireUserId(req));
+      const userId = requireUserId(req);
+      requireLateAlertsPermission(req);
+      await markLateAlertsSeen(userId);
       res.status(204).end();
     } catch (error) {
       next(error);

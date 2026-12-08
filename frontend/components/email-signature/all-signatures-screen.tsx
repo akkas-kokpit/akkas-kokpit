@@ -27,6 +27,7 @@ import {
     ImageIcon,
     Loader2,
     Mail,
+    Phone,
     RefreshCw,
     Search,
     Signature,
@@ -48,13 +49,14 @@ import {
     signatureMissingFields,
     type SignaturePersonRow,
     type SignatureJobTitle,
+    duplicatePhones,
 } from "@/lib/signatures";
 import { PersonAvatar } from "@/components/person-avatar";
 import { cn } from "@/lib/utils";
 
 import { Card, SignatureInfoForm } from "./signature-info-form";
 
-type Filter = "all" | "ready" | "missing";
+type Filter = "all" | "ready" | "missing" | "duplicate";
 
 type Rendered =
     | { kind: "loading" }
@@ -112,11 +114,14 @@ export function AllSignaturesScreen() {
         void load();
     }, [load]);
 
+    /** İmzasında başkasıyla aynı numara görünenler (eski kayıtlardan kalan tekrarlar) */
+    const sameNumber = useMemo(() => duplicatePhones(people ?? []), [people]);
+
     const counts = useMemo(() => {
         const list = people ?? [];
         const missing = list.filter((p) => signatureMissingFields(p).length > 0).length;
-        return { all: list.length, ready: list.length - missing, missing };
-    }, [people]);
+        return { all: list.length, ready: list.length - missing, missing, duplicate: sameNumber.size };
+    }, [people, sameNumber]);
 
     const visible = useMemo(() => {
         const q = normalize(query.trim());
@@ -124,12 +129,13 @@ export function AllSignaturesScreen() {
             const isMissing = signatureMissingFields(p).length > 0;
             if (filter === "ready" && isMissing) return false;
             if (filter === "missing" && !isMissing) return false;
+            if (filter === "duplicate" && !sameNumber.has(p.userId)) return false;
             if (!q) return true;
             return [p.fullName, p.email, p.titleTr ?? "", p.company ?? ""].some((v) =>
                 normalize(v).includes(q),
             );
         });
-    }, [people, query, filter]);
+    }, [people, query, filter, sameNumber]);
 
     const selected = people?.find((p) => p.userId === selectedId) ?? null;
 
@@ -257,6 +263,28 @@ export function AllSignaturesScreen() {
                             ))}
                         </div>
 
+                        {/* Aynı numarayı kullananlar: ortak hat olabilir, yanlışlıkla girilmiş de olabilir */}
+                        {(counts.duplicate > 0 || filter === "duplicate") && (
+                            <button
+                                type="button"
+                                onClick={() => setFilter(filter === "duplicate" ? "all" : "duplicate")}
+                                className={cn(
+                                    "flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-left text-[12px] transition-colors",
+                                    filter === "duplicate"
+                                        ? "border-border bg-secondary text-foreground"
+                                        : "border-transparent text-muted-foreground hover:bg-secondary/60",
+                                )}
+                            >
+                                <Phone className="size-3.5 shrink-0" aria-hidden />
+                                <span className="flex-1">
+                                    {counts.duplicate} kişi ortak numara kullanıyor
+                                </span>
+                                <span className="font-medium underline-offset-2 hover:underline">
+                                    {filter === "duplicate" ? "Tümünü göster" : "Göster"}
+                                </span>
+                            </button>
+                        )}
+
                         <ul className="relative -mx-1 flex max-h-[calc(100dvh-300px)] min-h-40 flex-col gap-0.5 overflow-y-auto px-1 py-0.5">
                             {visible.length === 0 ? (
                                 <li className="px-2 py-10 text-center text-sm text-muted-foreground">
@@ -267,6 +295,7 @@ export function AllSignaturesScreen() {
                                     <PersonRow
                                         key={p.userId}
                                         person={p}
+                                        sameNumberAs={sameNumber.get(p.userId)}
                                         active={p.userId === selectedId}
                                         onSelect={() => {
                                             setSelectedId(p.userId);
@@ -296,6 +325,7 @@ export function AllSignaturesScreen() {
                             <PersonPanel
                                 key={selected.userId}
                                 person={selected}
+                                sameNumberAs={sameNumber.get(selected.userId)}
                                 canEdit={canEdit}
                                 onSaved={onSaved}
                                 onTitleRenamed={onTitleRenamed}
@@ -320,12 +350,16 @@ function PersonRow({
     person,
     active,
     onSelect,
+    sameNumberAs,
 }: {
     person: SignaturePersonRow;
     active: boolean;
     onSelect: () => void;
+    /** Aynı numarayı kullanan diğer kişiler */
+    sameNumberAs?: string[];
 }) {
     const missing = signatureMissingFields(person);
+    const warn = missing.length > 0;
     return (
         <li>
             <button
@@ -350,7 +384,7 @@ function PersonRow({
                     <span
                         className={cn(
                             "absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full ring-2 ring-card",
-                            missing.length > 0 ? "bg-amber-500" : "bg-emerald-500",
+                            warn ? "bg-amber-500" : "bg-emerald-500",
                         )}
                     />
                 </span>
@@ -366,18 +400,20 @@ function PersonRow({
                     <span
                         className={cn(
                             "truncate text-[12px]",
-                            missing.length > 0 ? "text-warning" : "text-muted-foreground",
+                            warn ? "text-warning" : "text-muted-foreground",
                         )}
                     >
                         {missing.length > 0
                             ? `Eksik: ${missing.join(", ")}`
-                            : person.signaturePhoneSource === "personal"
+                            : sameNumberAs
+                              ? `Ortak numara: ${sameNumberAs.join(", ")}`
+                              : person.signaturePhoneSource === "personal"
                                 ? `${person.titleTr ?? person.email} · şahsi telefon`
                                 : (person.titleTr ?? person.email)}
                     </span>
                 </span>
                 <span className="sr-only">
-                    {missing.length > 0 ? "Eksik bilgi var" : "İmza hazır"}
+                    {missing.length > 0 ? "Eksik bilgi var" : sameNumberAs ? "İmza hazır, ortak numara" : "İmza hazır"}
                 </span>
             </button>
         </li>
@@ -393,11 +429,14 @@ function PersonPanel({
     canEdit,
     onSaved,
     onTitleRenamed,
+    sameNumberAs,
 }: {
     person: SignaturePersonRow;
     canEdit: boolean;
     onSaved: (person: SignaturePersonRow) => void;
     onTitleRenamed: (title: SignatureJobTitle) => void;
+    /** Aynı numarayı kullanan diğer kişiler */
+    sameNumberAs?: string[];
 }) {
     const missing = signatureMissingFields(person);
 
@@ -425,6 +464,15 @@ function PersonPanel({
                                 İmza hazır
                             </span>
                         )}
+                        {sameNumberAs && (
+                            <span
+                                className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 text-[11px] font-medium leading-5 text-muted-foreground"
+                                title={`Ortak numara: ${sameNumberAs.join(", ")}`}
+                            >
+                                <Phone className="size-3" aria-hidden />
+                                Ortak numara
+                            </span>
+                        )}
                     </div>
                     <p className="flex flex-wrap items-center gap-x-3 text-[13px] text-muted-foreground">
                         {person.titleTr && (
@@ -446,6 +494,20 @@ function PersonPanel({
                     </p>
                 </div>
             </header>
+
+            {sameNumberAs && (
+                <div
+                    role="status"
+                    className="flex items-start gap-2.5 rounded-lg border border-border bg-secondary/50 px-4 py-3 text-[13px] text-muted-foreground"
+                >
+                    <Phone className="mt-0.5 size-4 shrink-0" aria-hidden />
+                    <p>
+                        İmzadaki numara (<strong className="tabular-nums text-foreground">{person.signaturePhone}</strong>){" "}
+                        <strong className="text-foreground">{sameNumberAs.join(", ")}</strong> kişisinde de kayıtlı.
+                        Ortak kullanılan bir hatsa sorun yok. Yanlışlıkla girildiyse bu kişide doğru numarayı yazın.
+                    </p>
+                </div>
+            )}
 
             {/* İmza bilgileri */}
             {/* Bilgiler tamamsa kapalı gelir, eksikse açık; başlığa tıklayınca açılır/kapanır */}

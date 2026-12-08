@@ -75,7 +75,7 @@ export type OutgoingInput = {
     recipientAddress: string | null;
     recipientPhone: string | null;
     employeeId: number | null;
-    carrierId: number;
+    carrierId: number | null;
     trackingNo: string | null;
     packageTypeId: number;
     pieces: number;
@@ -109,11 +109,29 @@ export async function fetchShipmentEmployees(): Promise<ShipmentEmployee[]> {
 
 /* ---------- Resepsiyon ---------- */
 
-/** Açık kargolar (resepsiyonda bekleyen gelenler, yoldaki gidenler) ve bugün kapananlar */
-export async function fetchOpenShipments(locationId?: number): Promise<Shipment[]> {
-    const query = locationId ? `?locationId=${locationId}` : "";
+/**
+ * Açık kargolar (resepsiyonda bekleyen gelenler, yoldaki gidenler; tarihten
+ * bağımsız) ve seçilen günde kapananlar. Gün verilmezse bugün.
+ */
+export async function fetchOpenShipments(locationId?: number, date?: string): Promise<Shipment[]> {
+    const params = new URLSearchParams();
+    if (locationId) params.set("locationId", String(locationId));
+    if (date) params.set("date", date);
+    const query = params.toString() ? `?${params}` : "";
     const result = await apiFetch<{ shipments: Shipment[] }>(`/shipments/open${query}`);
     return result.shipments;
+}
+
+/** Hafta şeridi: aralıktaki her günde kaydedilen (gelen ve giden) kargo sayısı ("2026-12-07" → 3) */
+export async function fetchShipmentDayCounts(filter: {
+    from: string;
+    to: string;
+    locationId?: number;
+}): Promise<Record<string, number>> {
+    const params = new URLSearchParams({ from: filter.from, to: filter.to });
+    if (filter.locationId) params.set("locationId", String(filter.locationId));
+    const result = await apiFetch<{ counts: Record<string, number> }>(`/shipments/day-counts?${params}`);
+    return result.counts;
 }
 
 export async function fetchShipmentHistory(filter: {
@@ -180,6 +198,15 @@ export function fetchMyShipments(): Promise<{ shipments: Shipment[]; unseenCount
 export async function fetchUnseenShipmentCount(): Promise<number> {
     const result = await apiFetch<{ count: number }>("/shipments/mine/unseen-count");
     return result.count;
+}
+
+/**
+ * "Kargolarım" bu kişide görünsün mü? İzni olanlarda ve adına en az bir
+ * kargo kaydı olanlarda (gelen kargonun alıcısı ya da giden kargonun sahibi) true döner.
+ */
+export async function fetchMyShipmentsAccess(): Promise<boolean> {
+    const result = await apiFetch<{ canView: boolean }>("/shipments/mine/access");
+    return result.canView;
 }
 
 /** "Kargolarım" açılınca gelen kargolar görüldü sayılır */

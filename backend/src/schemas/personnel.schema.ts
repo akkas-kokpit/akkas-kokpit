@@ -341,6 +341,8 @@ export const updateSignatureSchema = z.object({
                     return /^0?5\d{9}$/.test(d);
                 }, "Cep numarası 05 ile başlamalı ve 11 haneli olmalı.")
                 .optional(),
+            /** Numara başkasının şirket cebiyse de kaydet (ortak hat) */
+            allowSharedPhone: z.boolean().optional(),
         })
         .refine(
             (data) => data.jobTitleId !== undefined || data.phone !== undefined,

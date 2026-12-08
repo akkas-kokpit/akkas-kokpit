@@ -96,17 +96,17 @@ export function VehicleDayCard({
           {withDative(fullName(nextAssignment.user))} atanacak.
         </p>
       )}
-
       {assignments.length > 0 && (
-        <ul className="-mx-2 flex flex-col">
+        <ul className="-mx-2 flex min-w-0 flex-col">
           {assignments.map((assignment) => (
-            <li key={assignment.id}>
+            <li key={assignment.id} className="min-w-0">
               <AssignmentLine
                 assignment={assignment}
                 timeLabel={rangeLabel(assignment, date)}
                 now={now}
                 isSelected={selectedAssignmentId === assignment.id}
                 onClick={() => onEdit(assignment)}
+                layout="stacked"
               />
             </li>
           ))}

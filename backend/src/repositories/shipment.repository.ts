@@ -86,21 +86,34 @@ export class ShipmentRepository {
     }
 
     /**
-     * Resepsiyon ekranı: açık kargolar (resepsiyonda bekleyen gelenler ve
-     * yoldaki gidenler, tarihten bağımsız) ve bugün kapananlar.
-     */
-    listOpen(todayStart: Date, locationId?: number): Promise<ShipmentWithRelations[]> {
+   * Resepsiyon ekranı: açık kargolar (resepsiyonda bekleyen gelenler ve
+   * yoldaki gidenler, tarihten bağımsız) ve seçilen günde kapananlar.
+   */
+    listOpen(dayStart: Date, dayEnd: Date, locationId?: number): Promise<ShipmentWithRelations[]> {
         return prisma.shipment.findMany({
             where: {
                 ...(locationId ? { locationId } : {}),
                 OR: [
                     { status: { in: OPEN_STATUSES } },
-                    { closedAt: { gte: todayStart } },
+                    { closedAt: { gte: dayStart, lt: dayEnd } },
                 ],
             },
             include: shipmentInclude,
             orderBy: { registeredAt: "desc" },
         });
+    }
+
+    /** Hafta şeridi: aralıkta kaydedilen (gelen ve giden) kargoların kayıt anları (gün gün sayılır) */
+    async listRegisteredTimes(from: Date, to: Date, locationId?: number): Promise<Date[]> {
+        const rows = await prisma.shipment.findMany({
+            where: {
+                ...(locationId ? { locationId } : {}),
+                status: { not: "CANCELLED" },
+                registeredAt: { gte: from, lt: to },
+            },
+            select: { registeredAt: true },
+        });
+        return rows.map((row) => row.registeredAt);
     }
 
     /** Tarih aralığı (kayıt tarihi), yön ve aramayla geçmiş */
@@ -150,6 +163,17 @@ export class ShipmentRepository {
             orderBy: { registeredAt: "desc" },
             take: 300,
         });
+    }
+
+    /** Kargolarım erişimi: kişinin adına herhangi bir kargo kaydı var mı */
+    async hasAnyForEmployee(employeeId: number): Promise<boolean> {
+        const found = await prisma.shipment.findFirst({
+            where: { employeeId },
+            select: { id: true },
+
+
+        });
+        return found !== null;
     }
 
     /** Menü rozeti (resepsiyon): resepsiyonda alıcısını bekleyen gelen kargolar */

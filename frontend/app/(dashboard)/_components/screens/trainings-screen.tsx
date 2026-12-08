@@ -29,6 +29,8 @@ export function TrainingsScreen() {
   const { topics, loaded, error, setWatched } = useTrainings();
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  /** Kişi listeden seçti ya da "Sonraki"ye bastı: video kendiliğinden başlar */
+  const [picked, setPicked] = useState(false);
   /** Açılan gruplar: ilk açılışta yalnız seçili eğitimin grubu açık */
   const [opened, setOpened] = useState<Set<string> | null>(null);
   /** Seçili alan; boşsa seçili eğitimin alanı */
@@ -102,6 +104,7 @@ export function TrainingsScreen() {
 
   function pick(id: number) {
     setSelectedId(id);
+    setPicked(true);
     // Seçilen eğitimin grubu açık kalsın ("Sonraki" başka gruba geçebilir)
     const topic = flat.find((item) => item.id === id);
     const section = topic && ordered.find((page) => page.key === sectionKeyOf(topic));
@@ -302,6 +305,8 @@ export function TrainingsScreen() {
 
             <TrainingPlayer
               fill
+              // Sayfa ilk açılınca başlamaz; listeden seçince ya da "Sonraki"de başlar
+              autoPlay={picked}
               className="min-h-0 flex-1"
               topic={current}
               onWatchedChange={(watched) => void setWatched(current.id, watched)}

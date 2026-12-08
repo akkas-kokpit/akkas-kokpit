@@ -25,6 +25,7 @@ export const PERMISSIONS = [
   "sales-visits:view-all",
   "pdks:manage",
   "pdks:admin",
+  "pdks:late-alerts",
   "receivables:view",
   "companies:import",
   "kpi:view",

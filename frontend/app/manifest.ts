@@ -14,13 +14,13 @@ background_color: "#013745",
 theme_color: "#013745",
     icons: [
       {
-        src:"/icons/icon-192-v2.png",
+        src:"/icons/icon-192-v2.png?v=3",
         sizes: "192x192",
         type: "image/png",
         purpose: "any",
       },
       {
-  src: "/icons/icon-512.png",
+  src: "/icons/icon-512.png?v=3",
   sizes: "512x512",
   type: "image/png",
   purpose: "maskable",

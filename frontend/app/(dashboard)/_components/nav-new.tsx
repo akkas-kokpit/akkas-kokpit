@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
-import { Sparkles } from "lucide-react";
 
 import { apiFetch } from "@/lib/api";
 
@@ -12,7 +11,7 @@ import {
 } from "../_lib/navigation";
 
 /**
- * Menüdeki "Yeni" işareti (simgenin köşesinde parlayan yıldız). İki yerden gelir:
+ * Menüdeki "Yeni" işareti (simgenin üstünde kırmızı "YENİ" etiketi). İki yerden gelir:
  *
  * 1) Yeni özellik: navigation.ts'te maddeye `newUntil: "2027-01-04"` yazılır;
  *    o günün sonuna kadar herkeste (sayfayı görebilenlerde) görünür.
@@ -244,16 +243,15 @@ export function useNavNewTracker(pathname: string, permissions: string[]) {
 /* ---------- Görünüm ---------- */
 
 /**
- * Simgenin sağ üst köşesinde küçük, parlayan yıldız. Menüde yazıya yer
- * kaplamaz; başlıklar daralmaz ve alta kaymaz. Üzerine gelince sebep yazar.
- * Simge `relative` bir kutunun içinde olmalı.
+ * Simgenin üstünde küçük, kırmızı "YENİ" etiketi (üzerinden parıltı geçer).
+ * Simgenin üstüne biner; yazının yanında yer kaplamaz, başlıklar alt satıra
+ * kaymaz. Üzerine gelince sebep yazar. Simge `relative` bir kutunun içinde olmalı.
  */
 function NewMark({ title }: { title: string }) {
   return (
-    <span className="absolute -top-1.5 -right-1.5 flex size-3" title={title}>
-      <span className="absolute inset-0 animate-ping rounded-full bg-sidebar-primary opacity-60 motion-reduce:animate-none" />
-      <span className="relative inline-flex size-3 items-center justify-center rounded-full bg-gradient-to-br from-sidebar-primary to-emerald-300 ring-2 ring-sidebar">
-        <Sparkles className="nav-new-twinkle size-2 text-sidebar" aria-hidden />
+    <span className="absolute -top-2 -left-1.5 z-10 flex" title={title}>
+      <span className="nav-new-pill inline-flex h-3 items-center rounded-full bg-red-500 px-[3px] text-[8px] leading-none font-bold text-white ring-2 ring-sidebar shadow-[0_0_8px_-1px] shadow-red-500/70">
+        YENİ
       </span>
       <span className="sr-only"> ({title})</span>
     </span>

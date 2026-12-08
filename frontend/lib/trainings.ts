@@ -122,6 +122,51 @@ export async function fetchTrainingFileUrl(
   return `${API_URL}${result.path}`;
 }
 
+/* ---------- Bağlantı önbelleği ---------- */
+
+/**
+ * Süreli dosya bağlantıları (sunucuda 6 saat geçerli) 5 saat hatırlanır.
+ * "Nasıl kullanılır?" sayfa açılınca bağlantıyı önceden alır; panel açılınca
+ * video beklemeden başlar.
+ */
+const LINK_CACHE_MS = 5 * 60 * 60 * 1000;
+const linkCache = new Map<string, { url?: string; promise: Promise<string>; at: number }>();
+
+/** Dosya değişince (updatedAt) anahtar da değişir */
+export function trainingFileKey(
+  topic: Pick<TrainingTopic, "id" | "updatedAt">,
+  kind: TrainingFileKind,
+): string {
+  return `${topic.id}-${kind}-${topic.updatedAt}`;
+}
+
+/** Hazır bağlantı varsa hemen döner (beklemeden göstermek için) */
+export function peekTrainingFileUrl(key: string): string | undefined {
+  const entry = linkCache.get(key);
+  return entry && Date.now() - entry.at < LINK_CACHE_MS ? entry.url : undefined;
+}
+
+/** Bağlantıyı alır; aynı dosya için tek istek yapılır, sonra önbellekten gelir */
+export function loadTrainingFileUrl(
+  topic: Pick<TrainingTopic, "id" | "updatedAt">,
+  kind: TrainingFileKind,
+): Promise<string> {
+  const key = trainingFileKey(topic, kind);
+  const cached = linkCache.get(key);
+  if (cached && Date.now() - cached.at < LINK_CACHE_MS) return cached.promise;
+
+  const entry: { url?: string; promise: Promise<string>; at: number } = {
+    at: Date.now(),
+    promise: fetchTrainingFileUrl(topic.id, kind).then((url) => {
+      entry.url = url;
+      return url;
+    }),
+  };
+  entry.promise.catch(() => linkCache.delete(key));
+  linkCache.set(key, entry);
+  return entry.promise;
+}
+
 export async function deleteTrainingFile(
   id: number,
   kind: TrainingFileKind,

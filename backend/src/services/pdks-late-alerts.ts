@@ -1,4 +1,5 @@
 import { prisma } from "../config/env.js";
+import { collectPermissions, PERMISSION_SOURCES } from "../utils/effective-permissions.js";
 import {
   countingStartOn,
   getDayRange,
@@ -9,19 +10,13 @@ import {
   type PdksShiftSource,
 } from "./pdks.service.js";
 
-/** Bir haftada bu sayıdan fazla geç kalınırsa bildirim gider (3. geç kalmada) */
-export const WEEKLY_LATE_LIMIT = 2;
+/** Uyarıları görme ve alma izni. Kimde olacağı Yetkilendirme ekranından seçilir. */
+export const LATE_ALERTS_PERMISSION = "pdks:late-alerts";
 
-/**
- * Geç kalma uyarısını her zaman alan kişiler (ad soyad, küçük harf).
- * Bunlara ek olarak kişinin bölüm (ekip) yöneticisi(leri) alır.
- */
-const LATE_NOTICE_NAMES = ["erkan akkaş"];
+/** Bir haftada bu sayıdan fazla geç kalınırsa bildirim gider (4. geç kalmada) */
+export const WEEKLY_LATE_LIMIT = 3;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-const normalizeName = (first: string, last: string) =>
-  `${first} ${last}`.trim().replace(/\s+/g, " ").toLocaleLowerCase("tr-TR");
 
 /** İstanbul'a göre bu haftanın pazartesisinden bugüne kadar olan günler */
 function weekDates(today: string): string[] {
@@ -39,9 +34,9 @@ function formatTime(date: Date): string {
 type LateDay = { date: string; shiftStart: string; clockIn: Date; minutes: number };
 
 /**
- * Haftalık geç kalma kontrolü: bu hafta (pazartesiden bugüne) 2'den fazla geç
- * kalan kişiler için Erkan Bey'e ve kişinin bölüm yöneticisine uygulama içi uyarı
- * oluşturur (ÇSYS > Geç Kalma Uyarıları, menü rozeti ve Bildirimler).
+ * Haftalık geç kalma kontrolü: bu hafta (pazartesiden bugüne) 3'ten fazla geç
+ * kalan kişiler için "Geç kalma uyarılarını görüntüle" izni olanlara uygulama içi
+ * uyarı oluşturur (ÇSYS > Geç Kalma Uyarıları, menü rozeti ve Bildirimler).
  * Aynı sayı için bir kez oluşur; kişi hafta içinde yeniden geç kalırsa yeni sayıyla
  * tekrar oluşur. .env'de PDKS_LATE_ALERTS=off yazılırsa hiç çalışmaz.
  */
@@ -123,23 +118,19 @@ export async function notifyWeeklyLateArrivals(now = new Date()): Promise<number
   return sent;
 }
 
-/** Uyarıyı alacak kişiler: Erkan Bey + kişinin aktif ekip yöneticileri (kişinin kendisi hariç) */
+/**
+ * Uyarıyı alacak kişiler: "Geç kalma uyarılarını görüntüle" izni olan aktif
+ * kullanıcılar (rolünden, ekip rolünden ya da kişiye özel; kişinin kendisi hariç).
+ * Admin rolü de bu izni yalnızca kutusu işaretliyse alır.
+ */
 async function findRecipients(userId: number): Promise<number[]> {
-  const [teams, people] = await Promise.all([
-    prisma.team.findMany({
-      where: { members: { some: { userId } }, manager: { isActive: true } },
-      select: { managerId: true },
-    }),
-    prisma.user.findMany({
-      where: { isActive: true },
-      select: { id: true, firstName: true, lastName: true },
-    }),
-  ]);
-  const fixed = people
-    .filter((p) => LATE_NOTICE_NAMES.includes(normalizeName(p.firstName, p.lastName)))
-    .map((p) => p.id);
-  const managers = teams.map((t) => t.managerId);
-  return [...new Set([...fixed, ...managers])].filter((id) => id !== userId);
+  const users = await prisma.user.findMany({
+    where: { isActive: true, id: { not: userId } },
+    select: { id: true, ...PERMISSION_SOURCES },
+  });
+  return users
+    .filter((user) => (collectPermissions(user) as string[]).includes(LATE_ALERTS_PERMISSION))
+    .map((user) => user.id);
 }
 
 /** Alıcılara uygulama içi uyarı yazar; alıcı yoksa false */
@@ -171,30 +162,30 @@ async function createLateAlerts(userId: number, lateDays: LateDay[], weekStart: 
 /* Uyarıları okuma (Geç Kalma Uyarıları sayfası, rozet, Bildirimler)   */
 /* ------------------------------------------------------------------ */
 
-/** Sayfayı görebilir mi: Erkan Bey, Admin, ekip yöneticisi ya da daha önce uyarı almış */
-export async function canViewLateAlerts(user: { id: number; role: string }): Promise<boolean> {
-  if (user.role === "ADMIN") return true;
-  const [me, managed, received] = await Promise.all([
-    prisma.user.findUnique({ where: { id: user.id }, select: { firstName: true, lastName: true } }),
-    prisma.team.count({ where: { managerId: user.id } }),
-    prisma.pdksLateAlert.count({ where: { recipientId: user.id } }),
-  ]);
-  return managed > 0 || received > 0 ||
-    Boolean(me && LATE_NOTICE_NAMES.includes(normalizeName(me.firstName, me.lastName)));
+/** Sayfayı, rozeti ve bildirimleri yalnızca izni verilenler görür */
+export function canViewLateAlerts(user: { permissions: readonly string[] }): boolean {
+  return user.permissions.includes(LATE_ALERTS_PERMISSION);
 }
 
 export function countUnseenLateAlerts(recipientId: number): Promise<number> {
   return prisma.pdksLateAlert.count({ where: { recipientId, seenAt: null } });
 }
 
-/** Son 60 günün uyarıları, en yenisi üstte */
-export async function listLateAlerts(recipientId: number) {
+/**
+ * Son 60 günün uyarıları, en yenisi üstte. Sayfa yalnızca izni olanlara açık olduğu
+ * için alıcıya bakılmaz: herkese giden uyarılar tek listede (izni sonradan verilen
+ * kişi de geçmiş uyarıları görür). Aynı kişi + hafta + sayı için tek kayıt döner;
+ * "yeni" bilgisi görüntüleyen kişinin kendi kopyasına göre belirlenir.
+ */
+export async function listLateAlerts(viewerId: number) {
   const alerts = await prisma.pdksLateAlert.findMany({
-    where: { recipientId, createdAt: { gte: new Date(Date.now() - 60 * DAY_MS) } },
+    where: { createdAt: { gte: new Date(Date.now() - 60 * DAY_MS) } },
     orderBy: { createdAt: "desc" },
-    take: 200,
+    take: 2000,
     select: {
       id: true,
+      recipientId: true,
+      employeeId: true,
       weekStart: true,
       lateCount: true,
       days: true,
@@ -210,8 +201,21 @@ export async function listLateAlerts(recipientId: number) {
       },
     },
   });
-  return alerts.map(({ employee, ...alert }) => ({
+
+  // Aynı uyarının alıcı başına kopyalarından birini seç (görüntüleyeninki öncelikli)
+  const unique = new Map<string, (typeof alerts)[number]>();
+  for (const alert of alerts) {
+    const key = `${alert.employeeId}|${alert.weekStart}|${alert.lateCount}`;
+    const current = unique.get(key);
+    if (!current || (alert.recipientId === viewerId && current.recipientId !== viewerId)) {
+      unique.set(key, alert);
+    }
+  }
+
+  return [...unique.values()].map(({ employee, recipientId, employeeId: _employeeId, seenAt, ...alert }) => ({
     ...alert,
+    // Başkasına gitmiş eski uyarılar bu kişi için "yeni" sayılmaz
+    seenAt: recipientId === viewerId ? seenAt : (seenAt ?? alert.createdAt),
     employee: {
       id: employee.id,
       firstName: employee.firstName,

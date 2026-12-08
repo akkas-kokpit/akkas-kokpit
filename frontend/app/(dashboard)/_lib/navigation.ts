@@ -35,6 +35,7 @@ import {
   PackageOpen,
   PackageCheck,
   ConciergeBell,
+  AlarmClock,
   type LucideIcon,
 } from "lucide-react";
 
@@ -372,20 +373,17 @@ export const navigationItems = [
     permissionGroup: "Çalışma Süresi Yönetim Sistemi",
     group: "pdks",
   },
-  // Geç Kalma Uyarıları şimdilik menüden kaldırıldı. Geri açmak için bu bloğun
-  // yorumunu kaldırın, lucide-react importuna AlarmClock'u ekleyin ve
-  // nav-badge.tsx içindeki geç kalma rozetini de geri açın.
-  // {
-  //   // Erkan Bey ve bölüm yöneticileri görür (menüde yalnızca onlara açılır):
-  //   // haftada 2'den fazla geç kalan personel uyarıları
-  //   label: "Geç Kalma Uyarıları",
-  //   href: "/csys/gec-kalma-uyarilari",
-  //   icon: AlarmClock,
-  //   permission: "pdks:manage",
-  //   permissionLabel: "Kendi mesai ve mola kayıtlarını yönet",
-  //   permissionGroup: "Çalışma Süresi Yönetim Sistemi",
-  //   group: "pdks",
-  // },
+  {
+    // Haftada 3'ten fazla geç kalan personel uyarıları. Kimin göreceği ve
+    // uyarıyı kimin alacağı Yetkilendirme ekranından seçilir (rol ya da kişiye özel).
+    label: "Geç Kalma Uyarıları",
+    href: "/csys/gec-kalma-uyarilari",
+    icon: AlarmClock,
+    permission: "pdks:late-alerts",
+    permissionLabel: "Geç kalma uyarılarını görüntüle ve uyarı al",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
+    group: "pdks",
+  },
   {
     label: "Uzaktan Çalışma Takibi",
     href: "/csys/mesai-takip-raporu",
