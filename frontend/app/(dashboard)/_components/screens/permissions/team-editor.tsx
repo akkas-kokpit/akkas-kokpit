@@ -566,6 +566,8 @@ function TeamForm({
           const others = (teamsOf.get(person.id) ?? []).filter(
             (n) => n !== initialName,
           );
+          // İşten ayrılmış (pasife alınmış) ama ekipte kalmış kişi
+          const inactive = personById.get(person.id)?.isActive === false;
           return (
             <li
               key={person.id}
@@ -578,9 +580,27 @@ function TeamForm({
                 {initials(person)}
               </span>
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate text-sm font-medium">{fullName(person)}</span>
+                <span className="flex min-w-0 items-center gap-2">
+                  <span
+                    className={cn(
+                      "truncate text-sm font-medium",
+                      inactive && "text-muted-foreground line-through",
+                    )}
+                  >
+                    {fullName(person)}
+                  </span>
+                  {inactive && (
+                    <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                      Pasif
+                    </span>
+                  )}
+                </span>
                 <span className="truncate text-xs text-subtle">
-                  {others.length > 0 ? `Ayrıca: ${others.join(", ")}` : "Sadece bu ekipte"}
+                  {inactive
+                    ? "Pasife alınmış; ekipten çıkarabilirsin"
+                    : others.length > 0
+                      ? `Ayrıca: ${others.join(", ")}`
+                      : "Sadece bu ekipte"}
                 </span>
               </span>
               <Button

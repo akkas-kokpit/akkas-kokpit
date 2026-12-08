@@ -70,11 +70,17 @@ export class TeamService {
       : current.members.map((member) => member.user.id);
     const cleanMembers = memberIds.filter((id) => id !== managerId);
 
-    if (payload.managerId !== undefined) {
+    // Yalnız yeni seçilenler aktif olmalı. Ekipte zaten olan kişi sonradan
+    // pasife alınmış olabilir; o yüzden ekip kaydedilemez olmasın.
+    if (payload.managerId !== undefined && payload.managerId !== current.managerId) {
       await this.assertActive([payload.managerId]);
     }
     if (payload.memberIds) {
-      await this.assertActive(cleanMembers);
+      const existing = new Set([
+        current.managerId,
+        ...current.members.map((member) => member.user.id),
+      ]);
+      await this.assertActive(cleanMembers.filter((id) => !existing.has(id)));
     }
 
     const rolesBefore = current.roles.map((item) => item.role.id);
