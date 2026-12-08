@@ -91,7 +91,7 @@ export const NAVIGATION_GROUPS = {
   collections: { title: "Tahsilat Yönetimi", icon: HandCoins },
   account: { title: "Hesap Yönetimi", icon: UserCog },
   trainings: { title: "Bilgi Merkezi", icon: GraduationCap },
-  performance: { title: "Performans", icon: Gauge },
+  performance: { title: "KPI ve Performans", icon: Gauge },
 } as const satisfies Record<
   string,
   { title: string; icon: LucideIcon; parent?: NavigationParent }
@@ -439,8 +439,9 @@ export const navigationItems = [
   },
   /* ---------- Performans ---------- */
   {
-    // Herkeste açık (temel izin): kendi karnesi, grafikleri, formları,
-    // departman puanlama. Kurallar: backend/src/services/performance.service.ts
+    // Yetkilendirme'den verilir (otomatik açık değil). İzni olan kişi KPI
+    // sistemine dahil olur: karnesi çıkar, form doldurur, departman puanlar.
+    // Kurallar: backend/src/services/performance.service.ts
     label: "Performansım",
     href: "/performansim",
     icon: Gauge,
