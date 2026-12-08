@@ -28,7 +28,7 @@ import {
 const GROUPS = groupedPermissions();
 
 // Herkese açık işler artık ayrı satır olarak yazılmaz: BASE_PERMISSIONS'taki
-// izinler (Ana sayfa, Günlük Raporum, Mesai Takibim) kendi satırlarında
+// izinler (Ana sayfa, Günlük Raporum) kendi satırlarında
 // "Herkese açık" etiketiyle görünür. Yazılım Talepleri "requests:view" izniyle açılır.
 const NEW = "new" as const;
 
