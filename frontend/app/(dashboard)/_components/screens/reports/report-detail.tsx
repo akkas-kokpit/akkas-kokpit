@@ -15,6 +15,8 @@ interface ReportDetailProps {
   hasNextUnread: boolean;
   onBack: () => void;
   onNextUnread: () => void;
+  /** Kendi geri düğmesini çizme (çağıran ekran üstte gösteriyorsa) */
+  hideBack?: boolean;
 }
 
 export function ReportDetail({
@@ -22,19 +24,22 @@ export function ReportDetail({
   hasNextUnread,
   onBack,
   onNextUnread,
+  hideBack = false,
 }: ReportDetailProps) {
   const isRead = report.readBy.length > 0;
 
   return (
     <article className="flex flex-col gap-5 rounded-2xl border border-border bg-card p-5 sm:p-7">
-      <button
-        type="button"
-        onClick={onBack}
-        className="-ml-2 inline-flex h-11 items-center gap-1.5 self-start rounded-lg px-2 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none xl:hidden"
-      >
-        <ArrowLeft className="size-4" aria-hidden />
-        Listeye dön
-      </button>
+      {!hideBack && (
+        <button
+          type="button"
+          onClick={onBack}
+          className="-ml-2 inline-flex h-11 items-center gap-1.5 self-start rounded-lg px-2 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none xl:hidden"
+        >
+          <ArrowLeft className="size-4" aria-hidden />
+          Listeye dön
+        </button>
+      )}
 
       <header className="flex flex-col gap-1">
         <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-muted-foreground">

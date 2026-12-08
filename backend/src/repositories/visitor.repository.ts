@@ -24,6 +24,28 @@ export type VisitWithRelations = Prisma.VisitGetPayload<{
     include: typeof visitInclude;
 }>;
 
+type Db = typeof prisma | Prisma.TransactionClient;
+
+/** Oda kilidinin ad alanı: pg_advisory_xact_lock(ad alanı, oda no) */
+const ROOM_LOCK_NAMESPACE = "visit-room";
+
+/** Bir ziyaretin en uzun süresi; doluluk sorgusu bu kadar geriye bakar */
+export const MAX_VISIT_SPAN_MS = 24 * 60 * 60 * 1000;
+
+/** Doluluk hesabı için ziyaretin zaman alanları */
+const bookingSelect = {
+    id: true,
+    roomId: true,
+    status: true,
+    visitorName: true,
+    expectedAt: true,
+    expectedEndAt: true,
+    checkedInAt: true,
+    checkedOutAt: true,
+} satisfies Prisma.VisitSelect;
+
+export type VisitBookingRow = Prisma.VisitGetPayload<{ select: typeof bookingSelect }>;
+
 /** Geçmiş aramasında en fazla bu kadar kayıt döner */
 const HISTORY_LIMIT = 500;
 /** Ziyaretçilerim: geçmişte geriye bakılan gün sayısı */
@@ -41,6 +63,7 @@ export type VisitCreateData = {
     roomId: number | null;
     status: VisitStatus;
     expectedAt: Date | null;
+    expectedEndAt: Date | null;
     checkedInAt: Date | null;
     badgeNo: string | null;
     note: string | null;
@@ -50,10 +73,43 @@ export type VisitCreateData = {
 };
 
 export class VisitorRepository {
-    create(data: VisitCreateData): Promise<VisitWithRelations> {
-        return prisma.visit.create({ data, include: visitInclude });
+    create(data: VisitCreateData, db: Db = prisma): Promise<VisitWithRelations> {
+        return db.visit.create({ data, include: visitInclude });
     }
 
+    /**
+     * Aynı oda için kayıtları sıraya sokar: kilit işlem bitene kadar tutulur,
+     * böylece aynı anda yapılan iki kayıt aynı saate düşemez.
+     */
+    withRoomLock<T>(roomId: number, action: (db: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+        return prisma.$transaction(async (tx) => {
+            await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${ROOM_LOCK_NAMESPACE}), ${roomId}::int)::text AS locked`;
+            return action(tx);
+        });
+    }
+
+    /**
+     * Verilen aralığa değebilecek oda kayıtları (iptaller hariç). Kesin
+     * çakışma serviste hesaplanır; burada başlangıcı aralıktan en fazla
+     * MAX_VISIT_SPAN_MS önce olanlar alınır.
+     */
+    listRoomBookings(
+        filter: { from: Date; to: Date; roomId?: number; locationId?: number; excludeId?: number },
+        db: Db = prisma,
+    ): Promise<VisitBookingRow[]> {
+        const window = { gte: new Date(filter.from.getTime() - MAX_VISIT_SPAN_MS), lt: filter.to };
+        return db.visit.findMany({
+            where: {
+                status: { in: ["EXPECTED", "CHECKED_IN", "CHECKED_OUT"] },
+                roomId: filter.roomId ?? { not: null },
+                ...(filter.locationId ? { locationId: filter.locationId } : {}),
+                ...(filter.excludeId ? { id: { not: filter.excludeId } } : {}),
+                OR: [{ checkedInAt: window }, { checkedInAt: null, expectedAt: window }],
+            },
+            select: bookingSelect,
+            orderBy: [{ checkedInAt: "asc" }, { expectedAt: "asc" }],
+        });
+    }
     findById(id: number): Promise<VisitWithRelations | null> {
         return prisma.visit.findUnique({ where: { id }, include: visitInclude });
     }
@@ -61,8 +117,9 @@ export class VisitorRepository {
     update(
         id: number,
         data: Prisma.VisitUncheckedUpdateInput,
+        db: Db = prisma,
     ): Promise<VisitWithRelations> {
-        return prisma.visit.update({ where: { id }, data, include: visitInclude });
+        return db.visit.update({ where: { id }, data, include: visitInclude });
     }
 
     /**
@@ -181,6 +238,15 @@ export class VisitorRepository {
         return prisma.visit.count({
             where: { status: "EXPECTED", expectedAt: { gte: dayStart, lt: dayEnd } },
         });
+    }
+
+    /** Ziyaretçilerim erişimi: kişinin ziyaret edilen olarak herhangi bir kaydı var mı */
+    async hasAnyForHost(hostId: number): Promise<boolean> {
+        const found = await prisma.visit.findFirst({
+            where: { hostId },
+            select: { id: true },
+        });
+        return found !== null;
     }
 
     /** Menü rozeti (çalışan): gelmiş ama henüz görülmemiş ziyaretçiler */

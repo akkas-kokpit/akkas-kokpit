@@ -20,11 +20,12 @@ import {
   type NavigationItem,
   type NavigationSection,
 } from "../_lib/navigation";
-import { hasPermission } from "../_lib/permissions";
+import { canSeeNavItem, useRecordAccess } from "../_lib/record-access";
 import { BrandMark } from "./brand-mark";
 import { UserMenu } from "./user-menu";
 import { HeaderNotifications } from "./header-notifications";
-import { NavBadge } from "./nav-badge";
+import { NavBadge, NavGroupBadge } from "./nav-badge";
+import { NavNewBadge, NavNewGroupBadge } from "./nav-new";
 import { ThemeToggle } from "./theme-toggle";
 import { TrainingHelpButton } from "./training/training-help-button";
 
@@ -58,10 +59,13 @@ function MobileNavLink({
           : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
       )}
     >
-      <Icon
-        className={cn("size-4 shrink-0", isActive && "text-sidebar-primary")}
-        aria-hidden
-      />
+      <span className="relative inline-flex shrink-0">
+        <Icon
+          className={cn("size-4 shrink-0", isActive && "text-sidebar-primary")}
+          aria-hidden
+        />
+        <NavNewBadge href={item.href} />
+      </span>
       <span className="min-w-0 flex-1 leading-snug break-words">{item.label}</span>
       <NavBadge href={item.href} />
     </Link>
@@ -105,11 +109,16 @@ function MobileNavGroup({
             : "text-sidebar-foreground/80",
         )}
       >
-        <GroupIcon
-          className={cn("size-4 shrink-0", hasActive && "text-sidebar-primary")}
-          aria-hidden
-        />
+        <span className="relative inline-flex shrink-0">
+          <GroupIcon
+            className={cn("size-4 shrink-0", hasActive && "text-sidebar-primary")}
+            aria-hidden
+          />
+          {!open && <NavNewGroupBadge hrefs={items.map((item) => item.href)} />}
+        </span>
         <span className="min-w-0 flex-1 leading-snug break-words">{title}</span>
+        {/* Grup kapalıyken içindeki sayfaların bildirim sayıları (masaüstündeki gibi) */}
+        {!open && <NavGroupBadge hrefs={items.map((item) => item.href)} />}
         <ChevronDown
           className={cn(
             "size-4 shrink-0 text-sidebar-foreground/60 transition-transform duration-200",
@@ -178,8 +187,13 @@ function MobileNavParentGroup({
             : "text-sidebar-foreground/80",
         )}
       >
-        <ParentIcon className={cn("size-4 shrink-0", hasActive && "text-sidebar-primary")} aria-hidden />
+        <span className="relative inline-flex shrink-0">
+          <ParentIcon className={cn("size-4 shrink-0", hasActive && "text-sidebar-primary")} aria-hidden />
+          {!open && <NavNewGroupBadge hrefs={items.map((item) => item.href)} />}
+        </span>
         <span className="min-w-0 flex-1 leading-snug break-words">{title}</span>
+        {/* Grup kapalıyken içindeki sayfaların bildirim sayıları (masaüstündeki gibi) */}
+        {!open && <NavGroupBadge hrefs={items.map((item) => item.href)} />}
         <ChevronDown
           className={cn(
             "size-4 shrink-0 text-sidebar-foreground/60 transition-transform duration-200",
@@ -227,10 +241,13 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
+  // Kargolarım / Ziyaretçilerim: izni olanlara ve adına kaydı olanlara da görünür
+  const recordAccess = useRecordAccess();
+
   const visibleItems = standalone
     ? []
     : navigationItems.filter((item) =>
-      hasPermission(user, item.permission),
+      canSeeNavItem(user, item, recordAccess),
     );
   const sections = groupNavigation(visibleItems);
   // Kartta ismin altında: "OSGB · KVK"
@@ -265,8 +282,8 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
   return (
     // Üst çubuk sidebar ile aynı koyu renk
     <header className="sticky top-0 z-30 border-b border-sidebar-border bg-sidebar text-sidebar-foreground">
-      <div className="flex h-14 items-center justify-between gap-3 px-3 sm:px-8 md:h-20">
-        <div className={cn("flex items-center gap-2", !standalone && "md:hidden")}>
+      <div className="flex h-[60px] items-center justify-between gap-2 px-3 sm:h-14 sm:gap-3 sm:px-8 md:h-20">
+        <div className={cn("flex shrink-0 items-center gap-1 sm:gap-2", !standalone && "md:hidden")}>
           {/* Telefonda menü butonu */}
           {visibleItems.length > 0 && (
             <button
@@ -280,23 +297,25 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
               <Menu className="size-5" aria-hidden />
             </button>
           )}
-          <BrandMark className="w-20 sm:w-24" />
+          <BrandMark className="w-16 md:w-20" />
         </div>
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
           {/* Açık sayfanın eğitimi varsa: videosu ve kılavuzu sağdan açılır */}
           {!standalone && <TrainingHelpButton />}
 
           {/* Bütün bildirimler tek zilde; basınca Bildirimler sayfası açılır */}
           {!standalone && <HeaderNotifications />}
 
-          {/* Açık / koyu tema */}
+          {/* Görünüm: açık / koyu tema ve ana renk */}
           <ThemeToggle />
 
           {/* Kullanıcı kartı: tıklayınca hesap menüsü açılır (Profilim, Fotoğrafı Görüntüle, Fotoğrafı Değiştir) */}
           <UserMenu teamsLabel={teamsLabel} />
 
-          {/* Masaüstünde çıkış sidebar'da; burada sadece mobilde ve şifre sayfasında */}
+          {/* Çıkış: masaüstünde sidebar'da, telefonda açılır menünün altında
+              ("Oturumu kapat"). Burada sadece şifre sayfasında görünür;
+              telefonda üst çubuk sığmıyordu. */}
           <button
             type="button"
             onClick={handleLogout}
@@ -305,7 +324,7 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
             title="Çıkış yap"
             className={cn(
               "flex size-10 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-sidebar-foreground transition-colors hover:border-red-300/40 hover:bg-red-500/15 hover:text-red-200 focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none disabled:opacity-60 sm:size-[50px]",
-              !standalone && "md:hidden",
+              !standalone && "hidden",
             )}
           >
             <LogOut className="size-4" aria-hidden />
@@ -330,7 +349,7 @@ export function AppHeader({ standalone = false }: AppHeaderProps) {
             className="absolute inset-y-0 left-0 flex w-[min(320px,88vw)] flex-col bg-sidebar text-sidebar-foreground shadow-2xl animate-in slide-in-from-left"
           >
             <div className="flex h-14 shrink-0 items-center justify-between border-b border-sidebar-border px-3">
-              <BrandMark className="w-20" />
+              <BrandMark className="w-16" />
               <button
                 type="button"
                 onClick={() => setMenuOpen(false)}

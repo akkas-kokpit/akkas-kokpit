@@ -21,6 +21,7 @@ export type Visit = {
     location: { id: number; name: string };
     room: { id: number; name: string } | null;
     expectedAt: string | null;
+    expectedEndAt: string | null;
     checkedInAt: string | null;
     checkedOutAt: string | null;
     /** Çıkışı sistem otomatik çıkış saatinde verdi (çıkış saati tahmini) */
@@ -63,6 +64,7 @@ export type VisitInput = {
     purposeId: number;
     locationId: number;
     roomId: number | null;
+    expectedEndAt: string | null;
     note: string | null;
 };
 
@@ -73,6 +75,31 @@ export type ReceptionVisitInput = VisitInput & {
     noticeShown: boolean;
     checkInNow: boolean;
 };
+
+/** Toplantı yerinin bir gündeki dolu aralığı */
+export type RoomBooking = {
+    roomId: number;
+    visitId: number;
+    start: string;
+    end: string;
+    /** Bitiş saati girilmemiş eski kayıt: varsayılan süre kullanıldı */
+    assumedEnd: boolean;
+    /** Yalnızca resepsiyona gelir */
+    visitorName: string | null;
+};
+
+/** Seçilen günün dolu toplantı yerleri (YYYY-MM-DD). Çalışana ziyaretçi adları gelmez. */
+export async function fetchRoomBookings(
+    date: string,
+    locationId: number | undefined,
+    mode: "reception" | "employee",
+): Promise<RoomBooking[]> {
+    const query = new URLSearchParams({ date });
+    if (locationId) query.set("locationId", String(locationId));
+    const path = mode === "reception" ? "/visitors/room-bookings" : "/visitors/mine/room-bookings";
+    const result = await apiFetch<{ bookings: RoomBooking[] }>(`${path}?${query}`);
+    return result.bookings;
+}
 
 function notifyChanged() {
     window.dispatchEvent(new Event(VISITORS_CHANGED_EVENT));
@@ -200,6 +227,15 @@ export function fetchMyVisits(): Promise<{ visits: Visit[]; unseenCount: number 
 export async function fetchUnseenArrivalCount(): Promise<number> {
     const result = await apiFetch<{ count: number }>("/visitors/mine/unseen-count");
     return result.count;
+}
+
+/**
+ * "Ziyaretçilerim" bu kişide görünsün mü? İzni olanlarda ve adına
+ * (ziyaret edilen kişi olarak) en az bir ziyaret kaydı olanlarda true döner.
+ */
+export async function fetchMyVisitorsAccess(): Promise<boolean> {
+    const result = await apiFetch<{ canView: boolean }>("/visitors/mine/access");
+    return result.canView;
 }
 
 /** "Ziyaretçilerim" açılınca gelen ziyaretçiler görüldü sayılır */
@@ -355,7 +391,7 @@ export function personName(person: { firstName: string; lastName: string }): str
     return `${person.firstName} ${person.lastName}`;
 }
 
-/** "havin ögel" -> "Havin Ögel". Sunucu da aynısını yapar; burada kullanıcı hemen görsün diye. */
+
 export function formatPersonName(value: string): string {
     return value
         .trim()

@@ -99,6 +99,11 @@ enum SalesVisitDayStatus {
 }
 
 model User {
+  kpiHistoricalChanges KpiHistoricalChange[] @relation("KpiHistoricalChangeActor")
+  kpiPersonnelSnapshots KpiPersonnelSnapshot[] @relation("KpiSnapshotEmployee")
+  kpiSnapshotsVerified KpiPersonnelSnapshot[] @relation("KpiSnapshotVerifier")
+  kpiObligationsVerified KpiObligation[] @relation("KpiObligationVerifier")
+  kpiWorkDaysVerified KpiWorkDay[] @relation("KpiWorkDayVerifier")
   id                       Int                              @id @default(autoincrement())
   firstName                String
   lastName                 String
@@ -128,6 +133,7 @@ model User {
   // Yetkilendirme: kişinin rolleri ve kişiye özel ek izinleri
   roleAssignments          UserRoleAssignment[]
   extraPermissions         UserPermission[]
+  knownPermissions         UserKnownPermission[]
   managedTeams             Team[]                           @relation("TeamManager")
   teamMemberships          TeamMember[]
   salesVisits              SalesVisit[]                     @relation("SalesVisitRep")
@@ -181,6 +187,9 @@ model User {
   // PDKS ilişkileri
   pdksWorkSessions      PdksWorkSession[]
   pdksWorkSchedule      PdksWorkSchedule?
+  pdksLateNotices       PdksLateNotice[]
+  pdksLateAlerts        PdksLateAlert[] @relation("PdksLateAlertRecipient")
+  pdksLateAlertsAbout   PdksLateAlert[] @relation("PdksLateAlertEmployee")
   pdksOvertimeRequests  PdksOvertimeRequest[] @relation("PdksOvertimeRequester")
   pdksOvertimeDecisions PdksOvertimeRequest[] @relation("PdksOvertimeDecider")
   auditLogs             AuditLog[]
@@ -725,6 +734,12 @@ model Checkup {
   companyOpinions    String? @db.Text
   consultantOpinions String? @db.Text
 
+  // --- Rapor kapağı ---
+  /// Kapaktaki firma logosu (dosya CHECKUP_REPORT_DIR'de saklanır)
+  coverLogoStoredName String?
+  coverLogoMimeType   String?
+  coverLogoUpdatedAt  DateTime?
+
   // --- Kayıt bilgisi ---
   createdById Int
   updatedById Int
@@ -776,6 +791,7 @@ model Role {
   updatedAt   DateTime             @updatedAt
   permissions RolePermission[]
   users       UserRoleAssignment[]
+  teams       TeamRole[]
 }
 
 /// Bir rolün sahip olduğu izinler. permission: "vehicles:manage" gibi
@@ -783,7 +799,10 @@ model Role {
 model RolePermission {
   roleId     Int
   permission String
-  role       Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  /// Rolün bu izni aldığı an (menüdeki "Yeni" etiketi için). Kayıtta yalnız
+  /// eklenen izinler yazılır; mevcutlar korunur, böylece tarih değişmez.
+  createdAt  DateTime @default(now())
+  role       Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
 
   @@id([roleId, permission])
 }
@@ -802,6 +821,18 @@ model UserRoleAssignment {
 
 /// Rolünden gelmeyen, sadece bu kişiye açılmış ek izinler.
 model UserPermission {
+  userId     Int
+  permission String
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, permission])
+}
+
+/// Kişinin daha önce erişip girdiği sayfaların izinleri. Menüdeki "Yeni"
+/// etiketi yalnız burada olmayan (hiç girilmemiş) yeni yetkilerde çıkar.
+/// Kayıt silinmez: yetki alınıp yeniden verilse ya da rol değişse de kalır.
+model UserKnownPermission {
   userId     Int
   permission String
   createdAt  DateTime @default(now())
@@ -885,9 +916,25 @@ model Team {
 
   manager            User                    @relation("TeamManager", fields: [managerId], references: [id], onDelete: Restrict)
   members            TeamMember[]
+  /// Ekibe verilen roller: üyeler ve yönetici bu rollerin izinlerini alır
+  roles              TeamRole[]
   vehicleAssignments VehicleAssignmentTeam[]
 
   @@index([managerId])
+}
+
+/// Ekip-rol eşleşmesi. Ekibin yöneticisi ve üyeleri, ekipte oldukları sürece
+/// bu rolün izinlerine sahip olur; ekipten çıkınca kendiliğinden kaybeder.
+/// Sabit (Admin) rol ekibe verilemez.
+model TeamRole {
+  teamId    Int
+  roleId    Int
+  createdAt DateTime @default(now())
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@id([teamId, roleId])
+  @@index([roleId])
 }
 
 model TeamMember {
@@ -1010,6 +1057,13 @@ model PersonnelProfile {
   hasBes            Boolean?
   hasIep            Boolean?
   hasMesem          Boolean?
+
+  // --- Mesai / vardiya bilgisi (yönetici girer) ---
+  // Saatler İstanbul saatiyle "SS:DD". Başlangıçtan önceki QR girişleri çalışmaya sayılmaz.
+  shiftName         String? // Örn. "Merkez ofis", "Sabah vardiyası"
+  shiftStartTime    String? // Mesai başlama saati
+  shiftEndTime      String? // Mesai bitiş saati
+  shiftDailyMinutes Int? // Günlük net çalışma süresi (dk); boşsa saatlerden hesaplanır
 
   // --- Yıllık izin devri (Excel'den açılış bakiyesi) ---
   leaveOpeningDays      Float? // Bu tarih itibarıyla kalan yıllık izin (gün)
@@ -1744,6 +1798,42 @@ enum PdksLocationStatus {
   UNVERIFIED
 }
 
+/// Uygulama içi geç kalma uyarısı: alıcı başına bir satır (Erkan Bey, bölüm yöneticisi).
+/// Geç Kalma Uyarıları sayfası açılınca görüldü sayılır.
+model PdksLateAlert {
+  id          Int       @id @default(autoincrement())
+  recipientId Int
+  employeeId  Int
+  /// Haftanın pazartesi günü (İstanbul) "YYYY-MM-DD"
+  weekStart   String
+  lateCount   Int
+  /// Geç kalınan günler: [{ date, shiftStart, clockIn, minutes }]
+  days        Json
+  createdAt   DateTime  @default(now())
+  seenAt      DateTime?
+
+  recipient User @relation("PdksLateAlertRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  employee  User @relation("PdksLateAlertEmployee", fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([recipientId, seenAt])
+}
+
+/// Haftada 2'den fazla geç kalma bildirimi: kişi + hafta başına bir kayıt.
+/// Aynı sayı için ikinci kez e-posta gitmez; yeni bir geç kalmada yeniden gider.
+model PdksLateNotice {
+  id            Int      @id @default(autoincrement())
+  userId        Int
+  /// Haftanın pazartesi günü (İstanbul) "YYYY-MM-DD"
+  weekStart     String
+  /// En son bildirilen geç kalma sayısı
+  notifiedCount Int
+  notifiedAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, weekStart])
+}
+
 model PdksWorkSchedule {
   id                 Int @id @default(autoincrement())
   userId             Int @unique
@@ -2255,10 +2345,12 @@ model Visit {
   status      VisitStatus
 
   /// Ön kayıtta beklenen geliş zamanı
-  expectedAt   DateTime?
-  checkedInAt  DateTime?
-  checkedOutAt DateTime?
-  cancelledAt  DateTime?
+  expectedAt    DateTime?
+  /// Planlanan toplantı bitişi (ön kayıtta ve girişte seçilir)
+  expectedEndAt DateTime?
+  checkedInAt   DateTime?
+  checkedOutAt  DateTime?
+  cancelledAt   DateTime?
 
   badgeNo     String?
   note        String?
@@ -2289,6 +2381,7 @@ model Visit {
   @@index([status, checkedOutAt])
   @@index([hostId, createdAt])
   @@index([locationId, status])
+  @@index([roomId, status])
 }
 
 // ======================================================
@@ -2338,6 +2431,7 @@ model KpiDefinition {
 }
 
 model KpiPeriod {
+  personnelSnapshots KpiPersonnelSnapshot[]
   id        Int             @id @default(autoincrement())
   name      String
   startDate DateTime        @db.Date
@@ -2355,6 +2449,7 @@ model KpiPeriod {
 }
 
 model KpiAssignment {
+  obligations KpiObligation[]
   id           Int      @id @default(autoincrement())
   userId       Int
   definitionId Int
@@ -2746,6 +2841,140 @@ model ReceivableMovement {
   @@index([firmRef, date])
   @@index([unitKey, date])
   @@index([importId])
+}
+
+
+enum KpiVerificationStatus {
+  PENDING
+  VERIFIED
+}
+
+enum KpiObligationStatus {
+  REQUIRED
+  NOT_REQUIRED
+}
+
+model KpiPersonnelSnapshot {
+  historicalChanges KpiHistoricalChange[]
+  id                  Int                   @id @default(autoincrement())
+  userId              Int
+  periodId            Int
+
+  employeeName        String
+
+  employmentStartDate DateTime?             @db.Date
+  employmentEndDate   DateTime?             @db.Date
+  workType            WorkType?
+
+  teamSnapshot        Json?
+  permissionSnapshot  Json?
+  scheduleSnapshot    Json?
+
+  verificationStatus  KpiVerificationStatus @default(PENDING)
+  verifiedById        Int?
+  verifiedAt          DateTime?
+  verificationNote    String?               @db.Text
+
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+
+  user       User      @relation("KpiSnapshotEmployee", fields: [userId], references: [id])
+  period     KpiPeriod @relation(fields: [periodId], references: [id])
+  verifiedBy User?     @relation("KpiSnapshotVerifier", fields: [verifiedById], references: [id])
+
+  obligations KpiObligation[]
+  workDays    KpiWorkDay[]
+
+  @@unique([userId, periodId])
+  @@index([periodId, verificationStatus])
+}
+
+model KpiObligation {
+  id                 Int                   @id @default(autoincrement())
+  snapshotId         Int
+  assignmentId       Int
+
+  validFrom          DateTime              @db.Date
+  validUntil         DateTime              @db.Date
+
+  obligationStatus   KpiObligationStatus   @default(REQUIRED)
+  verificationStatus KpiVerificationStatus @default(PENDING)
+
+  verifiedById       Int?
+  verifiedAt         DateTime?
+  verificationNote   String?               @db.Text
+
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+
+  snapshot   KpiPersonnelSnapshot @relation(fields: [snapshotId], references: [id])
+  assignment KpiAssignment        @relation(fields: [assignmentId], references: [id])
+  verifiedBy User?                @relation("KpiObligationVerifier", fields: [verifiedById], references: [id])
+
+  @@unique([assignmentId, validFrom, validUntil])
+  @@index([snapshotId, verificationStatus])
+  @@index([assignmentId, validFrom, validUntil])
+}
+
+model KpiWorkDay {
+  id                   Int                   @id @default(autoincrement())
+  snapshotId           Int
+  date                 DateTime              @db.Date
+
+  attendanceRequired   Boolean?
+  expectedMinutes      Int?
+  dailyReportRequired  Boolean?
+
+  teamSnapshot         Json?
+  exclusionReason      String?
+
+  verificationStatus   KpiVerificationStatus @default(PENDING)
+  verifiedById         Int?
+  verifiedAt           DateTime?
+  verificationNote     String?               @db.Text
+
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+
+  snapshot   KpiPersonnelSnapshot @relation(fields: [snapshotId], references: [id])
+  verifiedBy User?                @relation("KpiWorkDayVerifier", fields: [verifiedById], references: [id])
+
+  @@unique([snapshotId, date])
+  @@index([snapshotId, verificationStatus])
+}
+
+
+enum KpiHistoricalEntity {
+  PERSONNEL_SNAPSHOT
+  OBLIGATION
+  WORK_DAY
+}
+
+enum KpiHistoricalAction {
+  CORRECTION
+  VERIFICATION_REVOKED
+}
+
+model KpiHistoricalChange {
+  id         Int                 @id @default(autoincrement())
+  snapshotId Int
+  actorId    Int
+  entityType KpiHistoricalEntity
+  entityId   Int
+  action     KpiHistoricalAction
+
+  beforeData Json
+  afterData  Json
+  reason     String              @db.Text
+
+  createdAt  DateTime            @default(now())
+
+  snapshot KpiPersonnelSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Restrict)
+  actor    User                 @relation("KpiHistoricalChangeActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([snapshotId, createdAt])
+  @@index([entityType, entityId])
+  @@index([actorId, createdAt])
 }
 
 enum ShipmentDirection {

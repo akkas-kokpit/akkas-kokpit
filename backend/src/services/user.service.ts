@@ -209,6 +209,13 @@ export class UserService {
         await this.authSessionRepository.revokeAllForUser(userId);
       }
 
+      // Pasife alınan kişi üyesi olduğu ekiplerden çıkar: rapor alıcısı ve
+      // ekip rolü kalmasın, ekip de "pasif üye" yüzünden kaydedilemez olmasın.
+      // Yöneticisi olduğu ekipler yeni yönetici seçilene kadar kalır.
+      if (payload.isActive === false && user.isActive) {
+        await this.userRepository.removeFromAllTeams(userId);
+      }
+
       return this.serialize(updated);
     } catch (error) {
       if (isUniqueConstraintError(error)) {

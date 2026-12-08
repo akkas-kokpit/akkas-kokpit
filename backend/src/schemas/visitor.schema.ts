@@ -95,6 +95,7 @@ const visitFields = {
     purposeId: id("Ziyaret amacını seçin."),
     locationId: id("Lokasyonu seçin."),
     roomId: id("Geçersiz toplantı yeri.").nullable().optional(),
+    expectedEndAt: dateTime.nullable().optional(),
     note: optionalText(500, "Not", validateNote),
 };
 
@@ -131,7 +132,9 @@ export const updateVisitSchema = z.object({
             locationId: id("Lokasyonu seçin.").optional(),
             roomId: visitFields.roomId,
             // Düzenlemede geçmiş kontrolü yok: geç kalan ziyaretçinin kaydı kilitlenmesin
+            // Düzenlemede geçmiş kontrolü yok: geç kalan ziyaretçinin kaydı kilitlenmesin
             expectedAt: dateTime.nullable().optional(),
+            expectedEndAt: dateTime.nullable().optional(),
             badgeNo,
             note: visitFields.note,
             noticeShown: z.boolean().optional(),
@@ -157,6 +160,13 @@ export const visitIdSchema = z.object({ params: visitParams });
 const dateOnly = z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Tarih YYYY-AA-GG biçiminde olmalıdır.");
+
+export const roomBookingsSchema = z.object({
+    query: z.object({
+        date: dateOnly,
+        locationId: id("Geçersiz lokasyon.").optional(),
+    }),
+});
 
 export const listVisitHistorySchema = z.object({
     query: z.object({

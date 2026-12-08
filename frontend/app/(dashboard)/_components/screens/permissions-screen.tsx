@@ -7,6 +7,7 @@ import { useSessionUser } from "@/components/auth/route-guard";
 import { Toaster, useToasts } from "@/components/toaster";
 import {
   fetchRoles,
+  effectiveRoleIds,
   fetchUserAccess,
   type Role,
   type UserAccess,
@@ -47,9 +48,10 @@ export function PermissionsScreen() {
     if (isDirty) {
       showToast({
         kind: "confirm",
-        title: "Kaydedilmemiş değişiklikler var.",
-        description: "Başka bir sekmeye geçersen bu değişiklikler kaybolur.",
-        actionLabel: "Değişiklikleri bırak",
+        title: "Kaydetmediğin değişiklikler var",
+        description: "Bu sekmede yaptığın değişiklikleri henüz kaydetmedin. Başka sekmeye geçersen kaydedilmeden silinir.",
+        actionLabel: "Kaydetmeden geç",
+        cancelLabel: "Kal, kaydedeceğim",
         danger: true,
         onAction: () => {
           setIsDirty(false);
@@ -101,27 +103,48 @@ export function PermissionsScreen() {
     void load();
   }, [load]);
 
+  // Başka sekmeden (ör. Kişiler'de birini pasife aldıktan sonra) dönünce
+  // ekipler ve kişiler yeniden yüklenir. Kaydedilmemiş değişiklik varsa dokunulmaz.
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === "visible" && !isDirty) void load();
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [load, isDirty]);
+
   // Ekranı kullanan kişinin rolleri: kendi rolünü / Admin'i düzenleyemez
   const me = people.find((p) => p.id === user.id);
-  const myRoleIds = me?.roleIds ?? [];
+  // Ekibinden gelen roller de "kendi rolü": izinlerini değiştiremez
+  const myRoleIds = me ? effectiveRoleIds(me) : [];
   const iAmAdmin = roles.some((r) => r.isSystem && myRoleIds.includes(r.id));
 
   return (
     <div
       className={cn(
-        "flex min-w-0 flex-col gap-4",
+        "flex min-w-0 flex-col gap-2 sm:gap-3",
         // Yetki matrisi bilgisayarda tek ekrana sığar: sayfa kaymaz, tablo kendi içinde kayar.
         // 145px = üst çubuk (80px + 1px çizgi) + sayfanın üst ve alt boşluğu (2 × 32px)
         tab === "matrix" && "md:h-[calc(100dvh-145px)]",
       )}
     >
       {/* Başlık: dar ekranda sekmeler alta iner, tam genişlik olur */}
-      <header className="flex flex-wrap items-center justify-between gap-3 sm:rounded-2xl sm:border sm:border-border sm:bg-card sm:px-6 sm:py-4">
+      {/* Başlık tek satır: açıklama yalnız Yetki matrisi dışındaki sekmelerde (matriste tabloya yer kalsın) */}
+      <header className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-0.5">
-          <h1 className="text-lg font-semibold tracking-tight sm:text-2xl">
+          <h1 className="text-lg font-semibold tracking-tight sm:text-xl">
             Yetkilendirme
           </h1>
-          <p className="hidden text-sm text-muted-foreground sm:block">
+          <p
+            className={cn(
+              "hidden text-sm text-muted-foreground",
+              tab !== "matrix" && "sm:block",
+            )}
+          >
             {tab === "matrix"
               ? "Kimin hangi yetkisi var, tek tabloda: satırlar izinler, sütunlar roller ya da kişiler."
               : tab === "roles"
@@ -200,10 +223,12 @@ export function PermissionsScreen() {
         <TeamEditor
           teams={teams}
           people={people}
+          roles={roles}
           onTeamsChange={setTeams}
           onAccessChanged={() => {
-            // Yöneticiye rapor okuma izni verilmiş olabilir
+            // Ekip rolleri ve yöneticinin rapor okuma izni kişilerin yetkisini değiştirir
             void fetchUserAccess().then(setPeople).catch(() => {});
+            void fetchRoles().then(setRoles).catch(() => {});
           }}
           showToast={showToast}
           onDirtyChange={setIsDirty}

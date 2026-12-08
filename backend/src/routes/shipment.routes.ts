@@ -27,20 +27,23 @@ export const shipmentRouter = Router();
 shipmentRouter.use(authenticate, requirePasswordChanged);
 
 const reception = requirePermission("shipments:manage");
-const employee = requirePermission("my-shipments:view");
+// Kargolarım: izni olan ya da adına en az bir kargo kaydı olan kişi
+const employee = shipmentController.requireMineAccess();
 const settings = requirePermission("shipments:settings");
 
 /* ---------- Formlardaki seçenekler: kargo firması, paket türü, lokasyon ---------- */
 
 shipmentRouter.get(
     "/options",
-    requirePermission("shipments:manage", "my-shipments:view", "shipments:settings"),
+    shipmentController.requireMineAccess("shipments:manage", "shipments:settings"),
     shipmentController.options,
 );
 
 /* ---------- Çalışan: Kargolarım ---------- */
 // "/mine" yolları "/:id" yollarından önce tanımlanmalı
 
+// Menü için: "Kargolarım" görünsün mü (izin ya da adına kargo kaydı); herkes sorabilir
+shipmentRouter.get("/mine/access", shipmentController.mineAccess);
 shipmentRouter.get("/mine", employee, shipmentController.listMine);
 shipmentRouter.get("/mine/unseen-count", employee, shipmentController.unseenCount);
 // "Kargolarım" açılınca gelen kargolar görüldü sayılır
@@ -83,7 +86,10 @@ shipmentRouter.patch(
 /* ---------- Resepsiyon: Kargolar ---------- */
 
 shipmentRouter.get("/employees", reception, shipmentController.employees);
+// ?date=YYYY-MM-DD: o günde kapananlar (verilmezse bugün); açıklar her zaman gelir
 shipmentRouter.get("/open", reception, shipmentController.open);
+// Hafta şeridi: ?from&to (en fazla 42 gün), gün gün kaydedilen kargo sayısı
+shipmentRouter.get("/day-counts", reception, shipmentController.dayCounts);
 shipmentRouter.get("/waiting-count", reception, shipmentController.waitingCount);
 shipmentRouter.get(
     "/history",

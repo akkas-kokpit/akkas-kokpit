@@ -24,6 +24,46 @@ export type PermissionInfo = {
  * buraya yazılmaz; navigation.ts'teki menü listesinden kendiliğinden gelir.
  */
 const ACTION_PERMISSIONS = {
+  "report-calendar:view-all": {
+    label: "Rapor takviminde herkesi görüntüle",
+    group: "Günlük raporlar",
+    note: "Bu yoksa takvimde yalnız yönettiği ekipler ve kendisine rapor gönderenler görünür.",
+  },
+  "kpi:view-all": {
+    label: "Tüm personelin performansını görüntüle",
+    group: "KPI ve Performans",
+    note: "Kurum genelindeki personel ve departman performans sonuçlarını görüntüler.",
+  },
+  "kpi:manage": {
+    label: "KPI dönem, hedef ve ağırlıklarını yönet",
+    group: "KPI ve Performans",
+    note: "Değerlendirme dönemlerini oluşturur ve personel kriterlerini yönetir.",
+  },
+  "kpi:verify": {
+    label: "Tarihsel yükümlülükleri doğrula",
+    group: "KPI ve Performans",
+    note: "Kurum genelindeki personel yükümlülüklerini doğrular. Kendi kayıtlarını doğrulayamaz.",
+  },
+  "kpi:finalize": {
+    label: "Performans sonuçlarını kesinleştir",
+    group: "KPI ve Performans",
+    note: "Doğrulama kontrolleri tamamlanan performans sonuçlarını kesinleştirir.",
+  },
+  "kpi:adjust": {
+    label: "Performans puanlarını düzelt",
+    group: "KPI ve Performans",
+    note: "Performans puanlarında gerekçeli ve kayıtlı düzeltme yapar.",
+  },
+  "kpi:lock": {
+    label: "KPI değerlendirme dönemini kilitle",
+    group: "KPI ve Performans",
+    note: "Tamamlanan değerlendirme dönemlerinin değiştirilmesini engeller.",
+  },
+  "kpi:export": {
+    label: "Performans raporlarını dışarı aktar",
+    group: "KPI ve Performans",
+    note: "Görüntüleme yetkisi bulunan performans sonuçlarını Excel veya PDF olarak aktarır.",
+  },
   "receivables:send": {
     label: "Tahsilat WhatsApp mesajı gönder (Kapso)",
     group: "Tahsilat",

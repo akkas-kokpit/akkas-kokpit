@@ -35,6 +35,7 @@ import {
   PackageOpen,
   PackageCheck,
   ConciergeBell,
+  AlarmClock,
   type LucideIcon,
 } from "lucide-react";
 
@@ -60,6 +61,7 @@ export const PERMISSION_GROUPS = [
   "Tahsilat",
   "Kargo ve Evrak Takip",
   "Bilgi Merkezi",
+  "KPI ve Performans",
   "Yönetim",
 ] as const;
 
@@ -259,6 +261,19 @@ export const navigationItems = [
     permissionGroup: "Günlük raporlar",
     group: "reports",
   },
+  {
+    // Kişiler × günler: kim hangi gün rapor gönderdi. Ayrı yetki; Admin'de
+    // açık, başkasına Yetkilendirme'den verilir. Yönetici kendi ekiplerini
+    // görür; herkesi görmek için ayrıca "report-calendar:view-all" gerekir.
+    // Rapor içeriği yine yalnız alıcıya / Admin'e açılır.
+    label: "Rapor Takvimi",
+    href: "/rapor-takvimi",
+    icon: CalendarDays,
+    permission: "report-calendar:view",
+    permissionLabel: "Rapor takvimini görüntüle (ekibinin hangi gün rapor gönderdiği)",
+    permissionGroup: "Günlük raporlar",
+    group: "reports",
+  },
 
   /* ---------- İzinler ---------- */
   {
@@ -372,6 +387,17 @@ export const navigationItems = [
     group: "pdks",
   },
   {
+    // Haftada 3'ten fazla geç kalan personel uyarıları. Kimin göreceği ve
+    // uyarıyı kimin alacağı Yetkilendirme ekranından seçilir (rol ya da kişiye özel).
+    label: "Geç Kalma Uyarıları",
+    href: "/csys/gec-kalma-uyarilari",
+    icon: AlarmClock,
+    permission: "pdks:late-alerts",
+    permissionLabel: "Geç kalma uyarılarını görüntüle ve uyarı al",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
+    group: "pdks",
+  },
+  {
     label: "Uzaktan Çalışma Takibi",
     href: "/csys/mesai-takip-raporu",
     icon: Timer,
@@ -392,6 +418,7 @@ export const navigationItems = [
     permissionLabel: "Cari borçları görüntüle",
     permissionGroup: "Tahsilat",
     group: "collections",
+    newUntil: "2027-01-04",
   },
   {
     // Muhasebeden gelen yeni cari listesini (Excel) yükler. Kurallar:
@@ -409,8 +436,8 @@ export const navigationItems = [
     href: "/kpi-performans",
     icon: ClipboardList,
     permission: "kpi:view",
-    permissionLabel: "KPI ve performans ekranini goruntule",
-    permissionGroup: "Yönetim",
+    permissionLabel: "KPI ve performans ekranını görüntüle",
+    permissionGroup: "KPI ve Performans",
   },
   {
     // Kendi izni var: Yetkilendirme'den açılır. Talep açar, kendi taleplerini
@@ -498,6 +525,7 @@ export const navigationItems = [
     permissionLabel: "Eğitimleri izle (yetkili olduğu sayfaların videoları ve kılavuzları, Nasıl kullanılır? düğmesi)",
     permissionGroup: "Bilgi Merkezi",
     group: "trainings",
+    newUntil: "2027-01-04",
   },
   {
     label: "Eğitim İçerikleri",
@@ -565,6 +593,11 @@ export const navigationItems = [
   parent?: string;
   /** Çalışanın kendi sayfası: Admin görmez, isterse kendine açar */
   personal?: boolean;
+  /**
+   * Menüde "Yeni" etiketi bu günün sonuna kadar görünür ("YYYY-MM-DD").
+   * Kişi sayfayı bir kez açınca onda kaybolur. Ayrıntı: _components/nav-new.tsx
+   */
+  newUntil?: `${number}-${number}-${number}`;
 }>;
 
 /** Menüdeki sayfaların izinleri (navigationItems'tan üretilir) */

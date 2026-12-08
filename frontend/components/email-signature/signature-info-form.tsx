@@ -106,6 +106,8 @@ export function SignatureInfoForm({
     const [savedText, setSavedText] = useState("Kaydedildi");
     /** Şirket cebi boşken kaydet: "şahsi telefonla devam edilsin mi?" sorusu açık */
     const [askPersonal, setAskPersonal] = useState(false);
+    /** Numara başkasının şirket cebi: "ortak hat olarak kullanılsın mı?" sorusu (sunucunun mesajı) */
+    const [askShared, setAskShared] = useState<string | null>(null);
 
     useEffect(() => {
         let active = true;
@@ -190,10 +192,14 @@ export function SignatureInfoForm({
         await save(false);
     }
 
-    /** personalConfirmed: kullanıcı "şahsi telefonla devam et" dedi */
-    async function save(personalConfirmed: boolean) {
+    /**
+     * personalConfirmed: kullanıcı "şahsi telefonla devam et" dedi
+     * sharedConfirmed: numara başkasının şirket cebi, kullanıcı "ortak hat, yine de kaydet" dedi
+     */
+    async function save(personalConfirmed: boolean, sharedConfirmed = false) {
         setError(null);
         setAskPersonal(false);
+        setAskShared(null);
 
         if (!jobTitleId) {
             setError("Unvan seçin.");
@@ -217,9 +223,10 @@ export function SignatureInfoForm({
             return;
         }
 
-        const input: { jobTitleId?: number; phone?: string } = {};
+        const input: { jobTitleId?: number; phone?: string; allowSharedPhone?: boolean } = {};
         if (Number(jobTitleId) !== person.jobTitleId) input.jobTitleId = Number(jobTitleId);
         if (phoneChanged) input.phone = formatPhoneInput(phoneValue);
+        if (phoneChanged && sharedConfirmed) input.allowSharedPhone = true;
         if (input.jobTitleId === undefined && input.phone === undefined) {
             // Kaydedilecek bir şey yok; şahsi telefon onaylandıysa yalnızca bilgi verilir
             if (personalConfirmed) {
@@ -236,7 +243,13 @@ export function SignatureInfoForm({
             setSavedAt(Date.now());
             onSaved(updated);
         } catch (err) {
-            setError(errMsg(err, "Kaydedilemedi."));
+            const msg = errMsg(err, "Kaydedilemedi.");
+            // Numara başka birinin şirket cebi: hata yerine "ortak hat mı?" diye sorulur
+            if (!sharedConfirmed && phoneChanged && /\(şirket cebi\)\.?$/.test(msg)) {
+                setAskShared(msg);
+            } else {
+                setError(msg);
+            }
         } finally {
             setSaving(false);
         }
@@ -420,6 +433,47 @@ export function SignatureInfoForm({
                             onClick={() => void save(true)}
                         >
                             Şahsi telefonla devam et
+                        </Button>
+                    </div>
+                </div>
+            )}
+
+            {askShared && (
+                <div
+                    role="alertdialog"
+                    aria-labelledby="ask-shared-title"
+                    className="flex flex-col gap-3 rounded-md border border-warning-border border-l-4 bg-warning-muted px-4 py-3 text-warning"
+                >
+                    <div className="flex items-start gap-2.5">
+                        <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+                        <div className="flex flex-col gap-1 text-sm">
+                            <p id="ask-shared-title" className="font-semibold">
+                                {askShared}
+                            </p>
+                            <p className="text-[13px]">
+                                Bu numara ortak kullanılan bir hatsa iki kişide de kalabilir.
+                                Yine de bu kişiye de kaydedilsin mi?
+                            </p>
+                        </div>
+                    </div>
+                    <div className="flex flex-wrap justify-end gap-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-8 bg-card"
+                            onClick={() => setAskShared(null)}
+                        >
+                            Vazgeç
+                        </Button>
+                        <Button
+                            type="button"
+                            size="sm"
+                            className="h-8"
+                            autoFocus
+                            onClick={() => void save(true, true)}
+                        >
+                            Ortak hat, yine de kaydet
                         </Button>
                     </div>
                 </div>

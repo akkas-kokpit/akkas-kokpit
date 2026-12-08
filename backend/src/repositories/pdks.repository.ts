@@ -5,10 +5,18 @@ import type {
   PdksLocationStatus,
   Prisma,
 } from "../generated/prisma/client.js";
+import { findCsysUserIds } from "../utils/csys-users.js";
 
 type PdksTransaction = Prisma.TransactionClient;
 
 type PdksDatabase = typeof prisma | PdksTransaction;
+
+const shiftSelect = {
+  shiftName: true,
+  shiftStartTime: true,
+  shiftEndTime: true,
+  shiftDailyMinutes: true,
+} as const;
 
 export class PdksRepository {
   // Kullanıcının aktif mesaisini bul
@@ -44,7 +52,6 @@ export class PdksRepository {
     tx: PdksDatabase = prisma,
     locationStatus?: PdksLocationStatus,
     isRemote = false,
-    coordinates?: { latitude: number; longitude: number },
   ) {
     return tx.pdksWorkSession.create({
       data: {
@@ -57,7 +64,6 @@ export class PdksRepository {
             type: "CLOCK_IN",
             occurredAt: now,
             ...(locationStatus !== undefined ? { locationStatus } : {}),
-            ...coordinates,
           },
         },
       },
@@ -97,7 +103,6 @@ export class PdksRepository {
     now: Date,
     tx: PdksDatabase = prisma,
     locationStatus?: PdksLocationStatus,
-    coordinates?: { latitude: number; longitude: number },
   ) {
     return tx.pdksWorkSession.update({
       where: {
@@ -111,7 +116,6 @@ export class PdksRepository {
             type: "CLOCK_OUT",
             occurredAt: now,
             ...(locationStatus !== undefined ? { locationStatus } : {}),
-            ...coordinates,
           },
         },
       },
@@ -156,6 +160,29 @@ export class PdksRepository {
         { startedAt: "asc" },
         { id: "asc" },
       ],
+    });
+  }
+
+  // Kişi kartındaki mesai / vardiya bilgisi
+  findShift(userId: number, tx: PdksDatabase = prisma) {
+    return tx.personnelProfile.findUnique({
+      where: { userId },
+      select: shiftSelect,
+    });
+  }
+
+  // Tüm kişilerin mesai / vardiya bilgisi (sadece girilmiş olanlar)
+  findShifts() {
+    return prisma.personnelProfile.findMany({
+      where: {
+        OR: [
+          { shiftStartTime: { not: null } },
+          { shiftEndTime: { not: null } },
+          { shiftDailyMinutes: { not: null } },
+          { shiftName: { not: null } },
+        ],
+      },
+      select: { userId: true, ...shiftSelect },
     });
   }
 
@@ -239,10 +266,13 @@ export class PdksRepository {
   }
 
   // Admin: Sistemdeki aktif kullanıcıları listele
-  findAdminEmployees() {
+  // Yalnızca ÇSYS izni verilmiş aktif kişiler (utils/csys-users.ts)
+  async findAdminEmployees() {
+    const csysUserIds = await findCsysUserIds();
     return prisma.user.findMany({
       where: {
         isActive: true,
+        id: { in: [...csysUserIds] },
       },
       select: {
         id: true,

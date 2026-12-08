@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Check, Download, ExternalLink, FileText, PlayCircle } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, Download, ExternalLink, FileText, PlayCircle, Volume2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
-  fetchTrainingFileUrl,
+  loadTrainingFileUrl,
+  peekTrainingFileUrl,
+  trainingFileKey,
   formatDuration,
   type TrainingFileKind,
   type TrainingTopic,
@@ -23,6 +25,7 @@ export function TrainingPlayer({
   onWatchedChange,
   actions,
   fill = false,
+  autoPlay = false,
   className,
 }: {
   topic: TrainingTopic;
@@ -30,8 +33,18 @@ export function TrainingPlayer({
   /** Sağ üstte, diğer düğmelerin yanında (ör. "Sonraki") */
   actions?: React.ReactNode;
   fill?: boolean;
+  /**
+   * Video açılınca kendiliğinden başlasın. Tarayıcı sesli başlatmaya izin
+   * vermezse sessiz başlar ve "Sesi aç" düğmesi çıkar.
+   */
+  autoPlay?: boolean;
   className?: string;
 }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  /** Kişi Video sekmesine kendisi geçtiyse video başlasın */
+  const playOnLoad = useRef(false);
+  /** Tarayıcı sesi kapattıysa: üstte "Sesi aç" düğmesi */
+  const [mutedByBrowser, setMutedByBrowser] = useState(false);
   const defaultKind: TrainingFileKind = topic.video ? "video" : "guide";
   const [kind, setKind] = useState<TrainingFileKind>(defaultKind);
   const [urls, setUrls] = useState<Record<string, string>>({});
@@ -42,18 +55,35 @@ export function TrainingPlayer({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setKind(topic.video ? "video" : "guide");
     setError(null);
+    setMutedByBrowser(false);
   }, [topic.id, topic.video]);
+
+  /** Önce sesli dener; izin yoksa sessiz başlatır */
+  function startPlayback() {
+    const video = videoRef.current;
+    if ((!autoPlay && !playOnLoad.current) || !video) return;
+    playOnLoad.current = false;
+    video.muted = false;
+    video.play().catch(() => {
+      video.muted = true;
+      setMutedByBrowser(true);
+      video.play().catch(() => {
+        // Sessiz de başlatılamadıysa kullanıcı oynat düğmesine basar
+      });
+    });
+  }
 
   const has = { video: Boolean(topic.video), guide: Boolean(topic.guide) };
   const shown: TrainingFileKind | null = has[kind] ? kind : has.video ? "video" : has.guide ? "guide" : null;
   // Dosya değişince (updatedAt) yeni bağlantı alınır
-  const urlKey = shown ? `${topic.id}-${shown}-${topic.updatedAt}` : null;
-  const url = urlKey ? urls[urlKey] : undefined;
+  const urlKey = shown ? trainingFileKey(topic, shown) : null;
+  // Önceden alınmış bağlantı varsa beklemeden kullanılır
+  const url = urlKey ? (urls[urlKey] ?? peekTrainingFileUrl(urlKey)) : undefined;
 
   useEffect(() => {
-    if (!urlKey || !shown || urls[urlKey]) return;
+    if (!urlKey || !shown || url) return;
     let cancelled = false;
-    fetchTrainingFileUrl(topic.id, shown)
+    loadTrainingFileUrl(topic, shown)
       .then((next) => {
         if (!cancelled) setUrls((current) => ({ ...current, [urlKey]: next }));
       })
@@ -65,15 +95,16 @@ export function TrainingPlayer({
     return () => {
       cancelled = true;
     };
-  }, [topic.id, shown, urlKey, urls]);
+  }, [topic, shown, urlKey, url]);
 
-  const guideUrl = urls[`${topic.id}-guide-${topic.updatedAt}`];
+  const guideKey = trainingFileKey(topic, "guide");
+  const guideUrl = urls[guideKey] ?? peekTrainingFileUrl(guideKey);
 
   /** Kılavuzu yeni sekmede açar ya da indirir (bağlantı yoksa önce alır) */
   async function openGuide(download: boolean) {
     const tab = download ? null : window.open("", "_blank");
     try {
-      const link = guideUrl ?? (await fetchTrainingFileUrl(topic.id, "guide"));
+      const link = guideUrl ?? (await loadTrainingFileUrl(topic, "guide"));
       if (download) {
         // Sunucu "indir" diye gönderir: sayfadan çıkılmaz
         const anchor = document.createElement("a");
@@ -109,7 +140,10 @@ export function TrainingPlayer({
             aria-selected={shown === "video"}
             disabled={!has.video}
             title={has.video ? undefined : "Bu başlığa video yüklenmedi"}
-            onClick={() => setKind("video")}
+            onClick={() => {
+              playOnLoad.current = true;
+              setKind("video");
+            }}
             className={tabClass(shown === "video", has.video)}
           >
             <PlayCircle className="size-4" aria-hidden />
@@ -202,20 +236,43 @@ export function TrainingPlayer({
             {error ? "Açılamadı." : shown === "video" ? "Video yükleniyor…" : "Kılavuz yükleniyor…"}
           </div>
         ) : shown === "video" ? (
-          <video
-            key={url}
-            src={url}
-            controls
-            playsInline
-            preload="metadata"
-            controlsList="nodownload"
-            onEnded={() => {
-              if (!topic.watched) onWatchedChange(true);
-            }}
-            className="absolute inset-0 h-full w-full object-contain"
-          >
-            Tarayıcın bu videoyu oynatamıyor.
-          </video>
+          <>
+            <video
+              key={url}
+              ref={videoRef}
+              src={url}
+              controls
+              playsInline
+              preload={autoPlay ? "auto" : "metadata"}
+              controlsList="nodownload"
+              onLoadedMetadata={startPlayback}
+              onVolumeChange={(event) => {
+                if (!event.currentTarget.muted) setMutedByBrowser(false);
+              }}
+              onEnded={() => {
+                if (!topic.watched) onWatchedChange(true);
+              }}
+              className="absolute inset-0 h-full w-full object-contain"
+            >
+              Tarayıcın bu videoyu oynatamıyor.
+            </video>
+            {mutedByBrowser && (
+              <button
+                type="button"
+                onClick={() => {
+                  const video = videoRef.current;
+                  if (!video) return;
+                  video.muted = false;
+                  setMutedByBrowser(false);
+                  void video.play().catch(() => {});
+                }}
+                className="absolute top-3 left-3 flex h-9 items-center gap-2 rounded-lg bg-black/70 px-3 text-sm font-medium text-white backdrop-blur transition-colors hover:bg-black/85"
+              >
+                <Volume2 className="size-4" aria-hidden />
+                Sesi aç
+              </button>
+            )}
+          </>
         ) : (
           <iframe
             key={url}

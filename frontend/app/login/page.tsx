@@ -10,7 +10,6 @@ import { Label } from "@/components/ui/label";
 import { getHomePath, login } from "@/lib/auth";
 import { getSessionUser } from "@/lib/auth-storage";
 import { KokpitLogo } from "@/components/brand/kokpit-logo";
-import Image from "next/image";
 
 /**
  * Panele tam sayfa yenilemeyle geçilir. Böylece Next.js'in hafızasındaki eski
@@ -58,7 +57,7 @@ export default function LoginPage() {
     <main className="flex min-h-screen">
       <section className="relative hidden min-w-0 flex-1 flex-col justify-center overflow-hidden border-r border-sidebar-border bg-sidebar px-12 py-14 text-sidebar-foreground md:flex lg:px-20">
         <div className="relative flex max-w-[480px] flex-col gap-10">
-          <KokpitLogo variant="beyaz" className="w-56 lg:w-72" />
+          <KokpitLogo variant="beyaz" className="w-40 lg:w-52" />
 
           <div className="h-1 w-14 rounded-full bg-sidebar-primary" />
 
@@ -85,18 +84,11 @@ export default function LoginPage() {
           className="flex w-full max-w-[380px] flex-col gap-7"
           noValidate
         >
-  
-<div className="w-full md:hidden">
-  <Image
-    src="/brand/akkas-kokpit-mobile.png?v=6"
-    alt="Akkaş Kokpit"
-    width={2172}
-    height={724}
-    priority
-    unoptimized
-    className="block h-auto w-full rounded-lg object-contain"
-  />
-</div>
+
+          {/* Telefonda logo: zemin seçili temanın rengini alır (masaüstündeki sol panel gibi) */}
+          <div className="flex w-full items-center justify-center rounded-lg bg-sidebar px-6 py-4 md:hidden">
+            <KokpitLogo variant="beyaz" className="w-32" />
+          </div>
 
           <div className="flex flex-col gap-2">
             <h1 className="text-[28px] font-semibold tracking-tight">

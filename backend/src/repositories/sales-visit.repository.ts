@@ -5,6 +5,7 @@ import type {
   SalesService,
   SalesVisit,
 } from "../generated/prisma/client.js";
+import { permissionHolderWhere } from "../utils/effective-permissions.js";
 const repSelect = {
   id: true,
   firstName: true,
@@ -316,12 +317,7 @@ export class SalesVisitRepository {
         isActive: true,
         OR: [
           { role: "ADMIN" },
-          { extraPermissions: { some: { permission } } },
-          {
-            roleAssignments: {
-              some: { role: { permissions: { some: { permission } } } },
-            },
-          },
+          ...permissionHolderWhere(permission),
         ],
       },
     });

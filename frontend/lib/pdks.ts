@@ -1,6 +1,5 @@
 
 import { apiFetch } from "./api";
-import { getPdksActionLocation } from "./pdks-location";
 
 // PDKS hareket türleri
 export type PdksEventType =
@@ -27,6 +26,8 @@ export type PdksEvent = {
   type: PdksEventType;
   occurredAt: string;
   locationStatus?: PdksLocationStatus | null;
+  /** Hareketin ait olduğu mesai uzaktan mı */
+  isRemote?: boolean;
 };
 
 // Mesai oturumu
@@ -41,6 +42,12 @@ export type PdksSession = {
   events: PdksEvent[];
 };
 
+export type PdksShiftInfo = {
+  name: string | null;
+  startTime: string | null;
+  endTime: string | null;
+};
+
 // Günlük PDKS özeti
 export type PdksToday = {
   date: string;
@@ -52,6 +59,16 @@ export type PdksToday = {
   activeSessionIsOvertime?: boolean;
   approvedOvertimeSeconds?: number;
   dailyTargetMinutes: number;
+  /** Kişi kartındaki mesai / vardiya bilgisi (girilmemişse alanlar null) */
+  shift?: PdksShiftInfo;
+  /** Çalışmanın sayılmaya başladığı an; mesai başlangıcından önceki giriş sayılmaz */
+  countingStartsAt?: string;
+  firstClockIn?: string | null;
+  lastClockOut?: string | null;
+  /** İlk girişin mesai başlangıcından kaç dk sonra olduğu (tolerans sonrası); 0 = geç değil */
+  lateMinutes?: number;
+  hasRemote?: boolean;
+  holiday?: { date: string; name: string; half?: boolean } | null;
   approvedLeaves?: { period: "FULL_DAY" | "MORNING" | "AFTERNOON" | "HOURS"; startTime: string | null; endTime: string | null }[];
   grossSeconds: number;
   breakSeconds: number;
@@ -118,13 +135,13 @@ export async function recordPdksPresence(
 
 // Mesai başlat
 export async function pdksClockIn(): Promise<PdksSession> {
-  const location = await getPdksActionLocation();
+  // Aktivite takibi için konum alınmaz
   const response = await apiFetch<ApiResponse<PdksSession>>(
     "/pdks/clock-in",
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(location ?? {}),
+      body: JSON.stringify({}),
     },
   );
 
@@ -157,13 +174,13 @@ export async function pdksBreakEnd(): Promise<PdksEvent> {
 
 // Mesai bitir
 export async function pdksClockOut(): Promise<PdksSession> {
-  const location = await getPdksActionLocation();
+  // Aktivite takibi için konum alınmaz
   const response = await apiFetch<ApiResponse<PdksSession>>(
     "/pdks/clock-out",
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(location ?? {}),
+      body: JSON.stringify({}),
     },
   );
 
@@ -272,4 +289,72 @@ export function formatPdksDate(
     month: "2-digit",
     year: "numeric",
   });
+}
+
+// Bir personelin aylık mesai raporu (Tüm Personel Takibi > kişi)
+export type PdksMonthDay = {
+  date: string;
+  /** 0 = Pazar … 6 = Cumartesi */
+  weekday: number;
+  holiday: { date: string; name: string; half?: boolean } | null;
+  /** Gelecek günler için null */
+  report: PdksToday | null;
+};
+
+export type PdksMonthReport = {
+  month: string;
+  today: string;
+  lateToleranceMinutes: number;
+  /** Kişinin mesaisi (girilmemişse genel mesai) */
+  shift: PdksShiftInfo;
+  /** Kişinin günlük net hedefi (dk); gelecek iş günlerinin hesabında kullanılır */
+  dailyTargetMinutes: number;
+  employee: { id: number; firstName: string; lastName: string; departments: string[] };
+  days: PdksMonthDay[];
+};
+
+export async function getPdksEmployeeMonth(userId: number, month: string): Promise<PdksMonthReport> {
+  const response = await apiFetch<ApiResponse<PdksMonthReport>>(
+    `/pdks/admin/employees/${userId}/month?month=${encodeURIComponent(month)}`,
+  );
+  return response.data;
+}
+
+/* ---------- Geç kalma uyarıları ("pdks:late-alerts" izni olanlar) ---------- */
+
+export const LATE_ALERTS_HREF = "/csys/gec-kalma-uyarilari";
+/** Uyarılar görülünce rozet hemen yenilensin */
+export const LATE_ALERTS_CHANGED_EVENT = "pdks-late-alerts-changed";
+
+export type PdksLateAlert = {
+  id: number;
+  weekStart: string;
+  lateCount: number;
+  days: { date: string; shiftStart: string; clockIn: string; minutes: number }[];
+  createdAt: string;
+  seenAt: string | null;
+  employee: { id: number; firstName: string; lastName: string; departments: string[] };
+};
+
+export async function fetchUnseenLateAlertCount(): Promise<number> {
+  const result = await apiFetch<{ count: number }>("/pdks/late-alerts/unseen-count");
+  return result.count;
+}
+
+export async function fetchLateAlerts(): Promise<PdksLateAlert[]> {
+  const result = await apiFetch<ApiResponse<PdksLateAlert[]>>("/pdks/late-alerts");
+  return result.data;
+}
+
+/** Geç Kalma Uyarıları sayfası açılınca hepsi görüldü sayılır */
+export async function markLateAlertsSeen(): Promise<void> {
+  await apiFetch("/pdks/late-alerts/seen", { method: "POST" });
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(LATE_ALERTS_CHANGED_EVENT));
+}
+
+/** 80 → "1 sa 20 dk" */
+export function formatLateMinutes(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return `${h ? `${h} sa ` : ""}${m ? `${m} dk` : ""}`.trim() || "0 dk";
 }

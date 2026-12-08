@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Check, FileSpreadsheet, Loader2, Lock, Pencil, Search } from "lucide-react";
+import {
+  Info, Check, FileSpreadsheet, Loader2, Lock, Pencil, Search } from "lucide-react";
 
 import type { ToastInput } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,7 @@ import {
   INBOX_PERMISSION,
   LEAVE_BLOCK_LABELS,
   LEAVE_MODULE_PERMISSIONS,
+  effectiveRoleIds,
   permissionsFromRoles,
   sameSet,
   updateRole,
@@ -77,6 +79,16 @@ export function PermissionMatrix({
   const [isExporting, setIsExporting] = useState(false);
   /** Farenin üstünde olduğu sütun: Excel gibi bütün sütun renklenir */
   const [hoverCol, setHoverCol] = useState<string | null>(null);
+  // İzin sütunu: rollerden artan genişliği alır, rol eklendikçe daralır
+  // (en az NAME_WIDTH_MIN); elle sürüklenirse o genişlikte kalır.
+  const {
+    width: nameWidth,
+    startDrag: startNameDrag,
+    reset: resetNameWidth,
+    attachContainer,
+  } = useResizableWidth(
+    roles.length * ROLE_COLUMN_WIDTH + TOTAL_COLUMN_WIDTH,
+  );
   /** Adına dokunulan kişi: satırı işaretli kalır (tekrar dokununca kalkar) */
   const [pinnedId, setPinnedId] = useState<number | null>(null);
   /** Telefon görünümü: tek seferde bir rol / bir kişi gösterilir */
@@ -258,7 +270,7 @@ export function PermissionMatrix({
     () =>
       people
         .filter((p) => showInactive || p.isActive)
-        .filter((p) => roleFilter === "all" || p.roleIds.includes(roleFilter))
+        .filter((p) => roleFilter === "all" || effectiveRoleIds(p).includes(roleFilter))
         .filter((p) => mode === "roles" || !query.trim() || normalize(fullName(p)).includes(normalize(query)))
         .sort((a, b) => fullName(a).localeCompare(fullName(b), "tr")),
     [people, showInactive, roleFilter, mode, query],
@@ -299,7 +311,7 @@ export function PermissionMatrix({
       className="min-w-0 overflow-clip rounded-xl border border-border bg-card md:flex md:min-h-0 md:flex-1 md:flex-col"
     >
       {/* Araç çubuğu */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-3 py-2.5 sm:px-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-1.5 sm:px-3">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <div
             role="group"
@@ -335,7 +347,7 @@ export function PermissionMatrix({
           {/* Telefonda Kişiler görünümünde gizli: kişi zaten aşağıdaki "Kişi" listesinden seçiliyor */}
           <label
             className={cn(
-              "h-9 min-w-[200px] flex-1 items-center gap-2 rounded-lg border border-input bg-popover px-2.5 sm:flex sm:w-64 sm:flex-none",
+              "h-8 min-w-[200px] flex-1 items-center gap-2 rounded-lg border border-input bg-popover px-2.5 sm:flex sm:w-52 sm:flex-none",
               mode === "people" ? "hidden" : "flex",
             )}
           >
@@ -349,7 +361,7 @@ export function PermissionMatrix({
             />
           </label>
 
-          <label className="flex h-9 items-center gap-2 rounded-lg border border-input bg-popover px-2.5 text-sm">
+          <label className="flex h-8 items-center gap-2 rounded-lg border border-input bg-popover px-2.5 text-sm">
             <span className="text-xs text-muted-foreground">Grup</span>
             <select
               value={groupFilter}
@@ -367,7 +379,7 @@ export function PermissionMatrix({
 
           {mode === "people" && (
             <>
-              <label className="flex h-9 items-center gap-2 rounded-lg border border-input bg-popover px-2.5 text-sm">
+              <label className="flex h-8 items-center gap-2 rounded-lg border border-input bg-popover px-2.5 text-sm">
                 <span className="text-xs text-muted-foreground">Rol</span>
                 <select
                   value={roleFilter}
@@ -386,7 +398,7 @@ export function PermissionMatrix({
                   ))}
                 </select>
               </label>
-              <label className="flex h-9 cursor-pointer items-center gap-2 px-1 text-sm text-muted-foreground">
+              <label className="flex h-8 cursor-pointer items-center gap-2 px-1 text-sm text-muted-foreground">
                 <input
                   type="checkbox"
                   checked={showInactive}
@@ -399,9 +411,21 @@ export function PermissionMatrix({
           )}
         </div>
 
+        {mode === "roles" && (
+          <span
+            title={
+              "Kutuya tıkla: izni aç / kapat. İzin adına tıkla: o izni bütün rollerde aç / kapat.\n" +
+              "Değiştiremediğin hücreler soluk görünür (Admin, kendi rolün, herkese açık izinler)."
+            }
+            className="ml-auto hidden cursor-help items-center gap-1 text-xs text-muted-foreground sm:inline-flex"
+          >
+            <Info className="size-3.5" aria-hidden />
+            Nasıl kullanılır?
+          </span>
+        )}
         <Button
           variant="outline"
-          className="h-9 gap-2"
+          className="h-8 gap-2"
           disabled={isExporting}
           onClick={() => void exportExcel()}
         >
@@ -416,16 +440,14 @@ export function PermissionMatrix({
 
       {/* Açıklama */}
       {/* Telefonda gizli: listede her satırın altında zaten "Rolünden geliyor", "Kişiye özel" gibi yazıyor */}
-      <div className="hidden flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-secondary/30 px-3 py-1.5 text-xs text-muted-foreground sm:flex sm:px-4">
-        {mode === "roles" ? (
-          <>
-            <span>Kutuya tıkla: izni aç / kapat. İzin adına tıkla: o izni bütün rollerde aç / kapat.</span>
-            <span className="flex items-center gap-1">
-              <Lock className="size-3" aria-hidden />
-              Değiştiremediğin hücreler soluk görünür (Admin, kendi rolün, herkese açık izinler).
-            </span>
-          </>
-        ) : (
+      {/* Rollerde açıklama satırı yok (yer kaplamasın): araç çubuğundaki ⓘ simgesinin üzerinde yazar */}
+      <div
+        className={cn(
+          "hidden flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-secondary/30 px-3 py-0.5 text-[11px] text-muted-foreground",
+          mode === "people" && "sm:flex",
+        )}
+      >
+        {mode === "roles" ? null : (
           <>
             <Legend cell="role" text="Rolünden geliyor" />
             <Legend cell="extra" text="Kişiye özel" />
@@ -644,20 +666,35 @@ export function PermissionMatrix({
 
       {/* Tablo (tablet ve bilgisayar): kendi içinde kayar, başlıklar ve ilk sütun sabit kalır */}
       {/* relative: hücrelerdeki ekran okuyucu yazıları (sr-only, absolute) tablonun dışına taşıp sayfayı uzatmasın */}
-      <div className="relative hidden max-h-[calc(100vh-300px)] min-h-[320px] overflow-auto overscroll-contain sm:block md:max-h-none md:min-h-[200px] md:flex-1">
+      <div
+        ref={attachContainer}
+        className="relative hidden max-h-[calc(100vh-300px)] min-h-[320px] overflow-auto overscroll-contain sm:block md:max-h-none md:min-h-[200px] md:flex-1"
+      >
         {rowCount === 0 || (mode === "people" && visiblePeople.length === 0) ? (
           <p className="px-4 py-10 text-center text-sm text-muted-foreground">
             {rowCount === 0 ? "Bu filtreye uyan izin yok." : "Bu filtreye uyan kişi yok."}
           </p>
         ) : mode === "roles" ? (
-          <table className="w-max min-w-full border-separate border-spacing-0 text-sm">
+          // Tablo ekranı doldurmak için boşluğu izin sütununa vermesin (w-max, min-w-full yok)
+          <table className="w-max border-separate border-spacing-0 text-sm">
             <thead>
               <tr>
                 <th
                   scope="col"
-                  className="sticky top-0 left-0 z-30 w-[300px] min-w-[300px] border-r border-b border-border bg-secondary px-3 py-2 text-left align-bottom text-xs font-semibold text-muted-foreground"
+                  style={{ width: nameWidth, minWidth: nameWidth, maxWidth: nameWidth }}
+                  className="sticky top-0 left-0 z-30 border-r border-b border-border bg-secondary px-3 py-1 text-left align-bottom text-xs font-semibold text-muted-foreground"
                 >
                   İzin / sayfa
+                  {/* Kenarı sürükleyerek genişlik ayarlanır; çift tıklayınca ilk hâline döner */}
+                  <span
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label="İzin sütununun genişliği"
+                    title="Sürükleyerek genişlet / daralt (çift tık: ekrana göre otomatik)"
+                    onPointerDown={startNameDrag}
+                    onDoubleClick={resetNameWidth}
+                    className="absolute top-0 -right-1 z-10 h-full w-2 cursor-col-resize touch-none hover:bg-chart-4/30 active:bg-chart-4/50"
+                  />
                 </th>
                 {roles.map((role) => {
                   const changed = changedRoles.some((r) => r.id === role.id);
@@ -666,12 +703,12 @@ export function PermissionMatrix({
                       key={role.id}
                       scope="col"
                       className={cn(
-                        "sticky top-0 z-20 w-[112px] min-w-[112px] border-r border-b border-border px-1.5 py-2 align-bottom",
+                        "sticky top-0 z-20 w-[80px] max-w-[80px] min-w-[80px] border-r border-b border-border px-1 py-0.5 align-bottom",
                         hoverCol === `r${role.id}` ? "bg-accent" : "bg-secondary",
                       )}
                     >
                       <span className="flex flex-col items-center gap-0.5 text-center">
-                        <span className="flex items-center gap-1 text-[13px] leading-tight font-semibold">
+                        <span className="flex items-center justify-center gap-1 text-[11px] leading-tight font-semibold">
                           {role.name}
                           {(role.isSystem || myRoleIds.includes(role.id)) && (
                             <Lock
@@ -680,8 +717,9 @@ export function PermissionMatrix({
                             />
                           )}
                         </span>
-                        <span className="text-[11px] font-normal text-subtle tabular-nums">
+                        <span className="text-[10px] font-normal text-subtle tabular-nums">
                           {role.userCount} kişi
+                          {(role.teamCount ?? 0) > 0 && ` · ${role.teamCount} ekip`}
                           {changed && (
                             <span className="ml-1 inline-block size-1.5 rounded-full bg-warning align-middle" />
                           )}
@@ -692,7 +730,7 @@ export function PermissionMatrix({
                 })}
                 <th
                   scope="col"
-                  className="sticky top-0 z-20 w-[72px] min-w-[72px] border-b border-border bg-secondary px-2 py-2 align-bottom text-xs font-semibold text-muted-foreground"
+                  className="sticky top-0 z-20 w-[52px] max-w-[52px] min-w-[52px] border-b border-border bg-secondary px-2 py-1 align-bottom text-xs font-semibold text-muted-foreground"
                 >
                   Toplam
                 </th>
@@ -704,7 +742,7 @@ export function PermissionMatrix({
                 <tr>
                   <th
                     scope="colgroup"
-                    className="sticky left-0 z-10 border-r border-b border-border bg-muted px-3 py-1.5 text-left text-[11px] font-bold tracking-wide text-chart-4 uppercase"
+                    className="sticky left-0 z-10 border-r border-b border-border bg-muted px-2.5 py-0 text-left text-[10px] leading-5 font-bold tracking-wide text-chart-4 uppercase"
                   >
                     {group.title}
                   </th>
@@ -721,7 +759,8 @@ export function PermissionMatrix({
                     <tr key={permission} className="group">
                       <th
                         scope="row"
-                        className="sticky left-0 z-10 w-[300px] min-w-[300px] border-r border-b border-border bg-card p-0 text-left font-normal group-hover:bg-[#eaf6f8] dark:group-hover:bg-accent"
+                        style={{ width: nameWidth, minWidth: nameWidth, maxWidth: nameWidth }}
+                        className="sticky left-0 z-10 border-r border-b border-border bg-card p-0 text-left font-normal group-hover:bg-[#eaf6f8] dark:group-hover:bg-accent"
                       >
                         <button
                           type="button"
@@ -732,10 +771,12 @@ export function PermissionMatrix({
                               ? info.note
                               : `Bu izni bütün rollerde aç / kapat${info.note ? `\n\n${info.note}` : ""}`
                           }
-                          className="flex min-h-11 w-full flex-col justify-center px-3 py-1 text-left enabled:cursor-pointer"
+                          className="flex h-[26px] w-full min-w-0 items-baseline gap-1.5 px-2.5 text-left enabled:cursor-pointer"
                         >
-                          <span className="text-[13px] leading-snug font-medium">{info.label}</span>
-                          <span className="truncate text-[11px] text-subtle">{sub}</span>
+                          <span className="min-w-0 truncate text-xs font-medium" title={info.label}>
+                            {info.label}
+                          </span>
+                          <span className="shrink-0 text-[10px] text-subtle">{sub}</span>
                         </button>
                       </th>
                       {roles.map((role) => {
@@ -760,7 +801,7 @@ export function PermissionMatrix({
                           >
                             <label
                               className={cn(
-                                "relative mx-auto flex size-11 items-center justify-center",
+                                "relative mx-auto flex h-[26px] w-full items-center justify-center",
                                 editable ? "cursor-pointer" : "cursor-default",
                               )}
                             >
@@ -770,19 +811,19 @@ export function PermissionMatrix({
                                 disabled={!editable}
                                 onChange={() => setCell(role.id, permission, !on)}
                                 aria-label={`${role.name}: ${info.label}`}
-                                className="size-[18px] cursor-pointer accent-chart-4 disabled:cursor-default disabled:opacity-50"
+                                className="size-3.5 cursor-pointer accent-chart-4 disabled:cursor-default disabled:opacity-50"
                               />
                               {changed && (
                                 <span
                                   title="Kaydedilmedi"
-                                  className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-warning"
+                                  className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-warning"
                                 />
                               )}
                             </label>
                           </td>
                         );
                       })}
-                      <td className="border-b border-border bg-card px-2 text-center text-xs font-semibold text-muted-foreground tabular-nums group-hover:bg-[#eaf6f8] dark:group-hover:bg-accent">
+                      <td className="border-b border-border bg-card px-1 text-center text-[11px] font-semibold text-muted-foreground tabular-nums group-hover:bg-[#eaf6f8] dark:group-hover:bg-accent">
                         {count} / {roles.length}
                       </td>
                     </tr>
@@ -799,7 +840,7 @@ export function PermissionMatrix({
                 <th
                   scope="col"
                   rowSpan={2}
-                  className="sticky top-0 left-0 z-30 w-[220px] min-w-[220px] border-r border-b border-border bg-secondary px-3 py-2 text-left align-bottom text-xs font-semibold text-muted-foreground"
+                  className="sticky top-0 left-0 z-30 w-[240px] min-w-[240px] border-r border-b border-border bg-secondary px-2.5 py-1 text-left align-bottom text-xs font-semibold text-muted-foreground"
                 >
                   Kişi · {visiblePeople.length}
                 </th>
@@ -808,7 +849,7 @@ export function PermissionMatrix({
                     key={group.title}
                     scope="colgroup"
                     colSpan={group.permissions.length}
-                    className="sticky top-0 z-20 h-7 border-r-2 border-b border-border bg-muted px-2 text-left text-[11px] font-bold tracking-wide whitespace-nowrap text-chart-4 uppercase"
+                    className="sticky top-0 z-20 h-5 border-r-2 border-b border-border bg-muted px-1.5 text-left text-[10px] font-bold tracking-wide whitespace-nowrap text-chart-4 uppercase"
                   >
                     <span className="block max-w-full truncate" title={group.title}>
                       {group.title}
@@ -827,14 +868,14 @@ export function PermissionMatrix({
                         scope="col"
                         title={`${info.label}${info.note ? `\n\n${info.note}` : ""}`}
                         className={cn(
-                          "sticky top-7 z-20 h-[168px] w-9 min-w-9 border-b border-border p-0 align-bottom",
+                          "sticky top-5 z-20 h-[118px] w-7 min-w-7 border-b border-border p-0 align-bottom",
                           last ? "border-r-2" : "border-r",
                           hoverCol === permission
                             ? "bg-accent font-semibold"
                             : "bg-secondary font-medium",
                         )}
                       >
-                        <span className="mx-auto block max-h-[160px] overflow-hidden py-2 text-left text-[12px] leading-tight [writing-mode:vertical-rl] rotate-180">
+                        <span className="mx-auto block max-h-[114px] overflow-hidden py-1 text-left text-[11px] leading-tight text-ellipsis whitespace-nowrap [writing-mode:vertical-rl] rotate-180">
                           {info.label}
                         </span>
                       </th>
@@ -852,7 +893,7 @@ export function PermissionMatrix({
                     <th
                       scope="row"
                       className={cn(
-                        "sticky left-0 z-10 w-[220px] min-w-[220px] border-r border-b border-border p-0 text-left font-normal",
+                        "sticky left-0 z-10 w-[240px] max-w-[240px] min-w-[240px] border-r border-b border-border p-0 text-left font-normal",
                         pinned
                           ? "bg-accent shadow-[inset_4px_0_0_var(--chart-4)]"
                           : "bg-card group-hover:bg-[#eaf6f8] dark:group-hover:bg-accent",
@@ -864,17 +905,17 @@ export function PermissionMatrix({
                         aria-pressed={pinned}
                         onClick={() => setPinnedId(pinned ? null : person.id)}
                         title={pinned ? "İşareti kaldır" : "Bu satırı işaretle"}
-                        className="flex min-h-10 min-w-0 flex-1 flex-col justify-center py-1 pr-1 pl-3 text-left"
+                        className="flex h-6 min-w-0 flex-1 items-baseline gap-1.5 pr-1 pl-2.5 text-left"
                       >
                         <span
                           className={cn(
-                            "truncate text-[13px] font-medium",
+                            "shrink-0 truncate text-xs font-medium",
                             !person.isActive && "text-muted-foreground",
                           )}
                         >
                           {fullName(person)}
                         </span>
-                        <span className="truncate text-[11px] text-subtle">
+                        <span className="min-w-0 truncate text-[10px] text-subtle">
                           {person.isActive ? roleNames(person, roles) : "Pasif"}
                         </span>
                       </button>
@@ -883,7 +924,7 @@ export function PermissionMatrix({
                         onClick={() => onEditPerson(person.id)}
                         aria-label={`${fullName(person)}: rollerini değiştir`}
                         title="Rollerini ve kişiye özel izinlerini değiştir"
-                        className="mr-1 flex size-8 shrink-0 items-center justify-center rounded-md text-subtle transition-opacity sm:opacity-0 sm:group-hover:opacity-100 hover:bg-card hover:text-foreground focus-visible:opacity-100"
+                        className="mr-1 flex size-6 shrink-0 items-center justify-center rounded-md text-subtle transition-opacity sm:opacity-0 sm:group-hover:opacity-100 hover:bg-card hover:text-foreground focus-visible:opacity-100"
                       >
                         <Pencil className="size-3.5" aria-hidden />
                       </button>
@@ -909,7 +950,7 @@ export function PermissionMatrix({
                                     : "bg-card group-hover:bg-[#eaf6f8] dark:group-hover:bg-accent",
                             )}
                           >
-                            <span className="mx-auto flex size-9 items-center justify-center">
+                            <span className="mx-auto flex size-6 items-center justify-center">
                               <CellMark
                                 cell={cell}
                                 label={`${fullName(person)}: ${PERMISSION_CATALOG[permission].label}`}
@@ -932,7 +973,7 @@ export function PermissionMatrix({
         className={cn(
           // Telefonda ekranın altına yapışır; tablet ve bilgisayarda tablonun altında sabit durur
           // (orada tablo kendi içinde kaydığı için yapışırsa tablonun üstüne biniyordu)
-          "sticky bottom-0 z-20 flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-3 py-3 sm:static sm:z-auto sm:flex sm:px-4",
+          "sticky bottom-0 z-20 flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-3 py-3 sm:static sm:z-auto sm:flex sm:px-3 sm:py-1.5",
           // Telefonda yalnızca kaydedilecek bir şey varsa görünür
           viewDirty ? "flex" : "hidden",
         )}
@@ -940,7 +981,7 @@ export function PermissionMatrix({
         <p
           aria-live="polite"
           className={cn(
-            "text-sm",
+            "text-sm sm:text-xs",
             viewDirty ? "font-medium text-warning" : "hidden text-muted-foreground sm:block",
           )}
         >
@@ -996,9 +1037,9 @@ function CellMark({
         role="img"
         aria-label={`${label}: var (rolünden)`}
         title="Rolünden geliyor"
-        className="flex size-[22px] items-center justify-center rounded-md bg-chart-4 text-white"
+        className="flex size-[18px] items-center justify-center rounded bg-chart-4 text-white"
       >
-        <Check className="size-3.5" strokeWidth={3} aria-hidden />
+        <Check className="size-3" strokeWidth={3} aria-hidden />
       </span>
     );
   }
@@ -1008,7 +1049,7 @@ function CellMark({
         role="img"
         aria-label={`${label}: var (kişiye özel)`}
         title="Kişiye özel verilmiş"
-        className="flex size-[22px] items-center justify-center rounded-md border-[1.5px] border-warning bg-warning-muted text-[11px] font-bold text-warning"
+        className="flex size-[18px] items-center justify-center rounded border-[1.5px] border-warning bg-warning-muted text-[11px] font-bold text-warning"
       >
         K
       </span>
@@ -1021,7 +1062,7 @@ function CellMark({
         role="img"
         aria-label={`${label}: açık (${note || "ekip"})`}
         title={note}
-        className="flex size-[22px] items-center justify-center rounded-md border-[1.5px] border-dashed border-chart-4 text-[11px] font-bold text-chart-4"
+        className="flex size-[18px] items-center justify-center rounded border-[1.5px] border-dashed border-chart-4 text-[11px] font-bold text-chart-4"
       >
         E
       </span>
@@ -1034,7 +1075,7 @@ function CellMark({
         role="img"
         aria-label={`${label}: kapalı (${note})`}
         title={note}
-        className="flex size-[22px] items-center justify-center rounded-md bg-muted text-[13px] font-bold text-muted-foreground line-through"
+        className="flex size-[18px] items-center justify-center rounded bg-muted text-[13px] font-bold text-muted-foreground line-through"
       >
         –
       </span>
@@ -1085,8 +1126,12 @@ function filterGroups(query: string): CatalogGroup[] {
   })).filter((group) => group.permissions.length > 0);
 }
 
+/** Kişinin rolleri; ekipten gelenlerin yanında "(ekip)" yazar */
 function roleNames(person: UserAccess, roles: Role[]): string {
-  const names = roles.filter((r) => person.roleIds.includes(r.id)).map((r) => r.name);
+  const all = effectiveRoleIds(person);
+  const names = roles
+    .filter((r) => all.includes(r.id))
+    .map((r) => (person.roleIds.includes(r.id) ? r.name : `${r.name} (ekip)`));
   return names.length > 0 ? names.join(", ") : "Rolü yok";
 }
 
@@ -1095,7 +1140,8 @@ function cellResolver(
   person: UserAccess,
   roles: Role[],
 ): (permission: Permission) => PersonCell {
-  const fromRoles = permissionsFromRoles(person.roleIds, roles);
+  // Ekiplerinden gelen roller de "rolünden geliyor" sayılır
+  const fromRoles = permissionsFromRoles(effectiveRoleIds(person), roles);
   const extra = new Set(person.extraPermissions);
   const leaveBlock = person.leaveBlock ?? null;
 
@@ -1314,4 +1360,92 @@ async function downloadMatrixExcel(
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
+}
+
+/* ---------- İzin sütunu genişliği ---------- */
+
+/** Rol sütunu ve Toplam sütunu genişlikleri (tablodaki sınıflarla aynı) */
+const ROLE_COLUMN_WIDTH = 80;
+const TOTAL_COLUMN_WIDTH = 52;
+
+const NAME_WIDTH_KEY = "yetki-matrisi-izin-genisligi-v2";
+const NAME_WIDTH_MIN = 200;
+const NAME_WIDTH_MAX = 520;
+
+function clampWidth(value: number): number {
+  return Math.min(NAME_WIDTH_MAX, Math.max(NAME_WIDTH_MIN, Math.round(value)));
+}
+
+/**
+ * İzin sütununun genişliği.
+ * - Otomatik (varsayılan): tablonun alanından rol sütunları düşüldükten sonra
+ *   kalan genişlik; boşluk kalmaz. Rol eklendikçe daralır, NAME_WIDTH_MIN'e
+ *   inince tablo yana kaydırılır.
+ * - Elle: kenar sürüklenince o genişlikte kalır ve tarayıcıda hatırlanır.
+ *   Çift tıklayınca otomatiğe döner.
+ */
+function useResizableWidth(otherColumnsWidth: number) {
+  const [manual, setManual] = useState<number | null>(() => {
+    try {
+      const saved = Number(window.localStorage.getItem(NAME_WIDTH_KEY));
+      return saved ? clampWidth(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [containerWidth, setContainerWidth] = useState(0);
+  const [container, setContainer] = useState<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!container) return;
+    const observer = new ResizeObserver(([entry]) => {
+      setContainerWidth(entry.contentRect.width);
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [container]);
+
+  const auto = Math.max(
+    NAME_WIDTH_MIN,
+    Math.floor(containerWidth - otherColumnsWidth - 1),
+  );
+  const width = manual ?? (containerWidth > 0 ? auto : 230);
+
+  function save(value: number | null) {
+    try {
+      if (value === null) window.localStorage.removeItem(NAME_WIDTH_KEY);
+      else window.localStorage.setItem(NAME_WIDTH_KEY, String(value));
+    } catch {
+      // Gizli sekme vb.: yalnız bu oturumda geçerli olur
+    }
+  }
+
+  function startDrag(event: React.PointerEvent<HTMLElement>) {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = width;
+    let latest = width;
+
+    const move = (moveEvent: PointerEvent) => {
+      latest = clampWidth(startWidth + moveEvent.clientX - startX);
+      setManual(latest);
+    };
+    const stop = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", stop);
+      document.body.style.cursor = "";
+      save(latest);
+    };
+
+    document.body.style.cursor = "col-resize";
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", stop);
+  }
+
+  function reset() {
+    setManual(null);
+    save(null);
+  }
+
+  return { width, startDrag, reset, attachContainer: setContainer };
 }

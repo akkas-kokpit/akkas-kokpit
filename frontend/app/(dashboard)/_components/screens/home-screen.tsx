@@ -8,7 +8,7 @@ import { ChevronRight, Lock } from "lucide-react";
 import { useSessionUser } from "@/components/auth/route-guard";
 
 import { navigationItems, type NavigationItem } from "../../_lib/navigation";
-import { hasPermission } from "../../_lib/permissions";
+import { canSeeNavItem, useRecordAccess } from "../../_lib/record-access";
 import { NOTIFICATIONS_HREF, NOTIFICATION_SOURCES, useNotificationCounts } from "../nav-badge";
 
 /**
@@ -85,7 +85,9 @@ export function HomeScreen() {
     year: "numeric",
   });
 
-  const canOpen = (item: NavigationItem) => hasPermission(user, item.permission);
+  // Kargolarım / Ziyaretçilerim: izni olmasa da adına kaydı olan açabilir
+  const recordAccess = useRecordAccess();
+  const canOpen = (item: NavigationItem) => canSeeNavItem(user, item, recordAccess);
 
   // Sayılar menüdeki rozetlerle aynı ortak sayaçtan gelir (ayrıca istek atılmaz)
   const { counts, loaded } = useNotificationCounts();
@@ -121,7 +123,7 @@ export function HomeScreen() {
       {/* Karşılama bandı */}
       <section
         aria-labelledby="welcome-title"
-        className="relative flex flex-wrap items-center justify-between gap-4 overflow-hidden rounded-2xl bg-[#0b3f46] dark:bg-[#16284a] px-6 py-5 text-white md:px-8"
+        className="relative flex flex-wrap items-center justify-between gap-4 overflow-hidden rounded-2xl bg-primary dark:bg-sidebar-accent px-6 py-5 text-white md:px-8"
       >
         <svg
           aria-hidden="true"
@@ -130,7 +132,7 @@ export function HomeScreen() {
           className="pointer-events-none absolute -top-40 -right-24 h-[420px] w-[420px] opacity-[0.15]"
         >
           {[200, 150, 100, 50].map((r) => (
-            <circle key={r} cx="210" cy="210" r={r} stroke="#5fd3e3" strokeWidth="2" />
+            <circle key={r} cx="210" cy="210" r={r} stroke="var(--sidebar-primary)" strokeWidth="2" />
           ))}
         </svg>
 
@@ -138,7 +140,7 @@ export function HomeScreen() {
           <h1 id="welcome-title" className="text-2xl font-semibold leading-tight">
             Hoş geldiniz{fullName ? `, Sayın ${fullName}` : ""}
           </h1>
-          <p className="text-sm text-[#8fe3ee] dark:text-[#a9c8fb]">{today}</p>
+          <p className="text-sm text-sidebar-primary">{today}</p>
         </div>
 
         {loaded && (
@@ -151,7 +153,7 @@ export function HomeScreen() {
                 {actionTotal > 0 && infoTotal > 0 && ", "}
                 {infoTotal > 0 &&
                   (showAllNotifications ? (
-                    <Link href={NOTIFICATIONS_HREF} className="font-semibold text-white underline underline-offset-2 hover:text-[#8fe3ee] dark:hover:text-[#a9c8fb]">
+                    <Link href={NOTIFICATIONS_HREF} className="font-semibold text-white underline underline-offset-2 hover:text-sidebar-primary">
                       {infoTotal} yeni bildiriminiz
                     </Link>
                   ) : (
@@ -175,7 +177,7 @@ export function HomeScreen() {
 
       {/* Hızlı erişim */}
       <section aria-labelledby="home-quick" className="flex flex-col gap-3">
-        <h2 id="home-quick" className="text-base font-semibold text-[#0b3f46] dark:text-foreground">
+        <h2 id="home-quick" className="text-base font-semibold text-primary dark:text-foreground">
           Hızlı erişim
         </h2>
         <div className="grid grid-cols-3 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(140px,1fr))]">
@@ -185,12 +187,12 @@ export function HomeScreen() {
               <Link
                 key={item.href}
                 href={item.href}
-                className="group flex flex-col items-center gap-2.5 rounded-xl border border-[#d3eaee] dark:border-border bg-white dark:bg-card px-2 py-4 text-center transition-colors hover:border-[#5fd3e3] focus-visible:ring-2 focus-visible:ring-[#5fd3e3] focus-visible:outline-none"
+                className="group flex flex-col items-center gap-2.5 rounded-xl border border-border bg-card px-2 py-4 text-center transition-colors hover:border-ring focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               >
-                <span className="flex size-11 items-center justify-center rounded-xl bg-[#d4f1f5] dark:bg-muted text-[#0b7285] dark:text-primary transition-colors group-hover:bg-[#0b7285] group-hover:text-white">
+                <span className="flex size-11 items-center justify-center rounded-xl bg-accent dark:bg-muted text-teal-700 dark:text-primary transition-colors group-hover:bg-teal-700 dark:group-hover:bg-primary group-hover:text-white dark:group-hover:text-primary-foreground">
                   <Icon className="size-5" aria-hidden />
                 </span>
-                <span className="text-sm font-medium leading-snug text-[#12343b] dark:text-foreground">{item.label}</span>
+                <span className="text-sm font-medium leading-snug text-foreground">{item.label}</span>
               </Link>
             ) : (
               // Yetkisiz: görünür ama tıklanamaz; neden olduğu açıklamada yazar
@@ -199,15 +201,15 @@ export function HomeScreen() {
                 role="link"
                 aria-disabled="true"
                 title={NO_ACCESS_TEXT}
-                className="flex cursor-not-allowed flex-col items-center gap-2.5 rounded-xl border border-[#e3eef0] dark:border-border bg-[#f6f9fa] dark:bg-muted px-2 py-4 text-center"
+                className="flex cursor-not-allowed flex-col items-center gap-2.5 rounded-xl border border-border bg-muted/40 dark:bg-muted px-2 py-4 text-center"
               >
-                <span className="relative flex size-11 items-center justify-center rounded-xl bg-[#e9eef0] dark:bg-muted text-[#9fb3b9] dark:text-muted-foreground">
+                <span className="relative flex size-11 items-center justify-center rounded-xl bg-muted text-subtle/70 dark:text-muted-foreground">
                   <Icon className="size-5" aria-hidden />
-                  <span className="absolute -right-1 -bottom-1 flex size-5 items-center justify-center rounded-full border border-[#e3eef0] dark:border-border bg-white dark:bg-card text-[#7d8f95] dark:text-muted-foreground">
+                  <span className="absolute -right-1 -bottom-1 flex size-5 items-center justify-center rounded-full border border-border bg-card text-subtle dark:text-muted-foreground">
                     <Lock className="size-3" aria-hidden />
                   </span>
                 </span>
-                <span className="text-sm font-medium leading-snug text-[#7d8f95] dark:text-muted-foreground">{item.label}</span>
+                <span className="text-sm font-medium leading-snug text-subtle dark:text-muted-foreground">{item.label}</span>
                 <span className="sr-only">{NO_ACCESS_TEXT}</span>
               </div>
             );
@@ -234,29 +236,29 @@ function RowSection({
 }) {
   return (
     <section aria-labelledby={id} className="flex flex-col gap-3">
-      <h2 id={id} className="text-base font-semibold text-[#0b3f46] dark:text-foreground">
+      <h2 id={id} className="text-base font-semibold text-primary dark:text-foreground">
         {title}
       </h2>
-      <div className="overflow-hidden rounded-xl border border-[#d3eaee] dark:border-border bg-white dark:bg-card">
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
         {rows.length > 0 ? (
-          <ul className="divide-y divide-[#e3eef0] dark:divide-border">
+          <ul className="divide-y divide-border">
             {rows.map(({ item, label, badgeClass, count }) => {
               const Icon = item.icon;
               return (
                 <li key={item.href}>
                   <Link
                     href={item.href}
-                    className="group flex items-center gap-3 px-5 py-3.5 transition-colors hover:bg-[#f6fbfc] dark:hover:bg-accent focus-visible:bg-[#f6fbfc] dark:focus-visible:bg-accent focus-visible:outline-none"
+                    className="group flex items-center gap-3 px-5 py-3.5 transition-colors hover:bg-muted/50 dark:hover:bg-accent focus-visible:bg-muted/50 dark:focus-visible:bg-accent focus-visible:outline-none"
                   >
-                    <Icon className="size-[18px] shrink-0 text-[#0b7285] dark:text-primary" aria-hidden />
-                    <span className="min-w-0 flex-1 text-sm text-[#12343b] dark:text-foreground">{label}</span>
+                    <Icon className="size-[18px] shrink-0 text-teal-700 dark:text-primary" aria-hidden />
+                    <span className="min-w-0 flex-1 text-sm text-foreground">{label}</span>
                     <span
                       className={`inline-flex h-6 min-w-6 items-center justify-center rounded-full px-2 text-xs font-semibold text-white tabular-nums ${badgeClass}`}
                     >
                       {count > 99 ? "99+" : count}
                     </span>
                     <ChevronRight
-                      className="size-4 shrink-0 text-[#9fb3b9] dark:text-muted-foreground transition-colors group-hover:text-[#0b7285] dark:group-hover:text-primary"
+                      className="size-4 shrink-0 text-subtle/70 dark:text-muted-foreground transition-colors group-hover:text-teal-700 dark:group-hover:text-primary"
                       aria-hidden
                     />
                   </Link>
@@ -265,7 +267,7 @@ function RowSection({
             })}
           </ul>
         ) : (
-          <p className="px-5 py-4 text-sm text-[#5e6e75] dark:text-muted-foreground">{loaded ? emptyText : "Kontrol ediliyor…"}</p>
+          <p className="px-5 py-4 text-sm text-muted-foreground">{loaded ? emptyText : "Kontrol ediliyor…"}</p>
         )}
       </div>
     </section>

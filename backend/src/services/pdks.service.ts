@@ -3,6 +3,7 @@ import { AppError } from "../errors/app-error.js";
 import { PdksRepository } from "../repositories/pdks.repository.js";
 
 import { prisma } from "../config/env.js";
+import { LEAVE_HOLIDAYS } from "../constants/leave-holidays.js";
 import type { Prisma } from "../generated/prisma/client.js";
 
 type PdksEvent = {
@@ -17,6 +18,8 @@ type PdksSession = {
   startedAt: Date;
   endedAt: Date | null;
   status: "ACTIVE" | "COMPLETED";
+  /** Uzaktan mesaide planlı molalar (öğle arası, 5 dk'lık molalar) düşülmez */
+  isRemote?: boolean;
   events: PdksEvent[];
 };
 
@@ -30,6 +33,13 @@ export const SCHEDULED_BREAKS = [
 ] as const;
 export const DAILY_TARGET_MINUTES = 9 * 60 + 45 -
   SCHEDULED_BREAKS.reduce((total, [start, end]) => total + end - start, 0);
+
+/** Kişiye mesai girilmemişse kullanılan genel mesai: 08.45–18.30 */
+export const DEFAULT_WORKDAY_START = 8 * 60 + 45;
+export const DEFAULT_WORKDAY_END = 18 * 60 + 30;
+
+/** Mesai başlangıcından bu kadar dakika sonrasına kadar giriş geç sayılmaz */
+export const LATE_TOLERANCE_MINUTES = 5;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ISTANBUL_OFFSET_MS = 3 * 60 * 60 * 1000;
@@ -58,6 +68,122 @@ export function getDayRange(date: string) {
     start,
     end: new Date(start.getTime() + DAY_MS),
   };
+}
+
+/** Kişi kartı > İş bilgileri > Mesai / vardiya bilgisi */
+export type PdksShiftSource = {
+  shiftName: string | null;
+  shiftStartTime: string | null;
+  shiftEndTime: string | null;
+  shiftDailyMinutes: number | null;
+} | null | undefined;
+
+export type PdksShift = {
+  name: string | null;
+  startTime: string | null;
+  endTime: string | null;
+  /** Gün içindeki dakika; null = başlangıç sınırı yok */
+  startMinutes: number | null;
+  windowStart: number;
+  windowEnd: number;
+  dailyTargetMinutes: number;
+};
+
+function parseShiftTime(value: string | null | undefined): number | null {
+  if (!value || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)) return null;
+  const [hour, minute] = value.split(":").map(Number);
+  return hour * 60 + minute;
+}
+
+function scheduledBreakMinutesBetween(from: number, to: number) {
+  return SCHEDULED_BREAKS.reduce(
+    (total, [start, end]) => total + Math.max(0, Math.min(to, end) - Math.max(from, start)),
+    0,
+  );
+}
+
+const formatShiftTime = (minutes: number) =>
+  `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+
+export function resolveShift(source: PdksShiftSource): PdksShift {
+  const ownStart = parseShiftTime(source?.shiftStartTime);
+  let ownEnd = parseShiftTime(source?.shiftEndTime);
+  if (ownStart !== null && ownEnd !== null && ownEnd <= ownStart) ownEnd = null;
+
+  // Mesai giriş/çıkış girilmemişse genel mesai: 08.45–18.30 (günlük net, molalar düşülerek).
+  // Sadece başlangıç girildiyse süre genel mesainin günlük net süresi kadardır.
+  // Herkes için başlangıçtan önceki QR girişi çalışmaya sayılmaz.
+  const usesDefault = ownStart === null && ownEnd === null;
+  const startMinutes = ownStart ?? (usesDefault ? DEFAULT_WORKDAY_START : null);
+  const endMinutes = ownEnd ?? (usesDefault ? DEFAULT_WORKDAY_END : null);
+
+  const windowStart = startMinutes ?? DEFAULT_WORKDAY_START;
+  const windowEnd = endMinutes ??
+    (startMinutes !== null ? startMinutes + (DEFAULT_WORKDAY_END - DEFAULT_WORKDAY_START) : DEFAULT_WORKDAY_END);
+
+  // Günlük hedef: elle girildiyse o; yoksa saatlerden (planlı molalar düşülerek); yoksa genel hedef
+  const dailyTargetMinutes = source?.shiftDailyMinutes ??
+    (startMinutes !== null && endMinutes !== null
+      ? endMinutes - startMinutes - scheduledBreakMinutesBetween(startMinutes, endMinutes)
+      : DEFAULT_WORKDAY_END - DEFAULT_WORKDAY_START -
+        scheduledBreakMinutesBetween(DEFAULT_WORKDAY_START, DEFAULT_WORKDAY_END));
+
+  return {
+    name: source?.shiftName ?? null,
+    startTime: startMinutes !== null ? formatShiftTime(startMinutes) : null,
+    endTime: endMinutes !== null ? formatShiftTime(endMinutes) : null,
+    startMinutes,
+    windowStart,
+    windowEnd: Math.min(windowEnd, 24 * 60),
+    dailyTargetMinutes,
+  };
+}
+
+/**
+ * O gün çalışma süresinin sayılmaya başladığı an.
+ * Mesai başlangıcından önce QR okutulsa bile o süre çalışmaya sayılmaz.
+ */
+export function countingStartOn(date: string, shift: PdksShift): Date {
+  const { start } = getDayRange(date);
+  return shift.startMinutes === null
+    ? start
+    : new Date(start.getTime() + shift.startMinutes * 60_000);
+}
+
+type LeaveSlot = { period: string; startTime: string | null; endTime: string | null };
+
+/** Geç kalma hafta sonu ve tam gün resmi tatilde aranmaz */
+export function isLateCheckDay(date: string): boolean {
+  const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
+  const holiday = LEAVE_HOLIDAYS.get(date);
+  return weekday !== 0 && weekday !== 6 && !(holiday && !holiday.half);
+}
+
+function leaveCoversMinute(leaves: LeaveSlot[], minute: number): boolean {
+  return leaves.some((leave) => {
+    if (leave.period === "FULL_DAY") return true;
+    if (leave.period === "MORNING") return minute < 780;
+    if (leave.period === "AFTERNOON") return minute >= 780;
+    const from = parseShiftTime(leave.startTime);
+    const to = leave.endTime === "24:00" ? 1440 : parseShiftTime(leave.endTime);
+    return from !== null && to !== null && minute >= from && minute < to;
+  });
+}
+
+/**
+ * İlk giriş, mesai başlangıcı + toleranstan sonraysa kaç dakika geç kalındığı; değilse 0.
+ * Mesai başlangıcını kapsayan onaylı izinde geç sayılmaz.
+ */
+export function lateMinutesFor(
+  date: string,
+  shift: PdksShift,
+  firstClockIn: Date | null | undefined,
+  leaves: LeaveSlot[],
+): number {
+  if (!firstClockIn || shift.startMinutes === null || !isLateCheckDay(date)) return 0;
+  if (leaveCoversMinute(leaves, shift.startMinutes)) return 0;
+  const minutes = Math.floor((firstClockIn.getTime() - countingStartOn(date, shift).getTime()) / 60_000);
+  return minutes > LATE_TOLERANCE_MINUTES ? minutes : 0;
 }
 
 function scheduledBreakMilliseconds(start: number, end: number): number {
@@ -97,14 +223,19 @@ export function calculateSession(
   );
   const grossSeconds = Math.max(0, Math.floor((end - start) / 1000));
 
-  let breakMilliseconds = scheduledBreakMilliseconds(start, end);
+  // Uzaktan mesaide planlı molalar otomatik düşülmez; sadece elle başlatılan mola sayılır
+  const scheduled = session.isRemote
+    ? () => 0
+    : scheduledBreakMilliseconds;
+
+  let breakMilliseconds = scheduled(start, end);
   let breakStart: Date | null = null;
 
   function addManualBreak(from: Date, to: Date) {
     const breakFrom = Math.max(start, from.getTime());
     const breakTo = Math.min(end, to.getTime());
     if (breakTo > breakFrom) {
-      breakMilliseconds += breakTo - breakFrom - scheduledBreakMilliseconds(breakFrom, breakTo);
+      breakMilliseconds += breakTo - breakFrom - scheduled(breakFrom, breakTo);
     }
   }
 
@@ -161,17 +292,6 @@ function getPresence(
   return { requestedAt, expiresAt, confirmedAt, status };
 }
 
-function readCoordinates(body: unknown) {
-  if (typeof body !== "object" || body === null) return undefined;
-  const { latitude, longitude } = body as Record<string, unknown>;
-  if (latitude === undefined && longitude === undefined) return undefined;
-  if (typeof latitude !== "number" || !Number.isFinite(latitude) || Math.abs(latitude) > 90 ||
-      typeof longitude !== "number" || !Number.isFinite(longitude) || Math.abs(longitude) > 180) {
-    throw new AppError("Konum bilgisi geçersiz.", { statusCode: 400, code: "PDKS_INVALID_LOCATION" });
-  }
-  return { latitude, longitude };
-}
-
 export class PdksService {
   constructor(
     private readonly repository: PdksRepository,
@@ -184,8 +304,10 @@ export class PdksService {
     });
   }
 
-  private async dailyNetSeconds(userId: number, now: Date, tx: Prisma.TransactionClient) {
-    const { start, end } = getDayRange(getIstanbulDate(now));
+  private async dailyNetSeconds(userId: number, now: Date, tx: Prisma.TransactionClient, shift: PdksShift) {
+    const date = getIstanbulDate(now);
+    const { end } = getDayRange(date);
+    const start = countingStartOn(date, shift);
     const sessions = await tx.pdksWorkSession.findMany({
       where: {
         userId,
@@ -285,7 +407,8 @@ export class PdksService {
       const date = getIstanbulDate(now);
       const existing = await tx.pdksOvertimeRequest.findUnique({ where: { userId_date: { userId, date } } });
       if (existing) return existing;
-      if (await this.dailyNetSeconds(userId, now, tx) < DAILY_TARGET_MINUTES * 60) {
+      const shift = resolveShift(await this.repository.findShift(userId, tx));
+      if (await this.dailyNetSeconds(userId, now, tx, shift) < shift.dailyTargetMinutes * 60) {
         throw new AppError("Ek mesai talebi için günlük hedefi tamamlayın.", { statusCode: 409, code: "PDKS_OVERTIME_TARGET_INCOMPLETE" });
       }
       const hasManager = await tx.teamMember.findFirst({
@@ -329,7 +452,7 @@ export class PdksService {
       if (active || request.sessionId !== null) {
         throw new AppError("Bu ek mesai yeniden başlatılamıyor.", { statusCode: 409, code: "PDKS_OVERTIME_ALREADY_USED" });
       }
-      const session = await this.repository.createSession(userId, now, tx, undefined, true, readCoordinates(body));
+      const session = await this.repository.createSession(userId, now, tx, undefined, true);
       await tx.pdksOvertimeRequest.update({
         where: { id: request.id },
         data: { sessionId: session.id },
@@ -492,8 +615,9 @@ if (action === "CLOCK_OUT" && !active) {
 
       if (action === "CLOCK_IN") this.assertClockInAllowed(now);
       const session = active
-        ? await this.repository.completeSession(active.id, now, tx, locationStatus, { latitude, longitude })
-        : await this.repository.createSession(userId, now, tx, locationStatus, false, { latitude, longitude });
+        // Konum yalnızca QR'ın ofiste okutulduğunu doğrulamak için kullanılır; koordinat kaydedilmez
+        ? await this.repository.completeSession(active.id, now, tx, locationStatus)
+        : await this.repository.createSession(userId, now, tx, locationStatus, false);
 
       return { action, locationStatus, warning: null, session };
     });
@@ -517,7 +641,7 @@ if (action === "CLOCK_OUT" && !active) {
 
       const now = new Date();
       this.assertClockInAllowed(now);
-      return this.repository.createSession(userId, now, tx, undefined, true, readCoordinates(body));
+      return this.repository.createSession(userId, now, tx, undefined, true);
     });
   }
 
@@ -684,7 +808,7 @@ if (action === "CLOCK_OUT" && !active) {
         );
       }
 
-      const completed = await this.repository.completeSession(session.id, now, tx, undefined, readCoordinates(body));
+      const completed = await this.repository.completeSession(session.id, now, tx);
       await tx.pdksWorkSession.update({
         where: { id: session.id },
         data: { endedByButton: true },
@@ -700,7 +824,7 @@ if (action === "CLOCK_OUT" && !active) {
     const { start, end } = getDayRange(date);
 
     if (await this.repository.findActiveSession(userId)) await this.closeFinishedSession(userId, now);
-    const [sessions, activeSession, overtimeRequest] =
+    const [sessions, activeSession, overtimeRequest, shiftSource] =
       await Promise.all([
         this.repository.findSessionsByDateRange(
           userId,
@@ -709,7 +833,11 @@ if (action === "CLOCK_OUT" && !active) {
         ),
         this.repository.findActiveSession(userId),
         prisma.pdksOvertimeRequest.findUnique({ where: { userId_date: { userId, date } } }),
+        this.repository.findShift(userId),
       ]);
+
+    const shift = resolveShift(shiftSource);
+    const countingStartsAt = countingStartOn(date, shift);
 
     const calculationEnd =
       now.getTime() < end.getTime() ? now : end;
@@ -723,7 +851,7 @@ if (action === "CLOCK_OUT" && !active) {
       const result = calculateSession(
         session,
         calculationEnd,
-        start,
+        countingStartsAt,
         end,
       );
 
@@ -764,13 +892,13 @@ if (action === "CLOCK_OUT" && !active) {
 
     // Say each scheduled work minute at most once, even if leaves overlap.
     let leaveMinutes = 0;
-    for (let minute = 8 * 60 + 30; minute < 18 * 60 + 15; minute++) {
+    for (let minute = shift.windowStart; minute < shift.windowEnd; minute++) {
       const covered = leaveRanges.some(([from, to]) => minute >= from && minute < to);
       const isBreak = SCHEDULED_BREAKS.some(([from, to]) => minute >= from && minute < to);
       if (covered && !isBreak) leaveMinutes++;
     }
 
-    const dailyTargetMinutes = Math.max(0, DAILY_TARGET_MINUTES - leaveMinutes);
+    const dailyTargetMinutes = Math.max(0, shift.dailyTargetMinutes - leaveMinutes);
     const targetSeconds = dailyTargetMinutes * 60;
     const remainingSeconds = Math.max(
       0,
@@ -792,6 +920,7 @@ if (action === "CLOCK_OUT" && !active) {
           .map((event) => ({
             ...event,
             sessionId: session.id,
+            isRemote: session.isRemote,
           })),
       )
       .sort(
@@ -816,6 +945,13 @@ if (action === "CLOCK_OUT" && !active) {
       activeSessionIsRemote: activeSession?.isRemote ?? false,
       presence: activeSession?.isRemote ? getPresence(activeSession, now) : null,
       dailyTargetMinutes,
+      shift: { name: shift.name, startTime: shift.startTime, endTime: shift.endTime },
+      countingStartsAt,
+      firstClockIn: sessions[0]?.startedAt ?? null,
+      lastClockOut: activeSession ? null : sessions.at(-1)?.endedAt ?? null,
+      lateMinutes: lateMinutesFor(date, shift, sessions[0]?.startedAt, approvedLeaves),
+      hasRemote: sessions.some((session) => session.isRemote),
+      holiday: LEAVE_HOLIDAYS.get(date) ?? null,
       approvedLeaves,
       grossSeconds,
       breakSeconds,
@@ -838,22 +974,85 @@ if (action === "CLOCK_OUT" && !active) {
 
     const skip = (safePage - 1) * safeLimit;
 
-    const [sessions, total] = await Promise.all([
+    const [sessions, total, shiftSource] = await Promise.all([
       this.repository.findHistory(userId, safeLimit, skip),
       this.repository.countHistory(userId),
+      this.repository.findShift(userId),
     ]);
 
     const now = new Date();
+    const shift = resolveShift(shiftSource);
 
     return {
       items: sessions.map((session) => ({
         ...session,
-        ...calculateSession(session, now),
+        ...calculateSession(
+          session,
+          now,
+          countingStartOn(getIstanbulDate(session.startedAt), shift),
+        ),
       })),
       total,
       page: safePage,
       limit: safeLimit,
       totalPages: Math.ceil(total / safeLimit),
+    };
+  }
+
+  // Admin: Bir personelin aylık mesai raporu (ayın her günü)
+  async getMonth(userId: number, requestedMonth?: string) {
+    const today = getIstanbulDate(new Date());
+    const month = requestedMonth ?? today.slice(0, 7);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+      throw new AppError("Geçersiz ay.", { statusCode: 400, code: "INVALID_MONTH" });
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        teamMemberships: { select: { team: { select: { name: true } } } },
+      },
+    });
+    if (!user) {
+      throw new AppError("Personel bulunamadı.", { statusCode: 404, code: "EMPLOYEE_NOT_FOUND" });
+    }
+
+    // Gelecek iş günlerinin hedefi için kişinin mesaisi
+    const shift = resolveShift(await this.repository.findShift(userId));
+
+    const [year, monthNumber] = month.split("-").map(Number);
+    const dayCount = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+    const dates = Array.from({ length: dayCount }, (_, index) =>
+      `${month}-${String(index + 1).padStart(2, "0")}`);
+
+    // Gelecek günler hesaplanmaz; geçmiş günler beşerli gruplarla
+    const reports: Array<Awaited<ReturnType<PdksService["getToday"]>> | null> = [];
+    for (let index = 0; index < dates.length; index += 5) {
+      reports.push(...await Promise.all(dates.slice(index, index + 5).map((date) =>
+        date > today ? Promise.resolve(null) : this.getToday(userId, date))));
+    }
+
+    return {
+      month,
+      today,
+      lateToleranceMinutes: LATE_TOLERANCE_MINUTES,
+      shift: { name: shift.name, startTime: shift.startTime, endTime: shift.endTime },
+      dailyTargetMinutes: shift.dailyTargetMinutes,
+      employee: {
+        id: user.id,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        departments: [...new Set(user.teamMemberships.map(({ team }) => team.name))],
+      },
+      days: dates.map((date, index) => ({
+        date,
+        weekday: new Date(`${date}T12:00:00Z`).getUTCDay(),
+        holiday: LEAVE_HOLIDAYS.get(date) ?? null,
+        report: reports[index],
+      })),
     };
   }
 
@@ -863,13 +1062,25 @@ if (action === "CLOCK_OUT" && !active) {
     const date = requestedDate ?? getIstanbulDate(now);
     const { start, end } = getDayRange(date);
 
-    const [employees, sessions] = await Promise.all([
+    const leaveDate = new Date(`${date}T00:00:00Z`);
+    const [employees, sessions, shiftRows, approvedLeaves] = await Promise.all([
       this.repository.findAdminEmployees(),
       this.repository.findAdminSessionsByDateRange(
         start,
         end,
       ),
+      this.repository.findShifts(),
+      prisma.userLeave.findMany({
+        where: {
+          status: "APPROVED",
+          startDate: { lte: leaveDate },
+          endDate: { gte: leaveDate },
+        },
+        select: { userId: true, period: true, startTime: true, endTime: true },
+      }),
     ]);
+
+    const shiftsByUser = new Map<number, PdksShiftSource>(shiftRows.map((row) => [row.userId, row]));
 
     const calculationEnd =
       now.getTime() < end.getTime() ? now : end;
@@ -891,6 +1102,9 @@ if (action === "CLOCK_OUT" && !active) {
       const userSessions =
         sessionsByUser.get(employee.id) ?? [];
 
+      const shift = resolveShift(shiftsByUser.get(employee.id));
+      const countingStartsAt = countingStartOn(date, shift);
+
       let grossSeconds = 0;
       let breakSeconds = 0;
       let netSeconds = 0;
@@ -899,7 +1113,7 @@ if (action === "CLOCK_OUT" && !active) {
         const result = calculateSession(
           session,
           calculationEnd,
-          start,
+          countingStartsAt,
           end,
         );
 
@@ -923,6 +1137,15 @@ if (action === "CLOCK_OUT" && !active) {
           : "NOT_STARTED";
 
       const firstSession = userSessions[0];
+      const activeSessionIsRemote = activeSession?.isRemote ?? false;
+
+      // İlk giriş, mesai başlangıcı + toleranstan sonraysa geç kalmıştır
+      const lateMinutes = lateMinutesFor(
+        date,
+        shift,
+        firstSession?.startedAt,
+        approvedLeaves.filter((leave) => leave.userId === employee.id),
+      );
       const lastSession =
         userSessions[userSessions.length - 1];
 
@@ -967,15 +1190,15 @@ if (action === "CLOCK_OUT" && !active) {
         return archived.filter(({ expiresAt }) => expiresAt >= start && expiresAt < end);
       });
 
-      const activities = userSessions.flatMap((session) => session.events.flatMap<{ id: number; occurredAt: Date; kind: string; latitude: number | null; longitude: number | null }>((event) => {
+      const activities = userSessions.flatMap((session) => session.events.flatMap<{ id: number; occurredAt: Date; kind: string }>((event) => {
         if (event.occurredAt < start || event.occurredAt >= end) return [];
         if (event.type === "CLOCK_IN") {
           const kind = event.locationStatus ? "QR_IN" : session.isRemote ? "REMOTE_IN" : "CLOCK_IN";
-          return [{ id: event.id, occurredAt: event.occurredAt, kind, latitude: event.latitude, longitude: event.longitude }];
+          return [{ id: event.id, occurredAt: event.occurredAt, kind }];
         }
         if (event.type === "CLOCK_OUT") {
           const kind = session.endedAutomatically ? "AUTO_OUT" : event.locationStatus ? "QR_OUT" : session.endedByButton ? "BUTTON_OUT" : "CLOCK_OUT";
-          return [{ id: event.id, occurredAt: event.occurredAt, kind, latitude: event.latitude, longitude: event.longitude }];
+          return [{ id: event.id, occurredAt: event.occurredAt, kind }];
         }
         return [];
       })).sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime() || a.id - b.id);
@@ -992,6 +1215,11 @@ if (action === "CLOCK_OUT" && !active) {
         lastClockOut: activeSession
           ? null
           : lastSession?.endedAt ?? null,
+        shift: { name: shift.name, startTime: shift.startTime, endTime: shift.endTime },
+        countingStartsAt,
+        activeSessionIsRemote,
+        /** İlk girişin mesai başlangıcından kaç dakika sonra olduğu; 0 = geç değil */
+        lateMinutes,
         grossSeconds,
         breakSeconds,
         netSeconds,
@@ -1002,6 +1230,7 @@ if (action === "CLOCK_OUT" && !active) {
       date,
       serverTime: now,
       total: items.length,
+      lateToleranceMinutes: LATE_TOLERANCE_MINUTES,
       items,
     };
   }

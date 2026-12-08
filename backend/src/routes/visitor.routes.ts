@@ -15,6 +15,7 @@ import {
     createRoomSchema,
     createVisitSchema,
     listVisitHistorySchema,
+    roomBookingsSchema,
     updateLocationSchema,
     updatePurposeSchema,
     updateRoomSchema,
@@ -27,22 +28,31 @@ export const visitorRouter = Router();
 visitorRouter.use(authenticate, requirePasswordChanged);
 
 const reception = requirePermission("visitors:manage");
-const employee = requirePermission("my-visitors:view");
+// Ziyaretçilerim: izni olan ya da adına en az bir ziyaret kaydı olan kişi
+const employee = visitorController.requireMineAccess();
 const settings = requirePermission("visitors:settings");
 
 /* ---------- Formlardaki seçenekler: lokasyon, oda, amaç ---------- */
 
 visitorRouter.get(
     "/options",
-    requirePermission("visitors:manage", "my-visitors:view", "visitors:settings"),
+    visitorController.requireMineAccess("visitors:manage", "visitors:settings"),
     visitorController.options,
 );
 
 /* ---------- Çalışan: Ziyaretçilerim ---------- */
 // "/mine" yolları "/:id" yollarından önce tanımlanmalı
 
+// Menü için: "Ziyaretçilerim" görünsün mü (izin ya da adına ziyaret kaydı); herkes sorabilir
+visitorRouter.get("/mine/access", visitorController.mineAccess);
 visitorRouter.get("/mine", employee, visitorController.listMine);
 visitorRouter.get("/mine/unseen-count", employee, visitorController.unseenCount);
+visitorRouter.get(
+    "/mine/room-bookings",
+    employee,
+    validate(roomBookingsSchema),
+    visitorController.myRoomBookings,
+);
 // "Ziyaretçilerim" açılınca gelen ziyaretçiler görüldü sayılır
 visitorRouter.post("/mine/seen", employee, visitorController.markSeen);
 visitorRouter.post(
@@ -103,6 +113,12 @@ visitorRouter.patch(
 visitorRouter.get("/hosts", reception, visitorController.hosts);
 visitorRouter.get("/today", reception, visitorController.today);
 visitorRouter.get("/expected-count", reception, visitorController.expectedCount);
+visitorRouter.get(
+    "/room-bookings",
+    reception,
+    validate(roomBookingsSchema),
+    visitorController.roomBookings,
+);
 visitorRouter.get(
     "/history",
     reception,

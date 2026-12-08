@@ -1,0 +1,355 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { AlarmClock, ChevronLeft, ChevronRight, Loader2, RefreshCw, Search } from "lucide-react";
+
+import {
+  fetchLateAlerts,
+  formatLateMinutes,
+  formatPdksTime,
+  markLateAlertsSeen,
+  type PdksLateAlert,
+} from "@/lib/pdks";
+
+const WORKDAYS = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma"];
+const MONTHS = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Şeritte gösterilen hafta sayısı (uyarılar 60 gün tutuluyor) */
+const WEEK_COUNT = 9;
+
+/** Bir kişinin bir haftadaki son durumu (aynı hafta birden çok uyarı olabilir) */
+type WeekRow = {
+  key: string;
+  weekStart: string;
+  employee: PdksLateAlert["employee"];
+  lateCount: number;
+  totalMinutes: number;
+  days: PdksLateAlert["days"];
+  isNew: boolean;
+};
+
+/* ---------- Tarih yardımcıları ---------- */
+
+function addDays(date: string, days: number): string {
+  return new Date(Date.parse(`${date}T12:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+}
+
+function dayMonth(date: string): string {
+  const [, m, d] = date.split("-");
+  return `${Number(d)} ${MONTHS[Number(m) - 1]}`;
+}
+
+function shortDate(date: string): string {
+  const [, m, d] = date.split("-");
+  return `${d}.${m}`;
+}
+
+/** "1 – 5 Aralık" ya da "29 Aralık – 2 Ocak" */
+function weekTitle(weekStart: string): string {
+  const end = addDays(weekStart, 4);
+  return weekStart.slice(5, 7) === end.slice(5, 7)
+    ? `${Number(weekStart.slice(8))} – ${dayMonth(end)}`
+    : `${dayMonth(weekStart)} – ${dayMonth(end)}`;
+}
+
+/** İstanbul'a göre bu haftanın pazartesisi */
+function currentWeekStart(): string {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date());
+  const weekday = (new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7; // Pzt = 0
+  return addDays(today, -weekday);
+}
+
+/* ---------- Veri hazırlama ---------- */
+
+/** Aynı kişi + hafta için en yüksek sayılı uyarı esas alınır */
+function toWeekRows(alerts: PdksLateAlert[]): WeekRow[] {
+  const map = new Map<string, WeekRow>();
+  for (const alert of alerts) {
+    const key = `${alert.employee.id}-${alert.weekStart}`;
+    const existing = map.get(key);
+    const isNew = !alert.seenAt || Boolean(existing?.isNew);
+    if (!existing || alert.lateCount > existing.lateCount) {
+      map.set(key, {
+        key,
+        weekStart: alert.weekStart,
+        employee: alert.employee,
+        lateCount: alert.lateCount,
+        totalMinutes: alert.days.reduce((sum, day) => sum + day.minutes, 0),
+        days: alert.days,
+        isNew,
+      });
+    } else if (isNew) {
+      existing.isNew = true;
+    }
+  }
+  return [...map.values()];
+}
+
+/** Gecikme dakikasına göre hücre rengi */
+function heatClass(minutes: number): string {
+  if (minutes >= 60) return "bg-red-100 text-red-800 dark:bg-red-950/50 dark:text-red-300";
+  if (minutes >= 30) return "bg-orange-100 text-orange-800 dark:bg-orange-950/50 dark:text-orange-300";
+  return "bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300";
+}
+
+/**
+ * Geç Kalma Uyarıları: haftada 3'ten fazla geç kalan personel. Yalnızca
+ * "Geç kalma uyarılarını görüntüle" izni verilenler görür (Yetkilendirme). Hafta hafta gezilir; tabloda kişiler ve Pzt–Cum günleri, hücrede gecikme
+ * ve giriş saati. Sayfa açılınca uyarılar görüldü sayılır.
+ */
+export function PdksGecKalmaUyarilariScreen() {
+  const [alerts, setAlerts] = useState<PdksLateAlert[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
+
+  const [week, setWeek] = useState<string>(currentWeekStart);
+  const [query, setQuery] = useState("");
+  const [department, setDepartment] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchLateAlerts()
+      .then((list) => {
+        if (cancelled) return;
+        setAlerts(list);
+        setError(null);
+        // İlk açılışta bu hafta uyarı yoksa uyarısı olan son haftaya geç
+        const thisWeek = currentWeekStart();
+        if (reload === 0 && !list.some((alert) => alert.weekStart === thisWeek)) {
+          const latest = list.map((alert) => alert.weekStart).sort().at(-1);
+          if (latest && latest >= addDays(thisWeek, -7 * (WEEK_COUNT - 1))) setWeek(latest);
+        }
+        // Liste geldikten sonra görüldü işaretlenir; yeni olanlar bu açılışta vurgulu kalır
+        if (list.some((alert) => !alert.seenAt)) void markLateAlertsSeen().catch(() => {});
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : "Uyarılar yüklenemedi.");
+      });
+    return () => { cancelled = true; };
+  }, [reload]);
+
+  const rows = useMemo(() => toWeekRows(alerts ?? []), [alerts]);
+
+  const weeks = useMemo(() => {
+    const thisWeek = currentWeekStart();
+    return Array.from({ length: WEEK_COUNT }, (_, i) => addDays(thisWeek, -7 * (WEEK_COUNT - 1 - i)));
+  }, []);
+
+  const countByWeek = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const row of rows) map.set(row.weekStart, (map.get(row.weekStart) ?? 0) + 1);
+    return map;
+  }, [rows]);
+
+  const departments = useMemo(
+    () => [...new Set(rows.flatMap((row) => row.employee.departments))].sort((a, b) => a.localeCompare(b, "tr")),
+    [rows],
+  );
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLocaleLowerCase("tr-TR");
+    return rows
+      .filter((row) => row.weekStart === week)
+      .filter((row) => !department || row.employee.departments.includes(department))
+      .filter((row) =>
+        !q || `${row.employee.firstName} ${row.employee.lastName}`.toLocaleLowerCase("tr-TR").includes(q),
+      )
+      .sort((a, b) => b.lateCount - a.lateCount || b.totalMinutes - a.totalMinutes);
+  }, [rows, week, department, query]);
+
+  const totalLate = visible.reduce((sum, row) => sum + row.lateCount, 0);
+  const totalMinutes = visible.reduce((sum, row) => sum + row.totalMinutes, 0);
+
+  const weekIndex = weeks.indexOf(week);
+  const isThisWeek = week === weeks[weeks.length - 1];
+
+  return (
+    <main className="w-full min-w-0 space-y-3 pb-6 text-[#142b43] dark:text-foreground">
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="flex items-center gap-2 text-xl font-semibold">
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-50 text-amber-600 dark:bg-amber-950/40 dark:text-amber-400">
+            <AlarmClock className="h-4 w-4" />
+          </span>
+          Geç Kalma Uyarıları
+        </h1>
+        <button
+          type="button"
+          onClick={() => setReload((n) => n + 1)}
+          className="flex h-8 items-center gap-1.5 rounded-lg border border-[#dce6eb] bg-white px-3 text-xs font-medium hover:bg-[#f3f7f9] dark:border-border dark:bg-card dark:hover:bg-accent"
+        >
+          <RefreshCw className="h-4 w-4" /> Yenile
+        </button>
+      </header>
+
+      {error && (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300">
+          {error}
+        </div>
+      )}
+
+      {!alerts && !error && (
+        <div className="flex items-center justify-center gap-2 rounded-xl border border-[#dce6eb] bg-white p-10 text-sm text-[#60748b] dark:border-border dark:bg-card">
+          <Loader2 className="h-4 w-4 animate-spin" /> Yükleniyor…
+        </div>
+      )}
+
+      {alerts && (
+        <section className="overflow-hidden rounded-2xl border border-[#dce6eb] bg-white shadow-sm dark:border-border dark:bg-card">
+          {/* Hafta başlığı */}
+          <div className="flex items-center justify-between gap-2 bg-[#07616a] px-3 py-3 text-white sm:px-4">
+            <button
+              type="button"
+              aria-label="Önceki hafta"
+              disabled={weekIndex <= 0}
+              onClick={() => setWeek(weeks[weekIndex - 1])}
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-30"
+            >
+              <ChevronLeft className="h-5 w-5" />
+            </button>
+            <div className="text-center">
+              <div className="text-lg font-semibold sm:text-xl">{weekTitle(week)}</div>
+              <div className="text-xs text-white/80">
+                {isThisWeek ? "Bu hafta" : `${week.slice(0, 4)} · ${weeks.length - 1 - weekIndex} hafta önce`}
+                {visible.length > 0 &&
+                  ` · ${visible.length} kişi · ${totalLate} geç kalma · ${formatLateMinutes(totalMinutes)}`}
+              </div>
+            </div>
+            <button
+              type="button"
+              aria-label="Sonraki hafta"
+              disabled={isThisWeek}
+              onClick={() => setWeek(weeks[weekIndex + 1])}
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-30"
+            >
+              <ChevronRight className="h-5 w-5" />
+            </button>
+          </div>
+
+          {/* Hafta seçici: her haftada kaç kişi */}
+          <div className="flex gap-1 overflow-x-auto border-b border-[#eef2f5] px-2 py-2 dark:border-border">
+            {weeks.map((w) => {
+              const count = countByWeek.get(w) ?? 0;
+              const selected = w === week;
+              return (
+                <button
+                  key={w}
+                  type="button"
+                  onClick={() => setWeek(w)}
+                  className={`flex min-w-[64px] flex-1 flex-col items-center rounded-lg px-2 py-1.5 text-xs transition-colors ${
+                    selected
+                      ? "bg-[#e9f5f7] font-semibold text-[#07616a] ring-1 ring-[#07616a] dark:bg-accent dark:text-primary dark:ring-primary"
+                      : "text-[#60748b] hover:bg-[#f3f7f9] dark:text-muted-foreground dark:hover:bg-accent/60"
+                  }`}
+                >
+                  <span className="tabular-nums">{shortDate(w)}</span>
+                  <span
+                    className={`mt-0.5 rounded-full px-1.5 text-[11px] font-semibold tabular-nums ${
+                      count ? "bg-amber-500 text-white" : "text-[#b4c1cc] dark:text-muted-foreground/60"
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Filtreler */}
+          <div className="flex flex-wrap items-center gap-2 px-3 py-2 sm:px-4">
+            <label className="relative min-w-[180px] flex-1">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7c8da0]" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Personel ara"
+                className="h-9 w-full rounded-lg border border-[#dce6eb] bg-white pl-8 pr-3 text-sm outline-none focus:border-[#07616a] dark:border-border dark:bg-card"
+              />
+            </label>
+            <select
+              value={department}
+              onChange={(e) => setDepartment(e.target.value)}
+              className="h-9 rounded-lg border border-[#dce6eb] bg-white px-2 text-sm dark:border-border dark:bg-card"
+            >
+              <option value="">Tüm bölümler</option>
+              {departments.map((d) => (
+                <option key={d} value={d}>{d}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* Haftalık takvim */}
+          {visible.length === 0 ? (
+            <div className="px-4 pb-10 pt-6 text-center text-sm text-[#60748b] dark:text-muted-foreground">
+              {rows.some((row) => row.weekStart === week)
+                ? "Filtreye uyan kişi yok."
+                : "Bu hafta 3 kereden fazla geç kalan yok."}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[720px] text-sm">
+                <thead className="border-y border-[#eef2f5] bg-[#f6f9fb] text-xs text-[#60748b] dark:border-border dark:bg-muted/40 dark:text-muted-foreground">
+                  <tr>
+                    <th className="px-4 py-2 text-left font-medium">Personel</th>
+                    {WORKDAYS.map((label, i) => (
+                      <th key={label} className="px-1 py-2 text-center font-medium">
+                        <div>{label}</div>
+                        <div className="text-[11px] font-normal tabular-nums">{shortDate(addDays(week, i))}</div>
+                      </th>
+                    ))}
+                    <th className="px-4 py-2 text-right font-medium">Toplam</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visible.map((row) => {
+                    const byDate = new Map(row.days.map((day) => [day.date, day]));
+                    return (
+                      <tr key={row.key} className="border-t border-[#eef2f5] first:border-t-0 dark:border-border">
+                        <td className="px-4 py-2.5 align-middle">
+                          <div className="flex items-center gap-1.5 font-semibold">
+                            {row.employee.firstName} {row.employee.lastName}
+                            {row.isNew && (
+                              <span className="rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">Yeni</span>
+                            )}
+                          </div>
+                          {row.employee.departments.length > 0 && (
+                            <div className="text-xs text-[#60748b] dark:text-muted-foreground">
+                              {row.employee.departments.join(", ")}
+                            </div>
+                          )}
+                        </td>
+                        {WORKDAYS.map((label, i) => {
+                          const day = byDate.get(addDays(week, i));
+                          return (
+                            <td key={label} className="px-1 py-2 text-center align-middle">
+                              {day ? (
+                                <div
+                                  className={`mx-auto w-[84px] rounded-lg px-1 py-1.5 ${heatClass(day.minutes)}`}
+                                  title={`Mesai ${day.shiftStart} · Giriş ${formatPdksTime(day.clockIn)}`}
+                                >
+                                  <div className="font-semibold tabular-nums">{formatPdksTime(day.clockIn)}</div>
+                                  <div className="text-[11px] tabular-nums">+{formatLateMinutes(day.minutes)}</div>
+                                </div>
+                              ) : (
+                                <span className="text-[#c3ced8] dark:text-muted-foreground/50">·</span>
+                              )}
+                            </td>
+                          );
+                        })}
+                        <td className="px-4 py-2.5 text-right align-middle">
+                          <div className="font-semibold tabular-nums">{row.lateCount} kez</div>
+                          <div className="text-xs tabular-nums text-[#60748b] dark:text-muted-foreground">
+                            {formatLateMinutes(row.totalMinutes)}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+    </main>
+  );
+}

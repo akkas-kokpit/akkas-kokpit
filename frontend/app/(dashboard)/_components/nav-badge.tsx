@@ -46,6 +46,11 @@ import {
   fetchVehicleAlerts,
   VEHICLE_RECORDS_CHANGED,
 } from "@/lib/vehicle-records";
+import {
+  fetchUnseenLateAlertCount,
+  LATE_ALERTS_CHANGED_EVENT,
+  LATE_ALERTS_HREF,
+} from "@/lib/pdks";
 
 import { ALERT_DAYS } from "./screens/vehicles/vehicle-alerts-bell";
 
@@ -117,6 +122,11 @@ async function loadVehicleAlerts(): Promise<number> {
   return fetchVehicleAlerts(ALERT_DAYS)
     .then((list) => list.length)
     .catch(() => 0);
+}
+
+/** Geç kalma uyarıları: adminlere gelen, görülmemiş (admin değilse backend 0 döner) */
+async function loadLateAlerts(): Promise<number> {
+  return fetchUnseenLateAlertCount().catch(() => 0);
 }
 
 type BadgeDef = {
@@ -213,6 +223,12 @@ const BADGES: Record<string, BadgeDef> = {
     events: [SHIPMENTS_CHANGED_EVENT],
     className: "bg-emerald-500",
     label: "kargon geldi",
+  },
+  [LATE_ALERTS_HREF]: {
+    load: loadLateAlerts,
+    events: [LATE_ALERTS_CHANGED_EVENT],
+    className: "bg-amber-500",
+    label: "geç kalma uyarısı",
   },
   "/arac-yaklasanlar": {
     load: loadVehicleAlerts,

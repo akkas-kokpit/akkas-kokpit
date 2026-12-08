@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Loader2, Plus, Search, Trash2, Users, X } from "lucide-react";
+import { Check, Loader2, Plus, Search, ShieldCheck, Trash2, Users, X } from "lucide-react";
 
 import type { ToastInput } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
-import { fullName, sameSet, type UserAccess } from "@/lib/role-permissions";
+import { fullName, sameSet, type Role, type UserAccess } from "@/lib/role-permissions";
 import {
   createTeam,
   deleteTeam,
@@ -35,6 +35,7 @@ function byName(a: TeamPerson, b: TeamPerson) {
 export function TeamEditor({
   teams,
   people,
+  roles,
   onTeamsChange,
   onAccessChanged,
   showToast,
@@ -43,8 +44,10 @@ export function TeamEditor({
   teams: Team[];
   /** Ekipte seçilebilecek kişiler (Yetkilendirme'deki kişi listesi) */
   people: UserAccess[];
+  /** Ekibe verilebilecek roller (Admin hariç gösterilir) */
+  roles: Role[];
   onTeamsChange: (teams: Team[]) => void;
-  /** Yöneticiye rapor okuma izni verilmiş olabilir: kişi listesi yenilensin */
+  /** Ekip rolleri ya da yöneticinin rapor izni değişmiş olabilir: kişiler ve roller yenilensin */
   onAccessChanged: () => void;
   showToast: (toast: ToastInput) => void;
   /** Kaydedilmemiş değişiklik: sekme değiştirirken uyarı için */
@@ -54,6 +57,10 @@ export function TeamEditor({
     () => teams[0]?.id ?? null,
   );
   const [isDirty, setIsDirty] = useState(false);
+  const inactiveIds = useMemo(
+    () => new Set(people.filter((p) => !p.isActive).map((p) => p.id)),
+    [people],
+  );
   /** Ekip adı ya da kişi adı: kişinin hangi ekipte olduğunu bulmak için */
   const [search, setSearch] = useState("");
 
@@ -104,9 +111,10 @@ export function TeamEditor({
     if (isDirty) {
       showToast({
         kind: "confirm",
-        title: "Kaydedilmemiş değişiklikler var.",
-        description: "Başka bir ekibe geçersen bu değişiklikler kaybolur.",
-        actionLabel: "Değişiklikleri bırak",
+        title: "Kaydetmediğin değişiklikler var",
+        description: "Bu ekipte yaptığın değişiklikleri henüz kaydetmedin. Başka ekibe geçersen kaydedilmeden silinir.",
+        actionLabel: "Kaydetmeden geç",
+        cancelLabel: "Kal, kaydedeceğim",
         danger: true,
         onAction: () => {
           setIsDirty(false);
@@ -194,8 +202,17 @@ export function TeamEditor({
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate text-sm font-medium">{item.name}</span>
                     <span className="truncate text-xs text-subtle">
-                      {fullName(item.manager)} · {item.members.length} üye
+                      {fullName(item.manager)} ·{" "}
+                      {item.members.filter((m) => !inactiveIds.has(m.id)).length} üye
                     </span>
+                    {(item.roles?.length ?? 0) > 0 && (
+                      <span className="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-chart-4">
+                        <ShieldCheck className="size-3 shrink-0" aria-hidden />
+                        <span className="truncate">
+                          {item.roles!.map((r) => r.name).join(", ")}
+                        </span>
+                      </span>
+                    )}
                     {hits.map((hit) => (
                       <span
                         key={hit.person.id}
@@ -226,9 +243,11 @@ export function TeamEditor({
         </section>
       ) : (
         <TeamForm
-          key={String(selected)}
+          // Ekip yeniden yüklenince (ör. biri pasife alındı) form da tazelenir
+          key={`${String(selected)}:${team ? `${team.manager.id}-${team.members.map((m) => m.id).join(",")}-${(team.roles ?? []).map((r) => r.id).join(",")}` : ""}:${inactiveIds.size}`}
           team={team}
           people={people}
+          roles={roles}
           teamsOf={teamsOf}
           onDirtyChange={setIsDirty}
           onSaved={handleSaved}
@@ -243,6 +262,7 @@ export function TeamEditor({
 function TeamForm({
   team,
   people,
+  roles,
   teamsOf,
   onDirtyChange,
   onSaved,
@@ -252,6 +272,7 @@ function TeamForm({
   /** null: yeni ekip */
   team: Team | null;
   people: UserAccess[];
+  roles: Role[];
   teamsOf: Map<number, string[]>;
   onDirtyChange: (dirty: boolean) => void;
   onSaved: (team: Team, created: boolean) => void;
@@ -261,14 +282,22 @@ function TeamForm({
   const isNew = team === null;
   const initialName = team?.name ?? "";
   const initialManagerId = team?.manager.id ?? null;
-  const initialMemberIds = useMemo(
-    () => team?.members.map((m) => m.id) ?? [],
+  // İşten ayrılmış (pasif) üyeler hiç gösterilmez; kaydedince ekipten de silinir
+  const initialMemberIds = useMemo(() => {
+    const inactive = new Set(people.filter((p) => !p.isActive).map((p) => p.id));
+    return team?.members.map((m) => m.id).filter((id) => !inactive.has(id)) ?? [];
+  }, [team, people]);
+  const initialRoleIds = useMemo(
+    () => team?.roles?.map((r) => r.id) ?? [],
     [team],
   );
+  // Admin rolü ekibe verilmez; kişiye tek tek verilir
+  const teamRoleOptions = roles.filter((r) => !r.isSystem);
 
   const [name, setName] = useState(initialName);
   const [managerId, setManagerId] = useState<number | null>(initialManagerId);
   const [memberIds, setMemberIds] = useState<number[]>(initialMemberIds);
+  const [roleIds, setRoleIds] = useState<number[]>(initialRoleIds);
   const [pickId, setPickId] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -294,21 +323,38 @@ function TeamForm({
   const dirty =
     name.trim() !== initialName ||
     managerId !== initialManagerId ||
-    !sameSet(memberIds, initialMemberIds);
+    !sameSet(memberIds, initialMemberIds) ||
+    !sameSet(roleIds, initialRoleIds);
 
-  function update(next: { name?: string; managerId?: number | null; memberIds?: number[] }) {
+  function update(next: {
+    name?: string;
+    managerId?: number | null;
+    memberIds?: number[];
+    roleIds?: number[];
+  }) {
     const n = next.name ?? name;
     const m = next.managerId !== undefined ? next.managerId : managerId;
     const ids = next.memberIds ?? memberIds;
+    const rIds = next.roleIds ?? roleIds;
     if (next.name !== undefined) setName(n);
     if (next.managerId !== undefined) setManagerId(m);
     if (next.memberIds) setMemberIds(ids);
+    if (next.roleIds) setRoleIds(rIds);
     setError(null);
     onDirtyChange(
       n.trim() !== initialName ||
       m !== initialManagerId ||
-      !sameSet(ids, initialMemberIds),
+      !sameSet(ids, initialMemberIds) ||
+      !sameSet(rIds, initialRoleIds),
     );
+  }
+
+  function toggleRole(id: number) {
+    update({
+      roleIds: roleIds.includes(id)
+        ? roleIds.filter((r) => r !== id)
+        : [...roleIds, id],
+    });
   }
 
   function chooseManager(value: string) {
@@ -330,6 +376,7 @@ function TeamForm({
     setName(initialName);
     setManagerId(initialManagerId);
     setMemberIds(initialMemberIds);
+    setRoleIds(initialRoleIds);
     setError(null);
     onDirtyChange(false);
   }
@@ -347,7 +394,7 @@ function TeamForm({
 
     setIsSaving(true);
     try {
-      const input = { name: trimmed, managerId, memberIds };
+      const input = { name: trimmed, managerId, memberIds, roleIds };
       const saved = isNew
         ? await createTeam(input)
         : await updateTeam(team.id, input);
@@ -418,7 +465,7 @@ function TeamForm({
         {!isNew && (
           <div className="flex flex-col items-end gap-1.5">
             <span className="text-sm text-muted-foreground tabular-nums">
-              {team.members.length} üye
+              {initialMemberIds.length} üye
             </span>
             <Button
               variant="outline"
@@ -462,6 +509,56 @@ function TeamForm({
             <option value={manager.id}>{fullName(manager)} (pasif)</option>
           )}
         </select>
+      </div>
+
+      {/* Ekip rolleri */}
+      <div className="flex flex-col gap-2.5 border-b border-border px-4 sm:px-5 py-4">
+        <div className="flex flex-col gap-0.5">
+          <h3 className="text-[13px] font-semibold">
+            Ekip rolleri{roleIds.length > 0 ? ` · ${roleIds.length}` : ""}
+          </h3>
+          <span className="text-xs text-muted-foreground">
+            Yönetici ve bütün üyeler bu rollerin izinlerini alır. Ekibe katılan
+            kendiliğinden alır, ekipten çıkan kaybeder.
+          </span>
+        </div>
+        {teamRoleOptions.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            Verilebilecek rol yok. Önce Roller sekmesinden bir rol oluştur.
+          </p>
+        ) : (
+          <div role="group" aria-label="Ekip rolleri" className="flex flex-wrap gap-2">
+            {teamRoleOptions.map((role) => {
+              const on = roleIds.includes(role.id);
+              return (
+                <button
+                  key={role.id}
+                  type="button"
+                  role="checkbox"
+                  aria-checked={on}
+                  disabled={isSaving}
+                  onClick={() => toggleRole(role.id)}
+                  className={cn(
+                    "inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+                    on
+                      ? "border-chart-4 bg-chart-4 font-medium text-white"
+                      : "border-input bg-popover text-foreground hover:bg-secondary/60",
+                  )}
+                >
+                  {on && <Check className="size-3.5" aria-hidden />}
+                  {role.name}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {roleIds.length > 0 && (
+          <p className="text-xs text-subtle">
+            {members.length + (managerId ? 1 : 0)} kişi bu rolleri alıyor
+            {managerId && manager ? ` (yönetici ${fullName(manager)} dahil)` : ""}.
+            Admin rolü ekibe verilemez.
+          </p>
+        )}
       </div>
 
       {/* Üyeler */}

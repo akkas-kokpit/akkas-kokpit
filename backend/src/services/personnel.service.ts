@@ -112,6 +112,8 @@ export type SignatureJobTitleItem = JobTitleItem & { userCount: number };
 export type UpdateSignatureInput = {
     jobTitleId?: number;
     phone?: string;
+    /** Numara başkasının şirket cebiyse de kaydet (ortak hat; kullanıcı onayladı) */
+    allowSharedPhone?: boolean;
 };
 
 /** Şirket cebi değiştiyse eski ve yeni değer (kayıt geçmişi için) */
@@ -322,7 +324,12 @@ export class PersonnelService {
         let phoneChange: SignatureUpdateResult["phoneChange"] = null;
         const phone = payload.phone?.trim();
         if (phone && phone !== user.phone) {
-            await assertPhoneAvailable(phone, { exceptUserId: userId, field: "phone", revealOwner: true });
+            await assertPhoneAvailable(phone, {
+                exceptUserId: userId,
+                field: "phone",
+                revealOwner: true,
+                allowSharedCompany: payload.allowSharedPhone === true,
+            });
             await this.userRepository.update(userId, { phone });
             phoneChange = { from: user.phone, to: phone };
             // Kişide zimmetli cep telefonu varsa onun numarası da güncellenir
@@ -359,6 +366,8 @@ export class PersonnelService {
             payload.extension !== undefined
                 ? (await this.personnelRepository.findProfile(userId))?.extension ?? null
                 : undefined;
+
+        await this.assertValidShift(userId, payload);
 
         const secrets = await this.personnelRepository.findSecrets(userId);
         const tc = diffSecret(secrets?.tcNoEnc, normalizeTcNo(payload.tcNo));
@@ -398,6 +407,12 @@ export class PersonnelService {
             workType: payload.workType,
             hasBes: payload.hasBes,
             hasIep: payload.hasIep,
+
+            // Mesai / vardiya bilgisi
+            shiftName: text(payload.shiftName),
+            shiftStartTime: payload.shiftStartTime,
+            shiftEndTime: payload.shiftEndTime,
+            shiftDailyMinutes: payload.shiftDailyMinutes,
 
             // Özlük (şifreli)
             tcNoEnc: tc.enc,
@@ -1016,6 +1031,20 @@ export class PersonnelService {
         return row;
     }
 
+    /** Mesai bitişi başlangıçtan sonra olmalı (gece vardiyası desteklenmiyor: ÇSYS 21.00'de kapanır). */
+    private async assertValidShift(userId: number, payload: UpdateProfileInput) {
+        if (payload.shiftStartTime === undefined && payload.shiftEndTime === undefined) return;
+        const current = await this.personnelRepository.findProfile(userId);
+        const start = payload.shiftStartTime !== undefined ? payload.shiftStartTime : current?.shiftStartTime;
+        const end = payload.shiftEndTime !== undefined ? payload.shiftEndTime : current?.shiftEndTime;
+        if (start && end && end <= start) {
+            throw new AppError("Mesai bitiş saati başlangıç saatinden sonra olmalı.", {
+                statusCode: HTTP_STATUS.BAD_REQUEST,
+                code: "INVALID_SHIFT_TIMES",
+            });
+        }
+    }
+
     /* --------------------------- Serileştirme --------------------------- */
 
     private serialize(
@@ -1042,6 +1071,12 @@ export class PersonnelService {
                 : null,
             employmentStatus: p?.employmentStatus ?? "WORKING",
             workType: p?.workType ?? null,
+            shift: {
+                name: p?.shiftName ?? null,
+                startTime: p?.shiftStartTime ?? null,
+                endTime: p?.shiftEndTime ?? null,
+                dailyMinutes: p?.shiftDailyMinutes ?? null,
+            },
             companyGmail: p?.companyGmail ?? null,
             gmailAccounts: (p?.gmailAccounts ?? []).map((account) =>
                 this.serializeGmailAccount(account),

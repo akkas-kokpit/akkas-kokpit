@@ -32,7 +32,7 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       JWT_EXPIRES_IN: 8h
       CORS_ORIGIN: ${CORS_ORIGIN}
-      API_PUBLIC_URL: https://kokpit.akkasgroup.com
+      API_PUBLIC_URL: https://koqpit.akkasgroup.com
       INITIAL_PASSWORD: ${INITIAL_PASSWORD}
       REPORT_UPLOAD_DIR: /app/uploads/reports
       CHECKUP_REPORT_DIR: /app/uploads/checkup-reports

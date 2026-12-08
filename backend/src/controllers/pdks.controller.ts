@@ -7,6 +7,12 @@ import type {
 
 import { AppError } from "../errors/app-error.js";
 import { PdksService } from "../services/pdks.service.js";
+import {
+  canViewLateAlerts,
+  countUnseenLateAlerts,
+  listLateAlerts,
+  markLateAlertsSeen,
+} from "../services/pdks-late-alerts.js";
 
 // Giriş yapan kullanıcının ID bilgisini al
 function requireUserId(req: Request): number {
@@ -20,6 +26,16 @@ function requireUserId(req: Request): number {
   }
 
   return userId;
+}
+
+// Geç kalma uyarılarını yalnızca "pdks:late-alerts" izni olanlar görür
+function requireLateAlertsPermission(req: Request): void {
+  if (!canViewLateAlerts(req.user!)) {
+    throw new AppError("Geç kalma uyarılarını görme yetkiniz yok.", {
+      statusCode: 403,
+      code: "FORBIDDEN",
+    });
+  }
 }
 
 export class PdksController {
@@ -219,6 +235,72 @@ export class PdksController {
   // ==========================================
 
   // Admin: Personellerin günlük mesai durumları
+  // Geç Kalma Uyarıları ("pdks:late-alerts" izni olanlar)
+  lateAlertsAccess = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      requireUserId(req);
+      res.status(200).json({ canView: canViewLateAlerts(req.user!) });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  lateAlertsUnseenCount = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const userId = requireUserId(req);
+      // İzni olmayanlarda rozet hiç çıkmasın
+      const count = canViewLateAlerts(req.user!) ? await countUnseenLateAlerts(userId) : 0;
+      res.status(200).json({ count });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  lateAlerts = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const userId = requireUserId(req);
+      requireLateAlertsPermission(req);
+      res.status(200).json({ data: await listLateAlerts(userId) });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  markLateAlertsSeen = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const userId = requireUserId(req);
+      requireLateAlertsPermission(req);
+      await markLateAlertsSeen(userId);
+      res.status(204).end();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getAdminEmployeeMonth = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const rawUserId = req.params.userId;
+      const userId = Number(rawUserId);
+      if (typeof rawUserId !== "string" || !/^[1-9]\d*$/.test(rawUserId) ||
+          !Number.isSafeInteger(userId) || userId > 2_147_483_647) {
+        throw new AppError("Geçersiz personel numarası.", {
+          statusCode: 400,
+          code: "INVALID_EMPLOYEE_ID",
+        });
+      }
+      const month = typeof req.query.month === "string" ? req.query.month : undefined;
+      const result = await this.pdksService.getMonth(userId, month);
+
+      res.status(200).json({ data: result });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   getAdminEmployeeToday = async (
     req: Request,
     res: Response,

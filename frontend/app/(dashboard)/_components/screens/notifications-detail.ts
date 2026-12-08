@@ -15,6 +15,7 @@ import {
 } from "@/lib/requests";
 import { fetchVisits, shiftDate } from "@/lib/sales-visits";
 import { fetchVehicleAlerts } from "@/lib/vehicle-records";
+import { fetchLateAlerts, formatLateMinutes, LATE_ALERTS_HREF } from "@/lib/pdks";
 import {
   fetchMyVehicleRequests,
   fetchVehicleRequests,
@@ -371,7 +372,29 @@ const myRequests: Loader = async () => {
  * Hangi kaynağın ayrıntısı nasıl çekilir (nav-badge.tsx'teki BADGES ile aynı adresler).
  * Burada olmayan kaynak sayfada yalnızca özet satırıyla görünür.
  */
+/** Geç kalma uyarıları: görülmemiş olanlar (listeyi çekmek görüldü saymaz) */
+async function lateAlerts(): Promise<NotificationDetail[]> {
+  const alerts = await fetchLateAlerts();
+  return alerts
+    .filter((alert) => !alert.seenAt)
+    .map((alert) => {
+      const name = `${alert.employee.firstName} ${alert.employee.lastName}`;
+      const total = alert.days.reduce((sum, day) => sum + day.minutes, 0);
+      return {
+        key: String(alert.id),
+        title: `${name} bu hafta ${alert.lateCount}. kez geç kaldı`,
+        meta: [alert.employee.departments.join(", "), `Toplam gecikme ${formatLateMinutes(total)}`]
+          .filter(Boolean)
+          .join(" · "),
+        tag: `${alert.lateCount} kez`,
+        tone: alert.lateCount >= 4 ? "danger" : "warn",
+        href: LATE_ALERTS_HREF,
+      };
+    });
+}
+
 export const DETAIL_LOADERS: Record<string, Loader> = {
+  [LATE_ALERTS_HREF]: lateAlerts,
   "/arac-yaklasanlar": vehicleAlerts,
   "/arac-talepleri": pendingVehicleRequests,
   "/arac-taleplerim": myVehicleRequestDecisions,

@@ -15,6 +15,7 @@ export const PERMISSIONS = [
   "my-entries:manage",
   "my-report:write",
   "work-reports:view",
+  "report-calendar:view",
   "leaves:view",
   "leave-requests:view",
   "leaves:approve",
@@ -25,6 +26,7 @@ export const PERMISSIONS = [
   "sales-visits:view-all",
   "pdks:manage",
   "pdks:admin",
+  "pdks:late-alerts",
   "receivables:view",
   "companies:import",
   "kpi:view",
@@ -41,6 +43,14 @@ export const PERMISSIONS = [
   "signatures:view-all",
   "permissions:manage",
   "disclosure:view",
+  "report-calendar:view-all",
+  "kpi:view-all",
+  "kpi:manage",
+  "kpi:verify",
+  "kpi:finalize",
+  "kpi:adjust",
+  "kpi:lock",
+  "kpi:export",
   "receivables:send",
   "receivables:manage",
   "receivables:import",
@@ -68,8 +78,7 @@ export type Permission = (typeof PERMISSIONS)[number];
 
 export const BASE_PERMISSIONS: readonly Permission[] = [
   "home:view",
-  "my-report:write",
-  "pdks:manage"
+  "my-report:write"
 ];
 
 /** Çalışanın kendi sayfaları (menüde personal: true). Admin'de kapalı başlar. */

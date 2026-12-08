@@ -3,8 +3,8 @@ import type { MetadataRoute } from "next";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: "Akkaş Kokpit",
-    short_name: "Kokpit",
+    name: "Akkaş Koqpit",
+    short_name: "Koqpit",
     description: "Akkaş Group iç yönetim paneli.",
     start_url: "/login",
     scope: "/",
@@ -14,13 +14,13 @@ background_color: "#013745",
 theme_color: "#013745",
     icons: [
       {
-        src:"/icons/icon-192-v2.png",
+        src:"/icons/icon-192-v2.png?v=4",
         sizes: "192x192",
         type: "image/png",
         purpose: "any",
       },
       {
-  src: "/icons/icon-512.png",
+  src: "/icons/icon-512.png?v=4",
   sizes: "512x512",
   type: "image/png",
   purpose: "maskable",

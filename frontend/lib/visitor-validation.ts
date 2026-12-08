@@ -48,6 +48,22 @@ export function sanitizePhoneInput(raw: string): string {
     return value.slice(0, VISIT_LIMITS.phoneInput);
 }
 
+/**
+ * Yazarken Türkiye numarasını biçimlendirir: "05455454545" → "0545 545 45 45".
+ * Başında 0 yoksa eklenir ("545..." → "0545 ..."), en fazla 11 hane yazılabilir.
+ * "+" ya da "00" ile başlayan yabancı numaralara dokunulmaz.
+ */
+export function formatPhoneAsYouType(raw: string): string {
+    const trimmed = raw.trimStart();
+    if (trimmed.startsWith("+") || trimmed.startsWith("00")) return sanitizePhoneInput(raw);
+    let digits = trimmed.replace(/\D/g, "");
+    if (!digits) return "";
+    if (!digits.startsWith("0")) digits = `0${digits}`;
+    digits = digits.slice(0, 11);
+    const groups = [digits.slice(0, 4), digits.slice(4, 7), digits.slice(7, 9), digits.slice(9, 11)];
+    return groups.filter(Boolean).join(" ");
+}
+
 type PhoneResult = { ok: true; e164: string; display: string } | { ok: false; error: string };
 
 /**

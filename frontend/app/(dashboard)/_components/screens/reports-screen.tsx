@@ -10,9 +10,11 @@ import {
   useRef,
   useState,
 } from "react";
+import Link from "next/link";
 import {
   ArrowDownUp,
   BellRing,
+  CalendarDays,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -21,7 +23,6 @@ import {
   Maximize2,
   MessageSquare,
   Paperclip,
-  Phone,
   Search,
   Users,
   X,
@@ -51,7 +52,7 @@ import {
 } from "@/lib/work-reports";
 import {
   fetchMyTeams,
-  leaveLabel,
+  type MyTeam,
   type MyTeamMember,
   type MyTeamsOverview,
 } from "@/lib/my-teams";
@@ -59,6 +60,7 @@ import { cn } from "@/lib/utils";
 
 import { ReportReplies } from "@/app/(dashboard)/_components/report-replies";
 import { ReportDetail } from "./reports/report-detail";
+import { hasPermission } from "../../_lib/permissions";
 
 /** Bugün açıkken yeni rapor kontrolü aralığı */
 const POLL_MS = 30_000;
@@ -221,7 +223,7 @@ function relativeTime(iso: string, now: number): string {
 }
 
 /** Küçük segment seçici (okunma filtresi) */
-function Segmented<T extends string>({
+export function Segmented<T extends string>({
   label,
   value,
   options,
@@ -747,12 +749,13 @@ export function ReportsScreen() {
           : "Aramana uygun rapor yok.";
 
   return (
-    <div className="flex flex-col gap-2 sm:gap-3">
+    <div className="flex flex-col gap-2">
 
       {/* Üst bar: başlık + özet solda, tarih sağda */}
-      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-b border-border pb-2 sm:gap-y-2 sm:pb-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
-          <h1 className="flex items-center gap-2 text-lg font-semibold tracking-tight sm:text-xl">
+      {/* Telefonda: başlık bir satır; "kişi gönderdi" ve tarih aynı satırda */}
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <div className="contents sm:flex sm:min-w-0 sm:flex-wrap sm:items-center sm:gap-x-4 sm:gap-y-1">
+          <h1 className="flex basis-full items-center gap-2 text-lg font-semibold tracking-tight sm:basis-auto sm:text-xl">
             Günlük Çalışma Raporları
             {isToday && (
               <span
@@ -763,7 +766,7 @@ export function ReportsScreen() {
             )}
           </h1>
 
-          <div className="flex items-center gap-2.5 text-sm">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1 text-sm sm:flex-none">
             {hasTeams && (
               <>
                 <span className="tabular-nums">
@@ -840,21 +843,39 @@ export function ReportsScreen() {
 
       <>
         {/* Ekip sekmeleri: yalnızca birden fazla seçenek varsa */}
-        {teamTabs.length > 1 && (
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <span className="hidden items-center gap-1.5 text-xs text-subtle sm:inline-flex">
-              <Users className="size-3.5" aria-hidden />
-              Ekip
-            </span>
-            <Segmented
-              label="Ekip"
-              value={teamKey}
-              options={teamTabs}
-              onChange={(value) => {
-                setTeamKey(value);
-                setPersonId(null);
-              }}
-            />
+        {/* Ekip sekmeleri ve aynı satırda ekip özeti + Rapor Takvimi bağlantısı */}
+        {(teamTabs.length > 1 || (hasTeams && teamKey !== OTHER)) && (
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+            {teamTabs.length > 1 && (
+              <Segmented
+                label="Ekip"
+                value={teamKey}
+                options={teamTabs}
+                onChange={(value) => {
+                  setTeamKey(value);
+                  setPersonId(null);
+                }}
+              />
+            )}
+            {hasTeams && teamKey !== OTHER && (
+              <TeamPanel
+                title={
+                  teamKey === ALL_TEAMS
+                    ? "Tüm ekipler"
+                    : (teamTabs.find((tab) => tab.value === teamKey)?.label ??
+                      "Ekip")
+                }
+                teamKey={teamKey}
+                groups={
+                  teamKey === ALL_TEAMS
+                    ? teams
+                    : teams.filter((team) => String(team.id) === teamKey)
+                }
+                members={members}
+                selectedId={personId}
+                onSelect={(id) => setPersonId((current) => (current === id ? null : id))}
+              />
+            )}
           </div>
         )}
 
@@ -894,29 +915,8 @@ export function ReportsScreen() {
           </div>
         )}
 
-        <div
-          className={cn(
-            "grid items-start gap-3",
-            hasTeams && teamKey !== OTHER && "lg:grid-cols-[280px_minmax(0,1fr)]",
-          )}
-        >
-          {/* Sol: ekip üyeleri ve durumları */}
-          {hasTeams && teamKey !== OTHER && (
-            <TeamPanel
-              title={
-                teamKey === ALL_TEAMS
-                  ? "Tüm ekipler"
-                  : (teamTabs.find((tab) => tab.value === teamKey)?.label ??
-                    "Ekip")
-              }
-              members={members}
-              selectedId={personId}
-              isToday={isToday}
-              onSelect={(id) => setPersonId((current) => (current === id ? null : id))}
-            />
-          )}
-
-          {/* Sağ: raporlar */}
+        <div className="flex flex-col gap-3">
+          {/* Raporlar */}
           <div className="flex min-w-0 flex-col gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <label className="flex min-w-0 flex-1 basis-48 items-center gap-2 rounded-lg border border-input bg-background px-3 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40 sm:max-w-sm sm:min-w-[180px] sm:basis-auto">
@@ -1158,188 +1158,98 @@ export function ReportsScreen() {
   );
 }
 
-/* ---------- Sol panel: ekip üyeleri ---------- */
+/* ---------- Ekip durumu (özet satırı) ---------- */
 
+/**
+ * Raporların üstünde tek satır: ekip adı, kişi sayısı, tek ekip seçiliyse
+ * yöneticisi ve "N gönderdi · N göndermedi · N izinli". Kimin hangi gün
+ * gönderdiği Rapor Takvimi sayfasında.
+ */
 function TeamPanel({
   title,
+  teamKey,
+  groups,
   members,
   selectedId,
-  isToday,
   onSelect,
 }: {
   /** Seçili birimin adı (ör. "Yazılım"); "Tümü" seçiliyse "Tüm ekipler" */
   title: string;
+  /** Seçili ekip sekmesi (takvim aynı ekiple açılır) */
+  teamKey: string;
+  /** Gösterilen ekipler (Tümü'nde hepsi, değilse seçili ekip) */
+  groups: MyTeam[];
+  /** Seçili sekmedeki kişiler (bir kişi bir kez) */
   members: MyTeamMember[];
   selectedId: number | null;
-  isToday: boolean;
   onSelect: (id: number) => void;
 }) {
-  // Sıra: göndermeyenler, izinliler, gönderenler; her grup kendi içinde ada göre
-  const rank = (member: MyTeamMember) =>
-    isFullDayLeave(member) ? 1 : member.reportCount > 0 ? 2 : 0;
-  const sorted = [...members].sort(
-    (a, b) =>
-      rank(a) - rank(b) || fullName(a).localeCompare(fullName(b), "tr"),
-  );
-  /*
-    Telefonda liste raporların üstünde bütün ekranı kaplamasın: kapalı başlar,
-    başlıkta özet görünür. Masaüstünde (lg) liste her zaman açıktır.
-  */
-  const [isOpen, setIsOpen] = useState(false);
-  const onLeaveCount = members.filter(isFullDayLeave).length;
-  const sentCount = members.filter(
+  const leave = members.filter(isFullDayLeave).length;
+  const sent = members.filter(
     (member) => member.reportCount > 0 && !isFullDayLeave(member),
   ).length;
-  const notSentCount = members.length - onLeaveCount - sentCount;
+  const missing = members.length - leave - sent;
+  const manager = groups.length === 1 ? groups[0].manager : null;
   const summary = [
-    sentCount > 0 && `${sentCount} gönderdi`,
-    notSentCount > 0 && `${notSentCount} göndermedi`,
-    onLeaveCount > 0 && `${onLeaveCount} izinli`,
+    `${sent} gönderdi`,
+    missing > 0 && `${missing} göndermedi`,
+    leave > 0 && `${leave} izinli`,
   ]
     .filter(Boolean)
     .join(" · ");
+  // Takvim bağlantısı yalnız yetkisi olana (Admin ya da Yetkilendirme'den verilen)
+  const canSeeCalendar = hasPermission(useSessionUser(), "report-calendar:view");
+  const calendarHref =
+    teamKey === ALL_TEAMS
+      ? "/rapor-takvimi"
+      : `/rapor-takvimi?ekip=${encodeURIComponent(teamKey)}`;
 
   return (
     <section
-      aria-label={title}
-      className="flex flex-col overflow-hidden rounded-xl border border-border bg-card lg:sticky lg:top-3"
+      aria-label={`${title} durumu`}
+      // Sekmelerin yanına sığmazsa kendi satırına geçer (sıkışıp bölünmez)
+      className="flex min-w-[min(100%,26rem)] flex-1 items-center gap-x-2 text-xs"
     >
-      <h2
-        className={cn(
-          "flex items-center justify-between gap-2 border-border text-xs font-semibold text-muted-foreground lg:border-b",
-          isOpen && "border-b",
-        )}
-      >
-        <button
-          type="button"
-          onClick={() => setIsOpen((current) => !current)}
-          aria-expanded={isOpen}
-          aria-controls="team-panel-list"
-          className="flex min-h-10 min-w-0 flex-1 items-center gap-1.5 px-3 py-2 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none lg:pointer-events-none lg:min-h-0"
-        >
-          <Users className="size-3.5 shrink-0" aria-hidden />
-          <span className="min-w-0 shrink truncate">
-            {title} ({members.length})
-          </span>
-          {summary && (
-            <span className="min-w-0 truncate font-normal text-subtle lg:hidden">
-              · {summary}
-            </span>
-          )}
-          <ChevronDown
-            className={cn(
-              "ml-auto size-4 shrink-0 transition-transform lg:hidden",
-              isOpen && "rotate-180",
-            )}
-            aria-hidden
-          />
-        </button>
+      {/* Telefonda ekip adı yazmaz: seçili sekmede zaten görünüyor */}
+      <span className="hidden min-w-0 shrink-0 items-center gap-1.5 font-semibold text-foreground sm:flex">
+        <Users className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+        <span className="truncate">
+          {title} ({members.length})
+        </span>
+      </span>
+      {manager && (
+        <span className="min-w-0 truncate text-muted-foreground">
+          <span className="hidden sm:inline">· </span>Yönetici:{" "}
+          <span className="font-medium text-foreground">{manager.fullName}</span>
+        </span>
+      )}
+      <span className="shrink-0 whitespace-nowrap text-muted-foreground tabular-nums">
+        <span className={cn(!manager && "hidden sm:inline")}>· </span>
+        {summary}
+      </span>
+      <span className="ml-auto flex shrink-0 items-center gap-3">
         {selectedId !== null && (
           <button
             type="button"
             onClick={() => onSelect(selectedId)}
-            className="shrink-0 px-3 py-2 font-medium text-teal-700 hover:underline dark:text-teal-300"
+            className="font-medium text-teal-700 hover:underline dark:text-teal-300"
           >
             Tüm kişiler
           </button>
         )}
-      </h2>
-
-      {sorted.length === 0 ? (
-        <p
-          id="team-panel-list"
-          className={cn(
-            "px-3 py-6 text-sm text-muted-foreground lg:block",
-            !isOpen && "hidden",
-          )}
+        {canSeeCalendar && (
+        <Link
+          href={calendarHref}
+          className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 font-medium text-teal-700 hover:bg-teal-500/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:text-teal-300"
         >
-          Bu ekipte üye yok.
-        </p>
-      ) : (
-        <ul
-          id="team-panel-list"
-          className={cn(
-            "max-h-[60vh] divide-y divide-border overflow-y-auto lg:block lg:max-h-[70vh]",
-            !isOpen && "hidden",
-          )}
-        >
-          {sorted.map((member) => (
-            <li
-              key={member.id}
-              className={cn(
-                "group flex items-center gap-2 px-3 py-1.5",
-                member.id === selectedId && "bg-secondary/60",
-              )}
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  onSelect(member.id);
-                  setIsOpen(false);
-                }}
-                aria-pressed={member.id === selectedId}
-                className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-none"
-              >
-                <Avatar author={{ ...member, teams: [] }} size="xs" />
-                <span className="flex min-w-0 flex-1 flex-col leading-tight">
-                  <span className="truncate text-sm font-medium">
-                    {fullName(member)}
-                  </span>
-                  <MemberStatus member={member} isToday={isToday} />
-                </span>
-              </button>
-
-              <span className="flex shrink-0 items-center opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100">
-                {member.phone && (
-                  <a
-                    href={`tel:${member.phone}`}
-                    aria-label={`${fullName(member)} kişisini ara`}
-                    title={member.phone}
-                    className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground"
-                  >
-                    <Phone className="size-3.5" aria-hidden />
-                  </a>
-                )}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+          <CalendarDays className="size-4 sm:size-3.5" aria-hidden />
+          {/* Telefonda yalnız simge */}
+          <span className="sr-only sm:not-sr-only">Rapor takvimi</span>
+          <ChevronRight className="size-3.5" aria-hidden />
+        </Link>
+        )}
+      </span>
     </section>
-  );
-}
-
-function MemberStatus({
-  member,
-  isToday,
-}: {
-  member: MyTeamMember;
-  isToday: boolean;
-}) {
-  const leave = member.leave;
-
-  return (
-    <span className="flex flex-wrap items-center gap-1 text-[11px]">
-      {member.reportCount > 0 ? (
-        <span className="font-medium text-emerald-700 tabular-nums dark:text-emerald-300">
-          ✓ {formatTime(member.lastSubmittedAt!)}
-          {member.reportCount > 1 && ` · ${member.reportCount} rapor`}
-        </span>
-      ) : !isFullDayLeave(member) ? (
-        <span className="font-medium text-warning">
-          {isToday ? "Henüz göndermedi" : "Göndermedi"}
-        </span>
-      ) : null}
-      {leave && (
-        // Listede yalnızca "İzinli"; izin türü ve açıklama üzerine gelince görünür
-        <span
-          className="cursor-help rounded bg-sky-500/10 px-1 font-medium text-sky-700 dark:text-sky-300"
-          title={[leaveLabel(leave), leave.note].filter(Boolean).join(" · ")}
-        >
-          İzinli
-        </span>
-      )}
-    </span>
   );
 }
 
@@ -1481,7 +1391,7 @@ function ReportRow({
       onClick={handleRowClick}
       aria-current={isSelected ? "true" : undefined}
       className={cn(
-        "group relative grid w-full cursor-pointer gap-x-5 gap-y-0.5 px-3 py-1.5 transition-colors sm:px-4 hover:bg-secondary/30 md:grid-cols-[200px_minmax(0,1fr)]",
+        "group relative grid w-full cursor-pointer gap-x-5 gap-y-0.5 px-3 py-1.5 transition-colors sm:px-4 hover:bg-secondary/30 md:grid-cols-[250px_minmax(0,1fr)]",
         isUnread && "bg-teal-500/[0.03]",
         isExpanded && "bg-secondary/20",
         isSelected && "bg-secondary/60",
@@ -1689,7 +1599,7 @@ function ReportRow({
 }
 
 /** Sağdan kayarak açılan panel: sayfa arkada görünür kalır */
-function ReportDrawer({
+export function ReportDrawer({
   reportId,
   onClose,
   children,

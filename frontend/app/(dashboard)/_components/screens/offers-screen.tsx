@@ -33,12 +33,13 @@ import {
   formatDay,
   formatPrice,
   OFFERS_CHANGED_EVENT,
-  priceUnitHint,
+  priceUnitLabel,
   reactivateOffers,
   type DeactivationReason,
   type OfferListItem,
   type OfferStatus,
 } from "@/lib/offers";
+import { shortCompanyTitle } from "@/lib/company-title";
 import { cn } from "@/lib/utils";
 
 import { ConfirmDialog } from "../confirm-dialog";
@@ -86,13 +87,11 @@ function SortButton({
   column,
   sort,
   onSort,
-  alignRight = false,
 }: {
   label: string;
   column: SortKey;
   sort: Sort;
   onSort: (key: SortKey) => void;
-  alignRight?: boolean;
 }) {
   const active = sort.key === column;
   const Icon = !active ? ChevronsUpDown : sort.dir === "asc" ? ArrowUp : ArrowDown;
@@ -103,7 +102,6 @@ function SortButton({
       className={cn(
         "inline-flex items-center gap-1 uppercase tracking-wide hover:text-foreground",
         active && "text-foreground",
-        alignRight && "flex-row-reverse",
       )}
     >
       {label}
@@ -366,7 +364,7 @@ export function OffersScreen() {
     key === "all" ? base.length : base.filter((item) => item.status === key).length;
 
   const showOwner = canViewAll && !ownerId;
-  const columnCount = 6 + Number(showOwner) + Number(showSelection);
+  const columnCount = 6 + Number(showSelection);
 
   return (
     <div className="flex flex-col gap-6">
@@ -676,12 +674,14 @@ export function OffersScreen() {
               const summary = (
                 <span className="flex min-w-0 flex-1 flex-col gap-1">
                   <span className="flex items-start justify-between gap-2">
-                    <span className="text-[13px] font-medium">{item.customerName}</span>
+                    <span className="text-[13px] font-medium" title={item.customerName}>
+                      {shortCompanyTitle(item.customerName)}
+                    </span>
                     <OfferStatusBadge status={item.status} className="shrink-0" />
                   </span>
                   <span className="flex flex-wrap gap-x-2 text-[11px] text-muted-foreground">
                     <span>{item.typeName}</span>
-                    <span>· {formatPrice(item.totalPrice ?? item.price)}</span>
+                    <span>· {formatPrice(item.totalPrice ?? item.price)} + KDV</span>
                     <span>· {formatDay(item.offerDate)}</span>
                   </span>
                 </span>
@@ -719,7 +719,19 @@ export function OffersScreen() {
         </ul>
 
         <div className="hidden overflow-x-auto lg:block">
-          <table className="w-full min-w-[860px] text-[13px]">
+          {/* Sabit düzen: sütun genişlikleri aşağıda belli, firma kalan yeri alır.
+              Böylece tablo her ekranda kutusuna sığar; çok dar ekranda yalnızca tablo kayar. */}
+          <table className="w-full min-w-[900px] table-fixed text-[13px]">
+            <colgroup>
+              {showSelection && <col className="w-10" />}
+              <col />
+              <col className="w-[9rem]" />
+              <col className="w-[8.5rem]" />
+              {/* Tarih; herkesin teklifleri görünürken altında hazırlayan */}
+              <col className={showOwner ? "w-[8rem]" : "w-[6.25rem]"} />
+              <col className="w-[9.5rem]" />
+              <col className="w-[7rem]" />
+            </colgroup>
             <thead className="text-left text-[11px] tracking-wide text-subtle uppercase">
               <tr>
                 {showSelection && (
@@ -741,22 +753,19 @@ export function OffersScreen() {
                 <Th className="bg-secondary/50 px-4 py-2.5 sm:pl-5">
                   <SortButton label="Firma" column="customer" sort={sort} onSort={sortBy} />
                 </Th>
-                <Th className="bg-secondary/50 px-3 py-2.5">Alan / Teklif türü</Th>
+                <Th className="bg-secondary/50 px-3 py-2.5 whitespace-nowrap">Alan / Teklif türü</Th>
                 <Th className="bg-secondary/50 px-3 py-2.5 text-right">
-                  <SortButton label="Tutar" column="price" sort={sort} onSort={sortBy} alignRight />
+                  <SortButton label="Tutar" column="price" sort={sort} onSort={sortBy} />
                 </Th>
                 <Th className="bg-secondary/50 px-3 py-2.5">
                   <SortButton label="Tarih" column="date" sort={sort} onSort={sortBy} />
                 </Th>
-                {showOwner && (
-                  <Th className="bg-secondary/50 px-3 py-2.5">
-                    <SortButton label="Hazırlayan" column="owner" sort={sort} onSort={sortBy} />
-                  </Th>
-                )}
                 <Th className="bg-secondary/50 px-3 py-2.5">
                   <SortButton label="Durum" column="status" sort={sort} onSort={sortBy} />
                 </Th>
-                <Th className="bg-secondary/50 px-3 py-2.5 pr-5">Sözleşme türü</Th>
+                <Th className="bg-secondary/50 px-3 py-2.5 pr-5 whitespace-nowrap">
+                  <span title="Sözleşme türü">Sözleşme</span>
+                </Th>
               </tr>
             </thead>
             <tbody className="divide-y divide-secondary">
@@ -818,29 +827,44 @@ export function OffersScreen() {
                         />
                       </td>
                     )}
-                    <td className="max-w-[340px] truncate px-4 py-2.5 font-medium sm:pl-5" title={item.customerName}>
-                      <Link
-                        href={`/teklifler/${item.id}`}
-                        onClick={(event) => event.stopPropagation()}
-                        className="hover:text-primary hover:underline"
-                      >
-                        {item.customerName}
-                      </Link>
+                    <td className="px-4 py-2.5 sm:pl-5">
+                      {/* Unvan kısaltılarak en fazla iki satırda; tam unvan üzerine gelince görünür.
+                          Genişlik iç kutuda sınırlanır, yoksa uzun adlar sütunu genişletir. */}
+                      <div className="line-clamp-2 break-words" title={item.customerName}>
+                        <Link
+                          href={`/teklifler/${item.id}`}
+                          onClick={(event) => event.stopPropagation()}
+                          className="font-medium hover:text-primary hover:underline"
+                        >
+                          {shortCompanyTitle(item.customerName)}
+                        </Link>
+                      </div>
                     </td>
-                    <td className="px-3 py-2.5">
-                      <div className="font-medium">{item.areaName}</div>
-                      <div className="text-xs text-muted-foreground">{item.typeName}</div>
+                    <td className="px-3 py-2.5 whitespace-nowrap">
+                      <div className="truncate font-medium">{item.areaName}</div>
+                      <div className="truncate text-xs text-muted-foreground" title={item.typeName}>
+                        {item.typeName}
+                      </div>
                     </td>
                     <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                      <div className="font-semibold tabular-nums">{formatPrice(item.totalPrice ?? item.price)}</div>
-                      <div className="text-xs text-muted-foreground">{priceUnitHint(item.priceUnit, item.paymentPeriod)}</div>
+                      <div className="font-semibold tabular-nums">
+                        {formatPrice(item.totalPrice ?? item.price)}
+                        <span className="ml-1 font-medium">+ KDV</span>
+                      </div>
+                      <div className="text-xs text-muted-foreground">{priceUnitLabel(item.priceUnit, item.paymentPeriod)}</div>
                     </td>
-                    <td className="px-3 py-2.5 whitespace-nowrap">{formatDay(item.offerDate)}</td>
-                    {showOwner && <td className="px-3 py-2.5 whitespace-nowrap">{item.createdBy.name}</td>}
-                    <td className="px-3 py-2.5">
+                    <td className="px-3 py-2.5 whitespace-nowrap">
+                      <div>{formatDay(item.offerDate)}</div>
+                      {showOwner && (
+                        <div className="truncate text-xs text-muted-foreground" title={item.createdBy.name}>
+                          {item.createdBy.name}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5 whitespace-nowrap">
                       <OfferStatusBadge status={item.status} />
                     </td>
-                    <td className="px-3 py-2.5 pr-5 text-xs whitespace-nowrap text-muted-foreground">
+                    <td className="truncate px-3 py-2.5 pr-5 text-xs whitespace-nowrap text-muted-foreground">
                       {item.contractLabel ?? "—"}
                     </td>
                   </tr>

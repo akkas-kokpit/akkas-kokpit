@@ -1,12 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { CirclePlay } from "lucide-react";
 
 import { SidePanel } from "@/components/side-panel";
-import { formatDuration, sameTitle, type TrainingTopic } from "@/lib/trainings";
+import {
+  formatDuration,
+  loadTrainingFileUrl,
+  sameTitle,
+  type TrainingTopic,
+} from "@/lib/trainings";
 import { cn } from "@/lib/utils";
 
 import { useTrainings } from "./training-context";
@@ -30,6 +35,19 @@ export function TrainingHelpButton() {
       .filter((topic) => topic.pageHref === page.href && topic.showInPage)
       .sort((a, b) => a.sortOrder - b.sortOrder)
     : [];
+
+  // Sayfa açılınca videoların (yoksa kılavuzun) bağlantısı önceden alınır:
+  // "Nasıl kullanılır?"a basınca video beklemeden başlar
+  const prefetchKey = pageTopics
+    .map((topic) => `${topic.id}:${topic.updatedAt}:${topic.video ? "v" : topic.guide ? "g" : ""}`)
+    .join(",");
+  useEffect(() => {
+    for (const topic of pageTopics) {
+      const kind = topic.video ? "video" : topic.guide ? "guide" : null;
+      if (kind) void loadTrainingFileUrl(topic, kind).catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefetchKey]);
 
   if (!page || pageTopics.length === 0) return null;
 
@@ -112,6 +130,8 @@ export function TrainingHelpButton() {
 
             <TrainingPlayer
               fill
+              // "Nasıl kullanılır?" açılınca ya da konu seçilince video kendiliğinden başlar
+              autoPlay
               className="min-h-0 flex-1"
               topic={current}
               onWatchedChange={(watched) => void setWatched(current.id, watched)}

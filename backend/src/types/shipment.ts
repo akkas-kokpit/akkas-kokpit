@@ -63,7 +63,7 @@ export type CreateOutgoingInput = {
     recipientAddress?: string | null;
     recipientPhone?: string | null;
     employeeId?: number | null;
-    carrierId: number;
+    carrierId?: number | null;
     trackingNo?: string | null;
     packageTypeId: number;
     pieces?: number;
