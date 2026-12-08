@@ -27,8 +27,8 @@ pdksRouter.use(
 // GEÇ KALMA UYARILARI
 // ==========================================
 
-// Alıcıya göre çalışır (Erkan Bey, bölüm yöneticisi); ayrı izin gerekmez.
-// Her kişi yalnızca kendisine gelen uyarıları görür.
+// "pdks:late-alerts" izni controller'da kontrol edilir (izni olmayana
+// access false, rozet 0, liste 403).
 pdksRouter.get("/late-alerts/access", pdksController.lateAlertsAccess);
 pdksRouter.get("/late-alerts/unseen-count", pdksController.lateAlertsUnseenCount);
 pdksRouter.get("/late-alerts", pdksController.lateAlerts);
