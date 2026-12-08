@@ -1,4 +1,4 @@
-﻿import type { Metadata } from "next";
+import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 import { themeInitScript } from "@/lib/theme";
@@ -17,14 +17,14 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Akkaş Kokpit",
-  applicationName: "Akkaş Kokpit",
+  title: "Akkaş Koqpit",
+  applicationName: "Akkaş Koqpit",
   description: "Akkaş Group iç yönetim paneli.",
   manifest: "/manifest.webmanifest",
 appleWebApp: {
   capable: true,
   statusBarStyle: "default",
-  title: "Akkaş Kokpit",
+  title: "Akkaş Koqpit",
   startupImage: [
     {
       url: "/icons/ios-startup-1170x2532.png?v=4",

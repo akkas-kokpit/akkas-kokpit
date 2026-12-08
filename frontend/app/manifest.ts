@@ -3,8 +3,8 @@ import type { MetadataRoute } from "next";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: "Akkaş Kokpit",
-    short_name: "Kokpit",
+    name: "Akkaş Koqpit",
+    short_name: "Koqpit",
     description: "Akkaş Group iç yönetim paneli.",
     start_url: "/login",
     scope: "/",
