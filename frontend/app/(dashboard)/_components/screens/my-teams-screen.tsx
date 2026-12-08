@@ -222,6 +222,11 @@ function TeamCard({ team, isToday }: { team: MyTeam; isToday: boolean }) {
 
               <span className="min-w-0 flex-1 truncate text-sm font-medium">
                 {fullName(member)}
+                {member.id === team.manager?.id && (
+                  <span className="ml-1 text-xs font-normal text-muted-foreground">
+                    (Yönetici)
+                  </span>
+                )}
               </span>
 
               {member.reportCount > 0 ? (

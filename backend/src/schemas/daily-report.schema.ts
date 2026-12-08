@@ -12,6 +12,24 @@ export const myReportSchema = z.object({
   }),
 });
 
+/** Rapor takvimi: en fazla 62 günlük aralık */
+export const reportCalendarSchema = z.object({
+  query: z
+    .object({
+      from: dateString,
+      to: dateString,
+    })
+    .refine((value) => value.from <= value.to, {
+      message: "Başlangıç tarihi bitişten sonra olamaz.",
+      path: ["from"],
+    })
+    .refine(
+      (value) =>
+        (Date.parse(value.to) - Date.parse(value.from)) / 86_400_000 <= 62,
+      { message: "En fazla 62 günlük aralık seçilebilir.", path: ["to"] },
+    ),
+});
+
 /** Kendi raporlarında arama (Gmail'deki gibi: başlık, içerik ve ek adları) */
 export const searchMyReportsSchema = z.object({
   query: z.object({
