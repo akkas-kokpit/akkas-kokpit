@@ -91,7 +91,7 @@ export const NAVIGATION_GROUPS = {
   collections: { title: "Tahsilat Yönetimi", icon: HandCoins },
   account: { title: "Hesap Yönetimi", icon: UserCog },
   trainings: { title: "Bilgi Merkezi", icon: GraduationCap },
-  performance: { title: "Performans", icon: Gauge },
+  performance: { title: "KPI ve Performans", icon: Gauge },
 } as const satisfies Record<
   string,
   { title: string; icon: LucideIcon; parent?: NavigationParent }
