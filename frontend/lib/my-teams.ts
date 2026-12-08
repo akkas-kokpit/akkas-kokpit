@@ -178,6 +178,8 @@ export type MyTeam = {
   /** -1: Yöneticiler, -2: Ekipsiz (yalnızca Admin'de) */
   id: number;
   name: string;
+  /** Ekibin yöneticisi (Yöneticiler ve Ekipsiz gruplarında yok) */
+  manager: { id: number; fullName: string } | null;
   members: MyTeamMember[];
 };
 
@@ -704,4 +706,44 @@ export async function fetchPendingLeaveCount(): Promise<number> {
     "/daily-reports/leaves/pending-count",
   );
   return result.count;
+}
+
+/* ---------- Rapor takvimi ---------- */
+
+export type ReportCalendarReport = {
+  id: number;
+  userId: number;
+  reportDate: string;
+  title: string;
+  isImportant: boolean;
+  submittedAt: string | null;
+  /** Admin ya da raporun alıcısıysa açabilir */
+  canOpen: boolean;
+  isReadByMe: boolean;
+};
+
+export type ReportCalendar = {
+  from: string;
+  to: string;
+  today: string;
+  holidays: { date: string; name: string; half: boolean }[];
+  teams: {
+    id: number;
+    name: string;
+    manager: { id: number; fullName: string } | null;
+    memberIds: number[];
+  }[];
+  people: { id: number; firstName: string; lastName: string }[];
+  reports: ReportCalendarReport[];
+  /** Onaylanmış izinler */
+  leaves: (LeaveItem & { userId: number })[];
+};
+
+/** Kişiler × günler: kim hangi gün rapor gönderdi (en fazla 62 gün) */
+export function fetchReportCalendar(
+  from: string,
+  to: string,
+): Promise<ReportCalendar> {
+  const params = new URLSearchParams({ from, to });
+  return apiFetch<ReportCalendar>(`/daily-reports/calendar?${params}`);
 }

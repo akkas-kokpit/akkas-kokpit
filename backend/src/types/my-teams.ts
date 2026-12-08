@@ -101,6 +101,8 @@ export interface MyTeam {
   /** -1: Yöneticiler, -2: Ekipsiz (yalnızca Admin'de) */
   id: number;
   name: string;
+  /** Ekibin yöneticisi (Yöneticiler ve Ekipsiz gruplarında yok) */
+  manager: { id: number; fullName: string } | null;
   members: MyTeamMember[];
 }
 
@@ -111,6 +113,37 @@ export interface MyTeamsResponse {
   canManageLeaves: boolean;
   /** Görülebilen ekipler. Yönetici değilse boş. */
   teams: MyTeam[];
+}
+
+/** Rapor takvimi: kişiler × günler */
+export interface ReportCalendarResponse {
+  from: string;
+  to: string;
+  today: string;
+  /** Aralıktaki resmi tatiller (yarım: arife, öğleden sonra tatil) */
+  holidays: { date: string; name: string; half: boolean }[];
+  /** Görülebilen ekipler ve üyeleri (Admin'de Yöneticiler / Ekipsiz de) */
+  teams: {
+    id: number;
+    name: string;
+    manager: { id: number; fullName: string } | null;
+    memberIds: number[];
+  }[];
+  people: { id: number; firstName: string; lastName: string }[];
+  /** Gönderilmiş raporlar (içerik yok; açmak için canOpen) */
+  reports: {
+    id: number;
+    userId: number;
+    reportDate: string;
+    title: string;
+    isImportant: boolean;
+    submittedAt: string | null;
+    /** Admin ya da raporun alıcısıysa açabilir */
+    canOpen: boolean;
+    isReadByMe: boolean;
+  }[];
+  /** Onaylanmış izinler */
+  leaves: (LeaveItem & { userId: number })[];
 }
 
 /** İzin listelerinde bir satır */

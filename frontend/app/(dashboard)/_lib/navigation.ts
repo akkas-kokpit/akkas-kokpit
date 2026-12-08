@@ -261,6 +261,19 @@ export const navigationItems = [
     permissionGroup: "Günlük raporlar",
     group: "reports",
   },
+  {
+    // Kişiler × günler: kim hangi gün rapor gönderdi. Ayrı yetki; Admin'de
+    // açık, başkasına Yetkilendirme'den verilir. Yönetici kendi ekiplerini
+    // görür; herkesi görmek için ayrıca "report-calendar:view-all" gerekir.
+    // Rapor içeriği yine yalnız alıcıya / Admin'e açılır.
+    label: "Rapor Takvimi",
+    href: "/rapor-takvimi",
+    icon: CalendarDays,
+    permission: "report-calendar:view",
+    permissionLabel: "Rapor takvimini görüntüle (ekibinin hangi gün rapor gönderdiği)",
+    permissionGroup: "Günlük raporlar",
+    group: "reports",
+  },
 
   /* ---------- İzinler ---------- */
   {

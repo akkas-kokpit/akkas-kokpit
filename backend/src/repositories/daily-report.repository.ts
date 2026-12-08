@@ -816,10 +816,12 @@ export class DailyReportRepository {
 
   /** Okundu kaydı ekler; zaten okunmuşsa ilk okuma zamanı korunur. */
   async markRead(reportId: number, userId: number): Promise<void> {
-    await prisma.reportRead.upsert({
-      where: { reportId_userId: { reportId, userId } },
-      create: { reportId, userId },
-      update: {},
+    // upsert aynı anda gelen iki istekte ikisi de "yok" görüp eklemeye
+    // çalışınca çakışma hatası verir. ON CONFLICT DO NOTHING tek adımdır;
+    // kayıt varsa dokunmaz, ilk okuma zamanı korunur.
+    await prisma.reportRead.createMany({
+      data: [{ reportId, userId }],
+      skipDuplicates: true,
     });
   }
 
@@ -1044,6 +1046,10 @@ export class DailyReportRepository {
       select: {
         id: true,
         name: true,
+        // Yönetici kendi ekibinin listesinde de görünür (ayrı "Yöneticiler" grubu yok)
+        manager: {
+          select: { ...personSelect, phone: true, email: true, isActive: true },
+        },
         members: {
           where: {
             user: { isActive: true },
@@ -1057,6 +1063,49 @@ export class DailyReportRepository {
           },
         },
       },
+    });
+  }
+
+  /**
+   * Rapor takvimi: aralıktaki gönderilmiş raporlar. Admin herkesinkini;
+   * diğerleri verilen kişilerinkini (ekipleri) ve kendisine gönderilenleri görür.
+   * İçerik gelmez; yalnız başlık, önem ve izleyicinin açıp açamayacağı.
+   */
+  findCalendarReports(options: {
+    viewerId: number;
+    isAdmin: boolean;
+    userIds: number[];
+    from: Date;
+    to: Date;
+  }) {
+    const { viewerId, isAdmin, userIds, from, to } = options;
+
+    return prisma.dailyReport.findMany({
+      where: {
+        status: "SUBMITTED",
+        reportDate: { gte: from, lte: to },
+        userId: { not: viewerId },
+        ...(isAdmin
+          ? {}
+          : {
+            OR: [
+              { userId: { in: userIds } },
+              { recipients: { some: { userId: viewerId } } },
+            ],
+          }),
+      },
+      select: {
+        id: true,
+        userId: true,
+        reportDate: true,
+        title: true,
+        isImportant: true,
+        submittedAt: true,
+        user: { select: { id: true, firstName: true, lastName: true } },
+        recipients: { where: { userId: viewerId }, select: { userId: true } },
+        reads: { where: { userId: viewerId }, select: { userId: true } },
+      },
+      orderBy: [{ reportDate: "asc" }, { submittedAt: "asc" }],
     });
   }
 

@@ -313,6 +313,27 @@ export class DailyReportController {
     }
   };
 
+  /** Rapor takvimi: GET /daily-reports/calendar?from=&to= */
+  getReportCalendar = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const result = await this.dailyReportService.getReportCalendar(
+        requireUserId(req),
+        requireRoleName(req),
+        String(req.query.from),
+        String(req.query.to),
+        req.user?.permissions.includes("report-calendar:view-all") ?? false,
+      );
+
+      res.status(HTTP_STATUS.OK).json(result);
+    } catch (error) {
+      next(error);
+    }
+  };
+
   listLeaves = async (
     req: Request,
     res: Response,

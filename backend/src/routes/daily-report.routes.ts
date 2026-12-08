@@ -27,6 +27,7 @@ import {
   reportIdSchema,
   saveReportSchema,
   searchMyReportsSchema,
+  reportCalendarSchema,
 } from "../schemas/daily-report.schema.js";
 
 export const dailyReportRouter = Router();
@@ -164,6 +165,14 @@ dailyReportRouter.delete(
  * Ekip durumu: yönetici kendi ekiplerini, Admin bütün ekipleri görür
  * (ekibi olmayan kişi için boş liste döner).
  */
+/** Rapor takvimi: kişiler × günler (ayrı yetki: Rapor takvimini görüntüle) */
+dailyReportRouter.get(
+  "/calendar",
+  requirePermission("report-calendar:view"),
+  validate(reportCalendarSchema),
+  dailyReportController.getReportCalendar,
+);
+
 dailyReportRouter.get(
   "/my-teams",
   validate(myReportSchema),

@@ -24,6 +24,11 @@ export type PermissionInfo = {
  * buraya yazılmaz; navigation.ts'teki menü listesinden kendiliğinden gelir.
  */
 const ACTION_PERMISSIONS = {
+  "report-calendar:view-all": {
+    label: "Rapor takviminde herkesi görüntüle",
+    group: "Günlük raporlar",
+    note: "Bu yoksa takvimde yalnız yönettiği ekipler ve kendisine rapor gönderenler görünür.",
+  },
   "kpi:view-all": {
     label: "Tüm personelin performansını görüntüle",
     group: "KPI ve Performans",
