@@ -21,6 +21,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { ActivityCharts } from "./activity-charts";
+import { GoalsCard } from "./goals-card";
 import { downloadPersonExcel } from "./performance-excel";
 import {
   BandChip,
@@ -199,6 +200,9 @@ export function EmployeePanel({
               </div>
             </section>
 
+            {/* Kişisel gelişim hedefi */}
+            <GoalsCard period={detail.period} userId={detail.person.id} bare notify={notify} />
+
             {/* İş hedefleri ayrıntısı */}
             {card.work && (
               <section className="rounded-xl border p-4">
@@ -219,7 +223,9 @@ export function EmployeePanel({
             {detail.competencies.length > 0 && (
               <section className="rounded-xl border p-4">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold">Kriterler (0-100)</h3>
+                  <h3 className="text-sm font-semibold">
+                    {detail.competencies.some((item) => item.leader) ? "Yönetici KPI'ları" : "Kriterler"} (0-100)
+                  </h3>
                   <div className="flex gap-3 text-[11px] text-muted-foreground">
                     <span className="flex items-center gap-1">
                       <span className="h-2 w-2 rounded-full bg-teal-600" /> Yönetici

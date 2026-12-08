@@ -25,6 +25,8 @@ export type PerformanceSettings = {
   latePenaltyPerDay: number;
   visitTargetMonthly: number;
   offerTargetMonthly: number;
+  /** Oturma dönemi uyarısı */
+  trialMode: boolean;
   targetScore: number;
   selfReviewEnabled: boolean;
   peerMinCount: number;
@@ -139,6 +141,8 @@ export type Competency = {
   description: string | null;
   /** Ortak KPI ağırlığı (%), yönetici ve öz değerlendirmede */
   weight?: number;
+  /** Formda sistem önerisi: DEPARTMENT_KPI, TEAM_WORK, DEPARTMENT_RATING */
+  systemHint?: string | null;
 };
 
 export type ReviewForm = {
@@ -146,6 +150,10 @@ export type ReviewForm = {
   type: FormType;
   /** 100: her kriter 0-100 (ortak KPI'lar), 5: 1-5 */
   scoreScale: number;
+  /** EMPLOYEE: ortak KPI'lar, LEADER: yönetici KPI'ları */
+  criteriaSet?: string;
+  /** Yönetici KPI formunda sistem önerileri (systemHint → değer) */
+  suggestions?: Record<string, { value: number | null; label: string }>;
   status: ReviewStatus;
   editable: boolean;
   period: Period;
@@ -183,6 +191,8 @@ export type EmployeeDetail = {
     competencyId: number;
     name: string;
     weight: number;
+    /** Yönetici KPI'sı mı */
+    leader: boolean;
     manager: number | null;
     peer: number | null;
     self: number | null;
@@ -235,6 +245,7 @@ export type Person = {
 
 export type CompetencyConfig = Competency & {
   weight: number;
+  forLeader: boolean;
   forManager: boolean;
   forPeer: boolean;
   forSelf: boolean;
@@ -250,6 +261,7 @@ export type CompetencyInput = {
   forPeer: boolean;
   forSelf: boolean;
   forDepartment: boolean;
+  forLeader: boolean;
   weight: number;
   isActive?: boolean;
 };
@@ -462,6 +474,157 @@ export function fetchDepartmentResults(periodId: number) {
     minCount: number;
     departments: DepartmentResult[];
   }>(`/performance/periods/${periodId}/department-results`);
+}
+
+// ------------------------------------------------------------------
+// Departman KPI'ları
+// ------------------------------------------------------------------
+
+export type KpiSource = "MANUAL" | "OFFER_COUNT" | "OFFER_CONVERSION" | "VISIT_COUNT" | "REPORT_RATE";
+export type KpiDirection = "HIGHER_IS_BETTER" | "LOWER_IS_BETTER";
+
+export const KPI_SOURCE_LABELS: Record<KpiSource, string> = {
+  MANUAL: "Elle girilir",
+  OFFER_COUNT: "Otomatik: teklif sayısı",
+  OFFER_CONVERSION: "Otomatik: teklif dönüşüm oranı",
+  VISIT_COUNT: "Otomatik: müşteri ziyareti",
+  REPORT_RATE: "Otomatik: günlük rapor oranı",
+};
+
+export type DepartmentKpiRow = {
+  id: number;
+  name: string;
+  description: string | null;
+  unit: string;
+  direction: KpiDirection;
+  source: KpiSource;
+  auto: boolean;
+  weight: number;
+  defaultTarget: number;
+  target: number;
+  actual: number | null;
+  /** Gerçekleşme (0-100) */
+  achievement: number | null;
+  note: string | null;
+  enteredBy: string | null;
+  updatedAt: string | null;
+};
+
+export type DepartmentKpiTeam = {
+  teamId: number;
+  name: string;
+  managerId: number;
+  weightTotal: number;
+  score: number | null;
+  measured: number;
+  isMine: boolean;
+  canEdit: boolean;
+  kpis: DepartmentKpiRow[];
+};
+
+export type KpiTemplate = {
+  key: string;
+  name: string;
+  focus: string;
+  items: { name: string; unit: string; weight: number; source: KpiSource }[];
+};
+
+export type DepartmentKpiInput = {
+  name: string;
+  description: string | null;
+  unit: string;
+  direction: KpiDirection;
+  source: KpiSource;
+  target: number;
+  weight: number;
+  isActive?: boolean;
+};
+
+export function fetchDepartmentKpis(periodId: number) {
+  return apiFetch<{
+    period: Period;
+    canDefine: boolean;
+    templates: KpiTemplate[];
+    teams: DepartmentKpiTeam[];
+  }>(`/performance/periods/${periodId}/department-kpis`);
+}
+
+export function applyKpiTemplate(teamId: number, key: string) {
+  return apiFetch<null>(`/performance/teams/${teamId}/department-kpis/template`, {
+    method: "POST",
+    body: JSON.stringify({ key }),
+  });
+}
+
+export function createDepartmentKpi(teamId: number, input: DepartmentKpiInput) {
+  return apiFetch<{ id: number }>(`/performance/teams/${teamId}/department-kpis`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateDepartmentKpi(kpiId: number, input: Partial<DepartmentKpiInput>) {
+  return apiFetch<null>(`/performance/department-kpis/${kpiId}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function saveDepartmentKpiResult(
+  kpiId: number,
+  periodId: number,
+  input: { actual?: number | null; target?: number | null; note?: string | null },
+) {
+  return apiFetch<null>(`/performance/department-kpis/${kpiId}/periods/${periodId}`, {
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
+}
+
+// ------------------------------------------------------------------
+// Kişisel gelişim hedefi
+// ------------------------------------------------------------------
+
+export type DevelopmentGoal = {
+  id: number;
+  title: string;
+  description: string | null;
+  employeeNote: string | null;
+  score: number | null;
+  managerComment: string | null;
+  createdBy: string;
+  updatedAt: string;
+};
+
+export function fetchGoals(periodId: number, userId?: number) {
+  const query = userId ? `?userId=${userId}` : "";
+  return apiFetch<{ canAdd: boolean; canScore: boolean; goals: DevelopmentGoal[] }>(
+    `/performance/periods/${periodId}/goals${query}`,
+  );
+}
+
+export function createGoal(
+  periodId: number,
+  input: { userId?: number; title: string; description: string | null },
+) {
+  return apiFetch<{ id: number }>(`/performance/periods/${periodId}/goals`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateGoal(
+  goalId: number,
+  input: Partial<Pick<DevelopmentGoal, "title" | "description" | "employeeNote" | "score" | "managerComment">>,
+) {
+  return apiFetch<null>(`/performance/goals/${goalId}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteGoal(goalId: number) {
+  return apiFetch<null>(`/performance/goals/${goalId}`, { method: "DELETE" });
 }
 
 // ------------------------------------------------------------------

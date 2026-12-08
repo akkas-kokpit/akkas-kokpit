@@ -6,6 +6,7 @@ import {
   bandOf,
   fetchActivity,
   fetchEmployeeDetail,
+  fetchGoals,
   type Activity,
   type Dashboard,
   type EmployeeDetail,
@@ -219,7 +220,12 @@ export async function downloadPersonExcel(detail: EmployeeDetail) {
 
   const criteria = detail.competencies.filter((item) => item.weight > 0);
   if (criteria.length) {
-    row = section(sheet, row, "F", "Ortak KPI'lar");
+    row = section(
+      sheet,
+      row,
+      "F",
+      criteria.some((item) => item.leader) ? "Yönetici KPI'ları" : "Ortak KPI'lar",
+    );
     row = table(
       sheet,
       row,
@@ -254,6 +260,18 @@ export async function downloadPersonExcel(detail: EmployeeDetail) {
       row,
       ["Tarih", "Mesai başı", "İlk giriş", "Gecikme (dk)"],
       detail.punctuality.days.map((day) => [day.date.split("-").reverse().join("."), day.shiftStart, day.clockIn, day.minutes]),
+    );
+  }
+
+  const goals = await fetchGoals(period.id, person.id).catch(() => null);
+  if (goals?.goals.length) {
+    row = section(sheet, row, "F", "Kişisel gelişim hedefi");
+    row = table(
+      sheet,
+      row,
+      ["Hedef", "Puan", "Ölçüm", "Çalışanın notu", "Yönetici yorumu"],
+      goals.goals.map((goal) => [goal.title, goal.score, goal.description, goal.employeeNote, goal.managerComment]),
+      { bandCols: [1], numberCols: [1], wrapCols: [0, 2, 3, 4] },
     );
   }
 

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlarmClock,
   Building2,
+  Info,
   CalendarDays,
   CheckCircle2,
   ChevronRight,
@@ -26,7 +27,9 @@ import {
   DepartmentResults,
   RateDepartmentsTab,
 } from "@/app/(dashboard)/_components/performance/department-tabs";
+import { DepartmentKpiTab } from "@/app/(dashboard)/_components/performance/department-kpi-tab";
 import { EmployeePanel } from "@/app/(dashboard)/_components/performance/employee-panel";
+import { GoalsCard } from "@/app/(dashboard)/_components/performance/goals-card";
 import {
   downloadPersonExcel,
   downloadTeamExcel,
@@ -64,7 +67,7 @@ import {
 import { cn } from "@/lib/utils";
 
 type Section = "employee" | "manager";
-type Tab = "me" | "tasks" | "rate" | "team" | "evaluate" | "departments" | "manage";
+type Tab = "me" | "tasks" | "rate" | "team" | "evaluate" | "kpis" | "departments" | "manage";
 type OpenForm = { id: number; kind: "review" | "department" };
 
 const STATUS_CHIP: Record<string, string> = {
@@ -164,6 +167,7 @@ export function PerformanceScreen({ mode }: { mode: Section }) {
     if (data.flags.isManager || data.tasks.some((task) => task.type === "MANAGER")) {
       list.push({ id: "evaluate", label: "Aylık Değerlendirme", icon: ClipboardList, badge: managerPending });
     }
+    list.push({ id: "kpis", label: "Departman KPI'ları", icon: Target });
     list.push({ id: "departments", label: "Departman Sonuçları", icon: Building2 });
     if (data.flags.canManage || data.flags.canLock) {
       list.push({ id: "manage", label: "Yönetim", icon: Settings2 });
@@ -215,6 +219,17 @@ export function PerformanceScreen({ mode }: { mode: Section }) {
           </div>
         )}
       </div>
+
+      {/* Oturma dönemi (KPI önerisi: ilk 3 ay puanlar prim / maaşa bağlanmaz) */}
+      {data.settings.trialMode && (
+        <div className="flex items-start gap-2 rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-sm text-sky-900 dark:border-sky-900 dark:bg-sky-950/30 dark:text-sky-100">
+          <Info className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            <span className="font-semibold">Oturma dönemi.</span> Sistem ilk aylarda hedef ve ağırlıkları oturtmak için
+            kullanılıyor; bu dönemdeki puanlar prim veya maaşa bağlanmaz.
+          </span>
+        </div>
+      )}
 
       {/* Yöneticiye hatırlatma: değerlendirmesi bekleyen çalışanlar */}
       {mode === "employee" && managerPending > 0 && canOpenManagement && (
@@ -302,6 +317,7 @@ export function PerformanceScreen({ mode }: { mode: Section }) {
           onOpen={(id) => setOpenForm({ id, kind: "review" })}
         />
       )}
+      {period && tab === "kpis" && <DepartmentKpiTab period={period} mode="manage" notify={notify} />}
       {period && tab === "departments" && (
         <div className="space-y-3">
           {data.team && data.team.departments.length > 1 && <Departments data={data} />}
@@ -445,6 +461,12 @@ function MyPerformance({
           <TrendChart points={me.trend} target={settings.targetScore} />
         </div>
         <div className="lg:col-span-2">
+          <GoalsCard period={period!} notify={notify} />
+        </div>
+        <div className="lg:col-span-2">
+          <DepartmentKpiTab period={period!} mode="view" notify={notify} />
+        </div>
+        <div className="lg:col-span-2">
           <ActivityCharts />
         </div>
       </div>
@@ -525,6 +547,8 @@ function MyPerformance({
         </div>
       </div>
       <MyCriteria periodId={period!.id} userId={card.userId} />
+      <GoalsCard period={period!} notify={notify} />
+      <DepartmentKpiTab period={period!} mode="view" notify={notify} />
       {card.work && (
         <div className={cardClass}>
           <div className="mb-3 flex items-center justify-between">
@@ -572,9 +596,12 @@ function MyCriteria({ periodId, userId }: { periodId: number; userId: number }) 
     <div className={cardClass}>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 className="text-base font-semibold">Ortak KPI&apos;lar</h2>
+          <h2 className="text-base font-semibold">{rows.some((row) => row.leader) ? "Yönetici KPI'larım" : "Ortak KPI'lar"}</h2>
           <p className="text-xs text-muted-foreground">
-            Tüm çalışanlar için aynı 7 kriter. Yönetici puanı ağırlığıyla genel puana katılır.
+            {rows.some((row) => row.leader)
+              ? "Ekip yöneticileri için 7 kriter: başarı, ekibin sonuç üretmesidir."
+              : "Tüm çalışanlar için aynı 7 kriter."}{" "}
+            Yönetici puanı ağırlığıyla genel puana katılır.
           </p>
         </div>
         {strongest && weakest && strongest !== weakest && (

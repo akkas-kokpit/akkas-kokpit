@@ -31,6 +31,8 @@ import { workScoresFor, type WorkScore } from "./performance-work.service.js";
  *
  * Kurallar:
  * - Departman = ekip (Team). Kişinin yöneticisi, üyesi olduğu ekibin yöneticisidir.
+ * - Ekip yöneticisi olan kişi yönetici ve öz değerlendirmede ortak KPI'lar
+ *   yerine yönetici KPI'larıyla (forLeader) puanlanır (criteriaSet = LEADER).
  * - Dönem AÇIK iken formlar doldurulur. Kişi kendi karnesini dönem
  *   kapanınca (KAPANDI / KİLİTLİ) görür.
  * - Departmanlar arası değerlendirme kişinin kendi ekibinden birine verilemez.
@@ -240,6 +242,7 @@ export type SettingsInput = {
   latePenaltyPerDay: number;
   visitTargetMonthly: number;
   offerTargetMonthly: number;
+  trialMode: boolean;
   targetScore: number;
   selfReviewEnabled: boolean;
   peerMinCount: number;
@@ -252,6 +255,7 @@ export type CompetencyInput = {
   forPeer: boolean;
   forSelf: boolean;
   forDepartment?: boolean;
+  forLeader?: boolean;
   weight?: number;
   sortOrder?: number;
   isActive?: boolean;
@@ -662,6 +666,7 @@ export class PerformanceService {
         ...base(row.employeeId, row.reviewerId),
         type: "MANAGER" as const,
         scoreScale: scaleOf("MANAGER"),
+        criteriaSet: org.isManager(row.employeeId) ? "LEADER" : "EMPLOYEE",
       })),
       skipDuplicates: true,
     });
@@ -672,6 +677,7 @@ export class PerformanceService {
             ...base(id, id),
             type: "SELF" as const,
             scoreScale: scaleOf("SELF"),
+            criteriaSet: org.isManager(id) ? "LEADER" : "EMPLOYEE",
           })),
           skipDuplicates: true,
         })
@@ -946,7 +952,7 @@ export class PerformanceService {
       (
         await prisma.performanceCompetency.findMany({
           where: { id: { in: [...competencies.keys()] } },
-          select: { id: true, weight: true, sortOrder: true },
+          select: { id: true, weight: true, sortOrder: true, forLeader: true },
         })
       ).map((item) => [item.id, item]),
     );
@@ -959,6 +965,7 @@ export class PerformanceService {
         competencyId: item.competencyId,
         name: item.name,
         weight: weights.get(item.competencyId)?.weight ?? 0,
+        leader: weights.get(item.competencyId)?.forLeader ?? false,
         sortOrder: weights.get(item.competencyId)?.sortOrder ?? 0,
         manager: avg1(item.MANAGER),
         peer: avg1(item.PEER),
@@ -1184,12 +1191,10 @@ export class PerformanceService {
   // Form doldurma
   // ------------------------------------------------------------------
 
-  private competencyFilter(type: PerformanceReviewType) {
-    return type === "MANAGER"
-      ? { forManager: true }
-      : type === "PEER"
-        ? { forPeer: true }
-        : { forSelf: true };
+  private competencyFilter(type: PerformanceReviewType, criteriaSet = "EMPLOYEE") {
+    if (type === "PEER") return { forPeer: true };
+    if (criteriaSet === "LEADER") return { forLeader: true };
+    return type === "MANAGER" ? { forManager: true } : { forSelf: true };
   }
 
   private async loadOwnReview(actor: PerformanceActor, reviewId: number) {
@@ -1201,6 +1206,7 @@ export class PerformanceService {
         status: true,
         reviewerId: true,
         scoreScale: true,
+        criteriaSet: true,
         employeeTeam: true,
         strengths: true,
         improvements: true,
@@ -1238,17 +1244,75 @@ export class PerformanceService {
   private async competenciesFor(
     type: PerformanceReviewType,
     answeredIds: number[],
+    criteriaSet = "EMPLOYEE",
   ) {
     return prisma.performanceCompetency.findMany({
       where: {
         OR: [
-          { isActive: true, ...this.competencyFilter(type) },
+          { isActive: true, ...this.competencyFilter(type, criteriaSet) },
           { id: { in: answeredIds } },
         ],
       },
       orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
-      select: { id: true, name: true, description: true, weight: true },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        weight: true,
+        systemHint: true,
+      },
     });
+  }
+
+  /**
+   * Yönetici KPI formunda sistem önerileri (yönetilen ekipler için):
+   * departman KPI puanı, ekibin iş hedefleri ortalaması, diğer departmanların
+   * verdiği puan. Değerlendiren bunu görür; puanı yine kendisi verir.
+   */
+  private async leaderSuggestions(periodId: number, employeeId: number) {
+    const org = await this.loadOrg();
+    const teamIds = [...org.managedTeamIds(employeeId)];
+    const result: Record<string, { value: number | null; label: string }> = {};
+    if (!teamIds.length) return result;
+    const avg = (values: (number | null | undefined)[]) => {
+      const list = values.filter((value): value is number => typeof value === "number");
+      return list.length ? round1(list.reduce((a, b) => a + b, 0) / list.length) : null;
+    };
+
+    const { departmentKpiService } = await import("./department-kpi.service.js");
+    const deptScores = await departmentKpiService.scores(periodId, teamIds);
+    result.DEPARTMENT_KPI = {
+      value: avg([...deptScores.values()]),
+      label: "Departman KPI puanı",
+    };
+
+    const period = await prisma.kpiPeriod.findUniqueOrThrow({
+      where: { id: periodId },
+      select: { startDate: true, endDate: true },
+    });
+    const members = [...org.teamMembersOf(employeeId)];
+    const settings = await this.getSettings();
+    const work = await workScoresFor(period, members, settings);
+    result.TEAM_WORK = {
+      value: avg(members.map((id) => work.get(id)?.score)),
+      label: "Ekibin iş hedefleri ortalaması",
+    };
+
+    const ratings = await prisma.departmentRating.findMany({
+      where: { periodId, status: "SUBMITTED", teamId: { in: teamIds } },
+      select: { averageScore: true },
+    });
+    result.DEPARTMENT_RATING = {
+      value:
+        ratings.length >= settings.peerMinCount
+          ? avg(ratings.map((rating) => Number(rating.averageScore) * 20))
+          : null,
+      label:
+        ratings.length >= settings.peerMinCount
+          ? "Diğer departmanların verdiği puan"
+          : `Diğer departmanlardan yeterli puan yok (${ratings.length})`,
+    };
+    return result;
   }
 
   async getReview(actor: PerformanceActor, reviewId: number) {
@@ -1256,11 +1320,18 @@ export class PerformanceService {
     const competencies = await this.competenciesFor(
       review.type,
       review.answers.map((answer) => answer.competencyId),
+      review.criteriaSet,
     );
+    const suggestions =
+      review.criteriaSet === "LEADER" && review.type !== "PEER"
+        ? await this.leaderSuggestions(review.period.id, review.employee.id)
+        : {};
     return {
       id: review.id,
       type: review.type,
       scoreScale: review.scoreScale,
+      criteriaSet: review.criteriaSet,
+      suggestions,
       status: review.status,
       editable: review.status === "PENDING" && review.period.status === "OPEN",
       period: this.serializePeriod(review.period),
@@ -1299,6 +1370,7 @@ export class PerformanceService {
     const competencies = await this.competenciesFor(
       review.type,
       review.answers.map((answer) => answer.competencyId),
+      review.criteriaSet,
     );
     const byId = new Map(competencies.map((item) => [item.id, item]));
 
@@ -1425,6 +1497,7 @@ export class PerformanceService {
           forPeer: true,
           forSelf: true,
           forDepartment: true,
+          forLeader: true,
           weight: true,
           sortOrder: true,
           isActive: true,
@@ -1460,7 +1533,8 @@ export class PerformanceService {
       input.forManager === false &&
       input.forPeer === false &&
       input.forSelf === false &&
-      input.forDepartment === false
+      input.forDepartment === false &&
+      input.forLeader !== true
     ) {
       throw fail(
         HTTP_STATUS.UNPROCESSABLE_ENTITY,
@@ -1486,6 +1560,7 @@ export class PerformanceService {
         forPeer: input.forPeer,
         forSelf: input.forSelf,
         forDepartment: input.forDepartment ?? false,
+        forLeader: input.forLeader ?? false,
         weight: input.weight ?? 0,
         sortOrder: input.sortOrder ?? (last._max.sortOrder ?? 0) + 10,
         isActive: input.isActive ?? true,
@@ -1503,6 +1578,7 @@ export class PerformanceService {
       forPeer: input.forPeer ?? current.forPeer,
       forSelf: input.forSelf ?? current.forSelf,
       forDepartment: input.forDepartment ?? current.forDepartment,
+      forLeader: input.forLeader ?? current.forLeader,
     });
     return prisma.performanceCompetency.update({
       where: { id },

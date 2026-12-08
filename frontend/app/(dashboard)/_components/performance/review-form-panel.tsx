@@ -28,7 +28,7 @@ const INTRO: Record<ReviewForm["type"], string> = {
   DEPARTMENT:
     "Bu ay bu departmanla çalışma deneyiminizi puanlayın. Puanlarınız isimsiz olarak departmanın ortalamasına katılır.",
   MANAGER:
-    "Ortak KPI'ları bu ayki çalışmasına göre 100 üzerinden puanlayın. Ağırlıklı toplam, kişinin karnesinde yönetici puanı olur.",
+    "Kriterleri bu ayki çalışmasına göre 100 üzerinden puanlayın. Ağırlıklı toplam, kişinin karnesinde yönetici puanı olur.",
   PEER:
     "Bu kişiyle başka bir departmandan çalışıyorsunuz. Değerlendirmeniz isimsiz olarak paylaşılır.",
   SELF: "Ortak KPI'larda bu ayınızı 100 üzerinden değerlendirin. Yöneticinizin puanıyla karşılaştırılır.",
@@ -182,7 +182,8 @@ export function ReviewFormPanel({
           {form ? (
             <>
               <p className="text-xs font-medium text-teal-700 dark:text-teal-300">
-                {REVIEW_TYPE_LABELS[form.type]} · {form.period.name}
+                {REVIEW_TYPE_LABELS[form.type]}
+                {form.criteriaSet === "LEADER" && " · Yönetici KPI'ları"} · {form.period.name}
               </p>
               <h2 className="mt-1 text-lg font-semibold">{form.employee.name}</h2>
               <p className="text-xs text-muted-foreground">
@@ -238,6 +239,30 @@ export function ReviewFormPanel({
                       )}
                     </div>
                   </div>
+                  {(() => {
+                    const hint = competency.systemHint ? form.suggestions?.[competency.systemHint] : undefined;
+                    if (!hint) return null;
+                    return (
+                      <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-800 dark:bg-sky-950/40 dark:text-sky-200">
+                        <span>
+                          Sistem önerisi:{" "}
+                          <span className="font-semibold">
+                            {hint.value === null ? "—" : hint.value.toLocaleString("tr-TR", { maximumFractionDigits: 1 })}
+                          </span>{" "}
+                          · {hint.label}
+                        </span>
+                        {hint.value !== null && editable && (
+                          <button
+                            type="button"
+                            className="rounded-md border border-sky-300 bg-background px-2 py-0.5 font-medium hover:bg-sky-100 dark:border-sky-800 dark:hover:bg-sky-900"
+                            onClick={() => setAnswer(competency.id, { score: Math.round(hint.value!) })}
+                          >
+                            Uygula
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })()}
                   {hundred ? (
                     <HundredInput
                       label={competency.name}

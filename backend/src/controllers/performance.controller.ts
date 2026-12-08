@@ -1,6 +1,8 @@
 import type { NextFunction, Request, Response } from "express";
 
+import { departmentKpiService } from "../services/department-kpi.service.js";
 import { departmentRatingService } from "../services/department-rating.service.js";
+import { developmentGoalService } from "../services/development-goal.service.js";
 import { performanceActivityService } from "../services/performance-activity.service.js";
 import type {
   PerformanceActor,
@@ -198,5 +200,67 @@ export class PerformanceController {
           num(req.params.periodId),
         ),
       );
+  });
+
+  // Departman KPI'ları
+  departmentKpis = handle(async (req, res) => {
+    res
+      .status(HTTP_STATUS.OK)
+      .json(await departmentKpiService.overview(actorOf(req), num(req.params.periodId)));
+  });
+
+  applyKpiTemplate = handle(async (req, res) => {
+    await departmentKpiService.applyTemplate(num(req.params.teamId), req.body.key);
+    res.status(HTTP_STATUS.NO_CONTENT).send();
+  });
+
+  createDepartmentKpi = handle(async (req, res) => {
+    const kpi = await departmentKpiService.createKpi(num(req.params.teamId), req.body);
+    res.status(HTTP_STATUS.CREATED).json({ id: kpi.id });
+  });
+
+  updateDepartmentKpi = handle(async (req, res) => {
+    await departmentKpiService.updateKpi(num(req.params.kpiId), req.body);
+    res.status(HTTP_STATUS.NO_CONTENT).send();
+  });
+
+  saveDepartmentKpiResult = handle(async (req, res) => {
+    await departmentKpiService.saveResult(
+      actorOf(req),
+      num(req.params.kpiId),
+      num(req.params.periodId),
+      req.body,
+    );
+    res.status(HTTP_STATUS.NO_CONTENT).send();
+  });
+
+  // Kişisel gelişim hedefi
+  listGoals = handle(async (req, res) => {
+    const actor = actorOf(req);
+    const userId = req.query.userId ? num(req.query.userId) : actor.id;
+    res
+      .status(HTTP_STATUS.OK)
+      .json(await developmentGoalService.list(actor, num(req.params.periodId), userId));
+  });
+
+  createGoal = handle(async (req, res) => {
+    const actor = actorOf(req);
+    const goal = await developmentGoalService.create(
+      actor,
+      num(req.params.periodId),
+      req.body.userId ?? actor.id,
+      req.body,
+    );
+    res.status(HTTP_STATUS.CREATED).json({ id: goal.id });
+  });
+
+  updateGoal = handle(async (req, res) => {
+    await developmentGoalService.update(actorOf(req), num(req.params.goalId), req.body);
+    res.status(HTTP_STATUS.NO_CONTENT).send();
+  });
+
+  deleteGoal = handle(async (req, res) => {
+    await developmentGoalService.remove(actorOf(req), num(req.params.goalId));
+    res.status(HTTP_STATUS.NO_CONTENT).send();
   });
 }

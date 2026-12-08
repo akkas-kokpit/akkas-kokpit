@@ -74,6 +74,7 @@ export const settingsSchema = z.object({
     latePenaltyPerDay: z.number().int().min(0).max(100),
     visitTargetMonthly: z.number().int().min(1).max(1000),
     offerTargetMonthly: z.number().int().min(1).max(1000),
+    trialMode: z.boolean(),
     targetScore: z.number().int().min(0).max(100),
     selfReviewEnabled: z.boolean(),
     peerMinCount: z.number().int().min(1).max(10),
@@ -87,6 +88,7 @@ const competencyBody = z.object({
   forPeer: z.boolean(),
   forSelf: z.boolean(),
   forDepartment: z.boolean().optional(),
+  forLeader: z.boolean().optional(),
   weight: z.number().int().min(0).max(100).optional(),
   sortOrder: z.number().int().min(0).max(10000).optional(),
   isActive: z.boolean().optional(),
@@ -118,4 +120,68 @@ export const ratingIdSchema = z.object({
 export const saveDepartmentRatingSchema = z.object({
   params: z.object({ ratingId: id }),
   body: saveReviewSchema.shape.body.pick({ answers: true, comment: true, submit: true }),
+});
+
+const kpiBody = z.object({
+  name: z.string().trim().min(1, "KPI adı zorunludur.").max(120),
+  description: text(300),
+  unit: z.string().trim().min(1, "Birim zorunludur.").max(20),
+  direction: z.enum(["HIGHER_IS_BETTER", "LOWER_IS_BETTER"]),
+  source: z.enum(["MANUAL", "OFFER_COUNT", "OFFER_CONVERSION", "VISIT_COUNT", "REPORT_RATE"]),
+  target: z.number().positive("Hedef 0'dan büyük olmalı.").max(1e12),
+  weight: z.number().int().min(0).max(100),
+  isActive: z.boolean().optional(),
+});
+
+export const kpiTemplateSchema = z.object({
+  params: z.object({ teamId: id }),
+  body: z.object({ key: z.string().min(1) }),
+});
+
+export const createKpiSchema = z.object({
+  params: z.object({ teamId: id }),
+  body: kpiBody,
+});
+
+export const updateKpiSchema = z.object({
+  params: z.object({ kpiId: id }),
+  body: kpiBody.partial(),
+});
+
+export const kpiResultSchema = z.object({
+  params: z.object({ kpiId: id, periodId: id }),
+  body: z.object({
+    actual: z.number().min(0).max(1e12).nullable().optional(),
+    target: z.number().positive().max(1e12).nullable().optional(),
+    note: text(500),
+  }),
+});
+
+export const listGoalsSchema = z.object({
+  params: z.object({ periodId: id }),
+  query: z.object({ userId: id.optional() }),
+});
+
+export const createGoalSchema = z.object({
+  params: z.object({ periodId: id }),
+  body: z.object({
+    userId: z.number().int().positive().optional(),
+    title: z.string().trim().min(1, "Hedef zorunludur.").max(200),
+    description: text(2000),
+  }),
+});
+
+export const updateGoalSchema = z.object({
+  params: z.object({ goalId: id }),
+  body: z.object({
+    title: z.string().trim().min(1).max(200).optional(),
+    description: text(2000),
+    employeeNote: text(2000),
+    score: z.number().int().min(0).max(100).nullable().optional(),
+    managerComment: text(2000),
+  }),
+});
+
+export const goalIdSchema = z.object({
+  params: z.object({ goalId: id }),
 });

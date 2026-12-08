@@ -248,6 +248,7 @@ const emptyCompetency: CompetencyInput = {
   forPeer: false,
   forSelf: true,
   forDepartment: false,
+  forLeader: false,
   weight: 0,
 };
 
@@ -273,6 +274,9 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
   const managerWeightTotal = competencies
     .filter((item) => item.isActive && item.forManager)
     .reduce((sum, item) => sum + item.weight, 0);
+  const leaderWeightTotal = competencies
+    .filter((item) => item.isActive && item.forLeader)
+    .reduce((sum, item) => sum + item.weight, 0);
 
   const total =
     settings.kpiWeight +
@@ -293,6 +297,7 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
         latePenaltyPerDay,
         visitTargetMonthly,
         offerTargetMonthly,
+        trialMode,
         targetScore,
         selfReviewEnabled,
         peerMinCount,
@@ -307,6 +312,7 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
           latePenaltyPerDay,
           visitTargetMonthly,
           offerTargetMonthly,
+          trialMode,
           targetScore,
           selfReviewEnabled,
           peerMinCount,
@@ -443,6 +449,20 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
               />
             </label>
             <label className="flex items-center justify-between gap-3 text-sm">
+              <span>
+                Oturma dönemi
+                <span className="block text-xs text-muted-foreground">
+                  Ekranlarda “puanlar prim veya maaşa bağlanmaz” uyarısı görünür (ilk 3 ay önerilir)
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-teal-600"
+                checked={settings.trialMode}
+                onChange={(event) => setSettings({ ...settings, trialMode: event.target.checked })}
+              />
+            </label>
+            <label className="flex items-center justify-between gap-3 text-sm">
               Dönem başında herkese öz değerlendirme aç
               <input
                 type="checkbox"
@@ -477,6 +497,15 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
               Ortak KPI ağırlıkları toplamı: %{managerWeightTotal}
               {managerWeightTotal !== 100 && " (100 olmalı)"}
             </p>
+            <p
+              className={cn(
+                "text-xs font-medium",
+                leaderWeightTotal === 100 ? "text-muted-foreground" : "text-red-600",
+              )}
+            >
+              Yönetici KPI ağırlıkları toplamı: %{leaderWeightTotal}
+              {leaderWeightTotal !== 100 && " (100 olmalı)"} · ekip yöneticileri bunlarla değerlendirilir
+            </p>
           </div>
           <Button size="sm" variant="outline" onClick={() => setEditing({ id: null, value: emptyCompetency })}>
             <Plus /> Ekle
@@ -506,6 +535,7 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
                   ["forPeer", "Departmanlar arası"],
                   ["forSelf", "Öz değerlendirme"],
                   ["forDepartment", "Departman puanlama"],
+                  ["forLeader", "Yönetici KPI'sı"],
                 ] as const
               ).map(([key, label]) => (
                 <label key={key} className="flex items-center gap-1.5">
@@ -521,9 +551,9 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
                 </label>
               ))}
             </div>
-            {(editing.value.forManager || editing.value.forSelf) && (
+            {(editing.value.forManager || editing.value.forSelf || editing.value.forLeader) && (
               <label className="flex items-center gap-2 text-sm">
-                Ortak KPI ağırlığı %
+                {editing.value.forLeader ? "Yönetici KPI ağırlığı %" : "Ortak KPI ağırlığı %"}
                 <input
                   type="number"
                   min={0}
@@ -553,7 +583,7 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium">
                   {item.name}
-                  {item.forManager && item.weight > 0 && (
+                  {(item.forManager || item.forLeader) && item.weight > 0 && (
                     <span className="ml-1.5 text-xs font-semibold text-teal-700 dark:text-teal-300">%{item.weight}</span>
                   )}
                 </p>
@@ -563,6 +593,7 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
                   {item.forPeer && <Tag>Departmanlar arası</Tag>}
                   {item.forSelf && <Tag>Öz</Tag>}
                   {item.forDepartment && <Tag>Departman</Tag>}
+                  {item.forLeader && <Tag>Yönetici KPI</Tag>}
                   {!item.isActive && <Tag>Pasif</Tag>}
                 </p>
               </div>
@@ -580,6 +611,7 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
                       forPeer: item.forPeer,
                       forSelf: item.forSelf,
                       forDepartment: item.forDepartment,
+                      forLeader: item.forLeader,
                       weight: item.weight,
                     },
                   })

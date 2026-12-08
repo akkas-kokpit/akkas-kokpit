@@ -9,6 +9,14 @@ import { validate } from "../middlewares/validate.js";
 import { performanceController as c } from "../modules/performance/performance.module.js";
 import {
   activitySchema,
+  createGoalSchema,
+  createKpiSchema,
+  goalIdSchema,
+  kpiResultSchema,
+  kpiTemplateSchema,
+  listGoalsSchema,
+  updateGoalSchema,
+  updateKpiSchema,
   createCompetencySchema,
   createPeriodSchema,
   dashboardSchema,
@@ -113,6 +121,40 @@ performanceRouter.put(
   validate(saveDepartmentRatingSchema),
   c.saveDepartmentRating,
 );
+
+// Departman KPI'ları: görme (üyeler kendi ekibini), gerçekleşen girme (ekip
+// yöneticisi / İK, serviste kontrol), tanımlama ve şablon (kpi:manage)
+performanceRouter.get(
+  "/periods/:periodId/department-kpis",
+  self,
+  validate(periodIdSchema),
+  c.departmentKpis,
+);
+performanceRouter.put(
+  "/department-kpis/:kpiId/periods/:periodId",
+  view,
+  validate(kpiResultSchema),
+  c.saveDepartmentKpiResult,
+);
+performanceRouter.post(
+  "/teams/:teamId/department-kpis/template",
+  manage,
+  validate(kpiTemplateSchema),
+  c.applyKpiTemplate,
+);
+performanceRouter.post(
+  "/teams/:teamId/department-kpis",
+  manage,
+  validate(createKpiSchema),
+  c.createDepartmentKpi,
+);
+performanceRouter.patch("/department-kpis/:kpiId", manage, validate(updateKpiSchema), c.updateDepartmentKpi);
+
+// Kişisel gelişim hedefi (kişi, yöneticisi, İK; serviste kontrol)
+performanceRouter.get("/periods/:periodId/goals", self, validate(listGoalsSchema), c.listGoals);
+performanceRouter.post("/periods/:periodId/goals", self, validate(createGoalSchema), c.createGoal);
+performanceRouter.patch("/goals/:goalId", self, validate(updateGoalSchema), c.updateGoal);
+performanceRouter.delete("/goals/:goalId", self, validate(goalIdSchema), c.deleteGoal);
 
 // Ayarlar ve yetkinlikler
 performanceRouter.put("/settings", manage, validate(settingsSchema), c.updateSettings);
