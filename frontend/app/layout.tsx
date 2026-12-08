@@ -33,10 +33,13 @@ appleWebApp: {
     },
   ],
 },
+  // app/icon.png ve app/apple-icon.png bilerek yok: Next.js'te dosya bu
+  // ayarı ezer. Ana ekran ikonları "AKKAŞ koqpit" logosundan (bkz. app/manifest.ts).
   icons: {
-    // Tarayıcı sekmesindeki ikon: turkuaz qp simgesi
-    icon: "/brand/akkas-a-mark.png?v=2",
-    apple: "/icons/apple-touch-icon-ios.png?v=4",
+    // Tarayıcı sekmesindeki ikon: kenarındaki beyaz hale temizlenmiş A simgesi
+    icon: "/brand/akkas-a-mark-v2.png",
+    // iPhone ana ekran: zemin dolu olmalı (saydam alan siyah görünür)
+    apple: "/icons/koqpit-apple-180.png",
   },
 
 };
