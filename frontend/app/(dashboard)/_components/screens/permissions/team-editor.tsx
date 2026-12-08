@@ -598,7 +598,7 @@ function TeamForm({
                 </span>
                 <span className="truncate text-xs text-subtle">
                   {inactive
-                    ? "Pasife alınmış; ekipten çıkarabilirsin"
+                    ? "İşten ayrılmış; kaydedince ekipten kendiliğinden çıkar"
                     : others.length > 0
                       ? `Ayrıca: ${others.join(", ")}`
                       : "Sadece bu ekipte"}

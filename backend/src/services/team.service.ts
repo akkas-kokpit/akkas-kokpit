@@ -69,23 +69,31 @@ export class TeamService {
     const memberIds = payload.memberIds
       ? unique(payload.memberIds)
       : current.members.map((member) => member.user.id);
-    const cleanMembers = memberIds.filter((id) => id !== managerId);
+    const existing = new Set([
+      current.managerId,
+      ...current.members.map((member) => member.user.id),
+    ]);
 
-    // Yalnız yeni seçilenler aktif olmalı. Ekipte zaten olan kişi sonradan
-    // pasife alınmış olabilir; o yüzden ekip kaydedilemez olmasın.
+    // İşten ayrılmış (pasif) ama ekipte kalmış üyeler kaydederken
+    // kendiliğinden çıkarılır; kullanıcının elle çıkarması gerekmez.
+    const statuses = await this.teamRepository.findPeopleStatus(
+      memberIds.filter((id) => id !== managerId),
+    );
+    const droppedInactive = statuses
+      .filter((person) => !person.isActive && existing.has(person.id))
+      .map((person) => person.id);
+    const cleanMembers = memberIds.filter(
+      (id) => id !== managerId && !droppedInactive.includes(id),
+    );
+
+    // Yeni seçilen yönetici ve yeni eklenen üyeler aktif olmalı
     if (payload.managerId !== undefined && payload.managerId !== current.managerId) {
       await this.assertActive([payload.managerId], "manager");
     }
-    if (payload.memberIds) {
-      const existing = new Set([
-        current.managerId,
-        ...current.members.map((member) => member.user.id),
-      ]);
-      await this.assertActive(
-        cleanMembers.filter((id) => !existing.has(id)),
-        "member",
-      );
-    }
+    await this.assertActive(
+      cleanMembers.filter((id) => !existing.has(id)),
+      "member",
+    );
 
     const rolesBefore = current.roles.map((item) => item.role.id);
     const roleIds = payload.roleIds ? unique(payload.roleIds) : undefined;
@@ -104,7 +112,9 @@ export class TeamService {
         managerId: payload.managerId,
         // Yönetici değişip eski üyelerden biri yönetici olduysa listeden çıkar
         memberIds:
-          payload.memberIds || payload.managerId !== undefined
+          payload.memberIds ||
+          payload.managerId !== undefined ||
+          droppedInactive.length > 0
             ? cleanMembers
             : undefined,
         roleIds,
