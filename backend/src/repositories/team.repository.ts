@@ -5,7 +5,10 @@ const person = { id: true, firstName: true, lastName: true } as const;
 
 const teamWithPeople = {
   manager: { select: person },
+  // İşten ayrılmış (pasif) üyeler listede hiç görünmez; ekip bir sonraki
+  // kayıtta onları kaydından da siler. Pasif yönetici görünür (yerine yenisi seçilmeli).
   members: {
+    where: { user: { isActive: true } },
     select: { user: { select: person } },
     orderBy: { user: { firstName: "asc" } },
   },
