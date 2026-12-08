@@ -52,30 +52,30 @@ const TR_MONTHS = [
 const MAX_PEER_REVIEWERS = 10;
 const TREND_PERIODS = 6;
 
-const fail = (statusCode: number, code: string, message: string) =>
+export const fail = (statusCode: number, code: string, message: string) =>
   new AppError(message, { statusCode, code });
 
-const notFound = (message: string) =>
+export const notFound = (message: string) =>
   fail(HTTP_STATUS.NOT_FOUND, "PERFORMANCE_NOT_FOUND", message);
 
-const forbidden = (message = "Bu işlem için yetkiniz bulunmuyor.") =>
+export const forbidden = (message = "Bu işlem için yetkiniz bulunmuyor.") =>
   fail(HTTP_STATUS.FORBIDDEN, "PERFORMANCE_FORBIDDEN", message);
 
-const round1 = (value: number) => Math.round(value * 10) / 10;
+export const round1 = (value: number) => Math.round(value * 10) / 10;
 
-const average = (values: number[]): number | null =>
+export const average = (values: number[]): number | null =>
   values.length
     ? values.reduce((sum, value) => sum + value, 0) / values.length
     : null;
 
 /** 1-5 ortalamasını 0-100 puana çevirir */
-const toHundred = (value: number | null) =>
+export const toHundred = (value: number | null) =>
   value === null ? null : round1(value * 20);
 
-const fullName = (user: { firstName: string; lastName: string }) =>
+export const fullName = (user: { firstName: string; lastName: string }) =>
   `${user.firstName} ${user.lastName}`.trim();
 
-type Person = {
+export type Person = {
   id: number;
   name: string;
   jobTitle: string | null;
@@ -85,7 +85,7 @@ type Person = {
 type TeamInfo = { id: number; name: string; managerId: number };
 
 /** Ekip yapısı: departman, yönetici ve aynı ekipte olma kontrolleri */
-class OrgChart {
+export class OrgChart {
   private readonly memberTeams = new Map<number, TeamInfo[]>();
   private readonly managedTeams = new Map<number, TeamInfo[]>();
   private readonly members = new Map<number, number[]>();
@@ -146,15 +146,23 @@ class OrgChart {
     return (this.managedTeams.get(userId)?.length ?? 0) > 0;
   }
 
+  /** Kişinin üyesi olduğu ya da yönettiği ekipler */
+  teamIdsOf(userId: number): Set<number> {
+    return new Set([
+      ...(this.memberTeams.get(userId) ?? []).map((team) => team.id),
+      ...(this.managedTeams.get(userId) ?? []).map((team) => team.id),
+    ]);
+  }
+
+  /** Kişinin yönettiği ekipler */
+  managedTeamIds(userId: number): Set<number> {
+    return new Set((this.managedTeams.get(userId) ?? []).map((team) => team.id));
+  }
+
   /** İki kişi aynı ekipte mi? (üye-üye ya da yönetici-üye) */
   sameDepartment(a: number, b: number): boolean {
-    const teamsOf = (id: number) =>
-      new Set([
-        ...(this.memberTeams.get(id) ?? []).map((team) => team.id),
-        ...(this.managedTeams.get(id) ?? []).map((team) => team.id),
-      ]);
-    const left = teamsOf(a);
-    for (const id of teamsOf(b)) if (left.has(id)) return true;
+    const left = this.teamIdsOf(a);
+    for (const id of this.teamIdsOf(b)) if (left.has(id)) return true;
     return false;
   }
 }
@@ -213,14 +221,15 @@ export type CompetencyInput = {
   forManager: boolean;
   forPeer: boolean;
   forSelf: boolean;
+  forDepartment?: boolean;
   sortOrder?: number;
   isActive?: boolean;
 };
 
-const has = (actor: PerformanceActor, permission: Permission) =>
+export const has = (actor: PerformanceActor, permission: Permission) =>
   actor.permissions.includes(permission);
 
-const cleanText = (value: string | null | undefined) => {
+export const cleanText = (value: string | null | undefined) => {
   const text = value?.trim();
   return text ? text : null;
 };
@@ -238,7 +247,7 @@ export class PerformanceService {
     });
   }
 
-  private async loadOrg(): Promise<OrgChart> {
+  async loadOrg(): Promise<OrgChart> {
     const teams = await prisma.team.findMany({
       orderBy: { name: "asc" },
       select: {
@@ -259,7 +268,7 @@ export class PerformanceService {
   }
 
   /** Değerlendirmeye girebilecek kişiler: aktif, çalışıyor, Admin değil */
-  private async loadPeople(org: OrgChart): Promise<Map<number, Person>> {
+  async loadPeople(org: OrgChart): Promise<Map<number, Person>> {
     const users = await prisma.user.findMany({
       where: {
         isActive: true,
@@ -287,7 +296,7 @@ export class PerformanceService {
     );
   }
 
-  private async findPeriod(periodId: number) {
+  async findPeriod(periodId: number) {
     const period = await prisma.kpiPeriod.findUnique({
       where: { id: periodId },
       select: {
@@ -302,7 +311,7 @@ export class PerformanceService {
     return period;
   }
 
-  private assertOpen(status: KpiPeriodStatus) {
+  assertOpen(status: KpiPeriodStatus) {
     if (status !== "OPEN") {
       throw fail(
         HTTP_STATUS.CONFLICT,
@@ -312,7 +321,7 @@ export class PerformanceService {
     }
   }
 
-  private serializePeriod(period: {
+  serializePeriod(period: {
     id: number;
     name: string;
     startDate: Date;
@@ -1296,6 +1305,7 @@ export class PerformanceService {
           forManager: true,
           forPeer: true,
           forSelf: true,
+          forDepartment: true,
           sortOrder: true,
           isActive: true,
         },
@@ -1325,7 +1335,8 @@ export class PerformanceService {
     if (
       input.forManager === false &&
       input.forPeer === false &&
-      input.forSelf === false
+      input.forSelf === false &&
+      input.forDepartment === false
     ) {
       throw fail(
         HTTP_STATUS.UNPROCESSABLE_ENTITY,
@@ -1336,7 +1347,10 @@ export class PerformanceService {
   }
 
   async createCompetency(input: CompetencyInput) {
-    this.assertCompetencyTarget(input);
+    this.assertCompetencyTarget({
+      ...input,
+      forDepartment: input.forDepartment ?? false,
+    });
     const last = await prisma.performanceCompetency.aggregate({
       _max: { sortOrder: true },
     });
@@ -1347,6 +1361,7 @@ export class PerformanceService {
         forManager: input.forManager,
         forPeer: input.forPeer,
         forSelf: input.forSelf,
+        forDepartment: input.forDepartment ?? false,
         sortOrder: input.sortOrder ?? (last._max.sortOrder ?? 0) + 10,
         isActive: input.isActive ?? true,
       },
@@ -1362,6 +1377,7 @@ export class PerformanceService {
       forManager: input.forManager ?? current.forManager,
       forPeer: input.forPeer ?? current.forPeer,
       forSelf: input.forSelf ?? current.forSelf,
+      forDepartment: input.forDepartment ?? current.forDepartment,
     });
     return prisma.performanceCompetency.update({
       where: { id },

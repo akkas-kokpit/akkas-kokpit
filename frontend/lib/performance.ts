@@ -4,6 +4,8 @@ import { apiFetch } from "@/lib/api";
 
 export type PeriodStatus = "OPEN" | "CLOSED" | "LOCKED";
 export type ReviewType = "MANAGER" | "PEER" | "SELF";
+/** Formun türü: kişi değerlendirmesi ya da departman puanlaması */
+export type FormType = ReviewType | "DEPARTMENT";
 export type ReviewStatus = "PENDING" | "SUBMITTED";
 
 export type Period = {
@@ -106,7 +108,7 @@ export type Competency = { id: number; name: string; description: string | null 
 
 export type ReviewForm = {
   id: number;
-  type: ReviewType;
+  type: FormType;
   status: ReviewStatus;
   editable: boolean;
   period: Period;
@@ -189,6 +191,7 @@ export type CompetencyConfig = Competency & {
   forManager: boolean;
   forPeer: boolean;
   forSelf: boolean;
+  forDepartment: boolean;
   sortOrder: number;
   isActive: boolean;
 };
@@ -199,6 +202,7 @@ export type CompetencyInput = {
   forManager: boolean;
   forPeer: boolean;
   forSelf: boolean;
+  forDepartment: boolean;
   isActive?: boolean;
 };
 
@@ -308,13 +312,118 @@ export function updateCompetency(id: number, input: Partial<CompetencyInput>) {
 }
 
 // ------------------------------------------------------------------
+// Haftalık / aylık iş hareketleri
+// ------------------------------------------------------------------
+
+export type ActivityRange = "week" | "month";
+
+export type ActivityBucket = {
+  key: string;
+  label: string;
+  start: string;
+  end: string;
+  workedMinutes: number;
+  reportDays: number;
+  visits: number;
+  offers: number;
+};
+
+export type Activity = {
+  range: ActivityRange;
+  today: string;
+  currentKey: string;
+  buckets: ActivityBucket[];
+  totals: Record<"workedMinutes" | "reportDays" | "visits" | "offers", number>;
+};
+
+export function fetchActivity(range: ActivityRange, userId?: number) {
+  const params = new URLSearchParams({ range });
+  if (userId) params.set("userId", String(userId));
+  return apiFetch<Activity>(`/performance/activity?${params}`);
+}
+
+// ------------------------------------------------------------------
+// Departman puanlama
+// ------------------------------------------------------------------
+
+export type DepartmentToRate = {
+  teamId: number;
+  name: string;
+  members: number;
+  ratingId: number | null;
+  status: ReviewStatus | null;
+  submittedAt: string | null;
+};
+
+export function fetchDepartmentsToRate(periodId: number) {
+  return apiFetch<{
+    period: Period;
+    ownDepartment: string | null;
+    departments: DepartmentToRate[];
+  }>(`/performance/periods/${periodId}/department-ratings`);
+}
+
+export async function startDepartmentRating(periodId: number, teamId: number) {
+  const result = await apiFetch<{ ratingId: number }>(
+    `/performance/periods/${periodId}/department-ratings`,
+    { method: "POST", body: JSON.stringify({ teamId }) },
+  );
+  return result.ratingId;
+}
+
+export async function fetchDepartmentRatingForm(ratingId: number) {
+  const result = await apiFetch<{ review: ReviewForm }>(
+    `/performance/department-ratings/${ratingId}`,
+  );
+  return result.review;
+}
+
+export async function saveDepartmentRatingForm(ratingId: number, input: SaveReviewInput) {
+  const result = await apiFetch<{ review: ReviewForm }>(
+    `/performance/department-ratings/${ratingId}`,
+    {
+      method: "PUT",
+      body: JSON.stringify({
+        answers: input.answers,
+        comment: input.comment,
+        submit: input.submit,
+      }),
+    },
+  );
+  return result.review;
+}
+
+export type DepartmentResult = {
+  teamId: number;
+  name: string;
+  isMine: boolean;
+  count: number;
+  visible: boolean;
+  score: number | null;
+  previousScore: number | null;
+  change: number | null;
+  competencies: { competencyId: number; name: string; average: number }[];
+  comments: string[];
+};
+
+export function fetchDepartmentResults(periodId: number) {
+  return apiFetch<{
+    period: Period;
+    previousPeriod: string | null;
+    minCount: number;
+    departments: DepartmentResult[];
+  }>(`/performance/periods/${periodId}/department-results`);
+}
+
+// ------------------------------------------------------------------
 // Etiketler ve puan bantları
 // ------------------------------------------------------------------
 
-export const REVIEW_TYPE_LABELS: Record<ReviewType, string> = {
+export const REVIEW_TYPE_LABELS: Record<FormType, string> = {
   MANAGER: "Yönetici değerlendirmesi",
   PEER: "Departmanlar arası",
   SELF: "Öz değerlendirme",
+  DEPARTMENT: "Departman puanlaması",
 };
 
 export const REVIEW_TYPE_SHORT: Record<ReviewType, string> = {

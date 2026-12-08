@@ -1,5 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 
+import { departmentRatingService } from "../services/department-rating.service.js";
+import { performanceActivityService } from "../services/performance-activity.service.js";
 import type {
   PerformanceActor,
   PerformanceService,
@@ -134,5 +136,67 @@ export class PerformanceController {
       req.body,
     );
     res.status(HTTP_STATUS.OK).json({ competency });
+  });
+
+  // Haftalık / aylık iş hareketleri
+  activity = handle(async (req, res) => {
+    const actor = actorOf(req);
+    const userId = req.query.userId ? num(req.query.userId) : actor.id;
+    const range = req.query.range === "month" ? "month" : "week";
+    res
+      .status(HTTP_STATUS.OK)
+      .json(await performanceActivityService.activity(actor, userId, range));
+  });
+
+  // Departman puanlama
+  listDepartmentsToRate = handle(async (req, res) => {
+    res
+      .status(HTTP_STATUS.OK)
+      .json(
+        await departmentRatingService.listForRater(
+          actorOf(req),
+          num(req.params.periodId),
+        ),
+      );
+  });
+
+  startDepartmentRating = handle(async (req, res) => {
+    res
+      .status(HTTP_STATUS.OK)
+      .json(
+        await departmentRatingService.start(
+          actorOf(req),
+          num(req.params.periodId),
+          req.body.teamId,
+        ),
+      );
+  });
+
+  getDepartmentRating = handle(async (req, res) => {
+    const review = await departmentRatingService.get(
+      actorOf(req),
+      num(req.params.ratingId),
+    );
+    res.status(HTTP_STATUS.OK).json({ review });
+  });
+
+  saveDepartmentRating = handle(async (req, res) => {
+    const review = await departmentRatingService.save(
+      actorOf(req),
+      num(req.params.ratingId),
+      req.body,
+    );
+    res.status(HTTP_STATUS.OK).json({ review });
+  });
+
+  departmentResults = handle(async (req, res) => {
+    res
+      .status(HTTP_STATUS.OK)
+      .json(
+        await departmentRatingService.results(
+          actorOf(req),
+          num(req.params.periodId),
+        ),
+      );
   });
 }

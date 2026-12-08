@@ -81,6 +81,7 @@ const competencyBody = z.object({
   forManager: z.boolean(),
   forPeer: z.boolean(),
   forSelf: z.boolean(),
+  forDepartment: z.boolean().optional(),
   sortOrder: z.number().int().min(0).max(10000).optional(),
   isActive: z.boolean().optional(),
 });
@@ -90,4 +91,25 @@ export const createCompetencySchema = z.object({ body: competencyBody });
 export const updateCompetencySchema = z.object({
   params: z.object({ competencyId: id }),
   body: competencyBody.partial(),
+});
+
+export const activitySchema = z.object({
+  query: z.object({
+    userId: id.optional(),
+    range: z.enum(["week", "month"]).optional(),
+  }),
+});
+
+export const startDepartmentRatingSchema = z.object({
+  params: z.object({ periodId: id }),
+  body: z.object({ teamId: z.number().int().positive() }),
+});
+
+export const ratingIdSchema = z.object({
+  params: z.object({ ratingId: id }),
+});
+
+export const saveDepartmentRatingSchema = z.object({
+  params: z.object({ ratingId: id }),
+  body: saveReviewSchema.shape.body.pick({ answers: true, comment: true, submit: true }),
 });

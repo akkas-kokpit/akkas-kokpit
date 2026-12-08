@@ -246,6 +246,7 @@ const emptyCompetency: CompetencyInput = {
   forManager: true,
   forPeer: false,
   forSelf: true,
+  forDepartment: false,
 };
 
 function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => void }) {
@@ -430,6 +431,7 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
                   ["forManager", "Yönetici formu"],
                   ["forPeer", "Departmanlar arası"],
                   ["forSelf", "Öz değerlendirme"],
+                  ["forDepartment", "Departman puanlama"],
                 ] as const
               ).map(([key, label]) => (
                 <label key={key} className="flex items-center gap-1.5">
@@ -465,6 +467,7 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
                   {item.forManager && <Tag>Yönetici</Tag>}
                   {item.forPeer && <Tag>Departmanlar arası</Tag>}
                   {item.forSelf && <Tag>Öz</Tag>}
+                  {item.forDepartment && <Tag>Departman</Tag>}
                   {!item.isActive && <Tag>Pasif</Tag>}
                 </p>
               </div>
@@ -481,6 +484,7 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
                       forManager: item.forManager,
                       forPeer: item.forPeer,
                       forSelf: item.forSelf,
+                      forDepartment: item.forDepartment,
                     },
                   })
                 }

@@ -233,6 +233,7 @@ model User {
   performanceReviewsReceived  PerformanceReview[] @relation("PerformanceReviewEmployee")
   performanceReviewsGiven     PerformanceReview[] @relation("PerformanceReviewReviewer")
   performanceReviewsRequested PerformanceReview[] @relation("PerformanceReviewRequestedBy")
+  departmentRatingsGiven      DepartmentRating[]
 }
 
 /// Aydınlatma metni okuma kaydı (KVKK m.10: bilgilendirmenin ispatı).
@@ -923,6 +924,8 @@ model Team {
   /// Ekibe verilen roller: üyeler ve yönetici bu rollerin izinlerini alır
   roles              TeamRole[]
   vehicleAssignments VehicleAssignmentTeam[]
+  /// Diğer departmanlardan bu ekibe verilen puanlar
+  departmentRatings  DepartmentRating[]
 
   @@index([managerId])
 }
@@ -2449,6 +2452,8 @@ model KpiPeriod {
   evaluations KpiEvaluation[]
   /// Yönetici, departmanlar arası ve öz değerlendirmeler
   performanceReviews PerformanceReview[]
+  /// Çalışanların diğer departmanlara verdiği puanlar
+  departmentRatings  DepartmentRating[]
 
   @@unique([startDate, endDate])
   @@index([status])
@@ -2566,12 +2571,15 @@ model PerformanceCompetency {
   forManager  Boolean  @default(true)
   forPeer     Boolean  @default(false)
   forSelf     Boolean  @default(true)
+  /// Departman puanlama formunda sorulur (çalışan diğer departmanı puanlar)
+  forDepartment Boolean  @default(false)
   sortOrder   Int      @default(0)
   isActive    Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  answers PerformanceReviewAnswer[]
+  answers           PerformanceReviewAnswer[]
+  departmentAnswers DepartmentRatingAnswer[]
 
   @@index([isActive, sortOrder])
 }
@@ -2624,6 +2632,48 @@ model PerformanceReviewAnswer {
   competency PerformanceCompetency @relation(fields: [competencyId], references: [id], onDelete: Restrict)
 
   @@unique([reviewId, competencyId])
+  @@index([competencyId])
+}
+
+/// Çalışanın bir dönemde başka bir departmanı (ekibi) puanlaması. İsimsiz gösterilir.
+model DepartmentRating {
+  id           Int                     @id @default(autoincrement())
+  periodId     Int
+  raterId      Int
+  /// Puanlanan ekip. Ekip silinirse boşalır, ad kalır.
+  teamId       Int?
+  teamName     String
+  /// Puanlayanın o günkü departmanı
+  raterTeam    String?
+  status       PerformanceReviewStatus @default(PENDING)
+  averageScore Decimal?                @db.Decimal(4, 2)
+  comment      String?                 @db.Text
+  submittedAt  DateTime?
+  createdAt    DateTime                @default(now())
+  updatedAt    DateTime                @updatedAt
+
+  period KpiPeriod @relation(fields: [periodId], references: [id], onDelete: Restrict)
+  rater  User      @relation(fields: [raterId], references: [id], onDelete: Restrict)
+  team   Team?     @relation(fields: [teamId], references: [id], onDelete: SetNull)
+
+  answers DepartmentRatingAnswer[]
+
+  @@unique([periodId, raterId, teamId])
+  @@index([periodId, teamId])
+}
+
+model DepartmentRatingAnswer {
+  id             Int     @id @default(autoincrement())
+  ratingId       Int
+  competencyId   Int
+  competencyName String
+  score          Int
+  comment        String? @db.Text
+
+  rating     DepartmentRating      @relation(fields: [ratingId], references: [id], onDelete: Cascade)
+  competency PerformanceCompetency @relation(fields: [competencyId], references: [id], onDelete: Restrict)
+
+  @@unique([ratingId, competencyId])
   @@index([competencyId])
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Clock, EyeOff, Search, Trash2, UserPlus, X } from "lucide-react";
+import { CheckCircle2, ClipboardCheck, Clock, EyeOff, Search, Trash2, UserPlus, X } from "lucide-react";
 
 import { ConfirmDialog } from "@/app/(dashboard)/_components/confirm-dialog";
 import { SidePanel } from "@/components/side-panel";
@@ -16,9 +16,11 @@ import {
   requestPeerReviews,
   type EmployeeDetail,
   type Person,
+  type ReviewTask,
 } from "@/lib/performance";
 import { cn } from "@/lib/utils";
 
+import { ActivityCharts } from "./activity-charts";
 import {
   BandChip,
   ComponentRow,
@@ -34,12 +36,17 @@ import {
 export function EmployeePanel({
   periodId,
   employeeId,
+  evaluateTask,
+  onEvaluate,
   onClose,
   onChanged,
   notify,
 }: {
   periodId: number;
   employeeId: number;
+  /** Yöneticinin bu kişi için doldurması gereken form */
+  evaluateTask?: ReviewTask;
+  onEvaluate?: (reviewId: number) => void;
   onClose: () => void;
   onChanged: () => void;
   notify: (kind: "success" | "error", title: string) => void;
@@ -102,6 +109,17 @@ export function EmployeePanel({
                   .filter(Boolean)
                   .join(" · ")}
               </p>
+              {evaluateTask && onEvaluate && (
+                <Button
+                  size="sm"
+                  className="mt-3"
+                  variant={evaluateTask.status === "PENDING" ? "default" : "outline"}
+                  onClick={() => onEvaluate(evaluateTask.id)}
+                >
+                  <ClipboardCheck />
+                  {evaluateTask.status === "PENDING" ? "Bu ayı değerlendir" : "Değerlendirmemi gör"}
+                </Button>
+              )}
             </>
           ) : (
             <p className="text-sm text-muted-foreground">{error ?? "Karne yükleniyor…"}</p>
@@ -150,6 +168,9 @@ export function EmployeePanel({
                 />
               </div>
             </section>
+
+            {/* Haftalık / aylık iş hareketleri */}
+            <ActivityCharts userId={detail.person.id} compact />
 
             {/* Yetkinlik karşılaştırması */}
             {detail.competencies.length > 0 && (

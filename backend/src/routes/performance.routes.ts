@@ -8,6 +8,7 @@ import {
 import { validate } from "../middlewares/validate.js";
 import { performanceController as c } from "../modules/performance/performance.module.js";
 import {
+  activitySchema,
   createCompetencySchema,
   createPeriodSchema,
   dashboardSchema,
@@ -15,9 +16,12 @@ import {
   peerRequestSchema,
   periodIdSchema,
   periodStatusSchema,
+  ratingIdSchema,
   reviewIdSchema,
+  saveDepartmentRatingSchema,
   saveReviewSchema,
   settingsSchema,
+  startDepartmentRatingSchema,
   updateCompetencySchema,
 } from "../schemas/performance.schema.js";
 
@@ -74,6 +78,36 @@ performanceRouter.post(
   c.requestPeerReviews,
 );
 performanceRouter.delete("/reviews/:reviewId", view, validate(reviewIdSchema), c.deleteReview);
+
+// Haftalık / aylık grafikler (kendisi, yöneticisi, tüm personeli görenler)
+performanceRouter.get("/activity", view, validate(activitySchema), c.activity);
+
+// Departman puanlama (çalışan diğer departmanları puanlar)
+performanceRouter.get(
+  "/periods/:periodId/department-ratings",
+  view,
+  validate(periodIdSchema),
+  c.listDepartmentsToRate,
+);
+performanceRouter.post(
+  "/periods/:periodId/department-ratings",
+  view,
+  validate(startDepartmentRatingSchema),
+  c.startDepartmentRating,
+);
+performanceRouter.get(
+  "/periods/:periodId/department-results",
+  view,
+  validate(periodIdSchema),
+  c.departmentResults,
+);
+performanceRouter.get("/department-ratings/:ratingId", view, validate(ratingIdSchema), c.getDepartmentRating);
+performanceRouter.put(
+  "/department-ratings/:ratingId",
+  view,
+  validate(saveDepartmentRatingSchema),
+  c.saveDepartmentRating,
+);
 
 // Ayarlar ve yetkinlikler
 performanceRouter.put("/settings", manage, validate(settingsSchema), c.updateSettings);

@@ -10,7 +10,9 @@ import { ApiError } from "@/lib/api";
 import {
   REVIEW_TYPE_LABELS,
   SCORE_LABELS,
+  fetchDepartmentRatingForm,
   fetchReviewForm,
+  saveDepartmentRatingForm,
   saveReviewForm,
   type ReviewForm,
 } from "@/lib/performance";
@@ -22,6 +24,8 @@ const textareaClass =
   "w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-70";
 
 const INTRO: Record<ReviewForm["type"], string> = {
+  DEPARTMENT:
+    "Bu ay bu departmanla çalışma deneyiminizi puanlayın. Puanlarınız isimsiz olarak departmanın ortalamasına katılır.",
   MANAGER:
     "Bu ayki çalışmasını yetkinlik bazında puanlayın. Puanlar kişinin karnesinde yönetici puanı olarak yer alır.",
   PEER:
@@ -35,10 +39,13 @@ const INTRO: Record<ReviewForm["type"], string> = {
  */
 export function ReviewFormPanel({
   reviewId,
+  kind = "review",
   onClose,
   onSaved,
 }: {
   reviewId: number;
+  /** review: kişi değerlendirmesi, department: departman puanlaması */
+  kind?: "review" | "department";
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {
@@ -55,7 +62,7 @@ export function ReviewFormPanel({
 
   useEffect(() => {
     let active = true;
-    fetchReviewForm(reviewId)
+    (kind === "department" ? fetchDepartmentRatingForm : fetchReviewForm)(reviewId)
       .then((review) => {
         if (!active) return;
         setForm(review);
@@ -77,7 +84,7 @@ export function ReviewFormPanel({
     return () => {
       active = false;
     };
-  }, [reviewId]);
+  }, [reviewId, kind]);
 
   const editable = form?.editable ?? false;
   const answered = useMemo(
@@ -119,7 +126,7 @@ export function ReviewFormPanel({
     setError(null);
     setFieldErrors({});
     try {
-      await saveReviewForm(form.id, {
+      await (kind === "department" ? saveDepartmentRatingForm : saveReviewForm)(form.id, {
         answers: Object.entries(answers)
           .filter(([, answer]) => answer.score !== null)
           .map(([id, answer]) => ({
@@ -133,7 +140,13 @@ export function ReviewFormPanel({
         submit,
       });
       setDirty(false);
-      onSaved(submit ? "Değerlendirme gönderildi." : "Taslak kaydedildi.");
+      onSaved(
+        submit
+          ? kind === "department"
+            ? "Departman puanınız gönderildi."
+            : "Değerlendirme gönderildi."
+          : "Taslak kaydedildi.",
+      );
     } catch (reason) {
       if (reason instanceof ApiError) {
         setError(reason.message);
@@ -163,8 +176,9 @@ export function ReviewFormPanel({
               </p>
               <h2 className="mt-1 text-lg font-semibold">{form.employee.name}</h2>
               <p className="text-xs text-muted-foreground">
-                {[form.employee.jobTitle, form.employee.department].filter(Boolean).join(" · ") ||
-                  "—"}
+                {form.type === "DEPARTMENT"
+                  ? "Departman"
+                  : [form.employee.jobTitle, form.employee.department].filter(Boolean).join(" · ") || "—"}
               </p>
               <p className="mt-3 text-sm text-muted-foreground">{INTRO[form.type]}</p>
             </>
@@ -260,6 +274,8 @@ export function ReviewFormPanel({
             })}
 
             <div className="space-y-3 rounded-xl border p-4">
+              {form.type !== "DEPARTMENT" && (
+              <>
               <label className="block text-sm font-medium">
                 Güçlü yönleri
                 <textarea
@@ -288,6 +304,8 @@ export function ReviewFormPanel({
                   }}
                 />
               </label>
+              </>
+              )}
               {form.type === "MANAGER" && (
                 <label className="block text-sm font-medium">
                   Gelecek ay için hedef / not
@@ -306,7 +324,7 @@ export function ReviewFormPanel({
               )}
               {form.type !== "MANAGER" && (
                 <label className="block text-sm font-medium">
-                  Eklemek istedikleriniz
+                  {form.type === "DEPARTMENT" ? "Bu departmana iletmek istedikleriniz (isimsiz)" : "Eklemek istedikleriniz"}
                   <textarea
                     className={cn(textareaClass, "mt-1.5")}
                     rows={2}

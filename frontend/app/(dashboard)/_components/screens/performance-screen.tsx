@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Briefcase,
   Building2,
   CalendarDays,
   CheckCircle2,
@@ -12,12 +13,18 @@ import {
   Hourglass,
   Search,
   Settings2,
+  Star,
   Target,
   TrendingUp,
   UserRound,
   Users,
 } from "lucide-react";
 
+import { ActivityCharts } from "@/app/(dashboard)/_components/performance/activity-charts";
+import {
+  DepartmentResults,
+  RateDepartmentsTab,
+} from "@/app/(dashboard)/_components/performance/department-tabs";
 import { EmployeePanel } from "@/app/(dashboard)/_components/performance/employee-panel";
 import { ManagementTab } from "@/app/(dashboard)/_components/performance/management-tab";
 import { ReviewFormPanel } from "@/app/(dashboard)/_components/performance/review-form-panel";
@@ -45,7 +52,9 @@ import {
 } from "@/lib/performance";
 import { cn } from "@/lib/utils";
 
-type Tab = "me" | "tasks" | "team" | "departments" | "manage";
+type Section = "employee" | "manager";
+type Tab = "me" | "tasks" | "rate" | "team" | "evaluate" | "departments" | "manage";
+type OpenForm = { id: number; kind: "review" | "department" };
 
 const STATUS_CHIP: Record<string, string> = {
   OPEN: "bg-teal-100 text-teal-700 dark:bg-teal-950/40 dark:text-teal-300",
@@ -54,19 +63,23 @@ const STATUS_CHIP: Record<string, string> = {
 };
 
 /**
- * KPI ve Performans. Aylık karne: KPI hedefleri + yönetici değerlendirmesi +
- * departmanlar arası değerlendirme (+ öz değerlendirme).
+ * KPI ve Performans. İki bölüm:
+ * - Çalışan: kendi karnesi, haftalık/aylık grafikler, kendisine gelen formlar
+ *   (öz ve departmanlar arası), diğer departmanları puanlama
+ * - Yönetici: ekibinin karneleri, aylık yönetici değerlendirmesi, departman
+ *   sonuçları ve (yetkisi varsa) dönem/ayar yönetimi
  * Kurallar: backend/src/services/performance.service.ts
  */
 export function PerformanceScreen() {
   const [data, setData] = useState<Dashboard | null>(null);
   const [periodId, setPeriodId] = useState<number | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
+  const [section, setSection] = useState<Section>("employee");
   const [tab, setTab] = useState<Tab>("me");
-  const [openReview, setOpenReview] = useState<number | null>(null);
+  const [openForm, setOpenForm] = useState<OpenForm | null>(null);
   const [openEmployee, setOpenEmployee] = useState<number | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const { toasts, showToast, dismissToast } = useToasts();
-
   const firstLoad = useRef(true);
 
   const load = useCallback((id?: number) => {
@@ -74,12 +87,22 @@ export function PerformanceScreen() {
       .then((result) => {
         setData(result);
         setError(null);
-        // İlk açılışta bekleyen form varsa oraya git
+        setReloadKey((key) => key + 1);
+        // İlk açılışta bekleyen iş neredeyse oraya git
         if (firstLoad.current) {
           firstLoad.current = false;
-          const pending = result.tasks.some((task) => task.status === "PENDING");
-          if (pending && result.period?.status === "OPEN") setTab("tasks");
-          else if (!result.period && (result.flags.canManage || result.flags.canLock)) setTab("manage");
+          const open = result.period?.status === "OPEN";
+          const pending = (types: ReviewType[]) =>
+            result.tasks.some((task) => task.status === "PENDING" && types.includes(task.type));
+          if (open && pending(["MANAGER"])) {
+            setSection("manager");
+            setTab("evaluate");
+          } else if (open && pending(["SELF", "PEER"])) {
+            setTab("tasks");
+          } else if (!result.period && (result.flags.canManage || result.flags.canLock)) {
+            setSection("manager");
+            setTab("manage");
+          }
         }
       })
       .catch((reason) =>
@@ -95,29 +118,47 @@ export function PerformanceScreen() {
     [showToast],
   );
 
-  const pendingTasks = data?.tasks.filter((task) => task.status === "PENDING").length ?? 0;
+  const pendingOf = (types: ReviewType[]) =>
+    data?.tasks.filter((task) => task.status === "PENDING" && types.includes(task.type)).length ?? 0;
+  const employeePending = pendingOf(["SELF", "PEER"]);
+  const managerPending = pendingOf(["MANAGER"]);
+
+  const hasManagerSection = Boolean(
+    data &&
+      (data.flags.isManager || data.flags.canViewAll || data.flags.canManage || data.flags.canLock),
+  );
 
   const tabs = useMemo(() => {
     if (!data) return [];
-    const list: { id: Tab; label: string; icon: typeof Users; badge?: number }[] = [
-      { id: "me", label: "Performansım", icon: UserRound },
-      { id: "tasks", label: "Değerlendirmelerim", icon: ClipboardCheck, badge: pendingTasks },
-    ];
-    if (data.team) {
-      list.push({
-        id: "team",
-        label: data.team.scope === "ALL" ? "Personel" : "Ekibim",
-        icon: Users,
-      });
-      if (data.team.departments.length > 1) {
-        list.push({ id: "departments", label: "Departmanlar", icon: Building2 });
-      }
+    type Item = { id: Tab; label: string; icon: typeof Users; badge?: number };
+    if (section === "employee") {
+      return [
+        { id: "me", label: "Performansım", icon: UserRound },
+        { id: "tasks", label: "Değerlendirmelerim", icon: ClipboardCheck, badge: employeePending },
+        { id: "rate", label: "Departmanları Puanla", icon: Star },
+      ] as Item[];
     }
+    const list: Item[] = [];
+    if (data.team) {
+      list.push({ id: "team", label: data.team.scope === "ALL" ? "Personel" : "Ekibim", icon: Users });
+    }
+    if (data.flags.isManager || data.tasks.some((task) => task.type === "MANAGER")) {
+      list.push({ id: "evaluate", label: "Aylık Değerlendirme", icon: ClipboardList, badge: managerPending });
+    }
+    list.push({ id: "departments", label: "Departman Sonuçları", icon: Building2 });
     if (data.flags.canManage || data.flags.canLock) {
       list.push({ id: "manage", label: "Yönetim", icon: Settings2 });
     }
     return list;
-  }, [data, pendingTasks]);
+  }, [data, section, employeePending, managerPending]);
+
+  const switchSection = (next: Section) => {
+    setSection(next);
+    if (next === "employee") setTab("me");
+    else if (data?.team) setTab("team");
+    else if (managerPending) setTab("evaluate");
+    else setTab("departments");
+  };
 
   if (!data) {
     return (
@@ -129,6 +170,8 @@ export function PerformanceScreen() {
   }
 
   const { period } = data;
+  const managerTaskFor = (employeeId: number) =>
+    data.tasks.find((task) => task.type === "MANAGER" && task.employee.id === employeeId);
 
   return (
     <div className="space-y-5 p-4 md:p-6">
@@ -164,6 +207,38 @@ export function PerformanceScreen() {
         )}
       </div>
 
+      {/* Bölüm seçimi: Çalışan / Yönetici */}
+      {hasManagerSection && (
+        <div className="grid max-w-md grid-cols-2 gap-1 rounded-xl border bg-muted/40 p-1" role="tablist" aria-label="Bölüm">
+          {(
+            [
+              ["employee", "Çalışan", UserRound, employeePending],
+              ["manager", "Yönetici", Briefcase, managerPending],
+            ] as const
+          ).map(([value, label, Icon, badge]) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={section === value}
+              onClick={() => switchSection(value)}
+              className={cn(
+                "inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-colors",
+                section === value
+                  ? "bg-background text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <Icon className="h-4 w-4" />
+              {label}
+              {badge > 0 && (
+                <span className="rounded-full bg-red-600 px-1.5 text-[11px] font-bold text-white">{badge}</span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Sekmeler */}
       <div className="-mx-1 flex gap-1 overflow-x-auto border-b px-1">
         {tabs.map((item) => (
@@ -190,18 +265,53 @@ export function PerformanceScreen() {
       {!period && tab !== "manage" && (
         <div className={cn(cardClass, "text-sm text-muted-foreground")}>
           Henüz değerlendirme dönemi açılmadı.
-          {(data.flags.canManage || data.flags.canLock) && " “Yönetim” sekmesinden ilk dönemi açabilirsiniz."}
+          {(data.flags.canManage || data.flags.canLock) && " “Yönetici → Yönetim” sekmesinden ilk dönemi açabilirsiniz."}
         </div>
       )}
 
+      {/* Çalışan */}
       {period && tab === "me" && (
-        <MyPerformance data={data} onOpenTask={setOpenReview} onOpenDetail={() => setOpenEmployee(-1)} />
+        <MyPerformance
+          data={data}
+          onOpenTask={(id) => setOpenForm({ id, kind: "review" })}
+          onOpenDetail={() => setOpenEmployee(-1)}
+        />
       )}
-      {period && tab === "tasks" && <Tasks data={data} onOpen={setOpenReview} />}
+      {period && tab === "tasks" && (
+        <Tasks
+          data={data}
+          types={["SELF", "PEER"]}
+          empty="Bu dönemde size atanmış değerlendirme formu yok."
+          onOpen={(id) => setOpenForm({ id, kind: "review" })}
+        />
+      )}
+      {period && tab === "rate" && (
+        <RateDepartmentsTab
+          period={period}
+          reloadKey={reloadKey}
+          notify={notify}
+          onOpen={(id) => setOpenForm({ id, kind: "department" })}
+        />
+      )}
+
+      {/* Yönetici */}
       {period && tab === "team" && data.team && (
         <TeamTab data={data} onOpen={(id) => setOpenEmployee(id)} />
       )}
-      {period && tab === "departments" && data.team && <Departments data={data} />}
+      {period && tab === "evaluate" && (
+        <Tasks
+          data={data}
+          types={["MANAGER"]}
+          empty="Bu dönemde değerlendirmeniz gereken çalışan yok. Dönem başında “Formları oluştur” ile açılır."
+          onOpen={(id) => setOpenForm({ id, kind: "review" })}
+        />
+      )}
+      {period && tab === "departments" && (
+        <div className="space-y-3">
+          {data.team && data.team.departments.length > 1 && <Departments data={data} />}
+          <DepartmentResults period={period} reloadKey={reloadKey} mode="all" />
+        </div>
+      )}
       {tab === "manage" && (
         <ManagementTab
           dashboard={data}
@@ -213,13 +323,14 @@ export function PerformanceScreen() {
         />
       )}
 
-      {openReview !== null && (
+      {openForm !== null && (
         <ReviewFormPanel
-          reviewId={openReview}
-          onClose={() => setOpenReview(null)}
+          reviewId={openForm.id}
+          kind={openForm.kind}
+          onClose={() => setOpenForm(null)}
           onSaved={(message) => {
             notify("success", message);
-            setOpenReview(null);
+            setOpenForm(null);
             load(period?.id);
           }}
         />
@@ -228,6 +339,11 @@ export function PerformanceScreen() {
         <EmployeePanel
           periodId={period.id}
           employeeId={openEmployee === -1 ? data.me!.scorecard!.userId : openEmployee}
+          evaluateTask={openEmployee === -1 ? undefined : managerTaskFor(openEmployee)}
+          onEvaluate={(id) => {
+            setOpenEmployee(null);
+            setOpenForm({ id, kind: "review" });
+          }}
           onClose={() => setOpenEmployee(null)}
           onChanged={() => load(period.id)}
           notify={notify}
@@ -300,6 +416,9 @@ function MyPerformance({
           </div>
           <TrendChart points={me.trend} target={settings.targetScore} />
         </div>
+        <div className="lg:col-span-2">
+          <ActivityCharts />
+        </div>
       </div>
     );
   }
@@ -351,12 +470,15 @@ function MyPerformance({
           </div>
         </div>
       </div>
-      <div className={cardClass}>
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-base font-semibold">Son dönemler</h2>
-          <TrendingUp className="h-5 w-5 text-teal-600" />
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <div className={cardClass}>
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-base font-semibold">Aylık genel puan</h2>
+            <TrendingUp className="h-5 w-5 text-teal-600" />
+          </div>
+          <TrendChart points={me.trend} target={settings.targetScore} />
         </div>
-        <TrendChart points={me.trend} target={settings.targetScore} />
+        <ActivityCharts />
       </div>
     </div>
   );
@@ -368,15 +490,21 @@ function MyPerformance({
 
 const TASK_ORDER: ReviewType[] = ["MANAGER", "PEER", "SELF"];
 
-function Tasks({ data, onOpen }: { data: Dashboard; onOpen: (id: number) => void }) {
-  if (!data.tasks.length) {
-    return (
-      <div className={cn(cardClass, "text-sm text-muted-foreground")}>
-        Bu dönemde size atanmış değerlendirme formu yok.
-      </div>
-    );
+function Tasks({
+  data,
+  types,
+  empty,
+  onOpen,
+}: {
+  data: Dashboard;
+  types: ReviewType[];
+  empty: string;
+  onOpen: (id: number) => void;
+}) {
+  if (!data.tasks.some((task) => types.includes(task.type))) {
+    return <div className={cn(cardClass, "text-sm text-muted-foreground")}>{empty}</div>;
   }
-  const groups = TASK_ORDER.map((type) => ({
+  const groups = TASK_ORDER.filter((type) => types.includes(type)).map((type) => ({
     type,
     tasks: data.tasks.filter((task) => task.type === type),
   })).filter((group) => group.tasks.length);
@@ -396,6 +524,12 @@ function Tasks({ data, onOpen }: { data: Dashboard; onOpen: (id: number) => void
               {group.tasks.filter((task) => task.status === "SUBMITTED").length}/{group.tasks.length} gönderildi
             </span>
           </div>
+          {group.type === "MANAGER" && (
+            <p className="mb-3 text-xs text-muted-foreground">
+              Ekibinizdeki çalışanların bu ayki değerlendirmesi. Çalışanın grafiklerini ve geçmişini görmek için
+              “{data.team?.scope === "ALL" ? "Personel" : "Ekibim"}” sekmesinden kişiye tıklayın.
+            </p>
+          )}
           {group.type === "PEER" && (
             <p className="mb-3 text-xs text-muted-foreground">
               Başka departmanlardan birlikte çalıştığınız kişiler. Değerlendirmeniz isimsiz paylaşılır.
