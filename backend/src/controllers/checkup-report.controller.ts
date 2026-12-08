@@ -123,6 +123,48 @@ export class CheckupReportController {
     }
   };
 
+  uploadLogo = async (
+    req: Request<CheckupParams>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const report = await this.reportService.uploadCoverLogo(
+        Number(req.params.id),
+        req.file as Express.Multer.File,
+      );
+      res.status(HTTP_STATUS.OK).json({ report });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  removeLogo = async (
+    req: Request<CheckupParams>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const report = await this.reportService.removeCoverLogo(Number(req.params.id));
+      res.status(HTTP_STATUS.OK).json({ report });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  downloadLogo = async (
+    req: Request<CheckupParams>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const file = await this.reportService.getCoverLogoFile(Number(req.params.id));
+      sendDownload(res, next, file);
+    } catch (error) {
+      next(error);
+    }
+  };
+
   downloadPdf = async (
     req: Request<CheckupParams>,
     res: Response,

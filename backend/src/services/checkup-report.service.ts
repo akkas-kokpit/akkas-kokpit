@@ -12,6 +12,11 @@ import type {
   CheckupReportFileItem,
   CheckupReportState,
 } from "../types/checkup-report.js";
+import {
+  detectCoverLogoType,
+  saveCoverLogo,
+  type CoverLogoMime,
+} from "../utils/checkup-report/cover-logo.js";
 import { checkupDataHash, isCheckupDataChanged } from "../utils/checkup-report/data-hash.js";
 import {
   BRAND_PLACEHOLDER,
@@ -61,9 +66,10 @@ export class CheckupReportService {
   async getState(checkupId: number): Promise<CheckupReportState> {
     const checkup = await this.checkupService.get(checkupId); // firma yoksa 404
 
-    const [files, approval] = await Promise.all([
+    const [files, approval, logo] = await Promise.all([
       this.reportRepository.listFiles(checkupId),
       this.reportRepository.latestApproval(checkupId),
+      this.reportRepository.findCoverLogo(checkupId),
     ]);
     const latestHash = files[0]?.sourceDataHash ?? null;
 
@@ -72,7 +78,79 @@ export class CheckupReportService {
       files: files.map(serializeFile),
       approval: approval ? serializeApproval(approval) : null,
       isOutdated: isCheckupDataChanged(latestHash, checkup),
+      coverLogo:
+        logo?.coverLogoStoredName && logo.coverLogoUpdatedAt
+          ? { updatedAt: logo.coverLogoUpdatedAt.toISOString() }
+          : null,
     };
+  }
+
+  // -------------------------------------------------------------
+  // Kapak logosu
+  // -------------------------------------------------------------
+
+  /** Firmanın logosunu yükler; eskisi varsa yerine geçer. */
+  async uploadCoverLogo(checkupId: number, file: Express.Multer.File): Promise<CheckupReportState> {
+    await this.checkupService.get(checkupId); // firma yoksa 404
+
+    const mimeType = detectCoverLogoType(file.buffer);
+    if (!mimeType) {
+      throw new AppError("Dosya geçerli bir PNG ya da JPG resmi değil.", {
+        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        code: "INVALID_IMAGE",
+      });
+    }
+
+    const previous = await this.reportRepository.findCoverLogo(checkupId);
+    const storedName = await saveCoverLogo(file.buffer, mimeType);
+    try {
+      await this.reportRepository.setCoverLogo(checkupId, { storedName, mimeType });
+    } catch (error) {
+      await removeReportFile(storedName);
+      throw error;
+    }
+    if (previous?.coverLogoStoredName) await removeReportFile(previous.coverLogoStoredName);
+
+    return this.getState(checkupId);
+  }
+
+  async removeCoverLogo(checkupId: number): Promise<CheckupReportState> {
+    await this.checkupService.get(checkupId);
+    const previous = await this.reportRepository.findCoverLogo(checkupId);
+    await this.reportRepository.setCoverLogo(checkupId, null);
+    if (previous?.coverLogoStoredName) await removeReportFile(previous.coverLogoStoredName);
+    return this.getState(checkupId);
+  }
+
+  /** Önizleme için logo dosyası */
+  async getCoverLogoFile(checkupId: number): Promise<ReportDownload> {
+    const logo = await this.reportRepository.findCoverLogo(checkupId);
+    if (!logo?.coverLogoStoredName || !logo.coverLogoMimeType) {
+      throw new AppError("Bu firma için logo yüklenmemiş.", {
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: "COVER_LOGO_NOT_FOUND",
+      });
+    }
+    return {
+      path: reportFilePath(logo.coverLogoStoredName),
+      fileName: logo.coverLogoMimeType === "image/png" ? "firma-logosu.png" : "firma-logosu.jpg",
+      mimeType: logo.coverLogoMimeType,
+    };
+  }
+
+  /** Kapak için logo içeriği; dosya okunamazsa rapor logosuz hazırlanır */
+  private async readCoverLogo(
+    checkupId: number,
+  ): Promise<{ data: Buffer; mimeType: CoverLogoMime } | null> {
+    const logo = await this.reportRepository.findCoverLogo(checkupId);
+    if (!logo?.coverLogoStoredName) return null;
+    try {
+      const data = await readFile(reportFilePath(logo.coverLogoStoredName));
+      const mimeType = detectCoverLogoType(data);
+      return mimeType ? { data, mimeType } : null;
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -100,7 +178,12 @@ export class CheckupReportService {
     }
 
     return {
-      buffer: await buildCheckupReportDocx(checkup, new Date(), brand),
+      buffer: await buildCheckupReportDocx(
+        checkup,
+        new Date(),
+        brand,
+        await this.readCoverLogo(checkupId),
+      ),
       fileName: `${safeFileBaseName(checkup.companyName)} - Firma Analiz Raporu.docx`,
       mimeType: DOCX_MIME,
       brandSection: !latest ? "none" : brand ? "carried" : "missing",

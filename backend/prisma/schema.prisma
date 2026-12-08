@@ -733,6 +733,12 @@ model Checkup {
   companyOpinions    String? @db.Text
   consultantOpinions String? @db.Text
 
+  // --- Rapor kapağı ---
+  /// Kapaktaki firma logosu (dosya CHECKUP_REPORT_DIR'de saklanır)
+  coverLogoStoredName String?
+  coverLogoMimeType   String?
+  coverLogoUpdatedAt  DateTime?
+
   // --- Kayıt bilgisi ---
   createdById Int
   updatedById Int
