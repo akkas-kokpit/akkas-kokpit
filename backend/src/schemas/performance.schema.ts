@@ -70,6 +70,8 @@ export const settingsSchema = z.object({
     managerWeight: weight,
     peerWeight: weight,
     selfWeight: weight,
+    punctualityWeight: weight,
+    latePenaltyPerDay: z.number().int().min(0).max(100),
     targetScore: z.number().int().min(0).max(100),
     selfReviewEnabled: z.boolean(),
     peerMinCount: z.number().int().min(1).max(10),

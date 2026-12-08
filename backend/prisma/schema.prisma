@@ -2689,6 +2689,10 @@ model PerformanceSetting {
   managerWeight     Int      @default(40)
   peerWeight        Int      @default(20)
   selfWeight        Int      @default(0)
+  /// Dakiklik (geç kalma) payı (%). ÇSYS girişlerinden otomatik hesaplanır.
+  punctualityWeight Int      @default(10)
+  /// Geç kalınan her gün için dakiklik puanından düşülen puan
+  latePenaltyPerDay Int      @default(10)
   /// Hedef genel puan (0-100)
   targetScore       Int      @default(80)
   /// Dönem başlatılınca herkese öz değerlendirme açılsın mı

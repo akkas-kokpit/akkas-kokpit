@@ -187,6 +187,14 @@ export async function downloadPersonExcel(detail: EmployeeDetail) {
         detail.peerVisible ? `${card.peerCount} değerlendirme` : `En az ${s.peerMinCount} değerlendirme gerekir`,
       ],
       ["Öz değerlendirme", s.selfWeight, score(card.selfScore), s.selfWeight ? "" : "Puana katılmaz"],
+      [
+        "Dakiklik",
+        s.punctualityWeight,
+        score(card.punctualityScore),
+        card.punctualityScore === null
+          ? "ÇSYS kaydı yok"
+          : `${card.lateDays} gün geç (${card.lateMinutes} dk) · gün başına −${s.latePenaltyPerDay}`,
+      ],
     ],
     { bandCols: [2], numberCols: [2] },
   );
@@ -221,6 +229,16 @@ export async function downloadPersonExcel(detail: EmployeeDetail) {
     );
   }
 
+  if (detail.punctuality && detail.punctuality.lateDays > 0) {
+    row = section(sheet, row, "F", `Geç kalınan günler (${detail.punctuality.lateDays}/${detail.punctuality.checkedDays} gün)`);
+    row = table(
+      sheet,
+      row,
+      ["Tarih", "Mesai başı", "İlk giriş", "Gecikme (dk)"],
+      detail.punctuality.days.map((day) => [day.date.split("-").reverse().join("."), day.shiftStart, day.clockIn, day.minutes]),
+    );
+  }
+
   if (detail.feedback.length) {
     row = section(sheet, row, "F", "Geri bildirimler");
     row = table(
@@ -244,9 +262,16 @@ export async function downloadPersonExcel(detail: EmployeeDetail) {
     table(
       sheet,
       row,
-      ["Dönem", "Genel puan", "Ortak KPI (yönetici)", "Departmanlar arası", "KPI hedefleri"],
-      detail.trend.map((point) => [point.name, score(point.overall), score(point.managerScore), score(point.peerScore), score(point.kpiScore)]),
-      { bandCols: [1], numberCols: [1, 2, 3, 4] },
+      ["Dönem", "Genel puan", "Ortak KPI (yönetici)", "Departmanlar arası", "KPI hedefleri", "Dakiklik"],
+      detail.trend.map((point) => [
+        point.name,
+        score(point.overall),
+        score(point.managerScore),
+        score(point.peerScore),
+        score(point.kpiScore),
+        score(point.punctualityScore),
+      ]),
+      { bandCols: [1], numberCols: [1, 2, 3, 4, 5] },
     );
   }
 
@@ -297,18 +322,18 @@ export async function downloadTeamExcel(data: Dashboard) {
   });
   sheet.columns = [
     { width: 26 }, { width: 18 }, { width: 22 }, { width: 11 }, { width: 13 },
-    { width: 13 }, { width: 11 }, { width: 12 }, { width: 15 }, { width: 22 },
+    { width: 13 }, { width: 11 }, { width: 11 }, { width: 10 }, { width: 12 }, { width: 15 }, { width: 22 },
   ];
   header(
     sheet,
-    "J",
+    "L",
     `${team.scope === "ALL" ? "Personel" : "Ekip"} performans karneleri · ${period.name}`,
-    `Ağırlıklar: KPI %${s.kpiWeight} · Ortak KPI (yönetici) %${s.managerWeight} · Departmanlar arası %${s.peerWeight} · Öz %${s.selfWeight} · Hedef ${s.targetScore}`,
+    `Ağırlıklar: KPI %${s.kpiWeight} · Ortak KPI (yönetici) %${s.managerWeight} · Departmanlar arası %${s.peerWeight} · Öz %${s.selfWeight} · Dakiklik %${s.punctualityWeight} · Hedef ${s.targetScore}`,
   );
   const lastRow = table(
     sheet,
     5,
-    ["Personel", "Departman", "Unvan", "KPI", "Ortak KPI (yön.)", "Dep. arası", "Öz", "Genel puan", "Bant", "Formlar"],
+    ["Personel", "Departman", "Unvan", "KPI", "Ortak KPI (yön.)", "Dep. arası", "Öz", "Dakiklik", "Geç gün", "Genel puan", "Bant", "Formlar"],
     team.rows.map((item) => {
       const pending =
         item.progress.manager.total - item.progress.manager.submitted +
@@ -321,14 +346,16 @@ export async function downloadTeamExcel(data: Dashboard) {
         score(item.managerScore),
         score(item.peerScore),
         score(item.selfScore),
+        score(item.punctualityScore),
+        item.punctualityScore === null ? null : item.lateDays,
         score(item.overall),
         bandLabel(item.overall),
         pending > 0 ? `${pending} bekliyor` : item.progress.manager.total ? "Tamam" : "Form yok",
       ];
     }),
-    { bandCols: [7], numberCols: [3, 4, 5, 6, 7] },
+    { bandCols: [9], numberCols: [3, 4, 5, 6, 7, 9] },
   );
-  sheet.autoFilter = { from: { row: 5, column: 1 }, to: { row: 5, column: 10 } };
+  sheet.autoFilter = { from: { row: 5, column: 1 }, to: { row: 5, column: 12 } };
   const summary = sheet.getRow(lastRow - 1);
   summary.getCell(1).value = `Ortalama genel puan: ${
     team.stats.average === null ? "—" : team.stats.average.toLocaleString("tr-TR", { maximumFractionDigits: 1 })
@@ -372,12 +399,12 @@ export async function downloadTeamExcel(data: Dashboard) {
   // --- Departmanlar ---
   if (team.departments.length > 1) {
     const deptSheet = workbook.addWorksheet("Departmanlar", { views: [{ showGridLines: false }] });
-    deptSheet.columns = [{ width: 24 }, { width: 12 }, { width: 12 }, { width: 13 }, { width: 13 }, { width: 13 }, { width: 13 }];
-    header(deptSheet, "G", `Departman ortalamaları · ${period.name}`, "Puanı oluşan kişilerin ortalaması");
+    deptSheet.columns = [{ width: 24 }, { width: 12 }, { width: 12 }, { width: 13 }, { width: 13 }, { width: 13 }, { width: 13 }, { width: 12 }, { width: 10 }];
+    header(deptSheet, "I", `Departman ortalamaları · ${period.name}`, "Puanı oluşan kişilerin ortalaması");
     table(
       deptSheet,
       5,
-      ["Departman", "Kişi", "Puanlanan", "Genel puan", "KPI", "Ortak KPI (yön.)", "Dep. arası"],
+      ["Departman", "Kişi", "Puanlanan", "Genel puan", "KPI", "Ortak KPI (yön.)", "Dep. arası", "Dakiklik", "Geç gün"],
       team.departments.map((item) => [
         item.name,
         item.people,
@@ -386,8 +413,10 @@ export async function downloadTeamExcel(data: Dashboard) {
         score(item.kpiScore),
         score(item.managerScore),
         score(item.peerScore),
+        score(item.punctualityScore),
+        item.lateDays,
       ]),
-      { bandCols: [3], numberCols: [3, 4, 5, 6] },
+      { bandCols: [3], numberCols: [3, 4, 5, 6, 7] },
     );
   }
 

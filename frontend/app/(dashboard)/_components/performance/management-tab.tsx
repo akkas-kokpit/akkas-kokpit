@@ -238,6 +238,7 @@ const WEIGHT_FIELDS: { key: keyof PerformanceSettings; label: string }[] = [
   { key: "managerWeight", label: "Yönetici" },
   { key: "peerWeight", label: "Departmanlar arası" },
   { key: "selfWeight", label: "Öz değerlendirme" },
+  { key: "punctualityWeight", label: "Dakiklik (geç kalma)" },
 ];
 
 const emptyCompetency: CompetencyInput = {
@@ -274,7 +275,11 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
     .reduce((sum, item) => sum + item.weight, 0);
 
   const total =
-    settings.kpiWeight + settings.managerWeight + settings.peerWeight + settings.selfWeight;
+    settings.kpiWeight +
+    settings.managerWeight +
+    settings.peerWeight +
+    settings.selfWeight +
+    settings.punctualityWeight;
 
   const saveSettings = async () => {
     setSaving(true);
@@ -284,6 +289,8 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
         managerWeight,
         peerWeight,
         selfWeight,
+        punctualityWeight,
+        latePenaltyPerDay,
         targetScore,
         selfReviewEnabled,
         peerMinCount,
@@ -294,6 +301,8 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
           managerWeight,
           peerWeight,
           selfWeight,
+          punctualityWeight,
+          latePenaltyPerDay,
           targetScore,
           selfReviewEnabled,
           peerMinCount,
@@ -360,6 +369,22 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
             Toplam %{total} {total !== 100 && "(100 olmalı)"}
           </p>
           <div className="space-y-3 border-t pt-3">
+            <label className="flex items-center justify-between gap-3 text-sm">
+              <span>
+                Geç kalınan her gün için kesinti
+                <span className="block text-xs text-muted-foreground">
+                  Dakiklik puanı = 100 − geç gün × kesinti. ÇSYS&apos;deki geç kalma kuralı (5 dk tolerans) kullanılır.
+                </span>
+              </span>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                className={cn(inputClass, "w-20 text-right")}
+                value={settings.latePenaltyPerDay}
+                onChange={(event) => setSettings({ ...settings, latePenaltyPerDay: Number(event.target.value) })}
+              />
+            </label>
             <label className="flex items-center justify-between gap-3 text-sm">
               Hedef genel puan
               <input

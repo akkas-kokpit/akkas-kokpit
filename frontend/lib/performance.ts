@@ -21,6 +21,8 @@ export type PerformanceSettings = {
   managerWeight: number;
   peerWeight: number;
   selfWeight: number;
+  punctualityWeight: number;
+  latePenaltyPerDay: number;
   targetScore: number;
   selfReviewEnabled: boolean;
   peerMinCount: number;
@@ -39,6 +41,10 @@ export type Scorecard = {
   peerScore: number | null;
   peerCount: number;
   selfScore: number | null;
+  /** Dakiklik: 100 − geç gün × kesinti; ÇSYS'ye tabi değilse null */
+  punctualityScore: number | null;
+  lateDays: number;
+  lateMinutes: number;
   overall: number | null;
   progress: { manager: Progress; peer: Progress; self: Progress };
 };
@@ -51,6 +57,7 @@ export type TrendPoint = {
   managerScore: number | null;
   peerScore: number | null;
   kpiScore: number | null;
+  punctualityScore: number | null;
 };
 
 export type ReviewTask = {
@@ -69,6 +76,8 @@ export type DepartmentRow = {
   managerScore: number | null;
   peerScore: number | null;
   kpiScore: number | null;
+  punctualityScore: number | null;
+  lateDays: number;
 };
 
 export type Dashboard = {
@@ -85,6 +94,8 @@ export type Dashboard = {
   me: {
     released: boolean;
     progress: Scorecard["progress"];
+    /** Dönem sürerken de görünür */
+    punctuality: { score: number | null; lateDays: number; lateMinutes: number };
     scorecard: Scorecard | null;
     trend: TrendPoint[];
   } | null;
@@ -175,6 +186,13 @@ export type EmployeeDetail = {
     submittedAt: string | null;
   }[];
   canManageRequests: boolean;
+  punctuality: {
+    score: number | null;
+    checkedDays: number;
+    lateDays: number;
+    lateMinutes: number;
+    days: { date: string; shiftStart: string; clockIn: string; minutes: number }[];
+  } | null;
   kpi: {
     status: "DRAFT" | "FINALIZED";
     items: {

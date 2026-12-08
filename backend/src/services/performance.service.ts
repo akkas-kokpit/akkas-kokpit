@@ -7,6 +7,7 @@ import type {
 } from "../generated/prisma/client.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { isUniqueConstraintError } from "../utils/prisma-errors.js";
+import { punctualityFor } from "./performance-punctuality.service.js";
 
 /**
  * Performans değerlendirmesi (aylık karne).
@@ -16,6 +17,8 @@ import { isUniqueConstraintError } from "../utils/prisma-errors.js";
  * - Yönetici: kişinin ekip yöneticisinin aylık değerlendirmesi
  * - Departmanlar arası: başka ekiplerden istenen değerlendirmeler
  * - Öz değerlendirme: kişinin kendisi (varsayılan ağırlığı 0; karşılaştırma için)
+ * - Dakiklik: ÇSYS girişlerinden geç kalınan günler (otomatik,
+ *   bkz. performance-punctuality.service.ts)
  *
  * Yönetici ve öz değerlendirme formu ortak KPI'lardır: her kriter 0-100
  * puanlanır, kriter ağırlıklarıyla (toplam %100) tek puana çevrilir.
@@ -195,6 +198,10 @@ export type Scorecard = {
   /** Gelen departmanlar arası değerlendirme sayısı */
   peerCount: number;
   selfScore: number | null;
+  /** Dakiklik: 100 − geç gün × kesinti; ÇSYS'ye tabi değilse null */
+  punctualityScore: number | null;
+  lateDays: number;
+  lateMinutes: number;
   overall: number | null;
   progress: {
     manager: ComponentProgress;
@@ -224,6 +231,8 @@ export type SettingsInput = {
   managerWeight: number;
   peerWeight: number;
   selfWeight: number;
+  punctualityWeight: number;
+  latePenaltyPerDay: number;
   targetScore: number;
   selfReviewEnabled: boolean;
   peerMinCount: number;
@@ -363,6 +372,7 @@ export class PerformanceService {
       manager: number | null;
       peer: number | null;
       self: number | null;
+      punctuality: number | null;
     },
   ): number | null {
     const weighted = (
@@ -371,6 +381,7 @@ export class PerformanceService {
         [parts.manager, settings.managerWeight],
         [parts.peer, settings.peerWeight],
         [parts.self, settings.selfWeight],
+        [parts.punctuality, settings.punctualityWeight],
       ] as [number | null, number][]
     ).filter(
       (item): item is [number, number] => item[0] !== null && item[1] > 0,
@@ -391,7 +402,11 @@ export class PerformanceService {
     const ids = people.map((person) => person.id);
     if (!ids.length) return [];
 
-    const [reviews, evaluations] = await Promise.all([
+    const period = await prisma.kpiPeriod.findUniqueOrThrow({
+      where: { id: periodId },
+      select: { startDate: true, endDate: true },
+    });
+    const [reviews, evaluations, punctuality] = await Promise.all([
       prisma.performanceReview.findMany({
         where: { periodId, employeeId: { in: ids } },
         select: {
@@ -411,6 +426,7 @@ export class PerformanceService {
           status: true,
         },
       }),
+      punctualityFor(period, ids, settings.latePenaltyPerDay),
     ]);
 
     const kpiByUser = new Map(evaluations.map((item) => [item.userId, item]));
@@ -444,6 +460,7 @@ export class PerformanceService {
       const kpiScore = kpiRaw === null ? null : round1(Number(kpiRaw));
 
       const peerScore = peerVisible ? peer.score : null;
+      const late = punctuality.get(person.id);
 
       return {
         userId: person.id,
@@ -456,11 +473,15 @@ export class PerformanceService {
         peerScore,
         peerCount: peer.progress.submitted,
         selfScore: self.score,
+        punctualityScore: late?.score ?? null,
+        lateDays: late?.lateDays ?? 0,
+        lateMinutes: late?.lateMinutes ?? 0,
         overall: this.overallOf(settings, {
           kpi: kpiScore,
           manager: manager.score,
           peer: peerScore,
           self: self.score,
+          punctuality: late?.score ?? null,
         }),
         progress: {
           manager: manager.progress,
@@ -494,6 +515,7 @@ export class PerformanceService {
         managerScore: card?.managerScore ?? null,
         peerScore: card?.peerScore ?? null,
         kpiScore: card?.kpiScore ?? null,
+        punctualityScore: card?.punctualityScore ?? null,
       });
     }
     return points;
@@ -726,6 +748,12 @@ export class PerformanceService {
       me = {
         released,
         progress: card.progress,
+        // Geç kalma objektif veridir: dönem sürerken de kişiye gösterilir
+        punctuality: {
+          score: card.punctualityScore,
+          lateDays: card.lateDays,
+          lateMinutes: card.lateMinutes,
+        },
         scorecard: released ? card : null,
         trend: await this.trendOf(mePerson, settings, false),
       };
@@ -758,6 +786,8 @@ export class PerformanceService {
             managerScore: this.avgOf(rows.map((row) => row.managerScore)),
             peerScore: this.avgOf(rows.map((row) => row.peerScore)),
             kpiScore: this.avgOf(rows.map((row) => row.kpiScore)),
+            punctualityScore: this.avgOf(rows.map((row) => row.punctualityScore)),
+            lateDays: rows.reduce((sum, row) => sum + row.lateDays, 0),
           };
         })
         .sort((a, b) => (b.overall ?? -1) - (a.overall ?? -1));
@@ -981,6 +1011,10 @@ export class PerformanceService {
           submittedAt: review.submittedAt,
         }));
 
+    const late = (
+      await punctualityFor(period, [employeeId], settings.latePenaltyPerDay)
+    ).get(employeeId);
+
     const kpiEvaluation = await prisma.kpiEvaluation.findUnique({
       where: { userId_periodId: { userId: employeeId, periodId } },
       select: {
@@ -1010,6 +1044,15 @@ export class PerformanceService {
       feedback,
       requests,
       canManageRequests,
+      punctuality: late
+        ? {
+            score: late.score,
+            checkedDays: late.checkedDays,
+            lateDays: late.lateDays,
+            lateMinutes: late.lateMinutes,
+            days: late.days,
+          }
+        : null,
       kpi: kpiEvaluation
         ? {
             status: kpiEvaluation.status,
@@ -1380,7 +1423,11 @@ export class PerformanceService {
 
   async updateSettings(input: SettingsInput) {
     const total =
-      input.kpiWeight + input.managerWeight + input.peerWeight + input.selfWeight;
+      input.kpiWeight +
+      input.managerWeight +
+      input.peerWeight +
+      input.selfWeight +
+      input.punctualityWeight;
     if (total !== 100) {
       throw fail(
         HTTP_STATUS.UNPROCESSABLE_ENTITY,

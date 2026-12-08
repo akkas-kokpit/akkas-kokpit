@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlarmClock,
   Building2,
   CalendarDays,
   CheckCircle2,
@@ -391,6 +392,27 @@ function MyPerformance({
               </p>
             </div>
           </div>
+          {me.punctuality.score !== null && (
+            <div
+              className={cn(
+                "mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm",
+                me.punctuality.lateDays
+                  ? "border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30"
+                  : "border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30",
+              )}
+            >
+              <span className="flex items-center gap-2">
+                <AlarmClock className="h-4 w-4 shrink-0" />
+                {me.punctuality.lateDays
+                  ? `Bu dönem ${me.punctuality.lateDays} gün geç kaldınız (toplam ${me.punctuality.lateMinutes} dk).`
+                  : "Bu dönem hiç geç kalmadınız."}
+              </span>
+              <span className="text-xs">
+                Şu anki dakiklik puanınız <span className="font-semibold">{formatScore(me.punctuality.score, 0)}</span>
+                {settings.punctualityWeight > 0 && ` · genel puanda %${settings.punctualityWeight}`}
+              </span>
+            </div>
+          )}
           <div className="mt-5 grid gap-3 sm:grid-cols-3">
             <Progress label="Yönetici" {...me.progress.manager} />
             <Progress label="Departmanlar arası" {...me.progress.peer} />
@@ -470,6 +492,19 @@ function MyPerformance({
               target={settings.targetScore}
             />
             <ComponentRow label="Öz değerlendirme" weight={settings.selfWeight} score={card.selfScore} target={settings.targetScore} />
+            <ComponentRow
+              label="Dakiklik"
+              hint={
+                card.punctualityScore === null
+                  ? "ÇSYS kaydı yok"
+                  : card.lateDays
+                    ? `${card.lateDays} gün geç`
+                    : "geç kalma yok"
+              }
+              weight={settings.punctualityWeight}
+              score={card.punctualityScore}
+              target={settings.targetScore}
+            />
           </div>
         </div>
       </div>
@@ -777,7 +812,7 @@ function TeamTab({
         </div>
 
         <div className="-mx-5 overflow-x-auto">
-          <table className="w-full min-w-[820px] text-sm">
+          <table className="w-full min-w-[900px] text-sm">
             <thead>
               <tr className="border-b text-left text-xs text-muted-foreground">
                 <th className="px-5 py-2 font-medium">Personel</th>
@@ -785,6 +820,7 @@ function TeamTab({
                 <th className="px-3 py-2 text-right font-medium">Yönetici</th>
                 <th className="px-3 py-2 text-right font-medium">Dep. arası</th>
                 <th className="px-3 py-2 text-right font-medium">Öz</th>
+                <th className="px-3 py-2 text-right font-medium">Dakiklik</th>
                 <th className="w-44 px-3 py-2 font-medium">Genel</th>
                 <th className="px-5 py-2 font-medium">Formlar</th>
               </tr>
@@ -818,6 +854,14 @@ function TeamTab({
                     <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">
                       {formatScore(row.selfScore)}
                     </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">
+                      {formatScore(row.punctualityScore, 0)}
+                      {row.lateDays > 0 && (
+                        <span className="ml-1 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                          ({row.lateDays} gün)
+                        </span>
+                      )}
+                    </td>
                     <td className="px-3 py-2.5">
                       <div className="flex items-center gap-2">
                         <ScoreBar score={row.overall} target={settings.targetScore} className="h-1.5 flex-1" />
@@ -838,7 +882,7 @@ function TeamTab({
               })}
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-5 py-6 text-center text-sm text-muted-foreground">
+                  <td colSpan={8} className="px-5 py-6 text-center text-sm text-muted-foreground">
                     Kayıt bulunamadı.
                   </td>
                 </tr>
@@ -879,7 +923,8 @@ function Departments({ data }: { data: Dashboard }) {
               <ScoreBar score={item.overall} target={settings.targetScore} />
               <p className="mt-1 text-[11px] text-muted-foreground">
                 KPI {formatScore(item.kpiScore)} · Yönetici {formatScore(item.managerScore)} · Departmanlar arası{" "}
-                {formatScore(item.peerScore)}
+                {formatScore(item.peerScore)} · Dakiklik {formatScore(item.punctualityScore, 0)}
+                {item.lateDays > 0 && ` (${item.lateDays} geç gün)`}
               </p>
             </div>
           ))}

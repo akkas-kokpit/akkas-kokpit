@@ -174,8 +174,26 @@ export function EmployeePanel({
                   score={card.selfScore}
                   target={s.targetScore}
                 />
+                <ComponentRow
+                  label="Dakiklik"
+                  hint={
+                    card.punctualityScore === null
+                      ? "ÇSYS kaydı yok"
+                      : card.lateDays
+                        ? `${card.lateDays} gün geç · ${card.lateMinutes} dk`
+                        : "geç kalma yok"
+                  }
+                  weight={s.punctualityWeight}
+                  score={card.punctualityScore}
+                  target={s.targetScore}
+                />
               </div>
             </section>
+
+            {/* Geç kalınan günler */}
+            {detail.punctuality && detail.punctuality.lateDays > 0 && (
+              <LateDaysList punctuality={detail.punctuality} penalty={s.latePenaltyPerDay} />
+            )}
 
             {/* Haftalık / aylık iş hareketleri */}
             <ActivityCharts userId={detail.person.id} compact />
@@ -482,5 +500,58 @@ function PeerPicker({
         </div>
       </div>
     </div>
+  );
+}
+
+/** Dönemde geç kalınan günler (ÇSYS ilk girişi, 5 dk tolerans) */
+export function LateDaysList({
+  punctuality,
+  penalty,
+}: {
+  punctuality: NonNullable<EmployeeDetail["punctuality"]>;
+  penalty: number;
+}) {
+  return (
+    <section className="rounded-xl border p-4">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-sm font-semibold">Geç kalınan günler</h3>
+        <p className="text-xs text-muted-foreground">
+          {punctuality.lateDays}/{punctuality.checkedDays} gün · toplam {punctuality.lateMinutes} dk · gün başına −{penalty} puan
+        </p>
+      </div>
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="text-left text-xs text-muted-foreground">
+            <th className="py-1 font-medium">Tarih</th>
+            <th className="py-1 font-medium">Mesai başı</th>
+            <th className="py-1 font-medium">İlk giriş</th>
+            <th className="py-1 text-right font-medium">Gecikme</th>
+          </tr>
+        </thead>
+        <tbody>
+          {punctuality.days.map((day) => (
+            <tr key={day.date} className="border-t">
+              <td className="py-1.5">
+                {new Date(`${day.date}T12:00:00Z`).toLocaleDateString("tr-TR", {
+                  day: "numeric",
+                  month: "long",
+                  weekday: "short",
+                })}
+              </td>
+              <td className="py-1.5 tabular-nums text-muted-foreground">{day.shiftStart}</td>
+              <td className="py-1.5 tabular-nums">{day.clockIn}</td>
+              <td
+                className={cn(
+                  "py-1.5 text-right font-medium tabular-nums",
+                  day.minutes >= 30 ? "text-red-600 dark:text-red-400" : "text-amber-600 dark:text-amber-400",
+                )}
+              >
+                {day.minutes} dk
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }
