@@ -68,4 +68,10 @@ export function clearSession(): void {
 
   localStorage.removeItem(SESSION_KEY);
   localStorage.removeItem(ACCESS_TOKEN_KEY);
+  // "Sonra oku" denen duyurular yeni girişte yine açılsın (_components/announcements.tsx)
+  try {
+    sessionStorage.removeItem("kokpit:announcements-postponed");
+  } catch {
+    // Tarayıcı izin vermezse sorun değil
+  }
 }

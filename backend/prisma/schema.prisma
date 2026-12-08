@@ -223,6 +223,9 @@ model User {
   shipmentsClosed            Shipment[]                  @relation("ShipmentClosedBy")
   // KVKK aydınlatma metni: hangi sürümü ne zaman okudu
   disclosureAcknowledgements DisclosureAcknowledgement[]
+  // Duyurular: yayınladığı duyurular ve "Okudum" dediği duyurular
+  announcementsCreated       Announcement[]              @relation("AnnouncementCreatedBy")
+  announcementReads          AnnouncementRead[]
 
   // KPI ve performans iliskileri
   kpiAssignments KpiAssignment[]
@@ -3120,4 +3123,73 @@ model TrainingView {
 
   @@id([userId, topicId])
   @@index([topicId])
+}
+
+/* ---------- Duyurular ---------- */
+
+enum AnnouncementPriority {
+  /// Bilgi: pencere "Sonra" ile kapatılabilir, sonraki girişte yine çıkar
+  INFO
+  /// Önemli: "Okudum" denmeden kapanmaz
+  IMPORTANT
+}
+
+/// Kokpit duyurusu: yayındayken, okumayan herkese girişte açılır pencerede gösterilir
+model Announcement {
+  id          Int                  @id @default(autoincrement())
+  title       String
+  /// Sade biçim: boş satır paragraf, "- " madde, **kalın**
+  body        String               @db.Text
+  priority    AnnouncementPriority @default(INFO)
+  /// false: taslak ya da yayından kaldırılmış (kimseye görünmez)
+  isPublished Boolean              @default(true)
+  /// Bu andan itibaren gösterilir (ileri tarihli yayın)
+  publishAt   DateTime             @default(now())
+  /// Doluysa bu andan sonra pencerede çıkmaz; Duyurular listesinde kalır
+  expiresAt   DateTime?
+  createdById Int?
+  updatedById Int?
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+
+  /// Metnin üstünde görünen görsel (isteğe bağlı)
+  imageStoredName String?
+  imageFileName   String?
+  imageSize       Int?
+
+  createdBy   User?                    @relation("AnnouncementCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  reads       AnnouncementRead[]
+  attachments AnnouncementAttachment[]
+
+  @@index([isPublished, publishAt])
+}
+
+/// "Okudum" kaydı: kişi duyuruyu okuduktan sonra pencere bir daha açılmaz
+model AnnouncementRead {
+  userId         Int
+  announcementId Int
+  readAt         DateTime @default(now())
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+
+  @@id([userId, announcementId])
+  @@index([announcementId])
+}
+
+/// Duyuru eki: PDF, Word, Excel, PowerPoint ya da görsel (duyuru başına en fazla 5)
+model AnnouncementAttachment {
+  id             Int      @id @default(autoincrement())
+  announcementId Int
+  /// Sunucudaki dosya adı (uploads/announcements)
+  storedName     String
+  /// Yüklenen dosyanın adı (indirirken bu adla iner)
+  fileName       String
+  size           Int
+  createdById    Int?
+  createdAt      DateTime @default(now())
+
+  announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+
+  @@index([announcementId])
 }

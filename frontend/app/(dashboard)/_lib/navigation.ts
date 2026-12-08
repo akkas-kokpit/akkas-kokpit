@@ -13,6 +13,7 @@ import {
   FileText,
   GraduationCap,
   LibraryBig,
+  Megaphone,
   HandCoins,
   Handshake,
   House,
@@ -45,6 +46,7 @@ import {
  */
 export const PERMISSION_GROUPS = [
   "Genel",
+  "Duyurular",
   "Kişiler",
   "Kişi Kartı",
   "Kullanıcı İşlemleri",
@@ -86,6 +88,7 @@ export const NAVIGATION_GROUPS = {
   collections: { title: "Tahsilat Yönetimi", icon: HandCoins },
   account: { title: "Hesap Yönetimi", icon: UserCog },
   trainings: { title: "Bilgi Merkezi", icon: GraduationCap },
+  announcements: { title: "Duyurular", icon: Megaphone },
 } as const satisfies Record<
   string,
   { title: string; icon: LucideIcon; parent?: NavigationParent }
@@ -112,6 +115,29 @@ export const navigationItems = [
     permission: "home:view",
     permissionLabel: "Ana sayfayı görüntüle",
     permissionGroup: "Genel",
+  },
+  /* ---------- Duyurular ---------- */
+  {
+    // Herkese açık: izni Ana sayfa ile aynı (home:view, kapatılamaz).
+    // Yayındaki okunmamış duyurular ayrıca girişte açılır pencerede çıkar
+    // (_components/announcements.tsx).
+    label: "Duyurular",
+    href: "/duyurular",
+    icon: Megaphone,
+    permission: "home:view",
+    permissionLabel: "Ana sayfayı görüntüle",
+    permissionGroup: "Genel",
+    group: "announcements",
+    newUntil: "2027-01-31",
+  },
+  {
+    label: "Duyuru Yönetimi",
+    href: "/duyuru-yonetimi",
+    icon: Settings2,
+    permission: "announcements:manage",
+    permissionLabel: "Duyuru yayınla, düzenle ve kimin okuduğunu gör",
+    permissionGroup: "Duyurular",
+    group: "announcements",
   },
   {
     label: "Kişiler",

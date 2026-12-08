@@ -52,6 +52,10 @@ import {
   LATE_ALERTS_HREF,
 } from "@/lib/pdks";
 
+import {
+  ANNOUNCEMENTS_CHANGED_EVENT,
+  fetchUnreadAnnouncementCount,
+} from "@/lib/announcements";
 import { ALERT_DAYS } from "./screens/vehicles/vehicle-alerts-bell";
 
 /** Sayıların yeniden kontrol edilme aralığı */
@@ -129,6 +133,11 @@ async function loadLateAlerts(): Promise<number> {
   return fetchUnseenLateAlertCount().catch(() => 0);
 }
 
+/** Duyurular: yayındaki, kişinin okumadığı duyurular */
+async function loadUnreadAnnouncements(): Promise<number> {
+  return fetchUnreadAnnouncementCount().catch(() => 0);
+}
+
 type BadgeDef = {
   load: () => Promise<number>;
   /** Bu olaylardan biri olunca sayı hemen yenilenir */
@@ -147,11 +156,18 @@ type BadgeDef = {
  * - Müşteri ziyaret raporları: yöneticinin henüz açmadığı ziyaretler
  * - Talepler: bana atanmış açık talepler (+ yöneticiye atanmamış yeni talepler)
  * - Yaklaşanlar: 15 gün içinde biten poliçe, vergi, muayene
+ * - Duyurular: yayındaki, okunmamış duyurular
  *
  * Bildirimler sayfası ve menüdeki "Bildirimler" toplamı da bu listeden beslenir:
  * buraya eklenen her kaynak orada kendiliğinden görünür.
  */
 const BADGES: Record<string, BadgeDef> = {
+  "/duyurular": {
+    load: loadUnreadAnnouncements,
+    events: [ANNOUNCEMENTS_CHANGED_EVENT],
+    className: "bg-rose-500",
+    label: "okunmamış duyuru",
+  },
   "/reports": {
     load: loadInboxCount,
     events: [REPORTS_CHANGED_EVENT, REPLIES_CHANGED_EVENT],
