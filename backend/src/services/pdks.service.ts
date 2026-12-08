@@ -292,17 +292,6 @@ function getPresence(
   return { requestedAt, expiresAt, confirmedAt, status };
 }
 
-function readCoordinates(body: unknown) {
-  if (typeof body !== "object" || body === null) return undefined;
-  const { latitude, longitude } = body as Record<string, unknown>;
-  if (latitude === undefined && longitude === undefined) return undefined;
-  if (typeof latitude !== "number" || !Number.isFinite(latitude) || Math.abs(latitude) > 90 ||
-      typeof longitude !== "number" || !Number.isFinite(longitude) || Math.abs(longitude) > 180) {
-    throw new AppError("Konum bilgisi geçersiz.", { statusCode: 400, code: "PDKS_INVALID_LOCATION" });
-  }
-  return { latitude, longitude };
-}
-
 export class PdksService {
   constructor(
     private readonly repository: PdksRepository,
@@ -463,7 +452,7 @@ export class PdksService {
       if (active || request.sessionId !== null) {
         throw new AppError("Bu ek mesai yeniden başlatılamıyor.", { statusCode: 409, code: "PDKS_OVERTIME_ALREADY_USED" });
       }
-      const session = await this.repository.createSession(userId, now, tx, undefined, true, readCoordinates(body));
+      const session = await this.repository.createSession(userId, now, tx, undefined, true);
       await tx.pdksOvertimeRequest.update({
         where: { id: request.id },
         data: { sessionId: session.id },
@@ -626,8 +615,9 @@ if (action === "CLOCK_OUT" && !active) {
 
       if (action === "CLOCK_IN") this.assertClockInAllowed(now);
       const session = active
-        ? await this.repository.completeSession(active.id, now, tx, locationStatus, { latitude, longitude })
-        : await this.repository.createSession(userId, now, tx, locationStatus, false, { latitude, longitude });
+        // Konum yalnızca QR'ın ofiste okutulduğunu doğrulamak için kullanılır; koordinat kaydedilmez
+        ? await this.repository.completeSession(active.id, now, tx, locationStatus)
+        : await this.repository.createSession(userId, now, tx, locationStatus, false);
 
       return { action, locationStatus, warning: null, session };
     });
@@ -651,7 +641,7 @@ if (action === "CLOCK_OUT" && !active) {
 
       const now = new Date();
       this.assertClockInAllowed(now);
-      return this.repository.createSession(userId, now, tx, undefined, true, readCoordinates(body));
+      return this.repository.createSession(userId, now, tx, undefined, true);
     });
   }
 
@@ -818,7 +808,7 @@ if (action === "CLOCK_OUT" && !active) {
         );
       }
 
-      const completed = await this.repository.completeSession(session.id, now, tx, undefined, readCoordinates(body));
+      const completed = await this.repository.completeSession(session.id, now, tx);
       await tx.pdksWorkSession.update({
         where: { id: session.id },
         data: { endedByButton: true },
@@ -1200,15 +1190,15 @@ if (action === "CLOCK_OUT" && !active) {
         return archived.filter(({ expiresAt }) => expiresAt >= start && expiresAt < end);
       });
 
-      const activities = userSessions.flatMap((session) => session.events.flatMap<{ id: number; occurredAt: Date; kind: string; latitude: number | null; longitude: number | null }>((event) => {
+      const activities = userSessions.flatMap((session) => session.events.flatMap<{ id: number; occurredAt: Date; kind: string }>((event) => {
         if (event.occurredAt < start || event.occurredAt >= end) return [];
         if (event.type === "CLOCK_IN") {
           const kind = event.locationStatus ? "QR_IN" : session.isRemote ? "REMOTE_IN" : "CLOCK_IN";
-          return [{ id: event.id, occurredAt: event.occurredAt, kind, latitude: event.latitude, longitude: event.longitude }];
+          return [{ id: event.id, occurredAt: event.occurredAt, kind }];
         }
         if (event.type === "CLOCK_OUT") {
           const kind = session.endedAutomatically ? "AUTO_OUT" : event.locationStatus ? "QR_OUT" : session.endedByButton ? "BUTTON_OUT" : "CLOCK_OUT";
-          return [{ id: event.id, occurredAt: event.occurredAt, kind, latitude: event.latitude, longitude: event.longitude }];
+          return [{ id: event.id, occurredAt: event.occurredAt, kind }];
         }
         return [];
       })).sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime() || a.id - b.id);

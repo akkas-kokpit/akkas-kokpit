@@ -1,6 +1,5 @@
 
 import { apiFetch } from "./api";
-import { getPdksActionLocation } from "./pdks-location";
 
 // PDKS hareket türleri
 export type PdksEventType =
@@ -136,13 +135,13 @@ export async function recordPdksPresence(
 
 // Mesai başlat
 export async function pdksClockIn(): Promise<PdksSession> {
-  const location = await getPdksActionLocation();
+  // Aktivite takibi için konum alınmaz
   const response = await apiFetch<ApiResponse<PdksSession>>(
     "/pdks/clock-in",
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(location ?? {}),
+      body: JSON.stringify({}),
     },
   );
 
@@ -175,13 +174,13 @@ export async function pdksBreakEnd(): Promise<PdksEvent> {
 
 // Mesai bitir
 export async function pdksClockOut(): Promise<PdksSession> {
-  const location = await getPdksActionLocation();
+  // Aktivite takibi için konum alınmaz
   const response = await apiFetch<ApiResponse<PdksSession>>(
     "/pdks/clock-out",
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(location ?? {}),
+      body: JSON.stringify({}),
     },
   );
 
