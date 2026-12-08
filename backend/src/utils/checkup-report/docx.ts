@@ -4,6 +4,7 @@ import path from "node:path";
 import JSZip from "jszip";
 
 import type { CheckupDetail } from "../../types/checkup.js";
+import { renderCoverPng, type CoverInfo } from "./cover.js";
 import { buildIntroParagraphs, buildResultRows } from "./results.js";
 
 /**
@@ -27,7 +28,7 @@ export const BRAND_PLACEHOLDER =
 // WordprocessingML yardımcıları
 // ---------------------------------------------------------------
 
-const FONT = "Times New Roman";
+const FONT = "Calibri";
 /** A4, 2,5 cm kenar boşluğu: yazı alanı genişliği (twip) */
 const TEXT_WIDTH = 9072;
 const TOPIC_WIDTH = 2700;
@@ -53,7 +54,7 @@ type RunOptions = {
 };
 
 function run(text: string, options: RunOptions = {}): string {
-  const size = (options.size ?? 12) * 2;
+  const size = Math.round((options.size ?? 11) * 2);
   const font = options.font ?? FONT;
   const props = [
     `<w:rFonts w:ascii="${font}" w:hAnsi="${font}" w:cs="${font}"/>`,
@@ -68,6 +69,8 @@ function run(text: string, options: RunOptions = {}): string {
 }
 
 type ParagraphOptions = {
+  /** Şablondaki paragraf stili (ör. "Heading1"). Verilirse aralık ve hizalama stilden gelir. */
+  style?: string;
   align?: "left" | "center" | "both";
   before?: number; // twip
   after?: number;
@@ -83,6 +86,9 @@ type ParagraphOptions = {
 };
 
 function paragraph(runs: string, options: ParagraphOptions = {}): string {
+  if (options.style) {
+    return `<w:p><w:pPr><w:pStyle w:val="${options.style}"/></w:pPr>${runs}</w:p>`;
+  }
   const props = [
     options.keepNext ? "<w:keepNext/>" : "",
     options.pageBreakBefore ? "<w:pageBreakBefore/>" : "",
@@ -90,7 +96,7 @@ function paragraph(runs: string, options: ParagraphOptions = {}): string {
       ? `<w:pBdr><w:bottom w:val="single" w:sz="${options.borderBottom.size}" w:space="8" w:color="${options.borderBottom.color}"/></w:pBdr>`
       : "",
     options.tab ? `<w:tabs><w:tab w:val="left" w:pos="${options.tab}"/></w:tabs>` : "",
-    `<w:spacing w:before="${options.before ?? 120}" w:after="${options.after ?? 120}" w:line="${options.line ?? 360}" w:lineRule="auto"/>`,
+    `<w:spacing w:before="${options.before ?? 0}" w:after="${options.after ?? 140}" w:line="${options.line ?? 288}" w:lineRule="auto"/>`,
     options.firstLine || options.indentLeft || options.hanging
       ? `<w:ind w:left="${options.indentLeft ?? 0}"${options.hanging ? ` w:hanging="${options.hanging}"` : ""}${options.firstLine ? ` w:firstLine="${options.firstLine}"` : ""}/>`
       : "",
@@ -100,20 +106,31 @@ function paragraph(runs: string, options: ParagraphOptions = {}): string {
   return `<w:p><w:pPr>${props}</w:pPr>${runs}</w:p>`;
 }
 
+/** Biçimsiz metin: görünüm paragraf stilinden gelir (başlıklar için) */
+function plainRun(text: string): string {
+  return `<w:r><w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r>`;
+}
+
 function pageBreak(): string {
   return '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
 }
 
-const CELL_BORDERS =
-  '<w:tcBorders><w:top w:val="single" w:sz="4" w:color="000000"/><w:left w:val="single" w:sz="4" w:color="000000"/><w:bottom w:val="single" w:sz="4" w:color="000000"/><w:right w:val="single" w:sz="4" w:color="000000"/></w:tcBorders>';
+/** Tablo çizgileri: ince ve açık gri (sabit rapordaki tablolarla aynı) */
+const TABLE_LINE = "D5DEE1";
+const CELL_BORDERS = `<w:tcBorders><w:top w:val="single" w:sz="4" w:color="${TABLE_LINE}"/><w:left w:val="single" w:sz="4" w:color="${TABLE_LINE}"/><w:bottom w:val="single" w:sz="4" w:color="${TABLE_LINE}"/><w:right w:val="single" w:sz="4" w:color="${TABLE_LINE}"/></w:tcBorders>`;
 
-function cell(content: string, width: number, options: { shade?: boolean } = {}): string {
+function cell(
+  content: string,
+  width: number,
+  options: { fill?: string; vAlign?: "top" | "center" } = {},
+): string {
   return [
     "<w:tc><w:tcPr>",
     `<w:tcW w:w="${width}" w:type="dxa"/>`,
     CELL_BORDERS,
-    options.shade ? '<w:shd w:val="clear" w:color="auto" w:fill="D9E2F3"/>' : "",
-    '<w:vAlign w:val="center"/>',
+    options.fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${options.fill}"/>` : "",
+    '<w:tcMar><w:top w:w="90" w:type="dxa"/><w:left w:w="140" w:type="dxa"/><w:bottom w:w="90" w:type="dxa"/><w:right w:w="140" w:type="dxa"/></w:tcMar>',
+    `<w:vAlign w:val="${options.vAlign ?? "center"}"/>`,
     "</w:tcPr>",
     content,
     "</w:tc>",
@@ -144,6 +161,11 @@ const COVER_LOGO_MEDIA = "word/media/checkup-kapak-logo.png";
 const BRAND_DARK = "164D5B";
 const BRAND = "168A9B";
 const GRAY = "6B7C83";
+/** Gövde metni ve alt başlıklar (şablondaki "Normal" ve "Başlık 3/4" ile aynı) */
+const BODY_TEXT = "2B3A40";
+/** Sonuçlar tablosu: başlık satırı ve konu sütunu (sabit rapordaki tablolarla aynı renkler) */
+const BRAND_TABLE = "1D616E";
+const TOPIC_FILL = "F3F7F8";
 const COVER_FONT = "Calibri";
 
 function coverLogoXml(widthCm: number, aspect: number): string {
@@ -255,6 +277,42 @@ function coverXml(checkup: CheckupDetail, date: Date, logoAspect: number | null)
   );
 }
 
+const COVER_IMAGE_REL_ID = "rIdCheckupCoverImage";
+const COVER_IMAGE_MEDIA = "word/media/checkup-kapak.png";
+
+/**
+ * Resim kapak: tam sayfa (A4) ayrı bir bölüm.
+ * Resim satır içine değil, sayfanın sol üst köşesine sabitlenmiş ve metnin
+ * arkasında duran bir görsel olarak yerleştirilir. Bu yapı, dosya Word'de
+ * açılıp kaydedildikten sonra da LibreOffice/Gotenberg PDF'inde bozulmaz.
+ * Bu bölümün üst/alt bilgisi olmadığı için kapakta antet görünmez; rapor
+ * ikinci sayfadan itibaren şablondaki antetle devam eder.
+ */
+function imageCoverXml(): string {
+  const cx = 7560310; // 21 cm
+  const cy = 10692130; // 29,7 cm
+  return (
+    '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>' +
+    '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>' +
+    '<w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="0" w:footer="0" w:gutter="0"/>' +
+    '<w:cols w:space="708"/><w:docGrid w:linePitch="360"/></w:sectPr></w:pPr>' +
+    '<w:r><w:drawing>' +
+    '<wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="251658240" behindDoc="1" locked="1" layoutInCell="1" allowOverlap="1">' +
+    '<wp:simplePos x="0" y="0"/>' +
+    '<wp:positionH relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionH>' +
+    '<wp:positionV relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionV>' +
+    `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>` +
+    '<wp:docPr id="9002" name="Kapak"/><wp:cNvGraphicFramePr/>' +
+    '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
+    '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+    '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+    '<pic:nvPicPr><pic:cNvPr id="9002" name="Kapak"/><pic:cNvPicPr/></pic:nvPicPr>' +
+    `<pic:blipFill><a:blip r:embed="${COVER_IMAGE_REL_ID}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
+    `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
+    "</pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>"
+  );
+}
+
 /** PNG genişlik/yükseklik oranı (dosya başlığından) */
 function pngAspect(png: Buffer): number | null {
   if (png.length < 24 || png.toString("ascii", 1, 4) !== "PNG") return null;
@@ -278,53 +336,65 @@ function resultsXml(checkup: CheckupDetail, brandXml: string | null): string {
   const rows = buildResultRows(checkup);
   const parts: string[] = [];
 
-  parts.push(
-    paragraph(run("SONUÇLAR", { bold: true }), {
-      align: "left",
-      pageBreakBefore: true,
-      keepNext: true,
-    }),
-  );
+  // Başlıklar şablondaki "Başlık 1" stilinde: yeni sayfada başlar, içindekilerde görünür
+  parts.push(paragraph(plainRun("SONUÇLAR"), { style: "Heading1" }));
 
   for (const text of buildIntroParagraphs(checkup.companyName)) {
-    parts.push(paragraph(run(text), { firstLine: 709 }));
+    parts.push(paragraph(run(text)));
   }
 
   parts.push(
-    paragraph(run("Tespit edilen eksiklikler ve öneriler aşağıdaki gibidir:", { bold: true }), {
+    paragraph(run("Tespit edilen eksiklikler ve öneriler aşağıdaki gibidir:", { bold: true, color: BODY_TEXT }), {
       align: "left",
-      before: 240,
+      before: 160,
+      after: 160,
       keepNext: true,
     }),
   );
 
-  const header =
-    '<w:tr><w:trPr><w:tblHeader/></w:trPr>' +
-    cell(paragraph(run("KONU", { bold: true, size: 11 }), { align: "center", line: 240 }), TOPIC_WIDTH, { shade: true }) +
+  const headerCell = (text: string, width: number) =>
     cell(
-      paragraph(run("DURUMU VE ÖNERİLER", { bold: true, size: 11 }), { align: "center", line: 240 }),
-      TEXT_WIDTH - TOPIC_WIDTH,
-      { shade: true },
-    ) +
+      paragraph(run(text, { bold: true, size: 10, color: "FFFFFF", letterSpacing: 10 }), {
+        align: "left",
+        before: 0,
+        after: 0,
+        line: 240,
+      }),
+      width,
+      { fill: BRAND_TABLE },
+    );
+
+  const header =
+    '<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>' +
+    headerCell("KONU", TOPIC_WIDTH) +
+    headerCell("DURUMU VE ÖNERİLER", TEXT_WIDTH - TOPIC_WIDTH) +
     "</w:tr>";
 
   const body = rows
     .map((row) => {
-      const topic = paragraph(run(row.topic, { bold: true, size: 11 }), {
-        align: "center",
-        line: 240,
+      const topic = paragraph(run(row.topic, { bold: true, size: 10.5, color: BODY_TEXT }), {
+        align: "left",
+        before: 0,
+        after: 0,
+        line: 252,
       });
       const items = row.items
-        .map((item) =>
+        .map((item, index) =>
           paragraph(
-            run("➢", { size: 11, font: "Segoe UI Symbol" }) +
-              '<w:r><w:tab/></w:r>' +
-              run(item, { size: 11 }),
-            { indentLeft: 340, hanging: 340, tab: 340, before: 60, after: 60, line: 276 },
+            run("•", { size: 10.5, color: BODY_TEXT }) + "<w:r><w:tab/></w:r>" + run(item, { size: 10.5 }),
+            {
+              align: "left",
+              indentLeft: 260,
+              hanging: 260,
+              tab: 260,
+              before: index === 0 ? 0 : 80,
+              after: 0,
+              line: 264,
+            },
           ),
         )
         .join("");
-      return `<w:tr>${cell(topic, TOPIC_WIDTH)}${cell(items, TEXT_WIDTH - TOPIC_WIDTH)}</w:tr>`;
+      return `<w:tr>${cell(topic, TOPIC_WIDTH, { fill: TOPIC_FILL, vAlign: "top" })}${cell(items, TEXT_WIDTH - TOPIC_WIDTH, { vAlign: "top" })}</w:tr>`;
     })
     .join("");
 
@@ -332,7 +402,7 @@ function resultsXml(checkup: CheckupDetail, brandXml: string | null): string {
     "<w:tbl><w:tblPr>" +
       `<w:tblW w:w="${TEXT_WIDTH}" w:type="dxa"/>` +
       '<w:tblLayout w:type="fixed"/>' +
-      '<w:tblCellMar><w:left w:w="100" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar>' +
+      '<w:tblCellMar><w:left w:w="140" w:type="dxa"/><w:right w:w="140" w:type="dxa"/></w:tblCellMar>' +
       "</w:tblPr>" +
       `<w:tblGrid><w:gridCol w:w="${TOPIC_WIDTH}"/><w:gridCol w:w="${TEXT_WIDTH - TOPIC_WIDTH}"/></w:tblGrid>` +
       header +
@@ -343,11 +413,7 @@ function resultsXml(checkup: CheckupDetail, brandXml: string | null): string {
   // Marka durum raporu: markacı tarafından eklenir. Daha önce yüklenmiş bir
   // sürüm varsa oradaki bölüm aynen taşınır.
   parts.push(
-    paragraph(run(BRAND_HEADING, { bold: true }), {
-      align: "left",
-      pageBreakBefore: true,
-      keepNext: true,
-    }),
+    paragraph(plainRun(BRAND_HEADING), { style: "Heading1" }),
     brandXml ?? paragraph(run(BRAND_PLACEHOLDER, { highlight: "yellow" }), { align: "left" }),
   );
 
@@ -502,6 +568,8 @@ export async function buildCheckupReportDocx(
   checkup: CheckupDetail,
   date = new Date(),
   brand: BrandSection | null = null,
+  /** Kapaktaki firma logosu (yüklenmediyse null) */
+  companyLogo: CoverInfo["companyLogo"] = null,
 ): Promise<Buffer> {
   const zip = await JSZip.loadAsync(await readFile(REPORT_TEMPLATE_PATH));
   const documentFile = zip.file("word/document.xml");
@@ -518,25 +586,45 @@ export async function buildCheckupReportDocx(
     throw new Error("Rapor şablonunun yapısı okunamadı.");
   }
 
-  // Kapak logosu ve taşınan marka bölümünün resimleri belgeye eklenir
-  let logoAspect: number | null = null;
   const relationships: BrandSection["relationships"] = [...(brand?.relationships ?? [])];
   const extensions: string[] = [];
-  try {
-    const logo = await readFile(COVER_LOGO_PATH);
-    logoAspect = pngAspect(logo);
-    if (logoAspect !== null) {
-      zip.file(COVER_LOGO_MEDIA, logo);
-      relationships.push({
-        id: COVER_LOGO_REL_ID,
-        type: IMAGE_REL,
-        target: "media/checkup-kapak-logo.png",
-        external: false,
-      });
-      extensions.push("png");
+
+  // Kapak: önce tasarımlı resim kapak denenir (Gotenberg). Olmazsa eski yazılı kapak.
+  const coverPng = await renderCoverPng({
+    companyName: checkup.companyName,
+    location: [checkup.district, checkup.city].filter(Boolean).join(" / ") || null,
+    reportDate: formatDate(date),
+    naceCode: checkup.naceCode ?? null,
+    companyLogo,
+  });
+
+  let logoAspect: number | null = null;
+  if (coverPng) {
+    zip.file(COVER_IMAGE_MEDIA, coverPng);
+    relationships.push({
+      id: COVER_IMAGE_REL_ID,
+      type: IMAGE_REL,
+      target: "media/checkup-kapak.png",
+      external: false,
+    });
+    extensions.push("png");
+  } else {
+    try {
+      const logo = await readFile(COVER_LOGO_PATH);
+      logoAspect = pngAspect(logo);
+      if (logoAspect !== null) {
+        zip.file(COVER_LOGO_MEDIA, logo);
+        relationships.push({
+          id: COVER_LOGO_REL_ID,
+          type: IMAGE_REL,
+          target: "media/checkup-kapak-logo.png",
+          external: false,
+        });
+        extensions.push("png");
+      }
+    } catch {
+      logoAspect = null; // logo yoksa kapak yazıyla devam eder
     }
-  } catch {
-    logoAspect = null; // logo yoksa kapak yazıyla devam eder
   }
   for (const file of brand?.media ?? []) {
     zip.file(file.path, file.data);
@@ -548,12 +636,22 @@ export async function buildCheckupReportDocx(
   const afterBody = bodyStart + "<w:body>".length;
   xml =
     xml.slice(0, afterBody) +
-    coverXml(checkup, date, logoAspect) +
+    (coverPng ? imageCoverXml() : coverXml(checkup, date, logoAspect)) +
     xml.slice(afterBody, sectionStart) +
     resultsXml(checkup, brand?.xml ?? null) +
-    withTitlePage(xml.slice(sectionStart));
+    // Resim kapak ayrı bölüm olduğu için "ilk sayfa farklı" ayarı gerekmez
+    // (gerekseydi raporun ilk iç sayfasında antet kaybolurdu).
+    (coverPng ? xml.slice(sectionStart) : withTitlePage(xml.slice(sectionStart)));
 
   zip.file("word/document.xml", xml);
+
+  // Üst ve alt bilgideki firma adı (şablonda "[FIRMA_ADI]" olarak duruyor)
+  for (const name of Object.keys(zip.files).filter((file) => /^word\/(header|footer)\d*\.xml$/.test(file))) {
+    const header = await zip.file(name)!.async("string");
+    if (header.includes("[FIRMA_ADI]")) {
+      zip.file(name, header.split("[FIRMA_ADI]").join(escapeXml(checkup.companyName)));
+    }
+  }
 
   return zip.generateAsync({
     type: "nodebuffer",
