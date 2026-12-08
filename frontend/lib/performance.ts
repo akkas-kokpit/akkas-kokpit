@@ -1,0 +1,403 @@
+import { apiFetch } from "@/lib/api";
+
+// Kurallar: backend/src/services/performance.service.ts
+
+export type PeriodStatus = "OPEN" | "CLOSED" | "LOCKED";
+export type ReviewType = "MANAGER" | "PEER" | "SELF";
+export type ReviewStatus = "PENDING" | "SUBMITTED";
+
+export type Period = {
+  id: number;
+  name: string;
+  startDate: string;
+  endDate: string;
+  status: PeriodStatus;
+};
+
+export type PerformanceSettings = {
+  kpiWeight: number;
+  managerWeight: number;
+  peerWeight: number;
+  selfWeight: number;
+  targetScore: number;
+  selfReviewEnabled: boolean;
+  peerMinCount: number;
+};
+
+type Progress = { total: number; submitted: number };
+
+export type Scorecard = {
+  userId: number;
+  name: string;
+  jobTitle: string | null;
+  department: string | null;
+  kpiScore: number | null;
+  kpiFinalized: boolean;
+  managerScore: number | null;
+  peerScore: number | null;
+  peerCount: number;
+  selfScore: number | null;
+  overall: number | null;
+  progress: { manager: Progress; peer: Progress; self: Progress };
+};
+
+export type TrendPoint = {
+  periodId: number;
+  name: string;
+  startDate: string;
+  overall: number | null;
+  managerScore: number | null;
+  peerScore: number | null;
+  kpiScore: number | null;
+};
+
+export type ReviewTask = {
+  id: number;
+  type: ReviewType;
+  status: ReviewStatus;
+  submittedAt: string | null;
+  employee: { id: number; name: string; department: string | null };
+};
+
+export type DepartmentRow = {
+  name: string;
+  people: number;
+  scored: number;
+  overall: number | null;
+  managerScore: number | null;
+  peerScore: number | null;
+  kpiScore: number | null;
+};
+
+export type Dashboard = {
+  periods: Period[];
+  period: Period | null;
+  settings: PerformanceSettings;
+  flags: {
+    canManage: boolean;
+    canLock: boolean;
+    canViewAll: boolean;
+    isManager: boolean;
+  };
+  tasks: ReviewTask[];
+  me: {
+    released: boolean;
+    progress: Scorecard["progress"];
+    scorecard: Scorecard | null;
+    trend: TrendPoint[];
+  } | null;
+  team: {
+    scope: "ALL" | "TEAM";
+    rows: Scorecard[];
+    departments: DepartmentRow[];
+    stats: {
+      people: number;
+      scored: number;
+      average: number | null;
+      reachedTarget: number;
+      manager: Progress;
+      peer: Progress;
+      self: Progress;
+    };
+  } | null;
+};
+
+export type Competency = { id: number; name: string; description: string | null };
+
+export type ReviewForm = {
+  id: number;
+  type: ReviewType;
+  status: ReviewStatus;
+  editable: boolean;
+  period: Period;
+  employee: {
+    id: number;
+    name: string;
+    jobTitle: string | null;
+    department: string | null;
+  };
+  competencies: Competency[];
+  answers: { competencyId: number; score: number; comment: string | null }[];
+  strengths: string | null;
+  improvements: string | null;
+  comment: string | null;
+  averageScore: number | null;
+  submittedAt: string | null;
+};
+
+export type SaveReviewInput = {
+  answers: { competencyId: number; score: number; comment: string | null }[];
+  strengths: string | null;
+  improvements: string | null;
+  comment: string | null;
+  submit: boolean;
+};
+
+export type EmployeeDetail = {
+  period: Period;
+  settings: PerformanceSettings;
+  person: Person;
+  scorecard: Scorecard;
+  peerVisible: boolean;
+  competencies: {
+    competencyId: number;
+    name: string;
+    manager: number | null;
+    peer: number | null;
+    self: number | null;
+  }[];
+  feedback: {
+    type: ReviewType;
+    author: string;
+    strengths: string | null;
+    improvements: string | null;
+    comment: string | null;
+    answerComments: { competency: string; score: number; comment: string }[];
+    submittedAt: string | null;
+  }[];
+  requests: {
+    id: number;
+    type: ReviewType;
+    status: ReviewStatus;
+    reviewer: { id: number; name: string; department: string | null };
+    submittedAt: string | null;
+  }[];
+  canManageRequests: boolean;
+  kpi: {
+    status: "DRAFT" | "FINALIZED";
+    items: {
+      code: string;
+      name: string;
+      target: number;
+      actual: number | null;
+      weight: number;
+      score: number | null;
+      isApplicable: boolean;
+    }[];
+  } | null;
+  trend: TrendPoint[];
+};
+
+export type Person = {
+  id: number;
+  name: string;
+  jobTitle: string | null;
+  department: string | null;
+};
+
+export type CompetencyConfig = Competency & {
+  forManager: boolean;
+  forPeer: boolean;
+  forSelf: boolean;
+  sortOrder: number;
+  isActive: boolean;
+};
+
+export type CompetencyInput = {
+  name: string;
+  description: string | null;
+  forManager: boolean;
+  forPeer: boolean;
+  forSelf: boolean;
+  isActive?: boolean;
+};
+
+// ------------------------------------------------------------------
+// API
+// ------------------------------------------------------------------
+
+export function fetchPerformanceDashboard(periodId?: number) {
+  const query = periodId ? `?periodId=${periodId}` : "";
+  return apiFetch<Dashboard>(`/performance/dashboard${query}`);
+}
+
+export async function fetchReviewForm(reviewId: number) {
+  const result = await apiFetch<{ review: ReviewForm }>(
+    `/performance/reviews/${reviewId}`,
+  );
+  return result.review;
+}
+
+export async function saveReviewForm(reviewId: number, input: SaveReviewInput) {
+  const result = await apiFetch<{ review: ReviewForm }>(
+    `/performance/reviews/${reviewId}`,
+    { method: "PUT", body: JSON.stringify(input) },
+  );
+  return result.review;
+}
+
+export function fetchEmployeeDetail(periodId: number, employeeId: number) {
+  return apiFetch<EmployeeDetail>(
+    `/performance/periods/${periodId}/employees/${employeeId}`,
+  );
+}
+
+export async function fetchPerformancePeople() {
+  const result = await apiFetch<{ people: Person[] }>("/performance/people");
+  return result.people;
+}
+
+export function requestPeerReviews(
+  periodId: number,
+  employeeId: number,
+  reviewerIds: number[],
+) {
+  return apiFetch<{ created: number }>(
+    `/performance/periods/${periodId}/peer-reviews`,
+    { method: "POST", body: JSON.stringify({ employeeId, reviewerIds }) },
+  );
+}
+
+export function deleteReview(reviewId: number) {
+  return apiFetch<null>(`/performance/reviews/${reviewId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function createPeriod(year: number, month: number) {
+  const result = await apiFetch<{ period: Period }>("/performance/periods", {
+    method: "POST",
+    body: JSON.stringify({ year, month }),
+  });
+  return result.period;
+}
+
+export async function changePeriodStatus(periodId: number, status: PeriodStatus) {
+  const result = await apiFetch<{ period: Period }>(
+    `/performance/periods/${periodId}/status`,
+    { method: "PATCH", body: JSON.stringify({ status }) },
+  );
+  return result.period;
+}
+
+export function generateReviews(periodId: number) {
+  return apiFetch<{
+    managerReviewsCreated: number;
+    selfReviewsCreated: number;
+    withoutManager: string[];
+  }>(`/performance/periods/${periodId}/generate`, { method: "POST" });
+}
+
+export function fetchPerformanceConfiguration() {
+  return apiFetch<{
+    settings: PerformanceSettings;
+    competencies: CompetencyConfig[];
+  }>("/performance/configuration");
+}
+
+export async function updatePerformanceSettings(input: PerformanceSettings) {
+  const result = await apiFetch<{ settings: PerformanceSettings }>(
+    "/performance/settings",
+    { method: "PUT", body: JSON.stringify(input) },
+  );
+  return result.settings;
+}
+
+export function createCompetency(input: CompetencyInput) {
+  return apiFetch<{ competency: CompetencyConfig }>("/performance/competencies", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateCompetency(id: number, input: Partial<CompetencyInput>) {
+  return apiFetch<{ competency: CompetencyConfig }>(
+    `/performance/competencies/${id}`,
+    { method: "PATCH", body: JSON.stringify(input) },
+  );
+}
+
+// ------------------------------------------------------------------
+// Etiketler ve puan bantları
+// ------------------------------------------------------------------
+
+export const REVIEW_TYPE_LABELS: Record<ReviewType, string> = {
+  MANAGER: "Yönetici değerlendirmesi",
+  PEER: "Departmanlar arası",
+  SELF: "Öz değerlendirme",
+};
+
+export const REVIEW_TYPE_SHORT: Record<ReviewType, string> = {
+  MANAGER: "Yönetici",
+  PEER: "Departmanlar arası",
+  SELF: "Öz",
+};
+
+export const PERIOD_STATUS_LABELS: Record<PeriodStatus, string> = {
+  OPEN: "Açık · Değerlendirme sürüyor",
+  CLOSED: "Kapandı · Sonuçlar açık",
+  LOCKED: "Kilitli",
+};
+
+export const SCORE_LABELS: Record<number, string> = {
+  1: "Beklentinin çok altında",
+  2: "Beklentinin altında",
+  3: "Beklentiyi karşılıyor",
+  4: "Beklentinin üstünde",
+  5: "Beklentinin çok üstünde",
+};
+
+export type Band = {
+  min: number;
+  label: string;
+  chip: string;
+  bar: string;
+  stroke: string;
+};
+
+export const BANDS: Band[] = [
+  {
+    min: 90,
+    label: "Mükemmel",
+    chip: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300",
+    bar: "bg-emerald-500",
+    stroke: "stroke-emerald-500",
+  },
+  {
+    min: 75,
+    label: "İyi",
+    chip: "bg-teal-100 text-teal-700 dark:bg-teal-950/40 dark:text-teal-300",
+    bar: "bg-teal-600",
+    stroke: "stroke-teal-600",
+  },
+  {
+    min: 60,
+    label: "Gelişmeli",
+    chip: "bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300",
+    bar: "bg-amber-500",
+    stroke: "stroke-amber-500",
+  },
+  {
+    min: 0,
+    label: "Yetersiz",
+    chip: "bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300",
+    bar: "bg-red-500",
+    stroke: "stroke-red-500",
+  },
+];
+
+export const bandOf = (score: number) =>
+  BANDS.find((band) => score >= band.min) ?? BANDS[BANDS.length - 1];
+
+export const formatScore = (value: number | null, digits = 1) =>
+  value === null
+    ? "—"
+    : value.toLocaleString("tr-TR", {
+        minimumFractionDigits: digits,
+        maximumFractionDigits: digits,
+      });
+
+export const TR_MONTHS = [
+  "Ocak",
+  "Şubat",
+  "Mart",
+  "Nisan",
+  "Mayıs",
+  "Haziran",
+  "Temmuz",
+  "Ağustos",
+  "Eylül",
+  "Ekim",
+  "Kasım",
+  "Aralık",
+];

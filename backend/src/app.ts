@@ -19,6 +19,7 @@ import { dailyReportRouter } from "./routes/daily-report.routes.js";
 import { disclosureRouter } from "./routes/disclosure.routes.js";
 import { offerRouter } from "./routes/offer.routes.js";
 import { pdksRouter } from "./routes/pdks.routes.js";
+import { performanceRouter } from "./routes/performance.routes.js";
 import { personnelRouter } from "./routes/personnel.routes.js";
 import { reportRouter } from "./routes/report.routes.js";
 import { requestRouter } from "./routes/request.routes.js";
@@ -101,6 +102,9 @@ app.use("/api/visitors", visitorRouter);
 
 // Kargo takibi
 app.use("/api/shipments", shipmentRouter);
+
+// KPI ve performans değerlendirmesi
+app.use("/api/performance", performanceRouter);
 
 // Eğitim Araçları
 app.use("/api/trainings", trainingRouter);

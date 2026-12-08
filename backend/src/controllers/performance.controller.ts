@@ -1,0 +1,138 @@
+import type { NextFunction, Request, Response } from "express";
+
+import type {
+  PerformanceActor,
+  PerformanceService,
+} from "../services/performance.service.js";
+import { HTTP_STATUS } from "../utils/http-status.js";
+
+function actorOf(req: Request): PerformanceActor {
+  if (!req.user) {
+    throw new Error("Authenticated user information is missing.");
+  }
+  return { id: req.user.id, permissions: req.user.permissions };
+}
+
+const num = (value: unknown) => Number(value);
+
+type Handler = (req: Request, res: Response) => Promise<void>;
+
+/** async hata yakalama sarmalı */
+const handle =
+  (fn: Handler) =>
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      await fn(req, res);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+export class PerformanceController {
+  constructor(private readonly service: PerformanceService) {}
+
+  dashboard = handle(async (req, res) => {
+    const periodId = req.query.periodId ? num(req.query.periodId) : undefined;
+    res
+      .status(HTTP_STATUS.OK)
+      .json(await this.service.dashboard(actorOf(req), periodId));
+  });
+
+  listPeriods = handle(async (_req, res) => {
+    res.status(HTTP_STATUS.OK).json({ periods: await this.service.listPeriods() });
+  });
+
+  createPeriod = handle(async (req, res) => {
+    const period = await this.service.createMonthlyPeriod(
+      req.body.year,
+      req.body.month,
+    );
+    res.status(HTTP_STATUS.CREATED).json({ period });
+  });
+
+  changePeriodStatus = handle(async (req, res) => {
+    const period = await this.service.changePeriodStatus(
+      num(req.params.periodId),
+      req.body.status,
+    );
+    res.status(HTTP_STATUS.OK).json({ period });
+  });
+
+  generateReviews = handle(async (req, res) => {
+    const result = await this.service.generateReviews(
+      actorOf(req),
+      num(req.params.periodId),
+    );
+    res.status(HTTP_STATUS.OK).json(result);
+  });
+
+  employeeDetail = handle(async (req, res) => {
+    res
+      .status(HTTP_STATUS.OK)
+      .json(
+        await this.service.employeeDetail(
+          actorOf(req),
+          num(req.params.periodId),
+          num(req.params.employeeId),
+        ),
+      );
+  });
+
+  requestPeerReviews = handle(async (req, res) => {
+    const result = await this.service.requestPeerReviews(
+      actorOf(req),
+      num(req.params.periodId),
+      req.body.employeeId,
+      req.body.reviewerIds,
+    );
+    res.status(HTTP_STATUS.CREATED).json(result);
+  });
+
+  deleteReview = handle(async (req, res) => {
+    await this.service.deleteReview(actorOf(req), num(req.params.reviewId));
+    res.status(HTTP_STATUS.NO_CONTENT).send();
+  });
+
+  getReview = handle(async (req, res) => {
+    const review = await this.service.getReview(
+      actorOf(req),
+      num(req.params.reviewId),
+    );
+    res.status(HTTP_STATUS.OK).json({ review });
+  });
+
+  saveReview = handle(async (req, res) => {
+    const review = await this.service.saveReview(
+      actorOf(req),
+      num(req.params.reviewId),
+      req.body,
+    );
+    res.status(HTTP_STATUS.OK).json({ review });
+  });
+
+  listPeople = handle(async (_req, res) => {
+    res.status(HTTP_STATUS.OK).json({ people: await this.service.listPeople() });
+  });
+
+  getConfiguration = handle(async (_req, res) => {
+    res.status(HTTP_STATUS.OK).json(await this.service.getConfiguration());
+  });
+
+  updateSettings = handle(async (req, res) => {
+    const settings = await this.service.updateSettings(req.body);
+    res.status(HTTP_STATUS.OK).json({ settings });
+  });
+
+  createCompetency = handle(async (req, res) => {
+    const competency = await this.service.createCompetency(req.body);
+    res.status(HTTP_STATUS.CREATED).json({ competency });
+  });
+
+  updateCompetency = handle(async (req, res) => {
+    const competency = await this.service.updateCompetency(
+      num(req.params.competencyId),
+      req.body,
+    );
+    res.status(HTTP_STATUS.OK).json({ competency });
+  });
+}

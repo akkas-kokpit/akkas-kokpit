@@ -228,6 +228,11 @@ model User {
   kpiAssignments KpiAssignment[]
   kpiEvaluations KpiEvaluation[]
   kpiAdjustments KpiAdjustment[] @relation("KpiAdjustmentActor")
+
+  // Performans değerlendirmesi: hakkında yapılanlar, yaptıkları ve istedikleri
+  performanceReviewsReceived  PerformanceReview[] @relation("PerformanceReviewEmployee")
+  performanceReviewsGiven     PerformanceReview[] @relation("PerformanceReviewReviewer")
+  performanceReviewsRequested PerformanceReview[] @relation("PerformanceReviewRequestedBy")
 }
 
 /// Aydınlatma metni okuma kaydı (KVKK m.10: bilgilendirmenin ispatı).
@@ -2442,6 +2447,8 @@ model KpiPeriod {
 
   assignments KpiAssignment[]
   evaluations KpiEvaluation[]
+  /// Yönetici, departmanlar arası ve öz değerlendirmeler
+  performanceReviews PerformanceReview[]
 
   @@unique([startDate, endDate])
   @@index([status])
@@ -2526,6 +2533,115 @@ model KpiAdjustment {
   createdBy  User          @relation("KpiAdjustmentActor", fields: [createdById], references: [id])
 
   @@index([evaluationId])
+}
+
+// ======================================================
+// PERFORMANS DEĞERLENDİRMESİ (yönetici / departmanlar arası / öz)
+// KPI puanıyla birlikte aylık karneyi oluşturur.
+// Kurallar: services/performance.service.ts
+// ======================================================
+
+enum PerformanceReviewType {
+  /// Ekip yöneticisinin aylık değerlendirmesi
+  MANAGER
+  /// Başka departmandan (ekipten) bir çalışanın değerlendirmesi
+  PEER
+  /// Kişinin kendini değerlendirmesi
+  SELF
+}
+
+enum PerformanceReviewStatus {
+  /// Atandı; taslak cevaplar kaydedilebilir
+  PENDING
+  /// Gönderildi; artık değişmez
+  SUBMITTED
+}
+
+/// Değerlendirme formundaki yetkinlik (1-5 puanlanır). Silinmez, pasife alınır.
+model PerformanceCompetency {
+  id          Int      @id @default(autoincrement())
+  name        String
+  description String?
+  /// Hangi formlarda sorulur
+  forManager  Boolean  @default(true)
+  forPeer     Boolean  @default(false)
+  forSelf     Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  answers PerformanceReviewAnswer[]
+
+  @@index([isActive, sortOrder])
+}
+
+/// Bir dönemde bir kişinin bir kişi tarafından değerlendirilmesi
+model PerformanceReview {
+  id            Int                     @id @default(autoincrement())
+  periodId      Int
+  employeeId    Int
+  reviewerId    Int
+  type          PerformanceReviewType
+  status        PerformanceReviewStatus @default(PENDING)
+  /// Cevapların ortalaması (1-5). Gönderilince yazılır.
+  averageScore  Decimal?                @db.Decimal(4, 2)
+  strengths     String?                 @db.Text
+  improvements  String?                 @db.Text
+  comment       String?                 @db.Text
+  /// Departmanlar arası değerlendirmeyi kim istedi (yönetici / İK)
+  requestedById Int?
+  /// İstek anındaki departmanlar (ekip adları): sonradan ekip değişse de kalır
+  employeeTeam  String?
+  reviewerTeam  String?
+  submittedAt   DateTime?
+  createdAt     DateTime                @default(now())
+  updatedAt     DateTime                @updatedAt
+
+  period      KpiPeriod @relation(fields: [periodId], references: [id], onDelete: Restrict)
+  employee    User      @relation("PerformanceReviewEmployee", fields: [employeeId], references: [id], onDelete: Restrict)
+  reviewer    User      @relation("PerformanceReviewReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+  requestedBy User?     @relation("PerformanceReviewRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
+
+  answers PerformanceReviewAnswer[]
+
+  @@unique([periodId, employeeId, reviewerId, type])
+  @@index([periodId, employeeId])
+  @@index([reviewerId, status])
+}
+
+model PerformanceReviewAnswer {
+  id             Int     @id @default(autoincrement())
+  reviewId       Int
+  competencyId   Int
+  /// Yetkinliğin o günkü adı (sonradan değişse de karne bozulmasın)
+  competencyName String
+  /// 1: Beklentinin çok altında … 5: Beklentinin çok üstünde
+  score          Int
+  comment        String? @db.Text
+
+  review     PerformanceReview     @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  competency PerformanceCompetency @relation(fields: [competencyId], references: [id], onDelete: Restrict)
+
+  @@unique([reviewId, competencyId])
+  @@index([competencyId])
+}
+
+/// Karne ağırlıkları ve kurallar (tek satır, id = 1)
+model PerformanceSetting {
+  id                Int      @id @default(1)
+  /// Genel puandaki paylar (%). Verisi olmayan bileşen düşülür, kalanlar oranlanır.
+  kpiWeight         Int      @default(40)
+  managerWeight     Int      @default(40)
+  peerWeight        Int      @default(20)
+  selfWeight        Int      @default(0)
+  /// Hedef genel puan (0-100)
+  targetScore       Int      @default(80)
+  /// Dönem başlatılınca herkese öz değerlendirme açılsın mı
+  selfReviewEnabled Boolean  @default(true)
+  /// Departmanlar arası puan kişiye en az bu kadar değerlendirme gelince gösterilir (gizlilik)
+  peerMinCount      Int      @default(2)
+  updatedAt         DateTime @updatedAt
 }
 
 // ============================================================

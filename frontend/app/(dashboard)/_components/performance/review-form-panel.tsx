@@ -1,0 +1,397 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { CircleAlert, Lock, Send, Save } from "lucide-react";
+
+import { ConfirmDialog } from "@/app/(dashboard)/_components/confirm-dialog";
+import { SidePanel } from "@/components/side-panel";
+import { Button } from "@/components/ui/button";
+import { ApiError } from "@/lib/api";
+import {
+  REVIEW_TYPE_LABELS,
+  SCORE_LABELS,
+  fetchReviewForm,
+  saveReviewForm,
+  type ReviewForm,
+} from "@/lib/performance";
+import { cn } from "@/lib/utils";
+
+type Answer = { score: number | null; comment: string };
+
+const textareaClass =
+  "w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-70";
+
+const INTRO: Record<ReviewForm["type"], string> = {
+  MANAGER:
+    "Bu ayki çalışmasını yetkinlik bazında puanlayın. Puanlar kişinin karnesinde yönetici puanı olarak yer alır.",
+  PEER:
+    "Bu kişiyle başka bir departmandan çalışıyorsunuz. Değerlendirmeniz isimsiz olarak paylaşılır.",
+  SELF: "Bu ayı kendi gözünüzden değerlendirin. Yöneticinizin değerlendirmesiyle karşılaştırılır.",
+};
+
+/**
+ * Değerlendirme formu: her yetkinlik 1-5 puanlanır. 1-2 puanda açıklama
+ * zorunlu. "Taslak kaydet" ile sonra devam edilebilir; "Gönder" sonrası değişmez.
+ */
+export function ReviewFormPanel({
+  reviewId,
+  onClose,
+  onSaved,
+}: {
+  reviewId: number;
+  onClose: () => void;
+  onSaved: (message: string) => void;
+}) {
+  const [form, setForm] = useState<ReviewForm | null>(null);
+  const [answers, setAnswers] = useState<Record<number, Answer>>({});
+  const [strengths, setStrengths] = useState("");
+  const [improvements, setImprovements] = useState("");
+  const [comment, setComment] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState<"draft" | "submit" | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [confirm, setConfirm] = useState<"submit" | "discard" | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchReviewForm(reviewId)
+      .then((review) => {
+        if (!active) return;
+        setForm(review);
+        setAnswers(
+          Object.fromEntries(
+            review.answers.map((answer) => [
+              answer.competencyId,
+              { score: answer.score, comment: answer.comment ?? "" },
+            ]),
+          ),
+        );
+        setStrengths(review.strengths ?? "");
+        setImprovements(review.improvements ?? "");
+        setComment(review.comment ?? "");
+      })
+      .catch((reason) =>
+        setError(reason instanceof ApiError ? reason.message : "Form açılamadı."),
+      );
+    return () => {
+      active = false;
+    };
+  }, [reviewId]);
+
+  const editable = form?.editable ?? false;
+  const answered = useMemo(
+    () => Object.values(answers).filter((answer) => answer.score !== null).length,
+    [answers],
+  );
+  const total = form?.competencies.length ?? 0;
+  const average = useMemo(() => {
+    const scores = Object.values(answers)
+      .map((answer) => answer.score)
+      .filter((score): score is number => score !== null);
+    return scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
+  }, [answers]);
+
+  const setAnswer = (id: number, patch: Partial<Answer>) => {
+    setDirty(true);
+    setAnswers((current) => ({
+      ...current,
+      [id]: { ...(current[id] ?? { score: null, comment: "" }), ...patch },
+    }));
+    setFieldErrors((current) => {
+      const next = { ...current };
+      delete next[`answers.${id}`];
+      return next;
+    });
+  };
+
+  const close = () => {
+    if (dirty && editable) {
+      setConfirm("discard");
+      return;
+    }
+    onClose();
+  };
+
+  const save = async (submit: boolean) => {
+    if (!form) return;
+    setSaving(submit ? "submit" : "draft");
+    setError(null);
+    setFieldErrors({});
+    try {
+      await saveReviewForm(form.id, {
+        answers: Object.entries(answers)
+          .filter(([, answer]) => answer.score !== null)
+          .map(([id, answer]) => ({
+            competencyId: Number(id),
+            score: answer.score!,
+            comment: answer.comment.trim() || null,
+          })),
+        strengths: strengths.trim() || null,
+        improvements: improvements.trim() || null,
+        comment: comment.trim() || null,
+        submit,
+      });
+      setDirty(false);
+      onSaved(submit ? "Değerlendirme gönderildi." : "Taslak kaydedildi.");
+    } catch (reason) {
+      if (reason instanceof ApiError) {
+        setError(reason.message);
+        setFieldErrors(
+          Object.fromEntries(
+            reason.fieldErrors
+              .filter((item) => item.field)
+              .map((item) => [item.field!, item.message]),
+          ),
+        );
+      } else {
+        setError("Kaydedilemedi.");
+      }
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  return (
+    <SidePanel label="Değerlendirme formu" onClose={close} size="lg">
+      <div className="flex h-full flex-col">
+        <div className="border-b p-5 pr-14">
+          {form ? (
+            <>
+              <p className="text-xs font-medium text-teal-700 dark:text-teal-300">
+                {REVIEW_TYPE_LABELS[form.type]} · {form.period.name}
+              </p>
+              <h2 className="mt-1 text-lg font-semibold">{form.employee.name}</h2>
+              <p className="text-xs text-muted-foreground">
+                {[form.employee.jobTitle, form.employee.department].filter(Boolean).join(" · ") ||
+                  "—"}
+              </p>
+              <p className="mt-3 text-sm text-muted-foreground">{INTRO[form.type]}</p>
+            </>
+          ) : (
+            <p className="text-sm text-muted-foreground">{error ?? "Form yükleniyor…"}</p>
+          )}
+        </div>
+
+        {form && (
+          <div className="flex-1 space-y-4 overflow-y-auto p-5">
+            {!editable && (
+              <div className="flex items-center gap-2 rounded-lg border bg-muted/50 p-3 text-sm text-muted-foreground">
+                <Lock className="h-4 w-4 shrink-0" />
+                {form.status === "SUBMITTED"
+                  ? "Bu değerlendirme gönderildi; değiştirilemez."
+                  : "Dönem kapandı; bu form artık doldurulamaz."}
+              </div>
+            )}
+
+            {form.competencies.map((competency, index) => {
+              const answer = answers[competency.id];
+              const score = answer?.score ?? null;
+              const needsComment = score !== null && score <= 2;
+              const fieldError = fieldErrors[`answers.${competency.id}`];
+              return (
+                <fieldset
+                  key={competency.id}
+                  className={cn(
+                    "rounded-xl border p-4",
+                    fieldError && "border-red-400 dark:border-red-700",
+                  )}
+                >
+                  <legend className="sr-only">{competency.name}</legend>
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-medium">
+                        <span className="mr-1.5 text-muted-foreground">{index + 1}.</span>
+                        {competency.name}
+                      </p>
+                      {competency.description && (
+                        <p className="mt-0.5 text-xs text-muted-foreground">{competency.description}</p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="mt-3 grid grid-cols-5 gap-1.5" role="radiogroup" aria-label={competency.name}>
+                    {[1, 2, 3, 4, 5].map((value) => (
+                      <button
+                        key={value}
+                        type="button"
+                        role="radio"
+                        aria-checked={score === value}
+                        title={SCORE_LABELS[value]}
+                        disabled={!editable}
+                        onClick={() => setAnswer(competency.id, { score: value })}
+                        className={cn(
+                          "h-9 rounded-lg border text-sm font-semibold transition-colors disabled:cursor-default",
+                          score === value
+                            ? value <= 2
+                              ? "border-red-500 bg-red-500 text-white"
+                              : value === 3
+                                ? "border-amber-500 bg-amber-500 text-white"
+                                : "border-teal-600 bg-teal-600 text-white"
+                            : "bg-background hover:bg-muted",
+                        )}
+                      >
+                        {value}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="mt-1.5 h-4 text-xs text-muted-foreground">
+                    {score !== null ? SCORE_LABELS[score] : ""}
+                  </p>
+                  {(needsComment || answer?.comment) && (
+                    <textarea
+                      className={cn(textareaClass, "mt-2")}
+                      rows={2}
+                      maxLength={1000}
+                      disabled={!editable}
+                      placeholder={
+                        needsComment
+                          ? "Düşük puanın nedeni (zorunlu): somut bir örnek yazın"
+                          : "Açıklama"
+                      }
+                      value={answer?.comment ?? ""}
+                      onChange={(event) =>
+                        setAnswer(competency.id, { comment: event.target.value })
+                      }
+                    />
+                  )}
+                  {fieldError && <p className="mt-1.5 text-xs text-red-600">{fieldError}</p>}
+                </fieldset>
+              );
+            })}
+
+            <div className="space-y-3 rounded-xl border p-4">
+              <label className="block text-sm font-medium">
+                Güçlü yönleri
+                <textarea
+                  className={cn(textareaClass, "mt-1.5")}
+                  rows={3}
+                  maxLength={3000}
+                  disabled={!editable}
+                  value={strengths}
+                  onChange={(event) => {
+                    setDirty(true);
+                    setStrengths(event.target.value);
+                  }}
+                />
+              </label>
+              <label className="block text-sm font-medium">
+                Gelişmesi gereken yönler
+                <textarea
+                  className={cn(textareaClass, "mt-1.5")}
+                  rows={3}
+                  maxLength={3000}
+                  disabled={!editable}
+                  value={improvements}
+                  onChange={(event) => {
+                    setDirty(true);
+                    setImprovements(event.target.value);
+                  }}
+                />
+              </label>
+              {form.type === "MANAGER" && (
+                <label className="block text-sm font-medium">
+                  Gelecek ay için hedef / not
+                  <textarea
+                    className={cn(textareaClass, "mt-1.5")}
+                    rows={2}
+                    maxLength={3000}
+                    disabled={!editable}
+                    value={comment}
+                    onChange={(event) => {
+                      setDirty(true);
+                      setComment(event.target.value);
+                    }}
+                  />
+                </label>
+              )}
+              {form.type !== "MANAGER" && (
+                <label className="block text-sm font-medium">
+                  Eklemek istedikleriniz
+                  <textarea
+                    className={cn(textareaClass, "mt-1.5")}
+                    rows={2}
+                    maxLength={3000}
+                    disabled={!editable}
+                    value={comment}
+                    onChange={(event) => {
+                      setDirty(true);
+                      setComment(event.target.value);
+                    }}
+                  />
+                </label>
+              )}
+            </div>
+          </div>
+        )}
+
+        {form && (
+          <div className="border-t p-4">
+            {error && (
+              <p className="mb-3 flex items-start gap-1.5 text-sm text-red-600">
+                <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                {error}
+              </p>
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-muted-foreground">
+                {answered}/{total} yetkinlik puanlandı
+                {average !== null && (
+                  <>
+                    {" · "}Ortalama{" "}
+                    <span className="font-semibold text-foreground">
+                      {average.toLocaleString("tr-TR", { maximumFractionDigits: 2 })}
+                    </span>
+                    {" "}({Math.round(average * 20)}/100)
+                  </>
+                )}
+              </p>
+              {editable ? (
+                <div className="flex gap-2">
+                  <Button variant="outline" disabled={saving !== null} onClick={() => save(false)}>
+                    <Save /> {saving === "draft" ? "Kaydediliyor…" : "Taslak kaydet"}
+                  </Button>
+                  <Button
+                    disabled={saving !== null || answered < total}
+                    onClick={() => setConfirm("submit")}
+                  >
+                    <Send /> {saving === "submit" ? "Gönderiliyor…" : "Gönder"}
+                  </Button>
+                </div>
+              ) : (
+                <Button variant="outline" onClick={onClose}>
+                  Kapat
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+      <ConfirmDialog
+        open={confirm === "submit"}
+        tone="default"
+        title="Değerlendirme gönderilsin mi?"
+        confirmLabel="Gönder"
+        onConfirm={() => {
+          setConfirm(null);
+          void save(true);
+        }}
+        onCancel={() => setConfirm(null)}
+      >
+        Gönderilen değerlendirme sonradan değiştirilemez.
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={confirm === "discard"}
+        tone="default"
+        title="Kaydedilmemiş değişiklikler var"
+        confirmLabel="Kaydetmeden kapat"
+        onConfirm={() => {
+          setConfirm(null);
+          onClose();
+        }}
+        onCancel={() => setConfirm(null)}
+      >
+        Kapatırsanız son değişiklikleriniz silinir. Sonra devam etmek için “Taslak kaydet”i kullanın.
+      </ConfirmDialog>
+    </SidePanel>
+  );
+}
