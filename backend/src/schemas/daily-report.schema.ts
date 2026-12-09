@@ -41,6 +41,11 @@ export const searchMyReportsSchema = z.object({
   }),
 });
 
+/** Taslağı sil: DELETE /daily-reports/me/draft?date= */
+export const deleteDraftSchema = z.object({
+  query: z.object({ date: dateString }),
+});
+
 export const saveReportSchema = z.object({
   body: z.object({
     reportDate: dateString,

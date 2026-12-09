@@ -142,6 +142,24 @@ export class DailyReportController {
     }
   };
 
+  /** Taslağı sil (mail gibi: taslak silinene kadar kalır) */
+  deleteDraft = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      await this.dailyReportService.deleteDraft(
+        requireUserId(req),
+        String(req.query.date),
+      );
+
+      res.status(HTTP_STATUS.NO_CONTENT).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
   submit = async (
     req: Request<Record<string, never>, unknown, SaveReportInput>,
     res: Response,

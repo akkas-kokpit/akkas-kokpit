@@ -18,11 +18,10 @@ const REPLIES_POLL_MS = 60_000;
 
 type Status = { label: string; text: string; dot: string };
 
-function statusOf(report: MyReportSummary, today: string): Status {
+function statusOf(report: MyReportSummary): Status {
   if (report.status === "DRAFT") {
-    return report.reportDate < today
-      ? { label: "Gönderilmedi", text: "text-warning", dot: "bg-warning" }
-      : { label: "Taslak", text: "text-warning", dot: "bg-warning" };
+    // Mail gibi: eski günün taslağı da silinene kadar taslak olarak kalır
+    return { label: "Taslak", text: "text-warning", dot: "bg-warning" };
   }
 
   return {
@@ -107,7 +106,7 @@ export function RecentReports({
       ) : (
         <ul className="-mx-2 flex flex-col gap-1">
           {reports.map((report) => {
-            const status = statusOf(report, today);
+            const status = statusOf(report);
             const isSelected = report.reportDate === selected;
             const newReplies = unreadReplies.get(report.id) ?? 0;
 

@@ -292,6 +292,14 @@ export async function uploadReportAttachment(
   return result.report;
 }
 
+/** Taslağı (ekleriyle) siler. Gönderilmiş rapor silinmez. */
+export async function deleteMyDraft(date: string): Promise<void> {
+  await apiFetch<void>(
+    `/daily-reports/me/draft?date=${encodeURIComponent(date)}`,
+    { method: "DELETE" },
+  );
+}
+
 export async function deleteReportAttachment(id: number): Promise<DailyReport> {
   const result = await apiFetch<{ report: DailyReport }>(
     `/daily-reports/me/attachments/${id}`,

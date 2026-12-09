@@ -13,8 +13,10 @@ import {
   ChevronDown,
   CircleAlert,
   CircleCheck,
+  FileText,
   Flag,
   Lock,
+  Trash2,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -26,6 +28,7 @@ import {
 import { cn } from "@/lib/utils";
 import {
   ATTACHMENT_MAX_COUNT,
+  deleteMyDraft,
   deleteReportAttachment,
   entriesToHtml,
   fetchMyRecentReports,
@@ -375,6 +378,14 @@ export function MyReportScreen() {
   }
 
   const isToday = day.date === day.today;
+  // Geçmiş günün taslağı: mail gibi silinene kadar açık, istenince gönderilir
+  const isPastDraft = !day.isLocked && day.date < day.today;
+  // Bugünkü sayfada gösterilecek, önceki günlerden kalan taslaklar
+  const oldDrafts = isToday
+    ? recent.filter(
+      (report) => report.status === "DRAFT" && report.reportDate < day.today,
+    )
+    : [];
   const relative = relativeDayLabel(day.date, day.today);
   const sentCount = day.sent.length;
   const trimmedTitle = title.trim();
@@ -525,7 +536,8 @@ export function MyReportScreen() {
       setBody("");
       setComposeKey((key) => key + 1);
       setJustSent(trimmedTitle);
-      await load(day.date);
+      // Geçmiş günün taslağı gönderildiyse bugüne dönülür (o gün artık kapalı)
+      await load(day.date < day.today ? day.today : day.date);
 
       void loadRecent();
     } catch (err) {
@@ -538,6 +550,34 @@ export function MyReportScreen() {
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!day?.isLocked && !pending) void run("submit");
+  }
+
+  async function handleDeleteDraft() {
+    if (!day || !day.draft || pending) return;
+    if (
+      !window.confirm(
+        "Bu taslak silinsin mi? Yazdıkların ve eklediğin dosyalar silinir, geri alınamaz.",
+      )
+    ) {
+      return;
+    }
+
+    setPending("save");
+    setError(null);
+    try {
+      if (savingRef.current) await savingRef.current;
+      await deleteMyDraft(day.date);
+      setShowErrors(false);
+      setAutosave("idle");
+      setJustSent(null);
+      setComposeKey((key) => key + 1);
+      await load(day.date < day.today ? day.today : day.date);
+      void loadRecent();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Taslak silinemedi.");
+    } finally {
+      setPending(null);
+    }
   }
 
   async function handleDeleteAttachment(id: number) {
@@ -672,6 +712,42 @@ export function MyReportScreen() {
             </>
           ) : (
             <>
+              {isPastDraft && (
+                <p className="flex items-start gap-2.5 rounded-xl border border-warning-border bg-warning-muted px-4 py-3 text-sm text-warning">
+                  <FileText className="mt-0.5 size-4 shrink-0" aria-hidden />
+                  <span>
+                    Bu taslak{" "}
+                    <span className="font-medium">
+                      {formatDayLong(day.date)}
+                    </span>{" "}
+                    gününe ait. İstediğin zaman düzenleyip gönderebilirsin;
+                    o günün raporu olarak gider.
+                  </span>
+                </p>
+              )}
+
+              {oldDrafts.length > 0 && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-warning-border bg-warning-muted px-4 py-3 text-sm text-warning">
+                  <FileText className="size-4 shrink-0" aria-hidden />
+                  <span className="min-w-0 flex-1">
+                    Önceki günlerden {oldDrafts.length} gönderilmemiş
+                    taslağın var.
+                  </span>
+                  <span className="flex flex-wrap gap-2">
+                    {oldDrafts.slice(0, 3).map((report) => (
+                      <button
+                        key={report.id}
+                        type="button"
+                        onClick={() => void openDate(report.reportDate)}
+                        className="h-9 rounded-lg border border-warning-border bg-background/60 px-3 text-[13px] font-medium transition-colors hover:bg-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      >
+                        {formatDayLong(report.reportDate)}
+                      </button>
+                    ))}
+                  </span>
+                </div>
+              )}
+
               {justSent && (
                 <div
                   role="status"
@@ -903,6 +979,19 @@ export function MyReportScreen() {
                       />
                       Önemli
                     </button>
+                    {draft && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        disabled={pending !== null}
+                        onClick={() => void handleDeleteDraft()}
+                        title="Taslağı sil"
+                        className="h-11 px-3 text-muted-foreground hover:text-destructive sm:h-10"
+                      >
+                        <Trash2 className="size-4" aria-hidden />
+                        <span className="sr-only sm:not-sr-only">Sil</span>
+                      </Button>
+                    )}
                     <Button
                       type="button"
                       variant="outline"

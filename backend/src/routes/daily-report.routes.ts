@@ -26,6 +26,7 @@ import {
   requestLeaveSchema,
   reportIdSchema,
   saveReportSchema,
+  deleteDraftSchema,
   searchMyReportsSchema,
   reportCalendarSchema,
 } from "../schemas/daily-report.schema.js";
@@ -138,6 +139,13 @@ dailyReportRouter.put(
   reportWriters,
   validate(saveReportSchema),
   dailyReportController.saveDraft,
+);
+
+dailyReportRouter.delete(
+  "/me/draft",
+  reportWriters,
+  validate(deleteDraftSchema),
+  dailyReportController.deleteDraft,
 );
 
 dailyReportRouter.post(

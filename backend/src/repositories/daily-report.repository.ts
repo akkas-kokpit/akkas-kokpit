@@ -461,9 +461,20 @@ export class DailyReportRepository {
     });
   }
 
+  /** Yalnız gönderilmemiş taslağı siler (ekler, alıcılar cascade). */
+  async deleteDraft(reportId: number): Promise<void> {
+    await prisma.dailyReport.deleteMany({
+      where: { id: reportId, status: "DRAFT" },
+    });
+  }
+
   findRecent(userId: number, since: Date) {
     return prisma.dailyReport.findMany({
-      where: { userId, reportDate: { gte: since } },
+      // Taslaklar ne kadar eski olursa olsun listede kalır (silinene kadar)
+      where: {
+        userId,
+        OR: [{ reportDate: { gte: since } }, { status: "DRAFT" }],
+      },
       orderBy: [
         { reportDate: "desc" },
         { submittedAt: { sort: "desc", nulls: "first" } },
