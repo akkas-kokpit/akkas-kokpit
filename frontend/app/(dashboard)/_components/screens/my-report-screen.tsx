@@ -104,6 +104,8 @@ export function MyReportScreen() {
   const [openReport, setOpenReport] = useState<DailyReport | null>(null);
   /** Taslak silinince Silinenler listesi yenilensin */
   const [trashVersion, setTrashVersion] = useState(0);
+  /** "Sil"e basıldı: sayfa içinde "Silinsin mi?" onayı gösterilir */
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const closeReport = useCallback(() => setOpenReport(null), []);
   const requestRef = useRef(0);
   /** Gönder'e basıldıktan sonra eksik alanların altında uyarı gösterilir */
@@ -142,49 +144,53 @@ export function MyReportScreen() {
     }
   }, []);
 
-  const load = useCallback(async (
-    date?: string,
-    options: { draftId?: number; fresh?: boolean } = {},
-  ) => {
-    const requestId = ++requestRef.current;
-    setIsLoading(true);
+  const load = useCallback(
+    async (
+      date?: string,
+      options: { draftId?: number; fresh?: boolean } = {},
+    ) => {
+      const requestId = ++requestRef.current;
+      setIsLoading(true);
+      setConfirmDelete(false);
 
-    try {
-      const result = await fetchMyReport(date, options);
+      try {
+        const result = await fetchMyReport(date, options);
 
-      // Kullanıcı hızlıca başka bir güne geçtiyse eski cevabı yok say.
-      if (requestId !== requestRef.current) return;
+        // Kullanıcı hızlıca başka bir güne geçtiyse eski cevabı yok say.
+        if (requestId !== requestRef.current) return;
 
-      setDay(result);
-      // Tarihli başlık yalnız günün ilk raporuna gelir; sonrakiler boş açılır
-      setTitle(
-        result.draft
-          ? result.draft.title
-          : result.isFirstOfDay
-            ? defaultTitle(result.date)
-            : "",
-      );
-      // Kaydedilmiş taslak varsa o gelir. Eski taslaklarda editöre yazılmış
-      // otomatik bölümler çıkarılır (artık gönderimde sunucu ekliyor; kalırsa
-      // raporda iki kez görünür). Temizlenen taslak otomatik kaydedilir.
-      const savedBody = result.draft?.body ?? "";
-      const cleanBody = result.isLocked
-        ? savedBody
-        : stripAutoSections(savedBody);
-      setBody(cleanBody);
-      setRecipients(result.draft?.recipients ?? result.suggestedRecipients);
-      setIsImportant(result.draft?.isImportant ?? false);
-      setIsSuggested(!result.draft && result.suggestedRecipients.length > 0);
-      setIsDirty(cleanBody !== savedBody);
-      setError(null);
-    } catch (err) {
-      if (requestId === requestRef.current) {
-        setError(err instanceof Error ? err.message : "Rapor yüklenemedi.");
+        setDay(result);
+        // Tarihli başlık yalnız günün ilk raporuna gelir; sonrakiler boş açılır
+        setTitle(
+          result.draft
+            ? result.draft.title
+            : result.isFirstOfDay
+              ? defaultTitle(result.date)
+              : "",
+        );
+        // Kaydedilmiş taslak varsa o gelir. Eski taslaklarda editöre yazılmış
+        // otomatik bölümler çıkarılır (artık gönderimde sunucu ekliyor; kalırsa
+        // raporda iki kez görünür). Temizlenen taslak otomatik kaydedilir.
+        const savedBody = result.draft?.body ?? "";
+        const cleanBody = result.isLocked
+          ? savedBody
+          : stripAutoSections(savedBody);
+        setBody(cleanBody);
+        setRecipients(result.draft?.recipients ?? result.suggestedRecipients);
+        setIsImportant(result.draft?.isImportant ?? false);
+        setIsSuggested(!result.draft && result.suggestedRecipients.length > 0);
+        setIsDirty(cleanBody !== savedBody);
+        setError(null);
+      } catch (err) {
+        if (requestId === requestRef.current) {
+          setError(err instanceof Error ? err.message : "Rapor yüklenemedi.");
+        }
+      } finally {
+        if (requestId === requestRef.current) setIsLoading(false);
       }
-    } finally {
-      if (requestId === requestRef.current) setIsLoading(false);
-    }
-  }, []);
+    },
+    [],
+  );
 
   // Açık olan gün (sayfa başka sayfadan dönüldüğünde durumunu koruyor)
   const dayRef = useRef<MyReportDay | null>(null);
@@ -276,7 +282,16 @@ export function MyReportScreen() {
       void saveDraftNow();
     }, AUTOSAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [isDirty, title, body, recipients, isImportant, day, pending, saveDraftNow]);
+  }, [
+    isDirty,
+    title,
+    body,
+    recipients,
+    isImportant,
+    day,
+    pending,
+    saveDraftNow,
+  ]);
 
   // Sekme kapanırken, gizlenirken ya da başka sayfaya geçilirken bekletmeden kaydet
   useEffect(() => {
@@ -419,7 +434,8 @@ export function MyReportScreen() {
   // Kimse seçilmediğinde rapor yalnızca otomatik alıcılara gider; bu zaten
   // etikette yazdığı için ayrıca uyarı gösterilmez. Otomatik alıcı da yoksa
   // (ör. Erkan Bey kendi raporunu yazarken) rapor kimseye gitmeyeceği için uyarılır.
-  const goesToNobody = hasContent && !hasRecipients && autoRecipients.length === 0;
+  const goesToNobody =
+    hasContent && !hasRecipients && autoRecipients.length === 0;
 
   // Eksik alan uyarıları: Gönder'e basıldıktan sonra görünür, düzeltildikçe kaybolur.
   // Başlık çok uzunsa uyarı hemen görünür.
@@ -429,9 +445,7 @@ export function MyReportScreen() {
       ? "Başlık boş olamaz."
       : null;
   const bodyError =
-    showErrors && !hasBody
-      ? "Rapor metnini yazmadan gönderemezsin."
-      : null;
+    showErrors && !hasBody ? "Rapor metnini yazmadan gönderemezsin." : null;
 
   /** İmleci ilk eksik alana götürür. */
   function focusFirstError() {
@@ -493,7 +507,9 @@ export function MyReportScreen() {
 
     // Taslak salt okunur açılmaz: yazma alanında açılır, mail gibi
     // istenen zaman düzenlenip gönderilebilir.
-    if (recent.some((report) => report.id === id && report.status === "DRAFT")) {
+    if (
+      recent.some((report) => report.id === id && report.status === "DRAFT")
+    ) {
       await openDraft(id);
       return;
     }
@@ -575,6 +591,7 @@ export function MyReportScreen() {
 
   async function handleDeleteDraft() {
     if (!day || !day.draft || pending) return;
+    setConfirmDelete(false);
     // Mail gibi: taslak Silinenler'e gider, oradan geri alınabilir
     setPending("save");
     setError(null);
@@ -720,18 +737,17 @@ export function MyReportScreen() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          {/* Mail gibi: açık taslak Taslaklar'da kalır, boş yeni rapor açılır */}
-          {draft && !day.isLocked && (
-            <Button
-              type="button"
-              onClick={() => void openNew()}
-              disabled={pending !== null}
-              className="h-11 gap-1.5 px-4 font-semibold sm:h-10"
-            >
-              <Plus className="size-4" aria-hidden />
-              Yeni rapor
-            </Button>
-          )}
+          {/* Mail gibi: açık taslak Taslaklar'da kalır, boş yeni rapor açılır.
+              Her zaman görünür (geçmiş günden de bugüne yeni rapor açar). */}
+          <Button
+            type="button"
+            onClick={() => void openNew()}
+            disabled={pending !== null}
+            className="h-11 gap-1.5 px-4 font-semibold sm:h-10"
+          >
+            <Plus className="size-4" aria-hidden />
+            Yeni rapor
+          </Button>
         </div>
       </section>
 
@@ -849,7 +865,6 @@ export function MyReportScreen() {
                         </span>
                       </p>
                     )}
-                    
                   </div>
 
                   <div className="flex min-w-0 flex-col gap-2">
@@ -1002,51 +1017,86 @@ export function MyReportScreen() {
                   </p>
                   <div className="flex flex-wrap gap-3">
                     {/* E-postadaki "Yüksek önem" gibi: alanlar raporu bayrakla görür */}
-                    <button
-                      type="button"
-                      aria-pressed={isImportant}
-                      onClick={() => {
-                        setIsImportant((value) => !value);
-                        markEdited();
-                      }}
-                      title={
-                        isImportant
-                          ? "Önemli işaretini kaldır"
-                          : "Raporu önemli olarak işaretle"
-                      }
-                      className={cn(
-                        "inline-flex h-11 items-center gap-1.5 rounded-lg border px-3.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:h-10",
-                        isImportant
-                          ? "border-violet-500/50 bg-violet-500/10 text-violet-600 dark:text-violet-400"
-                          : "border-border text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      <Flag
-                        className={cn("size-4", isImportant && "fill-current")}
-                        aria-hidden
-                      />
-                      Önemli
-                    </button>
-                    {draft && (
-                      <Button
+                    {/* Silme onayı sorulurken yalnız onay görünür */}
+                    {!confirmDelete && (
+                      <button
                         type="button"
-                        variant="ghost"
-                        disabled={pending !== null}
-                        onClick={() => void handleDeleteDraft()}
-                        title="Taslağı sil"
-                        className="h-11 px-3 text-muted-foreground hover:text-destructive sm:h-10"
+                        aria-pressed={isImportant}
+                        onClick={() => {
+                          setIsImportant((value) => !value);
+                          markEdited();
+                        }}
+                        title={
+                          isImportant
+                            ? "Önemli işaretini kaldır"
+                            : "Raporu önemli olarak işaretle"
+                        }
+                        className={cn(
+                          "inline-flex h-11 items-center gap-1.5 rounded-lg border px-3.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:h-10",
+                          isImportant
+                            ? "border-violet-500/50 bg-violet-500/10 text-violet-600 dark:text-violet-400"
+                            : "border-border text-muted-foreground hover:text-foreground",
+                        )}
                       >
-                        <Trash2 className="size-4" aria-hidden />
-                        <span className="sr-only sm:not-sr-only">Sil</span>
+                        <Flag
+                          className={cn(
+                            "size-4",
+                            isImportant && "fill-current",
+                          )}
+                          aria-hidden
+                        />
+                        Önemli
+                      </button>
+                    )}
+                    {draft &&
+                      (confirmDelete ? (
+                        <span
+                          role="group"
+                          aria-label="Taslağı silme onayı"
+                          className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 py-1 pr-1 pl-3"
+                        >
+                          <span className="text-sm font-medium whitespace-nowrap text-destructive">
+                            Silinsin mi?
+                          </span>
+                          <Button
+                            type="button"
+                            disabled={pending !== null}
+                            onClick={() => void handleDeleteDraft()}
+                            className="h-9 bg-destructive px-3 text-white hover:bg-destructive/90 sm:h-8"
+                          >
+                            Evet, sil
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => setConfirmDelete(false)}
+                            className="h-9 px-3 sm:h-8"
+                          >
+                            Vazgeç
+                          </Button>
+                        </span>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          disabled={pending !== null}
+                          onClick={() => setConfirmDelete(true)}
+                          title="Taslağı sil"
+                          className="h-11 px-3 text-muted-foreground hover:text-destructive sm:h-10"
+                        >
+                          <Trash2 className="size-4" aria-hidden />
+                          <span className="sr-only sm:not-sr-only">Sil</span>
+                        </Button>
+                      ))}
+                    {!confirmDelete && (
+                      <Button
+                        type="submit"
+                        disabled={day.isLocked || pending !== null}
+                        className="h-11 flex-1 px-5 font-semibold sm:h-10 sm:flex-none"
+                      >
+                        {pending === "submit" ? "Gönderiliyor..." : "Gönder"}
                       </Button>
                     )}
-                    <Button
-                      type="submit"
-                      disabled={day.isLocked || pending !== null}
-                      className="h-11 flex-1 px-5 font-semibold sm:h-10 sm:flex-none"
-                    >
-                      {pending === "submit" ? "Gönderiliyor..." : "Gönder"}
-                    </Button>
                   </div>
                 </div>
               </form>
