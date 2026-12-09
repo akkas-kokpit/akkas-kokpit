@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -101,7 +101,56 @@ function personName(person: Person): string {
  * o gün gönderilen rapor (önemli olan mor), izin, eksik rapor ya da tatil.
  * Rapora basınca rapor yan panelde açılır (görme yetkisi varsa).
  */
+/**
+ * Takvim tablosu ekrana tam sığsın: üstündeki başlık / filtre / renk
+ * açıklaması ne kadar yer kaplarsa kaplasın tablonun alt kenarı ekranın
+ * içinde kalır. Böylece tablo içinde en sona kaydırınca en alttaki kişiler
+ * de görünür (sayfayı ayrıca kaydırmak gerekmez). Telefonda sayfa zaten
+ * kendisi kaydığı için dokunulmaz.
+ */
+function useFitToViewport() {
+  const cleanupRef = useRef<(() => void) | null>(null);
+
+  return useCallback((el: HTMLDivElement | null) => {
+    cleanupRef.current?.();
+    cleanupRef.current = null;
+    if (!el) return;
+
+    const scroller = el.closest("main");
+    const wide = window.matchMedia("(min-width: 768px)");
+
+    const fit = () => {
+      if (!wide.matches || !scroller) {
+        el.style.maxHeight = "";
+        return;
+      }
+      const top =
+        el.getBoundingClientRect().top -
+        scroller.getBoundingClientRect().top +
+        scroller.scrollTop;
+      const padBottom =
+        parseFloat(getComputedStyle(scroller).paddingBottom) || 0;
+      el.style.maxHeight = `${Math.max(240, scroller.clientHeight - top - padBottom)}px`;
+    };
+
+    fit();
+    // Üstteki alan (filtreler, açıklama) ya da pencere boyu değişirse yeniden hesapla
+    const observer = new ResizeObserver(fit);
+    if (el.parentElement) observer.observe(el.parentElement);
+    observer.observe(scroller ?? document.body);
+    window.addEventListener("resize", fit);
+    wide.addEventListener("change", fit);
+
+    cleanupRef.current = () => {
+      observer.disconnect();
+      window.removeEventListener("resize", fit);
+      wide.removeEventListener("change", fit);
+    };
+  }, []);
+}
+
 export function ReportCalendarScreen() {
+  const fitRef = useFitToViewport();
   useSessionUser();
   const searchParams = useSearchParams();
   const [month, setMonth] = useState(() => istanbulToday().slice(0, 7));
@@ -431,6 +480,7 @@ export function ReportCalendarScreen() {
         </p>
       ) : (
         <div
+          ref={fitRef}
           className={cn(
             "relative max-h-[calc(100dvh-10.5rem)] overflow-auto overscroll-contain rounded-xl border border-border bg-card transition-opacity",
             isLoading && "opacity-60",

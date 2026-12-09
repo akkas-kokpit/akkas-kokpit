@@ -1127,7 +1127,6 @@ export class DailyReportRepository {
       where: {
         status: "SUBMITTED",
         reportDate: { gte: from, lte: to },
-        userId: { not: viewerId },
         ...(isAdmin
           ? {}
           : {
