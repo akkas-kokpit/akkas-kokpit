@@ -85,8 +85,10 @@ interface RecentReportsProps {
   trashVersion: number;
   /** Silinen taslağı salt okunur açar */
   onOpenDeleted: (report: DailyReport) => void;
-  /** Geri alınan taslağın günü açılır */
-  onRestored: (date: string) => Promise<void>;
+  /** Geri alınan taslak açılır */
+  onRestored: (id: number) => Promise<void>;
+  /** Yazma alanında açık olan taslak (listede seçili görünür) */
+  selectedDraftId: number | null;
 }
 
 export function RecentReports({
@@ -97,6 +99,7 @@ export function RecentReports({
   trashVersion,
   onOpenDeleted,
   onRestored,
+  selectedDraftId,
 }: RecentReportsProps) {
   const unreadReplies = useUnreadReplies();
   /** "Raporlarımda ara" kutusu; doluyken liste yerine sonuçlar görünür */
@@ -154,7 +157,11 @@ export function RecentReports({
         <ul className="-mx-2 flex flex-col gap-1">
           {shown.map((report) => {
             const status = statusOf(report);
-            const isSelected = report.reportDate === selected;
+            // Bir günde birden fazla taslak olabilir: taslak kendi id'siyle seçilir
+            const isSelected =
+              report.status === "DRAFT"
+                ? report.id === selectedDraftId
+                : report.reportDate === selected;
             const newReplies = unreadReplies.get(report.id) ?? 0;
 
             return (
@@ -235,7 +242,7 @@ function TrashList({
   today: string;
   version: number;
   onOpen: (report: DailyReport) => void;
-  onRestored: (date: string) => Promise<void>;
+  onRestored: (id: number) => Promise<void>;
 }) {
   const [items, setItems] = useState<DailyReport[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -277,9 +284,9 @@ function TrashList({
     setBusyId(item.id);
     setError(null);
     try {
-      const date = await restoreMyDraft(item.id);
+      const restored = await restoreMyDraft(item.id);
       await reload();
-      await onRestored(date);
+      await onRestored(restored.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Taslak geri alınamadı.");
     } finally {

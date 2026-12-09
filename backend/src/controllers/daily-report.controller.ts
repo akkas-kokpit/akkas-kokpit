@@ -63,9 +63,14 @@ export class DailyReportController {
     try {
       const date =
         typeof req.query.date === "string" ? req.query.date : undefined;
+      const draftId =
+        typeof req.query.draftId === "string" && req.query.draftId
+          ? Number(req.query.draftId)
+          : undefined;
       const result = await this.dailyReportService.getMyDay(
         requireUserId(req),
         date,
+        { draftId, fresh: req.query.fresh === "1" },
       );
 
       res.status(HTTP_STATUS.OK).json(result);
@@ -151,7 +156,7 @@ export class DailyReportController {
     try {
       await this.dailyReportService.deleteDraft(
         requireUserId(req),
-        String(req.query.date),
+        Number(req.query.id),
       );
 
       res.status(HTTP_STATUS.NO_CONTENT).send();
@@ -184,12 +189,12 @@ export class DailyReportController {
     next: NextFunction,
   ): Promise<void> => {
     try {
-      const date = await this.dailyReportService.restoreDraft(
+      const restored = await this.dailyReportService.restoreDraft(
         requireUserId(req),
         Number(req.params.id),
       );
 
-      res.status(HTTP_STATUS.OK).json({ date });
+      res.status(HTTP_STATUS.OK).json(restored);
     } catch (error) {
       next(error);
     }
@@ -817,10 +822,14 @@ export class DailyReportController {
         typeof req.body?.reportDate === "string"
           ? req.body.reportDate
           : undefined;
+      const rawDraftId = Number(req.body?.draftId);
+      const draftId =
+        Number.isInteger(rawDraftId) && rawDraftId > 0 ? rawDraftId : undefined;
       const report = await this.dailyReportService.addAttachment(
         requireUserId(req),
         reportDate,
         req.file as Express.Multer.File,
+        draftId,
       );
 
       res.status(HTTP_STATUS.OK).json({ report });

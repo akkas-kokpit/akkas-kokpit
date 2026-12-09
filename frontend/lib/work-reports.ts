@@ -136,6 +136,8 @@ export type ReportInput = {
   recipientIds: number[];
   /** "Önemli" olarak işaretle */
   isImportant?: boolean;
+  /** Düzenlenen taslak; yoksa yeni rapor/taslak açılır */
+  draftId?: number;
 };
 
 export function personName(person: PersonItem): string {
@@ -237,9 +239,20 @@ export function htmlToPlainText(html: string): string {
 
 /* ---------- Günlük raporum ---------- */
 
-export async function fetchMyReport(date?: string): Promise<MyReportDay> {
-  const query = date ? `?date=${date}` : "";
-  return apiFetch<MyReportDay>(`/daily-reports/me${query}`);
+/**
+ * Günün taslağı ve gönderilenleri. draftId: o taslağı aç (birden fazla
+ * taslak olabilir). fresh: taslak açmadan boş "Yeni rapor".
+ */
+export async function fetchMyReport(
+  date?: string,
+  options: { draftId?: number; fresh?: boolean } = {},
+): Promise<MyReportDay> {
+  const params = new URLSearchParams();
+  if (date) params.set("date", date);
+  if (options.draftId) params.set("draftId", String(options.draftId));
+  if (options.fresh) params.set("fresh", "1");
+  const query = params.toString();
+  return apiFetch<MyReportDay>(`/daily-reports/me${query ? `?${query}` : ""}`);
 }
 
 /** Raporun gönderilebileceği kişiler */
@@ -280,9 +293,11 @@ export async function submitMyReport(input: ReportInput): Promise<DailyReport> {
 export async function uploadReportAttachment(
   reportDate: string,
   file: File,
+  draftId?: number,
 ): Promise<DailyReport> {
   const form = new FormData();
   form.append("reportDate", reportDate);
+  if (draftId) form.append("draftId", String(draftId));
   form.append("file", file);
 
   const result = await apiFetch<{ report: DailyReport }>(
@@ -300,13 +315,14 @@ export async function fetchMyTrash(): Promise<DailyReport[]> {
   return result.reports;
 }
 
-/** Silinen taslağı geri alır; taslağın gününü döner. */
-export async function restoreMyDraft(id: number): Promise<string> {
-  const result = await apiFetch<{ date: string }>(
+/** Silinen taslağı geri alır (Taslaklar'a döner). */
+export async function restoreMyDraft(
+  id: number,
+): Promise<{ id: number; date: string }> {
+  return apiFetch<{ id: number; date: string }>(
     `/daily-reports/me/trash/${id}/restore`,
     { method: "POST" },
   );
-  return result.date;
 }
 
 /** Silinenlerdeki taslağı ekleriyle kalıcı siler. */
@@ -315,11 +331,10 @@ export async function purgeMyDraft(id: number): Promise<void> {
 }
 
 /** Taslağı Silinenler'e taşır (geri alınabilir). Gönderilmiş rapor silinmez. */
-export async function deleteMyDraft(date: string): Promise<void> {
-  await apiFetch<void>(
-    `/daily-reports/me/draft?date=${encodeURIComponent(date)}`,
-    { method: "DELETE" },
-  );
+export async function deleteMyDraft(id: number): Promise<void> {
+  await apiFetch<void>(`/daily-reports/me/draft?id=${id}`, {
+    method: "DELETE",
+  });
 }
 
 export async function deleteReportAttachment(id: number): Promise<DailyReport> {

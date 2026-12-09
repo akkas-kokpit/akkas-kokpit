@@ -9,6 +9,10 @@ const dateString = z
 export const myReportSchema = z.object({
   query: z.object({
     date: dateString.optional(),
+    // Belirli bir taslağı aç (mail gibi: birden fazla taslak olabilir)
+    draftId: z.coerce.number().int().positive().optional(),
+    // Taslak açmadan boş "Yeni rapor"
+    fresh: z.enum(["1"]).optional(),
   }),
 });
 
@@ -41,9 +45,11 @@ export const searchMyReportsSchema = z.object({
   }),
 });
 
-/** Taslağı sil: DELETE /daily-reports/me/draft?date= */
+/** Taslağı sil: DELETE /daily-reports/me/draft?id= */
 export const deleteDraftSchema = z.object({
-  query: z.object({ date: dateString }),
+  query: z.object({
+    id: z.coerce.number().int().positive("Geçersiz taslak numarası."),
+  }),
 });
 
 /** Silinenlerdeki taslak: /daily-reports/me/trash/:id */
@@ -67,6 +73,8 @@ export const saveReportSchema = z.object({
       .max(20, "En fazla 20 kişi seçilebilir."),
     // Yazan "Önemli" olarak işaretledi
     isImportant: z.boolean().optional(),
+    // Düzenlenen taslak; yoksa yeni rapor/taslak açılır
+    draftId: z.number().int().positive().optional(),
   }),
 });
 

@@ -15,6 +15,7 @@ import {
   CircleCheck,
   Flag,
   Lock,
+  Plus,
   Trash2,
 } from "lucide-react";
 
@@ -141,12 +142,15 @@ export function MyReportScreen() {
     }
   }, []);
 
-  const load = useCallback(async (date?: string) => {
+  const load = useCallback(async (
+    date?: string,
+    options: { draftId?: number; fresh?: boolean } = {},
+  ) => {
     const requestId = ++requestRef.current;
     setIsLoading(true);
 
     try {
-      const result = await fetchMyReport(date);
+      const result = await fetchMyReport(date, options);
 
       // Kullanıcı hızlıca başka bir güne geçtiyse eski cevabı yok say.
       if (requestId !== requestRef.current) return;
@@ -211,6 +215,9 @@ export function MyReportScreen() {
 
       const version = editVersionRef.current;
       const date = currentDay.date;
+      // Açık olan rapor (load her açılışta artırır): kayıt sürerken başka
+      // taslağa / yeni rapora geçildiyse ekrana dokunulmaz.
+      const slot = requestRef.current;
       setAutosave("saving");
 
       const promise = (async () => {
@@ -222,17 +229,16 @@ export function MyReportScreen() {
               body: text.length > 0 ? current.body : "",
               recipientIds: current.recipients.map((person) => person.id),
               isImportant: current.isImportant,
+              draftId: currentDay.draft?.id,
             },
             { keepalive },
           );
 
-          // Bu arada başka bir güne geçildiyse ekrana dokunma
-          if (dayRef.current?.date !== date) return null;
+          // Bu arada başka bir taslağa / güne geçildiyse ekrana dokunma
+          if (requestRef.current !== slot) return null;
 
           setDay((existing) =>
-            existing && existing.date === date
-              ? { ...existing, draft: saved }
-              : existing,
+            existing ? { ...existing, draft: saved } : existing,
           );
           // Kayıt sürerken yeni bir şey yazılmadıysa form temiz sayılır
           if (editVersionRef.current === version) {
@@ -292,7 +298,9 @@ export function MyReportScreen() {
     if (!current || current.isLocked) return;
 
     try {
-      const fresh = await fetchMyReport(current.date);
+      const fresh = await fetchMyReport(current.date, {
+        draftId: current.draft?.id,
+      });
       if (dayRef.current?.date !== fresh.date) return;
 
       setDay((existing) =>
@@ -347,7 +355,14 @@ export function MyReportScreen() {
 
   async function uploadFile(file: File) {
     if (!day) return;
-    const updated = await uploadReportAttachment(day.date, file);
+    // Süren kayıt yeni taslağı açıyorsa bitsin; dosya aynı taslağa eklensin
+    if (savingRef.current) await savingRef.current;
+    const current = dayRef.current ?? day;
+    const updated = await uploadReportAttachment(
+      current.date,
+      file,
+      current.draft?.id,
+    );
     setDay((current) => (current ? { ...current, draft: updated } : current));
     setJustSent(null);
     void loadRecent();
@@ -468,10 +483,10 @@ export function MyReportScreen() {
       return;
     }
 
-    // Taslak salt okunur açılmaz: o günün yazma alanı açılır, mail gibi
+    // Taslak salt okunur açılmaz: yazma alanında açılır, mail gibi
     // istenen zaman düzenlenip gönderilebilir.
     if (recent.some((report) => report.id === id && report.status === "DRAFT")) {
-      await openDate(date);
+      await openDraft(id);
       return;
     }
 
@@ -479,7 +494,7 @@ export function MyReportScreen() {
     try {
       const other = await fetchMyReport(date);
       if (other.draft?.id === id) {
-        await openDate(date);
+        await openDraft(id);
         return;
       }
       const found = other.sent.find((report) => report.id === id);
@@ -523,6 +538,7 @@ export function MyReportScreen() {
         body: bodyText.length > 0 ? body : "",
         recipientIds: recipients.map((person) => person.id),
         isImportant,
+        draftId: day.draft?.id,
       };
 
       await submitMyReport(input);
@@ -533,8 +549,8 @@ export function MyReportScreen() {
       setBody("");
       setComposeKey((key) => key + 1);
       setJustSent(trimmedTitle);
-      // Geçmiş günün taslağı gönderildiyse bugüne dönülür (o gün artık kapalı)
-      await load(day.date < day.today ? day.today : day.date);
+      // Mail gibi: gönderince boş yeni rapor açılır (diğer taslaklar Taslaklar'da)
+      await load(undefined, { fresh: true });
 
       void loadRecent();
     } catch (err) {
@@ -556,12 +572,12 @@ export function MyReportScreen() {
     setError(null);
     try {
       if (savingRef.current) await savingRef.current;
-      await deleteMyDraft(day.date);
+      await deleteMyDraft(day.draft.id);
       setShowErrors(false);
       setAutosave("idle");
       setJustSent(null);
       setComposeKey((key) => key + 1);
-      await load(day.date < day.today ? day.today : day.date);
+      await load(undefined, { fresh: true });
       void loadRecent();
       setTrashVersion((version) => version + 1);
     } catch (err) {
@@ -571,11 +587,51 @@ export function MyReportScreen() {
     }
   }
 
-  /** Silinenler'den geri alınan taslağın günü açılır */
-  async function handleRestored(date: string) {
+  /** Silinenler'den geri alınan taslak açılır */
+  async function handleRestored(id: number) {
     void loadRecent();
-    if (day && date === day.date) await load(date);
-    else await openDate(date);
+    await openDraft(id);
+  }
+
+  /** Bir taslağı açar (birden fazla taslak olabilir) */
+  async function openDraft(id: number) {
+    if (!day) return;
+    if (day.draft?.id === id && !day.isLocked) {
+      scrollPageToTop();
+      return;
+    }
+    if (!(await leaveCurrent())) return;
+    setJustSent(null);
+    void load(undefined, { draftId: id });
+  }
+
+  /** Mail gibi "Yeni rapor": açık taslak kaydedilir, boş form açılır */
+  async function openNew() {
+    if (!day || pending) return;
+    if (!(await leaveCurrent())) return;
+    setJustSent(null);
+    setComposeKey((key) => key + 1);
+    void load(undefined, { fresh: true });
+  }
+
+  /** Başka rapora geçmeden önce yazılanı kaydeder; kaydedilemezse sorar */
+  async function leaveCurrent(): Promise<boolean> {
+    if (isDirty) {
+      const saveError = await saveDraftNow();
+      if (
+        saveError &&
+        !window.confirm(
+          "Taslak kaydedilemedi. Bu rapordan çıkarsan son değişikliklerin kaybolacak. Devam edilsin mi?",
+        )
+      ) {
+        return false;
+      }
+    }
+    setShowErrors(false);
+    if (!window.matchMedia("(min-width: 1024px)").matches) {
+      scrollPageToTop();
+    }
+    return true;
   }
 
   async function handleDeleteAttachment(id: number) {
@@ -653,17 +709,31 @@ export function MyReportScreen() {
               ) : null)}
           </p>
         </div>
-        {/* Araç: büyük plaka yerine küçük etiket */}
-        {day.vehicle ? (
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <span className="rounded-md border border-border bg-background px-2 py-0.5 font-mono text-[13px] font-semibold text-foreground">
-              {day.vehicle.plate}
-            </span>
-            {day.vehicle.brandModel}
-          </p>
-        ) : (
-          <p className="text-sm text-muted-foreground">Araç atanmamış</p>
-        )}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {/* Araç: büyük plaka yerine küçük etiket */}
+          {day.vehicle ? (
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+              <span className="rounded-md border border-border bg-background px-2 py-0.5 font-mono text-[13px] font-semibold text-foreground">
+                {day.vehicle.plate}
+              </span>
+              {day.vehicle.brandModel}
+            </p>
+          ) : (
+            <p className="text-sm text-muted-foreground">Araç atanmamış</p>
+          )}
+          {/* Mail gibi: açık taslak Taslaklar'da kalır, boş yeni rapor açılır */}
+          {draft && !day.isLocked && (
+            <Button
+              type="button"
+              onClick={() => void openNew()}
+              disabled={pending !== null}
+              className="h-11 gap-1.5 px-4 font-semibold sm:h-10"
+            >
+              <Plus className="size-4" aria-hidden />
+              Yeni rapor
+            </Button>
+          )}
+        </div>
       </section>
 
       <div className="flex flex-wrap items-start gap-5">
@@ -991,9 +1061,10 @@ export function MyReportScreen() {
             today={day.today}
             selected={day.date}
             onSelect={(date, id) => void openRecent(date, id)}
+            selectedDraftId={day.isLocked ? null : (draft?.id ?? null)}
             trashVersion={trashVersion}
             onOpenDeleted={setOpenReport}
-            onRestored={(date) => handleRestored(date)}
+            onRestored={(id) => handleRestored(id)}
           />
         </aside>
       </div>

@@ -101,6 +101,18 @@ export class DailyReportRepository {
 
 
   /** Kişinin o günkü taslağı. Aynı anda en fazla bir taslak tutulur. */
+  /** Kullanıcının belirli bir taslağı (gönderilmemiş, silinmemiş) */
+  findDraftById(
+    userId: number,
+    id: number,
+  ): Promise<DailyReportWithRelations | null> {
+    return prisma.dailyReport.findFirst({
+      where: { id, userId, status: "DRAFT" },
+      include: reportInclude,
+    });
+  }
+
+  /** O günün en son düzenlenen taslağı (bir günde birden fazla olabilir) */
   findDraft(
     userId: number,
     reportDate: Date,
@@ -163,10 +175,8 @@ export class DailyReportRepository {
      * until: bu raporun gönderim anı.
      */
     buildAutoHtml?: (since: Date | null, until: Date) => Promise<string>;
-    /** Taslağın kayıtlı günü (eski taslak bugün gönderilirken reportDate'ten farklı) */
-    draftDate?: Date;
   }): Promise<DailyReportWithRelations> {
-    const { id, recipientIds, buildAutoHtml, draftDate, ...fields } = data;
+    const { id, recipientIds, buildAutoHtml, ...fields } = data;
 
     return prisma.$transaction(async (tx) => {
       await tx.$queryRaw`
@@ -180,7 +190,6 @@ export class DailyReportRepository {
           where: {
             id,
             userId: fields.userId,
-            reportDate: draftDate ?? fields.reportDate,
             status: "DRAFT",
           },
           select: { id: true },
@@ -288,21 +297,10 @@ export class DailyReportRepository {
         body: finalBody,
       };
 
-      const draft = id
-        ? { id }
-        : await tx.dailyReport.findFirst({
-            where: {
-              userId: fields.userId,
-              reportDate: fields.reportDate,
-              status: "DRAFT",
-            },
-            orderBy: { updatedAt: "desc" },
-            select: { id: true },
-          });
-
-      const report = draft
+      // Mail gibi: id yoksa yeni rapor/taslak açılır (günde birden fazla olabilir)
+      const report = id
         ? await tx.dailyReport.update({
-            where: { id: draft.id },
+            where: { id },
             data: reportFields,
             select: { id: true },
           })
@@ -490,36 +488,13 @@ export class DailyReportRepository {
     });
   }
 
-  /**
-   * Silinen taslağı geri alır. O gün başka bir taslak varsa geri alınmaz
-   * (günde tek taslak); false döner.
-   */
+  /** Silinen taslağı geri alır (Taslaklar'a döner). */
   async restoreFromTrash(reportId: number, userId: number): Promise<boolean> {
-    return prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`
-        SELECT id FROM "User"
-        WHERE id = ${userId}
-        FOR UPDATE
-      `;
-
-      const item = await tx.dailyReport.findFirst({
-        where: { id: reportId, userId, status: "DELETED" },
-        select: { reportDate: true },
-      });
-      if (!item) return false;
-
-      const other = await tx.dailyReport.findFirst({
-        where: { userId, reportDate: item.reportDate, status: "DRAFT" },
-        select: { id: true },
-      });
-      if (other) return false;
-
-      await tx.dailyReport.update({
-        where: { id: reportId },
-        data: { status: "DRAFT" },
-      });
-      return true;
+    const result = await prisma.dailyReport.updateMany({
+      where: { id: reportId, userId, status: "DELETED" },
+      data: { status: "DRAFT" },
     });
+    return result.count > 0;
   }
 
   /** Silinenlerdeki taslağı kalıcı siler (ekler, alıcılar cascade). */
@@ -636,19 +611,12 @@ export class DailyReportRepository {
     });
   }
 
-  /** O günün taslağını döner; yoksa boş bir taslak açar. Rapor id'sini döner. */
+  /** Boş bir taslak açar (ilk dosya eklenince). Rapor id'sini döner. */
   async ensureDraft(
     userId: number,
     reportDate: Date,
     vehicleId: number | null,
   ): Promise<number> {
-    const draft = await prisma.dailyReport.findFirst({
-      where: { userId, reportDate, status: "DRAFT" },
-      select: { id: true },
-    });
-
-    if (draft) return draft.id;
-
     const created = await prisma.dailyReport.create({
       data: { userId, reportDate, vehicleId },
       select: { id: true },

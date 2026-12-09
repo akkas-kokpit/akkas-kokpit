@@ -10,6 +10,8 @@ export type SaveReportInput = {
   recipientIds: number[];
   /** Yazan "Önemli" olarak işaretledi */
   isImportant?: boolean;
+  /** Düzenlenen taslak; yoksa yeni rapor/taslak açılır */
+  draftId?: number;
 };
 
 export type PersonItem = {
