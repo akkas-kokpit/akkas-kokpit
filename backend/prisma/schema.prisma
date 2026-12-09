@@ -243,6 +243,9 @@ model User {
   performanceReviewsRequested PerformanceReview[] @relation("PerformanceReviewRequestedBy")
   departmentRatingsGiven      DepartmentRating[]
   departmentKpiEntries        DepartmentKpiResult[]
+  personalKpis                PersonalKpi[]       @relation("PersonalKpiUser")
+  personalKpisCreated         PersonalKpi[]       @relation("PersonalKpiCreatedBy")
+  personalKpiEntries          PersonalKpiResult[]
   developmentGoals            DevelopmentGoal[]   @relation("DevelopmentGoalUser")
   developmentGoalsCreated     DevelopmentGoal[]   @relation("DevelopmentGoalCreatedBy")
 }
@@ -2491,6 +2494,7 @@ model KpiPeriod {
   /// Çalışanların diğer departmanlara verdiği puanlar
   departmentRatings  DepartmentRating[]
   departmentKpiResults DepartmentKpiResult[]
+  personalKpiResults   PersonalKpiResult[]
   developmentGoals   DevelopmentGoal[]
 
   @@unique([startDate, endDate])
@@ -2615,7 +2619,9 @@ model PerformanceCompetency {
   weight        Int      @default(0)
   /// Yönetici KPI'sı: ekip yöneticileri ortak KPI'lar yerine bunlarla değerlendirilir (ağırlık toplamı 100)
   forLeader     Boolean  @default(false)
-  /// Formda gösterilecek sistem önerisi: DEPARTMENT_KPI, TEAM_WORK, DEPARTMENT_RATING
+  /// Otomatik kaynak (performance-auto.service.ts: AUTO_SOURCES). Doluysa kriter
+  /// sistemden puanlanır; yönetici formunda bu puan ön dolu gelir, değiştirilirse
+  /// gerekçe zorunludur. Boşsa kriteri yalnızca yönetici puanlar.
   systemHint    String?
   sortOrder   Int      @default(0)
   isActive    Boolean  @default(true)
@@ -2674,6 +2680,8 @@ model PerformanceReviewAnswer {
   competencyName String
   /// 1: Beklentinin çok altında … 5: Beklentinin çok üstünde
   score          Int
+  /// Gönderim anındaki sistem puanı (0-100); yönetici değiştirdiyse score'dan farklıdır
+  autoScore      Decimal? @db.Decimal(5, 1)
   comment        String? @db.Text
 
   review     PerformanceReview     @relation(fields: [reviewId], references: [id], onDelete: Cascade)
@@ -2736,6 +2744,10 @@ enum DepartmentKpiSource {
   VISIT_COUNT
   /// Ekibin günlük rapor gönderme oranı (%)
   REPORT_RATE
+  /// Talepler: dönemde sonuçlandırılan talep sayısı
+  TASK_DONE_COUNT
+  /// Talepler: termini dönemde olan taleplerden termininde kapatılanların oranı (%)
+  TASK_ON_TIME_RATE
 }
 
 /// Departmanın (ekibin) KPI'sı. Şablondan kopyalanır ya da elle eklenir.
@@ -2783,6 +2795,56 @@ model DepartmentKpiResult {
   kpi       DepartmentKpi @relation(fields: [kpiId], references: [id], onDelete: Cascade)
   period    KpiPeriod     @relation(fields: [periodId], references: [id], onDelete: Restrict)
   enteredBy User?         @relation(fields: [enteredById], references: [id], onDelete: SetNull)
+
+  @@unique([kpiId, periodId])
+}
+
+/// Kişiye özel KPI. Yönetici tanımlar ya da kişinin departman KPI'larından
+/// kopyalar; otomatik kaynaklılar kişinin kendi kayıtlarından hesaplanır.
+/// Kişinin aktif KPI'sı varsa karnedeki "İş hedefleri" bileşeni bunlardan hesaplanır.
+model PersonalKpi {
+  id          Int                 @id @default(autoincrement())
+  userId      Int
+  name        String
+  description String?
+  unit        String
+  direction   KpiDirection        @default(HIGHER_IS_BETTER)
+  source      DepartmentKpiSource @default(MANUAL)
+  /// Varsayılan aylık hedef (dönem için değiştirilebilir)
+  target      Decimal             @db.Decimal(14, 2)
+  /// Hedef dönemin ay sayısıyla çarpılsın mı (adet, tutar gibi birikenler)
+  scaleTarget Boolean             @default(false)
+  /// Kişisel KPI puanındaki ağırlığı (%)
+  weight      Int
+  sortOrder   Int                 @default(0)
+  isActive    Boolean             @default(true)
+  createdById Int?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  user      User                @relation("PersonalKpiUser", fields: [userId], references: [id], onDelete: Cascade)
+  createdBy User?               @relation("PersonalKpiCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  results   PersonalKpiResult[]
+
+  @@index([userId, isActive])
+}
+
+/// Bir kişisel KPI'nın bir dönemdeki hedefi ve gerçekleşeni
+model PersonalKpiResult {
+  id          Int      @id @default(autoincrement())
+  kpiId       Int
+  periodId    Int
+  /// Dönem için hedef; boşsa KPI'nın varsayılan hedefi (gerekirse oranlanmış)
+  target      Decimal? @db.Decimal(14, 2)
+  /// Elle girilen gerçekleşen (otomatik kaynaklılarda boş)
+  actual      Decimal? @db.Decimal(14, 2)
+  note        String?
+  enteredById Int?
+  updatedAt   DateTime @updatedAt
+
+  kpi       PersonalKpi @relation(fields: [kpiId], references: [id], onDelete: Cascade)
+  period    KpiPeriod   @relation(fields: [periodId], references: [id], onDelete: Restrict)
+  enteredBy User?       @relation(fields: [enteredById], references: [id], onDelete: SetNull)
 
   @@unique([kpiId, periodId])
 }

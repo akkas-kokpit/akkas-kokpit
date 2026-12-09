@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { AUTO_SOURCES } from "../services/performance-auto.service.js";
+
 const id = z.coerce.number().int().positive("Geçersiz numara.");
 const text = (max: number) =>
   z.string().trim().max(max, `En fazla ${max} karakter yazılabilir.`).nullable().optional();
@@ -106,6 +108,10 @@ const competencyBody = z.object({
   forDepartment: z.boolean().optional(),
   forLeader: z.boolean().optional(),
   weight: z.number().int().min(0).max(100).optional(),
+  systemHint: z
+    .enum(Object.keys(AUTO_SOURCES) as [string, ...string[]])
+    .nullable()
+    .optional(),
   sortOrder: z.number().int().min(0).max(10000).optional(),
   isActive: z.boolean().optional(),
 });
@@ -138,12 +144,22 @@ export const saveDepartmentRatingSchema = z.object({
   body: saveReviewSchema.shape.body.pick({ answers: true, comment: true, submit: true }),
 });
 
+export const KPI_SOURCES = [
+  "MANUAL",
+  "OFFER_COUNT",
+  "OFFER_CONVERSION",
+  "VISIT_COUNT",
+  "REPORT_RATE",
+  "TASK_DONE_COUNT",
+  "TASK_ON_TIME_RATE",
+] as const;
+
 const kpiBody = z.object({
   name: z.string().trim().min(1, "KPI adı zorunludur.").max(120),
   description: text(300),
   unit: z.string().trim().min(1, "Birim zorunludur.").max(20),
   direction: z.enum(["HIGHER_IS_BETTER", "LOWER_IS_BETTER"]),
-  source: z.enum(["MANUAL", "OFFER_COUNT", "OFFER_CONVERSION", "VISIT_COUNT", "REPORT_RATE"]),
+  source: z.enum(KPI_SOURCES),
   target: z.number().positive("Hedef 0'dan büyük olmalı.").max(1e12),
   weight: z.number().int().min(0).max(100),
   scaleTarget: z.boolean().optional(),
@@ -201,4 +217,28 @@ export const updateGoalSchema = z.object({
 
 export const goalIdSchema = z.object({
   params: z.object({ goalId: id }),
+});
+
+export const personalKpiListSchema = z.object({
+  params: z.object({ periodId: id, employeeId: id }),
+});
+
+export const createPersonalKpiSchema = z.object({
+  params: z.object({ employeeId: id }),
+  body: kpiBody,
+});
+
+export const updatePersonalKpiSchema = z.object({
+  params: z.object({ kpiId: id }),
+  body: kpiBody.partial(),
+});
+
+export const copyPersonalKpiSchema = z.object({
+  params: z.object({ employeeId: id }),
+  body: z.object({ teamId: z.number().int().positive() }),
+});
+
+export const personalKpiResultSchema = z.object({
+  params: z.object({ kpiId: id, periodId: id }),
+  body: kpiResultSchema.shape.body,
 });

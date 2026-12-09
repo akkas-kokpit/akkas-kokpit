@@ -30,6 +30,7 @@ import {
 import { DepartmentKpiTab } from "@/app/(dashboard)/_components/performance/department-kpi-tab";
 import { EmployeePanel } from "@/app/(dashboard)/_components/performance/employee-panel";
 import { GoalsCard } from "@/app/(dashboard)/_components/performance/goals-card";
+import { PersonalKpiCard } from "@/app/(dashboard)/_components/performance/personal-kpi-card";
 import {
   downloadPersonExcel,
   downloadTeamExcel,
@@ -461,6 +462,9 @@ function MyPerformance({
           <TrendChart points={me.trend} target={settings.targetScore} />
         </div>
         <div className="lg:col-span-2">
+          <PersonalKpiCard period={period!} employeeId={me.userId} mine notify={notify} />
+        </div>
+        <div className="lg:col-span-2">
           <GoalsCard period={period!} notify={notify} />
         </div>
         <div className="lg:col-span-2">
@@ -521,7 +525,19 @@ function MyPerformance({
               score={card.kpiScore}
               target={settings.targetScore}
             />
-            <ComponentRow label="Ortak KPI'lar (yönetici puanı)" weight={settings.managerWeight} score={card.managerScore} target={settings.targetScore} />
+            <ComponentRow
+              label="Ortak KPI'lar"
+              hint={
+                card.managerSource === "MANAGER"
+                  ? "yönetici formu"
+                  : card.managerSource === "SYSTEM"
+                    ? "sistem puanı"
+                    : undefined
+              }
+              weight={settings.managerWeight}
+              score={card.managerScore}
+              target={settings.targetScore}
+            />
             <ComponentRow
               label="Departmanlar arası"
               hint={card.peerScore === null && card.peerCount > 0 ? `en az ${settings.peerMinCount} gerekir` : undefined}
@@ -547,6 +563,7 @@ function MyPerformance({
         </div>
       </div>
       <MyCriteria periodId={period!.id} userId={card.userId} />
+      <PersonalKpiCard period={period!} employeeId={card.userId} mine notify={notify} />
       <GoalsCard period={period!} notify={notify} />
       <DepartmentKpiTab period={period!} mode="view" notify={notify} />
       {card.work && (
@@ -589,8 +606,11 @@ function MyCriteria({ periodId, userId }: { periodId: number; userId: number }) 
   const rows = detail?.competencies.filter((item) => item.weight > 0) ?? [];
   if (!rows.length) return null;
 
-  const strongest = [...rows].filter((row) => row.manager !== null).sort((a, b) => b.manager! - a.manager!)[0];
-  const weakest = [...rows].filter((row) => row.manager !== null).sort((a, b) => a.manager! - b.manager!)[0];
+  // Geçerli puan: yönetici puanı, yoksa sistem puanı
+  const scoreOf = (row: (typeof rows)[number]) => row.manager ?? row.system?.value ?? null;
+  const scored = rows.filter((row) => scoreOf(row) !== null);
+  const strongest = [...scored].sort((a, b) => scoreOf(b)! - scoreOf(a)!)[0];
+  const weakest = [...scored].sort((a, b) => scoreOf(a)! - scoreOf(b)!)[0];
 
   return (
     <div className={cardClass}>
@@ -601,7 +621,7 @@ function MyCriteria({ periodId, userId }: { periodId: number; userId: number }) 
             {rows.some((row) => row.leader)
               ? "Ekip yöneticileri için 7 kriter: başarı, ekibin sonuç üretmesidir."
               : "Tüm çalışanlar için aynı 7 kriter."}{" "}
-            Yönetici puanı ağırlığıyla genel puana katılır.
+            Ölçülebilen kriterler sistemden puanlanır; yönetici formu gönderilince yöneticinin puanı geçerlidir.
           </p>
         </div>
         {strongest && weakest && strongest !== weakest && (
@@ -621,6 +641,7 @@ function MyCriteria({ periodId, userId }: { periodId: number; userId: number }) 
             <tr className="border-b text-left text-xs text-muted-foreground">
               <th className="px-5 py-2 font-medium">Kriter</th>
               <th className="px-3 py-2 text-right font-medium">Ağırlık</th>
+              <th className="px-3 py-2 text-right font-medium">Sistem</th>
               <th className="w-56 px-3 py-2 font-medium">Yönetici puanı</th>
               <th className="px-3 py-2 text-right font-medium">Öz puanım</th>
               <th className="px-5 py-2 text-right font-medium">Katkı</th>
@@ -629,8 +650,12 @@ function MyCriteria({ periodId, userId }: { periodId: number; userId: number }) 
           <tbody>
             {rows.map((row) => (
               <tr key={row.competencyId} className="border-b last:border-0">
-                <td className="px-5 py-2.5 font-medium">{row.name}</td>
+                <td className="px-5 py-2.5">
+                  <p className="font-medium">{row.name}</p>
+                  <p className="text-[11px] text-muted-foreground">{row.system ? row.system.label : "Yönetici puanlar"}</p>
+                </td>
                 <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">%{row.weight}</td>
+                <td className="px-3 py-2.5 text-right tabular-nums">{formatScore(row.system?.value ?? null, 0)}</td>
                 <td className="px-3 py-2.5">
                   <div className="flex items-center gap-2">
                     <ScoreBar score={row.manager} className="h-1.5 flex-1" />
@@ -641,7 +666,7 @@ function MyCriteria({ periodId, userId }: { periodId: number; userId: number }) 
                   {formatScore(row.self, 0)}
                 </td>
                 <td className="px-5 py-2.5 text-right tabular-nums">
-                  {row.manager === null ? "—" : formatScore((row.manager * row.weight) / 100)}
+                  {scoreOf(row) === null ? "—" : formatScore((scoreOf(row)! * row.weight) / 100)}
                 </td>
               </tr>
             ))}

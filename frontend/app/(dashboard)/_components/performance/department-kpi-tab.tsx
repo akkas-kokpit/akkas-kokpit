@@ -30,7 +30,7 @@ type Notify = (kind: "success" | "error", title: string, description?: string) =
 const inputClass =
   "h-8 rounded-md border bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-60";
 
-const message = (reason: unknown, fallback: string) =>
+export const message = (reason: unknown, fallback: string) =>
   reason instanceof ApiError
     ? [reason.message, ...reason.fieldErrors.map((item) => item.message)].join(" ")
     : fallback;
@@ -225,19 +225,7 @@ function TeamKpis({
               size="sm"
               variant="outline"
               onClick={() =>
-                setEditing({
-                  id: null,
-                  value: {
-                    name: "",
-                    description: null,
-                    unit: "adet",
-                    direction: "HIGHER_IS_BETTER",
-                    source: "MANUAL",
-                    target: 1,
-                    weight: 10,
-                    scaleTarget: true,
-                  },
-                })
+                setEditing({ id: null, value: emptyKpiInput })
               }
             >
               <Plus /> KPI ekle
@@ -272,107 +260,14 @@ function TeamKpis({
           {canDefine ? " Yukarıdan uygun şablonu seçip uygulayın." : ""}
         </p>
       ) : (
-        <div className="-mx-5 overflow-x-auto">
-          <table className="w-full min-w-[860px] text-sm">
-            <thead>
-              <tr className="border-b text-left text-xs text-muted-foreground">
-                <th className="px-5 py-2 font-medium">KPI</th>
-                <th className="px-3 py-2 text-right font-medium">Ağırlık</th>
-                <th className="px-3 py-2 text-right font-medium">Hedef</th>
-                <th className="px-3 py-2 text-right font-medium">Gerçekleşen</th>
-                <th className="w-48 px-3 py-2 font-medium">Gerçekleşme</th>
-                {canDefine && <th className="px-5 py-2" />}
-              </tr>
-            </thead>
-            <tbody>
-              {team.kpis.map((row) => (
-                <tr key={row.id} className="border-b last:border-0 align-top">
-                  <td className="px-5 py-2.5">
-                    <p className="font-medium">{row.name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {row.description}
-                      {row.direction === "LOWER_IS_BETTER" && " · düşük olan iyi"}
-                    </p>
-                    {row.auto && (
-                      <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-medium text-sky-700 dark:bg-sky-950/40 dark:text-sky-300">
-                        <Zap className="h-3 w-3" /> {KPI_SOURCE_LABELS[row.source]}
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">%{row.weight}</td>
-                  <td className="px-3 py-2.5 text-right">
-                    {editable ? (
-                      <NumberCell
-                        key={`t-${row.id}-${row.target}`}
-                        value={row.target}
-                        unit={row.unit}
-                        label={`${row.name} hedefi`}
-                        onCommit={(value) => value !== null && value > 0 && saveResult(row, { target: value })}
-                      />
-                    ) : (
-                      <span className="tabular-nums">
-                        {fmt(row.target)} <span className="text-xs text-muted-foreground">{row.unit}</span>
-                      </span>
-                    )}
-                    <TargetHint row={row} period={period} />
-                  </td>
-                  <td className="px-3 py-2.5 text-right">
-                    {editable && !row.auto ? (
-                      <NumberCell
-                        key={`a-${row.id}-${row.actual}`}
-                        value={row.actual}
-                        unit={row.unit}
-                        label={`${row.name} gerçekleşen`}
-                        onCommit={(value) => saveResult(row, { actual: value })}
-                      />
-                    ) : (
-                      <span className="tabular-nums">
-                        {fmt(row.actual)} <span className="text-xs text-muted-foreground">{row.unit}</span>
-                      </span>
-                    )}
-                    {row.enteredBy && !row.auto && (
-                      <p className="mt-0.5 text-[10px] text-muted-foreground">{row.enteredBy}</p>
-                    )}
-                  </td>
-                  <td className="px-3 py-2.5">
-                    <div className="flex items-center gap-2 pt-1.5">
-                      <ScoreBar score={row.achievement} className="h-1.5 flex-1" />
-                      <span className="w-10 text-right font-semibold tabular-nums">
-                        {row.achievement === null ? "—" : `%${formatScore(row.achievement, 0)}`}
-                      </span>
-                    </div>
-                  </td>
-                  {canDefine && (
-                    <td className="px-5 py-2.5 text-right">
-                      <Button
-                        size="icon-sm"
-                        variant="ghost"
-                        aria-label="KPI'yı düzenle"
-                        onClick={() =>
-                          setEditing({
-                            id: row.id,
-                            value: {
-                              name: row.name,
-                              description: row.description,
-                              unit: row.unit,
-                              direction: row.direction,
-                              source: row.source,
-                              target: row.monthlyTarget,
-                              weight: row.weight,
-                              scaleTarget: row.scaleTarget,
-                            },
-                          })
-                        }
-                      >
-                        <Pencil />
-                      </Button>
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <KpiTable
+          rows={team.kpis}
+          period={period}
+          editable={editable}
+          canDefine={canDefine}
+          onSaveResult={saveResult}
+          onEdit={(row) => setEditing({ id: row.id, value: kpiInputOf(row) })}
+        />
       )}
 
       <ConfirmDialog
@@ -389,6 +284,138 @@ function TeamKpis({
     </div>
   );
 }
+
+/** Hedef, gerçekleşen ve gerçekleşme tablosu (departman ve kişisel KPI'lar) */
+export function KpiTable({
+  rows,
+  period,
+  editable,
+  canDefine,
+  onSaveResult,
+  onEdit,
+}: {
+  rows: DepartmentKpiRow[];
+  period: Period;
+  /** Hedef ve elle girilen gerçekleşen değiştirilebilir */
+  editable: boolean;
+  /** KPI tanımı düzenlenebilir */
+  canDefine: boolean;
+  onSaveResult: (row: DepartmentKpiRow, patch: { actual?: number | null; target?: number | null }) => void;
+  onEdit: (row: DepartmentKpiRow) => void;
+}) {
+  const saveResult = onSaveResult;
+  return (
+    <div className="-mx-5 overflow-x-auto">
+      <table className="w-full min-w-[860px] text-sm">
+        <thead>
+          <tr className="border-b text-left text-xs text-muted-foreground">
+            <th className="px-5 py-2 font-medium">KPI</th>
+            <th className="px-3 py-2 text-right font-medium">Ağırlık</th>
+            <th className="px-3 py-2 text-right font-medium">Hedef</th>
+            <th className="px-3 py-2 text-right font-medium">Gerçekleşen</th>
+            <th className="w-48 px-3 py-2 font-medium">Gerçekleşme</th>
+            {canDefine && <th className="px-5 py-2" />}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.id} className="border-b last:border-0 align-top">
+              <td className="px-5 py-2.5">
+                <p className="font-medium">{row.name}</p>
+                <p className="text-xs text-muted-foreground">
+                  {row.description}
+                  {row.direction === "LOWER_IS_BETTER" && " · düşük olan iyi"}
+                </p>
+                {row.auto && (
+                  <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-medium text-sky-700 dark:bg-sky-950/40 dark:text-sky-300">
+                    <Zap className="h-3 w-3" /> {KPI_SOURCE_LABELS[row.source]}
+                  </span>
+                )}
+              </td>
+              <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">%{row.weight}</td>
+              <td className="px-3 py-2.5 text-right">
+                {editable ? (
+                  <NumberCell
+                    key={`t-${row.id}-${row.target}`}
+                    value={row.target}
+                    unit={row.unit}
+                    label={`${row.name} hedefi`}
+                    onCommit={(value) => value !== null && value > 0 && saveResult(row, { target: value })}
+                  />
+                ) : (
+                  <span className="tabular-nums">
+                    {fmt(row.target)} <span className="text-xs text-muted-foreground">{row.unit}</span>
+                  </span>
+                )}
+                <TargetHint row={row} period={period} />
+              </td>
+              <td className="px-3 py-2.5 text-right">
+                {editable && !row.auto ? (
+                  <NumberCell
+                    key={`a-${row.id}-${row.actual}`}
+                    value={row.actual}
+                    unit={row.unit}
+                    label={`${row.name} gerçekleşen`}
+                    onCommit={(value) => saveResult(row, { actual: value })}
+                  />
+                ) : (
+                  <span className="tabular-nums">
+                    {fmt(row.actual)} <span className="text-xs text-muted-foreground">{row.unit}</span>
+                  </span>
+                )}
+                {row.enteredBy && !row.auto && (
+                  <p className="mt-0.5 text-[10px] text-muted-foreground">{row.enteredBy}</p>
+                )}
+              </td>
+              <td className="px-3 py-2.5">
+                <div className="flex items-center gap-2 pt-1.5">
+                  <ScoreBar score={row.achievement} className="h-1.5 flex-1" />
+                  <span className="w-10 text-right font-semibold tabular-nums">
+                    {row.achievement === null ? "—" : `%${formatScore(row.achievement, 0)}`}
+                  </span>
+                </div>
+              </td>
+              {canDefine && (
+                <td className="px-5 py-2.5 text-right">
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label="KPI'yı düzenle"
+                    onClick={() => onEdit(row)}
+                  >
+                    <Pencil />
+                  </Button>
+                </td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export const kpiInputOf = (row: DepartmentKpiRow): DepartmentKpiInput => ({
+  name: row.name,
+  description: row.description,
+  unit: row.unit,
+  direction: row.direction,
+  source: row.source,
+  target: row.monthlyTarget,
+  weight: row.weight,
+  scaleTarget: row.scaleTarget,
+});
+
+export const emptyKpiInput: DepartmentKpiInput = {
+  name: "",
+  description: null,
+  unit: "adet",
+  direction: "HIGHER_IS_BETTER",
+  source: "MANUAL",
+  target: 1,
+  weight: 10,
+  scaleTarget: true,
+};
 
 /** Odak kaybında kaydeden sayı kutusu */
 function NumberCell({
@@ -445,7 +472,7 @@ function TargetHint({ row, period }: { row: DepartmentKpiRow; period: Period }) 
   return null;
 }
 
-function KpiEditor({
+export function KpiEditor({
   value,
   isNew,
   onChange,
