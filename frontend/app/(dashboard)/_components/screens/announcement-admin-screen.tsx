@@ -537,7 +537,7 @@ function AnnouncementForm({
                             />
                         )}
                         <span className="text-[12px] text-muted-foreground">
-                            Boş satır yeni paragraf, satır başında &quot;- &quot; madde işareti, **iki yıldız** arası kalın yazar.
+                            Boş satır yeni paragraf, satır başında &quot;- &quot; madde işareti, **iki yıldız** arası kalın yazar. https:// ile başlayan adresler tıklanabilir bağlantı olur.
                         </span>
                     </div>
 
