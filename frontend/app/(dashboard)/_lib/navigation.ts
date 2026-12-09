@@ -401,6 +401,8 @@ export const navigationItems = [
     group: "pdks",
   },
   {
+    // Ekip yöneticisine otomatik açılır ve yalnız kendi ekibini görür;
+    // herkesi görmek için "pdks:view-all" gerekir (Admin'de açık).
     label: "Tüm Personel Takibi",
     href: "/csys/personel-takibi",
     icon: Timer,

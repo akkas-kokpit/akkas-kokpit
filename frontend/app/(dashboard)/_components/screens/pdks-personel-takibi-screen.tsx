@@ -56,6 +56,8 @@ type AdminResponse = {
     date: string;
     serverTime: string;
     total: number;
+    /** ALL: herkes (Admin); TEAM: yalnız yönettiği ekipler */
+    scope?: "ALL" | "TEAM";
     items: Employee[];
   };
 };
@@ -186,6 +188,7 @@ export function PdksPersonelTakibiScreen({
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [serverDate, setServerDate] = useState("");
   const [serverTime, setServerTime] = useState("");
+  const [teamScope, setTeamScope] = useState(false);
 
   const [calendarEmployee, setCalendarEmployee] = useState<Employee | null>(null);
   const [search, setSearch] = useState("");
@@ -215,6 +218,7 @@ export function PdksPersonelTakibiScreen({
         setEmployees(response.data.items);
         setServerDate(response.data.date);
         setServerTime(response.data.serverTime);
+        setTeamScope(response.data.scope === "TEAM");
         setSnapshotAt(timestamp);
         setNow(timestamp);
         setError(null);
@@ -428,7 +432,9 @@ export function PdksPersonelTakibiScreen({
           <p className="mt-1 text-xs text-[#60748b] dark:text-muted-foreground">
             {missedOnly
               ? "Seçili tarihte teyit alınamayan uzaktan mesailer."
-              : "Tüm personellerin günlük mesai, giriş-çıkış ve mola durumlarını takip edin."}
+              : teamScope
+                ? "Yönettiğiniz ekiplerdeki personelin günlük mesai, giriş-çıkış ve mola durumlarını takip edin."
+                : "Tüm personellerin günlük mesai, giriş-çıkış ve mola durumlarını takip edin."}
           </p>
         </div>
 

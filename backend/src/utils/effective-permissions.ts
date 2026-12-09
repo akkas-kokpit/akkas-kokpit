@@ -120,6 +120,9 @@ export function collectPermissions(user: PermissionSourceUser): Permission[] {
   // Performans otomatik kuralı: ekip yöneticisi kendi ekibini yönetir
   if (user.managedTeams.length > 0) {
     granted.add("kpi:view");
+    // ÇSYS: ekip yöneticisi Tüm Personel Takibi'nde kendi ekibini görür;
+    // herkesi görmek için "pdks:view-all" gerekir (bkz. pdks.service.ts).
+    granted.add("pdks:admin");
   }
 
   // Yarı zamanlı ve danışman: izin modülünün hiçbir sayfası açılmaz

@@ -29,6 +29,11 @@ const ACTION_PERMISSIONS = {
     group: "Günlük raporlar",
     note: "Bu yoksa takvimde yalnız yönettiği ekipler ve kendisine rapor gönderenler görünür.",
   },
+  "pdks:view-all": {
+    label: "Tüm Personel Takibi'nde herkesi görüntüle",
+    group: "Çalışma Süresi Yönetim Sistemi",
+    note: "Bu yoksa Tüm Personel Takibi'nde yalnız yönettiği ekipler görünür.",
+  },
   "kpi:view-all": {
     label: "Tüm personelin performansını görüntüle",
     group: "KPI ve Performans",
