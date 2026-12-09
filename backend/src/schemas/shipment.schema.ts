@@ -74,6 +74,20 @@ export const createOutgoingSchema = z.object({
         .strict(),
 });
 
+/* ---------- Çalışan: Kargolarım ---------- */
+
+/** Çalışanın kendi giden kargosu: "kimin adına" her zaman kendisi, sunucuda yazılır */
+export const createMyOutgoingSchema = z.object({
+    body: z
+        .object({
+            ...commonFields,
+            ...outgoingRecipient,
+            carrierId: optionalId("Geçersiz kargo firması."),
+        })
+        .strict(),
+});
+
+
 export const updateShipmentSchema = z.object({
     params: shipmentParams,
     body: z
