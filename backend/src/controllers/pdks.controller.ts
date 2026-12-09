@@ -292,6 +292,7 @@ export class PdksController {
           code: "INVALID_EMPLOYEE_ID",
         });
       }
+      await this.pdksService.assertInAdminScope(req.user!, userId);
       const month = typeof req.query.month === "string" ? req.query.month : undefined;
       const result = await this.pdksService.getMonth(userId, month);
 
@@ -316,6 +317,7 @@ export class PdksController {
           code: "INVALID_EMPLOYEE_ID",
         });
       }
+      await this.pdksService.assertInAdminScope(req.user!, userId);
       const date = typeof req.query.date === "string" ? req.query.date : undefined;
       const result = await this.pdksService.getToday(userId, date);
 
@@ -336,8 +338,9 @@ export class PdksController {
           ? req.query.date
           : undefined;
 
+      const scope = await this.pdksService.getAdminScope(req.user!);
       const result =
-        await this.pdksService.getAdminEmployees(date);
+        await this.pdksService.getAdminEmployees(date, scope);
 
       res.status(200).json({ data: result });
     } catch (error) {
