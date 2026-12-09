@@ -516,6 +516,41 @@ export function AnnouncementAttachments({ files }: { files: AnnouncementAttachme
 }
 
 /** Satır içi **kalın** yazı */
+/** Metindeki web adresleri: https://… , http://… ve www.… */
+const URL_PATTERN = /((?:https?:\/\/|www\.)[^\s<>"]+)/gi;
+/** Adresin sonuna yapışan noktalama (cümle sonu, parantez) linke dahil edilmez */
+const URL_TRAILING = /[.,;:!?)\]'"»]+$/;
+
+/** Düz metindeki adresleri yeni sekmede açılan bağlantıya çevirir */
+function Linkify({ text }: { text: string }) {
+    const parts = text.split(URL_PATTERN);
+    return (
+        <>
+            {parts.map((part, i) => {
+                if (i % 2 === 0) return part;
+                const trailing = part.match(URL_TRAILING)?.[0] ?? "";
+                const url = trailing ? part.slice(0, -trailing.length) : part;
+                if (!url) return part;
+                const href = /^https?:\/\//i.test(url) ? url : `https://${url}`;
+                return (
+                    <span key={i}>
+                        <a
+                            href={href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(event) => event.stopPropagation()}
+                            className="break-all font-medium text-primary underline underline-offset-2 hover:opacity-80"
+                        >
+                            {url}
+                        </a>
+                        {trailing}
+                    </span>
+                );
+            })}
+        </>
+    );
+}
+
 function Inline({ text }: { text: string }) {
     const parts = text.split(/(\*\*[^*]+\*\*)/g);
     return (
@@ -523,17 +558,17 @@ function Inline({ text }: { text: string }) {
             {parts.map((part, i) =>
                 part.startsWith("**") && part.endsWith("**") && part.length > 4 ? (
                     <strong key={i} className="font-semibold">
-                        {part.slice(2, -2)}
+                        <Linkify text={part.slice(2, -2)} />
                     </strong>
                 ) : (
-                    part
+                    <Linkify key={i} text={part} />
                 ),
             )}
         </>
     );
 }
 
-/** Sade biçim: boş satır paragraf, "- " madde, **kalın**; tek satır sonu korunur */
+/** Sade biçim: boş satır paragraf, "- " madde, **kalın**, web adresleri bağlantı; tek satır sonu korunur */
 export function AnnouncementBody({ text }: { text: string }) {
     const blocks = text.split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean);
     return (
