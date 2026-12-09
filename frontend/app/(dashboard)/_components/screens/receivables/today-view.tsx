@@ -1,21 +1,23 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CalendarCheck, Check, MessageCircle, Phone, PhoneOff, Search, X } from "lucide-react";
+import { Check, Eye, MessageCircle, Smartphone, Phone, PhoneOff, Search, X } from "lucide-react";
 
 import {
-  addReceivableReminder,
+  canSendNow,
+  daysSince,
   formatMobile,
   formatMoney,
   monthShort,
   recordCallOutcome,
   sendReceivableMessages,
+  updateReceivableFirmMobile,
   type PaymentCalendars,
 } from "@/lib/receivables";
 import { cn } from "@/lib/utils";
 
 import { ErrorNote } from "../offers/offer-ui";
-import { FreshTag } from "./fresh-tag";
+import { FreshTag, InvoiceTag } from "./fresh-tag";
 import { MissingActions } from "./missing-actions";
 import { ReplyTag } from "./reply-tag";
 import { normalize, taskKind, type DisplayRow, type TaskKind } from "./rows";
@@ -24,37 +26,47 @@ import { useReveal } from "./use-reveal";
 /**
  * Bugünkü iş sırası: tek sıkı tablo, sayfa yok. Gruplar sırayla: cevap verenler,
  * aranacaklar, mesaj gidecekler, cep numarası olmayanlar; en altta bugün yapılanlar.
- * Sonuç satırın üzerindeki düğmelerle girilir (Söz · Ödedi · Konuştum · Ulaşılamadı ·
+ * Sonuç satırın üzerindeki düğmelerle girilir (Ödedi · Konuştum · Ulaşılamadı ·
  * Gönder); firma adına tıklayınca firma paneli açılır.
  */
 
 const errorText = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
-const ORDER: TaskKind[] = ["replied", "check", "call", "send", "nomobile"];
+const ORDER: TaskKind[] = ["replied", "check", "promise", "call", "send", "stale", "nomobile", "notice"];
 type Item = { type: "row"; row: DisplayRow; kind: TaskKind | null };
 type Group = TaskKind | "done";
 
 const GROUP_LABELS: Record<Group, string> = {
   replied: "Cevap verdi",
   check: "Kontrol et",
+  promise: "Hatırlatma günü",
   call: "Aranacak",
   send: "Mesaj gidecek",
+  stale: "Excel bekleniyor",
   nomobile: "Numarası yok",
+  notice: "Bakiye uyarısı",
   done: "Bugün yapılanlar",
 };
 const GROUP_HINTS: Record<Group, string> = {
   replied: "WhatsApp'tan cevap yazan firmalar: cevabı okuyup sonucu girin.",
   check: "Son yüklenen Excel'de olmayan firmalar. DİA'da bakın: borç sürüyorsa \"Borç devam ediyor\", ödendiyse \"Ödedi\" (bakiye 0 olur, firma silinmez).",
   call: "Aranması gereken firmalar: arayıp sonucu girin.",
+  promise: "Müşterinin istediği hatırlatma günü gelen firmalar. Önce o günün Excel'ini yükleyin: ödeyenlerin hatırlatması kendiliğinden kapanır, kalanlara mesaj gider.",
   send: "Kurala uyan, WhatsApp mesajı gidecek firmalar.",
-  nomobile: "Mesaj gidecekti ama cep numarası yok: arayın ya da numarayı DİA'da düzeltin.",
+  stale: "Kurala uyuyor ama bakiyesi eski Excel'den: güncel Excel'i yükleyince mesaj gidebilir (Kural'daki gün sınırı).",
+  nomobile: "Mesaj gidecekti ama cep numarası yok ya da mesaj iletilemedi: \"Numara\" ile doğru cep numarasını girin (sonraki Excel'lerde de kullanılır) ya da arayın.",
+  notice:
+    "\"Mesaj gönderme\" ayarlı firmalar: WhatsApp gitmez, ama borcu kurala uyuyor. Gerekirse arayın; \"Gördüm\" deyince tekrar gönderim süresi (15 gün) kadar listeye gelmez.",
   done: "Bugün sonucu girilen firmalar.",
 };
 const TONES: Record<Group, string> = {
   replied: "bg-rose-600",
   check: "bg-amber-500",
   call: "bg-violet-600",
+  promise: "bg-sky-600",
   send: "bg-emerald-600",
+  stale: "bg-amber-500",
   nomobile: "bg-slate-500",
+  notice: "bg-orange-500",
   done: "bg-slate-400",
 };
 
@@ -80,13 +92,15 @@ export function TodayView({
   canManage: boolean;
   onOpen: (row: DisplayRow) => void;
   onChanged: () => Promise<void>;
-  onSendAll: () => void;
+  /** Bu sekmedeki gönderilebilir firmalara toplu gönderim */
+  onSendAll: (kind: "send" | "promise") => void;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** Son işlemin sonucu: firma nereye geçti */
   const [notice, setNotice] = useState<string | null>(null);
-  const [promiseFor, setPromiseFor] = useState<string | null>(null);
+  /** Cep numarası girilen satır */
+  const [phoneFor, setPhoneFor] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   /** Seçili grup; boşsa ilk dolu grup */
   const [picked, setPicked] = useState<Group | null>(null);
@@ -104,6 +118,8 @@ export function TodayView({
       lists[kind] = debtors
         .filter((r) => taskKind(r.decision.status) === kind)
         .sort((a, b) => {
+          // Cevaplar: en uzun bekleyen en üstte (gözden kaçmasın)
+          if (kind === "replied") return (a.firm.reply?.at ?? "").localeCompare(b.firm.reply?.at ?? "");
           const ra = a.decision.status === "remind_today" ? 0 : 1;
           const rb = b.decision.status === "remind_today" ? 0 : 1;
           return ra - rb || b.balance - a.balance;
@@ -122,6 +138,8 @@ export function TodayView({
   const group: Group =
     picked && counts[picked] > 0 ? picked : (groups.find((g) => counts[g] > 0) ?? picked ?? "replied");
   const items = lists[group] ?? [];
+  // Hatırlatma gününde yalnız Excel'i güncel olanlar; hafta sonu hiçbiri (pazartesi gider)
+  const sendable = group === "promise" || group === "send" ? items.filter((it) => canSendNow(it.row.decision)).length : 0;
 
   const { count, more, sentinel } = useReveal(items.length, `${query}|${group}`);
   const personal = (counts.replied ?? 0) + (counts.call ?? 0) + (counts.check ?? 0);
@@ -132,7 +150,7 @@ export function TodayView({
     setError(null);
     try {
       await action();
-      setPromiseFor(null);
+      setPhoneFor(null);
       await onChanged();
     } catch (err) {
       setError(errorText(err, "Kaydedilemedi."));
@@ -185,7 +203,7 @@ export function TodayView({
           Cevap ve aramalar {done.length}/{total}
         </div>
         <span className="flex items-center gap-2 text-[11px] text-muted-foreground @5xl:hidden [&_svg]:size-3.5" aria-hidden>
-          <CalendarCheck /> Söz <Check /> Ödedi <Phone /> Konuştum <PhoneOff /> Ulaşılamadı
+          <Check /> Ödedi <Phone /> Konuştum <PhoneOff /> Ulaşılamadı
         </span>
         <label className="ml-auto flex h-8 w-full items-center gap-2 rounded-lg border border-input bg-background px-2.5 focus-within:ring-2 focus-within:ring-ring sm:w-56">
           <Search className="size-4 text-muted-foreground" aria-hidden />
@@ -201,9 +219,9 @@ export function TodayView({
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
         <span>{summary.length || counts.done ? GROUP_HINTS[group] : "Bugünün işleri bitti."}</span>
-        {group === "send" && counts.send > 0 && canSend && kapsoReady && (
-          <button type="button" onClick={onSendAll} className="font-semibold text-primary hover:underline">
-            Hepsine gönder ({counts.send.toLocaleString("tr-TR")})
+        {(group === "send" || group === "promise") && sendable > 0 && canSend && kapsoReady && (
+          <button type="button" onClick={() => onSendAll(group)} className="font-semibold text-primary hover:underline">
+            Hepsine gönder ({sendable.toLocaleString("tr-TR")})
           </button>
         )}
       </div>
@@ -260,12 +278,37 @@ export function TodayView({
                       <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
                         <span className="truncate">{it.row.unit ?? "Grup şirketi belirtilmemiş"}</span>
                         <ReplyTag reply={it.row.firm.lastReply} className="min-w-0" />
+                        {it.kind === "replied" && it.row.firm.reply && daysSince(it.row.firm.reply.at, today) >= 1 && (
+                          <span
+                            className="shrink-0 rounded bg-red-600 px-1 text-[10px] font-semibold text-white"
+                            title="Cevap işlenene kadar bu firmaya mesaj gitmez"
+                          >
+                            {daysSince(it.row.firm.reply.at, today)} gündür bekliyor
+                          </span>
+                        )}
+                        {(it.row.firm.contact.unreachable ?? 0) >= 3 && (
+                          <span
+                            className="shrink-0 rounded bg-orange-100 px-1 text-[10px] font-semibold text-orange-800"
+                            title="Arka arkaya aranıp ulaşılamadı: numarayı kontrol edin ya da başka yoldan ulaşın"
+                          >
+                            {it.row.firm.contact.unreachable} kez ulaşılamadı
+                          </span>
+                        )}
+                        {!!it.row.firm.sharedWith?.length && (
+                          <span
+                            className="shrink-0 rounded bg-slate-100 px-1 text-[10px] text-slate-700"
+                            title={`Bu numara şu firmalarda da kayıtlı: ${it.row.firm.sharedWith.join(", ")}. Cevap hepsinde birlikte işlenir.`}
+                          >
+                            Ortak numara · {it.row.firm.sharedWith.length + 1} firma
+                          </span>
+                        )}
                       </span>
                     </button>
                   </td>
                   <td className="px-2 py-1 text-right">
                     <span className="block font-mono tabular-nums">{formatMoney(it.row.balance).replace(/,\d{2}$/, "")}</span>
                     <FreshTag row={it.row} today={today} />
+                    <InvoiceTag row={it.row} today={today} />
                   </td>
                   <td className="px-2 py-1">
                     <span className="flex gap-0.5">
@@ -300,31 +343,31 @@ export function TodayView({
                       <span className="text-xs">{it.row.decision.label}</span>
                     ) : !canSend ? (
                       <span className="text-xs text-muted-foreground">Yetki yok</span>
-                    ) : promiseFor === it.row.firmRef ? (
+                    ) : phoneFor === it.row.firmRef ? (
                       <form
                         className="flex items-center gap-1"
                         onSubmit={(e) => {
                           e.preventDefault();
-                          const date = new FormData(e.currentTarget).get("date") as string;
-                          if (date) void act(it.row.firmRef, () => addReceivableReminder({ firmRef: it.row.firmRef, kind: "PROMISE", date }));
+                          const mobile = new FormData(e.currentTarget).get("mobile") as string;
+                          if (mobile) void act(it.row.firmRef, () => updateReceivableFirmMobile(it.row.firmRef, mobile));
                         }}
                       >
-                        <label className="sr-only" htmlFor={`d-${it.row.firmRef}`}>
-                          Ödeme sözü tarihi
+                        <label className="sr-only" htmlFor={`m-${it.row.firmRef}`}>
+                          Cep numarası
                         </label>
                         <input
-                          id={`d-${it.row.firmRef}`}
-                          name="date"
-                          type="date"
+                          id={`m-${it.row.firmRef}`}
+                          name="mobile"
+                          type="tel"
                           required
-                          min={today}
+                          placeholder="05xx xxx xx xx"
                           autoFocus
-                          className="h-7 rounded-md border border-input bg-background px-1.5 text-xs"
+                          className="h-7 w-36 rounded-md border border-input bg-background px-1.5 text-xs"
                         />
                         <Act label="Kaydet" primary type="submit" disabled={busy === it.row.firmRef}>
                           <Check />
                         </Act>
-                        <Act label="Vazgeç" onClick={() => setPromiseFor(null)}>
+                        <Act label="Vazgeç" onClick={() => setPhoneFor(null)}>
                           <X />
                         </Act>
                       </form>
@@ -342,7 +385,17 @@ export function TodayView({
                       />
                     ) : (
                       <div className="flex flex-wrap gap-1">
-                        {it.kind === "send" && (
+                        {it.row.decision.status === "remind_wait" && (
+                          <span className="self-center text-[11px] font-medium text-amber-800" title={it.row.decision.reason ?? undefined}>
+                            Excel bekleniyor
+                          </span>
+                        )}
+                        {it.row.decision.weekend && (
+                          <span className="self-center text-[11px] font-medium text-slate-600" title={it.row.decision.reason ?? undefined}>
+                            Pazartesi gidecek
+                          </span>
+                        )}
+                        {canSendNow(it.row.decision) && (
                           <Act
                             label="Gönder"
                             primary
@@ -353,9 +406,26 @@ export function TodayView({
                             <MessageCircle />
                           </Act>
                         )}
-                        <Act label="Söz" title="Ödeme sözü verdi (tarih)" disabled={busy !== null} onClick={() => setPromiseFor(it.row.firmRef)}>
-                          <CalendarCheck />
-                        </Act>
+                        {it.kind === "notice" && (
+                          <Act
+                            label="Gördüm"
+                            title="Uyarıyı gördüm (tekrar gönderim süresi kadar listeye gelmez)"
+                            disabled={busy !== null}
+                            onClick={() => void act(it.row.firmRef, () => recordCallOutcome(it.row.firmRef, "seen"))}
+                          >
+                            <Eye />
+                          </Act>
+                        )}
+                        {it.kind === "nomobile" && (
+                          <Act
+                            label="Numara"
+                            title="Cep numarasını girin/düzeltin (sonraki Excel yüklemelerinde de bu numara kullanılır)"
+                            disabled={busy !== null}
+                            onClick={() => setPhoneFor(it.row.firmRef)}
+                          >
+                            <Smartphone />
+                          </Act>
+                        )}
                         <Act
                           label="Ödedi"
                           title="Ödediğini söyledi (7 gün sıraya girmez)"

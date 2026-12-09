@@ -6,7 +6,7 @@ import { Download, MessageCircle, Search } from "lucide-react";
 import { downloadReceivablesExcel, formatMoney, monthLong, monthShort, type PaymentCalendars } from "@/lib/receivables";
 import { cn } from "@/lib/utils";
 
-import { FreshTag } from "./fresh-tag";
+import { FreshTag, InvoiceTag } from "./fresh-tag";
 import { ReplyTag } from "./reply-tag";
 import { useReveal } from "./use-reveal";
 import { normalize, payStatus, shortMoney, type DisplayRow, type PayTone } from "./rows";
@@ -96,7 +96,7 @@ export function TableView({
         const status =
           r.balance > 0
             ? payStatus(cal)
-            : { label: r.balance < 0 ? "Alacaklı" : "Borcu yok", tone: "none" as PayTone };
+            : { label: r.credit > 0 ? "Alacaklı" : "Borcu yok", tone: "none" as PayTone };
         return { r, cal, status };
       });
     const counts = { all: withStatus.length, bad: 0, warn: 0, good: 0, none: 0 } as Record<Filter, number>;
@@ -303,6 +303,7 @@ export function TableView({
                 <td className="px-1 py-1.5 text-right">
                   <span className="block font-mono tabular-nums">{formatMoney(r.balance).replace(/,\d{2}$/, "")}</span>
                   <FreshTag row={r} today={today} />
+                  <InvoiceTag row={r} today={today} />
                 </td>
                 <td className={cn("px-3 py-1.5 text-xs font-medium", TONE_TEXT[status.tone])}>{status.label}</td>
               </tr>

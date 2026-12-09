@@ -30,6 +30,8 @@ export type DisplayRow = ReceivableRow & {
   change: number | null;
   /** Dosyadan okunan bakiyelerin en eski okunma tarihi */
   oldestSeen: string | null;
+  /** Alacaklı olunan grup şirketlerindeki alacak toplamı (borçtan düşülmez) */
+  credit: number;
 };
 
 export const unitKey = (u: string) => u.toLocaleUpperCase("tr-TR").trim();
@@ -71,6 +73,7 @@ export function groupByFirm(rows: ReceivableRow[], units: Set<string> | null): D
         oldestMissing: null,
         change: null,
         oldestSeen: null,
+        credit: 0,
       });
       continue;
     }
@@ -82,12 +85,20 @@ export function groupByFirm(rows: ReceivableRow[], units: Set<string> | null): D
         : Math.round(((g.previousBalance ?? 0) + (r.previousBalance ?? 0)) * 100) / 100;
     if (r.dueDate && (!g.dueDate || r.dueDate < g.dueDate)) g.dueDate = r.dueDate;
     if (r.overdueDays !== null && (g.overdueDays === null || r.overdueDays > g.overdueDays)) g.overdueDays = r.overdueDays;
+    if (r.oldestUnpaid && (!g.oldestUnpaid || r.oldestUnpaid < g.oldestUnpaid)) g.oldestUnpaid = r.oldestUnpaid;
+    if (r.openInvoices) g.openInvoices = (g.openInvoices ?? 0) + r.openInvoices;
+    if (r.invoiceMonthly) g.invoiceMonthly = round2((g.invoiceMonthly ?? 0) + r.invoiceMonthly);
+    g.carryOver = g.carryOver || r.carryOver;
     g.mobile ??= r.mobile;
     g.phoneRaw ??= r.phoneRaw;
     if (r.code && g.code && !g.code.split(", ").includes(r.code)) g.code = `${g.code}, ${r.code}`;
     g.code ??= r.code;
   }
   for (const g of map.values()) {
+    // Grup şirketleri ayrı şirketler: firmanın borcu yalnız borçlu şirketlerin toplamı,
+    // alacaklı şirketin alacağı borçtan düşülmez (ayrıca "credit")
+    g.balance = round2(g.parts.reduce((t, p) => t + Math.max(0, p.balance), 0));
+    g.credit = round2(g.parts.reduce((t, p) => t + Math.max(0, -p.balance), 0));
     g.parts.sort((a, b) => b.balance - a.balance);
     g.unit = g.parts.map((p) => p.unit).filter(Boolean).join(", ") || null;
     g.unsplit = g.parts.every((p) => !p.unit);
@@ -99,7 +110,7 @@ export function groupByFirm(rows: ReceivableRow[], units: Set<string> | null): D
     g.oldestSeen = fresh.map((p) => p.seenAt).sort()[0] ?? null;
     g.isNew = fresh.length > 0 && fresh.every((p) => p.isNew);
     const known = fresh.filter((p) => p.previousBalance !== null);
-    const delta = round2(known.reduce((t, p) => t + p.balance - p.previousBalance!, 0));
+    const delta = round2(known.reduce((t, p) => t + Math.max(0, p.balance) - Math.max(0, p.previousBalance!), 0));
     g.change = known.length && Math.abs(delta) >= 1 ? delta : null;
   }
   return [...map.values()];
@@ -109,7 +120,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /* ---------- Bugünkü iş sırası ---------- */
 
-export type TaskKind = "replied" | "check" | "call" | "nomobile" | "send";
+export type TaskKind = "replied" | "check" | "promise" | "call" | "nomobile" | "send" | "stale" | "notice";
 
 export const TASK_TITLES: Record<TaskKind, string> = {
   replied: "Cevap verdi",
@@ -117,6 +128,9 @@ export const TASK_TITLES: Record<TaskKind, string> = {
   call: "Aranacak",
   nomobile: "Cep numarası yok · aranmalı",
   send: "Mesaj gidecek",
+  promise: "Hatırlatma günü",
+  stale: "Excel bekleniyor",
+  notice: "Bakiye uyarısı",
 };
 
 export function taskKind(status: DecisionStatus): TaskKind | null {
@@ -124,7 +138,10 @@ export function taskKind(status: DecisionStatus): TaskKind | null {
   if (status === "check") return "check";
   if (status === "call") return "call";
   if (status === "no_mobile") return "nomobile";
-  if (status === "send" || status === "remind_today") return "send";
+  if (status === "remind_today" || status === "remind_wait") return "promise";
+  if (status === "send") return "send";
+  if (status === "stale") return "stale";
+  if (status === "notice") return "notice";
   return null;
 }
 

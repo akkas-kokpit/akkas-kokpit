@@ -43,12 +43,14 @@ import { normalizeSearch } from "../utils/customer-search.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { todayInIstanbul } from "../utils/istanbul-date.js";
 import type { Db } from "./customer-registry.js";
+import { activeBlocks, blockReason, GUARD_CODES, recordBlock } from "./receivable-send-guard.service.js";
 import {
   decide,
   DEFAULT_FIRM_STATE,
-  unitRuleReason,
   effectiveBalance,
   firmRefOf,
+  handlePendingReplies,
+  phonesOfFirm,
   getRuleSettings,
   loadFirmStates,
   reminderDate,
@@ -164,7 +166,7 @@ async function postTemplate(
   to: string,
   template: string,
   params: string[],
-): Promise<{ ok: true; wamid: string } | { ok: false; error: string }> {
+): Promise<{ ok: true; wamid: string } | { ok: false; error: string; code?: number }> {
   const c = kapsoConfig();
   try {
     const response = await fetch(`${c.apiBase}/${c.phoneNumberId}/messages`, {
@@ -193,6 +195,7 @@ async function postTemplate(
       ok: false,
       error: (err?.error_user_msg || err?.message || `Kapso ${response.status} döndü`).slice(0, 500) +
         (err?.code ? ` (kod ${err.code})` : ""),
+      code: err?.code,
     };
   } catch (error) {
     return { ok: false, error: `Kapso'ya ulaşılamadı: ${error instanceof Error ? error.message : "bilinmeyen hata"}` };
@@ -209,6 +212,8 @@ export async function sendReceivableMessages(
   userId: number,
   /** Yalnız bu grup şirketlerinin borçlarına (şirket sayfasından gönderim); boşsa hepsi */
   onlyUnits: string[] | null = null,
+  /** "Beklemeyi kaldır": 15 günlük tekrar bekleme süresini yok say (aynı gün ikinci mesaj yine gitmez) */
+  force = false,
 ): Promise<SendResult> {
   if (!kapsoStatus().canSend) {
     throw new AppError(
@@ -239,7 +244,18 @@ export async function sendReceivableMessages(
 
   const balances = await prisma.receivableBalance.findMany({
     where: { importId: last.id, OR: refs.map((r) => ({ firmKey: { startsWith: `${r}|` } })) },
-    select: { firmKey: true, title: true, balance: true, mobile: true, unit: true, missing: true, confirmedAt: true },
+    select: {
+      firmKey: true,
+      title: true,
+      balance: true,
+      mobile: true,
+      unit: true,
+      missing: true,
+      confirmedAt: true,
+      seenAt: true,
+      oldestUnpaid: true,
+      invoiceMonthly: true,
+    },
   });
   type Unit = { unit: string | null; balance: number; unchecked: boolean };
   const firms = new Map<
@@ -263,6 +279,14 @@ export async function sendReceivableMessages(
   const [settings, states] = await Promise.all([getRuleSettings(prisma), loadFirmStates(prisma, refs)]);
 
   const result: SendResult = { sent: 0, failed: [], skipped: [] };
+
+  // Meta gönderimi durdurduysa (şablon durduruldu, spam koruması…) o şablonla / hiç gönderilmez
+  const blocks = await activeBlocks(prisma);
+  const stopAll = blockReason(blocks, null);
+  if (stopAll) {
+    for (const ref of refs) result.skipped.push({ title: firms.get(ref)?.title ?? ref, reason: stopAll });
+    return result;
+  }
   type Job = {
     ref: string;
     title: string;
@@ -272,6 +296,8 @@ export async function sendReceivableMessages(
     mobile: string;
     reminderId: number | null;
     oneTime: boolean;
+    /** 15 günlük bekleme elle kaldırıldı */
+    forced: boolean;
   };
   const jobs: Job[] = [];
   for (const ref of refs) {
@@ -280,8 +306,22 @@ export async function sendReceivableMessages(
       result.skipped.push({ title: ref, reason: "Son yüklemede yok" });
       continue;
     }
-    const state = states.get(ref) ?? DEFAULT_FIRM_STATE;
-    const d = decide({ ...effectiveBalance(f.rows), hasMobile: !!f.mobile, mobile: f.mobile }, state, settings, today);
+    let state = states.get(ref) ?? DEFAULT_FIRM_STATE;
+    const input = {
+      ...effectiveBalance(f.rows.map((r) => ({ ...r, seenAt: r.seenAt ?? last.createdAt }))),
+      hasMobile: !!f.mobile,
+      mobile: f.mobile,
+    };
+    let d = decide(input, state, settings, today);
+    const forced = force && d.status === "recent" && !!d.canForce;
+    if (forced) {
+      state = { ...state, lastSentDay: null };
+      d = decide(input, state, settings, today);
+    }
+    if (d.weekend) {
+      result.skipped.push({ title: f.title, reason: "Hafta sonu mesaj gitmez; pazartesi gider" });
+      continue;
+    }
     if (d.status !== "send" && d.status !== "remind_today") {
       result.skipped.push({ title: f.title, reason: d.label });
       continue;
@@ -297,14 +337,17 @@ export async function sendReceivableMessages(
         : null;
     // Borcu olan her grup şirketi kendi şablonuyla, kendi bakiyesi için
     // "Mesaj gidecek": yalnız kendi bakiyesi kurala uyan grup şirketleri (küçük bakiyeye gitmez)
+    // Kuralın seçtiği şirketler (bakiyesi güncel olan; söz gününde o gün ya da sonra yüklenmiş)
+    const chosen = new Set((d.units ?? []).map((u) => u ?? ""));
     const owed = f.units
       .filter((u) => u.balance > 0 && (!unitFilter || unitFilter.has(unitKey(u.unit ?? ""))))
-      .filter(
-        (u) => d.status === "remind_today" || u.unchecked || unitRuleReason(u.balance, state.monthlyAmount, settings) !== null,
-      )
+      .filter((u) => u.unchecked || chosen.has(u.unit ?? ""))
       .sort((a, b) => b.balance - a.balance);
     if (!owed.length) {
-      result.skipped.push({ title: f.title, reason: "Bu grup şirketindeki borç kurala uymuyor" });
+      result.skipped.push({
+        title: f.title,
+        reason: "Bu grup şirketindeki borç kurala uymuyor ya da bakiyesi eski (güncel Excel bekleniyor)",
+      });
       continue;
     }
     const missing: string[] = [];
@@ -319,6 +362,11 @@ export async function sendReceivableMessages(
         missing.push(u.unit ? `${u.unit} için şablon tanımlı değil` : "Grup şirketi belirtilmemiş");
         continue;
       }
+      const blocked = blockReason(blocks, template, u.unit);
+      if (blocked) {
+        missing.push(blocked);
+        continue;
+      }
       queued++;
       phones24h.add(f.mobile!);
       jobs.push({
@@ -330,6 +378,7 @@ export async function sendReceivableMessages(
         mobile: f.mobile!,
         reminderId: due?.id ?? null,
         oneTime: !!due && !due.monthlyDay,
+        forced,
       });
     }
     if (missing.length) {
@@ -356,10 +405,17 @@ export async function sendReceivableMessages(
   // Kapso'ya aynı anda en fazla CONCURRENCY istek
   let index = 0;
   const closedReminders = new Set<number>();
+  /** Bu gönderim sırasında Meta'nın durdurduğu şablonlar ("*" = hepsi) */
+  const stopped = new Map<string, string>();
   async function worker() {
     while (index < jobs.length) {
       const job = jobs[index++];
       const template = job.template;
+      const halt = stopped.get("*") ?? stopped.get(template);
+      if (halt) {
+        result.skipped.push({ title: `${job.title} (${job.unit})`, reason: halt });
+        continue;
+      }
       const params = [job.title.slice(0, 200), moneyText(job.balance)];
       const firm = { id: firmIds.get(job.ref)! };
       // Kayıt göndermeden ÖNCE yazılır: sunucu tam bu anda yeniden başlarsa (çıkış) toplu
@@ -416,12 +472,23 @@ export async function sendReceivableMessages(
         await prisma.receivableFirmLog.create({
           data: {
             firmId: firm.id,
-            text: `WhatsApp mesajı gönderildi (${job.unit} · ${template}, bakiye ${params[1]} TL)${testTo ? ` · TEST: +${testTo} numarasına` : ""}`,
+            text: `WhatsApp mesajı gönderildi (${job.unit} · ${template}, bakiye ${params[1]} TL)${job.forced ? " · bekleme kaldırılarak elle gönderildi" : ""}${testTo ? ` · TEST: +${testTo} numarasına` : ""}`,
             userId,
           },
         });
       } else {
         result.failed.push({ title: `${job.title} (${job.unit})`, error: sent.error });
+        // Meta şablonu / hesabı durdurdu: kalan mesajlar gönderilmez
+        if (sent.code && GUARD_CODES[sent.code]) {
+          await recordBlock(prisma, sent.code, template);
+          const g = GUARD_CODES[sent.code];
+          const reason = blockReason(
+            [{ id: 0, template: g.scope === "all" ? null : template, code: sent.code, reason: g.text, until: "" }],
+            template,
+            job.unit,
+          )!;
+          stopped.set(g.scope === "all" ? "*" : template, reason);
+        }
       }
     }
   }
@@ -448,20 +515,38 @@ export async function sendManualReply(prisma: PrismaClient, firmRef: string, raw
       code: "KAPSO_NOT_CONFIGURED",
     });
   }
-  const firm = await prisma.receivableFirm.findUnique({ where: { firmRef }, select: { id: true } });
-  const last = firm
-    ? await prisma.receivableReply.findFirst({
-        where: { firmId: firm.id },
-        orderBy: { receivedAt: "desc" },
-        select: { phone: true, receivedAt: true },
-      })
-    : null;
-  if (!firm || !last || Date.now() - last.receivedAt.getTime() > REPLY_WINDOW_MS) {
+  // Numara = sohbet: firmanın numarasından gelen son mesaj (başka firmaya bağlanmış olsa da)
+  const existing = await prisma.receivableFirm.findUnique({ where: { firmRef }, select: { id: true } });
+  const phones = await phonesOfFirm(prisma, firmRef, existing?.id ?? null);
+  const last = await prisma.receivableReply.findFirst({
+    where: { OR: [...(existing ? [{ firmId: existing.id }] : []), ...(phones.length ? [{ phone: { in: phones } }] : [])] },
+    orderBy: { receivedAt: "desc" },
+    select: { phone: true, receivedAt: true, firm: { select: { title: true } } },
+  });
+  if (!last || Date.now() - last.receivedAt.getTime() > REPLY_WINDOW_MS) {
     throw new AppError(
       "Müşterinin son mesajının üzerinden 24 saat geçti; WhatsApp kuralı gereği artık yalnızca onaylı şablon gönderilebilir.",
       { statusCode: HTTP_STATUS.CONFLICT, code: "REPLY_WINDOW_CLOSED" },
     );
   }
+  // Firmanın kaydı yoksa (cevap aynı numaradaki başka firmaya bağlıydı) açılır
+  const firm =
+    existing ??
+    (await prisma.receivableFirm.upsert({
+      where: { firmRef },
+      create: {
+        firmRef,
+        title: (
+          (await prisma.receivableBalance.findFirst({
+            where: { firmKey: { startsWith: `${firmRef}|` } },
+            orderBy: { id: "desc" },
+            select: { title: true },
+          }))?.title ?? firmRef
+        ).slice(0, 500),
+      },
+      update: {},
+      select: { id: true },
+    }));
 
   const c = kapsoConfig();
   let wamid: string | null = null;
@@ -506,10 +591,8 @@ export async function sendManualReply(prisma: PrismaClient, firmRef: string, raw
     create: { ...record, wamid, status: "SENT" },
     update: record,
   });
-  const handled = await prisma.receivableReply.updateMany({
-    where: { firmId: firm.id, handledAt: null },
-    data: { handledAt: new Date(), handledById: userId },
-  });
+  // Numara = sohbet: aynı numaradaki diğer firmaların bekleyen cevapları da işlenir
+  const handled = await handlePendingReplies(prisma, firm.id, userId);
   await prisma.receivableFirmLog.create({
     data: {
       firmId: firm.id,
@@ -526,11 +609,24 @@ export async function sendManualReply(prisma: PrismaClient, firmRef: string, raw
 export async function handleReply(db: Db, id: number, userId: number) {
   const reply = await db.receivableReply.findUnique({
     where: { id },
-    select: { id: true, handledAt: true, firmId: true, buttonText: true, text: true, firm: { select: { firmRef: true } } },
+    select: {
+      id: true,
+      phone: true,
+      handledAt: true,
+      firmId: true,
+      buttonText: true,
+      text: true,
+      firm: { select: { firmRef: true } },
+    },
   });
   if (!reply) throw new AppError("Cevap bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "REPLY_NOT_FOUND" });
   if (!reply.handledAt) {
     await db.receivableReply.update({ where: { id }, data: { handledAt: new Date(), handledById: userId } });
+    // Numara = sohbet: aynı numaradan gelen diğer bekleyen cevaplar da işlenir
+    await db.receivableReply.updateMany({
+      where: { phone: reply.phone, handledAt: null },
+      data: { handledAt: new Date(), handledById: userId },
+    });
     if (reply.firmId) {
       await db.receivableFirmLog.create({
         data: { firmId: reply.firmId, text: `WhatsApp cevabı işlendi: "${(reply.buttonText ?? reply.text ?? "").slice(0, 100)}"`, userId },
@@ -597,7 +693,10 @@ async function applyStatus(db: Db, event: string, msg: KapsoMessage, eventBody?:
     raw === "delivered" ? "DELIVERED" : raw === "read" ? "READ" : raw === "failed" ? "FAILED" : raw === "sent" ? "SENT" : null;
   if (!status) return;
   const find = () =>
-    db.receivableMessage.findUnique({ where: { wamid: msg.id }, select: { id: true, status: true, firmId: true } });
+    db.receivableMessage.findUnique({
+      where: { wamid: msg.id },
+      select: { id: true, status: true, firmId: true, templateName: true, manual: true },
+    });
   let existing = await find();
   if (!existing) {
     // Kokpit'in gönderdiği mesajın olayı, kaydı yazılmadan gelmiş olabilir: kısa bekle
@@ -617,6 +716,8 @@ async function applyStatus(db: Db, event: string, msg: KapsoMessage, eventBody?:
     data.status = "FAILED";
     data.failedAt = at;
     data.error = err ? `${err.title ?? err.message ?? "Hata"}${err.code ? ` (kod ${err.code})` : ""}`.slice(0, 500) : "İletilemedi";
+    // Meta şablonu / hesabı durdurdu (Kapso ayrı bildirim göndermez): gönderim durur
+    if (err?.code && GUARD_CODES[err.code] && !existing.manual) await recordBlock(db, err.code, existing.templateName);
     if (existing.status !== "FAILED") {
       await db.receivableFirmLog.create({
         data: { firmId: existing.firmId, text: `WhatsApp mesajı iletilemedi: ${data.error as string}` },
@@ -660,10 +761,7 @@ async function recordKapsoReply(db: Db, msg: KapsoMessage, status: OutboundStatu
     return; // aynı olay iki kez geldi (wamid tekil)
   }
   // Kapso'dan cevap yazıldı: bekleyen cevaplar işlendi
-  const handled = await db.receivableReply.updateMany({
-    where: { firmId, handledAt: null },
-    data: { handledAt: at },
-  });
+  const handled = await handlePendingReplies(db, firmId, null, at);
   await db.receivableFirmLog.create({
     data: {
       firmId,

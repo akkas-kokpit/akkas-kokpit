@@ -13,7 +13,7 @@
  */
 import ExcelJS from "exceljs";
 
-import type { PrismaClient } from "../generated/prisma/client.js";
+import { Prisma, type PrismaClient } from "../generated/prisma/client.js";
 import { normalizeSearch } from "../utils/customer-search.js";
 import { fromDateOnly, todayInIstanbul, toDateOnly } from "../utils/istanbul-date.js";
 import { companyKey, type Db } from "./customer-registry.js";
@@ -445,6 +445,8 @@ export type PaymentMonth = {
   balance: number | null;
   /** İçinde bulunulan ay, henüz ödeme yok */
   pending?: boolean;
+  /** DİA'daki açık faturanın ödenmemiş kısmı (o ayın faturası) */
+  openLeft?: number;
 };
 
 export type PaymentCalendar = {
@@ -485,6 +487,8 @@ type CalendarData = {
   /** Firma -> her bakiye yüklemesinde toplam bakiye (yüklemeler eskiden yeniye) */
   balances: Map<string, number[]>;
   importMonths: string[];
+  /** Son yüklemedeki açık faturalar (DİA ayrıntılı liste): firma → ay → tutar / kalan */
+  invoices: Map<string, Map<string, { amount: number; left: number }>>;
 };
 
 async function loadCalendarData(db: Db, firmRefs: string[] | null, today: string, count: number): Promise<CalendarData> {
@@ -525,8 +529,32 @@ async function loadCalendarData(db: Db, firmRefs: string[] | null, today: string
   for (const r of balanceRows) {
     const ref = firmRefOf(r.firmKey);
     const list = balances.get(ref) ?? new Array<number>(balanceImports.length).fill(0);
-    list[index.get(r.importId)!] = round2(list[index.get(r.importId)!] + Number(r.balance));
+    // Grup şirketleri ayrı: alacaklı şirket borçtan düşülmez
+    list[index.get(r.importId)!] = round2(list[index.get(r.importId)!] + Math.max(0, Number(r.balance)));
     balances.set(ref, list);
+  }
+  // Son yüklemedeki açık faturalar: o ay kesilip ödenmemiş fatura = "ödemedi"
+  const lastImport = balanceImports[balanceImports.length - 1];
+  const invoiceRows = lastImport
+    ? await db.receivableBalance.findMany({
+        where: {
+          importId: lastImport.id,
+          missing: false,
+          invoiceMonths: { not: Prisma.DbNull },
+          ...(firmRefs ? { OR: firmRefs.map((ref) => ({ firmKey: { startsWith: `${ref}|` } })) } : {}),
+        },
+        select: { firmKey: true, invoiceMonths: true },
+      })
+    : [];
+  const invoices = new Map<string, Map<string, { amount: number; left: number }>>();
+  for (const r of invoiceRows) {
+    const ref = firmRefOf(r.firmKey);
+    const byMonth = invoices.get(ref) ?? new Map<string, { amount: number; left: number }>();
+    for (const v of (r.invoiceMonths as { month: string; amount: number; left: number }[]) ?? []) {
+      const cur = byMonth.get(v.month) ?? { amount: 0, left: 0 };
+      byMonth.set(v.month, { amount: round2(cur.amount + v.amount), left: round2(cur.left + v.left) });
+    }
+    invoices.set(ref, byMonth);
   }
   return {
     months,
@@ -534,6 +562,7 @@ async function loadCalendarData(db: Db, firmRefs: string[] | null, today: string
     movements,
     balances,
     importMonths: balanceImports.map((imp) => monthOf(istanbulDay.format(imp.createdAt))),
+    invoices,
   };
 }
 
@@ -556,8 +585,16 @@ function calendarOf(data: CalendarData, firmRef: string): PaymentCalendar {
     return inside.length > 1 ? inside[0].balance : null;
   };
 
+  const openInvoices = data.invoices.get(firmRef);
   const result: PaymentMonth[] = months.map((month) => {
     const balance = endOf(month);
+    // DİA'daki açık fatura: o ayın faturası (kısmen) ödenmemiş → ödemedi (tahsilat dosyası yoksa)
+    // Tahsilat dosyasında o ay ödeme görüldüyse o geçerli
+    const open = openInvoices?.get(month);
+    if (open && !(covered.has(month) && (byMonth.get(month)?.paid ?? 0) > 0)) {
+      const partly = round2(open.amount - open.left);
+      return { month, status: "unpaid", paid: partly > 0 ? partly : null, invoiced: open.amount, estimated: false, balance, openLeft: open.left };
+    }
     if (covered.has(month)) {
       const v = byMonth.get(month) ?? { paid: 0, invoiced: 0 };
       // Ödeme yoksa: fatura kesildiyse ya da ay sonu borçluysa "ödemedi". Bakiye bilinmiyorsa
@@ -629,7 +666,7 @@ export async function getPaymentCalendar(
  */
 export async function getPaymentCalendars(db: Db, options: { today?: string; months?: number } = {}) {
   const data = await loadCalendarData(db, null, options.today ?? todayInIstanbul(), options.months ?? 12);
-  const refs = new Set([...data.balances.keys(), ...data.movements.keys()]);
+  const refs = new Set([...data.balances.keys(), ...data.movements.keys(), ...data.invoices.keys()]);
   const code: Record<CalendarStatus, string> = { paid: "p", unpaid: "u", nodebt: "n", none: "-" };
   const firms: Record<
     string,

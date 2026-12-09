@@ -295,10 +295,10 @@ export function ReceivableUploadView({
 
           {preview.inferences.items.length > 0 && (
             <section className="flex flex-col gap-2 rounded-2xl border border-sky-200 bg-sky-50 p-5 text-sm sm:p-6">
-              <h2 className="font-semibold">Hatırlatma ve ödeme sözleri</h2>
+              <h2 className="font-semibold">Hatırlatmalar</h2>
               <p className="text-xs text-muted-foreground">
                 Açık hatırlatmalar bu dosyadaki bakiyelerle karşılaştırıldı. Yüklenince şunlar işlenecek:{" "}
-                {preview.inferences.paid} ödeme geldi, {preview.inferences.broken} söz tutulmadı.
+                {preview.inferences.paid} ödeme geldi.
               </p>
               <ul className="flex flex-col gap-1">
                 {preview.inferences.items.map((item, i) => (

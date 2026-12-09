@@ -15,6 +15,7 @@ import { AppError } from "../errors/app-error.js";
 import type { PrismaClient, ReceivableSendJob } from "../generated/prisma/client.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { DAILY_LIMIT_REASON, kapsoStatus, sendReceivableMessages } from "./receivable-message.service.js";
+import { SEND_BLOCKED_PREFIX } from "./receivable-send-guard.service.js";
 
 type JobResult = { title: string; kind: "failed" | "skipped"; text: string };
 
@@ -135,9 +136,12 @@ async function runJob(prisma: PrismaClient, id: number) {
       let failed = 0;
       let skipped = 0;
       let limit = false;
+      let blocked: string | null = null;
       try {
         const r = await sendReceivableMessages(prisma, [refs[i]], job.createdById, units);
         limit = r.skipped.some((s) => s.reason === DAILY_LIMIT_REASON);
+        // Meta bütün gönderimi durdurdu (spam koruması, hesap kısıtlaması…): iş durur
+        blocked = r.skipped.find((s) => s.reason.startsWith(SEND_BLOCKED_PREFIX))?.reason ?? null;
         sent = r.sent;
         failed = r.failed.length;
         skipped = limit ? 0 : r.skipped.length;
@@ -148,6 +152,11 @@ async function runJob(prisma: PrismaClient, id: number) {
         results.push({ title: refs[i], kind: "failed", text: error instanceof Error ? error.message : "Bilinmeyen hata" });
       }
 
+      if (blocked) {
+        // Bu firma işlenmedi: cursor onda kalır; "Hepsine gönder" engel kalkınca yeniden başlatılır
+        await finish(prisma, id, "FAILED", blocked.slice(0, 500));
+        return;
+      }
       if (limit) {
         // Bu firma işlenmedi: cursor onda kalır
         await finish(prisma, id, "LIMIT");

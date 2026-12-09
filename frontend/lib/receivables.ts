@@ -36,7 +36,13 @@ export type DecisionStatus =
   | "no_debt"
   | "replied"
   | "recent"
-  | "check";
+  | "check"
+  /** Kurala uyuyor ama bakiye çok eski: güncel Excel bekleniyor */
+  | "stale"
+  /** Söz / hatırlatma günü geldi ama o gün ya da sonra yüklenmiş Excel yok */
+  | "remind_wait"
+  /** "Mesaj gönderme" firması: kurala uyan borcu var, ara ara bakiye uyarısı */
+  | "notice";
 
 export type Decision = {
   status: DecisionStatus;
@@ -44,7 +50,16 @@ export type Decision = {
   reason: string | null;
   /** Borç ÷ aylık fatura tutarı */
   months: number | null;
+  /** Mesajı gidecek grup şirketleri (bakiyesi güncel olan); boş = belirtilmemiş */
+  units?: (string | null)[];
+  /** Hafta sonu: gidecekti ama cumartesi/pazar gitmez, pazartesi gider */
+  weekend?: boolean;
+  /** 15 günlük bekleme sürüyor; "Beklemeyi kaldır" ile elle gönderilebilir */
+  canForce?: boolean;
 };
+
+/** Şimdi gönderilebilir mi (kurala uyuyor ve hafta sonu değil) */
+export const canSendNow = (d: Decision) => (d.status === "send" || d.status === "remind_today") && !d.weekend;
 
 export type RuleSettings = {
   minAmount: number;
@@ -53,6 +68,8 @@ export type RuleSettings = {
   maxUnanswered: number;
   /** Son 24 saatte en fazla bu kadar farklı numaraya şablon (WhatsApp numara sınırı) */
   dailyLimit: number;
+  /** Bakiye bu kadar günden eskiyse o grup şirketine mesaj gitmez ("Excel bekleniyor") */
+  maxBalanceAge: number;
 };
 
 /** Yüklemeler boyunca bakiye: ne zamandan beri ödeme görülmedi */
@@ -71,6 +88,8 @@ export type ContactStats = {
   lastReplyAt: string | null;
   /** Son cevaptan beri dönüşsüz şablon */
   unanswered: number;
+  /** Arka arkaya "ulaşılamadı" aramaları */
+  unreachable?: number;
 };
 
 export type OutboundStatus = "SENT" | "DELIVERED" | "READ" | "FAILED";
@@ -114,6 +133,8 @@ export type FirmSummary = {
   actedToday?: boolean;
   /** Arama sonucuyla sıradan çıkarıldı: bu güne kadar */
   snooze?: { until: string; reason: string | null } | null;
+  /** Aynı cep numarasını kullanan diğer firmalar (WhatsApp'taki gibi numara = sohbet) */
+  sharedWith?: string[];
 };
 
 export const MODE_LABELS: Record<CollectionMode, string> = {
@@ -170,6 +191,14 @@ export type ReceivableRow = {
   /** YYYY-MM-DD */
   dueDate: string | null;
   overdueDays: number | null;
+  /** DİA ayrıntılı listesindeki vadesi geçmiş faturalardan: en eski ödenmemiş (YYYY-MM-DD) */
+  oldestUnpaid?: string | null;
+  /** Açık (vadesi geçmiş, ödenmemiş) fatura sayısı (devreden AF hariç) */
+  openInvoices?: number | null;
+  /** Faturalardan bulunan aylık fatura tutarı (en sık tutar) */
+  invoiceMonthly?: number | null;
+  /** Geçen yıldan devreden (AF, açılış) borç var */
+  carryOver?: boolean;
   /** Önceki yüklemedeki bakiye; önceki yükleme yoksa ya da firma orada yoksa null */
   previousBalance: number | null;
   /** Son yüklenen dosyada yoktu: önceki yüklemeden eski bakiyesiyle duruyor */
@@ -194,7 +223,18 @@ export type ReceivableList = {
   /** Grup şirketi → bakiyelerin en son okunduğu an (ISO); "" = grup şirketi belirtilmemiş */
   unitDates: Record<string, string>;
   rows: ReceivableRow[];
+  /** Meta'nın durdurduğu gönderim (şablon durduruldu, spam koruması…) */
+  sendBlocks?: SendBlock[];
 };
+
+/** template boşsa bütün WhatsApp gönderimi durdu */
+export type SendBlock = { id: number; template: string | null; code: number; reason: string; until: string };
+
+export function clearSendBlock(id: number) {
+  return apiFetch<{ sendBlocks: SendBlock[] }>(`/receivables/messages/blocks/${id}/clear`, { method: "POST" }).then(
+    (d) => d.sendBlocks,
+  );
+}
 
 /** Yeni dosyanın son yüklemeyle karşılaştırması */
 export type FreshnessRow = {
@@ -215,8 +255,11 @@ export type Freshness = {
 
 /** Bu kadar günden eski bakiye "eski" sayılır (sarı uyarı) */
 export const STALE_DAYS = 7;
-export const daysSince = (iso: string, today: string) =>
-  Math.floor((Date.parse(`${today}T12:00:00+03:00`) - Date.parse(iso)) / 86_400_000);
+/** Kaç takvim günü önce (İstanbul günüyle; sunucudaki gün hesabıyla aynı) */
+export const daysSince = (iso: string, today: string) => {
+  const day = new Date(Date.parse(iso) + 3 * 3_600_000).toISOString().slice(0, 10);
+  return Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86_400_000);
+};
 
 export type ReceivablePreviewRow = {
   row: number;
@@ -349,6 +392,10 @@ export type ReceivableFirmDetail = {
   balance: number;
   decision: Decision;
   settings: RuleSettings;
+  /** WhatsApp numarası (90XXXXXXXXXX) */
+  mobile: string | null;
+  /** Numara Kokpit'ten girildi (Excel'dekinin yerine geçer) */
+  mobileOverride: boolean;
   reminders: ReceivableReminder[];
   /** Kokpit'ten serbest cevap yazılabilecek son an; kapalıysa boş */
   replyWindowUntil: string | null;
@@ -378,7 +425,11 @@ export type ReceivableFirmDetail = {
     receivedAt: string;
     handledAt: string | null;
     handledBy: string | null;
+    /** Aynı numaradan gelip başka bir firmaya bağlanan cevap */
+    otherFirm?: string | null;
   }[];
+  /** Aynı cep numarasını kullanan diğer firmalar */
+  sharedWith?: string[];
   logs: { id: number; text: string; createdAt: string; user: string | null }[];
 };
 
@@ -390,6 +441,13 @@ const json = (method: string, body: unknown): RequestInit => ({
 
 export function fetchReceivableFirm(firmRef: string) {
   return apiFetch<{ firm: ReceivableFirmDetail }>(`/receivables/firm?firmRef=${encodeURIComponent(firmRef)}`).then(
+    (d) => d.firm,
+  );
+}
+
+/** Cep numarasını güncelle; mobile boş → Excel'deki numaraya dön */
+export function updateReceivableFirmMobile(firmRef: string, mobile: string | null) {
+  return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/mobile", json("PUT", { firmRef, mobile })).then(
     (d) => d.firm,
   );
 }
@@ -471,8 +529,11 @@ export function stopSendJob(id: number) {
 }
 
 /** units: yalnız bu grup şirketlerinin borçlarına (şirket sayfasından) */
-export function sendReceivableMessages(firmRefs: string[], units?: string[] | null) {
-  return apiFetch<SendResult>("/receivables/messages/send", json("POST", { firmRefs, units: units?.length ? units : undefined }));
+export function sendReceivableMessages(firmRefs: string[], units?: string[] | null, force = false) {
+  return apiFetch<SendResult>(
+    "/receivables/messages/send",
+    json("POST", { firmRefs, units: units?.length ? units : undefined, force: force || undefined }),
+  );
 }
 
 /** Son yüklemede olmayan bakiye: confirm = "bakiye güncel", close = "ödedi, kapat" */
@@ -489,7 +550,7 @@ export function sendReceivableReply(firmRef: string, text: string) {
   );
 }
 
-export type CallOutcome = "unreachable" | "paid_claim" | "talked";
+export type CallOutcome = "unreachable" | "paid_claim" | "talked" | "seen";
 
 /** İş sırası: arama sonucu (ulaşılamadı → yarın, ödedim dedi / konuşuldu → 7 gün sonra sıraya döner) */
 export function recordCallOutcome(firmRef: string, outcome: CallOutcome, note?: string | null) {
@@ -649,6 +710,16 @@ export function templateFor(kapso: KapsoStatus, unit: string | null): string | n
 /** Şablondaki tutar (backend moneyText ile aynı): 1250 → "1.250", 1250.5 → "1.250,50" */
 export const templateMoney = (n: number) =>
   n.toLocaleString("tr-TR", Number.isInteger(n) ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/* ---------- Bekleyen WhatsApp cevapları (menü / bildirim sayısı) ---------- */
+
+/** Cari Borçlar'da bir işlem yapılınca menüdeki sayı hemen yenilensin */
+export const RECEIVABLES_CHANGED_EVENT = "kokpit:receivables-changed";
+
+/** İşlenmemiş WhatsApp cevabı olan sohbet (numara) sayısı; yetkisi yoksa hata → 0 */
+export function fetchPendingReplyCount() {
+  return apiFetch<{ count: number; oldestAt: string | null }>("/receivables/replies/pending-count").then((d) => d.count);
+}
 
 /* ---------- Biçimlendirme ---------- */
 

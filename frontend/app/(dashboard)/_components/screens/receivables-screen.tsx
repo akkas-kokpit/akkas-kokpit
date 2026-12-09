@@ -8,8 +8,10 @@ import { EmptyRow, Th } from "@/components/data-table";
 import { SidePanel } from "@/components/side-panel";
 import { Button } from "@/components/ui/button";
 import {
+  clearSendBlock,
   fetchPaymentCalendars,
   fetchSendJob,
+  RECEIVABLES_CHANGED_EVENT,
   fetchReceivableImports,
   fetchReceivables,
   daysSince,
@@ -22,6 +24,7 @@ import {
   type ReceivableImportSummary,
   type ReceivableList,
   type RuleSettings,
+  type SendBlock,
   type SendJob,
   STALE_DAYS,
 } from "@/lib/receivables";
@@ -83,7 +86,8 @@ export function ReceivablesScreen() {
   const data = loaded?.key === loadKey ? loaded.data : null;
   const calendars = loaded?.key === loadKey ? loaded.calendars : null;
   const error = loaded?.key === loadKey ? loaded.error : null;
-  const [sending, setSending] = useState(false);
+  /** Toplu gönderim penceresi: hangi sekmeden (Mesaj gidecek / Hatırlatma günü) */
+  const [sending, setSending] = useState<"send" | "promise" | false>(false);
   /** Toplu gönderim işi (sunucuda arka planda) */
   const [job, setJob] = useState<SendJob | null>(null);
   const [dismissedJob, setDismissedJob] = useState<number | null>(null);
@@ -145,6 +149,8 @@ export function ReceivablesScreen() {
     try {
       const [list, cal] = await Promise.all([fetchReceivables(importId ?? undefined), fetchPaymentCalendars().catch(() => null)]);
       setLoaded((l) => (l?.key === key ? { key, data: list, calendars: cal ?? l.calendars, error: null } : l));
+      // Menüdeki bekleyen cevap sayısı hemen yenilensin
+      window.dispatchEvent(new Event(RECEIVABLES_CHANGED_EVENT));
     } catch {
       /* bir sonraki yenilemede düzelir */
     }
@@ -266,7 +272,7 @@ export function ReceivablesScreen() {
           {data && !data.kapso.canSend && current && (
             <span
               className="rounded-md bg-amber-100 px-2 py-1 text-[11px] font-medium text-amber-900"
-              title="Kapso bağlanınca WhatsApp gönderimi açılır. Arama sonuçları ve ödeme sözleri şimdi de girilebilir."
+              title="Kapso bağlanınca WhatsApp gönderimi açılır. Arama sonuçları ve hatırlatmalar şimdi de girilebilir."
             >
               WhatsApp kapalı
             </span>
@@ -291,6 +297,15 @@ export function ReceivablesScreen() {
           )}
         </div>
       </header>
+
+      {data?.sendBlocks?.length ? (
+        <SendBlocks
+          blocks={data.sendBlocks}
+          templates={data.kapso.templates}
+          canManage={canManage}
+          onCleared={() => void refreshQuietly()}
+        />
+      ) : null}
 
       {showJob && (
         <SendProgress job={job} canSend={canSend} onChanged={setJob} onDismiss={() => setDismissedJob(job.id)} />
@@ -339,7 +354,7 @@ export function ReceivablesScreen() {
           canManage={canManage}
           onOpen={setOpened}
           onChanged={refreshQuietly}
-          onSendAll={() => setSending(true)}
+          onSendAll={(kind) => setSending(kind)}
         />
       )}
 
@@ -373,8 +388,8 @@ export function ReceivablesScreen() {
 
       {data && (
         <SendDialog
-          open={sending}
-          targets={sendTargets(selectedFirms)}
+          open={!!sending}
+          targets={sendTargets(selectedFirms).filter((t) => (sending === "promise" ? t.reminder : !t.reminder))}
           units={unitList}
           today={data.today}
           dailyLimit={data.settings.dailyLimit}
@@ -516,6 +531,7 @@ function RulePopover({
   const [resend, setResend] = useState(String(settings.resendDays));
   const [unanswered, setUnanswered] = useState(String(settings.maxUnanswered));
   const [daily, setDaily] = useState(String(settings.dailyLimit));
+  const [maxAge, setMaxAge] = useState(String(settings.maxBalanceAge));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -529,6 +545,7 @@ function RulePopover({
         resendDays: Number(resend),
         maxUnanswered: Number(unanswered),
         dailyLimit: Number(daily),
+        maxBalanceAge: Number(maxAge),
       });
       setOpen(false);
       onSaved();
@@ -549,6 +566,7 @@ function RulePopover({
           setResend(String(settings.resendDays));
           setUnanswered(String(settings.maxUnanswered));
           setDaily(String(settings.dailyLimit));
+          setMaxAge(String(settings.maxBalanceAge));
           setOpen((o) => !o);
         }}
         className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -565,6 +583,16 @@ function RulePopover({
           <RuleInput label="En az borç (TL)" value={amount} onChange={setAmount} disabled={!canManage} decimal />
           <RuleInput label="En az birikmiş ay" value={months} onChange={setMonths} disabled={!canManage} />
           <RuleInput label="Aynı firmaya tekrar (gün)" value={resend} onChange={setResend} disabled={!canManage} />
+          <RuleInput
+            label="Bakiye en fazla kaç günlük olsun (gün)"
+            value={maxAge}
+            onChange={setMaxAge}
+            disabled={!canManage}
+          />
+          <p className="-mt-2 text-[11px] text-muted-foreground">
+            Bir grup şirketinin bakiyesi bundan eski Excel&apos;den geliyorsa o şirkete mesaj gitmez; firma &quot;Excel
+            bekleniyor&quot;da görünür.
+          </p>
           <RuleInput
             label="Günlük WhatsApp sınırı (kişi)"
             value={daily}
@@ -693,5 +721,63 @@ function ImportsView({ onBack, onOpen }: { onBack: () => void; onOpen: (id: numb
         </table>
       </section>
     </div>
+  );
+}
+
+/** Meta gönderimi durdurduysa (Kapso ayrı bildirim göndermez; gönderim hatasından anlaşılır) */
+function SendBlocks({
+  blocks,
+  templates,
+  canManage,
+  onCleared,
+}: {
+  blocks: SendBlock[];
+  templates: Record<string, string>;
+  canManage: boolean;
+  onCleared: () => void;
+}) {
+  const [busy, setBusy] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const unitOf = (template: string) => Object.entries(templates).find(([, t]) => t === template)?.[0] ?? template;
+  const time = (iso: string) =>
+    new Date(iso).toLocaleString("tr-TR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+  return (
+    <section className="flex flex-col gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+      {blocks.map((b) => (
+        <div key={b.id} className="flex flex-wrap items-start gap-2">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <p className="min-w-0 flex-1">
+            <b>{b.template ? `${unitOf(b.template)} WhatsApp şablonu durduruldu` : "WhatsApp gönderimi durduruldu"}:</b>{" "}
+            {b.reason} (Meta kodu {b.code}). {time(b.until)}&apos;a kadar{" "}
+            {b.template ? "bu şablonla mesaj gitmez; diğer şirketlerin mesajları gider." : "hiç mesaj gitmez."} Kapso / WhatsApp
+            Manager&apos;da şablonun ve numaranın kalite durumuna bakın; çok engelleme ya da şikâyet varsa mesaj metnini
+            yumuşatın.
+          </p>
+          {canManage && (
+            <Button
+              variant="outline"
+              className="h-7 border-red-300 bg-white px-2 text-xs"
+              disabled={busy !== null}
+              title="Meta engeli kaldırdıysa erken açın (kalkmadıysa ilk mesajda yine durur)"
+              onClick={async () => {
+                setBusy(b.id);
+                setError(null);
+                try {
+                  await clearSendBlock(b.id);
+                  onCleared();
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : "Kaldırılamadı.");
+                } finally {
+                  setBusy(null);
+                }
+              }}
+            >
+              Engeli kaldır
+            </Button>
+          )}
+        </div>
+      ))}
+      {error && <p className="text-xs">{error}</p>}
+    </section>
   );
 }

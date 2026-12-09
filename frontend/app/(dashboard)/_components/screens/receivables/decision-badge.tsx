@@ -14,6 +14,9 @@ export const DECISION_TONES: Record<DecisionStatus, string> = {
   replied: "bg-rose-100 text-rose-800",
   recent: "bg-teal-50 text-teal-800",
   check: "bg-amber-100 text-amber-900",
+  stale: "bg-amber-100 text-amber-900",
+  remind_wait: "bg-sky-100 text-sky-900",
+  notice: "bg-orange-100 text-orange-900",
 };
 
 export function DecisionBadge({ decision, className }: { decision: Decision; className?: string }) {

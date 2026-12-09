@@ -22,6 +22,7 @@ import {
   recordCallOutcome,
   resolveMissing,
   updateFirm,
+  updateFirmMobile,
   updateRuleSettings,
 } from "../services/receivable-collection.service.js";
 import {
@@ -39,6 +40,7 @@ import {
   readMovementWorkbook,
 } from "../services/receivable-payment.service.js";
 import { currentSendJob, startSendJob, stopSendJob } from "../services/receivable-send-job.service.js";
+import { activeBlocks, clearBlock } from "../services/receivable-send-guard.service.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 
 /**
@@ -62,6 +64,7 @@ import { HTTP_STATUS } from "../utils/http-status.js";
  *   POST /api/receivables/firm/reply { firmRef, text } -> Kokpit'ten serbest cevap (24 saat içinde)
  *   POST /api/receivables/messages/jobs { firmRefs, units? } -> toplu gönderim arka planda (iş)
  *   GET  /api/receivables/messages/jobs/current · POST /messages/jobs/:id/stop
+ *   GET  /api/receivables/replies/pending-count -> menü/bildirim: bekleyen WhatsApp cevabı (numara) sayısı
  *   POST /api/receivables/firm/outcome { firmRef, outcome, note } -> arama sonucu (iş sırası)
  *   POST /api/receivables/firm/missing { firmRef, action: confirm|close, units? } -> son yüklemede
  *        olmayan bakiye: "borç devam ediyor" ya da "ödedi" (bakiye 0; firma silinmez)
@@ -96,7 +99,8 @@ receivableRouter.get("/", requirePermission("receivables:view"), async (req, res
         code: "INVALID_IMPORT_ID",
       });
     }
-    res.status(200).json(await listReceivables(prisma, importId));
+    const [list, sendBlocks] = await Promise.all([listReceivables(prisma, importId), activeBlocks(prisma)]);
+    res.status(200).json({ ...list, sendBlocks });
   } catch (error) {
     next(error);
   }
@@ -181,7 +185,8 @@ receivableRouter.post("/import", requirePermission("receivables:import"), custom
 /* ---------- Tahsilat ayarları ---------- */
 
 const MODES = ["NORMAL", "NO_MESSAGE", "CALL_ONLY"] as const;
-const KINDS = ["REMIND", "PROMISE"] as const;
+// Ödeme sözü (PROMISE) takibi kaldırıldı: yalnız müşterinin istediği gün hatırlatma
+const KINDS = ["REMIND"] as const;
 
 const firmRefParam = (value: unknown) => {
   const ref = typeof value === "string" ? value.trim() : "";
@@ -225,6 +230,17 @@ receivableRouter.put("/firm", requirePermission("receivables:manage"), async (re
       req.user!.id,
     );
     res.status(200).json({ firm });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/** Cep numarası: { firmRef, mobile } (mobile boş = Excel'deki numaraya dön) */
+receivableRouter.put("/firm/mobile", requirePermission("receivables:send"), async (req, res, next) => {
+  try {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const mobile = typeof body.mobile === "string" && body.mobile.trim() ? body.mobile : null;
+    res.status(200).json({ firm: await updateFirmMobile(prisma, { firmRef: firmRefParam(body.firmRef), mobile }, req.user!.id) });
   } catch (error) {
     next(error);
   }
@@ -282,8 +298,9 @@ receivableRouter.put("/rules", requirePermission("receivables:manage"), async (r
     const minMonths = optionalNumber(req.body?.minMonths, "Ay sayısı");
     const resendDays = optionalNumber(req.body?.resendDays, "Tekrar gönderim aralığı");
     const maxUnanswered = optionalNumber(req.body?.maxUnanswered, "Dönüşsüz mesaj sınırı") ?? 2;
-    const dailyLimit =
-      optionalNumber(req.body?.dailyLimit, "Günlük WhatsApp sınırı") ?? (await getRuleSettings(prisma)).dailyLimit;
+    const current = await getRuleSettings(prisma);
+    const dailyLimit = optionalNumber(req.body?.dailyLimit, "Günlük WhatsApp sınırı") ?? current.dailyLimit;
+    const maxBalanceAge = optionalNumber(req.body?.maxBalanceAge, "Bakiye en fazla kaç günlük") ?? current.maxBalanceAge;
     if (minAmount == null || minMonths == null || resendDays == null) {
       throw new AppError("Tutar, ay sayısı ve gün aralığını girin.", {
         statusCode: HTTP_STATUS.BAD_REQUEST,
@@ -293,7 +310,11 @@ receivableRouter.put("/rules", requirePermission("receivables:manage"), async (r
     res
       .status(200)
       .json({
-        rules: await updateRuleSettings(prisma, { minAmount, minMonths, resendDays, maxUnanswered, dailyLimit }, req.user!.id),
+        rules: await updateRuleSettings(
+          prisma,
+          { minAmount, minMonths, resendDays, maxUnanswered, dailyLimit, maxBalanceAge },
+          req.user!.id,
+        ),
       });
   } catch (error) {
     next(error);
@@ -301,6 +322,21 @@ receivableRouter.put("/rules", requirePermission("receivables:manage"), async (r
 });
 
 /* ---------- WhatsApp (Kapso) ---------- */
+
+/* Menü ve bildirim sayısı: işlenmemiş WhatsApp cevabı olan sohbet (numara) sayısı */
+receivableRouter.get("/replies/pending-count", requirePermission("receivables:view"), async (_req, res, next) => {
+  try {
+    const rows = await prisma.receivableReply.findMany({
+      where: { handledAt: null, firmId: { not: null } },
+      distinct: ["phone"],
+      orderBy: { receivedAt: "asc" },
+      select: { phone: true, receivedAt: true },
+    });
+    res.status(200).json({ count: rows.length, oldestAt: rows[0]?.receivedAt.toISOString() ?? null });
+  } catch (error) {
+    next(error);
+  }
+});
 
 /* Toplu gönderim arka planda: iş başlat / durum / durdur */
 receivableRouter.post("/messages/jobs", requirePermission("receivables:send"), async (req, res, next) => {
@@ -335,13 +371,26 @@ receivableRouter.post("/messages/jobs/:id/stop", requirePermission("receivables:
   }
 });
 
+/** Meta'nın durdurduğu gönderimi erken aç ("Engeli kaldır") */
+receivableRouter.post("/messages/blocks/:id/clear", requirePermission("receivables:manage"), async (req, res, next) => {
+  try {
+    const id = positiveInt(req.params.id);
+    if (!id) throw new AppError("Geçersiz kayıt.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "INVALID_INPUT" });
+    res.status(200).json({ sendBlocks: await clearBlock(prisma, id, req.user!.id) });
+  } catch (error) {
+    next(error);
+  }
+});
+
 receivableRouter.post("/messages/send", requirePermission("receivables:send"), async (req, res, next) => {
   try {
     const refs = Array.isArray(req.body?.firmRefs) ? req.body.firmRefs.filter((r: unknown) => typeof r === "string") : [];
     const units = Array.isArray(req.body?.units)
       ? (req.body.units as unknown[]).filter((u): u is string => typeof u === "string").slice(0, 20)
       : null;
-    const result = await sendReceivableMessages(prisma, refs, req.user!.id, units);
+    // "Beklemeyi kaldır": yalnız tek firma için
+    const force = req.body?.force === true && refs.length === 1;
+    const result = await sendReceivableMessages(prisma, refs, req.user!.id, units, force);
     console.info(
       `[cari-borclar] kullanıcı ${req.user!.id} WhatsApp: ${result.sent} gönderildi, ` +
         `${result.failed.length} hata, ${result.skipped.length} atlandı`,
@@ -457,7 +506,7 @@ receivableRouter.post("/firm/missing", requirePermission("receivables:send"), as
 receivableRouter.post("/firm/outcome", requirePermission("receivables:send"), async (req, res, next) => {
   try {
     const outcome = req.body?.outcome;
-    if (outcome !== "unreachable" && outcome !== "paid_claim" && outcome !== "talked") {
+    if (outcome !== "unreachable" && outcome !== "paid_claim" && outcome !== "talked" && outcome !== "seen") {
       throw new AppError("Sonuç geçersiz.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "INVALID_INPUT" });
     }
     const note = typeof req.body?.note === "string" ? req.body.note : null;

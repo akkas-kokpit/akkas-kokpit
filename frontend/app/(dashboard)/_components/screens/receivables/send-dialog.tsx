@@ -5,6 +5,7 @@ import { MessageCircle, TriangleAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
+  canSendNow,
   daysSince,
   formatDay,
   STALE_DAYS,
@@ -38,15 +39,17 @@ type Target = {
 /** Gönderilecek firmalar (firma başına satırlar; şirket sayfasında yalnız o şirketin bakiyesi) */
 export function sendTargets(rows: DisplayRow[]): Target[] {
   return rows
-    .filter((r) => r.decision.status === "send" || r.decision.status === "remind_today")
+    .filter((r) => canSendNow(r.decision))
     .map((r) => ({
       firmRef: r.firmRef,
       title: r.title,
       balance: r.balance,
       mobile: r.mobile ?? "",
       reminder: r.decision.status === "remind_today",
+      // Kuralın seçtiği şirketler: bakiyesi eski (Excel bekleniyor) ya da kurala uymayan şirkete gitmez
       units: r.parts
         .filter((p) => p.balance > 0 && (!p.missing || p.confirmed))
+        .filter((p) => !r.decision.units || r.decision.units.some((u) => (u ?? "") === (p.unit ?? "")))
         .map((p) => ({ unit: p.unit, balance: p.balance, seenAt: p.seenAt })),
       unchecked: r.parts.filter((p) => p.balance > 0 && p.missing && !p.confirmed),
     }))

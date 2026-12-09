@@ -24,7 +24,7 @@ import { createHash } from "node:crypto";
 import ExcelJS from "exceljs";
 
 import { AppError } from "../errors/app-error.js";
-import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
+import { Prisma, type PrismaClient } from "../generated/prisma/client.js";
 import { coreTokens, similar } from "../utils/customer-dedupe.js";
 import { normalizeSearch } from "../utils/customer-search.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
@@ -62,7 +62,14 @@ type Field =
   | "side"
   | "dueDate"
   | "overdueDays"
-  | "overdueAmount";
+  | "overdueAmount"
+  // DİA'daki diğer sütunlar: yalnız gösterilir
+  | "collector"
+  | "customerStatus"
+  | "workStatus"
+  | "callStatus"
+  | "yearCollected"
+  | "nearDue";
 
 /** Excel başlığı (normalizeSearch ile sadeleştirilmiş) -> alan */
 const HEADER_ALIASES: Record<Field, string[]> = {
@@ -105,6 +112,12 @@ const HEADER_ALIASES: Record<Field, string[]> = {
     "vadesi gecen", "vadesi gecen tutar", "vadesi gecen bakiye", "geciken tutar",
     "geciken bakiye", "vade gecen tutar", "vadesi gelmis", "vadesi gecmis",
   ],
+  collector: ["tahsilat takibi", "tahsilat takip", "tahsilat sorumlusu", "takip eden", "tahsilatci"],
+  customerStatus: ["musteri durumu"],
+  workStatus: ["calisma durumu"],
+  callStatus: ["arama durumu"],
+  yearCollected: ["yil ici tahsil", "yil ici tahsilat", "yil ici tahsilati"],
+  nearDue: ["yakin vadeli", "yakin vadelib", "yakin vadeli bakiye", "yakin vade"],
 };
 
 /** Önizlemede gösterilen alan adları */
@@ -123,11 +136,22 @@ export const FIELD_LABELS: Record<Field, string> = {
   dueDate: "Vade tarihi",
   overdueDays: "Gecikme günü",
   overdueAmount: "Vadesi geçen tutar",
+  collector: "Tahsilat takibi",
+  customerStatus: "Müşteri durumu",
+  workStatus: "Çalışma durumu",
+  callStatus: "Arama durumu",
+  yearCollected: "Yıl içi tahsil",
+  nearDue: "Yakın vadeli",
 };
 
 const ALIAS_TO_FIELD = new Map<string, Field>();
 for (const [field, aliases] of Object.entries(HEADER_ALIASES) as [Field, string[]][]) {
   for (const alias of aliases) ALIAS_TO_FIELD.set(alias, field);
+}
+// Boşluksuz yazılmış başlıklar da tanınsın ("ToplamBakiye", "CariKartKodu", "VadesiGeçmiş")
+for (const [alias, field] of [...ALIAS_TO_FIELD.entries()]) {
+  const joined = alias.replace(/ /g, "");
+  if (!ALIAS_TO_FIELD.has(joined)) ALIAS_TO_FIELD.set(joined, field);
 }
 
 /** Birden fazla sütunu birlikte okunabilen alanlar (Telefon 1, Telefon 2…) */
@@ -151,7 +175,41 @@ export type ReceivableRow = {
   /** YYYY-MM-DD */
   dueDate: string | null;
   overdueDays: number | null;
+  /** Firma satırının altındaki vadesi geçmiş faturalardan (DİA ayrıntılı liste) */
+  oldestUnpaid?: string | null;
+  openInvoices?: number | null;
+  invoiceMonthly?: number | null;
+  carryOver?: boolean;
+  /** Ay ay açık faturalar (AF hariç): ödeme takvimi */
+  invoiceMonths?: InvoiceMonth[] | null;
+  /** Açık faturalar tek tek (firma ekranı) */
+  invoices?: OpenInvoice[] | null;
+  /** DİA'daki diğer sütunlar (yalnız gösterilir) */
+  dia?: DiaInfo | null;
 };
+
+/** DİA ayrıntılı listesindeki açık fatura (Tür "AF" = devreden / açılış) */
+export type OpenInvoice = {
+  type: string;
+  date: string | null;
+  no: string | null;
+  amount: number | null;
+  paid: number | null;
+  left: number;
+};
+
+/** DİA'daki diğer sütunlar: yalnız gösterilir, kurala bağlı değil */
+export type DiaInfo = {
+  collector?: string | null;
+  customerStatus?: string | null;
+  workStatus?: string | null;
+  callStatus?: string | null;
+  yearCollected?: number | null;
+  nearDue?: number | null;
+};
+
+/** Bir aydaki açık faturalar: kesilen ve kalan (kısmi ödemede kalan < tutar) */
+export type InvoiceMonth = { month: string; amount: number; left: number };
 
 export type ParsedReceivableSheet = {
   sheetName: string;
@@ -165,6 +223,8 @@ export type ParsedReceivableSheet = {
   noTitleRows: number[];
   /** Ünvanı var ama tutarı okunamayan satırlar */
   noAmountRows: number[];
+  /** Firma satırının altındaki ayrıntı satırları (DİA "Vadesi Geçmiş Bakiye" fatura listesi): okunmaz */
+  detailRows?: number;
 };
 
 export const invalidFile = (message: string) =>
@@ -390,6 +450,15 @@ export async function readReceivableWorkbook(
   const noAmountRows: number[] = [];
   let emptyRows = 0;
   let excelRows = 0;
+  let detailRows = 0;
+  // Ayrıntı (fatura) satırları: başlıkları firma satırının altındaki "Tür / Tarih / … / Kalan"
+  // satırından okunur; faturalar son okunan firmaya yazılır
+  let invoiceCols: { type?: number; date?: number; no?: number; amount?: number; paid?: number; left?: number } | null = null;
+  const invoices = new Map<
+    ReceivableRow,
+    { type: string; typeText: string; date: string | null; no: string | null; amount: number | null; paid: number | null; left: number }[]
+  >();
+  let lastFirm: ReceivableRow | null = null;
 
   sheet.eachRow({ includeEmpty: false }, (excelRow, rowNumber) => {
     if (rowNumber <= headerRow) return;
@@ -397,6 +466,55 @@ export async function readReceivableWorkbook(
     const values = [...map.values()].flat().map((col) => clean(excelRow.getCell(col).text ?? ""));
     if (values.every((v) => !v)) {
       emptyRows++;
+      return;
+    }
+
+    // DİA'nın ayrıntılı listesi: firma satırının altında "Vadesi Geçmiş Bakiye" başlığı ve
+    // fatura satırları (Tür / Tarih / Fatura No / Kalan). Bunlarda cari kodu ve bakiye boştur;
+    // firma sanılmasın (yoksa "2", "AF" adlı firmalar oluşur)
+    if (map.has("code") && !text(excelRow, "code") && (!map.has("balance") || !text(excelRow, "balance"))) {
+      detailRows++;
+      const cells = new Map<number, string>();
+      excelRow.eachCell((cell, col) => {
+        const v = normalizeSearch(clean(cell.text ?? ""));
+        if (v) cells.set(col, v);
+      });
+      const values = [...cells.values()];
+      if (values.includes("tarih") && values.includes("kalan")) {
+        const colOf = (...names: string[]) => [...cells].find(([, v]) => names.includes(v))?.[0];
+        invoiceCols = {
+          type: colOf("tur", "tip", "belge turu"),
+          date: colOf("tarih", "fatura tarihi"),
+          no: colOf("fatura no", "belge no", "evrak no", "fatura numarasi"),
+          amount: colOf("fatura tutari", "tutar"),
+          paid: colOf("tahsil edilen", "odenen"),
+          left: colOf("kalan", "kalan tutar"),
+        };
+        return;
+      }
+      if (invoiceCols?.left && lastFirm) {
+        const num = (col?: number) => {
+          if (!col) return null;
+          const v = cellValue(excelRow.getCell(col));
+          if (v === null || v === undefined || v === "") return null;
+          return parseAmount(v)?.amount ?? null;
+        };
+        const left = num(invoiceCols.left);
+        if (left !== null && left > 0) {
+          const list = invoices.get(lastFirm) ?? [];
+          const typeText = invoiceCols.type ? clean(excelRow.getCell(invoiceCols.type).text ?? "") : "";
+          list.push({
+            type: normalizeSearch(typeText),
+            typeText,
+            date: invoiceCols.date ? parseDate(cellValue(excelRow.getCell(invoiceCols.date))) : null,
+            no: invoiceCols.no ? clean(excelRow.getCell(invoiceCols.no).text ?? "") || null : null,
+            amount: num(invoiceCols.amount),
+            paid: num(invoiceCols.paid),
+            left,
+          });
+          invoices.set(lastFirm, list);
+        }
+      }
       return;
     }
 
@@ -444,7 +562,17 @@ export async function readReceivableWorkbook(
     const overdue = amountOf(excelRow, "overdueAmount");
 
     const taxNumber = text(excelRow, "taxNumber");
-    rows.push({
+    const money = (field: Field) => (map.has(field) && !isBlank(field) ? (amountOf(excelRow, field)?.amount ?? null) : null);
+    const diaInfo: DiaInfo = {
+      collector: text(excelRow, "collector")?.slice(0, 100) ?? null,
+      customerStatus: text(excelRow, "customerStatus")?.slice(0, 100) ?? null,
+      workStatus: text(excelRow, "workStatus")?.slice(0, 100) ?? null,
+      callStatus: text(excelRow, "callStatus")?.slice(0, 100) ?? null,
+      yearCollected: money("yearCollected"),
+      nearDue: money("nearDue"),
+    };
+    const hasDia = Object.values(diaInfo).some((v) => v !== null);
+    lastFirm = {
       row: rowNumber,
       title,
       unit: text(excelRow, "unit"),
@@ -458,8 +586,41 @@ export async function readReceivableWorkbook(
       overdueAmount: overdue ? Math.round(Math.abs(overdue.amount) * 100) / 100 : null,
       dueDate,
       overdueDays,
-    });
+      dia: hasDia ? diaInfo : null,
+    };
+    rows.push(lastFirm);
   });
+
+  // Faturalardan: en eski ödenmemiş, açık fatura sayısı, aylık tutar (en az 2 kez tekrar eden tutar)
+  for (const [row, list] of invoices) {
+    const dated = list.map((i) => i.date).filter((d): d is string => !!d).sort();
+    const regular = list.filter((i) => i.type !== "af" && i.amount);
+    const counts = new Map<number, number>();
+    for (const i of regular) counts.set(Math.round(i.amount! * 100) / 100, (counts.get(Math.round(i.amount! * 100) / 100) ?? 0) + 1);
+    const top = [...counts].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0];
+    row.oldestUnpaid = dated[0] ?? null;
+    row.openInvoices = list.filter((i) => i.type !== "af").length;
+    row.invoiceMonthly = top && top[1] >= 2 ? top[0] : null;
+    row.carryOver = list.some((i) => i.type === "af");
+    const byMonth = new Map<string, InvoiceMonth>();
+    for (const i of list) {
+      if (i.type === "af" || !i.date) continue;
+      const m = i.date.slice(0, 7);
+      const v = byMonth.get(m) ?? { month: m, amount: 0, left: 0 };
+      v.amount = Math.round((v.amount + (i.amount ?? i.left)) * 100) / 100;
+      v.left = Math.round((v.left + i.left) * 100) / 100;
+      byMonth.set(m, v);
+    }
+    row.invoiceMonths = [...byMonth.values()].sort((a, b) => a.month.localeCompare(b.month));
+    row.invoices = list.map((i) => ({
+      type: i.typeText.slice(0, 40),
+      date: i.date,
+      no: i.no?.slice(0, 60) ?? null,
+      amount: i.amount,
+      paid: i.paid,
+      left: i.left,
+    }));
+  }
 
   if (rows.length > MAX_ROWS) {
     throw invalidFile(`Dosyada ${rows.length} satır var; en fazla ${MAX_ROWS} satır yüklenebilir.`);
@@ -468,7 +629,7 @@ export async function readReceivableWorkbook(
     throw invalidFile("Dosyada yüklenecek bakiye satırı bulunamadı (ünvan ya da tutar boş).");
   }
 
-  return { sheetName: sheet.name, headerRow, columns, rows, excelRows, emptyRows, noTitleRows, noAmountRows };
+  return { sheetName: sheet.name, headerRow, columns, rows, excelRows, emptyRows, noTitleRows, noAmountRows, detailRows };
 }
 
 /* =================================================================
@@ -777,6 +938,13 @@ const fromLatest = (b: LatestRow, missing: boolean): ImportRow => ({
   prevBalance: b.prevBalance === null ? null : Number(b.prevBalance),
   isNew: missing ? false : b.isNew,
   confirmedAt: b.confirmedAt,
+  oldestUnpaid: b.oldestUnpaid ? b.oldestUnpaid.toISOString().slice(0, 10) : null,
+  openInvoices: b.openInvoices,
+  invoiceMonthly: b.invoiceMonthly === null ? null : Number(b.invoiceMonthly),
+  carryOver: b.carryOver,
+  invoiceMonths: (b.invoiceMonths as InvoiceMonth[] | null) ?? null,
+  invoices: (b.invoices as OpenInvoice[] | null) ?? null,
+  dia: (b.dia as DiaInfo | null) ?? null,
 });
 
 const freshnessRow = (r: ImportRow): FreshnessRow => ({
@@ -939,7 +1107,19 @@ export async function applyReceivableImport(
     async (tx) => {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(${IMPORT_LOCK_ID}::bigint)::text AS locked`;
       const plan = await planUpload(tx, sheet, meta.unit);
-      const rows = [...plan.fileRows, ...plan.carried, ...plan.missing];
+      // Kokpit'ten girilen cep numaraları Excel'deki numaranın yerine geçer
+      const overrides = new Map(
+        (
+          await tx.receivableFirm.findMany({
+            where: { mobileOverride: { not: null } },
+            select: { firmRef: true, mobileOverride: true },
+          })
+        ).map((f) => [f.firmRef, f.mobileOverride!]),
+      );
+      const rows = [...plan.fileRows, ...plan.carried, ...plan.missing].map((r) => {
+        const m = overrides.get(firmRefOf(r.firmKey));
+        return m ? { ...r, mobile: m } : r;
+      });
       const actions = await inferFromImport(tx, rows);
       const preview = finishPreview(
         buildReceivablePreview(sheet, plan.fileRows, await latestImport(tx), summarizeInferences(actions)),
@@ -988,6 +1168,13 @@ export async function applyReceivableImport(
             prevBalance: r.prevBalance,
             isNew: r.isNew,
             confirmedAt: r.confirmedAt,
+            oldestUnpaid: r.oldestUnpaid ? new Date(`${r.oldestUnpaid}T00:00:00Z`) : null,
+            openInvoices: r.openInvoices ?? null,
+            invoiceMonthly: r.invoiceMonthly ?? null,
+            carryOver: r.carryOver ?? false,
+            invoiceMonths: r.invoiceMonths?.length ? (r.invoiceMonths as unknown as Prisma.InputJsonArray) : Prisma.DbNull,
+            invoices: r.invoices?.length ? (r.invoices as unknown as Prisma.InputJsonArray) : Prisma.DbNull,
+            dia: r.dia ? (r.dia as unknown as Prisma.InputJsonObject) : Prisma.DbNull,
           })),
         });
       }
@@ -1107,6 +1294,11 @@ export async function listReceivables(db: Db, importId?: number) {
         prevBalance: true,
         isNew: true,
         confirmedAt: true,
+        oldestUnpaid: true,
+        openInvoices: true,
+        invoiceMonthly: true,
+        carryOver: true,
+        dia: true,
       },
     }),
     previous
@@ -1134,7 +1326,7 @@ export async function listReceivables(db: Db, importId?: number) {
     [...firmRows].map(([ref, list]) => [
       ref,
       {
-        ...effectiveBalance(list),
+        ...effectiveBalance(list.map((b) => ({ ...b, seenAt: b.seenAt ?? current.createdAt }))),
         hasMobile: list.some((b) => !!b.mobile),
         mobile: list.find((b) => b.mobile)?.mobile ?? null,
       },
@@ -1185,6 +1377,13 @@ export async function listReceivables(db: Db, importId?: number) {
       overdueAmount: b.overdueAmount === null ? null : Number(b.overdueAmount),
       dueDate: dateOnly(b.dueDate),
       overdueDays: b.overdueDays,
+      /** Vadesi geçmiş faturalardan (DİA ayrıntılı liste): en eski ödenmemiş, açık fatura, aylık tutar */
+      oldestUnpaid: dateOnly(b.oldestUnpaid),
+      openInvoices: b.openInvoices,
+      invoiceMonthly: b.invoiceMonthly === null ? null : Number(b.invoiceMonthly),
+      carryOver: b.carryOver,
+      /** DİA'daki diğer sütunlar (Tahsilat Takibi, Müşteri Durumu…): yalnız gösterilir */
+      dia: (b.dia as DiaInfo | null) ?? null,
       /** Önceki bakiye (okunduğu andaki). Önceki yüklemede yoksa null */
       previousBalance: b.seenAt
         ? b.prevBalance === null
@@ -1301,7 +1500,7 @@ async function paymentHistory(db: Db, currentId: number, currentAt: Date) {
   for (const r of rows) {
     const ref = firmRefOf(r.firmKey);
     const s = series.get(ref) ?? new Array<number>(imports.length).fill(0);
-    s[index.get(r.importId)!] += Number(r.balance);
+    s[index.get(r.importId)!] += Math.max(0, Number(r.balance)); // alacaklı şirket borçtan düşülmez
     series.set(ref, s);
   }
 

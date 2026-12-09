@@ -60,6 +60,16 @@ export function FreshTag({ row, today, className }: { row: DisplayRow; today: st
       tone: "bg-amber-50 text-amber-800",
     });
   }
+  // Alacaklı olunan şirket: borçtan düşülmez, bilgi olarak gösterilir
+  const credits = row.parts.filter((p) => p.balance < 0);
+  if (credits.length) {
+    tags.push({
+      key: "credit",
+      text: `Alacak: ${credits.map((p) => `${p.unit ?? "şirketsiz"} ${shortMoney(-p.balance)}`).join(", ")}`,
+      title: "Bu grup şirketinde firma alacaklı. Grup şirketleri ayrı olduğu için alacak, diğer şirketlerdeki borçtan düşülmez.",
+      tone: "bg-sky-50 text-sky-800",
+    });
+  }
   if (!tags.length) return null;
   return (
     <span className={cn("inline-flex flex-wrap justify-end gap-1", className)}>
@@ -68,6 +78,48 @@ export function FreshTag({ row, today, className }: { row: DisplayRow; today: st
           {t.text}
         </span>
       ))}
+    </span>
+  );
+}
+
+/** "2026-01-01" → "2026-12-08" arası tam ay */
+const fullMonths = (from: string, to: string) => {
+  const [fy, fm, fd] = from.split("-").map(Number);
+  const [ty, tm, td] = to.split("-").map(Number);
+  return Math.max(0, (ty - fy) * 12 + (tm - fm) - (td < fd ? 1 : 0));
+};
+
+/**
+ * Vadesi geçmiş faturalardan (DİA ayrıntılı listesi): "11 aydır ödenmiyor · 11 fatura".
+ * Fatura bilgisi olmayan satırda hiçbir şey göstermez.
+ */
+export function InvoiceTag({ row, today, className }: { row: DisplayRow; today: string; className?: string }) {
+  if (!row.oldestUnpaid || row.balance <= 0) return null;
+  const months = fullMonths(row.oldestUnpaid, today);
+  const text = [
+    months >= 1 ? `${months} aydır ödenmiyor` : "Vadesi yeni geçti",
+    row.openInvoices ? `${row.openInvoices} fatura` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const title = [
+    `En eski ödenmemiş fatura: ${formatDay(row.oldestUnpaid)}`,
+    row.carryOver ? "geçen yıldan devreden borç var" : null,
+    row.openInvoices ? `${row.openInvoices} vadesi geçmiş fatura açık` : null,
+    row.invoiceMonthly ? `aylık fatura ${formatMoney(row.invoiceMonthly)}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <span
+      title={title}
+      className={cn(
+        "inline-block whitespace-nowrap rounded px-1 text-[10px] font-medium",
+        months >= 3 ? "bg-red-100 text-red-800" : months >= 1 ? "bg-amber-100 text-amber-900" : "bg-muted text-muted-foreground",
+        className,
+      )}
+    >
+      {text}
     </span>
   );
 }

@@ -1,7 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { BellPlus, CalendarClock, ExternalLink, Info as InfoIcon, MessageCircle, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  BellPlus,
+  CalendarClock,
+  Check,
+  CheckCheck,
+  ExternalLink,
+  Info as InfoIcon,
+  MessageCircle,
+  Phone,
+  TriangleAlert,
+  X,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -18,7 +29,9 @@ import {
   KAPSO_INBOX_URL,
   OUTBOUND_LABELS,
   REPLY_ACTION_LABELS,
+  canSendNow,
   sendReceivableMessages,
+  updateReceivableFirmMobile,
   formatDay,
   formatDate,
   formatDateTime,
@@ -45,7 +58,7 @@ import { PaymentCalendarStrip } from "./payment-calendar";
 /**
  * Firma paneli (Cari Borçlar'da satıra tıklayınca sağda açılır):
  * mesaj kuralının sonucu, tahsilat ayarı, aylık fatura tutarı, hatırlatma /
- * ödeme sözü, tahsilat geçmişi ve bakiye geçmişi.
+ * hatırlatma, tahsilat geçmişi ve bakiye geçmişi.
  * Değiştirmek için "receivables:manage" izni gerekir; yoksa yalnızca görüntülenir.
  */
 
@@ -53,11 +66,11 @@ const errorText = (error: unknown, fallback: string) => (error instanceof Error 
 
 const MODE_HINTS: Record<CollectionMode, string> = {
   NORMAL: "Kurallara uyuyorsa mesaj gider",
-  NO_MESSAGE: "Hiçbir koşulda otomatik mesaj gitmez (düzenli ödeyenler)",
-  CALL_ONLY: "Mesaj gitmez; aranacaklar listesine düşer",
+  NO_MESSAGE: "Mesaj gitmez; borç kurala uyunca ara ara \"Bakiye uyarısı\" verir",
+  CALL_ONLY: "Mesaj gitmez; borç kurala uyunca \"Aranacak\" listesine düşer",
 };
 
-type ReminderType = "date" | "promise" | "monthly";
+type ReminderType = "date" | "monthly";
 
 type Tab = "whatsapp" | "settings" | "history";
 
@@ -124,11 +137,11 @@ export function FirmPanel({
     };
   }, [row.firmKey, row.firmRef]);
 
-  async function sendOne() {
+  async function sendOne(force = false) {
     setBusy(true);
     setActionError(null);
     try {
-      const result = await sendReceivableMessages([row.firmRef]);
+      const result = await sendReceivableMessages([row.firmRef], null, force);
       if (result.failed.length) setActionError(`Gönderilemedi: ${result.failed[0].error}`);
       else if (result.skipped.length) setActionError(`Gönderilmedi: ${result.skipped[0].reason}`);
       const updated = await fetchReceivableFirm(row.firmRef);
@@ -218,8 +231,20 @@ export function FirmPanel({
           )}
           <Info
             label="Aylık fatura"
-            value={firm?.monthlyAmount ? formatMoney(firm.monthlyAmount) : "Girilmemiş"}
-            hint={firm?.decision.months ? `${firm.decision.months.toLocaleString("tr-TR")} aylık` : undefined}
+            value={
+              firm?.monthlyAmount
+                ? formatMoney(firm.monthlyAmount)
+                : row.invoiceMonthly
+                  ? `${formatMoney(row.invoiceMonthly)} (faturalardan)`
+                  : "Girilmemiş"
+            }
+            hint={
+              row.oldestUnpaid
+                ? `En eski ödenmemiş fatura ${formatDate(row.oldestUnpaid)}${row.carryOver ? " · devreden borç var" : ""}`
+                : firm?.decision.months
+                  ? `${firm.decision.months.toLocaleString("tr-TR")} aylık`
+                  : undefined
+            }
           />
           <Info label="WhatsApp" value={row.mobile ? formatMobile(row.mobile) : "Cep yok"} />
         </div>
@@ -253,9 +278,11 @@ export function FirmPanel({
             canSend={canSend}
             kapsoReady={kapsoReady}
             busy={busy}
-            onSend={() => void sendOne()}
+            unreachable={row.firm.contact.unreachable ?? 0}
+            onSend={(force) => void sendOne(force)}
             onHandle={(id) => run(async () => (await handleReceivableReply(id)) ?? (await fetchReceivableFirm(row.firmRef)))}
             onReply={(text) => run(() => sendReceivableReply(row.firmRef, text))}
+            onMobile={(mobile) => run(() => updateReceivableFirmMobile(row.firmRef, mobile))}
           />
         )}
 
@@ -272,12 +299,18 @@ export function FirmPanel({
             <section className="flex flex-col gap-2">
               <h3 className="flex items-center gap-1.5 text-xs font-semibold">
                 <CalendarClock className="size-3.5" aria-hidden />
-                Hatırlatma ve ödeme sözü
+                Hatırlatma
               </h3>
+              {firm.mode !== "NORMAL" && (
+                <p className="rounded-md bg-amber-50 px-2 py-1 text-[11px] text-amber-900">
+                  Bu firma &quot;{MODE_LABELS[firm.mode]}&quot; ayarlı: hatırlatma yalnız WhatsApp mesajı alan firmalarda
+                  çalışır. Ayarı &quot;Normal&quot;e çevirince eklenenler yeniden geçerli olur.
+                </p>
+              )}
               {active.length === 0 ? (
                 <p className="text-[11px] text-muted-foreground">
-                  Açık hatırlatma yok. Müşteri &quot;şu tarihte hatırlatın&quot; ya da &quot;şu tarihte öderim&quot;
-                  derse ekleyin; o güne kadar otomatik mesaj gitmez.
+                  Açık hatırlatma yok. Müşteri &quot;şu tarihte hatırlatın&quot; derse ekleyin; o güne kadar otomatik
+                  mesaj gitmez.
                 </p>
               ) : (
                 <ul className="flex flex-col gap-1.5">
@@ -572,7 +605,7 @@ function ReminderForm({
   today: string;
   busy: boolean;
   onAdd: (input: {
-    kind: "REMIND" | "PROMISE";
+    kind: "REMIND";
     date?: string | null;
     monthlyDay?: number | null;
     note?: string | null;
@@ -599,7 +632,7 @@ function ReminderForm({
     const ok = await onAdd(
       type === "monthly"
         ? { kind: "REMIND", monthlyDay: day, note: note.trim() || null }
-        : { kind: type === "promise" ? "PROMISE" : "REMIND", date, note: note.trim() || null },
+        : { kind: "REMIND", date, note: note.trim() || null },
     );
     if (ok) setOpen(false);
   }
@@ -610,7 +643,6 @@ function ReminderForm({
         {(
           [
             ["date", "Bu tarihte hatırlat"],
-            ["promise", "Ödeme sözü verdi"],
             ["monthly", "Her ay hatırlat"],
           ] as [ReminderType, string][]
         ).map(([t, label]) => (
@@ -645,7 +677,7 @@ function ReminderForm({
           </label>
         ) : (
           <label className="flex flex-col gap-1 text-xs">
-            <span className="text-muted-foreground">{type === "promise" ? "Ödeyeceğini söylediği tarih" : "Hatırlatma tarihi"}</span>
+            <span className="text-muted-foreground">Hatırlatma tarihi</span>
             <input
               type="date"
               min={today}
@@ -661,7 +693,7 @@ function ReminderForm({
             value={note}
             onChange={(e) => setNote(e.target.value)}
             maxLength={500}
-            placeholder="Ör. Ahmet Bey aradı, maaş sonrası ödeyecek"
+            placeholder="Ör. Ahmet Bey aradı, ayın 20'sinde hatırlatın dedi"
             className="h-9 rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
@@ -669,9 +701,7 @@ function ReminderForm({
       <p className="text-xs text-muted-foreground">
         {type === "monthly"
           ? "Her ay seçilen gün hatırlatma gider; o ay borcu yoksa atlanır. Bu firmaya başka otomatik mesaj gitmez."
-          : type === "promise"
-            ? "O tarihe kadar mesaj gitmez. Sonraki Excel'de borç düşmüşse söz tutuldu sayılır; tarih geçip düşmemişse \"sözü tutulmadı\" olur."
-            : "O tarihe kadar mesaj gitmez; o gün hatırlatma gider. Önceden ödeme gelirse kendiliğinden kapanır."}
+          : "O tarihe kadar mesaj gitmez; o gün hatırlatma gider. Önceden ödeme gelirse kendiliğinden kapanır."}
       </p>
       <div className="flex justify-end gap-2">
         <Button variant="outline" className="h-9 px-3" onClick={() => setOpen(false)} disabled={busy}>
@@ -689,13 +719,109 @@ function ReminderForm({
 
 type TimelineItem =
   | { kind: "out"; at: string; m: ReceivableFirmDetail["messages"][number] }
-  | { kind: "in"; at: string; r: ReceivableFirmDetail["replies"][number] };
+  | { kind: "in"; at: string; r: ReceivableFirmDetail["replies"][number] }
+  | { kind: "note"; at: string; l: ReceivableFirmDetail["logs"][number] };
+
+/** Sohbette gösterilen firma geçmişi kayıtları: aramalar, numara değişikliği, bakiye uyarısı */
+const CHAT_NOTE = /^(Arandı:|Cep numarası|Bakiye uyarısı)/;
+
+const dayLabel = (iso: string) =>
+  new Date(iso).toLocaleDateString("tr-TR", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Istanbul" });
+const timeLabel = (iso: string) =>
+  new Date(iso).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul" });
+
+/** WhatsApp'taki gibi tikler: gönderildi ✓, iletildi ✓✓, okundu mavi ✓✓ */
+function Ticks({ status }: { status: ReceivableFirmDetail["messages"][number]["status"] }) {
+  if (status === "FAILED") return <TriangleAlert className="size-3.5 text-red-600" aria-label="İletilemedi" />;
+  if (status === "SENT") return <Check className="size-3.5 text-slate-400" aria-label="Gönderildi" />;
+  return <CheckCheck className={cn("size-3.5", status === "READ" ? "text-sky-500" : "text-slate-400")} aria-label={OUTBOUND_LABELS[status]} />;
+}
+
+/** WhatsApp sohbet görünümü: eskiden yeniye, gün ayraçlı; aramalar ortada not olarak */
+function ChatView({ items }: { items: TimelineItem[] }) {
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
+  }, [items.length]);
+  return (
+    <div className="max-h-[460px] overflow-y-auto rounded-lg border border-border bg-[#efeae2] p-3 dark:bg-muted/40">
+      <ol className="flex flex-col gap-1.5">
+        {items.map((item, i) => {
+          const day = dayLabel(item.at);
+          const sep = i === 0 || dayLabel(items[i - 1].at) !== day;
+          const key = item.kind === "out" ? `o${item.m.id}` : item.kind === "in" ? `i${item.r.id}` : `n${item.l.id}`;
+          return (
+            <li key={key} className="flex flex-col gap-1.5">
+              {sep && (
+                <span className="mx-auto my-1 rounded-md bg-white/90 px-2 py-0.5 text-[10px] font-medium text-slate-600 shadow-sm dark:bg-background">
+                  {day}
+                </span>
+              )}
+              {item.kind === "out" ? (
+                <div className="ml-auto max-w-[80%] rounded-lg rounded-tr-none bg-[#d9fdd3] px-2.5 py-1.5 text-xs text-slate-900 shadow-sm">
+                  {item.m.manual ? (
+                    <p className="whitespace-pre-wrap">{item.m.text ?? "mesaj"}</p>
+                  ) : (
+                    <p>
+                      <span className="font-medium">Bakiye hatırlatma şablonu</span>
+                      {item.m.balance !== null && ` · ${formatMoney(item.m.balance)}`}
+                      <span className="block text-[10px] text-slate-500">{item.m.templateName}</span>
+                    </p>
+                  )}
+                  {item.m.error && <p className="text-[10px] text-red-700">{item.m.error}</p>}
+                  <span className="mt-0.5 flex items-center justify-end gap-1 text-[10px] text-slate-500">
+                    {item.m.manual ? (item.m.sentBy ? `Kokpit · ${item.m.sentBy}` : "Kapso") : item.m.sentBy}
+                    <span>{timeLabel(item.m.sentAt)}</span>
+                    <Ticks status={item.m.status} />
+                  </span>
+                </div>
+              ) : item.kind === "in" ? (
+                <div className="mr-auto max-w-[80%] rounded-lg rounded-tl-none bg-white px-2.5 py-1.5 text-xs text-slate-900 shadow-sm">
+                  {item.r.otherFirm && (
+                    <span className="block text-[10px] font-medium text-sky-700">{item.r.otherFirm} mesajına (aynı numara)</span>
+                  )}
+                  {item.r.action ? (
+                    <span className="inline-block rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 font-medium text-sky-800">
+                      {REPLY_ACTION_LABELS[item.r.action]}
+                    </span>
+                  ) : (
+                    <p className="whitespace-pre-wrap">{item.r.text ?? "mesaj"}</p>
+                  )}
+                  <span className="mt-0.5 flex items-center justify-end gap-1 text-[10px] text-slate-500">
+                    {item.r.handledAt ? `işlendi${item.r.handledBy ? ` · ${item.r.handledBy}` : ""}` : <b className="text-rose-700">işlenmedi</b>}
+                    <span>{timeLabel(item.r.receivedAt)}</span>
+                  </span>
+                </div>
+              ) : (
+                <span className="mx-auto flex max-w-[90%] items-center gap-1 rounded-md bg-[#fff5c4] px-2 py-1 text-center text-[11px] text-slate-700 shadow-sm">
+                  {item.l.text.startsWith("Arandı:") ? (
+                    <Phone className="size-3 shrink-0" aria-hidden />
+                  ) : (
+                    <InfoIcon className="size-3 shrink-0" aria-hidden />
+                  )}
+                  {item.l.text.replace(/ \(sıraya dönüş [^)]*\)$/, "")}
+                  <span className="text-[10px] text-slate-500">
+                    · {item.l.user ? `${item.l.user} · ` : ""}
+                    {timeLabel(item.l.createdAt)}
+                  </span>
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      <div ref={end} />
+    </div>
+  );
+}
 
 function WhatsAppSection({
   firm,
   canSend,
   kapsoReady,
   busy,
+  unreachable,
+  onMobile,
   onSend,
   onHandle,
   onReply,
@@ -704,7 +830,9 @@ function WhatsAppSection({
   canSend: boolean;
   kapsoReady: boolean;
   busy: boolean;
-  onSend: () => void;
+  unreachable: number;
+  onMobile: (mobile: string | null) => Promise<boolean>;
+  onSend: (force?: boolean) => void;
   onHandle: (id: number) => void;
   onReply: (text: string) => Promise<boolean>;
 }) {
@@ -712,8 +840,10 @@ function WhatsAppSection({
   const timeline: TimelineItem[] = [
     ...firm.messages.map((m) => ({ kind: "out" as const, at: m.sentAt, m })),
     ...firm.replies.map((r) => ({ kind: "in" as const, at: r.receivedAt, r })),
-  ].sort((a, b) => b.at.localeCompare(a.at));
-  const willSend = firm.decision.status === "send" || firm.decision.status === "remind_today";
+    ...firm.logs.filter((l) => CHAT_NOTE.test(l.text)).map((l) => ({ kind: "note" as const, at: l.createdAt, l })),
+  ].sort((a, b) => a.at.localeCompare(b.at));
+  const willSend = canSendNow(firm.decision);
+  const [confirmForce, setConfirmForce] = useState(false);
 
   return (
     <section className="flex flex-col gap-3">
@@ -733,12 +863,70 @@ function WhatsAppSection({
             <ExternalLink className="size-3.5" aria-hidden />
           </a>
           {canSend && willSend && (
-            <Button className="h-8 px-3 text-xs" disabled={busy || !kapsoReady} onClick={onSend}>
+            <Button className="h-8 px-3 text-xs" disabled={busy || !kapsoReady} onClick={() => onSend()}>
               Şimdi gönder
+            </Button>
+          )}
+          {canSend && firm.decision.canForce && !confirmForce && (
+            <Button
+              variant="outline"
+              className="h-8 px-3 text-xs"
+              disabled={busy || !kapsoReady}
+              title="Son mesajın üzerinden bekleme süresi dolmadı; gerekirse yine de gönderebilirsiniz"
+              onClick={() => setConfirmForce(true)}
+            >
+              Beklemeyi kaldır
             </Button>
           )}
         </div>
       </div>
+
+      {canSend && firm.decision.canForce && confirmForce && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <span>
+            Son mesaj {firm.decision.label.replace("Gönderildi: ", "")} tarihinde gitti. Bekleme süresini yok sayıp şimdi
+            yeniden göndermek istiyor musunuz? (Kural yine bakılır: hafta sonu, cevap, eski bakiye varsa gitmez.)
+          </span>
+          <span className="flex gap-2">
+            <Button variant="outline" className="h-7 px-2 text-xs" disabled={busy} onClick={() => setConfirmForce(false)}>
+              Vazgeç
+            </Button>
+            <Button
+              className="h-7 px-2 text-xs"
+              disabled={busy || !kapsoReady}
+              onClick={() => {
+                setConfirmForce(false);
+                onSend(true);
+              }}
+            >
+              Evet, gönder
+            </Button>
+          </span>
+        </div>
+      )}
+
+      {firm.decision.weekend && (
+        <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+          Hafta sonu WhatsApp mesajı gitmez; bu firmanın mesajı pazartesi gider.
+        </p>
+      )}
+
+      {unreachable >= 3 && (
+        <p className="rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-xs text-orange-900">
+          <b>{unreachable} kez ulaşılamadı:</b> arka arkaya aranıp ulaşılamadı. Numarayı kontrol edin ya da başka yoldan
+          ulaşın.
+        </p>
+      )}
+
+      <MobileEditor firm={firm} canEdit={canSend} busy={busy} onSave={onMobile} />
+
+      {!!firm.sharedWith?.length && (
+        <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+          <b>Ortak numara:</b> bu cep numarası {firm.sharedWith.join(", ")} firmalarında da kayıtlı. WhatsApp&apos;taki
+          gibi tek sohbet sayılır: bu numaradan gelen cevap hepsini &quot;Cevap verdi&quot; yapar, birinde işlenince
+          hepsinde işlenir.
+        </p>
+      )}
 
       {pending.map((r) => (
         <div
@@ -751,7 +939,8 @@ function WhatsAppSection({
             </span>
             {r.text && !r.action && <span className="text-sm">“{r.text}”</span>}
             <span className="text-xs text-muted-foreground">
-              {formatDateTime(r.receivedAt)} · +{r.phone} · Aşağıdan ya da Kapso&apos;dan cevap yazınca kendiliğinden işlenir;
+              {formatDateTime(r.receivedAt)} · +{r.phone}
+              {r.otherFirm && ` · ${r.otherFirm} mesajına cevap (aynı numara)`} · Aşağıdan ya da Kapso&apos;dan cevap yazınca kendiliğinden işlenir;
               cevap gerekmiyorsa &quot;İşlendi&quot; deyin.
             </span>
           </div>
@@ -763,6 +952,12 @@ function WhatsAppSection({
         </div>
       ))}
 
+      {timeline.length === 0 ? (
+        <p className="text-xs text-muted-foreground">Bu firmaya henüz WhatsApp mesajı gönderilmedi.</p>
+      ) : (
+        <ChatView items={timeline} />
+      )}
+
       {canSend && (
         <ReplyBox
           key={firm.replies[0]?.id ?? "yok"}
@@ -773,52 +968,6 @@ function WhatsAppSection({
         />
       )}
 
-      {timeline.length === 0 ? (
-        <p className="text-xs text-muted-foreground">Bu firmaya henüz WhatsApp mesajı gönderilmedi.</p>
-      ) : (
-        <ul className="flex flex-col gap-1.5 text-[11px]">
-          {timeline.map((item) =>
-            item.kind === "out" ? (
-              <li key={`o${item.m.id}`} className="flex flex-wrap gap-x-2">
-                <span className="text-muted-foreground">{formatDateTime(item.m.sentAt)}</span>
-                {item.m.manual ? (
-                  <span className="text-sky-900">
-                    → {item.m.sentBy ? `Kokpit'ten yazıldı (${item.m.sentBy})` : "Kapso'dan yazıldı"}: “{item.m.text ?? "mesaj"}”
-                  </span>
-                ) : (
-                  <span>
-                    → Şablon gönderildi{item.m.balance !== null && ` (${formatMoney(item.m.balance)})`}
-                    {item.m.sentBy && ` · ${item.m.sentBy}`}
-                  </span>
-                )}
-                <span
-                  className={cn(
-                    "font-medium",
-                    item.m.status === "READ" && "text-sky-700",
-                    item.m.status === "FAILED" && "text-red-700",
-                  )}
-                >
-                  {OUTBOUND_LABELS[item.m.status]}
-                  {item.m.readAt && ` ${formatDateTime(item.m.readAt)}`}
-                  {item.m.error && `: ${item.m.error}`}
-                </span>
-              </li>
-            ) : (
-              <li key={`i${item.r.id}`} className="flex flex-wrap gap-x-2">
-                <span className="text-muted-foreground">{formatDateTime(item.r.receivedAt)}</span>
-                <span className="text-rose-800">
-                  ← {item.r.action ? REPLY_ACTION_LABELS[item.r.action] : `“${item.r.text ?? "mesaj"}”`}
-                </span>
-                {item.r.handledAt && (
-                  <span className="text-muted-foreground">
-                    · işlendi{item.r.handledBy && ` (${item.r.handledBy})`}
-                  </span>
-                )}
-              </li>
-            ),
-          )}
-        </ul>
-      )}
     </section>
   );
 }
@@ -974,6 +1123,86 @@ function MissingNotice({
               onError={onError}
               onDone={(text) => setNote(onDone(text))}
             />
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** WhatsApp numarası: Kokpit'ten girilen numara Excel'dekinin yerine geçer (sonraki yüklemelerde de) */
+function MobileEditor({
+  firm,
+  canEdit,
+  busy,
+  onSave,
+}: {
+  firm: ReceivableFirmDetail;
+  canEdit: boolean;
+  busy: boolean;
+  onSave: (mobile: string | null) => Promise<boolean>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState("");
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs">
+      <span className="text-muted-foreground">Cep numarası</span>
+      {editing ? (
+        <form
+          className="flex flex-wrap items-center gap-1.5"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (value.trim() && (await onSave(value))) setEditing(false);
+          }}
+        >
+          <label className="sr-only" htmlFor="firm-mobile">
+            Yeni cep numarası
+          </label>
+          <input
+            id="firm-mobile"
+            type="tel"
+            required
+            autoFocus
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            placeholder="05xx xxx xx xx"
+            className="h-7 w-40 rounded-md border border-input bg-background px-2 text-xs"
+          />
+          <Button type="submit" className="h-7 px-2 text-xs" disabled={busy}>
+            Kaydet
+          </Button>
+          <Button type="button" variant="outline" className="h-7 px-2 text-xs" onClick={() => setEditing(false)}>
+            Vazgeç
+          </Button>
+        </form>
+      ) : (
+        <>
+          <span className="font-medium">{firm.mobile ? formatMobile(firm.mobile) : "Yok"}</span>
+          {firm.mobileOverride && (
+            <span className="rounded bg-sky-50 px-1 text-[10px] text-sky-800" title="Excel'deki numaranın yerine bu numara kullanılır">
+              Kokpit&apos;ten girildi
+            </span>
+          )}
+          {canEdit && (
+            <span className="ml-auto flex gap-1.5">
+              <Button
+                variant="outline"
+                className="h-7 px-2 text-xs"
+                disabled={busy}
+                onClick={() => {
+                  setValue(firm.mobile ? formatMobile(firm.mobile) : "");
+                  setEditing(true);
+                }}
+              >
+                {firm.mobile ? "Değiştir" : "Numara gir"}
+              </Button>
+              {firm.mobileOverride && (
+                <Button variant="outline" className="h-7 px-2 text-xs" disabled={busy} onClick={() => void onSave(null)}>
+                  Excel&apos;deki numaraya dön
+                </Button>
+              )}
+            </span>
           )}
         </>
       )}
