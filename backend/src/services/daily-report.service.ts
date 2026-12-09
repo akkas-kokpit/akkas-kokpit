@@ -2907,8 +2907,9 @@ export class DailyReportService {
         });
       }
 
-      const date = toDateOnly(reportDate);
+      const today = todayInIstanbul();
       // Dosya düzenlenen taslağa eklenir; taslak yoksa bugün yeni taslak açılır
+      // (sayfa gece yarısından önce açılmış olsa da bugüne).
       const draft = draftId
         ? await this.dailyReportRepository.findDraftById(userId, draftId)
         : null;
@@ -2921,7 +2922,8 @@ export class DailyReportService {
           },
         );
       }
-      this.assertWritable(reportDate, todayInIstanbul(), draft !== null);
+      const newDay = draft ? fromDateOnly(draft.reportDate) : today;
+      const date = toDateOnly(newDay);
 
       if ((draft?.attachments.length ?? 0) >= ATTACHMENT_MAX_COUNT) {
         throw new AppError(
@@ -2939,7 +2941,7 @@ export class DailyReportService {
         const dayAssignments =
           await this.dailyReportRepository.findAssignmentsForDay(
             userId,
-            reportDate,
+            newDay,
           );
         reportId = await this.dailyReportRepository.ensureDraft(
           userId,
@@ -2981,11 +2983,17 @@ export class DailyReportService {
       });
     }
 
-    if (attachment.report.status === "SUBMITTED") {
-      throw new AppError("Gönderilmiş raporun dosyaları değiştirilemez.", {
-        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
-        code: "REPORT_SENT",
-      });
+    // Gönderilmiş ya da Silinenler'deki taslağın dosyaları değiştirilemez
+    if (attachment.report.status !== "DRAFT") {
+      throw new AppError(
+        attachment.report.status === "SUBMITTED"
+          ? "Gönderilmiş raporun dosyaları değiştirilemez."
+          : "Silinen taslağın dosyaları değiştirilemez. Önce geri al.",
+        {
+          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          code: "REPORT_SENT",
+        },
+      );
     }
 
     // Buraya gelen ek gönderilmemiş bir taslağa ait: taslak her zaman açık
@@ -3117,9 +3125,9 @@ export class DailyReportService {
       );
     }
 
-    // Taslağı olmayan geçmiş güne yeni rapor yazılamaz; taslak her zaman açık
-    const draftDay = draft ? fromDateOnly(draft.reportDate) : input.reportDate;
-    this.assertWritable(draftDay, today, draft !== null);
+    // Yeni rapor her zaman bugüne açılır (sayfa gece yarısından önce
+    // açılmış olsa da yazılan kaybolmaz); taslak kendi gününde kalır.
+    const draftDay = draft ? fromDateOnly(draft.reportDate) : today;
     // Rapor gönderildiği günün raporu olur: eski günün taslağı bugün
     // gönderilirse bugünün tarihiyle gider. Taslak kaydı kendi gününde kalır.
     const sendDay = action === "SUBMITTED" ? today : draftDay;

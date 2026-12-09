@@ -100,7 +100,6 @@ export class DailyReportRepository {
   private readonly osgbActivities = new OsgbReportActivityRepository();
 
 
-  /** Kişinin o günkü taslağı. Aynı anda en fazla bir taslak tutulur. */
   /** Kullanıcının belirli bir taslağı (gönderilmemiş, silinmemiş) */
   findDraftById(
     userId: number,
@@ -515,6 +514,8 @@ export class DailyReportRepository {
       orderBy: [
         { reportDate: "desc" },
         { submittedAt: { sort: "desc", nulls: "first" } },
+        // Aynı günün birden fazla taslağı: en son açılan üstte
+        { id: "desc" },
       ],
       select: {
         id: true,

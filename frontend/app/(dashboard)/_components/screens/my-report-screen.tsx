@@ -118,6 +118,23 @@ export function MyReportScreen() {
   const editVersionRef = useRef(0);
   /** Devam eden kayıt (gönderim, bitmesini bekler) */
   const savingRef = useRef<Promise<string | null> | null>(null);
+  /**
+   * Otomatik kaydın açtığı taslağın id'si, ekran yenilenmeden de hemen
+   * bilinsin: hemen ardından gelen kayıt / dosya / gönderim aynı taslağı
+   * kullanır, ikinci bir taslak ya da rapor açılmaz. slot: hangi açılışa ait.
+   */
+  const createdDraftRef = useRef<{ slot: number; id: number } | null>(null);
+  /** Açık raporun taslak id'si (yeni açılan taslak dahil) */
+  const currentDraftId = useCallback(
+    (draft: DailyReport | null | undefined): number | undefined => {
+      if (draft) return draft.id;
+      const created = createdDraftRef.current;
+      return created && created.slot === requestRef.current
+        ? created.id
+        : undefined;
+    },
+    [],
+  );
   /** Kayıt fonksiyonunun her zaman en güncel değerleri okuması için */
   const latestRef = useRef({
     day: null as MyReportDay | null,
@@ -241,13 +258,14 @@ export function MyReportScreen() {
               body: text.length > 0 ? current.body : "",
               recipientIds: current.recipients.map((person) => person.id),
               isImportant: current.isImportant,
-              draftId: currentDay.draft?.id,
+              draftId: currentDraftId(currentDay.draft),
             },
             { keepalive },
           );
 
           // Bu arada başka bir taslağa / güne geçildiyse ekrana dokunma
           if (requestRef.current !== slot) return null;
+          createdDraftRef.current = { slot, id: saved.id };
 
           setDay((existing) =>
             existing ? { ...existing, draft: saved } : existing,
@@ -272,7 +290,7 @@ export function MyReportScreen() {
       if (savingRef.current === promise) savingRef.current = null;
       return result;
     },
-    [loadRecent],
+    [loadRecent, currentDraftId],
   );
 
   // Yazmayı bıraktıktan 2 saniye sonra taslağı kaydet
@@ -381,11 +399,14 @@ export function MyReportScreen() {
     // Süren kayıt yeni taslağı açıyorsa bitsin; dosya aynı taslağa eklensin
     if (savingRef.current) await savingRef.current;
     const current = dayRef.current ?? day;
+    const slot = requestRef.current;
     const updated = await uploadReportAttachment(
       current.date,
       file,
-      current.draft?.id,
+      currentDraftId(current.draft),
     );
+    if (requestRef.current !== slot) return;
+    createdDraftRef.current = { slot, id: updated.id };
     setDay((current) => (current ? { ...current, draft: updated } : current));
     setJustSent(null);
     void loadRecent();
@@ -562,7 +583,8 @@ export function MyReportScreen() {
         body: bodyText.length > 0 ? body : "",
         recipientIds: recipients.map((person) => person.id),
         isImportant,
-        draftId: day.draft?.id,
+        // Gönderimden hemen önce otomatik kayıt taslak açtıysa o taslak gider
+        draftId: currentDraftId(dayRef.current?.draft ?? day.draft),
       };
 
       await submitMyReport(input);
