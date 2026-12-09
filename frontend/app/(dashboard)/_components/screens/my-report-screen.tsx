@@ -240,6 +240,8 @@ export function MyReportScreen() {
           setDay((existing) =>
             existing ? { ...existing, draft: saved } : existing,
           );
+          // Yeni taslak açıldıysa Taslaklar listesinde hemen görünsün
+          if (currentDay.draft?.id !== saved.id) void loadRecent();
           // Kayıt sürerken yeni bir şey yazılmadıysa form temiz sayılır
           if (editVersionRef.current === version) {
             setIsDirty(false);
@@ -258,7 +260,7 @@ export function MyReportScreen() {
       if (savingRef.current === promise) savingRef.current = null;
       return result;
     },
-    [],
+    [loadRecent],
   );
 
   // Yazmayı bıraktıktan 2 saniye sonra taslağı kaydet
@@ -612,6 +614,8 @@ export function MyReportScreen() {
     setJustSent(null);
     setComposeKey((key) => key + 1);
     void load(undefined, { fresh: true });
+    // Bırakılan taslak Taslaklar'da güncel başlığıyla görünsün
+    void loadRecent();
   }
 
   /** Başka rapora geçmeden önce yazılanı kaydeder; kaydedilemezse sorar */
@@ -710,17 +714,6 @@ export function MyReportScreen() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          {/* Araç: büyük plaka yerine küçük etiket */}
-          {day.vehicle ? (
-            <p className="flex items-center gap-2 text-sm text-muted-foreground">
-              <span className="rounded-md border border-border bg-background px-2 py-0.5 font-mono text-[13px] font-semibold text-foreground">
-                {day.vehicle.plate}
-              </span>
-              {day.vehicle.brandModel}
-            </p>
-          ) : (
-            <p className="text-sm text-muted-foreground">Araç atanmamış</p>
-          )}
           {/* Mail gibi: açık taslak Taslaklar'da kalır, boş yeni rapor açılır */}
           {draft && !day.isLocked && (
             <Button
