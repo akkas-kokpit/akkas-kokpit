@@ -22,6 +22,24 @@ const pendingSelect = {
  * dokunur; Teşvik kodu daily-report.repository.ts içinde ayrı durur.
  */
 export class OsgbReportActivityRepository {
+  /**
+   * OSGB aksiyon raporundan çekilen hareketleri yazar. Aynı kayıt
+   * (source + sourceId) ikinci kez gelirse atlanır; rapora bağlanmış
+   * hareketler de bu yüzden tekrar eklenmez.
+   */
+  async insertMany(
+    rows: Prisma.ExternalReportActivityCreateManyInput[],
+  ): Promise<number> {
+    if (rows.length === 0) return 0;
+
+    const result = await prisma.externalReportActivity.createMany({
+      data: rows,
+      skipDuplicates: true,
+    });
+
+    return result.count;
+  }
+
   /** Henüz günlük rapora aktarılmamış OSGB olayları ("Günlük Raporum" önizlemesi) */
   findPending(userId: number, reportDate: Date) {
     return prisma.externalReportActivity.findMany({

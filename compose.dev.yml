@@ -30,7 +30,10 @@ services:
       KAPSO_TEMPLATE: "${KAPSO_TEMPLATE:-odeme_hatirlatma}"
       KAPSO_REMINDER_TEMPLATE: "${KAPSO_REMINDER_TEMPLATE:-talep_uzerine_hatirlatma}"
       KAPSO_TEMPLATE_LANG: "${KAPSO_TEMPLATE_LANG:-tr}"
-      OSGB_INTEGRATION_API_KEY: ${OSGB_INTEGRATION_API_KEY}
+      # OSGB Akkaş aksiyon raporu (günlük rapora OSGB hareketleri). Boşsa kapalı.
+      OSGB_API_BASE_URL: "${OSGB_API_BASE_URL:-}"
+      OSGB_API_USERNAME: "${OSGB_API_USERNAME:-}"
+      OSGB_API_PASSWORD: "${OSGB_API_PASSWORD:-}"
     ports:
       - "127.0.0.1:8094:4001"
     volumes:

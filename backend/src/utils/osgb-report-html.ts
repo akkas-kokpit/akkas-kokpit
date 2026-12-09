@@ -1,6 +1,8 @@
 /**
  * OSGB'den gelen olayların (tamamlanan ziyaret, not ve iletişim bilgisi
- * değişiklikleri) günlük rapora eklenen metni. Biçim tesvik-report-html.ts
+ * değişiklikleri) günlük rapora eklenen metni. Olaylar OSGB aksiyon
+ * raporundan çekilir (osgb-report-sync.service.ts); eski kayıtlarda içerik
+ * boş gelebilir, o zaman yalnızca firma ve olay türü yazılır. Biçim tesvik-report-html.ts
  * ile aynıdır: kalın başlık ve altında madde listesi. Çalışan değiştiremez;
  * rapor gönderilirken sunucu tarafından raporun sonuna eklenir.
  */
@@ -167,6 +169,16 @@ function activitySentence(item: OsgbReportActivity): string | null {
         case "NOTE_DELETED": {
             const text = multiline(clean((details as OsgbNoteDetails).text));
 
+            if (!text) {
+                const verb =
+                    item.activityType === "NOTE_CREATED"
+                        ? "not düşüldü"
+                        : item.activityType === "NOTE_UPDATED"
+                          ? "not güncellendi"
+                          : "not silindi";
+                return `<strong>${company}</strong> firmasına ilişkin ${verb}.`;
+            }
+
             if (item.activityType === "NOTE_CREATED") {
                 return `<strong>${company}</strong> firmasına ilişkin “${text}” notu düşüldü.`;
             }
@@ -180,8 +192,22 @@ function activitySentence(item: OsgbReportActivity): string | null {
         case "CONTACT_UPDATED":
         case "CONTACT_DELETED": {
             const contact = details as OsgbContactDetails;
-            const name = escapeHtml(withPossessive(clean(contact.fullName)));
+            const fullName = clean(contact.fullName);
             const prefix = contactPrefix(contact);
+
+            // Kişi adı gelmediyse (eski kayıtlar) yalnızca olay yazılır.
+            if (!fullName) {
+                const lead = prefix ? `${prefix} ` : "";
+                const verb =
+                    item.activityType === "CONTACT_CREATED"
+                        ? "eklendi"
+                        : item.activityType === "CONTACT_UPDATED"
+                          ? "güncellendi"
+                          : "sistemden silindi";
+                return `<strong>${company}</strong> firmasına ilişkin ${lead}iletişim bilgisi ${verb}.${contactEmail(contact)}`;
+            }
+
+            const name = escapeHtml(withPossessive(fullName));
             const lead = prefix ? `${prefix} ${name}` : name;
 
             if (item.activityType === "CONTACT_CREATED") {

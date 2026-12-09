@@ -25,7 +25,10 @@ services:
     restart: unless-stopped
     environment:
       TESVIK_INTEGRATION_API_KEY: ${TESVIK_INTEGRATION_API_KEY}
-      OSGB_INTEGRATION_API_KEY: ${OSGB_INTEGRATION_API_KEY}
+      # OSGB Akkaş aksiyon raporu (günlük rapora OSGB hareketleri). Boşsa kapalı.
+      OSGB_API_BASE_URL: "${OSGB_API_BASE_URL:-}"
+      OSGB_API_USERNAME: "${OSGB_API_USERNAME:-}"
+      OSGB_API_PASSWORD: "${OSGB_API_PASSWORD:-}"
       NODE_ENV: production
       PORT: 4001
       DATABASE_URL: postgresql://kokpit:${POSTGRES_PASSWORD}@database:5432/akkas_kokpit_prod

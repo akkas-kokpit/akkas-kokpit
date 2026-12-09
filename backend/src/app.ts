@@ -35,7 +35,6 @@ import { vehicleRequestRouter } from "./routes/vehicle-request.routes.js";
 import { externalReportActivityRouter } from "./routes/external-report-activity.routes.js";
 import { shipmentRouter } from "./routes/shipment.routes.js";
 import { switchboardCallRouter } from "./routes/switchboard-call.routes.js";
-import { osgbReportActivityRouter } from "./routes/osgb-report-activity.routes.js";
 import { visitorRouter } from "./routes/visitor.routes.js";
 
 export const app = express();
@@ -70,7 +69,6 @@ app.use("/api/vehicle-records", vehicleRecordRouter);
 app.use("/api/daily-entries", dailyEntryRouter);
 app.use("/api/daily-reports", dailyReportRouter);
 app.use("/api/internal/report-activities", externalReportActivityRouter);
-app.use("/api/internal/report-activities", osgbReportActivityRouter);
 app.use("/api/daily-overview", dailyOverviewRouter);
 app.use("/api/reports", reportRouter);
 
