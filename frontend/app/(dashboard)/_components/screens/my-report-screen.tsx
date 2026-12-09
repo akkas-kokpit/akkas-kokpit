@@ -380,7 +380,7 @@ export function MyReportScreen() {
   }
 
   const isToday = day.date === day.today;
-  // Geçmiş günün taslağı: mail gibi silinene kadar açık, istenince gönderilir
+  // Geçmiş günün taslağı: silinene kadar açık; gönderilince bugünün raporu olur
   const isPastDraft = !day.isLocked && day.date < day.today;
   const relative = relativeDayLabel(day.date, day.today);
   const sentCount = day.sent.length;
@@ -726,8 +726,8 @@ export function MyReportScreen() {
                     <span className="font-medium">
                       {formatDayLong(day.date)}
                     </span>{" "}
-                    gününe ait. İstediğin zaman düzenleyip gönderebilirsin;
-                    o günün raporu olarak gider.
+                    günü kaydedildi. Gönderdiğinde bugünün tarihiyle (
+                    {formatDayLong(day.today)}) gider.
                   </span>
                 </p>
               )}

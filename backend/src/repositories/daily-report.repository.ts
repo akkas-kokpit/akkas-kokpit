@@ -163,8 +163,10 @@ export class DailyReportRepository {
      * until: bu raporun gönderim anı.
      */
     buildAutoHtml?: (since: Date | null, until: Date) => Promise<string>;
+    /** Taslağın kayıtlı günü (eski taslak bugün gönderilirken reportDate'ten farklı) */
+    draftDate?: Date;
   }): Promise<DailyReportWithRelations> {
-    const { id, recipientIds, buildAutoHtml, ...fields } = data;
+    const { id, recipientIds, buildAutoHtml, draftDate, ...fields } = data;
 
     return prisma.$transaction(async (tx) => {
       await tx.$queryRaw`
@@ -178,7 +180,7 @@ export class DailyReportRepository {
           where: {
             id,
             userId: fields.userId,
-            reportDate: fields.reportDate,
+            reportDate: draftDate ?? fields.reportDate,
             status: "DRAFT",
           },
           select: { id: true },

@@ -609,10 +609,15 @@ export class DailyReportService {
       day === today ||
       (day < today &&
         (await this.dailyReportRepository.findDraft(userId, dayDate)) !== null);
+    // Eski taslak gönderilince bugünün raporu olarak gider: otomatik içerik
+    // (işler, ziyaretler, teklifler, notlar) bugünden gelir.
+    const autoDay = writable ? today : day;
+    const autoDate = toDateOnly(autoDay);
 
     const [
       draft,
       sent,
+      autoDaySent,
       dayAssignments,
       entries,
       salesVisits,
@@ -624,33 +629,37 @@ export class DailyReportService {
 
       this.dailyReportRepository.findSentOfDay(userId, dayDate),
 
-      this.dailyReportRepository.findAssignmentsForDay(userId, day),
+      autoDay !== day
+        ? this.dailyReportRepository.findSentOfDay(userId, autoDate)
+        : Promise.resolve(null),
+
+      this.dailyReportRepository.findAssignmentsForDay(userId, autoDay),
 
       writable
         ? this.dailyReportRepository.findDoneEntriesOfDay(
           userId,
-          dayDate,
+          autoDate,
         )
         : Promise.resolve([]),
 
       // Kendi raporunda ziyaret kaydedildiği anda görünür ("Günü kapat" beklenmez)
-      this.dailyReportRepository.findSalesVisitsOfDay([userId], dayDate, {
+      this.dailyReportRepository.findSalesVisitsOfDay([userId], autoDate, {
         includeOpenDays: true,
       }),
 
-      this.dailyReportRepository.findOffersOfDay(userId, day),
+      this.dailyReportRepository.findOffersOfDay(userId, autoDay),
 
       // Teşvik firma notları yalnızca yazılabilen rapora eklenir.
       writable
         ? this.dailyReportRepository.findPendingTesvikNotes(
           userId,
-          dayDate,
+          autoDate,
         )
         : Promise.resolve([]),
 
       // OSGB olayları da Teşvik notları gibi yalnızca yazılabilen rapora eklenir.
       writable
-        ? this.osgbActivityRepository.findPending(userId, dayDate)
+        ? this.osgbActivityRepository.findPending(userId, autoDate)
         : Promise.resolve([]),
     ]);
 
@@ -683,10 +692,10 @@ export class DailyReportService {
           entries,
           salesVisits,
           offers,
-          lastSubmittedAt(sent),
+          lastSubmittedAt(autoDaySent ?? sent),
         ) +
-        buildTesvikReportHtml(tesvikNotes, dayDate) +
-        buildOsgbReportHtml(osgbActivities, dayDate)
+        buildTesvikReportHtml(tesvikNotes, autoDate) +
+        buildOsgbReportHtml(osgbActivities, autoDate)
         : "";
 
     return {
@@ -3049,13 +3058,17 @@ export class DailyReportService {
     action: "DRAFT" | "SUBMITTED",
   ): Promise<DailyReportItem> {
     const today = todayInIstanbul();
-    const reportDate = toDateOnly(input.reportDate);
+    const draftDate = toDateOnly(input.reportDate);
     this.assertWritable(
       input.reportDate,
       today,
       input.reportDate < today &&
-        (await this.dailyReportRepository.findDraft(userId, reportDate)) !== null,
+        (await this.dailyReportRepository.findDraft(userId, draftDate)) !== null,
     );
+    // Rapor gönderildiği günün raporu olur: eski günün taslağı bugün
+    // gönderilirse bugünün tarihiyle gider. Taslak kaydı kendi gününde kalır.
+    const sendDay = action === "SUBMITTED" ? today : input.reportDate;
+    const reportDate = toDateOnly(sendDay);
 
     const title = input.title.trim();
     const body = sanitizeReportHtml(input.body);
@@ -3090,16 +3103,16 @@ export class DailyReportService {
     }
 
     const [draft, dayAssignments] = await Promise.all([
-      this.dailyReportRepository.findDraft(userId, reportDate),
-      this.dailyReportRepository.findAssignmentsForDay(
-        userId,
-        input.reportDate,
-      ),
+      this.dailyReportRepository.findDraft(userId, draftDate),
+      this.dailyReportRepository.findAssignmentsForDay(userId, sendDay),
     ]);
 
     // Taslak ilk açıldığı andaki araç saklanır; atama sonradan değişse de geçmiş doğru kalır.
+    // Eski taslak bugün gönderiliyorsa bugünün aracı alınır.
     const vehicleId =
-      draft?.vehicleId ?? this.pickVehicle(dayAssignments, true)?.id ?? null;
+      sendDay !== input.reportDate
+        ? (this.pickVehicle(dayAssignments, true)?.id ?? draft?.vehicleId ?? null)
+        : (draft?.vehicleId ?? this.pickVehicle(dayAssignments, true)?.id ?? null);
 
     // Gönderilen rapor, yazanın o anki ekiplerinde kalır (ekip sonradan değişse de).
     const authorTeams =
@@ -3111,6 +3124,7 @@ export class DailyReportService {
 
     const saved = await this.dailyReportRepository.save({
       id: draft?.id ?? null,
+      draftDate,
       userId,
       reportDate,
       vehicleId,
@@ -3125,18 +3139,13 @@ export class DailyReportService {
       buildAutoHtml:
         action === "SUBMITTED"
           ? (since, until) =>
-            this.pendingAutoHtml(userId, input.reportDate, since, until)
+            this.pendingAutoHtml(userId, sendDay, since, until)
           : undefined,
     });
 
     return this.serialize(saved, userId);
   }
 
-  /**
-   * Bugün yazılabilir. Geçmiş bir gün yalnız taslağı varsa yazılabilir
-   * (mail gibi: taslak silinene kadar açık kalır, istenince gönderilir);
-   * taslağı olmayan geçmiş güne yeni rapor yazılamaz.
-   */
   /**
    * Taslağı "Silinenler"e taşır (mail gibi). Ekleri de durur; oradan geri
    * alınabilir ya da kalıcı silinebilir. Gönderilmiş rapor silinemez.
@@ -3217,6 +3226,11 @@ export class DailyReportService {
     );
   }
 
+  /**
+   * Bugün yazılabilir. Geçmiş bir gün yalnız taslağı varsa yazılabilir
+   * (mail gibi: taslak silinene kadar açık kalır; gönderilince bugünün
+   * raporu olur). Taslağı olmayan geçmiş güne yeni rapor yazılamaz.
+   */
   private assertWritable(date: string, today: string, hasDraft = false): void {
     if (date < today && !hasDraft) {
       throw new AppError(
