@@ -74,7 +74,7 @@ function useUnreadReplies(): Map<number, number> {
   return map;
 }
 
-type Folder = "ALL" | "DRAFTS" | "TRASH";
+type Folder = "SENT" | "DRAFTS" | "TRASH";
 
 interface RecentReportsProps {
   reports: MyReportSummary[];
@@ -105,10 +105,14 @@ export function RecentReports({
   /** "Raporlarımda ara" kutusu; doluyken liste yerine sonuçlar görünür */
   const [query, setQuery] = useState("");
   const isSearching = query.trim().length > 0;
-  /** Mail klasörleri gibi: Tümü / Taslaklar / Silinenler */
-  const [folder, setFolder] = useState<Folder>("ALL");
+  /** Mail klasörleri gibi: Gönderilenler / Taslaklar / Silinenler */
+  const [folder, setFolder] = useState<Folder>("SENT");
   const drafts = reports.filter((report) => report.status === "DRAFT");
-  const shown = folder === "DRAFTS" ? drafts : reports;
+  // Mail gibi: taslaklar yalnız Taslaklar'da, gönderilenler kendi klasöründe
+  const shown =
+    folder === "DRAFTS"
+      ? drafts
+      : reports.filter((report) => report.status !== "DRAFT");
 
   return (
     <section
@@ -127,7 +131,7 @@ export function RecentReports({
           value={folder}
           onChange={setFolder}
           options={[
-            { value: "ALL", label: "Tümü" },
+            { value: "SENT", label: "Gönderilenler" },
             {
               value: "DRAFTS",
               label:
@@ -151,7 +155,9 @@ export function RecentReports({
         />
       ) : shown.length === 0 ? (
         <p className="text-sm leading-relaxed text-muted-foreground">
-          {folder === "DRAFTS" ? "Taslağın yok." : "Henüz raporun yok."}
+          {folder === "DRAFTS"
+            ? "Taslağın yok."
+            : "Henüz gönderdiğin rapor yok."}
         </p>
       ) : (
         <ul className="-mx-2 flex flex-col gap-1">
