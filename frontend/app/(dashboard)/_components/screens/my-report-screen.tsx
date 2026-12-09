@@ -156,8 +156,14 @@ export function MyReportScreen() {
       if (requestId !== requestRef.current) return;
 
       setDay(result);
-      // Taslak yoksa (ya da başlığı boşsa) başlık tarihle hazır gelir; değiştirilebilir
-      setTitle(result.draft?.title || defaultTitle(result.date));
+      // Tarihli başlık yalnız günün ilk raporuna gelir; sonrakiler boş açılır
+      setTitle(
+        result.draft
+          ? result.draft.title
+          : result.isFirstOfDay
+            ? defaultTitle(result.date)
+            : "",
+      );
       // Kaydedilmiş taslak varsa o gelir. Eski taslaklarda editöre yazılmış
       // otomatik bölümler çıkarılır (artık gönderimde sunucu ekliyor; kalırsa
       // raporda iki kez görünür). Temizlenen taslak otomatik kaydedilir.

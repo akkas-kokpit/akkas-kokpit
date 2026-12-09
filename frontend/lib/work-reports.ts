@@ -125,8 +125,10 @@ export type MyReportDay = {
    * Yazanın kendisi listede olmaz.
    */
   autoRecipients?: { id: number; fullName: string }[];
-  /** Taslak yoksa: en son gönderilen raporun alıcıları */
+  /** Günün ilk raporuysa: en son gönderilen raporun alıcıları */
   suggestedRecipients: PersonItem[];
+  /** Günün ilk raporu (tarihli başlık ve alıcı önerisi yalnız buna gelir) */
+  isFirstOfDay?: boolean;
 };
 
 export type ReportInput = {

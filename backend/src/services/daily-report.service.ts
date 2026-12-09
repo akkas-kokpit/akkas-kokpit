@@ -682,10 +682,19 @@ export class DailyReportService {
         : Promise.resolve([]),
     ]);
 
-    const suggestedRecipients: PersonItem[] =
-      !draft && day === today
-        ? await this.suggestRecipients(userId)
-        : [];
+    // Günün ilk raporu: bugün gönderilmiş rapor ve başka taslak yok.
+    // Alıcı önerisi ve tarihli başlık yalnız ilk rapora gelir; sonrakiler
+    // (Yeni rapor) boş açılır.
+    const isFirstOfDay =
+      !draft &&
+      day === today &&
+      sent.length === 0 &&
+      (!options.fresh ||
+        (await this.dailyReportRepository.findDraft(userId, dayDate)) === null);
+
+    const suggestedRecipients: PersonItem[] = isFirstOfDay
+      ? await this.suggestRecipients(userId)
+      : [];
 
     // Raporu seçilmese de her zaman alan kişilerden (Admin) bilgilendirmede
     // gösterilecek olanlar: Erkan Bey ve yazanın ekip yöneticisi olan Admin'ler.
@@ -734,6 +743,8 @@ export class DailyReportService {
       ),
 
       suggestedRecipients,
+
+      isFirstOfDay,
 
       entries: entries.map((entry) => ({
         id: entry.id,
