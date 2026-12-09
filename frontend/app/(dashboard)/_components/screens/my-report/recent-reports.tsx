@@ -127,7 +127,10 @@ export function RecentReports({
             { value: "ALL", label: "Tümü" },
             {
               value: "DRAFTS",
-              label: drafts.length > 0 ? `Taslaklar (${drafts.length})` : "Taslaklar",
+              label:
+                drafts.length > 0
+                  ? `Taslaklar (${drafts.length})`
+                  : "Taslaklar",
             },
             { value: "TRASH", label: "Silinenler" },
           ]}
@@ -237,6 +240,8 @@ function TrashList({
   const [items, setItems] = useState<DailyReport[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
+  /** "Kalıcı sil"e basılan taslak: sayfa içinde onay istenir */
+  const [confirmId, setConfirmId] = useState<number | null>(null);
 
   const reload = useCallback(async () => {
     try {
@@ -258,7 +263,9 @@ function TrashList({
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Silinenler yüklenemedi.");
+          setError(
+            err instanceof Error ? err.message : "Silinenler yüklenemedi.",
+          );
         }
       });
     return () => {
@@ -281,13 +288,7 @@ function TrashList({
   }
 
   async function purge(item: DailyReport) {
-    if (
-      !window.confirm(
-        `"${item.title || "Başlıksız"}" kalıcı olarak silinsin mi? Yazılanlar ve ekler silinir, geri alınamaz.`,
-      )
-    ) {
-      return;
-    }
+    setConfirmId(null);
     setBusyId(item.id);
     setError(null);
     try {
@@ -335,26 +336,53 @@ function TrashList({
                   {item.title || "Başlıksız"}
                 </span>
               </button>
-              <span className="flex gap-2">
-                <button
-                  type="button"
-                  disabled={busyId !== null}
-                  onClick={() => void restore(item)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-medium transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50 sm:h-7"
-                >
-                  <RotateCcw className="size-3.5" aria-hidden />
-                  Geri al
-                </button>
-                <button
-                  type="button"
-                  disabled={busyId !== null}
-                  onClick={() => void purge(item)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50 sm:h-7"
-                >
-                  <Trash2 className="size-3.5" aria-hidden />
-                  Kalıcı sil
-                </button>
-              </span>
+              {confirmId === item.id ? (
+                <span className="flex flex-col gap-1.5">
+                  <span className="text-xs text-muted-foreground">
+                    Kalıcı silinsin mi? Yazılanlar ve ekler silinir, geri
+                    alınamaz.
+                  </span>
+                  <span className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={busyId !== null}
+                      onClick={() => void purge(item)}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-destructive px-2.5 text-xs font-medium text-white transition-colors hover:bg-destructive/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50 sm:h-7"
+                    >
+                      <Trash2 className="size-3.5" aria-hidden />
+                      Evet, sil
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmId(null)}
+                      className="inline-flex h-9 items-center rounded-lg border border-border bg-background px-2.5 text-xs font-medium transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:h-7"
+                    >
+                      Vazgeç
+                    </button>
+                  </span>
+                </span>
+              ) : (
+                <span className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={busyId !== null}
+                    onClick={() => void restore(item)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-medium transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50 sm:h-7"
+                  >
+                    <RotateCcw className="size-3.5" aria-hidden />
+                    Geri al
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyId !== null}
+                    onClick={() => setConfirmId(item.id)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50 sm:h-7"
+                  >
+                    <Trash2 className="size-3.5" aria-hidden />
+                    Kalıcı sil
+                  </button>
+                </span>
+              )}
             </li>
           ))}
         </ul>

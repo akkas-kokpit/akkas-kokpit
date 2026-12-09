@@ -399,13 +399,6 @@ export function MyReportScreen() {
   // (ör. Erkan Bey kendi raporunu yazarken) rapor kimseye gitmeyeceği için uyarılır.
   const goesToNobody = hasContent && !hasRecipients && autoRecipients.length === 0;
 
-  const canSave =
-    !day.isLocked &&
-    !pending &&
-    !isTooLong &&
-    isDirty &&
-    (trimmedTitle.length > 0 || bodyText.length > 0);
-
   // Eksik alan uyarıları: Gönder'e basıldıktan sonra görünür, düzeltildikçe kaybolur.
   // Başlık çok uzunsa uyarı hemen görünür.
   const titleError = isTooLong
@@ -976,17 +969,6 @@ export function MyReportScreen() {
                         <span className="sr-only sm:not-sr-only">Sil</span>
                       </Button>
                     )}
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={!canSave}
-                      onClick={() => void run("save")}
-                      className="h-11 flex-1 px-5 sm:h-10 sm:flex-none"
-                    >
-                      {pending === "save"
-                        ? "Kaydediliyor..."
-                        : "Taslağı kaydet"}
-                    </Button>
                     <Button
                       type="submit"
                       disabled={day.isLocked || pending !== null}
