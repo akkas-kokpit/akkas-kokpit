@@ -263,7 +263,7 @@ export const navigationItems = [
   },
   {
     // Eski adı "Günlük kayıtlarım"; adres aynı kaldı (/panel)
-    label: "Araç Planı",
+    label: "Günlük Araç Planı",
     href: "/panel",
     icon: NotebookPen,
     permission: "my-entries:manage",
