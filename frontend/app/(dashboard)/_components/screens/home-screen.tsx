@@ -3,9 +3,11 @@
 // Konum: frontend/app/(dashboard)/_components/screens/home-screen.tsx
 
 import Link from "next/link";
-import { ChevronRight, Lock } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowRight, CarFront, ChevronRight, Lock } from "lucide-react";
 
 import { useSessionUser } from "@/components/auth/route-guard";
+import { fetchMyDay } from "@/lib/daily-entries";
 
 import { navigationItems, type NavigationItem } from "../../_lib/navigation";
 import { canSeeNavItem, useRecordAccess } from "../../_lib/record-access";
@@ -27,6 +29,9 @@ const QUICK_ACCESS_HREFS = [
 ];
 
 const NO_ACCESS_TEXT = "Bu sayfaya erişim yetkiniz yok.";
+
+/** Günlük Araç Planı sayfası; kişiye araç atalıysa ana sayfada şerit çıkar */
+const VEHICLE_PLAN_HREF = "/panel";
 
 /**
  * Yetkisi yoksa kilitli de gösterilmeyen kartlar. İzinlerim, çalışma
@@ -120,6 +125,10 @@ export function HomeScreen() {
   const notificationsPage = findItem(NOTIFICATIONS_HREF);
   const showAllNotifications = notificationsPage !== undefined && canOpen(notificationsPage);
 
+  // Günlük Araç Planı şeridi: yalnızca sayfayı açabilenler için araç sorgulanır
+  const vehiclePlanPage = findItem(VEHICLE_PLAN_HREF);
+  const canOpenVehiclePlan = vehiclePlanPage !== undefined && canOpen(vehiclePlanPage);
+
   return (
     <div className="flex w-full flex-col gap-6">
       {/* Karşılama bandı */}
@@ -180,6 +189,9 @@ export function HomeScreen() {
       {/* Duyurular: son yayınlananlar, okunmamışlar işaretli */}
       <HomeAnnouncements />
 
+      {/* Günlük Araç Planı: kişiye bugün araç atalıysa görünür */}
+      {canOpenVehiclePlan && <VehiclePlanBanner label={vehiclePlanPage.label} />}
+
       {/* Hızlı erişim */}
       <section aria-labelledby="home-quick" className="flex flex-col gap-3">
         <h2 id="home-quick" className="text-base font-semibold text-primary dark:text-foreground">
@@ -222,6 +234,72 @@ export function HomeScreen() {
         </div>
       </section>
     </div>
+  );
+}
+
+type VehiclePlanState = { plate: string; pending: boolean };
+
+/**
+ * Günlük Araç Planı şeridi. Kişiye bugün atanmış araç yoksa (ya da bilgi
+ * alınamazsa) hiçbir şey göstermez. Bugünün kaydı henüz girilmediyse
+ * "Bugün girilmedi" etiketi çıkar.
+ */
+function VehiclePlanBanner({ label }: { label: string }) {
+  const [plan, setPlan] = useState<VehiclePlanState | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    fetchMyDay()
+      .then((day) => {
+        const plate = day.currentVehicle?.plate;
+        if (cancelled || !plate) return;
+        setPlan({
+          plate,
+          pending: day.date === day.today && !day.isLocked && day.entries.length === 0,
+        });
+      })
+      // Ana sayfa bu yüzden hata göstermesin; şerit sadece çıkmaz
+      .catch(() => { });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (!plan) return null;
+
+  return (
+    <Link
+      href={VEHICLE_PLAN_HREF}
+      className="group flex items-center gap-4 rounded-2xl bg-primary px-5 py-4 text-primary-foreground shadow-md transition hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none md:px-6 dark:bg-sidebar-accent"
+    >
+      <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-white/15">
+        <CarFront className="size-6" aria-hidden />
+      </span>
+
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="text-lg font-semibold leading-tight">{label}</span>
+          {plan.pending && (
+            <span className="rounded-md bg-white px-2 py-0.5 text-xs font-semibold text-primary dark:text-sidebar-accent">
+              Bugün girilmedi
+            </span>
+          )}
+        </span>
+        <span className="text-sm text-white/85">
+          <span className="font-mono font-semibold text-white">{plan.plate}</span> size atalı.{" "}
+          {plan.pending
+            ? "Bugünkü planınızı girmek için tıklayın."
+            : "Planınızı görmek ve güncellemek için tıklayın."}
+        </span>
+      </span>
+
+      <span className="hidden shrink-0 items-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-semibold text-primary transition-all group-hover:gap-3 sm:flex dark:text-sidebar-accent">
+        Planı aç
+        <ArrowRight className="size-4" aria-hidden />
+      </span>
+    </Link>
   );
 }
 

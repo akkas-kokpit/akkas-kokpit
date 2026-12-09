@@ -121,7 +121,7 @@ export function EmployeePanel({
                   onClick={() => onEvaluate(evaluateTask.id)}
                 >
                   <ClipboardCheck />
-                  {evaluateTask.status === "PENDING" ? "Bu ayı değerlendir" : "Değerlendirmemi gör"}
+                  {evaluateTask.status === "PENDING" ? "Bu dönemi değerlendir" : "Değerlendirmemi gör"}
                 </Button>
               )}
                 <DownloadButton

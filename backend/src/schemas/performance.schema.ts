@@ -9,11 +9,26 @@ export const dashboardSchema = z.object({
   query: z.object({ periodId: id.optional() }),
 });
 
+const periodType = z.enum(["WEEKLY", "MONTHLY", "QUARTERLY", "HALF_YEARLY", "YEARLY", "CUSTOM"]);
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tarih YYYY-AA-GG biçiminde olmalı.");
+
+/**
+ * Yeni dönem: tip + dönemin içindeki herhangi bir gün (startDate). Özel tipte
+ * bitiş de verilir. Eski istemciler için { year, month } aylık dönem açar.
+ */
 export const createPeriodSchema = z.object({
-  body: z.object({
-    year: z.number().int().min(2024).max(2100),
-    month: z.number().int().min(1).max(12),
-  }),
+  body: z.union([
+    z.object({
+      type: periodType,
+      startDate: day,
+      endDate: day.optional(),
+      name: z.string().trim().max(120).optional(),
+    }),
+    z.object({
+      year: z.number().int().min(2024).max(2100),
+      month: z.number().int().min(1).max(12),
+    }),
+  ]),
 });
 
 export const periodStatusSchema = z.object({
@@ -78,6 +93,7 @@ export const settingsSchema = z.object({
     targetScore: z.number().int().min(0).max(100),
     selfReviewEnabled: z.boolean(),
     peerMinCount: z.number().int().min(1).max(10),
+    periodType: periodType.optional(),
   }),
 });
 
@@ -130,6 +146,7 @@ const kpiBody = z.object({
   source: z.enum(["MANUAL", "OFFER_COUNT", "OFFER_CONVERSION", "VISIT_COUNT", "REPORT_RATE"]),
   target: z.number().positive("Hedef 0'dan büyük olmalı.").max(1e12),
   weight: z.number().int().min(0).max(100),
+  scaleTarget: z.boolean().optional(),
   isActive: z.boolean().optional(),
 });
 

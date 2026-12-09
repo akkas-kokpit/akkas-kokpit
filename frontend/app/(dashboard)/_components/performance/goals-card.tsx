@@ -92,7 +92,7 @@ export function GoalsCard({
           </h2>
           <p className="text-xs text-muted-foreground">
             Ör. yeni bir teknoloji öğrenmek, müşteri kazanma yetkinliğini geliştirmek, dönüşüm oranını artırmak.
-            Genel puana girmez; yönetici ay sonunda puanlar.
+            Genel puana girmez; yönetici dönem sonunda puanlar.
           </p>
         </div>
         {data.canAdd && open && !adding && (

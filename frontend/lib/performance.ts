@@ -8,13 +8,46 @@ export type ReviewType = "MANAGER" | "PEER" | "SELF";
 export type FormType = ReviewType | "DEPARTMENT";
 export type ReviewStatus = "PENDING" | "SUBMITTED";
 
+export type PeriodType = "WEEKLY" | "MONTHLY" | "QUARTERLY" | "HALF_YEARLY" | "YEARLY" | "CUSTOM";
+
+export const PERIOD_TYPE_LABELS: Record<PeriodType, string> = {
+  WEEKLY: "Haftalık",
+  MONTHLY: "Aylık",
+  QUARTERLY: "3 Aylık",
+  HALF_YEARLY: "6 Aylık",
+  YEARLY: "Yıllık",
+  CUSTOM: "Özel tarih aralığı",
+};
+
+export const PERIOD_TYPE_HINTS: Record<PeriodType, string> = {
+  WEEKLY: "Seçilen günün haftası (Pazartesi–Pazar)",
+  MONTHLY: "Seçilen takvim ayı",
+  QUARTERLY: "Seçilen günün çeyreği (Ocak–Mart, Nisan–Haziran…)",
+  HALF_YEARLY: "Ocak–Haziran ya da Temmuz–Aralık",
+  YEARLY: "Seçilen takvim yılı",
+  CUSTOM: "Başlangıç ve bitiş elle seçilir (en fazla 366 gün)",
+};
+
 export type Period = {
   id: number;
   name: string;
+  type: PeriodType;
+  typeLabel: string;
   startDate: string;
   endDate: string;
+  /** Aylık hedeflerin çarpanı (3 aylık = 3, haftalık ≈ 0,23) */
+  monthFactor: number;
   status: PeriodStatus;
 };
+
+/** Dönemin kısa uzunluk açıklaması: "3 ay", "1 hafta", "20 gün" */
+export function periodLength(period: Pick<Period, "type" | "startDate" | "endDate" | "monthFactor">) {
+  if (period.type === "WEEKLY") return "1 hafta";
+  if (period.type !== "CUSTOM") return `${period.monthFactor} ay`;
+  const days =
+    Math.round((Date.parse(period.endDate) - Date.parse(period.startDate)) / 86_400_000) + 1;
+  return `${days} gün`;
+}
 
 export type PerformanceSettings = {
   kpiWeight: number;
@@ -30,6 +63,8 @@ export type PerformanceSettings = {
   targetScore: number;
   selfReviewEnabled: boolean;
   peerMinCount: number;
+  /** "Dönem aç"ta varsayılan dönem tipi */
+  periodType: PeriodType;
 };
 
 type Progress = { total: number; submitted: number };
@@ -318,10 +353,20 @@ export function deleteReview(reviewId: number) {
   });
 }
 
-export async function createPeriod(year: number, month: number) {
+export type CreatePeriodInput = {
+  type: PeriodType;
+  /** Dönemin içindeki herhangi bir gün (Özel tipte başlangıç), YYYY-AA-GG */
+  startDate: string;
+  /** Yalnızca Özel tipte */
+  endDate?: string;
+  /** Boşsa otomatik ad (ör. "2027 1. Çeyrek (Ocak–Mart)") */
+  name?: string;
+};
+
+export async function createPeriod(input: CreatePeriodInput) {
   const result = await apiFetch<{ period: Period }>("/performance/periods", {
     method: "POST",
-    body: JSON.stringify({ year, month }),
+    body: JSON.stringify(input),
   });
   return result.period;
 }
@@ -500,6 +545,11 @@ export type DepartmentKpiRow = {
   source: KpiSource;
   auto: boolean;
   weight: number;
+  /** KPI'da tanımlı aylık hedef */
+  monthlyTarget: number;
+  /** Aylık hedef dönemin ay sayısıyla çarpılıyor mu */
+  scaleTarget: boolean;
+  /** Bu dönem için varsayılan hedef (gerekirse oranlanmış) */
   defaultTarget: number;
   target: number;
   actual: number | null;
@@ -537,6 +587,8 @@ export type DepartmentKpiInput = {
   source: KpiSource;
   target: number;
   weight: number;
+  /** Hedef dönemin uzunluğuyla çarpılsın mı (adet, tutar gibi birikenler) */
+  scaleTarget?: boolean;
   isActive?: boolean;
 };
 
