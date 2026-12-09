@@ -2,6 +2,7 @@
 // Kaynak: frontend navigation.ts (sayfalar) ve permission-catalog.ts (butonlar)
 export const PERMISSIONS = [
   "home:view",
+  "announcements:manage",
   "people:view",
   "my-assets:view",
   "assets:view",
