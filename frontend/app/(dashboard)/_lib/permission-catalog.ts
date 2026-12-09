@@ -164,6 +164,17 @@ const ACTION_PERMISSIONS = {
     note: "Tüm talepleri görür; kişiye atar, durumunu ve aciliyetini değiştirir, iç not yazar, Excel'e aktarır. Kimseye gönderilmeyen talepler bu kişilere düşer ve e-postayla bildirilir",
   },
 
+  "projects:create": {
+    label: "Proje oluştur",
+    group: "Proje Yönetimi",
+    note: "Projeler sayfasındaki “Yeni proje” butonu. Projeyi açan kişi projenin yöneticisi olur",
+  },
+  "projects:admin": {
+    label: "Tüm projeleri yönet",
+    group: "Proje Yönetimi",
+    note: "Üyesi olmasa da bütün projeleri görür ve her projede yönetici yetkisiyle çalışır (üyeler, ekipler, etiketler, arşiv)",
+  },
+
   "offers:view-all": {
     label: "Tüm teklifleri görüntüle",
     group: "Müşteri ziyaretleri",
@@ -218,6 +229,8 @@ const PAGE_NOTES: Partial<Record<PagePermission, string>> = {
     "Herkesin izinlerini görür ve Excel'e aktarır; ekip yöneticisi olmayan kişilerin taleplerini onaylar. \"İzin talepleri\" izniyle birlikte verilmeli",
   "requests:view":
     "Talep açar; kendi açtığı ve kendisine atanan talepleri görür. Tüm talepleri yönetmek için \"Talepleri yönet\" de verilmeli",
+  "projects:view":
+    "Projeler ve Görevlerim sayfalarını açar; yalnızca üyesi olduğu (tek tek ya da ekibi üzerinden eklendiği) projeleri görür. Proje içinde yönetici mi üye mi olacağı projenin Üyeler bölümünden seçilir",
   "my-vehicle-requests:view":
     "Araç talebi açar, talebinin sonucunu görür ve bekleyen talebini geri çeker",
   "leave-requests:view":

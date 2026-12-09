@@ -24,6 +24,10 @@ import {
   REQUESTS_CHANGED_EVENT,
 } from "@/lib/requests";
 import {
+  fetchProjectBadgeCount,
+  PROJECTS_CHANGED_EVENT,
+} from "@/lib/projects";
+import {
   fetchUnreadVisitCount,
   VISITS_CHANGED_EVENT,
 } from "@/lib/sales-visits";
@@ -130,6 +134,11 @@ async function loadRequests(): Promise<number> {
   return fetchRequestBadgeCount().catch(() => 0);
 }
 
+/** Görevlerim: bana atanmış ya da açtığım açık görevlerde görmediğim hareketler */
+async function loadProjectTasks(): Promise<number> {
+  return fetchProjectBadgeCount().catch(() => 0);
+}
+
 /** 15 gün içinde biten poliçe, vergi, muayene (izni yoksa 0) */
 async function loadVehicleAlerts(): Promise<number> {
   return fetchVehicleAlerts(ALERT_DAYS)
@@ -159,6 +168,8 @@ type BadgeDef = {
  * - İzinlerim: sonuçlanmış ama henüz görülmemiş izinler
  * - Müşteri ziyaret raporları: yöneticinin henüz açmadığı ziyaretler
  * - Talepler: bana atanmış açık talepler (+ yöneticiye atanmamış yeni talepler)
+ * - Görevlerim: bana atanmış ya da açtığım açık görevlerde görmediğim hareketler
+ *   (yeni atama, yorum, durum değişikliği…)
  * - Yaklaşanlar: 15 gün içinde biten poliçe, vergi, muayene
  *
  * Bildirimler sayfası ve menüdeki "Bildirimler" toplamı da bu listeden beslenir:
@@ -212,6 +223,12 @@ const BADGES: Record<string, BadgeDef> = {
     events: [REQUESTS_CHANGED_EVENT],
     className: "bg-sky-500",
     label: "ilgilenmeniz gereken talep",
+  },
+  "/gorevlerim": {
+    load: loadProjectTasks,
+    events: [PROJECTS_CHANGED_EVENT],
+    className: "bg-sky-500",
+    label: "görevinizde yeni hareket",
   },
   "/ziyaretciler": {
     load: loadExpectedVisitors,

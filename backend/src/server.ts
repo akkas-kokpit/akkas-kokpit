@@ -2,6 +2,7 @@ import "dotenv/config";
 import { app } from "./app.js";
 import { prisma } from "./config/env.js";
 import { startRequestJobs } from "./modules/request/request.module.js";
+import { startProjectJobs } from "./modules/project/project.module.js";
 import { startDailyReportJobs } from "./modules/daily-report/daily-report.module.js";
 
 import { startPdksJobs } from "./modules/pdks/pdks.module.js";
@@ -24,6 +25,9 @@ async function startServer() {
 
   // Talepler: hedef süre hatırlatmaları
   startRequestJobs();
+
+  // Proje yönetimi: görev son tarih hatırlatmaları
+  startProjectJobs();
 
   // İzinler: gün sonu PDKS kontrolü ve "yıllık izninizden düşüldü" bildirimi
   startDailyReportJobs();
