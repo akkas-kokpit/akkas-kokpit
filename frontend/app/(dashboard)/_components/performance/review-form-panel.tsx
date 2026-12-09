@@ -28,7 +28,7 @@ const INTRO: Record<ReviewForm["type"], string> = {
   DEPARTMENT:
     "Bu dönem bu departmanla çalışma deneyiminizi puanlayın. Puanlarınız isimsiz olarak departmanın ortalamasına katılır.",
   MANAGER:
-    "Kriterleri bu dönemki çalışmasına göre 100 üzerinden puanlayın. Ağırlıklı toplam, kişinin karnesinde yönetici puanı olur.",
+    "Sistemden ölçülebilen kriterler sistem puanıyla dolu gelir; kontrol edin, gerekirse gerekçe yazarak değiştirin. Diğerlerini 100 üzerinden siz puanlayın. Gönderdiğiniz puanlar karnede sistem puanlarının yerine geçer.",
   PEER:
     "Bu kişiyle başka bir departmandan çalışıyorsunuz. Değerlendirmeniz isimsiz olarak paylaşılır.",
   SELF: "Ortak KPI'larda bu döneminizi 100 üzerinden değerlendirin. Yöneticinizin puanıyla karşılaştırılır.",
@@ -67,12 +67,23 @@ export function ReviewFormPanel({
       .then((review) => {
         if (!active) return;
         setForm(review);
+        const saved = new Map(review.answers.map((answer) => [answer.competencyId, answer]));
+        // Yönetici formu sistem puanlarıyla dolu açılır (henüz puanlanmamış kriterlerde)
+        const prefill = review.type === "MANAGER" && review.editable;
         setAnswers(
           Object.fromEntries(
-            review.answers.map((answer) => [
-              answer.competencyId,
-              { score: answer.score, comment: answer.comment ?? "" },
-            ]),
+            review.competencies.flatMap((competency) => {
+              const answer = saved.get(competency.id);
+              if (answer) {
+                return [[competency.id, { score: answer.score, comment: answer.comment ?? "" }]];
+              }
+              const system = competency.systemHint
+                ? review.suggestions?.[competency.systemHint]?.value
+                : null;
+              return prefill && typeof system === "number"
+                ? [[competency.id, { score: Math.round(system), comment: "" }]]
+                : [];
+            }),
           ),
         );
         setStrengths(review.strengths ?? "");
@@ -212,7 +223,17 @@ export function ReviewFormPanel({
             {form.competencies.map((competency, index) => {
               const answer = answers[competency.id];
               const score = answer?.score ?? null;
-              const needsComment = score !== null && (hundred ? score < 60 : score <= 2);
+              const system = competency.systemHint
+                ? form.suggestions?.[competency.systemHint]?.value
+                : null;
+              const systemScore = typeof system === "number" ? Math.round(system) : null;
+              const acceptedSystem = systemScore !== null && score === systemScore;
+              // Yönetici sistem puanını değiştirdiyse gerekçe ister
+              const changedSystem =
+                form.type === "MANAGER" && systemScore !== null && score !== null && !acceptedSystem;
+              const needsComment =
+                changedSystem ||
+                (score !== null && !acceptedSystem && (hundred ? score < 60 : score <= 2));
               const fieldError = fieldErrors[`answers.${competency.id}`];
               return (
                 <fieldset
@@ -245,19 +266,19 @@ export function ReviewFormPanel({
                     return (
                       <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-800 dark:bg-sky-950/40 dark:text-sky-200">
                         <span>
-                          Sistem önerisi:{" "}
+                          Sistem puanı:{" "}
                           <span className="font-semibold">
                             {hint.value === null ? "—" : hint.value.toLocaleString("tr-TR", { maximumFractionDigits: 1 })}
                           </span>{" "}
                           · {hint.label}
                         </span>
-                        {hint.value !== null && editable && (
+                        {hint.value !== null && editable && !acceptedSystem && (
                           <button
                             type="button"
                             className="rounded-md border border-sky-300 bg-background px-2 py-0.5 font-medium hover:bg-sky-100 dark:border-sky-800 dark:hover:bg-sky-900"
                             onClick={() => setAnswer(competency.id, { score: Math.round(hint.value!) })}
                           >
-                            Uygula
+                            Sistem puanına dön
                           </button>
                         )}
                       </div>
@@ -309,9 +330,11 @@ export function ReviewFormPanel({
                       maxLength={1000}
                       disabled={!editable}
                       placeholder={
-                        needsComment
-                          ? "Düşük puanın nedeni (zorunlu): somut bir örnek yazın"
-                          : "Açıklama"
+                        changedSystem
+                          ? `Sistem puanı ${systemScore}; değiştirme gerekçesi (zorunlu)`
+                          : needsComment
+                            ? "Düşük puanın nedeni (zorunlu): somut bir örnek yazın"
+                            : "Açıklama"
                       }
                       value={answer?.comment ?? ""}
                       onChange={(event) =>
@@ -359,7 +382,7 @@ export function ReviewFormPanel({
               )}
               {form.type === "MANAGER" && (
                 <label className="block text-sm font-medium">
-                  Gelecek ay için hedef / not
+                  Gelecek dönem için hedef / not
                   <textarea
                     className={cn(textareaClass, "mt-1.5")}
                     rows={2}

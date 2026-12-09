@@ -239,9 +239,10 @@ export function PointBar({
   tone,
 }: {
   value: number | null;
-  tone: "manager" | "peer" | "self";
+  tone: "manager" | "peer" | "self" | "system";
 }) {
   const color = {
+    system: "bg-amber-500",
     manager: "bg-teal-600",
     peer: "bg-sky-500",
     self: "bg-slate-400",

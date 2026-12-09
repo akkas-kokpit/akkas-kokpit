@@ -14,7 +14,14 @@ export type KpiTemplateItem = {
   description: string;
   unit: string;
   direction: "HIGHER_IS_BETTER" | "LOWER_IS_BETTER";
-  source: "MANUAL" | "OFFER_COUNT" | "OFFER_CONVERSION" | "VISIT_COUNT" | "REPORT_RATE";
+  source:
+    | "MANUAL"
+    | "OFFER_COUNT"
+    | "OFFER_CONVERSION"
+    | "VISIT_COUNT"
+    | "REPORT_RATE"
+    | "TASK_DONE_COUNT"
+    | "TASK_ON_TIME_RATE";
   target: number;
   weight: number;
   /** Verilmezse birime göre: bkz. defaultScaleTarget */

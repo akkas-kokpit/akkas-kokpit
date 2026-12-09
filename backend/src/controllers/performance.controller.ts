@@ -4,6 +4,7 @@ import { departmentKpiService } from "../services/department-kpi.service.js";
 import { departmentRatingService } from "../services/department-rating.service.js";
 import { developmentGoalService } from "../services/development-goal.service.js";
 import { performanceActivityService } from "../services/performance-activity.service.js";
+import { personalKpiService } from "../services/personal-kpi.service.js";
 import type {
   PerformanceActor,
   PerformanceService,
@@ -223,6 +224,51 @@ export class PerformanceController {
 
   saveDepartmentKpiResult = handle(async (req, res) => {
     await departmentKpiService.saveResult(
+      actorOf(req),
+      num(req.params.kpiId),
+      num(req.params.periodId),
+      req.body,
+    );
+    res.status(HTTP_STATUS.NO_CONTENT).send();
+  });
+
+  // Kişisel KPI'lar
+  personalKpis = handle(async (req, res) => {
+    res
+      .status(HTTP_STATUS.OK)
+      .json(
+        await personalKpiService.list(
+          actorOf(req),
+          num(req.params.periodId),
+          num(req.params.employeeId),
+        ),
+      );
+  });
+
+  createPersonalKpi = handle(async (req, res) => {
+    const kpi = await personalKpiService.create(actorOf(req), num(req.params.employeeId), req.body);
+    res.status(HTTP_STATUS.CREATED).json({ id: kpi.id });
+  });
+
+  updatePersonalKpi = handle(async (req, res) => {
+    await personalKpiService.update(actorOf(req), num(req.params.kpiId), req.body);
+    res.status(HTTP_STATUS.NO_CONTENT).send();
+  });
+
+  copyPersonalKpis = handle(async (req, res) => {
+    res
+      .status(HTTP_STATUS.OK)
+      .json(
+        await personalKpiService.copyFromDepartment(
+          actorOf(req),
+          num(req.params.employeeId),
+          req.body.teamId,
+        ),
+      );
+  });
+
+  savePersonalKpiResult = handle(async (req, res) => {
+    await personalKpiService.saveResult(
       actorOf(req),
       num(req.params.kpiId),
       num(req.params.periodId),

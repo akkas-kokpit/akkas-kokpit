@@ -19,6 +19,7 @@ import {
   generateReviews,
   updateCompetency,
   updatePerformanceSettings,
+  type AutoSource,
   type CompetencyConfig,
   type CompetencyInput,
   type Dashboard,
@@ -426,6 +427,7 @@ const emptyCompetency: CompetencyInput = {
 function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => void }) {
   const [settings, setSettings] = useState<PerformanceSettings | null>(null);
   const [competencies, setCompetencies] = useState<CompetencyConfig[]>([]);
+  const [autoSources, setAutoSources] = useState<AutoSource[]>([]);
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState<{ id: number | null; value: CompetencyInput } | null>(null);
 
@@ -434,6 +436,7 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
       .then((data) => {
         setSettings(data.settings);
         setCompetencies(data.competencies);
+        setAutoSources(data.autoSources ?? []);
       })
       .catch((reason) => notify("error", message(reason, "Ayarlar alınamadı.")));
   }, [notify]);
@@ -746,6 +749,34 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
                 </label>
               ))}
             </div>
+            {(editing.value.forManager || editing.value.forLeader) && (
+              <label className="flex flex-wrap items-center gap-2 text-sm">
+                Otomatik kaynak
+                <select
+                  className={cn(inputClass, "min-w-0 flex-1")}
+                  value={editing.value.systemHint ?? ""}
+                  onChange={(event) =>
+                    setEditing({
+                      ...editing,
+                      value: { ...editing.value, systemHint: event.target.value || null },
+                    })
+                  }
+                >
+                  <option value="">Yok: yönetici puanlar</option>
+                  {autoSources
+                    .filter((source) => (editing.value.forLeader ? true : source.scope === "EMPLOYEE"))
+                    .map((source) => (
+                      <option key={source.key} value={source.key}>
+                        {source.label}
+                        {source.scope === "LEADER" ? " (ekip)" : ""}
+                      </option>
+                    ))}
+                </select>
+                <span className="w-full text-xs text-muted-foreground">
+                  Seçilirse kriter sistemden puanlanır; yönetici formunda bu puan dolu gelir, değiştirilirse gerekçe istenir.
+                </span>
+              </label>
+            )}
             {(editing.value.forManager || editing.value.forSelf || editing.value.forLeader) && (
               <label className="flex items-center gap-2 text-sm">
                 {editing.value.forLeader ? "Yönetici KPI ağırlığı %" : "Ortak KPI ağırlığı %"}
@@ -789,6 +820,11 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
                   {item.forSelf && <Tag>Öz</Tag>}
                   {item.forDepartment && <Tag>Departman</Tag>}
                   {item.forLeader && <Tag>Yönetici KPI</Tag>}
+                  {item.systemHint && (
+                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+                      Sistem: {autoSources.find((source) => source.key === item.systemHint)?.label ?? item.systemHint}
+                    </span>
+                  )}
                   {!item.isActive && <Tag>Pasif</Tag>}
                 </p>
               </div>
@@ -808,6 +844,7 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
                       forDepartment: item.forDepartment,
                       forLeader: item.forLeader,
                       weight: item.weight,
+                      systemHint: item.systemHint ?? null,
                     },
                   })
                 }
