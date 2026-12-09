@@ -599,14 +599,46 @@ export class DailyReportService {
   async getMyDay(
     userId: number,
     date?: string,
+    options: { draftId?: number; fresh?: boolean } = {},
   ): Promise<MyReportDayResponse> {
     const today = todayInIstanbul();
-    const day = date ?? today;
+
+    // Mail gibi birden fazla taslak olabilir: istenen taslak id ile açılır,
+    // "Yeni rapor" (fresh) boş açılır; yoksa günün en son taslağı gelir.
+    let draft: Awaited<ReturnType<DailyReportRepository["findDraft"]>> = null;
+    let day = date ?? today;
+    if (options.draftId) {
+      draft = await this.dailyReportRepository.findDraftById(
+        userId,
+        options.draftId,
+      );
+      if (!draft) {
+        throw new AppError(
+          "Taslak bulunamadı. Gönderilmiş ya da silinmiş olabilir.",
+          { statusCode: HTTP_STATUS.NOT_FOUND, code: "DRAFT_NOT_FOUND" },
+        );
+      }
+      day = fromDateOnly(draft.reportDate);
+    } else if (!options.fresh) {
+      draft = await this.dailyReportRepository.findDraft(
+        userId,
+        toDateOnly(day),
+      );
+    }
+    if (options.fresh) day = today;
+
     const dayDate = toDateOnly(day);
+    // Bugün yazılabilir; geçmiş bir gün yalnız taslağı varsa (mail gibi:
+    // taslak silinene kadar açık kalır, düzenlenip gönderilebilir).
+    const writable = day === today || (day < today && draft !== null);
+    // Eski taslak gönderilince bugünün raporu olarak gider: otomatik içerik
+    // (işler, ziyaretler, teklifler, notlar) bugünden gelir.
+    const autoDay = writable ? today : day;
+    const autoDate = toDateOnly(autoDay);
 
     const [
-      draft,
       sent,
+      autoDaySent,
       dayAssignments,
       entries,
       salesVisits,
@@ -614,50 +646,61 @@ export class DailyReportService {
       tesvikNotes,
       osgbActivities,
     ] = await Promise.all([
-      this.dailyReportRepository.findDraft(userId, dayDate),
-
       this.dailyReportRepository.findSentOfDay(userId, dayDate),
 
-      this.dailyReportRepository.findAssignmentsForDay(userId, day),
+      autoDay !== day
+        ? this.dailyReportRepository.findSentOfDay(userId, autoDate)
+        : Promise.resolve(null),
 
-      day === today
+      this.dailyReportRepository.findAssignmentsForDay(userId, autoDay),
+
+      writable
         ? this.dailyReportRepository.findDoneEntriesOfDay(
           userId,
-          dayDate,
+          autoDate,
         )
         : Promise.resolve([]),
 
       // Kendi raporunda ziyaret kaydedildiği anda görünür ("Günü kapat" beklenmez)
-      this.dailyReportRepository.findSalesVisitsOfDay([userId], dayDate, {
+      this.dailyReportRepository.findSalesVisitsOfDay([userId], autoDate, {
         includeOpenDays: true,
       }),
 
-      this.dailyReportRepository.findOffersOfDay(userId, day),
+      this.dailyReportRepository.findOffersOfDay(userId, autoDay),
 
-      // Teşvik firma notları yalnızca bugünkü rapora eklenir.
-      day === today
+      // Teşvik firma notları yalnızca yazılabilen rapora eklenir.
+      writable
         ? this.dailyReportRepository.findPendingTesvikNotes(
           userId,
-          dayDate,
+          autoDate,
         )
         : Promise.resolve([]),
 
-      // OSGB olayları da Teşvik notları gibi yalnızca bugünkü rapora eklenir.
-      day === today
-        ? this.osgbActivityRepository.findPending(userId, dayDate)
+      // OSGB olayları da Teşvik notları gibi yalnızca yazılabilen rapora eklenir.
+      writable
+        ? this.osgbActivityRepository.findPending(userId, autoDate)
         : Promise.resolve([]),
     ]);
 
-    const suggestedRecipients: PersonItem[] =
-      !draft && day === today
-        ? await this.suggestRecipients(userId)
-        : [];
+    // Günün ilk raporu: bugün gönderilmiş rapor ve başka taslak yok.
+    // Alıcı önerisi ve tarihli başlık yalnız ilk rapora gelir; sonrakiler
+    // (Yeni rapor) boş açılır.
+    const isFirstOfDay =
+      !draft &&
+      day === today &&
+      sent.length === 0 &&
+      (!options.fresh ||
+        (await this.dailyReportRepository.findDraft(userId, dayDate)) === null);
+
+    const suggestedRecipients: PersonItem[] = isFirstOfDay
+      ? await this.suggestRecipients(userId)
+      : [];
 
     // Raporu seçilmese de her zaman alan kişilerden (Admin) bilgilendirmede
     // gösterilecek olanlar: Erkan Bey ve yazanın ekip yöneticisi olan Admin'ler.
     // Yazanın kendisi gösterilmez.
     let autoRecipients: { id: number; fullName: string }[] = [];
-    if (day === today) {
+    if (writable) {
       const [admins, managers] = await Promise.all([
         this.getAdmins(),
         this.dailyReportRepository.findTeamManagersOf(userId),
@@ -670,28 +713,28 @@ export class DailyReportService {
       );
     }
 
-    // Gönderilince eklenecek otomatik içeriğin önizlemesi (yalnızca bugün yazılabilir)
+    // Gönderilince eklenecek otomatik içeriğin önizlemesi (yazılabilen günde)
     const autoHtml =
-      day === today
+      writable
         ? autoContentHtml(
           entries,
           salesVisits,
           offers,
-          lastSubmittedAt(sent),
+          lastSubmittedAt(autoDaySent ?? sent),
         ) +
-        buildTesvikReportHtml(tesvikNotes, dayDate) +
-        buildOsgbReportHtml(osgbActivities, dayDate)
+        buildTesvikReportHtml(tesvikNotes, autoDate) +
+        buildOsgbReportHtml(osgbActivities, autoDate)
         : "";
 
     return {
       date: day,
       today,
-      isLocked: day < today,
+      isLocked: !writable && day < today,
 
       vehicle:
         draft?.vehicle ??
         sent[0]?.vehicle ??
-        this.pickVehicle(dayAssignments, day === today),
+        this.pickVehicle(dayAssignments, writable),
 
       draft: draft ? this.serialize(draft, userId) : null,
 
@@ -700,6 +743,8 @@ export class DailyReportService {
       ),
 
       suggestedRecipients,
+
+      isFirstOfDay,
 
       entries: entries.map((entry) => ({
         id: entry.id,
@@ -753,8 +798,9 @@ export class DailyReportService {
     until: Date,
   ): Promise<string> {
     const dayDate = toDateOnly(day);
+    // Geçmiş günün taslağı sonradan gönderilirse o günün işleri de eklenir
     const [entries, visits, offers] = await Promise.all([
-      day === todayInIstanbul()
+      day <= todayInIstanbul()
         ? this.dailyReportRepository.findDoneEntriesOfDay(userId, dayDate)
         : Promise.resolve([]),
       this.dailyReportRepository.findSalesVisitsOfDay([userId], dayDate, {
@@ -1036,10 +1082,12 @@ export class DailyReportService {
   ): Promise<TeamReportItem> {
     let report = await this.dailyReportRepository.findTeamReport(reportId);
 
+    const isAuthor = !!report && report.userId === viewerId;
     const canView =
       !!report &&
       report.status === "SUBMITTED" &&
       (role === "ADMIN" ||
+        isAuthor ||
         report.recipients.some((item) => item.userId === viewerId));
 
     // Yetkisi olmayana raporun varlığı bile belli edilmez.
@@ -1050,7 +1098,8 @@ export class DailyReportService {
       });
     }
 
-    if (!report.reads.some((read) => read.userId === viewerId)) {
+    // Yazan kendi raporunu açınca "okudu" sayılmaz (okuyanlar listesine girmez)
+    if (!isAuthor && !report.reads.some((read) => read.userId === viewerId)) {
       await this.dailyReportRepository.markRead(reportId, viewerId);
       report = await this.dailyReportRepository.findTeamReport(reportId);
     }
@@ -1121,6 +1170,8 @@ export class DailyReportService {
     viewerId: number,
     role: string,
     date?: string,
+    /** Rapor takviminde kişi kendini de görür; Ekip ekranında görmez */
+    includeViewer = false,
   ): Promise<MyTeamsResponse> {
     const today = todayInIstanbul();
     const day = date ?? today;
@@ -1167,7 +1218,7 @@ export class DailyReportService {
 
     const ids = [
       ...new Set(teams.flatMap((team) => team.people.map((p) => p.id))),
-    ].filter((id) => id !== viewerId);
+    ].filter((id) => includeViewer || id !== viewerId);
     const dayDate = toDateOnly(day);
 
     const [reports, leaves] = await Promise.all([
@@ -1203,7 +1254,7 @@ export class DailyReportService {
         name: team.name,
         manager: team.manager,
         members: team.people
-          .filter((person) => person.id !== viewerId)
+          .filter((person) => includeViewer || person.id !== viewerId)
           .map((person) => {
             const times = timesByUser.get(person.id) ?? [];
             return {
@@ -1246,10 +1297,12 @@ export class DailyReportService {
     const seeAll = canSeeAll;
     // Herkesi görebilen Admin görünümünü alır; diğerleri (Admin dahil)
     // yalnız yönettiği ekipleri
+    // Kişi kendini de kendi ekibinde görür
     const teamsData = await this.getMyTeams(
       viewerId,
       seeAll ? "ADMIN" : "USER",
       to,
+      true,
     );
 
     const people = new Map<number, { id: number; firstName: string; lastName: string }>();
@@ -1332,7 +1385,9 @@ export class DailyReportService {
         title: row.title,
         isImportant: row.isImportant,
         submittedAt: row.submittedAt?.toISOString() ?? null,
-        canOpen: isAdmin || row.recipients.length > 0,
+        // Kendi raporunu, Admin her raporu, alıcı kendisine geleni açar
+        canOpen:
+          isAdmin || row.userId === viewerId || row.recipients.length > 0,
         isReadByMe: row.reads.length > 0,
       })),
       leaves: leaves
@@ -2851,6 +2906,7 @@ export class DailyReportService {
     userId: number,
     reportDate: string | undefined,
     file: Express.Multer.File,
+    draftId?: number,
   ): Promise<DailyReportItem> {
     try {
       if (!reportDate || !isValidDateString(reportDate)) {
@@ -2860,10 +2916,23 @@ export class DailyReportService {
         });
       }
 
-      this.assertWritable(reportDate, todayInIstanbul());
-
-      const date = toDateOnly(reportDate);
-      const draft = await this.dailyReportRepository.findDraft(userId, date);
+      const today = todayInIstanbul();
+      // Dosya düzenlenen taslağa eklenir; taslak yoksa bugün yeni taslak açılır
+      // (sayfa gece yarısından önce açılmış olsa da bugüne).
+      const draft = draftId
+        ? await this.dailyReportRepository.findDraftById(userId, draftId)
+        : null;
+      if (draftId && !draft) {
+        throw new AppError(
+          "Bu taslak gönderilmiş ya da silinmiş. Sayfayı yenileyip tekrar dene.",
+          {
+            statusCode: HTTP_STATUS.CONFLICT,
+            code: "REPORT_STATE_CHANGED",
+          },
+        );
+      }
+      const newDay = draft ? fromDateOnly(draft.reportDate) : today;
+      const date = toDateOnly(newDay);
 
       if ((draft?.attachments.length ?? 0) >= ATTACHMENT_MAX_COUNT) {
         throw new AppError(
@@ -2881,7 +2950,7 @@ export class DailyReportService {
         const dayAssignments =
           await this.dailyReportRepository.findAssignmentsForDay(
             userId,
-            reportDate,
+            newDay,
           );
         reportId = await this.dailyReportRepository.ensureDraft(
           userId,
@@ -2923,16 +2992,24 @@ export class DailyReportService {
       });
     }
 
-    if (attachment.report.status === "SUBMITTED") {
-      throw new AppError("Gönderilmiş raporun dosyaları değiştirilemez.", {
-        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
-        code: "REPORT_SENT",
-      });
+    // Gönderilmiş ya da Silinenler'deki taslağın dosyaları değiştirilemez
+    if (attachment.report.status !== "DRAFT") {
+      throw new AppError(
+        attachment.report.status === "SUBMITTED"
+          ? "Gönderilmiş raporun dosyaları değiştirilemez."
+          : "Silinen taslağın dosyaları değiştirilemez. Önce geri al.",
+        {
+          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          code: "REPORT_SENT",
+        },
+      );
     }
 
+    // Buraya gelen ek gönderilmemiş bir taslağa ait: taslak her zaman açık
     this.assertWritable(
       fromDateOnly(attachment.report.reportDate),
       todayInIstanbul(),
+      true,
     );
 
     await this.dailyReportRepository.deleteAttachment(attachmentId);
@@ -3041,9 +3118,30 @@ export class DailyReportService {
     action: "DRAFT" | "SUBMITTED",
   ): Promise<DailyReportItem> {
     const today = todayInIstanbul();
-    this.assertWritable(input.reportDate, today);
+    // Düzenlenen taslak id ile bulunur (birden fazla taslak olabilir).
+    // id yoksa bugün için yeni bir rapor/taslak açılır.
+    const draft = input.draftId
+      ? await this.dailyReportRepository.findDraftById(userId, input.draftId)
+      : null;
 
-    const reportDate = toDateOnly(input.reportDate);
+    if (input.draftId && !draft) {
+      throw new AppError(
+        "Bu taslak gönderilmiş ya da silinmiş. Sayfayı yenileyip tekrar dene.",
+        {
+          statusCode: HTTP_STATUS.CONFLICT,
+          code: "REPORT_STATE_CHANGED",
+        },
+      );
+    }
+
+    // Yeni rapor her zaman bugüne açılır (sayfa gece yarısından önce
+    // açılmış olsa da yazılan kaybolmaz); taslak kendi gününde kalır.
+    const draftDay = draft ? fromDateOnly(draft.reportDate) : today;
+    // Rapor gönderildiği günün raporu olur: eski günün taslağı bugün
+    // gönderilirse bugünün tarihiyle gider. Taslak kaydı kendi gününde kalır.
+    const sendDay = action === "SUBMITTED" ? today : draftDay;
+    const reportDate = toDateOnly(sendDay);
+
     const title = input.title.trim();
     const body = sanitizeReportHtml(input.body);
     const text = reportPlainText(body);
@@ -3076,17 +3174,15 @@ export class DailyReportService {
       );
     }
 
-    const [draft, dayAssignments] = await Promise.all([
-      this.dailyReportRepository.findDraft(userId, reportDate),
-      this.dailyReportRepository.findAssignmentsForDay(
-        userId,
-        input.reportDate,
-      ),
-    ]);
+    const dayAssignments =
+      await this.dailyReportRepository.findAssignmentsForDay(userId, sendDay);
 
     // Taslak ilk açıldığı andaki araç saklanır; atama sonradan değişse de geçmiş doğru kalır.
+    // Eski taslak bugün gönderiliyorsa bugünün aracı alınır.
     const vehicleId =
-      draft?.vehicleId ?? this.pickVehicle(dayAssignments, true)?.id ?? null;
+      sendDay !== draftDay
+        ? (this.pickVehicle(dayAssignments, true)?.id ?? draft?.vehicleId ?? null)
+        : (draft?.vehicleId ?? this.pickVehicle(dayAssignments, true)?.id ?? null);
 
     // Gönderilen rapor, yazanın o anki ekiplerinde kalır (ekip sonradan değişse de).
     const authorTeams =
@@ -3112,17 +3208,102 @@ export class DailyReportService {
       buildAutoHtml:
         action === "SUBMITTED"
           ? (since, until) =>
-            this.pendingAutoHtml(userId, input.reportDate, since, until)
+            this.pendingAutoHtml(userId, sendDay, since, until)
           : undefined,
     });
 
     return this.serialize(saved, userId);
   }
 
-  private assertWritable(date: string, today: string): void {
-    if (date < today) {
+  /**
+   * Taslağı "Silinenler"e taşır (mail gibi). Ekleri de durur; oradan geri
+   * alınabilir ya da kalıcı silinebilir. Gönderilmiş rapor silinemez.
+   */
+  async deleteDraft(userId: number, draftId: number): Promise<void> {
+    const draft = await this.dailyReportRepository.findDraftById(
+      userId,
+      draftId,
+    );
+
+    if (!draft) {
+      throw new AppError("Silinecek taslak bulunamadı.", {
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: "DRAFT_NOT_FOUND",
+      });
+    }
+
+    await this.dailyReportRepository.moveDraftToTrash(draft.id);
+  }
+
+  /** Silinenler: kullanıcının sildiği taslaklar */
+  async getTrash(userId: number): Promise<DailyReportItem[]> {
+    const reports = await this.dailyReportRepository.findTrash(userId);
+    return reports.map((report) => this.serialize(report, userId));
+  }
+
+  /** Silinen taslağı geri alır; Taslaklar'a döner ve açılır. */
+  async restoreDraft(
+    userId: number,
+    reportId: number,
+  ): Promise<{ id: number; date: string }> {
+    const item = await this.dailyReportRepository.findTrashItem(
+      userId,
+      reportId,
+    );
+
+    if (!item) {
+      throw new AppError("Silinen taslak bulunamadı.", {
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: "DRAFT_NOT_FOUND",
+      });
+    }
+
+    const restored = await this.dailyReportRepository.restoreFromTrash(
+      reportId,
+      userId,
+    );
+
+    if (!restored) {
+      throw new AppError("Silinen taslak bulunamadı.", {
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: "DRAFT_NOT_FOUND",
+      });
+    }
+
+    return { id: reportId, date: fromDateOnly(item.reportDate) };
+  }
+
+  /** Silinenlerdeki taslağı ekleriyle birlikte kalıcı siler. */
+  async purgeDraft(userId: number, reportId: number): Promise<void> {
+    const item = await this.dailyReportRepository.findTrashItem(
+      userId,
+      reportId,
+    );
+
+    if (!item) {
+      throw new AppError("Silinen taslak bulunamadı.", {
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: "DRAFT_NOT_FOUND",
+      });
+    }
+
+    await this.dailyReportRepository.purgeFromTrash(reportId);
+    await Promise.all(
+      item.attachments.map((attachment) =>
+        removeStoredFile(attachment.storedName).catch(() => undefined),
+      ),
+    );
+  }
+
+  /**
+   * Bugün yazılabilir. Geçmiş bir gün yalnız taslağı varsa yazılabilir
+   * (mail gibi: taslak silinene kadar açık kalır; gönderilince bugünün
+   * raporu olur). Taslağı olmayan geçmiş güne yeni rapor yazılamaz.
+   */
+  private assertWritable(date: string, today: string, hasDraft = false): void {
+    if (date < today && !hasDraft) {
       throw new AppError(
-        "Geçmiş günlerin raporları kilitlidir, değişiklik yapılamaz.",
+        "Geçmiş günlere yeni rapor yazılamaz. Yalnızca taslağı olan günler düzenlenip gönderilebilir.",
         {
           statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
           code: "DATE_LOCKED",

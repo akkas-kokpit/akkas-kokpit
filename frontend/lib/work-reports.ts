@@ -5,7 +5,7 @@ import {
   type SalesService,
 } from "@/lib/sales-visits";
 
-export type ReportStatus = "DRAFT" | "SUBMITTED";
+export type ReportStatus = "DRAFT" | "SUBMITTED" | "DELETED";
 
 export type ReportVehicle = {
   plate: string;
@@ -125,8 +125,10 @@ export type MyReportDay = {
    * Yazanın kendisi listede olmaz.
    */
   autoRecipients?: { id: number; fullName: string }[];
-  /** Taslak yoksa: en son gönderilen raporun alıcıları */
+  /** Günün ilk raporuysa: en son gönderilen raporun alıcıları */
   suggestedRecipients: PersonItem[];
+  /** Günün ilk raporu (tarihli başlık ve alıcı önerisi yalnız buna gelir) */
+  isFirstOfDay?: boolean;
 };
 
 export type ReportInput = {
@@ -136,6 +138,8 @@ export type ReportInput = {
   recipientIds: number[];
   /** "Önemli" olarak işaretle */
   isImportant?: boolean;
+  /** Düzenlenen taslak; yoksa yeni rapor/taslak açılır */
+  draftId?: number;
 };
 
 export function personName(person: PersonItem): string {
@@ -237,9 +241,20 @@ export function htmlToPlainText(html: string): string {
 
 /* ---------- Günlük raporum ---------- */
 
-export async function fetchMyReport(date?: string): Promise<MyReportDay> {
-  const query = date ? `?date=${date}` : "";
-  return apiFetch<MyReportDay>(`/daily-reports/me${query}`);
+/**
+ * Günün taslağı ve gönderilenleri. draftId: o taslağı aç (birden fazla
+ * taslak olabilir). fresh: taslak açmadan boş "Yeni rapor".
+ */
+export async function fetchMyReport(
+  date?: string,
+  options: { draftId?: number; fresh?: boolean } = {},
+): Promise<MyReportDay> {
+  const params = new URLSearchParams();
+  if (date) params.set("date", date);
+  if (options.draftId) params.set("draftId", String(options.draftId));
+  if (options.fresh) params.set("fresh", "1");
+  const query = params.toString();
+  return apiFetch<MyReportDay>(`/daily-reports/me${query ? `?${query}` : ""}`);
 }
 
 /** Raporun gönderilebileceği kişiler */
@@ -280,9 +295,11 @@ export async function submitMyReport(input: ReportInput): Promise<DailyReport> {
 export async function uploadReportAttachment(
   reportDate: string,
   file: File,
+  draftId?: number,
 ): Promise<DailyReport> {
   const form = new FormData();
   form.append("reportDate", reportDate);
+  if (draftId) form.append("draftId", String(draftId));
   form.append("file", file);
 
   const result = await apiFetch<{ report: DailyReport }>(
@@ -290,6 +307,36 @@ export async function uploadReportAttachment(
     { method: "POST", body: form },
   );
   return result.report;
+}
+
+/** Silinenler: silinen taslaklar, en son silinen üstte */
+export async function fetchMyTrash(): Promise<DailyReport[]> {
+  const result = await apiFetch<{ reports: DailyReport[] }>(
+    "/daily-reports/me/trash",
+  );
+  return result.reports;
+}
+
+/** Silinen taslağı geri alır (Taslaklar'a döner). */
+export async function restoreMyDraft(
+  id: number,
+): Promise<{ id: number; date: string }> {
+  return apiFetch<{ id: number; date: string }>(
+    `/daily-reports/me/trash/${id}/restore`,
+    { method: "POST" },
+  );
+}
+
+/** Silinenlerdeki taslağı ekleriyle kalıcı siler. */
+export async function purgeMyDraft(id: number): Promise<void> {
+  await apiFetch<void>(`/daily-reports/me/trash/${id}`, { method: "DELETE" });
+}
+
+/** Taslağı Silinenler'e taşır (geri alınabilir). Gönderilmiş rapor silinmez. */
+export async function deleteMyDraft(id: number): Promise<void> {
+  await apiFetch<void>(`/daily-reports/me/draft?id=${id}`, {
+    method: "DELETE",
+  });
 }
 
 export async function deleteReportAttachment(id: number): Promise<DailyReport> {
