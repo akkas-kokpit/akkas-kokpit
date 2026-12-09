@@ -382,12 +382,6 @@ export function MyReportScreen() {
   const isToday = day.date === day.today;
   // Geçmiş günün taslağı: mail gibi silinene kadar açık, istenince gönderilir
   const isPastDraft = !day.isLocked && day.date < day.today;
-  // Bugünkü sayfada gösterilecek, önceki günlerden kalan taslaklar
-  const oldDrafts = isToday
-    ? recent.filter(
-      (report) => report.status === "DRAFT" && report.reportDate < day.today,
-    )
-    : [];
   const relative = relativeDayLabel(day.date, day.today);
   const sentCount = day.sent.length;
   const trimmedTitle = title.trim();
@@ -736,28 +730,6 @@ export function MyReportScreen() {
                     o günün raporu olarak gider.
                   </span>
                 </p>
-              )}
-
-              {oldDrafts.length > 0 && (
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-warning-border bg-warning-muted px-4 py-3 text-sm text-warning">
-                  <FileText className="size-4 shrink-0" aria-hidden />
-                  <span className="min-w-0 flex-1">
-                    Önceki günlerden {oldDrafts.length} gönderilmemiş
-                    taslağın var.
-                  </span>
-                  <span className="flex flex-wrap gap-2">
-                    {oldDrafts.slice(0, 3).map((report) => (
-                      <button
-                        key={report.id}
-                        type="button"
-                        onClick={() => void openDate(report.reportDate)}
-                        className="h-9 rounded-lg border border-warning-border bg-background/60 px-3 text-[13px] font-medium transition-colors hover:bg-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                      >
-                        {formatDayLong(report.reportDate)}
-                      </button>
-                    ))}
-                  </span>
-                </div>
               )}
 
               {justSent && (
