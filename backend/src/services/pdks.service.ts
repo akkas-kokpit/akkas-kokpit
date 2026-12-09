@@ -1056,14 +1056,38 @@ if (action === "CLOCK_OUT" && !active) {
     };
   }
 
-  // Admin: Personellerin günlük mesai durumları
-  async getAdminEmployees(requestedDate?: string) {
+  /**
+   * Tüm Personel Takibi kapsamı: "pdks:view-all" olan (Admin) herkesi görür
+   * (null döner). Diğerleri yalnız yönettiği ekiplerin üyelerini ve kendini.
+   */
+  async getAdminScope(actor: { id: number; permissions: readonly string[] }): Promise<Set<number> | null> {
+    if (actor.permissions.includes("pdks:view-all")) return null;
+    const members = await prisma.teamMember.findMany({
+      where: { team: { managerId: actor.id } },
+      select: { userId: true },
+    });
+    return new Set([actor.id, ...members.map((item) => item.userId)]);
+  }
+
+  /** Kapsam dışındaki personelin kaydı istenirse 403 */
+  async assertInAdminScope(actor: { id: number; permissions: readonly string[] }, userId: number) {
+    const scope = await this.getAdminScope(actor);
+    if (scope && !scope.has(userId)) {
+      throw new AppError("Bu personelin mesai kayıtlarını görme yetkiniz yok.", {
+        statusCode: 403,
+        code: "FORBIDDEN",
+      });
+    }
+  }
+
+  // Admin: Personellerin günlük mesai durumları (scope null = herkes)
+  async getAdminEmployees(requestedDate?: string, scope: Set<number> | null = null) {
     const now = new Date();
     const date = requestedDate ?? getIstanbulDate(now);
     const { start, end } = getDayRange(date);
 
     const leaveDate = new Date(`${date}T00:00:00Z`);
-    const [employees, sessions, shiftRows, approvedLeaves] = await Promise.all([
+    const [allEmployees, sessions, shiftRows, approvedLeaves] = await Promise.all([
       this.repository.findAdminEmployees(),
       this.repository.findAdminSessionsByDateRange(
         start,
@@ -1081,6 +1105,9 @@ if (action === "CLOCK_OUT" && !active) {
     ]);
 
     const shiftsByUser = new Map<number, PdksShiftSource>(shiftRows.map((row) => [row.userId, row]));
+    const employees = scope
+      ? allEmployees.filter((employee) => scope.has(employee.id))
+      : allEmployees;
 
     const calculationEnd =
       now.getTime() < end.getTime() ? now : end;
@@ -1231,6 +1258,7 @@ if (action === "CLOCK_OUT" && !active) {
       serverTime: now,
       total: items.length,
       lateToleranceMinutes: LATE_TOLERANCE_MINUTES,
+      scope: scope ? "TEAM" : "ALL",
       items,
     };
   }

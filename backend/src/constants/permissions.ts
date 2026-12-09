@@ -48,6 +48,7 @@ export const PERMISSIONS = [
   "permissions:manage",
   "disclosure:view",
   "report-calendar:view-all",
+  "pdks:view-all",
   "kpi:view-all",
   "kpi:manage",
   "kpi:verify",
