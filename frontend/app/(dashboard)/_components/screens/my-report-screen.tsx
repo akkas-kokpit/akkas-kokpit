@@ -482,12 +482,21 @@ export function MyReportScreen() {
       return;
     }
 
+    // Taslak salt okunur açılmaz: o günün yazma alanı açılır, mail gibi
+    // istenen zaman düzenlenip gönderilebilir.
+    if (recent.some((report) => report.id === id && report.status === "DRAFT")) {
+      await openDate(date);
+      return;
+    }
+
     // Başka bir günün raporu: o günü getirip içinden bul.
     try {
       const other = await fetchMyReport(date);
-      const found =
-        other.sent.find((report) => report.id === id) ??
-        (other.draft?.id === id ? other.draft : null);
+      if (other.draft?.id === id) {
+        await openDate(date);
+        return;
+      }
+      const found = other.sent.find((report) => report.id === id);
       if (found) setOpenReport(found);
     } catch {
       setError("Rapor açılamadı. Sayfayı yenileyip tekrar dene.");
