@@ -1,6 +1,6 @@
 import type { VehicleSummary } from "./vehicle.js";
 
-export type ReportStatusValue = "DRAFT" | "SUBMITTED";
+export type ReportStatusValue = "DRAFT" | "SUBMITTED" | "DELETED";
 
 export type SaveReportInput = {
   reportDate: string;

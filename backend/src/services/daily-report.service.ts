@@ -3137,7 +3137,10 @@ export class DailyReportService {
    * (mail gibi: taslak silinene kadar açık kalır, istenince gönderilir);
    * taslağı olmayan geçmiş güne yeni rapor yazılamaz.
    */
-  /** Taslağı siler (ekleriyle); gönderilmiş rapor silinemez. */
+  /**
+   * Taslağı "Silinenler"e taşır (mail gibi). Ekleri de durur; oradan geri
+   * alınabilir ya da kalıcı silinebilir. Gönderilmiş rapor silinemez.
+   */
   async deleteDraft(userId: number, date: string): Promise<void> {
     const draft = await this.dailyReportRepository.findDraft(
       userId,
@@ -3151,9 +3154,64 @@ export class DailyReportService {
       });
     }
 
-    await this.dailyReportRepository.deleteDraft(draft.id);
+    await this.dailyReportRepository.moveDraftToTrash(draft.id);
+  }
+
+  /** Silinenler: kullanıcının sildiği taslaklar */
+  async getTrash(userId: number): Promise<DailyReportItem[]> {
+    const reports = await this.dailyReportRepository.findTrash(userId);
+    return reports.map((report) => this.serialize(report, userId));
+  }
+
+  /** Silinen taslağı geri alır; o günün taslağı olarak açılır. */
+  async restoreDraft(userId: number, reportId: number): Promise<string> {
+    const item = await this.dailyReportRepository.findTrashItem(
+      userId,
+      reportId,
+    );
+
+    if (!item) {
+      throw new AppError("Silinen taslak bulunamadı.", {
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: "DRAFT_NOT_FOUND",
+      });
+    }
+
+    const restored = await this.dailyReportRepository.restoreFromTrash(
+      reportId,
+      userId,
+    );
+
+    if (!restored) {
+      throw new AppError(
+        "O gün için zaten bir taslağın var. Önce onu gönder ya da sil, sonra geri al.",
+        {
+          statusCode: HTTP_STATUS.CONFLICT,
+          code: "DRAFT_EXISTS",
+        },
+      );
+    }
+
+    return fromDateOnly(item.reportDate);
+  }
+
+  /** Silinenlerdeki taslağı ekleriyle birlikte kalıcı siler. */
+  async purgeDraft(userId: number, reportId: number): Promise<void> {
+    const item = await this.dailyReportRepository.findTrashItem(
+      userId,
+      reportId,
+    );
+
+    if (!item) {
+      throw new AppError("Silinen taslak bulunamadı.", {
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: "DRAFT_NOT_FOUND",
+      });
+    }
+
+    await this.dailyReportRepository.purgeFromTrash(reportId);
     await Promise.all(
-      draft.attachments.map((attachment) =>
+      item.attachments.map((attachment) =>
         removeStoredFile(attachment.storedName).catch(() => undefined),
       ),
     );

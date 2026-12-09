@@ -461,10 +461,69 @@ export class DailyReportRepository {
     });
   }
 
-  /** Yalnız gönderilmemiş taslağı siler (ekler, alıcılar cascade). */
-  async deleteDraft(reportId: number): Promise<void> {
-    await prisma.dailyReport.deleteMany({
+  /** Taslağı "Silinenler"e taşır (mail gibi; geri alınabilir). */
+  async moveDraftToTrash(reportId: number): Promise<void> {
+    await prisma.dailyReport.updateMany({
       where: { id: reportId, status: "DRAFT" },
+      data: { status: "DELETED" },
+    });
+  }
+
+  /** Kullanıcının silinen taslakları, en son silinen üstte */
+  findTrash(userId: number): Promise<DailyReportWithRelations[]> {
+    return prisma.dailyReport.findMany({
+      where: { userId, status: "DELETED" },
+      include: reportInclude,
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    });
+  }
+
+  findTrashItem(
+    userId: number,
+    reportId: number,
+  ): Promise<DailyReportWithRelations | null> {
+    return prisma.dailyReport.findFirst({
+      where: { id: reportId, userId, status: "DELETED" },
+      include: reportInclude,
+    });
+  }
+
+  /**
+   * Silinen taslağı geri alır. O gün başka bir taslak varsa geri alınmaz
+   * (günde tek taslak); false döner.
+   */
+  async restoreFromTrash(reportId: number, userId: number): Promise<boolean> {
+    return prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT id FROM "User"
+        WHERE id = ${userId}
+        FOR UPDATE
+      `;
+
+      const item = await tx.dailyReport.findFirst({
+        where: { id: reportId, userId, status: "DELETED" },
+        select: { reportDate: true },
+      });
+      if (!item) return false;
+
+      const other = await tx.dailyReport.findFirst({
+        where: { userId, reportDate: item.reportDate, status: "DRAFT" },
+        select: { id: true },
+      });
+      if (other) return false;
+
+      await tx.dailyReport.update({
+        where: { id: reportId },
+        data: { status: "DRAFT" },
+      });
+      return true;
+    });
+  }
+
+  /** Silinenlerdeki taslağı kalıcı siler (ekler, alıcılar cascade). */
+  async purgeFromTrash(reportId: number): Promise<void> {
+    await prisma.dailyReport.deleteMany({
+      where: { id: reportId, status: "DELETED" },
     });
   }
 
@@ -473,6 +532,7 @@ export class DailyReportRepository {
       // Taslaklar ne kadar eski olursa olsun listede kalır (silinene kadar)
       where: {
         userId,
+        status: { not: "DELETED" },
         OR: [{ reportDate: { gte: since } }, { status: "DRAFT" }],
       },
       orderBy: [
@@ -528,6 +588,7 @@ export class DailyReportRepository {
         ) AS "attachmentNames"
       FROM "DailyReport" r
       WHERE r."userId" = ${userId}
+        AND r."status" <> 'DELETED'
         AND (
           translate(r."title", 'İIıŞĞÜÖÇÂÎÛ', 'iiişğüöçâîû') ILIKE ${pattern} ESCAPE '\\'
           OR translate(regexp_replace(r."body", '<[^>]*>', ' ', 'g'), 'İIıŞĞÜÖÇÂÎÛ', 'iiişğüöçâîû')

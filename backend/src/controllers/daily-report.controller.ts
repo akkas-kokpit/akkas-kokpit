@@ -160,6 +160,59 @@ export class DailyReportController {
     }
   };
 
+  /** Silinenler listesi */
+  getTrash = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const reports = await this.dailyReportService.getTrash(
+        requireUserId(req),
+      );
+
+      res.status(HTTP_STATUS.OK).json({ reports });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** Silinen taslağı geri al */
+  restoreDraft = async (
+    req: Request<{ id: string }>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const date = await this.dailyReportService.restoreDraft(
+        requireUserId(req),
+        Number(req.params.id),
+      );
+
+      res.status(HTTP_STATUS.OK).json({ date });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** Silinen taslağı kalıcı sil */
+  purgeDraft = async (
+    req: Request<{ id: string }>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      await this.dailyReportService.purgeDraft(
+        requireUserId(req),
+        Number(req.params.id),
+      );
+
+      res.status(HTTP_STATUS.NO_CONTENT).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
   submit = async (
     req: Request<Record<string, never>, unknown, SaveReportInput>,
     res: Response,

@@ -46,6 +46,13 @@ export const deleteDraftSchema = z.object({
   query: z.object({ date: dateString }),
 });
 
+/** Silinenlerdeki taslak: /daily-reports/me/trash/:id */
+export const trashIdSchema = z.object({
+  params: z.object({
+    id: z.coerce.number().int().positive("Geçersiz taslak numarası."),
+  }),
+});
+
 export const saveReportSchema = z.object({
   body: z.object({
     reportDate: dateString,

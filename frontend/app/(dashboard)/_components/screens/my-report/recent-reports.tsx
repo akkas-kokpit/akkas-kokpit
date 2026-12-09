@@ -1,15 +1,21 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Flag, MessageSquare } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Flag, MessageSquare, RotateCcw, Trash2 } from "lucide-react";
 
 import { formatDayLong, relativeDayLabel } from "@/lib/daily-entries";
 import {
+  fetchMyTrash,
   fetchUnreadReplies,
+  purgeMyDraft,
+  restoreMyDraft,
   REPLIES_CHANGED_EVENT,
+  type DailyReport,
   type MyReportSummary,
 } from "@/lib/work-reports";
 import { cn } from "@/lib/utils";
+
+import { Segmented } from "../reports-screen";
 
 import { ReportSearchBox, ReportSearchResults } from "./report-search";
 
@@ -68,11 +74,19 @@ function useUnreadReplies(): Map<number, number> {
   return map;
 }
 
+type Folder = "ALL" | "DRAFTS" | "TRASH";
+
 interface RecentReportsProps {
   reports: MyReportSummary[];
   today: string;
   selected: string;
   onSelect: (date: string, id: number) => void;
+  /** Değişince Silinenler yeniden yüklenir (taslak silindiğinde) */
+  trashVersion: number;
+  /** Silinen taslağı salt okunur açar */
+  onOpenDeleted: (report: DailyReport) => void;
+  /** Geri alınan taslağın günü açılır */
+  onRestored: (date: string) => Promise<void>;
 }
 
 export function RecentReports({
@@ -80,11 +94,18 @@ export function RecentReports({
   today,
   selected,
   onSelect,
+  trashVersion,
+  onOpenDeleted,
+  onRestored,
 }: RecentReportsProps) {
   const unreadReplies = useUnreadReplies();
   /** "Raporlarımda ara" kutusu; doluyken liste yerine sonuçlar görünür */
   const [query, setQuery] = useState("");
   const isSearching = query.trim().length > 0;
+  /** Mail klasörleri gibi: Tümü / Taslaklar / Silinenler */
+  const [folder, setFolder] = useState<Folder>("ALL");
+  const drafts = reports.filter((report) => report.status === "DRAFT");
+  const shown = folder === "DRAFTS" ? drafts : reports;
 
   return (
     <section
@@ -97,15 +118,38 @@ export function RecentReports({
 
       <ReportSearchBox value={query} onChange={setQuery} />
 
+      {!isSearching && (
+        <Segmented
+          label="Klasör"
+          value={folder}
+          onChange={setFolder}
+          options={[
+            { value: "ALL", label: "Tümü" },
+            {
+              value: "DRAFTS",
+              label: drafts.length > 0 ? `Taslaklar (${drafts.length})` : "Taslaklar",
+            },
+            { value: "TRASH", label: "Silinenler" },
+          ]}
+        />
+      )}
+
       {isSearching ? (
         <ReportSearchResults query={query} today={today} onSelect={onSelect} />
-      ) : reports.length === 0 ? (
+      ) : folder === "TRASH" ? (
+        <TrashList
+          today={today}
+          version={trashVersion}
+          onOpen={onOpenDeleted}
+          onRestored={onRestored}
+        />
+      ) : shown.length === 0 ? (
         <p className="text-sm leading-relaxed text-muted-foreground">
-          Henüz raporun yok.
+          {folder === "DRAFTS" ? "Taslağın yok." : "Henüz raporun yok."}
         </p>
       ) : (
         <ul className="-mx-2 flex flex-col gap-1">
-          {reports.map((report) => {
+          {shown.map((report) => {
             const status = statusOf(report);
             const isSelected = report.reportDate === selected;
             const newReplies = unreadReplies.get(report.id) ?? 0;
@@ -172,5 +216,149 @@ export function RecentReports({
         </ul>
       )}
     </section>
+  );
+}
+
+/**
+ * Silinenler: silinen taslaklar. Açılınca salt okunur görünür; "Geri al"
+ * taslağı gününe geri koyar, "Kalıcı sil" ekleriyle birlikte siler.
+ */
+function TrashList({
+  today,
+  version,
+  onOpen,
+  onRestored,
+}: {
+  today: string;
+  version: number;
+  onOpen: (report: DailyReport) => void;
+  onRestored: (date: string) => Promise<void>;
+}) {
+  const [items, setItems] = useState<DailyReport[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<number | null>(null);
+
+  const reload = useCallback(async () => {
+    try {
+      setItems(await fetchMyTrash());
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Silinenler yüklenemedi.");
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchMyTrash()
+      .then((result) => {
+        if (!cancelled) {
+          setItems(result);
+          setError(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Silinenler yüklenemedi.");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [version]);
+
+  async function restore(item: DailyReport) {
+    setBusyId(item.id);
+    setError(null);
+    try {
+      const date = await restoreMyDraft(item.id);
+      await reload();
+      await onRestored(date);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Taslak geri alınamadı.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function purge(item: DailyReport) {
+    if (
+      !window.confirm(
+        `"${item.title || "Başlıksız"}" kalıcı olarak silinsin mi? Yazılanlar ve ekler silinir, geri alınamaz.`,
+      )
+    ) {
+      return;
+    }
+    setBusyId(item.id);
+    setError(null);
+    try {
+      await purgeMyDraft(item.id);
+      await reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Taslak silinemedi.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  if (items === null && !error) {
+    return <p className="text-sm text-muted-foreground">Yükleniyor…</p>;
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      {error && (
+        <p role="alert" className="text-sm text-warning">
+          {error}
+        </p>
+      )}
+      {items && items.length === 0 ? (
+        <p className="text-sm leading-relaxed text-muted-foreground">
+          Silinen taslak yok.
+        </p>
+      ) : (
+        <ul className="-mx-2 flex flex-col gap-1">
+          {items?.map((item) => (
+            <li
+              key={item.id}
+              className="flex flex-col gap-1.5 rounded-xl px-3 py-2.5 transition-colors hover:bg-secondary"
+            >
+              <button
+                type="button"
+                onClick={() => onOpen(item)}
+                className="flex flex-col gap-0.5 rounded text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                <span className="text-sm font-medium capitalize">
+                  {relativeDayLabel(item.reportDate, today) ??
+                    formatDayLong(item.reportDate)}
+                </span>
+                <span className="line-clamp-1 text-[13px] text-muted-foreground">
+                  {item.title || "Başlıksız"}
+                </span>
+              </button>
+              <span className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={busyId !== null}
+                  onClick={() => void restore(item)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-medium transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50 sm:h-7"
+                >
+                  <RotateCcw className="size-3.5" aria-hidden />
+                  Geri al
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId !== null}
+                  onClick={() => void purge(item)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50 sm:h-7"
+                >
+                  <Trash2 className="size-3.5" aria-hidden />
+                  Kalıcı sil
+                </button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

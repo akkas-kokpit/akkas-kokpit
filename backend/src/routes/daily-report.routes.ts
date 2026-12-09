@@ -27,6 +27,7 @@ import {
   reportIdSchema,
   saveReportSchema,
   deleteDraftSchema,
+  trashIdSchema,
   searchMyReportsSchema,
   reportCalendarSchema,
 } from "../schemas/daily-report.schema.js";
@@ -146,6 +147,26 @@ dailyReportRouter.delete(
   reportWriters,
   validate(deleteDraftSchema),
   dailyReportController.deleteDraft,
+);
+
+dailyReportRouter.get(
+  "/me/trash",
+  reportWriters,
+  dailyReportController.getTrash,
+);
+
+dailyReportRouter.post(
+  "/me/trash/:id/restore",
+  reportWriters,
+  validate(trashIdSchema),
+  dailyReportController.restoreDraft,
+);
+
+dailyReportRouter.delete(
+  "/me/trash/:id",
+  reportWriters,
+  validate(trashIdSchema),
+  dailyReportController.purgeDraft,
 );
 
 dailyReportRouter.post(

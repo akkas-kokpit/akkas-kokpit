@@ -5,7 +5,7 @@ import {
   type SalesService,
 } from "@/lib/sales-visits";
 
-export type ReportStatus = "DRAFT" | "SUBMITTED";
+export type ReportStatus = "DRAFT" | "SUBMITTED" | "DELETED";
 
 export type ReportVehicle = {
   plate: string;
@@ -292,7 +292,29 @@ export async function uploadReportAttachment(
   return result.report;
 }
 
-/** Taslağı (ekleriyle) siler. Gönderilmiş rapor silinmez. */
+/** Silinenler: silinen taslaklar, en son silinen üstte */
+export async function fetchMyTrash(): Promise<DailyReport[]> {
+  const result = await apiFetch<{ reports: DailyReport[] }>(
+    "/daily-reports/me/trash",
+  );
+  return result.reports;
+}
+
+/** Silinen taslağı geri alır; taslağın gününü döner. */
+export async function restoreMyDraft(id: number): Promise<string> {
+  const result = await apiFetch<{ date: string }>(
+    `/daily-reports/me/trash/${id}/restore`,
+    { method: "POST" },
+  );
+  return result.date;
+}
+
+/** Silinenlerdeki taslağı ekleriyle kalıcı siler. */
+export async function purgeMyDraft(id: number): Promise<void> {
+  await apiFetch<void>(`/daily-reports/me/trash/${id}`, { method: "DELETE" });
+}
+
+/** Taslağı Silinenler'e taşır (geri alınabilir). Gönderilmiş rapor silinmez. */
 export async function deleteMyDraft(date: string): Promise<void> {
   await apiFetch<void>(
     `/daily-reports/me/draft?date=${encodeURIComponent(date)}`,

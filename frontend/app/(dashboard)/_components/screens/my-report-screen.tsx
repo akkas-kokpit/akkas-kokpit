@@ -102,6 +102,8 @@ export function MyReportScreen() {
   const [composeKey, setComposeKey] = useState(0);
   /** Sağdaki listeden açılan rapor (ayrıntı paneli için) */
   const [openReport, setOpenReport] = useState<DailyReport | null>(null);
+  /** Taslak silinince Silinenler listesi yenilensin */
+  const [trashVersion, setTrashVersion] = useState(0);
   const closeReport = useCallback(() => setOpenReport(null), []);
   const requestRef = useRef(0);
   /** Gönder'e basıldıktan sonra eksik alanların altında uyarı gösterilir */
@@ -554,14 +556,7 @@ export function MyReportScreen() {
 
   async function handleDeleteDraft() {
     if (!day || !day.draft || pending) return;
-    if (
-      !window.confirm(
-        "Bu taslak silinsin mi? Yazdıkların ve eklediğin dosyalar silinir, geri alınamaz.",
-      )
-    ) {
-      return;
-    }
-
+    // Mail gibi: taslak Silinenler'e gider, oradan geri alınabilir
     setPending("save");
     setError(null);
     try {
@@ -573,11 +568,19 @@ export function MyReportScreen() {
       setComposeKey((key) => key + 1);
       await load(day.date < day.today ? day.today : day.date);
       void loadRecent();
+      setTrashVersion((version) => version + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Taslak silinemedi.");
     } finally {
       setPending(null);
     }
+  }
+
+  /** Silinenler'den geri alınan taslağın günü açılır */
+  async function handleRestored(date: string) {
+    void loadRecent();
+    if (day && date === day.date) await load(date);
+    else await openDate(date);
   }
 
   async function handleDeleteAttachment(id: number) {
@@ -1023,6 +1026,9 @@ export function MyReportScreen() {
             today={day.today}
             selected={day.date}
             onSelect={(date, id) => void openRecent(date, id)}
+            trashVersion={trashVersion}
+            onOpenDeleted={setOpenReport}
+            onRestored={(date) => handleRestored(date)}
           />
         </aside>
       </div>
