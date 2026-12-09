@@ -7,6 +7,7 @@ import RouteGuard, { useSessionUser } from "@/components/auth/route-guard";
 import { getHomePath } from "@/lib/auth";
 import { fetchInboxAccess } from "@/lib/work-reports";
 
+import { AnnouncementGate } from "./_components/announcements";
 import { DashboardShell } from "./_components/dashboard-shell";
 import { DisclosureGate } from "./_components/disclosure";
 import { findNavigationItem } from "./_lib/navigation";
@@ -20,6 +21,8 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
   return (
     <RouteGuard>
       <PermissionGate>{children}</PermissionGate>
+      {/* Duyurular: okunmamış, yayındaki duyurular girişte açılır pencerede */}
+      <AnnouncementGate />
       {/* KVKK aydınlatma metni: okunmamış sürüm varsa her sayfanın üstünde açılır */}
       <DisclosureGate />
     </RouteGuard>
