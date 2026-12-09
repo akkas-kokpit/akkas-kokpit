@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
     createIncoming,
+    createMyOutgoing,
     createOutgoing,
     updateShipment,
     type Shipment,
@@ -36,6 +37,7 @@ export function ShipmentForm({
     initialDirection = "INCOMING",
     editing = null,
     defaultLocationId,
+    self = false,
     onCancel,
     onSaved,
 }: {
@@ -44,10 +46,13 @@ export function ShipmentForm({
     initialDirection?: ShipmentDirection;
     editing?: Shipment | null;
     defaultLocationId?: number;
+    self?: boolean;
     onCancel: () => void;
     onSaved: (shipment: Shipment, kind: "created" | "updated") => void;
 }) {
-    const [direction, setDirection] = useState<ShipmentDirection>(editing?.direction ?? initialDirection);
+    const [direction, setDirection] = useState<ShipmentDirection>(
+        self ? "OUTGOING" : (editing?.direction ?? initialDirection),
+    );
     const isIncoming = direction === "INCOMING";
 
     const [employeeId, setEmployeeId] = useState<number | "" | typeof UNKNOWN_RECIPIENT>(
@@ -139,7 +144,13 @@ export function ShipmentForm({
                     recipientPhone: recipientPhone.trim() || null,
                     employeeId: employeeId === "" || employeeId === UNKNOWN_RECIPIENT ? null : employeeId,
                 };
-                saved = editing ? await updateShipment(editing.id, body) : await createOutgoing(body);
+                if (self) {
+                    const { employeeId: _ignored, ...own } = body;
+                    void _ignored;
+                    saved = await createMyOutgoing(own);
+                } else {
+                    saved = editing ? await updateShipment(editing.id, body) : await createOutgoing(body);
+                }
             }
             onSaved(saved, editing ? "updated" : "created");
         } catch (err) {
@@ -151,12 +162,18 @@ export function ShipmentForm({
     const inputClass =
         "h-10 w-full rounded-lg border border-input bg-background px-3 text-sm placeholder:text-subtle disabled:opacity-50";
 
-    const title = editing ? (isIncoming ? "Gelen kargoyu düzenle" : "Giden kargoyu düzenle") : "Yeni kargo";
-    const description = editing
-        ? "Kargo kaydındaki bilgileri değiştir."
-        : isIncoming
-            ? "Kurye paketi bıraktığında kaydet. Alıcının menüsünde bildirim yanar, teslim alınca listeden kapatırsın."
-            : "Paketi kuryeye verdiğinde kaydet. Takip numarasını şimdi ya da sonra girebilirsin.";
+    const title = self
+        ? "Gönderi ekle"
+        : editing
+            ? (isIncoming ? "Gelen kargoyu düzenle" : "Giden kargoyu düzenle")
+            : "Yeni kargo";
+    const description = self
+        ? "Gönderdiğin kargoyu kaydet. Kayıt resepsiyonun Giden listesine düşer; takip numarasını bilmiyorsan resepsiyon sonra ekler."
+        : editing
+            ? "Kargo kaydındaki bilgileri değiştir."
+            : isIncoming
+                ? "Kurye paketi bıraktığında kaydet. Alıcının menüsünde bildirim yanar, teslim alınca listeden kapatırsın."
+                : "Paketi kuryeye verdiğinde kaydet. Takip numarasını şimdi ya da sonra girebilirsin.";
 
     const employeeSelect = (label: string, required: boolean, placeholder: string, showUnknown = false) => (
         <Field id="shipment-employee" label={label} required={required} error={show("employeeId")}>
@@ -206,7 +223,7 @@ export function ShipmentForm({
             </div>
 
             <div className="flex flex-1 flex-col gap-4 px-5 py-4">
-                {!editing && (
+                {!editing && !self && (
                     <div role="tablist" aria-label="Kargo yönü" className="grid grid-cols-2 gap-1 rounded-lg bg-secondary/60 p-1">
                         {(
                             [
@@ -298,7 +315,7 @@ export function ShipmentForm({
                                 onChange={(e) => setRecipientAddress(e.target.value)}
                             />
                         </Field>
-                        {employeeSelect("Kim tarafından gönderiliyor?", false, "Seçilmedi (şirket adına)")}
+                        {!self && employeeSelect("Kim tarafından gönderiliyor?", false, "Seçilmedi (şirket adına)")}
                     </>
                 )}
 
@@ -331,8 +348,10 @@ export function ShipmentForm({
                 </div>
                 {!isIncoming && !trackingNo.trim() && (
                     <p className="-mt-2 text-xs text-muted-foreground">
-                        Takip numarası boş kalırsa listede &ldquo;Takip no girilmedi&rdquo; görünür; sonra düzenleyip
-                        ekleyebilirsin.
+                        {self
+                            ? "Takip numarasını bilmiyorsan boş bırak; resepsiyon sonra ekler."
+                            : <>Takip numarası boş kalırsa listede &ldquo;Takip no girilmedi&rdquo; görünür; sonra düzenleyip
+                                ekleyebilirsin.</>}
                     </p>
                 )}
 

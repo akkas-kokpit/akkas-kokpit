@@ -3,6 +3,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDownToLine, ArrowUpFromLine, CircleAlert, History, Landmark, PackageOpen, Truck } from "lucide-react";
 
+import { ShipmentForm } from "@/app/(dashboard)/_components/shipments/shipment-form";
+import { SidePanel } from "@/components/side-panel";
+import { Toaster, useToasts } from "@/components/toaster";
+import { Button } from "@/components/ui/button";
+
 import {
     ClosingInfo,
     PackageBadge,
@@ -14,9 +19,11 @@ import { visitTime } from "@/lib/visitors";
 import {
     SHIPMENTS_CHANGED_EVENT,
     fetchMyShipments,
+    fetchShipmentOptions,
     markShipmentsSeen,
     waitingLabel,
     type Shipment,
+    type ShipmentOptions,
 } from "@/lib/shipments";
 
 const dayFormatter = new Intl.DateTimeFormat("tr-TR", {
@@ -40,6 +47,24 @@ function dayOf(value: string): string {
 export function MyShipmentsScreen() {
     const [shipments, setShipments] = useState<Shipment[] | null>(null);
     const [error, setError] = useState<string | null>(null);
+
+    const [options, setOptions] = useState<ShipmentOptions | null>(null);
+    const [isFormOpen, setIsFormOpen] = useState(false);
+    const [optionsError, setOptionsError] = useState<string | null>(null);
+    const { toasts, showToast, dismissToast } = useToasts();
+
+    async function openForm() {
+        setOptionsError(null);
+        if (!options) {
+            try {
+                setOptions(await fetchShipmentOptions());
+            } catch (err) {
+                setOptionsError(err instanceof Error ? err.message : "Form açılamadı.");
+                return;
+            }
+        }
+        setIsFormOpen(true);
+    }
 
     const load = useCallback(async () => {
         try {
@@ -86,13 +111,47 @@ export function MyShipmentsScreen() {
 
     return (
         <div className="flex flex-col gap-3">
-            <header className="flex flex-col gap-0.5 rounded-2xl border border-border bg-card px-4 py-2.5">
-                <h1 className="text-lg font-semibold tracking-tight sm:text-xl">Kargolarım</h1>
-                <p className="text-sm text-muted-foreground">
-                    Sana gelen ve senin adına gönderilen kargolar. Kargon gelince menüde bildirim yanar; resepsiyondan
-                    teslim alabilirsin.
-                </p>
+            <Toaster toasts={toasts} onDismiss={dismissToast} />
+
+            <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-2.5">
+                <div className="flex flex-col gap-0.5">
+                    <h1 className="text-lg font-semibold tracking-tight sm:text-xl">Kargolarım</h1>
+                    <p className="text-sm text-muted-foreground">
+                        Sana gelen ve senin adına gönderilen kargolar. Kargon gelince menüde bildirim yanar; resepsiyondan
+                        teslim alabilirsin. Kendi gönderdiğin kargoyu da buradan girebilirsin.
+                    </p>
+                </div>
+                <Button size="default" onClick={() => void openForm()}>
+                    <Truck aria-hidden />
+                    Gönderi ekle
+                </Button>
             </header>
+
+            {optionsError && (
+                <p className="flex items-start gap-2.5 rounded-xl border border-warning-border bg-warning-muted px-3 py-2 text-sm text-warning">
+                    <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+                    {optionsError}
+                </p>
+            )}
+
+            {isFormOpen && options && (
+                <SidePanel label="Gönderi ekle" onClose={() => setIsFormOpen(false)}>
+                    <ShipmentForm
+                        self
+                        options={options}
+                        employees={[]}
+                        onCancel={() => setIsFormOpen(false)}
+                        onSaved={async () => {
+                            setIsFormOpen(false);
+                            showToast({
+                                kind: "success",
+                                title: "Giden kargo kaydedildi. Resepsiyonun Giden listesine düştü.",
+                            });
+                            await load();
+                        }}
+                    />
+                </SidePanel>
+            )}
 
             {error && (
                 <p className="flex items-start gap-2.5 rounded-xl border border-warning-border bg-warning-muted px-3 py-2 text-sm text-warning">
@@ -150,7 +209,7 @@ export function MyShipmentsScreen() {
             <section className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-3 sm:p-4">
                 <h2 className="flex items-center gap-2 text-sm font-semibold">
                     <Truck className="size-4 text-muted-foreground" aria-hidden />
-                    Yoldaki gönderilerim
+                    Gönderilen Kargolarım
                 </h2>
                 {shipments === null ? (
                     <p className="text-sm text-muted-foreground">Yükleniyor...</p>

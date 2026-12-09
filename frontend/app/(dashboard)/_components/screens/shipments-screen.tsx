@@ -244,7 +244,7 @@ export function ShipmentsScreen() {
                     {error}
                 </p>
             )}
-            
+
             {tab !== "history" && (
                 <ShipmentWeekStrip
                     day={day}
@@ -429,6 +429,11 @@ function EmployeeCell({ shipment, empty = "—" }: { shipment: Shipment; empty?:
             {shipment.employee.team && (
                 <span className="block text-xs text-muted-foreground">{shipment.employee.team}</span>
             )}
+            {shipment.direction === "OUTGOING" && shipment.createdBy.id === shipment.employee.id && (
+                <span className="mt-0.5 inline-block rounded-full bg-secondary px-1.5 py-px text-[11px] text-muted-foreground">
+                    Kendisi girdi
+                </span>
+            )}
         </>
     );
 }
@@ -499,6 +504,12 @@ function IncomingTable({
                                         <PackageCheck aria-hidden />
                                         Teslim et
                                     </Button>
+                                    <Button variant="ghost" size="default" onClick={() => onAction("forward", shipment)}>
+                                        Yönlendir
+                                    </Button>
+                                    <Button variant="ghost" size="default" onClick={() => onAction("return", shipment)}>
+                                        İade
+                                    </Button>
                                     <Button
                                         variant="ghost"
                                         size="icon-lg"
@@ -506,12 +517,6 @@ function IncomingTable({
                                         aria-label="Kaydı düzenle"
                                     >
                                         <Pencil aria-hidden />
-                                    </Button>
-                                    <Button variant="ghost" size="default" onClick={() => onAction("forward", shipment)}>
-                                        Yönlendir
-                                    </Button>
-                                    <Button variant="ghost" size="default" onClick={() => onAction("return", shipment)}>
-                                        İade
                                     </Button>
                                 </div>
                             </td>
@@ -577,14 +582,6 @@ function OutgoingTable({
                                         <CheckCheck aria-hidden />
                                         Ulaştı
                                     </Button>
-                                    <Button
-                                        variant="ghost"
-                                        size="icon-lg"
-                                        onClick={() => onEdit(shipment)}
-                                        aria-label="Kaydı düzenle"
-                                    >
-                                        <Pencil aria-hidden />
-                                    </Button>
                                     <Button variant="ghost" size="default" onClick={() => onAction("return", shipment)}>
                                         İade döndü
                                     </Button>
@@ -595,6 +592,14 @@ function OutgoingTable({
                                         onClick={() => onAction("cancel", shipment)}
                                     >
                                         İptal
+                                    </Button>
+                                    <Button
+                                        variant="ghost"
+                                        size="icon-lg"
+                                        onClick={() => onEdit(shipment)}
+                                        aria-label="Kaydı düzenle"
+                                    >
+                                        <Pencil aria-hidden />
                                     </Button>
                                 </div>
                             </td>
