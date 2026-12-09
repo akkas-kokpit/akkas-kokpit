@@ -16,6 +16,7 @@ import {
   type OrgChart,
   type PerformanceActor,
 } from "./performance.service.js";
+import { taskStatsFor, type TaskStats } from "./performance-auto.service.js";
 import { scaleMonthly } from "./performance-period.js";
 import { workScoresFor } from "./performance-work.service.js";
 
@@ -60,6 +61,86 @@ export function achievementOf(direction: Direction, target: number, actual: numb
   return round1(Math.max(0, Math.min(1, ratio)) * 100);
 }
 
+/**
+ * Otomatik kaynaklı KPI'ların grup bazında gerçekleşenleri. Grup bir ekip
+ * (yönetici + üyeler) ya da tek kişi (kişisel KPI) olabilir.
+ */
+export async function autoActuals(
+  period: { startDate: Date; endDate: Date },
+  groups: { id: number; memberIds: number[] }[],
+  sources: Set<Source>,
+) {
+  const result = new Map<number, Partial<Record<Source, number | null>>>();
+  if (!groups.length || !sources.size) return result;
+
+  const today = getIstanbulDate(new Date());
+  const first = period.startDate.toISOString().slice(0, 10);
+  const periodLast = period.endDate.toISOString().slice(0, 10);
+  const last = periodLast < today ? periodLast : today;
+  if (last < first) return result;
+
+  const allIds = [...new Set(groups.flatMap((group) => group.memberIds))];
+  const needsTasks = sources.has("TASK_DONE_COUNT") || sources.has("TASK_ON_TIME_RATE");
+
+  const [offers, visits, settings, tasks] = await Promise.all([
+    sources.has("OFFER_COUNT") || sources.has("OFFER_CONVERSION")
+      ? prisma.offer.findMany({
+          where: {
+            createdById: { in: allIds },
+            deactivatedAt: null,
+            createdAt: { gte: getDayRange(first).start, lt: getDayRange(last).end },
+          },
+          select: { createdById: true, status: true },
+        })
+      : Promise.resolve([]),
+    sources.has("VISIT_COUNT")
+      ? prisma.salesVisit.findMany({
+          where: {
+            repId: { in: allIds },
+            date: {
+              gte: new Date(`${first}T00:00:00Z`),
+              lte: new Date(`${last}T00:00:00Z`),
+            },
+          },
+          select: { repId: true },
+        })
+      : Promise.resolve([]),
+    performanceService.getSettings(),
+    needsTasks ? taskStatsFor(period, allIds) : Promise.resolve(new Map<number, TaskStats>()),
+  ]);
+  const work = sources.has("REPORT_RATE")
+    ? await workScoresFor(period, allIds, settings)
+    : new Map();
+
+  for (const group of groups) {
+    const ids = new Set(group.memberIds);
+    const groupOffers = offers.filter((offer) => ids.has(offer.createdById));
+    const reportScores = [...ids]
+      .map((id) => work.get(id)?.reports?.score)
+      .filter((value): value is number => typeof value === "number");
+    const groupTasks = [...ids].map((id) => tasks.get(id)).filter((item) => !!item);
+    const due = groupTasks.reduce((sum, item) => sum + item.due, 0);
+    const onTime = groupTasks.reduce((sum, item) => sum + item.onTime, 0);
+    result.set(group.id, {
+      OFFER_COUNT: groupOffers.length,
+      OFFER_CONVERSION: groupOffers.length
+        ? round1(
+            (groupOffers.filter((offer) => offer.status === "CONTRACTED").length /
+              groupOffers.length) *
+              100,
+          )
+        : null,
+      VISIT_COUNT: visits.filter((visit) => ids.has(visit.repId)).length,
+      REPORT_RATE: reportScores.length
+        ? round1(reportScores.reduce((a, b) => a + b, 0) / reportScores.length)
+        : null,
+      TASK_DONE_COUNT: groupTasks.reduce((sum, item) => sum + item.delivered, 0),
+      TASK_ON_TIME_RATE: due ? round1((onTime / due) * 100) : null,
+    });
+  }
+  return result;
+}
+
 export class DepartmentKpiService {
   templates() {
     return DEPARTMENT_KPI_TEMPLATES;
@@ -67,79 +148,6 @@ export class DepartmentKpiService {
 
   private canEdit(actor: PerformanceActor, org: OrgChart, teamId: number) {
     return has(actor, "kpi:manage") || org.managedTeamIds(actor.id).has(teamId);
-  }
-
-  /** Otomatik kaynaklı KPI'ların ekip bazında gerçekleşenleri */
-  private async autoActuals(
-    period: { startDate: Date; endDate: Date },
-    teams: { id: number; managerId: number; memberIds: number[] }[],
-    sources: Set<Source>,
-  ) {
-    const result = new Map<number, Partial<Record<Source, number | null>>>();
-    if (!teams.length || !sources.size) return result;
-
-    const today = getIstanbulDate(new Date());
-    const first = period.startDate.toISOString().slice(0, 10);
-    const periodLast = period.endDate.toISOString().slice(0, 10);
-    const last = periodLast < today ? periodLast : today;
-    if (last < first) return result;
-
-    const membersOf = (team: (typeof teams)[number]) => [
-      ...new Set([team.managerId, ...team.memberIds]),
-    ];
-    const allIds = [...new Set(teams.flatMap(membersOf))];
-
-    const [offers, visits, settings] = await Promise.all([
-      sources.has("OFFER_COUNT") || sources.has("OFFER_CONVERSION")
-        ? prisma.offer.findMany({
-            where: {
-              createdById: { in: allIds },
-              deactivatedAt: null,
-              createdAt: { gte: getDayRange(first).start, lt: getDayRange(last).end },
-            },
-            select: { createdById: true, status: true },
-          })
-        : Promise.resolve([]),
-      sources.has("VISIT_COUNT")
-        ? prisma.salesVisit.findMany({
-            where: {
-              repId: { in: allIds },
-              date: {
-                gte: new Date(`${first}T00:00:00Z`),
-                lte: new Date(`${last}T00:00:00Z`),
-              },
-            },
-            select: { repId: true },
-          })
-        : Promise.resolve([]),
-      performanceService.getSettings(),
-    ]);
-    const work = sources.has("REPORT_RATE")
-      ? await workScoresFor(period, allIds, settings)
-      : new Map();
-
-    for (const team of teams) {
-      const ids = new Set(membersOf(team));
-      const teamOffers = offers.filter((offer) => ids.has(offer.createdById));
-      const reportScores = [...ids]
-        .map((id) => work.get(id)?.reports?.score)
-        .filter((value): value is number => typeof value === "number");
-      result.set(team.id, {
-        OFFER_COUNT: teamOffers.length,
-        OFFER_CONVERSION: teamOffers.length
-          ? round1(
-              (teamOffers.filter((offer) => offer.status === "CONTRACTED").length /
-                teamOffers.length) *
-                100,
-            )
-          : null,
-        VISIT_COUNT: visits.filter((visit) => ids.has(visit.repId)).length,
-        REPORT_RATE: reportScores.length
-          ? round1(reportScores.reduce((a, b) => a + b, 0) / reportScores.length)
-          : null,
-      });
-    }
-    return result;
   }
 
   /** Ekiplerin KPI tabloları ve departman puanları */
@@ -159,7 +167,11 @@ export class DepartmentKpiService {
     const sources = new Set(
       kpis.filter((kpi) => kpi.source !== "MANUAL").map((kpi) => kpi.source as Source),
     );
-    const auto = await this.autoActuals(period, teams, sources);
+    const auto = await autoActuals(
+      period,
+      teams.map((team) => ({ id: team.id, memberIds: [...new Set([team.managerId, ...team.memberIds])] })),
+      sources,
+    );
 
     return {
       period,

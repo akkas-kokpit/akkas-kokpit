@@ -19,6 +19,7 @@ import {
   rangeFor,
 } from "./performance-period.js";
 import { getIstanbulDate } from "./pdks.service.js";
+import { AUTO_SOURCES, autoValuesFor, type AutoValues } from "./performance-auto.service.js";
 import { punctualityFor } from "./performance-punctuality.service.js";
 import { workScoresFor, type WorkScore } from "./performance-work.service.js";
 
@@ -200,7 +201,15 @@ export type Scorecard = {
   kpiFinalized: boolean;
   /** İş hedefleri ayrıntısı (rapor / ziyaret / teklif); KPI değerlendirmesi varsa o kullanılır */
   work: WorkScore | null;
+  /** Kişisel KPI puanı; tanımlıysa İş hedefleri bileşeni budur */
+  personalKpi: { score: number | null; measured: number; total: number } | null;
+  /**
+   * Ortak KPI / yönetici KPI puanı. Yönetici formu gönderildiyse onun puanı
+   * (sistem puanları ön dolu gelir), gönderilmediyse sistemden ölçülebilen
+   * kriterlerin ağırlıklı ortalaması.
+   */
   managerScore: number | null;
+  managerSource: "MANAGER" | "SYSTEM" | null;
   peerScore: number | null;
   /** Gelen departmanlar arası değerlendirme sayısı */
   peerCount: number;
@@ -262,6 +271,8 @@ export type CompetencyInput = {
   forDepartment?: boolean;
   forLeader?: boolean;
   weight?: number;
+  /** Otomatik kaynak (AUTO_SOURCES anahtarı); null: yönetici puanlar */
+  systemHint?: string | null;
   sortOrder?: number;
   isActive?: boolean;
 };
@@ -431,19 +442,109 @@ export class PerformanceService {
     );
   }
 
+  /** Kişilerin karne kriterleri (yöneticiler LEADER, diğerleri EMPLOYEE) */
+  private async criteriaSets() {
+    const list = await prisma.performanceCompetency.findMany({
+      where: { isActive: true, OR: [{ forManager: true }, { forLeader: true }] },
+      orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        weight: true,
+        systemHint: true,
+        forManager: true,
+        forLeader: true,
+      },
+    });
+    return {
+      EMPLOYEE: list.filter((item) => item.forManager && !item.forLeader),
+      LEADER: list.filter((item) => item.forLeader),
+    };
+  }
+
+  /**
+   * Kişilerin otomatik kaynak puanları. Karne bileşenleri (iş hedefleri,
+   * dakiklik, departmanlar arası, kişisel KPI) önceden hesaplanmış olarak verilir.
+   */
+  async autoValues(
+    period: { id: number; startDate: Date; endDate: Date },
+    ids: number[],
+    org: OrgChart,
+    settings: Settings,
+    known: {
+      work: Map<number, WorkScore>;
+      punctuality: Map<number, { score: number | null; lateDays: number } | undefined>;
+      peer: Map<number, number | null>;
+      personalKpi: Map<number, number | null>;
+    },
+  ) {
+    const leaders = new Map<number, { teamIds: number[]; memberIds: number[] }>();
+    for (const id of ids) {
+      if (!org.isManager(id)) continue;
+      leaders.set(id, {
+        teamIds: [...org.managedTeamIds(id)],
+        memberIds: [...org.teamMembersOf(id)],
+      });
+    }
+    const work = new Map(known.work);
+    const missing = [
+      ...new Set([...leaders.values()].flatMap((leader) => leader.memberIds)),
+    ].filter((id) => !work.has(id));
+    if (missing.length) {
+      for (const [id, score] of await workScoresFor(period, missing, settings)) {
+        work.set(id, score);
+      }
+    }
+    return autoValuesFor(ids, {
+      period,
+      peerMinCount: settings.peerMinCount,
+      work,
+      punctuality: known.punctuality,
+      peer: known.peer,
+      personalKpi: known.personalKpi,
+      leaders,
+    });
+  }
+
+  /** Kriterlerin sistem puanlarından ağırlıklı puan (ölçülemeyenler düşülür) */
+  private systemCriteriaScore(
+    criteria: { weight: number; systemHint: string | null }[],
+    values: AutoValues | undefined,
+  ) {
+    let sum = 0;
+    let weight = 0;
+    for (const item of criteria) {
+      const value = item.systemHint ? values?.[item.systemHint]?.value : null;
+      if (typeof value !== "number" || item.weight <= 0) continue;
+      sum += value * item.weight;
+      weight += item.weight;
+    }
+    return weight ? round1(sum / weight) : null;
+  }
+
   private async buildScorecards(
     periodId: number,
     people: Person[],
     settings: Settings,
   ): Promise<Scorecard[]> {
+    return (await this.scoreDetails(periodId, people, settings)).cards;
+  }
+
+  /** Karneler ve kişilerin otomatik kaynak puanları */
+  private async scoreDetails(
+    periodId: number,
+    people: Person[],
+    settings: Settings,
+  ): Promise<{ cards: Scorecard[]; auto: Map<number, AutoValues> }> {
     const ids = people.map((person) => person.id);
-    if (!ids.length) return [];
+    if (!ids.length) return { cards: [], auto: new Map() };
 
     const period = await prisma.kpiPeriod.findUniqueOrThrow({
       where: { id: periodId },
-      select: { startDate: true, endDate: true },
+      select: { id: true, startDate: true, endDate: true, status: true },
     });
-    const [reviews, evaluations, punctuality, work] = await Promise.all([
+    const [reviews, evaluations, punctuality, work, personal, org, criteria] = await Promise.all([
       prisma.performanceReview.findMany({
         where: { periodId, employeeId: { in: ids } },
         select: {
@@ -465,42 +566,77 @@ export class PerformanceService {
       }),
       punctualityFor(period, ids, settings.latePenaltyPerDay),
       workScoresFor(period, ids, settings),
+      import("./personal-kpi.service.js").then(({ personalKpiService }) =>
+        personalKpiService.scores(period, ids),
+      ),
+      this.loadOrg(),
+      this.criteriaSets(),
     ]);
 
     const kpiByUser = new Map(evaluations.map((item) => [item.userId, item]));
 
-    return people.map((person) => {
-      const mine = reviews.filter((review) => review.employeeId === person.id);
-      const part = (type: PerformanceReviewType) => {
-        const list = mine.filter((review) => review.type === type);
-        const scores = list
-          .filter(
-            (review) =>
-              review.status === "SUBMITTED" && review.averageScore !== null,
-          )
-          .map((review) =>
-            normalize(Number(review.averageScore), review.scoreScale),
-          );
-        const avg = average(scores);
-        return {
-          progress: { total: list.length, submitted: scores.length },
-          score: avg === null ? null : round1(avg),
+    const parts = new Map(
+      people.map((person) => {
+        const mine = reviews.filter((review) => review.employeeId === person.id);
+        const part = (type: PerformanceReviewType) => {
+          const list = mine.filter((review) => review.type === type);
+          const scores = list
+            .filter(
+              (review) =>
+                review.status === "SUBMITTED" && review.averageScore !== null,
+            )
+            .map((review) =>
+              normalize(Number(review.averageScore), review.scoreScale),
+            );
+          const avg = average(scores);
+          return {
+            progress: { total: list.length, submitted: scores.length },
+            score: avg === null ? null : round1(avg),
+          };
         };
-      };
+        const peer = part("PEER");
+        return [
+          person.id,
+          {
+            manager: part("MANAGER"),
+            peer,
+            self: part("SELF"),
+            peerScore: peer.progress.submitted >= settings.peerMinCount ? peer.score : null,
+          },
+        ];
+      }),
+    );
 
-      const manager = part("MANAGER");
-      const peer = part("PEER");
-      const self = part("SELF");
-      const peerVisible = peer.progress.submitted >= settings.peerMinCount;
+    const auto = await this.autoValues(period, ids, org, settings, {
+      work,
+      punctuality,
+      peer: new Map(ids.map((id) => [id, parts.get(id)!.peerScore])),
+      personalKpi: new Map(ids.map((id) => [id, personal.get(id)?.score ?? null])),
+    });
+
+    const cards = people.map((person): Scorecard => {
+      const { manager, peer, self, peerScore } = parts.get(person.id)!;
 
       const evaluation = kpiByUser.get(person.id);
       const kpiRaw = evaluation?.finalScore ?? evaluation?.totalScore ?? null;
       const personWork = work.get(person.id) ?? null;
+      const personalKpi = personal.get(person.id) ?? null;
+      // Öncelik: eski KPI değerlendirmesi > kişisel KPI'lar > iş hedefleri
       const kpiScore =
-        kpiRaw === null ? (personWork?.score ?? null) : round1(Number(kpiRaw));
+        kpiRaw !== null
+          ? round1(Number(kpiRaw))
+          : (personalKpi?.score ?? personWork?.score ?? null);
 
-      const peerScore = peerVisible ? peer.score : null;
       const late = punctuality.get(person.id);
+
+      // Yönetici formu gönderildiyse onun puanı, yoksa sistem puanları
+      const systemScore = this.systemCriteriaScore(
+        org.isManager(person.id) ? criteria.LEADER : criteria.EMPLOYEE,
+        auto.get(person.id),
+      );
+      const managerScore = manager.score ?? systemScore;
+      const managerSource =
+        manager.score !== null ? "MANAGER" : systemScore !== null ? "SYSTEM" : null;
 
       return {
         userId: person.id,
@@ -509,8 +645,11 @@ export class PerformanceService {
         department: person.department,
         kpiScore,
         kpiFinalized: evaluation?.status === "FINALIZED",
-        work: kpiRaw === null ? personWork : null,
-        managerScore: manager.score,
+        // İş hedefleri ayrıntısı yalnızca puan ondan geliyorsa (kişisel KPI yoksa)
+        work: kpiRaw === null && !personalKpi ? personWork : null,
+        personalKpi: kpiRaw === null ? personalKpi : null,
+        managerScore,
+        managerSource,
         peerScore,
         peerCount: peer.progress.submitted,
         selfScore: self.score,
@@ -519,7 +658,7 @@ export class PerformanceService {
         lateMinutes: late?.lateMinutes ?? 0,
         overall: this.overallOf(settings, {
           kpi: kpiScore,
-          manager: manager.score,
+          manager: managerScore,
           peer: peerScore,
           self: self.score,
           punctuality: late?.score ?? null,
@@ -531,6 +670,7 @@ export class PerformanceService {
         },
       };
     });
+    return { cards, auto };
   }
 
   /** Kişinin son dönemlerdeki genel puanı (yalnızca sonuçları açılmış dönemler) */
@@ -853,6 +993,7 @@ export class PerformanceService {
       const [card] = await this.buildScorecards(period.id, [mePerson], settings);
       const released = period.status !== "OPEN";
       me = {
+        userId: mePerson.id,
         released,
         progress: card.progress,
         // Geç kalma objektif veridir: dönem sürerken de kişiye gösterilir
@@ -975,7 +1116,13 @@ export class PerformanceService {
     const canManageRequests =
       period.status === "OPEN" && (has(actor, "kpi:manage") || isManager);
 
-    const [card] = await this.buildScorecards(period.id, [person], settings);
+    const [{ cards, auto }, criteria] = await Promise.all([
+      this.scoreDetails(period.id, [person], settings),
+      this.criteriaSets(),
+    ]);
+    const [card] = cards;
+    const system = auto.get(employeeId) ?? {};
+    const ownCriteria = org.isManager(employeeId) ? criteria.LEADER : criteria.EMPLOYEE;
 
     const reviews = await prisma.performanceReview.findMany({
       where: { periodId, employeeId },
@@ -1024,6 +1171,16 @@ export class PerformanceService {
         SELF: number[];
       }
     >();
+    // Kişinin kriterleri her zaman listelenir (sistem puanı formdan önce de görünsün)
+    for (const item of ownCriteria) {
+      competencies.set(item.id, {
+        competencyId: item.id,
+        name: item.name,
+        MANAGER: [],
+        PEER: [],
+        SELF: [],
+      });
+    }
     for (const review of submitted) {
       for (const answer of review.answers) {
         const item = competencies.get(answer.competencyId) ?? {
@@ -1042,7 +1199,7 @@ export class PerformanceService {
       (
         await prisma.performanceCompetency.findMany({
           where: { id: { in: [...competencies.keys()] } },
-          select: { id: true, weight: true, sortOrder: true, forLeader: true },
+          select: { id: true, weight: true, sortOrder: true, forLeader: true, systemHint: true },
         })
       ).map((item) => [item.id, item]),
     );
@@ -1060,6 +1217,11 @@ export class PerformanceService {
         manager: avg1(item.MANAGER),
         peer: avg1(item.PEER),
         self: avg1(item.SELF),
+        source: weights.get(item.competencyId)?.systemHint ?? null,
+        system: (() => {
+          const hint = weights.get(item.competencyId)?.systemHint;
+          return hint && system[hint] ? system[hint] : null;
+        })(),
       }))
       .sort((a, b) => a.sortOrder - b.sortOrder);
 
@@ -1322,7 +1484,7 @@ export class PerformanceService {
           },
         },
         answers: {
-          select: { competencyId: true, score: true, comment: true },
+          select: { competencyId: true, score: true, autoScore: true, comment: true },
         },
       },
     });
@@ -1356,54 +1518,16 @@ export class PerformanceService {
   }
 
   /**
-   * Yönetici KPI formunda sistem önerileri (yönetilen ekipler için):
-   * departman KPI puanı, ekibin iş hedefleri ortalaması, diğer departmanların
-   * verdiği puan. Değerlendiren bunu görür; puanı yine kendisi verir.
+   * Formda gösterilecek sistem puanları (kriterin otomatik kaynağına göre).
+   * Karnedeki hesapla aynıdır.
    */
-  private async leaderSuggestions(periodId: number, employeeId: number) {
+  private async suggestionsFor(periodId: number, employeeId: number): Promise<AutoValues> {
     const org = await this.loadOrg();
-    const teamIds = [...org.managedTeamIds(employeeId)];
-    const result: Record<string, { value: number | null; label: string }> = {};
-    if (!teamIds.length) return result;
-    const avg = (values: (number | null | undefined)[]) => {
-      const list = values.filter((value): value is number => typeof value === "number");
-      return list.length ? round1(list.reduce((a, b) => a + b, 0) / list.length) : null;
-    };
-
-    const { departmentKpiService } = await import("./department-kpi.service.js");
-    const deptScores = await departmentKpiService.scores(periodId, teamIds);
-    result.DEPARTMENT_KPI = {
-      value: avg([...deptScores.values()]),
-      label: "Departman KPI puanı",
-    };
-
-    const period = await prisma.kpiPeriod.findUniqueOrThrow({
-      where: { id: periodId },
-      select: { startDate: true, endDate: true },
-    });
-    const members = [...org.teamMembersOf(employeeId)];
-    const settings = await this.getSettings();
-    const work = await workScoresFor(period, members, settings);
-    result.TEAM_WORK = {
-      value: avg(members.map((id) => work.get(id)?.score)),
-      label: "Ekibin iş hedefleri ortalaması",
-    };
-
-    const ratings = await prisma.departmentRating.findMany({
-      where: { periodId, status: "SUBMITTED", teamId: { in: teamIds } },
-      select: { averageScore: true },
-    });
-    result.DEPARTMENT_RATING = {
-      value:
-        ratings.length >= settings.peerMinCount
-          ? avg(ratings.map((rating) => Number(rating.averageScore) * 20))
-          : null,
-      label:
-        ratings.length >= settings.peerMinCount
-          ? "Diğer departmanların verdiği puan"
-          : `Diğer departmanlardan yeterli puan yok (${ratings.length})`,
-    };
-    return result;
+    const [people, settings] = await Promise.all([this.loadPeople(org), this.getSettings()]);
+    const person = people.get(employeeId);
+    if (!person) return {};
+    const { auto } = await this.scoreDetails(periodId, [person], settings);
+    return auto.get(employeeId) ?? {};
   }
 
   async getReview(actor: PerformanceActor, reviewId: number) {
@@ -1414,8 +1538,8 @@ export class PerformanceService {
       review.criteriaSet,
     );
     const suggestions =
-      review.criteriaSet === "LEADER" && review.type !== "PEER"
-        ? await this.leaderSuggestions(review.period.id, review.employee.id)
+      review.type !== "PEER"
+        ? await this.suggestionsFor(review.period.id, review.employee.id)
         : {};
     return {
       id: review.id,
@@ -1433,7 +1557,10 @@ export class PerformanceService {
         department: review.employeeTeam,
       },
       competencies,
-      answers: review.answers,
+      answers: review.answers.map((answer) => ({
+        ...answer,
+        autoScore: answer.autoScore === null ? null : Number(answer.autoScore),
+      })),
       strengths: review.strengths,
       improvements: review.improvements,
       comment: review.comment,
@@ -1466,6 +1593,14 @@ export class PerformanceService {
     const byId = new Map(competencies.map((item) => [item.id, item]));
 
     const scale = review.scoreScale;
+    // Sistem puanları: yönetici formunda ön dolu gelir; değiştirilirse gerekçe zorunlu
+    const suggestions =
+      review.type !== "PEER" ? await this.suggestionsFor(review.period.id, review.employee.id) : {};
+    const autoOf = (competencyId: number) => {
+      const hint = byId.get(competencyId)?.systemHint;
+      const value = hint ? suggestions[hint]?.value : null;
+      return typeof value === "number" ? value : null;
+    };
     const answers = new Map<number, ReviewAnswerInput>();
     for (const answer of input.answers) {
       if (!byId.has(answer.competencyId)) {
@@ -1495,10 +1630,21 @@ export class PerformanceService {
             field: `answers.${competency.id}`,
             message: `"${competency.name}" puanlanmadı.`,
           });
-        } else if (isLowScore(answer.score, scale) && !cleanText(answer.comment)) {
+          continue;
+        }
+        const auto = autoOf(competency.id);
+        // Sistem puanı olduğu gibi kabul edildiyse açıklamayı sistem verir
+        const acceptedSystem = auto !== null && answer.score === Math.round(auto);
+        if (cleanText(answer.comment)) continue;
+        if (isLowScore(answer.score, scale) && !acceptedSystem) {
           problems.push({
             field: `answers.${competency.id}`,
             message: `"${competency.name}" için düşük puanın nedenini yazın.`,
+          });
+        } else if (review.type === "MANAGER" && auto !== null && !acceptedSystem) {
+          problems.push({
+            field: `answers.${competency.id}`,
+            message: `"${competency.name}" için sistem puanı ${Math.round(auto)}; değiştirdiyseniz gerekçesini yazın.`,
           });
         }
       }
@@ -1556,6 +1702,7 @@ export class PerformanceService {
             competencyId: answer.competencyId,
             competencyName: byId.get(answer.competencyId)!.name,
             score: answer.score,
+            autoScore: autoOf(answer.competencyId),
             comment: cleanText(answer.comment),
           })),
         });
@@ -1590,12 +1737,17 @@ export class PerformanceService {
           forDepartment: true,
           forLeader: true,
           weight: true,
+          systemHint: true,
           sortOrder: true,
           isActive: true,
         },
       }),
     ]);
-    return { settings, competencies };
+    return {
+      settings,
+      competencies,
+      autoSources: Object.entries(AUTO_SOURCES).map(([key, item]) => ({ key, ...item })),
+    };
   }
 
   async updateSettings(input: SettingsInput) {
@@ -1653,6 +1805,7 @@ export class PerformanceService {
         forDepartment: input.forDepartment ?? false,
         forLeader: input.forLeader ?? false,
         weight: input.weight ?? 0,
+        systemHint: input.systemHint ?? null,
         sortOrder: input.sortOrder ?? (last._max.sortOrder ?? 0) + 10,
         isActive: input.isActive ?? true,
       },

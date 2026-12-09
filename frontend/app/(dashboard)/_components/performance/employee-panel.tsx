@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 
 import { ActivityCharts } from "./activity-charts";
 import { GoalsCard } from "./goals-card";
+import { PersonalKpiCard } from "./personal-kpi-card";
 import { downloadPersonExcel } from "./performance-excel";
 import {
   BandChip,
@@ -150,7 +151,9 @@ export function EmployeePanel({
                   hint={
                     card.kpiScore === null
                       ? "veri yok"
-                      : card.work
+                      : card.personalKpi
+                        ? `kişisel KPI · ${card.personalKpi.measured}/${card.personalKpi.total} ölçüldü`
+                        : card.work
                         ? "rapor · ziyaret · teklif"
                         : card.kpiFinalized
                           ? "kesin"
@@ -161,8 +164,14 @@ export function EmployeePanel({
                   target={s.targetScore}
                 />
                 <ComponentRow
-                  label="Ortak KPI'lar (yönetici)"
-                  hint={`${card.progress.manager.submitted}/${card.progress.manager.total}`}
+                  label={detail.competencies.some((item) => item.leader) ? "Yönetici KPI'ları" : "Ortak KPI'lar"}
+                  hint={
+                    card.managerSource === "MANAGER"
+                      ? `yönetici formu ${card.progress.manager.submitted}/${card.progress.manager.total}`
+                      : card.managerSource === "SYSTEM"
+                        ? "sistem puanı · yönetici formu bekleniyor"
+                        : "veri yok"
+                  }
                   weight={s.managerWeight}
                   score={card.managerScore}
                   target={s.targetScore}
@@ -203,6 +212,9 @@ export function EmployeePanel({
             {/* Kişisel gelişim hedefi */}
             <GoalsCard period={detail.period} userId={detail.person.id} bare notify={notify} />
 
+            {/* Kişisel KPI'lar */}
+            <PersonalKpiCard period={detail.period} employeeId={detail.person.id} notify={notify} />
+
             {/* İş hedefleri ayrıntısı */}
             {card.work && (
               <section className="rounded-xl border p-4">
@@ -228,6 +240,9 @@ export function EmployeePanel({
                   </h3>
                   <div className="flex gap-3 text-[11px] text-muted-foreground">
                     <span className="flex items-center gap-1">
+                      <span className="h-2 w-2 rounded-full bg-amber-500" /> Sistem
+                    </span>
+                    <span className="flex items-center gap-1">
                       <span className="h-2 w-2 rounded-full bg-teal-600" /> Yönetici
                     </span>
                     <span className="flex items-center gap-1">
@@ -241,13 +256,17 @@ export function EmployeePanel({
                 <div className="space-y-3">
                   {detail.competencies.map((item) => (
                     <div key={item.competencyId} className="grid gap-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] sm:gap-3">
-                      <p className="text-sm">
+                      <div className="text-sm">
                         {item.name}
                         {item.weight > 0 && (
                           <span className="ml-1.5 text-xs text-muted-foreground">%{item.weight}</span>
                         )}
-                      </p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {item.system ? item.system.label : "Yönetici puanlar"}
+                        </p>
+                      </div>
                       <div className="space-y-1">
+                        {item.system?.value != null && <PointBar value={item.system.value} tone="system" />}
                         {item.manager !== null && <PointBar value={item.manager} tone="manager" />}
                         {item.peer !== null && <PointBar value={item.peer} tone="peer" />}
                         {item.self !== null && <PointBar value={item.self} tone="self" />}
