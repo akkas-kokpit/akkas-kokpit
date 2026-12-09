@@ -633,12 +633,47 @@ export function MyReportScreen() {
   /** Mail gibi "Yeni rapor": açık taslak kaydedilir, boş form açılır */
   async function openNew() {
     if (!day || pending) return;
+    const onToday = day.date === day.today && !day.isLocked;
+    // Zaten boş yeni rapordaysa yapacak bir şey yok (ekran oynamasın)
+    if (onToday && !day.draft && !isDirty) {
+      titleRef.current?.focus();
+      return;
+    }
     if (!(await leaveCurrent())) return;
     setJustSent(null);
-    setComposeKey((key) => key + 1);
-    void load(undefined, { fresh: true });
+    setConfirmDelete(false);
     // Bırakılan taslak Taslaklar'da güncel başlığıyla görünsün
     void loadRecent();
+
+    if (onToday) {
+      // Bugündeyken sunucuyu beklemeden formu boşalt: sayfa yeniden
+      // yüklenmez, ekran gidip gelmez. Bugünün gönderilenleri ve otomatik
+      // içeriği aynı kalır. Süren kayıt eski taslağa yazılsın, forma değil.
+      requestRef.current += 1;
+      setDay((current) =>
+        current
+          ? {
+              ...current,
+              draft: null,
+              suggestedRecipients: [],
+              isFirstOfDay: false,
+            }
+          : current,
+      );
+      setTitle("");
+      setBody("");
+      setRecipients([]);
+      setIsImportant(false);
+      setIsSuggested(false);
+      setIsDirty(false);
+      setAutosave("idle");
+      setComposeKey((key) => key + 1);
+      return;
+    }
+
+    // Başka günden: bugünün boş raporu yüklenir
+    setComposeKey((key) => key + 1);
+    void load(undefined, { fresh: true });
   }
 
   /** Başka rapora geçmeden önce yazılanı kaydeder; kaydedilemezse sorar */
