@@ -235,6 +235,7 @@ function TeamKpis({
                     source: "MANUAL",
                     target: 1,
                     weight: 10,
+                    scaleTarget: true,
                   },
                 })
               }
@@ -313,6 +314,7 @@ function TeamKpis({
                         {fmt(row.target)} <span className="text-xs text-muted-foreground">{row.unit}</span>
                       </span>
                     )}
+                    <TargetHint row={row} period={period} />
                   </td>
                   <td className="px-3 py-2.5 text-right">
                     {editable && !row.auto ? (
@@ -355,8 +357,9 @@ function TeamKpis({
                               unit: row.unit,
                               direction: row.direction,
                               source: row.source,
-                              target: row.defaultTarget,
+                              target: row.monthlyTarget,
                               weight: row.weight,
+                              scaleTarget: row.scaleTarget,
                             },
                           })
                         }
@@ -427,6 +430,21 @@ function NumberCell({
   );
 }
 
+/** Hedefin nereden geldiği: bu döneme özel mi, aylık hedeften mi oranlandı */
+function TargetHint({ row, period }: { row: DepartmentKpiRow; period: Period }) {
+  if (row.target !== row.defaultTarget) {
+    return <p className="mt-0.5 text-[11px] text-muted-foreground">Bu döneme özel hedef</p>;
+  }
+  if (row.scaleTarget && period.monthFactor !== 1) {
+    return (
+      <p className="mt-0.5 text-[11px] text-muted-foreground">
+        Aylık {fmt(row.monthlyTarget)} × {fmt(period.monthFactor)}
+      </p>
+    );
+  }
+  return null;
+}
+
 function KpiEditor({
   value,
   isNew,
@@ -478,7 +496,7 @@ function KpiEditor({
         <option value="LOWER_IS_BETTER">Düşük iyi</option>
       </select>
       <label className="flex items-center gap-1 text-xs">
-        Hedef
+        Aylık hedef
         <input
           type="number"
           min={0}
@@ -503,6 +521,21 @@ function KpiEditor({
           value={value.weight}
           onChange={(event) => onChange({ ...value, weight: Number(event.target.value) })}
         />
+      </label>
+      <label className="flex items-start gap-2 text-xs md:col-span-6">
+        <input
+          type="checkbox"
+          className="mt-0.5 h-4 w-4 accent-teal-600"
+          checked={value.scaleTarget ?? true}
+          onChange={(event) => onChange({ ...value, scaleTarget: event.target.checked })}
+        />
+        <span>
+          Hedefi dönemin uzunluğuna göre oranla
+          <span className="block text-muted-foreground">
+            Adet ve tutar gibi biriken hedeflerde işaretli bırakın (3 aylık dönemde 3 katı, haftalıkta yaklaşık
+            dörtte biri). Oran (%), puan ve ortalama süre hedeflerinde işareti kaldırın.
+          </span>
+        </span>
       </label>
       <div className="flex justify-end gap-2 md:col-span-6">
         {!isNew && (
