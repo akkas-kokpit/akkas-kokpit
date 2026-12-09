@@ -1082,10 +1082,12 @@ export class DailyReportService {
   ): Promise<TeamReportItem> {
     let report = await this.dailyReportRepository.findTeamReport(reportId);
 
+    const isAuthor = !!report && report.userId === viewerId;
     const canView =
       !!report &&
       report.status === "SUBMITTED" &&
       (role === "ADMIN" ||
+        isAuthor ||
         report.recipients.some((item) => item.userId === viewerId));
 
     // Yetkisi olmayana raporun varlığı bile belli edilmez.
@@ -1096,7 +1098,8 @@ export class DailyReportService {
       });
     }
 
-    if (!report.reads.some((read) => read.userId === viewerId)) {
+    // Yazan kendi raporunu açınca "okudu" sayılmaz (okuyanlar listesine girmez)
+    if (!isAuthor && !report.reads.some((read) => read.userId === viewerId)) {
       await this.dailyReportRepository.markRead(reportId, viewerId);
       report = await this.dailyReportRepository.findTeamReport(reportId);
     }
@@ -1167,6 +1170,8 @@ export class DailyReportService {
     viewerId: number,
     role: string,
     date?: string,
+    /** Rapor takviminde kişi kendini de görür; Ekip ekranında görmez */
+    includeViewer = false,
   ): Promise<MyTeamsResponse> {
     const today = todayInIstanbul();
     const day = date ?? today;
@@ -1213,7 +1218,7 @@ export class DailyReportService {
 
     const ids = [
       ...new Set(teams.flatMap((team) => team.people.map((p) => p.id))),
-    ].filter((id) => id !== viewerId);
+    ].filter((id) => includeViewer || id !== viewerId);
     const dayDate = toDateOnly(day);
 
     const [reports, leaves] = await Promise.all([
@@ -1249,7 +1254,7 @@ export class DailyReportService {
         name: team.name,
         manager: team.manager,
         members: team.people
-          .filter((person) => person.id !== viewerId)
+          .filter((person) => includeViewer || person.id !== viewerId)
           .map((person) => {
             const times = timesByUser.get(person.id) ?? [];
             return {
@@ -1292,10 +1297,12 @@ export class DailyReportService {
     const seeAll = canSeeAll;
     // Herkesi görebilen Admin görünümünü alır; diğerleri (Admin dahil)
     // yalnız yönettiği ekipleri
+    // Kişi kendini de kendi ekibinde görür
     const teamsData = await this.getMyTeams(
       viewerId,
       seeAll ? "ADMIN" : "USER",
       to,
+      true,
     );
 
     const people = new Map<number, { id: number; firstName: string; lastName: string }>();
@@ -1378,7 +1385,9 @@ export class DailyReportService {
         title: row.title,
         isImportant: row.isImportant,
         submittedAt: row.submittedAt?.toISOString() ?? null,
-        canOpen: isAdmin || row.recipients.length > 0,
+        // Kendi raporunu, Admin her raporu, alıcı kendisine geleni açar
+        canOpen:
+          isAdmin || row.userId === viewerId || row.recipients.length > 0,
         isReadByMe: row.reads.length > 0,
       })),
       leaves: leaves

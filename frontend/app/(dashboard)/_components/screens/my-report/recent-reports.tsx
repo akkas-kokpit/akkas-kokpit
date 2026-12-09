@@ -15,8 +15,6 @@ import {
 } from "@/lib/work-reports";
 import { cn } from "@/lib/utils";
 
-import { Segmented } from "../reports-screen";
-
 import { ReportSearchBox, ReportSearchResults } from "./report-search";
 
 /** Yeni cevap kontrolü aralığı */
@@ -126,18 +124,15 @@ export function RecentReports({
       <ReportSearchBox value={query} onChange={setQuery} />
 
       {!isSearching && (
-        <Segmented
-          label="Klasör"
+        <FolderTabs
           value={folder}
           onChange={setFolder}
           options={[
             { value: "SENT", label: "Gönderilenler" },
             {
               value: "DRAFTS",
-              label:
-                drafts.length > 0
-                  ? `Taslaklar (${drafts.length})`
-                  : "Taslaklar",
+              label: "Taslaklar",
+              count: drafts.length,
             },
             { value: "TRASH", label: "Silinenler" },
           ]}
@@ -400,6 +395,50 @@ function TrashList({
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+/**
+ * Klasör sekmeleri: üçü de her genişlikte tek satıra sığar (yazı kadar
+ * yer kaplar, yana kaymaz). Taslak sayısı küçük rozetle gösterilir.
+ */
+function FolderTabs({
+  value,
+  onChange,
+  options,
+}: {
+  value: Folder;
+  onChange: (value: Folder) => void;
+  options: { value: Folder; label: string; count?: number }[];
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Klasör"
+      className="flex gap-0.5 rounded-lg bg-secondary/60 p-0.5"
+    >
+      {options.map((item) => (
+        <button
+          key={item.value}
+          type="button"
+          aria-pressed={value === item.value}
+          onClick={() => onChange(item.value)}
+          className={cn(
+            "flex h-9 min-w-0 flex-auto items-center justify-center gap-1 rounded-md px-1.5 text-xs whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset sm:h-8",
+            value === item.value
+              ? "bg-background font-medium text-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          <span className="truncate">{item.label}</span>
+          {(item.count ?? 0) > 0 && (
+            <span className="shrink-0 rounded-full bg-warning/15 px-1.5 text-[11px] leading-4 font-medium text-warning tabular-nums">
+              {item.count}
+            </span>
+          )}
+        </button>
+      ))}
     </div>
   );
 }
