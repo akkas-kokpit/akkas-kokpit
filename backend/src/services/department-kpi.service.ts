@@ -1,6 +1,7 @@
 import { prisma } from "../config/env.js";
 import {
   DEPARTMENT_KPI_TEMPLATES,
+  defaultScaleTarget,
   type KpiTemplateItem,
 } from "../constants/department-kpi-templates.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
@@ -15,6 +16,7 @@ import {
   type OrgChart,
   type PerformanceActor,
 } from "./performance.service.js";
+import { scaleMonthly } from "./performance-period.js";
 import { workScoresFor } from "./performance-work.service.js";
 
 /**
@@ -43,6 +45,8 @@ export type KpiInput = {
   source: Source;
   target: number;
   weight: number;
+  /** Hedef dönemin uzunluğuyla çarpılsın mı; verilmezse birime göre */
+  scaleTarget?: boolean;
   isActive?: boolean;
 };
 
@@ -164,7 +168,11 @@ export class DepartmentKpiService {
           .filter((kpi) => kpi.teamId === team.id)
           .map((kpi) => {
             const result = kpi.results[0];
-            const target = num(result?.target) ?? Number(kpi.target);
+            // Dönem için girilmiş hedef yoksa aylık hedef, gerekirse dönemin ay sayısıyla çarpılır
+            const defaultTarget = kpi.scaleTarget
+              ? scaleMonthly(Number(kpi.target), period)
+              : Number(kpi.target);
+            const target = num(result?.target) ?? defaultTarget;
             const isAuto = kpi.source !== "MANUAL";
             const actual = isAuto
               ? (auto.get(team.id)?.[kpi.source as Source] ?? null)
@@ -179,7 +187,9 @@ export class DepartmentKpiService {
               source: kpi.source,
               auto: isAuto,
               weight: kpi.weight,
-              defaultTarget: Number(kpi.target),
+              monthlyTarget: Number(kpi.target),
+              scaleTarget: kpi.scaleTarget,
+              defaultTarget,
               target,
               actual,
               achievement,
@@ -259,6 +269,7 @@ export class DepartmentKpiService {
           source: item.source,
           target: item.target,
           weight: item.weight,
+          scaleTarget: item.scaleTarget ?? defaultScaleTarget(item.unit),
           sortOrder: (index + 1) * 10,
         })),
       }),
@@ -282,6 +293,7 @@ export class DepartmentKpiService {
         source: input.source,
         target: input.target,
         weight: input.weight,
+        scaleTarget: input.scaleTarget ?? defaultScaleTarget(input.unit),
         sortOrder: (last._max.sortOrder ?? 0) + 10,
       },
     });

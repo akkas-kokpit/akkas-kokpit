@@ -47,10 +47,7 @@ export class PerformanceController {
   });
 
   createPeriod = handle(async (req, res) => {
-    const period = await this.service.createMonthlyPeriod(
-      req.body.year,
-      req.body.month,
-    );
+    const period = await this.service.createPeriod(req.body);
     res.status(HTTP_STATUS.CREATED).json({ period });
   });
 

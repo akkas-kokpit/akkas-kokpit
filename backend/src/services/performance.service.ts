@@ -3,11 +3,22 @@ import type { Permission } from "../constants/permissions.js";
 import { AppError } from "../errors/app-error.js";
 import type {
   KpiPeriodStatus,
+  KpiPeriodType,
   PerformanceReviewType,
 } from "../generated/prisma/client.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { collectPermissions, PERMISSION_SOURCES } from "../utils/effective-permissions.js";
 import { isUniqueConstraintError } from "../utils/prisma-errors.js";
+import {
+  MAX_PERIOD_DAYS,
+  PERIOD_TYPE_LABELS,
+  dayCount,
+  monthFactor,
+  nameFor,
+  parseDay,
+  rangeFor,
+} from "./performance-period.js";
+import { getIstanbulDate } from "./pdks.service.js";
 import { punctualityFor } from "./performance-punctuality.service.js";
 import { workScoresFor, type WorkScore } from "./performance-work.service.js";
 
@@ -47,21 +58,6 @@ import { workScoresFor, type WorkScore } from "./performance-work.service.js";
  */
 
 export type PerformanceActor = { id: number; permissions: Permission[] };
-
-const TR_MONTHS = [
-  "Ocak",
-  "Şubat",
-  "Mart",
-  "Nisan",
-  "Mayıs",
-  "Haziran",
-  "Temmuz",
-  "Ağustos",
-  "Eylül",
-  "Ekim",
-  "Kasım",
-  "Aralık",
-];
 
 const MAX_PEER_REVIEWERS = 10;
 
@@ -250,7 +246,12 @@ export type SettingsInput = {
   targetScore: number;
   selfReviewEnabled: boolean;
   peerMinCount: number;
+  periodType?: KpiPeriodType;
 };
+
+export type CreatePeriodInput =
+  | { type: KpiPeriodType; startDate: string; endDate?: string; name?: string }
+  | { year: number; month: number };
 
 export type CompetencyInput = {
   name: string;
@@ -358,6 +359,7 @@ export class PerformanceService {
         startDate: true,
         endDate: true,
         status: true,
+        type: true,
       },
     });
     if (!period) throw notFound("Değerlendirme dönemi bulunamadı.");
@@ -380,12 +382,18 @@ export class PerformanceService {
     startDate: Date;
     endDate: Date;
     status: KpiPeriodStatus;
+    type?: KpiPeriodType;
   }) {
+    const type = period.type ?? "MONTHLY";
     return {
       id: period.id,
       name: period.name,
+      type,
+      typeLabel: PERIOD_TYPE_LABELS[type],
       startDate: period.startDate.toISOString().slice(0, 10),
       endDate: period.endDate.toISOString().slice(0, 10),
+      /** Aylık hedeflerin çarpanı (3 aylık = 3, haftalık ≈ 0,23) */
+      monthFactor: monthFactor(period),
       status: period.status,
     };
   }
@@ -584,18 +592,77 @@ export class PerformanceService {
         startDate: true,
         endDate: true,
         status: true,
+        type: true,
       },
     });
     return periods.map((period) => this.serializePeriod(period));
   }
 
-  async createMonthlyPeriod(year: number, month: number) {
-    const startDate = new Date(Date.UTC(year, month - 1, 1));
-    const endDate = new Date(Date.UTC(year, month, 0));
+  /**
+   * Yeni dönem. Tip + dönemin içindeki herhangi bir gün verilir; tarih aralığı
+   * tipe göre hesaplanır (haftalık: Pazartesi–Pazar, 3 aylık: takvim çeyreği…).
+   * Özel tipte bitiş de verilir. Dönemler çakışamaz: aynı gün iki dönemde
+   * sayılırsa iş hedefleri ve geç kalma iki kez puanlanırdı.
+   */
+  async createPeriod(input: CreatePeriodInput) {
+    const type: KpiPeriodType = "type" in input ? input.type : "MONTHLY";
+    const anchor =
+      "type" in input
+        ? parseDay(input.startDate)
+        : new Date(Date.UTC(input.year, input.month - 1, 1));
+    if (!anchor) {
+      throw fail(HTTP_STATUS.UNPROCESSABLE_ENTITY, "PERFORMANCE_PERIOD_DATE", "Geçersiz tarih.");
+    }
+
+    let startDate: Date;
+    let endDate: Date;
+    if (type === "CUSTOM") {
+      const end = "type" in input && input.endDate ? parseDay(input.endDate) : null;
+      if (!end) {
+        throw fail(
+          HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          "PERFORMANCE_PERIOD_DATE",
+          "Özel dönem için bitiş tarihi seçin.",
+        );
+      }
+      if (end < anchor) {
+        throw fail(
+          HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          "PERFORMANCE_PERIOD_DATE",
+          "Bitiş tarihi başlangıçtan önce olamaz.",
+        );
+      }
+      if (dayCount(anchor, end) > MAX_PERIOD_DAYS) {
+        throw fail(
+          HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          "PERFORMANCE_PERIOD_DATE",
+          `Dönem en fazla ${MAX_PERIOD_DAYS} gün olabilir.`,
+        );
+      }
+      startDate = anchor;
+      endDate = end;
+    } else {
+      ({ startDate, endDate } = rangeFor(type, anchor));
+    }
+
+    const overlap = await prisma.kpiPeriod.findFirst({
+      where: { startDate: { lte: endDate }, endDate: { gte: startDate } },
+      select: { name: true },
+    });
+    if (overlap) {
+      throw fail(
+        HTTP_STATUS.CONFLICT,
+        "PERFORMANCE_PERIOD_EXISTS",
+        `Bu tarihler “${overlap.name}” dönemiyle çakışıyor. Dönemler üst üste binemez.`,
+      );
+    }
+
+    const customName = "type" in input ? input.name?.trim() : undefined;
     try {
       const period = await prisma.kpiPeriod.create({
         data: {
-          name: `${TR_MONTHS[month - 1]} ${year}`,
+          name: customName || nameFor(type, startDate, endDate),
+          type,
           startDate,
           endDate,
           status: "OPEN",
@@ -607,7 +674,7 @@ export class PerformanceService {
         throw fail(
           HTTP_STATUS.CONFLICT,
           "PERFORMANCE_PERIOD_EXISTS",
-          "Bu ay için dönem zaten açılmış.",
+          "Bu tarihler için dönem zaten açılmış.",
         );
       }
       throw error;
@@ -731,10 +798,15 @@ export class PerformanceService {
       isManager: org.isManager(actor.id),
     };
 
+    const today = getIstanbulDate(new Date());
     const period =
       (requestedPeriodId
         ? periods.find((item) => item.id === requestedPeriodId)
         : undefined) ??
+      // Önce bugünü içeren açık dönem, yoksa en yeni açık dönem
+      periods.find(
+        (item) => item.status === "OPEN" && item.startDate <= today && item.endDate >= today,
+      ) ??
       periods.find((item) => item.status === "OPEN") ??
       periods[0];
 
@@ -1238,6 +1310,7 @@ export class PerformanceService {
             startDate: true,
             endDate: true,
             status: true,
+            type: true,
           },
         },
         employee: {

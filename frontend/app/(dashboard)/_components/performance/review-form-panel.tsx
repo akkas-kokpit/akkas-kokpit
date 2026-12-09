@@ -26,12 +26,12 @@ const textareaClass =
 
 const INTRO: Record<ReviewForm["type"], string> = {
   DEPARTMENT:
-    "Bu ay bu departmanla çalışma deneyiminizi puanlayın. Puanlarınız isimsiz olarak departmanın ortalamasına katılır.",
+    "Bu dönem bu departmanla çalışma deneyiminizi puanlayın. Puanlarınız isimsiz olarak departmanın ortalamasına katılır.",
   MANAGER:
-    "Kriterleri bu ayki çalışmasına göre 100 üzerinden puanlayın. Ağırlıklı toplam, kişinin karnesinde yönetici puanı olur.",
+    "Kriterleri bu dönemki çalışmasına göre 100 üzerinden puanlayın. Ağırlıklı toplam, kişinin karnesinde yönetici puanı olur.",
   PEER:
     "Bu kişiyle başka bir departmandan çalışıyorsunuz. Değerlendirmeniz isimsiz olarak paylaşılır.",
-  SELF: "Ortak KPI'larda bu ayınızı 100 üzerinden değerlendirin. Yöneticinizin puanıyla karşılaştırılır.",
+  SELF: "Ortak KPI'larda bu döneminizi 100 üzerinden değerlendirin. Yöneticinizin puanıyla karşılaştırılır.",
 };
 
 /**

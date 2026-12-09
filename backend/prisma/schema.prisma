@@ -2428,6 +2428,16 @@ enum KpiCategory {
   OFFER
 }
 
+/// Performans dönem tipi. Aylık hedefler dönemin uzunluğuna göre oranlanır.
+enum KpiPeriodType {
+  WEEKLY // Haftalık (Pazartesi–Pazar)
+  MONTHLY // Aylık
+  QUARTERLY // 3 aylık (çeyrek)
+  HALF_YEARLY // 6 aylık (yarıyıl)
+  YEARLY // Yıllık
+  CUSTOM // Başlangıç ve bitiş elle seçilir
+}
+
 enum KpiPeriodStatus {
   OPEN
   CLOSED
@@ -2466,6 +2476,7 @@ model KpiPeriod {
   personnelSnapshots KpiPersonnelSnapshot[]
   id                 Int                    @id @default(autoincrement())
   name               String
+  type               KpiPeriodType          @default(MONTHLY)
   startDate          DateTime               @db.Date
   endDate            DateTime               @db.Date
   status             KpiPeriodStatus        @default(OPEN)
@@ -2740,6 +2751,9 @@ model DepartmentKpi {
   source      DepartmentKpiSource @default(MANUAL)
   /// Varsayılan aylık hedef (dönem için değiştirilebilir)
   target      Decimal             @db.Decimal(14, 2)
+  /// Hedef adet/tutar gibi birikenlerdense true: dönemin ay sayısıyla çarpılır
+  /// (3 aylık dönemde 3 katı). Oran, puan, ortalama süre gibi hedeflerde false.
+  scaleTarget Boolean             @default(false)
   /// Departman puanındaki ağırlığı (%)
   weight      Int
   sortOrder   Int                 @default(0)
@@ -2812,6 +2826,8 @@ model PerformanceSetting {
   visitTargetMonthly Int     @default(20)
   /// İş hedefleri: Teklifler izni olanlar için aylık teklif hedefi
   offerTargetMonthly Int     @default(8)
+  /// "Dönem aç"ta varsayılan olarak seçilen dönem tipi
+  periodType        KpiPeriodType @default(MONTHLY)
   /// Oturma dönemi: ekranlarda "puanlar prim / maaşa bağlanmaz" uyarısı
   trialMode         Boolean  @default(true)
   /// Hedef genel puan (0-100)
