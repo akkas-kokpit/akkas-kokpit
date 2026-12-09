@@ -13,7 +13,6 @@ import {
   ChevronDown,
   CircleAlert,
   CircleCheck,
-  FileText,
   Flag,
   Lock,
   Trash2,
@@ -604,22 +603,27 @@ export function MyReportScreen() {
               {formatDayLong(day.date)}
             </span>
             {relative && <span>{relative}</span>}
-            <span aria-hidden>·</span>
-            <span
-              className={cn(
-                "inline-flex items-center gap-1.5",
-                sentCount > 0 && "text-emerald-600 dark:text-emerald-400",
-              )}
-            >
-              <span
-                className={cn(
-                  "size-2 shrink-0 rounded-full",
-                  sentCount > 0 ? "bg-emerald-500" : "bg-subtle",
-                )}
-                aria-hidden
-              />
-              {sentText}
-            </span>
+            {/* Eski taslakta "gönderilmedi" yazmaz; yalnız taslak durumu görünür */}
+            {!(isPastDraft && sentCount === 0) && (
+              <>
+                <span aria-hidden>·</span>
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1.5",
+                    sentCount > 0 && "text-emerald-600 dark:text-emerald-400",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "size-2 shrink-0 rounded-full",
+                      sentCount > 0 ? "bg-emerald-500" : "bg-subtle",
+                    )}
+                    aria-hidden
+                  />
+                  {sentText}
+                </span>
+              </>
+            )}
             {draft && (
               <>
                 <span aria-hidden>·</span>
@@ -671,14 +675,26 @@ export function MyReportScreen() {
           )}
         >
           {!isToday && (
-            <button
-              type="button"
-              onClick={() => void openDate(day.today)}
-              className="-ml-2 inline-flex h-11 items-center gap-1.5 self-start rounded-lg px-2 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:h-9"
-            >
-              <ArrowLeft className="size-4" aria-hidden />
-              Bugüne dön
-            </button>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void openDate(day.today)}
+                className="h-11 gap-2 self-start px-4 font-semibold sm:h-10"
+              >
+                <ArrowLeft className="size-4" aria-hidden />
+                Bugüne dön
+              </Button>
+              {isPastDraft && (
+                <p className="text-sm text-muted-foreground">
+                  Gönderdiğinde bugünün tarihiyle (
+                  <span className="font-medium text-foreground">
+                    {formatDayLong(day.today)}
+                  </span>
+                  ) gider.
+                </p>
+              )}
+            </div>
           )}
 
           {day.isLocked ? (
@@ -711,20 +727,6 @@ export function MyReportScreen() {
             </>
           ) : (
             <>
-              {isPastDraft && (
-                <p className="flex items-start gap-2.5 rounded-xl border border-warning-border bg-warning-muted px-4 py-3 text-sm text-warning">
-                  <FileText className="mt-0.5 size-4 shrink-0" aria-hidden />
-                  <span>
-                    Bu taslak{" "}
-                    <span className="font-medium">
-                      {formatDayLong(day.date)}
-                    </span>{" "}
-                    günü kaydedildi. Gönderdiğinde bugünün tarihiyle (
-                    {formatDayLong(day.today)}) gider.
-                  </span>
-                </p>
-              )}
-
               {justSent && (
                 <div
                   role="status"
