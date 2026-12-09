@@ -1,4 +1,5 @@
 import type { CheckupData } from "../../types/checkup.js";
+import { INVESTMENT_INCENTIVE_TEXTS, OCCUPATIONAL_SAFETY_TEXTS } from "./texts.js";
 
 /**
  * Raporun "SONUÇLAR" bölümü: formdaki cevaplara göre her konu için
@@ -405,42 +406,32 @@ function investmentIncentive(v: Values, today: Date): string[] {
   const has = v.hasInvestmentIncentive;
 
   if (has === true) {
-    items.push("Firmanızın Yatırım Teşvik Belgesi bulunmaktadır.");
-    items.push(
-      "Belge kapsamında yapılacak makine-teçhizat ve diğer uygun yatırım harcamaları için belgede tanımlanan teşvik unsurlarından faydalanılması önerilmektedir.",
-    );
-    items.push(
-      "Yeni kapasite artırımı veya modernizasyon yatırımı planlanması halinde mevcut belgenin revize edilmesi ya da yeni Yatırım Teşvik Belgesi alınması için uygunluk değerlendirmesi yapılması önerilmektedir. Belge tutarı ve destek unsurlarının mevcut belge üzerinden kontrol edilmesi gerekmektedir.",
-    );
+    // Danışmanlık ekibinin metni: 2012/3305 kapsamında belgesi olan firmalar (texts.ts)
+    items.push(...INVESTMENT_INCENTIVE_TEXTS.existing);
   } else if (has === false) {
+    // Danışmanlık ekibinin metni: belgesi olmayan firmalar (texts.ts)
+    items.push(...INVESTMENT_INCENTIVE_TEXTS.none);
+  } else {
+    // Soru cevaplanmamışsa genel değerlendirme
+    if (isManufacturing(v)) {
+      items.push(
+        `İmalat sanayisine yönelik Yatırım Teşvik Belgesi alınması halinde, Ar-Ge harcamaları dahil öngörülen toplam yatırım tutarının en az ${PROGRAM.ofbAsgariYatirim} olması halinde Öncelikli Finansman Belgesi (ÖFB) başvurusu yapılması önerilmektedir. Yatırımın ilgili mevzuat kapsamındaki öncelikli teşvik türlerinden birinde olması halinde doğrudan, diğer uygun yatırımlarda ise değerlendirmeden en az 50 puan alınması halinde ÖFB düzenlenebilir.`,
+      );
+      items.push(
+        `ÖFB alınması ve aracı bankanın kredi değerlendirmesinin olumlu sonuçlanması halinde, yatırım tutarının %50'sine ve azami ${PROGRAM.ytakUstLimit}'ye kadar Yatırım Taahhütlü Avans Kredisi (YTAK) finansmanından faydalanılması önerilmektedir.`,
+      );
+    }
     items.push(
-      "Firmanızın Yatırım Teşvik Belgesi bulunmamaktadır. Planlanan makine-teçhizat ve tesis yatırımlarında KDV istisnası, gümrük vergisi muafiyeti, vergi indirimi ve sigorta primi işveren hissesi desteği gibi avantajlardan yararlanabilmek için yatırıma başlanmadan önce Yatırım Teşvik Belgesi başvurusu yapılması önerilmektedir.",
+      "Mevcut veya planlanan yatırımın niteliği, yatırım yeri ve sabit yatırım tutarı uygun olduğunda Hedef Yatırımlar, Öncelikli Yatırımlar veya bölgesel teşvik unsurlarından faydalanılması önerilmektedir; hangi unsurların uygulanacağı Yatırım Teşvik Belgesine göre belirlenir.",
     );
+    if (isManufacturing(v)) {
+      items.push(
+        "Yatırımın Bakanlığın ilan ettiği öncelikli ürün, teknoloji, stratejik yatırım veya il bazlı yatırım konularından birine uygun olması halinde Türkiye Yüzyılı Kalkınma Hamlesi kapsamındaki Teknoloji Hamlesi, Stratejik Hamle veya Yerel Kalkınma Hamlesi programları için uygunluk değerlendirmesi yapılması önerilmektedir. Mevcut üretim faaliyetinin sürdürülmesi tek başına uygunluk sağlamaz.",
+      );
+    }
   }
 
-  if (isManufacturing(v)) {
-    const basis =
-      has === true
-        ? "Firmanızın imalat sanayisine yönelik geçerli Yatırım Teşvik Belgesi kapsamında"
-        : "İmalat sanayisine yönelik Yatırım Teşvik Belgesi alınması halinde";
-    items.push(
-      `${basis}, Ar-Ge harcamaları dahil öngörülen toplam yatırım tutarının en az ${PROGRAM.ofbAsgariYatirim} olması halinde Öncelikli Finansman Belgesi (ÖFB) başvurusu yapılması önerilmektedir. Yatırımın ilgili mevzuat kapsamındaki öncelikli teşvik türlerinden birinde olması halinde doğrudan, diğer uygun yatırımlarda ise değerlendirmeden en az 50 puan alınması halinde ÖFB düzenlenebilir.`,
-    );
-    items.push(
-      `ÖFB alınması ve aracı bankanın kredi değerlendirmesinin olumlu sonuçlanması halinde, yatırım tutarının %50'sine ve azami ${PROGRAM.ytakUstLimit}'ye kadar Yatırım Taahhütlü Avans Kredisi (YTAK) finansmanından faydalanılması önerilmektedir.`,
-    );
-  }
-
-  items.push(
-    "Mevcut veya planlanan yatırımın niteliği, yatırım yeri ve sabit yatırım tutarı uygun olduğunda Hedef Yatırımlar, Öncelikli Yatırımlar veya bölgesel teşvik unsurlarından faydalanılması önerilmektedir; hangi unsurların uygulanacağı Yatırım Teşvik Belgesine göre belirlenir.",
-  );
-
-  if (isManufacturing(v)) {
-    items.push(
-      "Yatırımın Bakanlığın ilan ettiği öncelikli ürün, teknoloji, stratejik yatırım veya il bazlı yatırım konularından birine uygun olması halinde Türkiye Yüzyılı Kalkınma Hamlesi kapsamındaki Teknoloji Hamlesi, Stratejik Hamle veya Yerel Kalkınma Hamlesi programları için uygunluk değerlendirmesi yapılması önerilmektedir. Mevcut üretim faaliyetinin sürdürülmesi tek başına uygunluk sağlamaz.",
-    );
-  }
-
+  // Firmaya özel notlar
   if (v.isInOSB === true) {
     items.push(
       "Firmanız organize sanayi bölgesinde yer almaktadır. OSB'de gerçekleştirilecek yatırımlarda, ilgili koşulların sağlanması halinde sigorta primi işveren hissesi desteği açısından bir alt bölgenin destek şartlarından yararlanılabilir.",
@@ -632,9 +623,27 @@ const CERTIFICATE_ADVICE = {
     "ISO 27001 Bilgi Güvenliği Yönetim Sistemi belgesi bulunmamaktadır. Bilişim sektöründe müşteri verilerinin korunması ve kurumsal müşterilerin beklentileri açısından önerilmektedir.",
 } as const;
 
+/**
+ * "Diğer belgeler" serbest metnini cümleye uygun hale getirir:
+ * baştaki ":", "-", "," gibi işaretleri ve sondaki "vardır / mevcuttur /
+ * bulunmaktadır" ifadelerini atar (rapor cümlesi bunları kendisi ekler).
+ */
+function cleanOtherCertificates(text: string | null | undefined): string {
+  let result = (text ?? "").trim();
+  result = result.replace(/^[\s:;,.\-–—]+/, "");
+  for (let i = 0; i < 3; i += 1) {
+    const before = result;
+    result = result
+      .replace(/[\s.,;:!]+$/, "")
+      .replace(/\s+(vardır|var|mevcuttur|mevcut|bulunmaktadır|bulunuyor)$/iu, "");
+    if (result === before) break;
+  }
+  return result.trim();
+}
+
 function qualityCertificates(v: Values): string[] {
   const owned = CERTIFICATE_ORDER.filter((code) => v.qualityCertificates.includes(code));
-  const other = v.otherQualityCertificates?.trim();
+  const other = cleanOtherCertificates(v.otherQualityCertificates);
   const items: string[] = [];
 
   if (owned.length > 0 || other) {
@@ -682,44 +691,57 @@ const HAZARD_TEXT = {
   VERY_HAZARDOUS: "çok tehlikeli",
 } as const;
 
+/** Tehlike sınıfına göre bir ilkyardımcının düştüğü en fazla çalışan sayısı */
+const FIRST_AIDER_RATIO = {
+  LESS_HAZARDOUS: 20,
+  HAZARDOUS: 15,
+  VERY_HAZARDOUS: 10,
+} as const;
+
+const NUMBER_WORDS = ["", "bir", "iki", "üç", "dört", "beş", "altı", "yedi", "sekiz", "dokuz", "on"];
+
+function numberText(n: number): string {
+  return NUMBER_WORDS[n] ?? String(n);
+}
+
 function occupationalSafety(v: Values): string[] {
   const hasIso45001 = v.qualityCertificates.includes("ISO_45001");
   const trainingNote = normalize(v.externalTrainingNote);
   const safetyTraining =
     v.externalTraining === true && /isg|is sagligi|is guvenligi|ilk ?yardim|yangin/.test(trainingNote);
 
-  if (!v.hazardClass && !hasIso45001) return [];
-
-  const status: string[] = [];
-  if (v.hazardClass) {
-    status.push(
-      `Firmanız ${HAZARD_TEXT[v.hazardClass]} sınıfta faaliyet göstermekte${hasIso45001 ? " olup ISO 45001 belgesi bulunmaktadır" : "dir"}.`,
-    );
-  } else {
-    status.push("Firmanızın ISO 45001 belgesi bulunmaktadır.");
+  if (!v.hazardClass) {
+    // Tehlike sınıfı seçilmemişse yalnızca ISO 45001 varsa kısa not
+    if (!hasIso45001) return [];
+    return [
+      "Firmanızın ISO 45001 belgesi bulunmaktadır.",
+      "Çalışan sayısı ve tehlike sınıfına göre iş güvenliği uzmanı ile işyeri hekimi hizmetlerinin sürdürülmesi, risk değerlendirmesi ve çalışan eğitimlerinin güncel tutulması önerilmektedir.",
+    ];
   }
+
+  // Firmanın durumu
+  const status = [
+    `Firmanız ${HAZARD_TEXT[v.hazardClass]} sınıfta faaliyet göstermekte${hasIso45001 ? " olup ISO 45001 İş Sağlığı ve Güvenliği Yönetim Sistemi belgesi bulunmaktadır" : "dir"}.`,
+  ];
   if (safetyTraining) {
     status.push("İş sağlığı ve güvenliği eğitimleri dışarıdan alınmaktadır.");
   }
-  const items = [status.join(" ")];
 
-  if (hasIso45001 || safetyTraining) {
-    items.push(
-      "Çalışan sayısı ve tehlike sınıfına göre iş güvenliği uzmanı ile işyeri hekimi hizmetlerinin sürdürülmesi, risk değerlendirmesi ve çalışan eğitimlerinin güncel tutulması önerilmektedir.",
-    );
-    return items;
-  }
+  // Danışmanlık ekibinin tehlike sınıfına göre metni (texts.ts)
+  const ratio = FIRST_AIDER_RATIO[v.hazardClass];
+  const employees = v.employeeCount;
+  const texts: readonly string[] = OCCUPATIONAL_SAFETY_TEXTS[v.hazardClass];
+  const items = texts.map((text) => {
+    // İlkyardımcı maddesine firmanın çalışan sayısına göre gereken sayı eklenir
+    const at = text.indexOf("zorunludur. ");
+    if (!employees || employees <= 0 || !text.includes("ilkyardımcı") || at < 0) return text;
+    const needed = Math.ceil(employees / ratio);
+    const sentence = `Firmanızın ${employees} çalışanı dikkate alındığında en az ${numberText(needed)} sertifikalı ilkyardımcı bulundurulması gerekmektedir.`;
+    const cut = at + "zorunludur. ".length;
+    return `${text.slice(0, cut)}${sentence} ${text.slice(cut)}`;
+  });
 
-  items.push(
-    "6331 sayılı İş Sağlığı ve Güvenliği Kanunu kapsamında iş güvenliği uzmanı ve işyeri hekimi görevlendirilmesi, risk değerlendirmesi ve acil durum planının hazırlanması ve çalışanların iş sağlığı ve güvenliği eğitimlerinin tamamlanması zorunludur. Eksiklik olması durumunda denetimlerde idari para cezası uygulanmaktadır.",
-  );
-  items.push("Yangın ve ilk yardım eğitimlerinin tamamlanması ve eğitim belgelerinin güncel tutulması gerekmektedir.");
-  if (v.hazardClass && v.hazardClass !== "LESS_HAZARDOUS") {
-    items.push(
-      "Tehlikeli ve çok tehlikeli sınıfta yer alan işyerlerinde, çalışanların yaptıkları işle ilgili mesleki eğitim aldıklarını belgelemeleri gerekmektedir.",
-    );
-  }
-  return items;
+  return [status.join(" "), ...items];
 }
 
 function dataProtection(v: Values): string[] {

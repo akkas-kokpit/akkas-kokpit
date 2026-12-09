@@ -79,11 +79,11 @@ const STATUS_CHIP: Record<string, string> = {
 const PAGE_TEXT: Record<Section, { title: string; subtitle: string }> = {
   employee: {
     title: "Performansım",
-    subtitle: "Aylık karnem, çalışma grafiklerim ve değerlendirmelerim",
+    subtitle: "Dönem karnem, çalışma grafiklerim ve değerlendirmelerim",
   },
   manager: {
     title: "Performans Yönetimi",
-    subtitle: "Ekibimin karneleri, aylık değerlendirme ve departman sonuçları",
+    subtitle: "Ekibimin karneleri, dönem değerlendirmesi ve departman sonuçları",
   },
 };
 
@@ -165,7 +165,7 @@ export function PerformanceScreen({ mode }: { mode: Section }) {
       list.push({ id: "team", label: data.team.scope === "ALL" ? "Personel" : "Ekibim", icon: Users });
     }
     if (data.flags.isManager || data.tasks.some((task) => task.type === "MANAGER")) {
-      list.push({ id: "evaluate", label: "Aylık Değerlendirme", icon: ClipboardList, badge: managerPending });
+      list.push({ id: "evaluate", label: "Dönem Değerlendirmesi", icon: ClipboardList, badge: managerPending });
     }
     list.push({ id: "kpis", label: "Departman KPI'ları", icon: Target });
     list.push({ id: "departments", label: "Departman Sonuçları", icon: Building2 });
@@ -238,7 +238,7 @@ export function PerformanceScreen({ mode }: { mode: Section }) {
           className="flex items-center justify-between gap-3 rounded-xl border border-teal-200 bg-teal-50/70 p-3 text-sm hover:bg-teal-50 dark:border-teal-900 dark:bg-teal-950/30"
         >
           <span>
-            Ekibinizden <span className="font-semibold">{managerPending} kişinin</span> bu ayki değerlendirmesi bekliyor.
+            Ekibinizden <span className="font-semibold">{managerPending} kişinin</span> bu dönemki değerlendirmesi bekliyor.
           </span>
           <span className="inline-flex items-center gap-1 font-medium text-teal-700 dark:text-teal-300">
             Performans Yönetimi <ChevronRight className="h-4 w-4" />
@@ -447,7 +447,7 @@ function MyPerformance({
         {me.work && (
           <div className={cardClass}>
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-base font-semibold">Bu ayki iş hedeflerim</h2>
+              <h2 className="text-base font-semibold">Bu dönemki iş hedeflerim</h2>
               <span className="text-sm font-semibold tabular-nums">{formatScore(me.work.score)}</span>
             </div>
             <WorkBreakdown work={me.work} live />
@@ -561,7 +561,7 @@ function MyPerformance({
       <div className="grid gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <div className={cardClass}>
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-base font-semibold">Aylık genel puan</h2>
+            <h2 className="text-base font-semibold">Dönemlere göre genel puan</h2>
             <TrendingUp className="h-5 w-5 text-teal-600" />
           </div>
           <TrendChart points={me.trend} target={settings.targetScore} />
@@ -694,7 +694,7 @@ function Tasks({
           </div>
           {group.type === "MANAGER" && (
             <p className="mb-3 text-xs text-muted-foreground">
-              Ekibinizdeki çalışanların bu ayki değerlendirmesi. Çalışanın grafiklerini ve geçmişini görmek için
+              Ekibinizdeki çalışanların bu dönemki değerlendirmesi. Çalışanın grafiklerini ve geçmişini görmek için
               “{data.team?.scope === "ALL" ? "Personel" : "Ekibim"}” sekmesinden kişiye tıklayın.
             </p>
           )}

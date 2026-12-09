@@ -17,7 +17,19 @@ export type KpiTemplateItem = {
   source: "MANUAL" | "OFFER_COUNT" | "OFFER_CONVERSION" | "VISIT_COUNT" | "REPORT_RATE";
   target: number;
   weight: number;
+  /** Verilmezse birime göre: bkz. defaultScaleTarget */
+  scaleTarget?: boolean;
 };
+
+/** Oranlanmayan birimler: oran, puan, ortalama süre ve maliyet */
+const UNSCALED_UNITS = new Set(["%", "puan", "saat", "gün", "dk", "dakika", "tl", "₺"]);
+
+/**
+ * Hedef dönemin uzunluğuyla çarpılsın mı? Adet gibi birikenler evet
+ * (3 aylık dönemde 3 katı); oran, puan, ortalama süre, maliyet hayır.
+ */
+export const defaultScaleTarget = (unit: string) =>
+  !UNSCALED_UNITS.has(unit.trim().toLocaleLowerCase("tr-TR"));
 
 export type KpiTemplate = {
   key: string;
@@ -92,7 +104,7 @@ export const DEPARTMENT_KPI_TEMPLATES: KpiTemplate[] = [
     items: [
       { name: "Personel devamlılığı", description: "Devamsızlık oranı", unit: "%", direction: L, source: "MANUAL", target: 3, weight: 20 },
       { name: "İşe alım süresi", description: "Pozisyonun doldurulma süresi", unit: "gün", direction: L, source: "MANUAL", target: 30, weight: 15 },
-      { name: "Eğitim", description: "Kişi başı eğitim saati (aylık)", unit: "saat", direction: H, source: "MANUAL", target: 4, weight: 15 },
+      { name: "Eğitim", description: "Kişi başı eğitim saati (aylık)", unit: "saat", direction: H, source: "MANUAL", target: 4, weight: 15, scaleTarget: true },
       { name: "Personel memnuniyeti", description: "Çalışan memnuniyet puanı (100 üzerinden)", unit: "puan", direction: H, source: "MANUAL", target: 80, weight: 20 },
       { name: "İdari işlerin tamamlanması", description: "Zamanında tamamlanan talepler", unit: "%", direction: H, source: "MANUAL", target: 90, weight: 20 },
       { name: "Personel devir oranı", description: "Çalışan ayrılma oranı", unit: "%", direction: L, source: "MANUAL", target: 2, weight: 10 },
