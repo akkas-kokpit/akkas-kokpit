@@ -63,9 +63,14 @@ export class DailyReportController {
     try {
       const date =
         typeof req.query.date === "string" ? req.query.date : undefined;
+      const draftId =
+        typeof req.query.draftId === "string" && req.query.draftId
+          ? Number(req.query.draftId)
+          : undefined;
       const result = await this.dailyReportService.getMyDay(
         requireUserId(req),
         date,
+        { draftId, fresh: req.query.fresh === "1" },
       );
 
       res.status(HTTP_STATUS.OK).json(result);
@@ -137,6 +142,77 @@ export class DailyReportController {
       );
 
       res.status(HTTP_STATUS.OK).json({ report });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** Taslağı sil (mail gibi: taslak silinene kadar kalır) */
+  deleteDraft = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      await this.dailyReportService.deleteDraft(
+        requireUserId(req),
+        Number(req.query.id),
+      );
+
+      res.status(HTTP_STATUS.NO_CONTENT).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** Silinenler listesi */
+  getTrash = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const reports = await this.dailyReportService.getTrash(
+        requireUserId(req),
+      );
+
+      res.status(HTTP_STATUS.OK).json({ reports });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** Silinen taslağı geri al */
+  restoreDraft = async (
+    req: Request<{ id: string }>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const restored = await this.dailyReportService.restoreDraft(
+        requireUserId(req),
+        Number(req.params.id),
+      );
+
+      res.status(HTTP_STATUS.OK).json(restored);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** Silinen taslağı kalıcı sil */
+  purgeDraft = async (
+    req: Request<{ id: string }>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      await this.dailyReportService.purgeDraft(
+        requireUserId(req),
+        Number(req.params.id),
+      );
+
+      res.status(HTTP_STATUS.NO_CONTENT).send();
     } catch (error) {
       next(error);
     }
@@ -746,10 +822,14 @@ export class DailyReportController {
         typeof req.body?.reportDate === "string"
           ? req.body.reportDate
           : undefined;
+      const rawDraftId = Number(req.body?.draftId);
+      const draftId =
+        Number.isInteger(rawDraftId) && rawDraftId > 0 ? rawDraftId : undefined;
       const report = await this.dailyReportService.addAttachment(
         requireUserId(req),
         reportDate,
         req.file as Express.Multer.File,
+        draftId,
       );
 
       res.status(HTTP_STATUS.OK).json({ report });
