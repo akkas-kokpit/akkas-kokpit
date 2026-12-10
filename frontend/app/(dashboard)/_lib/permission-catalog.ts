@@ -220,8 +220,6 @@ export const ALL_PERMISSIONS: Permission[] = [
  * Kural sayfadan anlaşılmıyorsa buraya bir cümle yaz; Yetkilendirme ekranında görünür.
  */
 const PAGE_NOTES: Partial<Record<PagePermission, string>> = {
-  "announcements:manage":
-    "Duyuru Yönetimi sayfasını açar: duyuru ekler, düzenler, taslağa alır, siler ve her duyuruyu kimin okuduğunu görür. Duyuruları okumak için izin gerekmez; yayındaki duyuru herkese girişte açılır",
   "companies:import":
     "Muhasebeden gelen cari listesini (Excel) yükler. Önce ne olacağı gösterilir: yeni firmalar, mevcut firmaya eklenecek birimler (OSGB, PATENT…), kontrol edilmesi gerekenler. Onaylanınca yazılır. Hiçbir firma silinmez ya da pasife alınmaz",
   "work-reports:view":

@@ -336,6 +336,72 @@ export class RequestRepository {
     ]);
   }
 
+  /* ---------------- Yeni yanıtlar ---------------- */
+
+  /** Kişi talebi açtı: o ana kadarki yanıtlar okunmuş sayılır */
+  markSeen(requestId: number, userId: number) {
+    const now = new Date();
+    return prisma.requestRead.upsert({
+      where: { requestId_userId: { requestId, userId } },
+      create: { requestId, userId, lastSeenAt: now },
+      update: { lastSeenAt: now },
+    });
+  }
+
+  /**
+   * Kişinin ilgili olduğu (açtığı, atanan ya da takip ettiği) taleplerde,
+   * talebi en son açtığından sonra başkalarının yazdığı yanıtlar.
+   * İç notlar yalnızca talebi karşılayan kişiye ve yöneticilere sayılır.
+   */
+  async findUnreadReplies(userId: number, canManage: boolean) {
+    const rows = await prisma.$queryRaw<
+      { requestId: number; count: bigint; lastCommentId: number }[]
+    >`
+      SELECT r."id" AS "requestId", COUNT(c."id")::bigint AS "count", MAX(c."id") AS "lastCommentId"
+      FROM "Request" r
+      JOIN "RequestComment" c ON c."requestId" = r."id"
+      LEFT JOIN "RequestRead" rr ON rr."requestId" = r."id" AND rr."userId" = ${userId}
+      WHERE (
+          r."requesterId" = ${userId}
+          OR r."assigneeId" = ${userId}
+          OR EXISTS (SELECT 1 FROM "RequestFollower" f WHERE f."requestId" = r."id" AND f."userId" = ${userId})
+        )
+        AND r."status" <> 'CANCELLED'
+        AND c."authorId" <> ${userId}
+        AND c."createdAt" > COALESCE(rr."lastSeenAt", r."createdAt")
+        AND (c."isInternal" = false OR r."assigneeId" = ${userId} OR ${canManage})
+      GROUP BY r."id"
+      ORDER BY MAX(c."id") DESC`;
+
+    if (rows.length === 0) return [];
+
+    const [requests, comments] = await Promise.all([
+      prisma.request.findMany({
+        where: { id: { in: rows.map((row) => row.requestId) } },
+        select: { id: true, title: true, createdAt: true },
+      }),
+      prisma.requestComment.findMany({
+        where: { id: { in: rows.map((row) => row.lastCommentId) } },
+        select: {
+          id: true,
+          body: true,
+          createdAt: true,
+          author: { select: { firstName: true, lastName: true } },
+        },
+      }),
+    ]);
+    const requestById = new Map(requests.map((row) => [row.id, row]));
+    const lastComments = new Map(comments.map((row) => [row.id, row]));
+
+    return rows.map((row) => ({
+      requestId: row.requestId,
+      title: requestById.get(row.requestId)?.title ?? "",
+      requestCreatedAt: requestById.get(row.requestId)?.createdAt ?? new Date(),
+      count: Number(row.count),
+      lastComment: lastComments.get(row.lastCommentId) ?? null,
+    }));
+  }
+
   /** Hatırlatma: hedefe 24 saatten az kalmış, henüz hatırlatılmamış açık talepler */
   findDueSoon(now: Date, until: Date) {
     return prisma.request.findMany({

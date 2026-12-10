@@ -36,6 +36,8 @@ export type RequestListItem = {
   isOverdue: boolean;
   attachmentCount: number;
   commentCount: number;
+  /** Talebi en son açtığımdan sonra başkalarının yazdığı yanıtlar */
+  unreadReplies: number;
   isFollowing: boolean;
 };
 
@@ -250,6 +252,9 @@ export function notifyRequestsChanged(): void {
   window.dispatchEvent(new Event(REQUESTS_CHANGED_EVENT));
 }
 
+/** Talep açıldı (yanıtlar okundu): yalnızca menü rozeti ve zil yenilenir */
+export const REQUEST_SEEN_EVENT = "requests:seen";
+
 /* ---------- API ---------- */
 
 export function fetchRequests(view: RequestView): Promise<RequestList> {
@@ -258,6 +263,8 @@ export function fetchRequests(view: RequestView): Promise<RequestList> {
 
 export async function fetchRequest(id: number): Promise<RequestDetail> {
   const data = await apiFetch<{ request: RequestDetail }>(`/requests/${id}`);
+  // Açılınca yanıtlar okunmuş sayılır: rozet ve zil güncellensin
+  window.dispatchEvent(new Event(REQUEST_SEEN_EVENT));
   return data.request;
 }
 
@@ -266,12 +273,34 @@ export async function fetchRequestPeople(): Promise<RequestPerson[]> {
   return data.people;
 }
 
-/** Menü rozeti: bana atanmış açık talepler + (yöneticiye) atanmamış yeni talepler */
+/**
+ * Menü rozeti: bana atanmış açık talepler + (yöneticiye) atanmamış yeni
+ * talepler + ilgili olduğum taleplerdeki okunmamış yanıtlar
+ */
 export async function fetchRequestBadgeCount(): Promise<number> {
-  const data = await apiFetch<{ assignedOpen: number; unassignedNew: number }>(
+  const data = await apiFetch<{ assignedOpen: number; unassignedNew: number; newReplies: number }>(
     "/requests/summary",
+    { cache: "no-store" },
   );
-  return data.assignedOpen + data.unassignedNew;
+  return data.assignedOpen + data.unassignedNew + (data.newReplies ?? 0);
+}
+
+export type RequestUnreadReply = {
+  requestId: number;
+  number: string;
+  title: string;
+  count: number;
+  lastAuthor: string | null;
+  preview: string;
+  lastAt: string | null;
+};
+
+/** Okunmamış yanıtı olan talepler (zil, Bildirimler sayfası) */
+export async function fetchUnreadRequestReplies(): Promise<RequestUnreadReply[]> {
+  const data = await apiFetch<{ replies: RequestUnreadReply[] }>("/requests/unread-replies", {
+    cache: "no-store",
+  });
+  return data.replies;
 }
 
 export async function createRequest(input: CreateRequestInput): Promise<RequestDetail> {

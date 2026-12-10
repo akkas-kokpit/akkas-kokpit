@@ -42,6 +42,8 @@ export type RequestListItem = {
   /** Kişinin görebildiği yanıt sayısı (iç notlar talep edene sayılmaz) */
   commentCount: number;
   isFollowing: boolean;
+  /** Kişinin talebi en son açtığından sonra başkalarının yazdığı yanıtlar */
+  unreadReplies: number;
 };
 
 export type RequestListResponse = {
@@ -107,4 +109,19 @@ export type RequestSummary = {
   assignedOpen: number;
   /** Atanmamış yeni talepler (yalnızca yöneticiye; diğerlerine 0) */
   unassignedNew: number;
+  /** Kişinin ilgili olduğu taleplerdeki okunmamış yanıt sayısı */
+  newReplies: number;
+};
+
+/** Zil ve Bildirimler: okunmamış yanıtı olan talepler */
+export type RequestUnreadReply = {
+  requestId: number;
+  number: string;
+  title: string;
+  /** Okunmamış yanıt sayısı */
+  count: number;
+  lastAuthor: string | null;
+  /** Son yanıtın kısa metni */
+  preview: string;
+  lastAt: string | null;
 };
