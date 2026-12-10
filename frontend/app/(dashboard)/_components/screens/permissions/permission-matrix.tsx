@@ -74,7 +74,6 @@ export function PermissionMatrix({
   const [query, setQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState<number | "all">("all");
   const [groupFilter, setGroupFilter] = useState<string>("all");
-  const [showInactive, setShowInactive] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   /** Farenin üstünde olduğu sütun: Excel gibi bütün sütun renklenir */
@@ -269,11 +268,11 @@ export function PermissionMatrix({
   const visiblePeople = useMemo(
     () =>
       people
-        .filter((p) => showInactive || p.isActive)
+        .filter((p) => p.isActive)
         .filter((p) => roleFilter === "all" || effectiveRoleIds(p).includes(roleFilter))
         .filter((p) => mode === "roles" || !query.trim() || normalize(fullName(p)).includes(normalize(query)))
         .sort((a, b) => fullName(a).localeCompare(fullName(b), "tr")),
-    [people, showInactive, roleFilter, mode, query],
+    [people, roleFilter, mode, query],
   );
 
   // Kişilerin etkin izinleri (rollerden + kişiye özel), kaydedilmiş rollere göre
@@ -397,15 +396,6 @@ export function PermissionMatrix({
                     </option>
                   ))}
                 </select>
-              </label>
-              <label className="flex h-8 cursor-pointer items-center gap-2 px-1 text-sm text-muted-foreground">
-                <input
-                  type="checkbox"
-                  checked={showInactive}
-                  onChange={(event) => setShowInactive(event.target.checked)}
-                  className="size-4 accent-chart-4"
-                />
-                Pasifleri de göster
               </label>
             </>
           )}

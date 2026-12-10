@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { CircleAlert, Loader2 } from "lucide-react";
 
 import { useSessionUser } from "@/components/auth/route-guard";
@@ -117,6 +117,10 @@ export function PermissionsScreen() {
     };
   }, [load, isDirty]);
 
+  // İşten ayrılmış (pasif) kişiler Kullanıcı rolleri ve Yetki matrisinde hiç
+  // görünmez. Ekipler sekmesi tam listeyi alır (pasif yöneticiyi tanıması için).
+  const activePeople = useMemo(() => people.filter((p) => p.isActive), [people]);
+
   // Ekranı kullanan kişinin rolleri: kendi rolünü / Admin'i düzenleyemez
   const me = people.find((p) => p.id === user.id);
   // Ekibinden gelen roller de "kendi rolü": izinlerini değiştiremez
@@ -200,7 +204,7 @@ export function PermissionsScreen() {
       ) : loadError ? null : tab === "matrix" ? (
         <PermissionMatrix
           roles={roles}
-          people={people}
+          people={activePeople}
           myRoleIds={myRoleIds}
           onRolesChange={setRoles}
           onEditPerson={(personId) => changeTab("users", personId)}
@@ -235,7 +239,7 @@ export function PermissionsScreen() {
         />
       ) : (
         <UserRoles
-          people={people}
+          people={activePeople}
           roles={roles}
           currentUserId={user.id}
           iAmAdmin={iAmAdmin}
