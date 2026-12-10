@@ -47,13 +47,6 @@ const istanbulDate = new Intl.DateTimeFormat("en-CA", {
     day: "2-digit",
 });
 
-const istanbulTime = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Europe/Istanbul",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-});
-
 function addDays(day: string, days: number): string {
     const date = toDateOnly(day);
     date.setUTCDate(date.getUTCDate() + days);
@@ -106,19 +99,14 @@ export function toActivityRow(
 
     if (activityType === "VISIT_COMPLETED") {
         const start = parseDate(change.ziyaretTarihi);
-        const end = parseDate(change.ziyaretBitisTarihi);
         const visitTypeId = Number(change.ziyaretTuru);
+        // Raporda yalnızca tarih, açıklama ve tür gösterilir.
         const visit: OsgbVisitDetails = {
             description: text(change.description),
             visitDate: start ? istanbulDate.format(start) : null,
-            startTime: start ? istanbulTime.format(start) : null,
-            endTime: end ? istanbulTime.format(end) : null,
             visitType: Number.isFinite(visitTypeId)
                 ? (VISIT_TYPES[visitTypeId] ?? String(visitTypeId))
                 : null,
-            // OSGB changeData'ya ziyaret edenin adı eklenince otomatik gelir.
-            visitedBy: text(change.ziyaretEdenAdSoyad),
-            recordedBy: text(item.recordUserName),
         };
         // Aynı ziyaret aynı gün yeniden tamamlanırsa raporda tek satır olur.
         const visitId = idText(change.ziyaretId) ?? idText(item.aksiyonPkId);

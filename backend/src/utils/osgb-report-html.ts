@@ -112,17 +112,14 @@ function visitLine(company: string, visit: OsgbVisitDetails): ActivityLine {
         clean(value) ? escapeHtml(clean(value)) : "";
 
     // Ziyaretin tarihi başlıkta değil ayrıntıda yazılır; başlıktaki parantezli
-    // tarih yalnızca "önceki günden kalan hareket" anlamına gelir.
+    // tarih yalnızca "önceki günden kalan hareket" anlamına gelir. Saatler,
+    // ziyaret eden ve kayıt eden rapora yazılmaz (karar: 10.12.2026).
     return {
         sentence: `<strong>${company}</strong> – OSGB ziyareti tamamlandı`,
         nested: detailList([
             ["Ziyaret tarihi", date ? escapeHtml(formatDate(date)) : ""],
             ["Açıklama", description ? quoted(description) : ""],
-            ["Başlangıç saati", optional(visit.startTime)],
-            ["Bitiş saati", optional(visit.endTime)],
             ["Ziyaret türü", optional(visit.visitType)],
-            ["Ziyaret eden", optional(visit.visitedBy)],
-            ["Kayıt eden", optional(visit.recordedBy)],
             ["Ziyaret durumu", optional(visit.status)],
             ["Doktor", optional(visit.doctor)],
             [
