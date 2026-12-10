@@ -13,7 +13,7 @@ import {
   FileText,
   GraduationCap,
   LibraryBig,
-  Megaphone,
+  MessageCircle,
   HandCoins,
   Handshake,
   House,
@@ -49,7 +49,6 @@ import {
  */
 export const PERMISSION_GROUPS = [
   "Genel",
-  "Duyurular",
   "Kişiler",
   "Kişi Kartı",
   "Kullanıcı İşlemleri",
@@ -94,7 +93,6 @@ export const NAVIGATION_GROUPS = {
   account: { title: "Hesap Yönetimi", icon: UserCog },
   trainings: { title: "Bilgi Merkezi", icon: GraduationCap },
   performance: { title: "KPI ve Performans", icon: Gauge },
-  announcements: { title: "Duyurular", icon: Megaphone },
 } as const satisfies Record<
   string,
   { title: string; icon: LucideIcon; parent?: NavigationParent }
@@ -122,28 +120,17 @@ export const navigationItems = [
     permissionLabel: "Ana sayfayı görüntüle",
     permissionGroup: "Genel",
   },
-  /* ---------- Duyurular ---------- */
+  /* ---------- KİS – Kokpit İletişim Sistemi (Duyurular'ın yerine) ---------- */
   {
     // Herkese açık: izni Ana sayfa ile aynı (home:view, kapatılamaz).
-    // Yayındaki okunmamış duyurular ayrıca girişte açılır pencerede çıkar
-    // (_components/announcements.tsx).
-    label: "Duyurular",
-    href: "/duyurular",
-    icon: Megaphone,
+    // Birebir ve grup mesajlaşma; okunmamış mesaj sayısı menüde rozet olarak görünür.
+    label: "KİS",
+    href: "/kis",
+    icon: MessageCircle,
     permission: "home:view",
     permissionLabel: "Ana sayfayı görüntüle",
     permissionGroup: "Genel",
-    group: "announcements",
-    newUntil: "2027-01-31",
-  },
-  {
-    label: "Duyuru Yönetimi",
-    href: "/duyuru-yonetimi",
-    icon: Settings2,
-    permission: "announcements:manage",
-    permissionLabel: "Duyuru yayınla, düzenle ve kimin okuduğunu gör",
-    permissionGroup: "Duyurular",
-    group: "announcements",
+    newUntil: "2027-02-28",
   },
   {
     label: "Kişiler",

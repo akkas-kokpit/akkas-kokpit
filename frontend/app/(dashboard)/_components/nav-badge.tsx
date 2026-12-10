@@ -57,14 +57,13 @@ import {
   LATE_ALERTS_HREF,
 } from "@/lib/pdks";
 
-import {
-  ANNOUNCEMENTS_CHANGED_EVENT,
-  fetchUnreadAnnouncementCount,
-} from "@/lib/announcements";
+import { CHAT_CHANGED_EVENT, fetchChatUnreadCount } from "@/lib/chat";
 import { ALERT_DAYS } from "./screens/vehicles/vehicle-alerts-bell";
 
 /** Sayıların yeniden kontrol edilme aralığı */
 const POLL_MS = 60_000;
+/** KİS okunmamış mesaj sayısının kontrol aralığı */
+const CHAT_POLL_MS = 15_000;
 
 async function loadInboxCount(): Promise<number> {
   const [unreadReports, replies] = await Promise.all([
@@ -146,9 +145,9 @@ async function loadLateAlerts(): Promise<number> {
   return fetchUnseenLateAlertCount().catch(() => 0);
 }
 
-/** Duyurular: yayındaki, kişinin okumadığı duyurular */
-async function loadUnreadAnnouncements(): Promise<number> {
-  return fetchUnreadAnnouncementCount().catch(() => 0);
+/** KİS: okunmamış mesajlar */
+async function loadUnreadChat(): Promise<number> {
+  return fetchChatUnreadCount().catch(() => 0);
 }
 
 type BadgeDef = {
@@ -169,17 +168,17 @@ type BadgeDef = {
  * - Müşteri ziyaret raporları: yöneticinin henüz açmadığı ziyaretler
  * - Talepler: bana atanmış açık talepler (+ yöneticiye atanmamış yeni talepler)
  * - Yaklaşanlar: 15 gün içinde biten poliçe, vergi, muayene
- * - Duyurular: yayındaki, okunmamış duyurular
+ * - KİS: okunmamış mesajlar
  *
  * Bildirimler sayfası ve menüdeki "Bildirimler" toplamı da bu listeden beslenir:
  * buraya eklenen her kaynak orada kendiliğinden görünür.
  */
 const BADGES: Record<string, BadgeDef> = {
-  "/duyurular": {
-    load: loadUnreadAnnouncements,
-    events: [ANNOUNCEMENTS_CHANGED_EVENT],
-    className: "bg-rose-500",
-    label: "okunmamış duyuru",
+  "/kis": {
+    load: loadUnreadChat,
+    events: [CHAT_CHANGED_EVENT],
+    className: "bg-emerald-500",
+    label: "okunmamış mesaj",
   },
   "/reports": {
     load: loadInboxCount,
@@ -333,8 +332,18 @@ function startCountsPolling() {
   document.addEventListener("visibilitychange", refreshIfVisible);
   names.forEach((name) => window.addEventListener(name, refreshIfVisible));
 
+  // KİS mesajları daha sık kontrol edilir; sayı değişince bütün rozetler yenilenir
+  const chatTimer = window.setInterval(async () => {
+    if (document.visibilityState !== "visible") return;
+    const count = await fetchChatUnreadCount().catch(() => null);
+    if (count !== null && count !== (countsSnapshot.counts["/kis"] ?? 0)) {
+      void refreshAllCounts();
+    }
+  }, CHAT_POLL_MS);
+
   return () => {
     window.clearInterval(timer);
+    window.clearInterval(chatTimer);
     document.removeEventListener("visibilitychange", refreshIfVisible);
     names.forEach((name) => window.removeEventListener(name, refreshIfVisible));
   };

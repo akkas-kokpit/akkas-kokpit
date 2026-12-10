@@ -30,7 +30,7 @@ import {
   type TeamReport,
 } from "@/lib/work-reports";
 
-import { fetchUnreadAnnouncements, formatAnnouncementDate } from "@/lib/announcements";
+import { fetchConversations, formatListTime } from "@/lib/chat";
 
 import { ALERT_DAYS } from "./vehicles/vehicle-alerts-bell";
 
@@ -395,17 +395,24 @@ async function lateAlerts(): Promise<NotificationDetail[]> {
     });
 }
 
-/** Okunmamış duyurular: önemliler önce; tıklayınca Duyurular'da o duyuru açılır */
-const unreadAnnouncements: Loader = async () => {
-  const items = await fetchUnreadAnnouncements();
-  return items.map((item) => ({
-    key: String(item.id),
-    title: item.title,
-    meta: [formatAnnouncementDate(item.publishAt), item.createdByName].filter(Boolean).join(" · "),
-    tag: item.priority === "IMPORTANT" ? "Önemli" : "Yeni",
-    tone: item.priority === "IMPORTANT" ? "warn" : "info",
-    href: `/duyurular?duyuru=${item.id}`,
-  }));
+/** KİS: okunmamış mesajı olan sohbetler; tıklayınca o sohbet açılır */
+const unreadChats: Loader = async () => {
+  const items = await fetchConversations();
+  return items
+    .filter((item) => item.unreadCount > 0)
+    .map((item) => ({
+      key: String(item.id),
+      title: item.name,
+      meta: [
+        item.lastMessage?.preview,
+        item.lastMessageAt ? formatListTime(item.lastMessageAt) : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      tag: `${item.unreadCount} yeni`,
+      tone: "info",
+      href: `/kis?sohbet=${item.id}`,
+    }));
 };
 
 export const DETAIL_LOADERS: Record<string, Loader> = {
@@ -422,5 +429,5 @@ export const DETAIL_LOADERS: Record<string, Loader> = {
   // görüldü işaretlemiyorsa bu satırı açmak yeterli.
   "/satis-ziyaretleri": unreadVisits,
   "/talepler": myRequests,
-  "/duyurular": unreadAnnouncements,
+  "/kis": unreadChats,
 };

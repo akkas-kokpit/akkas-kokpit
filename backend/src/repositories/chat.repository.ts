@@ -1,0 +1,396 @@
+import { prisma } from "../config/env.js";
+import type { Prisma } from "../generated/prisma/client.js";
+
+/** Kişi listesi ve üyelerde gösterilen bilgiler */
+export const chatPersonSelect = {
+  id: true,
+  firstName: true,
+  lastName: true,
+  isActive: true,
+  profile: {
+    select: {
+      jobTitle: { select: { nameTr: true } },
+      company: { select: { name: true } },
+    },
+  },
+} satisfies Prisma.UserSelect;
+
+export type ChatPersonRow = Prisma.UserGetPayload<{ select: typeof chatPersonSelect }>;
+
+const messageInclude = {
+  sender: { select: { id: true, firstName: true, lastName: true } },
+  attachments: { orderBy: { id: "asc" } },
+  // Yanıtlanan mesajın kısa önizlemesi
+  replyTo: {
+    select: {
+      id: true,
+      senderId: true,
+      kind: true,
+      body: true,
+      deletedAt: true,
+      sender: { select: { firstName: true, lastName: true } },
+      attachments: {
+        select: { fileName: true, mimeType: true, isVoice: true, durationSec: true },
+        orderBy: { id: "asc" },
+      },
+    },
+  },
+} satisfies Prisma.ChatMessageInclude;
+
+export type ChatMessageRow = Prisma.ChatMessageGetPayload<{ include: typeof messageInclude }>;
+
+const conversationInclude = {
+  members: {
+    include: { user: { select: chatPersonSelect } },
+    orderBy: { joinedAt: "asc" },
+  },
+} satisfies Prisma.ChatConversationInclude;
+
+export type ChatConversationRow = Prisma.ChatConversationGetPayload<{
+  include: typeof conversationInclude;
+}>;
+
+/** Kişinin "Benden sil" dediği mesajlar hariç */
+const visibleTo = (viewerId: number) =>
+  ({ hiddenBy: { none: { userId: viewerId } } }) satisfies Prisma.ChatMessageWhereInput;
+
+/** Bir sayfada gelen mesaj sayısı */
+export const CHAT_PAGE_SIZE = 50;
+
+type Tx = Prisma.TransactionClient;
+
+export class ChatRepository {
+  /* ---------- Kişiler ---------- */
+
+  findActivePeople(): Promise<ChatPersonRow[]> {
+    return prisma.user.findMany({
+      where: { isActive: true },
+      select: chatPersonSelect,
+      orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
+    });
+  }
+
+  findActiveUsers(ids: number[]): Promise<ChatPersonRow[]> {
+    return prisma.user.findMany({
+      where: { id: { in: ids }, isActive: true },
+      select: chatPersonSelect,
+    });
+  }
+
+  /* ---------- Sohbetler ---------- */
+
+  /** Kişinin üyesi olduğu bütün sohbetler, son mesaja göre */
+  findConversationsOf(userId: number): Promise<ChatConversationRow[]> {
+    return prisma.chatConversation.findMany({
+      where: { members: { some: { userId } } },
+      include: conversationInclude,
+      orderBy: [{ lastMessageAt: { sort: "desc", nulls: "last" } }, { id: "desc" }],
+    });
+  }
+
+  findConversation(id: number): Promise<ChatConversationRow | null> {
+    return prisma.chatConversation.findUnique({ where: { id }, include: conversationInclude });
+  }
+
+  findByDirectKey(directKey: string): Promise<ChatConversationRow | null> {
+    return prisma.chatConversation.findUnique({ where: { directKey }, include: conversationInclude });
+  }
+
+  findMember(conversationId: number, userId: number) {
+    return prisma.chatMember.findUnique({
+      where: { conversationId_userId: { conversationId, userId } },
+    });
+  }
+
+  /** Her sohbetin son mesajı (liste önizlemesi) */
+  async findLastMessages(conversationIds: number[], viewerId: number): Promise<Map<number, ChatMessageRow>> {
+    if (conversationIds.length === 0) return new Map();
+    const ids = await prisma.chatMessage.groupBy({
+      by: ["conversationId"],
+      where: { conversationId: { in: conversationIds }, ...visibleTo(viewerId) },
+      _max: { id: true },
+    });
+    const messageIds = ids.map((row) => row._max.id).filter((value): value is number => value !== null);
+    const rows = await prisma.chatMessage.findMany({
+      where: { id: { in: messageIds } },
+      include: messageInclude,
+    });
+    return new Map(rows.map((row) => [row.conversationId, row]));
+  }
+
+  /**
+   * Kişinin okumadığı mesaj sayıları (sohbet başına). Kendi mesajları,
+   * sistem satırları ve silinmiş mesajlar sayılmaz.
+   */
+  async unreadCounts(userId: number): Promise<Map<number, number>> {
+    const rows = await prisma.$queryRaw<{ conversationId: number; count: bigint }[]>`
+      SELECT m."conversationId", COUNT(*)::bigint AS "count"
+      FROM "ChatMessage" m
+      JOIN "ChatMember" cm
+        ON cm."conversationId" = m."conversationId" AND cm."userId" = ${userId}
+      WHERE m."id" > cm."lastReadMessageId"
+        AND m."kind" = 'TEXT'
+        AND m."deletedAt" IS NULL
+        AND (m."senderId" IS NULL OR m."senderId" <> ${userId})
+        AND NOT EXISTS (
+          SELECT 1 FROM "ChatHiddenMessage" h WHERE h."messageId" = m."id" AND h."userId" = ${userId}
+        )
+      GROUP BY m."conversationId"`;
+    return new Map(rows.map((row) => [row.conversationId, Number(row.count)]));
+  }
+
+  createDirect(directKey: string, creatorId: number, otherId: number): Promise<ChatConversationRow> {
+    return prisma.chatConversation.create({
+      data: {
+        type: "DIRECT",
+        directKey,
+        createdById: creatorId,
+        members: { create: [{ userId: creatorId }, { userId: otherId }] },
+      },
+      include: conversationInclude,
+    });
+  }
+
+  createGroup(
+    name: string,
+    creatorId: number,
+    memberIds: number[],
+    systemText: string,
+  ): Promise<ChatConversationRow> {
+    return prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const conversation = await tx.chatConversation.create({
+        data: {
+          type: "GROUP",
+          name,
+          createdById: creatorId,
+          lastMessageAt: now,
+          members: {
+            create: [
+              { userId: creatorId, isAdmin: true },
+              ...memberIds.map((userId) => ({ userId })),
+            ],
+          },
+        },
+      });
+      const message = await tx.chatMessage.create({
+        data: { conversationId: conversation.id, kind: "SYSTEM", body: systemText, createdAt: now },
+      });
+      // Kuran kişi kendi sistem satırını okumuş sayılır
+      await tx.chatMember.update({
+        where: { conversationId_userId: { conversationId: conversation.id, userId: creatorId } },
+        data: { lastReadMessageId: message.id },
+      });
+      return tx.chatConversation.findUniqueOrThrow({
+        where: { id: conversation.id },
+        include: conversationInclude,
+      });
+    });
+  }
+
+  renameGroup(id: number, name: string, systemText: string) {
+    return prisma.$transaction(async (tx) => {
+      await tx.chatConversation.update({ where: { id }, data: { name } });
+      await this.addSystemMessage(tx, id, systemText);
+    });
+  }
+
+  addMembers(id: number, userIds: number[], systemText: string) {
+    return prisma.$transaction(async (tx) => {
+      // Eklenen kişi grubun eski mesajlarını okunmuş sayar; yeni mesajlar okunmamış görünür
+      const last = await tx.chatMessage.findFirst({
+        where: { conversationId: id },
+        orderBy: { id: "desc" },
+        select: { id: true },
+      });
+      await tx.chatMember.createMany({
+        data: userIds.map((userId) => ({
+          conversationId: id,
+          userId,
+          lastReadMessageId: last?.id ?? 0,
+        })),
+        skipDuplicates: true,
+      });
+      await this.addSystemMessage(tx, id, systemText);
+    });
+  }
+
+  /**
+   * Üyeyi çıkarır. Grupta yönetici kalmazsa en eski üye yönetici olur;
+   * kimse kalmazsa sohbet (mesajları ve dosya kayıtlarıyla) silinir.
+   * Silinen sohbetin diskteki dosya adlarını döner.
+   */
+  removeMember(id: number, userId: number, systemText: string): Promise<string[]> {
+    return prisma.$transaction(async (tx) => {
+      await tx.chatMember.delete({
+        where: { conversationId_userId: { conversationId: id, userId } },
+      });
+
+      const remaining = await tx.chatMember.findMany({
+        where: { conversationId: id },
+        orderBy: { joinedAt: "asc" },
+      });
+
+      if (remaining.length === 0) {
+        const files = await tx.chatAttachment.findMany({
+          where: { message: { conversationId: id } },
+          select: { storedName: true },
+        });
+        await tx.chatConversation.delete({ where: { id } });
+        return files.map((file) => file.storedName);
+      }
+
+      if (!remaining.some((member) => member.isAdmin)) {
+        await tx.chatMember.update({ where: { id: remaining[0]!.id }, data: { isAdmin: true } });
+      }
+
+      await this.addSystemMessage(tx, id, systemText);
+      return [];
+    });
+  }
+
+  setAdmin(id: number, userId: number, isAdmin: boolean) {
+    return prisma.chatMember.update({
+      where: { conversationId_userId: { conversationId: id, userId } },
+      data: { isAdmin },
+    });
+  }
+
+  markRead(conversationId: number, userId: number, messageId: number) {
+    // Geriye gitmez: yalnızca daha yeni bir mesaj okunduysa güncellenir
+    return prisma.chatMember.updateMany({
+      where: { conversationId, userId, lastReadMessageId: { lt: messageId } },
+      data: { lastReadMessageId: messageId },
+    });
+  }
+
+  /* ---------- Mesajlar ---------- */
+
+  /** Son sayfa ya da "before"dan önceki sayfa (eskiden yeniye sıralı) */
+  async findPage(
+    conversationId: number,
+    viewerId: number,
+    before?: number,
+  ): Promise<{ rows: ChatMessageRow[]; hasMore: boolean }> {
+    const rows = await prisma.chatMessage.findMany({
+      where: { conversationId, ...visibleTo(viewerId), ...(before ? { id: { lt: before } } : {}) },
+      include: messageInclude,
+      orderBy: { id: "desc" },
+      take: CHAT_PAGE_SIZE + 1,
+    });
+    const hasMore = rows.length > CHAT_PAGE_SIZE;
+    return { rows: rows.slice(0, CHAT_PAGE_SIZE).reverse(), hasMore };
+  }
+
+  /** Açık ekranın yenilemesi: "after"dan sonraki yeni mesajlar ve "since"ten beri değişenler */
+  findChanges(conversationId: number, viewerId: number, after: number, since: Date | null): Promise<ChatMessageRow[]> {
+    return prisma.chatMessage.findMany({
+      where: {
+        conversationId,
+        ...visibleTo(viewerId),
+        OR: [{ id: { gt: after } }, ...(since ? [{ updatedAt: { gt: since } }] : [])],
+      },
+      include: messageInclude,
+      orderBy: { id: "asc" },
+      take: 200,
+    });
+  }
+
+  findMessageMeta(id: number) {
+    return prisma.chatMessage.findUnique({
+      where: { id },
+      select: { id: true, conversationId: true, kind: true },
+    });
+  }
+
+  findMessage(id: number): Promise<ChatMessageRow | null> {
+    return prisma.chatMessage.findUnique({ where: { id }, include: messageInclude });
+  }
+
+  createMessage(
+    conversationId: number,
+    senderId: number,
+    body: string | null,
+    files: {
+      fileName: string;
+      storedName: string;
+      mimeType: string;
+      size: number;
+      isVoice: boolean;
+      durationSec: number | null;
+    }[],
+    replyToId: number | null,
+  ): Promise<ChatMessageRow> {
+    return prisma.$transaction(async (tx) => {
+      const message = await tx.chatMessage.create({
+        data: {
+          conversationId,
+          senderId,
+          body,
+          replyToId,
+          attachments: { create: files },
+        },
+        include: messageInclude,
+      });
+      await tx.chatConversation.update({
+        where: { id: conversationId },
+        data: { lastMessageAt: message.createdAt },
+      });
+      // Gönderen kendi mesajını okumuş sayılır
+      await tx.chatMember.update({
+        where: { conversationId_userId: { conversationId, userId: senderId } },
+        data: { lastReadMessageId: message.id },
+      });
+      return message;
+    });
+  }
+
+  editMessage(id: number, body: string): Promise<ChatMessageRow> {
+    return prisma.chatMessage.update({
+      where: { id },
+      data: { body, editedAt: new Date() },
+      include: messageInclude,
+    });
+  }
+
+  /** Mesajı "silindi" yapar, eklerini kaldırır; diskten silinecek dosya adlarını döner */
+  deleteMessage(id: number): Promise<string[]> {
+    return prisma.$transaction(async (tx) => {
+      const files = await tx.chatAttachment.findMany({
+        where: { messageId: id },
+        select: { storedName: true },
+      });
+      await tx.chatAttachment.deleteMany({ where: { messageId: id } });
+      await tx.chatMessage.update({
+        where: { id },
+        data: { body: null, deletedAt: new Date() },
+      });
+      return files.map((file) => file.storedName);
+    });
+  }
+
+  /** "Benden sil": mesaj yalnızca bu kişiden gizlenir */
+  hideMessage(messageId: number, userId: number) {
+    return prisma.chatHiddenMessage.createMany({
+      data: [{ messageId, userId }],
+      skipDuplicates: true,
+    });
+  }
+
+  findAttachment(id: number) {
+    return prisma.chatAttachment.findUnique({
+      where: { id },
+      include: { message: { select: { conversationId: true } } },
+    });
+  }
+
+  private async addSystemMessage(tx: Tx, conversationId: number, body: string) {
+    const message = await tx.chatMessage.create({
+      data: { conversationId, kind: "SYSTEM", body },
+    });
+    await tx.chatConversation.update({
+      where: { id: conversationId },
+      data: { lastMessageAt: message.createdAt },
+    });
+  }
+}

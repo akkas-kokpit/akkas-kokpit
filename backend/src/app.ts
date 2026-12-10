@@ -6,6 +6,7 @@ import { env } from "./config/env.js";
 import { errorHandler } from "./middlewares/error-handler.js";
 
 import { announcementRouter } from "./routes/announcement.routes.js";
+import { chatRouter } from "./routes/chat.routes.js";
 import { assignmentRouter } from "./routes/assignment.routes.js";
 import { authRouter } from "./routes/auth.routes.js";
 import { checkupRouter } from "./routes/checkup.routes.js";
@@ -116,6 +117,7 @@ app.use("/api/trainings", trainingRouter);
 
 // Duyurular
 app.use("/api/announcements", announcementRouter);
+app.use("/api/chat", chatRouter);
 
 // Hata yönetimi her zaman en sonda
 app.use(errorHandler);

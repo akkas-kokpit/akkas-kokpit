@@ -1,0 +1,305 @@
+import { API_URL, apiFetch } from "@/lib/api";
+
+/* ---------- Tipler (backend: services/chat.service.ts) ---------- */
+
+export type ChatConversationType = "DIRECT" | "GROUP";
+export type ChatMessageKind = "TEXT" | "SYSTEM";
+
+export type ChatPerson = {
+  id: number;
+  firstName: string;
+  lastName: string;
+  fullName: string;
+  /** Unvan · şirket */
+  subtitle: string | null;
+  isActive: boolean;
+};
+
+export type ChatMember = ChatPerson & {
+  isAdmin: boolean;
+  lastReadMessageId: number;
+};
+
+export type ChatLastMessage = {
+  id: number;
+  kind: ChatMessageKind;
+  senderId: number | null;
+  senderName: string | null;
+  preview: string;
+  createdAt: string;
+  deleted: boolean;
+};
+
+export type ChatConversation = {
+  id: number;
+  type: ChatConversationType;
+  name: string;
+  otherUser: ChatPerson | null;
+  memberCount: number;
+  isAdmin: boolean;
+  lastMessage: ChatLastMessage | null;
+  unreadCount: number;
+  lastMessageAt: string | null;
+};
+
+export type ChatConversationDetail = ChatConversation & { members: ChatMember[] };
+
+export type ChatAttachment = {
+  id: number;
+  fileName: string;
+  size: number;
+  mimeType: string;
+  inline: boolean;
+  isImage: boolean;
+  isVideo: boolean;
+  isAudio: boolean;
+  /** Mikrofonla kaydedilen sesli mesaj */
+  isVoice: boolean;
+  durationSec: number | null;
+  path: string;
+};
+
+export type ChatReplyPreview = {
+  id: number;
+  senderId: number | null;
+  senderName: string | null;
+  preview: string;
+  deleted: boolean;
+};
+
+export type ChatMessage = {
+  id: number;
+  conversationId: number;
+  kind: ChatMessageKind;
+  senderId: number | null;
+  senderName: string | null;
+  body: string | null;
+  createdAt: string;
+  editedAt: string | null;
+  deletedAt: string | null;
+  attachments: ChatAttachment[];
+  replyTo: ChatReplyPreview | null;
+};
+
+export type ChatMessagesResponse = {
+  messages: ChatMessage[];
+  hasMore: boolean;
+  readState: { userId: number; lastReadMessageId: number }[];
+  serverTime: string;
+};
+
+/** Mesaj okununca / gönderilince menü rozeti yenilenir */
+export const CHAT_CHANGED_EVENT = "kokpit:chat-changed";
+
+export function announceChatChanged() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(CHAT_CHANGED_EVENT));
+}
+
+export const CHAT_MAX_FILES = 5;
+export const CHAT_MAX_FILE_SIZE = 20 * 1024 * 1024;
+export const CHAT_MAX_VIDEO_SIZE = 50 * 1024 * 1024;
+export const CHAT_MESSAGE_MAX_LENGTH = 4000;
+/** Ek menüsündeki seçenekler için kabul edilen türler */
+export const CHAT_ACCEPT_MEDIA = ".png,.jpg,.jpeg,.webp,.gif,.mp4,.mov,.webm";
+export const CHAT_ACCEPT_DOCUMENT =
+  ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.mp3,.m4a,.aac,.ogg,.wav";
+export const CHAT_ACCEPT = `${CHAT_ACCEPT_MEDIA},${CHAT_ACCEPT_DOCUMENT}`;
+
+export function isVideoFile(file: File): boolean {
+  return file.type.startsWith("video/") || /\.(mp4|mov|webm)$/i.test(file.name);
+}
+
+/* ---------- İstekler ---------- */
+
+export async function fetchChatPeople(): Promise<ChatPerson[]> {
+  return (await apiFetch<{ people: ChatPerson[] }>("/chat/people")).people;
+}
+
+export async function fetchConversations(): Promise<ChatConversation[]> {
+  return (await apiFetch<{ conversations: ChatConversation[] }>("/chat/conversations", { cache: "no-store" }))
+    .conversations;
+}
+
+export async function fetchChatUnreadCount(): Promise<number> {
+  return (await apiFetch<{ count: number }>("/chat/unread-count", { cache: "no-store" })).count;
+}
+
+export async function fetchConversation(id: number): Promise<ChatConversationDetail> {
+  return (await apiFetch<{ conversation: ChatConversationDetail }>(`/chat/conversations/${id}`, { cache: "no-store" }))
+    .conversation;
+}
+
+export async function openDirectConversation(userId: number): Promise<ChatConversationDetail> {
+  return (
+    await apiFetch<{ conversation: ChatConversationDetail }>("/chat/conversations/direct", {
+      method: "POST",
+      body: JSON.stringify({ userId }),
+    })
+  ).conversation;
+}
+
+export async function createGroup(name: string, memberIds: number[]): Promise<ChatConversationDetail> {
+  return (
+    await apiFetch<{ conversation: ChatConversationDetail }>("/chat/conversations/group", {
+      method: "POST",
+      body: JSON.stringify({ name, memberIds }),
+    })
+  ).conversation;
+}
+
+export async function renameGroup(id: number, name: string): Promise<ChatConversationDetail> {
+  return (
+    await apiFetch<{ conversation: ChatConversationDetail }>(`/chat/conversations/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    })
+  ).conversation;
+}
+
+export async function addGroupMembers(id: number, userIds: number[]): Promise<ChatConversationDetail> {
+  return (
+    await apiFetch<{ conversation: ChatConversationDetail }>(`/chat/conversations/${id}/members`, {
+      method: "POST",
+      body: JSON.stringify({ userIds }),
+    })
+  ).conversation;
+}
+
+/** Kendini çıkarırsa (gruptan ayrılma) null döner */
+export async function removeGroupMember(id: number, userId: number): Promise<ChatConversationDetail | null> {
+  return (
+    await apiFetch<{ conversation: ChatConversationDetail | null }>(`/chat/conversations/${id}/members/${userId}`, {
+      method: "DELETE",
+    })
+  ).conversation;
+}
+
+export async function setGroupAdmin(id: number, userId: number, isAdmin: boolean): Promise<ChatConversationDetail> {
+  return (
+    await apiFetch<{ conversation: ChatConversationDetail }>(`/chat/conversations/${id}/members/${userId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ isAdmin }),
+    })
+  ).conversation;
+}
+
+/** Son sayfa ya da "before"dan önceki sayfa */
+export async function fetchMessages(id: number, before?: number): Promise<ChatMessagesResponse> {
+  const query = before ? `?before=${before}` : "";
+  return apiFetch(`/chat/conversations/${id}/messages${query}`, { cache: "no-store" });
+}
+
+/** Açık ekranın yenilemesi: yeni mesajlar ve "since"ten beri değişenler */
+export async function fetchMessageChanges(id: number, after: number, since: string): Promise<ChatMessagesResponse> {
+  const query = new URLSearchParams({ after: String(after), since });
+  return apiFetch(`/chat/conversations/${id}/messages?${query}`, { cache: "no-store" });
+}
+
+export type SendOptions = {
+  replyToId?: number | null;
+  /** Sesli mesaj: tek dosya ve kaydın süresi (saniye) */
+  voiceDurationSec?: number | null;
+};
+
+export async function sendMessage(
+  id: number,
+  body: string,
+  files: File[],
+  options: SendOptions = {},
+): Promise<ChatMessage> {
+  const data = new FormData();
+  data.append("body", body);
+  if (options.replyToId) data.append("replyToId", String(options.replyToId));
+  if (options.voiceDurationSec !== undefined && options.voiceDurationSec !== null) {
+    data.append("voice", "1");
+    data.append("voiceDuration", String(options.voiceDurationSec));
+  }
+  files.forEach((file) => data.append("files", file));
+  return (
+    await apiFetch<{ message: ChatMessage }>(`/chat/conversations/${id}/messages`, {
+      method: "POST",
+      body: data,
+    })
+  ).message;
+}
+
+export async function editMessage(messageId: number, body: string): Promise<ChatMessage> {
+  return (
+    await apiFetch<{ message: ChatMessage }>(`/chat/messages/${messageId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ body }),
+    })
+  ).message;
+}
+
+export async function deleteMessage(messageId: number): Promise<ChatMessage> {
+  return (await apiFetch<{ message: ChatMessage }>(`/chat/messages/${messageId}`, { method: "DELETE" })).message;
+}
+
+/** "Benden sil": mesaj yalnızca bu kişinin ekranından kalkar */
+export async function hideMessage(messageId: number): Promise<void> {
+  await apiFetch<null>(`/chat/messages/${messageId}/hide`, { method: "POST" });
+}
+
+export async function markConversationRead(id: number, messageId: number): Promise<void> {
+  await apiFetch<null>(`/chat/conversations/${id}/read`, {
+    method: "POST",
+    body: JSON.stringify({ messageId }),
+  });
+}
+
+/* ---------- Biçim ---------- */
+
+/** "0:07", "1:42" */
+export function formatDuration(totalSeconds: number): string {
+  const seconds = Math.max(0, Math.round(totalSeconds));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+export function chatFileUrl(file: ChatAttachment, download = false): string {
+  return `${API_URL}${file.path}${download ? "?indir=1" : ""}`;
+}
+
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`;
+}
+
+function sameDay(a: Date, b: Date) {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+/** Mesaj balonundaki saat: "14:05" */
+export function formatTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+}
+
+/** Sohbet listesindeki zaman: bugün saat, dün "Dün", bu hafta gün adı, daha eskiyse tarih */
+export function formatListTime(iso: string): string {
+  const date = new Date(iso);
+  const now = new Date();
+  if (sameDay(date, now)) return formatTime(iso);
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (sameDay(date, yesterday)) return "Dün";
+  const diffDays = (now.getTime() - date.getTime()) / 86_400_000;
+  if (diffDays < 7) return date.toLocaleDateString("tr-TR", { weekday: "long" });
+  return date.toLocaleDateString("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric" });
+}
+
+/** Mesajların arasındaki gün ayracı: "Bugün", "Dün", "8 Aralık 2026 Salı" */
+export function formatDayLabel(iso: string): string {
+  const date = new Date(iso);
+  const now = new Date();
+  if (sameDay(date, now)) return "Bugün";
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (sameDay(date, yesterday)) return "Dün";
+  return date.toLocaleDateString("tr-TR", { day: "numeric", month: "long", year: "numeric", weekday: "long" });
+}
+
+export function dayKey(iso: string): string {
+  const date = new Date(iso);
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+}

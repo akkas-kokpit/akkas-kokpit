@@ -231,6 +231,11 @@ model User {
   // Duyurular: yayınladığı duyurular ve "Okudum" dediği duyurular
   announcementsCreated       Announcement[]              @relation("AnnouncementCreatedBy")
   announcementReads          AnnouncementRead[]
+  // KİS (Kokpit İletişim Sistemi): kurduğu sohbetler, üyelikleri, mesajları
+  chatConversationsCreated   ChatConversation[]          @relation("ChatConversationCreatedBy")
+  chatMemberships            ChatMember[]
+  chatMessages               ChatMessage[]               @relation("ChatMessageSender")
+  chatHiddenMessages         ChatHiddenMessage[]
 
   // KPI ve performans iliskileri
   kpiAssignments KpiAssignment[]
@@ -3562,6 +3567,112 @@ model AnnouncementAttachment {
   announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
 
   @@index([announcementId])
+}
+
+// ---------------------------------------------------------------
+// KİS – Kokpit İletişim Sistemi: birebir ve grup mesajlaşma
+// ---------------------------------------------------------------
+
+enum ChatConversationType {
+  DIRECT // birebir
+  GROUP
+}
+
+enum ChatMessageKind {
+  TEXT
+  SYSTEM // "Betül grubu kurdu", "Ahmet gruptan ayrıldı" gibi bilgi satırları
+}
+
+model ChatConversation {
+  id            Int                  @id @default(autoincrement())
+  type          ChatConversationType
+  /// Grup adı (birebir sohbette boş)
+  name          String?
+  /// Birebir sohbet için "küçükId:büyükId"; iki kişi arasında tek sohbet olur
+  directKey     String?              @unique
+  createdById   Int
+  createdBy     User                 @relation("ChatConversationCreatedBy", fields: [createdById], references: [id])
+  /// Son mesajın zamanı (liste sıralaması)
+  lastMessageAt DateTime?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  members       ChatMember[]
+  messages      ChatMessage[]
+
+  @@index([lastMessageAt])
+}
+
+model ChatMember {
+  id                Int              @id @default(autoincrement())
+  conversationId    Int
+  conversation      ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId            Int
+  user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Grup yöneticisi: kişi ekler/çıkarır, grup adını değiştirir
+  isAdmin           Boolean          @default(false)
+  /// Kişinin okuduğu son mesaj (okundu bilgisi ve okunmamış sayısı)
+  lastReadMessageId Int              @default(0)
+  joinedAt          DateTime         @default(now())
+
+  @@unique([conversationId, userId])
+  @@index([userId])
+}
+
+model ChatMessage {
+  id             Int              @id @default(autoincrement())
+  conversationId Int
+  conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  /// Sistem satırlarında boş
+  senderId       Int?
+  sender         User?            @relation("ChatMessageSender", fields: [senderId], references: [id], onDelete: SetNull)
+  kind           ChatMessageKind  @default(TEXT)
+  body           String?
+  createdAt      DateTime         @default(now())
+  /// Düzenleme, silme gibi değişiklikler açık ekranlara bu alanla yansır
+  updatedAt      DateTime         @updatedAt
+  editedAt       DateTime?
+  /// Silinen mesaj "Bu mesaj silindi" olarak kalır
+  deletedAt      DateTime?
+  /// Yanıtlanan mesaj (WhatsApp'taki alıntı)
+  replyToId      Int?
+  replyTo        ChatMessage?     @relation("ChatMessageReply", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies        ChatMessage[]    @relation("ChatMessageReply")
+  attachments    ChatAttachment[]
+  /// "Benden sil": bu kişiler mesajı artık görmez
+  hiddenBy       ChatHiddenMessage[]
+
+  @@index([conversationId, id])
+  @@index([conversationId, updatedAt])
+}
+
+/// "Benden sil": mesaj yalnızca bu kişinin ekranından kalkar
+model ChatHiddenMessage {
+  id        Int         @id @default(autoincrement())
+  messageId Int
+  message   ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId    Int
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime    @default(now())
+
+  @@unique([messageId, userId])
+  @@index([userId])
+}
+
+model ChatAttachment {
+  id         Int         @id @default(autoincrement())
+  messageId  Int
+  message    ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  fileName   String
+  storedName String      @unique
+  mimeType   String
+  size       Int
+  /// Sesli mesaj kaydı (dosya olarak değil, oynatıcıyla gösterilir)
+  isVoice    Boolean     @default(false)
+  /// Sesli mesajın süresi (saniye)
+  durationSec Int?
+  createdAt  DateTime    @default(now())
+
+  @@index([messageId])
 }
 
 // ============================================================

@@ -11,7 +11,6 @@ import { fetchMyDay } from "@/lib/daily-entries";
 
 import { navigationItems, type NavigationItem } from "../../_lib/navigation";
 import { canSeeNavItem, useRecordAccess } from "../../_lib/record-access";
-import { HomeAnnouncements } from "../announcements";
 import { NOTIFICATIONS_HREF, NOTIFICATION_SOURCES, useNotificationCounts } from "../nav-badge";
 
 /**
@@ -56,7 +55,7 @@ const ACTION_ITEMS: SourceItem[] = [
  * "yeni bildiriminiz var" diye hatırlatılır.
  */
 const INFO_ITEMS: SourceItem[] = [
-  { href: "/duyurular", label: "Okunmamış duyurular" },
+  { href: "/kis", label: "Okunmamış mesajlar" },
   { href: "/izinler", label: "Sonuçlanan izin talepleriniz" },
   { href: "/arac-taleplerim", label: "Sonuçlanan araç talepleriniz" },
   { href: "/my-report", label: "Raporlarınıza gelen cevaplar" },
@@ -185,9 +184,6 @@ export function HomeScreen() {
         loaded={loaded}
         emptyText="Bekleyen işiniz bulunmuyor."
       />
-
-      {/* Duyurular: son yayınlananlar, okunmamışlar işaretli */}
-      <HomeAnnouncements />
 
       {/* Günlük Araç Planı: kişiye bugün araç atalıysa görünür */}
       {canOpenVehiclePlan && <VehiclePlanBanner label={vehiclePlanPage.label} />}
