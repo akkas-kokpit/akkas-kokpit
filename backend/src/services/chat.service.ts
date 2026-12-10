@@ -9,6 +9,7 @@ import {
 import { CHAT_MESSAGE_MAX_LENGTH, type ChatMessagesQuery } from "../schemas/chat.schema.js";
 import {
   CHAT_MAX_FILE_SIZE,
+  copyChatFile,
   chatMime,
   isChatAudioMime,
   isChatImageMime,
@@ -16,8 +17,11 @@ import {
   isChatVideoMime,
   removeChatFile,
   signChatFileToken,
+  signChatPhotoToken,
   verifyChatFileToken,
+  verifyChatPhotoToken,
 } from "../utils/chat-storage.js";
+import { markTyping, stopTyping, typingNames } from "../utils/chat-typing.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { cleanFileName } from "../utils/report-storage.js";
 
@@ -59,6 +63,14 @@ export type ChatConversationSummary = {
   memberCount: number;
   /** Bu kişi grubun yöneticisi mi */
   isAdmin: boolean;
+  /** Grup açıklaması */
+  description: string | null;
+  /** Grup fotoğrafının süreli bağlantısı (API adresine eklenir) */
+  photoPath: string | null;
+  /** Bu kişi için sessizde mi */
+  muted: boolean;
+  /** Bu kişi için sabitlenmiş mi */
+  pinned: boolean;
   lastMessage: ChatLastMessage | null;
   unreadCount: number;
   lastMessageAt: string | null;
@@ -85,6 +97,13 @@ export type ChatAttachmentDto = {
   path: string;
 };
 
+export type ChatReactionDto = {
+  emoji: string;
+  count: number;
+  /** Bu emojiyi bırakanlar */
+  users: { id: number; name: string }[];
+};
+
 export type ChatReplyPreview = {
   id: number;
   senderId: number | null;
@@ -106,6 +125,17 @@ export type ChatMessageDto = {
   attachments: ChatAttachmentDto[];
   /** Yanıtlanan mesaj (silindiyse ya da yoksa null değil, "deleted" işaretli) */
   replyTo: ChatReplyPreview | null;
+  /** Emoji tepkileri, ilk bırakılan önce */
+  reactions: ChatReactionDto[];
+  /** Başka bir sohbetten iletildi */
+  forwarded: boolean;
+};
+
+export type ChatMediaItem = {
+  messageId: number;
+  attachment: ChatAttachmentDto;
+  senderName: string | null;
+  createdAt: string;
 };
 
 export type ChatMessagesResponse = {
@@ -116,6 +146,8 @@ export type ChatMessagesResponse = {
   readState: { userId: number; lastReadMessageId: number }[];
   /** Sonraki yenilemede "since" olarak geri gönderilir */
   serverTime: string;
+  /** Şu an yazanlar ("Ahmet yazıyor…") */
+  typing: string[];
 };
 
 type UploadedFile = Pick<Express.Multer.File, "originalname" | "filename" | "size" | "mimetype">;
@@ -188,6 +220,33 @@ function toLastMessage(row: ChatMessageRow): ChatLastMessage {
   };
 }
 
+function toAttachment(file: ChatMessageRow["attachments"][number]): ChatAttachmentDto {
+  return {
+    id: file.id,
+    fileName: file.fileName,
+    size: file.size,
+    mimeType: file.mimeType,
+    inline: isChatInlineMime(file.mimeType),
+    isImage: isChatImageMime(file.mimeType),
+    isVideo: isChatVideoMime(file.mimeType),
+    isAudio: isChatAudioMime(file.mimeType),
+    isVoice: file.isVoice,
+    durationSec: file.durationSec,
+    path: `/chat/files/${signChatFileToken({ attachmentId: file.id, storedName: file.storedName })}`,
+  };
+}
+
+function groupReactions(rows: ChatMessageRow["reactions"]): ChatReactionDto[] {
+  const groups = new Map<string, ChatReactionDto>();
+  for (const row of rows) {
+    const group = groups.get(row.emoji) ?? { emoji: row.emoji, count: 0, users: [] };
+    group.count += 1;
+    group.users.push({ id: row.userId, name: fullName(row.user) });
+    groups.set(row.emoji, group);
+  }
+  return [...groups.values()];
+}
+
 function toMessage(row: ChatMessageRow): ChatMessageDto {
   return {
     id: row.id,
@@ -201,19 +260,9 @@ function toMessage(row: ChatMessageRow): ChatMessageDto {
     deletedAt: row.deletedAt?.toISOString() ?? null,
     attachments: row.deletedAt
       ? []
-      : row.attachments.map((file) => ({
-          id: file.id,
-          fileName: file.fileName,
-          size: file.size,
-          mimeType: file.mimeType,
-          inline: isChatInlineMime(file.mimeType),
-          isImage: isChatImageMime(file.mimeType),
-          isVideo: isChatVideoMime(file.mimeType),
-          isAudio: isChatAudioMime(file.mimeType),
-          isVoice: file.isVoice,
-          durationSec: file.durationSec,
-          path: `/chat/files/${signChatFileToken({ attachmentId: file.id, storedName: file.storedName })}`,
-        })),
+      : row.attachments.map(toAttachment),
+    reactions: row.deletedAt ? [] : groupReactions(row.reactions),
+    forwarded: row.forwarded,
     replyTo:
       row.replyToId === null
         ? null
@@ -250,8 +299,18 @@ function joinNames(names: string[]): string {
 
 /* ---------------- Servis ---------------- */
 
+/** KİS'i kapatılmış kişiye yazılamaz */
+function blockedRecipient(name?: string) {
+  return new AppError(
+    name ? `${name} KİS'i kullanamıyor, mesaj gönderilemez.` : "Seçilen kişilerden biri KİS'i kullanamıyor.",
+    { statusCode: HTTP_STATUS.BAD_REQUEST, code: "CHAT_RECIPIENT_BLOCKED" },
+  );
+}
+
 /**
- * KİS – Kokpit İletişim Sistemi. Herkes birebir yazar ve grup kurar.
+ * KİS – Kokpit İletişim Sistemi. Herkes birebir yazar; grubu "KİS'te grup
+ * kur" izni olanlar kurar. Yetkilendirme'de "KİS'i kapat" işaretli kişi KİS'i
+ * kullanamaz (rota katmanında), kişi listesinde görünmez ve kimse ona yazamaz.
  * Grubu kuran yönetici olur; yöneticiler kişi ekler/çıkarır, grup adını
  * değiştirir, başka üyeyi yönetici yapar. Herkes kendi mesajını düzenler
  * (24 saat içinde) ve siler. Bir sohbeti yalnızca üyeleri görür.
@@ -262,8 +321,11 @@ export class ChatService {
   /* ---------- Kişiler ---------- */
 
   async people(viewerId: number): Promise<ChatPerson[]> {
-    const rows = await this.repository.findActivePeople();
-    return rows.filter((row) => row.id !== viewerId).map(toPerson);
+    const [rows, blocked] = await Promise.all([
+      this.repository.findActivePeople(),
+      this.repository.findChatBlockedUserIds(),
+    ]);
+    return rows.filter((row) => row.id !== viewerId && !blocked.has(row.id)).map(toPerson);
   }
 
   /* ---------- Sohbet listesi ---------- */
@@ -274,16 +336,28 @@ export class ChatService {
       this.repository.findLastMessages(rows.map((row) => row.id), viewerId),
       this.repository.unreadCounts(viewerId),
     ]);
-    return rows
-      // Henüz mesaj yazılmamış birebir sohbetler listede görünmez
-      .filter((row) => row.type === "GROUP" || lastMessages.has(row.id))
-      .map((row) => this.toSummary(row, viewerId, lastMessages.get(row.id) ?? null, unread.get(row.id) ?? 0));
+    const pinnedAt = (row: ChatConversationRow) =>
+      row.members.find((member) => member.userId === viewerId)?.pinnedAt?.getTime() ?? 0;
+    return (
+      rows
+        // Henüz mesaj yazılmamış birebir sohbetler listede görünmez
+        .filter((row) => row.type === "GROUP" || lastMessages.has(row.id))
+        // Sabitlenenler en üstte (en son sabitlenen önce), sonra son mesaja göre
+        .sort((a, b) => pinnedAt(b) - pinnedAt(a))
+        .map((row) => this.toSummary(row, viewerId, lastMessages.get(row.id) ?? null, unread.get(row.id) ?? 0))
+    );
   }
 
+  /** Menü rozeti ve zil: sessize alınan sohbetler sayılmaz */
   async unreadTotal(viewerId: number): Promise<number> {
-    const counts = await this.repository.unreadCounts(viewerId);
+    const [counts, muted] = await Promise.all([
+      this.repository.unreadCounts(viewerId),
+      this.repository.mutedConversationIds(viewerId),
+    ]);
     let total = 0;
-    counts.forEach((count) => (total += count));
+    counts.forEach((count, conversationId) => {
+      if (!muted.has(conversationId)) total += count;
+    });
     return total;
   }
 
@@ -304,6 +378,7 @@ export class ChatService {
 
     const [other] = await this.repository.findActiveUsers([userId]);
     if (!other) throw invalid("Seçilen kişi bulunamadı ya da pasif.", "userId");
+    if ((await this.repository.findChatBlockedUserIds()).has(userId)) throw blockedRecipient(fullName(other));
 
     const key = [viewerId, userId].sort((a, b) => a - b).join(":");
     let row = await this.repository.findByDirectKey(key);
@@ -328,6 +403,7 @@ export class ChatService {
       this.repository.findActiveUsers([viewerId]),
     ]);
     if (users.length !== ids.length) throw invalid("Seçilen kişilerden biri bulunamadı ya da pasif.", "memberIds");
+    await this.assertNoneBlocked(ids);
 
     const creatorName = creator[0] ? fullName(creator[0]) : "";
     const row = await this.repository.createGroup(
@@ -341,12 +417,140 @@ export class ChatService {
 
   /* ---------- Grup yönetimi ---------- */
 
-  async renameGroup(viewerId: number, id: number, name: string): Promise<ChatConversationDetail> {
+  /** Grup adı ve/veya açıklaması (yönetici) */
+  async updateGroup(
+    viewerId: number,
+    id: number,
+    input: { name?: string; description?: string | null },
+  ): Promise<ChatConversationDetail> {
     const row = await this.adminGroup(viewerId, id);
-    if (row.name !== name) {
-      await this.repository.renameGroup(id, name, `${this.nameIn(row, viewerId)} grup adını "${name}" olarak değiştirdi.`);
+    const actor = this.nameIn(row, viewerId);
+    const data: { name?: string; description?: string | null } = {};
+    const texts: string[] = [];
+
+    if (input.name !== undefined && input.name !== row.name) {
+      data.name = input.name;
+      texts.push(`${actor} grup adını "${input.name}" olarak değiştirdi.`);
     }
+    if (input.description !== undefined) {
+      const description = input.description?.trim() || null;
+      if (description !== row.description) {
+        data.description = description;
+        texts.push(description ? `${actor} grup açıklamasını değiştirdi.` : `${actor} grup açıklamasını kaldırdı.`);
+      }
+    }
+    if (texts.length > 0) await this.repository.updateGroup(id, data, texts);
     return this.detail(viewerId, id);
+  }
+
+  /** Grup fotoğrafı (yönetici); null gelirse fotoğraf kaldırılır */
+  async setPhoto(viewerId: number, id: number, file: UploadedFile | null): Promise<ChatConversationDetail> {
+    try {
+      const row = await this.adminGroup(viewerId, id);
+      const actor = this.nameIn(row, viewerId);
+      if (!file && !row.photoStoredName) return this.detail(viewerId, id);
+      const old = await this.repository.setPhoto(
+        id,
+        file?.filename ?? null,
+        file ? `${actor} grup fotoğrafını değiştirdi.` : `${actor} grup fotoğrafını kaldırdı.`,
+      );
+      await removeChatFile(old);
+      return this.detail(viewerId, id);
+    } catch (error) {
+      if (file) await removeChatFile(file.filename);
+      throw error;
+    }
+  }
+
+  /** Grup fotoğrafının süreli bağlantısındaki dosya */
+  async resolvePhotoToken(token: string) {
+    const link = verifyChatPhotoToken(token);
+    const row = link ? await this.repository.findConversation(link.conversationId) : null;
+    if (!link || !row || row.photoStoredName !== link.storedName) {
+      throw new AppError("Fotoğraf bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "FILE_NOT_FOUND" });
+    }
+    return link.storedName;
+  }
+
+  /** Kişiye özel: sessize alma, sabitleme */
+  async updateSettings(
+    viewerId: number,
+    id: number,
+    input: { muted?: boolean; pinned?: boolean },
+  ): Promise<ChatConversationDetail> {
+    await this.memberConversation(viewerId, id);
+    await this.repository.updateSettings(id, viewerId, {
+      ...(input.muted !== undefined ? { muted: input.muted } : {}),
+      ...(input.pinned !== undefined ? { pinnedAt: input.pinned ? new Date() : null } : {}),
+    });
+    return this.detail(viewerId, id);
+  }
+
+  /** Sohbet içinde arama */
+  async search(viewerId: number, id: number, query: string): Promise<ChatMessageDto[]> {
+    await this.memberConversation(viewerId, id);
+    const text = query.trim();
+    if (text.length < 2) return [];
+    const rows = await this.repository.searchMessages(id, viewerId, text.slice(0, 100));
+    return rows.map(toMessage);
+  }
+
+  /** Sohbette paylaşılan fotoğraf, video ve belgeler */
+  async media(viewerId: number, id: number): Promise<ChatMediaItem[]> {
+    await this.memberConversation(viewerId, id);
+    const rows = await this.repository.findMedia(id, viewerId);
+    return rows.map((row) => ({
+      messageId: row.message.id,
+      attachment: toAttachment(row),
+      senderName: row.message.sender ? fullName(row.message.sender) : null,
+      createdAt: row.message.createdAt.toISOString(),
+    }));
+  }
+
+  /** "Yazıyor…": yazan kişi birkaç saniyede bir bildirir */
+  async typing(viewerId: number, id: number, active: boolean): Promise<void> {
+    const row = await this.memberConversation(viewerId, id);
+    if (active) markTyping(id, viewerId, this.nameIn(row, viewerId));
+    else stopTyping(id, viewerId);
+  }
+
+  /** Mesajı başka sohbetlere iletir (metin ve ekler kopyalanır) */
+  async forward(viewerId: number, messageId: number, conversationIds: number[]): Promise<number> {
+    const message = await this.repository.findMessage(messageId);
+    if (!message) {
+      throw new AppError("Mesaj bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "MESSAGE_NOT_FOUND" });
+    }
+    await this.memberConversation(viewerId, message.conversationId);
+    if (message.kind !== "TEXT" || message.deletedAt) throw invalid("Bu mesaj iletilemez.");
+
+    // Önce bütün hedeflerin üyesi olduğundan ve yazılabildiğinden emin ol
+    for (const target of conversationIds) {
+      await this.assertDirectWritable(viewerId, await this.memberConversation(viewerId, target));
+    }
+
+    let sent = 0;
+    for (const target of conversationIds) {
+      const copies: Parameters<ChatRepository["createMessage"]>[3] = [];
+      try {
+        for (const file of message.attachments) {
+          copies.push({
+            fileName: file.fileName,
+            storedName: await copyChatFile(file.storedName, file.fileName),
+            mimeType: file.mimeType,
+            size: file.size,
+            isVoice: file.isVoice,
+            durationSec: file.durationSec,
+          });
+        }
+        await this.repository.createMessage(target, viewerId, message.body, copies, null, true);
+        stopTyping(target, viewerId);
+        sent += 1;
+      } catch (error) {
+        await Promise.all(copies.map((copy) => removeChatFile(copy.storedName)));
+        throw error;
+      }
+    }
+    return sent;
   }
 
   async addMembers(viewerId: number, id: number, userIds: number[]): Promise<ChatConversationDetail> {
@@ -357,6 +561,7 @@ export class ChatService {
 
     const users = await this.repository.findActiveUsers(ids);
     if (users.length !== ids.length) throw invalid("Seçilen kişilerden biri bulunamadı ya da pasif.", "userIds");
+    await this.assertNoneBlocked(ids);
 
     await this.repository.addMembers(
       id,
@@ -422,6 +627,7 @@ export class ChatService {
         lastReadMessageId: member.lastReadMessageId,
       })),
       serverTime: serverTime.toISOString(),
+      typing: typingNames(id, viewerId),
     };
   }
 
@@ -435,7 +641,7 @@ export class ChatService {
     const cleanup = () => Promise.all(files.map((file) => removeChatFile(file.filename)));
 
     try {
-      await this.memberConversation(viewerId, id);
+      await this.assertDirectWritable(viewerId, await this.memberConversation(viewerId, id));
 
       const body = typeof rawBody === "string" ? rawBody.trim() : "";
       if (!body && files.length === 0) throw invalid("Mesaj boş olamaz.", "body");
@@ -477,6 +683,7 @@ export class ChatService {
         attachments,
         options.replyToId,
       );
+      stopTyping(id, viewerId);
       return toMessage(message);
     } catch (error) {
       await cleanup();
@@ -498,6 +705,20 @@ export class ChatService {
     await Promise.all(files.map(removeChatFile));
     const row = await this.repository.findMessage(messageId);
     return toMessage(row!);
+  }
+
+  /** Mesaja emoji bırakır; aynı emoji tekrar seçilirse ya da null gelirse kaldırır */
+  async react(viewerId: number, messageId: number, emoji: string | null): Promise<ChatMessageDto> {
+    const message = await this.repository.findMessage(messageId);
+    if (!message) {
+      throw new AppError("Mesaj bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "MESSAGE_NOT_FOUND" });
+    }
+    await this.memberConversation(viewerId, message.conversationId);
+    if (message.kind !== "TEXT" || message.deletedAt) throw invalid("Bu mesaja tepki bırakılamaz.");
+
+    const current = message.reactions.find((reaction) => reaction.userId === viewerId)?.emoji ?? null;
+    const next = emoji && emoji !== current ? emoji : null;
+    return toMessage(await this.repository.setReaction(messageId, viewerId, next));
   }
 
   /** "Benden sil": mesaj yalnızca bu kişinin ekranından kalkar, diğerleri görmeye devam eder */
@@ -536,6 +757,22 @@ export class ChatService {
     const row = await this.repository.findConversation(id);
     if (!row || !row.members.some((member) => member.userId === viewerId)) throw notFound();
     return row;
+  }
+
+  /** Seçilen kişilerden KİS'i kapatılmış olan varsa işlem yapılmaz */
+  private async assertNoneBlocked(ids: number[]): Promise<void> {
+    const blocked = await this.repository.findChatBlockedUserIds();
+    if (ids.some((id) => blocked.has(id))) throw blockedRecipient();
+  }
+
+  /** Birebir sohbette karşı tarafın KİS'i kapatılmışsa mesaj gönderilmez */
+  private async assertDirectWritable(viewerId: number, row: ChatConversationRow): Promise<void> {
+    if (row.type !== "DIRECT") return;
+    const other = row.members.find((member) => member.userId !== viewerId);
+    if (!other) return;
+    if ((await this.repository.findChatBlockedUserIds()).has(other.userId)) {
+      throw blockedRecipient(this.nameIn(row, other.userId));
+    }
   }
 
   private async adminGroup(viewerId: number, id: number): Promise<ChatConversationRow> {
@@ -580,6 +817,13 @@ export class ChatService {
       otherUser: other ? toPerson(other) : null,
       memberCount: row.members.length,
       isAdmin: this.isAdmin(row, viewerId),
+      description: row.type === "GROUP" ? row.description : null,
+      photoPath:
+        row.type === "GROUP" && row.photoStoredName
+          ? `/chat/photos/${signChatPhotoToken({ conversationId: row.id, storedName: row.photoStoredName })}`
+          : null,
+      muted: row.members.find((member) => member.userId === viewerId)?.muted ?? false,
+      pinned: Boolean(row.members.find((member) => member.userId === viewerId)?.pinnedAt),
       lastMessage: last ? toLastMessage(last) : null,
       unreadCount,
       lastMessageAt: row.lastMessageAt?.toISOString() ?? null,

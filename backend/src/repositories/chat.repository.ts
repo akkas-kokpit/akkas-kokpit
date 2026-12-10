@@ -1,5 +1,9 @@
 import { prisma } from "../config/env.js";
+import { collectPermissions, PERMISSION_SOURCES } from "../utils/effective-permissions.js";
 import type { Prisma } from "../generated/prisma/client.js";
+
+/** Yetkilendirme'de "KİS'i kapat" */
+export const CHAT_BLOCKED = "chat:blocked";
 
 /** Kişi listesi ve üyelerde gösterilen bilgiler */
 export const chatPersonSelect = {
@@ -20,6 +24,10 @@ export type ChatPersonRow = Prisma.UserGetPayload<{ select: typeof chatPersonSel
 const messageInclude = {
   sender: { select: { id: true, firstName: true, lastName: true } },
   attachments: { orderBy: { id: "asc" } },
+  reactions: {
+    select: { userId: true, emoji: true, user: { select: { firstName: true, lastName: true } } },
+    orderBy: { createdAt: "asc" },
+  },
   // Yanıtlanan mesajın kısa önizlemesi
   replyTo: {
     select: {
@@ -75,6 +83,33 @@ export class ChatRepository {
       where: { id: { in: ids }, isActive: true },
       select: chatPersonSelect,
     });
+  }
+
+  /**
+   * KİS'i kapatılmış kişiler ("chat:blocked"). Önce izni rol, ekip rolü ya da
+   * kişiye özel izin olarak taşıyabilecek kişiler çekilir, sonra geçerli
+   * izinleri hesaplanarak kesinleştirilir.
+   */
+  async findChatBlockedUserIds(): Promise<Set<number>> {
+    const hasIt = { permissions: { some: { permission: CHAT_BLOCKED } } };
+    const teamHasIt = { roles: { some: { role: hasIt } } };
+    const rows = await prisma.user.findMany({
+      where: {
+        isActive: true,
+        OR: [
+          { roleAssignments: { some: { role: hasIt } } },
+          { extraPermissions: { some: { permission: CHAT_BLOCKED } } },
+          { teamMemberships: { some: { team: teamHasIt } } },
+          { managedTeams: { some: teamHasIt } },
+        ],
+      },
+      select: { id: true, ...PERMISSION_SOURCES },
+    });
+    return new Set(
+      rows
+        .filter((row) => (collectPermissions(row) as string[]).includes(CHAT_BLOCKED))
+        .map((row) => row.id),
+    );
   }
 
   /* ---------- Sohbetler ---------- */
@@ -188,10 +223,70 @@ export class ChatRepository {
     });
   }
 
-  renameGroup(id: number, name: string, systemText: string) {
+  /** Grup adı ve/veya açıklaması; her değişiklik bir bilgi satırı bırakır */
+  updateGroup(id: number, data: { name?: string; description?: string | null }, systemTexts: string[]) {
     return prisma.$transaction(async (tx) => {
-      await tx.chatConversation.update({ where: { id }, data: { name } });
+      await tx.chatConversation.update({ where: { id }, data });
+      for (const text of systemTexts) await this.addSystemMessage(tx, id, text);
+    });
+  }
+
+  /** Grup fotoğrafını değiştirir; eski dosyanın adını döner (diskten silinsin diye) */
+  setPhoto(id: number, storedName: string | null, systemText: string): Promise<string | null> {
+    return prisma.$transaction(async (tx) => {
+      const current = await tx.chatConversation.findUnique({ where: { id }, select: { photoStoredName: true } });
+      await tx.chatConversation.update({ where: { id }, data: { photoStoredName: storedName } });
       await this.addSystemMessage(tx, id, systemText);
+      return current?.photoStoredName ?? null;
+    });
+  }
+
+  /** Kişiye özel ayarlar: sessize alma, sabitleme */
+  updateSettings(conversationId: number, userId: number, data: { muted?: boolean; pinnedAt?: Date | null }) {
+    return prisma.chatMember.update({
+      where: { conversationId_userId: { conversationId, userId } },
+      data,
+    });
+  }
+
+  async mutedConversationIds(userId: number): Promise<Set<number>> {
+    const rows = await prisma.chatMember.findMany({
+      where: { userId, muted: true },
+      select: { conversationId: true },
+    });
+    return new Set(rows.map((row) => row.conversationId));
+  }
+
+  /** Sohbet içinde arama (silinmemiş, gizlenmemiş metin mesajları; yeniden eskiye) */
+  searchMessages(conversationId: number, viewerId: number, query: string): Promise<ChatMessageRow[]> {
+    return prisma.chatMessage.findMany({
+      where: {
+        conversationId,
+        ...visibleTo(viewerId),
+        kind: "TEXT",
+        deletedAt: null,
+        body: { contains: query, mode: "insensitive" },
+      },
+      include: messageInclude,
+      orderBy: { id: "desc" },
+      take: 50,
+    });
+  }
+
+  /** Sohbette paylaşılan fotoğraf, video ve belgeler (yeniden eskiye) */
+  findMedia(conversationId: number, viewerId: number) {
+    return prisma.chatAttachment.findMany({
+      where: {
+        isVoice: false,
+        message: { conversationId, deletedAt: null, ...visibleTo(viewerId) },
+      },
+      include: {
+        message: {
+          select: { id: true, createdAt: true, sender: { select: { firstName: true, lastName: true } } },
+        },
+      },
+      orderBy: { id: "desc" },
+      take: 300,
     });
   }
 
@@ -236,8 +331,11 @@ export class ChatRepository {
           where: { message: { conversationId: id } },
           select: { storedName: true },
         });
-        await tx.chatConversation.delete({ where: { id } });
-        return files.map((file) => file.storedName);
+        const conversation = await tx.chatConversation.delete({ where: { id } });
+        return [
+          ...files.map((file) => file.storedName),
+          ...(conversation.photoStoredName ? [conversation.photoStoredName] : []),
+        ];
       }
 
       if (!remaining.some((member) => member.isAdmin)) {
@@ -320,6 +418,7 @@ export class ChatRepository {
       durationSec: number | null;
     }[],
     replyToId: number | null,
+    forwarded = false,
   ): Promise<ChatMessageRow> {
     return prisma.$transaction(async (tx) => {
       const message = await tx.chatMessage.create({
@@ -328,6 +427,7 @@ export class ChatRepository {
           senderId,
           body,
           replyToId,
+          forwarded,
           attachments: { create: files },
         },
         include: messageInclude,
@@ -366,6 +466,29 @@ export class ChatRepository {
         data: { body: null, deletedAt: new Date() },
       });
       return files.map((file) => file.storedName);
+    });
+  }
+
+  /**
+   * Emoji tepkisi: kişinin tepkisini koyar, değiştirir ya da (null) kaldırır.
+   * Mesajın updatedAt'i güncellenir; açık ekranlar değişikliği yenilemede alır.
+   */
+  setReaction(messageId: number, userId: number, emoji: string | null) {
+    return prisma.$transaction(async (tx) => {
+      if (emoji) {
+        await tx.chatReaction.upsert({
+          where: { messageId_userId: { messageId, userId } },
+          create: { messageId, userId, emoji },
+          update: { emoji, createdAt: new Date() },
+        });
+      } else {
+        await tx.chatReaction.deleteMany({ where: { messageId, userId } });
+      }
+      return tx.chatMessage.update({
+        where: { id: messageId },
+        data: { updatedAt: new Date() },
+        include: messageInclude,
+      });
     });
   }
 

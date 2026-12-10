@@ -75,9 +75,9 @@ export class ChatController {
     }
   };
 
-  renameGroup = async (req: Request<IdParams>, res: Response, next: NextFunction) => {
+  updateGroup = async (req: Request<IdParams>, res: Response, next: NextFunction) => {
     try {
-      const conversation = await this.chatService.renameGroup(req.user!.id, Number(req.params.id), req.body.name);
+      const conversation = await this.chatService.updateGroup(req.user!.id, Number(req.params.id), req.body);
       res.status(HTTP_STATUS.OK).json({ conversation });
     } catch (error) {
       next(error);
@@ -175,6 +175,96 @@ export class ChatController {
     try {
       const message = await this.chatService.remove(req.user!.id, Number(req.params.messageId));
       res.status(HTTP_STATUS.OK).json({ message });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  react = async (req: Request<MessageParams>, res: Response, next: NextFunction) => {
+    try {
+      const message = await this.chatService.react(req.user!.id, Number(req.params.messageId), req.body.emoji);
+      res.status(HTTP_STATUS.OK).json({ message });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  setPhoto = async (req: Request<IdParams>, res: Response, next: NextFunction) => {
+    try {
+      if (!req.file) {
+        throw new AppError("Fotoğraf seçin.", { statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY, code: "VALIDATION_ERROR" });
+      }
+      const conversation = await this.chatService.setPhoto(req.user!.id, Number(req.params.id), req.file);
+      res.status(HTTP_STATUS.OK).json({ conversation });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  removePhoto = async (req: Request<IdParams>, res: Response, next: NextFunction) => {
+    try {
+      const conversation = await this.chatService.setPhoto(req.user!.id, Number(req.params.id), null);
+      res.status(HTTP_STATUS.OK).json({ conversation });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  servePhoto = async (req: Request<{ token: string }>, res: Response, next: NextFunction) => {
+    try {
+      const storedName = await this.chatService.resolvePhotoToken(req.params.token);
+      res.setHeader("Cache-Control", "private, max-age=3600");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.sendFile(chatFilePath(storedName), (error) => {
+        if (error && !res.headersSent) next(error);
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  updateSettings = async (req: Request<IdParams>, res: Response, next: NextFunction) => {
+    try {
+      const conversation = await this.chatService.updateSettings(req.user!.id, Number(req.params.id), req.body);
+      res.status(HTTP_STATUS.OK).json({ conversation });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  search = async (req: Request<IdParams>, res: Response, next: NextFunction) => {
+    try {
+      const query = typeof req.query.q === "string" ? req.query.q : "";
+      const messages = await this.chatService.search(req.user!.id, Number(req.params.id), query);
+      res.status(HTTP_STATUS.OK).json({ messages });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  media = async (req: Request<IdParams>, res: Response, next: NextFunction) => {
+    try {
+      const items = await this.chatService.media(req.user!.id, Number(req.params.id));
+      noStore(res);
+      res.status(HTTP_STATUS.OK).json({ items });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  typing = async (req: Request<IdParams>, res: Response, next: NextFunction) => {
+    try {
+      await this.chatService.typing(req.user!.id, Number(req.params.id), req.body?.active !== false);
+      res.status(HTTP_STATUS.NO_CONTENT).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  forward = async (req: Request<MessageParams>, res: Response, next: NextFunction) => {
+    try {
+      const sent = await this.chatService.forward(req.user!.id, Number(req.params.messageId), req.body.conversationIds);
+      res.status(HTTP_STATUS.OK).json({ sent });
     } catch (error) {
       next(error);
     }
