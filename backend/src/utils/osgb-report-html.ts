@@ -82,7 +82,7 @@ function quoted(value: string): string {
 }
 
 /** Maddenin cümlesi ve altındaki ayrıntı listesi */
-type ActivityLine = { sentence: string; nested?: string; dateShown?: string };
+type ActivityLine = { sentence: string; nested?: string };
 
 /** [etiket, HTML değer] satırlarından alt liste; boş değerler atlanır. */
 function detailList(rows: [string, string][]): string | undefined {
@@ -107,20 +107,22 @@ function header(company: string, label: string, value?: string): string {
 function visitLine(company: string, visit: OsgbVisitDetails): ActivityLine {
     const date = clean(visit.visitDate);
     const description = clean(visit.description);
-    const label = date
-        ? `OSGB ziyareti tamamlandı (${formatDate(date)})`
-        : "OSGB ziyareti tamamlandı";
 
     const optional = (value: string | null | undefined) =>
         clean(value) ? escapeHtml(clean(value)) : "";
 
+    // Ziyaretin tarihi başlıkta değil ayrıntıda yazılır; başlıktaki parantezli
+    // tarih yalnızca "önceki günden kalan hareket" anlamına gelir.
     return {
-        sentence: `<strong>${company}</strong> – ${label}`,
-        dateShown: date || undefined,
+        sentence: `<strong>${company}</strong> – OSGB ziyareti tamamlandı`,
         nested: detailList([
+            ["Ziyaret tarihi", date ? escapeHtml(formatDate(date)) : ""],
             ["Açıklama", description ? quoted(description) : ""],
             ["Başlangıç saati", optional(visit.startTime)],
             ["Bitiş saati", optional(visit.endTime)],
+            ["Ziyaret türü", optional(visit.visitType)],
+            ["Ziyaret eden", optional(visit.visitedBy)],
+            ["Kayıt eden", optional(visit.recordedBy)],
             ["Ziyaret durumu", optional(visit.status)],
             ["Doktor", optional(visit.doctor)],
             [
@@ -131,9 +133,6 @@ function visitLine(company: string, visit: OsgbVisitDetails): ActivityLine {
                       ? "Evet"
                       : "Hayır",
             ],
-            ["Ziyaret eden", optional(visit.visitedBy)],
-            ["Ziyaret türü", optional(visit.visitType)],
-            ["Kayıt eden", optional(visit.recordedBy)],
         ]),
     };
 }
@@ -204,13 +203,9 @@ export function buildOsgbReportHtml(
         const line = activityLine(item);
         if (!line) return [];
 
-        // Önceki günden kalan olaylara tarih eklenir (Teşvik notlarıyla aynı).
-        // Ziyaret başlığında aynı tarih zaten yazıyorsa tekrarlanmaz.
+        // Önceki günden kalan olaylara tarih eklenir (Teşvik notlarıyla aynı)
         const date = item.reportDate.toISOString().slice(0, 10);
-        const dateLabel =
-            date !== currentDate && date !== line.dateShown
-                ? ` (${formatDate(date)})`
-                : "";
+        const dateLabel = date !== currentDate ? ` (${formatDate(date)})` : "";
 
         return [
             `<li><p>${line.sentence}${dateLabel}</p>${line.nested ?? ""}</li>`,

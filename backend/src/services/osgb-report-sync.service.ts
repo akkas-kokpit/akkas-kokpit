@@ -28,6 +28,11 @@ const ACTION_TYPES: Record<number, OsgbActivityType> = {
     12: "CONTACT_CREATED",
 };
 
+/** OSGB ziyaret türleri (ZiyaretTuru). Rapora yalnızca 8 (OSGB) gelir. */
+const VISIT_TYPES: Record<number, string> = {
+    8: "OSGB",
+};
+
 /** Raporu açarken art arda gelen isteklerde OSGB'ye en fazla bu sıklıkla gidilir. */
 const SYNC_INTERVAL_MS = 60_000;
 /** Senkronizasyon bu süreyi geçerse rapor beklemeden açılır; iş arkada sürer. */
@@ -102,11 +107,18 @@ export function toActivityRow(
     if (activityType === "VISIT_COMPLETED") {
         const start = parseDate(change.ziyaretTarihi);
         const end = parseDate(change.ziyaretBitisTarihi);
+        const visitTypeId = Number(change.ziyaretTuru);
         const visit: OsgbVisitDetails = {
             description: text(change.description),
             visitDate: start ? istanbulDate.format(start) : null,
             startTime: start ? istanbulTime.format(start) : null,
             endTime: end ? istanbulTime.format(end) : null,
+            visitType: Number.isFinite(visitTypeId)
+                ? (VISIT_TYPES[visitTypeId] ?? String(visitTypeId))
+                : null,
+            // OSGB changeData'ya ziyaret edenin adı eklenince otomatik gelir.
+            visitedBy: text(change.ziyaretEdenAdSoyad),
+            recordedBy: text(item.recordUserName),
         };
         // Aynı ziyaret aynı gün yeniden tamamlanırsa raporda tek satır olur.
         const visitId = idText(change.ziyaretId) ?? idText(item.aksiyonPkId);
