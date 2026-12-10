@@ -190,7 +190,7 @@ Yetkilendirme ekranında İzinler başlığı altında iki sayfa izni ve bir iş
 
 ## Telefon bildirimi (Web Push) ve rapor hatırlatması
 
-- Kişi Profilim'deki "Telefon bildirimleri" kartından (ya da Günlük Raporum'daki öneriden) bildirimi açar; tarayıcının verdiği abonelik `PushSubscription` tablosuna, kişiye bağlı saklanır. Çıkış yapınca o cihazın aboneliği silinir; aynı cihazda başka kişi girerse bildirimler ona gelir.
+- Ayrı bir ayar ekranı ya da pencere yok: rapor yazan kişi sayfada ilk dokunduğunda telefonun kendi bildirim izni sorusu çıkar (kapatılırsa en erken 1 gün sonra yeniden). Sonrası telefonun ayarlarına bağlıdır (Ayarlar > Bildirimler > Koqpit). İzin verilen cihazın aboneliği `PushSubscription` tablosuna kişiye bağlı saklanır; izin kaldırılınca gönderimde kendiliğinden silinir, ayarlardan yeniden açılınca bir sonraki girişte kendiliğinden oluşur. Çıkış yapınca o cihazın aboneliği silinir; aynı cihazda başka kişi girerse bildirimler ona gelir.
 - iPhone'da yalnız ana ekrana eklenmiş Koqpit'te (iOS 16.4+) çalışır; Android ve bilgisayarda Chrome / Edge / Firefox.
 - `frontend/public/sw.js` yalnız bildirimi gösterir ve tıklanınca sayfayı açar; sayfa önbelleği tutmaz.
 - **Günlük rapor hatırlatması:** iş günleri belirlenen saatte (varsayılan 21:00, İstanbul) o gün henüz rapor göndermemiş, "Günlük raporum" yazma yetkisi olan ve bildirimi açık kişilerin bütün cihazlarına bir kez "Günlük raporunuz ulaşmadı" bildirimi gider; dokununca Günlük Raporum açılır. Hafta sonu, tam gün resmi tatil ve tam gün izinliler atlanır; taslak gönderilmiş sayılmaz. Kişi+gün `DailyReportReminder` tablosunda tekil (ikinci bildirim gitmez); sunucu o saatte kapalıysa sonradan gönderilmez. Kod: `backend/src/services/daily-report-reminders.ts`, `push.service.ts`.

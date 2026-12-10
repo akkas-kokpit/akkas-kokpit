@@ -1,24 +1,15 @@
 /**
  * Telefon / bilgisayar bildirimi (Web Push).
  *
+ * Ayrı bir ayar ekranı yoktur: kişi sayfada ilk dokunduğunda telefonun kendi
+ * izin sorusu çıkar; sonrası telefonun ayarlarına bağlıdır (Ayarlar >
+ * Bildirimler > Koqpit). İzin kaldırılınca sunucu aboneliği kendiliğinden
+ * siler, yeniden verilince bir sonraki açılışta abonelik kendiliğinden oluşur.
+ *
  * iPhone'da yalnız ana ekrana eklenmiş Koqpit'te çalışır (iOS 16.4+).
  * Android ve bilgisayarda Chrome / Edge / Firefox'ta çalışır.
  */
 import { apiFetch } from "@/lib/api";
-
-export type PushState =
-  /** Tarayıcı desteklemiyor */
-  | "unsupported"
-  /** iPhone / iPad: önce Koqpit'i ana ekrana eklemek gerekir */
-  | "ios-needs-install"
-  /** Sunucuda bildirim kurulmamış (VAPID anahtarı yok) */
-  | "server-off"
-  /** Kişi bildirimi engellemiş: tarayıcı / telefon ayarından açılır */
-  | "denied"
-  /** Açılabilir */
-  | "off"
-  /** Bu cihazda açık */
-  | "on";
 
 const SW_URL = "/sw.js";
 
@@ -71,21 +62,6 @@ async function serverPublicKey(): Promise<string | null> {
   return publicKeyCache;
 }
 
-/** Bu cihazdaki bildirim durumu */
-export async function getPushState(): Promise<PushState> {
-  if (typeof window === "undefined") return "unsupported";
-  if (!supported()) {
-    return isIos() && !isStandalone() ? "ios-needs-install" : "unsupported";
-  }
-  if (isIos() && !isStandalone()) return "ios-needs-install";
-  if (!(await serverPublicKey().catch(() => null))) return "server-off";
-  if (Notification.permission === "denied") return "denied";
-  if (Notification.permission === "granted" && (await currentSubscription())) {
-    return "on";
-  }
-  return "off";
-}
-
 function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
   const padding = "=".repeat((4 - (base64.length % 4)) % 4);
   const raw = atob((base64 + padding).replace(/-/g, "+").replace(/_/g, "/"));
@@ -102,21 +78,15 @@ async function saveOnServer(subscription: PushSubscription): Promise<void> {
   });
 }
 
-/**
- * Bildirimi açar: izin ister, cihazı sunucuya kaydeder.
- * Bir düğmeye basınca çağrılmalı (iPhone izni yalnız dokunuşla sorar).
- */
-export async function enablePush(): Promise<PushState> {
+/** İzin verilmiş cihazda aboneliği oluşturur (yoksa) ve sunucuya kaydeder */
+async function subscribeAndSave(): Promise<void> {
   const publicKey = await serverPublicKey();
-  if (!publicKey) return "server-off";
-
-  const permission = await Notification.requestPermission();
-  if (permission !== "granted") return permission === "denied" ? "denied" : "off";
+  if (!publicKey) return;
 
   const registration =
     (await registerServiceWorker()) ??
     (await navigator.serviceWorker.getRegistration(SW_URL));
-  if (!registration) throw new Error("Bildirim servisi başlatılamadı.");
+  if (!registration) return;
   await navigator.serviceWorker.ready;
 
   const subscription =
@@ -127,29 +97,73 @@ export async function enablePush(): Promise<PushState> {
     }));
 
   await saveOnServer(subscription);
-  return "on";
-}
-
-/** Bu cihazda bildirimi kapatır */
-export async function disablePush(): Promise<void> {
-  const subscription = await currentSubscription();
-  if (!subscription) return;
-  await apiFetch<null>("/push/subscriptions", {
-    method: "DELETE",
-    body: JSON.stringify({ endpoint: subscription.endpoint }),
-  }).catch(() => undefined);
-  await subscription.unsubscribe().catch(() => undefined);
 }
 
 /**
- * Giriş yapılınca: bu cihazda bildirim açıksa abonelik bu kişiye bağlanır
- * (cihazda başka hesap açıldıysa bildirimler yeni kişiye gelsin).
+ * Her girişte: izin verilmişse (ilk dokunuşta ya da sonradan telefonun
+ * ayarlarından) abonelik bu kişiye bağlanır; yoksa oluşturulur.
  */
 export async function syncPushSubscription(): Promise<void> {
   if (!supported() || Notification.permission !== "granted") return;
-  await registerServiceWorker();
-  const subscription = await currentSubscription();
-  if (subscription) await saveOnServer(subscription).catch(() => undefined);
+  if (isIos() && !isStandalone()) return;
+  await subscribeAndSave().catch(() => undefined);
+}
+
+const ASKED_KEY = "koqpit:push-asked-at";
+/** İzin sorusu kapatılırsa (ne evet ne hayır) en erken 1 gün sonra yeniden sorulur */
+const ASK_AGAIN_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Sayfada ilk dokunuşta telefonun kendi bildirim izni sorusunu açar.
+ * Ayrı bir pencere göstermez. İzin verilmiş / engellenmişse hiçbir şey yapmaz;
+ * o noktadan sonrası telefonun ayarlarına bağlıdır. Temizleme fonksiyonu döner.
+ */
+export function setupPushOnFirstTap(): () => void {
+  if (!supported() || Notification.permission !== "default") return () => undefined;
+  // iPhone: bildirim yalnız ana ekrana eklenmiş Koqpit'te çalışır
+  if (isIos() && !isStandalone()) return () => undefined;
+  try {
+    const at = Number(window.localStorage.getItem(ASKED_KEY) ?? 0);
+    if (Date.now() - at < ASK_AGAIN_MS) return () => undefined;
+  } catch {
+    // Saklanamıyorsa her açılışta bir kez sorulabilir
+  }
+
+  let active = false;
+  /** Sayfa kapandı / bileşen kaldırıldı: anahtar sonradan gelse de dinleme başlamaz */
+  let cancelled = false;
+  const events = ["click", "touchend"] as const;
+
+  const onTap = () => {
+    remove();
+    try {
+      window.localStorage.setItem(ASKED_KEY, String(Date.now()));
+    } catch {
+      // önemli değil
+    }
+    // İzin sorusu dokunuşun içinde, beklemeden açılmalı (iPhone şartı)
+    void Notification.requestPermission().then((permission) => {
+      if (permission === "granted") void subscribeAndSave().catch(() => undefined);
+    });
+  };
+
+  function remove() {
+    cancelled = true;
+    if (!active) return;
+    active = false;
+    for (const name of events) document.removeEventListener(name, onTap, true);
+  }
+
+  // Sunucuda bildirim kuruluysa dinlemeye başla
+  void serverPublicKey()
+    .then((key) => {
+      if (cancelled || !key || Notification.permission !== "default") return;
+      active = true;
+      for (const name of events) document.addEventListener(name, onTap, true);
+    })
+    .catch(() => undefined);
+
+  return remove;
 }
 
 /** Çıkışta: bu cihaz artık bu kişiye bildirim almasın */
@@ -162,11 +176,4 @@ export async function forgetPushSubscription(): Promise<void> {
     body: JSON.stringify({ endpoint: subscription.endpoint }),
     skipAuthRedirect: true,
   }).catch(() => undefined);
-}
-
-/** Deneme bildirimi: kişinin bütün cihazlarına */
-export async function sendTestPush(): Promise<{ delivered: number; failed: number }> {
-  return apiFetch<{ delivered: number; failed: number }>("/push/test", {
-    method: "POST",
-  });
 }

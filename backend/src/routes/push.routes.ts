@@ -8,12 +8,11 @@ import {
   pushPublicKey,
   removeSubscription,
   saveSubscription,
-  sendPushToUser,
 } from "../services/push.service.js";
 
 /**
- * Telefon bildirimi (Web Push) abonelikleri. Ayrı izin gerekmez: Koqpit'e
- * giren herkes kendi cihazında bildirimi açıp kapatabilir.
+ * Telefon bildirimi (Web Push) abonelikleri. Ayrı izin gerekmez: telefonun
+ * bildirim izni verildiğinde Koqpit cihazı kendiliğinden kaydeder.
  */
 export const pushRouter = Router();
 
@@ -64,25 +63,6 @@ pushRouter.delete(
     try {
       await removeSubscription(userIdOf(req), req.body.endpoint);
       res.status(HTTP_STATUS.NO_CONTENT).send();
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-/** "Deneme bildirimi gönder": kişi kendi cihazlarında dener */
-pushRouter.post(
-  "/test",
-  authenticate,
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const result = await sendPushToUser(userIdOf(req), {
-        title: "Koqpit",
-        body: "Bildirimler bu cihazda açık. Rapor hatırlatmaları buraya gelecek.",
-        url: "/my-report",
-        tag: "push-test",
-      });
-      res.status(HTTP_STATUS.OK).json(result);
     } catch (error) {
       next(error);
     }
