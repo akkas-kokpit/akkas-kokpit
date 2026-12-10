@@ -91,7 +91,7 @@ const KIND_BADGE: Record<PdksCalendarDayKind, string> = {
   COMPLETE: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
   INCOMPLETE: "bg-amber-500/15 text-amber-800 dark:text-amber-300",
   ABSENT: "bg-red-500/15 text-red-700 dark:text-red-300",
-  LEAVE: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
+  LEAVE: "bg-violet-500/15 text-violet-700 dark:text-violet-300",
   OFF: "bg-muted text-muted-foreground",
   EXTRA: "bg-teal-500/15 text-teal-700 dark:text-teal-300",
   IN_PROGRESS: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
@@ -361,6 +361,7 @@ export function PdksMesaiTakvimiScreen() {
             <DayDetail
               opened={opened}
               pastDates={days.filter((d) => d <= today)}
+              today={today}
               onMove={(date) => setOpened({ person: opened.person, date })}
               onClose={close}
             />
@@ -391,7 +392,7 @@ function DayCell({ day, label, onOpen }: { day: PdksCalendarDay | undefined; lab
     COMPLETE: "bg-emerald-500 text-white",
     INCOMPLETE: "bg-amber-500 text-white",
     ABSENT: "border border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300",
-    LEAVE: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
+    LEAVE: "bg-violet-500 text-white",
     EXTRA: "bg-teal-600 text-white",
     IN_PROGRESS: "border border-sky-500/50 bg-sky-500/10 text-sky-700 dark:text-sky-300",
     OFF: "",
@@ -433,7 +434,7 @@ function Legend() {
     { box: "bg-emerald-500 text-white", icon: <Check className="size-3" strokeWidth={3} />, label: "Tamamlandı" },
     { box: "bg-amber-500 text-white", icon: "!", label: "Hedefin altında" },
     { box: "border border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300", icon: <X className="size-3" strokeWidth={3} />, label: "Gelmedi" },
-    { box: "bg-sky-500/15 text-sky-700 dark:text-sky-300", icon: "İ", label: "İzinli" },
+    { box: "bg-violet-500 text-white", icon: "İ", label: "İzinli" },
     { box: "bg-teal-600 text-white", icon: <Plus className="size-3" strokeWidth={3} />, label: "Tatilde çalıştı" },
     { box: "relative", icon: <span className="size-2 rounded-full bg-orange-500" />, label: "Geç kaldı" },
     { box: "bg-muted", icon: null, label: "Hafta sonu / tatil" },
@@ -473,9 +474,10 @@ function eventText(event: PdksEvent) {
   return { label, source };
 }
 
-function DayDetail({ opened, pastDates, onMove, onClose }: {
+function DayDetail({ opened, pastDates, today, onMove, onClose }: {
   opened: Opened;
   pastDates: string[];
+  today: string;
   onMove: (date: string) => void;
   onClose: () => void;
 }) {
@@ -541,7 +543,7 @@ function DayDetail({ opened, pastDates, onMove, onClose }: {
             <span className="rounded-md bg-teal-500/15 px-2 py-1 text-xs font-semibold text-teal-700 dark:text-teal-300">Uzaktan</span>
           )}
           {summary.leave && (
-            <span className="rounded-md bg-sky-500/15 px-2 py-1 text-xs font-semibold text-sky-700 dark:text-sky-300">{summary.leave}</span>
+            <span className="rounded-md bg-violet-500/15 px-2 py-1 text-xs font-semibold text-violet-700 dark:text-violet-300">{summary.leave}</span>
           )}
         </div>
       )}
@@ -578,7 +580,8 @@ function DayDetail({ opened, pastDates, onMove, onClose }: {
             {[
               ["Mesai", report.shift?.startTime ? `${report.shift.startTime}–${report.shift.endTime ?? "—"}` : "—"],
               ["İlk giriş", report.firstClockIn ? formatPdksTime(report.firstClockIn) : "—"],
-              ["Son çıkış", report.lastClockOut ? formatPdksTime(report.lastClockOut) : report.firstClockIn ? "Devam ediyor" : "—"],
+              // "Devam ediyor" yalnız bugün ve mesai açıksa; geçmiş günde çıkış yoksa "—"
+              ["Son çıkış", report.lastClockOut ? formatPdksTime(report.lastClockOut) : report.firstClockIn && date === today ? "Devam ediyor" : "—"],
               ["Net çalışma", formatPdksDuration(report.netSeconds)],
               ["Hedef", target ? formatPdksDuration(target) : "—"],
               ["Mola", formatPdksDuration(report.breakSeconds)],
