@@ -11,6 +11,7 @@ import {
   canViewLateAlerts,
   countUnseenLateAlerts,
   listLateAlerts,
+  listLateArrivals,
   markLateAlertsSeen,
 } from "../services/pdks-late-alerts.js";
 
@@ -251,6 +252,27 @@ export class PdksController {
       // İzni olmayanlarda rozet hiç çıkmasın
       const count = canViewLateAlerts(req.user!) ? await countUnseenLateAlerts(userId) : 0;
       res.status(200).json({ count });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  // Seçilen aralıkta geç kalan herkes (Geç Kalma Uyarıları sayfası)
+  lateArrivals = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      requireUserId(req);
+      requireLateAlertsPermission(req);
+      const from = typeof req.query.from === "string" ? req.query.from : "";
+      const to = typeof req.query.to === "string" ? req.query.to : "";
+      try {
+        res.status(200).json({ data: await listLateArrivals(from, to) });
+      } catch (error) {
+        const status = (error as { statusCode?: number }).statusCode;
+        if (status === 400) {
+          throw new AppError((error as Error).message, { statusCode: 400, code: "INVALID_RANGE" });
+        }
+        throw error;
+      }
     } catch (error) {
       next(error);
     }

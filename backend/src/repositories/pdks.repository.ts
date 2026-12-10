@@ -6,17 +6,12 @@ import type {
   Prisma,
 } from "../generated/prisma/client.js";
 import { findCsysUserIds } from "../utils/csys-users.js";
+import { findShiftOn, loadShiftBook } from "../utils/shift-history.js";
 
 type PdksTransaction = Prisma.TransactionClient;
 
 type PdksDatabase = typeof prisma | PdksTransaction;
 
-const shiftSelect = {
-  shiftName: true,
-  shiftStartTime: true,
-  shiftEndTime: true,
-  shiftDailyMinutes: true,
-} as const;
 
 export class PdksRepository {
   // Kullanıcının aktif mesaisini bul
@@ -163,27 +158,14 @@ export class PdksRepository {
     });
   }
 
-  // Kişi kartındaki mesai / vardiya bilgisi
-  findShift(userId: number, tx: PdksDatabase = prisma) {
-    return tx.personnelProfile.findUnique({
-      where: { userId },
-      select: shiftSelect,
-    });
+  // Kişinin o gün geçerli mesai / vardiya bilgisi (tarihçeye göre)
+  findShift(userId: number, date: string, tx: PdksDatabase = prisma) {
+    return findShiftOn(userId, date, tx);
   }
 
-  // Tüm kişilerin mesai / vardiya bilgisi (sadece girilmiş olanlar)
-  findShifts() {
-    return prisma.personnelProfile.findMany({
-      where: {
-        OR: [
-          { shiftStartTime: { not: null } },
-          { shiftEndTime: { not: null } },
-          { shiftDailyMinutes: { not: null } },
-          { shiftName: { not: null } },
-        ],
-      },
-      select: { userId: true, ...shiftSelect },
-    });
+  // Çok kişi / çok gün: (kişi, gün) → o gün geçerli mesai
+  findShiftBook(userIds?: number[]) {
+    return loadShiftBook(userIds);
   }
 
   // Kullanıcının günlük hedef çalışma süresini getir
