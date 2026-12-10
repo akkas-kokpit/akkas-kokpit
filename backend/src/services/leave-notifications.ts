@@ -67,20 +67,22 @@ type LeaveForMail = {
  * Tasarım Outlook uyumludur (tablo düzeni, satır içi stiller).
  */
 /**
- * İzin e-postaları gönderilsin mi? Kapalı (10 Aralık 2026): talep, onay, ret,
- * "X izinli" bilgisi, PDKS uyarısı ve yıllık izin bildirimleri yalnızca uygulama
- * içinde (zil ve Bildirimler) görünür. Diğer modüllerin e-postaları etkilenmez.
- * true yapılırsa bütün izin e-postaları eskisi gibi gönderilir.
+ * İzin e-postaları kapalı. Bildirimler uygulama içinden (zil) gider.
+ * PDKS uyarı e-postası bundan etkilenmez, eskisi gibi gönderilir.
  */
 const LEAVE_EMAILS_ENABLED = false;
 
 export class LeaveNotifier {
   constructor(private readonly repository: DailyReportRepository) {}
 
-  /** Arka planda çalıştırır; hata olursa yalnızca kaydeder */
+  /** İzin e-postası: kapalıysa hiç gönderilmez */
   private run(task: () => Promise<void>): void {
-    // İzin e-postaları kapalı: bildirimler uygulama içinden (zil) gidiyor
     if (!LEAVE_EMAILS_ENABLED) return;
+    this.send(task);
+  }
+
+  /** Arka planda çalıştırır; hata olursa yalnızca kaydeder */
+  private send(task: () => Promise<void>): void {
     void task().catch((error) => {
       console.error("[mail] İzin bildirimi hazırlanamadı:", error);
     });
@@ -256,7 +258,8 @@ export class LeaveNotifier {
 
   /** İzinli günde PDKS kaydı var: yöneticilere ve İK'ya (son onaycılar) */
   notifyAttendanceConflict(leaveId: number): void {
-    this.run(async () => {
+    // PDKS uyarısı izin e-postalarından ayrı: her zaman gönderilir
+    this.send(async () => {
       const leave = await this.repository.findLeaveForNotification(leaveId);
       if (!leave) return;
 
