@@ -148,7 +148,7 @@ export const navigationItems = [
     group: "announcements",
   },
   {
-    label: "Kişi Listesi",
+    label: "Tüm Kişiler",
     href: "/kisiler",
     icon: Users,
     permission: "people:view",
