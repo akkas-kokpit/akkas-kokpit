@@ -179,6 +179,7 @@ model User {
   requestComments    RequestComment[]    @relation("RequestCommentAuthor")
   requestAttachments RequestAttachment[] @relation("RequestAttachmentUploadedBy")
   requestFollows     RequestFollower[]   @relation("RequestFollowerUser")
+  requestReads       RequestRead[]
   requestEvents      RequestEvent[]      @relation("RequestEventActor")
 
   // Teklifler: hazırladığı teklifler, sözleşmeler, yüklediği şablonlar ve hareketleri
@@ -1964,6 +1965,7 @@ model Request {
   attachments RequestAttachment[]
   followers   RequestFollower[]
   events      RequestEvent[]
+  reads       RequestRead[]
 
   @@index([status])
   @@index([requesterId])
@@ -2012,6 +2014,20 @@ model RequestFollower {
 
   request Request @relation(fields: [requestId], references: [id], onDelete: Cascade)
   user    User    @relation("RequestFollowerUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([requestId, userId])
+  @@index([userId])
+}
+
+/// Kişinin talebi en son ne zaman açtığı: sonrasında başkasının yazdığı
+/// yanıtlar "yeni yanıt" olarak zilde, ana sayfada ve listede görünür.
+model RequestRead {
+  requestId  Int
+  userId     Int
+  lastSeenAt DateTime @default(now())
+
+  request Request @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([requestId, userId])
   @@index([userId])

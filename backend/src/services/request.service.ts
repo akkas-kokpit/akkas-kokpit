@@ -19,6 +19,7 @@ import type {
   RequestPeopleResponse,
   RequestPerson,
   RequestSummary,
+  RequestUnreadReply,
   RequestView,
 } from "../types/request.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
@@ -82,17 +83,19 @@ export class RequestService {
     const base = this.repository.visibleWhere(viewer.id, canManage);
     const views = this.viewFilters(viewer.id);
 
-    const [rows, all, mine, assigned] = await Promise.all([
+    const [rows, all, mine, assigned, unread] = await Promise.all([
       this.repository.findMany(viewer.id, { AND: [base, views[view]] }),
       this.repository.count({ AND: [base, views.all] }),
       this.repository.count({ AND: [base, views.mine] }),
       this.repository.count({ AND: [base, views.assigned] }),
+      this.repository.findUnreadReplies(viewer.id, canManage),
     ]);
 
     const now = new Date();
+    const unreadById = new Map(unread.map((item) => [item.requestId, item.count]));
 
     return {
-      requests: rows.map((row) => this.toListItem(row, now)),
+      requests: rows.map((row) => this.toListItem(row, now, unreadById.get(row.id) ?? 0)),
       counts: { all, mine, assigned },
       canManage,
     };
@@ -105,15 +108,36 @@ export class RequestService {
       throw this.notFound();
     }
 
+    // Talebi açtı: şimdiye kadarki yanıtlar okunmuş sayılır (zil ve rozet düşer)
+    await this.repository.markSeen(id, viewer.id);
+
     return this.toDetail(viewer, row);
   }
 
   async summary(viewer: RequestViewer): Promise<RequestSummary> {
-    const [assignedOpen, unassignedNew] = await this.repository.countSummary(
-      viewer.id,
-      this.canManage(viewer),
-    );
-    return { assignedOpen, unassignedNew };
+    const canManage = this.canManage(viewer);
+    const [[assignedOpen, unassignedNew], unread] = await Promise.all([
+      this.repository.countSummary(viewer.id, canManage),
+      this.repository.findUnreadReplies(viewer.id, canManage),
+    ]);
+    const newReplies = unread.reduce((sum, item) => sum + item.count, 0);
+    return { assignedOpen, unassignedNew, newReplies };
+  }
+
+  /** Okunmamış yanıtı olan talepler (zil, Bildirimler sayfası) */
+  async unreadReplies(viewer: RequestViewer): Promise<RequestUnreadReply[]> {
+    const rows = await this.repository.findUnreadReplies(viewer.id, this.canManage(viewer));
+    return rows.map((row) => ({
+      requestId: row.requestId,
+      number: requestNumber(row.requestId, row.requestCreatedAt),
+      title: row.title,
+      count: row.count,
+      lastAuthor: row.lastComment
+        ? `${row.lastComment.author.firstName} ${row.lastComment.author.lastName}`.trim()
+        : null,
+      preview: row.lastComment ? excerptOf(row.lastComment.body) : "",
+      lastAt: row.lastComment?.createdAt.toISOString() ?? null,
+    }));
   }
 
   async people(): Promise<RequestPeopleResponse> {
@@ -498,7 +522,7 @@ export class RequestService {
 
   /* ---------------- Dönüştürme ---------------- */
 
-  private toListItem(row: RequestListRow, now: Date): RequestListItem {
+  private toListItem(row: RequestListRow, now: Date, unreadReplies = 0): RequestListItem {
     return {
       id: row.id,
       number: requestNumber(row.id, row.createdAt),
@@ -516,6 +540,7 @@ export class RequestService {
       attachmentCount: row._count.attachments,
       commentCount: row._count.comments,
       isFollowing: row.followers.length > 0,
+      unreadReplies,
     };
   }
 

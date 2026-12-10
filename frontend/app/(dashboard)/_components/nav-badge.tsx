@@ -23,6 +23,7 @@ import {
 } from "@/lib/my-teams";
 import {
   fetchRequestBadgeCount,
+  REQUEST_SEEN_EVENT,
   REQUESTS_CHANGED_EVENT,
 } from "@/lib/requests";
 import {
@@ -182,6 +183,7 @@ type BadgeDef = {
  *   "?izinli=1" menüde rozet çıkmasın diye (menüde bekleyen talepler sayılır).
  * - Müşteri ziyaret raporları: yöneticinin henüz açmadığı ziyaretler
  * - Talepler: bana atanmış açık talepler (+ yöneticiye atanmamış yeni talepler)
+ *   + ilgili olduğum taleplerdeki okunmamış yanıtlar
  * - Yaklaşanlar: 15 gün içinde biten poliçe, vergi, muayene
  * - KİS: okunmamış mesajlar
  *
@@ -251,9 +253,9 @@ const BADGES: Record<string, BadgeDef> = {
   },
   "/talepler": {
     load: loadRequests,
-    events: [REQUESTS_CHANGED_EVENT],
+    events: [REQUESTS_CHANGED_EVENT, REQUEST_SEEN_EVENT],
     className: "bg-sky-500",
-    label: "ilgilenmeniz gereken talep",
+    label: "ilgilenmeniz gereken talep ya da yeni yanıt",
   },
   "/ziyaretciler": {
     load: loadExpectedVisitors,

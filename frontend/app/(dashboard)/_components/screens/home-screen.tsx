@@ -43,7 +43,7 @@ type SourceItem = { href: string; label: string };
 
 /** Bekleyen işlerim: kişiden bir işlem bekleyenler (atama, onay, takip) */
 const ACTION_ITEMS: SourceItem[] = [
-  { href: "/talepler", label: "İlgilenmeniz gereken yazılım talepleri" },
+  { href: "/talepler", label: "Yazılım talepleri: size atananlar ve yeni yanıtlar" },
   { href: "/izin-talepleri", label: "Onay bekleyen izin talepleri" },
   { href: "/arac-talepleri", label: "Bekleyen araç talepleri" },
   { href: "/arac-yaklasanlar", label: "Yaklaşan poliçe, vergi ve muayeneler" },

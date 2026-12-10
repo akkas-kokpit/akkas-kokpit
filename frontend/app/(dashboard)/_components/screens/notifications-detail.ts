@@ -12,6 +12,7 @@ import {
 import {
   dueInfo,
   fetchRequests,
+  fetchUnreadRequestReplies,
   isOpenStatus,
   type RequestListItem,
 } from "@/lib/requests";
@@ -362,6 +363,18 @@ function requestDetail(
 }
 
 const myRequests: Loader = async () => {
+  // Yeni yanıtlar: talebe tıklanınca açılır ve okunmuş sayılır
+  const replies = await fetchUnreadRequestReplies().catch(() => []);
+  const replyDetails: NotificationDetail[] = replies.map((item) => ({
+    key: `yanit-${item.requestId}`,
+    title: item.title,
+    mono: item.number,
+    meta: join([item.lastAuthor ? `${item.lastAuthor}: ${item.preview}` : item.preview]),
+    tag: item.count > 1 ? `${item.count} yeni yanıt` : "Yeni yanıt",
+    tone: "info" as const,
+    href: `/talepler/${item.requestId}`,
+  }));
+
   const assigned = await fetchRequests("assigned");
   const details = assigned.requests
     .filter((item) => isOpenStatus(item.status))
@@ -381,7 +394,7 @@ const myRequests: Loader = async () => {
       }
     }
   }
-  return details.sort((a, b) =>
+  const sorted = details.sort((a, b) =>
     a.tone === b.tone
       ? 0
       : a.tone === "danger"
@@ -390,6 +403,7 @@ const myRequests: Loader = async () => {
           ? 1
           : 0,
   );
+  return [...replyDetails, ...sorted];
 };
 
 /**
