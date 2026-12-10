@@ -242,6 +242,7 @@ model User {
   chatMemberships            ChatMember[]
   chatMessages               ChatMessage[]               @relation("ChatMessageSender")
   chatHiddenMessages         ChatHiddenMessage[]
+  chatReactions              ChatReaction[]
 
   // KPI ve performans iliskileri
   kpiAssignments KpiAssignment[]
@@ -3666,6 +3667,10 @@ model ChatConversation {
   type          ChatConversationType
   /// Grup adı (birebir sohbette boş)
   name          String?
+  /// Grup açıklaması
+  description   String?
+  /// Grup fotoğrafı (uploads/chat altında)
+  photoStoredName String?
   /// Birebir sohbet için "küçükId:büyükId"; iki kişi arasında tek sohbet olur
   directKey     String?              @unique
   createdById   Int
@@ -3690,6 +3695,10 @@ model ChatMember {
   isAdmin           Boolean          @default(false)
   /// Kişinin okuduğu son mesaj (okundu bilgisi ve okunmamış sayısı)
   lastReadMessageId Int              @default(0)
+  /// Sessize alındı: okunmamışlar menü rozetine ve zile sayılmaz
+  muted             Boolean          @default(false)
+  /// Sabitlendi: sohbet listesinin en üstünde durur
+  pinnedAt          DateTime?
   joinedAt          DateTime         @default(now())
 
   @@unique([conversationId, userId])
@@ -3711,6 +3720,10 @@ model ChatMessage {
   editedAt       DateTime?
   /// Silinen mesaj "Bu mesaj silindi" olarak kalır
   deletedAt      DateTime?
+  /// Başka bir sohbetten iletildi
+  forwarded      Boolean          @default(false)
+  /// Toplu mesajla gönderildi (her alıcıya birebir sohbetinde ayrı ayrı)
+  broadcast      Boolean          @default(false)
   /// Yanıtlanan mesaj (WhatsApp'taki alıntı)
   replyToId      Int?
   replyTo        ChatMessage?     @relation("ChatMessageReply", fields: [replyToId], references: [id], onDelete: SetNull)
@@ -3718,9 +3731,25 @@ model ChatMessage {
   attachments    ChatAttachment[]
   /// "Benden sil": bu kişiler mesajı artık görmez
   hiddenBy       ChatHiddenMessage[]
+  /// Mesaja bırakılan emojiler (kişi başına bir tane)
+  reactions      ChatReaction[]
 
   @@index([conversationId, id])
   @@index([conversationId, updatedAt])
+}
+
+/// Mesaja bırakılan emoji tepkisi: her kişi bir mesaja bir emoji bırakır
+model ChatReaction {
+  id        Int         @id @default(autoincrement())
+  messageId Int
+  message   ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId    Int
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emoji     String
+  createdAt DateTime    @default(now())
+
+  @@unique([messageId, userId])
+  @@index([messageId])
 }
 
 /// "Benden sil": mesaj yalnızca bu kişinin ekranından kalkar

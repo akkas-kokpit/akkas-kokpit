@@ -37,6 +37,14 @@ export type ChatConversation = {
   otherUser: ChatPerson | null;
   memberCount: number;
   isAdmin: boolean;
+  /** Grup açıklaması */
+  description: string | null;
+  /** Grup fotoğrafı (süreli bağlantı) */
+  photoPath: string | null;
+  /** Bu kişi için sessizde: rozet ve zile sayılmaz */
+  muted: boolean;
+  /** Bu kişi için listenin en üstünde */
+  pinned: boolean;
   lastMessage: ChatLastMessage | null;
   unreadCount: number;
   lastMessageAt: string | null;
@@ -59,6 +67,15 @@ export type ChatAttachment = {
   path: string;
 };
 
+export type ChatReaction = {
+  emoji: string;
+  count: number;
+  users: { id: number; name: string }[];
+};
+
+/** Mesajın üzerinde çıkan hızlı tepkiler */
+export const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏", "👏", "✅"];
+
 export type ChatReplyPreview = {
   id: number;
   senderId: number | null;
@@ -79,6 +96,18 @@ export type ChatMessage = {
   deletedAt: string | null;
   attachments: ChatAttachment[];
   replyTo: ChatReplyPreview | null;
+  reactions: ChatReaction[];
+  /** Başka bir sohbetten iletildi */
+  forwarded: boolean;
+  /** Toplu mesajla gönderildi */
+  broadcast: boolean;
+};
+
+export type ChatMediaItem = {
+  messageId: number;
+  attachment: ChatAttachment;
+  senderName: string | null;
+  createdAt: string;
 };
 
 export type ChatMessagesResponse = {
@@ -86,6 +115,8 @@ export type ChatMessagesResponse = {
   hasMore: boolean;
   readState: { userId: number; lastReadMessageId: number }[];
   serverTime: string;
+  /** Şu an yazanların adları */
+  typing: string[];
 };
 
 /** Mesaj okununca / gönderilince menü rozeti yenilenir */
@@ -147,13 +178,87 @@ export async function createGroup(name: string, memberIds: number[]): Promise<Ch
   ).conversation;
 }
 
-export async function renameGroup(id: number, name: string): Promise<ChatConversationDetail> {
+/** Grup adı ve/veya açıklaması (yönetici) */
+export async function updateGroup(
+  id: number,
+  input: { name?: string; description?: string | null },
+): Promise<ChatConversationDetail> {
   return (
     await apiFetch<{ conversation: ChatConversationDetail }>(`/chat/conversations/${id}`, {
       method: "PATCH",
-      body: JSON.stringify({ name }),
+      body: JSON.stringify(input),
     })
   ).conversation;
+}
+
+export async function renameGroup(id: number, name: string): Promise<ChatConversationDetail> {
+  return updateGroup(id, { name });
+}
+
+export async function uploadGroupPhoto(id: number, file: File): Promise<ChatConversationDetail> {
+  const data = new FormData();
+  data.append("photo", file);
+  return (
+    await apiFetch<{ conversation: ChatConversationDetail }>(`/chat/conversations/${id}/photo`, {
+      method: "POST",
+      body: data,
+    })
+  ).conversation;
+}
+
+export async function removeGroupPhoto(id: number): Promise<ChatConversationDetail> {
+  return (
+    await apiFetch<{ conversation: ChatConversationDetail }>(`/chat/conversations/${id}/photo`, {
+      method: "DELETE",
+    })
+  ).conversation;
+}
+
+/** Kişiye özel: sessize alma, sabitleme */
+export async function updateConversationSettings(
+  id: number,
+  input: { muted?: boolean; pinned?: boolean },
+): Promise<ChatConversationDetail> {
+  return (
+    await apiFetch<{ conversation: ChatConversationDetail }>(`/chat/conversations/${id}/settings`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    })
+  ).conversation;
+}
+
+export async function searchConversation(id: number, query: string): Promise<ChatMessage[]> {
+  return (
+    await apiFetch<{ messages: ChatMessage[] }>(
+      `/chat/conversations/${id}/search?q=${encodeURIComponent(query)}`,
+      { cache: "no-store" },
+    )
+  ).messages;
+}
+
+export async function fetchConversationMedia(id: number): Promise<ChatMediaItem[]> {
+  return (await apiFetch<{ items: ChatMediaItem[] }>(`/chat/conversations/${id}/media`, { cache: "no-store" })).items;
+}
+
+/** "Yazıyor…" bildirimi; hata olursa sessizce geçilir */
+export function sendTyping(id: number, active: boolean): void {
+  apiFetch<null>(`/chat/conversations/${id}/typing`, {
+    method: "POST",
+    body: JSON.stringify({ active }),
+  }).catch(() => undefined);
+}
+
+export async function forwardMessage(messageId: number, conversationIds: number[]): Promise<number> {
+  return (
+    await apiFetch<{ sent: number }>(`/chat/messages/${messageId}/forward`, {
+      method: "POST",
+      body: JSON.stringify({ conversationIds }),
+    })
+  ).sent;
+}
+
+export function chatPhotoUrl(path: string): string {
+  return `${API_URL}${path}`;
 }
 
 export async function addGroupMembers(id: number, userIds: number[]): Promise<ChatConversationDetail> {
@@ -223,6 +328,19 @@ export async function sendMessage(
   ).message;
 }
 
+/** Toplu mesaj: her alıcıya kendi birebir sohbetinde ayrı ayrı gider */
+export async function sendBroadcast(
+  userIds: number[],
+  body: string,
+  files: File[],
+): Promise<{ sent: number; skipped: number }> {
+  const data = new FormData();
+  data.append("body", body);
+  data.append("userIds", JSON.stringify(userIds));
+  files.forEach((file) => data.append("files", file));
+  return apiFetch<{ sent: number; skipped: number }>("/chat/broadcast", { method: "POST", body: data });
+}
+
 export async function editMessage(messageId: number, body: string): Promise<ChatMessage> {
   return (
     await apiFetch<{ message: ChatMessage }>(`/chat/messages/${messageId}`, {
@@ -234,6 +352,16 @@ export async function editMessage(messageId: number, body: string): Promise<Chat
 
 export async function deleteMessage(messageId: number): Promise<ChatMessage> {
   return (await apiFetch<{ message: ChatMessage }>(`/chat/messages/${messageId}`, { method: "DELETE" })).message;
+}
+
+/** Emoji tepkisi: aynı emoji tekrar gönderilirse ya da null ise kaldırılır */
+export async function reactToMessage(messageId: number, emoji: string | null): Promise<ChatMessage> {
+  return (
+    await apiFetch<{ message: ChatMessage }>(`/chat/messages/${messageId}/reaction`, {
+      method: "PUT",
+      body: JSON.stringify({ emoji }),
+    })
+  ).message;
 }
 
 /** "Benden sil": mesaj yalnızca bu kişinin ekranından kalkar */

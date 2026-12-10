@@ -4,17 +4,25 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {
     ArrowDown,
     ArrowLeft,
+    BellOff,
     Check,
     CheckCheck,
+    Copy,
+    CornerUpRight,
     Download,
     Info,
     Loader2,
+    Megaphone,
     Mic,
+    MoreVertical,
     Paperclip,
     Pencil,
+    Pin,
     Reply,
+    Search,
     SendHorizontal,
     Smile,
+    SmilePlus,
     Trash2,
     X,
 } from "lucide-react";
@@ -39,6 +47,11 @@ import {
     formatFileSize,
     formatTime,
     hideMessage,
+    QUICK_REACTIONS,
+    reactToMessage,
+    searchConversation,
+    sendTyping,
+    updateConversationSettings,
     isVideoFile,
     markConversationRead,
     sendMessage,
@@ -49,8 +62,10 @@ import {
 import { cn } from "@/lib/utils";
 
 import { fileIcon, ImageViewer } from "../../announcements";
+import { ForwardDialog, MessageInfoDialog } from "./chat-dialogs";
 import { ChatModal, ConversationAvatar } from "./chat-ui";
 import { AttachMenu, EmojiPicker, VoicePlayer, useVoiceRecorder, type AttachKind } from "./composer-extras";
+import { ImageEditor } from "./image-editor";
 
 /** Açık sohbetin yenilenme aralığı */
 const THREAD_POLL_MS = 3_000;
@@ -96,6 +111,29 @@ function MessageText({ text }: { text: string }) {
     );
 }
 
+/** Düzenleyicide açılabilen fotoğraflar (GIF hareketli olduğu için hariç) */
+function isEditableImage(file: File): boolean {
+    return /^image\/(png|jpe?g|webp)$/i.test(file.type) || /\.(png|jpe?g|webp)$/i.test(file.name);
+}
+
+/** Gönderilecek fotoğrafın küçük önizlemesi; tıklayınca düzenleyici açılır */
+function ImageThumb({ file, onClick }: { file: File; onClick: () => void }) {
+    const [url, setUrl] = useState<string | null>(null);
+    useEffect(() => {
+        const next = URL.createObjectURL(file);
+        // Önizleme adresi dosyaya bağlı; dosya değişince eskisi serbest bırakılır
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setUrl(next);
+        return () => URL.revokeObjectURL(next);
+    }, [file]);
+    return (
+        <button type="button" onClick={onClick} className="shrink-0 overflow-hidden rounded" aria-label="Fotoğrafı düzenle">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {url && <img src={url} alt="" className="size-8 object-cover" />}
+        </button>
+    );
+}
+
 /** Yanıt alıntısındaki kısa metin */
 function replyPreviewOf(message: ChatMessage): string {
     if (message.deletedAt) return "Bu mesaj silindi";
@@ -115,7 +153,10 @@ export function MessageThread({
     onBack,
     onShowInfo,
     onActivity,
+    onConversationChanged,
 }: {
+    /** Sessize alma / sabitleme sonrası güncel sohbet */
+    onConversationChanged: (conversation: ChatConversationDetail) => void;
     conversation: ChatConversationDetail;
     currentUserId: number;
     /** Telefonda listeye dönüş */
@@ -149,6 +190,17 @@ export function MessageThread({
     const voice = useVoiceRecorder();
     /** Telefonda (fare yok) mesaja dokununca işlem düğmeleri (yanıtla, düzenle, sil) görünür */
     const [actionsFor, setActionsFor] = useState<number | null>(null);
+    /** Düzenlenen fotoğrafın sıradaki yeri (kalem, yazı, kırpma…) */
+    const [editingImage, setEditingImage] = useState<number | null>(null);
+    const [typing, setTyping] = useState<string[]>([]);
+    const [forwarding, setForwarding] = useState<ChatMessage | null>(null);
+    const [infoFor, setInfoFor] = useState<ChatMessage | null>(null);
+    const [notice, setNotice] = useState<string | null>(null);
+    const [searchOpen, setSearchOpen] = useState(false);
+    const [searchQuery, setSearchQuery] = useState("");
+    const [searchResults, setSearchResults] = useState<ChatMessage[] | null>(null);
+    const [headerMenu, setHeaderMenu] = useState(false);
+    const typingSentRef = useRef(0);
     /** Düzenleme süresi (24 saat) kontrolü için şimdiki zaman; dakikada bir güncellenir */
     const [now, setNow] = useState(() => Date.now());
 
@@ -179,6 +231,7 @@ export function MessageThread({
     const applyResponse = useCallback((response: { readState: { userId: number; lastReadMessageId: number }[]; serverTime: string }) => {
         setReadState(new Map(response.readState.map((item) => [item.userId, item.lastReadMessageId])));
         sinceRef.current = response.serverTime;
+        if ("typing" in response) setTyping((response as { typing?: string[] }).typing ?? []);
     }, []);
 
     // Sohbet değişince bileşen yeniden kurulur (key = sohbet id), durum sıfırdan başlar
@@ -368,6 +421,7 @@ export function MessageThread({
             setText("");
             setFiles([]);
             setReplyTo(null);
+            typingSentRef.current = 0;
             onActivity();
             textareaRef.current?.focus();
         } catch (err) {
@@ -419,6 +473,15 @@ export function MessageThread({
         }
     }
 
+    async function react(message: ChatMessage, emoji: string | null) {
+        try {
+            const updated = await reactToMessage(message.id, emoji);
+            setMessages((current) => mergeMessages(current ?? [], [updated]));
+        } catch (err) {
+            setError(errorText(err));
+        }
+    }
+
     function startReply(message: ChatMessage) {
         setEditing(null);
         setReplyTo(message);
@@ -432,6 +495,61 @@ export function MessageThread({
         element.scrollIntoView({ behavior: "smooth", block: "center" });
         setHighlightId(messageId);
         window.setTimeout(() => setHighlightId((current) => (current === messageId ? null : current)), 1600);
+    }
+
+    async function copyMessage(message: ChatMessage) {
+        try {
+            await navigator.clipboard.writeText(message.body ?? "");
+            flash("Mesaj kopyalandı.");
+        } catch {
+            setError("Kopyalanamadı.");
+        }
+    }
+
+    function flash(text: string) {
+        setNotice(text);
+        window.setTimeout(() => setNotice((current) => (current === text ? null : current)), 2500);
+    }
+
+    /** Arama sonucuna git: mesaj ekranda yoksa eski sayfalar yüklenir */
+    async function goToMessage(messageId: number) {
+        setSearchOpen(false);
+        let list = messages ?? [];
+        let more = hasMore;
+        let guard = 0;
+        while (!list.some((item) => item.id === messageId) && more && list.length > 0 && guard < 40) {
+            const response = await fetchMessages(conversationId, list[0]!.id);
+            list = mergeMessages(list, response.messages);
+            more = response.hasMore;
+            guard += 1;
+        }
+        prependRef.current = null;
+        stickRef.current = false;
+        setMessages(list);
+        setHasMore(more);
+        window.setTimeout(() => jumpTo(messageId), 50);
+    }
+
+    useEffect(() => {
+        if (!searchOpen) return;
+        const query = searchQuery.trim();
+        if (query.length < 2) return;
+        const timer = window.setTimeout(() => {
+            searchConversation(conversationId, query)
+                .then(setSearchResults)
+                .catch(() => setSearchResults([]));
+        }, 300);
+        return () => window.clearTimeout(timer);
+    }, [searchOpen, searchQuery, conversationId]);
+
+    async function toggleSetting(input: { muted?: boolean; pinned?: boolean }) {
+        setHeaderMenu(false);
+        try {
+            onConversationChanged(await updateConversationSettings(conversationId, input));
+            onActivity();
+        } catch (err) {
+            setError(errorText(err));
+        }
     }
 
     function insertEmoji(emoji: string) {
@@ -531,33 +649,146 @@ export function MessageThread({
 
     /* ---------- Görünüm ---------- */
 
-    const header = (
-        <header className="flex items-center gap-3 border-b border-border px-3 py-2.5 sm:px-4">
+    const subtitle =
+        typing.length > 0
+            ? typing.length === 1
+                ? isGroup
+                    ? `${typing[0]!.split(" ")[0]} yazıyor…`
+                    : "yazıyor…"
+                : `${typing.length} kişi yazıyor…`
+            : isGroup
+              ? members.map((member) => (member.id === currentUserId ? "Siz" : member.firstName)).join(", ")
+              : conversation.otherUser && !conversation.otherUser.isActive
+                ? "Pasif kullanıcı"
+                : (conversation.otherUser?.subtitle ?? "");
+
+    const header = searchOpen ? (
+        <header className="relative flex items-center gap-2 border-b border-border px-3 py-2.5 sm:px-4">
+            <Search className="size-4 shrink-0 text-muted-foreground" />
+            <input
+                autoFocus
+                value={searchQuery}
+                onChange={(event) => {
+                    setSearchQuery(event.target.value);
+                    setSearchResults(null);
+                }}
+                onKeyDown={(event) => {
+                    if (event.key === "Escape") setSearchOpen(false);
+                }}
+                placeholder="Bu sohbette ara"
+                className="h-9 flex-1 bg-transparent text-sm outline-none"
+            />
+            <Button variant="ghost" size="icon-sm" onClick={() => setSearchOpen(false)} aria-label="Aramayı kapat">
+                <X />
+            </Button>
+            {searchQuery.trim().length >= 2 && (
+                <div className="absolute inset-x-0 top-full z-20 max-h-80 overflow-y-auto border-b border-border bg-popover shadow-lg">
+                    {searchResults === null ? (
+                        <p className="flex items-center gap-2 px-4 py-3 text-xs text-muted-foreground">
+                            <Loader2 className="size-3.5 animate-spin" /> Aranıyor
+                        </p>
+                    ) : searchResults.length === 0 ? (
+                        <p className="px-4 py-3 text-sm text-muted-foreground">Sonuç bulunamadı.</p>
+                    ) : (
+                        <ul>
+                            {searchResults.map((result) => (
+                                <li key={result.id}>
+                                    <button
+                                        type="button"
+                                        onClick={() => void goToMessage(result.id)}
+                                        className="flex w-full flex-col gap-0.5 px-4 py-2 text-left hover:bg-muted"
+                                    >
+                                        <span className="flex justify-between gap-2 text-xs text-muted-foreground">
+                                            <span>{result.senderId === currentUserId ? "Siz" : result.senderName}</span>
+                                            <span>{formatDayLabel(result.createdAt)} {formatTime(result.createdAt)}</span>
+                                        </span>
+                                        <span className="line-clamp-2 text-sm">{result.body}</span>
+                                    </button>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </div>
+            )}
+        </header>
+    ) : (
+        <header className="flex items-center gap-2 border-b border-border px-3 py-2.5 sm:gap-3 sm:px-4">
             <Button variant="ghost" size="icon-sm" className="md:hidden" onClick={onBack} aria-label="Sohbetlere dön">
                 <ArrowLeft />
             </Button>
             <button
                 type="button"
-                onClick={isGroup ? onShowInfo : undefined}
-                className={cn("flex min-w-0 flex-1 items-center gap-3 text-left", isGroup && "cursor-pointer")}
+                onClick={onShowInfo}
+                className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
             >
                 <ConversationAvatar conversation={conversation} />
                 <span className="min-w-0">
-                    <span className="block truncate text-sm font-semibold">{conversation.name}</span>
-                    <span className="block truncate text-xs text-muted-foreground">
-                        {isGroup
-                            ? members.map((member) => (member.id === currentUserId ? "Siz" : member.firstName)).join(", ")
-                            : conversation.otherUser && !conversation.otherUser.isActive
-                              ? "Pasif kullanıcı"
-                              : (conversation.otherUser?.subtitle ?? "")}
+                    <span className="flex items-center gap-1.5 truncate text-sm font-semibold">
+                        <span className="truncate">{conversation.name}</span>
+                        {conversation.muted && <BellOff className="size-3.5 shrink-0 text-muted-foreground" aria-label="Sessizde" />}
+                    </span>
+                    <span className={cn("block truncate text-xs", typing.length > 0 ? "font-medium text-primary" : "text-muted-foreground")}>
+                        {subtitle}
                     </span>
                 </span>
             </button>
-            {isGroup && (
-                <Button variant="ghost" size="icon-sm" onClick={onShowInfo} aria-label="Grup bilgisi">
-                    <Info />
+            <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => {
+                    setSearchQuery("");
+                    setSearchResults(null);
+                    setSearchOpen(true);
+                }}
+                aria-label="Sohbette ara"
+                title="Sohbette ara"
+            >
+                <Search />
+            </Button>
+            <div className="relative">
+                <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => setHeaderMenu((open) => !open)}
+                    aria-label="Sohbet seçenekleri"
+                    aria-expanded={headerMenu}
+                >
+                    <MoreVertical />
                 </Button>
-            )}
+                {headerMenu && (
+                    <>
+                        <div aria-hidden className="fixed inset-0 z-10" onClick={() => setHeaderMenu(false)} />
+                        <div role="menu" className="absolute top-full right-0 z-20 mt-1 w-56 overflow-hidden rounded-xl border border-border bg-popover p-1 shadow-lg">
+                            <MenuItem
+                                icon={<Info />}
+                                label={isGroup ? "Grup bilgisi" : "Sohbet bilgisi"}
+                                onClick={() => {
+                                    setHeaderMenu(false);
+                                    onShowInfo();
+                                }}
+                            />
+                            <MenuItem
+                                icon={<Paperclip />}
+                                label="Medya ve belgeler"
+                                onClick={() => {
+                                    setHeaderMenu(false);
+                                    onShowInfo();
+                                }}
+                            />
+                            <MenuItem
+                                icon={<Pin />}
+                                label={conversation.pinned ? "Sabitlemeyi kaldır" : "Sohbeti sabitle"}
+                                onClick={() => void toggleSetting({ pinned: !conversation.pinned })}
+                            />
+                            <MenuItem
+                                icon={<BellOff />}
+                                label={conversation.muted ? "Sesi aç" : "Sessize al"}
+                                onClick={() => void toggleSetting({ muted: !conversation.muted })}
+                            />
+                        </div>
+                    </>
+                )}
+            </div>
         </header>
     );
 
@@ -658,6 +889,27 @@ export function MessageThread({
                                                 setActionsFor(null);
                                                 startReply(message);
                                             }}
+                                            onCopy={() => {
+                                                setActionsFor(null);
+                                                void copyMessage(message);
+                                            }}
+                                            onForward={() => {
+                                                setActionsFor(null);
+                                                setForwarding(message);
+                                            }}
+                                            onInfo={
+                                                mine && message.kind === "TEXT"
+                                                    ? () => {
+                                                          setActionsFor(null);
+                                                          setInfoFor(message);
+                                                      }
+                                                    : undefined
+                                            }
+                                            currentUserId={currentUserId}
+                                            onReact={(emoji) => {
+                                                setActionsFor(null);
+                                                void react(message, emoji);
+                                            }}
                                             actionsVisible={actionsFor === message.id}
                                             onToggleActions={() =>
                                                 setActionsFor((current) => (current === message.id ? null : message.id))
@@ -756,14 +1008,30 @@ export function MessageThread({
                     <ul className="mb-2 flex flex-wrap gap-1.5">
                         {files.map((file, index) => {
                             const Icon = fileIcon(file.name);
+                            const editable = isEditableImage(file);
                             return (
                                 <li
                                     key={`${file.name}-${index}`}
-                                    className="flex max-w-[240px] items-center gap-1.5 rounded-lg border border-border bg-background py-1 pr-1 pl-2 text-xs"
+                                    className="flex max-w-[260px] items-center gap-1.5 rounded-lg border border-border bg-background py-1 pr-1 pl-1.5 text-xs"
                                 >
-                                    <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+                                    {editable ? (
+                                        <ImageThumb file={file} onClick={() => setEditingImage(index)} />
+                                    ) : (
+                                        <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+                                    )}
                                     <span className="truncate">{file.name}</span>
                                     <span className="shrink-0 text-muted-foreground">{formatFileSize(file.size)}</span>
+                                    {editable && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setEditingImage(index)}
+                                            className="rounded p-0.5 text-primary hover:bg-muted"
+                                            aria-label={`${file.name} fotoğrafını düzenle`}
+                                            title="Düzenle: çiz, yaz, kırp, bulanıklaştır"
+                                        >
+                                            <Pencil className="size-3" />
+                                        </button>
+                                    )}
                                     <button
                                         type="button"
                                         onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}
@@ -832,7 +1100,12 @@ export function MessageThread({
                                     capture="environment"
                                     className="hidden"
                                     onChange={(event) => {
-                                        if (event.target.files) addFiles(event.target.files);
+                                        if (event.target.files && event.target.files.length > 0) {
+                                            // Kamerayla çekilen fotoğraf WhatsApp'taki gibi önce düzenleyicide açılır
+                                            const index = files.length;
+                                            addFiles(event.target.files);
+                                            if (index < CHAT_MAX_FILES) setEditingImage(index);
+                                        }
                                         event.target.value = "";
                                     }}
                                 />
@@ -885,7 +1158,14 @@ export function MessageThread({
                             value={text}
                             rows={1}
                             maxLength={CHAT_MESSAGE_MAX_LENGTH}
-                            onChange={(event) => setText(event.target.value)}
+                            onChange={(event) => {
+                                setText(event.target.value);
+                                // "Yazıyor…": en fazla 3 sn'de bir bildirilir
+                                if (!editing && Date.now() - typingSentRef.current > 3_000 && event.target.value.trim()) {
+                                    typingSentRef.current = Date.now();
+                                    sendTyping(conversationId, true);
+                                }
+                            }}
                             onKeyDown={(event) => {
                                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                                     event.preventDefault();
@@ -938,6 +1218,47 @@ export function MessageThread({
                 </p>
             </footer>
 
+            {forwarding && (
+                <ForwardDialog
+                    message={forwarding}
+                    currentConversationId={conversationId}
+                    onClose={() => setForwarding(null)}
+                    onDone={(count) => {
+                        setForwarding(null);
+                        flash(count > 1 ? `Mesaj ${count} sohbete iletildi.` : "Mesaj iletildi.");
+                        onActivity();
+                    }}
+                />
+            )}
+
+            {infoFor && (
+                <MessageInfoDialog
+                    message={infoFor}
+                    members={members}
+                    readState={readState}
+                    currentUserId={currentUserId}
+                    onClose={() => setInfoFor(null)}
+                />
+            )}
+
+            {notice && (
+                <div className="pointer-events-none absolute inset-x-0 bottom-24 z-20 flex justify-center">
+                    <span className="rounded-full bg-foreground px-4 py-2 text-sm text-background shadow-lg">{notice}</span>
+                </div>
+            )}
+
+            {editingImage !== null && files[editingImage] && (
+                <ImageEditor
+                    file={files[editingImage]}
+                    onCancel={() => setEditingImage(null)}
+                    onSave={(edited) => {
+                        const index = editingImage;
+                        setFiles((current) => current.map((item, i) => (i === index ? edited : item)));
+                        setEditingImage(null);
+                    }}
+                />
+            )}
+
             {viewer && <ImageViewer images={viewer.images} startIndex={viewer.index} onClose={() => setViewer(null)} />}
 
             {toDelete && (
@@ -986,7 +1307,19 @@ function MessageBubble({
     onOpenImage,
     actionsVisible,
     onToggleActions,
+    currentUserId,
+    onReact,
+    onCopy,
+    onForward,
+    onInfo,
 }: {
+    onCopy: () => void;
+    onForward: () => void;
+    /** Kendi mesajında: kim okudu */
+    onInfo?: () => void;
+    currentUserId: number;
+    /** Emoji tepkisi: aynı emoji yeniden seçilirse kaldırılır */
+    onReact: (emoji: string) => void;
     actionsVisible: boolean;
     onToggleActions: () => void;
     message: ChatMessage;
@@ -1012,32 +1345,42 @@ function MessageBubble({
     );
     const canEdit = mine && !deleted && Boolean(message.body) && now - new Date(message.createdAt).getTime() < 24 * 60 * 60 * 1000;
 
-    return (
-        <div className={cn("group flex items-end gap-1", mine ? "justify-end" : "justify-start", spaced && "mt-2")}>
-            {mine && (
-                <span className={cn("flex shrink-0 gap-0.5 self-center opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100", actionsVisible && "opacity-100")}>
-                    {!deleted && (
-                        <Button variant="ghost" size="icon-xs" onClick={onReply} aria-label="Mesajı yanıtla" title="Yanıtla">
-                            <Reply />
-                        </Button>
-                    )}
-                    {canEdit && (
-                        <Button variant="ghost" size="icon-xs" onClick={onEdit} aria-label="Mesajı düzenle" title="Düzenle">
-                            <Pencil />
-                        </Button>
-                    )}
-                    <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        onClick={onDelete}
-                        aria-label="Mesajı sil"
-                        title="Sil"
-                        className="text-destructive hover:text-destructive"
-                    >
-                        <Trash2 />
-                    </Button>
-                </span>
+    const actionBar = (
+        <span
+            className={cn(
+                "flex shrink-0 gap-0.5 self-center opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100",
+                actionsVisible && "opacity-100",
             )}
+        >
+            {!deleted && <ReactButton onReact={onReact} align={mine ? "end" : "start"} />}
+            {!deleted && (
+                <Button variant="ghost" size="icon-xs" onClick={onReply} aria-label="Mesajı yanıtla" title="Yanıtla">
+                    <Reply />
+                </Button>
+            )}
+            <MessageMenu
+                align={mine ? "end" : "start"}
+                items={[
+                    ...(!deleted && message.body ? [{ icon: <Copy />, label: "Kopyala", onClick: onCopy }] : []),
+                    ...(!deleted ? [{ icon: <CornerUpRight />, label: "İlet", onClick: onForward }] : []),
+                    ...(onInfo && !deleted ? [{ icon: <Info />, label: "Mesaj bilgisi", onClick: onInfo }] : []),
+                    ...(canEdit ? [{ icon: <Pencil />, label: "Düzenle", onClick: onEdit }] : []),
+                    { icon: <Trash2 />, label: "Sil", onClick: onDelete, danger: true },
+                ]}
+            />
+        </span>
+    );
+
+    return (
+        <div
+            className={cn(
+                "group flex items-end gap-1",
+                mine ? "justify-end" : "justify-start",
+                spaced && "mt-2",
+                message.reactions.length > 0 && !deleted && "mb-4",
+            )}
+        >
+            {mine && actionBar}
 
             <div
                 onClick={(event) => {
@@ -1053,6 +1396,16 @@ function MessageBubble({
                 )}
             >
                 {showSender && <p className="mb-0.5 text-xs font-semibold text-primary">{message.senderName}</p>}
+                {message.forwarded && !deleted && (
+                    <p className={cn("mb-0.5 flex items-center gap-1 text-[11px] italic", mine ? "text-primary-foreground/75" : "text-muted-foreground")}>
+                        <CornerUpRight className="size-3" /> İletildi
+                    </p>
+                )}
+                {message.broadcast && !deleted && (
+                    <p className={cn("mb-0.5 flex items-center gap-1 text-[11px] italic", mine ? "text-primary-foreground/75" : "text-muted-foreground")}>
+                        <Megaphone className="size-3" /> Toplu mesaj
+                    </p>
+                )}
 
                 {deleted ? (
                     <p className="flex items-center gap-1.5">
@@ -1187,26 +1540,176 @@ function MessageBubble({
                         </span>
                     )}
                 </p>
+                {message.reactions.length > 0 && !deleted && (
+                    <div className={cn("-mb-4 mt-1 flex flex-wrap gap-1", mine ? "justify-end" : "justify-start")}>
+                        {message.reactions.map((reaction) => {
+                            const mineReaction = reaction.users.some((user) => user.id === currentUserId);
+                            return (
+                                <button
+                                    key={reaction.emoji}
+                                    type="button"
+                                    onClick={() => onReact(reaction.emoji)}
+                                    title={reaction.users.map((user) => user.name).join(", ")}
+                                    className={cn(
+                                        "inline-flex items-center gap-1 rounded-full border bg-card px-1.5 py-0.5 text-xs text-foreground shadow-sm",
+                                        mineReaction ? "border-primary/60 bg-primary/10" : "border-border",
+                                    )}
+                                >
+                                    <span className="text-sm leading-none">{reaction.emoji}</span>
+                                    {reaction.count > 1 && <span className="font-medium">{reaction.count}</span>}
+                                </button>
+                            );
+                        })}
+                    </div>
+                )}
             </div>
-            {!mine && (
-                <span className={cn("flex shrink-0 gap-0.5 self-center opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100", actionsVisible && "opacity-100")}>
-                    {!deleted && (
-                        <Button variant="ghost" size="icon-xs" onClick={onReply} aria-label="Mesajı yanıtla" title="Yanıtla">
-                            <Reply />
-                        </Button>
+            {!mine && actionBar}
+        </div>
+    );
+}
+
+/** Mesaja emoji bırakma: düğmeye basınca hızlı tepkiler açılır */
+function ReactButton({ onReact, align }: { onReact: (emoji: string) => void; align: "start" | "end" }) {
+    const [open, setOpen] = useState(false);
+    const ref = useRef<HTMLSpanElement>(null);
+
+    useEffect(() => {
+        if (!open) return;
+        function close(event: PointerEvent) {
+            if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false);
+        }
+        document.addEventListener("pointerdown", close);
+        return () => document.removeEventListener("pointerdown", close);
+    }, [open]);
+
+    return (
+        <span ref={ref} className="relative">
+            <Button
+                variant="ghost"
+                size="icon-xs"
+                onClick={(event) => {
+                    event.stopPropagation();
+                    setOpen((value) => !value);
+                }}
+                aria-label="Emoji bırak"
+                title="Emoji bırak"
+            >
+                <SmilePlus />
+            </Button>
+            {open && (
+                <span
+                    role="menu"
+                    className={cn(
+                        "absolute bottom-full z-20 mb-1 flex gap-0.5 rounded-full border border-border bg-popover px-1.5 py-1 shadow-lg",
+                        align === "end" ? "right-0" : "left-0",
                     )}
-                    <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        onClick={onDelete}
-                        aria-label="Mesajı sil"
-                        title="Benden sil"
-                        className="text-destructive hover:text-destructive"
-                    >
-                        <Trash2 />
-                    </Button>
+                >
+                    {QUICK_REACTIONS.map((emoji) => (
+                        <button
+                            key={emoji}
+                            type="button"
+                            role="menuitem"
+                            onClick={(event) => {
+                                event.stopPropagation();
+                                setOpen(false);
+                                onReact(emoji);
+                            }}
+                            className="flex size-8 items-center justify-center rounded-full text-lg transition-transform hover:scale-125 hover:bg-muted"
+                            aria-label={emoji}
+                        >
+                            {emoji}
+                        </button>
+                    ))}
                 </span>
             )}
-        </div>
+        </span>
+    );
+}
+
+/** Menü satırı (sohbet başlığındaki ve mesajdaki menüler) */
+function MenuItem({
+    icon,
+    label,
+    onClick,
+    danger,
+}: {
+    icon: React.ReactNode;
+    label: string;
+    onClick: () => void;
+    danger?: boolean;
+}) {
+    return (
+        <button
+            type="button"
+            role="menuitem"
+            onClick={onClick}
+            className={cn(
+                "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-muted [&_svg]:size-4",
+                danger ? "text-destructive" : "text-foreground [&_svg]:text-muted-foreground",
+            )}
+        >
+            {icon}
+            {label}
+        </button>
+    );
+}
+
+/** Mesajın "daha fazla" menüsü: kopyala, ilet, bilgi, düzenle, sil */
+function MessageMenu({
+    items,
+    align,
+}: {
+    items: { icon: React.ReactNode; label: string; onClick: () => void; danger?: boolean }[];
+    align: "start" | "end";
+}) {
+    const [open, setOpen] = useState(false);
+    const ref = useRef<HTMLSpanElement>(null);
+
+    useEffect(() => {
+        if (!open) return;
+        function close(event: PointerEvent) {
+            if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false);
+        }
+        document.addEventListener("pointerdown", close);
+        return () => document.removeEventListener("pointerdown", close);
+    }, [open]);
+
+    return (
+        <span ref={ref} className="relative">
+            <Button
+                variant="ghost"
+                size="icon-xs"
+                onClick={(event) => {
+                    event.stopPropagation();
+                    setOpen((value) => !value);
+                }}
+                aria-label="Diğer işlemler"
+                title="Diğer işlemler"
+            >
+                <MoreVertical />
+            </Button>
+            {open && (
+                <span
+                    role="menu"
+                    className={cn(
+                        "absolute bottom-full z-20 mb-1 flex w-44 flex-col rounded-xl border border-border bg-popover p-1 shadow-lg",
+                        align === "end" ? "right-0" : "left-0",
+                    )}
+                >
+                    {items.map((item) => (
+                        <MenuItem
+                            key={item.label}
+                            icon={item.icon}
+                            label={item.label}
+                            danger={item.danger}
+                            onClick={() => {
+                                setOpen(false);
+                                item.onClick();
+                            }}
+                        />
+                    ))}
+                </span>
+            )}
+        </span>
     );
 }

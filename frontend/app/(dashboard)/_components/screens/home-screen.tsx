@@ -49,6 +49,11 @@ const ACTION_ITEMS: SourceItem[] = [
   { href: "/arac-yaklasanlar", label: "Yaklaşan poliçe, vergi ve muayeneler" },
 ];
 
+/** Mesajlarım: KİS'te okunmamış mesaj varsa Bekleyen işlerim'in üstünde görünür */
+const MESSAGE_ITEMS: SourceItem[] = [
+  { href: "/kis", label: "KİS: okunmamış mesajlarınız" },
+];
+
 /**
  * Bildirimler: kişiye bilgi verilenler; işlem beklenmez. Ana sayfada liste
  * olarak gösterilmez (yeri zil ve Bildirimler sayfası); bantta yalnızca
@@ -110,6 +115,7 @@ export function HomeScreen() {
     });
   }
 
+  const messages = rowsOf(MESSAGE_ITEMS);
   const actions = rowsOf(ACTION_ITEMS);
   const infos = rowsOf(INFO_ITEMS);
   const actionTotal = actions.reduce((sum, row) => sum + row.count, 0);
@@ -175,6 +181,17 @@ export function HomeScreen() {
           </p>
         )}
       </section>
+
+      {/* Mesajlarım: yalnızca okunmamış KİS mesajı varsa */}
+      {messages.length > 0 && (
+        <RowSection
+          id="home-messages"
+          title="Mesajlarım"
+          rows={messages}
+          loaded={loaded}
+          emptyText="Okunmamış mesajınız bulunmuyor."
+        />
+      )}
 
       {/* Bekleyen işlerim: yalnızca kişiden işlem bekleyenler */}
       <RowSection

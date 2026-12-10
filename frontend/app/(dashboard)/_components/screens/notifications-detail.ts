@@ -435,7 +435,8 @@ async function lateAlerts(): Promise<NotificationDetail[]> {
 const unreadChats: Loader = async () => {
   const items = await fetchConversations();
   return items
-    .filter((item) => item.unreadCount > 0)
+    // Sessize alınan sohbetler bildirimde görünmez
+    .filter((item) => item.unreadCount > 0 && !item.muted)
     .map((item) => ({
       key: String(item.id),
       title: item.name,

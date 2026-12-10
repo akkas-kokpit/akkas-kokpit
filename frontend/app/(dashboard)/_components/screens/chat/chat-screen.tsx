@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Loader2, MessageCircle, MessageSquarePlus, Search, Users } from "lucide-react";
+import { BellOff, Loader2, MessageCircle, MessageSquarePlus, Pin, Search, Users } from "lucide-react";
 
+import { hasPermission } from "@/app/(dashboard)/_lib/permissions";
 import { useLiveSessionUser } from "@/components/auth/live-session-user";
+import { Toaster, useToasts } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import {
     CHAT_CHANGED_EVENT,
@@ -41,6 +43,11 @@ function setUrlConversation(id: number | null) {
  */
 export function ChatScreen() {
     const user = useLiveSessionUser();
+    /** Yetkilendirme'de "KİS'te grup kur" */
+    const canCreateGroup = hasPermission(user, "chat:create-group");
+    /** Yetkilendirme'de "KİS'te toplu mesaj gönder" */
+    const canBroadcast = hasPermission(user, "chat:broadcast");
+    const { toasts, showToast, dismissToast } = useToasts();
     const [conversations, setConversations] = useState<ChatConversation[] | null>(null);
     const [listError, setListError] = useState<string | null>(null);
     const [query, setQuery] = useState("");
@@ -136,6 +143,8 @@ export function ChatScreen() {
                         const changed =
                             current.name !== detail.name ||
                             current.isAdmin !== detail.isAdmin ||
+                            current.description !== detail.description ||
+                            Boolean(current.photoPath) !== Boolean(detail.photoPath) ||
                             current.members.map((m) => `${m.id}:${m.isAdmin}`).join() !==
                                 detail.members.map((m) => `${m.id}:${m.isAdmin}`).join();
                         return changed ? detail : current;
@@ -167,7 +176,8 @@ export function ChatScreen() {
         return conversations.filter((item) => normalizeSearch(item.name).includes(term));
     }, [conversations, query]);
 
-    const totalUnread = conversations?.reduce((sum, item) => sum + item.unreadCount, 0) ?? 0;
+    const totalUnread =
+        conversations?.reduce((sum, item) => sum + (item.muted ? 0 : item.unreadCount), 0) ?? 0;
 
     return (
         <div className="flex flex-col gap-2.5">
@@ -198,30 +208,36 @@ export function ChatScreen() {
                 >
                     <header className="flex items-center justify-between gap-2 px-4 pt-4 pb-2">
                         <h2 className="text-base font-semibold tracking-tight text-foreground">Sohbetler</h2>
-                        <div className="flex shrink-0 gap-1">
+                        {/* Düğmeler yazılı: yalnız simgeden ne yaptığı anlaşılmıyordu.
+                            Dar tablet görünümünde sığsın diye "Yeni" kelimesi düşer. */}
+                        <div className="flex shrink-0 gap-1.5">
                             <Button
-                                variant="outline"
-                                size="icon"
-                                title="Yeni grup"
-                                aria-label="Yeni grup"
-                                onClick={() => {
-                                    ensurePeople();
-                                    setDialog("group");
-                                }}
-                            >
-                                <Users />
-                            </Button>
-                            <Button
-                                size="icon"
-                                title="Yeni mesaj"
-                                aria-label="Yeni mesaj"
+                                size="sm"
+                                title="Bir kişiye yeni mesaj yaz"
                                 onClick={() => {
                                     ensurePeople();
                                     setDialog("direct");
                                 }}
                             >
                                 <MessageSquarePlus />
+                                <span className="md:hidden lg:inline">Yeni mesaj</span>
+                                <span className="hidden md:inline lg:hidden">Mesaj</span>
                             </Button>
+                            {canCreateGroup && (
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    title="Yeni grup kur"
+                                    onClick={() => {
+                                        ensurePeople();
+                                        setDialog("group");
+                                    }}
+                                >
+                                    <Users />
+                                    <span className="md:hidden lg:inline">Yeni grup</span>
+                                    <span className="hidden md:inline lg:hidden">Grup</span>
+                                </Button>
+                            )}
                         </div>
                     </header>
 
@@ -291,14 +307,19 @@ export function ChatScreen() {
                                         <ConversationAvatar conversation={item} className="size-11" />
                                         <span className="min-w-0 flex-1">
                                             <span className="flex items-baseline justify-between gap-2">
-                                                <span className={cn("truncate text-sm", item.unreadCount > 0 ? "font-semibold" : "font-medium")}>
-                                                    {item.name}
+                                                <span className="flex min-w-0 items-center gap-1.5">
+                                                    {item.type === "GROUP" && (
+                                                        <Users className="size-3.5 shrink-0 text-muted-foreground" aria-label="Grup" />
+                                                    )}
+                                                    <span className={cn("truncate text-sm", item.unreadCount > 0 ? "font-semibold" : "font-medium")}>
+                                                        {item.name}
+                                                    </span>
                                                 </span>
                                                 {item.lastMessageAt && (
                                                     <span
                                                         className={cn(
                                                             "shrink-0 text-[11px]",
-                                                            item.unreadCount > 0 ? "font-semibold text-primary" : "text-muted-foreground",
+                                                            item.unreadCount > 0 && !item.muted ? "font-semibold text-primary" : "text-muted-foreground",
                                                         )}
                                                     >
                                                         {formatListTime(item.lastMessageAt)}
@@ -315,11 +336,20 @@ export function ChatScreen() {
                                                 >
                                                     {last ? `${prefix}${last.preview}` : `${item.memberCount} üye`}
                                                 </span>
-                                                {item.unreadCount > 0 && (
-                                                    <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground">
-                                                        {item.unreadCount > 99 ? "99+" : item.unreadCount}
-                                                    </span>
-                                                )}
+                                                <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
+                                                    {item.muted && <BellOff className="size-3.5" aria-label="Sessizde" />}
+                                                    {item.pinned && <Pin className="size-3.5 rotate-45" aria-label="Sabitlendi" />}
+                                                    {item.unreadCount > 0 && (
+                                                        <span
+                                                            className={cn(
+                                                                "flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold",
+                                                                item.muted ? "bg-muted-foreground/40 text-white" : "bg-primary text-primary-foreground",
+                                                            )}
+                                                        >
+                                                            {item.unreadCount > 99 ? "99+" : item.unreadCount}
+                                                        </span>
+                                                    )}
+                                                </span>
                                             </span>
                                         </span>
                                     </button>
@@ -344,6 +374,7 @@ export function ChatScreen() {
                             setDialog("info");
                         }}
                         onActivity={loadList}
+                        onConversationChanged={(detail) => setActive(detail)}
                     />
                 ) : (
                     <section
@@ -361,13 +392,15 @@ export function ChatScreen() {
                                 </span>
                                 <h2 className="text-lg font-semibold">Kokpit İletişim Sistemi</h2>
                                 <p className="max-w-sm text-sm text-muted-foreground">
-                                    Soldan bir sohbet seçin ya da çalışma arkadaşınıza yeni bir mesaj gönderin. Ekibinizle
-                                    konuşmak için grup kurabilirsiniz.
+                                    Soldan bir sohbet seçin ya da çalışma arkadaşınıza yeni bir mesaj gönderin.
+                                    {canCreateGroup && " Ekibinizle konuşmak için grup kurabilirsiniz."}
                                 </p>
                             </>
                         )}
                     </section>
                 )}
+
+                <Toaster toasts={toasts} onDismiss={dismissToast} />
 
                 {(dialog === "direct" || dialog === "group") && (
                     <NewChatDialog
@@ -376,10 +409,22 @@ export function ChatScreen() {
                         peopleLoading={peopleLoading}
                         onClose={() => setDialog(null)}
                         onOpened={handleOpened}
+                        canBroadcast={canBroadcast}
+                        onBroadcastSent={(sent, skipped) => {
+                            setDialog(null);
+                            loadList();
+                            showToast({
+                                kind: "success",
+                                title:
+                                    skipped > 0
+                                        ? `Toplu mesaj ${sent} kişiye gönderildi. ${skipped} kişiye gönderilemedi (pasif ya da KİS'i kapalı).`
+                                        : `Toplu mesaj ${sent} kişiye gönderildi.`,
+                            });
+                        }}
                     />
                 )}
 
-                {dialog === "info" && active && active.type === "GROUP" && (
+                {dialog === "info" && active && (
                     <GroupInfoDialog
                         conversation={active}
                         currentUserId={user.id}

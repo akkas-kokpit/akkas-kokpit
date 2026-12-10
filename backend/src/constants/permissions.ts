@@ -2,7 +2,6 @@
 // Kaynak: frontend navigation.ts (sayfalar) ve permission-catalog.ts (butonlar)
 export const PERMISSIONS = [
   "home:view",
-  "announcements:manage",
   "people:view",
   "my-teams:view",
   "my-assets:view",
@@ -48,6 +47,9 @@ export const PERMISSIONS = [
   "signatures:view-all",
   "permissions:manage",
   "disclosure:view",
+  "chat:create-group",
+  "chat:broadcast",
+  "chat:blocked",
   "report-calendar:view-all",
   "pdks:view-all",
   "kpi:view-all",

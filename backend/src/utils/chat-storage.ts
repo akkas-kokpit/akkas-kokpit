@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
-import { unlink } from "node:fs/promises";
+import { copyFile, unlink } from "node:fs/promises";
 import path from "node:path";
 
 import jwt from "jsonwebtoken";
@@ -123,6 +123,47 @@ export async function removeChatFile(storedName: string | null | undefined): Pro
   } catch {
     // Dosya zaten yoksa sorun değil
   }
+}
+
+/** İletilen mesajın eki: dosya kopyalanır (asıl mesaj silinse de iletilen kalır) */
+export async function copyChatFile(storedName: string, fileName: string): Promise<string> {
+  const next = newChatStoredName(fileName);
+  await copyFile(chatFilePath(storedName), chatFilePath(next));
+  return next;
+}
+
+/* ---------- Grup fotoğrafı ---------- */
+
+/** Grup fotoğrafı en fazla 5 MB; yalnızca PNG, JPG, WebP */
+export const CHAT_PHOTO_MAX_SIZE = 5 * 1024 * 1024;
+
+export function isChatPhotoName(fileName: string): boolean {
+  return ["png", "jpg", "jpeg", "webp"].includes(extensionOf(fileName));
+}
+
+const PHOTO_LINK_AUDIENCE = "chat-photo";
+
+export type ChatPhotoLink = { conversationId: number; storedName: string };
+
+export function signChatPhotoToken(payload: ChatPhotoLink): string {
+  return jwt.sign(payload, env.jwtSecret, { audience: PHOTO_LINK_AUDIENCE, expiresIn: 6 * 60 * 60 });
+}
+
+export function verifyChatPhotoToken(token: string): ChatPhotoLink | null {
+  try {
+    const payload = jwt.verify(token, env.jwtSecret, { audience: PHOTO_LINK_AUDIENCE });
+    if (
+      typeof payload === "object" &&
+      payload !== null &&
+      typeof payload.conversationId === "number" &&
+      typeof payload.storedName === "string"
+    ) {
+      return { conversationId: payload.conversationId, storedName: payload.storedName };
+    }
+  } catch {
+    // Süresi dolmuş ya da bozuk bağlantı
+  }
+  return null;
 }
 
 /* ---------- Dosya bağlantısı ---------- */

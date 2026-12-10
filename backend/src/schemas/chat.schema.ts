@@ -7,7 +7,7 @@ const conversationParams = z.object({ id });
 const userIds = z
   .array(z.number().int().positive("Geçersiz kişi."), { error: "Kişi seçin." })
   .min(1, "En az bir kişi seçin.")
-  .max(200, "Bir seferde en fazla 200 kişi eklenebilir.")
+  .max(1000, "Bir seferde en fazla 1000 kişi eklenebilir.")
   .transform((list) => Array.from(new Set(list)));
 
 const groupName = z
@@ -29,9 +29,43 @@ export const chatGroupCreateSchema = z.object({
   body: z.object({ name: groupName, memberIds: userIds }),
 });
 
+/** Grup adı ve/veya açıklaması (en az biri) */
 export const chatGroupRenameSchema = z.object({
   params: conversationParams,
-  body: z.object({ name: groupName }),
+  body: z
+    .object({
+      name: groupName.optional(),
+      description: z
+        .string()
+        .trim()
+        .max(500, "Açıklama en fazla 500 karakter olabilir.")
+        .nullable()
+        .optional(),
+    })
+    .refine((data) => data.name !== undefined || data.description !== undefined, {
+      message: "Değiştirilecek bilgi yok.",
+    }),
+});
+
+/** Kişiye özel sohbet ayarları: sessize alma, sabitleme */
+export const chatSettingsSchema = z.object({
+  params: conversationParams,
+  body: z
+    .object({ muted: z.boolean().optional(), pinned: z.boolean().optional() })
+    .refine((data) => data.muted !== undefined || data.pinned !== undefined, {
+      message: "Değiştirilecek ayar yok.",
+    }),
+});
+
+export const chatForwardSchema = z.object({
+  params: z.object({ messageId: id }),
+  body: z.object({
+    conversationIds: z
+      .array(z.number().int().positive(), { error: "Sohbet seçin." })
+      .min(1, "En az bir sohbet seçin.")
+      .max(20, "Bir seferde en fazla 20 sohbete iletilebilir.")
+      .transform((list) => Array.from(new Set(list))),
+  }),
 });
 
 export const chatAddMembersSchema = z.object({
@@ -55,6 +89,14 @@ export const chatReadSchema = z.object({
 
 export const chatMessageIdSchema = z.object({
   params: z.object({ messageId: id }),
+});
+
+export const chatReactionSchema = z.object({
+  params: z.object({ messageId: id }),
+  body: z.object({
+    // null: tepkiyi kaldır
+    emoji: z.string().trim().min(1).max(16, "Geçersiz emoji.").nullable(),
+  }),
 });
 
 export const chatEditMessageSchema = z.object({
