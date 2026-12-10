@@ -48,6 +48,7 @@ export const PERMISSIONS = [
   "permissions:manage",
   "disclosure:view",
   "chat:create-group",
+  "chat:broadcast",
   "chat:blocked",
   "report-calendar:view-all",
   "pdks:view-all",

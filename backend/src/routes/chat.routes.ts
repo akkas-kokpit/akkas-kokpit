@@ -89,6 +89,8 @@ chatRouter.post(
   chatMessageUpload,
   chatController.send,
 );
+// Toplu mesaj: Yetkilendirme'de "KİS'te toplu mesaj gönder"
+chatRouter.post("/broadcast", requirePermission("chat:broadcast"), chatMessageUpload, chatController.broadcast);
 chatRouter.post("/conversations/:id/read", validate(chatReadSchema), chatController.markRead);
 
 chatRouter.patch("/messages/:messageId", validate(chatEditMessageSchema), chatController.editMessage);

@@ -8,11 +8,14 @@ import {
     Download,
     Loader2,
     LogOut,
+    Megaphone,
+    Paperclip,
     Pencil,
     Pin,
     ShieldOff,
     UserMinus,
     UserPlus,
+    X,
 } from "lucide-react";
 
 import { PersonAvatar } from "@/components/person-avatar";
@@ -37,6 +40,7 @@ import {
     createGroup,
     openDirectConversation,
     removeGroupMember,
+    sendBroadcast,
     renameGroup,
     setGroupAdmin,
     type ChatConversationDetail,
@@ -67,13 +71,20 @@ export function NewChatDialog({
     peopleLoading,
     onClose,
     onOpened,
+    canBroadcast = false,
+    onBroadcastSent,
 }: {
     mode: "direct" | "group";
     people: ChatPerson[] | null;
     peopleLoading: boolean;
     onClose: () => void;
     onOpened: (conversation: ChatConversationDetail) => void;
+    /** Yetkilendirme'de "KİS'te toplu mesaj gönder" varsa Yeni mesaj'da seçenek çıkar */
+    canBroadcast?: boolean;
+    /** Toplu mesaj gönderildi (sohbet listesi yenilensin) */
+    onBroadcastSent?: (sent: number, skipped: number) => void;
 }) {
+    const [broadcast, setBroadcast] = useState(false);
     const [step, setStep] = useState<"people" | "name">("people");
     const [selected, setSelected] = useState<Map<number, ChatPerson>>(new Map());
     const [name, setName] = useState("");
@@ -126,9 +137,37 @@ export function NewChatDialog({
         }
     }
 
+    if (mode === "direct" && broadcast) {
+        return (
+            <BroadcastDialog
+                people={people}
+                peopleLoading={peopleLoading}
+                onClose={onClose}
+                onSent={(sent, skipped) => onBroadcastSent?.(sent, skipped)}
+            />
+        );
+    }
+
     if (mode === "direct") {
         return (
             <ChatModal title="Yeni mesaj" onClose={onClose}>
+                {canBroadcast && (
+                    <button
+                        type="button"
+                        onClick={() => setBroadcast(true)}
+                        className="mx-4 mt-3 flex items-center gap-3 rounded-lg border border-border px-3 py-2.5 text-left transition-colors hover:bg-muted/60"
+                    >
+                        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                            <Megaphone className="size-4" />
+                        </span>
+                        <span className="min-w-0">
+                            <span className="block text-sm font-medium">Toplu mesaj gönder</span>
+                            <span className="block text-xs text-muted-foreground">
+                                Birden çok kişiye, her birine ayrı ayrı. Cevaplar yalnız size gelir.
+                            </span>
+                        </span>
+                    </button>
+                )}
                 {error && <p className="mx-4 mt-3 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
                 <PeoplePicker people={people} loading={peopleLoading || busy} mode="single" onPick={pickDirect} />
             </ChatModal>
@@ -192,6 +231,175 @@ export function NewChatDialog({
                     <p className="text-xs text-muted-foreground">
                         Grubu siz yönetirsiniz: kişi ekleyip çıkarabilir, grup adını değiştirebilir, başka bir üyeyi
                         yönetici yapabilirsiniz.
+                    </p>
+                    <SelectedChips people={[...selected.values()]} onRemove={toggle} />
+                </div>
+            )}
+        </ChatModal>
+    );
+}
+
+/* ------------------------------------------------------------------ */
+/* Toplu mesaj                                                          */
+/* ------------------------------------------------------------------ */
+
+const BROADCAST_MAX_FILES = 5;
+
+function BroadcastDialog({
+    people,
+    peopleLoading,
+    onClose,
+    onSent,
+}: {
+    people: ChatPerson[] | null;
+    peopleLoading: boolean;
+    onClose: () => void;
+    onSent: (sent: number, skipped: number) => void;
+}) {
+    const [step, setStep] = useState<"people" | "message">("people");
+    const [selected, setSelected] = useState<Map<number, ChatPerson>>(new Map());
+    const [body, setBody] = useState("");
+    const [files, setFiles] = useState<File[]>([]);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const fileInput = useRef<HTMLInputElement>(null);
+
+    const selectedIds = useMemo(() => new Set(selected.keys()), [selected]);
+
+    function toggle(person: ChatPerson) {
+        setSelected((current) => {
+            const next = new Map(current);
+            if (next.has(person.id)) next.delete(person.id);
+            else next.set(person.id, person);
+            return next;
+        });
+    }
+
+    function setMany(list: ChatPerson[], select: boolean) {
+        setSelected((current) => {
+            const next = new Map(current);
+            list.forEach((person) => (select ? next.set(person.id, person) : next.delete(person.id)));
+            return next;
+        });
+    }
+
+    async function submit() {
+        if (!body.trim() && files.length === 0) {
+            setError("Mesaj yazın ya da dosya ekleyin.");
+            return;
+        }
+        setBusy(true);
+        setError(null);
+        try {
+            const result = await sendBroadcast([...selected.keys()], body.trim(), files);
+            onSent(result.sent, result.skipped);
+        } catch (err) {
+            setError(errorText(err));
+            setBusy(false);
+        }
+    }
+
+    return (
+        <ChatModal
+            title={step === "people" ? "Toplu mesaj: kişileri seçin" : "Toplu mesaj: mesajınız"}
+            onClose={onClose}
+            footer={
+                <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs text-muted-foreground">{selected.size} kişi seçildi</span>
+                    {step === "people" ? (
+                        <Button onClick={() => setStep("message")} disabled={selected.size === 0}>
+                            İleri
+                        </Button>
+                    ) : (
+                        <div className="flex gap-2">
+                            <Button variant="outline" onClick={() => setStep("people")} disabled={busy}>
+                                Geri
+                            </Button>
+                            <Button onClick={submit} disabled={busy}>
+                                {busy ? <Loader2 className="animate-spin" /> : <Megaphone />}
+                                {selected.size} kişiye gönder
+                            </Button>
+                        </div>
+                    )}
+                </div>
+            }
+        >
+            {error && <p className="mx-4 mt-3 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
+            {step === "people" ? (
+                <>
+                    <SelectedChips people={[...selected.values()]} onRemove={toggle} />
+                    <PeoplePicker
+                        people={people}
+                        loading={peopleLoading}
+                        mode="multiple"
+                        selected={selectedIds}
+                        onToggle={toggle}
+                        onSetMany={setMany}
+                    />
+                </>
+            ) : (
+                <div className="flex flex-col gap-3 px-5 py-4">
+                    <label className="flex flex-col gap-1.5">
+                        <span className="text-sm font-medium">Mesaj</span>
+                        <textarea
+                            autoFocus
+                            value={body}
+                            rows={5}
+                            maxLength={4000}
+                            onChange={(event) => setBody(event.target.value)}
+                            placeholder="Mesajınızı yazın"
+                            className="w-full resize-y rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
+                        />
+                    </label>
+
+                    <div className="flex flex-col gap-2">
+                        <input
+                            ref={fileInput}
+                            type="file"
+                            multiple
+                            hidden
+                            onChange={(event) => {
+                                const picked = Array.from(event.target.files ?? []);
+                                setFiles((current) => [...current, ...picked].slice(0, BROADCAST_MAX_FILES));
+                                event.target.value = "";
+                            }}
+                        />
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            className="self-start"
+                            onClick={() => fileInput.current?.click()}
+                            disabled={files.length >= BROADCAST_MAX_FILES}
+                        >
+                            <Paperclip /> Dosya ekle
+                        </Button>
+                        {files.length > 0 && (
+                            <ul className="flex flex-col gap-1">
+                                {files.map((file, index) => (
+                                    <li
+                                        key={`${file.name}-${index}`}
+                                        className="flex items-center justify-between gap-2 rounded-lg bg-muted/60 px-3 py-1.5 text-xs"
+                                    >
+                                        <span className="truncate">
+                                            {file.name} · {formatFileSize(file.size)}
+                                        </span>
+                                        <button
+                                            type="button"
+                                            aria-label={`${file.name} dosyasını çıkar`}
+                                            onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}
+                                            className="shrink-0 text-muted-foreground hover:text-foreground"
+                                        >
+                                            <X className="size-3.5" />
+                                        </button>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </div>
+
+                    <p className="text-xs text-muted-foreground">
+                        Mesaj her kişiye kendi birebir sohbetinde ayrı ayrı gider ve &quot;Toplu mesaj&quot; olarak
+                        işaretlenir. Alıcılar birbirini görmez; cevaplar yalnız size gelir.
                     </p>
                     <SelectedChips people={[...selected.values()]} onRemove={toggle} />
                 </div>

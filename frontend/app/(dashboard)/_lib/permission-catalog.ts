@@ -29,6 +29,11 @@ const ACTION_PERMISSIONS = {
     group: "Kokpit İletişim Sistemi (KİS)",
     note: "Bu yoksa kişi birebir yazışır ve eklendiği gruplarda konuşur, yeni grup kuramaz.",
   },
+  "chat:broadcast": {
+    label: "KİS'te toplu mesaj gönder",
+    group: "Kokpit İletişim Sistemi (KİS)",
+    note: "Bir mesajı birden çok kişiye, her birine kendi birebir sohbetinde ayrı ayrı gönderir.",
+  },
   "chat:blocked": {
     label: "KİS'i kapat",
     group: "Kokpit İletişim Sistemi (KİS)",

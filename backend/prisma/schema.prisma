@@ -3682,6 +3682,8 @@ model ChatMessage {
   deletedAt      DateTime?
   /// Başka bir sohbetten iletildi
   forwarded      Boolean          @default(false)
+  /// Toplu mesajla gönderildi (her alıcıya birebir sohbetinde ayrı ayrı)
+  broadcast      Boolean          @default(false)
   /// Yanıtlanan mesaj (WhatsApp'taki alıntı)
   replyToId      Int?
   replyTo        ChatMessage?     @relation("ChatMessageReply", fields: [replyToId], references: [id], onDelete: SetNull)

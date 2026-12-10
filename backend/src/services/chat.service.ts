@@ -129,6 +129,8 @@ export type ChatMessageDto = {
   reactions: ChatReactionDto[];
   /** Başka bir sohbetten iletildi */
   forwarded: boolean;
+  /** Toplu mesajla gönderildi */
+  broadcast: boolean;
 };
 
 export type ChatMediaItem = {
@@ -263,6 +265,7 @@ function toMessage(row: ChatMessageRow): ChatMessageDto {
       : row.attachments.map(toAttachment),
     reactions: row.deletedAt ? [] : groupReactions(row.reactions),
     forwarded: row.forwarded,
+    broadcast: row.broadcast,
     replyTo:
       row.replyToId === null
         ? null
@@ -298,6 +301,42 @@ function joinNames(names: string[]): string {
 }
 
 /* ---------------- Servis ---------------- */
+
+/** Gönderilecek metni ve ekleri kontrol eder (normal ve toplu mesaj) */
+function buildOutgoing(
+  rawBody: unknown,
+  files: UploadedFile[],
+  options: Pick<ChatSendOptions, "voice" | "voiceDurationSec">,
+) {
+  const body = typeof rawBody === "string" ? rawBody.trim() : "";
+  if (!body && files.length === 0) throw invalid("Mesaj boş olamaz.", "body");
+  if (body.length > CHAT_MESSAGE_MAX_LENGTH) {
+    throw invalid(`Mesaj en fazla ${CHAT_MESSAGE_MAX_LENGTH} karakter olabilir.`, "body");
+  }
+
+  if (options.voice && files.length !== 1) throw invalid("Sesli mesaj kaydı bulunamadı.");
+
+  const attachments = files.map((file) => {
+    const fileName = cleanFileName(file.originalname);
+    const mimeType = chatMime(fileName, file.mimetype) ?? "application/octet-stream";
+    if (!isChatVideoMime(mimeType) && file.size > CHAT_MAX_FILE_SIZE) {
+      throw invalid(`"${fileName}" 20 MB'tan büyük olamaz. Yalnızca videolar 50 MB'a kadar gönderilebilir.`);
+    }
+    const isVoice = options.voice && isChatAudioMime(mimeType);
+    return {
+      fileName: isVoice ? "Sesli mesaj" : fileName,
+      storedName: file.filename,
+      mimeType,
+      size: file.size,
+      isVoice,
+      durationSec: isVoice ? options.voiceDurationSec : null,
+    };
+  });
+  return { body, attachments };
+}
+
+/** Toplu mesajda bir seferde en fazla bu kadar alıcı */
+export const CHAT_BROADCAST_MAX_RECIPIENTS = 1000;
 
 /** KİS'i kapatılmış kişiye yazılamaz */
 function blockedRecipient(name?: string) {
@@ -643,30 +682,7 @@ export class ChatService {
     try {
       await this.assertDirectWritable(viewerId, await this.memberConversation(viewerId, id));
 
-      const body = typeof rawBody === "string" ? rawBody.trim() : "";
-      if (!body && files.length === 0) throw invalid("Mesaj boş olamaz.", "body");
-      if (body.length > CHAT_MESSAGE_MAX_LENGTH) {
-        throw invalid(`Mesaj en fazla ${CHAT_MESSAGE_MAX_LENGTH} karakter olabilir.`, "body");
-      }
-
-      if (options.voice && files.length !== 1) throw invalid("Sesli mesaj kaydı bulunamadı.");
-
-      const attachments = files.map((file) => {
-        const fileName = cleanFileName(file.originalname);
-        const mimeType = chatMime(fileName, file.mimetype) ?? "application/octet-stream";
-        if (!isChatVideoMime(mimeType) && file.size > CHAT_MAX_FILE_SIZE) {
-          throw invalid(`"${fileName}" 20 MB'tan büyük olamaz. Yalnızca videolar 50 MB'a kadar gönderilebilir.`);
-        }
-        const isVoice = options.voice && isChatAudioMime(mimeType);
-        return {
-          fileName: isVoice ? "Sesli mesaj" : fileName,
-          storedName: file.filename,
-          mimeType,
-          size: file.size,
-          isVoice,
-          durationSec: isVoice ? options.voiceDurationSec : null,
-        };
-      });
+      const { body, attachments } = buildOutgoing(rawBody, files, options);
 
       // Yanıtlanan mesaj aynı sohbette olmalı
       if (options.replyToId !== null) {
@@ -685,6 +701,71 @@ export class ChatService {
       );
       stopTyping(id, viewerId);
       return toMessage(message);
+    } catch (error) {
+      await cleanup();
+      throw error;
+    }
+  }
+
+  /**
+   * Toplu mesaj: aynı mesaj her alıcıya kendi birebir sohbetinde ayrı ayrı
+   * gider (WhatsApp'taki gibi). Alıcılar birbirini görmez; cevaplar yalnız
+   * gönderene gelir. KİS'i kapatılmış ya da pasif kişiler atlanır.
+   * Ekler her alıcı için kopyalanır (biri silince diğerlerinde kalsın).
+   */
+  async broadcast(
+    viewerId: number,
+    rawBody: unknown,
+    files: UploadedFile[],
+    rawUserIds: number[],
+  ): Promise<{ sent: number; skipped: number }> {
+    const cleanup = () => Promise.all(files.map((file) => removeChatFile(file.filename)));
+
+    try {
+      const ids = [...new Set(rawUserIds)].filter((id) => id !== viewerId);
+      if (ids.length === 0) throw invalid("En az bir kişi seçin.", "userIds");
+      if (ids.length > CHAT_BROADCAST_MAX_RECIPIENTS) {
+        throw invalid(`Toplu mesaj en fazla ${CHAT_BROADCAST_MAX_RECIPIENTS} kişiye gönderilebilir.`, "userIds");
+      }
+
+      const { body, attachments } = buildOutgoing(rawBody, files, { voice: false, voiceDurationSec: null });
+
+      const [users, blocked] = await Promise.all([
+        this.repository.findActiveUsers(ids),
+        this.repository.findChatBlockedUserIds(),
+      ]);
+      const recipients = users.filter((user) => !blocked.has(user.id));
+      if (recipients.length === 0) throw invalid("Seçilen kişilerin hiçbirine mesaj gönderilemiyor.", "userIds");
+
+      let sent = 0;
+      for (const recipient of recipients) {
+        const key = [viewerId, recipient.id].sort((a, b) => a - b).join(":");
+        let conversation = await this.repository.findByDirectKey(key);
+        if (!conversation) {
+          try {
+            conversation = await this.repository.createDirect(key, viewerId, recipient.id);
+          } catch {
+            conversation = await this.repository.findByDirectKey(key);
+            if (!conversation) continue;
+          }
+        }
+
+        const copies: typeof attachments = [];
+        try {
+          for (const file of attachments) {
+            copies.push({ ...file, storedName: await copyChatFile(file.storedName, file.fileName) });
+          }
+          await this.repository.createMessage(conversation.id, viewerId, body || null, copies, null, false, true);
+          sent += 1;
+        } catch (error) {
+          await Promise.all(copies.map((copy) => removeChatFile(copy.storedName)));
+          throw error;
+        }
+      }
+
+      // Yüklenen asıl dosyalar kopyalandı; kendileri artık gerekmez
+      await cleanup();
+      return { sent, skipped: ids.length - sent };
     } catch (error) {
       await cleanup();
       throw error;

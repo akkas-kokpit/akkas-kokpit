@@ -99,6 +99,8 @@ export type ChatMessage = {
   reactions: ChatReaction[];
   /** Başka bir sohbetten iletildi */
   forwarded: boolean;
+  /** Toplu mesajla gönderildi */
+  broadcast: boolean;
 };
 
 export type ChatMediaItem = {
@@ -324,6 +326,19 @@ export async function sendMessage(
       body: data,
     })
   ).message;
+}
+
+/** Toplu mesaj: her alıcıya kendi birebir sohbetinde ayrı ayrı gider */
+export async function sendBroadcast(
+  userIds: number[],
+  body: string,
+  files: File[],
+): Promise<{ sent: number; skipped: number }> {
+  const data = new FormData();
+  data.append("body", body);
+  data.append("userIds", JSON.stringify(userIds));
+  files.forEach((file) => data.append("files", file));
+  return apiFetch<{ sent: number; skipped: number }>("/chat/broadcast", { method: "POST", body: data });
 }
 
 export async function editMessage(messageId: number, body: string): Promise<ChatMessage> {

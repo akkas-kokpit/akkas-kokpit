@@ -5,20 +5,21 @@ import {
     ArrowDown,
     ArrowLeft,
     BellOff,
-    Copy,
-    CornerUpRight,
-    MoreVertical,
-    Pin,
-    Search,
     Check,
     CheckCheck,
+    Copy,
+    CornerUpRight,
     Download,
     Info,
     Loader2,
+    Megaphone,
     Mic,
+    MoreVertical,
     Paperclip,
     Pencil,
+    Pin,
     Reply,
+    Search,
     SendHorizontal,
     Smile,
     SmilePlus,
@@ -1398,6 +1399,11 @@ function MessageBubble({
                 {message.forwarded && !deleted && (
                     <p className={cn("mb-0.5 flex items-center gap-1 text-[11px] italic", mine ? "text-primary-foreground/75" : "text-muted-foreground")}>
                         <CornerUpRight className="size-3" /> İletildi
+                    </p>
+                )}
+                {message.broadcast && !deleted && (
+                    <p className={cn("mb-0.5 flex items-center gap-1 text-[11px] italic", mine ? "text-primary-foreground/75" : "text-muted-foreground")}>
+                        <Megaphone className="size-3" /> Toplu mesaj
                     </p>
                 )}
 

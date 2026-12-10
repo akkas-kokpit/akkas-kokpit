@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Loader2, Search, X } from "lucide-react";
+import { Check, Loader2, Search, Users, X } from "lucide-react";
 
-import { PersonAvatar, avatarInitials } from "@/components/person-avatar";
+import { PersonAvatar } from "@/components/person-avatar";
 import { Button } from "@/components/ui/button";
 import { chatPhotoUrl, type ChatConversation, type ChatPerson } from "@/lib/chat";
 import { cn } from "@/lib/utils";
@@ -45,16 +45,16 @@ export function ConversationAvatar({
             />
         );
     }
-    const initials = avatarInitials(conversation.name) || "G";
+    // Fotoğrafı olmayan grup: baş harf yerine grup simgesi (kişiyle karışmasın)
     return (
         <span
             aria-hidden
             className={cn(
-                "flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/15 text-sm font-semibold text-primary",
+                "flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary",
                 className,
             )}
         >
-            {initials}
+            <Users className="size-[45%]" />
         </span>
     );
 }

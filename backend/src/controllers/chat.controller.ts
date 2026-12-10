@@ -153,6 +153,24 @@ export class ChatController {
     }
   };
 
+  /** Toplu mesaj (multipart): body, files, userIds (JSON dizi) */
+  broadcast = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const files = (req.files as Express.Multer.File[] | undefined) ?? [];
+      let userIds: number[] = [];
+      try {
+        const parsed: unknown = JSON.parse(String(req.body?.userIds ?? "[]"));
+        if (Array.isArray(parsed)) userIds = parsed.map(Number).filter((id) => Number.isInteger(id) && id > 0);
+      } catch {
+        userIds = [];
+      }
+      const result = await this.chatService.broadcast(req.user!.id, req.body?.body, files, userIds);
+      res.status(HTTP_STATUS.CREATED).json(result);
+    } catch (error) {
+      next(error);
+    }
+  };
+
   markRead = async (req: Request<IdParams>, res: Response, next: NextFunction) => {
     try {
       await this.chatService.markRead(req.user!.id, Number(req.params.id), req.body.messageId);

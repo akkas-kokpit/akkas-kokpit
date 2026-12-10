@@ -419,6 +419,7 @@ export class ChatRepository {
     }[],
     replyToId: number | null,
     forwarded = false,
+    broadcast = false,
   ): Promise<ChatMessageRow> {
     return prisma.$transaction(async (tx) => {
       const message = await tx.chatMessage.create({
@@ -428,6 +429,7 @@ export class ChatRepository {
           body,
           replyToId,
           forwarded,
+          broadcast,
           attachments: { create: files },
         },
         include: messageInclude,

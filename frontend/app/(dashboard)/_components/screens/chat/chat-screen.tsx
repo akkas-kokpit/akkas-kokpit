@@ -5,6 +5,7 @@ import { BellOff, Loader2, MessageCircle, MessageSquarePlus, Pin, Search, Users 
 
 import { hasPermission } from "@/app/(dashboard)/_lib/permissions";
 import { useLiveSessionUser } from "@/components/auth/live-session-user";
+import { Toaster, useToasts } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import {
     CHAT_CHANGED_EVENT,
@@ -44,6 +45,9 @@ export function ChatScreen() {
     const user = useLiveSessionUser();
     /** Yetkilendirme'de "KİS'te grup kur" */
     const canCreateGroup = hasPermission(user, "chat:create-group");
+    /** Yetkilendirme'de "KİS'te toplu mesaj gönder" */
+    const canBroadcast = hasPermission(user, "chat:broadcast");
+    const { toasts, showToast, dismissToast } = useToasts();
     const [conversations, setConversations] = useState<ChatConversation[] | null>(null);
     const [listError, setListError] = useState<string | null>(null);
     const [query, setQuery] = useState("");
@@ -204,31 +208,35 @@ export function ChatScreen() {
                 >
                     <header className="flex items-center justify-between gap-2 px-4 pt-4 pb-2">
                         <h2 className="text-base font-semibold tracking-tight text-foreground">Sohbetler</h2>
-                        <div className="flex shrink-0 gap-1">
+                        {/* Düğmeler yazılı: yalnız simgeden ne yaptığı anlaşılmıyordu.
+                            Dar tablet görünümünde sığsın diye "Yeni" kelimesi düşer. */}
+                        <div className="flex shrink-0 gap-1.5">
                             {canCreateGroup && (
                                 <Button
                                     variant="outline"
-                                    size="icon"
-                                    title="Yeni grup"
-                                    aria-label="Yeni grup"
+                                    size="sm"
+                                    title="Yeni grup kur"
                                     onClick={() => {
                                         ensurePeople();
                                         setDialog("group");
                                     }}
                                 >
                                     <Users />
+                                    <span className="md:hidden lg:inline">Yeni grup</span>
+                                    <span className="hidden md:inline lg:hidden">Grup</span>
                                 </Button>
                             )}
                             <Button
-                                size="icon"
-                                title="Yeni mesaj"
-                                aria-label="Yeni mesaj"
+                                size="sm"
+                                title="Bir kişiye yeni mesaj yaz"
                                 onClick={() => {
                                     ensurePeople();
                                     setDialog("direct");
                                 }}
                             >
                                 <MessageSquarePlus />
+                                <span className="md:hidden lg:inline">Yeni mesaj</span>
+                                <span className="hidden md:inline lg:hidden">Mesaj</span>
                             </Button>
                         </div>
                     </header>
@@ -299,8 +307,13 @@ export function ChatScreen() {
                                         <ConversationAvatar conversation={item} className="size-11" />
                                         <span className="min-w-0 flex-1">
                                             <span className="flex items-baseline justify-between gap-2">
-                                                <span className={cn("truncate text-sm", item.unreadCount > 0 ? "font-semibold" : "font-medium")}>
-                                                    {item.name}
+                                                <span className="flex min-w-0 items-center gap-1.5">
+                                                    {item.type === "GROUP" && (
+                                                        <Users className="size-3.5 shrink-0 text-muted-foreground" aria-label="Grup" />
+                                                    )}
+                                                    <span className={cn("truncate text-sm", item.unreadCount > 0 ? "font-semibold" : "font-medium")}>
+                                                        {item.name}
+                                                    </span>
                                                 </span>
                                                 {item.lastMessageAt && (
                                                     <span
@@ -387,6 +400,8 @@ export function ChatScreen() {
                     </section>
                 )}
 
+                <Toaster toasts={toasts} onDismiss={dismissToast} />
+
                 {(dialog === "direct" || dialog === "group") && (
                     <NewChatDialog
                         mode={dialog}
@@ -394,6 +409,18 @@ export function ChatScreen() {
                         peopleLoading={peopleLoading}
                         onClose={() => setDialog(null)}
                         onOpened={handleOpened}
+                        canBroadcast={canBroadcast}
+                        onBroadcastSent={(sent, skipped) => {
+                            setDialog(null);
+                            loadList();
+                            showToast({
+                                kind: "success",
+                                title:
+                                    skipped > 0
+                                        ? `Toplu mesaj ${sent} kişiye gönderildi. ${skipped} kişiye gönderilemedi (pasif ya da KİS'i kapalı).`
+                                        : `Toplu mesaj ${sent} kişiye gönderildi.`,
+                            });
+                        }}
                     />
                 )}
 
