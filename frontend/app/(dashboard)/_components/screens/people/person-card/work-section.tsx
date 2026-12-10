@@ -2,7 +2,7 @@
 
 import {
     WORK_LOCATION_LABELS, WORK_TYPE_LABELS,
-    type PersonnelProfile, type WorkLocation, type WorkType,
+    type PersonnelProfile, type WorkType,
 } from "@/lib/personnel";
 import {
     Field, FieldGrid, formatDate, InputField, Section, SelectInput, seniority,
@@ -14,10 +14,6 @@ const WORK_TYPE_OPTIONS = (Object.keys(WORK_TYPE_LABELS) as WorkType[]).map((val
     label: WORK_TYPE_LABELS[value],
 }));
 
-const WORK_LOCATION_OPTIONS = (Object.keys(WORK_LOCATION_LABELS) as WorkLocation[]).map((value) => ({
-    value,
-    label: WORK_LOCATION_LABELS[value],
-}));
 import { DateField } from "./date-field";
 import type { EditProps } from "../person-sections";
 
@@ -46,16 +42,9 @@ export function WorkSection({
                             />
                         )}
                     </InputField>
-                    <InputField label="Çalışma modeli">
-                        {({ id }) => (
-                            <SelectInput
-                                id={id}
-                                value={draft.workLocation}
-                                onChange={(v) => set("workLocation", v)}
-                                options={WORK_LOCATION_OPTIONS}
-                            />
-                        )}
-                    </InputField>
+                    <Field label="Çalışma modeli" hint="Ekip yöneticisi Ekibim ekranından belirler.">
+                        <Value>{profile.workLocation ? WORK_LOCATION_LABELS[profile.workLocation] : null}</Value>
+                    </Field>
 
                     <SubHeading>Tarihler</SubHeading>
                     <InputField label="İşe başlama (resmi)">
@@ -113,7 +102,7 @@ export function WorkSection({
                     <Field label="Çalışma şekli">
                         <Value>{profile.workType ? WORK_TYPE_LABELS[profile.workType] : null}</Value>
                     </Field>
-                    <Field label="Çalışma modeli">
+                    <Field label="Çalışma modeli" hint="Ekip yöneticisi belirler">
                         <Value>{profile.workLocation ? WORK_LOCATION_LABELS[profile.workLocation] : null}</Value>
                     </Field>
                     <Field label="İşe başlama (resmi)" hint={tenure ? `Kıdem: ${tenure}` : undefined}>

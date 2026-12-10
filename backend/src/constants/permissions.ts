@@ -4,6 +4,7 @@ export const PERMISSIONS = [
   "home:view",
   "announcements:manage",
   "people:view",
+  "my-teams:view",
   "my-assets:view",
   "assets:view",
   "vehicles:manage",

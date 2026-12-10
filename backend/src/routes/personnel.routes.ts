@@ -25,6 +25,7 @@ import {
     updateSignatureSchema,
     setOutlookPasswordSchema,
     updateProfileSchema,
+    updateWorkLocationSchema,
 } from "../schemas/personnel.schema.js";
 
 export const personnelRouter = Router();
@@ -137,6 +138,16 @@ personnelRouter.patch(
     profileEdit,
     validate(updateProfileSchema),
     c.updateProfile,
+);
+
+/**
+ * Çalışma modeli: kişinin ekip yöneticisi Ekibim ekranından belirler.
+ * Kişi kartı izni istenmez; yetki serviste (yönetici ya da Admin).
+ */
+personnelRouter.patch(
+    "/:id/work-location",
+    validate(updateWorkLocationSchema),
+    c.setWorkLocation,
 );
 
 /* ------------------- Göster (açık değer) + erişim kaydı ------------------ */
