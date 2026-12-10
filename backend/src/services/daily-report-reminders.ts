@@ -5,8 +5,9 @@
  * rapor göndermemiş kişilerin bildirim açık olan bütün cihazlarına bir kez
  * "Raporunuz ulaşmadı" bildirimi gider. Bildirime basınca Günlük Raporum açılır.
  *
- * Kimlere: "Günlük raporum" yazma yetkisi olan (my-report:write), aktif ve
- * en az bir cihazda bildirimi açmış kişiler. Atlananlar:
+ * Kimlere: "Günlük raporum" yazabilen (admin olmayan herkes; Admin'de
+ * Yetkilendirme'deki kutusu açıksa), aktif ve en az bir cihazda bildirimi
+ * açmış kişiler. Atlananlar:
  * - Hafta sonu ve resmi tatil (arife yarım gün olduğu için atlanmaz)
  * - O gün tam gün onaylı izinli olanlar
  * - O gün en az bir rapor göndermiş olanlar (taslak gönderilmiş sayılmaz)
@@ -22,7 +23,6 @@
  */
 import { prisma } from "../config/env.js";
 import { LEAVE_HOLIDAYS } from "../constants/leave-holidays.js";
-import { permissionHolderWhere } from "../utils/effective-permissions.js";
 import { todayInIstanbul } from "../utils/istanbul-date.js";
 import { pushConfigured, sendPushToUser } from "./push.service.js";
 
@@ -64,7 +64,22 @@ async function findCandidates(day: string): Promise<{ id: number }[]> {
   return prisma.user.findMany({
     where: {
       isActive: true,
-      OR: permissionHolderWhere("my-report:write"),
+      // "Günlük raporum" yazabilenler: admin olmayan herkes (temel izin, her
+      // çalışanda var; veritabanında ayrıca kayıtlı değil) ve Yetkilendirme'de
+      // bu kutusu işaretli Admin'ler
+      OR: [
+        { roleAssignments: { none: { role: { isSystem: true } } } },
+        {
+          roleAssignments: {
+            some: {
+              role: {
+                isSystem: true,
+                permissions: { some: { permission: "my-report:write" } },
+              },
+            },
+          },
+        },
+      ],
       // En az bir cihazda bildirim açık
       pushSubscriptions: { some: {} },
       // O gün rapor göndermiş olan hatırlatılmaz
