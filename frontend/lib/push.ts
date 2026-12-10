@@ -58,8 +58,9 @@ let publicKeyCache: string | null | undefined;
 async function serverPublicKey(): Promise<string | null> {
   if (publicKeyCache !== undefined) return publicKeyCache;
   const result = await apiFetch<{ publicKey: string | null }>("/push/public-key");
-  publicKeyCache = result.publicKey;
-  return publicKeyCache;
+  // Yalnız anahtar varsa saklanır: sunucuya sonradan eklenirse yenilemeden alınır
+  if (result.publicKey) publicKeyCache = result.publicKey;
+  return result.publicKey;
 }
 
 function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
@@ -103,10 +104,20 @@ async function subscribeAndSave(): Promise<void> {
  * Her girişte: izin verilmişse (ilk dokunuşta ya da sonradan telefonun
  * ayarlarından) abonelik bu kişiye bağlanır; yoksa oluşturulur.
  */
+let syncing: Promise<void> | null = null;
+
 export async function syncPushSubscription(): Promise<void> {
   if (!supported() || Notification.permission !== "granted") return;
   if (isIos() && !isStandalone()) return;
-  await subscribeAndSave().catch(() => undefined);
+  // Aynı anda birden fazla çağrı (açılış + geri dönüş) tek kayıt yapar
+  if (!syncing) {
+    syncing = subscribeAndSave()
+      .catch(() => undefined)
+      .finally(() => {
+        syncing = null;
+      });
+  }
+  await syncing;
 }
 
 const ASKED_KEY = "koqpit:push-asked-at";
@@ -136,15 +147,22 @@ export function setupPushOnFirstTap(): () => void {
 
   const onTap = () => {
     remove();
-    try {
-      window.localStorage.setItem(ASKED_KEY, String(Date.now()));
-    } catch {
-      // önemli değil
-    }
     // İzin sorusu dokunuşun içinde, beklemeden açılmalı (iPhone şartı)
-    void Notification.requestPermission().then((permission) => {
-      if (permission === "granted") void subscribeAndSave().catch(() => undefined);
-    });
+    void Promise.resolve(Notification.requestPermission())
+      .then((permission) => {
+        if (permission === "granted") {
+          void subscribeAndSave().catch(() => undefined);
+        } else if (permission === "default") {
+          // Soru kapatıldı (ne evet ne hayır): ertesi gün yeniden sorulur.
+          // Soru hiç açılamadıysa işaretlenmez, bir sonraki açılışta yine denenir.
+          try {
+            window.localStorage.setItem(ASKED_KEY, String(Date.now()));
+          } catch {
+            // önemli değil
+          }
+        }
+      })
+      .catch(() => undefined);
   };
 
   function remove() {
@@ -176,4 +194,79 @@ export async function forgetPushSubscription(): Promise<void> {
     body: JSON.stringify({ endpoint: subscription.endpoint }),
     skipAuthRedirect: true,
   }).catch(() => undefined);
+}
+
+/* ---------------- Bildirim durum sayfası (/bildirim-durumu) ---------------- */
+
+export type PushDiagnostics = {
+  userAgent: string;
+  device: string;
+  iosVersion: string | null;
+  standalone: boolean;
+  supported: boolean;
+  permission: string;
+  serverKey: boolean;
+  serviceWorker: string;
+  subscription: boolean;
+};
+
+/** Bu cihazdaki bildirim durumu: her adım ayrı (sorun nerede görünsün) */
+export async function getPushDiagnostics(): Promise<PushDiagnostics> {
+  const ua = navigator.userAgent;
+  const ios = isIos();
+  const version = ua.match(/OS (\d+)[_.](\d+)/);
+  const registration =
+    "serviceWorker" in navigator
+      ? await navigator.serviceWorker.getRegistration(SW_URL).catch(() => undefined)
+      : undefined;
+  const subscription = await registration?.pushManager
+    ?.getSubscription()
+    .catch(() => null);
+
+  return {
+    userAgent: ua,
+    device: ios ? "iPhone / iPad" : /Android/.test(ua) ? "Android" : "Bilgisayar",
+    iosVersion: ios && version ? `${version[1]}.${version[2]}` : null,
+    standalone: isStandalone(),
+    supported: supported(),
+    permission: "Notification" in window ? Notification.permission : "yok",
+    serverKey: !!(await serverPublicKey().catch(() => null)),
+    serviceWorker: registration
+      ? (registration.active?.state ?? "kurulu, aktif değil")
+      : "yok",
+    subscription: !!subscription,
+  };
+}
+
+/**
+ * Durum sayfasındaki "İzin iste ve kaydol": izin sorusunu doğrudan bu
+ * dokunuşla açar, sonra cihazı kaydeder. Hata olursa mesajını döner.
+ */
+export async function requestAndSubscribe(): Promise<string> {
+  if (!supported()) {
+    return isIos() && !isStandalone()
+      ? "iPhone'da bildirim yalnız ana ekrana eklenmiş Koqpit'te çalışır."
+      : "Bu tarayıcı bildirimi desteklemiyor (iPhone'da iOS 16.4 ve üstü gerekir).";
+  }
+  try {
+    window.localStorage.removeItem(ASKED_KEY);
+  } catch {
+    // önemli değil
+  }
+  // İzin sorusu dokunuşun içinde, beklemeden açılmalı (iPhone şartı)
+  const permission = await Notification.requestPermission();
+  if (permission !== "granted") return `İzin verilmedi (${permission}).`;
+  try {
+    await subscribeAndSave();
+    return (await currentSubscription()) ? "Kayıt tamam." : "Kayıt oluşmadı.";
+  } catch (error) {
+    return `Kayıt hatası: ${(error as Error).name} ${(error as Error).message}`;
+  }
+}
+
+/** Deneme: kişinin bildirim açık bütün cihazlarına */
+export async function sendTestPush(): Promise<{ delivered: number; failed: number }> {
+  return apiFetch<{ delivered: number; failed: number }>("/push/test", {
+    method: "POST",
+  });
 }
