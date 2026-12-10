@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Bell, BellOff, BellRing, Loader2, Share, SquarePlus, X } from "lucide-react";
+import { Bell, BellOff, BellRing, Loader2, Share, SquarePlus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -61,7 +61,7 @@ function IosInstallSteps() {
         <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-secondary text-[11px] font-semibold text-foreground">
           3
         </span>
-        <span>Ana ekrandaki Koqpit&apos;i açıp bildirimleri buradan aç.</span>
+        <span>Ana ekrandaki Koqpit&apos;i aç; bildirim izni orada sorulacak.</span>
       </li>
     </ol>
   );
@@ -214,72 +214,119 @@ export function PushSettingsCard() {
   );
 }
 
-const PROMPT_DISMISSED_KEY = "koqpit:push-prompt-dismissed";
+/** "Şimdi değil" denince bu cihazda kaç gün sonra yeniden sorulur */
+const ASK_AGAIN_DAYS = 7;
+const ASK_LATER_KEY = "koqpit:push-ask-later";
+
+function askedRecently(): boolean {
+  try {
+    const at = Number(window.localStorage.getItem(ASK_LATER_KEY) ?? 0);
+    return Date.now() - at < ASK_AGAIN_DAYS * 24 * 60 * 60 * 1000;
+  } catch {
+    return false;
+  }
+}
+
+/** Başka bir açılır pencere (duyuru, aydınlatma metni) açık mı? */
+function otherDialogOpen(self: HTMLElement | null): boolean {
+  return Array.from(document.querySelectorAll('[aria-modal="true"]')).some(
+    (el) => el !== self && !self?.contains(el),
+  );
+}
 
 /**
- * Günlük Raporum'da küçük öneri: bildirim kapalıysa "Bildirimleri aç".
- * "Şimdi değil" denirse bu cihazda bir daha gösterilmez (Profilim'den açılır).
+ * Girişten sonra bir kez: "Bildirimlere izin ver" penceresi. Telefon
+ * uygulamalarındaki ilk açılış sorusu gibi; "İzin ver"e basınca telefonun
+ * kendi izin sorusu çıkar (tarayıcılar izni yalnız bir dokunuşla sorar).
+ * "Şimdi değil" denirse bu cihazda 7 gün sonra yeniden sorulur; izin
+ * verilmiş ya da engellenmişse hiç sorulmaz. Duyuru / aydınlatma metni
+ * penceresi açıksa o kapanana kadar bekler.
  */
-export function PushPrompt() {
+export function PushAskDialog() {
   const { state, setState } = usePushState();
-  const [dismissed, setDismissed] = useState(true);
+  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    let value = true;
-    try {
-      value = window.localStorage.getItem(PROMPT_DISMISSED_KEY) === "1";
-    } catch {
-      value = false;
-    }
-    queueMicrotask(() => setDismissed(value));
-  }, []);
+  const wanted = state === "off" || state === "ios-needs-install";
 
-  function dismiss() {
-    setDismissed(true);
+  useEffect(() => {
+    if (!wanted || askedRecently()) return;
+    // Diğer pencereler kapanınca ve sayfa yerleşince göster
+    const timer = window.setInterval(() => {
+      if (!otherDialogOpen(null)) {
+        window.clearInterval(timer);
+        setOpen(true);
+      }
+    }, 1500);
+    return () => window.clearInterval(timer);
+  }, [wanted]);
+
+  function later() {
     try {
-      window.localStorage.setItem(PROMPT_DISMISSED_KEY, "1");
+      window.localStorage.setItem(ASK_LATER_KEY, String(Date.now()));
     } catch {
-      // Tarayıcı saklamaya izin vermiyorsa yalnız bu açılışta gizlenir
+      // Saklanamıyorsa yalnız bu açılışta kapanır
     }
+    setOpen(false);
   }
 
-  async function handleEnable() {
+  async function allow() {
     setBusy(true);
     try {
-      setState(await enablePush());
+      const next = await enablePush();
+      setState(next);
+      if (next === "off") later();
+      else setOpen(false);
     } catch {
-      setState("off");
+      later();
     } finally {
       setBusy(false);
     }
   }
 
-  if (dismissed || (state !== "off" && state !== "ios-needs-install")) return null;
+  if (!open || !wanted) return null;
+
+  const ios = state === "ios-needs-install";
 
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-border bg-card px-4 py-3 text-sm shadow-sm">
-      <Bell className="size-4 shrink-0 text-primary" aria-hidden />
-      <span className="min-w-0 flex-1 basis-56">
-        {state === "ios-needs-install"
-          ? "Rapor hatırlatmalarını telefon bildirimi olarak almak için Koqpit'i ana ekrana ekle (Paylaş → Ana Ekrana Ekle), sonra Profilim'den bildirimleri aç."
-          : "Raporun gönderilmediğinde akşam telefonuna hatırlatma gelsin mi?"}
-      </span>
-      {state === "off" && (
-        <Button type="button" size="sm" disabled={busy} onClick={() => void handleEnable()}>
-          {busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : null}
-          Bildirimleri aç
-        </Button>
-      )}
-      <button
-        type="button"
-        onClick={dismiss}
-        aria-label="Şimdi değil"
-        title="Şimdi değil"
-        className="flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-      >
-        <X className="size-4" aria-hidden />
-      </button>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="push-ask-title"
+      className="fixed inset-0 z-[55] flex items-end justify-center p-3 sm:items-center sm:p-6"
+    >
+      <div aria-hidden className="fixed inset-0 bg-black/40" onClick={later} />
+      <div className="relative flex w-full max-w-sm flex-col gap-4 rounded-2xl border border-border bg-card p-5 shadow-xl">
+        <div className="flex items-start gap-3">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
+            <BellRing className="size-5" aria-hidden />
+          </span>
+          <div className="flex min-w-0 flex-col gap-1">
+            <h2 id="push-ask-title" className="text-base font-semibold leading-snug">
+              {ios ? "Koqpit'i ana ekrana ekle" : "Bildirimlere izin ver"}
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              {ios
+                ? "Günlük raporun gönderilmediğinde akşam telefonuna hatırlatma gelmesi için Koqpit'i ana ekrana ekle:"
+                : "Günlük raporun gönderilmediğinde akşam telefonuna hatırlatma gelsin. Bir kez izin vermen yeterli."}
+            </p>
+          </div>
+        </div>
+
+        {ios && <IosInstallSteps />}
+
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <Button type="button" variant="ghost" onClick={later} disabled={busy}>
+            {ios ? "Tamam" : "Şimdi değil"}
+          </Button>
+          {!ios && (
+            <Button type="button" onClick={() => void allow()} disabled={busy}>
+              {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Bell className="size-4" aria-hidden />}
+              İzin ver
+            </Button>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

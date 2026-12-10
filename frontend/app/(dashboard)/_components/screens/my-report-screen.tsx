@@ -19,7 +19,6 @@ import {
   Trash2,
 } from "lucide-react";
 
-import { PushPrompt } from "@/components/push-notifications";
 import { Button } from "@/components/ui/button";
 import {
   formatDayLong,
@@ -817,9 +816,6 @@ export function MyReportScreen() {
             isLoading && "opacity-60",
           )}
         >
-          {/* Bildirim kapalıysa: rapor hatırlatmasını telefona almayı öner */}
-          {isToday && <PushPrompt />}
-
           {!isToday && (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <Button

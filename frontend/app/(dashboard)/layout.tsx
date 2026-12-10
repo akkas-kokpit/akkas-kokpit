@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
 import RouteGuard, { useSessionUser } from "@/components/auth/route-guard";
-import { PushSync } from "@/components/push-notifications";
+import { PushAskDialog, PushSync } from "@/components/push-notifications";
 import { getHomePath } from "@/lib/auth";
 import { fetchInboxAccess } from "@/lib/work-reports";
 
@@ -28,8 +28,16 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
       <DisclosureGate />
       {/* Telefon bildirimi açık cihazı giriş yapan kişiye bağlar */}
       <PushSync />
+      {/* Rapor yazanlara bir kez "Bildirimlere izin ver" sorulur */}
+      <PushAsk />
     </RouteGuard>
   );
+}
+
+/** Rapor hatırlatması yalnız rapor yazanlara gittiği için izin de yalnız onlara sorulur */
+function PushAsk() {
+  const user = useSessionUser();
+  return hasPermission(user, "my-report:write") ? <PushAskDialog /> : null;
 }
 
 function PermissionGate({ children }: { children: ReactNode }) {
