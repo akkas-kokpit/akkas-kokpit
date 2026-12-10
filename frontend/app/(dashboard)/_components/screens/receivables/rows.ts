@@ -89,6 +89,7 @@ export function groupByFirm(rows: ReceivableRow[], units: Set<string> | null): D
     if (r.openInvoices) g.openInvoices = (g.openInvoices ?? 0) + r.openInvoices;
     if (r.invoiceMonthly) g.invoiceMonthly = round2((g.invoiceMonthly ?? 0) + r.invoiceMonthly);
     g.carryOver = g.carryOver || r.carryOver;
+    g.dia ??= r.dia;
     g.mobile ??= r.mobile;
     g.phoneRaw ??= r.phoneRaw;
     if (r.code && g.code && !g.code.split(", ").includes(r.code)) g.code = `${g.code}, ${r.code}`;

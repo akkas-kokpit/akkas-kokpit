@@ -171,10 +171,10 @@ export function RiskView({
                           return (
                             <span
                               key={m}
-                              title={`${monthShort(m)}: ${s === "p" ? "ödedi" : s === "u" ? "ödemedi" : s === "n" ? "borcu yoktu" : "bilgi yok"}`}
+                              title={`${monthShort(m)}: ${s === "p" ? "ödedi" : s === "k" ? "kısmen ödedi" : s === "u" ? "ödemedi" : s === "n" ? "borcu yoktu" : "bilgi yok"}`}
                               className={cn(
                                 "size-4 rounded-sm",
-                                s === "p" ? "bg-emerald-400" : s === "u" ? "bg-red-400" : "bg-muted",
+                                s === "p" ? "bg-emerald-400" : s === "k" ? "bg-amber-400" : s === "u" ? "bg-red-400" : "bg-muted",
                               )}
                             />
                           );

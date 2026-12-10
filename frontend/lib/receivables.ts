@@ -199,6 +199,8 @@ export type ReceivableRow = {
   invoiceMonthly?: number | null;
   /** Geçen yıldan devreden (AF, açılış) borç var */
   carryOver?: boolean;
+  /** DİA'daki diğer sütunlar (yalnız gösterilir, kurala bağlı değil) */
+  dia?: DiaInfo | null;
   /** Önceki yüklemedeki bakiye; önceki yükleme yoksa ya da firma orada yoksa null */
   previousBalance: number | null;
   /** Son yüklenen dosyada yoktu: önceki yüklemeden eski bakiyesiyle duruyor */
@@ -225,6 +227,27 @@ export type ReceivableList = {
   rows: ReceivableRow[];
   /** Meta'nın durdurduğu gönderim (şablon durduruldu, spam koruması…) */
   sendBlocks?: SendBlock[];
+};
+
+/** DİA'daki diğer sütunlar: yalnız gösterilir */
+export type DiaInfo = {
+  collector?: string | null;
+  customerStatus?: string | null;
+  workStatus?: string | null;
+  callStatus?: string | null;
+  yearCollected?: number | null;
+  nearDue?: number | null;
+};
+
+/** DİA ayrıntılı listesindeki açık fatura (Tür "AF" = devreden / açılış) */
+export type FirmInvoice = {
+  unit: string | null;
+  type: string;
+  date: string | null;
+  no: string | null;
+  amount: number | null;
+  paid: number | null;
+  left: number;
 };
 
 /** template boşsa bütün WhatsApp gönderimi durdu */
@@ -396,6 +419,10 @@ export type ReceivableFirmDetail = {
   mobile: string | null;
   /** Numara Kokpit'ten girildi (Excel'dekinin yerine geçer) */
   mobileOverride: boolean;
+  /** Açık faturalar tek tek (DİA ayrıntılı liste) */
+  invoices?: FirmInvoice[];
+  /** DİA'daki diğer sütunlar, grup şirketi başına */
+  dia?: { unit: string | null; info: DiaInfo }[];
   reminders: ReceivableReminder[];
   /** Kokpit'ten serbest cevap yazılabilecek son an; kapalıysa boş */
   replyWindowUntil: string | null;
@@ -592,7 +619,8 @@ export function applyReceivableImport(file: File, unit?: string | null) {
 
 /* ---------- Tahsilat hareketleri: hangi ay ödedi ---------- */
 
-export type CalendarStatus = "paid" | "unpaid" | "nodebt" | "none";
+/** partial: o ayın faturasının bir kısmı ödendi (DİA "Tahsil Edilen") */
+export type CalendarStatus = "paid" | "partial" | "unpaid" | "nodebt" | "none";
 
 export type PaymentMonth = {
   /** "2026-03" */
@@ -605,13 +633,20 @@ export type PaymentMonth = {
   balance: number | null;
   /** İçinde bulunulan ay, henüz ödeme yok */
   pending?: boolean;
+  /** DİA faturalarından: o ayın faturasının ödenmemiş kısmı */
+  openLeft?: number;
+  /** DİA faturalarından: sonraki Excel'de kapanmış (tamamen ödenmiş) fatura tutarı */
+  closed?: number;
 };
 
 export type PaymentCalendar = {
   months: PaymentMonth[];
   summary: {
     known: number;
+    /** Ödeme olan ay (kısmi dahil) */
     paid: number;
+    /** Bunlardan faturanın yalnız bir kısmı ödenen ay */
+    partial?: number;
     lastPaidMonth: string | null;
     unpaidStreak: number;
     source: "movements" | "estimate" | "mixed" | "none";
@@ -620,6 +655,7 @@ export type PaymentCalendar = {
 
 /** Bütün firmalar: s = her ay bir harf (p ödedi, u ödemedi, n borcu yoktu, - bilgi yok) */
 export type CompactCalendar = {
+  /** Her ay bir harf: p ödedi, k kısmen ödedi, u ödemedi, n borcu yoktu, - bilgi yok */
   s: string;
   est: string;
   paid: (number | null)[];

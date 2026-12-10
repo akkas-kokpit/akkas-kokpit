@@ -45,6 +45,16 @@ const FRESH: { key: Fresh; label: string; on: string; off: string; test: (r: Dis
   },
 ];
 
+/** DİA'daki sütunlara göre süzme (yalnız görünüm; kurala bağlı değil) */
+type DiaKey = "collector" | "customerStatus" | "workStatus";
+const DIA_FILTERS: { key: DiaKey; label: string }[] = [
+  { key: "collector", label: "Tahsilat takibi" },
+  { key: "customerStatus", label: "Müşteri durumu" },
+  { key: "workStatus", label: "Çalışma durumu" },
+];
+/** Seçicide "(boş)" */
+const EMPTY = "__bos__";
+
 const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "Tümü" },
   { key: "bad", label: "Ödemiyor" },
@@ -81,6 +91,12 @@ export function TableView({
   const [replied, setReplied] = useState(false);
   const [fresh, setFresh] = useState<Fresh | null>(null);
   const [sort, setSort] = useState<Sort>("streak");
+  /** DİA'daki sütunlara göre süz (yalnız görünüm): Tahsilat Takibi, Müşteri / Çalışma durumu */
+  const [dia, setDia] = useState<{ collector: string; customerStatus: string; workStatus: string }>({
+    collector: "",
+    customerStatus: "",
+    workStatus: "",
+  });
   const [exporting, setExporting] = useState(false);
   const months = calendars?.months ?? [];
 
@@ -107,7 +123,17 @@ export function TableView({
       number
     >;
     const freshTest = FRESH.find((f) => f.key === fresh)?.test;
+    // DİA sütunlarındaki değerler (seçenekler), "" = boş
+    const diaOptions = Object.fromEntries(
+      DIA_FILTERS.map(({ key }) => [
+        key,
+        [...new Set(withStatus.map((x) => x.r.dia?.[key] ?? ""))].sort((a, b) => a.localeCompare(b, "tr")),
+      ]),
+    ) as Record<DiaKey, string[]>;
     const filtered = withStatus.filter((x) => {
+      for (const { key } of DIA_FILTERS) {
+        if (dia[key] && (dia[key] === EMPTY ? (x.r.dia?.[key] ?? "") !== "" : x.r.dia?.[key] !== dia[key])) return false;
+      }
       if (filter !== "all" && x.status.tone !== filter) return false;
       if (replied && !x.r.firm.lastReply) return false;
       if (freshTest && !freshTest(x.r)) return false;
@@ -121,10 +147,20 @@ export function TableView({
       const sb = b.cal?.known ? b.cal.streak : -1;
       return sb - sa || b.r.balance - a.r.balance;
     });
-    return { filtered, counts, repliedCount, freshCounts, total: filtered.reduce((s, x) => s + x.r.balance, 0) };
-  }, [rows, calendars, query, filter, sort, replied, fresh]);
+    return {
+      filtered,
+      counts,
+      repliedCount,
+      freshCounts,
+      diaOptions,
+      total: filtered.reduce((s, x) => s + x.r.balance, 0),
+    };
+  }, [rows, calendars, query, filter, sort, replied, fresh, dia]);
 
-  const { count, more, sentinel } = useReveal(list.filtered.length, `${query}|${filter}|${sort}|${replied}|${fresh}`);
+  const { count, more, sentinel } = useReveal(
+    list.filtered.length,
+    `${query}|${filter}|${sort}|${replied}|${fresh}|${dia.collector}|${dia.customerStatus}|${dia.workStatus}`,
+  );
   const pageRows = list.filtered.slice(0, count);
 
   async function exportExcel() {
@@ -195,6 +231,31 @@ export function TableView({
             </button>
           ))}
         </div>
+        {DIA_FILTERS.some(({ key }) => list.diaOptions[key].some(Boolean)) && (
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            {DIA_FILTERS.filter(({ key }) => list.diaOptions[key].some(Boolean)).map(({ key, label }) => (
+              <label key={key} className="flex items-center gap-1 text-muted-foreground">
+                <span className="sr-only">{label}</span>
+                <select
+                  value={dia[key]}
+                  onChange={(e) => setDia((d) => ({ ...d, [key]: e.target.value }))}
+                  className={cn(
+                    "h-8 max-w-44 rounded-lg border bg-background px-1.5 text-xs font-medium text-foreground",
+                    dia[key] ? "border-primary ring-1 ring-primary" : "border-input",
+                  )}
+                  title={`${label} (DİA)`}
+                >
+                  <option value="">{label}: tümü</option>
+                  {list.diaOptions[key].map((v) => (
+                    <option key={v || EMPTY} value={v || EMPTY}>
+                      {v || "(boş)"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+        )}
         <div className="ml-auto flex items-center gap-2 text-xs">
           <label className="flex items-center gap-1 text-muted-foreground">
             Sırala
@@ -226,6 +287,7 @@ export function TableView({
           <b className="text-foreground">{formatMoney(list.total)}</b>
         </span>
         <Legend className="bg-emerald-200">Ödedi</Legend>
+        <Legend className="bg-amber-200">Kısmen ödedi</Legend>
         <Legend className="bg-red-200">Ödemedi</Legend>
         <Legend className="bg-muted">Borcu yoktu / bilgi yok</Legend>
         <Legend className="border border-dashed border-slate-400 bg-transparent">Bakiyeden tahmin</Legend>
@@ -286,16 +348,17 @@ export function TableView({
                   return (
                     <td key={m} className="px-0.5 py-1.5">
                       <span
-                        title={`${monthLong(m)}: ${s === "p" ? `ödedi ${formatMoney(paid ?? 0)}` : s === "u" ? "ödemedi" : s === "n" ? "borcu yoktu" : "bilgi yok"}${est ? " (tahmin)" : ""}`}
+                        title={`${monthLong(m)}: ${s === "p" ? `ödedi ${formatMoney(paid ?? 0)}` : s === "k" ? `kısmen ödedi ${formatMoney(paid ?? 0)}` : s === "u" ? "ödemedi" : s === "n" ? "borcu yoktu" : "bilgi yok"}${est ? " (tahmin)" : ""}`}
                         className={cn(
                           "flex h-8 items-center justify-center rounded text-[10px] font-medium",
                           s === "p" && "bg-emerald-100 text-emerald-900",
+                          s === "k" && "bg-amber-100 text-amber-900",
                           s === "u" && "bg-red-100 text-red-800",
                           (s === "n" || s === "-") && "bg-muted/60",
                           est && s !== "-" && "border border-dashed border-current/40",
                         )}
                       >
-                        {s === "p" && paid ? shortMoney(paid) : s === "u" ? "✕" : ""}
+                        {(s === "p" || s === "k") && paid ? shortMoney(paid) : s === "u" ? "✕" : ""}
                       </span>
                     </td>
                   );

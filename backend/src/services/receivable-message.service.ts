@@ -818,6 +818,7 @@ async function applyInbound(db: Db, event: KapsoEvent) {
       receivedAt: msg.timestamp ? new Date(Number(msg.timestamp) * 1000) : new Date(),
     },
   });
+  if (!firmId) console.info(`[kapso-webhook] +${phone} numarasından cevap: borç listesinde eşleşen firma yok`);
   if (firmId) {
     const shown = (buttonText ? `"${buttonText}" butonuna bastı` : `yazdı: "${(text ?? msg.type ?? "").slice(0, 120)}"`);
     await db.receivableFirmLog.create({ data: { firmId, text: `WhatsApp cevabı: ${shown}` } });

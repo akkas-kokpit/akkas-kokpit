@@ -46,6 +46,8 @@ import {
   type PaymentCalendar,
   type ReceivableReminder,
   type ReceivableRow,
+  type DiaInfo,
+  type FirmInvoice,
 } from "@/lib/receivables";
 import { cn } from "@/lib/utils";
 
@@ -72,7 +74,7 @@ const MODE_HINTS: Record<CollectionMode, string> = {
 
 type ReminderType = "date" | "monthly";
 
-type Tab = "whatsapp" | "settings" | "history";
+type Tab = "whatsapp" | "settings" | "invoices" | "history";
 
 /**
  * Sağ panel (liste yanında, sayfa kaymaz). Üstte özet, altta sekmeler:
@@ -252,6 +254,7 @@ export function FirmPanel({
           <DecisionBadge decision={decision} />
           {decision.reason && <span className="text-muted-foreground">{decision.reason}</span>}
         </div>
+        {!!firm?.dia?.length && <DiaInfoRow dia={firm.dia} />}
         {current?.error && <ErrorNote>{current.error}</ErrorNote>}
         {actionError && <ErrorNote>{actionError}</ErrorNote>}
       </div>
@@ -264,6 +267,11 @@ export function FirmPanel({
         <TabButton active={tab === "settings"} onClick={() => setTab("settings")} badge={active.length}>
           Ayar ve hatırlatma
         </TabButton>
+        {!!firm?.invoices?.length && (
+          <TabButton active={tab === "invoices"} onClick={() => setTab("invoices")} badge={firm.invoices.length}>
+            Faturalar
+          </TabButton>
+        )}
         <TabButton active={tab === "history"} onClick={() => setTab("history")}>
           Geçmiş
         </TabButton>
@@ -358,6 +366,8 @@ export function FirmPanel({
             </section>
           </div>
         )}
+
+        {firm && tab === "invoices" && <InvoiceList invoices={firm.invoices ?? []} />}
 
         {firm && tab === "history" && (
           <div className="flex flex-col gap-4">
@@ -1207,5 +1217,89 @@ function MobileEditor({
         </>
       )}
     </div>
+  );
+}
+
+/* ---------- DİA bilgileri ve açık faturalar (yalnız gösterilir) ---------- */
+
+/** Tahsilat Takibi, Müşteri Durumu… DİA'dan geldiği gibi; kurala bağlı değil */
+function DiaInfoRow({ dia }: { dia: { unit: string | null; info: DiaInfo }[] }) {
+  const many = dia.length > 1;
+  return (
+    <div className="flex flex-col gap-1 rounded-lg border border-border bg-muted/30 px-3 py-2 text-[11px]">
+      {dia.map(({ unit, info }) => {
+        const items: [string, string][] = [];
+        if (info.collector) items.push(["Tahsilat takibi", info.collector]);
+        if (info.customerStatus) items.push(["Müşteri durumu", info.customerStatus]);
+        if (info.workStatus) items.push(["Çalışma durumu", info.workStatus]);
+        if (info.callStatus) items.push(["Arama durumu", info.callStatus]);
+        if (info.yearCollected !== null && info.yearCollected !== undefined) items.push(["Yıl içi tahsil", formatMoney(info.yearCollected)]);
+        if (info.nearDue) items.push(["Yakın vadeli", formatMoney(info.nearDue)]);
+        return (
+          <div key={unit ?? ""} className="flex flex-wrap gap-x-3 gap-y-0.5">
+            {many && <b>{unit ?? "Grup şirketi yok"}:</b>}
+            {items.map(([k, v]) => (
+              <span key={k}>
+                <span className="text-muted-foreground">{k}:</span> <span className="font-medium">{v}</span>
+              </span>
+            ))}
+          </div>
+        );
+      })}
+      <span className="text-[10px] text-muted-foreground">DİA&apos;daki bilgiler; mesaj kuralını etkilemez.</span>
+    </div>
+  );
+}
+
+/** DİA'daki vadesi geçmiş (ödenmemiş) faturalar, Excel'deki gibi */
+function InvoiceList({ invoices }: { invoices: FirmInvoice[] }) {
+  const many = new Set(invoices.map((i) => i.unit ?? "")).size > 1;
+  const total = invoices.reduce((t, i) => t + i.left, 0);
+  const isCarry = (i: FirmInvoice) => i.type.toLocaleUpperCase("tr-TR") === "AF";
+  return (
+    <section className="flex flex-col gap-2">
+      <p className="text-[11px] text-muted-foreground">
+        Son yüklenen DİA Excel&apos;indeki vadesi geçmiş, ödenmemiş faturalar. Tamamı ödenen faturalar DİA listesinde
+        olmadığı için burada görünmez.
+      </p>
+      <div className="overflow-x-auto rounded-lg border border-border">
+        <table className="w-full text-xs">
+          <thead className="bg-muted/50 text-[11px] text-muted-foreground">
+            <tr>
+              {many && <th className="px-2 py-1.5 text-left font-medium">Şirket</th>}
+              <th className="px-2 py-1.5 text-left font-medium">Tür</th>
+              <th className="px-2 py-1.5 text-left font-medium">Tarih</th>
+              <th className="px-2 py-1.5 text-left font-medium">Fatura no</th>
+              <th className="px-2 py-1.5 text-right font-medium">Tutar</th>
+              <th className="px-2 py-1.5 text-right font-medium">Tahsil edilen</th>
+              <th className="px-2 py-1.5 text-right font-medium">Kalan</th>
+            </tr>
+          </thead>
+          <tbody>
+            {invoices.map((i, n) => (
+              <tr key={n} className={cn("border-t border-border", isCarry(i) && "bg-amber-50/60")}>
+                {many && <td className="px-2 py-1">{i.unit ?? "—"}</td>}
+                <td className="px-2 py-1">{isCarry(i) ? "Devreden (AF)" : i.type || "—"}</td>
+                <td className="px-2 py-1 tabular-nums">{i.date ? formatDate(i.date) : "—"}</td>
+                <td className="px-2 py-1 font-mono text-[11px]">{i.no ?? "—"}</td>
+                <td className="px-2 py-1 text-right tabular-nums">{i.amount !== null ? formatMoney(i.amount) : "—"}</td>
+                <td className={cn("px-2 py-1 text-right tabular-nums", i.paid ? "text-emerald-700" : "text-muted-foreground")}>
+                  {i.paid !== null ? formatMoney(i.paid) : "—"}
+                </td>
+                <td className="px-2 py-1 text-right font-medium tabular-nums">{formatMoney(i.left)}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className="border-t border-border bg-muted/30 font-semibold">
+              <td className="px-2 py-1.5" colSpan={many ? 6 : 5}>
+                Toplam ({invoices.length} kalem)
+              </td>
+              <td className="px-2 py-1.5 text-right tabular-nums">{formatMoney(total)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
   );
 }
