@@ -66,11 +66,21 @@ type LeaveForMail = {
  * Hepsi arka planda gönderilir; hata işlemi durdurmaz.
  * Tasarım Outlook uyumludur (tablo düzeni, satır içi stiller).
  */
+/**
+ * İzin e-postaları gönderilsin mi? Kapalı (10 Aralık 2026): talep, onay, ret,
+ * "X izinli" bilgisi, PDKS uyarısı ve yıllık izin bildirimleri yalnızca uygulama
+ * içinde (zil ve Bildirimler) görünür. Diğer modüllerin e-postaları etkilenmez.
+ * true yapılırsa bütün izin e-postaları eskisi gibi gönderilir.
+ */
+const LEAVE_EMAILS_ENABLED = false;
+
 export class LeaveNotifier {
   constructor(private readonly repository: DailyReportRepository) {}
 
   /** Arka planda çalıştırır; hata olursa yalnızca kaydeder */
   private run(task: () => Promise<void>): void {
+    // İzin e-postaları kapalı: bildirimler uygulama içinden (zil) gidiyor
+    if (!LEAVE_EMAILS_ENABLED) return;
     void task().catch((error) => {
       console.error("[mail] İzin bildirimi hazırlanamadı:", error);
     });

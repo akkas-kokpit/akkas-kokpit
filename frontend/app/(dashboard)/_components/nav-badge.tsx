@@ -14,8 +14,10 @@ import {
   REPORTS_CHANGED_EVENT,
 } from "@/lib/work-reports";
 import {
+  fetchLeaveInfoCount,
   fetchPendingLeaveCount,
   fetchUnseenLeaveDecisions,
+  LEAVE_INFO_SEEN_EVENT,
   LEAVES_CHANGED_EVENT,
   LEAVES_SEEN_EVENT,
 } from "@/lib/my-teams";
@@ -86,6 +88,16 @@ async function loadPendingLeaves(): Promise<number> {
 
 async function loadLeaveDecisions(): Promise<number> {
   return fetchUnseenLeaveDecisions().catch(() => 0);
+}
+
+/** İK: şirkette yeni onaylanan izinler ("X izinli"); yetkisi yoksa 0 */
+async function loadLeaveInfo(): Promise<number> {
+  return fetchLeaveInfoCount("all").catch(() => 0);
+}
+
+/** Yönetici: ekibinde yeni onaylanan izinler; İK'ya ve yönetici olmayana 0 */
+async function loadTeamLeaveInfo(): Promise<number> {
+  return fetchLeaveInfoCount("team").catch(() => 0);
 }
 
 /** Gelen araç talepleri: süresi geçmemiş bekleyen talepler (üst çubukta da kullanılır) */
@@ -166,6 +178,9 @@ type BadgeDef = {
  * - Günlük raporum: kendi raporlarına gelen yeni cevaplar
  * - İzin talepleri: onayını bekleyen izin talepleri
  * - İzinlerim: sonuçlanmış ama henüz görülmemiş izinler
+ * - Tüm izinler (İK): yeni onaylanan, henüz görülmemiş izinler ("X izinli")
+ * - İzin Talepleri (yönetici): ekibinde yeni onaylanan izinler. Anahtardaki
+ *   "?izinli=1" menüde rozet çıkmasın diye (menüde bekleyen talepler sayılır).
  * - Müşteri ziyaret raporları: yöneticinin henüz açmadığı ziyaretler
  * - Talepler: bana atanmış açık talepler (+ yöneticiye atanmamış yeni talepler)
  * - Yaklaşanlar: 15 gün içinde biten poliçe, vergi, muayene
@@ -210,6 +225,18 @@ const BADGES: Record<string, BadgeDef> = {
     events: [VEHICLE_REQUESTS_CHANGED_EVENT],
     className: "bg-emerald-500",
     label: "sonuçlanan araç talebi",
+  },
+  "/tum-izinler": {
+    load: loadLeaveInfo,
+    events: [LEAVES_CHANGED_EVENT, LEAVE_INFO_SEEN_EVENT],
+    className: "bg-sky-500",
+    label: "yeni onaylanan izin",
+  },
+  "/izin-talepleri?izinli=1": {
+    load: loadTeamLeaveInfo,
+    events: [LEAVES_CHANGED_EVENT, LEAVE_INFO_SEEN_EVENT],
+    className: "bg-sky-500",
+    label: "ekibinde yeni onaylanan izin",
   },
   "/izinler": {
     load: loadLeaveDecisions,

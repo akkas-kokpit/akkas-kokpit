@@ -37,9 +37,15 @@ function requireRoleName(req: Request): string {
 /** İzinlerde son onayı verebilme izni (Erkan Bey, Onur Bey...) */
 const LEAVE_FINAL_APPROVE = "leaves:approve";
 
+/** "X izinli" bildirimi: ?scope=team yönetici, diğer her şey İK */
+function leaveInfoScope(req: Request): "all" | "team" {
+  return req.query.scope === "team" ? "team" : "all";
+}
+
 /**
- * İzin işlemlerinde kullanılan rol: son onay izni olan kişi izinlerde
- * Admin gibi davranır (herkesin izinlerini görür, son onayı verir).
+ * İzin işlemlerinde kullanılan rol: "Tüm izinleri gör" (İK) izni olan kişi
+ * izinlerde Admin gibi görür (herkesin izinleri). Onay yetkisi bundan ayrı:
+ * "leaves:final-approve" serviste kontrol edilir.
  */
 function leaveRoleName(req: Request): string {
   const permissions: readonly string[] = req.user?.permissions ?? [];
@@ -711,6 +717,60 @@ export class DailyReportController {
     }
   };
 
+  /** Zil: görülmemiş yeni onaylı izin sayısı ("X izinli"; İK ya da yönetici) */
+  getLeaveInfoCount = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const count = await this.dailyReportService.getLeaveInfoCount(
+        requireUserId(req),
+        leaveRoleName(req),
+        leaveInfoScope(req),
+      );
+      res.status(HTTP_STATUS.OK).json({ count });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** Bildirimler sayfası: görülmemiş yeni onaylı izinler */
+  getLeaveInfo = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const leaves = await this.dailyReportService.getLeaveInfo(
+        requireUserId(req),
+        leaveRoleName(req),
+        leaveInfoScope(req),
+      );
+      res.status(HTTP_STATUS.OK).json({ leaves });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** Tüm İzinler / İzin Talepleri açıldı: "X izinli" bildirimleri görüldü */
+  markLeaveInfoSeen = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      await this.dailyReportService.markLeaveInfoSeen(
+        requireUserId(req),
+        leaveRoleName(req),
+        leaveInfoScope(req),
+      );
+      res.status(HTTP_STATUS.OK).json({ ok: true });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   getPendingLeaveCount = async (
     req: Request,
     res: Response,
@@ -883,4 +943,4 @@ export class DailyReportController {
       next(error);
     }
   };
-}
+}
