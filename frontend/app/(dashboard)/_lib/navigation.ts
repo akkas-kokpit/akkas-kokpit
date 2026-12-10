@@ -28,6 +28,7 @@ import {
   PhoneIncoming,
   PhoneCall,
   Users,
+  UsersRound,
   Laptop,
   MessageSquareText,
   Package,
@@ -152,6 +153,18 @@ export const navigationItems = [
     permission: "people:view",
     permissionLabel: "Kişi listesini görüntüle",
     permissionGroup: "Kişiler",
+  },
+  {
+    // Ekip yöneticisine kendiliğinden açılır (backend: utils/effective-permissions.ts).
+    // Ekibinin bugünkü mesai durumu ve çalışma modeli. Yönetici yalnız kendi
+    // ekiplerini, Admin bütün ekipleri ve "Ekipsiz"i görür.
+    label: "Ekibim",
+    href: "/ekibim",
+    icon: UsersRound,
+    permission: "my-teams:view",
+    permissionLabel: "Ekibim (ekip yöneticisine kendiliğinden açılır)",
+    permissionGroup: "Kişiler",
+    newUntil: "2026-12-31",
   },
   /* ---------- Demirbaş Yönetimi ---------- */
   {

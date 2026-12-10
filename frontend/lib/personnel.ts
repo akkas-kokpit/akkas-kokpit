@@ -267,7 +267,6 @@ export type PersonnelProfileInput = Partial<{
     jobTitleId: number | null;
     employmentStatus: EmploymentStatus;
     workType: WorkType | null;
-    workLocation: WorkLocation | null;
     shiftName: string | null;
     shiftStartTime: string | null;
     shiftEndTime: string | null;
@@ -354,6 +353,21 @@ export async function updateProfile(
         { method: "PATCH", body: JSON.stringify(input) },
     );
     return r.profile;
+}
+
+/**
+ * Çalışma modeli: ekip yöneticisi Ekibim ekranından belirler (Admin herkesi).
+ * Kişi kartı formunda düzenlenmez.
+ */
+export async function updateWorkLocation(
+    userId: number,
+    workLocation: WorkLocation | null,
+): Promise<WorkLocation | null> {
+    const r = await apiFetch<{ userId: number; workLocation: WorkLocation | null }>(
+        `${base(userId)}/work-location`,
+        { method: "PATCH", body: JSON.stringify({ workLocation }) },
+    );
+    return r.workLocation;
 }
 
 /* "Göster": açık değer ayrı istekle gelir, her çağrı backend'de kayda geçer */

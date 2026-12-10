@@ -39,6 +39,7 @@ import {
     type UpdateGmailAccountInput,
     type UpdateProfileInput,
     type UploadDocumentInput,
+    type WorkLocationValue,
 } from "../types/personnel.js";
 import { decrypt, encrypt } from "../utils/crypto.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
@@ -405,7 +406,6 @@ export class PersonnelService {
             leaveDate: toDate(payload.leaveDate),
             leaveReason: text(payload.leaveReason),
             workType: payload.workType,
-            workLocation: payload.workLocation,
             hasBes: payload.hasBes,
             hasIep: payload.hasIep,
 
@@ -692,6 +692,44 @@ export class PersonnelService {
                 },
             ],
         );
+    }
+
+    /* --------------------------- Çalışma modeli --------------------------- */
+
+    /**
+     * Çalışma modelini kişinin ekip yöneticisi belirler (Ekibim ekranı).
+     * Admin herkesinkini değiştirebilir: ekipsizler ve yöneticilerin kendisi
+     * için. Kişi kendi çalışma modelini değiştiremez. Kişi kartı yetkisi
+     * gerekmez; değişiklik kişinin kayıt geçmişine düşer.
+     */
+    async setWorkLocation(
+        actor: Actor,
+        userId: number,
+        workLocation: WorkLocationValue | null,
+        ipAddress?: string,
+    ): Promise<{ userId: number; workLocation: WorkLocationValue | null }> {
+        await this.findUserOrThrow(userId);
+
+        const allowed =
+            userId !== actor.id &&
+            (actor.role === "ADMIN" ||
+                (await this.personnelRepository.isTeamManagerOf(actor.id, userId)));
+
+        if (!allowed) {
+            throw new AppError(
+                "Bu kişinin çalışma modelini yalnızca ekip yöneticisi belirleyebilir.",
+                { statusCode: HTTP_STATUS.FORBIDDEN, code: "WORK_LOCATION_FORBIDDEN" },
+            );
+        }
+
+        const profile = await this.personnelRepository.saveProfile(
+            userId,
+            { workLocation, updatedById: actor.id },
+            [],
+            { actorId: actor.id, ipAddress },
+        );
+
+        return { userId, workLocation: profile.workLocation };
     }
 
     /* -------------------------- Outlook şifresi -------------------------- */

@@ -27,6 +27,7 @@ import { requestRouter } from "./routes/request.routes.js";
 import { roleRouter } from "./routes/role.routes.js";
 import { salesVisitRouter } from "./routes/sales-visit.routes.js";
 import { teamRouter } from "./routes/team.routes.js";
+import { myTeamRouter } from "./routes/my-team.routes.js";
 import { trainingRouter } from "./routes/training.routes.js";
 import { userRouter } from "./routes/user.routes.js";
 import { vehicleRecordRouter } from "./routes/vehicle-record.routes.js";
@@ -92,6 +93,8 @@ app.use("/api/requests", requestRouter);
 // Yetkilendirme ve ekipler
 app.use("/api/roles", roleRouter);
 app.use("/api/teams", teamRouter);
+// Ekibim: yöneticinin ekibi, çalışma modeli ve bugünkü mesai durumu
+app.use("/api/my-team", myTeamRouter);
 
 // Müşteriler ve şehirler
 app.use("/api/customers/import", customerImportRouter);

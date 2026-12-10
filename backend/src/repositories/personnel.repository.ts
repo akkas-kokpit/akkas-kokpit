@@ -206,6 +206,10 @@ export class PersonnelRepository {
                     FULL_TIME: "Tam zamanlı",
                     PART_TIME: "Yarı zamanlı",
                     CONSULTANT: "Danışman",
+                    OFFICE: "Ofis",
+                    REMOTE: "Home office",
+                    HYBRID: "Hibrit",
+                    FIELD: "Saha",
                     true: "Evet",
                     false: "Hayır",
                 };
@@ -631,5 +635,13 @@ export class PersonnelRepository {
 
             return row;
         });
+    }
+
+    /** Kişi, verilen kişinin üyesi olduğu bir ekibin yöneticisi mi? (Team.managerId) */
+    async isTeamManagerOf(managerId: number, userId: number): Promise<boolean> {
+        const count = await prisma.team.count({
+            where: { managerId, members: { some: { userId } } },
+        });
+        return count > 0;
     }
 }

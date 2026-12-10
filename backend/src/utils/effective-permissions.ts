@@ -123,6 +123,8 @@ export function collectPermissions(user: PermissionSourceUser): Permission[] {
     // ÇSYS: ekip yöneticisi Tüm Personel Takibi'nde kendi ekibini görür;
     // herkesi görmek için "pdks:view-all" gerekir (bkz. pdks.service.ts).
     granted.add("pdks:admin");
+    // Ekibim: ekibinin raporu, mesai girişi ve çalışma modeli
+    granted.add("my-teams:view");
   }
 
   // Yarı zamanlı ve danışman: izin modülünün hiçbir sayfası açılmaz
