@@ -755,7 +755,7 @@ function CalendarCell({
       <span
         title={title}
         aria-label={title}
-        className="mx-auto inline-flex size-5 items-center justify-center rounded-md bg-sky-500/15 text-[11px] font-semibold text-sky-700 dark:text-sky-300"
+        className="mx-auto inline-flex size-5 items-center justify-center rounded-md bg-red-500/15 text-[11px] font-semibold text-red-600 dark:text-red-400"
       >
         İ
       </span>
@@ -809,7 +809,7 @@ function LegendItems() {
       label: "Göndermedi",
     },
     {
-      box: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
+      box: "bg-red-500/15 text-red-600 dark:text-red-400",
       icon: "İ",
       label: "İzinli",
     },
