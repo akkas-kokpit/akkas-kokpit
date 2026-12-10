@@ -277,6 +277,17 @@ export class PdksController {
     }
   };
 
+  // Mesai Takvimi: kapsamdaki personelin ay boyunca gün gün durumu
+  getAdminCalendar = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const scope = await this.pdksService.getAdminScope(req.user!);
+      const month = typeof req.query.month === "string" ? req.query.month : undefined;
+      res.status(200).json({ data: await this.pdksService.getAdminCalendar(month, scope) });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   getAdminEmployeeMonth = async (
     req: Request,
     res: Response,
