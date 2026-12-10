@@ -239,3 +239,115 @@ export async function markLateAlertsSeen(recipientId: number): Promise<void> {
     data: { seenAt: new Date() },
   });
 }
+
+/* ------------------------------------------------------------------ */
+/* Geç kalan herkes (Geç Kalma Uyarıları sayfası)                       */
+/* ------------------------------------------------------------------ */
+
+const DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+
+/** Pazartesi (İstanbul günü "YYYY-MM-DD") */
+function mondayOf(date: string): string {
+  const ms = Date.parse(`${date}T12:00:00Z`);
+  const back = (new Date(ms).getUTCDay() + 6) % 7;
+  return new Date(ms - back * DAY_MS).toISOString().slice(0, 10);
+}
+
+/**
+ * Verilen tarih aralığında (en çok 70 gün) ÇSYS'ye dahil herkesin geç kaldığı
+ * günler: ilk giriş, mesai başlangıcı + toleranstan sonra. Hafta sonu, tam gün
+ * tatil ve mesai başlangıcını kapsayan onaylı izin sayılmaz. En yeni gün üstte.
+ */
+export async function listLateArrivals(from: string, to: string) {
+  if (!DATE_RE.test(from) || !DATE_RE.test(to) || from > to) {
+    throw Object.assign(new Error("Geçersiz tarih aralığı."), { statusCode: 400 });
+  }
+  const today = getIstanbulDate(new Date());
+  const last = to > today ? today : to;
+  const spanDays = Math.round((Date.parse(`${last}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / DAY_MS);
+  if (spanDays > 70) {
+    throw Object.assign(new Error("En fazla 70 günlük aralık seçilebilir."), { statusCode: 400 });
+  }
+  if (last < from) return { from, to, weeklyLimit: WEEKLY_LATE_LIMIT, items: [] };
+
+  const csysUserIds = await findCsysUserIds();
+  const rangeStart = getDayRange(from).start;
+  const rangeEnd = getDayRange(last).end;
+
+  const [users, sessions, profiles, leaves] = await Promise.all([
+    prisma.user.findMany({
+      where: { isActive: true, id: { in: [...csysUserIds] } },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        teamMemberships: { select: { team: { select: { name: true } } } },
+        managedTeams: { select: { name: true } },
+      },
+    }),
+    prisma.pdksWorkSession.findMany({
+      where: { startedAt: { gte: rangeStart, lt: rangeEnd }, userId: { in: [...csysUserIds] } },
+      select: { userId: true, startedAt: true },
+      orderBy: { startedAt: "asc" },
+    }),
+    prisma.personnelProfile.findMany({
+      select: { userId: true, shiftName: true, shiftStartTime: true, shiftEndTime: true, shiftDailyMinutes: true },
+    }),
+    prisma.userLeave.findMany({
+      where: {
+        status: "APPROVED",
+        startDate: { lte: new Date(`${last}T00:00:00Z`) },
+        endDate: { gte: new Date(`${from}T00:00:00Z`) },
+      },
+      select: { userId: true, startDate: true, endDate: true, period: true, startTime: true, endTime: true },
+    }),
+  ]);
+
+  type EmployeeRow = {
+    id: number;
+    firstName: string;
+    lastName: string;
+    teamMemberships: { team: { name: string } }[];
+    managedTeams: { name: string }[];
+  };
+  const userById = new Map<number, EmployeeRow>(users.map((user: EmployeeRow) => [user.id, user]));
+  const shiftByUser = new Map<number, PdksShiftSource>(profiles.map((p) => [p.userId, p]));
+
+  // Kişi + gün → ilk giriş
+  const firstIn = new Map<string, { userId: number; date: string; clockIn: Date }>();
+  for (const session of sessions) {
+    const date = getIstanbulDate(session.startedAt);
+    const key = `${session.userId}|${date}`;
+    if (!firstIn.has(key)) firstIn.set(key, { userId: session.userId, date, clockIn: session.startedAt });
+  }
+
+  const items = [];
+  for (const { userId, date, clockIn } of firstIn.values()) {
+    const user = userById.get(userId);
+    if (!user || !isLateCheckDay(date)) continue;
+    const shift = resolveShift(shiftByUser.get(userId));
+    const leaveDate = new Date(`${date}T00:00:00Z`);
+    const dayLeaves = leaves.filter((leave) =>
+      leave.userId === userId && leave.startDate <= leaveDate && leave.endDate >= leaveDate);
+    const minutes = lateMinutesFor(date, shift, clockIn, dayLeaves);
+    if (minutes <= 0) continue;
+    items.push({
+      date,
+      weekStart: mondayOf(date),
+      shiftStart: formatTime(countingStartOn(date, shift)),
+      clockIn: clockIn.toISOString(),
+      minutes,
+      employee: {
+        id: user.id,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        departments: [...new Set([
+          ...user.teamMemberships.map(({ team }) => team.name),
+          ...user.managedTeams.map(({ name }) => name),
+        ])].sort((a, b) => a.localeCompare(b, "tr")),
+      },
+    });
+  }
+  items.sort((a, b) => b.date.localeCompare(a.date) || b.minutes - a.minutes);
+  return { from, to, weeklyLimit: WEEKLY_LATE_LIMIT, items };
+}
