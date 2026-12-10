@@ -8,6 +8,7 @@ import {
   pushPublicKey,
   removeSubscription,
   saveSubscription,
+  sendPushToUser,
 } from "../services/push.service.js";
 
 /**
@@ -63,6 +64,35 @@ pushRouter.delete(
     try {
       await removeSubscription(userIdOf(req), req.body.endpoint);
       res.status(HTTP_STATUS.NO_CONTENT).send();
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+/**
+ * Deneme: isteği yapan kişinin bildirim açık bütün cihazlarına, akşam
+ * hatırlatmasıyla aynı bildirim gider (başkasına gitmez, kayıt tutulmaz).
+ * Ekranda düğmesi yok; Postman vb. ile oturum anahtarıyla çağrılır.
+ */
+pushRouter.post(
+  "/test",
+  authenticate,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const today = new Intl.DateTimeFormat("tr-TR", {
+        timeZone: "Europe/Istanbul",
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+      }).format(new Date());
+      const result = await sendPushToUser(userIdOf(req), {
+        title: "Günlük raporunuz ulaşmadı",
+        body: `${today} tarihli günlük raporunuz henüz gönderilmedi. Göndermek için dokunun.`,
+        url: "/my-report",
+        tag: "push-test",
+      });
+      res.status(HTTP_STATUS.OK).json(result);
     } catch (error) {
       next(error);
     }
