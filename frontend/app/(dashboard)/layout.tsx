@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
 import RouteGuard, { useSessionUser } from "@/components/auth/route-guard";
+import { PushSync } from "@/components/push-notifications";
 import { getHomePath } from "@/lib/auth";
 import { fetchInboxAccess } from "@/lib/work-reports";
 
@@ -25,6 +26,8 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
       <AnnouncementGate />
       {/* KVKK aydınlatma metni: okunmamış sürüm varsa her sayfanın üstünde açılır */}
       <DisclosureGate />
+      {/* Telefon bildirimi açık cihazı giriş yapan kişiye bağlar */}
+      <PushSync />
     </RouteGuard>
   );
 }

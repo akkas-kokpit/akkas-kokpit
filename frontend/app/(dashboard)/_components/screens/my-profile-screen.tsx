@@ -30,6 +30,7 @@ import {
 
 import { useLiveSessionUser } from "@/components/auth/live-session-user";
 import { PersonAvatar } from "@/components/person-avatar";
+import { PushSettingsCard } from "@/components/push-notifications";
 import { useProfilePhotoEditor } from "@/components/profile-photo-editor";
 import { Button } from "@/components/ui/button";
 import { getFieldErrors } from "@/lib/api";
@@ -299,6 +300,7 @@ export function MyProfileScreen() {
                 {/* Sağ sütun */}
                 <aside className="flex flex-col gap-5 lg:sticky lg:top-4">
                     <CompletenessCard percent={percent} items={checklist} />
+                    <PushSettingsCard />
                     <DisclosureCard />
                     <div className="rounded-2xl border border-border bg-card p-4 text-[13px] leading-relaxed text-muted-foreground">
                         <p className="mb-1.5 flex items-center gap-2 font-semibold text-foreground">

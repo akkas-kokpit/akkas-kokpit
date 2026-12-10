@@ -106,6 +106,8 @@ model User {
   kpiSnapshotsVerified     KpiPersonnelSnapshot[]           @relation("KpiSnapshotVerifier")
   kpiObligationsVerified   KpiObligation[]                  @relation("KpiObligationVerifier")
   kpiWorkDaysVerified      KpiWorkDay[]                     @relation("KpiWorkDayVerifier")
+  pushSubscriptions        PushSubscription[]
+  dailyReportReminders     DailyReportReminder[]
   id                       Int                              @id @default(autoincrement())
   firstName                String
   lastName                 String
@@ -3100,6 +3102,44 @@ enum ReplyAction {
   CALL_ME
   /// "Ekstre istiyorum"
   STATEMENT
+}
+
+/// Telefon / bilgisayar bildirimi (Web Push) aboneliği: kişinin bildirime izin
+/// verdiği her cihaz (uygulama olarak eklenmiş Koqpit ya da tarayıcı) bir satır.
+model PushSubscription {
+  id         Int      @id @default(autoincrement())
+  userId     Int
+  /// Tarayıcının push servisi adresi (cihaza özel, tekil)
+  endpoint   String   @unique
+  p256dh     String
+  auth       String
+  userAgent  String?
+  createdAt  DateTime @default(now())
+  lastUsedAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// Günlük rapor hatırlatması (telefon bildirimi): kişiye günde en fazla bir kez.
+/// (userId, reportDate) tekil: iki sunucu / yeniden başlatma ikinci bildirim atamaz.
+model DailyReportReminder {
+  id         Int      @id @default(autoincrement())
+  userId     Int
+  reportDate DateTime @db.Date
+  /// PENDING → SENT; ya da FAILED / SKIPPED
+  status     String   @default("PENDING")
+  /// Bildirimin ulaştığı cihaz sayısı
+  devices    Int      @default(0)
+  error      String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, reportDate])
+  @@index([reportDate])
 }
 
 model ReceivableMessage {
