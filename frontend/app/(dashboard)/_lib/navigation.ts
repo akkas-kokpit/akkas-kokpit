@@ -80,6 +80,7 @@ export type PermissionGroup = (typeof PERMISSION_GROUPS)[number];
  * Gruplar ilk açılışta kapalı gelir (içindeki bir sayfadaysan açık gelir).
  */
 export const NAVIGATION_GROUPS = {
+  people: { title: "Kişiler", icon: Users },
   assets: { title: "Demirbaş Yönetimi", icon: Package },
   vehicles: { title: "Araç Yönetimi", icon: CarFront },
   reports: { title: "Günlük Raporlar", icon: FileText },
@@ -147,12 +148,13 @@ export const navigationItems = [
     group: "announcements",
   },
   {
-    label: "Kişiler",
+    label: "Kişi Listesi",
     href: "/kisiler",
     icon: Users,
     permission: "people:view",
     permissionLabel: "Kişi listesini görüntüle",
     permissionGroup: "Kişiler",
+    group: "people",
   },
   {
     // Ekip yöneticisine kendiliğinden açılır (backend: utils/effective-permissions.ts).
@@ -164,6 +166,7 @@ export const navigationItems = [
     permission: "my-teams:view",
     permissionLabel: "Ekibim (ekip yöneticisine kendiliğinden açılır)",
     permissionGroup: "Kişiler",
+    group: "people",
     newUntil: "2026-12-31",
   },
   /* ---------- Demirbaş Yönetimi ---------- */
