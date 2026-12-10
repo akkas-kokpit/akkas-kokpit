@@ -54,6 +54,13 @@ services:
       KAPSO_TEMPLATE: "${KAPSO_TEMPLATE:-odeme_hatirlatma}"
       KAPSO_REMINDER_TEMPLATE: "${KAPSO_REMINDER_TEMPLATE:-talep_uzerine_hatirlatma}"
       KAPSO_TEMPLATE_LANG: "${KAPSO_TEMPLATE_LANG:-tr}"
+      # Telefon bildirimi (Web Push): npx web-push generate-vapid-keys
+      VAPID_PUBLIC_KEY: "${VAPID_PUBLIC_KEY:-}"
+      VAPID_PRIVATE_KEY: "${VAPID_PRIVATE_KEY:-}"
+      VAPID_SUBJECT: "${VAPID_SUBJECT:-mailto:bilgi@akkasgroup.com}"
+      # Günlük rapor hatırlatması (telefon bildirimi, varsayılan kapalı)
+      DAILY_REPORT_REMINDERS: "${DAILY_REPORT_REMINDERS:-off}"
+      DAILY_REPORT_REMINDER_HOUR: "${DAILY_REPORT_REMINDER_HOUR:-21}"
       # E-posta (izin bildirimleri vb.). SMTP_HOST boşsa e-posta gönderilmez.
       # MAIL_TEST_TO canlıya bilerek eklenmez: eklenirse bütün e-postalar tek adrese gider.
       MAIL_ENABLED: "${MAIL_ENABLED:-true}"

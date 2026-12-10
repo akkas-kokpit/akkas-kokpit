@@ -39,6 +39,7 @@ import { shipmentRouter } from "./routes/shipment.routes.js";
 import { switchboardCallRouter } from "./routes/switchboard-call.routes.js";
 import { osgbReportActivityRouter } from "./routes/osgb-report-activity.routes.js";
 import { visitorRouter } from "./routes/visitor.routes.js";
+import { pushRouter } from "./routes/push.routes.js";
 
 export const app = express();
 
@@ -105,6 +106,9 @@ app.use("/api/cities", cityRouter);
 
 // Ziyaretçi takibi
 app.use("/api/visitors", visitorRouter);
+
+// Telefon bildirimi (Web Push) abonelikleri
+app.use("/api/push", pushRouter);
 
 // Kargo takibi
 app.use("/api/shipments", shipmentRouter);
