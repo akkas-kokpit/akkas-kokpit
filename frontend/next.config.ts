@@ -5,6 +5,10 @@ import type { NextConfig } from "next";
 const backendUrl = process.env.BACKEND_INTERNAL_URL;
 
 const nextConfig: NextConfig = {
+  // Docker imajı için: çalışmak için gereken dosyaları .next/standalone'a toplar.
+  // Yerel "npm run dev" bundan etkilenmez.
+  output: "standalone",
+  outputFileTracingRoot: path.join(__dirname),
   cacheComponents: true,
   partialPrefetching: true,
   experimental: {

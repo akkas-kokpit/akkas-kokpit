@@ -18,6 +18,11 @@ import {
   serializeCheckupListItem,
 } from "../utils/serialize-checkup.js";
 
+/** "YYYY-AA-GG" → veritabanı tarihi (boşsa null) */
+function toDbDate(value: string | null | undefined): Date | null {
+  return value ? new Date(`${value}T00:00:00.000Z`) : null;
+}
+
 export class CheckupService {
   constructor(
     private readonly checkupRepository: CheckupRepository,
@@ -157,9 +162,9 @@ export class CheckupService {
 private toDbFields({ customerId: _customerId, ...data }: CheckupData) {
   return {
     ...data,
-    capacityReportExpiresAt: data.capacityReportExpiresAt
-      ? new Date(`${data.capacityReportExpiresAt}T00:00:00.000Z`)
-      : null,
+    capacityReportExpiresAt: toDbDate(data.capacityReportExpiresAt),
+    investmentIncentiveStartDate: toDbDate(data.investmentIncentiveStartDate),
+    investmentIncentiveEndDate: toDbDate(data.investmentIncentiveEndDate),
     partners: data.partners as Prisma.InputJsonValue,
     contactPersons: data.contactPersons as Prisma.InputJsonValue,
   };

@@ -313,15 +313,11 @@ function questionDetails(question: Question, values: CheckupData) {
       details.push({ label: question.count.label, value: String(count) });
     }
   }
-  if (
-    question.expiryDate &&
-    answer === true &&
-    values.capacityReportExpiresAt
-  ) {
-    details.push({
-      label: "Bitiş tarihi",
-      value: formatDate(values.capacityReportExpiresAt),
-    });
+  if (question.dates && answer === true) {
+    for (const date of question.dates) {
+      const value = values[date.key];
+      if (value) details.push({ label: date.label, value: formatDate(value) });
+    }
   }
   return details;
 }
