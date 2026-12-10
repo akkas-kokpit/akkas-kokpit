@@ -429,7 +429,7 @@ export class PdksService {
       const date = getIstanbulDate(now);
       const existing = await tx.pdksOvertimeRequest.findUnique({ where: { userId_date: { userId, date } } });
       if (existing) return existing;
-      const shift = resolveShift(await this.repository.findShift(userId, tx));
+      const shift = resolveShift(await this.repository.findShift(userId, date, tx));
       if (await this.dailyNetSeconds(userId, now, tx, shift) < shift.dailyTargetMinutes * 60) {
         throw new AppError("Ek mesai talebi için günlük hedefi tamamlayın.", { statusCode: 409, code: "PDKS_OVERTIME_TARGET_INCOMPLETE" });
       }
@@ -855,7 +855,8 @@ if (action === "CLOCK_OUT" && !active) {
         ),
         this.repository.findActiveSession(userId),
         prisma.pdksOvertimeRequest.findUnique({ where: { userId_date: { userId, date } } }),
-        this.repository.findShift(userId),
+        // O gün geçerli mesai: saat sonradan değiştiyse geçmiş gün eski saatle
+        this.repository.findShift(userId, date),
       ]);
 
     const shift = resolveShift(shiftSource);
@@ -973,14 +974,13 @@ if (action === "CLOCK_OUT" && !active) {
 
     const skip = (safePage - 1) * safeLimit;
 
-    const [sessions, total, shiftSource] = await Promise.all([
+    const [sessions, total, shiftOn] = await Promise.all([
       this.repository.findHistory(userId, safeLimit, skip),
       this.repository.countHistory(userId),
-      this.repository.findShift(userId),
+      this.repository.findShiftBook([userId]),
     ]);
 
     const now = new Date();
-    const shift = resolveShift(shiftSource);
 
     return {
       items: sessions.map((session) => ({
@@ -988,7 +988,10 @@ if (action === "CLOCK_OUT" && !active) {
         ...calculateSession(
           session,
           now,
-          countingStartOn(getIstanbulDate(session.startedAt), shift),
+          countingStartOn(
+            getIstanbulDate(session.startedAt),
+            resolveShift(shiftOn(userId, getIstanbulDate(session.startedAt))),
+          ),
         ),
       })),
       total,
@@ -1019,8 +1022,8 @@ if (action === "CLOCK_OUT" && !active) {
       throw new AppError("Personel bulunamadı.", { statusCode: 404, code: "EMPLOYEE_NOT_FOUND" });
     }
 
-    // Gelecek iş günlerinin hedefi için kişinin mesaisi
-    const shift = resolveShift(await this.repository.findShift(userId));
+    // Gelecek iş günlerinin hedefi için kişinin bugünkü (güncel) mesaisi
+    const shift = resolveShift(await this.repository.findShift(userId, getIstanbulDate(new Date())));
 
     const [year, monthNumber] = month.split("-").map(Number);
     const dayCount = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
@@ -1084,10 +1087,10 @@ if (action === "CLOCK_OUT" && !active) {
 
     const rangeStart = getDayRange(pastDates[0]).start;
     const rangeEnd = getDayRange(pastDates[pastDates.length - 1]).end;
-    const [allEmployees, sessions, shiftRows, leaves] = await Promise.all([
+    const [allEmployees, sessions, shiftOn, leaves] = await Promise.all([
       this.repository.findAdminEmployees(),
       this.repository.findAdminSessionsByDateRange(rangeStart, rangeEnd),
-      this.repository.findShifts(),
+      this.repository.findShiftBook(),
       prisma.userLeave.findMany({
         where: {
           status: "APPROVED",
@@ -1099,7 +1102,6 @@ if (action === "CLOCK_OUT" && !active) {
     ]);
 
     const employees = scope ? allEmployees.filter((employee) => scope.has(employee.id)) : allEmployees;
-    const shiftsByUser = new Map<number, PdksShiftSource>(shiftRows.map((row) => [row.userId, row]));
     const sessionsByUserDay = new Map<string, typeof sessions>();
     for (const session of sessions) {
       const key = `${session.userId}|${getIstanbulDate(session.startedAt)}`;
@@ -1107,7 +1109,8 @@ if (action === "CLOCK_OUT" && !active) {
     }
 
     const people = employees.map((employee) => {
-      const shift = resolveShift(shiftsByUser.get(employee.id));
+      // Kişinin bugünkü (güncel) mesaisi; günler aşağıda kendi tarihindeki mesaiyle hesaplanır
+      const currentShift = resolveShift(shiftOn(employee.id, today));
       const days: Record<string, {
         kind: "COMPLETE" | "INCOMPLETE" | "ABSENT" | "LEAVE" | "OFF" | "EXTRA" | "IN_PROGRESS" | "NOT_STARTED";
         netSeconds: number;
@@ -1118,6 +1121,7 @@ if (action === "CLOCK_OUT" && !active) {
       }> = {};
 
       for (const date of pastDates) {
+        const shift = resolveShift(shiftOn(employee.id, date));
         const { end } = getDayRange(date);
         const calculationEnd = now.getTime() < end.getTime() ? now : end;
         const daySessions = sessionsByUserDay.get(`${employee.id}|${date}`) ?? [];
@@ -1170,7 +1174,7 @@ if (action === "CLOCK_OUT" && !active) {
           ...employee.teamMemberships.map(({ team }) => team.name),
           ...employee.managedTeams.map(({ name }) => name),
         ])].sort((a, b) => a.localeCompare(b, "tr")),
-        shift: { name: shift.name, startTime: shift.startTime, endTime: shift.endTime },
+        shift: { name: currentShift.name, startTime: currentShift.startTime, endTime: currentShift.endTime },
         days,
       };
     });
@@ -1209,13 +1213,13 @@ if (action === "CLOCK_OUT" && !active) {
     const { start, end } = getDayRange(date);
 
     const leaveDate = new Date(`${date}T00:00:00Z`);
-    const [allEmployees, sessions, shiftRows, approvedLeaves] = await Promise.all([
+    const [allEmployees, sessions, shiftOn, approvedLeaves] = await Promise.all([
       this.repository.findAdminEmployees(),
       this.repository.findAdminSessionsByDateRange(
         start,
         end,
       ),
-      this.repository.findShifts(),
+      this.repository.findShiftBook(),
       prisma.userLeave.findMany({
         where: {
           status: "APPROVED",
@@ -1226,7 +1230,6 @@ if (action === "CLOCK_OUT" && !active) {
       }),
     ]);
 
-    const shiftsByUser = new Map<number, PdksShiftSource>(shiftRows.map((row) => [row.userId, row]));
     const employees = scope
       ? allEmployees.filter((employee) => scope.has(employee.id))
       : allEmployees;
@@ -1251,7 +1254,7 @@ if (action === "CLOCK_OUT" && !active) {
       const userSessions =
         sessionsByUser.get(employee.id) ?? [];
 
-      const shift = resolveShift(shiftsByUser.get(employee.id));
+      const shift = resolveShift(shiftOn(employee.id, date));
       const countingStartsAt = countingStartOn(date, shift);
 
       let grossSeconds = 0;

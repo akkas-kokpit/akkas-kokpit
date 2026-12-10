@@ -1,3 +1,4 @@
+import { recordShiftChange } from "../utils/shift-history.js";
 import { access } from "node:fs/promises";
 
 import type {
@@ -423,12 +424,19 @@ export class PersonnelService {
             updatedById: actor.id,
         };
 
+        // Mesai değişikliği bugünden geçerli: önceki saatler tarihçeye yazılır
+        const shiftTouched = payload.shiftName !== undefined || payload.shiftStartTime !== undefined ||
+            payload.shiftEndTime !== undefined || payload.shiftDailyMinutes !== undefined;
+        const shiftBefore = shiftTouched ? await this.personnelRepository.findProfile(userId) : null;
+
         const profile = await this.personnelRepository.saveProfile(
             userId,
             data,
             logs,
             { actorId: actor.id, ipAddress },
         );
+
+        if (shiftTouched) await recordShiftChange(userId, shiftBefore, profile);
 
         // Kişide zimmetli masa telefonu varsa dahilisi de güncellenir
         if (extensionBefore !== undefined && profile?.extension !== extensionBefore) {

@@ -1,5 +1,6 @@
 import { prisma } from "../config/env.js";
 import { findCsysUserIds } from "../utils/csys-users.js";
+import { loadShiftBook } from "../utils/shift-history.js";
 import { collectPermissions, PERMISSION_SOURCES } from "../utils/effective-permissions.js";
 import {
   countingStartOn,
@@ -8,7 +9,6 @@ import {
   isLateCheckDay,
   lateMinutesFor,
   resolveShift,
-  type PdksShiftSource,
 } from "./pdks.service.js";
 
 /** Uyarıları görme ve alma izni. Kimde olacağı Yetkilendirme ekranından seçilir. */
@@ -55,7 +55,7 @@ export async function notifyWeeklyLateArrivals(now = new Date()): Promise<number
   // Yalnızca ÇSYS izni verilmiş kişiler kontrol edilir
   const csysUserIds = await findCsysUserIds();
 
-  const [sessions, profiles, leaves, notices] = await Promise.all([
+  const [sessions, shiftOn, leaves, notices] = await Promise.all([
     prisma.pdksWorkSession.findMany({
       where: {
         startedAt: { gte: rangeStart, lt: rangeEnd },
@@ -65,9 +65,8 @@ export async function notifyWeeklyLateArrivals(now = new Date()): Promise<number
       select: { userId: true, startedAt: true },
       orderBy: { startedAt: "asc" },
     }),
-    prisma.personnelProfile.findMany({
-      select: { userId: true, shiftName: true, shiftStartTime: true, shiftEndTime: true, shiftDailyMinutes: true },
-    }),
+    // (kişi, gün) → o gün geçerli mesai (saat sonradan değiştiyse geçmiş gün eski saatle)
+    loadShiftBook(),
     prisma.userLeave.findMany({
       where: {
         status: "APPROVED",
@@ -79,7 +78,6 @@ export async function notifyWeeklyLateArrivals(now = new Date()): Promise<number
     prisma.pdksLateNotice.findMany({ where: { weekStart } }),
   ]);
 
-  const shiftByUser = new Map<number, PdksShiftSource>(profiles.map((p) => [p.userId, p]));
   const notifiedByUser = new Map<number, number>(notices.map((n) => [n.userId, n.notifiedCount]));
 
   // Kişi → gün → ilk giriş
@@ -93,11 +91,11 @@ export async function notifyWeeklyLateArrivals(now = new Date()): Promise<number
 
   let sent = 0;
   for (const [userId, byDay] of firstIn) {
-    const shift = resolveShift(shiftByUser.get(userId));
     const lateDays: LateDay[] = [];
     for (const date of days) {
       const clockIn = byDay.get(date);
       if (!clockIn) continue;
+      const shift = resolveShift(shiftOn(userId, date));
       const leaveDate = new Date(`${date}T00:00:00Z`);
       const dayLeaves = leaves.filter((leave) =>
         leave.userId === userId && leave.startDate <= leaveDate && leave.endDate >= leaveDate);
@@ -274,7 +272,7 @@ export async function listLateArrivals(from: string, to: string) {
   const rangeStart = getDayRange(from).start;
   const rangeEnd = getDayRange(last).end;
 
-  const [users, sessions, profiles, leaves] = await Promise.all([
+  const [users, sessions, shiftOn, leaves] = await Promise.all([
     prisma.user.findMany({
       where: { isActive: true, id: { in: [...csysUserIds] } },
       select: {
@@ -290,9 +288,8 @@ export async function listLateArrivals(from: string, to: string) {
       select: { userId: true, startedAt: true },
       orderBy: { startedAt: "asc" },
     }),
-    prisma.personnelProfile.findMany({
-      select: { userId: true, shiftName: true, shiftStartTime: true, shiftEndTime: true, shiftDailyMinutes: true },
-    }),
+    // (kişi, gün) → o gün geçerli mesai (saat sonradan değiştiyse geçmiş gün eski saatle)
+    loadShiftBook(),
     prisma.userLeave.findMany({
       where: {
         status: "APPROVED",
@@ -311,7 +308,6 @@ export async function listLateArrivals(from: string, to: string) {
     managedTeams: { name: string }[];
   };
   const userById = new Map<number, EmployeeRow>(users.map((user: EmployeeRow) => [user.id, user]));
-  const shiftByUser = new Map<number, PdksShiftSource>(profiles.map((p) => [p.userId, p]));
 
   // Kişi + gün → ilk giriş
   const firstIn = new Map<string, { userId: number; date: string; clockIn: Date }>();
@@ -325,7 +321,7 @@ export async function listLateArrivals(from: string, to: string) {
   for (const { userId, date, clockIn } of firstIn.values()) {
     const user = userById.get(userId);
     if (!user || !isLateCheckDay(date)) continue;
-    const shift = resolveShift(shiftByUser.get(userId));
+    const shift = resolveShift(shiftOn(userId, date));
     const leaveDate = new Date(`${date}T00:00:00Z`);
     const dayLeaves = leaves.filter((leave) =>
       leave.userId === userId && leave.startDate <= leaveDate && leave.endDate >= leaveDate);

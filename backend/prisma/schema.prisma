@@ -192,6 +192,7 @@ model User {
   pdksWorkSessions      PdksWorkSession[]
   pdksWorkSchedule      PdksWorkSchedule?
   pdksLateNotices       PdksLateNotice[]
+  pdksShiftHistory      PdksShiftHistory[]
   pdksLateAlerts        PdksLateAlert[]       @relation("PdksLateAlertRecipient")
   pdksLateAlertsAbout   PdksLateAlert[]       @relation("PdksLateAlertEmployee")
   pdksOvertimeRequests  PdksOvertimeRequest[] @relation("PdksOvertimeRequester")
@@ -1834,6 +1835,25 @@ enum PdksLocationStatus {
   INSIDE
   OUTSIDE
   UNVERIFIED
+}
+
+/// Mesai / vardiya bilgisinin tarihçesi. Kişi kartında saat değişince o günden
+/// geçerli bir satır yazılır; geçmiş günler kendi tarihindeki saatle hesaplanır.
+/// İlk değişiklikte eski saatler "0000-01-01" tarihli başlangıç satırı olarak saklanır.
+model PdksShiftHistory {
+  id                Int      @id @default(autoincrement())
+  userId            Int
+  /// Bu satırın geçerli olduğu ilk gün (İstanbul) "YYYY-MM-DD"
+  effectiveFrom     String
+  shiftName         String?
+  shiftStartTime    String?
+  shiftEndTime      String?
+  shiftDailyMinutes Int?
+  createdAt         DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, effectiveFrom])
 }
 
 /// Uygulama içi geç kalma uyarısı: alıcı başına bir satır (Erkan Bey, bölüm yöneticisi).
