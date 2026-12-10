@@ -166,7 +166,6 @@ export const updateProfileSchema = z.object({
             leaveDate: optionalDate,
             leaveReason: optionalText(500),
             workType: workType.nullable().optional(),
-            workLocation: workLocation.nullable().optional(),
             hasBes: optionalBool,
             hasIep: optionalBool,
             shiftName: optionalText(100),
@@ -179,6 +178,14 @@ export const updateProfileSchema = z.object({
             address: optionalText(500),
         })
         .strict(),
+});
+
+/* ----------------------------- Çalışma modeli ----------------------------- */
+/* Ekip yöneticisi Ekibim ekranından belirler; kişi kartı formunda yok. */
+
+export const updateWorkLocationSchema = z.object({
+    params: userParams,
+    body: z.object({ workLocation: workLocation.nullable() }).strict(),
 });
 
 /* ------------------------------ Gmail şifresi ----------------------------- */

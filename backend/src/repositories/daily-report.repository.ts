@@ -16,6 +16,10 @@ import type {
   ReportStatus,
 } from "../generated/prisma/client.js";
 import { istanbulDayStart } from "../utils/istanbul-date.js";
+import {
+  collectPermissions,
+  PERMISSION_SOURCES,
+} from "../utils/effective-permissions.js";
 import { permissionHolderWhere } from "../utils/effective-permissions.js";
 
 const vehicleSummarySelect = {
@@ -1283,6 +1287,68 @@ export class DailyReportRepository {
     });
   }
 
+  /* ---------- İK bildirimi: yeni onaylanan izinler ---------- */
+
+  /** Bu kişinin "X izinli" bildirimlerini en son gördüğü zaman */
+  async findLeaveInfoSeenAt(userId: number): Promise<Date | null> {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { leaveInfoSeenAt: true },
+    });
+    return user?.leaveInfoSeenAt ?? null;
+  }
+
+  /** Tüm İzinler açıldı: bildirimler görüldü */
+  async markLeaveInfoSeen(userId: number): Promise<void> {
+    await prisma.user.update({
+      where: { id: userId },
+      data: { leaveInfoSeenAt: new Date() },
+    });
+  }
+
+  /**
+   * Bu tarihten sonra onaylanan, başkasına ait ve onu bu kişinin onaylamadığı izinler.
+   * userIds verilirse yalnızca o kişilerin izinleri (yöneticinin ekibi).
+   */
+  private leaveInfoWhere(
+    viewerId: number,
+    since: Date,
+    userIds: number[] | null,
+  ): Prisma.UserLeaveWhereInput {
+    return {
+      status: "APPROVED",
+      decidedAt: { gt: since },
+      userId: userIds ? { in: userIds, not: viewerId } : { not: viewerId },
+      OR: [{ decidedById: null }, { decidedById: { not: viewerId } }],
+    };
+  }
+
+  countLeaveInfo(viewerId: number, since: Date, userIds: number[] | null): Promise<number> {
+    return prisma.userLeave.count({ where: this.leaveInfoWhere(viewerId, since, userIds) });
+  }
+
+  findLeaveInfo(viewerId: number, since: Date, userIds: number[] | null) {
+    return prisma.userLeave.findMany({
+      where: this.leaveInfoWhere(viewerId, since, userIds),
+      select: {
+        id: true,
+        type: true,
+        period: true,
+        startDate: true,
+        endDate: true,
+        startTime: true,
+        endTime: true,
+        workDays: true,
+        note: true,
+        decidedAt: true,
+        user: { select: { id: true, firstName: true, lastName: true } },
+        decidedBy: { select: { firstName: true, lastName: true } },
+      },
+      orderBy: { decidedAt: "desc" },
+      take: 50,
+    });
+  }
+
   /** Çalışan sonuçlanan izinlerini gördü (bildirim rozeti sıfırlanır) */
   async markLeavesSeen(ids: number[]): Promise<void> {
     if (ids.length === 0) return;
@@ -1732,6 +1798,19 @@ export class DailyReportRepository {
     }
     if (finalApproval) or.push({ status: "MANAGER_APPROVED" });
     return or.length > 0 ? { OR: or } : null;
+  }
+
+  /**
+   * Yöneticisi olmayanların (ekip yöneticileri, ekipsizler) izinlerini onaylar mı?
+   * Yetkilendirme'deki "Yöneticisi olmayanların izinlerini onayla" yetkisi.
+   */
+  async isFinalLeaveApprover(userId: number): Promise<boolean> {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: PERMISSION_SOURCES,
+    });
+    if (!user) return false;
+    return (collectPermissions(user) as readonly string[]).includes("leaves:final-approve");
   }
 
   /** Kişinin kendisinden başka bir yöneticisi var mı? (ekip yöneticisi) */

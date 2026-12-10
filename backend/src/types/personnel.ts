@@ -152,7 +152,6 @@ export type UpdateProfileInput = Partial<{
     leaveDate: DateString | null;
     leaveReason: string | null;
     workType: WorkTypeValue | null;
-    workLocation: WorkLocationValue | null;
     hasBes: boolean | null;
     hasIep: boolean | null;
     shiftName: string | null;
@@ -215,6 +214,9 @@ export type UpdateGmailAccountInput = {
 };
 
 export type GmailPasswordInput = { password: string | null };
+
+/** Ekibim ekranından: yalnızca çalışma modeli */
+export type WorkLocationInput = { workLocation: WorkLocationValue | null };
 
 export type OutlookPasswordInput = {
     password: string | null;

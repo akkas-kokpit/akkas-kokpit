@@ -11,6 +11,7 @@ import {
   canViewLateAlerts,
   countUnseenLateAlerts,
   listLateAlerts,
+  listLateArrivals,
   markLateAlertsSeen,
 } from "../services/pdks-late-alerts.js";
 
@@ -256,6 +257,27 @@ export class PdksController {
     }
   };
 
+  // Seçilen aralıkta geç kalan herkes (Geç Kalma Uyarıları sayfası)
+  lateArrivals = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      requireUserId(req);
+      requireLateAlertsPermission(req);
+      const from = typeof req.query.from === "string" ? req.query.from : "";
+      const to = typeof req.query.to === "string" ? req.query.to : "";
+      try {
+        res.status(200).json({ data: await listLateArrivals(from, to) });
+      } catch (error) {
+        const status = (error as { statusCode?: number }).statusCode;
+        if (status === 400) {
+          throw new AppError((error as Error).message, { statusCode: 400, code: "INVALID_RANGE" });
+        }
+        throw error;
+      }
+    } catch (error) {
+      next(error);
+    }
+  };
+
   lateAlerts = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
@@ -272,6 +294,17 @@ export class PdksController {
       requireLateAlertsPermission(req);
       await markLateAlertsSeen(userId);
       res.status(204).end();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  // Mesai Takvimi: kapsamdaki personelin ay boyunca gün gün durumu
+  getAdminCalendar = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const scope = await this.pdksService.getAdminScope(req.user!);
+      const month = typeof req.query.month === "string" ? req.query.month : undefined;
+      res.status(200).json({ data: await this.pdksService.getAdminCalendar(month, scope) });
     } catch (error) {
       next(error);
     }

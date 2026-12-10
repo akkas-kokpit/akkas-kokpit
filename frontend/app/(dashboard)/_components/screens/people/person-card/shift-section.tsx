@@ -32,7 +32,7 @@ export function ShiftSection({
         <Section
             id="pc-shift"
             title="Mesai / vardiya"
-            description="Yönetici girer. Başlama saatinden önceki QR girişleri ÇSYS'de çalışmaya sayılmaz."
+            description="Yönetici girer. Başlama saatinden önceki QR girişleri ÇSYS'de çalışmaya sayılmaz. Değişiklik bugünden itibaren geçerlidir."
             editing={editing}
             {...edit}
         >
@@ -92,9 +92,10 @@ export function ShiftSection({
                     </InputField>
                     <p className="col-span-full flex items-start gap-1.5 rounded-lg bg-accent/40 px-3 py-2 text-[11px] leading-4 text-muted-foreground">
                         <Info className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
+                        Değişiklik bugünden itibaren geçerli olur; geçmiş günler o günkü saatlerle hesaplanmaya devam eder.
                         Günlük süre, planlı molalar (öğle arası ve 5 dakikalık molalar) düşülerek hesaplanır.
                         Giriş/çıkış saati boş bırakılırsa genel mesai (08:45–18:30) geçerlidir;
-                        08:45'ten önceki QR girişleri sayılmaz.
+                        08:45&apos;ten önceki QR girişleri sayılmaz.
                     </p>
                 </div>
             ) : hasShift ? (
@@ -118,7 +119,7 @@ export function ShiftSection({
             ) : (
                 <p className="text-xs text-muted-foreground">
                     Mesai / vardiya bilgisi girilmemiş; genel mesai geçerli: 08:45–18:30, günlük net{" "}
-                    {formatShiftMinutes(shiftNetMinutes("08:45", "18:30"))}. 08:45'ten önceki QR girişleri çalışmaya sayılmaz.
+                    {formatShiftMinutes(shiftNetMinutes("08:45", "18:30"))}. 08:45&apos;ten önceki QR girişleri çalışmaya sayılmaz.
                 </p>
             )}
         </Section>

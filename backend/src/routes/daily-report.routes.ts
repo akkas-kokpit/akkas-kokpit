@@ -40,6 +40,8 @@ export const dailyReportRouter = Router();
 const LEAVES_VIEW = "leaves:view";
 /** "İzin Talepleri" sayfasının izni: ekibin izinlerini görme ve onaylama */
 const LEAVE_REQUESTS_VIEW = "leave-requests:view";
+/** "Tüm izinleri yönet (İK)": şirketteki herkesin izinleri, "X izinli" bildirimi */
+const LEAVES_APPROVE = "leaves:approve";
 
 /** Bu izinlerden biri yoksa 403 (kimin izni olduğu ayrıca serviste kontrol edilir) */
 function requireAnyLeavePermission(...permissions: string[]) {
@@ -284,6 +286,34 @@ dailyReportRouter.get(
   "/leaves/pending-count",
   countOrZero(LEAVE_REQUESTS_VIEW),
   dailyReportController.getPendingLeaveCount,
+);
+
+/**
+ * Zil: yeni onaylanan izinler ("X izinli"). İK herkesinkini (Tüm İzinler),
+ * yönetici ?scope=team ile ekibininkini (İzin Talepleri) görür. Yetkisi olmayana 0.
+ * İK mi yönetici mi olduğu serviste ayrılır.
+ */
+dailyReportRouter.get(
+  "/leaves/info-count",
+  (req: Request, res: Response, next: NextFunction) =>
+    countOrZero(req.query.scope === "team" ? LEAVE_REQUESTS_VIEW : LEAVES_APPROVE)(
+      req,
+      res,
+      next,
+    ),
+  dailyReportController.getLeaveInfoCount,
+);
+
+dailyReportRouter.get(
+  "/leaves/info",
+  requireAnyLeavePermission(LEAVES_APPROVE, LEAVE_REQUESTS_VIEW),
+  dailyReportController.getLeaveInfo,
+);
+
+dailyReportRouter.post(
+  "/leaves/info/seen",
+  requireAnyLeavePermission(LEAVES_APPROVE, LEAVE_REQUESTS_VIEW),
+  dailyReportController.markLeaveInfoSeen,
 );
 
 /** İzinli günde PDKS kaydı çıkan izin için karar (yetki serviste) */

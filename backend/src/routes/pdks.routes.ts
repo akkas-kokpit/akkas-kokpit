@@ -31,6 +31,7 @@ pdksRouter.use(
 // access false, rozet 0, liste 403).
 pdksRouter.get("/late-alerts/access", pdksController.lateAlertsAccess);
 pdksRouter.get("/late-alerts/unseen-count", pdksController.lateAlertsUnseenCount);
+pdksRouter.get("/late-alerts/arrivals", pdksController.lateArrivals);
 pdksRouter.get("/late-alerts", pdksController.lateAlerts);
 pdksRouter.post("/late-alerts/seen", pdksController.markLateAlertsSeen);
 
@@ -45,6 +46,12 @@ pdksRouter.get(
   "/admin/employees",
   requirePermission("pdks:admin"),
   pdksController.getAdminEmployees,
+);
+
+pdksRouter.get(
+  "/admin/calendar",
+  requirePermission("pdks:admin"),
+  pdksController.getAdminCalendar,
 );
 
 pdksRouter.get(

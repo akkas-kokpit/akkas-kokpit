@@ -19,6 +19,7 @@ import type {
     UpdateGmailAccountInput,
     UpdateProfileInput,
     UploadDocumentInput,
+    WorkLocationInput,
 } from "../types/personnel.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 
@@ -354,6 +355,28 @@ export class PersonnelController {
                 req.body.password,
             );
             res.status(HTTP_STATUS.OK).json({ ok: true });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    /* --------------------------- Çalışma modeli --------------------------- */
+
+    /** Ekibim ekranı: yetki kontrolü serviste (ekip yöneticisi ya da Admin) */
+    setWorkLocation = async (
+        req: Request<UserParams, unknown, WorkLocationInput>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const result = await this.personnelService.setWorkLocation(
+                requireActor(req),
+                Number(req.params.id),
+                req.body.workLocation,
+                req.ip,
+            );
+
+            res.status(HTTP_STATUS.OK).json(result);
         } catch (error) {
             next(error);
         }

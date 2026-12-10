@@ -75,11 +75,14 @@ export function TeamEditor({
       .map((item) => {
         if (!query) return { team: item, hits: [] as { person: TeamPerson; role: string }[] };
         const hits: { person: TeamPerson; role: string }[] = [];
-        if (toSearchText(fullName(item.manager)).includes(query)) {
+        if (
+          !inactiveIds.has(item.manager.id) &&
+          toSearchText(fullName(item.manager)).includes(query)
+        ) {
           hits.push({ person: item.manager, role: "yönetici" });
         }
         for (const member of item.members) {
-          if (member.id === item.manager.id) continue;
+          if (member.id === item.manager.id || inactiveIds.has(member.id)) continue;
           if (toSearchText(fullName(member)).includes(query)) {
             hits.push({ person: member, role: "üye" });
           }
@@ -88,7 +91,7 @@ export function TeamEditor({
         return nameMatch || hits.length > 0 ? { team: item, hits } : null;
       })
       .filter((item): item is NonNullable<typeof item> => item !== null);
-  }, [teams, search]);
+  }, [teams, search, inactiveIds]);
 
   const team =
     typeof selected === "number"
@@ -202,7 +205,12 @@ export function TeamEditor({
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate text-sm font-medium">{item.name}</span>
                     <span className="truncate text-xs text-subtle">
-                      {fullName(item.manager)} ·{" "}
+                      {inactiveIds.has(item.manager.id) ? (
+                        <span className="font-medium text-warning">Yönetici seçilmeli</span>
+                      ) : (
+                        fullName(item.manager)
+                      )}{" "}
+                      ·{" "}
                       {item.members.filter((m) => !inactiveIds.has(m.id)).length} üye
                     </span>
                     {(item.roles?.length ?? 0) > 0 && (
@@ -281,7 +289,9 @@ function TeamForm({
 }) {
   const isNew = team === null;
   const initialName = team?.name ?? "";
-  const initialManagerId = team?.manager.id ?? null;
+  // İşten ayrılmış yönetici gösterilmez; yerine yenisi seçilmeli
+  const managerLeft = team ? people.find((p) => p.id === team.manager.id)?.isActive === false : false;
+  const initialManagerId = team && !managerLeft ? team.manager.id : null;
   // İşten ayrılmış (pasif) üyeler hiç gösterilmez; kaydedince ekipten de silinir
   const initialMemberIds = useMemo(() => {
     const inactive = new Set(people.filter((p) => !p.isActive).map((p) => p.id));
@@ -505,10 +515,12 @@ function TeamForm({
               {fullName(person)}
             </option>
           ))}
-          {manager && !manager.isActive && (
-            <option value={manager.id}>{fullName(manager)} (pasif)</option>
-          )}
         </select>
+        {managerLeft && !managerId && (
+          <p className="text-xs font-medium text-warning">
+            Önceki yönetici işten ayrıldı. Ekibi kaydetmek için yeni bir yönetici seç.
+          </p>
+        )}
       </div>
 
       {/* Ekip rolleri */}

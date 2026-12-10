@@ -1,3 +1,4 @@
+import { recordShiftChange } from "../utils/shift-history.js";
 import { access } from "node:fs/promises";
 
 import type {
@@ -39,6 +40,7 @@ import {
     type UpdateGmailAccountInput,
     type UpdateProfileInput,
     type UploadDocumentInput,
+    type WorkLocationValue,
 } from "../types/personnel.js";
 import { decrypt, encrypt } from "../utils/crypto.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
@@ -405,7 +407,6 @@ export class PersonnelService {
             leaveDate: toDate(payload.leaveDate),
             leaveReason: text(payload.leaveReason),
             workType: payload.workType,
-            workLocation: payload.workLocation,
             hasBes: payload.hasBes,
             hasIep: payload.hasIep,
 
@@ -423,12 +424,19 @@ export class PersonnelService {
             updatedById: actor.id,
         };
 
+        // Mesai değişikliği bugünden geçerli: önceki saatler tarihçeye yazılır
+        const shiftTouched = payload.shiftName !== undefined || payload.shiftStartTime !== undefined ||
+            payload.shiftEndTime !== undefined || payload.shiftDailyMinutes !== undefined;
+        const shiftBefore = shiftTouched ? await this.personnelRepository.findProfile(userId) : null;
+
         const profile = await this.personnelRepository.saveProfile(
             userId,
             data,
             logs,
             { actorId: actor.id, ipAddress },
         );
+
+        if (shiftTouched) await recordShiftChange(userId, shiftBefore, profile);
 
         // Kişide zimmetli masa telefonu varsa dahilisi de güncellenir
         if (extensionBefore !== undefined && profile?.extension !== extensionBefore) {
@@ -692,6 +700,44 @@ export class PersonnelService {
                 },
             ],
         );
+    }
+
+    /* --------------------------- Çalışma modeli --------------------------- */
+
+    /**
+     * Çalışma modelini kişinin ekip yöneticisi belirler (Ekibim ekranı).
+     * Admin herkesinkini değiştirebilir: ekipsizler ve yöneticilerin kendisi
+     * için. Kişi kendi çalışma modelini değiştiremez. Kişi kartı yetkisi
+     * gerekmez; değişiklik kişinin kayıt geçmişine düşer.
+     */
+    async setWorkLocation(
+        actor: Actor,
+        userId: number,
+        workLocation: WorkLocationValue | null,
+        ipAddress?: string,
+    ): Promise<{ userId: number; workLocation: WorkLocationValue | null }> {
+        await this.findUserOrThrow(userId);
+
+        const allowed =
+            userId !== actor.id &&
+            (actor.role === "ADMIN" ||
+                (await this.personnelRepository.isTeamManagerOf(actor.id, userId)));
+
+        if (!allowed) {
+            throw new AppError(
+                "Bu kişinin çalışma modelini yalnızca ekip yöneticisi belirleyebilir.",
+                { statusCode: HTTP_STATUS.FORBIDDEN, code: "WORK_LOCATION_FORBIDDEN" },
+            );
+        }
+
+        const profile = await this.personnelRepository.saveProfile(
+            userId,
+            { workLocation, updatedById: actor.id },
+            [],
+            { actorId: actor.id, ipAddress },
+        );
+
+        return { userId, workLocation: profile.workLocation };
     }
 
     /* -------------------------- Outlook şifresi -------------------------- */
