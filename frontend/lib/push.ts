@@ -147,15 +147,22 @@ export function setupPushOnFirstTap(): () => void {
 
   const onTap = () => {
     remove();
-    try {
-      window.localStorage.setItem(ASKED_KEY, String(Date.now()));
-    } catch {
-      // önemli değil
-    }
     // İzin sorusu dokunuşun içinde, beklemeden açılmalı (iPhone şartı)
-    void Notification.requestPermission().then((permission) => {
-      if (permission === "granted") void subscribeAndSave().catch(() => undefined);
-    });
+    void Promise.resolve(Notification.requestPermission())
+      .then((permission) => {
+        if (permission === "granted") {
+          void subscribeAndSave().catch(() => undefined);
+        } else if (permission === "default") {
+          // Soru kapatıldı (ne evet ne hayır): ertesi gün yeniden sorulur.
+          // Soru hiç açılamadıysa işaretlenmez, bir sonraki açılışta yine denenir.
+          try {
+            window.localStorage.setItem(ASKED_KEY, String(Date.now()));
+          } catch {
+            // önemli değil
+          }
+        }
+      })
+      .catch(() => undefined);
   };
 
   function remove() {
@@ -192,6 +199,7 @@ export async function forgetPushSubscription(): Promise<void> {
 /* ---------------- Bildirim durum sayfası (/bildirim-durumu) ---------------- */
 
 export type PushDiagnostics = {
+  userAgent: string;
   device: string;
   iosVersion: string | null;
   standalone: boolean;
@@ -216,6 +224,7 @@ export async function getPushDiagnostics(): Promise<PushDiagnostics> {
     .catch(() => null);
 
   return {
+    userAgent: ua,
     device: ios ? "iPhone / iPad" : /Android/.test(ua) ? "Android" : "Bilgisayar",
     iosVersion: ios && version ? `${version[1]}.${version[2]}` : null,
     standalone: isStandalone(),
@@ -234,7 +243,16 @@ export async function getPushDiagnostics(): Promise<PushDiagnostics> {
  * dokunuşla açar, sonra cihazı kaydeder. Hata olursa mesajını döner.
  */
 export async function requestAndSubscribe(): Promise<string> {
-  if (!supported()) return "Bu tarayıcı bildirimi desteklemiyor.";
+  if (!supported()) {
+    return isIos() && !isStandalone()
+      ? "iPhone'da bildirim yalnız ana ekrana eklenmiş Koqpit'te çalışır."
+      : "Bu tarayıcı bildirimi desteklemiyor (iPhone'da iOS 16.4 ve üstü gerekir).";
+  }
+  try {
+    window.localStorage.removeItem(ASKED_KEY);
+  } catch {
+    // önemli değil
+  }
   // İzin sorusu dokunuşun içinde, beklemeden açılmalı (iPhone şartı)
   const permission = await Notification.requestPermission();
   if (permission !== "granted") return `İzin verilmedi (${permission}).`;

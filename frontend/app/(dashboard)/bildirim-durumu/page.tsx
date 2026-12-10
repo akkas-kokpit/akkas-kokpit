@@ -103,6 +103,10 @@ export default function PushStatusPage() {
         </Button>
       </div>
 
+      {info && (
+        <p className="text-[11px] break-all text-muted-foreground">{info.userAgent}</p>
+      )}
+
       {message && (
         <p role="status" className="rounded-lg bg-secondary px-3 py-2 text-sm">
           {message}
