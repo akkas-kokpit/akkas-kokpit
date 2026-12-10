@@ -12,6 +12,28 @@ import { setupPushOnFirstTap, syncPushSubscription } from "@/lib/push";
 export function PushSync() {
   useEffect(() => {
     void syncPushSubscription();
+
+    // İzin sonradan verilirse (site ayarı, telefonun ayarları) ya da uygulamaya
+    // geri dönülürse sayfa yenilenmeden de kayıt yapılır
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void syncPushSubscription();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+
+    let status: PermissionStatus | null = null;
+    const onPermissionChange = () => void syncPushSubscription();
+    navigator.permissions
+      ?.query({ name: "notifications" })
+      .then((result) => {
+        status = result;
+        result.addEventListener("change", onPermissionChange);
+      })
+      .catch(() => undefined);
+
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      status?.removeEventListener("change", onPermissionChange);
+    };
   }, []);
   return null;
 }
