@@ -130,7 +130,7 @@ function todayOf(member: MyTeamMember, now: string): Today {
   }
 
   if (!a) {
-    return { main: "—", short: null, sub: "ÇSYS takibinde değil", dot: "bg-border", late: 0, kind: "UNTRACKED" };
+    return { main: "—", short: null, sub: null, dot: "bg-border", late: 0, kind: "UNTRACKED" };
   }
 
   if (!entryExpected(member)) {
@@ -355,10 +355,6 @@ export function EkibimScreen() {
   const todayMissing = todays.filter((t) => t.kind === "MISSING").length;
   const todayLeave = todays.filter((t) => t.kind === "LEAVE").length;
   const showRail = teams.length > 1;
-  // Kimsede olmayan bilgi için boş "—" sütunu gösterilmez
-  const showToday = people.some((m) => m.attendance || m.leave);
-  const showShift = people.some((m) => m.shiftStart && m.shiftEnd);
-  const showWorkType = people.some((m) => m.workType);
   const month = data.today.slice(0, 7);
 
   return (
@@ -470,32 +466,30 @@ export function EkibimScreen() {
                       .filter(Boolean)
                       .join(" · ")}
               </p>
-              {showToday && (
-                <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
-                  <span className="inline-flex items-center gap-1.5 font-semibold">
-                    <span className="size-2 rounded-full bg-ring ring-[3px] ring-accent" aria-hidden />
-                    Bugün · <span className="font-mono">{now}</span>
+              <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
+                <span className="inline-flex items-center gap-1.5 font-semibold">
+                  <span className="size-2 rounded-full bg-ring ring-[3px] ring-accent" aria-hidden />
+                  Bugün · <span className="font-mono">{now}</span>
+                </span>
+                <span>
+                  <strong className="font-semibold">{todayIn}</strong> mesaide
+                </span>
+                {todayLate > 0 && (
+                  <span className="text-warning">
+                    <strong className="font-semibold">{todayLate}</strong> geç geldi
                   </span>
-                  <span>
-                    <strong className="font-semibold">{todayIn}</strong> mesaide
+                )}
+                {todayMissing > 0 && (
+                  <span className="text-warning">
+                    <strong className="font-semibold">{todayMissing}</strong> henüz girmedi
                   </span>
-                  {todayLate > 0 && (
-                    <span className="text-warning">
-                      <strong className="font-semibold">{todayLate}</strong> geç geldi
-                    </span>
-                  )}
-                  {todayMissing > 0 && (
-                    <span className="text-warning">
-                      <strong className="font-semibold">{todayMissing}</strong> henüz girmedi
-                    </span>
-                  )}
-                  {todayLeave > 0 && (
-                    <span className="text-muted-foreground">
-                      <strong className="font-semibold">{todayLeave}</strong> izinli
-                    </span>
-                  )}
-                </p>
-              )}
+                )}
+                {todayLeave > 0 && (
+                  <span className="text-muted-foreground">
+                    <strong className="font-semibold">{todayLeave}</strong> izinli
+                  </span>
+                )}
+              </p>
             </div>
 
             <div className="flex flex-wrap gap-2" role="group" aria-label="Çalışma modeline göre süz">
@@ -576,10 +570,10 @@ export function EkibimScreen() {
                       />
                     </th>
                     <th scope="col" className="border-b border-border px-3 py-3">Çalışan</th>
-                    {showToday && <th scope="col" className="border-b border-border px-3 py-3">Bugün</th>}
+                    <th scope="col" className="border-b border-border px-3 py-3">Bugün</th>
                     <th scope="col" className="border-b border-border px-3 py-3">Çalışma modeli</th>
-                    {showShift && <th scope="col" className="border-b border-border px-3 py-3">Mesai</th>}
-                    {showWorkType && <th scope="col" className="border-b border-border px-3 py-3">Çalışma şekli</th>}
+                    <th scope="col" className="border-b border-border px-3 py-3">Mesai</th>
+                    <th scope="col" className="border-b border-border px-3 py-3">Çalışma şekli</th>
                     <th scope="col" className="border-b border-border py-3 pr-5 pl-3 text-right">İletişim</th>
                   </tr>
                 </thead>
@@ -595,9 +589,6 @@ export function EkibimScreen() {
                       onToggle={() => toggle(member.id)}
                       saving={saving.has(member.id)}
                       onChange={(value) => void save([member], value)}
-                      showToday={showToday}
-                      showShift={showShift}
-                      showWorkType={showWorkType}
                       attendanceHref={
                         canOpenAttendance && member.attendance
                           ? `/csys/personel-takibi/${member.id}?ay=${month}`
@@ -663,9 +654,6 @@ function MemberRow({
   saving,
   onChange,
   attendanceHref,
-  showToday,
-  showShift,
-  showWorkType,
 }: {
   member: MyTeamMember;
   today: Today;
@@ -676,9 +664,6 @@ function MemberRow({
   saving: boolean;
   onChange: (value: WorkLocation | null) => void;
   attendanceHref: string | null;
-  showToday: boolean;
-  showShift: boolean;
-  showWorkType: boolean;
 }) {
   const name = fullName(member);
   const cell = cn("px-3 py-3 align-middle", !last && "border-b border-border");
@@ -730,7 +715,6 @@ function MemberRow({
         </div>
       </td>
 
-      {showToday && (
       <td className={cell}>
         {attendanceHref ? (
           <Link
@@ -744,7 +728,6 @@ function MemberRow({
           <div className="inline-flex">{todayContent}</div>
         )}
       </td>
-      )}
 
       <td className={cell}>
         <label className="relative inline-flex items-center">
@@ -776,17 +759,13 @@ function MemberRow({
         </label>
       </td>
 
-      {showShift && (
-        <td className={cn(cell, "font-mono text-[13px] whitespace-nowrap tabular-nums")}>
-          {member.shiftStart && member.shiftEnd ? `${member.shiftStart} – ${member.shiftEnd}` : "—"}
-        </td>
-      )}
+      <td className={cn(cell, "font-mono text-[13px] whitespace-nowrap tabular-nums")}>
+        {member.shiftStart && member.shiftEnd ? `${member.shiftStart} – ${member.shiftEnd}` : "—"}
+      </td>
 
-      {showWorkType && (
-        <td className={cn(cell, "text-[13px] whitespace-nowrap text-muted-foreground")}>
-          {member.workType ? WORK_TYPE_LABELS[member.workType] : "—"}
-        </td>
-      )}
+      <td className={cn(cell, "text-[13px] whitespace-nowrap text-muted-foreground")}>
+        {member.workType ? WORK_TYPE_LABELS[member.workType] : "—"}
+      </td>
 
       <td className={cn(cell, "pr-5 text-right")}>
         <span className="inline-flex gap-1">
