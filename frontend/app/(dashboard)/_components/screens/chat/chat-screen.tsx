@@ -211,6 +211,18 @@ export function ChatScreen() {
                         {/* Düğmeler yazılı: yalnız simgeden ne yaptığı anlaşılmıyordu.
                             Dar tablet görünümünde sığsın diye "Yeni" kelimesi düşer. */}
                         <div className="flex shrink-0 gap-1.5">
+                            <Button
+                                size="sm"
+                                title="Bir kişiye yeni mesaj yaz"
+                                onClick={() => {
+                                    ensurePeople();
+                                    setDialog("direct");
+                                }}
+                            >
+                                <MessageSquarePlus />
+                                <span className="md:hidden lg:inline">Yeni mesaj</span>
+                                <span className="hidden md:inline lg:hidden">Mesaj</span>
+                            </Button>
                             {canCreateGroup && (
                                 <Button
                                     variant="outline"
@@ -226,18 +238,6 @@ export function ChatScreen() {
                                     <span className="hidden md:inline lg:hidden">Grup</span>
                                 </Button>
                             )}
-                            <Button
-                                size="sm"
-                                title="Bir kişiye yeni mesaj yaz"
-                                onClick={() => {
-                                    ensurePeople();
-                                    setDialog("direct");
-                                }}
-                            >
-                                <MessageSquarePlus />
-                                <span className="md:hidden lg:inline">Yeni mesaj</span>
-                                <span className="hidden md:inline lg:hidden">Mesaj</span>
-                            </Button>
                         </div>
                     </header>
 
