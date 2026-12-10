@@ -54,6 +54,16 @@ services:
       KAPSO_TEMPLATE: "${KAPSO_TEMPLATE:-odeme_hatirlatma}"
       KAPSO_REMINDER_TEMPLATE: "${KAPSO_REMINDER_TEMPLATE:-talep_uzerine_hatirlatma}"
       KAPSO_TEMPLATE_LANG: "${KAPSO_TEMPLATE_LANG:-tr}"
+      # E-posta (izin bildirimleri vb.). SMTP_HOST boşsa e-posta gönderilmez.
+      # MAIL_TEST_TO canlıya bilerek eklenmez: eklenirse bütün e-postalar tek adrese gider.
+      MAIL_ENABLED: "${MAIL_ENABLED:-true}"
+      SMTP_HOST: "${SMTP_HOST:-}"
+      SMTP_PORT: "${SMTP_PORT:-587}"
+      SMTP_SECURE: "${SMTP_SECURE:-false}"
+      SMTP_USER: "${SMTP_USER:-}"
+      SMTP_PASS: "${SMTP_PASS:-}"
+      SMTP_FROM: "${SMTP_FROM:-}"
+      APP_PUBLIC_URL: https://kokpit.akkasgroup.com
     ports:
       - "127.0.0.1:8091:4001"
     volumes:
@@ -103,3 +113,4 @@ networks:
     name: tesvik-kokpit-prod-integration
   akkas_kokpit_prod_network:
     name: akkas-kokpit-prod-network
+    
