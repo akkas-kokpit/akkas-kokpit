@@ -40,13 +40,6 @@ const MODEL_DOT: Record<WorkLocation, string> = {
   FIELD: "bg-chart-4",
 };
 
-const MODEL_NOTE: Record<WorkLocation, string> = {
-  OFFICE: "Her gün ofiste",
-  HYBRID: "Ofis ve uzaktan",
-  REMOTE: "Evden çalışır",
-  FIELD: "Sahada çalışır",
-};
-
 /** Filtre: bir model, belirlenmemişler ya da hepsi */
 type Filter = WorkLocation | "NONE" | "ALL";
 
@@ -90,6 +83,9 @@ function entryExpected(member: MyTeamMember): boolean {
 
 type Today = {
   main: string;
+  /** Aynı satırda, soluk: "çalışıyor", "molada", "çıktı 18:03" */
+  short: string | null;
+  /** Fareyle üstüne gelince görünen ayrıntı */
   sub: string | null;
   dot: string;
   late: number;
@@ -112,7 +108,8 @@ function todayOf(member: MyTeamMember, now: string): Today {
             : null;
     const working = a.status === "WORKING" || a.status === "ON_BREAK";
     return {
-      main: `${formatTime(a.firstClockIn)}'de girdi`,
+      main: `${formatTime(a.firstClockIn)} girdi`,
+      short: [state, a.isRemote ? "uzaktan" : null].filter(Boolean).join(" · ") || null,
       sub: state ? `${how} · ${state}` : how,
       dot: a.status === "ON_BREAK" ? "bg-warning" : working ? "bg-ring" : "bg-subtle",
       late: a.lateMinutes,
@@ -121,21 +118,22 @@ function todayOf(member: MyTeamMember, now: string): Today {
   }
 
   if (member.leave) {
-    return { main: "İzinli", sub: leaveText(member.leave), dot: "bg-input", late: 0, kind: "LEAVE" };
+    return { main: "İzinli", short: null, sub: leaveText(member.leave), dot: "bg-input", late: 0, kind: "LEAVE" };
   }
 
   if (!a) {
-    return { main: "—", sub: "ÇSYS takibinde değil", dot: "bg-border", late: 0, kind: "UNTRACKED" };
+    return { main: "—", short: null, sub: "ÇSYS takibinde değil", dot: "bg-border", late: 0, kind: "UNTRACKED" };
   }
 
   if (!entryExpected(member)) {
     const where = member.workLocation === "FIELD" ? "Sahada" : "Home office";
-    return { main: "Giriş yok", sub: `${where} · giriş beklenmiyor`, dot: "bg-input", late: 0, kind: "NOT_EXPECTED" };
+    return { main: "Giriş yok", short: member.workLocation === "FIELD" ? "sahada" : "home office", sub: `${where} · giriş beklenmiyor`, dot: "bg-input", late: 0, kind: "NOT_EXPECTED" };
   }
 
   const start = a.shiftStart ?? member.shiftStart;
   return {
     main: "Henüz girmedi",
+    short: null,
     sub: start ? `Mesai ${start}'${start <= now ? "te başladı" : "te başlıyor"}` : null,
     dot: "bg-destructive",
     late: 0,
@@ -352,32 +350,8 @@ export function EkibimScreen() {
   const month = data.today.slice(0, 7);
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-4">
       <ScreenHeader query={query} onQuery={setQuery} />
-
-      {/* Çalışma modeli dağılımı: kutuya basınca tablo süzülür */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {MODELS.map((key) => (
-          <ModelTile
-            key={key}
-            label={WORK_LOCATION_LABELS[key]}
-            note={MODEL_NOTE[key]}
-            count={countModel(key)}
-            dot={MODEL_DOT[key]}
-            active={filter === key}
-            onClick={() => setFilter(filter === key ? "ALL" : key)}
-          />
-        ))}
-        <ModelTile
-          label="Belirlenmemiş"
-          note="Seçim bekliyor"
-          count={countModel("NONE")}
-          dot="bg-warning"
-          warn
-          active={filter === "NONE"}
-          onClick={() => setFilter(filter === "NONE" ? "ALL" : "NONE")}
-        />
-      </div>
 
       {error && (
         <p role="alert" className="flex items-start gap-2.5 rounded-lg border border-warning-border bg-warning-muted px-3 py-2 text-sm text-warning">
@@ -392,13 +366,13 @@ export function EkibimScreen() {
         </p>
       )}
 
-      <div className="flex flex-wrap items-start gap-5">
+      <div className="flex flex-wrap items-start gap-4">
         {showRail && (
           <nav
             aria-label="Ekipler"
-            className="flex w-full flex-col gap-0.5 rounded-[10px] border border-border bg-card p-2 lg:w-[260px] lg:shrink-0"
+            className="flex w-full flex-col gap-0.5 rounded-[10px] border border-border bg-card p-2 lg:w-[220px] lg:shrink-0"
           >
-            <p className="mx-2.5 mt-1.5 mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+            <p className="mx-2 mt-1 mb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
               Ekipler
             </p>
             {teams.map((t) => {
@@ -412,7 +386,7 @@ export function EkibimScreen() {
                   aria-current={active ? "true" : undefined}
                   onClick={() => pickTeam(t.id)}
                   className={cn(
-                    "flex w-full flex-col gap-1.5 rounded-lg px-2.5 py-2.5 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                    "flex w-full flex-col gap-1 rounded-md px-2 py-1.5 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                     active ? "bg-accent" : "hover:bg-secondary",
                   )}
                 >
@@ -435,19 +409,19 @@ export function EkibimScreen() {
         )}
 
         <section className="min-w-0 flex-[999_1_560px] overflow-hidden rounded-[10px] border border-border bg-card">
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-5 py-4">
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <h2 className="text-lg font-semibold">
+          <div className="flex flex-col gap-2.5 border-b border-border px-4 py-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <h2 className="text-base font-semibold">
                 {searching ? `"${query.trim()}" için sonuçlar` : team.name}
-              </h2>
-              <p className="text-[13px] text-muted-foreground">
+                <span className="ml-2 text-[13px] font-normal text-muted-foreground">
                 {searching
                   ? `Bütün ekiplerde ${people.length} kişi`
                   : [team.manager ? `Yönetici: ${team.manager.fullName}` : null, `${people.length} kişi`]
                       .filter(Boolean)
                       .join(" · ")}
-              </p>
-              <p className="mt-1.5 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[13px]">
+                </span>
+              </h2>
+              <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
                 <span className="inline-flex items-center gap-1.5 font-semibold">
                   <span className="size-2 rounded-full bg-ring ring-[3px] ring-accent" aria-hidden />
                   Bugün · {now}
@@ -480,27 +454,40 @@ export function EkibimScreen() {
                   ...MODELS.map((k) => [k, WORK_LOCATION_LABELS[k]] as const),
                   ["NONE", "Belirlenmemiş"],
                 ] as [Filter, string][]
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={filter === key}
-                  onClick={() => setFilter(key)}
-                  className={cn(
-                    "h-8 rounded-full border px-3 text-[13px] font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                    filter === key
-                      ? "border-primary bg-primary text-primary-foreground"
-                      : "border-input bg-card hover:bg-secondary",
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
+              ).map(([key, label]) => {
+                const count = key === "ALL" ? people.length : countModel(key);
+                const warn = key === "NONE" && count > 0;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={filter === key}
+                    onClick={() => setFilter(filter === key ? "ALL" : key)}
+                    className={cn(
+                      "inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                      filter === key
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : warn
+                          ? "border-warning-border bg-warning-muted text-warning"
+                          : "border-input bg-card hover:bg-secondary",
+                    )}
+                  >
+                    {key !== "ALL" && (
+                      <span
+                        className={cn("size-1.5 rounded-full", key === "NONE" ? "bg-warning" : MODEL_DOT[key])}
+                        aria-hidden
+                      />
+                    )}
+                    {label}
+                    <span className="font-mono tabular-nums opacity-80">{count}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
           {selectedMembers.length > 0 && (
-            <div className="flex flex-wrap items-center gap-3 bg-primary px-5 py-2.5 text-primary-foreground">
+            <div className="flex flex-wrap items-center gap-3 bg-primary px-4 py-2 text-primary-foreground">
               <span className="text-sm font-medium">{selectedMembers.length} kişi seçildi</span>
               <span className="text-[13px] text-sidebar-foreground">Çalışma modelini ata:</span>
               <div className="flex flex-wrap gap-1.5">
@@ -512,7 +499,7 @@ export function EkibimScreen() {
                       void save(selectedMembers, key);
                       setSelected(new Set());
                     }}
-                    className="h-8 rounded-lg border border-sidebar-border bg-sidebar-accent px-3 text-[13px] font-medium hover:bg-sidebar-accent/80 focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none"
+                    className="h-7 rounded-md border border-sidebar-border bg-sidebar-accent px-3 text-[13px] font-medium hover:bg-sidebar-accent/80 focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none"
                   >
                     {WORK_LOCATION_LABELS[key]}
                   </button>
@@ -538,10 +525,10 @@ export function EkibimScreen() {
             </p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[960px] border-separate border-spacing-0 text-sm">
+              <table className="w-full min-w-[880px] border-separate border-spacing-0 text-sm">
                 <thead>
                   <tr className="bg-muted/40 text-left text-xs font-semibold text-muted-foreground">
-                    <th scope="col" className="w-[5%] border-b border-border py-2.5 pl-5">
+                    <th scope="col" className="w-[5%] border-b border-border py-2 pl-4">
                       <input
                         type="checkbox"
                         aria-label="Listedekilerin hepsini seç"
@@ -550,12 +537,12 @@ export function EkibimScreen() {
                         className="size-4 accent-primary"
                       />
                     </th>
-                    <th scope="col" className="w-[26%] border-b border-border px-3 py-2.5">Çalışan</th>
-                    <th scope="col" className="w-[20%] border-b border-border px-3 py-2.5">Bugün</th>
-                    <th scope="col" className="w-[19%] border-b border-border px-3 py-2.5">Çalışma modeli</th>
-                    <th scope="col" className="w-[12%] border-b border-border px-3 py-2.5">Mesai</th>
-                    <th scope="col" className="w-[10%] border-b border-border px-3 py-2.5">Çalışma şekli</th>
-                    <th scope="col" className="w-[8%] border-b border-border py-2.5 pr-5 pl-3 text-right">İletişim</th>
+                    <th scope="col" className="w-[26%] border-b border-border px-3 py-2">Çalışan</th>
+                    <th scope="col" className="w-[20%] border-b border-border px-3 py-2">Bugün</th>
+                    <th scope="col" className="w-[19%] border-b border-border px-3 py-2">Çalışma modeli</th>
+                    <th scope="col" className="w-[12%] border-b border-border px-3 py-2">Mesai</th>
+                    <th scope="col" className="w-[10%] border-b border-border px-3 py-2">Çalışma şekli</th>
+                    <th scope="col" className="w-[8%] border-b border-border py-2 pr-4 pl-3 text-right">İletişim</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -601,15 +588,10 @@ function ScreenHeader({
   disabled?: boolean;
 }) {
   return (
-    <header className="flex flex-wrap items-end justify-between gap-4">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Ekibim</h1>
-        <p className="text-sm text-muted-foreground">
-          Ekibinin bugünkü mesai durumu ve kalıcı çalışma bilgileri. Çalışma modelini buradan belirlersin.
-        </p>
-      </div>
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <h1 className="text-xl font-semibold tracking-tight">Ekibim</h1>
       {!disabled && (
-        <label className="flex h-10 w-full items-center gap-2 rounded-lg border border-input bg-card px-3 focus-within:ring-2 focus-within:ring-ring sm:w-72">
+        <label className="flex h-9 w-full items-center gap-2 rounded-lg border border-input bg-card px-3 focus-within:ring-2 focus-within:ring-ring sm:w-72">
           <Search className="size-4 shrink-0 text-subtle" aria-hidden />
           <span className="sr-only">Kişi ara</span>
           <input
@@ -622,49 +604,6 @@ function ScreenHeader({
         </label>
       )}
     </header>
-  );
-}
-
-function ModelTile({
-  label,
-  note,
-  count,
-  dot,
-  active,
-  warn = false,
-  onClick,
-}: {
-  label: string;
-  note: string;
-  count: number;
-  dot: string;
-  active: boolean;
-  warn?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={cn(
-        "flex flex-col items-start gap-1 rounded-[10px] border-[1.5px] px-4 py-3.5 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-        warn
-          ? active
-            ? "border-warning bg-warning-muted"
-            : "border-warning-border bg-warning-muted"
-          : active
-            ? "border-ring bg-accent"
-            : "border-border bg-card hover:bg-secondary",
-      )}
-    >
-      <span className="flex items-center gap-2 text-[13px] font-medium text-muted-foreground">
-        <span className={cn("size-2.5 rounded-full", dot)} aria-hidden />
-        {label}
-      </span>
-      <span className="font-mono text-[26px] leading-8 font-medium tabular-nums">{count}</span>
-      <span className="text-xs text-subtle">{note}</span>
-    </button>
   );
 }
 
@@ -690,26 +629,26 @@ function MemberRow({
   attendanceHref: string | null;
 }) {
   const name = fullName(member);
-  const cell = cn("px-3 py-3 align-middle", !last && "border-b border-border");
+  const cell = cn("px-3 py-1.5 align-middle", !last && "border-b border-border");
 
   const todayContent = (
     <>
-      <span className="flex flex-wrap items-center gap-2 text-[13px] font-medium">
+      <span className="flex items-center gap-2 text-[13px] whitespace-nowrap">
         <span className={cn("size-2 shrink-0 rounded-full", today.dot)} aria-hidden />
-        {today.main}
+        <span className="font-medium">{today.main}</span>
+        {today.short && <span className="text-xs text-muted-foreground">{today.short}</span>}
         {today.late > 0 && (
           <span className="rounded-md border border-warning-border bg-warning-muted px-1.5 text-[11px] leading-4 font-semibold text-warning">
             Geç {today.late} dk
           </span>
         )}
       </span>
-      {today.sub && <span className="pl-4 text-xs text-muted-foreground">{today.sub}</span>}
     </>
   );
 
   return (
     <tr className="hover:bg-muted/30">
-      <td className={cn(cell, "pr-0 pl-5")}>
+      <td className={cn(cell, "pr-0 pl-4")}>
         <input
           type="checkbox"
           aria-label={`${name}: seç`}
@@ -720,24 +659,20 @@ function MemberRow({
       </td>
 
       <td className={cell}>
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 items-center gap-2.5">
           <PersonAvatar
             person={{ id: member.id, firstName: member.firstName, lastName: member.lastName }}
-            className="size-[34px] bg-secondary text-xs font-semibold text-primary"
+            className="size-7 bg-secondary text-[10px] font-semibold text-primary"
           />
-          <span className="flex min-w-0 flex-col">
-            <span className="flex flex-wrap items-center gap-2 font-medium">
-              {name}
-              {isManager && (
-                <span className="rounded-md bg-accent px-1.5 text-[11px] leading-5 font-semibold text-primary">
-                  Yönetici
-                </span>
-              )}
+          <span className="truncate font-medium" title={member.jobTitle ?? undefined}>{name}</span>
+          {isManager && (
+            <span className="shrink-0 rounded bg-accent px-1.5 text-[11px] leading-5 font-semibold text-primary">
+              Yönetici
             </span>
-            {member.jobTitle && (
-              <span className="truncate text-xs text-muted-foreground">{member.jobTitle}</span>
-            )}
-          </span>
+          )}
+          {member.jobTitle && (
+            <span className="hidden truncate text-xs text-muted-foreground xl:inline">{member.jobTitle}</span>
+          )}
         </div>
       </td>
 
@@ -745,13 +680,13 @@ function MemberRow({
         {attendanceHref ? (
           <Link
             href={attendanceHref}
-            title="Mesai ayrıntıları"
-            className="flex flex-col gap-0.5 rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&:hover_span:first-child]:underline"
+            title={today.sub ? `${today.sub} · ayrıntılar için tıkla` : "Mesai ayrıntıları"}
+            className="inline-flex rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none hover:[&_.font-medium]:underline"
           >
             {todayContent}
           </Link>
         ) : (
-          <div className="flex flex-col gap-0.5">{todayContent}</div>
+          <div className="inline-flex" title={today.sub ?? undefined}>{todayContent}</div>
         )}
       </td>
 
@@ -760,7 +695,7 @@ function MemberRow({
           <span className="sr-only">{name}: çalışma modeli</span>
           <span
             className={cn(
-              "pointer-events-none absolute left-3 size-2 rounded-full",
+              "pointer-events-none absolute left-2.5 size-2 rounded-full",
               member.workLocation ? MODEL_DOT[member.workLocation] : "bg-warning",
             )}
             aria-hidden
@@ -770,7 +705,7 @@ function MemberRow({
             disabled={saving}
             onChange={(e) => onChange((e.target.value || null) as WorkLocation | null)}
             className={cn(
-              "h-9 w-[184px] cursor-pointer appearance-none rounded-lg border pr-8 pl-7 text-[13px] font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-60",
+              "h-8 w-[152px] cursor-pointer appearance-none rounded-md border pr-7 pl-6 text-[13px] font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-60",
               member.workLocation ? "border-input bg-card" : "border-warning-border bg-warning-muted",
             )}
           >
@@ -781,7 +716,7 @@ function MemberRow({
               </option>
             ))}
           </select>
-          <ChevronDown className="pointer-events-none absolute right-2.5 size-3.5 text-muted-foreground" aria-hidden />
+          <ChevronDown className="pointer-events-none absolute right-2 size-3.5 text-muted-foreground" aria-hidden />
         </label>
       </td>
 
@@ -793,25 +728,25 @@ function MemberRow({
         {member.workType ? WORK_TYPE_LABELS[member.workType] : "—"}
       </td>
 
-      <td className={cn(cell, "pr-5 text-right")}>
+      <td className={cn(cell, "pr-4 text-right")}>
         <span className="inline-flex gap-1">
           {member.phone && (
             <a
               href={`tel:${member.phone}`}
               aria-label={`${name} kişisini ara`}
               title={member.phone}
-              className="flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
-              <Phone className="size-4" aria-hidden />
+              <Phone className="size-3.5" aria-hidden />
             </a>
           )}
           <a
             href={`mailto:${member.email}`}
             aria-label={`${name} kişisine e-posta gönder`}
             title={member.email}
-            className="flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
-            <Mail className="size-4" aria-hidden />
+            <Mail className="size-3.5" aria-hidden />
           </a>
         </span>
       </td>
