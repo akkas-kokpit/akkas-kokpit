@@ -58,8 +58,9 @@ let publicKeyCache: string | null | undefined;
 async function serverPublicKey(): Promise<string | null> {
   if (publicKeyCache !== undefined) return publicKeyCache;
   const result = await apiFetch<{ publicKey: string | null }>("/push/public-key");
-  publicKeyCache = result.publicKey;
-  return publicKeyCache;
+  // Yalnız anahtar varsa saklanır: sunucuya sonradan eklenirse yenilemeden alınır
+  if (result.publicKey) publicKeyCache = result.publicKey;
+  return result.publicKey;
 }
 
 function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
@@ -103,10 +104,20 @@ async function subscribeAndSave(): Promise<void> {
  * Her girişte: izin verilmişse (ilk dokunuşta ya da sonradan telefonun
  * ayarlarından) abonelik bu kişiye bağlanır; yoksa oluşturulur.
  */
+let syncing: Promise<void> | null = null;
+
 export async function syncPushSubscription(): Promise<void> {
   if (!supported() || Notification.permission !== "granted") return;
   if (isIos() && !isStandalone()) return;
-  await subscribeAndSave().catch(() => undefined);
+  // Aynı anda birden fazla çağrı (açılış + geri dönüş) tek kayıt yapar
+  if (!syncing) {
+    syncing = subscribeAndSave()
+      .catch(() => undefined)
+      .finally(() => {
+        syncing = null;
+      });
+  }
+  await syncing;
 }
 
 const ASKED_KEY = "koqpit:push-asked-at";
