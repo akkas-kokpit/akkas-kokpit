@@ -96,6 +96,8 @@ export const EMPTY_CHECKUP: CheckupData = {
   industryRegistryNote: null,
   hasInvestmentIncentive: null,
   investmentIncentiveNote: null,
+  investmentIncentiveStartDate: null,
+  investmentIncentiveEndDate: null,
   foreignEmployees: null,
   foreignEmployeesNote: null,
   kvkCompliance: null,
@@ -176,10 +178,25 @@ export function validateCheckup(
     }
   });
 
+  const hasContactErrors = Object.keys(errors).length > 0;
+
+  // Yatırım teşvik belgesi "Var" ise yatırım başlangıç ve bitiş tarihi zorunlu
+  if (values.hasInvestmentIncentive === true) {
+    const start = values.investmentIncentiveStartDate;
+    const end = values.investmentIncentiveEndDate;
+    if (!start) errors.investmentIncentiveStartDate = "Başlangıç tarihi zorunludur.";
+    if (!end) errors.investmentIncentiveEndDate = "Bitiş tarihi zorunludur.";
+    if (start && end && end < start) {
+      errors.investmentIncentiveEndDate = "Bitiş tarihi başlangıç tarihinden önce olamaz.";
+    }
+  }
+
   if (Object.keys(errors).length > 0) {
     return {
       fieldErrors: errors,
-      message: "Görüşülen kişilerin zorunlu bilgilerini kontrol edin.",
+      message: hasContactErrors
+        ? "Görüşülen kişilerin zorunlu bilgilerini kontrol edin."
+        : "Yatırım teşvik belgesinin başlangıç ve bitiş tarihlerini girin.",
     };
   }
 

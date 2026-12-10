@@ -23,7 +23,10 @@ type KeysOfType<T> = {
 type YesNoKey = KeysOfType<YesNo>;
 type NumberKey = KeysOfType<number | null>;
 /** Tarih soruları (YYYY-AA-GG) */
-type DateKey = "capacityReportExpiresAt";
+type DateKey =
+  | "capacityReportExpiresAt"
+  | "investmentIncentiveStartDate"
+  | "investmentIncentiveEndDate";
 
 /** Filtrelenen satır: liste bilgisi + formun bütün cevapları */
 export type FilterRow = CheckupListItem & { answers: Checkup | null };
@@ -254,6 +257,20 @@ export const FILTER_FIELDS: FilterField[] = [
   },
   yesNo("Belgeler", "hasIndustryRegistry", "Sanayi sicil belgesi", true),
   yesNo("Belgeler", "hasInvestmentIncentive", "Yatırım teşvik belgesi", true),
+  {
+    id: "investmentIncentiveStartDate",
+    kind: "date",
+    group: "Belgeler",
+    label: "Yatırım teşvik belgesi başlangıç tarihi",
+    key: "investmentIncentiveStartDate",
+  },
+  {
+    id: "investmentIncentiveEndDate",
+    kind: "date",
+    group: "Belgeler",
+    label: "Yatırım teşvik belgesi bitiş tarihi",
+    key: "investmentIncentiveEndDate",
+  },
 
   // İstihdam, uyum ve finans
   yesNo("İstihdam, uyum ve finans", "foreignEmployees", "Yabancı çalışan"),

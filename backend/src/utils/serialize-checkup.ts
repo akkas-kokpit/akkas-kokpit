@@ -79,6 +79,8 @@ export function serializeCheckup(row: CheckupDetailRow): CheckupDetail {
 
     annualRevenue: toAnnualRevenue(row.annualRevenue),
     capacityReportExpiresAt: toDateOnly(row.capacityReportExpiresAt),
+    investmentIncentiveStartDate: toDateOnly(row.investmentIncentiveStartDate),
+    investmentIncentiveEndDate: toDateOnly(row.investmentIncentiveEndDate),
     partners: Array.isArray(row.partners)
       ? (row.partners as unknown as CheckupPartner[])
       : [],
