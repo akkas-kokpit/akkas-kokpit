@@ -50,6 +50,7 @@ import {
  */
 export const PERMISSION_GROUPS = [
   "Genel",
+  "Kokpit İletişim Sistemi (KİS)",
   "Kişiler",
   "Kişi Kartı",
   "Kullanıcı İşlemleri",
@@ -130,6 +131,8 @@ export const navigationItems = [
     href: "/kis",
     icon: MessageCircle,
     permission: "home:view",
+    // Yetkilendirme'de "KİS'i kapat" işaretli kişide menüde görünmez
+    hiddenWithPermission: "chat:blocked",
     permissionLabel: "Ana sayfayı görüntüle",
     permissionGroup: "Genel",
     newUntil: "2027-02-28",
@@ -688,6 +691,11 @@ export const navigationItems = [
    * Kişi sayfayı bir kez açınca onda kaybolur. Ayrıntı: _components/nav-new.tsx
    */
   newUntil?: `${number}-${number}-${number}`;
+  /**
+   * Kişide bu izin varsa sayfa (izni olsa da) menüde görünmez ve açılmaz.
+   * Ör. KİS: Yetkilendirme'de "KİS'i kapat" işaretli kişi KİS'i göremez.
+   */
+  hiddenWithPermission?: `${string}:${string}`;
 }>;
 
 /** Menüdeki sayfaların izinleri (navigationItems'tan üretilir) */

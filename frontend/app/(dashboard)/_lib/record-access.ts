@@ -7,7 +7,7 @@ import { fetchMyShipmentsAccess, SHIPMENTS_CHANGED_EVENT } from "@/lib/shipments
 import { fetchMyVisitorsAccess, VISITORS_CHANGED_EVENT } from "@/lib/visitors";
 
 import type { NavigationItem } from "./navigation";
-import { hasPermission } from "./permissions";
+import { hasPermission, type Permission } from "./permissions";
 
 /**
  * İzni olmasa da kişiye ait kaydı olunca açılan çalışan sayfaları.
@@ -106,5 +106,9 @@ export function canSeeNavItem(
   item: NavigationItem,
   access: RecordAccess,
 ): boolean {
+  // Kişiye kapatılmış sayfa (ör. "KİS'i kapat"): izni olsa da görünmez
+  if ("hiddenWithPermission" in item && hasPermission(user, item.hiddenWithPermission as Permission)) {
+    return false;
+  }
   return hasPermission(user, item.permission) || access.granted.has(item.href);
 }

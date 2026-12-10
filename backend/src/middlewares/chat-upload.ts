@@ -5,6 +5,8 @@ import { AppError } from "../errors/app-error.js";
 import {
   CHAT_MAX_FILES,
   CHAT_MAX_VIDEO_SIZE,
+  CHAT_PHOTO_MAX_SIZE,
+  isChatPhotoName,
   CHAT_UPLOAD_DIR,
   chatMime,
   newChatStoredName,
@@ -50,6 +52,44 @@ export function chatMessageUpload(req: Request, res: Response, next: NextFunctio
             : "Dosya yüklenemedi.";
       next(
         new AppError(message, {
+          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          code: "UPLOAD_FAILED",
+        }),
+      );
+      return;
+    }
+    next(error ?? undefined);
+  });
+}
+
+const photoUpload = multer({
+  storage: multer.diskStorage({
+    destination: CHAT_UPLOAD_DIR,
+    filename: (_req, file, callback) => {
+      callback(null, newChatStoredName(file.originalname));
+    },
+  }),
+  limits: { fileSize: CHAT_PHOTO_MAX_SIZE, files: 1, fields: 2 },
+  fileFilter: (_req, file, callback) => {
+    if (!isChatPhotoName(file.originalname)) {
+      callback(
+        new AppError("Grup fotoğrafı PNG, JPG ya da WebP olmalı.", {
+          statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          code: "INVALID_FILE_TYPE",
+        }),
+      );
+      return;
+    }
+    callback(null, true);
+  },
+});
+
+/** Grup fotoğrafı: "photo" alanında tek görsel, en fazla 5 MB */
+export function chatPhotoUpload(req: Request, res: Response, next: NextFunction): void {
+  photoUpload.single("photo")(req, res, (error: unknown) => {
+    if (error instanceof multer.MulterError) {
+      next(
+        new AppError(error.code === "LIMIT_FILE_SIZE" ? "Fotoğraf 5 MB'tan büyük olamaz." : "Fotoğraf yüklenemedi.", {
           statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
           code: "UPLOAD_FAILED",
         }),
