@@ -406,3 +406,21 @@ export async function getPdksEmployeeDay(userId: number, date: string): Promise<
   );
   return response.data;
 }
+
+/** Geç kalan herkes: bir kişinin bir günü (Geç Kalma Uyarıları sayfası) */
+export type PdksLateArrival = {
+  date: string;
+  weekStart: string;
+  shiftStart: string;
+  clockIn: string;
+  minutes: number;
+  employee: { id: number; firstName: string; lastName: string; departments: string[] };
+};
+
+/** from–to aralığında (en çok 70 gün) geç kalınan günler; weeklyLimit'i aşan hafta uyarı sayılır */
+export async function fetchLateArrivals(from: string, to: string): Promise<{ weeklyLimit: number; items: PdksLateArrival[] }> {
+  const response = await apiFetch<ApiResponse<{ weeklyLimit: number; items: PdksLateArrival[] }>>(
+    `/pdks/late-alerts/arrivals?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+  );
+  return response.data;
+}

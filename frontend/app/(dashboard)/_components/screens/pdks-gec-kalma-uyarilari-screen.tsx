@@ -5,26 +5,31 @@ import { AlarmClock, ChevronLeft, ChevronRight, Loader2, RefreshCw, Search } fro
 
 import {
   fetchLateAlerts,
+  fetchLateArrivals,
   formatLateMinutes,
   formatPdksTime,
   markLateAlertsSeen,
   type PdksLateAlert,
+  type PdksLateArrival,
 } from "@/lib/pdks";
 
 const WORKDAYS = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma"];
 const MONTHS = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** Şeritte gösterilen hafta sayısı (uyarılar 60 gün tutuluyor) */
+/** Şeritte gösterilen hafta sayısı (en çok 70 günlük veri istenebilir) */
 const WEEK_COUNT = 9;
 
 /** Bir kişinin bir haftadaki son durumu (aynı hafta birden çok uyarı olabilir) */
 type WeekRow = {
   key: string;
   weekStart: string;
-  employee: PdksLateAlert["employee"];
+  employee: PdksLateArrival["employee"];
   lateCount: number;
   totalMinutes: number;
-  days: PdksLateAlert["days"];
+  maxMinutes: number;
+  days: PdksLateArrival[];
+  /** Haftalık sınırı aştı (uyarı gönderildi) */
+  alerted: boolean;
   isNew: boolean;
 };
 
@@ -61,44 +66,56 @@ function currentWeekStart(): string {
 
 /* ---------- Veri hazırlama ---------- */
 
-/** Aynı kişi + hafta için en yüksek sayılı uyarı esas alınır */
-function toWeekRows(alerts: PdksLateAlert[]): WeekRow[] {
+/** Geç kalınan günler kişi + hafta olarak toplanır; görülmemiş uyarısı olan hafta "Yeni" */
+function toWeekRows(arrivals: PdksLateArrival[], alerts: PdksLateAlert[], weeklyLimit: number): WeekRow[] {
+  const unseen = new Set(alerts.filter((a) => !a.seenAt).map((a) => `${a.employee.id}-${a.weekStart}`));
   const map = new Map<string, WeekRow>();
-  for (const alert of alerts) {
-    const key = `${alert.employee.id}-${alert.weekStart}`;
-    const existing = map.get(key);
-    const isNew = !alert.seenAt || Boolean(existing?.isNew);
-    if (!existing || alert.lateCount > existing.lateCount) {
-      map.set(key, {
-        key,
-        weekStart: alert.weekStart,
-        employee: alert.employee,
-        lateCount: alert.lateCount,
-        totalMinutes: alert.days.reduce((sum, day) => sum + day.minutes, 0),
-        days: alert.days,
-        isNew,
-      });
-    } else if (isNew) {
-      existing.isNew = true;
-    }
+  for (const day of arrivals) {
+    const key = `${day.employee.id}-${day.weekStart}`;
+    const row = map.get(key) ?? {
+      key,
+      weekStart: day.weekStart,
+      employee: day.employee,
+      lateCount: 0,
+      totalMinutes: 0,
+      maxMinutes: 0,
+      days: [],
+      alerted: false,
+      isNew: unseen.has(key),
+    };
+    row.days.push(day);
+    row.lateCount += 1;
+    row.totalMinutes += day.minutes;
+    row.maxMinutes = Math.max(row.maxMinutes, day.minutes);
+    row.alerted = row.lateCount > weeklyLimit;
+    map.set(key, row);
   }
   return [...map.values()];
 }
 
-/** Gecikme dakikasına göre hücre rengi */
+/** Gecikmeye göre renk: 10 dk'ya kadar sarı, 11–20 dk turuncu, 20 dk üzeri kırmızı */
 function heatClass(minutes: number): string {
-  if (minutes >= 60) return "bg-red-100 text-red-800 dark:bg-red-950/50 dark:text-red-300";
-  if (minutes >= 30) return "bg-orange-100 text-orange-800 dark:bg-orange-950/50 dark:text-orange-300";
-  return "bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300";
+  if (minutes > 20) return "bg-red-600 text-white shadow-sm";
+  if (minutes > 10) return "bg-orange-500 text-white shadow-sm";
+  return "bg-amber-300 text-amber-950";
+}
+
+function severityBorder(minutes: number): string {
+  if (minutes > 20) return "border-l-red-600";
+  if (minutes > 10) return "border-l-orange-500";
+  return "border-l-amber-300";
 }
 
 /**
- * Geç Kalma Uyarıları: haftada 3'ten fazla geç kalan personel. Yalnızca
- * "Geç kalma uyarılarını görüntüle" izni verilenler görür (Yetkilendirme). Hafta hafta gezilir; tabloda kişiler ve Pzt–Cum günleri, hücrede gecikme
- * ve giriş saati. Sayfa açılınca uyarılar görüldü sayılır.
+ * Geç Kalma Uyarıları: seçilen haftada geç kalan herkes. Yalnızca "Geç kalma
+ * uyarılarını görüntüle" izni verilenler görür (Yetkilendirme). Hafta hafta
+ * gezilir; tabloda kişiler ve Pzt–Cum günleri, hücrede giriş saati ve gecikme
+ * (sarı / turuncu / kırmızı). Haftalık sınırı aşanlar "Uyarı" ile işaretlenir.
+ * Sayfa açılınca uyarılar görüldü sayılır.
  */
 export function PdksGecKalmaUyarilariScreen() {
   const [alerts, setAlerts] = useState<PdksLateAlert[] | null>(null);
+  const [arrivals, setArrivals] = useState<{ weeklyLimit: number; items: PdksLateArrival[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
 
@@ -108,16 +125,20 @@ export function PdksGecKalmaUyarilariScreen() {
 
   useEffect(() => {
     let cancelled = false;
-    fetchLateAlerts()
-      .then((list) => {
+    const thisWeek = currentWeekStart();
+    Promise.all([
+      fetchLateAlerts(),
+      fetchLateArrivals(addDays(thisWeek, -7 * (WEEK_COUNT - 1)), addDays(thisWeek, 6)),
+    ])
+      .then(([list, late]) => {
         if (cancelled) return;
         setAlerts(list);
+        setArrivals(late);
         setError(null);
-        // İlk açılışta bu hafta uyarı yoksa uyarısı olan son haftaya geç
-        const thisWeek = currentWeekStart();
-        if (reload === 0 && !list.some((alert) => alert.weekStart === thisWeek)) {
-          const latest = list.map((alert) => alert.weekStart).sort().at(-1);
-          if (latest && latest >= addDays(thisWeek, -7 * (WEEK_COUNT - 1))) setWeek(latest);
+        // İlk açılışta bu hafta geç kalan yoksa geç kalanı olan son haftaya geç
+        if (reload === 0 && !late.items.some((day) => day.weekStart === thisWeek)) {
+          const latest = late.items.map((day) => day.weekStart).sort().at(-1);
+          if (latest) setWeek(latest);
         }
         // Liste geldikten sonra görüldü işaretlenir; yeni olanlar bu açılışta vurgulu kalır
         if (list.some((alert) => !alert.seenAt)) void markLateAlertsSeen().catch(() => {});
@@ -128,7 +149,11 @@ export function PdksGecKalmaUyarilariScreen() {
     return () => { cancelled = true; };
   }, [reload]);
 
-  const rows = useMemo(() => toWeekRows(alerts ?? []), [alerts]);
+  const weeklyLimit = arrivals?.weeklyLimit ?? 3;
+  const rows = useMemo(
+    () => toWeekRows(arrivals?.items ?? [], alerts ?? [], weeklyLimit),
+    [arrivals, alerts, weeklyLimit],
+  );
 
   const weeks = useMemo(() => {
     const thisWeek = currentWeekStart();
@@ -154,7 +179,7 @@ export function PdksGecKalmaUyarilariScreen() {
       .filter((row) =>
         !q || `${row.employee.firstName} ${row.employee.lastName}`.toLocaleLowerCase("tr-TR").includes(q),
       )
-      .sort((a, b) => b.lateCount - a.lateCount || b.totalMinutes - a.totalMinutes);
+      .sort((a, b) => b.lateCount - a.lateCount || b.maxMinutes - a.maxMinutes || b.totalMinutes - a.totalMinutes);
   }, [rows, week, department, query]);
 
   const totalLate = visible.reduce((sum, row) => sum + row.lateCount, 0);
@@ -187,13 +212,13 @@ export function PdksGecKalmaUyarilariScreen() {
         </div>
       )}
 
-      {!alerts && !error && (
+      {(!alerts || !arrivals) && !error && (
         <div className="flex items-center justify-center gap-2 rounded-xl border border-[#dce6eb] bg-white p-10 text-sm text-[#60748b] dark:border-border dark:bg-card">
           <Loader2 className="h-4 w-4 animate-spin" /> Yükleniyor…
         </div>
       )}
 
-      {alerts && (
+      {alerts && arrivals && (
         <section className="overflow-hidden rounded-2xl border border-[#dce6eb] bg-white shadow-sm dark:border-border dark:bg-card">
           {/* Hafta başlığı */}
           <div className="flex items-center justify-between gap-2 bg-[#07616a] px-3 py-3 text-white sm:px-4">
@@ -275,6 +300,15 @@ export function PdksGecKalmaUyarilariScreen() {
                 <option key={d} value={d}>{d}</option>
               ))}
             </select>
+            <ul className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#60748b] sm:ml-auto sm:w-auto dark:text-muted-foreground">
+              <li className="inline-flex items-center gap-1.5"><span className="h-3 w-5 rounded bg-amber-300" />10 dk&apos;ya kadar</li>
+              <li className="inline-flex items-center gap-1.5"><span className="h-3 w-5 rounded bg-orange-500" />11–20 dk</li>
+              <li className="inline-flex items-center gap-1.5"><span className="h-3 w-5 rounded bg-red-600" />20 dk üzeri</li>
+              <li className="inline-flex items-center gap-1.5">
+                <span className="rounded bg-red-600 px-1 text-[10px] font-bold text-white">UYARI</span>
+                Haftada {weeklyLimit}&apos;ten fazla
+              </li>
+            </ul>
           </div>
 
           {/* Haftalık takvim */}
@@ -282,7 +316,7 @@ export function PdksGecKalmaUyarilariScreen() {
             <div className="px-4 pb-10 pt-6 text-center text-sm text-[#60748b] dark:text-muted-foreground">
               {rows.some((row) => row.weekStart === week)
                 ? "Filtreye uyan kişi yok."
-                : "Bu hafta 3 kereden fazla geç kalan yok."}
+                : "Bu hafta geç kalan yok."}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -303,10 +337,16 @@ export function PdksGecKalmaUyarilariScreen() {
                   {visible.map((row) => {
                     const byDate = new Map(row.days.map((day) => [day.date, day]));
                     return (
-                      <tr key={row.key} className="border-t border-[#eef2f5] first:border-t-0 dark:border-border">
-                        <td className="px-4 py-2.5 align-middle">
+                      <tr
+                        key={row.key}
+                        className={`border-t border-[#eef2f5] first:border-t-0 dark:border-border ${row.alerted ? "bg-red-50/60 dark:bg-red-950/20" : ""}`}
+                      >
+                        <td className={`border-l-4 px-4 py-2.5 align-middle ${severityBorder(row.maxMinutes)}`}>
                           <div className="flex items-center gap-1.5 font-semibold">
                             {row.employee.firstName} {row.employee.lastName}
+                            {row.alerted && (
+                              <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">Uyarı</span>
+                            )}
                             {row.isNew && (
                               <span className="rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">Yeni</span>
                             )}
@@ -336,7 +376,9 @@ export function PdksGecKalmaUyarilariScreen() {
                           );
                         })}
                         <td className="px-4 py-2.5 text-right align-middle">
-                          <div className="font-semibold tabular-nums">{row.lateCount} kez</div>
+                          <div className={`font-semibold tabular-nums ${row.alerted ? "text-red-600 dark:text-red-400" : ""}`}>
+                            {row.lateCount} kez
+                          </div>
                           <div className="text-xs tabular-nums text-[#60748b] dark:text-muted-foreground">
                             {formatLateMinutes(row.totalMinutes)}
                           </div>
