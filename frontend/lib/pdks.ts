@@ -358,3 +358,51 @@ export function formatLateMinutes(minutes: number): string {
   const m = minutes % 60;
   return `${h ? `${h} sa ` : ""}${m ? `${m} dk` : ""}`.trim() || "0 dk";
 }
+
+/* ---------- Mesai Takvimi (kişi × gün) ---------- */
+
+export type PdksCalendarDayKind =
+  | "COMPLETE" | "INCOMPLETE" | "ABSENT" | "LEAVE" | "OFF" | "EXTRA" | "IN_PROGRESS" | "NOT_STARTED";
+
+export type PdksCalendarDay = {
+  kind: PdksCalendarDayKind;
+  netSeconds: number;
+  /** O günün izin düşülmüş hedefi; hafta sonu / tatil / tam gün izinde 0 */
+  targetSeconds: number;
+  lateMinutes: number;
+  remote: boolean;
+  leave: string | null;
+};
+
+export type PdksCalendar = {
+  month: string;
+  today: string;
+  lateToleranceMinutes: number;
+  holidays: { date: string; name: string; half: boolean }[];
+  /** ALL: herkes, TEAM: yalnız yönetilen ekipler */
+  scope: "ALL" | "TEAM";
+  people: {
+    id: number;
+    firstName: string;
+    lastName: string;
+    departments: string[];
+    shift: PdksShiftInfo;
+    /** Gelecek günler yok */
+    days: Record<string, PdksCalendarDay>;
+  }[];
+};
+
+export async function getPdksCalendar(month: string): Promise<PdksCalendar> {
+  const response = await apiFetch<ApiResponse<PdksCalendar>>(
+    `/pdks/admin/calendar?month=${encodeURIComponent(month)}`,
+  );
+  return response.data;
+}
+
+/** Bir personelin bir günü (Mesai Takvimi'nde hücreye basınca) */
+export async function getPdksEmployeeDay(userId: number, date: string): Promise<PdksToday> {
+  const response = await apiFetch<ApiResponse<PdksToday>>(
+    `/pdks/admin/employees/${userId}/today?date=${encodeURIComponent(date)}`,
+  );
+  return response.data;
+}

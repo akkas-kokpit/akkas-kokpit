@@ -426,6 +426,17 @@ export const navigationItems = [
     group: "pdks",
   },
   {
+    // Rapor Takvimi gibi: kişi × gün; günlük hedef tamamlandı / tamamlanmadı.
+    // Tüm Personel Takibi ile aynı kapsam (yönetici kendi ekibini görür).
+    label: "Mesai Takvimi",
+    href: "/csys/mesai-takvimi",
+    icon: CalendarCheck,
+    permission: "pdks:admin",
+    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
+    group: "pdks",
+  },
+  {
     label: "Aktivite Takibi",
     href: "/csys/aktivite-takibi",
     icon: Timer,

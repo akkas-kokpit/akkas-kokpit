@@ -48,6 +48,12 @@ pdksRouter.get(
 );
 
 pdksRouter.get(
+  "/admin/calendar",
+  requirePermission("pdks:admin"),
+  pdksController.getAdminCalendar,
+);
+
+pdksRouter.get(
   "/admin/employees/:userId/month",
   requirePermission("pdks:admin"),
   pdksController.getAdminEmployeeMonth,
