@@ -11,9 +11,10 @@ import {
 } from "@/lib/push";
 
 /**
- * Bildirim durum sayfası: menüde yok, adresle açılır (/bildirim-durumu).
- * Telefonda bildirim gelmiyorsa hangi adımda takıldığını gösterir; izni
- * elle isteme ve kendine deneme bildirimi gönderme düğmeleri vardır.
+ * Bildirim durum sayfası: menüde yok; ana sayfadaki "Telefon bildirimleri
+ * kapalı" kartının "Ayrıntılar" bağlantısıyla açılır (/bildirim-durumu).
+ * Telefonda bildirim gelmiyorsa hangi adımda takıldığını gösterir; izni elle
+ * isteme ve kendine deneme bildirimi gönderme düğmeleri vardır.
  */
 export default function PushStatusPage() {
   const [info, setInfo] = useState<PushDiagnostics | null>(null);
