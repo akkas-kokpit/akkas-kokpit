@@ -93,24 +93,26 @@ function toWeekRows(arrivals: PdksLateArrival[], alerts: PdksLateAlert[], weekly
   return [...map.values()];
 }
 
-/** Gecikmeye göre renk: 10 dk'ya kadar sarı, 11–20 dk turuncu, 20 dk üzeri kırmızı */
+/** Gecikmeye göre renk: 15 dk'ya kadar yeşil, 16–25 sarı, 26–40 turuncu, 40 dk üzeri kırmızı */
 function heatClass(minutes: number): string {
-  if (minutes > 20) return "bg-red-600 text-white shadow-sm";
-  if (minutes > 10) return "bg-orange-500 text-white shadow-sm";
-  return "bg-amber-300 text-amber-950";
+  if (minutes > 40) return "bg-red-600 text-white shadow-sm";
+  if (minutes > 25) return "bg-orange-500 text-white shadow-sm";
+  if (minutes > 15) return "bg-amber-300 text-amber-950";
+  return "bg-emerald-500 text-white";
 }
 
 function severityBorder(minutes: number): string {
-  if (minutes > 20) return "border-l-red-600";
-  if (minutes > 10) return "border-l-orange-500";
-  return "border-l-amber-300";
+  if (minutes > 40) return "border-l-red-600";
+  if (minutes > 25) return "border-l-orange-500";
+  if (minutes > 15) return "border-l-amber-300";
+  return "border-l-emerald-500";
 }
 
 /**
  * Geç Kalma Uyarıları: seçilen haftada geç kalan herkes. Yalnızca "Geç kalma
  * uyarılarını görüntüle" izni verilenler görür (Yetkilendirme). Hafta hafta
  * gezilir; tabloda kişiler ve Pzt–Cum günleri, hücrede giriş saati ve gecikme
- * (sarı / turuncu / kırmızı). Haftalık sınırı aşanlar "Uyarı" ile işaretlenir.
+ * (yeşil / sarı / turuncu / kırmızı). Haftalık sınırı aşanlar "Uyarı" ile işaretlenir.
  * Sayfa açılınca uyarılar görüldü sayılır.
  */
 export function PdksGecKalmaUyarilariScreen() {
@@ -301,9 +303,10 @@ export function PdksGecKalmaUyarilariScreen() {
               ))}
             </select>
             <ul className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#60748b] sm:ml-auto sm:w-auto dark:text-muted-foreground">
-              <li className="inline-flex items-center gap-1.5"><span className="h-3 w-5 rounded bg-amber-300" />10 dk&apos;ya kadar</li>
-              <li className="inline-flex items-center gap-1.5"><span className="h-3 w-5 rounded bg-orange-500" />11–20 dk</li>
-              <li className="inline-flex items-center gap-1.5"><span className="h-3 w-5 rounded bg-red-600" />20 dk üzeri</li>
+              <li className="inline-flex items-center gap-1.5"><span className="h-3 w-5 rounded bg-emerald-500" />15 dk&apos;ya kadar</li>
+              <li className="inline-flex items-center gap-1.5"><span className="h-3 w-5 rounded bg-amber-300" />16–25 dk</li>
+              <li className="inline-flex items-center gap-1.5"><span className="h-3 w-5 rounded bg-orange-500" />26–40 dk</li>
+              <li className="inline-flex items-center gap-1.5"><span className="h-3 w-5 rounded bg-red-600" />40 dk üzeri</li>
               <li className="inline-flex items-center gap-1.5">
                 <span className="rounded bg-red-600 px-1 text-[10px] font-bold text-white">UYARI</span>
                 Haftada {weeklyLimit}&apos;ten fazla
