@@ -7,9 +7,11 @@ import { useEffect, useState } from "react";
 import { ArrowRight, CarFront, ChevronRight, Lock } from "lucide-react";
 
 import { useSessionUser } from "@/components/auth/route-guard";
+import { PushHomeCard } from "@/components/push-notifications";
 import { fetchMyDay } from "@/lib/daily-entries";
 
 import { navigationItems, type NavigationItem } from "../../_lib/navigation";
+import { hasPermission } from "../../_lib/permissions";
 import { canSeeNavItem, useRecordAccess } from "../../_lib/record-access";
 import { NOTIFICATIONS_HREF, NOTIFICATION_SOURCES, useNotificationCounts } from "../nav-badge";
 
@@ -181,6 +183,9 @@ export function HomeScreen() {
           </p>
         )}
       </section>
+
+      {/* Bu cihazda telefon bildirimi kapalıysa: nedeni ve "Bildirimleri aç" (rapor yazanlar) */}
+      {hasPermission(user, "my-report:write") && <PushHomeCard />}
 
       {/* Mesajlarım: yalnızca okunmamış KİS mesajı varsa */}
       {messages.length > 0 && (
