@@ -216,6 +216,8 @@ export const checkupBodySchema = z.object({
   industryRegistryNote: note,
   hasInvestmentIncentive: yesNo,
   investmentIncentiveNote: note,
+  investmentIncentiveStartDate: optionalDate,
+  investmentIncentiveEndDate: optionalDate,
 
   // --- İstihdam, uyum ve finans ---
   foreignEmployees: yesNo,
@@ -248,6 +250,36 @@ export const checkupBodySchema = z.object({
   otherQualityCertificates: note,
   companyOpinions: note,
   consultantOpinions: note,
+}).superRefine((data, ctx) => {
+  // Yatırım teşvik belgesi "Var" ise başlangıç ve bitiş tarihi zorunlu
+  if (data.hasInvestmentIncentive === true) {
+    if (!data.investmentIncentiveStartDate) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["investmentIncentiveStartDate"],
+        message: "Yatırım başlangıç tarihi zorunludur.",
+      });
+    }
+    if (!data.investmentIncentiveEndDate) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["investmentIncentiveEndDate"],
+        message: "Yatırım bitiş tarihi zorunludur.",
+      });
+    }
+  }
+  // Yatırım bitiş tarihi başlangıçtan önce olamaz
+  if (
+    data.investmentIncentiveStartDate &&
+    data.investmentIncentiveEndDate &&
+    data.investmentIncentiveEndDate < data.investmentIncentiveStartDate
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["investmentIncentiveEndDate"],
+      message: "Yatırım bitiş tarihi başlangıç tarihinden önce olamaz.",
+    });
+  }
 });
 
 export const createCheckupSchema = requestEnvelopeSchema(checkupBodySchema);

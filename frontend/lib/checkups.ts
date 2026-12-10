@@ -130,6 +130,8 @@ export type CheckupData = {
   industryRegistryNote: string | null;
   hasInvestmentIncentive: YesNo;
   investmentIncentiveNote: string | null;
+  investmentIncentiveStartDate: string | null; // YYYY-AA-GG
+  investmentIncentiveEndDate: string | null; // YYYY-AA-GG
 
   // İstihdam, uyum ve finans
   foreignEmployees: YesNo;

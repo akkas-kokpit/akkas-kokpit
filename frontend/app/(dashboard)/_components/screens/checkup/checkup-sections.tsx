@@ -55,11 +55,11 @@ function CheckupQuestion({
   set,
   fieldErrors,
 }: SectionProps & { question: Question }) {
-  const { key, label, note, count, expiryDate, hasLabels } = question;
+  const { key, label, note, count, dates, hasLabels } = question;
   const labelId = `${key}-label`;
   const answer = values[key];
   const showCount = Boolean(count) && answer === true;
-  const showExpiry = Boolean(expiryDate) && answer === true;
+  const showDates = Boolean(dates?.length) && answer === true;
 
   return (
     <div className="flex flex-col gap-1.5 border-b border-secondary pb-2.5 last:border-b-0 last:pb-0">
@@ -77,8 +77,8 @@ function CheckupQuestion({
         />
       </div>
 
-      {(note || showCount || showExpiry) && (
-        <div className="flex flex-wrap gap-2">
+      {(note || showCount || showDates) && (
+        <div className="flex flex-wrap items-end gap-2">
           {note && answer === true && (
             <TextField
               id={note.key}
@@ -104,17 +104,20 @@ function CheckupQuestion({
               className="w-[140px]"
             />
           )}
-          {showExpiry && (
-            <TextField
-              id="capacityReportExpiresAt"
-              label="Bitiş tarihi"
-              type="date"
-              value={values.capacityReportExpiresAt}
-              onChange={(next) => set("capacityReportExpiresAt", next || null)}
-              error={fieldErrors.capacityReportExpiresAt}
-              className="w-[180px]"
-            />
-          )}
+          {showDates &&
+            dates?.map((date) => (
+              <TextField
+                key={date.key}
+                id={date.key}
+                label={date.label}
+                type="date"
+                required={date.required}
+                value={values[date.key]}
+                onChange={(next) => set(date.key, next || null)}
+                error={fieldErrors[date.key]}
+                className="w-[200px]"
+              />
+            ))}
         </div>
       )}
     </div>

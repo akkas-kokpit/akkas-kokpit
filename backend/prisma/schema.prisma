@@ -725,6 +725,8 @@ model Checkup {
   industryRegistryNote    String?
   hasInvestmentIncentive  Boolean? // Yatırım teşvik belgesi
   investmentIncentiveNote String?
+  investmentIncentiveStartDate DateTime? @db.Date // Yatırım başlangıç tarihi
+  investmentIncentiveEndDate   DateTime? @db.Date // Yatırım bitiş tarihi
 
   // --- İstihdam, uyum ve finans ---
   foreignEmployees       Boolean? // Yabancı çalışan / çalışma izni
