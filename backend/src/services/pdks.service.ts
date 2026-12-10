@@ -944,7 +944,10 @@ if (action === "CLOCK_OUT" && !active) {
       shift: { name: shift.name, startTime: shift.startTime, endTime: shift.endTime },
       countingStartsAt,
       firstClockIn: sessions[0]?.startedAt ?? null,
-      lastClockOut: activeSession ? null : sessions.at(-1)?.endedAt ?? null,
+      // O günün kayıtlarına göre: o gün açık kalan mesai varsa çıkış yok
+      lastClockOut: sessions.some((session) => session.endedAt === null)
+        ? null
+        : sessions.at(-1)?.endedAt ?? null,
       lateMinutes: lateMinutesFor(date, shift, sessions[0]?.startedAt, approvedLeaves),
       hasRemote: sessions.some((session) => session.isRemote),
       holiday: LEAVE_HOLIDAYS.get(date) ?? null,
