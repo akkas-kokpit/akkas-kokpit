@@ -188,3 +188,67 @@ export async function forgetPushSubscription(): Promise<void> {
     skipAuthRedirect: true,
   }).catch(() => undefined);
 }
+
+/* ---------------- Bildirim durum sayfası (/bildirim-durumu) ---------------- */
+
+export type PushDiagnostics = {
+  device: string;
+  iosVersion: string | null;
+  standalone: boolean;
+  supported: boolean;
+  permission: string;
+  serverKey: boolean;
+  serviceWorker: string;
+  subscription: boolean;
+};
+
+/** Bu cihazdaki bildirim durumu: her adım ayrı (sorun nerede görünsün) */
+export async function getPushDiagnostics(): Promise<PushDiagnostics> {
+  const ua = navigator.userAgent;
+  const ios = isIos();
+  const version = ua.match(/OS (\d+)[_.](\d+)/);
+  const registration =
+    "serviceWorker" in navigator
+      ? await navigator.serviceWorker.getRegistration(SW_URL).catch(() => undefined)
+      : undefined;
+  const subscription = await registration?.pushManager
+    ?.getSubscription()
+    .catch(() => null);
+
+  return {
+    device: ios ? "iPhone / iPad" : /Android/.test(ua) ? "Android" : "Bilgisayar",
+    iosVersion: ios && version ? `${version[1]}.${version[2]}` : null,
+    standalone: isStandalone(),
+    supported: supported(),
+    permission: "Notification" in window ? Notification.permission : "yok",
+    serverKey: !!(await serverPublicKey().catch(() => null)),
+    serviceWorker: registration
+      ? (registration.active?.state ?? "kurulu, aktif değil")
+      : "yok",
+    subscription: !!subscription,
+  };
+}
+
+/**
+ * Durum sayfasındaki "İzin iste ve kaydol": izin sorusunu doğrudan bu
+ * dokunuşla açar, sonra cihazı kaydeder. Hata olursa mesajını döner.
+ */
+export async function requestAndSubscribe(): Promise<string> {
+  if (!supported()) return "Bu tarayıcı bildirimi desteklemiyor.";
+  // İzin sorusu dokunuşun içinde, beklemeden açılmalı (iPhone şartı)
+  const permission = await Notification.requestPermission();
+  if (permission !== "granted") return `İzin verilmedi (${permission}).`;
+  try {
+    await subscribeAndSave();
+    return (await currentSubscription()) ? "Kayıt tamam." : "Kayıt oluşmadı.";
+  } catch (error) {
+    return `Kayıt hatası: ${(error as Error).name} ${(error as Error).message}`;
+  }
+}
+
+/** Deneme: kişinin bildirim açık bütün cihazlarına */
+export async function sendTestPush(): Promise<{ delivered: number; failed: number }> {
+  return apiFetch<{ delivered: number; failed: number }>("/push/test", {
+    method: "POST",
+  });
+}

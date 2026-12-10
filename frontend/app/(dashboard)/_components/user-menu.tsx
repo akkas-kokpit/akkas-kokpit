@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronDown, UserRound } from "lucide-react";
+import { Bell, ChevronDown, UserRound } from "lucide-react";
 
 import { useLiveSessionUser } from "@/components/auth/live-session-user";
 import { PersonAvatar } from "@/components/person-avatar";
@@ -12,7 +12,9 @@ import { cn } from "@/lib/utils";
 export const PROFILE_PATH = "/profilim";
 
 /**
- * Üst bardaki kullanıcı kartı. Tıklayınca menü açılır: Profilim.
+ * Üst bardaki kullanıcı kartı. Tıklayınca menü açılır: Profilim, Bildirim
+ * durumu (telefon bildirimi gelmiyorsa nerede takıldığını gösterir; iPhone'da
+ * ana ekrandaki uygulamada adres çubuğu olmadığı için menüden açılır).
  * Fotoğraf işlemleri Profilim sayfasında (fotoğraftaki kalem).
  */
 export function UserMenu({ teamsLabel }: { teamsLabel: string }) {
@@ -93,6 +95,9 @@ export function UserMenu({ teamsLabel }: { teamsLabel: string }) {
                 >
                     <MenuLink href={PROFILE_PATH} icon={UserRound}>
                         Profilim
+                    </MenuLink>
+                    <MenuLink href="/bildirim-durumu" icon={Bell}>
+                        Bildirim durumu
                     </MenuLink>
                 </div>
             )}
