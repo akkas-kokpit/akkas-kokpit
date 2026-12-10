@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Loader2, Search, X } from "lucide-react";
+import { Check, Loader2, Search, Users, X } from "lucide-react";
 
-import { PersonAvatar, avatarInitials } from "@/components/person-avatar";
+import { PersonAvatar } from "@/components/person-avatar";
 import { Button } from "@/components/ui/button";
-import type { ChatConversation, ChatPerson } from "@/lib/chat";
+import { chatPhotoUrl, type ChatConversation, type ChatPerson } from "@/lib/chat";
 import { cn } from "@/lib/utils";
 
 /** Türkçe harfleri ve büyük/küçük harfi yok sayan arama */
@@ -22,9 +22,19 @@ export function ConversationAvatar({
     conversation,
     className,
 }: {
-    conversation: Pick<ChatConversation, "type" | "name" | "otherUser">;
+    conversation: Pick<ChatConversation, "type" | "name" | "otherUser" | "photoPath">;
     className?: string;
 }) {
+    if (conversation.type === "GROUP" && conversation.photoPath) {
+        return (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+                src={chatPhotoUrl(conversation.photoPath)}
+                alt=""
+                className={cn("size-10 shrink-0 rounded-full object-cover", className)}
+            />
+        );
+    }
     if (conversation.type === "DIRECT" && conversation.otherUser) {
         const person = conversation.otherUser;
         return (
@@ -35,16 +45,16 @@ export function ConversationAvatar({
             />
         );
     }
-    const initials = avatarInitials(conversation.name) || "G";
+    // Fotoğrafı olmayan grup: baş harf yerine grup simgesi (kişiyle karışmasın)
     return (
         <span
             aria-hidden
             className={cn(
-                "flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/15 text-sm font-semibold text-primary",
+                "flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary",
                 className,
             )}
         >
-            {initials}
+            <Users className="size-[45%]" />
         </span>
     );
 }
@@ -98,9 +108,12 @@ export function PeoplePicker({
     mode,
     selected,
     onToggle,
+    onSetMany,
     onPick,
     autoFocus = true,
 }: {
+    /** Çoklu seçimde "Tümünü seç / Seçimi kaldır" (aramaya uyan kişilere uygulanır) */
+    onSetMany?: (people: ChatPerson[], selected: boolean) => void;
     people: ChatPerson[] | null;
     loading: boolean;
     exclude?: Set<number>;
@@ -140,6 +153,23 @@ export function PeoplePicker({
                     />
                 </label>
             </div>
+            {mode === "multiple" && onSetMany && !loading && filtered.length > 0 && (() => {
+                const allSelected = filtered.every((person) => selected?.has(person.id));
+                return (
+                    <div className="flex items-center justify-between px-4 pb-1.5 text-xs">
+                        <span className="text-muted-foreground">
+                            {query.trim() ? `${filtered.length} kişi bulundu` : `${filtered.length} kişi`}
+                        </span>
+                        <button
+                            type="button"
+                            onClick={() => onSetMany(filtered, !allSelected)}
+                            className="font-semibold text-primary hover:underline"
+                        >
+                            {allSelected ? "Seçimi kaldır" : query.trim() ? "Bulunanların tümünü seç" : "Tümünü seç"}
+                        </button>
+                    </div>
+                );
+            })()}
             <ul className="min-h-[200px] flex-1 overflow-y-auto px-2 pb-2">
                 {loading && (
                     <li className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
