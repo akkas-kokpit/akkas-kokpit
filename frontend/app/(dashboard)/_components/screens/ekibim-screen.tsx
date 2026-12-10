@@ -51,6 +51,12 @@ const MODEL_HINT: Record<WorkLocation, string> = {
 /** Filtre: bir model, belirlenmemişler ya da hepsi */
 type Filter = WorkLocation | "NONE" | "ALL";
 
+/**
+ * Tablo başlığı: kaydırırken sabit kalır. Alt çizgi gölgeyle verildi,
+ * çünkü sabit hücrede border kaybolur.
+ */
+const TH = "sticky top-0 z-10 bg-[color-mix(in_oklab,var(--muted)_40%,var(--card))] shadow-[inset_0_-1px_0_var(--border)]";
+
 /** Canlı durumun ne sıklıkla yenileneceği */
 const REFRESH_MS = 2 * 60 * 1000;
 
@@ -556,11 +562,13 @@ export function EkibimScreen() {
                 : "Bu filtrede kimse yok."}
             </p>
           ) : (
-            <div className="overflow-x-auto">
+            // Başlık satırı sabit kalsın diye tablo kendi alanında kayar
+            // (ekrandan uzunsa); kısa ekiplerde kaydırma çubuğu çıkmaz.
+            <div className="max-h-[calc(100dvh-7rem)] overflow-auto">
               <table className="w-full min-w-[760px] border-separate border-spacing-0 text-sm">
                 <thead>
-                  <tr className="bg-muted/40 text-left text-[13px] font-semibold text-muted-foreground">
-                    <th scope="col" className="w-12 border-b border-border py-3 pl-5">
+                  <tr className="text-left text-[13px] font-semibold text-muted-foreground">
+                    <th scope="col" className={cn(TH, "w-12 py-3 pl-5")}>
                       <input
                         type="checkbox"
                         aria-label="Listedekilerin hepsini seç"
@@ -569,12 +577,12 @@ export function EkibimScreen() {
                         className="size-4 accent-primary"
                       />
                     </th>
-                    <th scope="col" className="border-b border-border px-3 py-3">Çalışan</th>
-                    <th scope="col" className="border-b border-border px-3 py-3">Bugün</th>
-                    <th scope="col" className="border-b border-border px-3 py-3">Çalışma modeli</th>
-                    <th scope="col" className="border-b border-border px-3 py-3">Mesai</th>
-                    <th scope="col" className="border-b border-border px-3 py-3">Çalışma şekli</th>
-                    <th scope="col" className="border-b border-border py-3 pr-5 pl-3 text-right">İletişim</th>
+                    <th scope="col" className={cn(TH, "px-3 py-3")}>Çalışan</th>
+                    <th scope="col" className={cn(TH, "px-3 py-3")}>Bugün</th>
+                    <th scope="col" className={cn(TH, "px-3 py-3")}>Çalışma modeli</th>
+                    <th scope="col" className={cn(TH, "px-3 py-3")}>Mesai</th>
+                    <th scope="col" className={cn(TH, "px-3 py-3")}>Çalışma şekli</th>
+                    <th scope="col" className={cn(TH, "py-3 pr-5 pl-3 text-right")}>İletişim</th>
                   </tr>
                 </thead>
                 <tbody>
