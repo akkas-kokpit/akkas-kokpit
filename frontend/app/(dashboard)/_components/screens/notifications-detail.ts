@@ -1,5 +1,7 @@
 import {
+  fetchLeaveInfo,
   fetchLeaves,
+  type LeaveInfoScope,
   fetchMyLeaves,
   LEAVE_STATUS_LABELS,
   leaveDateRange,
@@ -295,6 +297,26 @@ export const myLeaveDecisions: Loader = async () => {
     }));
 };
 
+/** Yeni onaylanan izinler ("X izinli"). Listeyi çekmek görüldü saymaz. */
+const leaveInfo = (scope: LeaveInfoScope): Loader => async () => {
+  const leaves = await fetchLeaveInfo(scope);
+  return leaves.map((leave) => ({
+    key: `info-${leave.id}`,
+    title: join([fullName(leave.person), leave.typeLabel]),
+    meta: join([
+      leave.startDate === leave.endDate
+        ? dateLabel(leave.startDate)
+        : `${dateLabel(leave.startDate)} – ${dateLabel(leave.endDate)}`,
+      leaveDuration(leave),
+      leave.decidedBy ? `Onaylayan: ${leave.decidedBy}` : null,
+      leave.note,
+    ]),
+    tag: "İzinli",
+    tone: "info" as const,
+    href: scope === "all" ? "/tum-izinler" : "/izin-talepleri",
+  }));
+};
+
 /* ---------- Satış ---------- */
 
 /** Okunmamış ziyaretler bu kadar gün geriye kadar aranır */
@@ -416,6 +438,8 @@ export const DETAIL_LOADERS: Record<string, Loader> = {
   "/reports": inboxReports,
   "/my-report": myReportReplies,
   "/izin-talepleri": pendingLeaves,
+  "/tum-izinler": leaveInfo("all"),
+  "/izin-talepleri?izinli=1": leaveInfo("team"),
   // "/izinler": myLeaveDecisions — kapalı: İzinlerim listesini çekmek
   // (/daily-reports/leaves/mine) sonuçları "görüldü" sayıyor olabilir; o zaman
   // bu sayfayı açmak İzinlerim bildirimini silerdi. Backend'de GET isteği

@@ -72,6 +72,7 @@ export const PERMISSIONS = [
   "checkup:report-upload",
   "checkup:approve",
   "checkup:report-export",
+  "leaves:final-approve",
   "requests:manage",
   "offers:view-all",
   "offers:manage-areas",

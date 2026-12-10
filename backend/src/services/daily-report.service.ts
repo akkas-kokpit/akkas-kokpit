@@ -590,6 +590,27 @@ function groupVisitsByRep(
   return byRep;
 }
 
+/** "X izinli" bildirimi kimin için: İK (herkes) ya da yönetici (ekibi) */
+export type LeaveInfoScope = "all" | "team";
+
+/** Bildirim: yeni onaylanan bir izin ("X izinli") */
+export type LeaveInfoItem = {
+  id: number;
+  person: { id: number; firstName: string; lastName: string };
+  type: string | null;
+  /** Kodsuz ad: "Senelik İzin" */
+  typeLabel: string;
+  period: string;
+  startDate: string;
+  endDate: string;
+  startTime: string | null;
+  endTime: string | null;
+  workDays: number;
+  note: string | null;
+  decidedAt: string | null;
+  decidedBy: string | null;
+};
+
 export class DailyReportService {
   constructor(
     private readonly dailyReportRepository: DailyReportRepository,
@@ -1399,15 +1420,17 @@ export class DailyReportService {
   // ---------- İzinler ----------
 
   /**
-   * Yönetici / Admin doğrudan izin girer.
-   * Admin girerse onaylı başlar; yönetici girerse Admin'in son onayına gider.
+   * Yönetici (ekibine) ya da son onaycı (yöneticisi olmayanlara) doğrudan
+   * izin girer; izin onaylı başlar.
    */
   async createLeave(
     viewerId: number,
     role: string,
     input: LeaveInput,
   ): Promise<LeaveItem> {
-    await this.assertCanManageLeave(viewerId, role, input.userId);
+    void role;
+    await this.assertCanManageLeave(viewerId, input.userId);
+    const byManager = await this.dailyReportRepository.isManagerOf(viewerId, input.userId);
 
     const prepared = this.prepareLeave(input);
     await this.assertNoOverlap(input.userId, prepared);
@@ -1423,13 +1446,10 @@ export class DailyReportService {
       status: "APPROVED" as const,
       decidedById: viewerId,
       decidedAt: now,
-      ...(role === "ADMIN"
-        ? {}
-        : { managerApprovedById: viewerId, managerApprovedAt: now }),
+      ...(byManager ? { managerApprovedById: viewerId, managerApprovedAt: now } : {}),
     });
 
     this.notifier.notifyEmployee(leave.id);
-    // Erkan Bey ve bilgilendirme yetkisi olanlara: bilgi amaçlı
     this.notifier.notifyInfo(leave.id);
 
     return this.serializeLeave(leave);
@@ -1437,8 +1457,9 @@ export class DailyReportService {
 
   /**
    * Çalışan kendisi için izin talep eder.
-   * Önce yöneticisi, sonra Admin onaylar. Yöneticisi yoksa (ekipsiz ya da
-   * kendisi yönetici) talep doğrudan Admin'in son onayına gider.
+   * Ekipteyse yöneticisi onaylar (tek onay). Yöneticisi yoksa (ekipsiz ya da
+   * kendisi yönetici) talep "Yöneticisi olmayanların izinlerini onayla"
+   * yetkisi olan kişiye (Erkan Bey) gider. İK yalnızca bilgilendirilir.
    */
   async requestLeave(
     userId: number,
@@ -1464,10 +1485,9 @@ export class DailyReportService {
   }
 
   /**
-   * Talebi onaylar ya da reddeder. İki aşama:
-   * 1) PENDING: kişinin yöneticisi onaylarsa → MANAGER_APPROVED (Admin'e düşer)
-   * 2) MANAGER_APPROVED: Admin onaylarsa → APPROVED (kesinleşir)
-   * Admin ilk aşamadaki talebi de doğrudan sonuçlandırabilir.
+   * Talebi onaylar ya da reddeder (tek onay):
+   * - PENDING (ekipte olan): kişinin yöneticisi onaylarsa → APPROVED
+   * - MANAGER_APPROVED (yöneticisi olmayan): son onaycı onaylarsa → APPROVED
    * Reddeden kim olursa olsun talep REJECTED olur.
    */
   async decideLeave(
@@ -1477,8 +1497,8 @@ export class DailyReportService {
     approve: boolean,
     note?: string,
   ): Promise<void> {
+    void role;
     const leave = await this.findLeaveOrFail(leaveId);
-    const isAdmin = role === "ADMIN";
     const now = new Date();
     const decisionNote = note?.trim() || null;
 
@@ -1494,14 +1514,14 @@ export class DailyReportService {
     if (approve) await this.assertExcuseLimits(leave.userId, leave, leave.id);
 
     if (leave.status === "MANAGER_APPROVED") {
-      if (!isAdmin) {
-        throw new AppError("Bu talep son onayda; yalnızca Admin sonuçlandırabilir.", {
+      if (!(await this.dailyReportRepository.isFinalLeaveApprover(viewerId))) {
+        throw new AppError("Bu talebi yalnızca yöneticisi olmayanların izinlerini onaylayan kişi sonuçlandırabilir.", {
           statusCode: HTTP_STATUS.FORBIDDEN,
           code: "FORBIDDEN",
         });
       }
     } else if (leave.status === "PENDING") {
-      await this.assertCanManageLeave(viewerId, role, leave.userId);
+      await this.assertCanManageLeave(viewerId, leave.userId);
 
       // Yönetici onayı yeterli: izin kesinleşir, Admin'lere yalnızca bilgi gider
       if (approve) {
@@ -1566,7 +1586,7 @@ export class DailyReportService {
    */
   async deleteLeave(viewerId: number, role: string, leaveId: number) {
     const leave = await this.findLeaveOrFail(leaveId);
-    await this.assertCanManageLeave(viewerId, role, leave.userId);
+    await this.assertCanManageLeave(viewerId, leave.userId);
 
     if (leave.status === "CANCELLED" || leave.status === "REJECTED") {
       throw this.leaveError("Bu izin zaten kapanmış.");
@@ -1739,7 +1759,7 @@ export class DailyReportService {
       const leave = await this.findLeaveOrFail(leaveId);
 
       if (leave.userId !== viewerId) {
-        await this.assertCanManageLeave(viewerId, role, leave.userId);
+        await this.assertCanManageLeave(viewerId, leave.userId);
       }
       if (leave.status === "CANCELLED" || leave.status === "REJECTED") {
         throw this.leaveError("Kapanmış izne belge eklenemez.");
@@ -2048,12 +2068,13 @@ export class DailyReportService {
     to: string,
     /** "team": tüm şirketi görebilen kişi yalnızca kendi ekibine bakar */
     scope?: "team" | "all",
-  ): Promise<LeaveListResponse> {
+  ): Promise<LeaveListResponse & { canCancel: boolean }> {
     if (to < from) {
       throw this.leaveError("Bitiş tarihi başlangıçtan önce olamaz.");
     }
 
     const managed = await this.dailyReportRepository.findManagedMemberIds(viewerId);
+    const finalApprover = await this.dailyReportRepository.isFinalLeaveApprover(viewerId);
     const userIds =
       role === "ADMIN" && scope === "team" ? managed : await this.leaveScope(viewerId, role);
     const [leaves, pending] = await Promise.all([
@@ -2064,10 +2085,10 @@ export class DailyReportService {
         // Son onaycı, yöneticinin henüz onaylamadığı talepleri görmez
         role === "ADMIN" ? { viewerId, managedIds: managed } : undefined,
       ),
-      this.dailyReportRepository.findPendingLeaves(managed, role === "ADMIN"),
+      this.dailyReportRepository.findPendingLeaves(managed, finalApprover),
     ]);
 
-    const conflicts = await this.visibleAttendanceConflicts(role, managed);
+    const conflicts = await this.visibleAttendanceConflicts(finalApprover, managed);
 
     const teamsByUser = await this.dailyReportRepository.findTeamsOfUsers([
       ...leaves.map((leave) => leave.userId),
@@ -2108,6 +2129,8 @@ export class DailyReportService {
       today: todayInIstanbul(),
       canManage: userIds === null || userIds.length > 0,
       canSeeAll: role === "ADMIN",
+      // İptal: kişinin yöneticisi ya da son onaycı (backend ayrıca kişi bazında kontrol eder)
+      canCancel: managed.length > 0 || finalApprover,
       hasTeam: managed.length > 0,
       leaves: leaves.map(row),
       pending: pending.map(pendingRow),
@@ -2115,26 +2138,114 @@ export class DailyReportService {
     };
   }
 
+  /* ---------- Bildirim: yeni onaylanan izinler ("X izinli") ---------- */
+  // scope "all": İK (Tüm izinleri yönet) şirketteki herkesi görür.
+  // scope "team": yönetici yalnızca kendi ekibini görür. İK zaten "all" ile
+  // gördüğü için ona "team" bildirimi ayrıca gelmez (çift sayılmasın).
+
+  /**
+   * Bildirimlerin başladığı an: en son görüldüğü zaman. Hiç bakılmadıysa son
+   * 7 gün (ilk açılışta eski izinlerin hepsi birden düşmesin).
+   */
+  private async leaveInfoSince(viewerId: number): Promise<Date> {
+    const seenAt = await this.dailyReportRepository.findLeaveInfoSeenAt(viewerId);
+    return seenAt ?? new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  }
+
+  /** Kimin izinleri: null = herkes, [] = hiç kimse */
+  private async leaveInfoUsers(
+    viewerId: number,
+    role: string,
+    scope: LeaveInfoScope,
+  ): Promise<number[] | null> {
+    if (scope === "all") return role === "ADMIN" ? null : [];
+    if (role === "ADMIN") return [];
+    return this.dailyReportRepository.findManagedMemberIds(viewerId);
+  }
+
+  /** Zil rozeti: görülmemiş yeni onaylı izin sayısı */
+  async getLeaveInfoCount(
+    viewerId: number,
+    role: string,
+    scope: LeaveInfoScope,
+  ): Promise<number> {
+    const userIds = await this.leaveInfoUsers(viewerId, role, scope);
+    if (userIds && userIds.length === 0) return 0;
+    return this.dailyReportRepository.countLeaveInfo(
+      viewerId,
+      await this.leaveInfoSince(viewerId),
+      userIds,
+    );
+  }
+
+  /** Bildirimler sayfası: görülmemiş yeni onaylı izinler (görüldü işaretlemez) */
+  async getLeaveInfo(
+    viewerId: number,
+    role: string,
+    scope: LeaveInfoScope,
+  ): Promise<LeaveInfoItem[]> {
+    const userIds = await this.leaveInfoUsers(viewerId, role, scope);
+    if (userIds && userIds.length === 0) return [];
+    const rows = await this.dailyReportRepository.findLeaveInfo(
+      viewerId,
+      await this.leaveInfoSince(viewerId),
+      userIds,
+    );
+    const day = (date: Date) => date.toISOString().slice(0, 10);
+    return rows.map((row) => ({
+      id: row.id,
+      person: row.user,
+      type: row.type,
+      typeLabel: leaveTypeLabel(row.type, false),
+      period: row.period,
+      startDate: day(row.startDate),
+      endDate: day(row.endDate),
+      startTime: row.startTime,
+      endTime: row.endTime,
+      workDays: row.workDays,
+      note: row.note,
+      decidedAt: row.decidedAt ? row.decidedAt.toISOString() : null,
+      decidedBy: row.decidedBy
+        ? `${row.decidedBy.firstName} ${row.decidedBy.lastName}`
+        : null,
+    }));
+  }
+
+  /**
+   * Sayfa açıldı: "X izinli" bildirimleri görüldü. İK Tüm İzinler'i, yönetici
+   * İzin Talepleri'ni açınca sayılır (İK İzin Talepleri'ni açınca sayılmaz).
+   */
+  async markLeaveInfoSeen(
+    viewerId: number,
+    role: string,
+    scope: LeaveInfoScope,
+  ): Promise<void> {
+    if ((scope === "all") !== (role === "ADMIN")) return;
+    await this.dailyReportRepository.markLeaveInfoSeen(viewerId);
+  }
+
   /** Menü rozeti için: onayımı bekleyen izin talebi sayısı */
   async getPendingLeaveCount(viewerId: number, role: string): Promise<number> {
+    void role;
     const managed = await this.dailyReportRepository.findManagedMemberIds(viewerId);
+    const finalApprover = await this.dailyReportRepository.isFinalLeaveApprover(viewerId);
     const [count, conflicts] = await Promise.all([
-      this.dailyReportRepository.countPendingLeaves(managed, role === "ADMIN"),
-      this.visibleAttendanceConflicts(role, managed),
+      this.dailyReportRepository.countPendingLeaves(managed, finalApprover),
+      this.visibleAttendanceConflicts(finalApprover, managed),
     ]);
     return count + conflicts.length;
   }
 
   /**
-   * Kararımı bekleyen uyumsuzluklar: ekibimdekiler; Admin için ayrıca
+   * Kararımı bekleyen uyumsuzluklar: ekibimdekiler; son onaycı için ayrıca
    * yöneticisi olmayanlar (izinlerini yönetebildiği kişiler).
    */
-  private async visibleAttendanceConflicts(role: string, managed: number[]) {
+  private async visibleAttendanceConflicts(finalApprover: boolean, managed: number[]) {
     const all = await this.dailyReportRepository.findAttendanceConflicts();
     const visible: typeof all = [];
     for (const leave of all) {
       if (managed.includes(leave.userId)) visible.push(leave);
-      else if (role === "ADMIN" && !(await this.dailyReportRepository.hasManager(leave.userId))) {
+      else if (finalApprover && !(await this.dailyReportRepository.hasManager(leave.userId))) {
         visible.push(leave);
       }
     }
@@ -2390,7 +2501,7 @@ export class DailyReportService {
         code: "FORBIDDEN",
       });
     }
-    await this.assertCanManageLeave(viewerId, role, leave.userId);
+    await this.assertCanManageLeave(viewerId, leave.userId);
     const now = new Date();
 
     if (input.decision === "VALID") {
@@ -2631,17 +2742,17 @@ export class DailyReportService {
 
   private async assertCanManageLeave(
     viewerId: number,
-    role: string,
     userId: number,
   ): Promise<void> {
     // İzinleri kişinin yöneticisi yönetir (onay, red, iptal, izin girme).
-    // Admin (Erkan Bey) yalnızca yöneticisi olmayan kişilerin izinlerini yönetir;
-    // yöneticisi olanların izinlerine müdahale etmez, sadece bilgilendirilir.
+    // Yöneticisi olmayanların (ekip yöneticileri, ekipsizler) izinlerini
+    // "Yöneticisi olmayanların izinlerini onayla" yetkisi olan kişi (Erkan Bey)
+    // yönetir. İK (Tüm izinleri gör) onay vermez, sadece bilgilendirilir.
     const allowed =
       (userId !== viewerId &&
         (await this.dailyReportRepository.isManagerOf(viewerId, userId))) ||
-      (role === "ADMIN" &&
-        !(await this.dailyReportRepository.hasManager(userId)));
+      (!(await this.dailyReportRepository.hasManager(userId)) &&
+        (await this.dailyReportRepository.isFinalLeaveApprover(viewerId)));
 
     if (!allowed) {
       throw new AppError("Bu kişinin izinleri üzerinde yetkin yok.", {

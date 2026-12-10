@@ -36,6 +36,7 @@ import {
   LEAVE_TYPES,
   LEAVES_CHANGED_EVENT,
   leaveDateRange,
+  markLeaveInfoSeen,
   leaveDuration,
   leaveTypeLabel,
   leaveTypeFullLabel,
@@ -277,6 +278,12 @@ export function LeaveRequestsScreen({
       setIsLoading(false);
     }
   }, [scope]);
+
+  // Sayfa açıldı: "X izinli" bildirimleri görüldü sayılır
+  // (İK için Tüm İzinler, yönetici için İzin Talepleri)
+  useEffect(() => {
+    void markLeaveInfoSeen(isAllPage ? "all" : "team").catch(() => {});
+  }, [isAllPage]);
 
   useEffect(() => {
     if (!range.from || !range.to || range.from > range.to) return;
@@ -942,7 +949,7 @@ export function LeaveRequestsScreen({
                                 ].join(" → ") || "—"}
                           </td>
                           <td className="px-1 py-1">
-                            {!isClosed && data?.canManage && (
+                            {!isClosed && (data?.canCancel ?? data?.canManage) && (
                               <button
                                 type="button"
                                 onClick={() => askCancel(leave)}
