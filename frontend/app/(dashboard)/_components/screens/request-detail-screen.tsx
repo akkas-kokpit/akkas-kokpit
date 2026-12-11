@@ -176,7 +176,7 @@ export function RequestDetailScreen() {
 
   const { permissions } = request;
   const open = isOpenStatus(request.status);
-  const canInternal = permissions.canWork;
+  const canInternal = permissions.canInternal;
   const due = dueInfo(request, now);
 
   /* ---------- İşlemler ---------- */
@@ -627,7 +627,7 @@ export function RequestDetailScreen() {
               {open && permissions.canWork && (
                 <PersonPicker
                   people={people}
-                  excludeIds={[request.requester.id, ...(request.assignee ? [request.assignee.id] : [])]}
+                  excludeIds={request.assignee ? [request.assignee.id] : []}
                   label="Talebi başka birine yönlendir"
                   triggerLabel={
                     !request.assignee
