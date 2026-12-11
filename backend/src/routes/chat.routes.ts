@@ -23,10 +23,11 @@ import {
 import { HTTP_STATUS } from "../utils/http-status.js";
 
 /**
- * KİS – Kokpit İletişim Sistemi. Kokpit'e giren herkes birebir yazar.
- * Yetkilendirme'de:
+ * KİS – Kokpit İletişim Sistemi. Yetkilendirme'de:
+ * - "KİS'i görüntüle" (chat:use): KİS'i görür, birebir yazışır. Yoksa KİS'i hiç
+ *   kullanamaz; kimse de ona yazamaz.
  * - "KİS'te grup kur" (chat:create-group): yeni grup kurabilir.
- * - "KİS'i kapat" (chat:blocked): kişi KİS'i hiç kullanamaz; kimse de ona yazamaz.
+ * - "KİS'te toplu mesaj gönder" (chat:broadcast).
  * Bir sohbeti yalnızca üyeleri görür; grup yönetimi (kişi ekle/çıkar, ad
  * değiştir) grup yöneticisine aittir. Ayrıntılı kontroller serviste yapılır.
  */
@@ -43,15 +44,15 @@ chatRouter.get("/photos/:token", chatController.servePhoto);
 
 chatRouter.use(authenticate, requirePasswordChanged);
 
-// KİS'i kapatılmış kişi: menü rozeti sessizce 0 alır, diğer her istek reddedilir
+// "KİS'i görüntüle" izni olmayan kişi: menü rozeti sessizce 0 alır, diğer her istek reddedilir
 chatRouter.use((req: Request, res: Response, next: NextFunction) => {
-  if (!req.user!.permissions.includes("chat:blocked")) return next();
+  if (req.user!.permissions.includes("chat:use")) return next();
   if (req.method === "GET" && req.path === "/unread-count") {
     res.status(HTTP_STATUS.OK).json({ count: 0 });
     return;
   }
   next(
-    new AppError("KİS kullanımınız kapatılmıştır.", {
+    new AppError("KİS'i görüntüleme yetkiniz yok.", {
       statusCode: HTTP_STATUS.FORBIDDEN,
       code: "CHAT_BLOCKED",
     }),

@@ -125,16 +125,14 @@ export const navigationItems = [
   },
   /* ---------- KİS – Kokpit İletişim Sistemi (Duyurular'ın yerine) ---------- */
   {
-    // Herkese açık: izni Ana sayfa ile aynı (home:view, kapatılamaz).
+    // Yetkilendirme'de "KİS'i görüntüle" işaretli olanlar görür ve yazışır.
     // Birebir ve grup mesajlaşma; okunmamış mesaj sayısı menüde rozet olarak görünür.
     label: "KİS",
     href: "/kis",
     icon: MessageCircle,
-    permission: "home:view",
-    // Yetkilendirme'de "KİS'i kapat" işaretli kişide menüde görünmez
-    hiddenWithPermission: "chat:blocked",
-    permissionLabel: "Ana sayfayı görüntüle",
-    permissionGroup: "Genel",
+    permission: "chat:use",
+    permissionLabel: "KİS'i görüntüle",
+    permissionGroup: "Kokpit İletişim Sistemi (KİS)",
     newUntil: "2027-02-28",
   },
   {
@@ -691,11 +689,6 @@ export const navigationItems = [
    * Kişi sayfayı bir kez açınca onda kaybolur. Ayrıntı: _components/nav-new.tsx
    */
   newUntil?: `${number}-${number}-${number}`;
-  /**
-   * Kişide bu izin varsa sayfa (izni olsa da) menüde görünmez ve açılmaz.
-   * Ör. KİS: Yetkilendirme'de "KİS'i kapat" işaretli kişi KİS'i göremez.
-   */
-  hiddenWithPermission?: `${string}:${string}`;
 }>;
 
 /** Menüdeki sayfaların izinleri (navigationItems'tan üretilir) */

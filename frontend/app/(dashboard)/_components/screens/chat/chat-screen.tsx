@@ -417,7 +417,7 @@ export function ChatScreen() {
                                 kind: "success",
                                 title:
                                     skipped > 0
-                                        ? `Toplu mesaj ${sent} kişiye gönderildi. ${skipped} kişiye gönderilemedi (pasif ya da KİS'i kapalı).`
+                                        ? `Toplu mesaj ${sent} kişiye gönderildi. ${skipped} kişiye gönderilemedi (pasif ya da KİS yetkisi yok).`
                                         : `Toplu mesaj ${sent} kişiye gönderildi.`,
                             });
                         }}

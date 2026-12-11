@@ -384,6 +384,11 @@ export function MessageThread({
             setError(null);
             return next;
         });
+        // WhatsApp'taki gibi: tek fotoğraf seçilince (galeri ya da kamera)
+        // düzenleyici kendiliğinden açılır; değişiklik yapmadan kapatılabilir
+        if (incoming.length === 1 && isEditableImage(incoming[0]) && files.length < CHAT_MAX_FILES) {
+            setEditingImage(files.length);
+        }
     }
 
     async function submit() {
@@ -1025,11 +1030,11 @@ export function MessageThread({
                                         <button
                                             type="button"
                                             onClick={() => setEditingImage(index)}
-                                            className="rounded p-0.5 text-primary hover:bg-muted"
+                                            className="flex shrink-0 items-center gap-1 rounded-md bg-primary/10 px-1.5 py-1 font-medium text-primary hover:bg-primary/20"
                                             aria-label={`${file.name} fotoğrafını düzenle`}
                                             title="Düzenle: çiz, yaz, kırp, bulanıklaştır"
                                         >
-                                            <Pencil className="size-3" />
+                                            <Pencil className="size-3.5" /> Düzenle
                                         </button>
                                     )}
                                     <button
