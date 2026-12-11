@@ -34,11 +34,6 @@ const ACTION_PERMISSIONS = {
     group: "Kokpit İletişim Sistemi (KİS)",
     note: "Bir mesajı birden çok kişiye, her birine kendi birebir sohbetinde ayrı ayrı gönderir.",
   },
-  "chat:blocked": {
-    label: "KİS'i kapat",
-    group: "Kokpit İletişim Sistemi (KİS)",
-    note: "İşaretlenirse kişi KİS'i göremez ve mesaj gönderemez; kimse de ona yazamaz. İşaretli değilse herkes KİS'i kullanır.",
-  },
   "report-calendar:view-all": {
     label: "Rapor takviminde herkesi görüntüle",
     group: "Günlük raporlar",

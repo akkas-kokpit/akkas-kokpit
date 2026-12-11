@@ -338,7 +338,7 @@ function buildOutgoing(
 /** Toplu mesajda bir seferde en fazla bu kadar alıcı */
 export const CHAT_BROADCAST_MAX_RECIPIENTS = 1000;
 
-/** KİS'i kapatılmış kişiye yazılamaz */
+/** KİS yetkisi olmayan kişiye yazılamaz */
 function blockedRecipient(name?: string) {
   return new AppError(
     name ? `${name} KİS'i kullanamıyor, mesaj gönderilemez.` : "Seçilen kişilerden biri KİS'i kullanamıyor.",
@@ -348,7 +348,7 @@ function blockedRecipient(name?: string) {
 
 /**
  * KİS – Kokpit İletişim Sistemi. Herkes birebir yazar; grubu "KİS'te grup
- * kur" izni olanlar kurar. Yetkilendirme'de "KİS'i kapat" işaretli kişi KİS'i
+ * kur" izni olanlar kurar. Yetkilendirme'de "KİS'i görüntüle" olmayan kişi KİS'i
  * kullanamaz (rota katmanında), kişi listesinde görünmez ve kimse ona yazamaz.
  * Grubu kuran yönetici olur; yöneticiler kişi ekler/çıkarır, grup adını
  * değiştirir, başka üyeyi yönetici yapar. Herkes kendi mesajını düzenler
@@ -710,7 +710,7 @@ export class ChatService {
   /**
    * Toplu mesaj: aynı mesaj her alıcıya kendi birebir sohbetinde ayrı ayrı
    * gider (WhatsApp'taki gibi). Alıcılar birbirini görmez; cevaplar yalnız
-   * gönderene gelir. KİS'i kapatılmış ya da pasif kişiler atlanır.
+   * gönderene gelir. KİS yetkisi olmayan ya da pasif kişiler atlanır.
    * Ekler her alıcı için kopyalanır (biri silince diğerlerinde kalsın).
    */
   async broadcast(
@@ -840,13 +840,13 @@ export class ChatService {
     return row;
   }
 
-  /** Seçilen kişilerden KİS'i kapatılmış olan varsa işlem yapılmaz */
+  /** Seçilen kişilerden KİS yetkisi olmayan olan varsa işlem yapılmaz */
   private async assertNoneBlocked(ids: number[]): Promise<void> {
     const blocked = await this.repository.findChatBlockedUserIds();
     if (ids.some((id) => blocked.has(id))) throw blockedRecipient();
   }
 
-  /** Birebir sohbette karşı tarafın KİS'i kapatılmışsa mesaj gönderilmez */
+  /** Birebir sohbette karşı tarafın KİS yetkisi olmayansa mesaj gönderilmez */
   private async assertDirectWritable(viewerId: number, row: ChatConversationRow): Promise<void> {
     if (row.type !== "DIRECT") return;
     const other = row.members.find((member) => member.userId !== viewerId);

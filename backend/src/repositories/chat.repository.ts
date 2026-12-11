@@ -2,8 +2,8 @@ import { prisma } from "../config/env.js";
 import { collectPermissions, PERMISSION_SOURCES } from "../utils/effective-permissions.js";
 import type { Prisma } from "../generated/prisma/client.js";
 
-/** Yetkilendirme'de "KİS'i kapat" */
-export const CHAT_BLOCKED = "chat:blocked";
+/** Yetkilendirme'de "KİS'i görüntüle" */
+export const CHAT_USE = "chat:use";
 
 /** Kişi listesi ve üyelerde gösterilen bilgiler */
 export const chatPersonSelect = {
@@ -86,29 +86,17 @@ export class ChatRepository {
   }
 
   /**
-   * KİS'i kapatılmış kişiler ("chat:blocked"). Önce izni rol, ekip rolü ya da
-   * kişiye özel izin olarak taşıyabilecek kişiler çekilir, sonra geçerli
-   * izinleri hesaplanarak kesinleştirilir.
+   * KİS'i kullanamayan aktif kişiler: rolü, ekip rolü ya da kişiye özel
+   * izinlerinde "KİS'i görüntüle" (chat:use) olmayanlar. Bunlar kişi listesinde
+   * görünmez ve onlara yazılamaz.
    */
   async findChatBlockedUserIds(): Promise<Set<number>> {
-    const hasIt = { permissions: { some: { permission: CHAT_BLOCKED } } };
-    const teamHasIt = { roles: { some: { role: hasIt } } };
     const rows = await prisma.user.findMany({
-      where: {
-        isActive: true,
-        OR: [
-          { roleAssignments: { some: { role: hasIt } } },
-          { extraPermissions: { some: { permission: CHAT_BLOCKED } } },
-          { teamMemberships: { some: { team: teamHasIt } } },
-          { managedTeams: { some: teamHasIt } },
-        ],
-      },
+      where: { isActive: true },
       select: { id: true, ...PERMISSION_SOURCES },
     });
     return new Set(
-      rows
-        .filter((row) => (collectPermissions(row) as string[]).includes(CHAT_BLOCKED))
-        .map((row) => row.id),
+      rows.filter((row) => !(collectPermissions(row) as string[]).includes(CHAT_USE)).map((row) => row.id),
     );
   }
 
