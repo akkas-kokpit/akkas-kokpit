@@ -6,7 +6,9 @@ import { BellRing, Loader2, Share, SquarePlus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
+  IPHONE_DENIED_HELP,
   getPushDiagnostics,
+  prepareServiceWorker,
   requestAndSubscribe,
   setupPushOnFirstTap,
   syncPushSubscription,
@@ -20,6 +22,7 @@ import {
  */
 export function PushSync() {
   useEffect(() => {
+    prepareServiceWorker();
     void syncPushSubscription();
 
     // İzin sonradan verilirse (site ayarı, telefonun ayarları) ya da uygulamaya
@@ -112,7 +115,7 @@ export function PushHomeCard() {
         : "Bu tarayıcı bildirimi desteklemiyor. Telefonda Chrome ya da ana ekrana eklenmiş Koqpit kullan.";
   } else if (info.permission === "denied") {
     text = isIphone
-      ? "Koqpit bildirimleri kapalı. Ayarlar → Bildirimler → Koqpit'ten açıp buraya dön."
+      ? IPHONE_DENIED_HELP
       : "Bu tarayıcıda Koqpit bildirimleri engellenmiş. Adres çubuğundaki kilit simgesinden Bildirimler'i açıp sayfayı yenile.";
     action = "settings";
   } else {

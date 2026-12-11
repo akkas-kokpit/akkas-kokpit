@@ -53,6 +53,16 @@ async function currentSubscription(): Promise<PushSubscription | null> {
   return (await registration?.pushManager.getSubscription()) ?? null;
 }
 
+/**
+ * Açılışta bildirim servisini (service worker) önceden kurar; izin sormaz.
+ * iPhone izni, servis kurulu bir uygulamada daha sağlıklı soruyor.
+ */
+export function prepareServiceWorker(): void {
+  if (!supported()) return;
+  if (isIos() && !isStandalone()) return;
+  void registerServiceWorker();
+}
+
 let publicKeyCache: string | null | undefined;
 
 async function serverPublicKey(): Promise<string | null> {
@@ -143,7 +153,10 @@ export function setupPushOnFirstTap(): () => void {
   let active = false;
   /** Sayfa kapandı / bileşen kaldırıldı: anahtar sonradan gelse de dinleme başlamaz */
   let cancelled = false;
-  const events = ["click", "touchend"] as const;
+  // Yalnız "click": iPhone, kaydırma sonundaki dokunuşu (touchend) gerçek bir
+  // dokunuş saymaz; o anda sorulan izni soru göstermeden "reddedildi" yapar ve
+  // bir daha sordurmaz. Click yalnız gerçek dokunuşta (düğme, bağlantı) gelir.
+  const events = ["click"] as const;
 
   const onTap = () => {
     remove();
@@ -238,6 +251,13 @@ export async function getPushDiagnostics(): Promise<PushDiagnostics> {
   };
 }
 
+/** iPhone'da izin bir kez reddedildiyse Koqpit bir daha soramaz; yol budur */
+export const IPHONE_DENIED_HELP =
+  "Bu iPhone'da Koqpit bildirim izni kapalı. Ayarlar → Bildirimler → Koqpit'ten aç. " +
+  "Listede Koqpit yoksa: ana ekrandaki Koqpit simgesini sil, Safari'de " +
+  "koqpit.akkasgroup.com'u açıp Paylaş → Ana Ekrana Ekle ile yeniden ekle, " +
+  "açınca ana sayfadaki \"Bildirimleri aç\" düğmesine dokun.";
+
 /**
  * Durum sayfasındaki "İzin iste ve kaydol": izin sorusunu doğrudan bu
  * dokunuşla açar, sonra cihazı kaydeder. Hata olursa mesajını döner.
@@ -255,6 +275,7 @@ export async function requestAndSubscribe(): Promise<string> {
   }
   // İzin sorusu dokunuşun içinde, beklemeden açılmalı (iPhone şartı)
   const permission = await Notification.requestPermission();
+  if (permission === "denied" && isIos()) return IPHONE_DENIED_HELP;
   if (permission !== "granted") return `İzin verilmedi (${permission}).`;
   try {
     await subscribeAndSave();
