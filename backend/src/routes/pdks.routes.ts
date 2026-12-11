@@ -7,6 +7,7 @@ import {
   requirePermission,
 } from "../middlewares/auth.js";
 import { pdksController } from "../modules/pdks/pdks.module.js";
+import { pdksLocationsController } from "../controllers/pdks-locations.controller.js";
 
 export const pdksRouter = Router();
 
@@ -21,6 +22,17 @@ pdksRouter.use(
   authenticate,
   requirePasswordChanged,
 );
+
+
+// ==========================================
+// QR LOKASYONLARI (Hesap Yönetimi > QR Lokasyonları)
+// ==========================================
+
+pdksRouter.get("/locations", requirePermission("pdks:locations"), pdksLocationsController.list);
+pdksRouter.post("/locations", requirePermission("pdks:locations"), pdksLocationsController.create);
+pdksRouter.post("/locations/import-env", requirePermission("pdks:locations"), pdksLocationsController.importEnv);
+pdksRouter.patch("/locations/:id", requirePermission("pdks:locations"), pdksLocationsController.update);
+pdksRouter.delete("/locations/:id", requirePermission("pdks:locations"), pdksLocationsController.remove);
 
 
 // ==========================================

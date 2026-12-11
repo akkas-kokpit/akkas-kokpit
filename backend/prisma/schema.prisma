@@ -1826,6 +1826,21 @@ model PdksWorkSession {
   @@index([userId, startedAt])
 }
 
+/// ÇSYS QR lokasyonu (Hesap Yönetimi > QR Lokasyonları). QR kodları sabittir
+/// (sunucu .env: PDKS_QR_CODE / PDKS_QR_OUT_CODE); QR okutan kişi aktif
+/// lokasyonlardan birinin yarıçapı içinde olmalıdır. Hiç aktif lokasyon yoksa
+/// .env'deki PDKS_OFFICE_* / PDKS_SECOND_OFFICE_* konumları kullanılır.
+model PdksLocation {
+  id           Int      @id @default(autoincrement())
+  name         String
+  latitude     Float
+  longitude    Float
+  radiusMeters Int
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
 model PdksEvent {
   id         Int           @id @default(autoincrement())
   sessionId  Int

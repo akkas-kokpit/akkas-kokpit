@@ -3,6 +3,7 @@ import { AppError } from "../errors/app-error.js";
 import { PdksRepository } from "../repositories/pdks.repository.js";
 
 import { prisma } from "../config/env.js";
+import { activeAreas } from "./pdks-locations.service.js";
 import { LEAVE_HOLIDAYS } from "../constants/leave-holidays.js";
 import type { Prisma } from "../generated/prisma/client.js";
 
@@ -511,59 +512,36 @@ export class PdksService {
       });
     }
 
+    // QR kodları sabit (sunucu .env); geçerli konumlar Hesap Yönetimi > QR Lokasyonları'ndan
     const companyCode = process.env.PDKS_QR_CODE?.trim();
     const exitCode = process.env.PDKS_QR_OUT_CODE?.trim();
-    const officeLatitude = Number(process.env.PDKS_OFFICE_LATITUDE?.trim() || NaN);
-    const officeLongitude = Number(process.env.PDKS_OFFICE_LONGITUDE?.trim() || NaN);
-    const radius = Number(process.env.PDKS_OFFICE_RADIUS_METERS);
-    const secondLatitudeValue = process.env.PDKS_SECOND_OFFICE_LATITUDE?.trim();
-    const secondLongitudeValue = process.env.PDKS_SECOND_OFFICE_LONGITUDE?.trim();
-    const secondRadiusValue = process.env.PDKS_SECOND_OFFICE_RADIUS_METERS?.trim();
-    const secondOfficeEnabled = Boolean(secondLatitudeValue || secondLongitudeValue || secondRadiusValue);
-    const secondLatitude = Number(secondLatitudeValue || NaN);
-    const secondLongitude = Number(secondLongitudeValue || NaN);
-    const secondRadius = Number(secondRadiusValue || NaN);
+    const { areas } = await activeAreas();
 
-    if (
-      !companyCode ||
-      !exitCode ||
-companyCode === exitCode ||
-      !validCoordinate(officeLatitude, 90) ||
-      !validCoordinate(officeLongitude, 180) ||
-      !Number.isFinite(radius) ||
-      radius <= 0 ||
-      (secondOfficeEnabled && (
-        !validCoordinate(secondLatitude, 90) ||
-        !validCoordinate(secondLongitude, 180) ||
-        !Number.isFinite(secondRadius) ||
-        secondRadius <= 0
-      ))
-    ) {
+    if (!companyCode || !exitCode || companyCode === exitCode || areas.length === 0) {
       throw new AppError("PDKS QR ayarları eksik veya geçersiz.", {
         statusCode: 503,
         code: "PDKS_QR_NOT_CONFIGURED",
       });
     }
 
-const action =
-  qrCode === companyCode
-    ? "CLOCK_IN"
-    : qrCode === exitCode
-      ? "CLOCK_OUT"
-      : null;
+    const action =
+      qrCode === companyCode
+        ? "CLOCK_IN"
+        : qrCode === exitCode
+          ? "CLOCK_OUT"
+          : null;
 
-if (!action) {
-  throw new AppError("Geçersiz PDKS QR kodu.", {
-    statusCode: 400,
-    code: "PDKS_INVALID_QR_CODE",
-  });
-}
+    if (!action) {
+      throw new AppError("Geçersiz PDKS QR kodu.", {
+        statusCode: 400,
+        code: "PDKS_INVALID_QR_CODE",
+      });
+    }
 
     console.info("[PDKS QR]", {
-  koordinatGeldi: hasCoordinates,
-  dogrulukMetre: input?.accuracy,
-});
-
+      koordinatGeldi: hasCoordinates,
+      dogrulukMetre: input?.accuracy,
+    });
 
     if (!hasCoordinates) {
       throw new AppError("Konum alınamadı. Konum iznini açıp tekrar deneyin.", {
@@ -573,7 +551,7 @@ if (!action) {
     }
 
     const radians = (degrees: number) => (degrees * Math.PI) / 180;
-    const distanceToOffice = (targetLatitude: number, targetLongitude: number) => {
+    const distanceTo = (targetLatitude: number, targetLongitude: number) => {
       const latitudeDifference = radians(latitude - targetLatitude);
       const longitudeDifference = radians(longitude - targetLongitude);
       const a =
@@ -584,11 +562,9 @@ if (!action) {
       return 2 * 6_371_000 * Math.asin(Math.sqrt(Math.min(1, a)));
     };
 
-    const insideFirstOffice = distanceToOffice(officeLatitude, officeLongitude) <= radius;
-    const insideSecondOffice =
-      secondOfficeEnabled && distanceToOffice(secondLatitude, secondLongitude) <= secondRadius;
-
-    if (!insideFirstOffice && !insideSecondOffice) {
+    // Aktif lokasyonlardan herhangi birinin yarıçapı içinde olmak yeterli
+    const inside = areas.some((area) => distanceTo(area.latitude, area.longitude) <= area.radiusMeters);
+    if (!inside) {
       throw new AppError("Ofis dışındasınız.", {
         statusCode: 403,
         code: "PDKS_OUTSIDE_OFFICE",
