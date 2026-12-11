@@ -1,6 +1,7 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
 
+import { prisma } from "../config/env.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { authenticate } from "../middlewares/auth.js";
 import { validate } from "../middlewares/validate.js";
@@ -29,6 +30,19 @@ const subscriptionBody = z.object({
 
 const unsubscribeBody = z.object({
   body: z.object({ endpoint: z.string().url().max(2000) }),
+});
+
+const statusBody = z.object({
+  body: z.object({
+    deviceId: z.string().min(8).max(64),
+    device: z.string().max(40),
+    iosVersion: z.string().max(20).nullable(),
+    standalone: z.boolean(),
+    permission: z.string().max(20),
+    serviceWorker: z.string().max(40),
+    subscribed: z.boolean(),
+    error: z.string().max(500).nullable(),
+  }),
 });
 
 const userIdOf = (req: Request) => Number(req.user?.id);
@@ -63,6 +77,37 @@ pushRouter.delete(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       await removeSubscription(userIdOf(req), req.body.endpoint);
+      res.status(HTTP_STATUS.NO_CONTENT).send();
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+/**
+ * Cihaz kendi bildirim durumunu yazar (Koqpit açıldığında, izin sorusundan
+ * sonra). Kimde bildirim çalışmıyor ve neden, sunucudan listelenebilsin diye.
+ */
+pushRouter.post(
+  "/status",
+  authenticate,
+  validate(statusBody),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = userIdOf(req);
+      const { deviceId, error, ...state } = req.body as z.infer<typeof statusBody>["body"];
+      const userAgent = req.get("user-agent")?.slice(0, 500) ?? null;
+      // Yeni hata gelirse yazılır; cihaz kaydolunca eski hata silinir
+      const errorFields = error
+        ? { lastError: error, lastErrorAt: new Date() }
+        : state.subscribed
+          ? { lastError: null, lastErrorAt: null }
+          : {};
+      await prisma.pushDeviceStatus.upsert({
+        where: { userId_deviceId: { userId, deviceId } },
+        create: { userId, deviceId, ...state, ...errorFields, userAgent },
+        update: { ...state, ...errorFields, userAgent },
+      });
       res.status(HTTP_STATUS.NO_CONTENT).send();
     } catch (error) {
       next(error);

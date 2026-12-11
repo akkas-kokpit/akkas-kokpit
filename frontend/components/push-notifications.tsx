@@ -9,6 +9,7 @@ import {
   IPHONE_DENIED_HELP,
   getPushDiagnostics,
   prepareServiceWorker,
+  reportPushStatus,
   requestAndSubscribe,
   setupPushOnFirstTap,
   syncPushSubscription,
@@ -23,17 +24,22 @@ import {
 export function PushSync() {
   useEffect(() => {
     prepareServiceWorker();
-    void syncPushSubscription();
+    // Kayıttan sonra cihazın durumu (ve varsa hatası) sunucuya yazılır
+    const run = () =>
+      void syncPushSubscription()
+        .then(() => reportPushStatus())
+        .catch(() => undefined);
+    run();
 
     // İzin sonradan verilirse (site ayarı, telefonun ayarları) ya da uygulamaya
     // geri dönülürse sayfa yenilenmeden de kayıt yapılır
     const onVisible = () => {
-      if (document.visibilityState === "visible") void syncPushSubscription();
+      if (document.visibilityState === "visible") run();
     };
     document.addEventListener("visibilitychange", onVisible);
 
     let status: PermissionStatus | null = null;
-    const onPermissionChange = () => void syncPushSubscription();
+    const onPermissionChange = () => run();
     navigator.permissions
       ?.query({ name: "notifications" })
       .then((result) => {

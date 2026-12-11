@@ -43,7 +43,8 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
   if (typeof window === "undefined" || !("serviceWorker" in navigator)) return null;
   try {
     return await navigator.serviceWorker.register(SW_URL, { scope: "/" });
-  } catch {
+  } catch (error) {
+    noteError("servis", error);
     return null;
   }
 }
@@ -97,7 +98,7 @@ async function subscribeAndSave(): Promise<void> {
   const registration =
     (await registerServiceWorker()) ??
     (await navigator.serviceWorker.getRegistration(SW_URL));
-  if (!registration) return;
+  if (!registration) throw new Error("Bildirim servisi kurulamadı");
   await navigator.serviceWorker.ready;
 
   const subscription =
@@ -122,7 +123,7 @@ export async function syncPushSubscription(): Promise<void> {
   // Aynı anda birden fazla çağrı (açılış + geri dönüş) tek kayıt yapar
   if (!syncing) {
     syncing = subscribeAndSave()
-      .catch(() => undefined)
+      .catch((error) => noteError("kayıt", error))
       .finally(() => {
         syncing = null;
       });
@@ -164,8 +165,13 @@ export function setupPushOnFirstTap(): () => void {
     void Promise.resolve(Notification.requestPermission())
       .then((permission) => {
         if (permission === "granted") {
-          void subscribeAndSave().catch(() => undefined);
-        } else if (permission === "default") {
+          void subscribeAndSave()
+            .catch((error) => noteError("kayıt", error))
+            .finally(() => void reportPushStatus().catch(() => undefined));
+          return;
+        }
+        void reportPushStatus().catch(() => undefined);
+        if (permission === "default") {
           // Soru kapatıldı (ne evet ne hayır): ertesi gün yeniden sorulur.
           // Soru hiç açılamadıysa işaretlenmez, bir sonraki açılışta yine denenir.
           try {
@@ -175,7 +181,10 @@ export function setupPushOnFirstTap(): () => void {
           }
         }
       })
-      .catch(() => undefined);
+      .catch((error) => {
+        noteError("izin", error);
+        void reportPushStatus().catch(() => undefined);
+      });
   };
 
   function remove() {
@@ -274,13 +283,28 @@ export async function requestAndSubscribe(): Promise<string> {
     // önemli değil
   }
   // İzin sorusu dokunuşun içinde, beklemeden açılmalı (iPhone şartı)
-  const permission = await Notification.requestPermission();
+  const result = await requestAndSubscribeInner();
+  void reportPushStatus().catch(() => undefined);
+  return result;
+}
+
+async function requestAndSubscribeInner(): Promise<string> {
+  let permission: NotificationPermission;
+  try {
+    permission = await Notification.requestPermission();
+  } catch (error) {
+    noteError("izin", error);
+    return `İzin sorulamadı: ${(error as Error).message}`;
+  }
   if (permission === "denied" && isIos()) return IPHONE_DENIED_HELP;
   if (permission !== "granted") return `İzin verilmedi (${permission}).`;
   try {
     await subscribeAndSave();
-    return (await currentSubscription()) ? "Kayıt tamam." : "Kayıt oluşmadı.";
+    if (await currentSubscription()) return "Kayıt tamam.";
+    noteError("kayıt", new Error("Abonelik oluşmadı"));
+    return "Kayıt oluşmadı.";
   } catch (error) {
+    noteError("kayıt", error);
     return `Kayıt hatası: ${(error as Error).name} ${(error as Error).message}`;
   }
 }
@@ -290,4 +314,85 @@ export async function sendTestPush(): Promise<{ delivered: number; failed: numbe
   return apiFetch<{ delivered: number; failed: number }>("/push/test", {
     method: "POST",
   });
+}
+
+/* ---------------- Cihaz durumunu sunucuya yazma ---------------- */
+
+const DEVICE_KEY = "koqpit:device-id";
+const STATUS_SENT_KEY = "koqpit:push-status-sent";
+/** Durum değişmediyse en fazla 12 saatte bir yazılır */
+const STATUS_RESEND_MS = 12 * 60 * 60 * 1000;
+
+/** Bildirim kurulurken alınan son hata: sunucuya yazılınca temizlenir */
+let lastError: string | null = null;
+
+function noteError(step: string, error: unknown): void {
+  const e = error as { name?: string; message?: string } | null;
+  lastError = `${step}: ${e?.name ?? "Hata"} ${e?.message ?? String(error)}`.slice(0, 500);
+}
+
+function deviceId(): string | null {
+  try {
+    let id = window.localStorage.getItem(DEVICE_KEY);
+    if (!id) {
+      id =
+        typeof crypto !== "undefined" && "randomUUID" in crypto
+          ? crypto.randomUUID()
+          : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+      window.localStorage.setItem(DEVICE_KEY, id);
+    }
+    return id;
+  } catch {
+    return null;
+  }
+}
+
+let reporting: Promise<void> | null = null;
+
+/**
+ * Bu cihazın bildirim durumunu (izin, kayıt, son hata) sunucuya yazar.
+ * Kimde bildirim çalışmıyor ve neden, sunucudan listelenebilsin diye.
+ */
+export function reportPushStatus(): Promise<void> {
+  if (!reporting) {
+    reporting = reportPushStatusInner().finally(() => {
+      reporting = null;
+    });
+  }
+  return reporting;
+}
+
+async function reportPushStatusInner(): Promise<void> {
+  const id = deviceId();
+  if (!id) return;
+  const info = await getPushDiagnostics();
+  if (!info.serverKey) return;
+
+  const body = JSON.stringify({
+    deviceId: id,
+    device: info.device,
+    iosVersion: info.iosVersion,
+    standalone: info.standalone,
+    permission: info.permission,
+    serviceWorker: info.serviceWorker,
+    subscribed: info.subscription,
+    error: lastError,
+  });
+
+  try {
+    const previous = JSON.parse(window.localStorage.getItem(STATUS_SENT_KEY) ?? "null") as
+      | { body: string; at: number }
+      | null;
+    if (previous && previous.body === body && Date.now() - previous.at < STATUS_RESEND_MS) return;
+  } catch {
+    // okunamıyorsa yine gönderilir
+  }
+
+  await apiFetch<null>("/push/status", { method: "POST", body, skipAuthRedirect: true });
+  lastError = null;
+  try {
+    window.localStorage.setItem(STATUS_SENT_KEY, JSON.stringify({ body, at: Date.now() }));
+  } catch {
+    // önemli değil
+  }
 }
