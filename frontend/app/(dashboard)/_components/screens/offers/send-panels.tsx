@@ -18,6 +18,7 @@ import {
   logOfferEmail,
   logWhatsappShare,
   saveFile,
+  typeNameWithPeriod,
   whatsappNumber,
   type OfferDetail,
   type OfferDocument,
@@ -26,8 +27,11 @@ import { cn } from "@/lib/utils";
 
 import { ErrorNote, Field, fieldClass } from "./offer-ui";
 
+/** Seçilen ödeme dönemiyle tür adı (Yıllık seçildiyse "ProKVK Yıllık Üyelik") */
+const offerTypeName = (offer: OfferDetail) => typeNameWithPeriod(offer.type.name, offer.details?.odeme_donemi);
+
 const documentTitle = (offer: OfferDetail, document: OfferDocument) =>
-  document === "contract" ? "Hizmet Sözleşmesi" : `${offer.type.name} Teklifi`;
+  document === "contract" ? "Hizmet Sözleşmesi" : `${offerTypeName(offer)} Teklifi`;
 
 /**
  * Müşteriye giden hazır metinler (kurumsal dil). Alana göre (OSGB, KVKK)
@@ -49,7 +53,7 @@ function offerParagraphs(offer: OfferDetail): string[] {
   }
   if (area.includes("KVK")) {
     return [
-      `Sizler ile görüşmemize istinaden Kişisel Verilerin Korunması Kanunu uyumluluk süreçleri kapsamında firmanıza özel hazırlamış olduğumuz ${offer.type.name} teklifimiz ektedir.`,
+      `Sizler ile görüşmemize istinaden Kişisel Verilerin Korunması Kanunu uyumluluk süreçleri kapsamında firmanıza özel hazırlamış olduğumuz ${offerTypeName(offer)} teklifimiz ektedir.`,
       approval,
       contact,
       "Veri yolculuğunuzda birlikte yol alabilmek dileğiyle.",
@@ -57,7 +61,7 @@ function offerParagraphs(offer: OfferDetail): string[] {
   }
   // Diğer alanlar: aynı yapı, teklif türünün adıyla
   return [
-    `Sizler ile görüşmemize istinaden firmanıza özel hazırlamış olduğumuz ${offer.type.name} teklifimiz ektedir.`,
+    `Sizler ile görüşmemize istinaden firmanıza özel hazırlamış olduğumuz ${offerTypeName(offer)} teklifimiz ektedir.`,
     approval,
     contact,
     "Değerlendirmenizin olumlu sonuçlanmasını temenni ederiz.",
@@ -506,7 +510,7 @@ export function EmailPanel({
             <FileText className="size-4 shrink-0 text-red-600 dark:text-red-400" aria-hidden />
             <span className="min-w-0 flex-1 truncate font-medium">
               {asciiFileName(
-                `${customer.replace(/\.+$/, "")} - ${document === "contract" ? "Sozlesme" : `${offer.type.name} Teklifi`}.pdf`,
+                `${customer.replace(/\.+$/, "")} - ${document === "contract" ? "Sozlesme" : `${offerTypeName(offer)} Teklifi`}.pdf`,
               )}
             </span>
           </div>

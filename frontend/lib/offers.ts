@@ -303,6 +303,16 @@ export function priceUnitHint(unit: OfferPriceUnit, period?: string | null): str
  * Listede tutarın altındaki kısa dönem yazısı: "Aylık", "Yıllık", "Tek seferlik".
  * KDV bilgisi tutarın yanında "+ KDV" olarak gösterilir (bütün fiyatlar KDV hariç).
  */
+/**
+ * Teklif türünün adı, seçilen ödeme dönemine göre: "ProKVK Aylık Üyelik"
+ * türünde "Yıllık" seçildiyse "ProKVK Yıllık Üyelik" (backend'deki ile aynı).
+ */
+export function typeNameWithPeriod(name: string, period: string | null | undefined): string {
+  if (!period) return name;
+  if (/(^|\s)(Aylık|Yıllık)(\s|$)/.test(name)) return name.replace(/(^|\s)(Aylık|Yıllık)(?=\s|$)/, `$1${period}`);
+  return `${name} (${period})`;
+}
+
 export function priceUnitLabel(unit: OfferPriceUnit, period?: string | null): string {
   return period || PRICE_UNIT_LABELS[unit];
 }
