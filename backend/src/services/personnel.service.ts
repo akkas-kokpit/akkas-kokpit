@@ -711,8 +711,10 @@ export class PersonnelService {
         await this.findUserOrThrow(userId);
 
         const allowed =
-            userId !== actor.id &&
-            (actor.role === "ADMIN" ||
+            actor.role === "ADMIN" ||
+            // Kendi modeli: yalnız ekip yöneticisi ("my-teams:view" ona kendiliğinden açılır)
+            (userId === actor.id && actor.permissions.includes("my-teams:view")) ||
+            (userId !== actor.id &&
                 (await this.personnelRepository.isTeamManagerOf(actor.id, userId)));
 
         if (!allowed) {
