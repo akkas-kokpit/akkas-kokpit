@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import {
   getPushDiagnostics,
   requestAndSubscribe,
-  sendTestPush,
   type PushDiagnostics,
 } from "@/lib/push";
 
@@ -14,7 +13,7 @@ import {
  * Bildirim durum sayfası: menüde yok; ana sayfadaki "Telefon bildirimleri
  * kapalı" kartının "Ayrıntılar" bağlantısıyla açılır (/bildirim-durumu).
  * Telefonda bildirim gelmiyorsa hangi adımda takıldığını gösterir; izni elle
- * isteme ve kendine deneme bildirimi gönderme düğmeleri vardır.
+ * isteme düğmesi vardır.
  */
 export default function PushStatusPage() {
   const [info, setInfo] = useState<PushDiagnostics | null>(null);
@@ -36,18 +35,6 @@ export default function PushStatusPage() {
     setMessage(await requestAndSubscribe());
     setBusy(false);
     refresh();
-  }
-
-  async function handleTest() {
-    setBusy(true);
-    try {
-      const result = await sendTestPush();
-      setMessage(`Deneme gönderildi: ${result.delivered} cihaza ulaştı, ${result.failed} cihaza ulaşmadı.`);
-    } catch (error) {
-      setMessage(`Deneme gönderilemedi: ${(error as Error).message}`);
-    } finally {
-      setBusy(false);
-    }
   }
 
   const rows: [string, string, boolean | null][] = info
@@ -95,9 +82,6 @@ export default function PushStatusPage() {
       <div className="flex flex-col gap-2">
         <Button type="button" onClick={() => void handleRequest()} disabled={busy}>
           İzin iste ve bu cihazı kaydet
-        </Button>
-        <Button type="button" variant="outline" onClick={() => void handleTest()} disabled={busy}>
-          Kendime deneme bildirimi gönder
         </Button>
         <Button type="button" variant="ghost" onClick={refresh} disabled={busy}>
           Durumu yenile
