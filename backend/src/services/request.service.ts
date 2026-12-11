@@ -188,7 +188,7 @@ export class RequestService {
     if (request.status === "CANCELLED") {
       throw this.invalid("Geri çekilmiş talebe yanıt yazılamaz.");
     }
-    if (internal && !this.canWork(viewer, request)) {
+    if (internal && !this.canSeeInternal(viewer, request)) {
       throw this.forbidden("İç notu yalnızca talebi karşılayan kişi ve yöneticiler yazabilir.");
     }
 
@@ -300,9 +300,7 @@ export class RequestService {
     if (request.assigneeId === assigneeId) {
       throw this.invalid("Talep zaten bu kişide.");
     }
-    if (assigneeId !== null && assigneeId === request.requesterId) {
-      throw this.invalid("Talep, talep eden kişiye atanamaz.", "assigneeId");
-    }
+    // Talep, bilgi ya da işlem için talep eden kişiye de geri yönlendirilebilir
     if (assigneeId !== null && !(await this.repository.findPerson(assigneeId))) {
       throw this.invalid("Seçilen kişi bulunamadı ya da pasif.", "assigneeId");
     }
@@ -501,6 +499,17 @@ export class RequestService {
   }
 
   /** Talep üzerinde çalışabilir: atanan kişi ya da yönetici */
+  /**
+   * İç notlar talep edenden gizlidir: talep kendisine geri yönlendirilmiş olsa
+   * bile talep eden iç notları görmez ve yazamaz (yönetici değilse).
+   */
+  private canSeeInternal(
+    viewer: RequestViewer,
+    request: { requesterId: number; assigneeId: number | null },
+  ): boolean {
+    return this.canManage(viewer) || (this.canWork(viewer, request) && request.requesterId !== viewer.id);
+  }
+
   private canWork(viewer: RequestViewer, request: { assigneeId: number | null }): boolean {
     return this.canManage(viewer) || request.assigneeId === viewer.id;
   }
@@ -548,6 +557,7 @@ export class RequestService {
     const canManage = this.canManage(viewer);
     const canWork = this.canWork(viewer, row);
     const isRequester = row.requesterId === viewer.id;
+    const canInternal = this.canSeeInternal(viewer, row);
     const open = isOpenStatus(row.status);
 
     const listRow: RequestListRow = {
@@ -569,9 +579,9 @@ export class RequestService {
         url: createRequestAttachmentUrl(item.id, viewer.id),
         canDelete: canManage || (item.uploadedById === viewer.id && open),
       })),
-      // İç notları yalnızca talebi karşılayan kişi ve yöneticiler görür
+      // İç notları yalnızca talebi karşılayan kişi ve yöneticiler görür (talep eden görmez)
       comments: row.comments
-        .filter((item) => canWork || !item.isInternal)
+        .filter((item) => canInternal || !item.isInternal)
         .map((item) => ({
           id: item.id,
           author: item.author,
@@ -590,6 +600,7 @@ export class RequestService {
       permissions: {
         canWork,
         canManage,
+        canInternal,
         canCancel: isRequester && open,
         canComment: row.status !== "CANCELLED",
         isRequester,
