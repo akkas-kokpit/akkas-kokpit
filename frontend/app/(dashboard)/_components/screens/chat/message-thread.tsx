@@ -18,6 +18,7 @@ import {
     Paperclip,
     Pencil,
     Pin,
+    Plus,
     Reply,
     Search,
     SendHorizontal,
@@ -59,12 +60,13 @@ import {
     type ChatConversationDetail,
     type ChatMessage,
 } from "@/lib/chat";
+import { PersonAvatar } from "@/components/person-avatar";
 import { cn } from "@/lib/utils";
 
 import { fileIcon, ImageViewer } from "../../announcements";
 import { ForwardDialog, MessageInfoDialog } from "./chat-dialogs";
 import { ChatModal, ConversationAvatar } from "./chat-ui";
-import { AttachMenu, EmojiPicker, VoicePlayer, useVoiceRecorder, type AttachKind } from "./composer-extras";
+import { AttachMenu, EMOJI_GROUPS, EmojiPicker, VoicePlayer, useVoiceRecorder, type AttachKind } from "./composer-extras";
 import { ImageEditor } from "./image-editor";
 
 /** Açık sohbetin yenilenme aralığı */
@@ -226,6 +228,14 @@ export function MessageThread({
     const members = conversation.members;
     const isGroup = conversation.type === "GROUP";
 
+    /** Mesajı gönderen (profil fotoğrafı için); gruptan ayrılmışsa adından */
+    const senderPerson = (senderId: number | null, senderName: string | null) => {
+        const member = members.find((item) => item.id === senderId);
+        if (member) return { id: member.id, firstName: member.firstName, lastName: member.lastName };
+        const parts = (senderName ?? "").trim().split(/\s+/);
+        return { id: senderId ?? 0, firstName: parts.slice(0, -1).join(" ") || parts[0] || "?", lastName: parts.length > 1 ? parts[parts.length - 1] : "" };
+    };
+
     /* ---------- Yükleme ve yenileme ---------- */
 
     const applyResponse = useCallback((response: { readState: { userId: number; lastReadMessageId: number }[]; serverTime: string }) => {
@@ -384,6 +394,11 @@ export function MessageThread({
             setError(null);
             return next;
         });
+        // WhatsApp'taki gibi: tek fotoğraf seçilince (galeri ya da kamera)
+        // düzenleyici kendiliğinden açılır; değişiklik yapmadan kapatılabilir
+        if (incoming.length === 1 && isEditableImage(incoming[0]) && files.length < CHAT_MAX_FILES) {
+            setEditingImage(files.length);
+        }
     }
 
     async function submit() {
@@ -880,6 +895,16 @@ export function MessageThread({
                                             message={message}
                                             mine={mine}
                                             showSender={isGroup && !mine && startsGroup}
+                                            sender={
+                                                // WhatsApp'taki gibi: grupta gelen mesajın yanında gönderenin
+                                                // profili; ardışık mesajlarda yalnız ilkinde (diğerlerinde boşluk)
+                                                isGroup && !mine
+                                                    ? {
+                                                          show: startsGroup,
+                                                          person: senderPerson(message.senderId, message.senderName),
+                                                      }
+                                                    : null
+                                            }
                                             spaced={startsGroup}
                                             status={mine ? readStatus(message) : null}
                                             now={now}
@@ -1025,11 +1050,11 @@ export function MessageThread({
                                         <button
                                             type="button"
                                             onClick={() => setEditingImage(index)}
-                                            className="rounded p-0.5 text-primary hover:bg-muted"
+                                            className="flex shrink-0 items-center gap-1 rounded-md bg-primary/10 px-1.5 py-1 font-medium text-primary hover:bg-primary/20"
                                             aria-label={`${file.name} fotoğrafını düzenle`}
                                             title="Düzenle: çiz, yaz, kırp, bulanıklaştır"
                                         >
-                                            <Pencil className="size-3" />
+                                            <Pencil className="size-3.5" /> Düzenle
                                         </button>
                                     )}
                                     <button
@@ -1296,6 +1321,7 @@ function MessageBubble({
     message,
     mine,
     showSender,
+    sender,
     spaced,
     status,
     now,
@@ -1329,6 +1355,8 @@ function MessageBubble({
     onJumpTo: (messageId: number) => void;
     mine: boolean;
     showSender: boolean;
+    /** Grupta gelen mesaj: gönderenin profili (show false ise hizalama için boşluk) */
+    sender: { show: boolean; person: { id: number; firstName: string; lastName: string } } | null;
     spaced: boolean;
     status: "read" | "sent" | null;
     onEdit: () => void;
@@ -1381,6 +1409,13 @@ function MessageBubble({
             )}
         >
             {mine && actionBar}
+
+            {sender &&
+                (sender.show ? (
+                    <PersonAvatar person={sender.person} className="size-8 shrink-0 self-start text-[11px]" />
+                ) : (
+                    <span aria-hidden className="w-8 shrink-0" />
+                ))}
 
             <div
                 onClick={(event) => {
@@ -1571,6 +1606,8 @@ function MessageBubble({
 /** Mesaja emoji bırakma: düğmeye basınca hızlı tepkiler açılır */
 function ReactButton({ onReact, align }: { onReact: (emoji: string) => void; align: "start" | "end" }) {
     const [open, setOpen] = useState(false);
+    /** "+" ile bütün emojiler (WhatsApp'taki gibi) */
+    const [all, setAll] = useState(false);
     const ref = useRef<HTMLSpanElement>(null);
 
     useEffect(() => {
@@ -1589,6 +1626,7 @@ function ReactButton({ onReact, align }: { onReact: (emoji: string) => void; ali
                 size="icon-xs"
                 onClick={(event) => {
                     event.stopPropagation();
+                    setAll(false);
                     setOpen((value) => !value);
                 }}
                 aria-label="Emoji bırak"
@@ -1596,7 +1634,7 @@ function ReactButton({ onReact, align }: { onReact: (emoji: string) => void; ali
             >
                 <SmilePlus />
             </Button>
-            {open && (
+            {open && !all && (
                 <span
                     role="menu"
                     className={cn(
@@ -1620,9 +1658,123 @@ function ReactButton({ onReact, align }: { onReact: (emoji: string) => void; ali
                             {emoji}
                         </button>
                     ))}
+                    <button
+                        type="button"
+                        role="menuitem"
+                        onClick={(event) => {
+                            event.stopPropagation();
+                            setAll(true);
+                        }}
+                        className="flex size-8 items-center justify-center rounded-full bg-muted text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+                        aria-label="Bütün emojiler"
+                        title="Bütün emojiler"
+                    >
+                        <Plus className="size-4" />
+                    </button>
                 </span>
             )}
+            {open && all && (
+                <ReactionPicker
+                    anchorRef={ref}
+                    align={align}
+                    onPick={(emoji) => {
+                        setOpen(false);
+                        setAll(false);
+                        onReact(emoji);
+                    }}
+                />
+            )}
         </span>
+    );
+}
+
+/** Tepki için kategori ikonları (EMOJI_GROUPS sırasıyla) */
+const REACTION_TAB_ICONS = ["🕘", "😀", "👋", "❤️", "💼"];
+
+/**
+ * Bütün emojiler: WhatsApp'taki gibi küçük bir panel; üstte kategori sekmeleri,
+ * altta yalnız seçili kategori. Mesajın hemen yanında açılır (ekrana sığacak
+ * şekilde yukarı ya da aşağı); telefonda ekranın altından açılır.
+ */
+function ReactionPicker({
+    anchorRef,
+    align,
+    onPick,
+}: {
+    anchorRef: React.RefObject<HTMLElement | null>;
+    align: "start" | "end";
+    onPick: (emoji: string) => void;
+}) {
+    const [tab, setTab] = useState(0);
+    const [style, setStyle] = useState<React.CSSProperties | null>(null);
+
+    useLayoutEffect(() => {
+        const PANEL_W = 320;
+        const PANEL_H = 300;
+        const anchor = anchorRef.current;
+        if (!anchor || window.innerWidth < 640) {
+            // Telefon: alttan açılan panel
+            setStyle({ left: 8, right: 8, bottom: 8 });
+            return;
+        }
+        const rect = anchor.getBoundingClientRect();
+        const above = rect.top > PANEL_H + 16;
+        const left =
+            align === "end"
+                ? Math.max(8, rect.right - PANEL_W)
+                : Math.min(window.innerWidth - PANEL_W - 8, rect.left);
+        setStyle({
+            left,
+            width: PANEL_W,
+            ...(above ? { bottom: window.innerHeight - rect.top + 6 } : { top: rect.bottom + 6 }),
+        });
+    }, [anchorRef, align]);
+
+    if (!style) return null;
+    const group = EMOJI_GROUPS[tab];
+
+    return (
+        <div
+            role="dialog"
+            aria-label="Emoji seç"
+            onClick={(event) => event.stopPropagation()}
+            style={style}
+            className="fixed z-50 flex max-h-[300px] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-xl"
+        >
+            <div role="tablist" className="flex shrink-0 gap-0.5 border-b border-border px-1.5 pt-1.5">
+                {EMOJI_GROUPS.map((item, index) => (
+                    <button
+                        key={item.title}
+                        type="button"
+                        role="tab"
+                        aria-selected={tab === index}
+                        title={item.title}
+                        aria-label={item.title}
+                        onClick={() => setTab(index)}
+                        className={cn(
+                            "flex flex-1 items-center justify-center border-b-2 pb-1.5 text-lg",
+                            tab === index ? "border-primary" : "border-transparent opacity-60 hover:opacity-100",
+                        )}
+                    >
+                        {REACTION_TAB_ICONS[index] ?? item.emojis[0]}
+                    </button>
+                ))}
+            </div>
+            <p className="shrink-0 px-3 pt-2 pb-1 text-[11px] font-semibold text-muted-foreground">{group.title}</p>
+            <div className="grid min-h-0 auto-rows-min grid-cols-8 gap-0.5 overflow-y-auto px-2 pb-2">
+                {group.emojis.map((emoji, index) => (
+                    <button
+                        key={`${emoji}-${index}`}
+                        type="button"
+                        onClick={() => onPick(emoji)}
+                        className="flex aspect-square items-center justify-center rounded-md text-xl transition-transform hover:scale-110 hover:bg-muted"
+                        aria-label={emoji}
+                    >
+                        {emoji}
+                    </button>
+                ))}
+            </div>
+        </div>
     );
 }
 

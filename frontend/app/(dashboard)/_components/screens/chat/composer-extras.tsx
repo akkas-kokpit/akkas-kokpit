@@ -91,7 +91,7 @@ export function AttachMenu({
 /* Emoji seçici                                                         */
 /* ------------------------------------------------------------------ */
 
-const EMOJI_GROUPS: { title: string; emojis: string[] }[] = [
+export const EMOJI_GROUPS: { title: string; emojis: string[] }[] = [
     {
         title: "Sık kullanılanlar",
         emojis: ["👍", "🙏", "😊", "😂", "❤️", "👏", "✅", "🎉", "🔥", "👌", "🤝", "💯", "🙂", "😉", "😅", "👀"],
