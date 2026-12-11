@@ -30,30 +30,57 @@ const documentTitle = (offer: OfferDetail, document: OfferDocument) =>
   document === "contract" ? "Hizmet Sözleşmesi" : `${offer.type.name} Teklifi`;
 
 /**
- * Müşteriye giden hazır metinler (kurumsal dil). Satışçı göndermeden önce
- * panelde değiştirebilir. Teklif numarası metinde yazmaz; PDF'te ve e-posta
- * konusunda referans olarak bulunur.
+ * Müşteriye giden hazır metinler (kurumsal dil). Alana göre (OSGB, KVKK)
+ * satış ekibinin kullandığı metinler; satışçı göndermeden önce panelde
+ * değiştirebilir. Teklif numarası metinde yazmaz; PDF'te bulunur.
  */
-function messageBody(document: OfferDocument): string {
-  return document === "contract"
-    ? "Görüşmemiz doğrultusunda hazırlanan hizmet sözleşmesi ekte bilgilerinize sunulmuştur. " +
-        "İmzalı nüshasının tarafımıza iletilmesini rica ederiz."
-    : "Görüşmemiz doğrultusunda hazırlanan teklifimiz ekte bilgilerinize sunulmuştur. " +
-        "Onayınız ile birlikte işlemlere en kısa sürede başlanacaktır.";
+function offerParagraphs(offer: OfferDetail): string[] {
+  const area = `${offer.area.code} ${offer.area.name}`.toUpperCase();
+  const approval = "İlgili teklifimizi onaylamanız durumunda tarafınıza sözleşmemiz gönderilecektir.";
+  const contact = "Aklınıza takılan bir husus olması durumunda tarafımız ile iletişime geçebilirsiniz.";
+
+  if (area.includes("OSG")) {
+    return [
+      "Sizler ile görüşmemize istinaden firmanıza özel hazırlamış olduğumuz İş Sağlığı ve Güvenliği (OSGB) hizmeti teklifimiz ektedir.",
+      approval,
+      contact,
+      "Değerlendirmenizin olumlu sonuçlanmasını temenni ederiz.",
+    ];
+  }
+  if (area.includes("KVK")) {
+    return [
+      `Sizler ile görüşmemize istinaden Kişisel Verilerin Korunması Kanunu uyumluluk süreçleri kapsamında firmanıza özel hazırlamış olduğumuz ${offer.type.name} teklifimiz ektedir.`,
+      approval,
+      contact,
+      "Veri yolculuğunuzda birlikte yol alabilmek dileğiyle.",
+    ];
+  }
+  // Diğer alanlar: aynı yapı, teklif türünün adıyla
+  return [
+    `Sizler ile görüşmemize istinaden firmanıza özel hazırlamış olduğumuz ${offer.type.name} teklifimiz ektedir.`,
+    approval,
+    contact,
+    "Değerlendirmenizin olumlu sonuçlanmasını temenni ederiz.",
+  ];
 }
 
-/** sender boşsa (kurumsal imza ekleniyorsa) "Saygılarımızla," ile biter */
-function emailMessage(document: OfferDocument, sender: string | null): string {
-  const closing =
-    document === "contract"
-      ? "İyi çalışmalar dileriz."
-      : "Konu ile ilgili geri dönüşlerinizi bekler, iyi çalışmalar dileriz.";
-  return `Sayın Yetkili,\n\n${messageBody(document)}\n\n${closing}\n\nSaygılarımızla,${sender ? `\n${sender}` : ""}`;
+function contractParagraphs(): string[] {
+  return [
+    "Görüşmemiz doğrultusunda hazırlanan hizmet sözleşmesi ekte bilgilerinize sunulmuştur.",
+    "İmzalı nüshasının tarafımıza iletilmesini rica ederiz.",
+    "Aklınıza takılan bir husus olması durumunda tarafımız ile iletişime geçebilirsiniz.",
+  ];
 }
 
-/** WhatsApp metni e-postayla aynı (satırlara bölünmüş); imza resmi eklenemediği için ad soyad yazar */
-function whatsappMessage(document: OfferDocument, sender: string): string {
-  return emailMessage(document, sender);
+/** sender boşsa (kurumsal imza ekleniyorsa) ad soyad yazılmaz */
+function emailMessage(offer: OfferDetail, document: OfferDocument, sender: string | null): string {
+  const paragraphs = document === "contract" ? contractParagraphs() : offerParagraphs(offer);
+  return ["Sayın Yetkili,", ...paragraphs, `İyi çalışmalar dileriz.${sender ? `\n${sender}` : ""}`].join("\n\n");
+}
+
+/** WhatsApp metni e-postayla aynı; imza resmi eklenemediği için ad soyad yazar */
+function whatsappMessage(offer: OfferDetail, document: OfferDocument, sender: string): string {
+  return emailMessage(offer, document, sender);
 }
 
 const TURKISH_ASCII: Record<string, string> = {
@@ -281,8 +308,8 @@ export function EmailPanel({
   // Teklif numarası müşteriye giden metinlerde yazmaz; PDF'te var.
   const [subject, setSubject] = useState(`${customer} – ${documentTitle(offer, document)}`);
   const senderName = `${user.firstName} ${user.lastName}`.trim();
-  const messageWithName = emailMessage(document, senderName);
-  const messageForSignature = emailMessage(document, null);
+  const messageWithName = emailMessage(offer, document, senderName);
+  const messageForSignature = emailMessage(offer, document, null);
   const [message, setMessage] = useState(messageWithName);
   const [error, setError] = useState<string | null>(null);
   const [working, setWorking] = useState<"mailto" | "eml" | "share" | null>(null);
@@ -601,7 +628,7 @@ export function WhatsappPanel({
 
   const [phone, setPhone] = useState(offer.salesVisit?.phone ?? "");
   const [message, setMessage] = useState(() =>
-    whatsappMessage(document, `${user.firstName} ${user.lastName}`.trim()),
+    whatsappMessage(offer, document, `${user.firstName} ${user.lastName}`.trim()),
   );
   const [error, setError] = useState<string | null>(null);
   const [isWorking, setIsWorking] = useState(false);
