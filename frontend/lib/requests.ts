@@ -95,6 +95,8 @@ export type RequestDetail = RequestListItem & {
   events: RequestEvent[];
   permissions: {
     canWork: boolean;
+    /** İç notları görür ve yazar (talep eden, kendisine yönlendirilse de görmez) */
+    canInternal: boolean;
     canManage: boolean;
     canCancel: boolean;
     canComment: boolean;

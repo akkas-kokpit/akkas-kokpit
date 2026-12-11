@@ -92,6 +92,8 @@ export type RequestDetail = RequestListItem & {
   permissions: {
     /** Durumu değiştir, iç not yaz, devret (atanan kişi ya da yönetici) */
     canWork: boolean;
+    /** İç notları görür ve yazar (talep eden, kendisine yönlendirilse de görmez) */
+    canInternal: boolean;
     /** Tüm talepleri yönetir: herkese atar, hedef süreleri görür (requests:manage) */
     canManage: boolean;
     /** Talep eden: açıkken geri çekebilir */
