@@ -665,6 +665,8 @@ const CERTIFICATE_ADVICE = {
     "ISO 22000 Gıda Güvenliği Yönetim Sistemi belgesi bulunmamaktadır. Gıda sektöründe güvenli ürün üretimi ve tedarik zincirindeki müşteri beklentileri açısından önerilmektedir.",
   ISO_27001:
     "ISO 27001 Bilgi Güvenliği Yönetim Sistemi belgesi bulunmamaktadır. Bilişim sektöründe müşteri verilerinin korunması ve kurumsal müşterilerin beklentileri açısından önerilmektedir.",
+  ISO_50001:
+    "ISO 50001 Enerji Yönetim Sistemi belgesi bulunmamaktadır. Üretim süreçlerinde enerji tüketiminin sistemli olarak izlenmesi, enerji maliyetlerinin düşürülmesi ve müşterilerin enerji ile karbon ayak izi beklentilerinin karşılanması açısından önerilmektedir.",
 } as const;
 
 /**
@@ -720,6 +722,11 @@ function qualityCertificates(v: Values): string[] {
   }
   if (isFoodSector(v)) recommended.push("ISO_22000");
   if (isItSector(v)) recommended.push("ISO_27001");
+  // Enerji yönetimi: küçük atölyelerde değil, üretim yapan ve 50+ çalışanı
+  // olan ya da ihracat yapan (Avrupa müşterileri enerji/karbon verisi ister) firmalarda
+  if (isManufacturing(v) && ((v.employeeCount ?? 0) >= 50 || v.exports === true)) {
+    recommended.push("ISO_50001");
+  }
   recommended.push("ISO_10002");
 
   for (const code of recommended) {
