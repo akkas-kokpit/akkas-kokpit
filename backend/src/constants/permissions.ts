@@ -47,6 +47,7 @@ export const PERMISSIONS = [
   "my-signature:view",
   "signatures:view-all",
   "permissions:manage",
+  "pdks:locations",
   "disclosure:view",
   "chat:create-group",
   "chat:broadcast",
