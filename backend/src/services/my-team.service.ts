@@ -35,12 +35,12 @@ export class MyTeamService {
       people: MyTeamPerson[];
     }[] = (await this.repository.findTeams(isAdmin ? null : viewerId)).map(
       (team) => {
-        const people = team.members.map((member) => member.user);
-        // Yönetici ekibin üyesi olarak kayıtlı değilse listenin başına eklenir
+        const members = team.members.map((member) => member.user);
         const { isActive: managerIsActive, ...manager } = team.manager;
-        if (managerIsActive && !people.some((person) => person.id === manager.id)) {
-          people.unshift(manager);
-        }
+        // Amir her zaman listenin başında (üye olarak kayıtlıysa da)
+        const people = managerIsActive
+          ? [manager, ...members.filter((person) => person.id !== manager.id)]
+          : members;
         return {
           id: team.id,
           name: team.name,
@@ -48,8 +48,10 @@ export class MyTeamService {
             id: team.manager.id,
             fullName: `${team.manager.firstName} ${team.manager.lastName}`,
           },
-          // Kişi kendini kendi ekibinde görmez
-          people: people.filter((person) => person.id !== viewerId),
+          // Kişi kendini yalnız yönettiği ekipte, amir olarak görür
+          people: people.filter(
+            (person) => person.id !== viewerId || person.id === manager.id,
+          ),
         };
       },
     );

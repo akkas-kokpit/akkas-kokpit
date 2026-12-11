@@ -164,6 +164,7 @@ function todayOf(member: MyTeamMember, now: string): Today {
  * mesai, çalışma şekli) ve bugünün canlı mesai durumu. Tarih seçilmez:
  * geçmiş günler kişinin Tüm Personel Takibi sayfasında.
  * Yönetici yalnız kendi ekiplerini, Admin bütün ekipleri ve "Ekipsiz"i görür.
+ * Amir kendi ekibinin en üstünde görünür ve kendi çalışma modelini de seçer.
  */
 export function EkibimScreen() {
   const [data, setData] = useState<MyTeamOverview | null>(null);
@@ -469,8 +470,8 @@ export function EkibimScreen() {
                 {searching
                   ? `Bütün ekiplerde ${people.length} kişi`
                   : [team.manager ? `Yönetici: ${team.manager.fullName}` : null, `${people.length} kişi`]
-                      .filter(Boolean)
-                      .join(" · ")}
+                    .filter(Boolean)
+                    .join(" · ")}
               </p>
               <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
                 <span className="inline-flex items-center gap-1.5 font-semibold">
