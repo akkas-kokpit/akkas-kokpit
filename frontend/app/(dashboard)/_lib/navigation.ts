@@ -1,4 +1,5 @@
 import {
+  MapPin,
   CalendarCheck,
   CalendarClock,
   CalendarDays,
@@ -655,6 +656,16 @@ export const navigationItems = [
     icon: ShieldCheck,
     permission: "permissions:manage",
     permissionLabel: "Rol izinlerini değiştir",
+    permissionGroup: "Yönetim",
+    group: "account",
+  },
+  {
+    // ÇSYS: QR kodları sabit; QR'ın geçerli olduğu konumlar buradan yönetilir
+    label: "QR Lokasyonları",
+    href: "/qr-lokasyonlari",
+    icon: MapPin,
+    permission: "pdks:locations",
+    permissionLabel: "QR lokasyonlarını yönet",
     permissionGroup: "Yönetim",
     group: "account",
   },
