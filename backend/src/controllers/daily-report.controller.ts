@@ -13,6 +13,7 @@ import { auditLogService } from "../services/audit-log.service.js";
 import { AuditAction, AuditModule } from "../generated/prisma/client.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { buildLeaveExcel } from "../utils/leave-excel.js";
+import { downloadImageFromUrl } from "../utils/remote-image.js";
 
 function requireUserId(req: Request): number {
   const userId = req.user?.id;
@@ -890,6 +891,36 @@ export class DailyReportController {
         reportDate,
         req.file as Express.Multer.File,
         draftId,
+      );
+
+      res.status(HTTP_STATUS.OK).json({ report });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** Yapıştırılan resim linki: resim indirilir, dosya olarak eklenir */
+  attachFromUrl = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { url, reportDate, draftId } = req.body as {
+        url: string;
+        reportDate: string;
+        draftId?: number | null;
+      };
+      const image = await downloadImageFromUrl(url);
+      const report = await this.dailyReportService.addAttachment(
+        requireUserId(req),
+        reportDate,
+        {
+          originalname: image.originalname,
+          filename: image.filename,
+          size: image.size,
+        } as Express.Multer.File,
+        draftId ?? undefined,
       );
 
       res.status(HTTP_STATUS.OK).json({ report });

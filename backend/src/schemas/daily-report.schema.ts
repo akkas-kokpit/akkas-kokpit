@@ -78,6 +78,15 @@ export const saveReportSchema = z.object({
   }),
 });
 
+/** Rapora yapıştırılan resim linki: sunucu indirip dosya olarak ekler */
+export const attachmentFromUrlSchema = z.object({
+  body: z.object({
+    url: z.string().trim().min(1).max(2000),
+    reportDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Rapor tarihi geçersiz."),
+    draftId: z.number().int().positive().nullish(),
+  }),
+});
+
 export const attachmentIdSchema = z.object({
   params: z.object({
     id: z.coerce.number().int().positive("Geçersiz dosya numarası."),

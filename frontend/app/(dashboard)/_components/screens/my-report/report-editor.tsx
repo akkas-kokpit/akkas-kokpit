@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { pastedLink } from "@/lib/work-reports";
 
 function buildExtensions(placeholder: string) {
   return [
@@ -53,6 +54,8 @@ interface ReportEditorProps {
   toolbarEnd?: ReactNode;
   /** Editörün üzerine sürüklenen ya da yapıştırılan dosyalar */
   onFiles?: (files: File[]) => void;
+  /** Tek başına yapıştırılan link (resimse dosya olarak da eklenir) */
+  onLink?: (url: string) => void;
 }
 
 export function ReportEditor({
@@ -64,13 +67,22 @@ export function ReportEditor({
   labelledBy,
   toolbarEnd,
   onFiles,
+  onLink,
 }: ReportEditorProps) {
   // Editör bir kez kurulur; dosya fonksiyonunun güncel halini ref üzerinden okuruz.
   const onFilesRef = useRef(onFiles);
+  const onLinkRef = useRef(onLink);
 
   useEffect(() => {
     onFilesRef.current = onFiles;
-  }, [onFiles]);
+    onLinkRef.current = onLink;
+  }, [onFiles, onLink]);
+
+  /** Link metne normal yapıştırılır; ayrıca resimse dosya olarak eklenir */
+  function takeLink(event: ClipboardEvent): void {
+    const link = pastedLink(event.clipboardData?.getData("text/plain"));
+    if (link) onLinkRef.current?.(link);
+  }
 
   function takeFiles(list: FileList | null | undefined, event: Event): boolean {
     const files = Array.from(list ?? []);
@@ -100,8 +112,11 @@ export function ReportEditor({
         lang: "tr",
       },
       handleDrop: (_view, event) => takeFiles(event.dataTransfer?.files, event),
-      handlePaste: (_view, event) =>
-        takeFiles(event.clipboardData?.files, event),
+      handlePaste: (_view, event) => {
+        if (takeFiles(event.clipboardData?.files, event)) return true;
+        takeLink(event);
+        return false;
+      },
     },
     onUpdate: ({ editor }) => {
       onChange(editor.isEmpty ? "" : editor.getHTML());

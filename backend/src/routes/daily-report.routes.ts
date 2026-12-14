@@ -15,6 +15,7 @@ import { dailyReportController } from "../modules/daily-report/daily-report.modu
 import {
   addCommentSchema,
   attendanceDecisionSchema,
+  attachmentFromUrlSchema,
   attachmentIdSchema,
   createLeaveSchema,
   decideLeaveSchema,
@@ -183,6 +184,13 @@ dailyReportRouter.post(
   reportWriters,
   reportFileUpload,
   dailyReportController.uploadAttachment,
+);
+
+dailyReportRouter.post(
+  "/me/attachments/from-url",
+  reportWriters,
+  validate(attachmentFromUrlSchema),
+  dailyReportController.attachFromUrl,
 );
 
 dailyReportRouter.delete(
