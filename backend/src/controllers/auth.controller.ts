@@ -231,10 +231,9 @@ export class AuthController {
       next(error);
     }
   };
-
   /**
-   * POST /auth/me/emergency-contacts. Eklenen kişi sonradan düzenlenemez
-   * ve silinemez (PATCH / DELETE ucu yok).
+     * POST /auth/me/emergency-contacts. Eklenen kişi 7 gün boyunca
+   * PATCH / DELETE ile düzenlenip silinebilir, sonra kilitlenir.
    */
   addEmergencyContact = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
@@ -249,6 +248,59 @@ export class AuthController {
         module: AuditModule.PERSONNEL,
         entityId: userId,
         details: "Kullanıcı Profilim'den acil durum kişisi ekledi",
+        ipAddress: req.ip,
+      });
+      res.status(HTTP_STATUS.OK).json({ profile });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+
+  private parseContactId(req: Request): number {
+    const id = Number(req.params.contactId);
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new AppError("Geçersiz kayıt.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "INVALID_ID" });
+    }
+    return id;
+  }
+
+  /** PATCH /auth/me/emergency-contacts/:contactId (eklendikten sonra 7 gün) */
+  updateEmergencyContact = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const userId = this.requireUserId(req);
+      const contactId = this.parseContactId(req);
+      const profile = await myProfileService.updateEmergencyContact(
+        userId,
+        contactId,
+        (req.body ?? {}) as EmergencyContactInput,
+      );
+      await this.writeAuditLog({
+        userId,
+        action: AuditAction.UPDATE,
+        module: AuditModule.PERSONNEL,
+        entityId: userId,
+        details: `Kullanıcı Profilim'den acil durum kişisini güncelledi. Kayıt ID: ${contactId}.`,
+        ipAddress: req.ip,
+      });
+      res.status(HTTP_STATUS.OK).json({ profile });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** DELETE /auth/me/emergency-contacts/:contactId (eklendikten sonra 7 gün) */
+  deleteEmergencyContact = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const userId = this.requireUserId(req);
+      const contactId = this.parseContactId(req);
+      const profile = await myProfileService.deleteEmergencyContact(userId, contactId);
+      await this.writeAuditLog({
+        userId,
+        action: AuditAction.DELETE,
+        module: AuditModule.PERSONNEL,
+        entityId: userId,
+        details: `Kullanıcı Profilim'den acil durum kişisini sildi. Kayıt ID: ${contactId}.`,
         ipAddress: req.ip,
       });
       res.status(HTTP_STATUS.OK).json({ profile });

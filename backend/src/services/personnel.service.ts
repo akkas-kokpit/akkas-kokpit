@@ -11,6 +11,7 @@ import type {
 import { AppError } from "../errors/app-error.js";
 import type {
     DependentRow,
+    EmergencyContactRow,
     DocumentRow,
     GmailAccountRow,
     PersonnelRepository,
@@ -47,6 +48,12 @@ import { HTTP_STATUS } from "../utils/http-status.js";
 import { titleCaseEn, titleCaseTr } from "../utils/title-case.js";
 import { maskIban, maskTcNo } from "../utils/mask.js";
 import {
+    assertRecordEditable,
+    editableUntil,
+    isRecordLocked,
+    recordSourceForbidden,
+} from "../utils/record-edit-window.js";
+import {
     documentFilePath,
     documentMimeFor,
     removeDocumentFile,
@@ -63,6 +70,10 @@ export type Actor = {
     role: UserRole;
     permissions: Permission[];
 };
+
+function isAdmin(actor: Actor): boolean {
+    return actor.role === "ADMIN";
+}
 
 export function canViewSensitive(actor: Actor): boolean {
     return actor.permissions.includes("people:profile:sensitive");
@@ -271,7 +282,7 @@ export class PersonnelService {
     async getProfile(actor: Actor, userId: number): Promise<PersonnelProfileItem> {
         const user = await this.findUserOrThrow(userId);
         const profile = await this.personnelRepository.findProfile(userId);
-        return this.serialize(userId, profile, canViewSensitive(actor), user.phone);
+        return this.serialize(actor, userId, profile, canViewSensitive(actor), user.phone);
     }
 
     /**
@@ -281,7 +292,7 @@ export class PersonnelService {
     async getOwnProfile(actor: Actor): Promise<PersonnelProfileItem> {
         const user = await this.findUserOrThrow(actor.id);
         const profile = await this.personnelRepository.findProfile(actor.id);
-        return this.serialize(actor.id, profile, false, user.phone);
+        return this.serialize(actor, actor.id, profile, false, user.phone);
     }
 
     /**
@@ -443,7 +454,7 @@ export class PersonnelService {
             await syncPersonLineToAssets(userId, "DESK", extensionBefore, profile?.extension);
         }
 
-        return this.serialize(userId, profile, canViewSensitive(actor), user.phone);
+        return this.serialize(actor, userId, profile, canViewSensitive(actor), user.phone);
     }
 
     /* ------------------------ Göster (açık değer) ------------------------ */
@@ -810,7 +821,66 @@ export class PersonnelService {
                 : null,
         );
         await this.personnelRepository.touchProfile(userId, actor.id);
-        return this.serializeDependent(row);
+        return this.serializeDependent(actor, row);
+    }
+
+    /** Eklendikten sonra 7 gün düzenlenebilir; Admin için süre sınırı yok. */
+    async updateDependent(
+        actor: Actor,
+        userId: number,
+        dependentId: number,
+        payload: Partial<DependentInput>,
+    ): Promise<DependentItem> {
+        const current = await this.findDependentOrThrow(userId, dependentId);
+        assertRecordEditable(current.createdAt, isAdmin(actor));
+
+        const tc = diffSecret(current.tcNoEnc, normalizeTcNo(payload.tcNo));
+
+        const row = await this.personnelRepository.updateDependent(
+            dependentId,
+            {
+                relation: payload.relation,
+                fullName: text(payload.fullName),
+                tcNoEnc: tc.enc,
+                phone: text(payload.phone),
+                birthDate: toDate(payload.birthDate),
+            },
+            tc.action
+                ? {
+                    viewerId: actor.id,
+                    targetUserId: userId,
+                    field: "DEPENDENT_TC_NO",
+                    action: tc.action,
+                    dependentId,
+                }
+                : null,
+        );
+        await this.personnelRepository.touchProfile(userId, actor.id);
+        return this.serializeDependent(actor, row);
+    }
+
+    /** Eklendikten sonra 7 gün silinebilir; Admin için süre sınırı yok. */
+    async deleteDependent(
+        actor: Actor,
+        userId: number,
+        dependentId: number,
+    ): Promise<void> {
+        const current = await this.findDependentOrThrow(userId, dependentId);
+        assertRecordEditable(current.createdAt, isAdmin(actor));
+
+        await this.personnelRepository.deleteDependent(
+            dependentId,
+            current.tcNoEnc
+                ? {
+                    viewerId: actor.id,
+                    targetUserId: userId,
+                    field: "DEPENDENT_TC_NO",
+                    action: "CLEAR",
+                    dependentId,
+                }
+                : null,
+        );
+        await this.personnelRepository.touchProfile(userId, actor.id);
     }
 
     /* ---------------------------- Acil durum ---------------------------- */
@@ -828,13 +898,70 @@ export class PersonnelService {
             fullName: payload.fullName.trim(),
             relationship: payload.relationship.trim(),
             phone: payload.phone.trim(),
+            source: "PERSON_CARD",
             sortOrder:
                 await this.personnelRepository.nextEmergencyContactOrder(userId),
         });
         await this.personnelRepository.touchProfile(userId, actor.id);
-        return this.serializeEmergencyContact(row);
+        return this.serializeEmergencyContact(actor, row);
     }
 
+    /**
+     * Kişi kartından eklenen kayıt, eklendikten sonra 7 gün kişi kartından
+     * düzenlenebilir. Kişinin Profilim'den eklediği kayda kişi kartından
+     * dokunulamaz. Admin için ikisi de geçerli değil.
+     */
+    async updateEmergencyContact(
+        actor: Actor,
+        userId: number,
+        contactId: number,
+        payload: Partial<EmergencyContactInput>,
+    ): Promise<EmergencyContactItem> {
+        const current = await this.findEditableEmergencyContact(actor, userId, contactId);
+
+        const row = await this.personnelRepository.updateEmergencyContact(
+            current.id,
+            {
+                fullName: payload.fullName?.trim(),
+                relationship: payload.relationship?.trim(),
+                phone: payload.phone?.trim(),
+            },
+        );
+        await this.personnelRepository.touchProfile(userId, actor.id);
+        return this.serializeEmergencyContact(actor, row);
+    }
+
+    async deleteEmergencyContact(
+        actor: Actor,
+        userId: number,
+        contactId: number,
+    ): Promise<void> {
+        const current = await this.findEditableEmergencyContact(actor, userId, contactId);
+        await this.personnelRepository.deleteEmergencyContact(current.id);
+        await this.personnelRepository.touchProfile(userId, actor.id);
+    }
+
+    private async findEditableEmergencyContact(
+        actor: Actor,
+        userId: number,
+        contactId: number,
+    ): Promise<EmergencyContactRow> {
+        const current = await this.personnelRepository.findEmergencyContact(
+            userId,
+            contactId,
+        );
+        if (!current) {
+            throw notFound("Acil durum kişisi bulunamadı.", "EMERGENCY_CONTACT_NOT_FOUND");
+        }
+        const admin = isAdmin(actor);
+        if (!admin && current.source !== "PERSON_CARD") {
+            throw recordSourceForbidden(
+                "Bu kişiyi çalışan kendi Profilim sayfasından ekledi; yalnızca kendisi düzenleyip silebilir.",
+            );
+        }
+        assertRecordEditable(current.createdAt, admin);
+        return current;
+    }
     /* ----------------------------- Evraklar ----------------------------- */
 
     /**
@@ -1097,6 +1224,7 @@ export class PersonnelService {
     /* --------------------------- Serileştirme --------------------------- */
 
     private serialize(
+        actor: Actor,
         userId: number,
         p: ProfileWithRelations | null,
         includeSensitive: boolean,
@@ -1152,10 +1280,10 @@ export class PersonnelService {
                     ibanMasked: maskOrNull(p?.ibanEnc, maskIban),
                     address: p?.address ?? null,
                     dependents: (p?.dependents ?? []).map((d) =>
-                        this.serializeDependent(d),
+                        this.serializeDependent(actor, d),
                     ),
                     emergencyContacts: (p?.emergencyContacts ?? []).map((c) =>
-                        this.serializeEmergencyContact(c),
+                        this.serializeEmergencyContact(actor, c),
                     ),
                     documents: (p?.documents ?? []).map((d) =>
                         this.serializeDocument(d),
@@ -1165,7 +1293,7 @@ export class PersonnelService {
         };
     }
 
-    private serializeDependent(d: DependentRow): DependentItem {
+    private serializeDependent(actor: Actor, d: DependentRow): DependentItem {
         return {
             id: d.id,
             relation: d.relation,
@@ -1173,17 +1301,28 @@ export class PersonnelService {
             tcNoMasked: maskOrNull(d.tcNoEnc, maskTcNo),
             phone: d.phone,
             birthDate: fromDate(d.birthDate),
+            editableUntil: editableUntil(d.createdAt).toISOString(),
+            canEdit:
+                actor.permissions.includes("people:profile:edit") &&
+                (isAdmin(actor) || !isRecordLocked(d.createdAt)),
         };
     }
 
     private serializeEmergencyContact(
-        c: ProfileWithRelations["emergencyContacts"][number],
+        actor: Actor,
+        c: EmergencyContactRow,
     ): EmergencyContactItem {
         return {
             id: c.id,
             fullName: c.fullName,
             relationship: c.relationship,
             phone: c.phone,
+            source: c.source,
+            editableUntil: editableUntil(c.createdAt).toISOString(),
+            canEdit:
+                actor.permissions.includes("people:profile:edit") &&
+                (isAdmin(actor) ||
+                    (c.source === "PERSON_CARD" && !isRecordLocked(c.createdAt))),
         };
     }
 
