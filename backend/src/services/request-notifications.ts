@@ -9,8 +9,10 @@ import { requestNumber } from "../utils/request-sla.js";
 import { pushConfigured, sendPushToUser } from "./push.service.js";
 
 /**
- * Yeni talep açılınca telefonuna bildirim gidecek kişiler (e-posta adresi).
- * .env'de REQUEST_PUSH_EMAILS ile değiştirilebilir (virgülle birden fazla).
+ * Tüm talep hareketlerinde (yeni talep, atama, durum, yanıt, hedef süre)
+ * telefonuna bildirim gidecek kişiler (e-posta adresi). Talep kime atanırsa
+ * atansın gider. .env'de REQUEST_PUSH_EMAILS ile değiştirilebilir
+ * (virgülle birden fazla).
  */
 const DEFAULT_REQUEST_PUSH_EMAILS = "tubabulan@aya.com.tr";
 
@@ -84,8 +86,8 @@ function shorten(text: string, max = 600): string {
  * - Talep edenin yanıtı → atanan kişi (yoksa yöneticiler) ve takipçiler
  * - Hedef süre yaklaştı / aşıldı → atanan kişi (yoksa yöneticiler)
  *
- * Ayrıca yeni talep açılınca REQUEST_PUSH_EMAILS'teki kişilere (varsayılan
- * yalnız İlhan Semerci) telefon bildirimi gider.
+ * Ayrıca her talep hareketinde REQUEST_PUSH_EMAILS'teki kişilere telefon
+ * bildirimi gider (hareketi kendisi yaptıysa gitmez).
  */
 export class RequestNotifier {
   constructor(private readonly repository: RequestRepository) {}
@@ -119,37 +121,10 @@ export class RequestNotifier {
       });
     });
 
-    this.run(() => this.pushCreated(requestId, actorId));
-  }
-
-  /** Yeni talep: belirlenen kişilerin telefonuna bildirim (talebi açan hariç) */
-  private async pushCreated(requestId: number, actorId: number): Promise<void> {
-    const emails = requestPushEmails();
-    if (emails.length === 0 || !pushConfigured()) return;
-
-    const request = await this.repository.findForNotification(requestId);
-    if (!request) return;
-
-    const users = await prisma.user.findMany({
-      where: {
-        isActive: true,
-        id: { not: actorId },
-        OR: emails.map((email) => ({ email: { equals: email, mode: "insensitive" as const } })),
-      },
-      select: { id: true },
-    });
-
-    for (const user of users) {
-      const result = await sendPushToUser(user.id, {
-        title: `Yeni yazılım talebi · ${fullName(request.requester)}`,
-        body: shorten(request.title, 160),
-        url: `/talepler/${request.id}`,
-        tag: `request-${request.id}`,
-      });
-      if (result.failed > 0 && result.delivered === 0) {
-        console.warn(`[talep bildirimi] Telefona ulaşmadı (kullanıcı ${user.id}): ${result.error ?? ""}`);
-      }
-    }
+    this.push(requestId, actorId, "yeni", (request) => ({
+      title: `Yeni yazılım talebi · ${fullName(request.requester)}`,
+      body: request.title,
+    }));
   }
 
   assigned(requestId: number, actorId: number): void {
@@ -167,6 +142,13 @@ export class RequestNotifier {
         button: "Talebi aç",
       });
     });
+
+    this.push(requestId, actorId, "atama", (request) => ({
+      title: request.assignee
+        ? `Talep atandı · ${fullName(request.assignee)}`
+        : "Talep ataması kaldırıldı",
+      body: request.title,
+    }));
   }
 
   statusChanged(
@@ -202,6 +184,11 @@ export class RequestNotifier {
         button: "Talebi aç",
       });
     });
+
+    this.push(requestId, actorId, `durum-${status}`, (request) => ({
+      title: `Talep ${STATUS_INFO[status].label.toLocaleLowerCase("tr-TR")} · ${fullName(request.requester)}`,
+      body: request.title,
+    }));
   }
 
   commented(requestId: number, actorId: number, body: string): void {
@@ -231,6 +218,11 @@ export class RequestNotifier {
         button: "Yanıtı oku",
       });
     });
+
+    this.push(requestId, actorId, `yanit-${Date.now()}`, (request) => ({
+      title: `Talebe yanıt yazıldı · ${request.title}`,
+      body: body,
+    }));
   }
 
   /** Hedef süre yaklaştı (ya da aşıldı). Dönüş: e-posta gönderilecek biri var mıydı */
@@ -260,9 +252,56 @@ export class RequestNotifier {
           : `Bu talebin ${due} olan hedef süresi geçti. Lütfen öncelikli ele alın.`,
       button: "Talebi aç",
     });
+
+    this.push(requestId, null, `sure-${kind}`, (row) => ({
+      title: kind === "soon" ? "Talebin hedef süresi yaklaşıyor" : "Talebin hedef süresi aşıldı",
+      body: row.title,
+    }));
   }
 
   /* ---------------- Yardımcılar ---------------- */
+
+  /**
+   * REQUEST_PUSH_EMAILS'teki kişilerin telefonuna bildirim. Talep kime
+   * atanmış olursa olsun gider; hareketi kişinin kendisi yaptıysa gitmez.
+   */
+  private push(
+    requestId: number,
+    actorId: number | null,
+    event: string,
+    make: (request: RequestNotificationRow) => { title: string; body: string },
+  ): void {
+    this.run(async () => {
+      const emails = requestPushEmails();
+      if (emails.length === 0 || !pushConfigured()) return;
+
+      const request = await this.repository.findForNotification(requestId);
+      if (!request) return;
+
+      const users = await prisma.user.findMany({
+        where: {
+          isActive: true,
+          ...(actorId !== null ? { id: { not: actorId } } : {}),
+          OR: emails.map((email) => ({ email: { equals: email, mode: "insensitive" as const } })),
+        },
+        select: { id: true },
+      });
+      if (users.length === 0) return;
+
+      const { title, body } = make(request);
+      for (const user of users) {
+        const result = await sendPushToUser(user.id, {
+          title: shorten(title, 120),
+          body: shorten(body, 160),
+          url: `/talepler/${request.id}`,
+          tag: `request-${request.id}-${event}`,
+        });
+        if (result.failed > 0 && result.delivered === 0) {
+          console.warn(`[talep bildirimi] Telefona ulaşmadı (kullanıcı ${user.id}): ${result.error ?? ""}`);
+        }
+      }
+    });
+  }
 
   private followers(request: RequestNotificationRow) {
     return request.followers.map((item) => item.user).filter((user) => user.isActive);
