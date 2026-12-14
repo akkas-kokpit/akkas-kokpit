@@ -89,7 +89,7 @@ function isValidTcNo(value: string): boolean {
 
 /**
  * İsteğe bağlı telefon: boş = temizle. Doluysa 0 ile başlayan 11 hane
- * (cep veya sabit hat). Boşluklu yazım ("0532 123 45 67") kabul edilir.
+ * (cep veya sabit hat). Boşluklu yazım ("0 532 123 45 67") kabul edilir.
  */
 const optionalTrPhone = z
     .string()

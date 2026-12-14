@@ -337,7 +337,7 @@ export function AssetsScreen() {
                     a.specifications,
                     a.service?.vendor,
                     a.disposal?.reason,
-                    // Numara hem "0532 123 45 67" hem "5321234567" biçiminde aranabilsin
+                    // Numara hem "0 532 123 45 67" hem "5321234567" biçiminde aranabilsin
                     a.phoneNumber,
                     a.phoneNumber ? formatPhone(a.phoneNumber) : null,
                     phoneLineLabel(a),

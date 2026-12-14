@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils";
 
 import { PlateBadge } from "./plate-badge";
 import { NoteHistoryButton } from "../note-history-dialog";
+import { formatPhone } from "@/lib/phone";
 
 const STATUS_STYLES: Record<
   AssignmentStatus,
@@ -285,7 +286,7 @@ export function AssignmentDetailDrawer({
                   href={`tel:${assignment.user.phone.replace(/\s+/g, "")}`}
                   className="text-xs text-blue-600 hover:underline dark:text-blue-400"
                 >
-                  {assignment.user.phone}
+                  {formatPhone(assignment.user.phone)}
                 </a>
               )}
             </Field>

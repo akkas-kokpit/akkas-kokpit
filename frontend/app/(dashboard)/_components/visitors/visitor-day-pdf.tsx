@@ -16,6 +16,7 @@ import {
     type VisitorDayOptions,
 } from "@/app/(dashboard)/_components/visitors/visitor-day-data";
 import { personName, visitTime, type Visit } from "@/lib/visitors";
+import { formatPhone } from "@/lib/phone";
 
 // ---------------------------------------------------------------
 // Günlük ziyaretçi listesi (PDF). Üstte özet kutuları; sonra gelenler
@@ -267,7 +268,7 @@ function arrivedRows(arrived: Visit[]): Cell[][] {
             { text: String(index + 1), color: C.muted },
             { text: v.visitorName, bold: true },
             dash(v.company),
-            dash(v.phone),
+            dash(formatPhone(v.phone)),
             hostCell(v),
             v.purpose.name,
             place(v),
@@ -373,7 +374,7 @@ function VisitorDayDocument({ data }: { data: VisitorDayData }) {
                                 { text: v.visitorName, bold: true },
                                 { text: companionsOf(v).join(", ") || "-", color: C.muted },
                                 dash(v.company),
-                                dash(v.phone),
+                                dash(formatPhone(v.phone)),
                                 hostCell(v),
                                 v.purpose.name,
                                 place(v),

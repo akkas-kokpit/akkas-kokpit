@@ -163,7 +163,7 @@ export function toSignatureRow(
 }
 
 /**
- * Telefon karşılaştırma anahtarı: son 10 hane ("0532 123 45 67", "+90 532…"
+ * Telefon karşılaştırma anahtarı: son 10 hane ("0 532 123 45 67", "+90 532…"
  * aynı sayılır). Backend'deki phoneKey (utils/phone-owner.ts) ile aynı kural.
  */
 export function phoneKey(value: string | null | undefined): string | null {

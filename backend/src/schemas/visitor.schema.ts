@@ -56,7 +56,7 @@ const companions = z
     )
     .max(50, "En fazla 50 kişi eklenebilir.");
 
-/** Zorunlu; "0532 123 45 67" / "+49301234567" biçimine çevrilir */
+/** Zorunlu; "0 532 123 45 67" / "+49301234567" biçimine çevrilir */
 const phone = z
     .string({ error: "Telefon numarasını yazın." })
     .trim()

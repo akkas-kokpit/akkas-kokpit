@@ -21,6 +21,8 @@ import {
     Section, SensitiveValue, TextInput,
 } from "../person-card-ui";
 import type { EditProps } from "../person-sections";
+import { formatPhoneInput } from "@/lib/phone";
+import { formatPhone as formatPhoneDisplay } from "@/lib/phone";
 
 
 const digits = (value: string) => value.replace(/\D/g, "");
@@ -29,11 +31,7 @@ const NON_ASCII = /[^\x21-\x7E]/;
 const isEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
 function formatPhone(raw: string): string {
-    let d = raw.replace(/\D/g, "");
-    if (d.startsWith("90")) d = d.slice(2);
-    if (d && !d.startsWith("0")) d = `0${d}`;
-    d = d.slice(0, 11);
-    return [d.slice(0, 4), d.slice(4, 7), d.slice(7, 9), d.slice(9, 11)].filter(Boolean).join(" ");
+    return formatPhoneInput(raw);
 }
 
 function useBlurErrors(editing: boolean, draft: EditProps["draft"], errors: NonNullable<EditProps["errors"]>) {
@@ -181,7 +179,7 @@ export function ContactSection({
                     <MiniCard icon={PhoneCall} title="Şirket iletişim">
                         <div className="grid gap-2.5 sm:grid-cols-2">
                             <ReadonlyField label="Şirket cep" note="Hesap bilgileri panelinden değişir.">
-                                {person.phone}
+                                {formatPhoneDisplay(person.phone)}
                             </ReadonlyField>
                             <InputField label="Dahili" error={live("extension")}>
                                 {({ id, invalid }) => (
@@ -263,7 +261,7 @@ export function ContactSection({
                                             type="tel"
                                             inputMode="tel"
                                             autoComplete="off"
-                                            placeholder="05xx xxx xx xx"
+                                            placeholder="0 5xx xxx xx xx"
                                             invalid={invalid}
                                             value={draft.personalPhone}
                                             onChange={(v) => set("personalPhone", formatPhone(v))}
@@ -475,7 +473,7 @@ function ContactOverview({ person, profile }: { person: Person; profile: Personn
     const phoneLink = (value: string | null | undefined) =>
         value ? (
             <a href={`tel:${value.replace(/\s+/g, "")}`} className="hover:underline">
-                {value}
+                {formatPhoneDisplay(value)}
             </a>
         ) : (
             <span className="text-subtle">—</span>

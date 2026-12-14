@@ -1,4 +1,5 @@
 import { apiFetch } from "@/lib/api";
+import { formatPhone as formatPhoneDisplay } from "@/lib/phone";
 
 /** Profilim: giriş yapan kişinin kendi bilgileri (backend: GET /auth/me/profile) */
 export type EmergencyContact = {
@@ -119,12 +120,9 @@ export async function deleteEmergencyContact(contactId: number): Promise<MyProfi
     return result.profile;
 }
 
-/** "05321234567" → "0532 123 45 67" */
+/** "05321234567" → "0 532 123 45 67" */
 export function formatPhone(value: string | null | undefined): string {
-    if (!value) return "";
-    const d = value.replace(/\D/g, "");
-    if (d.length === 11) return `${d.slice(0, 4)} ${d.slice(4, 7)} ${d.slice(7, 9)} ${d.slice(9)}`;
-    return value;
+    return formatPhoneDisplay(value);
 }
 
 /** "1990-04-12" → "12 Nisan 1990" */

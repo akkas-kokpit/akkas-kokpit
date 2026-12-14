@@ -366,7 +366,7 @@ export function parsePrice(value: string): number | null {
   return Number.isSafeInteger(amount) && amount > 0 ? amount : null;
 }
 
-/** Türkiye telefonunu WhatsApp biçimine çevirir: "0532 111 22 33" → "905321112233" */
+/** Türkiye telefonunu WhatsApp biçimine çevirir: "0 532 111 22 33" → "905321112233" */
 export function whatsappNumber(phone: string): string | null {
   let digits = phone.replace(/\D/g, "");
   if (digits.startsWith("00")) digits = digits.slice(2);

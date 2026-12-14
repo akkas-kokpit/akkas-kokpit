@@ -39,6 +39,7 @@ import { cn } from "@/lib/utils";
 
 import { useSimilarFirmGuard } from "../../similar-firm-guard";
 import { AddFileButton, FileChips, toChipItems } from "./visit-attachments";
+import { formatPhoneInput } from "@/lib/phone";
 
 const MEETING_TYPES: MeetingType[] = ["IN_PERSON", "ONLINE", "PHONE"];
 
@@ -68,8 +69,8 @@ type AutoField =
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 /**
- * Telefonu "05xx xxx xx xx" biçimine getirir. Geçersizse null.
- * Kabul edilenler: 05321234567, 5321234567, +90 532 123 45 67, 0212 123 45 67
+ * Telefonu "0 5xx xxx xx xx" biçimine getirir. Geçersizse null.
+ * Kabul edilenler: 05321234567, 5321234567, +90 532 123 45 67, 0 212 123 45 67
  */
 /** Türkiye sabit hat alan kodları (baştaki 0 olmadan; 392: KKTC) */
 const AREA_CODES = new Set([
@@ -124,26 +125,26 @@ function parsePhone(input: string): PhoneResult {
 
   if (digits.length !== 11) {
     return {
-      error: `Telefon 11 haneli olmalıdır (şu an ${digits.length} hane). Örnek: 0532 123 45 67`,
+      error: `Telefon 11 haneli olmalıdır (şu an ${digits.length} hane). Örnek: 0 532 123 45 67`,
     };
   }
 
   if (!/^0[0-9]{10}$/.test(digits) || !isKnownPrefix(digits)) {
     return {
       error:
-        "Geçerli bir alan veya operatör kodu giriniz. Örnek: 0532 123 45 67 veya 0212 123 45 67",
+        "Geçerli bir alan veya operatör kodu giriniz. Örnek: 0 532 123 45 67 veya 0 212 123 45 67",
     };
   }
 
   // 0532 333 33 33 gibi bütün rakamları aynı numaralar
   if (/^([0-9])\1{6}$/.test(digits.slice(4))) {
     return {
-      error: "Telefon numarası geçerli görünmüyor. Örnek: 0532 123 45 67",
+      error: "Telefon numarası geçerli görünmüyor. Örnek: 0 532 123 45 67",
     };
   }
 
   return {
-    value: `${digits.slice(0, 4)} ${digits.slice(4, 7)} ${digits.slice(7, 9)} ${digits.slice(9)}`,
+    value: `${digits.slice(0, 1)} ${digits.slice(1, 4)} ${digits.slice(4, 7)} ${digits.slice(7, 9)} ${digits.slice(9)}`,
   };
 }
 
@@ -152,30 +153,9 @@ function formatPhone(value: string): string | null {
   return "value" in result ? result.value : null;
 }
 
-/** Yazarken telefonu 0532 123 45 67 biçimine getirir (en fazla 11 rakam) */
+/** Yazarken telefonu 0 532 123 45 67 biçimine getirir (en fazla 11 rakam) */
 function maskPhone(raw: string): string {
-  let digits = raw.replace(/\D/g, "");
-
-  // Yapıştırılan +90... ya da 90... ile başlayan numaralar
-  if (raw.trim().startsWith("+") && digits.startsWith("90")) {
-    digits = digits.slice(2);
-  } else if (digits.length > 11 && digits.startsWith("90")) {
-    digits = digits.slice(2);
-  }
-
-  // 532... yazılırsa başına 0 eklenir
-  if (digits !== "" && !digits.startsWith("0")) digits = "0" + digits;
-
-  digits = digits.slice(0, 11);
-
-  return [
-    digits.slice(0, 4),
-    digits.slice(4, 7),
-    digits.slice(7, 9),
-    digits.slice(9, 11),
-  ]
-    .filter(Boolean)
-    .join(" ");
+  return formatPhoneInput(raw);
 }
 
 /** En az iki kelime (ad ve soyad), her biri en az 2 harf. Backend'deki kuralla aynı. */
@@ -674,7 +654,7 @@ export function VisitFormPanel({
                 id="phone"
                 type="tel"
                 inputMode="tel"
-                placeholder="05xx xxx xx xx"
+                placeholder="0 5xx xxx xx xx"
                 value={phone}
                 onChange={(e) => {
                   setPhone(maskPhone(e.target.value));
