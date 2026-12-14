@@ -21,6 +21,7 @@ import {
     PhoneCall,
     Plus,
     Smartphone,
+    Trash2,
     User,
     UserRound,
     Users,
@@ -36,17 +37,21 @@ import { getFieldErrors } from "@/lib/api";
 import {
     addEmergencyContact,
     ageOf,
+    deleteEmergencyContact,
     fetchMyProfile,
     formatDate,
     formatPhone,
     revealMyPassword,
     tenureOf,
+    updateEmergencyContact,
     updateMyProfile,
     WORK_TYPE_TEXT,
     type EmergencyContact,
     type MyProfile,
 } from "@/lib/my-profile";
+import { editDaysLeft } from "@/lib/personnel";
 import { cn } from "@/lib/utils";
+import { ConfirmDialog } from "../confirm-dialog";
 import { DisclosureCard } from "../disclosure";
 
 /* ------------------------------------------------------------------ */
@@ -293,6 +298,7 @@ export function MyProfileScreen() {
                             setProfile(next);
                             notify("success", message);
                         }}
+                        onError={(message) => notify("error", message)}
                     />
                 </div>
 
@@ -573,17 +579,44 @@ function ContactForm({
 /* Acil durum                                                           */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Kişi kendi eklediği acil durum kişisini eklendikten sonra 7 gün düzenleyip
+ * silebilir, sonra kayıt kilitlenir. İK'nın eklediğine buradan dokunulamaz.
+ */
 function EmergencySection({
     contacts,
     adding,
     onAddingChange,
     onChanged,
+    onError,
 }: {
     contacts: EmergencyContact[];
     adding: boolean;
     onAddingChange: (adding: boolean) => void;
     onChanged: (profile: MyProfile, message: string) => void;
+    onError: (message: string) => void;
 }) {
+    /** Düzenlenen kaydın numarası */
+    const [editingId, setEditingId] = useState<number | null>(null);
+    /** Silme onayı bekleyen kayıt */
+    const [pendingDelete, setPendingDelete] = useState<EmergencyContact | null>(null);
+    const [deleting, setDeleting] = useState(false);
+    const formOpen = adding || editingId !== null;
+
+    async function confirmDelete() {
+        if (!pendingDelete) return;
+        setDeleting(true);
+        try {
+            const next = await deleteEmergencyContact(pendingDelete.id);
+            onChanged(next, `${pendingDelete.fullName} acil durum kişilerinden silindi.`);
+        } catch (error) {
+            onError(errorMessage(error, "Silinemedi."));
+        } finally {
+            setDeleting(false);
+            setPendingDelete(null);
+        }
+    }
+
     return (
         <section id="acil-durum" className="scroll-mt-4">
             <SectionCard
@@ -591,7 +624,7 @@ function EmergencySection({
                 title="Acil durum"
                 description="Acil bir durumda ulaşılacak yakınların"
                 action={
-                    !adding &&
+                    !formOpen &&
                     contacts.length > 0 && (
                         <Button
                             type="button"
@@ -624,7 +657,19 @@ function EmergencySection({
                     </div>
                 ) : (
                     <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                        {contacts.map((contact) => (
+                        {contacts.map((contact) => editingId === contact.id ? (
+                            <li key={contact.id} className="sm:col-span-2">
+                                <ContactPersonForm
+                                    initial={contact}
+                                    onCancel={() => setEditingId(null)}
+                                    onSave={async (input) => {
+                                        const next = await updateEmergencyContact(contact.id, input);
+                                        setEditingId(null);
+                                        onChanged(next, `${input.fullName} güncellendi.`);
+                                    }}
+                                />
+                            </li>
+                        ) : (
                             <li
                                 key={contact.id}
                                 className="flex items-center gap-2.5 rounded-lg border border-border bg-background px-3 py-2"
@@ -645,6 +690,12 @@ function EmergencySection({
                                         {formatPhone(contact.phone)}
                                     </a>
                                 </div>
+                                <ContactActions
+                                    contact={contact}
+                                    disabled={formOpen}
+                                    onEdit={() => setEditingId(contact.id)}
+                                    onDelete={() => setPendingDelete(contact)}
+                                />
                             </li>
                         ))}
                         {adding && (
@@ -662,20 +713,93 @@ function EmergencySection({
                     </ul>
                 )}
             </SectionCard>
+
+            <ConfirmDialog
+                open={pendingDelete !== null}
+                title="Acil durum kişisi silinsin mi?"
+                confirmLabel="Sil"
+                busyLabel="Siliniyor…"
+                isBusy={deleting}
+                onConfirm={confirmDelete}
+                onCancel={() => setPendingDelete(null)}
+            >
+                {pendingDelete?.fullName ?? "Bu kişi"} acil durum kişilerinden silinecek. Bu işlem geri alınamaz.
+            </ConfirmDialog>
         </section>
     );
 }
 
+/** Kartın sağı: kalan gün + düzenle / sil ya da kilit */
+function ContactActions({
+    contact,
+    disabled,
+    onEdit,
+    onDelete,
+}: {
+    contact: EmergencyContact;
+    disabled: boolean;
+    onEdit: () => void;
+    onDelete: () => void;
+}) {
+    if (!contact.canEdit) {
+        const hint = contact.addedByMe
+            ? "Eklendikten 7 gün sonra kilitlendi; artık düzenlenemez ve silinemez."
+            : "Bu kişiyi İK ekledi; buradan düzenlenemez ve silinemez.";
+        return (
+            <span title={hint} className="shrink-0 text-muted-foreground">
+                <Lock className="size-3.5" aria-hidden />
+                <span className="sr-only">{hint}</span>
+            </span>
+        );
+    }
+
+    const daysLeft = editDaysLeft(contact.editableUntil);
+    return (
+        <div className="flex shrink-0 items-center gap-0.5">
+            {daysLeft > 0 && (
+                <span className="mr-1 text-[11px] text-muted-foreground">{daysLeft} gün</span>
+            )}
+            <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-7"
+                aria-label="Düzenle"
+                title={daysLeft > 0 ? `Düzenle (${daysLeft} gün kaldı)` : "Düzenle"}
+                disabled={disabled}
+                onClick={onEdit}
+            >
+                <Pencil className="size-3.5" aria-hidden />
+            </Button>
+            <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-7 text-red-600 hover:text-red-700 dark:text-red-400"
+                aria-label="Sil"
+                title="Sil"
+                disabled={disabled}
+                onClick={onDelete}
+            >
+                <Trash2 className="size-3.5" aria-hidden />
+            </Button>
+        </div>
+    );
+}
+
 function ContactPersonForm({
+    initial,
     onCancel,
     onSave,
 }: {
+    /** Düzenlemede mevcut kayıt; yoksa boş form */
+    initial?: { fullName: string; relationship: string; phone: string };
     onCancel: () => void;
     onSave: (input: { fullName: string; relationship: string; phone: string }) => Promise<void>;
 }) {
-    const [fullName, setFullName] = useState("");
-    const [relationship, setRelationship] = useState("");
-    const [phone, setPhone] = useState("");
+    const [fullName, setFullName] = useState(initial?.fullName ?? "");
+    const [relationship, setRelationship] = useState(initial?.relationship ?? "");
+    const [phone, setPhone] = useState(initial ? maskPhone(initial.phone) : "");
     const [saving, setSaving] = useState(false);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [formError, setFormError] = useState<string | null>(null);

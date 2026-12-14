@@ -251,16 +251,16 @@ model User {
   kpiAdjustments KpiAdjustment[] @relation("KpiAdjustmentActor")
 
   // Performans değerlendirmesi: hakkında yapılanlar, yaptıkları ve istedikleri
-  performanceReviewsReceived  PerformanceReview[] @relation("PerformanceReviewEmployee")
-  performanceReviewsGiven     PerformanceReview[] @relation("PerformanceReviewReviewer")
-  performanceReviewsRequested PerformanceReview[] @relation("PerformanceReviewRequestedBy")
+  performanceReviewsReceived  PerformanceReview[]   @relation("PerformanceReviewEmployee")
+  performanceReviewsGiven     PerformanceReview[]   @relation("PerformanceReviewReviewer")
+  performanceReviewsRequested PerformanceReview[]   @relation("PerformanceReviewRequestedBy")
   departmentRatingsGiven      DepartmentRating[]
   departmentKpiEntries        DepartmentKpiResult[]
-  personalKpis                PersonalKpi[]       @relation("PersonalKpiUser")
-  personalKpisCreated         PersonalKpi[]       @relation("PersonalKpiCreatedBy")
+  personalKpis                PersonalKpi[]         @relation("PersonalKpiUser")
+  personalKpisCreated         PersonalKpi[]         @relation("PersonalKpiCreatedBy")
   personalKpiEntries          PersonalKpiResult[]
-  developmentGoals            DevelopmentGoal[]   @relation("DevelopmentGoalUser")
-  developmentGoalsCreated     DevelopmentGoal[]   @relation("DevelopmentGoalCreatedBy")
+  developmentGoals            DevelopmentGoal[]     @relation("DevelopmentGoalUser")
+  developmentGoalsCreated     DevelopmentGoal[]     @relation("DevelopmentGoalCreatedBy")
 }
 
 /// Aydınlatma metni okuma kaydı (KVKK m.10: bilgilendirmenin ispatı).
@@ -731,13 +731,13 @@ model Checkup {
   otherQualityCertificates String? // "Diğer" seçeneğine yazılan belgeler
 
   // --- Belgeler ---
-  hasCapacityReport       Boolean?
-  capacityReportNote      String?
-  capacityReportExpiresAt DateTime? @db.Date
-  hasIndustryRegistry     Boolean? // Sanayi sicil belgesi
-  industryRegistryNote    String?
-  hasInvestmentIncentive  Boolean? // Yatırım teşvik belgesi
-  investmentIncentiveNote String?
+  hasCapacityReport            Boolean?
+  capacityReportNote           String?
+  capacityReportExpiresAt      DateTime? @db.Date
+  hasIndustryRegistry          Boolean? // Sanayi sicil belgesi
+  industryRegistryNote         String?
+  hasInvestmentIncentive       Boolean? // Yatırım teşvik belgesi
+  investmentIncentiveNote      String?
   investmentIncentiveStartDate DateTime? @db.Date // Yatırım başlangıç tarihi
   investmentIncentiveEndDate   DateTime? @db.Date // Yatırım bitiş tarihi
 
@@ -1087,9 +1087,9 @@ model PersonnelProfile {
   personalPhone  String?
 
   // --- İş bilgileri ---
-  actualStartDate   DateTime? @db.Date // İşe başlama (gerçek)
-  officialStartDate DateTime? @db.Date // İşe başlama (resmi)
-  leaveDate         DateTime? @db.Date // İşten ayrılış tarihi
+  actualStartDate   DateTime?     @db.Date // İşe başlama (gerçek)
+  officialStartDate DateTime?     @db.Date // İşe başlama (resmi)
+  leaveDate         DateTime?     @db.Date // İşten ayrılış tarihi
   leaveReason       String?
   workType          WorkType? // Çalışma şekli: tam zamanlı / yarı zamanlı / danışman
   workLocation      WorkLocation?
@@ -1150,7 +1150,7 @@ enum WorkLocation {
   OFFICE // Tam ofis
   REMOTE // Home office
   HYBRID // Hibrit
-  FIELD  // Tam saha
+  FIELD // Tam saha
 }
 
 enum AssetStatus {
@@ -1311,16 +1311,25 @@ model Dependent {
   @@index([userId])
 }
 
+/// Acil durum kişisinin eklendiği yer
+enum EmergencyContactSource {
+  PERSON_CARD // Kişi kartı (İK)
+  MY_PROFILE // Profilim (kişinin kendisi)
+}
+
 /// Acil durumlarda ulaşılacak yakınlar. Sayı sınırı yok.
 model EmergencyContact {
-  id           Int      @id @default(autoincrement())
+  id           Int                    @id @default(autoincrement())
   userId       Int
   fullName     String
   relationship String // Baba, Eş, Kardeş…
   phone        String
-  sortOrder    Int      @default(0)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  /// Kişi kartından eklenen kaydı yalnızca kişi kartı, Profilim'den ekleneni
+  /// yalnızca kişinin kendisi düzenleyip silebilir (Admin hariç).
+  source       EmergencyContactSource @default(PERSON_CARD)
+  sortOrder    Int                    @default(0)
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
 
   profile PersonnelProfile @relation(fields: [userId], references: [userId], onDelete: Cascade)
 
@@ -2551,15 +2560,15 @@ model KpiPeriod {
   updatedAt          DateTime               @updatedAt
   lockedAt           DateTime?
 
-  assignments KpiAssignment[]
-  evaluations KpiEvaluation[]
+  assignments          KpiAssignment[]
+  evaluations          KpiEvaluation[]
   /// Yönetici, departmanlar arası ve öz değerlendirmeler
-  performanceReviews PerformanceReview[]
+  performanceReviews   PerformanceReview[]
   /// Çalışanların diğer departmanlara verdiği puanlar
-  departmentRatings  DepartmentRating[]
+  departmentRatings    DepartmentRating[]
   departmentKpiResults DepartmentKpiResult[]
   personalKpiResults   PersonalKpiResult[]
-  developmentGoals   DevelopmentGoal[]
+  developmentGoals     DevelopmentGoal[]
 
   @@unique([startDate, endDate])
   @@index([status])
@@ -2670,13 +2679,13 @@ enum PerformanceReviewStatus {
 
 /// Değerlendirme formundaki yetkinlik (1-5 puanlanır). Silinmez, pasife alınır.
 model PerformanceCompetency {
-  id          Int      @id @default(autoincrement())
-  name        String
-  description String?
+  id            Int      @id @default(autoincrement())
+  name          String
+  description   String?
   /// Hangi formlarda sorulur
-  forManager  Boolean  @default(true)
-  forPeer     Boolean  @default(false)
-  forSelf     Boolean  @default(true)
+  forManager    Boolean  @default(true)
+  forPeer       Boolean  @default(false)
+  forSelf       Boolean  @default(true)
   /// Departman puanlama formunda sorulur (çalışan diğer departmanı puanlar)
   forDepartment Boolean  @default(false)
   /// Yönetici ve öz değerlendirme formundaki ağırlığı (%). Ortak KPI'lar: toplam 100.
@@ -2687,10 +2696,10 @@ model PerformanceCompetency {
   /// sistemden puanlanır; yönetici formunda bu puan ön dolu gelir, değiştirilirse
   /// gerekçe zorunludur. Boşsa kriteri yalnızca yönetici puanlar.
   systemHint    String?
-  sortOrder   Int      @default(0)
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  sortOrder     Int      @default(0)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   answers           PerformanceReviewAnswer[]
   departmentAnswers DepartmentRatingAnswer[]
@@ -2737,7 +2746,7 @@ model PerformanceReview {
 }
 
 model PerformanceReviewAnswer {
-  id             Int     @id @default(autoincrement())
+  id             Int      @id @default(autoincrement())
   reviewId       Int
   competencyId   Int
   /// Yetkinliğin o günkü adı (sonradan değişse de karne bozulmasın)
@@ -2746,7 +2755,7 @@ model PerformanceReviewAnswer {
   score          Int
   /// Gönderim anındaki sistem puanı (0-100); yönetici değiştirdiyse score'dan farklıdır
   autoScore      Decimal? @db.Decimal(5, 1)
-  comment        String? @db.Text
+  comment        String?  @db.Text
 
   review     PerformanceReview     @relation(fields: [reviewId], references: [id], onDelete: Cascade)
   competency PerformanceCompetency @relation(fields: [competencyId], references: [id], onDelete: Restrict)
@@ -2938,31 +2947,31 @@ model DevelopmentGoal {
 
 /// Karne ağırlıkları ve kurallar (tek satır, id = 1)
 model PerformanceSetting {
-  id                Int      @id @default(1)
+  id                 Int           @id @default(1)
   /// Genel puandaki paylar (%). Verisi olmayan bileşen düşülür, kalanlar oranlanır.
-  kpiWeight         Int      @default(40)
-  managerWeight     Int      @default(40)
-  peerWeight        Int      @default(20)
-  selfWeight        Int      @default(0)
+  kpiWeight          Int           @default(40)
+  managerWeight      Int           @default(40)
+  peerWeight         Int           @default(20)
+  selfWeight         Int           @default(0)
   /// Dakiklik (geç kalma) payı (%). ÇSYS girişlerinden otomatik hesaplanır.
-  punctualityWeight Int      @default(10)
+  punctualityWeight  Int           @default(10)
   /// Geç kalınan her gün için dakiklik puanından düşülen puan
-  latePenaltyPerDay Int      @default(10)
+  latePenaltyPerDay  Int           @default(10)
   /// İş hedefleri: Müşteri Ziyaret Raporum izni olanlar için aylık ziyaret hedefi
-  visitTargetMonthly Int     @default(20)
+  visitTargetMonthly Int           @default(20)
   /// İş hedefleri: Teklifler izni olanlar için aylık teklif hedefi
-  offerTargetMonthly Int     @default(8)
+  offerTargetMonthly Int           @default(8)
   /// "Dönem aç"ta varsayılan olarak seçilen dönem tipi
-  periodType        KpiPeriodType @default(MONTHLY)
+  periodType         KpiPeriodType @default(MONTHLY)
   /// Oturma dönemi: ekranlarda "puanlar prim / maaşa bağlanmaz" uyarısı
-  trialMode         Boolean  @default(true)
+  trialMode          Boolean       @default(true)
   /// Hedef genel puan (0-100)
-  targetScore       Int      @default(80)
+  targetScore        Int           @default(80)
   /// Dönem başlatılınca herkese öz değerlendirme açılsın mı
-  selfReviewEnabled Boolean  @default(true)
+  selfReviewEnabled  Boolean       @default(true)
   /// Departmanlar arası puan kişiye en az bu kadar değerlendirme gelince gösterilir (gizlilik)
-  peerMinCount      Int      @default(2)
-  updatedAt         DateTime @updatedAt
+  peerMinCount       Int           @default(2)
+  updatedAt          DateTime      @updatedAt
 }
 
 // ============================================================
@@ -3623,7 +3632,9 @@ model TrainingView {
   @@index([topicId])
 }
 
-/* ---------- Duyurular ---------- */
+/**
+ * ---------- Duyurular ----------
+ */
 
 enum AnnouncementPriority {
   /// Bilgi: pencere "Sonra" ile kapatılabilir, sonraki girişte yine çıkar
