@@ -4,6 +4,7 @@ import type {
   RequestRepository,
 } from "../repositories/request.repository.js";
 import { prisma } from "../config/env.js";
+import { collectPermissions, PERMISSION_SOURCES } from "../utils/effective-permissions.js";
 import { appUrl, sendMail } from "../utils/mailer.js";
 import { requestNumber } from "../utils/request-sla.js";
 import { pushConfigured, sendPushToUser } from "./push.service.js";
@@ -320,12 +321,17 @@ export class RequestNotifier {
       }
       if (targets.size === 0) return;
 
-      // Pasif kişilere gitmez
+      // Pasif kişilere ve Yazılım Talepleri sayfasını görme yetkisi
+      // (requests:view) olmayanlara gitmez
       const active = await prisma.user.findMany({
         where: { id: { in: [...targets.keys()] }, isActive: true },
-        select: { id: true },
+        select: { id: true, ...PERMISSION_SOURCES },
       });
-      const activeIds = new Set(active.map((user) => user.id));
+      const activeIds = new Set(
+        active
+          .filter((user) => (collectPermissions(user) as string[]).includes("requests:view"))
+          .map((user) => user.id),
+      );
 
       for (const [userId, text] of targets) {
         if (!activeIds.has(userId)) continue;
