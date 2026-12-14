@@ -2,10 +2,35 @@ import type { NextFunction, Request, Response } from "express";
 
 import type { SalesVisitService } from "../services/sales-visit.service.js";
 import type { SalesVisitInput } from "../types/sales-visit.js";
+import { prisma } from "../config/env.js";
+import { AuditAction, AuditModule } from "../generated/prisma/client.js";
+import { auditDate, auditFieldChanges, writeAudit } from "../utils/audit.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 
 type VisitParams = { id: string };
 type SubmitDayInput = { date: string };
+
+/** Kayıt geçmişinde gösterilen ziyaret alanları */
+const VISIT_FIELD_LABELS = {
+  firmName: "Firma",
+  date: "Tarih",
+  visitedAt: "Ziyaret saati",
+  meetingType: "Görüşme şekli",
+  address: "Adres",
+  employeeCount: "Çalışan sayısı",
+  contactName: "Görüşülen kişi",
+  contactTitle: "Görevi",
+  phone: "Telefon",
+  email: "E-posta",
+  services: "Hizmetler",
+  otherService: "Diğer hizmet",
+  potentialJobs: "Çıkabilecek işler",
+  notes: "Notlar",
+} as const;
+
+function findVisitForAudit(id: number) {
+  return prisma.salesVisit.findUnique({ where: { id } }).catch(() => null);
+}
 
 function requireUserId(req: Request): number {
   const userId = req.user?.id;
@@ -46,11 +71,21 @@ export class SalesVisitController {
     next: NextFunction,
   ): Promise<void> => {
     try {
+      const actorId = requireUserId(req);
       const visit = await this.salesVisitService.create(
-        requireUserId(req),
+        actorId,
         req.body,
         req.user!.permissions,
       );
+
+      await writeAudit({
+        userId: actorId,
+        action: AuditAction.CREATE,
+        module: AuditModule.SALES_VISIT,
+        entityId: visit.id,
+        details: `Müşteri ziyareti eklendi: ${visit.firmName} (${auditDate(visit.date)}), görüşülen ${visit.contactName}`,
+        ipAddress: req.ip,
+      });
 
       res.status(HTTP_STATUS.CREATED).json({ visit });
     } catch (error) {
@@ -64,12 +99,26 @@ export class SalesVisitController {
     next: NextFunction,
   ): Promise<void> => {
     try {
+      const actorId = requireUserId(req);
+      const visitId = Number(req.params.id);
+      const before = await findVisitForAudit(visitId);
       const visit = await this.salesVisitService.update(
-        requireUserId(req),
-        Number(req.params.id),
+        actorId,
+        visitId,
         req.body,
         req.user!.permissions,
       );
+      const after = await findVisitForAudit(visitId);
+
+      const changes = auditFieldChanges(before, after, VISIT_FIELD_LABELS);
+      await writeAudit({
+        userId: actorId,
+        action: AuditAction.UPDATE,
+        module: AuditModule.SALES_VISIT,
+        entityId: visitId,
+        details: `Müşteri ziyareti düzenlendi: ${visit.firmName} (${auditDate(visit.date)})${changes ? ` — ${changes}` : ""}`,
+        ipAddress: req.ip,
+      });
 
       res.status(HTTP_STATUS.OK).json({ visit });
     } catch (error) {
@@ -83,10 +132,21 @@ export class SalesVisitController {
     next: NextFunction,
   ): Promise<void> => {
     try {
-      await this.salesVisitService.remove(
-        requireUserId(req),
-        Number(req.params.id),
-      );
+      const actorId = requireUserId(req);
+      const visitId = Number(req.params.id);
+      const before = await findVisitForAudit(visitId);
+      await this.salesVisitService.remove(actorId, visitId);
+
+      await writeAudit({
+        userId: actorId,
+        action: AuditAction.DELETE,
+        module: AuditModule.SALES_VISIT,
+        entityId: visitId,
+        details: before
+          ? `Müşteri ziyareti silindi: ${before.firmName} (${auditDate(before.date)}), görüşülen ${before.contactName}`
+          : `Müşteri ziyareti silindi: #${visitId}`,
+        ipAddress: req.ip,
+      });
 
       res.status(HTTP_STATUS.NO_CONTENT).send();
     } catch (error) {
@@ -100,10 +160,16 @@ export class SalesVisitController {
     next: NextFunction,
   ): Promise<void> => {
     try {
-      const day = await this.salesVisitService.submitDay(
-        requireUserId(req),
-        req.body.date,
-      );
+      const actorId = requireUserId(req);
+      const day = await this.salesVisitService.submitDay(actorId, req.body.date);
+
+      await writeAudit({
+        userId: actorId,
+        action: AuditAction.UPDATE,
+        module: AuditModule.SALES_VISIT,
+        details: `Ziyaret günü kapatılıp gönderildi: ${auditDate(req.body.date)}`,
+        ipAddress: req.ip,
+      });
 
       res.status(HTTP_STATUS.OK).json({ day });
     } catch (error) {
@@ -224,11 +290,22 @@ export class SalesVisitController {
     next: NextFunction,
   ): Promise<void> => {
     try {
+      const actorId = requireUserId(req);
+      const file = req.file as Express.Multer.File;
       const visit = await this.salesVisitService.addAttachment(
-        requireUserId(req),
+        actorId,
         Number(req.params.id),
-        req.file as Express.Multer.File,
+        file,
       );
+
+      await writeAudit({
+        userId: actorId,
+        action: AuditAction.CREATE,
+        module: AuditModule.SALES_VISIT,
+        entityId: visit.id,
+        details: `Ziyarete dosya eklendi: ${file?.originalname ?? "-"} (${visit.firmName}, ${auditDate(visit.date)})`,
+        ipAddress: req.ip,
+      });
 
       res.status(HTTP_STATUS.OK).json({ visit });
     } catch (error) {
@@ -242,10 +319,24 @@ export class SalesVisitController {
     next: NextFunction,
   ): Promise<void> => {
     try {
+      const actorId = requireUserId(req);
+      const attachmentId = Number(req.params.id);
+      const attachment = await prisma.salesVisitAttachment
+        .findUnique({ where: { id: attachmentId }, select: { fileName: true } })
+        .catch(() => null);
       const visit = await this.salesVisitService.deleteAttachment(
-        requireUserId(req),
-        Number(req.params.id),
+        actorId,
+        attachmentId,
       );
+
+      await writeAudit({
+        userId: actorId,
+        action: AuditAction.DELETE,
+        module: AuditModule.SALES_VISIT,
+        entityId: visit.id,
+        details: `Ziyaretten dosya silindi: ${attachment?.fileName ?? `#${attachmentId}`} (${visit.firmName}, ${auditDate(visit.date)})`,
+        ipAddress: req.ip,
+      });
 
       res.status(HTTP_STATUS.OK).json({ visit });
     } catch (error) {
