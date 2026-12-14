@@ -42,6 +42,10 @@ export type DependentItem = {
     tcNoMasked: string | null;
     phone: string | null;
     birthDate: DateString | null;
+    /** Düzenleme süresinin bittiği an (ISO). Eklenmeden 7 gün sonra. */
+    editableUntil: string;
+    /** Yanıtı isteyen kişi bu kaydı şu an düzenleyip silebilir mi */
+    canEdit: boolean;
 };
 
 /** Ek e-posta hesabının türü: Gmail ("Diğer (Gmail)") ya da ek Outlook hesabı */
@@ -62,7 +66,15 @@ export type EmergencyContactItem = {
     fullName: string;
     relationship: string;
     phone: string;
+    /** Kaydın eklendiği yer: kişi kartı ya da kişinin kendi Profilim'i */
+    source: EmergencyContactSourceValue;
+    /** Düzenleme süresinin bittiği an (ISO). Eklenmeden 7 gün sonra. */
+    editableUntil: string;
+    /** Yanıtı isteyen kişi bu kaydı kişi kartından şu an düzenleyip silebilir mi */
+    canEdit: boolean;
 };
+
+export type EmergencyContactSourceValue = "PERSON_CARD" | "MY_PROFILE";
 
 /** Özlük evrakı. Dosyanın kendisi ayrı uç noktadan, yetki kontrolü ve kayıtla alınır. */
 export type PersonnelDocumentItem = {

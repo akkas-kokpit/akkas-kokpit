@@ -249,6 +249,10 @@ export type Dependent = {
     tcNoMasked: string | null;
     phone: string | null;
     birthDate: string | null;
+    /** Düzenleme süresinin bittiği an (ISO): eklenmeden 7 gün sonra */
+    editableUntil: string;
+    /** Bu kişi kaydı şu an düzenleyip silebilir mi (kural backend'de) */
+    canEdit: boolean;
 };
 
 export type EmergencyContact = {
@@ -256,7 +260,19 @@ export type EmergencyContact = {
     fullName: string;
     relationship: string; // "Baba", "Eş", "Kardeş"…
     phone: string;
+    /** Kişi kartından (İK) mı, kişinin kendi Profilim'inden mi eklendi */
+    source: "PERSON_CARD" | "MY_PROFILE";
+    /** Düzenleme süresinin bittiği an (ISO): eklenmeden 7 gün sonra */
+    editableUntil: string;
+    /** Bu kişi kaydı kişi kartından şu an düzenleyip silebilir mi (kural backend'de) */
+    canEdit: boolean;
 };
+
+/** Düzenleme süresinden kalan gün (bugün dahil, yukarı yuvarlanır); süre dolduysa 0 */
+export function editDaysLeft(editableUntil: string, now: Date = new Date()): number {
+    const ms = new Date(editableUntil).getTime() - now.getTime();
+    return ms > 0 ? Math.ceil(ms / (24 * 60 * 60 * 1000)) : 0;
+}
 
 /* Düzenleme girdileri: kart bölüm bölüm kaydedilir, hepsi kısmi */
 
@@ -329,7 +345,7 @@ export type SensitiveLog = {
     actor: { id: number; fullName: string };
     createdAt: string;
 };
-export type EmergencyContactInput = Omit<EmergencyContact, "id">;
+export type EmergencyContactInput = Pick<EmergencyContact, "fullName" | "relationship" | "phone">;
 
 /* ------------------------------------------------------------------ */
 /* API — backend'de /personnel altında                                 */
@@ -487,6 +503,24 @@ export async function addDependent(
     return r.dependent;
 }
 
+
+/** Eklendikten sonra 7 gün; gönderilmeyen alana dokunulmaz */
+export async function updateDependent(
+    userId: number,
+    dependentId: number,
+    input: Partial<DependentInput>,
+): Promise<Dependent> {
+    const r = await apiFetch<{ dependent: Dependent }>(
+        `${base(userId)}/dependents/${dependentId}`,
+        { method: "PATCH", body: JSON.stringify(input) },
+    );
+    return r.dependent;
+}
+
+export async function deleteDependent(userId: number, dependentId: number): Promise<void> {
+    await apiFetch(`${base(userId)}/dependents/${dependentId}`, { method: "DELETE" });
+}
+
 /* Acil durum */
 
 export async function addEmergencyContact(
@@ -498,6 +532,24 @@ export async function addEmergencyContact(
         { method: "POST", body: JSON.stringify(input) },
     );
     return r.contact;
+}
+
+
+/** Yalnızca kişi kartından eklenen kayıt, eklendikten sonra 7 gün */
+export async function updateEmergencyContact(
+    userId: number,
+    contactId: number,
+    input: Partial<EmergencyContactInput>,
+): Promise<EmergencyContact> {
+    const r = await apiFetch<{ contact: EmergencyContact }>(
+        `${base(userId)}/emergency-contacts/${contactId}`,
+        { method: "PATCH", body: JSON.stringify(input) },
+    );
+    return r.contact;
+}
+
+export async function deleteEmergencyContact(userId: number, contactId: number): Promise<void> {
+    await apiFetch(`${base(userId)}/emergency-contacts/${contactId}`, { method: "DELETE" });
 }
 
 /* Evraklar */

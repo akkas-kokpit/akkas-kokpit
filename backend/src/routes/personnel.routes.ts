@@ -16,6 +16,9 @@ import {
     createCompanySchema,
     createDependentSchema,
     createEmergencyContactSchema,
+    contactIdSchema,
+    updateDependentSchema,
+    updateEmergencyContactSchema,
     createJobTitleSchema,
     updateJobTitleSchema,
     dependentIdSchema,
@@ -268,7 +271,23 @@ personnelRouter.post(
     c.addDependent,
 );
 
-/* Aile kaydı eklendikten sonra düzenlenemez ve silinemez: PATCH / DELETE ucu yok. */
+/* Aile kaydı eklendikten sonra 7 gün düzenlenip silinebilir, sonra kilitlenir
+   (Admin için süre sınırı yok). Süre kontrolü serviste. */
+
+personnelRouter.patch(
+    "/:id/dependents/:dependentId",
+    profileView,
+    profileEdit,
+    validate(updateDependentSchema),
+    c.updateDependent,
+);
+personnelRouter.delete(
+    "/:id/dependents/:dependentId",
+    profileView,
+    profileEdit,
+    validate(dependentIdSchema),
+    c.deleteDependent,
+);
 
 /* ------------------------------ Acil durum ----------------------------- */
 
@@ -280,7 +299,24 @@ personnelRouter.post(
     c.addEmergencyContact,
 );
 
-/* Acil durum kişisi eklendikten sonra düzenlenemez ve silinemez: PATCH / DELETE ucu yok. */
+/* Kişi kartından eklenen acil durum kişisi 7 gün kişi kartından düzenlenip
+   silinebilir; kişinin Profilim'den eklediğine buradan dokunulamaz.
+   Admin için ikisi de geçerli değil. Kontroller serviste. */
+
+personnelRouter.patch(
+    "/:id/emergency-contacts/:contactId",
+    profileView,
+    profileEdit,
+    validate(updateEmergencyContactSchema),
+    c.updateEmergencyContact,
+);
+personnelRouter.delete(
+    "/:id/emergency-contacts/:contactId",
+    profileView,
+    profileEdit,
+    validate(contactIdSchema),
+    c.deleteEmergencyContact,
+);
 
 /* ------------------------------- Evraklar ------------------------------ */
 /* Yetki kontrolü dosya yükleme işleminden önce yapılır. */
