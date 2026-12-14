@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { hasPermission } from "../../_lib/permissions";
 import { CheckupPdfButton } from "./checkup/checkup-pdf-button";
 import { CheckupReportButton } from "./checkup/checkup-report-button";
+import { formatPhone } from "@/lib/phone";
 
 function toSearchText(value: string) {
   return value.toLocaleLowerCase("tr-TR").replace(/\s+/g, "");
@@ -368,7 +369,7 @@ export function CheckupsScreen() {
                           onClick={(event) => event.stopPropagation()}
                           className="shrink-0 text-xs font-medium text-primary-foreground underline-offset-2 hover:underline"
                         >
-                          {contact.phone}
+                          {formatPhone(contact.phone)}
                         </a>
                       )}
                     </div>
@@ -517,7 +518,7 @@ export function CheckupsScreen() {
                             {item.contactPersons.at(-1)?.fullName}
                           </span>
                           <span className="whitespace-nowrap text-xs text-muted-foreground">
-                            {item.contactPersons.at(-1)?.phone}
+                            {formatPhone(item.contactPersons.at(-1)?.phone)}
                           </span>
                         </div>
                       ) : (

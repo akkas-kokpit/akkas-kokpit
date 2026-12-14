@@ -143,7 +143,7 @@ function normalizePhone(
     let digits = value.replace(/[\s()-]/g, "");
     if (digits.startsWith("+90")) digits = `0${digits.slice(3)}`;
     if (!/^0\d{10}$/.test(digits)) {
-        errors.push({ field, message: `${label} 0 ile başlayan 11 haneli olmalı (05xx xxx xx xx).` });
+        errors.push({ field, message: `${label} 0 ile başlayan 11 haneli olmalı (0 5xx xxx xx xx).` });
         return null;
     }
     return digits;

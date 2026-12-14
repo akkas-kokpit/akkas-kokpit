@@ -1,6 +1,7 @@
 import { API_URL, ApiError, apiFetch } from "@/lib/api";
 import { clearSession, getAccessToken } from "@/lib/auth-storage";
 import { PDKS_SCHEDULED_BREAKS } from "@/lib/pdks-lunch";
+import { formatPhone as formatPhoneDisplay } from "@/lib/phone";
 
 /* ------------------------------------------------------------------ */
 /* Sabit listeler                                                      */
@@ -927,7 +928,7 @@ export function phoneLineKind(name: string | null | undefined): PhoneLineKind {
     return null;
 }
 
-/** Listede gösterilecek hat: "Dahili 1234" ya da "0532 123 45 67 · Turkcell" */
+/** Listede gösterilecek hat: "Dahili 1234" ya da "0 532 123 45 67 · Turkcell" */
 export function phoneLineLabel(a: Pick<AssetListItem, "category" | "phoneNumber" | "operator" | "operatorOther">): string | null {
     if (!a.phoneNumber) return null;
     if (phoneLineKind(a.category.name) === "DESK") return `Dahili ${a.phoneNumber}`;
@@ -935,7 +936,7 @@ export function phoneLineLabel(a: Pick<AssetListItem, "category" | "phoneNumber"
     return op ? `${formatPhone(a.phoneNumber)} · ${op}` : formatPhone(a.phoneNumber);
 }
 
-/** "0532 123 45 67", "+90 532..." → "5321234567"; geçersizse null */
+/** "0 532 123 45 67", "+90 532..." → "5321234567"; geçersizse null */
 export function normalizePhone(value: string): string | null {
     let digits = value.replace(/\D/g, "");
     if (digits.length === 12 && digits.startsWith("90")) digits = digits.slice(2);
@@ -943,11 +944,9 @@ export function normalizePhone(value: string): string | null {
     return /^5\d{9}$/.test(digits) ? digits : null;
 }
 
-/** "5321234567" → "0532 123 45 67" */
+/** "5321234567" → "0 532 123 45 67" */
 export function formatPhone(digits: string): string {
-    return digits.length === 10
-        ? `0${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6, 8)} ${digits.slice(8)}`
-        : digits;
+    return formatPhoneDisplay(digits);
 }
 
 /** Listeden seçilen operatör ya da "Diğer" ile yazılan ad */

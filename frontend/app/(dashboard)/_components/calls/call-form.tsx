@@ -307,10 +307,10 @@ export function CallForm({
                                 setCallerPhone((value) => (value.trim() ? formatPhone(value) : ""));
                             }}
                             aria-invalid={!!show("callerPhone")}
-                            placeholder="0532 123 45 67"
+                            placeholder="0 532 123 45 67"
                             value={callerPhone}
                             onChange={(e) => {
-                                // Ziyaretçi formundaki gibi yazarken gruplanır (0532 123 45 67), en fazla 11 hane.
+                                // Ziyaretçi formundaki gibi yazarken gruplanır (0 532 123 45 67), en fazla 11 hane.
                                 // Boşluk silinmek istendiyse önündeki rakam silinir (biçim boşluğu geri koyar)
                                 const raw = e.target.value;
                                 const digitsOf = (value: string) => value.replace(/\D/g, "");
@@ -341,12 +341,12 @@ export function CallForm({
                                         className="flex w-full flex-wrap items-baseline gap-x-2 rounded-md bg-card px-2.5 py-1.5 text-left text-sm hover:bg-secondary"
                                     >
                                         <span className="font-medium">
-                                            {caller.callerName ?? caller.companyName ?? caller.callerPhone}
+                                            {caller.callerName ?? caller.companyName ?? formatPhone(caller.callerPhone ?? "")}
                                         </span>
                                         <span className="text-xs text-muted-foreground">
                                             {[
                                                 caller.callerName ? caller.companyName : null,
-                                                caller.callerPhone,
+                                                caller.callerPhone ? formatPhone(caller.callerPhone) : null,
                                                 `${caller.callCount > 1 ? `${caller.callCount} arama, ` : ""}son ${visitDateTime(caller.lastCalledAt)}`,
                                             ]
                                                 .filter(Boolean)

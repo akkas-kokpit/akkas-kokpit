@@ -701,7 +701,7 @@ export function WhatsappPanel({
                 type="tel"
                 value={phone}
                 onChange={(event) => setPhone(event.target.value)}
-                placeholder="0532 000 00 00"
+                placeholder="0 532 000 00 00"
                 className={cn(fieldClass, "h-10", phoneError ? "border-destructive" : "border-input")}
               />
             </Field>

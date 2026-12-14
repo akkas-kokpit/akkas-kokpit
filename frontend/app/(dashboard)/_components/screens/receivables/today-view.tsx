@@ -18,6 +18,7 @@ import { ErrorNote } from "../offers/offer-ui";
 import { ReplyTag } from "./reply-tag";
 import { normalize, taskKind, TASK_TITLES, type DisplayRow, type TaskKind } from "./rows";
 import { useReveal } from "./use-reveal";
+import { formatPhone } from "@/lib/phone";
 
 /**
  * Bugünkü iş sırası: tek sıkı tablo, sayfa yok. Gruplar sırayla: cevap verenler,
@@ -226,7 +227,7 @@ export function TodayView({
                         {formatMobile(it.row.mobile)}
                       </a>
                     ) : it.row.phoneRaw ? (
-                      <span title="Sabit hat">{it.row.phoneRaw}</span>
+                      <span title="Sabit hat">{formatPhone(it.row.phoneRaw)}</span>
                     ) : (
                       <span className="text-muted-foreground">—</span>
                     )}

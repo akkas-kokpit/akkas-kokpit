@@ -38,6 +38,7 @@ import { cn } from "@/lib/utils";
 import { ErrorNote } from "../offers/offer-ui";
 import { DecisionBadge } from "./decision-badge";
 import { PaymentCalendarStrip } from "./payment-calendar";
+import { formatPhone } from "@/lib/phone";
 
 /**
  * Firma paneli (Cari Borçlar'da satıra tıklayınca sağda açılır):
@@ -737,7 +738,7 @@ function WhatsAppSection({
             </span>
             {r.text && !r.action && <span className="text-sm">“{r.text}”</span>}
             <span className="text-xs text-muted-foreground">
-              {formatDateTime(r.receivedAt)} · +{r.phone} · Aşağıdan ya da Kapso&apos;dan cevap yazınca kendiliğinden işlenir;
+              {formatDateTime(r.receivedAt)} · {formatPhone(`+${r.phone}`)} · Aşağıdan ya da Kapso&apos;dan cevap yazınca kendiliğinden işlenir;
               cevap gerekmiyorsa &quot;İşlendi&quot; deyin.
             </span>
           </div>

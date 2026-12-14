@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "../../confirm-dialog";
 import { ErrorNote } from "../offers/offer-ui";
 import { MovementUpload } from "./movement-upload";
+import { formatPhone } from "@/lib/phone";
 
 /**
  * DİA bakiye Excel'i yükleme: dosya seçilir, önizleme gösterilir (veritabanına
@@ -496,7 +497,7 @@ function PreviewTable({
                   formatMobile(r.mobile)
                 ) : r.phoneRaw ? (
                   <span className="text-amber-700" title={r.phoneRaw}>
-                    Sabit hat: {r.phoneRaw}
+                    Sabit hat: {formatPhone(r.phoneRaw)}
                   </span>
                 ) : (
                   <span className="text-muted-foreground">Yok</span>

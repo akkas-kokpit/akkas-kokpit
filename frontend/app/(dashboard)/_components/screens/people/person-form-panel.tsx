@@ -17,6 +17,7 @@ import {
   updateUser,
   type Person,
 } from "@/lib/users";
+import { formatPhoneInput } from "@/lib/phone";
 
 interface PersonFormPanelProps {
   person: Person | null;
@@ -37,24 +38,18 @@ const WORK_TYPES = Object.keys(WORK_TYPE_LABELS) as WorkType[];
 const ROLES: UserRole[] = ["USER", "VEHICLE_MANAGER", "ADMIN"];
 
 /**
- * Telefonu 0XXX XXX XX XX biçimine getirir, en fazla 11 rakam.
+ * Telefonu 0 XXX XXX XX XX biçimine getirir, en fazla 11 rakam.
  * +90 / 0090 ile yapıştırılan numarada ülke kodu atılır.
  */
 function formatPhone(value: string): string {
-  let digits = value.replace(/\D/g, "");
-  if (/^\s*(\+|00)90/.test(value)) digits = digits.replace(/^0{0,2}90/, "");
-  if (digits && digits[0] !== "0") digits = `0${digits}`;
-  digits = digits.slice(0, 11);
-  return [digits.slice(0, 4), digits.slice(4, 7), digits.slice(7, 9), digits.slice(9)]
-    .filter(Boolean)
-    .join(" ");
+  return formatPhoneInput(value);
 }
 
 /** Boşsa sorun yok (isteğe bağlı); doluysa 0 ile başlayan 11 rakam olmalı */
 function phoneError(value: string): string | null {
   const digits = value.replace(/\D/g, "");
   if (!digits) return null;
-  if (digits.length !== 11) return "Telefon 11 haneli olmalı (0212 123 45 67 gibi).";
+  if (digits.length !== 11) return "Telefon 11 haneli olmalı (0 212 123 45 67 gibi).";
   if (digits[1] === "0") return "Geçerli bir alan kodu girin.";
   return null;
 }
@@ -264,7 +259,7 @@ export function PersonFormPanel({
           inputMode="tel"
           value={phone}
           onChange={(e) => setPhone(formatPhone(e.target.value))}
-          placeholder="0532 123 45 67"
+          placeholder="0 532 123 45 67"
           maxLength={14}
           aria-invalid={!!phoneErr}
           className="h-11 bg-background tabular-nums placeholder:text-subtle placeholder:opacity-60"

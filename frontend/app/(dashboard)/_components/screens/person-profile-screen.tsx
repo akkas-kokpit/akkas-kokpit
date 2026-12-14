@@ -56,6 +56,7 @@ import {
 } from "./people/person-sections";
 import { EmailSignatureSection } from "./people/email-signature-section";
 import { LeaveSection } from "./people/person-card/leave-section";
+import { formatPhone } from "@/lib/phone";
 /* ------------------------------------------------------------------ */
 /* Sekmeler (adres çubuğunda #ozluk gibi görünür, yenileyince kalır)   */
 /* ------------------------------------------------------------------ */
@@ -376,13 +377,13 @@ export function PersonProfileScreen() {
                                     {person.phone && (
                                         <a
                                             href={`tel:${person.phone.replace(/\s+/g, "")}`}
-                                            aria-label={`Ara: ${person.phone}`}
-                                            title={person.phone}
+                                            aria-label={`Ara: ${formatPhone(person.phone)}`}
+                                            title={formatPhone(person.phone)}
                                             className={actionClass}
                                         >
                                             <Phone className="size-3.5" aria-hidden />
                                             <span className="hidden xl:inline tabular-nums">
-                                                {person.phone}
+                                                {formatPhone(person.phone)}
                                             </span>
                                         </a>
                                     )}

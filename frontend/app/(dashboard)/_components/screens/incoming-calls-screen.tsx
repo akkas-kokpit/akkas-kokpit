@@ -42,6 +42,7 @@ import {
 import { addDays } from "@/lib/daily-entries";
 import { cn } from "@/lib/utils";
 import { dayLabel, istanbulDate, visitDateTime, visitTime } from "@/lib/visitors";
+import { formatPhone } from "@/lib/phone";
 
 type Tab = "day" | "history";
 
@@ -424,7 +425,7 @@ function PendingCallbacks({
                         <div className="flex min-w-[200px] flex-1 flex-col">
                             <span className="font-medium">{callerTitle(call)}</span>
                             <span className="text-xs text-muted-foreground">
-                                {[call.callerName || call.companyName ? call.callerPhone : null, call.note]
+                                {[call.callerName || call.companyName ? formatPhone(call.callerPhone) : null, call.note]
                                     .filter(Boolean)
                                     .join(" · ") || "Not yok"}
                             </span>
@@ -509,7 +510,7 @@ function CallsTable({
                             <td className={cn(td, "tabular-nums whitespace-nowrap")}>
                                 {call.callerPhone ? (
                                     <a href={telHref(call.callerPhone)} className="hover:underline">
-                                        {call.callerPhone}
+                                        {formatPhone(call.callerPhone)}
                                     </a>
                                 ) : (
                                     <span className="text-muted-foreground">—</span>

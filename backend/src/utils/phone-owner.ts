@@ -4,7 +4,7 @@ import { HTTP_STATUS } from "./http-status.js";
 
 /**
  * Telefon numarasının karşılaştırma anahtarı: yazım biçimi ne olursa olsun
- * ("0532 123 45 67", "05321234567", "+90 532 123 45 67") son 10 hane.
+ * ("0 532 123 45 67", "05321234567", "+90 532 123 45 67") son 10 hane.
  * 10 haneden kısa değerler (dahili vb.) karşılaştırılmaz.
  */
 export function phoneKey(value: string | null | undefined): string | null {

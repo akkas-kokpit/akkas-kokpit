@@ -270,7 +270,7 @@ function validDate(y: number, mo: number, d: number): string | null {
 }
 
 /**
- * Telefon metinlerinden ilk Türkiye cep numarası: "0532 123 45 67 / 0212 …" -> "905321234567".
+ * Telefon metinlerinden ilk Türkiye cep numarası: "0 532 123 45 67 / 0212 …" -> "905321234567".
  * Cep yoksa null.
  */
 export function pickMobile(texts: string[]): string | null {

@@ -1,4 +1,5 @@
 import { apiFetch } from "@/lib/api";
+import { formatPhone } from "@/lib/phone";
 
 /**
  * Cari Borçlar: DİA bakiye Excel'i ve firmaların borç listesi.
@@ -542,10 +543,10 @@ const moneyShort = new Intl.NumberFormat("tr-TR", { style: "currency", currency:
 export const formatMoney = (value: number) => money.format(value);
 export const formatMoneyShort = (value: number) => moneyShort.format(value);
 
-/** 905321234567 -> 0532 123 45 67 */
+/** 905321234567 -> 0 532 123 45 67 */
 export function formatMobile(value: string) {
   const d = value.startsWith("90") ? value.slice(2) : value;
-  return d.length === 10 ? `0${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6, 8)} ${d.slice(8)}` : value;
+  return d.length === 10 ? formatPhone(d) : value;
 }
 
 /** 2026-10-15 -> 15.10.2026 */

@@ -70,13 +70,13 @@ export function parsePhone(raw: string): PhoneResult {
         else if (national.startsWith("0") && national.length === 11) national = national.slice(1);
 
         if (national.length !== 10) {
-            return { ok: false, error: "Telefon 10 haneli olmalı (örn. 0532 123 45 67)." };
+            return { ok: false, error: "Telefon 10 haneli olmalı (örn. 0 532 123 45 67)." };
         }
         // 5xx cep, 2xx/3xx/4xx sabit hat, 850 vb. özel numaralar
         if (!/^[2-58]/.test(national)) {
-            return { ok: false, error: "Geçerli bir telefon numarası yazın (örn. 0532 123 45 67)." };
+            return { ok: false, error: "Geçerli bir telefon numarası yazın (örn. 0 532 123 45 67)." };
         }
-        const display = `0${national.slice(0, 3)} ${national.slice(3, 6)} ${national.slice(6, 8)} ${national.slice(8)}`;
+        const display = `0 ${national.slice(0, 3)} ${national.slice(3, 6)} ${national.slice(6, 8)} ${national.slice(8)}`;
         return { ok: true, e164: `+90${national}`, display };
     }
 

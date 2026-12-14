@@ -28,6 +28,7 @@ import {
   TRAINING_QUESTION,
   type Question,
 } from "./checkup-questions";
+import { formatPhone } from "@/lib/phone";
 
 // ---------------------------------------------------------------
 // Font: Türkçe karakterler (ı, ş, ğ, İ) için Noto Sans gerekli.
@@ -654,7 +655,7 @@ function CheckupPdfDocument({ values }: { values: CheckupData }) {
           rows={values.contactPersons.map((c) => [
             text(c.fullName),
             text(c.role),
-            text(c.phone),
+            text(formatPhone(c.phone)),
             text(c.email),
           ])}
           emptyText="Henüz görüşülen kişi eklenmedi."

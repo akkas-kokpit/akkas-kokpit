@@ -14,21 +14,17 @@ import { ConfirmDialog } from "../../../confirm-dialog";
 import { InputField, Section, TextInput } from "../person-card-ui";
 import type { Notify } from "../person-sections";
 import { EditRuleInfo, EditWindowBadge, RecordActions } from "./record-actions";
+import { formatPhoneInput } from "@/lib/phone";
+import { formatPhone as formatPhoneDisplay } from "@/lib/phone";
 
 const digits = (v: string) => v.replace(/\D/g, "");
 const lettersOnly = (v: string) => v.replace(/[^\p{L}\s'.-]/gu, "");
 const errMsg = (err: unknown, fallback: string) =>
     err instanceof Error && err.message ? err.message : fallback;
 
-/** Türkiye telefonu: yazarken "0532 123 45 67" biçimine sokar */
+/** Türkiye telefonu: yazarken "0 532 123 45 67" biçimine sokar */
 function formatPhone(raw: string): string {
-    let d = raw.replace(/\D/g, "");
-    if (d.startsWith("90")) d = d.slice(2);
-    if (d && !d.startsWith("0")) d = `0${d}`;
-    d = d.slice(0, 11);
-    return [d.slice(0, 4), d.slice(4, 7), d.slice(7, 9), d.slice(9, 11)]
-        .filter(Boolean)
-        .join(" ");
+    return formatPhoneInput(raw);
 }
 
 /** 0 ile başlayan 11 hane (cep veya sabit hat) */
@@ -159,7 +155,7 @@ export function EmergencySection({
                     )}
                 </InputField>
                 <InputField label="Cep telefonu">
-                    {({ id }) => <TextInput id={id} type="tel" inputMode="tel" placeholder="05xx xxx xx xx" value={draft.phone} onChange={(v) => setDraft({ ...draft, phone: formatPhone(v) })} className="tabular-nums" />}
+                    {({ id }) => <TextInput id={id} type="tel" inputMode="tel" placeholder="0 5xx xxx xx xx" value={draft.phone} onChange={(v) => setDraft({ ...draft, phone: formatPhone(v) })} className="tabular-nums" />}
                 </InputField>
             </div>
             {/* Hızlı seçim: yakınlık (Profilim ile aynı) */}
@@ -235,7 +231,7 @@ export function EmergencySection({
                                 href={`tel:${item.phone.replace(/\s+/g, "")}`}
                                 className="truncate tabular-nums hover:underline"
                             >
-                                {item.phone}
+                                {formatPhoneDisplay(item.phone)}
                             </a>
                         </div>
                         {/* Aile ile aynı hizada kalsın: 3. sütun boş */}

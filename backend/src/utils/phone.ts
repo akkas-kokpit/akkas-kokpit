@@ -32,3 +32,27 @@ export function isValidPhoneList(value: string): boolean {
 
   return parts.length > 0 && parts.every(isValidPhoneNumber);
 }
+
+/**
+ * Gösterim biçimi (ekranla aynı): "05551234567", "+90 555 123 4567"
+ * → "0 555 123 45 67". "/" ya da "," ile ayrılmış birden fazla numara tek tek
+ * biçimlenir; tanınmayan (yabancı, dahili vb.) numaralar olduğu gibi kalır.
+ */
+export function formatPhoneDisplay(raw: string | null | undefined): string {
+  if (!raw) return "";
+  const value = raw.trim();
+  if (!value) return "";
+  if (/[\/,]/.test(value)) {
+    return value
+      .split(/\s*([\/,])\s*/)
+      .map((part) => (part === "/" ? " / " : part === "," ? ", " : formatPhoneDisplay(part)))
+      .join("");
+  }
+  let d = value.replace(/\D/g, "");
+  if (value.startsWith("00")) d = d.slice(2);
+  if ((value.startsWith("+") || value.startsWith("00")) && !d.startsWith("90")) return value;
+  if (d.length === 12 && d.startsWith("90")) d = d.slice(2);
+  if (d.length === 10 && !d.startsWith("0")) d = `0${d}`;
+  if (!/^0\d{10}$/.test(d)) return value;
+  return `${d[0]} ${d.slice(1, 4)} ${d.slice(4, 7)} ${d.slice(7, 9)} ${d.slice(9)}`;
+}

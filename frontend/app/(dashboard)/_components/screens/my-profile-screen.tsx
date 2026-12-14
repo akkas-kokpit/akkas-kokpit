@@ -56,6 +56,7 @@ import { EditWindowBadge } from "./people/person-card/record-actions";
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "../confirm-dialog";
 import { DisclosureCard } from "../disclosure";
+import { formatPhoneInput } from "@/lib/phone";
 
 /* ------------------------------------------------------------------ */
 /* Yardımcılar                                                          */
@@ -65,10 +66,9 @@ type Toast = { id: number; kind: "success" | "error"; text: string };
 
 const RELATIONSHIP_SUGGESTIONS = ["Anne", "Baba", "Eş", "Kardeş", "Çocuk", "Akraba", "Arkadaş"];
 
-/** Yazarken "05xx xxx xx xx" biçimine sokar */
+/** Yazarken "0 5xx xxx xx xx" biçimine sokar */
 function maskPhone(value: string): string {
-    const d = value.replace(/\D/g, "").slice(0, 11);
-    return [d.slice(0, 4), d.slice(4, 7), d.slice(7, 9), d.slice(9, 11)].filter(Boolean).join(" ");
+    return formatPhoneInput(value);
 }
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -567,7 +567,7 @@ function ContactForm({
                         disabled={saving}
                         aria-invalid={!!errors.personalPhone}
                         onChange={(event) => setPersonalPhone(maskPhone(event.target.value))}
-                        placeholder="05xx xxx xx xx"
+                        placeholder="0 5xx xxx xx xx"
                         className={cn(inputClass, "tabular-nums")}
                     />
                 </FormField>
@@ -889,7 +889,7 @@ function ContactPersonForm({
                         disabled={saving}
                         aria-invalid={!!errors.phone}
                         onChange={(event) => setPhone(maskPhone(event.target.value))}
-                        placeholder="05xx xxx xx xx"
+                        placeholder="0 5xx xxx xx xx"
                         className={cn(inputClass, "tabular-nums")}
                     />
                 </FormField>

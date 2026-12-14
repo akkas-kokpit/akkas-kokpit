@@ -24,6 +24,7 @@ import {
   type WorkLocation,
 } from "@/lib/personnel";
 import { cn } from "@/lib/utils";
+import { formatPhone } from "@/lib/phone";
 
 /* ------------------------------------------------------------------ */
 /* Sabitler ve yardımcılar                                             */
@@ -782,7 +783,7 @@ function MemberRow({
             <a
               href={`tel:${member.phone}`}
               aria-label={`${name} kişisini ara`}
-              title={member.phone}
+              title={formatPhone(member.phone)}
               className="flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
               <Phone className="size-4" aria-hidden />
