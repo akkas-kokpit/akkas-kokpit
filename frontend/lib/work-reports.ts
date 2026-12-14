@@ -309,6 +309,32 @@ export async function uploadReportAttachment(
   return result.report;
 }
 
+/**
+ * Rapora yapıştırılan resim linki: sunucu resmi indirir, dosya olarak ekler.
+ * Link resim değilse ApiError (code: NOT_AN_IMAGE) atar.
+ */
+export async function attachReportImageFromUrl(
+  reportDate: string,
+  url: string,
+  draftId?: number,
+): Promise<DailyReport> {
+  const result = await apiFetch<{ report: DailyReport }>(
+    "/daily-reports/me/attachments/from-url",
+    {
+      method: "POST",
+      body: JSON.stringify({ url, reportDate, draftId: draftId ?? null }),
+    },
+  );
+  return result.report;
+}
+
+/** Yapıştırılan metin tek başına bir http(s) linki mi? */
+export function pastedLink(text: string | undefined | null): string | null {
+  const value = (text ?? "").trim();
+  if (!value || value.length > 2000 || /\s/.test(value)) return null;
+  return /^https?:\/\/[^\s]+$/i.test(value) ? value : null;
+}
+
 /** Silinenler: silinen taslaklar, en son silinen üstte */
 export async function fetchMyTrash(): Promise<DailyReport[]> {
   const result = await apiFetch<{ reports: DailyReport[] }>(
