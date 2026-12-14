@@ -35,6 +35,10 @@ import {
 
 import { fetchConversations, formatListTime } from "@/lib/chat";
 
+import { fetchDayVisits, fetchMyVisits, visitDateTime } from "@/lib/visitors";
+import { fetchMyShipments, fetchOpenShipments, waitingLabel } from "@/lib/shipments";
+import { callerTitle, fetchDayCalls, fetchMyCalls } from "@/lib/calls";
+
 import { ALERT_DAYS } from "./vehicles/vehicle-alerts-bell";
 
 /** Bildirimler sayfasında bir kaynağın altındaki tek satır */
@@ -62,6 +66,11 @@ const dateKey = new Intl.DateTimeFormat("en-CA", {
 /** Bugün, İstanbul saatiyle "YYYY-AA-GG" */
 function todayKey() {
   return dateKey.format(new Date());
+}
+
+/** Bir anın İstanbul'a göre günü ("YYYY-AA-GG") */
+function todayKeyOf(value: string) {
+  return dateKey.format(new Date(value));
 }
 
 /** "2026-11-26" → "26.11.2026" */
@@ -452,6 +461,126 @@ const unreadChats: Loader = async () => {
     }));
 };
 
+/* ---------- Resepsiyon ---------- */
+
+/** Ziyaretçiler (resepsiyon): bugün beklenen, henüz gelmemiş ön kayıtlar */
+const expectedVisitors: Loader = async () => {
+  const today = todayKey();
+  const { visits } = await fetchDayVisits(today);
+  return visits
+    .filter(
+      (visit) =>
+        visit.status === "EXPECTED" &&
+        visit.expectedAt !== null &&
+        todayKeyOf(visit.expectedAt) === today,
+    )
+    .sort((a, b) => (a.expectedAt ?? "").localeCompare(b.expectedAt ?? ""))
+    .map((visit) => ({
+      key: String(visit.id),
+      title: join([visit.visitorName, visit.company]),
+      meta: join([
+        visit.expectedAt && visitDateTime(visit.expectedAt),
+        `Ziyaret edilen: ${fullName(visit.host)}`,
+        visit.room?.name,
+      ]),
+      tag: "Bekleniyor",
+      tone: "info" as const,
+      href: "/ziyaretciler",
+    }));
+};
+
+/** Ziyaretçilerim: gelmiş ama henüz görülmemiş ziyaretçiler (listeyi çekmek görüldü saymaz) */
+const myVisitorArrivals: Loader = async () => {
+  const { visits } = await fetchMyVisits();
+  return visits
+    .filter((visit) => visit.status === "CHECKED_IN" && visit.isUnseen)
+    .map((visit) => ({
+      key: String(visit.id),
+      title: join([visit.visitorName, visit.company]),
+      meta: join([
+        visit.checkedInAt && `Geldi: ${visitDateTime(visit.checkedInAt)}`,
+        visit.location.name,
+        visit.room?.name,
+      ]),
+      tag: "Geldi",
+      tone: "ok" as const,
+      href: "/ziyaretcilerim",
+    }));
+};
+
+/** Kargolar (resepsiyon): alıcısını bekleyen gelen kargolar, en uzun bekleyen üstte */
+const waitingShipments: Loader = async () => {
+  const list = await fetchOpenShipments();
+  return list
+    .filter((item) => item.direction === "INCOMING" && item.status === "WAITING")
+    .sort((a, b) => a.registeredAt.localeCompare(b.registeredAt))
+    .map((item) => ({
+      key: String(item.id),
+      title: item.employee ? fullName(item.employee) : item.recipientName || "Alıcı belirtilmedi",
+      mono: item.trackingNo ?? undefined,
+      meta: join([item.carrier?.name, item.packageType.name, item.senderName]),
+      tag: waitingLabel(item.waitingWorkDays) || "Bekliyor",
+      tone: item.isOverdue ? ("danger" as const) : ("warn" as const),
+      href: "/kargolar",
+    }));
+};
+
+/** Kargolarım: gelmiş ama henüz görülmemiş kargolar (listeyi çekmek görüldü saymaz) */
+const myShipmentArrivals: Loader = async () => {
+  const { shipments } = await fetchMyShipments();
+  return shipments
+    .filter(
+      (item) =>
+        item.direction === "INCOMING" && item.status === "WAITING" && item.isUnseen,
+    )
+    .map((item) => ({
+      key: String(item.id),
+      title: join([item.senderName || "Kargo", item.carrier?.name]),
+      mono: item.trackingNo ?? undefined,
+      meta: join([item.packageType.name, item.location?.name, "Resepsiyondan alabilirsin"]),
+      tag: "Geldi",
+      tone: "ok" as const,
+      href: "/kargolarim",
+    }));
+};
+
+/** Gelen aramalar (resepsiyon): geri dönüş bekleyen aramalar, en eski üstte */
+const pendingCalls: Loader = async () => {
+  const calls = await fetchDayCalls();
+  return calls
+    .filter((call) => call.isCallbackPending)
+    .sort((a, b) => a.calledAt.localeCompare(b.calledAt))
+    .map((call) => ({
+      key: String(call.id),
+      title: callerTitle(call),
+      meta: join([
+        visitDateTime(call.calledAt),
+        call.employee ? `Arayacak: ${fullName(call.employee)}` : "Resepsiyon arayacak",
+        call.note,
+      ]),
+      tag: "Geri aranacak",
+      tone: "warn" as const,
+      href: "/iletisim-merkezi",
+    }));
+};
+
+/** Aramalarım: bana düşen, geri dönülmemiş aramalar (listeyi çekmek görüldü saymaz) */
+const myPendingCalls: Loader = async () => {
+  const { calls } = await fetchMyCalls();
+  return calls
+    .filter((call) => call.isCallbackPending)
+    .sort((a, b) => a.calledAt.localeCompare(b.calledAt))
+    .map((call) => ({
+      key: String(call.id),
+      title: callerTitle(call),
+      mono: call.callerPhone ?? undefined,
+      meta: join([visitDateTime(call.calledAt), call.note]),
+      tag: call.isUnseen ? "Yeni" : "Geri aranacak",
+      tone: call.isUnseen ? ("danger" as const) : ("warn" as const),
+      href: "/aramalarim",
+    }));
+};
+
 export const DETAIL_LOADERS: Record<string, Loader> = {
   [LATE_ALERTS_HREF]: lateAlerts,
   "/arac-yaklasanlar": vehicleAlerts,
@@ -469,4 +598,10 @@ export const DETAIL_LOADERS: Record<string, Loader> = {
   "/satis-ziyaretleri": unreadVisits,
   "/talepler": myRequests,
   "/kis": unreadChats,
+  "/ziyaretciler": expectedVisitors,
+  "/ziyaretcilerim": myVisitorArrivals,
+  "/kargolar": waitingShipments,
+  "/kargolarim": myShipmentArrivals,
+  "/iletisim-merkezi": pendingCalls,
+  "/aramalarim": myPendingCalls,
 };

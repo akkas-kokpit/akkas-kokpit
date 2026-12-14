@@ -3,8 +3,23 @@ import type {
   RequestNotificationRow,
   RequestRepository,
 } from "../repositories/request.repository.js";
+import { prisma } from "../config/env.js";
 import { appUrl, sendMail } from "../utils/mailer.js";
 import { requestNumber } from "../utils/request-sla.js";
+import { pushConfigured, sendPushToUser } from "./push.service.js";
+
+/**
+ * Yeni talep açılınca telefonuna bildirim gidecek kişiler (e-posta adresi).
+ * .env'de REQUEST_PUSH_EMAILS ile değiştirilebilir (virgülle birden fazla).
+ */
+const DEFAULT_REQUEST_PUSH_EMAILS = "ilhansemerci@akkasgroup.com";
+
+function requestPushEmails(): string[] {
+  return (process.env.REQUEST_PUSH_EMAILS ?? DEFAULT_REQUEST_PUSH_EMAILS)
+    .split(",")
+    .map((email) => email.trim().toLowerCase())
+    .filter(Boolean);
+}
 
 type Person = { firstName: string; lastName: string };
 
@@ -68,6 +83,9 @@ function shorten(text: string, max = 600): string {
  * - Durum değişikliği ve yanıt → talep eden, takipçiler, atanan kişi
  * - Talep edenin yanıtı → atanan kişi (yoksa yöneticiler) ve takipçiler
  * - Hedef süre yaklaştı / aşıldı → atanan kişi (yoksa yöneticiler)
+ *
+ * Ayrıca yeni talep açılınca REQUEST_PUSH_EMAILS'teki kişilere (varsayılan
+ * yalnız İlhan Semerci) telefon bildirimi gider.
  */
 export class RequestNotifier {
   constructor(private readonly repository: RequestRepository) {}
@@ -100,6 +118,38 @@ export class RequestNotifier {
         button: "Talebi incele",
       });
     });
+
+    this.run(() => this.pushCreated(requestId, actorId));
+  }
+
+  /** Yeni talep: belirlenen kişilerin telefonuna bildirim (talebi açan hariç) */
+  private async pushCreated(requestId: number, actorId: number): Promise<void> {
+    const emails = requestPushEmails();
+    if (emails.length === 0 || !pushConfigured()) return;
+
+    const request = await this.repository.findForNotification(requestId);
+    if (!request) return;
+
+    const users = await prisma.user.findMany({
+      where: {
+        isActive: true,
+        id: { not: actorId },
+        OR: emails.map((email) => ({ email: { equals: email, mode: "insensitive" as const } })),
+      },
+      select: { id: true },
+    });
+
+    for (const user of users) {
+      const result = await sendPushToUser(user.id, {
+        title: `Yeni yazılım talebi · ${fullName(request.requester)}`,
+        body: shorten(request.title, 160),
+        url: `/talepler/${request.id}`,
+        tag: `request-${request.id}`,
+      });
+      if (result.failed > 0 && result.delivered === 0) {
+        console.warn(`[talep bildirimi] Telefona ulaşmadı (kullanıcı ${user.id}): ${result.error ?? ""}`);
+      }
+    }
   }
 
   assigned(requestId: number, actorId: number): void {
