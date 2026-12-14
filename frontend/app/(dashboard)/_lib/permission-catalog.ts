@@ -204,7 +204,7 @@ const ACTION_PERMISSIONS = {
   "companies:suggest": {
     label: "Firma adı önerilerini görüntüle",
     group: "Genel",
-    note: "Firma adı yazılan formlarda (müşteri ziyareti, Check-Up, teklif) cari listesi ve yetkililerin eklediği firmalar önerilir; firma seçilince adres, çalışan sayısı ve görüşülen kişiler doldurulur. Listede olmayan firmayı yazıp kaydederse firma listeye eklenir. Bu izni olmayan kişi sadece kendi önceki kayıtlarındaki firmaları görür ve firma ekleyemez. Ziyaret notları ve Check-Up cevapları gelmez",
+    note: "Firma adı yazılan formlarda (müşteri ziyareti, Check-Up, teklif) cari listesi ve yetkililerin eklediği firmalar önerilir; firma seçilince adres, çalışan sayısı ve görüşülen kişiler doldurulur. Listede olmayan firmayı yazıp kaydederse firma listeye eklenir. Bu izni olmayan kişi sadece kendi önceki kayıtlarındaki firmaları görür ve firma ekleyemez. Ziyaret notları ve Check-Up cevapları gelmez. Ekip rolünden gelmez: kişiye ya da kişinin kendi rolüne verilmelidir. Teklif hazırlama izni tek başına firma listesini açmaz",
   },
 } satisfies Record<string, PermissionInfo>;
 

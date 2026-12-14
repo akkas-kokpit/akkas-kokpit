@@ -51,6 +51,13 @@ export const PERMISSION_SOURCES = {
   profile: { select: { workType: true } },
 } as const;
 
+/**
+ * Ekip rolünden geçmeyen izinler: yalnız kişiye özel ya da kişinin kendi
+ * rolüyle verilir. Firma listesi (companies:suggest) ekibe yeni katılan
+ * herkese kendiliğinden açılmasın diye.
+ */
+export const PERSONAL_ONLY_PERMISSIONS: readonly string[] = ["companies:suggest"];
+
 /** Bu çalışma şekillerinde izin modülü hiç açılmaz */
 const NO_LEAVE_WORK_TYPES: readonly string[] = ["PART_TIME", "CONSULTANT"];
 
@@ -77,7 +84,8 @@ type PermissionSourceUser = {
 
 /**
  * Kişinin geçerli izinleri = rollerinin izinleri + ekiplerinin rolleri +
- * kişiye özel izinler. Ekip rolleri ekibin yöneticisine ve üyelerine geçer;
+ * kişiye özel izinler. Ekip rolleri ekibin yöneticisine ve üyelerine geçer
+ * (PERSONAL_ONLY_PERMISSIONS hariç);
  * ekipten çıkınca kendiliğinden düşer. Admin rolü ekibe verilemez.
  * Sabit (isSystem) bir rolü varsa (Admin) çalışan sayfaları dışındaki bütün
  * izinleri alır; ileride eklenen yeni izinler Admin'e otomatik açılır.
@@ -114,7 +122,10 @@ export function collectPermissions(user: PermissionSourceUser): Permission[] {
   }
 
   for (const role of teamRoles(user)) {
-    for (const { permission } of role.permissions) granted.add(permission);
+    for (const { permission } of role.permissions) {
+      if (PERSONAL_ONLY_PERMISSIONS.includes(permission)) continue;
+      granted.add(permission);
+    }
   }
 
   for (const { permission } of user.extraPermissions) granted.add(permission);
