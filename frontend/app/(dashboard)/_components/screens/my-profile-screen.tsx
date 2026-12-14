@@ -6,12 +6,14 @@ import {
     Building2,
     Cake,
     Check,
+    ChevronDown,
     CircleAlert,
     CircleCheck,
     Copy,
     Eye,
     EyeOff,
     HeartHandshake,
+    Info,
     KeyRound,
     Loader2,
     Lock,
@@ -50,6 +52,7 @@ import {
     type MyProfile,
 } from "@/lib/my-profile";
 import { editDaysLeft } from "@/lib/personnel";
+import { EditWindowBadge } from "./people/person-card/record-actions";
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "../confirm-dialog";
 import { DisclosureCard } from "../disclosure";
@@ -639,6 +642,26 @@ function EmergencySection({
                     )
                 }
             >
+                {contacts.length > 0 && (
+                    <details className="group mb-3 rounded-md bg-secondary/40 px-3 py-2 text-[12px] leading-5 text-muted-foreground">
+                        <summary className="flex cursor-pointer list-none items-center gap-1.5 font-semibold text-foreground [&::-webkit-details-marker]:hidden">
+                            <Info className="size-3.5" aria-hidden />
+                            Düzenleme ve silme kuralı
+                            <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" aria-hidden />
+                        </summary>
+                        <ul className="mt-2 flex list-disc flex-col gap-1 pl-4">
+                            <li>
+                                Eklediğin kişiyi <strong className="text-foreground">7 gün boyunca</strong> düzenleyip
+                                silebilirsin. Süre kişiyi eklediğin andan sayılır.
+                            </li>
+                            <li>
+                                Kalan süre her kişinin adının yanında yazar (ör. &quot;5 gün düzenlenebilir&quot;).
+                                7 gün dolunca kayıt <strong className="text-foreground">kilitlenir</strong>.
+                            </li>
+                            <li>İK&apos;nın eklediği kişileri buradan değiştiremezsin; değişiklik için İK ile iletişime geç.</li>
+                        </ul>
+                    </details>
+                )}
                 {contacts.length === 0 && !adding ? (
                     <div className="flex flex-col gap-3 rounded-xl border border-dashed border-border px-4 py-3 sm:flex-row sm:items-center">
                         <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400">
@@ -681,6 +704,10 @@ function EmergencySection({
                                         <span className="shrink-0 rounded-full bg-secondary px-1.5 text-[10px] font-medium leading-4 text-muted-foreground">
                                             {contact.relationship}
                                         </span>
+                                        <EditWindowBadge
+                                            editableUntil={contact.editableUntil}
+                                            otherSource={contact.addedByMe ? undefined : "İK ekledi"}
+                                        />
                                     </div>
                                     <a
                                         href={`tel:${contact.phone}`}
@@ -754,18 +781,19 @@ function ContactActions({
     }
 
     const daysLeft = editDaysLeft(contact.editableUntil);
+    const until =
+        daysLeft > 0
+            ? ` (${new Date(contact.editableUntil).toLocaleDateString("tr-TR", { day: "numeric", month: "long" })} tarihine kadar)`
+            : "";
     return (
         <div className="flex shrink-0 items-center gap-0.5">
-            {daysLeft > 0 && (
-                <span className="mr-1 text-[11px] text-muted-foreground">{daysLeft} gün</span>
-            )}
             <Button
                 type="button"
                 variant="ghost"
                 size="icon"
                 className="size-7"
                 aria-label="Düzenle"
-                title={daysLeft > 0 ? `Düzenle (${daysLeft} gün kaldı)` : "Düzenle"}
+                title={`Düzenle${until}`}
                 disabled={disabled}
                 onClick={onEdit}
             >
@@ -777,7 +805,7 @@ function ContactActions({
                 size="icon"
                 className="size-7 text-red-600 hover:text-red-700 dark:text-red-400"
                 aria-label="Sil"
-                title="Sil"
+                title={`Sil${until}`}
                 disabled={disabled}
                 onClick={onDelete}
             >

@@ -18,7 +18,7 @@ import {
 } from "../person-card-ui";
 import { DateField, todayIso } from "./date-field";
 import type { Notify } from "../person-sections";
-import { RecordActions } from "./record-actions";
+import { EditRuleInfo, EditWindowBadge, RecordActions } from "./record-actions";
 
 const digits = (v: string) => v.replace(/\D/g, "");
 const lettersOnly = (v: string) => v.replace(/[^\p{L}\s'.-]/gu, "");
@@ -235,6 +235,7 @@ export function FamilySection({
             addLabel="Kişi ekle"
             onAdd={open}
         >
+            {canEdit && <EditRuleInfo kind="family" />}
             <div className="flex flex-col divide-y divide-secondary">
                 {adding && draft && (
                     <DependentForm draft={draft} setDraft={setDraft} error={error} busy={busy} submitted={submitted} onCancel={close} onSave={save} />
@@ -249,7 +250,7 @@ export function FamilySection({
                 ) : (
                     <div
                         key={item.id}
-                        className="grid grid-cols-1 items-center gap-x-4 gap-y-2 py-2.5 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_auto]"
+                        className="grid grid-cols-1 items-center gap-x-4 gap-y-2 py-2.5 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_4rem]"
                     >
                         {/* Ad, yakınlık */}
                         <div className="flex min-w-0 items-center">
@@ -257,9 +258,12 @@ export function FamilySection({
                                 <span className="truncate text-sm font-medium leading-5">
                                     <Value>{item.fullName}</Value>
                                 </span>
-                                <span className="w-fit rounded border border-border px-1 text-[10px] leading-4 text-subtle">
-                                    {DEPENDENT_RELATION_LABELS[item.relation]}
-                                </span>
+                                <div className="flex flex-wrap items-center gap-1">
+                                    <span className="w-fit rounded border border-border px-1 text-[10px] leading-4 text-subtle">
+                                        {DEPENDENT_RELATION_LABELS[item.relation]}
+                                    </span>
+                                    {canEdit && <EditWindowBadge editableUntil={item.editableUntil} />}
+                                </div>
                             </div>
                         </div>
 
