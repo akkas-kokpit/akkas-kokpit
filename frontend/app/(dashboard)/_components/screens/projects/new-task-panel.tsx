@@ -53,6 +53,7 @@ export function NewTaskPanel({
   const [status, setStatus] = useState<TaskStatus>(initialStatus);
   const [priority, setPriority] = useState<TaskPriority>("NORMAL");
   const [assignee, setAssignee] = useState<ProjectPerson | null>(null);
+  const [startDate, setStartDate] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [labelIds, setLabelIds] = useState<number[]>([]);
   const [files, setFiles] = useState<File[]>([]);
@@ -105,6 +106,7 @@ export function NewTaskPanel({
     setTitle("");
     setDescription("");
     setAssignee(null);
+    setStartDate("");
     setDueDate("");
     setLabelIds([]);
     setFiles([]);
@@ -121,6 +123,10 @@ export function NewTaskPanel({
     setError(null);
 
     if (!title.trim()) return;
+    if (startDate && dueDate && startDate > dueDate) {
+      setServerErrors({ startDate: "Başlangıç tarihi son tarihten sonra olamaz." });
+      return;
+    }
 
     setIsSaving(true);
     try {
@@ -130,6 +136,7 @@ export function NewTaskPanel({
         status,
         priority,
         assigneeId: assignee?.id ?? null,
+        startDate: startDate || null,
         dueDate: dueDate || null,
         labelIds,
       });
@@ -208,7 +215,7 @@ export function NewTaskPanel({
             />
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-3">
             <label className="flex flex-col gap-1.5">
               <span className="text-sm font-medium">Durum</span>
               <select
@@ -224,15 +231,29 @@ export function NewTaskPanel({
               </select>
             </label>
             <label className="flex flex-col gap-1.5">
+              <span className="text-sm font-medium">Başlangıç</span>
+              <input
+                type="date"
+                value={startDate}
+                max={dueDate || undefined}
+                onChange={(event) => setStartDate(event.target.value)}
+                className={cn(fieldClass, "h-10", serverErrors["startDate"] ? "border-destructive" : "border-input")}
+              />
+            </label>
+            <label className="flex flex-col gap-1.5">
               <span className="text-sm font-medium">Son tarih</span>
               <input
                 type="date"
                 value={dueDate}
+                min={startDate || undefined}
                 onChange={(event) => setDueDate(event.target.value)}
                 className={cn(fieldClass, "h-10", serverErrors["dueDate"] ? "border-destructive" : "border-input")}
               />
               {serverErrors["dueDate"] && <span className="text-xs text-destructive">{serverErrors["dueDate"]}</span>}
             </label>
+            {serverErrors["startDate"] && (
+              <span className="text-xs text-destructive sm:col-span-3">{serverErrors["startDate"]}</span>
+            )}
           </div>
 
           <fieldset className="flex flex-col gap-1.5">

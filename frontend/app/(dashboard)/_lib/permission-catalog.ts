@@ -229,6 +229,8 @@ const PAGE_NOTES: Partial<Record<PagePermission, string>> = {
     "Herkesin izinlerini görür ve Excel'e aktarır; ekip yöneticisi olmayan kişilerin taleplerini onaylar. \"İzin talepleri\" izniyle birlikte verilmeli",
   "requests:view":
     "Talep açar; kendi açtığı ve kendisine atanan talepleri görür. Tüm talepleri yönetmek için \"Talepleri yönet\" de verilmeli",
+  "projects:report":
+    "Proje Raporu sayfasını açar: bütün projelerde kişilerin açık, geciken ve tamamlanan görevleri, aylık görev takvimi ve proje durumları. Bütün projeleri salt okunur görür; görevlere girebilmesi için ayrıca Proje Yönetimi izni gerekir",
   "projects:view":
     "Projeler ve Görevlerim sayfalarını açar; yalnızca üyesi olduğu (tek tek ya da ekibi üzerinden eklendiği) projeleri görür. Proje içinde yönetici mi üye mi olacağı projenin Üyeler bölümünden seçilir",
   "my-vehicle-requests:view":

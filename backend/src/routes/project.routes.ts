@@ -22,6 +22,7 @@ import {
   memberParamsSchema,
   moveTaskSchema,
   projectIdSchema,
+  projectReportSchema,
   taskIdSchema,
   teamParamsSchema,
   updateLabelSchema,
@@ -46,6 +47,19 @@ projectRouter.get(
   "/attachments/:attachmentId/file",
   validate(attachmentIdSchema),
   projectController.downloadAttachment,
+);
+
+/**
+ * Proje raporu: "Proje raporu" (projects:report) izniyle açılır; bu yüzden
+ * genel "projects:view" kontrolünden ÖNCE tanımlıdır.
+ */
+projectRouter.get(
+  "/report",
+  authenticate,
+  requirePasswordChanged,
+  requirePermission("projects:report"),
+  validate(projectReportSchema),
+  projectController.report,
 );
 
 projectRouter.use(authenticate, requirePasswordChanged, requirePermission("projects:view"));

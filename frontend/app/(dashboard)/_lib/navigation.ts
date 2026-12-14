@@ -36,6 +36,7 @@ import {
   Settings2,
   FolderKanban,
   ListTodo,
+  ChartGantt,
   Wallet,
   PackageOpen,
   PackageCheck,
@@ -495,6 +496,18 @@ export const navigationItems = [
     icon: ListTodo,
     permission: "projects:view",
     permissionLabel: "Proje Yönetimi (üyesi olduğu projeler)",
+    permissionGroup: "Proje Yönetimi",
+    group: "projects",
+  },
+  {
+    // Bütün projelerde kişilerin görev durumu ve görev takvimi. İzni olan
+    // bütün projeleri salt okunur görür (görevlere girebilmesi için ayrıca
+    // "Proje Yönetimi" izni de gerekir).
+    label: "Proje Raporu",
+    href: "/proje-raporu",
+    icon: ChartGantt,
+    permission: "projects:report",
+    permissionLabel: "Proje raporu (bütün projeler, salt okunur)",
     permissionGroup: "Proje Yönetimi",
     group: "projects",
   },

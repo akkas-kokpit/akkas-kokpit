@@ -70,6 +70,7 @@ export type CreateTaskInput = {
   status: TaskStatus;
   priority: TaskPriority;
   assigneeId: number | null;
+  startDate: string | null;
   dueDate: string | null;
   labelIds: number[];
 };
@@ -79,6 +80,7 @@ export type UpdateTaskInput = {
   description?: string;
   priority?: TaskPriority;
   assigneeId?: number | null;
+  startDate?: string | null;
   dueDate?: string | null;
   labelIds?: number[];
 };
@@ -100,6 +102,7 @@ type ProjectRights = {
  * - Üyeler görev açar, düzenler, panoda taşır, yorum ve dosya ekler.
  * - Görevi açan kişi ve proje yöneticisi görevi siler.
  * - "Tüm projeleri yönet" (projects:admin) izni olanlar bütün projelerde yöneticidir.
+ * - "Proje raporu" (projects:report) izni olanlar bütün projeleri salt okunur görür.
  * - Arşivlenmiş proje salt okunurdur; yalnızca yönetici arşivden çıkarabilir.
  */
 export class ProjectService {
@@ -113,7 +116,7 @@ export class ProjectService {
    * ================================================================ */
 
   async listProjects(viewer: ProjectViewer): Promise<ProjectListResponse> {
-    const canAdmin = this.canAdmin(viewer);
+    const canAdmin = this.canSeeAll(viewer);
     const rows = await this.repository.findProjects(
       this.repository.visibleProjectsWhere(viewer.id, canAdmin),
     );
@@ -377,7 +380,7 @@ export class ProjectService {
   async myTasks(viewer: ProjectViewer): Promise<MyTasksResponse> {
     const rows = await this.repository.findTasks(viewer.id, {
       assigneeId: viewer.id,
-      project: this.repository.visibleProjectsWhere(viewer.id, this.canAdmin(viewer)),
+      project: this.repository.visibleProjectsWhere(viewer.id, this.canSeeAll(viewer)),
     });
     const today = todayInIstanbul();
 
@@ -395,7 +398,7 @@ export class ProjectService {
   async summary(viewer: ProjectViewer): Promise<ProjectSummary> {
     const rows = await this.repository.findWatchedOpenTasks(
       viewer.id,
-      this.repository.visibleProjectsWhere(viewer.id, this.canAdmin(viewer)),
+      this.repository.visibleProjectsWhere(viewer.id, this.canSeeAll(viewer)),
     );
 
     return {
@@ -468,6 +471,7 @@ export class ProjectService {
 
     if (input.assigneeId !== null) await this.ensureAssignable(project, input.assigneeId);
     await this.ensureLabels(projectId, input.labelIds);
+    this.ensureDateOrder(input.startDate, input.dueDate);
 
     const task = await this.repository.createTask({
       projectId,
@@ -477,6 +481,7 @@ export class ProjectService {
       priority: input.priority,
       reporterId: viewer.id,
       assigneeId: input.assigneeId,
+      startDate: input.startDate ? toDateOnly(input.startDate) : null,
       dueDate: input.dueDate ? toDateOnly(input.dueDate) : null,
       labelIds: [...new Set(input.labelIds)],
     });
@@ -539,8 +544,26 @@ export class ProjectService {
       newAssignee = input.assigneeId !== null && input.assigneeId !== viewer.id;
     }
 
+    // Başlangıç son tarihten sonra olamaz (değişmeyen taraf mevcut değerdir)
+    const currentStart = task.startDate ? fromDateOnly(task.startDate) : null;
+    const currentDue = task.dueDate ? fromDateOnly(task.dueDate) : null;
+    this.ensureDateOrder(
+      input.startDate !== undefined ? input.startDate : currentStart,
+      input.dueDate !== undefined ? input.dueDate : currentDue,
+    );
+
+    if (input.startDate !== undefined && input.startDate !== currentStart) {
+      data.startDate = input.startDate ? toDateOnly(input.startDate) : null;
+      events.push({
+        type: "START_DATE_CHANGED",
+        actorId: viewer.id,
+        fromValue: currentStart,
+        toValue: input.startDate,
+      });
+    }
+
     if (input.dueDate !== undefined) {
-      const current = task.dueDate ? fromDateOnly(task.dueDate) : null;
+      const current = currentDue;
       if (input.dueDate !== current) {
         data.dueDate = input.dueDate ? toDateOnly(input.dueDate) : null;
         // Son tarih değişti: hatırlatmalar yeniden gönderilebilir
@@ -770,6 +793,11 @@ export class ProjectService {
     return viewer.permissions.includes("projects:admin");
   }
 
+  /** Bütün projeleri görür: "Tüm projeleri yönet" ya da "Proje raporu" (salt okunur) */
+  private canSeeAll(viewer: ProjectViewer): boolean {
+    return this.canAdmin(viewer) || viewer.permissions.includes("projects:report");
+  }
+
   private canCreate(viewer: ProjectViewer): boolean {
     return this.canAdmin(viewer) || viewer.permissions.includes("projects:create");
   }
@@ -780,14 +808,15 @@ export class ProjectService {
   ): ProjectRights {
     const role = roleIn(project, viewer.id);
     const admin = this.canAdmin(viewer);
-    const canView = admin || role !== null;
+    // "Proje raporu" izni olan, üyesi olmadığı projeleri yalnızca görür
+    const canView = this.canSeeAll(viewer) || role !== null;
     const active = project.status === "ACTIVE";
 
     return {
       role,
       canView,
       canManage: admin || role === "MANAGER",
-      canWork: canView && active,
+      canWork: (admin || role !== null) && active,
     };
   }
 
@@ -824,7 +853,11 @@ export class ProjectService {
     const rights = this.rightsFor(viewer, project);
     if (!rights.canView) throw this.taskNotFound();
     if (!rights.canWork) {
-      throw this.invalid("Proje arşivde; görevler değiştirilemez.");
+      if (project.status === "ARCHIVED") {
+        throw this.invalid("Proje arşivde; görevler değiştirilemez.");
+      }
+      // Üye değil, "Proje raporu" izniyle yalnızca görüntülüyor
+      throw this.forbidden("Bu projede yalnızca görüntüleme yetkiniz var.");
     }
     return rights;
   }
@@ -850,6 +883,13 @@ export class ProjectService {
     if (unique.length === 0) return;
     if ((await this.repository.countLabelsIn(projectId, unique)) !== unique.length) {
       throw this.invalid("Seçilen etiketlerden biri bu projeye ait değil.", "labelIds");
+    }
+  }
+
+  /** Başlangıç tarihi son tarihten sonra olamaz */
+  private ensureDateOrder(startDate: string | null, dueDate: string | null): void {
+    if (startDate && dueDate && startDate > dueDate) {
+      throw this.invalid("Başlangıç tarihi son tarihten sonra olamaz.", "startDate");
     }
   }
 
@@ -978,6 +1018,7 @@ export class ProjectService {
 
   private toTaskListItem(viewer: ProjectViewer, row: TaskListRow, today: string): TaskListItem {
     const dueDate = row.dueDate ? fromDateOnly(row.dueDate) : null;
+    const startDate = row.startDate ? fromDateOnly(row.startDate) : null;
     const open = OPEN_TASK_STATUSES.includes(row.status);
     const watching = row.assigneeId === viewer.id || row.reporterId === viewer.id;
 
@@ -990,6 +1031,7 @@ export class ProjectService {
       priority: row.priority,
       assignee: row.assignee ? toPerson(row.assignee) : null,
       reporter: toPerson(row.reporter),
+      startDate,
       dueDate,
       isOverdue: open && dueDate !== null && dueDate < today,
       position: row.position,

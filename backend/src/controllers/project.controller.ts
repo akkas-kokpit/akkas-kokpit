@@ -9,11 +9,13 @@ import {
   createProjectSchema,
   createTaskSchema,
   moveTaskSchema,
+  projectReportSchema,
   updateLabelSchema,
   updateMemberSchema,
   updateProjectSchema,
   updateTaskSchema,
 } from "../schemas/project.schema.js";
+import type { ProjectReportService } from "../services/project-report.service.js";
 import type { ProjectService, ProjectViewer } from "../services/project.service.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 
@@ -30,7 +32,20 @@ function viewerOf(req: Request): ProjectViewer {
  * ve varsayılanları doldurulmuş değerler burada şemadan yeniden alınır.
  */
 export class ProjectController {
-  constructor(private readonly service: ProjectService) {}
+  constructor(
+    private readonly service: ProjectService,
+    private readonly reportService: ProjectReportService,
+  ) {}
+
+  /** Proje raporu ("Proje raporu" izni) */
+  report = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { query } = projectReportSchema.parse({ query: req.query });
+      res.status(HTTP_STATUS.OK).json(await this.reportService.report(query));
+    } catch (error) {
+      next(error);
+    }
+  };
 
   /* ---------------- Projeler ---------------- */
 

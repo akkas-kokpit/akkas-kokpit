@@ -33,6 +33,7 @@ export const PERMISSIONS = [
   "kpi:view",
   "requests:view",
   "projects:view",
+  "projects:report",
   "visitors:manage",
   "my-visitors:view",
   "visitors:settings",

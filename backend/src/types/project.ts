@@ -42,7 +42,7 @@ export type ProjectListResponse = {
   projects: ProjectListItem[];
   /** Yeni proje açabilir mi? (projects:create) */
   canCreate: boolean;
-  /** Bütün projeleri görüp yönetir mi? (projects:admin) */
+  /** Bütün projeleri görür mü? (projects:admin ya da projects:report) */
   canAdmin: boolean;
 };
 
@@ -81,6 +81,8 @@ export type TaskListItem = {
   priority: TaskPriority;
   assignee: ProjectPerson | null;
   reporter: ProjectPerson;
+  /** Başlangıç tarihi: "2026-12-10" (isteğe bağlı) */
+  startDate: string | null;
   /** "2026-12-15" */
   dueDate: string | null;
   /** Açık ve son tarihi geçti */
@@ -158,4 +160,60 @@ export type ProjectSummary = {
   unseen: number;
   /** Bana atanmış açık görevler */
   assignedOpen: number;
+};
+
+/* ---------------- Proje raporu ---------------- */
+
+export type ReportTask = {
+  id: number;
+  projectId: number;
+  code: string;
+  title: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  dueDate: string | null;
+  isOverdue: boolean;
+  /** Tamamlandığı gün (İstanbul): "2026-12-10" */
+  completedOn: string | null;
+};
+
+export type ReportCounts = {
+  open: number;
+  todo: number;
+  inProgress: number;
+  inReview: number;
+  /** Açık ve son tarihi geçmiş */
+  overdue: number;
+  /** Seçilen ayda tamamlanan */
+  completed: number;
+  /** Seçilen ayda tamamlananlardan son tarihinde ya da önce bitenler */
+  completedOnTime: number;
+  /** Seçilen ayda tamamlananlardan son tarihi olanlar (oranın paydası) */
+  completedWithDue: number;
+  /** Seçilen ayda son tarihi olan görevler */
+  dueInMonth: number;
+};
+
+export type ProjectReport = {
+  month: string;
+  today: string;
+  filters: {
+    projects: { id: number; key: string; name: string }[];
+    teams: { id: number; name: string }[];
+    people: ProjectPerson[];
+  };
+  summary: ReportCounts & { unassignedOpen: number };
+  people: (ReportCounts & {
+    person: ProjectPerson;
+    /** Ayın günlerine göre son tarihi o gün olan görevler: "2026-12-10" → görevler */
+    days: Record<string, ReportTask[]>;
+  })[];
+  projects: (ReportCounts & {
+    id: number;
+    key: string;
+    name: string;
+    /** Kapanan / toplam (iptaller hariç), yüzde */
+    progress: number;
+    lastActivityAt: string | null;
+  })[];
 };

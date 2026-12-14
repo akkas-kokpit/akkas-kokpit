@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Archive, ArrowLeft, CircleAlert, Columns3, List, Plus, Search, Settings2 } from "lucide-react";
+import { Archive, ArrowLeft, ChartGantt, CircleAlert, Columns3, List, Plus, Search, Settings2 } from "lucide-react";
 
 import { useSessionUser } from "@/components/auth/route-guard";
 import { Toaster, useToasts } from "@/components/toaster";
@@ -29,12 +29,14 @@ import { NewTaskPanel } from "./projects/new-task-panel";
 import { ProjectSettings } from "./projects/project-settings";
 import { TaskBoard } from "./projects/task-board";
 import { TaskTable } from "./projects/task-table";
+import { TaskTimeline } from "./projects/task-timeline";
 
-type View = "board" | "list" | "settings";
+type View = "board" | "list" | "timeline" | "settings";
 
 const VIEWS: { value: View; label: string; icon: typeof List }[] = [
   { value: "board", label: "Pano", icon: Columns3 },
   { value: "list", label: "Liste", icon: List },
+  { value: "timeline", label: "Zaman çizelgesi", icon: ChartGantt },
   { value: "settings", label: "Üyeler ve ayarlar", icon: Settings2 },
 ];
 
@@ -44,7 +46,7 @@ type AssigneeFilter = string;
 function storedView(projectId: number): View {
   try {
     const value = window.sessionStorage.getItem(`project-view:${projectId}`);
-    return value === "list" || value === "settings" ? value : "board";
+    return value === "list" || value === "timeline" || value === "settings" ? value : "board";
   } catch {
     return "board";
   }
@@ -384,6 +386,8 @@ export function ProjectDetailScreen() {
           emptyText={tasks.length === 0 ? "Bu projede henüz görev yok." : "Bu süzgece uygun görev yok."}
         />
       )}
+
+      {view === "timeline" && <TaskTimeline projectId={project.id} tasks={visible} />}
 
       {view === "settings" && (
         <ProjectSettings

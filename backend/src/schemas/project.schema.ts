@@ -88,6 +88,19 @@ export const labelIdSchema = z.object({
   params: z.object({ labelId: id("etiket") }),
 });
 
+/* ---------------- Proje raporu ---------------- */
+
+export const projectReportSchema = z.object({
+  query: z.object({
+    month: z
+      .string()
+      .regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Geçersiz ay (ör. 2026-12)."),
+    projectId: id("proje").optional(),
+    teamId: id("ekip").optional(),
+    userId: id("kişi").optional(),
+  }),
+});
+
 /* ---------------- Proje ---------------- */
 
 export const createProjectSchema = z.object({
@@ -181,6 +194,7 @@ export const createTaskSchema = z.object({
     status: taskStatus.default("TODO"),
     priority: taskPriority.default("NORMAL"),
     assigneeId: id("kişi").nullable().default(null),
+    startDate: dueDate.default(null),
     dueDate: dueDate.default(null),
     labelIds: labelIds.default([]),
   }),
@@ -195,6 +209,7 @@ export const updateTaskSchema = z.object({
       description: taskDescription.optional(),
       priority: taskPriority.optional(),
       assigneeId: id("kişi").nullable().optional(),
+      startDate: dueDate.optional(),
       dueDate: dueDate.optional(),
       labelIds: labelIds.optional(),
     })

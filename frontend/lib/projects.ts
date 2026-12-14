@@ -68,6 +68,8 @@ export type TaskListItem = {
   priority: TaskPriority;
   assignee: ProjectPerson | null;
   reporter: ProjectPerson;
+  /** Başlangıç tarihi: "2026-12-10" (isteğe bağlı) */
+  startDate: string | null;
   /** "2026-12-15" */
   dueDate: string | null;
   isOverdue: boolean;
@@ -93,6 +95,7 @@ export type TaskEventType =
   | "ASSIGNED"
   | "PRIORITY_CHANGED"
   | "DUE_DATE_CHANGED"
+  | "START_DATE_CHANGED"
   | "LABELS_CHANGED"
   | "ATTACHMENT_ADDED"
   | "ATTACHMENT_REMOVED";
@@ -150,12 +153,13 @@ export type CreateTaskInput = {
   status: TaskStatus;
   priority: TaskPriority;
   assigneeId: number | null;
+  startDate: string | null;
   dueDate: string | null;
   labelIds: number[];
 };
 
 export type UpdateTaskInput = Partial<
-  Pick<CreateTaskInput, "title" | "description" | "priority" | "assigneeId" | "dueDate" | "labelIds">
+  Pick<CreateTaskInput, "title" | "description" | "priority" | "assigneeId" | "startDate" | "dueDate" | "labelIds">
 >;
 
 /* ---------- Etiketler ve renkler ---------- */
@@ -449,4 +453,70 @@ export async function uploadTaskAttachment(taskId: number, file: File): Promise<
 
 export function deleteTaskAttachment(attachmentId: number) {
   return taskCall(`/projects/attachments/${attachmentId}`, "DELETE");
+}
+
+/* ---------- Proje raporu ---------- */
+
+export type ReportTask = {
+  id: number;
+  projectId: number;
+  code: string;
+  title: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  dueDate: string | null;
+  isOverdue: boolean;
+  completedOn: string | null;
+};
+
+export type ReportCounts = {
+  open: number;
+  todo: number;
+  inProgress: number;
+  inReview: number;
+  overdue: number;
+  completed: number;
+  completedOnTime: number;
+  completedWithDue: number;
+  dueInMonth: number;
+};
+
+export type ProjectReport = {
+  month: string;
+  today: string;
+  filters: {
+    projects: { id: number; key: string; name: string }[];
+    teams: { id: number; name: string }[];
+    people: ProjectPerson[];
+  };
+  summary: ReportCounts & { unassignedOpen: number };
+  people: (ReportCounts & { person: ProjectPerson; days: Record<string, ReportTask[]> })[];
+  projects: (ReportCounts & {
+    id: number;
+    key: string;
+    name: string;
+    progress: number;
+    lastActivityAt: string | null;
+  })[];
+};
+
+export type ProjectReportFilter = {
+  /** "2026-12" */
+  month: string;
+  projectId?: number;
+  teamId?: number;
+  userId?: number;
+};
+
+export function fetchProjectReport(filter: ProjectReportFilter): Promise<ProjectReport> {
+  const params = new URLSearchParams({ month: filter.month });
+  if (filter.projectId) params.set("projectId", String(filter.projectId));
+  if (filter.teamId) params.set("teamId", String(filter.teamId));
+  if (filter.userId) params.set("userId", String(filter.userId));
+  return apiFetch<ProjectReport>(`/projects/report?${params.toString()}`);
+}
+
+/** Zamanında tamamlanma oranı (son tarihi olan tamamlananlar içinde); hesaplanamıyorsa null */
+export function onTimeRate(counts: Pick<ReportCounts, "completedOnTime" | "completedWithDue">): number | null {
+  return counts.completedWithDue === 0 ? null : Math.round((counts.completedOnTime / counts.completedWithDue) * 100);
 }

@@ -3513,6 +3513,7 @@ enum TaskEventType {
   ASSIGNED
   PRIORITY_CHANGED
   DUE_DATE_CHANGED
+  START_DATE_CHANGED
   LABELS_CHANGED
   ATTACHMENT_ADDED
   ATTACHMENT_REMOVED
@@ -3596,6 +3597,9 @@ model Task {
   priority         TaskPriority @default(NORMAL)
   reporterId       Int
   assigneeId       Int?
+  /// Başlangıç tarihi (isteğe bağlı, yalnızca gün). Zaman çizelgesinde
+  /// çubuk buradan başlar; boşsa görevin açıldığı günden.
+  startDate        DateTime?    @db.Date
   /// Son tarih (isteğe bağlı, yalnızca gün)
   dueDate          DateTime?    @db.Date
   /// Panodaki sütun içi sıra (küçük olan üstte)

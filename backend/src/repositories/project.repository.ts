@@ -141,6 +141,7 @@ const taskAccessSelect = {
   priority: true,
   reporterId: true,
   assigneeId: true,
+  startDate: true,
   dueDate: true,
   position: true,
   labels: { select: { labelId: true } },
@@ -386,6 +387,7 @@ export class ProjectRepository {
     priority: Prisma.TaskUncheckedCreateInput["priority"];
     reporterId: number;
     assigneeId: number | null;
+    startDate: Date | null;
     dueDate: Date | null;
     labelIds: number[];
   }) {
@@ -415,6 +417,7 @@ export class ProjectRepository {
           priority: input.priority,
           reporterId: input.reporterId,
           assigneeId: input.assigneeId,
+          startDate: input.startDate,
           dueDate: input.dueDate,
           position: (last?.position ?? 0) + POSITION_STEP,
           completedAt: done ? now : null,
@@ -649,6 +652,45 @@ export class ProjectRepository {
       data: { [field]: new Date() },
     });
     return result.count === 1;
+  }
+
+  /* ---------------- Proje raporu ---------------- */
+
+  /** Rapordaki görevler: kişi ve proje bilgisiyle (yalnızca okunur) */
+  findReportTasks(where: Prisma.TaskWhereInput) {
+    return prisma.task.findMany({
+      where,
+      select: {
+        id: true,
+        projectId: true,
+        number: true,
+        title: true,
+        status: true,
+        priority: true,
+        assigneeId: true,
+        dueDate: true,
+        completedAt: true,
+        lastActivityAt: true,
+        project: { select: { key: true } },
+        assignee: { select: projectPersonSelect },
+      },
+      orderBy: [{ dueDate: "asc" }, { id: "asc" }],
+    });
+  }
+
+  /** Rapor süzgeçleri: projeler, ekipler (üyeleriyle) ve aktif kişiler. Ekip tabloları yalnızca okunur. */
+  findReportFilters() {
+    return Promise.all([
+      prisma.project.findMany({
+        select: { id: true, key: true, name: true, status: true },
+        orderBy: [{ status: "asc" }, { name: "asc" }],
+      }),
+      prisma.team.findMany({
+        select: { id: true, name: true, managerId: true, members: { select: { userId: true } } },
+        orderBy: { name: "asc" },
+      }),
+      this.findActivePeople(),
+    ]);
   }
 
   /** Dosya bağlantısını açan kişinin güncel izinleri (oturum başlığı olmadığı için) */

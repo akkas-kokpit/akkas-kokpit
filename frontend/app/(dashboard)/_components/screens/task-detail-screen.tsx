@@ -233,6 +233,8 @@ export function TaskDetailScreen() {
         return `görevi ${nameOf(event.toValue)} kişisine atadı`;
       case "PRIORITY_CHANGED":
         return `önceliği “${TASK_PRIORITY_LABELS[event.toValue as TaskPriority] ?? event.toValue}” yaptı`;
+      case "START_DATE_CHANGED":
+        return event.toValue ? `başlangıç tarihini ${formatDueDate(event.toValue)} yaptı` : "başlangıç tarihini kaldırdı";
       case "DUE_DATE_CHANGED":
         return event.toValue ? `son tarihi ${formatDueDate(event.toValue)} yaptı` : "son tarihi kaldırdı";
       case "TITLE_CHANGED":
@@ -668,6 +670,40 @@ export function TaskDetailScreen() {
           </label>
 
           <div className="flex flex-col gap-1.5">
+            <span className="text-xs text-muted-foreground">Başlangıç</span>
+            {canEdit ? (
+              <span className="flex items-center gap-2">
+                <input
+                  type="date"
+                  aria-label="Başlangıç tarihi"
+                  value={task.startDate ?? ""}
+                  max={task.dueDate ?? undefined}
+                  disabled={busy}
+                  onChange={(event) =>
+                    void save({ startDate: event.target.value || null }, "Başlangıç tarihi güncellendi")
+                  }
+                  className="h-9 flex-1 rounded-md border border-input bg-background px-2 text-[13px]"
+                />
+                {task.startDate && (
+                  <button
+                    type="button"
+                    aria-label="Başlangıç tarihini kaldır"
+                    disabled={busy}
+                    onClick={() => void save({ startDate: null }, "Başlangıç tarihi kaldırıldı")}
+                    className="flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground"
+                  >
+                    <X className="size-4" aria-hidden />
+                  </button>
+                )}
+              </span>
+            ) : task.startDate ? (
+              <span className="text-[13px]">{formatDueDate(task.startDate)}</span>
+            ) : (
+              <span className="text-muted-foreground">—</span>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-1.5">
             <span className="text-xs text-muted-foreground">Son tarih</span>
             {canEdit ? (
               <span className="flex items-center gap-2">
@@ -675,6 +711,7 @@ export function TaskDetailScreen() {
                   type="date"
                   aria-label="Son tarih"
                   value={task.dueDate ?? ""}
+                  min={task.startDate ?? undefined}
                   disabled={busy}
                   onChange={(event) => void save({ dueDate: event.target.value || null }, "Son tarih güncellendi")}
                   className="h-9 flex-1 rounded-md border border-input bg-background px-2 text-[13px]"
