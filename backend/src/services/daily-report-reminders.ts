@@ -26,8 +26,8 @@ import { LEAVE_HOLIDAYS } from "../constants/leave-holidays.js";
 import { todayInIstanbul } from "../utils/istanbul-date.js";
 import { pushConfigured, sendPushToUser } from "./push.service.js";
 
-/** Kontrol aralığı */
-const CHECK_EVERY_MS = 5 * 60 * 1000;
+/** Kontrol aralığı: her dakika (yalnız hatırlatma saati içinde iş yapar) */
+const CHECK_EVERY_MS = 60 * 1000;
 /** Aynı anda en fazla bu kadar kişi */
 const CONCURRENCY = 10;
 
@@ -175,7 +175,7 @@ export async function sendDailyReportReminders(day = todayInIstanbul()): Promise
 
 /**
  * Sunucu açılışında çağrılır. DAILY_REPORT_REMINDERS=on değilse çalışmaz.
- * Belirlenen saat içinde (ör. 21:00–21:59) birkaç dakikada bir kontrol eder;
+ * Belirlenen saat içinde (ör. 21:00–21:59) her dakika başında kontrol eder;
  * tekil kayıt sayesinde herkese yalnız bir kez gider.
  */
 export function startDailyReportReminders(): void {
@@ -217,6 +217,11 @@ export function startDailyReportReminders(): void {
     }
   }
 
-  setTimeout(() => void check(), 60_000).unref();
-  setInterval(() => void check(), CHECK_EVERY_MS).unref();
+  // Kontroller tam dakikaya hizalanır: bildirim 21:00'da (birkaç saniye
+  // içinde) çıkar, sunucunun açıldığı saniyeye göre kaymaz
+  const firstDelay = CHECK_EVERY_MS - (Date.now() % CHECK_EVERY_MS) + 5_000;
+  setTimeout(() => {
+    void check();
+    setInterval(() => void check(), CHECK_EVERY_MS).unref();
+  }, firstDelay).unref();
 }
