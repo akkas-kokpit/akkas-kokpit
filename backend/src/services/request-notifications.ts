@@ -12,7 +12,7 @@ import { pushConfigured, sendPushToUser } from "./push.service.js";
  * Yeni talep açılınca telefonuna bildirim gidecek kişiler (e-posta adresi).
  * .env'de REQUEST_PUSH_EMAILS ile değiştirilebilir (virgülle birden fazla).
  */
-const DEFAULT_REQUEST_PUSH_EMAILS = "ilhansemerci@akkasgroup.com";
+const DEFAULT_REQUEST_PUSH_EMAILS = "tubabulan@aya.com.tr";
 
 function requestPushEmails(): string[] {
   return (process.env.REQUEST_PUSH_EMAILS ?? DEFAULT_REQUEST_PUSH_EMAILS)
