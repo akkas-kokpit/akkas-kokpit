@@ -24,6 +24,39 @@ export const BRAND_HEADING = "MARKA DURUM RAPORU";
 export const BRAND_PLACEHOLDER =
   "[Marka durum raporu buraya eklenecektir. Ekledikten sonra bu satırı siliniz.]";
 
+/**
+ * Raporun en altındaki hazırlayanlar (unvan ve ad soyad). Her raporda marka
+ * bölümünden sonra kendiliğinden gelir. Kişi değişirse buradan güncellenir.
+ */
+export const REPORT_SIGNATURES: { title: string; name: string }[] = [
+  { title: "Marka-Patent Uzmanı", name: "Ebru SULAK" },
+  { title: "A Sınıfı İş Güvenliği Uzmanı", name: "Ömer ÇİÇEK" },
+  { title: "Kalite Uzmanı", name: "Betül GÜNDÜZ" },
+  { title: "Devlet Destekleri Uzmanı", name: "Betül GÜRSES" },
+];
+
+/** İmza tablosunu tanımak için (yüklenen Word'lerde elle eklenmiş olsa da) */
+const SIGNATURE_MARKER = "Devlet Destekleri Uzmanı";
+
+const plainText = (xml: string) => xml.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+
+/**
+ * Bölümden imza tablosunu (ve elle eklenmiş benzerini) çıkarır. Elle
+ * hazırlanmış raporlarda adlar tablonun altında ayrı bir satır olarak
+ * yazılmış olabilir; birden çok hazırlayan adı geçen paragraf da çıkarılır.
+ */
+function withoutSignatures(xml: string): string {
+  const names = REPORT_SIGNATURES.map((item) => item.name.toLocaleLowerCase("tr"));
+  return xml
+    .replace(/<w:tbl>(?:(?!<w:tbl>)[\s\S])*?<\/w:tbl>/g, (table) =>
+      plainText(table).includes(SIGNATURE_MARKER) ? "" : table,
+    )
+    .replace(/<w:p[ >](?:(?!<w:p[ >])[\s\S])*?<\/w:p>/g, (para) => {
+      const text = plainText(para).toLocaleLowerCase("tr");
+      return names.filter((name) => text.includes(name)).length >= 2 ? "" : para;
+    });
+}
+
 // ---------------------------------------------------------------
 // WordprocessingML yardımcıları
 // ---------------------------------------------------------------
@@ -417,7 +450,56 @@ function resultsXml(checkup: CheckupDetail, brandXml: string | null): string {
     brandXml ?? paragraph(run(BRAND_PLACEHOLDER, { highlight: "yellow" }), { align: "left" }),
   );
 
+  // Hazırlayanlar: her raporun en altında
+  parts.push(signatureXml());
+
   return parts.join("");
+}
+
+/**
+ * Raporun en altındaki hazırlayanlar tablosu: üstte unvanlar, altta adlar
+ * (çizgisiz, siyah). Sütunlar unvan uzunluğuna göre paylaştırılır; böylece
+ * uzun unvanlar ("A Sınıfı İş Güvenliği Uzmanı") iki satıra bölünmez.
+ */
+function signatureXml(): string {
+  const lengths = REPORT_SIGNATURES.map((item) => Math.max(item.title.length, item.name.length));
+  const total = lengths.reduce((sum, value) => sum + value, 0);
+  const widths = lengths.map((value) => Math.floor((TEXT_WIDTH * value) / total));
+  const tableWidth = widths.reduce((sum, value) => sum + value, 0);
+  const cellProps = (width: number) =>
+    `<w:tcPr><w:tcW w:w="${width}" w:type="dxa"/>` +
+    '<w:tcBorders><w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/></w:tcBorders>' +
+    '<w:tcMar><w:left w:w="40" w:type="dxa"/><w:right w:w="40" w:type="dxa"/></w:tcMar>' +
+    '<w:noWrap/><w:vAlign w:val="center"/></w:tcPr>';
+  const row = (texts: string[], bold: boolean) =>
+    "<w:tr>" +
+    texts
+      .map(
+        (text, index) =>
+          `<w:tc>${cellProps(widths[index])}` +
+          paragraph(run(text, { bold, size: 9.5, color: "000000" }), { align: "center", after: 60 }) +
+          "</w:tc>",
+      )
+      .join("") +
+    "</w:tr>";
+
+  return (
+    paragraph("", { before: 480, after: 0 }) +
+    "<w:tbl><w:tblPr>" +
+    `<w:tblW w:w="${tableWidth}" w:type="dxa"/>` +
+    '<w:jc w:val="center"/><w:tblLayout w:type="fixed"/>' +
+    "</w:tblPr>" +
+    `<w:tblGrid>${widths.map((width) => `<w:gridCol w:w="${width}"/>`).join("")}</w:tblGrid>` +
+    row(
+      REPORT_SIGNATURES.map((item) => item.title),
+      true,
+    ) +
+    row(
+      REPORT_SIGNATURES.map((item) => item.name),
+      false,
+    ) +
+    "</w:tbl>"
+  );
 }
 
 // ---------------------------------------------------------------
@@ -466,6 +548,16 @@ export async function extractBrandSection(docx: Buffer): Promise<BrandSection | 
   const lastOpen = Math.max(danglingParagraph, danglingParagraphAttr);
   if (lastOpen >= 0 && body.indexOf("</w:p>", lastOpen) < 0) {
     body = body.slice(0, lastOpen);
+  }
+
+  // İmza tablosu her raporda ayrıca eklendiği için taşınmaz (çift olmasın)
+  body = withoutSignatures(body);
+  // Sondaki boş satırlar (ve sayfa sonları) atılır: imza tablosu marka
+  // bölümünün hemen altına gelsin, araya boş sayfa girmesin
+  for (;;) {
+    const last = body.match(/<w:p[ >](?:(?!<w:p[ >])[\s\S])*?<\/w:p>\s*$/);
+    if (!last || plainText(last[0]).trim() || /<w:(drawing|pict|object)\b/.test(last[0])) break;
+    body = body.slice(0, last.index);
   }
 
   const plain = body.replace(/<[^>]+>/g, "");
@@ -675,7 +767,8 @@ export async function isBrandSectionEmpty(docx: Buffer): Promise<boolean> {
     if (headingAt < 0) return false;
 
     const headingEnd = xml.indexOf("</w:p>", headingAt);
-    const body = xml.slice(headingEnd < 0 ? headingAt : headingEnd);
+    // Hazırlayanlar tablosu marka bölümünden sayılmaz
+    const body = withoutSignatures(xml.slice(headingEnd < 0 ? headingAt : headingEnd));
     if (/<w:(drawing|pict|object)\b/.test(body)) return false;
 
     const text = body
