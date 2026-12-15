@@ -22,6 +22,7 @@ import { MissingActions } from "./missing-actions";
 import { ReplyTag } from "./reply-tag";
 import { normalize, taskKind, type DisplayRow, type TaskKind } from "./rows";
 import { useReveal } from "./use-reveal";
+import { isValidMobile, MobileInput } from "./mobile-input";
 import { formatPhone } from "@/lib/phone";
 
 /**
@@ -102,6 +103,7 @@ export function TodayView({
   const [notice, setNotice] = useState<string | null>(null);
   /** Cep numarası girilen satır */
   const [phoneFor, setPhoneFor] = useState<string | null>(null);
+  const [phoneValue, setPhoneValue] = useState("");
   const [query, setQuery] = useState("");
   /** Seçili grup; boşsa ilk dolu grup */
   const [picked, setPicked] = useState<Group | null>(null);
@@ -359,9 +361,9 @@ export function TodayView({
                           e.preventDefault();
                           const data = new FormData(e.currentTarget);
                           const name = String(data.get("name") ?? "").trim();
-                          const mobile = String(data.get("mobile") ?? "");
+                          const mobile = phoneValue;
                           // Numarası olmayan firma: girilen kişi öncelikli olur, mesaj ona gider
-                          if (name && mobile) {
+                          if (name && isValidMobile(mobile)) {
                             void act(it.row.firmRef, () =>
                               addFirmContact({ firmRef: it.row.firmRef, name, mobile, isPrimary: true }),
                             );
@@ -383,13 +385,12 @@ export function TodayView({
                         <label className="sr-only" htmlFor={`m-${it.row.firmRef}`}>
                           Cep numarası
                         </label>
-                        <input
+                        <MobileInput
                           id={`m-${it.row.firmRef}`}
-                          name="mobile"
-                          type="tel"
-                          required
-                          placeholder="05xx xxx xx xx"
-                          className="h-7 w-32 rounded-md border border-input bg-background px-1.5 text-xs"
+                          value={phoneValue}
+                          onChange={setPhoneValue}
+                          compact
+                          className="h-7 w-36"
                         />
                         <Act label="Kaydet" primary type="submit" disabled={busy === it.row.firmRef}>
                           <Check />
@@ -448,7 +449,10 @@ export function TodayView({
                             label="Numara"
                             title="İletişim kişisi ve cep numarası girin (mesaj bu kişiye gider; sonraki Excel yüklemelerinde de kullanılır)"
                             disabled={busy !== null}
-                            onClick={() => setPhoneFor(it.row.firmRef)}
+                            onClick={() => {
+                              setPhoneValue("");
+                              setPhoneFor(it.row.firmRef);
+                            }}
                           >
                             <Smartphone />
                           </Act>

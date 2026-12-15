@@ -1,7 +1,7 @@
 import { AppError } from "../errors/app-error.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import type { Db } from "./customer-registry.js";
-import { applyMobileOverride, firmRefOf, getFirmDetail, normalizeMobile } from "./receivable-collection.service.js";
+import { applyMobileOverride, firmRefOf, getFirmDetail } from "./receivable-collection.service.js";
 
 /**
  * Cari Borçlar: kim hangi firmaları görür, iletişim kişileri.
@@ -200,9 +200,31 @@ const cleanName = (value: unknown) => {
   if (name.length > 120) throw badRequest("Ad en fazla 120 karakter olabilir.");
   return name;
 };
+/**
+ * Elle girilen numara: tek bir Türkiye cep numarası olmalı (WhatsApp'ın beklediği 90 5XX XXX XX XX).
+ * Boşluk, tire, parantez ve +90 / 0090 / 90 / 0 başı kabul edilir; harf, ikinci numara, sabit hat,
+ * eksik ya da fazla rakam reddedilir. Kayıt 905XXXXXXXXX olarak tutulur.
+ */
+export function strictMobile(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  if (!text || /[^\d\s()+\-.]/.test(text) || (text.match(/\+/g)?.length ?? 0) > 1) return null;
+  if (text.includes("+") && !text.startsWith("+")) return null;
+  let d = text.replace(/\D/g, "");
+  if (text.startsWith("+") || d.startsWith("00")) {
+    d = d.startsWith("00") ? d.slice(2) : d;
+    if (!d.startsWith("90")) return null;
+    d = d.slice(2);
+  } else if (d.length === 12 && d.startsWith("90")) d = d.slice(2);
+  else if (d.length === 11 && d.startsWith("0")) d = d.slice(1);
+  return /^5\d{9}$/.test(d) ? `90${d}` : null;
+}
+
 const cleanMobile = (value: unknown) => {
-  const mobile = typeof value === "string" ? normalizeMobile(value) : null;
-  if (!mobile) throw badRequest("Geçerli bir cep numarası girin (ör. 0532 123 45 67).");
+  const mobile = strictMobile(value);
+  if (!mobile) {
+    throw badRequest("Cep numarası 0 5xx xxx xx xx biçiminde, tek ve geçerli bir Türkiye cep numarası olmalı.");
+  }
   return mobile;
 };
 const cleanNote = (value: unknown) => {

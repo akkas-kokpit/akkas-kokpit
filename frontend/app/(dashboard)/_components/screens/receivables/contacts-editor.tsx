@@ -5,7 +5,10 @@ import { Pencil, Plus, Star, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { formatMobile, type FirmContact, type ReceivableFirmDetail } from "@/lib/receivables";
+import { formatPhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
+
+import { isValidMobile, MobileInput } from "./mobile-input";
 
 /**
  * Firmanın iletişim kişileri: ad + cep (+ not). Mesaj "öncelikli" kişinin numarasına gider;
@@ -114,7 +117,7 @@ export function ContactsEditor({
               className="accent-primary"
             />
             <span className="text-muted-foreground">Excel&apos;deki numara</span>
-            <span className="truncate">{excelPhone || "yok"}</span>
+            <span className="truncate">{excelPhone ? formatPhone(excelPhone) : "yok"}</span>
             {!primary && <span className="ml-auto text-[10px] font-medium text-primary">mesaj buna gider</span>}
           </label>
         </fieldset>
@@ -233,6 +236,7 @@ function ContactForm({
       className="flex flex-col gap-2 rounded-md border border-primary/30 bg-primary/5 p-2.5"
       onSubmit={async (e) => {
         e.preventDefault();
+        if (!isValidMobile(mobile)) return;
         if (askPrimary && !primary) {
           setMissingChoice(true);
           return;
@@ -245,7 +249,7 @@ function ContactForm({
         });
       }}
     >
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_10rem]">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_12rem]">
         <label className="flex flex-col gap-0.5" htmlFor={`${idBase}-name`}>
           <span className="text-[11px] text-muted-foreground">Ad soyad / görevi</span>
           <input
@@ -261,15 +265,7 @@ function ContactForm({
         </label>
         <label className="flex flex-col gap-0.5" htmlFor={`${idBase}-mobile`}>
           <span className="text-[11px] text-muted-foreground">Cep numarası</span>
-          <input
-            id={`${idBase}-mobile`}
-            type="tel"
-            required
-            value={mobile}
-            onChange={(e) => setMobile(e.target.value)}
-            placeholder="05xx xxx xx xx"
-            className="h-8 rounded-md border border-input bg-background px-2 text-xs"
-          />
+          <MobileInput id={`${idBase}-mobile`} value={mobile} onChange={setMobile} />
         </label>
       </div>
       <label className="flex flex-col gap-0.5" htmlFor={`${idBase}-note`}>
