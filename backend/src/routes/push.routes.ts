@@ -2,6 +2,8 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import { z } from "zod";
 
 import { prisma } from "../config/env.js";
+import { AuditAction, AuditModule } from "../generated/prisma/client.js";
+import { writeAudit } from "../utils/audit.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { authenticate } from "../middlewares/auth.js";
 import { validate } from "../middlewares/validate.js";
@@ -47,6 +49,32 @@ const statusBody = z.object({
 
 const userIdOf = (req: Request) => Number(req.user?.id);
 
+/** Kayıt geçmişi için kısa cihaz adı: "iPhone · Safari" */
+function deviceName(userAgent: string | undefined): string {
+  if (!userAgent) return "cihaz bilinmiyor";
+  const device = /iPhone/.test(userAgent)
+    ? "iPhone"
+    : /iPad/.test(userAgent)
+      ? "iPad"
+      : /Android/.test(userAgent)
+        ? "Android"
+        : /Windows/.test(userAgent)
+          ? "Windows"
+          : /Mac OS X/.test(userAgent)
+            ? "Mac"
+            : "Diğer";
+  const browser = /Edg\//.test(userAgent)
+    ? "Edge"
+    : /CriOS|Chrome\//.test(userAgent)
+      ? "Chrome"
+      : /FxiOS|Firefox\//.test(userAgent)
+        ? "Firefox"
+        : /Safari\//.test(userAgent)
+          ? "Safari"
+          : "Tarayıcı";
+  return `${device} · ${browser}`;
+}
+
 /** Sunucunun ortak anahtarı: null ise bildirim kurulmamış */
 pushRouter.get("/public-key", authenticate, (_req: Request, res: Response) => {
   res.status(HTTP_STATUS.OK).json({ publicKey: pushPublicKey() });
@@ -58,11 +86,22 @@ pushRouter.post(
   validate(subscriptionBody),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
+      // Uygulama her açılışta aboneliği tazeler; yalnız bu kişi için yeni cihaz loglanır
+      const existing = await prisma.pushSubscription
+        .findUnique({ where: { endpoint: req.body.endpoint }, select: { userId: true } })
+        .catch(() => null);
       await saveSubscription(
         userIdOf(req),
         req.body,
         req.get("user-agent") ?? null,
       );
+      if (existing?.userId !== userIdOf(req)) await writeAudit({
+        userId: userIdOf(req),
+        action: AuditAction.CREATE,
+        module: AuditModule.NOTIFICATION,
+        details: `Bildirimler bu cihazda açıldı (${deviceName(req.get("user-agent"))})`,
+        ipAddress: req.ip,
+      });
       res.status(HTTP_STATUS.NO_CONTENT).send();
     } catch (error) {
       next(error);
@@ -77,6 +116,13 @@ pushRouter.delete(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       await removeSubscription(userIdOf(req), req.body.endpoint);
+      await writeAudit({
+        userId: userIdOf(req),
+        action: AuditAction.DELETE,
+        module: AuditModule.NOTIFICATION,
+        details: `Bildirimler bu cihazda kapatıldı (${deviceName(req.get("user-agent"))})`,
+        ipAddress: req.ip,
+      });
       res.status(HTTP_STATUS.NO_CONTENT).send();
     } catch (error) {
       next(error);
