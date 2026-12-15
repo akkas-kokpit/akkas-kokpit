@@ -27,6 +27,11 @@ export const RETURN_REASONS: { label: string; unavailable: boolean }[] = [
     { label: "Raporlu", unavailable: false },
 ];
 
+/** Yazılan açıklama tamir / bakım gibiyse "araç kullanılamaz" kendiliğinden işaretlenir */
+export function looksUnavailable(text: string): boolean {
+    return /tamir|bakım|bakim|servis|muayene|kaza|arıza|ariza|lastik/i.test(text);
+}
+
 interface ReturnHoldDialogProps {
     /** Bekleyen sahibine dönüş kaydı */
     pendingReturn: Assignment;
@@ -137,7 +142,10 @@ export function ReturnHoldDialog({
                         type="text"
                         value={reason}
                         maxLength={200}
-                        onChange={(e) => setReason(e.target.value)}
+                        onChange={(e) => {
+                            setReason(e.target.value);
+                            if (looksUnavailable(e.target.value)) setUnavailable(true);
+                        }}
                         placeholder="Araç neden geri alındı?"
                         className="h-9 rounded-lg border border-input bg-background px-3 text-sm placeholder:text-subtle"
                     />
