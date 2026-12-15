@@ -21,6 +21,7 @@ import type {
   CreateAssignmentInput,
   EndAssignmentMode,
   UpdateAssignmentInput,
+  UpdateReturnHoldInput,
 } from "../types/assignment.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import {
@@ -31,8 +32,13 @@ import {
 import { isOverlapConstraintError } from "../utils/prisma-errors.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** "Bugünlük geri al" sonrası aracın sahibine döndüğü saat */
+/** "Geçici geri al" sonrası aracın sahibine döndüğü saat */
 const RETURN_HOUR = 8;
+/**
+ * Geçici geri almada dönüş günü en fazla bu kadar gün sonrası olabilir.
+ * Atama ekranı 60 gün ileriye baktığı için daha uzak dönüş kartta görünmezdi.
+ */
+const MAX_RETURN_DAYS = 60;
 
 function normalizeText(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
@@ -82,10 +88,52 @@ function unprocessable(message: string, code: string): AppError {
   });
 }
 
-/** Yarın sabah 08:00 (İstanbul) */
-function tomorrowMorning(): Date {
+/** Verilen günün sabahı 08:00 (İstanbul) */
+function returnMorning(date: string): Date {
+  return new Date(
+    istanbulDayStart(date).getTime() + RETURN_HOUR * 60 * 60 * 1000,
+  );
+}
+
+/**
+ * Geçici geri almada dönüş günü: boşsa yarın. Yarından önce ya da
+ * bir yıldan sonra olamaz.
+ */
+function resolveReturnDate(returnDate: string | undefined): string {
   const todayStart = istanbulDayStart(todayInIstanbul());
-  return new Date(todayStart.getTime() + DAY_MS + RETURN_HOUR * 60 * 60 * 1000);
+  const tomorrow = new Date(todayStart.getTime() + DAY_MS);
+
+  if (returnDate === undefined) {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Europe/Istanbul",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date(tomorrow.getTime() + 12 * 60 * 60 * 1000));
+  }
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(returnDate)) {
+    throw unprocessable("Dönüş günü geçersiz.", "INVALID_RETURN_DATE");
+  }
+
+  const start = istanbulDayStart(returnDate);
+  if (!Number.isFinite(start.getTime())) {
+    throw unprocessable("Dönüş günü geçersiz.", "INVALID_RETURN_DATE");
+  }
+  if (start < tomorrow) {
+    throw unprocessable(
+      "Dönüş günü yarın ya da daha sonrası olmalı.",
+      "RETURN_DATE_TOO_EARLY",
+    );
+  }
+  if (start.getTime() > todayStart.getTime() + MAX_RETURN_DAYS * DAY_MS) {
+    throw unprocessable(
+      "Dönüş günü en fazla 60 gün sonrası olabilir. Daha uzun süre için aracı tamamen geri alın, ya da yaklaşınca dönüşü erteleyin.",
+      "RETURN_DATE_TOO_LATE",
+    );
+  }
+
+  return returnDate;
 }
 
 export class AssignmentService {
@@ -613,11 +661,19 @@ export class AssignmentService {
   /**
    * Devam eden atamayı şimdi bitirir. Kullanılan süre kayıtlı kalır.
    * Sabit aracın sahibinde mode zorunlu: "for-day" ya da "permanent".
+   * "for-day" (ekranda "Geçici geri al"): araç returnDate günü 08:00'de
+   * sahibine döner; returnDate boşsa yarın. reason dönüş kaydının notuna yazılır.
    */
   async end(
     actorId: number,
     assignmentId: number,
     mode?: EndAssignmentMode,
+    options: {
+      returnDate?: string;
+      reason?: string | null;
+      /** Araç dönüşe kadar kullanılamaz (tamir, bakım, muayene) */
+      vehicleUnavailable?: boolean;
+    } = {},
   ): Promise<AssignmentItem> {
     const existing = await this.findOrThrow(assignmentId);
     const now = new Date();
@@ -639,14 +695,14 @@ export class AssignmentService {
     if (isFixedOwner) {
       if (mode !== "for-day" && mode !== "permanent") {
         throw unprocessable(
-          "Sabit araç için bugünlük mü, tamamen mi geri alınacağını seçin.",
+          "Sabit araç için geçici mi, tamamen mi geri alınacağını seçin.",
           "END_MODE_REQUIRED",
         );
       }
 
       if (mode === "for-day") {
         reason = "TAKEN_FOR_DAY";
-        resumeAt = tomorrowMorning();
+        resumeAt = returnMorning(resolveReturnDate(options.returnDate));
       } else {
         reason = "TAKEN_BACK";
         cancelFutureOfOwner = true;
@@ -660,8 +716,114 @@ export class AssignmentService {
         actorId,
         resumeAt,
         cancelFutureOfOwner,
+        // "Tamirde" gibi açıklama dönüş kaydının notu olur
+        resumeNote: resumeAt ? normalizeText(options.reason) : null,
+        vehicleUnavailable: !!resumeAt && options.vehicleUnavailable === true,
       });
+
       return this.serialize(ended, new Date());
+    } catch (error) {
+      throw this.mapError(error);
+    }
+  }
+
+  /**
+   * "Şimdi sahibine döndür": geçici geri alınan sabit aracın, henüz başlamamış
+   * sahibine dönüş kaydını şimdi başlatır (tamir erken biterse, kişi erken dönerse).
+   */
+  async startNow(
+    actorId: number,
+    assignmentId: number,
+  ): Promise<AssignmentItem> {
+    const existing = await this.findOrThrow(assignmentId);
+    const now = new Date();
+
+    const isPendingReturn =
+      statusOf(existing, now) === "UPCOMING" &&
+      !!existing.resumedFromId &&
+      existing.vehicle.usageType === "FIXED" &&
+      existing.kind === "REGULAR";
+
+    if (!isPendingReturn) {
+      throw unprocessable(
+        "Sadece henüz başlamamış sahibine dönüş kaydı şimdi başlatılabilir.",
+        "NOT_PENDING_RETURN",
+      );
+    }
+
+    // Dakikaya yuvarlanır: ekranda "08:00" gibi saatler düzgün görünsün
+    const startedAt = new Date(Math.floor(now.getTime() / 60_000) * 60_000);
+
+    try {
+      const updated = await this.assignmentRepository.update(
+        existing,
+        {
+          vehicleId: existing.vehicleId,
+          userId: existing.userId,
+          startedAt,
+          endedAt: existing.endedAt,
+          note: existing.note,
+          location: existing.location,
+          city: existing.city,
+          teamIds: undefined,
+          passengerIds: existing.passengers.map((p) => p.user.id),
+        },
+        actorId,
+        undefined,
+        undefined,
+      );
+      return this.serialize(updated, new Date());
+    } catch (error) {
+      throw this.mapError(error);
+    }
+  }
+
+  /**
+   * Bekleyen dönüş kaydını değiştirir: dönüş günü, açıklama, "araç kullanılamaz".
+   * Gönderilmeyen alan olduğu gibi kalır. Kutu işaretlenmeden geri alınmış aracı
+   * sonradan "Tamirde" yapmak ya da tamir uzayınca dönüşü ertelemek için.
+   */
+  async updateReturnHold(
+    actorId: number,
+    assignmentId: number,
+    payload: UpdateReturnHoldInput,
+  ): Promise<AssignmentItem> {
+    const existing = await this.findOrThrow(assignmentId);
+    const now = new Date();
+
+    const isPendingReturn =
+      statusOf(existing, now) === "UPCOMING" &&
+      !!existing.resumedFromId &&
+      existing.vehicle.usageType === "FIXED" &&
+      existing.kind === "REGULAR";
+
+    if (!isPendingReturn) {
+      throw unprocessable(
+        "Sadece henüz başlamamış sahibine dönüş kaydı değiştirilebilir.",
+        "NOT_PENDING_RETURN",
+      );
+    }
+
+    const startedAt =
+      payload.returnDate !== undefined
+        ? returnMorning(resolveReturnDate(payload.returnDate))
+        : existing.startedAt;
+
+    try {
+      const updated = await this.assignmentRepository.updateReturnHold(
+        existing,
+        {
+          startedAt,
+          note:
+            payload.reason !== undefined
+              ? normalizeText(payload.reason)
+              : existing.note,
+          vehicleUnavailable:
+            payload.vehicleUnavailable ?? existing.vehicleUnavailable,
+        },
+        actorId,
+      );
+      return this.serialize(updated, new Date());
     } catch (error) {
       throw this.mapError(error);
     }
@@ -946,6 +1108,10 @@ export class AssignmentService {
       dayPassengerIds: [],
       pastPassengers: [],
       vehicleRequestId: item.vehicleRequest?.id ?? null,
+      // Sahibine dönüş kaydında: geri alınan önceki atama
+      resumedFromId: item.resumedFromId ?? null,
+      // Dönüş kaydında: araç dönüşe kadar kullanılamaz (tamir, bakım, muayene)
+      vehicleUnavailable: item.vehicleUnavailable,
       createdAt: item.createdAt.toISOString(),
       updatedAt: item.updatedAt.toISOString(),
     };

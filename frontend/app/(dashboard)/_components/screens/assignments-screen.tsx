@@ -23,7 +23,9 @@ import {
   dayRange,
   endAssignment,
   fetchAssignments,
+  formatShort,
   fullName,
+  returnToOwnerNow,
   splitIso,
   statusOf,
   toIso,
@@ -54,11 +56,13 @@ import {
 import {
   computeAvailability,
   nextQuarter,
+  withDative,
   type DayAvailability,
 } from "./assignments/day-availability";
 import { FixedVehicleList } from "./assignments/fixed-vehicle-list";
 import { ActivityList, CancellationsTable } from "./car-reports/report-parts";
 import { VehicleDayCard } from "./assignments/vehicle-day-card";
+import { ReturnHoldDialog } from "./assignments/return-hold-dialog";
 import { LOCATION_TONES } from "./vehicles/location-tones";
 
 const KIND_ORDER = { free: 0, partial: 1, full: 2 } as const;
@@ -141,22 +145,27 @@ type PoolCard = {
   vehicle: Vehicle;
   assignments: Assignment[];
   availability: DayAvailability;
+  /** Geçici geri alınmış ve dönüşe kadar kullanılamaz (tamir, bakım, muayene) */
+  onHold: boolean;
 };
 
 /** "Yarın 4 değişken araçtan 2 tanesi boş, 1 tanesi kısmen boş, 1 tanesi dolu." */
 function buildSummary(prefix: string, cards: PoolCard[]) {
   if (cards.length === 0) return `${prefix} için atanabilir araç yok.`;
 
+  // Tamirdeki araç boş sayılmaz, ayrıca yazılır
   const count = (kind: DayAvailability["kind"]) =>
-    cards.filter((c) => c.availability.kind === kind).length;
+    cards.filter((c) => !c.onHold && c.availability.kind === kind).length;
   const free = count("free");
   const partial = count("partial");
   const full = count("full");
+  const onHold = cards.filter((c) => c.onHold).length;
 
   const parts = [
     free > 0 && `${free} tanesi boş`,
     partial > 0 && `${partial} tanesi kısmen boş`,
     full > 0 && `${full} tanesi dolu`,
+    onHold > 0 && `${onHold} tanesi tamirde/bakımda`,
   ].filter(Boolean);
 
   return `${prefix} ${cards.length} atanabilir araçtan ${parts.join(", ")}.`;
@@ -181,6 +190,8 @@ export function AssignmentsScreen() {
   const [target, setTarget] = useState<FormTarget | null>(null);
   /** Detay panelinde açık olan atama */
   const [detailId, setDetailId] = useState<number | null>(null);
+  /** Düzenlenen bekleyen dönüş kaydı (geçici geri alınmış araç) */
+  const [editingReturn, setEditingReturn] = useState<Assignment | null>(null);
   /** Bölge filtresi: hem boş hem atanmış araçlara uygulanır */
   const [regionFilter, setRegionFilter] = useState<RegionFilter>("all");
   /** "Atanmış araçlar" listesinde arama: plaka ya da kişi adı */
@@ -343,10 +354,12 @@ export function AssignmentsScreen() {
       activeVehicles
         .map((vehicle) => {
           const list = assignmentsByVehicle.get(vehicle.id) ?? [];
+          const next = nextByVehicle.get(vehicle.id);
           return {
             vehicle,
             assignments: list,
             availability: computeAvailability(date, list, now, isToday),
+            onHold: !!next?.resumedFromId && !!next.vehicleUnavailable,
           };
         })
         // Değişken araçlar her zaman; sabit araç sadece kimsede değilse
@@ -354,12 +367,14 @@ export function AssignmentsScreen() {
           (card) =>
             card.vehicle.usageType === "POOL" || !hasOwner(card.assignments),
         )
+        // Tamirdeki araçlar en sona
         .sort(
           (a, b) =>
+            Number(a.onHold) - Number(b.onHold) ||
             KIND_ORDER[a.availability.kind] - KIND_ORDER[b.availability.kind] ||
             byPlate(a.vehicle, b.vehicle),
         ),
-    [activeVehicles, assignmentsByVehicle, date, now, isToday],
+    [activeVehicles, assignmentsByVehicle, nextByVehicle, date, now, isToday],
   );
 
   /**
@@ -621,6 +636,36 @@ export function AssignmentsScreen() {
       showToast({
         kind: "error",
         title: "Atama bitirilemedi.",
+        description: err instanceof Error ? err.message : undefined,
+      });
+    }
+  }
+
+  /** Geçici geri alınmış aracı "Sahibine döndür": önce onay toast'ı */
+  function requestReturnNow(pending: Assignment) {
+    setEditingReturn(null);
+    const plate = pending.vehicle.plate;
+    showToast({
+      kind: "confirm",
+      title: `${plate} şimdi ${withDative(fullName(pending.user))} dönsün mü?`,
+      description: `Dönüş ${formatShort(pending.startedAt)} için planlıydı. Araç hemen ${fullName(pending.user)} adına atanacak.`,
+      actionLabel: "Sahibine döndür",
+      onAction: () => void applyReturnNow(pending),
+    });
+  }
+
+  async function applyReturnNow(pending: Assignment) {
+    try {
+      await returnToOwnerNow(pending.id);
+      showToast({
+        kind: "success",
+        title: `${pending.vehicle.plate} ${fullName(pending.user)} adına döndü.`,
+      });
+      await refresh();
+    } catch (err) {
+      showToast({
+        kind: "error",
+        title: "Araç sahibine döndürülemedi.",
         description: err instanceof Error ? err.message : undefined,
       });
     }
@@ -944,6 +989,8 @@ export function AssignmentsScreen() {
                     }
                     onEdit={openDetail}
                     nextAssignment={nextByVehicle.get(card.vehicle.id)}
+                    onReturnNow={requestReturnNow}
+                    onEditReturn={setEditingReturn}
                   />
                 ))}
               </div>
@@ -1070,6 +1117,19 @@ export function AssignmentsScreen() {
             document.body,
           )}
       </div>
+      {editingReturn && (
+        <ReturnHoldDialog
+          key={editingReturn.id}
+          pendingReturn={editingReturn}
+          onClose={() => setEditingReturn(null)}
+          onSaved={async (message) => {
+            setEditingReturn(null);
+            showToast({ kind: "success", title: message });
+            await refresh();
+          }}
+          onReturnNow={requestReturnNow}
+        />
+      )}
       {detailAssignment && (
         <AssignmentDetailDrawer
           assignment={detailAssignment}

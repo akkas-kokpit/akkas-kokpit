@@ -331,6 +331,7 @@ function snapshot(item: {
   endReason: AssignmentEndReason | null;
   cancelledAt: Date | null;
   cancelReason: string | null;
+  vehicleUnavailable?: boolean;
 }): Prisma.InputJsonObject {
   return {
     userId: item.userId,
@@ -344,6 +345,7 @@ function snapshot(item: {
     endReason: item.endReason,
     cancelledAt: item.cancelledAt?.toISOString() ?? null,
     cancelReason: item.cancelReason,
+    vehicleUnavailable: item.vehicleUnavailable ?? false,
   };
 }
 
@@ -366,11 +368,54 @@ async function logEvent(
   });
 }
 
+/**
+ * Geçici geri alınmış ve "kullanılamaz" işaretli araç (tamir, bakım, muayene):
+ * geri alındığı andan sahibine dönüşüne kadar kimseye verilemez.
+ * Bekleme süresi = dönüş kaydının önceki atamasının bitişi → dönüş kaydının başlangıcı.
+ */
+async function assertVehicleAvailable(
+  tx: Tx,
+  window: { vehicleId: number; startedAt: Date; endedAt: Date | null },
+  excludeIds: number[] = [],
+): Promise<void> {
+  const hold = await tx.vehicleAssignment.findFirst({
+    where: {
+      ...notCancelled,
+      vehicleId: window.vehicleId,
+      vehicleUnavailable: true,
+      resumedFromId: { not: null },
+      startedAt: { gt: window.startedAt },
+      ...(excludeIds.length ? { id: { notIn: excludeIds } } : {}),
+      resumedFrom: window.endedAt
+        ? { endedAt: { lt: window.endedAt } }
+        : { endedAt: { not: null } },
+    },
+    select: { startedAt: true, note: true },
+    orderBy: { startedAt: "asc" },
+  });
+
+  if (!hold) return;
+
+  const until = hold.startedAt.toLocaleString("tr-TR", {
+    day: "numeric",
+    month: "long",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Europe/Istanbul",
+  });
+  throw new AssignmentRuleError(
+    "VEHICLE_UNAVAILABLE",
+    `Araç ${until} tarihine kadar kullanılamaz${hold.note ? ` (${hold.note})` : ""}. Tamir erken biterse önce aracı sahibine döndürün.`,
+  );
+}
+
 async function assertNoOverlap(
   tx: Tx,
   window: AssignmentWindow & PassengerSource,
   excludeIds: number[] = [],
 ): Promise<void> {
+  await assertVehicleAvailable(tx, window, excludeIds);
+
   const overlapsWindow: Prisma.VehicleAssignmentWhereInput = {
     ...notCancelled,
     ...(window.endedAt ? { startedAt: { lt: window.endedAt } } : {}),
@@ -974,6 +1019,9 @@ export class AssignmentRepository {
     return prisma.$transaction(async (tx) => {
       const released: AssignmentWithRelations[] = [];
 
+      // Tamirdeki araç kalıcı da verilemez (aşağıda dönüş kayıtları iptal edilmeden önce bakılır)
+      await assertVehicleAvailable(tx, data);
+
       if (options.handOver) {
         const previous = await tx.vehicleAssignment.findMany({
           where: {
@@ -1558,8 +1606,74 @@ export class AssignmentRepository {
   }
 
   /**
+   * Geçici geri alınmış aracın bekleyen dönüş kaydını değiştirir: dönüş anı,
+   * açıklama ve "araç kullanılamaz" (tamir, bakım). Kullanılamaz yapılırken
+   * aradaki sürede araç başkasına verilmişse işlem reddedilir.
+   */
+  updateReturnHold(
+    item: AssignmentWithRelations,
+    data: { startedAt: Date; note: string | null; vehicleUnavailable: boolean },
+    actorId: number,
+  ): Promise<AssignmentWithRelations> {
+    return prisma.$transaction(async (tx) => {
+      await assertNoOverlap(
+        tx,
+        {
+          vehicleId: item.vehicleId,
+          userId: item.userId,
+          startedAt: data.startedAt,
+          endedAt: item.endedAt,
+          passengerIds: item.passengers.map((p) => p.user.id),
+        },
+        [item.id],
+      );
+
+      if (data.vehicleUnavailable && item.resumedFromId) {
+        const takenFrom = await tx.vehicleAssignment.findUnique({
+          where: { id: item.resumedFromId },
+          select: { endedAt: true },
+        });
+        const holdStart = takenFrom?.endedAt;
+
+        if (holdStart) {
+          const inGap = await tx.vehicleAssignment.findFirst({
+            where: {
+              ...notCancelled,
+              vehicleId: item.vehicleId,
+              id: { not: item.id },
+              startedAt: { lt: data.startedAt },
+              OR: [{ endedAt: null }, { endedAt: { gt: holdStart } }],
+            },
+            include: assignmentInclude,
+          });
+
+          if (inGap) {
+            throw new AssignmentRuleError(
+              "VEHICLE_IN_USE_DURING_HOLD",
+              `Araç bu sürede ${inGap.user.firstName} ${inGap.user.lastName} adına atanmış. Kullanılamaz yapmak için önce o atamayı bitirin ya da iptal edin.`,
+            );
+          }
+        }
+      }
+
+      return updateWith(
+        tx,
+        item,
+        {
+          startedAt: data.startedAt,
+          note: data.note,
+          vehicleUnavailable: data.vehicleUnavailable,
+        },
+        actorId,
+      );
+    });
+  }
+
+  /**
    * Devam eden atamayı verilen anda bitirir.
-   * - resumeAt verilirse (bugünlük geri alma) araç o anda sahibine geri döner.
+   * - resumeAt verilirse (geçici geri alma) araç o anda sahibine geri döner.
+   *   resumeNote doluysa dönüş kaydının notu olur ("Tamirde" gibi). Dönüş gününe
+   *   ve sonrasına önceden eklenmiş günlük ilave kişiler dönüş kaydına taşınır.
    * - Geçici atama erken biterse araç hemen sahibine döner.
    * - cancelFutureOfOwner: sabit aracı tamamen geri alırken sahibin ileri tarihli
    *   geri dönüş kayıtları da iptal edilir.
@@ -1571,6 +1685,9 @@ export class AssignmentRepository {
       reason: AssignmentEndReason;
       actorId: number;
       resumeAt?: Date;
+      resumeNote?: string | null;
+      /** Araç dönüşe kadar kullanılamaz (tamir, bakım, muayene) */
+      vehicleUnavailable?: boolean;
       cancelFutureOfOwner?: boolean;
     },
   ): Promise<AssignmentWithRelations> {
@@ -1607,7 +1724,7 @@ export class AssignmentRepository {
             endedAt: item.endedAt,
             endReason: item.endReason,
             endedById: item.endedById,
-            note: item.note,
+            note: options.resumeNote ?? item.note,
             location: item.location,
             city: item.city,
             teams: teamsCreate(item.teams.map((t) => t.team.id)),
@@ -1615,10 +1732,21 @@ export class AssignmentRepository {
               item.passengers.map((p) => p.user.id),
             ),
             resumedFromId: item.id,
+            vehicleUnavailable: options.vehicleUnavailable ?? false,
           },
           include: assignmentInclude,
         });
         await logEvent(tx, resume.id, "CREATED", actorId, null, resume);
+
+        // Dönüş günü ve sonrasına önceden eklenmiş günlük ilave kişiler eski
+        // kayıtta kalırsa o günlerde görünmez: dönüş kaydına taşınır.
+        await tx.assignmentDayPassenger.updateMany({
+          where: {
+            assignmentId: item.id,
+            date: { gte: dayValue(istanbulDate(options.resumeAt)) },
+          },
+          data: { assignmentId: resume.id },
+        });
       }
 
       if (options.cancelFutureOfOwner) {

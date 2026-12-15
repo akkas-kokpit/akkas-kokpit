@@ -8,7 +8,7 @@ export const END_REASON_LABELS: Record<AssignmentEndReasonValue, string> = {
   ENDED_EARLY: "Erken bitirildi",
   HANDED_OVER: "Kalıcı olarak devredildi",
   LENT: "Geçici olarak verildi",
-  TAKEN_FOR_DAY: "Bugünlük geri alındı",
+  TAKEN_FOR_DAY: "Geçici geri alındı",
   TAKEN_BACK: "Tamamen geri alındı",
 };
 

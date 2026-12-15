@@ -348,6 +348,8 @@ model VehicleAssignment {
   lentFromId    Int?
   // Araç sahibine geri döndüğünde: sahibin önceki ataması
   resumedFromId Int?
+    /// Geçici geri almada dönüş kaydında: araç dönüşe kadar kullanılamaz (tamir, bakım, muayene)
+  vehicleUnavailable Boolean @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
