@@ -18,11 +18,16 @@ export const kapsoWebhookRouter = Router();
 
 kapsoWebhookRouter.post("/", express.raw({ type: "*/*", limit: "2mb" }), async (req, res) => {
   const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from("");
+  const event = req.header("X-Webhook-Event") ?? "";
   if (!verifyKapsoSignature(raw, req.header("X-Webhook-Signature"))) {
+    console.warn(
+      `[kapso-webhook] ${event || "olay"} reddedildi: imza geçersiz ` +
+        `(${req.header("X-Webhook-Signature") ? "Kapso'daki gizli anahtar KAPSO_WEBHOOK_SECRET ile aynı değil" : "imza başlığı yok"})`,
+    );
     res.status(401).json({ message: "İmza geçersiz." });
     return;
   }
-  const event = req.header("X-Webhook-Event") ?? "";
+  console.info(`[kapso-webhook] ${event || "(olay adı yok)"} alındı`);
   try {
     await processKapsoWebhook(prisma, event, JSON.parse(raw.toString("utf8")));
   } catch (error) {
