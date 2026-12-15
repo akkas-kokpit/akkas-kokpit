@@ -1,14 +1,16 @@
 "use client";
 
-import { checkMobile, type MobileCheck } from "@/lib/phone";
+import { checkMobile, checkPhone, type PhoneCheck } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 
-const HINTS: Record<Exclude<MobileCheck, "empty">, string> = {
-  partial: "Eksik: cep numarası 11 rakam olmalı (0 5xx xxx xx xx)",
+const HINTS: Record<Exclude<PhoneCheck, "empty">, string> = {
+  partial: "Eksik: numara 11 rakam olmalı (0 5xx xxx xx xx)",
   valid: "WhatsApp'a uygun",
   not_mobile: "Cep numarası değil: 05 ile başlamalı (sabit hat olmaz)",
   too_long: "Fazla rakam var",
+  landline: "Sabit hat: kaydedilir, WhatsApp gitmez",
 };
+const NOT_PHONE = "Geçerli bir numara değil: cep (0 5xx…) ya da sabit hat (0 212…, 0 850…)";
 
 /**
  * Yazarken "0 5xx xxx xx xx" biçimi. "+90", "0090" ve artısız "90" ile başlayan numaranın ülke
@@ -43,6 +45,7 @@ export function MobileInput({
   className,
   autoFocus,
   compact = false,
+  allowLandline = false,
 }: {
   id: string;
   value: string;
@@ -51,8 +54,13 @@ export function MobileInput({
   autoFocus?: boolean;
   /** Satır içi formda: ipucu yalnız hata varken, kısa */
   compact?: boolean;
+  /** İletişim kişisi: sabit hat da kaydedilir (WhatsApp gitmez) */
+  allowLandline?: boolean;
 }) {
-  const status = checkMobile(value);
+  const check = (v: string): PhoneCheck => (allowLandline ? checkPhone(v) : checkMobile(v));
+  const ok = (s: PhoneCheck) => s === "valid" || (allowLandline && s === "landline");
+  const hint = (s: Exclude<PhoneCheck, "empty">) => (allowLandline && s === "not_mobile" ? NOT_PHONE : HINTS[s]);
+  const status = check(value);
   const bad = status === "not_mobile" || status === "too_long";
   const hintId = `${id}-hint`;
   const showHint = status !== "empty" && (!compact || status !== "valid");
@@ -68,21 +76,27 @@ export function MobileInput({
         value={value}
         placeholder="0 5xx xxx xx xx"
         maxLength={17}
-        aria-invalid={status !== "valid" && status !== "empty"}
+        aria-invalid={!ok(status) && status !== "empty"}
         aria-describedby={showHint ? hintId : undefined}
         onChange={(e) => {
           const next = formatMobileTyping(e.target.value);
-          const s = checkMobile(next);
-          e.target.setCustomValidity(s === "valid" || s === "empty" ? "" : HINTS[s]);
+          const s = check(next);
+          e.target.setCustomValidity(ok(s) || s === "empty" ? "" : hint(s));
           onChange(next);
         }}
         onInvalid={(e) => {
-          const s = checkMobile(e.currentTarget.value);
-          e.currentTarget.setCustomValidity(s === "valid" ? "" : s === "empty" ? "Cep numarasını yazın" : HINTS[s]);
+          const s = check(e.currentTarget.value);
+          e.currentTarget.setCustomValidity(ok(s) ? "" : s === "empty" ? "Numarayı yazın" : hint(s));
         }}
         className={cn(
           "h-8 rounded-md border bg-background px-2 text-xs tabular-nums",
-          bad ? "border-red-400 ring-1 ring-red-300" : status === "valid" ? "border-emerald-400" : "border-input",
+          bad
+            ? "border-red-400 ring-1 ring-red-300"
+            : status === "valid"
+              ? "border-emerald-400"
+              : status === "landline"
+                ? "border-amber-400"
+                : "border-input",
           className,
         )}
       />
@@ -91,11 +105,17 @@ export function MobileInput({
           id={hintId}
           className={cn(
             "text-[10px]",
-            status === "valid" ? "text-emerald-700" : bad ? "text-red-700" : "text-muted-foreground",
+            status === "valid"
+              ? "text-emerald-700"
+              : status === "landline"
+                ? "text-amber-800"
+                : bad
+                  ? "text-red-700"
+                  : "text-muted-foreground",
           )}
         >
           {status === "valid" ? "✓ " : ""}
-          {HINTS[status as Exclude<MobileCheck, "empty">]}
+          {hint(status as Exclude<PhoneCheck, "empty">)}
         </span>
       )}
     </span>
@@ -104,3 +124,9 @@ export function MobileInput({
 
 /** Formdan gönderilmeden önce: numara WhatsApp'a uygun mu */
 export const isValidMobile = (value: string) => checkMobile(value) === "valid";
+
+/** İletişim kişisi: cep ya da sabit hat */
+export const isValidPhone = (value: string) => {
+  const s = checkPhone(value);
+  return s === "valid" || s === "landline";
+};

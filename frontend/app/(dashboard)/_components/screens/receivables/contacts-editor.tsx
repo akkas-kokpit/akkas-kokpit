@@ -8,7 +8,9 @@ import { formatMobile, type FirmContact, type ReceivableFirmDetail } from "@/lib
 import { formatPhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 
-import { isValidMobile, MobileInput } from "./mobile-input";
+import { isMobileNumber } from "@/lib/phone";
+
+import { isValidMobile, isValidPhone, MobileInput } from "./mobile-input";
 
 /**
  * Firmanın iletişim kişileri: ad + cep (+ not). Mesaj "öncelikli" kişinin numarasına gider;
@@ -161,6 +163,7 @@ function ContactRow({
   onEdit: () => void;
   onDelete: () => void;
 }) {
+  const cell = isMobileNumber(contact.mobile);
   return (
     <div className={cn("flex flex-wrap items-center gap-2 px-2.5 py-1.5", contact.isPrimary && "bg-primary/5")}>
       <input
@@ -168,7 +171,8 @@ function ContactRow({
         name="contact-primary"
         aria-label={`Mesaj ${contact.name || "bu kişiye"} gitsin`}
         checked={contact.isPrimary}
-        disabled={!canEdit || busy}
+        disabled={!canEdit || busy || !cell}
+        title={cell ? undefined : "Sabit hatta WhatsApp gitmez"}
         onChange={onPrimary}
         className="accent-primary"
       />
@@ -180,6 +184,9 @@ function ContactRow({
         {contact.note && <span className="text-[11px] text-muted-foreground">{contact.note}</span>}
       </span>
       <span className="tabular-nums">{formatMobile(contact.mobile)}</span>
+      {!cell && (
+        <span className="rounded bg-amber-50 px-1 text-[10px] font-medium text-amber-800">sabit hat · WhatsApp gitmez</span>
+      )}
       {contact.isPrimary && <span className="text-[10px] font-medium text-primary">mesaj buna gider</span>}
       {canEdit && (
         <span className="ml-auto flex gap-1">
@@ -236,8 +243,10 @@ function ContactForm({
       className="flex flex-col gap-2 rounded-md border border-primary/30 bg-primary/5 p-2.5"
       onSubmit={async (e) => {
         e.preventDefault();
-        if (!isValidMobile(mobile)) return;
-        if (askPrimary && !primary) {
+        if (!isValidPhone(mobile)) return;
+        // Sabit hat öncelikli olamaz: soru sorulmaz
+        const isCell = isValidMobile(mobile);
+        if (askPrimary && isCell && !primary) {
           setMissingChoice(true);
           return;
         }
@@ -245,7 +254,7 @@ function ContactForm({
           name: name.trim(),
           mobile,
           note: note.trim() || undefined,
-          ...(askPrimary ? { isPrimary: primary === "yes" } : {}),
+          ...(!isCell ? { isPrimary: false } : askPrimary ? { isPrimary: primary === "yes" } : {}),
         });
       }}
     >
@@ -264,8 +273,8 @@ function ContactForm({
           />
         </label>
         <label className="flex flex-col gap-0.5" htmlFor={`${idBase}-mobile`}>
-          <span className="text-[11px] text-muted-foreground">Cep numarası</span>
-          <MobileInput id={`${idBase}-mobile`} value={mobile} onChange={setMobile} />
+          <span className="text-[11px] text-muted-foreground">Telefon (cep ya da sabit hat)</span>
+          <MobileInput id={`${idBase}-mobile`} value={mobile} onChange={setMobile} allowLandline />
         </label>
       </div>
       <label className="flex flex-col gap-0.5" htmlFor={`${idBase}-note`}>
@@ -279,7 +288,7 @@ function ContactForm({
           className="h-8 rounded-md border border-input bg-background px-2 text-xs"
         />
       </label>
-      {askPrimary && (
+      {askPrimary && isValidMobile(mobile) && (
         <fieldset
           className={cn(
             "flex flex-col gap-1 rounded-md border px-2 py-1.5",

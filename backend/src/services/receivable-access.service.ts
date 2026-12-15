@@ -206,6 +206,15 @@ const cleanName = (value: unknown) => {
  * eksik ya da fazla rakam reddedilir. Kayıt 905XXXXXXXXX olarak tutulur.
  */
 export function strictMobile(value: unknown): string | null {
+  const phone = strictPhone(value);
+  return phone?.mobile ? phone.number : null;
+}
+
+/**
+ * İletişim kişisinin numarası: tek bir Türkiye numarası. Cep (5XX) ya da sabit hat (2XX/3XX/4XX,
+ * 850) olabilir; ikisi de 90XXXXXXXXXX tutulur. Sabit hat kayıtlı kalır ama ona WhatsApp gitmez.
+ */
+export function strictPhone(value: unknown): { number: string; mobile: boolean } | null {
   if (typeof value !== "string") return null;
   const text = value.trim();
   if (!text || /[^\d\s()+\-.]/.test(text) || (text.match(/\+/g)?.length ?? 0) > 1) return null;
@@ -217,8 +226,13 @@ export function strictMobile(value: unknown): string | null {
     d = d.slice(2);
   } else if (d.length === 12 && d.startsWith("90")) d = d.slice(2);
   else if (d.length === 11 && d.startsWith("0")) d = d.slice(1);
-  return /^5\d{9}$/.test(d) ? `90${d}` : null;
+  if (/^5\d{9}$/.test(d)) return { number: `90${d}`, mobile: true };
+  if (/^[234]\d{9}$/.test(d) || /^850\d{7}$/.test(d)) return { number: `90${d}`, mobile: false };
+  return null;
 }
+
+/** 90XXXXXXXXXX cep mi (WhatsApp gider) */
+const isMobileNumber = (n: string) => /^905\d{9}$/.test(n);
 
 const cleanMobile = (value: unknown) => {
   const mobile = strictMobile(value);
@@ -226,6 +240,13 @@ const cleanMobile = (value: unknown) => {
     throw badRequest("Cep numarası 0 5xx xxx xx xx biçiminde, tek ve geçerli bir Türkiye cep numarası olmalı.");
   }
   return mobile;
+};
+const cleanPhone = (value: unknown) => {
+  const phone = strictPhone(value);
+  if (!phone) {
+    throw badRequest("Numara 0 5xx xxx xx xx (cep) ya da 0 212 xxx xx xx (sabit hat) biçiminde tek bir Türkiye numarası olmalı.");
+  }
+  return phone;
 };
 const cleanNote = (value: unknown) => {
   if (value === undefined) return undefined;
@@ -248,21 +269,32 @@ export async function addContact(
   userId: number,
 ) {
   const name = cleanName(input.name);
-  const mobile = cleanMobile(input.mobile);
+  const phone = cleanPhone(input.mobile);
+  const mobile = phone.number;
   const firmId = await firmIdOf(db, input.firmRef);
   const others = await db.receivableContact.findMany({ where: { firmId }, select: { id: true, mobile: true, isPrimary: true } });
   if (others.some((o) => o.mobile === mobile)) throw badRequest("Bu numara bu firmada zaten kayıtlı.");
-  // İlk kişi kendiliğinden öncelikli; sonrakilerde seçim zorunlu (ekranda sorulur)
-  if (others.length > 0 && typeof input.isPrimary !== "boolean") {
-    throw badRequest("Mesaj hangi kişiye gitsin? Öncelikli kişiyi seçin.");
+  let isPrimary = false;
+  if (!phone.mobile) {
+    // Sabit hat: kayıt olur, WhatsApp gitmez (öncelikli olamaz)
+    if (input.isPrimary === true) throw badRequest("Sabit hatta WhatsApp gitmez; öncelikli kişi cep numarası olmalı.");
+  } else {
+    // İlk cep numarası kendiliğinden öncelikli; başka cep varsa seçim zorunlu (ekranda sorulur)
+    const otherMobiles = others.filter((o) => isMobileNumber(o.mobile));
+    if (typeof input.isPrimary === "boolean") isPrimary = input.isPrimary;
+    else if (otherMobiles.length === 0) isPrimary = true;
+    else throw badRequest("Mesaj hangi kişiye gitsin? Öncelikli kişiyi seçin.");
   }
-  const isPrimary = others.length === 0 || input.isPrimary === true;
   if (isPrimary) await db.receivableContact.updateMany({ where: { firmId }, data: { isPrimary: false } });
   await db.receivableContact.create({
     data: { firmId, name, mobile, note: cleanNote(input.note) ?? null, isPrimary, createdById: userId },
   });
   await db.receivableFirmLog.create({
-    data: { firmId, text: `İletişim kişisi eklendi: ${name}${isPrimary ? " (mesaj buna gidecek)" : ""}`, userId },
+    data: {
+      firmId,
+      text: `İletişim kişisi eklendi: ${name}${isPrimary ? " (mesaj buna gidecek)" : phone.mobile ? "" : " (sabit hat)"}`,
+      userId,
+    },
   });
   await syncPrimary(db, input.firmRef, firmId, userId);
   return getFirmDetail(db, input.firmRef);
@@ -291,7 +323,11 @@ export async function updateContact(
   const data: { name?: string; mobile?: string; note?: string | null } = {};
   if (input.name !== undefined) data.name = cleanName(input.name);
   if (input.mobile !== undefined) {
-    data.mobile = cleanMobile(input.mobile);
+    const phone = cleanPhone(input.mobile);
+    if (!phone.mobile && (contact.isPrimary || input.isPrimary === true)) {
+      throw badRequest("Mesajın gittiği kişinin numarası sabit hat olamaz. Önce başka bir kişiyi öncelikli yapın.");
+    }
+    data.mobile = phone.number;
     const clash = await db.receivableContact.findFirst({
       where: { firmId: contact.firmId, mobile: data.mobile, id: { not: id } },
       select: { id: true },
@@ -300,6 +336,9 @@ export async function updateContact(
   }
   const note = cleanNote(input.note);
   if (note !== undefined) data.note = note;
+  if (input.isPrimary === true && !isMobileNumber(data.mobile ?? contact.mobile)) {
+    throw badRequest("Sabit hatta WhatsApp gitmez; öncelikli kişi cep numarası olmalı.");
+  }
   if (input.isPrimary === true && !contact.isPrimary) {
     await db.receivableContact.updateMany({ where: { firmId: contact.firmId }, data: { isPrimary: false } });
     await db.receivableContact.update({ where: { id }, data: { ...data, isPrimary: true } });
@@ -315,7 +354,9 @@ export async function updateContact(
 
 export async function deleteContact(db: Db, id: number, userId: number) {
   const contact = await contactWithFirm(db, id);
-  const others = await db.receivableContact.count({ where: { firmId: contact.firmId, id: { not: id } } });
+  const others = (
+    await db.receivableContact.findMany({ where: { firmId: contact.firmId, id: { not: id } }, select: { mobile: true } })
+  ).filter((o) => isMobileNumber(o.mobile)).length;
   if (contact.isPrimary && others > 0) {
     throw badRequest("Mesajın gideceği kişi bu. Silmeden önce başka bir kişiyi öncelikli yapın.");
   }

@@ -95,3 +95,30 @@ export function checkMobile(raw: string): MobileCheck {
     if (d.length > 11) return "too_long";
     return "valid";
 }
+
+/**
+ * İletişim kişisi numarası: cep ya da sabit hat. Sabit hat (0 2xx / 3xx / 4xx, 0 850) kayıt olur
+ * ama WhatsApp gitmez.
+ */
+export type PhoneCheck = MobileCheck | "landline";
+
+export function checkPhone(raw: string): PhoneCheck {
+    const mobile = checkMobile(raw);
+    if (mobile !== "not_mobile") return mobile;
+    let d = raw.trim().replace(/\D/g, "");
+    if (raw.trim().startsWith("+") || raw.trim().startsWith("00")) {
+        d = raw.trim().startsWith("00") ? d.slice(2) : d;
+        if (!d.startsWith("90")) return "not_mobile";
+        d = d.slice(2);
+    } else if (d.startsWith("90") && d.length > 11) {
+        d = d.slice(2);
+    }
+    if (!d.startsWith("0")) d = `0${d}`;
+    if (!/^0([234]|85)/.test(d.slice(0, 3))) return "not_mobile";
+    if (d.length < 11) return "partial";
+    if (d.length > 11) return "too_long";
+    return /^0([234]\d{9}|850\d{7})$/.test(d) ? "landline" : "not_mobile";
+}
+
+/** 90XXXXXXXXXX ya da 0XXXXXXXXXX cep mi (WhatsApp gider) */
+export const isMobileNumber = (value: string) => /^(90|0)?5\d{9}$/.test(value.replace(/\D/g, ""));
