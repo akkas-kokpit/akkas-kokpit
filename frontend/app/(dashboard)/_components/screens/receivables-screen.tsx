@@ -19,6 +19,7 @@ import {
   formatDay,
   formatMoney,
   formatMoneyShort,
+  collectorOf,
   updateReceivableRules,
   type PaymentCalendars,
   type ReceivableImportSummary,
@@ -37,6 +38,7 @@ import { FirmPanel } from "./receivables/firm-dialog";
 import { RiskView } from "./receivables/risk-view";
 import { groupByFirm, rowUnits, unitKey, type DisplayRow } from "./receivables/rows";
 import { SendDialog, sendTargets } from "./receivables/send-dialog";
+import { AssignmentBar, applyAssignmentFilter, type AssignmentFilter } from "./receivables/assignment-bar";
 import { SendProgress } from "./receivables/send-progress";
 import { TableView } from "./receivables/table-view";
 import { TodayView } from "./receivables/today-view";
@@ -95,6 +97,8 @@ export function ReceivablesScreen() {
   const [unitSel, setUnitSel] = useState<string | null>(null);
   const unitList = useMemo(() => (unitSel ? [unitSel] : null), [unitSel]);
   const [opened, setOpened] = useState<DisplayRow | null>(null);
+  /** Tahsilat takibi / sorumlu süzgeci: bütün sekmelerde geçerli */
+  const [assignFilter, setAssignFilter] = useState<AssignmentFilter>({ collector: "", assignee: "" });
 
   useEffect(() => {
     if (mode !== "list") return;
@@ -187,12 +191,23 @@ export function ReceivablesScreen() {
       .map((u) => ({ ...u, firms: u.refs.size }))
       .sort((a, b) => a.name.localeCompare(b.name, "tr"));
   }, [rawRows, data?.groupCompanies, data?.unitDates]);
+  /** Tahsilat takibi / sorumlu süzgecinden geçen firmalar (Bugün, Tüm firmalar, Genel durum) */
+  const visibleFirms = useMemo(() => applyAssignmentFilter(selectedFirms, assignFilter), [selectedFirms, assignFilter]);
+  /** Var olan Tahsilat Takibi değerleri (taşırken öneri) */
+  const knownCollectors = useMemo(
+    () =>
+      [...new Set(rawRows.map((r) => collectorOf(r)).filter(Boolean))].sort((a, b) =>
+        a.localeCompare(b, "tr", { numeric: true }),
+      ),
+    [rawRows],
+  );
+  const bulkTargets = useMemo(() => sendTargets(visibleFirms).filter((t) => !t.reminder), [visibleFirms]);
   /** Açık firma paneli: liste yenilenince satırın güncel hâli */
   const openedRow = opened ? (selectedFirms.find((r) => r.firmRef === opened.firmRef) ?? opened) : null;
   const selectedStat = unitSel ? unitStats.find((u) => unitKey(u.name) === unitKey(unitSel)) : null;
   const unknownGroup = new Set(rawRows.filter((r) => !r.unit && r.balance > 0).map((r) => r.firmRef)).size;
-  const debtTotal = selectedFirms.reduce((s, r) => s + (r.balance > 0 ? r.balance : 0), 0);
-  const debtors = selectedFirms.filter((r) => r.balance > 0).length;
+  const debtTotal = visibleFirms.reduce((s, r) => s + (r.balance > 0 ? r.balance : 0), 0);
+  const debtors = visibleFirms.filter((r) => r.balance > 0).length;
 
   if (mode === "upload") {
     return (
@@ -343,9 +358,41 @@ export function ReceivablesScreen() {
         />
       )}
 
+      {data && current && (
+        <AssignmentBar
+          rows={selectedFirms}
+          visibleRows={visibleFirms}
+          filter={assignFilter}
+          onFilter={setAssignFilter}
+          viewAll={data.viewAll !== false}
+          sendable={bulkTargets.length}
+          showBulk={canSend}
+          canBulkSend={canSend && !importId && data.kapso.canSend}
+          bulkHint={
+            !canSend
+              ? null
+              : importId
+                ? "Eski yükleme açık"
+                : !data.kapso.canSend
+                  ? "WhatsApp kapalı"
+                  : data.kapso.testTo
+                    ? "Test modu: en fazla 3 firma, yalnız test numarasına"
+                    : null
+          }
+          onBulkSend={() => setSending("send")}
+          onAssignmentsChanged={() => void refreshQuietly()}
+        />
+      )}
+
+      {data && current && data.viewAll === false && rawRows.length === 0 && (
+        <p className="rounded-xl border border-border bg-card px-4 py-6 text-center text-sm text-muted-foreground">
+          Size henüz firma atanmadı. Tahsilat sorumlunuz atama yapınca firmalarınız burada görünür.
+        </p>
+      )}
+
       {data && current && view === "today" && (
         <TodayView
-          rows={selectedFirms}
+          rows={visibleFirms}
           units={unitList}
           calendars={calendars}
           today={data.today}
@@ -360,7 +407,7 @@ export function ReceivablesScreen() {
 
       {data && current && view === "table" && (
         <TableView
-          rows={selectedFirms}
+          rows={visibleFirms}
           today={data.today}
           calendars={calendars}
           onOpen={setOpened}
@@ -369,7 +416,7 @@ export function ReceivablesScreen() {
         />
       )}
 
-      {data && current && view === "risk" && <RiskView rows={selectedFirms} calendars={calendars} onOpen={setOpened} />}
+      {data && current && view === "risk" && <RiskView rows={visibleFirms} calendars={calendars} onOpen={setOpened} />}
 
       {data && openedRow && (
         <SidePanel label={`${openedRow.title} · firma detayı`} onClose={() => setOpened(null)} size="lg" showClose={false}>
@@ -380,6 +427,8 @@ export function ReceivablesScreen() {
             canSend={canSend}
             kapsoReady={data.kapso.canSend}
             today={data.today}
+            viewAll={data.viewAll !== false}
+            collectors={knownCollectors}
             onClose={() => setOpened(null)}
             onChanged={() => void refreshQuietly()}
           />
@@ -389,7 +438,7 @@ export function ReceivablesScreen() {
       {data && (
         <SendDialog
           open={!!sending}
-          targets={sendTargets(selectedFirms).filter((t) => (sending === "promise" ? t.reminder : !t.reminder))}
+          targets={sendTargets(visibleFirms).filter((t) => (sending === "promise" ? t.reminder : !t.reminder))}
           units={unitList}
           today={data.today}
           dailyLimit={data.settings.dailyLimit}
