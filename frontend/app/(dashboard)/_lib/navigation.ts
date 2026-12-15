@@ -37,6 +37,9 @@ import {
   UserCheck,
   UserCog,
   Settings2,
+  FolderKanban,
+  ListTodo,
+  ChartGantt,
   Wallet,
   PackageOpen,
   PackageCheck,
@@ -61,6 +64,7 @@ export const PERMISSION_GROUPS = [
   "Günlük raporlar",
   "İzinler",
   "Yazılım Talepleri",
+  "Proje Yönetimi",
   "Teşvik Check-Up",
   "Müşteri ziyaretleri",
   "Çalışma Süresi Yönetim Sistemi",
@@ -97,6 +101,7 @@ export const NAVIGATION_GROUPS = {
   account: { title: "Hesap Yönetimi", icon: UserCog },
   trainings: { title: "Bilgi Merkezi", icon: GraduationCap },
   performance: { title: "KPI ve Performans", icon: Gauge },
+  projects: { title: "Proje Yönetimi", icon: FolderKanban },
 } as const satisfies Record<
   string,
   { title: string; icon: LucideIcon; parent?: NavigationParent }
@@ -517,6 +522,39 @@ export const navigationItems = [
     permission: "requests:view",
     permissionLabel: "Yazılım talebi aç ve taleplerini gör",
     permissionGroup: "Yazılım Talepleri",
+  },
+  {
+    // Üyesi olduğu projeleri görür. Proje açmak ("projects:create") ve bütün
+    // projeleri yönetmek ("projects:admin") ayrı izin: permission-catalog.ts
+    label: "Projeler",
+    href: "/projeler",
+    icon: FolderKanban,
+    permission: "projects:view",
+    permissionLabel: "Proje Yönetimi (üyesi olduğu projeler)",
+    permissionGroup: "Proje Yönetimi",
+    group: "projects",
+  },
+  {
+    // Bütün projelerde kişiye atanmış görevler; Projeler ile aynı izin
+    label: "Görevlerim",
+    href: "/gorevlerim",
+    icon: ListTodo,
+    permission: "projects:view",
+    permissionLabel: "Proje Yönetimi (üyesi olduğu projeler)",
+    permissionGroup: "Proje Yönetimi",
+    group: "projects",
+  },
+  {
+    // Bütün projelerde kişilerin görev durumu ve görev takvimi. İzni olan
+    // bütün projeleri salt okunur görür (görevlere girebilmesi için ayrıca
+    // "Proje Yönetimi" izni de gerekir).
+    label: "Proje Raporu",
+    href: "/proje-raporu",
+    icon: ChartGantt,
+    permission: "projects:report",
+    permissionLabel: "Proje raporu (bütün projeler, salt okunur)",
+    permissionGroup: "Proje Yönetimi",
+    group: "projects",
   },
   /* ---------- Ziyaretçi Takip ---------- */
   {
