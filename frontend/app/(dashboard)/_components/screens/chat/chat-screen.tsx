@@ -188,7 +188,7 @@ export function ChatScreen() {
                         <MessageCircle className="size-5" strokeWidth={1.8} />
                     </span>
                     <h1 className="text-xl leading-tight font-semibold tracking-tight text-foreground">
-                        Kokpit İletişim Sistemi (KİS)
+                        Koqpit İletişim Sistemi (KİS)
                     </h1>
                 </div>
                 {totalUnread > 0 && (
