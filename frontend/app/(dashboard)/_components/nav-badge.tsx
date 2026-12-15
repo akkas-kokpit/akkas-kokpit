@@ -54,6 +54,7 @@ import {
   fetchVehicleAlerts,
   VEHICLE_RECORDS_CHANGED,
 } from "@/lib/vehicle-records";
+import { fetchPendingReplyCount, RECEIVABLES_CHANGED_EVENT } from "@/lib/receivables";
 import {
   fetchUnseenLateAlertCount,
   LATE_ALERTS_CHANGED_EVENT,
@@ -163,6 +164,11 @@ async function loadUnreadChat(): Promise<number> {
   return fetchChatUnreadCount().catch(() => 0);
 }
 
+/** Cari Borçlar: işlenmemiş WhatsApp cevabı (yetkisi yoksa 0) */
+async function loadPendingReceivableReplies(): Promise<number> {
+  return fetchPendingReplyCount().catch(() => 0);
+}
+
 type BadgeDef = {
   load: () => Promise<number>;
   /** Bu olaylardan biri olunca sayı hemen yenilenir */
@@ -186,6 +192,7 @@ type BadgeDef = {
  *   + ilgili olduğum taleplerdeki okunmamış yanıtlar
  * - Yaklaşanlar: 15 gün içinde biten poliçe, vergi, muayene
  * - KİS: okunmamış mesajlar
+ * - Cari Borçlar: işlenmemiş WhatsApp cevabı olan numaralar (yetkisi olmayana 0)
  *
  * Bildirimler sayfası ve menüdeki "Bildirimler" toplamı da bu listeden beslenir:
  * buraya eklenen her kaynak orada kendiliğinden görünür.
@@ -298,6 +305,12 @@ const BADGES: Record<string, BadgeDef> = {
     events: [LATE_ALERTS_CHANGED_EVENT],
     className: "bg-amber-500",
     label: "geç kalma uyarısı",
+  },
+  "/cari-borclar": {
+    load: loadPendingReceivableReplies,
+    events: [RECEIVABLES_CHANGED_EVENT],
+    className: "bg-rose-500",
+    label: "bekleyen WhatsApp cevabı",
   },
   "/arac-yaklasanlar": {
     load: loadVehicleAlerts,

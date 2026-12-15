@@ -36,7 +36,14 @@ export type DecisionStatus =
   | "below"
   | "no_debt"
   | "replied"
-  | "recent";
+  | "recent"
+  | "check"
+  /** Kurala uyuyor ama bakiye çok eski: güncel Excel bekleniyor */
+  | "stale"
+  /** Söz / hatırlatma günü geldi ama o gün ya da sonra yüklenmiş Excel yok */
+  | "remind_wait"
+  /** "Mesaj gönderme" firması: kurala uyan borcu var, ara ara bakiye uyarısı */
+  | "notice";
 
 export type Decision = {
   status: DecisionStatus;
@@ -44,9 +51,27 @@ export type Decision = {
   reason: string | null;
   /** Borç ÷ aylık fatura tutarı */
   months: number | null;
+  /** Mesajı gidecek grup şirketleri (bakiyesi güncel olan); boş = belirtilmemiş */
+  units?: (string | null)[];
+  /** Hafta sonu: gidecekti ama cumartesi/pazar gitmez, pazartesi gider */
+  weekend?: boolean;
+  /** 15 günlük bekleme sürüyor; "Beklemeyi kaldır" ile elle gönderilebilir */
+  canForce?: boolean;
 };
 
-export type RuleSettings = { minAmount: number; minMonths: number; resendDays: number; maxUnanswered: number };
+/** Şimdi gönderilebilir mi (kurala uyuyor ve hafta sonu değil) */
+export const canSendNow = (d: Decision) => (d.status === "send" || d.status === "remind_today") && !d.weekend;
+
+export type RuleSettings = {
+  minAmount: number;
+  minMonths: number;
+  resendDays: number;
+  maxUnanswered: number;
+  /** Son 24 saatte en fazla bu kadar farklı numaraya şablon (WhatsApp numara sınırı) */
+  dailyLimit: number;
+  /** Bakiye bu kadar günden eskiyse o grup şirketine mesaj gitmez ("Excel bekleniyor") */
+  maxBalanceAge: number;
+};
 
 /** Yüklemeler boyunca bakiye: ne zamandan beri ödeme görülmedi */
 export type PaymentHistory = {
@@ -64,6 +89,8 @@ export type ContactStats = {
   lastReplyAt: string | null;
   /** Son cevaptan beri dönüşsüz şablon */
   unanswered: number;
+  /** Arka arkaya "ulaşılamadı" aramaları */
+  unreachable?: number;
 };
 
 export type OutboundStatus = "SENT" | "DELIVERED" | "READ" | "FAILED";
@@ -82,7 +109,14 @@ export const REPLY_ACTION_LABELS: Record<ReplyAction, string> = {
   STATEMENT: "Ekstre istiyorum",
 };
 
-export type KapsoStatus = { canSend: boolean; webhook: boolean; template: string; reminderTemplate: string };
+/** templates: grup şirketi (sadeleştirilmiş ad) → Kapso şablon adı */
+export type KapsoStatus = {
+  canSend: boolean;
+  webhook: boolean;
+  templates: Record<string, string>;
+  /** Test modu: bütün mesajlar yalnız bu numaraya gider */
+  testTo?: string | null;
+};
 
 export type FirmSummary = {
   mode: CollectionMode;
@@ -100,6 +134,8 @@ export type FirmSummary = {
   actedToday?: boolean;
   /** Arama sonucuyla sıradan çıkarıldı: bu güne kadar */
   snooze?: { until: string; reason: string | null } | null;
+  /** Aynı cep numarasını kullanan diğer firmalar (WhatsApp'taki gibi numara = sohbet) */
+  sharedWith?: string[];
 };
 
 export const MODE_LABELS: Record<CollectionMode, string> = {
@@ -156,8 +192,26 @@ export type ReceivableRow = {
   /** YYYY-MM-DD */
   dueDate: string | null;
   overdueDays: number | null;
+  /** DİA ayrıntılı listesindeki vadesi geçmiş faturalardan: en eski ödenmemiş (YYYY-MM-DD) */
+  oldestUnpaid?: string | null;
+  /** Açık (vadesi geçmiş, ödenmemiş) fatura sayısı (devreden AF hariç) */
+  openInvoices?: number | null;
+  /** Faturalardan bulunan aylık fatura tutarı (en sık tutar) */
+  invoiceMonthly?: number | null;
+  /** Geçen yıldan devreden (AF, açılış) borç var */
+  carryOver?: boolean;
+  /** DİA'daki diğer sütunlar (yalnız gösterilir, kurala bağlı değil) */
+  dia?: DiaInfo | null;
   /** Önceki yüklemedeki bakiye; önceki yükleme yoksa ya da firma orada yoksa null */
   previousBalance: number | null;
+  /** Son yüklenen dosyada yoktu: önceki yüklemeden eski bakiyesiyle duruyor */
+  missing: boolean;
+  /** Bakiyenin Excel'den en son okunduğu an (ISO) */
+  seenAt: string;
+  /** Firma bu bakiye okunurken ilk kez geldi */
+  isNew: boolean;
+  /** "Son yüklemede yok" bakiyesi için "bakiye güncel" onayı (ISO) */
+  confirmedAt: string | null;
 };
 
 export type ReceivableList = {
@@ -169,7 +223,66 @@ export type ReceivableList = {
   kapso: KapsoStatus;
   /** Kokpit'teki grup şirketleri (AKER, OSGB…): dosyada sütun olmasa da seçicide çıkar */
   groupCompanies: string[];
+  /** Grup şirketi → bakiyelerin en son okunduğu an (ISO); "" = grup şirketi belirtilmemiş */
+  unitDates: Record<string, string>;
   rows: ReceivableRow[];
+  /** Meta'nın durdurduğu gönderim (şablon durduruldu, spam koruması…) */
+  sendBlocks?: SendBlock[];
+};
+
+/** DİA'daki diğer sütunlar: yalnız gösterilir */
+export type DiaInfo = {
+  collector?: string | null;
+  customerStatus?: string | null;
+  workStatus?: string | null;
+  callStatus?: string | null;
+  yearCollected?: number | null;
+  nearDue?: number | null;
+};
+
+/** DİA ayrıntılı listesindeki açık fatura (Tür "AF" = devreden / açılış) */
+export type FirmInvoice = {
+  unit: string | null;
+  type: string;
+  date: string | null;
+  no: string | null;
+  amount: number | null;
+  paid: number | null;
+  left: number;
+};
+
+/** template boşsa bütün WhatsApp gönderimi durdu */
+export type SendBlock = { id: number; template: string | null; code: number; reason: string; until: string };
+
+export function clearSendBlock(id: number) {
+  return apiFetch<{ sendBlocks: SendBlock[] }>(`/receivables/messages/blocks/${id}/clear`, { method: "POST" }).then(
+    (d) => d.sendBlocks,
+  );
+}
+
+/** Yeni dosyanın son yüklemeyle karşılaştırması */
+export type FreshnessRow = {
+  title: string;
+  unit: string | null;
+  balance: number;
+  prevBalance: number | null;
+  seenAt: string | null;
+};
+export type Freshness = {
+  missing: { count: number; total: number; newlyMissing: number; rows: FreshnessRow[] };
+  added: { count: number; total: number; rows: FreshnessRow[] };
+  paid: { count: number; total: number; rows: FreshnessRow[] };
+  increased: { count: number; total: number };
+  previousDebtors: number;
+  suspicious: boolean;
+};
+
+/** Bu kadar günden eski bakiye "eski" sayılır (sarı uyarı) */
+export const STALE_DAYS = 7;
+/** Kaç takvim günü önce (İstanbul günüyle; sunucudaki gün hesabıyla aynı) */
+export const daysSince = (iso: string, today: string) => {
+  const day = new Date(Date.parse(iso) + 3 * 3_600_000).toISOString().slice(0, 10);
+  return Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86_400_000);
 };
 
 export type ReceivablePreviewRow = {
@@ -224,9 +337,11 @@ export type ReceivablePreview = {
     unit: string | null;
     /** Dosyada grup şirketi sütunu vardı, seçim yok sayıldı */
     ignored: boolean;
-    /** Önceki yüklemeden olduğu gibi kalan grup şirketleri */
-    carried: { name: string; rows: number; total: number }[];
+    /** Bu dosyada olmayan, son hâliyle duran grup şirketleri */
+    carried: { name: string; rows: number; total: number; seenAt?: string | null }[];
   };
+  /** Son yüklemeyle karşılaştırma (eski yüklemelerde yok) */
+  freshness?: Freshness;
 };
 
 export type ReceivableHistoryItem = {
@@ -301,6 +416,14 @@ export type ReceivableFirmDetail = {
   balance: number;
   decision: Decision;
   settings: RuleSettings;
+  /** WhatsApp numarası (90XXXXXXXXXX) */
+  mobile: string | null;
+  /** Numara Kokpit'ten girildi (Excel'dekinin yerine geçer) */
+  mobileOverride: boolean;
+  /** Açık faturalar tek tek (DİA ayrıntılı liste) */
+  invoices?: FirmInvoice[];
+  /** DİA'daki diğer sütunlar, grup şirketi başına */
+  dia?: { unit: string | null; info: DiaInfo }[];
   reminders: ReceivableReminder[];
   /** Kokpit'ten serbest cevap yazılabilecek son an; kapalıysa boş */
   replyWindowUntil: string | null;
@@ -330,7 +453,11 @@ export type ReceivableFirmDetail = {
     receivedAt: string;
     handledAt: string | null;
     handledBy: string | null;
+    /** Aynı numaradan gelip başka bir firmaya bağlanan cevap */
+    otherFirm?: string | null;
   }[];
+  /** Aynı cep numarasını kullanan diğer firmalar */
+  sharedWith?: string[];
   logs: { id: number; text: string; createdAt: string; user: string | null }[];
 };
 
@@ -342,6 +469,13 @@ const json = (method: string, body: unknown): RequestInit => ({
 
 export function fetchReceivableFirm(firmRef: string) {
   return apiFetch<{ firm: ReceivableFirmDetail }>(`/receivables/firm?firmRef=${encodeURIComponent(firmRef)}`).then(
+    (d) => d.firm,
+  );
+}
+
+/** Cep numarasını güncelle; mobile boş → Excel'deki numaraya dön */
+export function updateReceivableFirmMobile(firmRef: string, mobile: string | null) {
+  return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/mobile", json("PUT", { firmRef, mobile })).then(
     (d) => d.firm,
   );
 }
@@ -386,10 +520,56 @@ export type SendResult = {
 };
 
 /** Bir seferde en fazla bu kadar firma */
-export const MAX_PER_SEND = 300;
+/** Toplu gönderim: sunucuda arka planda çalışan iş */
+export type SendJob = {
+  id: number;
+  /** RUNNING sürüyor · DONE bitti · STOPPED durduruldu · LIMIT günlük sınır doldu · FAILED hata */
+  status: "RUNNING" | "DONE" | "STOPPED" | "LIMIT" | "FAILED";
+  units: string[];
+  total: number;
+  /** İşlenen firma */
+  done: number;
+  /** Gönderilen mesaj */
+  sent: number;
+  failed: number;
+  skipped: number;
+  results: { title: string; kind: "failed" | "skipped"; text: string }[];
+  stopRequested: boolean;
+  error: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+};
 
-export function sendReceivableMessages(firmRefs: string[]) {
-  return apiFetch<SendResult>("/receivables/messages/send", json("POST", { firmRefs }));
+export function startSendJob(firmRefs: string[], units?: string[] | null) {
+  return apiFetch<{ job: SendJob }>(
+    "/receivables/messages/jobs",
+    json("POST", { firmRefs, units: units?.length ? units : undefined }),
+  ).then((d) => d.job);
+}
+
+export function fetchSendJob() {
+  return apiFetch<{ job: SendJob | null }>("/receivables/messages/jobs/current").then((d) => d.job);
+}
+
+export function stopSendJob(id: number) {
+  return apiFetch<{ job: SendJob | null }>(`/receivables/messages/jobs/${id}/stop`, json("POST", {})).then((d) => d.job);
+}
+
+/** units: yalnız bu grup şirketlerinin borçlarına (şirket sayfasından) */
+export function sendReceivableMessages(firmRefs: string[], units?: string[] | null, force = false) {
+  return apiFetch<SendResult>(
+    "/receivables/messages/send",
+    json("POST", { firmRefs, units: units?.length ? units : undefined, force: force || undefined }),
+  );
+}
+
+/** Son yüklemede olmayan bakiye: confirm = "bakiye güncel", close = "ödedi, kapat" */
+export function resolveMissingBalance(firmRef: string, action: "confirm" | "close", units?: string[] | null) {
+  return apiFetch<{ count: number }>(
+    "/receivables/firm/missing",
+    json("POST", { firmRef, action, units: units?.length ? units : undefined }),
+  );
 }
 
 export function sendReceivableReply(firmRef: string, text: string) {
@@ -398,7 +578,7 @@ export function sendReceivableReply(firmRef: string, text: string) {
   );
 }
 
-export type CallOutcome = "unreachable" | "paid_claim" | "talked";
+export type CallOutcome = "unreachable" | "paid_claim" | "talked" | "seen";
 
 /** İş sırası: arama sonucu (ulaşılamadı → yarın, ödedim dedi / konuşuldu → 7 gün sonra sıraya döner) */
 export function recordCallOutcome(firmRef: string, outcome: CallOutcome, note?: string | null) {
@@ -440,7 +620,8 @@ export function applyReceivableImport(file: File, unit?: string | null) {
 
 /* ---------- Tahsilat hareketleri: hangi ay ödedi ---------- */
 
-export type CalendarStatus = "paid" | "unpaid" | "nodebt" | "none";
+/** partial: o ayın faturasının bir kısmı ödendi (DİA "Tahsil Edilen") */
+export type CalendarStatus = "paid" | "partial" | "unpaid" | "nodebt" | "none";
 
 export type PaymentMonth = {
   /** "2026-03" */
@@ -453,13 +634,20 @@ export type PaymentMonth = {
   balance: number | null;
   /** İçinde bulunulan ay, henüz ödeme yok */
   pending?: boolean;
+  /** DİA faturalarından: o ayın faturasının ödenmemiş kısmı */
+  openLeft?: number;
+  /** DİA faturalarından: sonraki Excel'de kapanmış (tamamen ödenmiş) fatura tutarı */
+  closed?: number;
 };
 
 export type PaymentCalendar = {
   months: PaymentMonth[];
   summary: {
     known: number;
+    /** Ödeme olan ay (kısmi dahil) */
     paid: number;
+    /** Bunlardan faturanın yalnız bir kısmı ödenen ay */
+    partial?: number;
     lastPaidMonth: string | null;
     unpaidStreak: number;
     source: "movements" | "estimate" | "mixed" | "none";
@@ -468,6 +656,7 @@ export type PaymentCalendar = {
 
 /** Bütün firmalar: s = her ay bir harf (p ödedi, u ödemedi, n borcu yoktu, - bilgi yok) */
 export type CompactCalendar = {
+  /** Her ay bir harf: p ödedi, k kısmen ödedi, u ödemedi, n borcu yoktu, - bilgi yok */
   s: string;
   est: string;
   paid: (number | null)[];
@@ -535,6 +724,40 @@ export const monthShort = (month: string) => MONTHS_SHORT[Number(month.slice(5, 
 /** "2026-03" -> "Mart 2026" */
 export const monthLong = (month: string) => `${MONTHS_LONG[Number(month.slice(5, 7)) - 1] ?? month} ${month.slice(0, 4)}`;
 
+/* ---------- WhatsApp şablonu (grup şirketi başına) ---------- */
+
+/** Grup şirketi adını eşleştirme için sadeleştirir (backend unitKey ile aynı) */
+export function unitKey(unit: string): string {
+  return unit
+    .trim()
+    .toLocaleUpperCase("tr-TR")
+    .replace(/İ/g, "I")
+    .replace(/Ş/g, "S")
+    .replace(/Ğ/g, "G")
+    .replace(/Ü/g, "U")
+    .replace(/Ö/g, "O")
+    .replace(/Ç/g, "C")
+    .replace(/\s+/g, " ");
+}
+
+export function templateFor(kapso: KapsoStatus, unit: string | null): string | null {
+  return unit ? (kapso.templates[unitKey(unit)] ?? null) : null;
+}
+
+/** Şablondaki tutar (backend moneyText ile aynı): 1250 → "1.250", 1250.5 → "1.250,50" */
+export const templateMoney = (n: number) =>
+  n.toLocaleString("tr-TR", Number.isInteger(n) ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/* ---------- Bekleyen WhatsApp cevapları (menü / bildirim sayısı) ---------- */
+
+/** Cari Borçlar'da bir işlem yapılınca menüdeki sayı hemen yenilensin */
+export const RECEIVABLES_CHANGED_EVENT = "kokpit:receivables-changed";
+
+/** İşlenmemiş WhatsApp cevabı olan sohbet (numara) sayısı; yetkisi yoksa hata → 0 */
+export function fetchPendingReplyCount() {
+  return apiFetch<{ count: number; oldestAt: string | null }>("/receivables/replies/pending-count").then((d) => d.count);
+}
+
 /* ---------- Biçimlendirme ---------- */
 
 const money = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 2 });
@@ -554,6 +777,10 @@ export function formatDate(value: string) {
   const [y, m, d] = value.split("-");
   return `${d}.${m}.${y}`;
 }
+
+/** ISO zaman → İstanbul günü "04.12.2026" */
+export const formatDay = (iso: string) =>
+  new Date(iso).toLocaleDateString("tr-TR", { timeZone: "Europe/Istanbul", day: "2-digit", month: "2-digit", year: "numeric" });
 
 export const formatDateTime = (value: string) =>
   new Date(value).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" });

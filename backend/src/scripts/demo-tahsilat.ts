@@ -7,12 +7,12 @@
  *
  * Bütün senaryolar için ~45 örnek firma ("DEMO" ile başlar, vergi no 99000000xx):
  * dört aylık bakiye yüklemesi (Eylül–Aralık), 12 aylık tahsilat listesi, WhatsApp
- * mesajları ve cevapları, hatırlatmalar, ödeme sözleri, firma ayarları, arama sonuçları.
+ * mesajları ve cevapları, hatırlatmalar, firma ayarları, arama sonuçları.
  *
  * Güvenlik:
  * - Veritabanı adında "prod" geçiyorsa çalışmaz (canlıda kullanılamaz).
  * - Yalnız DEMO yüklemelerine ve DEMO firmalarına yazar; gerçek firmalara dokunmaz.
- *   Excel'den çıkarım (söz tutuldu / tutulmadı) çalıştırılmaz.
+ *   Excel'den çıkarım (hatırlatma kapandı) çalıştırılmaz.
  * - "sil" yalnız DEMO kayıtlarını siler; gerçek son yükleme yeniden ekranda görünür.
  * - Demo yüklüyken ekranda son yükleme DEMO yüklemesidir; gerçek firmalar görünmez.
  */
@@ -21,7 +21,14 @@ import ExcelJS from "exceljs";
 import { prisma } from "../config/env.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { todayInIstanbul } from "../utils/istanbul-date.js";
-import { addReminder, firmRefOf, recordCallOutcome, updateFirm } from "../services/receivable-collection.service.js";
+import {
+  addReminder,
+  firmRefOf,
+  recordCallOutcome,
+  resolveMissing,
+  updateFirm,
+  updateFirmMobile,
+} from "../services/receivable-collection.service.js";
 import {
   buildReceivablePreview,
   matchReceivables,
@@ -60,6 +67,12 @@ type Demo = {
   noMovements?: boolean;
   /** Yalnız bugünkü yüklemede var (yeni firma) */
   onlyNow?: boolean;
+  /** Bugünkü dosyada yok: eski bakiyesiyle "son yüklemede yok" */
+  onlyPast?: boolean;
+  /** Bu firmanın cep numarası şu firmayla aynı (ortak numara: mali müşavir vb.) */
+  sharesPhoneWith?: number;
+  /** Bu ay ödenen tutar (yalnız bugünkü bakiyeden düşer): "ödeme geldi" */
+  paidNow?: number;
   scenario: string;
 };
 
@@ -67,16 +80,16 @@ const P12 = "pppppppppppp";
 const firms: Demo[] = [
   { n: 1, title: "DEMO Mavi Lojistik A.Ş.", units: [{ unit: "OSGB", balance: 9_000 }], mobile: true, pattern: "ppppppppppuu", monthly: 4_500, scenario: "Mesaj gidecek: 5.000 TL üzeri, son 2 ay ödemedi" },
   { n: 2, title: "DEMO Yıldız Gıda Ltd. Şti.", units: [{ unit: "DANIŞMANLIK", balance: 6_000 }], mobile: true, pattern: P12, monthly: 6_000, scenario: "Mesaj gönderme: düzenli ödüyor" },
-  { n: 3, title: "DEMO Kaya İnşaat A.Ş.", units: [{ unit: "AKER", balance: 28_000 }], mobile: true, pattern: "ppppppppuuuu", monthly: 7_000, scenario: "Sadece aransın + yüksek risk (4 ay)" },
-  { n: 4, title: "DEMO Ege Tekstil Ltd. Şti.", units: [{ unit: "OSGB", balance: 15_600 }], mobile: true, pattern: "pppppppppuuu", monthly: 5_200, scenario: "Aranmalı: 2 mesaja cevap yok" },
+  { n: 3, title: "DEMO Kaya İnşaat A.Ş.", units: [{ unit: "OSGB", balance: 28_000 }], mobile: true, pattern: "ppppppppuuuu", monthly: 7_000, scenario: "Sadece aransın + yüksek risk (4 ay)" },
+  { n: 4, title: "DEMO Ege Tekstil Ltd. Şti.", units: [{ unit: "OSGB", balance: 15_600 }], mobile: true, pattern: "pppppppppuuu", monthly: 5_200, scenario: "Aranmalı: 3 mesaja cevap yok" },
   { n: 5, title: "DEMO Akdeniz Otomotiv A.Ş.", units: [{ unit: "TEKNOLOJİ", balance: 11_400 }], mobile: true, pattern: "ppppppppppuu", monthly: 5_700, scenario: "Cevap: Ödeme yaptım" },
   { n: 6, title: "DEMO Güney Medikal Ltd. Şti.", units: [{ unit: "OSGB", balance: 18_900 }], mobile: true, pattern: "pppppppppuuu", monthly: 6_300, scenario: "Cevap: Beni arayın" },
   { n: 7, title: "DEMO Kuzey Enerji A.Ş.", units: [{ unit: "PATENT", balance: 7_800 }], mobile: true, pattern: "ppppppppppuu", monthly: 3_900, scenario: "Cevap: Ekstre istiyorum" },
   { n: 8, title: "DEMO Doğa Ambalaj Ltd. Şti.", units: [{ unit: "DANIŞMANLIK", balance: 9_600 }], mobile: true, pattern: "ppppppppppuu", monthly: 4_800, scenario: "Cevap (yazı): Hafta sonu ödeyeceğiz" },
-  { n: 9, title: "DEMO Bora Makina A.Ş.", units: [{ unit: "OSGB", balance: 22_000 }], mobile: true, pattern: "pppppppppuuu", monthly: 5_500, scenario: "Cevap yanıtlandı + ödeme sözü (ileri tarih)" },
+  { n: 9, title: "DEMO Bora Makina A.Ş.", units: [{ unit: "OSGB", balance: 22_000 }], mobile: true, pattern: "pppppppppuuu", monthly: 5_500, scenario: "Cevap yanıtlandı + 10 gün sonra hatırlatma" },
   { n: 10, title: "DEMO Çınar Kimya Ltd. Şti.", units: [{ unit: "AKER", balance: 8_400 }], mobile: true, pattern: "ppppppppppuu", monthly: 4_200, scenario: "Bugün hatırlatılacak (müşteri bugünü istedi)" },
   { n: 11, title: "DEMO Atlas Gıda A.Ş.", units: [{ unit: "OSGB", balance: 6_200 }], mobile: true, pattern: "pppppppppppu", monthly: 6_200, scenario: "Her ay 15'inde hatırlatma" },
-  { n: 12, title: "DEMO Selin Turizm Ltd. Şti.", units: [{ unit: "TEKNOLOJİ", balance: 14_700 }], mobile: true, pattern: "pppppppppuuu", monthly: 4_900, scenario: "Söz tutulmadı" },
+  { n: 12, title: "DEMO Selin Turizm Ltd. Şti.", units: [{ unit: "TEKNOLOJİ", balance: 14_700 }], mobile: true, pattern: "pppppppppuuu", monthly: 4_900, scenario: "Kokpit'ten numara güncellendi" },
   { n: 13, title: "DEMO Nehir Plastik A.Ş.", units: [{ unit: "OSGB", balance: 10_800 }], mobile: true, pattern: "ppppppppppuu", monthly: 5_400, scenario: "Gönderildi: 5 gün önce, okundu" },
   { n: 14, title: "DEMO Toprak Tarım Ltd. Şti.", units: [{ unit: "AKER", balance: 12_300 }], mobile: true, pattern: "pppppppppuuu", monthly: 4_100, scenario: "İletilemedi: numara hatalı" },
   { n: 15, title: "DEMO Zirve Elektrik Ltd. Şti.", units: [{ unit: "DANIŞMANLIK", balance: 12_000 }], mobile: false, pattern: "pppppppppuuu", monthly: 4_000, scenario: "Numara yok" },
@@ -91,7 +104,16 @@ const firms: Demo[] = [
   { n: 24, title: "DEMO Dalgıç Denizcilik A.Ş.", units: [{ unit: "OSGB", balance: 8_000 }], mobile: true, pattern: "ppppppppppup", monthly: 4_000, noMovements: true, scenario: "Tahsilat listesi yok: takvim tahmini (kesikli)" },
   { n: 25, title: "DEMO Sarp Madencilik A.Ş.", units: [{ unit: "AKER", balance: 64_000 }], mobile: true, pattern: "ppppuuuuuuuu", monthly: 8_000, scenario: "Yüksek risk: 8 aydır ödemiyor" },
   { n: 26, title: "DEMO Irmak Tekstil Ltd. Şti.", units: [{ unit: "PATENT", balance: 10_500 }], mobile: true, pattern: "pupupuppupup", monthly: 3_500, scenario: "Takip: düzensiz ödüyor" },
+  { n: 27, title: "DEMO Kartal Güvenlik A.Ş.", units: [{ unit: "OSGB", balance: 12_000 }], mobile: true, pattern: "ppppppppppuu", monthly: 6_000, onlyPast: true, scenario: "Son yüklemede yok: kontrol et (mesaj gitmez)" },
+  { n: 28, title: "DEMO Lodos Enerji Ltd. Şti.", units: [{ unit: "DANIŞMANLIK", balance: 9_000 }], mobile: true, pattern: "pppppppppuuu", monthly: 3_000, onlyPast: true, scenario: "Son yüklemede yok, borç devam ediyor onaylandı" },
+  { n: 29, title: "DEMO Poyraz Makine A.Ş.", units: [{ unit: "OSGB", balance: 14_000 }], mobile: true, pattern: "------------", monthly: 14_000, onlyNow: true, noMovements: true, scenario: "Yeni gelen firma (Yeni etiketi)" },
+  { n: 32, title: "DEMO Akdeniz Yedek Parça Ltd. Şti.", units: [{ unit: "OSGB", balance: 9_000 }], mobile: true, pattern: "pppppppppuuu", monthly: 2_250, sharesPhoneWith: 5, scenario: "Ortak numara: Akdeniz Otomotiv'in numarası; onun cevabı bunu da \"Cevap verdi\" yapar" },
+  { n: 31, title: "DEMO Kuzgun Kimya Ltd. Şti.", units: [{ unit: "OSGB", balance: 8_000 }, { unit: "AKER", balance: -9_000 }], mobile: true, pattern: "pppppppppuuu", monthly: 2_000, scenario: "Şirketler ayrı: OSGB 8.000 borç, AKER 9.000 alacak → yalnız OSGB mesajı" },
+  { n: 30, title: "DEMO Rota Kargo A.Ş.", units: [{ unit: "OSGB", balance: 5_000 }], mobile: true, pattern: "ppppppppppuu", monthly: 5_000, paidNow: 10_000, scenario: "Ödeme geldi: bakiye 10.000 düştü" },
 ];
+/** Bu grup şirketinin bakiyesi bugün yüklenmedi: 12 gün önceki dosyadan (eski bakiye uyarısı) */
+const STALE_UNIT = "AKER";
+const STALE_DAYS_AGO = 16;
 
 // Dolgu: listeler dolu görünsün
 const FILL_NAMES = [
@@ -112,6 +134,7 @@ FILL_NAMES.forEach((name, i) => {
     mobile: i % 5 !== 3,
     pattern,
     monthly,
+    paidNow: i % 4 === 1 ? monthly : undefined,
     scenario: "Dolgu",
   });
 });
@@ -122,15 +145,23 @@ FILL_NAMES.forEach((name, i) => {
  * Ay sonu bakiyesi = monthly × (o aya kadar ödenmeyen ay sayısı). Birden çok grup
  * şirketinde borç varsa toplam, units'teki oranlarla bölünür. Defne: sabit alacak.
  */
-function balanceAt(f: Demo, unitIndex: number, monthsBack: number) {
+function balanceAt(f: Demo, unitIndex: number, monthsBack: number): number {
   if (f.n === 18) return -1_500;
+  // Alacaklı olunan grup şirketi: sabit alacak (borçtan düşülmez)
+  if (f.units[unitIndex].balance < 0) return f.units[unitIndex].balance;
+  // Eski kalan grup şirketi: bugünkü dosya yerine geçen ayın bakiyesi
+  if (monthsBack === 0 && f.units[unitIndex].unit === STALE_UNIT) return balanceAt(f, unitIndex, 1);
   const months = monthsBack === 0 ? 12 : 13 - monthsBack;
   const unpaid = [...f.pattern.slice(0, months)].filter((c) => c === "u").length;
-  const total = f.monthly * (unpaid + (monthsBack === 0 ? 1 : 0));
+  const total = Math.max(0, f.monthly * (unpaid + (monthsBack === 0 ? 1 : 0)) - (monthsBack === 0 ? (f.paidNow ?? 0) : 0));
   const weights = f.units.map((u) => Math.max(u.balance, 0));
   const sum = weights.reduce((a, b) => a + b, 0) || 1;
   return Math.round(((total * weights[unitIndex]) / sum) * 100) / 100;
 }
+
+/** Demo cep numarası; 14 hatalı numara (iletilemedi) */
+const demoPhone = (n: number) =>
+  n === 14 ? "0599 999 99 99" : `0599 000 ${String(n).padStart(2, "0")} ${String(n * 3).padStart(2, "0").slice(-2)}`;
 
 /* ---------- Excel ---------- */
 
@@ -140,12 +171,13 @@ async function balanceSheet(monthsBack: number) {
   ws.addRow(["Ünvan", "Grup Şirketi", "Vergi No", "Cep Telefonu", "Bakiye"]);
   for (const f of firms) {
     if (f.onlyNow && monthsBack > 0) continue;
+    if (f.onlyPast && monthsBack === 0) continue;
     for (const [ui, u] of f.units.entries()) {
       ws.addRow([
         f.title,
         u.unit ?? "",
         TAX(f.n),
-        f.mobile ? (f.n === 14 ? "0599 999 99 99" : `0599 000 ${String(f.n).padStart(2, "0")} ${String(f.n * 3).padStart(2, "0").slice(-2)}`) : "",
+        f.mobile ? demoPhone(f.sharesPhoneWith ?? f.n) : "",
         balanceAt(f, ui, monthsBack),
       ]);
     }
@@ -175,9 +207,19 @@ async function movementSheet() {
 
 /* ---------- Yükleme (Excel'den çıkarım olmadan) ---------- */
 
-async function writeImport(buffer: Buffer, fileName: string, createdAt: Date, userId: number | null) {
+type Written = { id: number; createdAt: Date; rows: Awaited<ReturnType<typeof matchReceivables>> };
+
+async function writeImport(buffer: Buffer, fileName: string, createdAt: Date, userId: number | null, prev: Written | null) {
   const sheet = await readReceivableWorkbook(buffer);
-  const rows = await matchReceivables(prisma, sheet.rows);
+  const fileRows = await matchReceivables(prisma, sheet.rows);
+  // Önceki demo yüklemesinde olup bu dosyada olmayan borçlular: "son yüklemede yok" olarak taşınır
+  const fileKeys = new Set(fileRows.map((r) => r.firmKey));
+  const carried = (prev?.rows ?? []).filter((r) => !fileKeys.has(r.firmKey) && r.balance > 0);
+  const rows = [...fileRows, ...carried];
+  const prevBalance = new Map((prev?.rows ?? []).map((r) => [r.firmKey, r.balance]));
+  const prevRefs = new Set((prev?.rows ?? []).map((r) => firmRefOf(r.firmKey)));
+  const staleAt = new Date(createdAt.getTime() - STALE_DAYS_AGO * 86_400_000);
+  const isLatest = Date.now() - createdAt.getTime() < 3_600_000;
   const debtors = rows.filter((r) => r.balance > 0);
   const preview = buildReceivablePreview(sheet, rows, null);
   const imp = await prisma.receivableImport.create({
@@ -196,7 +238,15 @@ async function writeImport(buffer: Buffer, fileName: string, createdAt: Date, us
     },
   });
   await prisma.receivableBalance.createMany({
-    data: rows.map((r) => ({
+    data: rows.map((r) => {
+      const missing = !fileKeys.has(r.firmKey);
+      const stale = isLatest && !missing && r.unit === STALE_UNIT;
+      return {
+      missing,
+      // Taşınan satır önceki dosyanın tarihini; eski kalan grup şirketi 12 gün önceyi taşır
+      seenAt: missing ? prev!.createdAt : stale ? staleAt : createdAt,
+      prevBalance: missing ? null : stale ? r.balance : (prevBalance.get(r.firmKey) ?? null),
+      isNew: !missing && !!prev && !prevRefs.has(firmRefOf(r.firmKey)),
       importId: imp.id,
       excelRow: r.row,
       customerId: r.customerId,
@@ -211,9 +261,10 @@ async function writeImport(buffer: Buffer, fileName: string, createdAt: Date, us
       overdueAmount: r.overdueAmount,
       dueDate: r.dueDate ? new Date(`${r.dueDate}T00:00:00Z`) : null,
       overdueDays: r.overdueDays,
-    })),
+      };
+    }),
   });
-  return { id: imp.id, rows };
+  return { id: imp.id, createdAt, rows };
 }
 
 /* ---------- Sil ---------- */
@@ -252,11 +303,11 @@ async function load() {
   const uid = user.id;
 
   // 1) Dört bakiye yüklemesi: 3 ay öncesinin sonu … bugün
-  let last: { id: number; rows: Awaited<ReturnType<typeof matchReceivables>> } | null = null;
+  let last: Written | null = null;
   for (const back of [3, 2, 1, 0]) {
     const at = back === 0 ? new Date() : new Date(`${ymd(monthEnd(back))}T15:00:00+03:00`);
     const label = back === 0 ? "bugün" : ymd(monthEnd(back));
-    last = await writeImport(await balanceSheet(back), `${DEMO} · bakiye ${label}.xlsx`, at, uid);
+    last = await writeImport(await balanceSheet(back), `${DEMO} · bakiye ${label}.xlsx`, at, uid, last);
   }
   // 2) 12 aylık tahsilat listesi
   await applyMovementImport(prisma, await readMovementWorkbook(await movementSheet()), {
@@ -327,12 +378,13 @@ async function load() {
   // 3) Senaryolar
   await updateFirm(prisma, { firmRef: ref(2), mode: "NO_MESSAGE", modeNote: "Düzenli ödüyor" }, uid);
   await updateFirm(prisma, { firmRef: ref(3), mode: "CALL_ONLY", modeNote: "Muhasebe müdürüyle görüşülecek" }, uid);
+  await msg(4, 52, "READ");
   await msg(4, 35, "READ");
   await msg(4, 18, "READ");
   for (const [n, text, action, h] of [
     [5, "Ödeme yaptım", "PAID_CLAIM", 3],
     [6, "Beni arayın", "CALL_ME", 5],
-    [7, "Ekstre istiyorum", "STATEMENT", 20],
+    [7, "Ekstre istiyorum", "STATEMENT", 50],
     [8, "Hafta sonu ödeyeceğiz, teşekkürler", null, 2],
   ] as const) {
     await msg(n, 1.2, "READ");
@@ -347,26 +399,19 @@ async function load() {
     manual: true,
     text: "Merhaba, sizi bugün öğleden sonra arayacağız. Teşekkürler.",
   });
-  await addReminder(prisma, { firmRef: ref(9), kind: "PROMISE", date: addDays(today, 10), note: "Telefonda söz verdi" }, uid);
+  await addReminder(prisma, { firmRef: ref(9), kind: "REMIND", date: addDays(today, 10), note: "Telefonda 10 gün sonra hatırlatın dedi" }, uid);
   await addReminder(prisma, { firmRef: ref(10), kind: "REMIND", date: today, note: "Müşteri bugün hatırlatılmasını istedi" }, uid);
   await addReminder(prisma, { firmRef: ref(11), kind: "REMIND", monthlyDay: 15, note: "Her ay 15'inde" }, uid);
-  // Söz tutulmadı: geçmiş tarihli söz, durumu BROKEN
+  // Selin Turizm: numara Kokpit'ten güncellendi (sonraki Excel'lerde de bu numara)
+  await updateFirmMobile(prisma, { firmRef: ref(12), mobile: "0599 111 12 12" }, uid);
+  // Kaya İnşaat: arka arkaya 3 kez aranıp ulaşılamadı → "3 kez ulaşılamadı" uyarısı
   {
-    const id = await firmId(12);
-    await prisma.receivableReminder.create({
-      data: {
-        firmId: id,
-        kind: "PROMISE",
-        date: new Date(`${addDays(today, -8)}T00:00:00Z`),
-        status: "BROKEN",
-        note: "25'inde ödeyeceğiz dedi",
-        balanceAtStart: 14_700,
-        createdById: uid,
-      },
-    });
-    await prisma.receivableFirmLog.create({
-      data: { firmId: id, text: `Ödeme sözü tutulmadı (${addDays(today, -8)}): yeni Excel'de borç düşmedi`, userId: null },
-    });
+    const id = await firmId(3);
+    for (const d of [-5, -4, -3]) {
+      await prisma.receivableFirmLog.create({
+        data: { firmId: id, text: `Arandı: ulaşılamadı (sıraya dönüş ${addDays(today, d + 1)})`, userId: uid },
+      });
+    }
   }
   await msg(13, 5, "READ");
   await msg(14, 3, "FAILED");
@@ -383,10 +428,13 @@ async function load() {
   // Bugün yapılanlar: iki arama sonucu
   await recordCallOutcome(prisma, { firmRef: ref(21), outcome: "unreachable" }, uid);
   await recordCallOutcome(prisma, { firmRef: ref(22), outcome: "paid_claim", note: "Dün havale yaptık dedi" }, uid);
+  // Son yüklemede yok: biri onaylandı (borç devam ediyor)
+  await resolveMissing(prisma, { firmRef: ref(28), action: "confirm" }, uid);
   // Dolgu: birkaç firmaya eski mesaj (iletişim özeti dolu görünsün)
   for (const f of firms.filter((x) => x.n >= 40 && x.n % 3 === 0 && x.mobile)) await msg(f.n, 20 + (f.n % 7), "DELIVERED");
 
   console.log(`Yüklendi: ${firms.length} DEMO firma, 4 bakiye yüklemesi (son: bugün), 12 aylık tahsilat listesi.`);
+  console.log(`${STALE_UNIT} bakiyeleri ${STALE_DAYS_AGO} gün önceki dosyadan (eski bakiye uyarısı).`);
   console.log("Senaryolar:");
   for (const f of firms.filter((x) => x.scenario !== "Dolgu")) console.log(`  · ${f.title}: ${f.scenario}`);
   console.log('Silmek için: … demo-tahsilat sil');

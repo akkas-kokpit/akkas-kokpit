@@ -5,6 +5,7 @@ import { startRequestJobs } from "./modules/request/request.module.js";
 import { startDailyReportJobs } from "./modules/daily-report/daily-report.module.js";
 
 import { startPdksJobs } from "./modules/pdks/pdks.module.js";
+import { resumeSendJobs } from "./services/receivable-send-job.service.js";
 
 const port = Number(process.env.PORT ?? 4001);
 
@@ -28,6 +29,9 @@ async function startServer() {
   // İzinler: gün sonu PDKS kontrolü ve "yıllık izninizden düşüldü" bildirimi
   startDailyReportJobs();
   const stopPdksJobs = startPdksJobs();
+
+  // Cari Borçlar: yarıda kalan toplu WhatsApp gönderimi kaldığı yerden devam eder
+  void resumeSendJobs(prisma).catch((error) => console.error("Toplu gönderim devam ettirilemedi:", error));
   server.once("close", stopPdksJobs);
 
   server.on("error", (error) => {

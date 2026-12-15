@@ -24,7 +24,9 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(title, {
       body: data.body || "",
       icon: "/icons/koqpit-192.png",
-      badge: "/icons/koqpit-maskable-192.png",
+      // Android üst çubuğundaki küçük simge: saydam zeminli logo. Çoğu
+      // Android onu tek renk çizer; renk destekleyen telefonda renkli görünür.
+      badge: "/icons/koqpit-badge-96.png",
       tag: data.tag || undefined,
       renotify: !!data.tag,
       data: { url: data.url || "/" },

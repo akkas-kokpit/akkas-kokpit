@@ -6,6 +6,7 @@ import {
   type ChatPersonRow,
   ChatRepository,
 } from "../repositories/chat.repository.js";
+import { pushChatMessage } from "./chat-push.js";
 import { CHAT_MESSAGE_MAX_LENGTH, type ChatMessagesQuery } from "../schemas/chat.schema.js";
 import {
   CHAT_MAX_FILE_SIZE,
@@ -581,7 +582,8 @@ export class ChatService {
             durationSec: file.durationSec,
           });
         }
-        await this.repository.createMessage(target, viewerId, message.body, copies, null, true);
+        const forwarded = await this.repository.createMessage(target, viewerId, message.body, copies, null, true);
+        pushChatMessage(forwarded);
         stopTyping(target, viewerId);
         sent += 1;
       } catch (error) {
@@ -700,6 +702,7 @@ export class ChatService {
         options.replyToId,
       );
       stopTyping(id, viewerId);
+      pushChatMessage(message);
       return toMessage(message);
     } catch (error) {
       await cleanup();
@@ -755,7 +758,16 @@ export class ChatService {
           for (const file of attachments) {
             copies.push({ ...file, storedName: await copyChatFile(file.storedName, file.fileName) });
           }
-          await this.repository.createMessage(conversation.id, viewerId, body || null, copies, null, false, true);
+          const created = await this.repository.createMessage(
+            conversation.id,
+            viewerId,
+            body || null,
+            copies,
+            null,
+            false,
+            true,
+          );
+          pushChatMessage(created);
           sent += 1;
         } catch (error) {
           await Promise.all(copies.map((copy) => removeChatFile(copy.storedName)));
