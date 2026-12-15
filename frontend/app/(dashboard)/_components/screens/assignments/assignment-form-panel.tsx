@@ -35,6 +35,7 @@ import type { Person } from "@/lib/users";
 import type { Vehicle } from "@/lib/vehicles";
 
 import { fromLabel, timeWith, withDative } from "./day-availability";
+import { looksUnavailable } from "./return-hold-dialog";
 
 /** Talepten atama: kişi, iade zamanı ve talep bilgisi dolu gelir */
 export type RequestPrefill = {
@@ -1540,7 +1541,11 @@ export function AssignmentFormPanel({
                     type="text"
                     value={returnReason}
                     maxLength={200}
-                    onChange={(e) => setReturnReason(e.target.value)}
+                    onChange={(e) => {
+                      setReturnReason(e.target.value);
+                      // "tamir", "bakım" gibi yazılınca araç kilitlenir
+                      if (looksUnavailable(e.target.value)) setReturnUnavailable(true);
+                    }}
                     placeholder="Araç neden geri alınıyor?"
                     className="h-9 rounded-lg border border-input bg-background px-3 text-sm placeholder:text-subtle"
                   />
