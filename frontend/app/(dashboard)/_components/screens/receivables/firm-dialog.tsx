@@ -1255,7 +1255,7 @@ function MissingNotice({
       {note && <p className="font-medium text-emerald-800">{note}</p>}
       {old.length > 0 && (
         <>
-          <p className="font-semibold">{unchecked ? "Son yüklenen Excel'de yok: kontrol edin" : "Son yüklenen Excel'de yoktu"}</p>
+          <p className="font-semibold">{unchecked ? "Son yüklenen listede yok: mesaj gitmez" : "Son yüklenen listede yoktu"}</p>
           <ul className="flex flex-col gap-0.5">
             {old.map((p, i) => (
               <li key={i}>

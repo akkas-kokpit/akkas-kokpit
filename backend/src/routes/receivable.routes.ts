@@ -293,7 +293,9 @@ receivableRouter.post(
     try {
       const sheet = await readReceivableWorkbook(req.file!.buffer);
       const unit = typeof req.body?.unit === "string" ? req.body.unit.slice(0, 100) : null;
-      res.status(200).json({ fileName: fileNameOf(req.file!), ...(await previewReceivableImport(prisma, sheet, unit)) });
+      res
+        .status(200)
+        .json({ fileName: fileNameOf(req.file!), ...(await previewReceivableImport(prisma, sheet, unit, collectorParam(req.body))) });
     } catch (error) {
       next(error);
     }
@@ -309,6 +311,7 @@ receivableRouter.post("/import", requirePermission("receivables:import"), custom
       userId: user.id,
       // "Bu dosya hangi grup şirketine ait?" (dosyada sütun yoksa)
       unit: typeof req.body?.unit === "string" ? req.body.unit.slice(0, 100) : null,
+      collector: collectorParam(req.body),
     });
     console.info(
       `[cari-borclar] kullanıcı ${user.id}, dosya "${fileNameOf(req.file!)}": ` +
@@ -332,6 +335,12 @@ receivableRouter.post("/import", requirePermission("receivables:import"), custom
 const MODES = ["NORMAL", "NO_MESSAGE", "CALL_ONLY"] as const;
 // Ödeme sözü (PROMISE) takibi kaldırıldı: yalnız müşterinin istediği gün hatırlatma
 const KINDS = ["REMIND"] as const;
+
+/** Yükleme: hangi Tahsilat Takibi (gönderilmezse dosyadan bulunur; "" = bütün liste) */
+const collectorParam = (body: unknown) => {
+  const value = (body as { collector?: unknown } | null)?.collector;
+  return typeof value === "string" ? value.slice(0, 100) : undefined;
+};
 
 const firmRefParam = (value: unknown) => {
   const ref = typeof value === "string" ? value.trim() : "";

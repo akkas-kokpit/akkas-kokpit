@@ -33,13 +33,13 @@ import { formatPhone } from "@/lib/phone";
  */
 
 const errorText = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
-const ORDER: TaskKind[] = ["replied", "check", "promise", "call", "send", "stale", "nomobile", "notice"];
+const ORDER: TaskKind[] = ["replied", "promise", "call", "send", "stale", "nomobile", "notice", "check"];
 type Item = { type: "row"; row: DisplayRow; kind: TaskKind | null };
 type Group = TaskKind | "done";
 
 const GROUP_LABELS: Record<Group, string> = {
   replied: "Cevap verdi",
-  check: "Kontrol et",
+  check: "Yeni listede yok",
   promise: "Hatırlatma günü",
   call: "Aranacak",
   send: "Mesaj gidecek",
@@ -50,7 +50,7 @@ const GROUP_LABELS: Record<Group, string> = {
 };
 const GROUP_HINTS: Record<Group, string> = {
   replied: "WhatsApp'tan cevap yazan firmalar: cevabı okuyup sonucu girin.",
-  check: "Son yüklenen Excel'de olmayan firmalar. DİA'da bakın: borç sürüyorsa \"Borç devam ediyor\", ödendiyse \"Ödedi\" (bakiye 0 olur, firma silinmez).",
+  check: "Son yüklenen listede olmayan firmalar: silinmez, bakiyesi sıfırlanmaz, mesaj gitmez. İsterseniz borç sürüyorsa \"Borç devam ediyor\" (mesaj listesine döner), ödendiyse \"Ödedi\" diyebilirsiniz; zorunlu değil.",
   call: "Aranması gereken firmalar: arayıp sonucu girin.",
   promise: "Müşterinin istediği hatırlatma günü gelen firmalar. Önce o günün Excel'ini yükleyin: ödeyenlerin hatırlatması kendiliğinden kapanır, kalanlara mesaj gider.",
   send: "Kurala uyan, WhatsApp mesajı gidecek firmalar.",
@@ -145,7 +145,7 @@ export function TodayView({
   const sendable = group === "promise" || group === "send" ? items.filter((it) => canSendNow(it.row.decision)).length : 0;
 
   const { count, more, sentinel } = useReveal(items.length, `${query}|${group}`);
-  const personal = (counts.replied ?? 0) + (counts.call ?? 0) + (counts.check ?? 0);
+  const personal = (counts.replied ?? 0) + (counts.call ?? 0);
   const total = personal + done.length;
 
   async function act(ref: string, action: () => Promise<unknown>) {
@@ -170,7 +170,6 @@ export function TodayView({
 
   const summary = [
     counts.replied && `${counts.replied} cevap`,
-    counts.check && `${counts.check} kontrol`,
     counts.call && `${counts.call} arama`,
     counts.send && `${counts.send.toLocaleString("tr-TR")} mesaj`,
     counts.nomobile && `${counts.nomobile.toLocaleString("tr-TR")} numarasız`,

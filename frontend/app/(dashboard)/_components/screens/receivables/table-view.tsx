@@ -24,7 +24,7 @@ type Fresh = "missing" | "new" | "paid";
 const FRESH: { key: Fresh; label: string; on: string; off: string; test: (r: DisplayRow) => boolean }[] = [
   {
     key: "missing",
-    label: "Son yüklemede yok",
+    label: "Yeni listede yok",
     on: "border-amber-600 bg-amber-600 text-white",
     off: "border-amber-300 text-amber-900 hover:bg-amber-50",
     test: (r) => r.parts.some((p) => p.missing),

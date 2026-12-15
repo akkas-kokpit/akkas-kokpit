@@ -351,7 +351,9 @@ const daysBetween = (from: string, to: string) =>
   Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 
 /** "Toplam", "Genel Toplam" gibi özet satırları */
-export const isTotalRow = (title: string) => /^(genel )?toplam\b|^ara toplam\b|^yekun\b/.test(normalizeSearch(title));
+/** Toplam / alt bilgi satırları firma sayılmaz ("Genel Toplam", "Listelenen: 61 kayıt"…) */
+export const isTotalRow = (title: string) =>
+  /^(genel )?toplam\b|^ara toplam\b|^yekun\b|^listelenen\b|^kayit sayisi\b/.test(normalizeSearch(title));
 
 type HeaderMap = Map<Field, number[]>;
 
@@ -888,6 +890,11 @@ export type GroupUpload = {
   ignored: boolean;
   /** Bu dosyada olmayan, son hâliyle duran grup şirketleri (en eski okunma tarihiyle) */
   carried: { name: string; rows: number; total: number; seenAt: string | null }[];
+  /**
+   * Dosya yalnız bu Tahsilat Takibi'nin listesi: yalnız o tahsilatın firmaları güncellenir,
+   * diğer tahsilatların firmalarına dokunulmaz. auto: dosyadaki sütundan bulundu.
+   */
+  collector?: { value: string; auto: boolean; outside: number } | null;
 };
 
 export type FreshnessRow = {
@@ -976,10 +983,47 @@ function applyUnitChoice(sheet: ParsedReceivableSheet, unitInput: string | null 
  * Dosyayı son yüklemeyle karşılaştırır: dosya satırlarına önceki bakiye / yeni
  * işareti, kapsam dışı ve dosyada olmayan satırlar taşınır. Veritabanına yazmaz.
  */
-async function planUpload(db: Db, sheet: ParsedReceivableSheet, unitInput: string | null | undefined) {
+const collectorNorm = (v: string | null | undefined) => (v ?? "").trim().replace(/\s+/g, " ").toLocaleUpperCase("tr-TR");
+
+async function planUpload(
+  db: Db,
+  sheet: ParsedReceivableSheet,
+  unitInput: string | null | undefined,
+  /** undefined: dosyadan bul · "" ya da null: bütün liste · değer: yalnız o tahsilat */
+  collectorInput?: string | null,
+) {
   const choice = applyUnitChoice(sheet, unitInput);
   const matched = await matchReceivables(db, choice.rows);
   const previous = await latestRows(db);
+
+  // Tahsilat kapsamı: seçildiyse o; seçilmediyse dosyadaki Tahsilat Takibi sütununda tek değer varsa o
+  let collector: { value: string; auto: boolean } | null = null;
+  if (collectorInput === undefined) {
+    const values = new Set(
+      choice.rows.map((r) => (r.dia?.collector ?? "").trim()).filter((v): v is string => !!v),
+    );
+    const onlyOne = [...values];
+    const allHave = choice.rows.every((r) => (r.dia?.collector ?? "").trim());
+    if (onlyOne.length === 1 && allHave && choice.rows.length > 0) collector = { value: onlyOne[0], auto: true };
+  } else if (collectorInput && collectorInput.trim()) {
+    collector = { value: collectorInput.trim().replace(/\s+/g, " "), auto: false };
+  }
+  // Kokpit'te başka tahsilata taşınmış firmalar taşındığı tahsilatta sayılır
+  const moved = collector
+    ? new Map(
+        (
+          await db.receivableFirm.findMany({
+            where: { collectorOverride: { not: null } },
+            select: { firmRef: true, collectorOverride: true },
+          })
+        ).map((f) => [f.firmRef, f.collectorOverride!]),
+      )
+    : new Map<string, string>();
+  const inCollector = (b: { firmKey: string; dia: unknown }) =>
+    !collector ||
+    collectorNorm(moved.get(firmRefOf(b.firmKey)) ?? (b.dia as { collector?: string | null } | null)?.collector) ===
+      collectorNorm(collector.value);
+  let outside = 0;
 
   // Kapsam: seçilen şirket · dosyadaki şirketler · (hiçbiri yoksa) hepsi
   const scope: Set<string> | null = choice.unit
@@ -1011,6 +1055,12 @@ async function planUpload(db: Db, sheet: ParsedReceivableSheet, unitInput: strin
   const missing: ImportRow[] = [];
   // Firma hiçbir yüklemede silinmez: dosyada olmayan her satır son bilinen bakiyesiyle kalır
   for (const b of previous) {
+    if (inScope(b.unit) && !fileKeys.has(b.firmKey) && !inCollector(b)) {
+      // Başka tahsilatın firması: bu dosya onu kapsamıyor, olduğu gibi kalır
+      carried.push(fromLatest(b, b.missing));
+      outside++;
+      continue;
+    }
     if (!inScope(b.unit)) {
       if (b.unit === null && scope) {
         // Grup şirketi belirtilmemiş eski borç, bu kez grup şirketiyle geliyor: iki kez
@@ -1026,7 +1076,9 @@ async function planUpload(db: Db, sheet: ParsedReceivableSheet, unitInput: strin
 
   // Önizleme özeti: yalnız borçlu olup dosyada olmayanlar uyarılır
   const missingDebt = missing.filter((r) => r.balance > 0);
-  const inScopePrevDebtors = previous.filter((b) => inScope(b.unit) && Number(b.balance) > 0 && !b.missing);
+  const inScopePrevDebtors = previous.filter(
+    (b) => inScope(b.unit) && (fileKeys.has(b.firmKey) || inCollector(b)) && Number(b.balance) > 0 && !b.missing,
+  );
   const newlyMissing = missingDebt.filter((m) => !previous.find((b) => b.firmKey === m.firmKey)?.missing).length;
   const debtorsIn = fileRows.filter((r) => r.balance > 0);
   const added = debtorsIn.filter((r) => r.isNew);
@@ -1069,6 +1121,7 @@ async function planUpload(db: Db, sheet: ParsedReceivableSheet, unitInput: strin
     unit: choice.unit,
     ignored: choice.ignored,
     carried: [...byUnit.values()].sort((a, b) => a.name.localeCompare(b.name, "tr")),
+    collector: collector ? { ...collector, outside } : null,
   };
   return { fileRows, carried, missing, freshness, group };
 }
@@ -1082,7 +1135,13 @@ function finishPreview(preview: ReceivablePreview, group: GroupUpload, freshness
     warnings.unshift(
       (freshness.suspicious ? "Dosya eksik olabilir! " : "") +
         `Önceki yüklemede borçlu olan ${freshness.missing.count} firma (${money(freshness.missing.total)}) bu dosyada yok. ` +
-        "Listeden düşmez; eski bakiyesiyle \"Son yüklemede yok\" olarak kalır ve siz kontrol edene kadar mesaj gitmez.",
+        "Silinmez, sıfırlanmaz: \"Yeni listede yok\" listesinde ayrı durur ve onlara mesaj gitmez.",
+    );
+  }
+  if (group.collector) {
+    warnings.unshift(
+      `Bu dosya yalnız "${group.collector.value}" listesi olarak yüklenecek: yalnız bu tahsilatın firmaları güncellenir` +
+        (group.collector.outside ? `, diğer ${group.collector.outside} firmaya dokunulmaz.` : "."),
     );
   }
   return {
@@ -1097,8 +1156,13 @@ function finishPreview(preview: ReceivablePreview, group: GroupUpload, freshness
 const money = (n: number) =>
   n.toLocaleString("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 0 });
 
-export async function previewReceivableImport(db: Db, sheet: ParsedReceivableSheet, unit?: string | null) {
-  const plan = await planUpload(db, sheet, unit);
+export async function previewReceivableImport(
+  db: Db,
+  sheet: ParsedReceivableSheet,
+  unit?: string | null,
+  collector?: string | null,
+) {
+  const plan = await planUpload(db, sheet, unit, collector);
   const actions = await inferFromImport(db, [...plan.fileRows, ...plan.carried, ...plan.missing]);
   return finishPreview(
     buildReceivablePreview(sheet, plan.fileRows, await latestImport(db), summarizeInferences(actions)),
@@ -1110,12 +1174,12 @@ export async function previewReceivableImport(db: Db, sheet: ParsedReceivableShe
 export async function applyReceivableImport(
   prisma: PrismaClient,
   sheet: ParsedReceivableSheet,
-  meta: { fileName: string; userId: number | null; unit?: string | null },
+  meta: { fileName: string; userId: number | null; unit?: string | null; collector?: string | null },
 ): Promise<{ importId: number; preview: ReturnType<typeof finishPreview> }> {
   return prisma.$transaction(
     async (tx) => {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(${IMPORT_LOCK_ID}::bigint)::text AS locked`;
-      const plan = await planUpload(tx, sheet, meta.unit);
+      const plan = await planUpload(tx, sheet, meta.unit, meta.collector);
       // Kokpit'ten girilen cep numaraları Excel'deki numaranın yerine geçer
       const overrides = new Map(
         (

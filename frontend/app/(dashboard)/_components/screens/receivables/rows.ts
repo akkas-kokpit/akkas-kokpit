@@ -125,7 +125,7 @@ export type TaskKind = "replied" | "check" | "promise" | "call" | "nomobile" | "
 
 export const TASK_TITLES: Record<TaskKind, string> = {
   replied: "Cevap verdi",
-  check: "Kontrol et · son yüklemede yok",
+  check: "Yeni listede yok",
   call: "Aranacak",
   nomobile: "Cep numarası yok · aranmalı",
   send: "Mesaj gidecek",

@@ -221,6 +221,7 @@ export function ReceivablesScreen() {
       <ReceivableUploadView
         groupCompanies={data?.groupCompanies ?? []}
         initialUnit={unitSel}
+        collectors={knownCollectors}
         onBack={() => setMode("list")}
         onDone={() => {
           setImportId(null);
@@ -510,7 +511,7 @@ function CompanyTabs({
         <span className="text-[11px] text-muted-foreground">firma bazında toplam</span>
         {(totalUnchecked > 0 || unknown > 0) && (
           <span className="text-[10px] font-medium text-amber-800">
-            {[totalUnchecked > 0 && `${totalUnchecked} kontrol`, unknown > 0 && `${unknown} şirketsiz`].filter(Boolean).join(" · ")}
+            {[totalUnchecked > 0 && `${totalUnchecked} listede yok`, unknown > 0 && `${unknown} şirketsiz`].filter(Boolean).join(" · ")}
           </span>
         )}
       </button>
@@ -542,7 +543,7 @@ function CompanyTabs({
             >
               {stale && <TriangleAlert className="size-3" aria-hidden />}
               {u.seenAt ? `Güncel: ${formatDay(u.seenAt).slice(0, 5)}${stale ? ` · ${age} gün önce` : ""}` : "Yüklenmedi"}
-              {u.unchecked > 0 && <span className="rounded bg-amber-100 px-1 font-medium text-amber-900">{u.unchecked} kontrol</span>}
+              {u.unchecked > 0 && <span className="rounded bg-amber-100 px-1 font-medium text-amber-900">{u.unchecked} listede yok</span>}
             </span>
           </button>
         );

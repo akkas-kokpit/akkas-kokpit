@@ -382,8 +382,8 @@ function decideRules(
     if (input.unconfirmed && input.unconfirmed > 0) {
       return result(
         "check",
-        "Kontrol et",
-        `Son yüklemede yok: eski bakiye ${money(input.unconfirmed)}. DİA'da bakın: borç devam ediyorsa onaylayın, ödendiyse sıfırlayın`,
+        "Yeni listede yok",
+        `Son yüklenen listede yok (eski bakiye ${money(input.unconfirmed)}): mesaj gitmez. Borç sürüyorsa "Borç devam ediyor" ile mesaj listesine alınabilir`,
       );
     }
     return result("no_debt", "Borcu yok");

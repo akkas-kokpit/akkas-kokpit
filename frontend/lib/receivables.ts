@@ -374,6 +374,8 @@ export type ReceivablePreview = {
     ignored: boolean;
     /** Bu dosyada olmayan, son hâliyle duran grup şirketleri */
     carried: { name: string; rows: number; total: number; seenAt?: string | null }[];
+    /** Dosya yalnız bu tahsilatın listesi (auto: dosyadaki sütundan bulundu); outside: dokunulmayan firma */
+    collector?: { value: string; auto: boolean; outside: number } | null;
   };
   /** Son yüklemeyle karşılaştırma (eski yüklemelerde yok) */
   freshness?: Freshness;
@@ -712,25 +714,27 @@ export function handleReceivableReply(id: number) {
 /** Kapso'nun mesaj ekranı: cevaplar buradan yazılır */
 export const KAPSO_INBOX_URL = "https://app.kapso.ai";
 
-function formOf(file: File, unit?: string | null) {
+/** collector: undefined = dosyadaki Tahsilat Takibi sütunundan bul · "" = bütün liste · değer = yalnız o tahsilat */
+function formOf(file: File, unit?: string | null, collector?: string) {
   const form = new FormData();
   if (unit) form.append("unit", unit);
+  if (collector !== undefined) form.append("collector", collector);
   form.append("file", file);
   return form;
 }
 
 /** unit: dosya tek bir grup şirketine aitse (AKER, OSGB…) */
-export function previewReceivableImport(file: File, unit?: string | null) {
+export function previewReceivableImport(file: File, unit?: string | null, collector?: string) {
   return apiFetch<ReceivablePreview & { fileName: string }>("/receivables/import/preview", {
     method: "POST",
-    body: formOf(file, unit),
+    body: formOf(file, unit, collector),
   });
 }
 
-export function applyReceivableImport(file: File, unit?: string | null) {
+export function applyReceivableImport(file: File, unit?: string | null, collector?: string) {
   return apiFetch<{ fileName: string; importId: number; preview: ReceivablePreview }>("/receivables/import", {
     method: "POST",
-    body: formOf(file, unit),
+    body: formOf(file, unit, collector),
   });
 }
 
