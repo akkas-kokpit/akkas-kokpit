@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   BellPlus,
   CalendarClock,
@@ -69,7 +70,8 @@ import type { DisplayRow } from "./rows";
 import { PaymentCalendarStrip } from "./payment-calendar";
 import { ContactsEditor } from "./contacts-editor";
 import { CollectorPicker } from "./assignment-bar";
-import { NotesSection } from "./notes-section";
+import { NotesSection, UnsavedNoteDialog } from "./notes-section";
+import { useUnsavedChangesGuard } from "../checkup/checkup-hooks";
 import { formatPhone } from "@/lib/phone";
 
 /**
@@ -103,9 +105,12 @@ export function FirmPanel({
   today,
   viewAll = false,
   collectors = [],
+  guardRef,
   onClose,
   onChanged,
 }: {
+  /** Kaydedilmemiş not varken panel dışından gelen kapatma / başka firma açma bunu çağırır */
+  guardRef?: React.MutableRefObject<((proceed: () => void) => void) | null>;
   /** Var olan Tahsilat Takibi değerleri (taşıma önerileri) */
   collectors?: string[];
   /** Liste satırı: seçili birimlerin toplamı ve dökümü */
@@ -134,6 +139,20 @@ export function FirmPanel({
   const [busy, setBusy] = useState(false);
   // WhatsApp yazışmaları yalnız "WhatsApp mesajı gönder" yetkisiyle görünür
   const [tab, setTab] = useState<Tab>(canSend ? "whatsapp" : "settings");
+  // Yazılıp kaydedilmemiş not: panel kapanırken, başka firma ya da sayfa açılırken sorulur
+  const [noteDraft, setNoteDraft] = useState("");
+  const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
+  const noteDirty = noteDraft.trim().length > 0;
+  const router = useRouter();
+  useUnsavedChangesGuard(noteDirty, (href) => setPendingLeave(() => () => router.push(href)));
+  useEffect(() => {
+    if (!guardRef) return;
+    guardRef.current = noteDirty ? (proceed) => setPendingLeave(() => proceed) : null;
+    return () => {
+      guardRef.current = null;
+    };
+  }, [noteDirty, guardRef]);
+  const guard = (proceed: () => void) => (noteDirty ? setPendingLeave(() => proceed) : proceed());
 
   useEffect(() => {
     let cancelled = false;
@@ -225,7 +244,7 @@ export function FirmPanel({
           <button
             type="button"
             aria-label="Kapat"
-            onClick={onClose}
+            onClick={() => guard(onClose)}
             className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
           >
             <X className="size-4" aria-hidden />
@@ -356,9 +375,15 @@ export function FirmPanel({
         {firm && tab === "notes" && (
           <NotesSection
             notes={firm.notes ?? []}
+            draft={noteDraft}
+            onDraft={setNoteDraft}
             busy={busy}
             canDeleteAll={viewAll}
-            onAdd={(text) => run(() => addFirmNote(row.firmRef, text))}
+            onAdd={async (text) => {
+              const ok = await run(() => addFirmNote(row.firmRef, text));
+              if (ok) setNoteDraft("");
+              return ok;
+            }}
             onUpdate={(id, text) => run(() => updateFirmNote(id, text))}
             onDelete={(id) => run(() => deleteFirmNote(id))}
           />
@@ -521,6 +546,29 @@ export function FirmPanel({
           </div>
         )}
       </div>
+      <UnsavedNoteDialog
+        open={pendingLeave !== null}
+        busy={busy}
+        onCancel={() => setPendingLeave(null)}
+        onDiscard={() => {
+          const proceed = pendingLeave;
+          setNoteDraft("");
+          setPendingLeave(null);
+          proceed?.();
+        }}
+        onSave={async () => {
+          const proceed = pendingLeave;
+          if (await run(() => addFirmNote(row.firmRef, noteDraft))) {
+            setNoteDraft("");
+            setPendingLeave(null);
+            proceed?.();
+          } else {
+            // Kaydedilemedi: hata panelde görünür, kullanıcı karar versin
+            setPendingLeave(null);
+            setTab("notes");
+          }
+        }}
+      />
     </div>
   );
 }

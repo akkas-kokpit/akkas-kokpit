@@ -3196,6 +3196,8 @@ model ReceivableContact {
   /// 90XXXXXXXXXX
   mobile      String
   isPrimary   Boolean        @default(false)
+  /// E-posta (isteğe bağlı)
+  email       String?
   note        String?
   createdById Int?
   createdBy   User?          @relation("ReceivableContactCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)

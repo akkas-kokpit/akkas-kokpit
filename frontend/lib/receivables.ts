@@ -232,13 +232,14 @@ export type FirmNote = {
 };
 
 export type RowAssignee = { id: number; name: string; via: "firm" | "collector" };
-export type RowContact = { name: string; mobile: string; isPrimary: boolean };
+export type RowContact = { name: string; mobile: string; email?: string | null; isPrimary: boolean };
 export type CollectorAssignment = { collector: string; userId: number };
 export type AssignableUser = { id: number; name: string };
 export type FirmContact = {
   id: number;
   name: string;
   mobile: string;
+  email?: string | null;
   isPrimary: boolean;
   note: string | null;
   updatedAt: string;
@@ -522,11 +523,21 @@ export function updateReceivableFirmMobile(firmRef: string, mobile: string | nul
 
 /* ---------- İletişim kişileri ---------- */
 
-export function addFirmContact(input: { firmRef: string; name: string; mobile: string; note?: string; isPrimary?: boolean }) {
+export function addFirmContact(input: {
+  firmRef: string;
+  name: string;
+  mobile: string;
+  email?: string;
+  note?: string;
+  isPrimary?: boolean;
+}) {
   return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/contacts", json("POST", input)).then((d) => d.firm);
 }
 
-export function updateFirmContact(id: number, input: { name?: string; mobile?: string; note?: string | null; isPrimary?: boolean }) {
+export function updateFirmContact(
+  id: number,
+  input: { name?: string; mobile?: string; email?: string | null; note?: string | null; isPrimary?: boolean },
+) {
   return apiFetch<{ firm: ReceivableFirmDetail }>(`/receivables/contacts/${id}`, json("PUT", input)).then((d) => d.firm);
 }
 
@@ -931,6 +942,7 @@ export async function downloadReceivablesExcel(rows: ReceivableRow[], fileName: 
     { header: "Excel'deki telefon", width: 32 },
     { header: "İletişim kişisi (mesaj buna)", width: 28 },
     { header: "İletişim kişisi cep", width: 16 },
+    { header: "İletişim kişisi e-posta", width: 28 },
     { header: "Diğer iletişim kişileri", width: 44 },
     { header: "Tahsilat takibi", width: 20 },
     { header: "Sorumlu", width: 22 },
@@ -962,9 +974,10 @@ export async function downloadReceivablesExcel(rows: ReceivableRow[], fileName: 
       r.phoneRaw ?? "",
       primaryContact(r)?.name ?? "",
       primaryContact(r) ? formatMobile(primaryContact(r)!.mobile) : "",
+      primaryContact(r)?.email ?? "",
       (r.contacts ?? [])
         .filter((c) => !c.isPrimary)
-        .map((c) => `${c.name || "isimsiz"} ${formatMobile(c.mobile)}`)
+        .map((c) => [c.name || "isimsiz", formatMobile(c.mobile), c.email].filter(Boolean).join(" "))
         .join("; "),
       collectorOf(r),
       r.assignee?.name ?? "",

@@ -534,18 +534,56 @@ async function loadInvoiceMonths(
   const keyOf = (unit: string | null, i: StoredInvoice) => `${unit ?? ""}|${i.no ?? `${i.date}|${i.amount}`}`;
   type Firm = { latest: Map<string, StoredInvoice>; latestUnits: Set<string>; seen: Map<string, StoredInvoice>; months: { month: string; amount: number; left: number }[] };
   const firms = new Map<string, Firm>();
+  const invoicesOf = (r: (typeof rows)[number]) =>
+    ((r.invoices as StoredInvoice[] | null) ?? []).filter((i) => i.type.toLocaleUpperCase("tr-TR") !== "AF" && i.date);
+  const monthsOf = (r: (typeof rows)[number]) =>
+    (r.invoiceMonths as { month: string; amount: number; left: number }[] | null) ?? [];
+  // Firma + grup şirketi başına fatura ayrıntısı olan EN SON yükleme: arada özet Excel (faturasız)
+  // yüklense de takvim son ayrıntılı Excel'e göre kalır, bozulmaz.
+  const latestDetailed = new Map<string, number>();
+  for (const r of rows) {
+    if (r.missing) continue; // son Excel'de yoktu: eski satırın kopyası, kapanan fatura anlaşılamaz
+    if (!invoicesOf(r).length && !monthsOf(r).length) continue;
+    const key = `${firmRefOf(r.firmKey)}|${r.unit ?? ""}`;
+    latestDetailed.set(key, Math.max(latestDetailed.get(key) ?? 0, r.importId));
+  }
+  // Ayrıntılı Excel'den sonra özet Excel'de borcu kapanmış (bakiye ≤ 0) firma + grup şirketi:
+  // ayrıntılı listedeki açık faturalar ödenmiş sayılır
+  const closedLater = new Set<string>();
+  const staleKeys = [...latestDetailed].filter(([, id]) => id < last.id).map(([key]) => key);
+  if (staleKeys.length) {
+    const lastRows = await db.receivableBalance.findMany({
+      where: { importId: last.id, OR: [{ missing: true }, { balance: { lte: 0 } }] },
+      select: { firmKey: true, unit: true, missing: true },
+    });
+    const stale = new Set(staleKeys);
+    for (const r of lastRows) {
+      const key = `${firmRefOf(r.firmKey)}|${r.unit ?? ""}`;
+      if (!stale.has(key)) continue;
+      // Son Excel'de bu grup şirketi satırı yok (eski, taşınan satır): faturaları hiç sayılmaz
+      if (r.missing) latestDetailed.delete(key);
+      else closedLater.add(key);
+    }
+  }
   for (const r of rows) {
     const ref = firmRefOf(r.firmKey);
     const f: Firm = firms.get(ref) ?? { latest: new Map(), latestUnits: new Set(), seen: new Map(), months: [] };
     firms.set(ref, f);
-    const list = ((r.invoices as StoredInvoice[] | null) ?? []).filter((i) => i.type.toLocaleUpperCase("tr-TR") !== "AF" && i.date);
-    if (r.importId === last.id) {
-      if (r.missing) continue; // firma son Excel'de yok: kapanan fatura anlaşılamaz
+    const list = invoicesOf(r);
+    const newest = latestDetailed.get(`${ref}|${r.unit ?? ""}`);
+    if (newest === undefined) continue;
+    if (r.importId === newest && closedLater.has(`${ref}|${r.unit ?? ""}`)) {
+      // Sonra borcu kapandı: bu faturalar ödenmiş (açık fatura kalmadı)
+      if (r.missing) continue;
+      f.latestUnits.add(r.unit ?? "");
+      for (const i of list) f.seen.set(keyOf(r.unit, i), i);
+    } else if (r.importId === newest) {
+      if (r.missing) continue;
       f.latestUnits.add(r.unit ?? "");
       for (const i of list) f.latest.set(keyOf(r.unit, i), i);
       // Eski yüklemeler: tek tek fatura yok, yalnız ay toplamı
-      if (!list.length) f.months.push(...((r.invoiceMonths as { month: string; amount: number; left: number }[] | null) ?? []));
-    } else {
+      if (!list.length) f.months.push(...monthsOf(r));
+    } else if (r.importId < newest) {
       for (const i of list) f.seen.set(keyOf(r.unit, i), i);
     }
   }

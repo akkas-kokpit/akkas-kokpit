@@ -31,8 +31,11 @@ export function ContactsEditor({
   excelPhone: string | null;
   canEdit: boolean;
   busy: boolean;
-  onAdd: (input: { name: string; mobile: string; note?: string; isPrimary?: boolean }) => Promise<boolean>;
-  onUpdate: (id: number, input: { name?: string; mobile?: string; note?: string | null; isPrimary?: boolean }) => Promise<boolean>;
+  onAdd: (input: { name: string; mobile: string; email?: string; note?: string; isPrimary?: boolean }) => Promise<boolean>;
+  onUpdate: (
+    id: number,
+    input: { name?: string; mobile?: string; email?: string | null; note?: string | null; isPrimary?: boolean },
+  ) => Promise<boolean>;
   onDelete: (id: number) => Promise<boolean>;
   onUseExcel: () => Promise<boolean>;
 }) {
@@ -83,7 +86,12 @@ export function ContactsEditor({
                 submitLabel="Kaydet"
                 onCancel={() => setEditing(null)}
                 onSubmit={async (input) => {
-                  const ok = await onUpdate(c.id, { name: input.name, mobile: input.mobile, note: input.note ?? null });
+                  const ok = await onUpdate(c.id, {
+                    name: input.name,
+                    mobile: input.mobile,
+                    email: input.email ?? null,
+                    note: input.note ?? null,
+                  });
                   if (ok) setEditing(null);
                   return ok;
                 }}
@@ -181,6 +189,11 @@ function ContactRow({
           {contact.isPrimary && <Star className="size-3 fill-amber-400 text-amber-500" aria-hidden />}
           {contact.name || <span className="italic text-muted-foreground">isim girilmemiş</span>}
         </span>
+        {contact.email && (
+          <a href={`mailto:${contact.email}`} className="text-[11px] text-primary hover:underline">
+            {contact.email}
+          </a>
+        )}
         {contact.note && <span className="text-[11px] text-muted-foreground">{contact.note}</span>}
       </span>
       <span className="tabular-nums">{formatMobile(contact.mobile)}</span>
@@ -229,11 +242,12 @@ function ContactForm({
   askPrimary: boolean;
   submitLabel: string;
   onCancel: () => void;
-  onSubmit: (input: { name: string; mobile: string; note?: string; isPrimary?: boolean }) => Promise<boolean>;
+  onSubmit: (input: { name: string; mobile: string; email?: string; note?: string; isPrimary?: boolean }) => Promise<boolean>;
 }) {
   const [name, setName] = useState(initial?.name ?? "");
   const [mobile, setMobile] = useState(initial ? formatMobile(initial.mobile) : "");
   const [note, setNote] = useState(initial?.note ?? "");
+  const [email, setEmail] = useState(initial?.email ?? "");
   const [primary, setPrimary] = useState<"yes" | "no" | null>(null);
   const [missingChoice, setMissingChoice] = useState(false);
   const idBase = initial ? `contact-${initial.id}` : "contact-new";
@@ -253,6 +267,7 @@ function ContactForm({
         await onSubmit({
           name: name.trim(),
           mobile,
+          email: email.trim() || undefined,
           note: note.trim() || undefined,
           ...(!isCell ? { isPrimary: false } : askPrimary ? { isPrimary: primary === "yes" } : {}),
         });
@@ -277,6 +292,19 @@ function ContactForm({
           <MobileInput id={`${idBase}-mobile`} value={mobile} onChange={setMobile} allowLandline />
         </label>
       </div>
+      <label className="flex flex-col gap-0.5" htmlFor={`${idBase}-email`}>
+        <span className="text-[11px] text-muted-foreground">E-posta (isteğe bağlı)</span>
+        <input
+          id={`${idBase}-email`}
+          type="email"
+          maxLength={200}
+          autoComplete="off"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="ör. muhasebe@firma.com"
+          className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+        />
+      </label>
       <label className="flex flex-col gap-0.5" htmlFor={`${idBase}-note`}>
         <span className="text-[11px] text-muted-foreground">Not (isteğe bağlı)</span>
         <input

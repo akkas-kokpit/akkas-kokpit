@@ -921,7 +921,7 @@ export async function getFirmDetail(db: Db, firmRef: string) {
         },
         contacts: {
           orderBy: [{ isPrimary: "desc" }, { id: "asc" }],
-          select: { id: true, name: true, mobile: true, isPrimary: true, note: true, updatedAt: true },
+          select: { id: true, name: true, mobile: true, email: true, isPrimary: true, note: true, updatedAt: true },
         },
         reminders: {
           orderBy: { createdAt: "desc" },
@@ -1030,6 +1030,7 @@ export async function getFirmDetail(db: Db, firmRef: string) {
       id: c.id,
       name: c.name,
       mobile: c.mobile,
+      email: c.email,
       isPrimary: c.isPrimary,
       note: c.note,
       updatedAt: c.updatedAt.toISOString(),

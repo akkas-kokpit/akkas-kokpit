@@ -102,8 +102,8 @@ import { HTTP_STATUS } from "../utils/http-status.js";
  *   PUT  /api/receivables/firm/assignee { firmRef, userId|null } -> firmaya özel sorumlu
  *   PUT  /api/receivables/firms/collector { firmRefs, collector|null } -> firmaları başka Tahsilat Takibi'ne taşı
  * İletişim kişileri ("receivables:view" + firmaya erişim):
- *   POST   /api/receivables/firm/contacts { firmRef, name, mobile, note?, isPrimary? }
- *   PUT    /api/receivables/contacts/:id { name?, mobile?, note?, isPrimary? }
+ *   POST   /api/receivables/firm/contacts { firmRef, name, mobile, email?, note?, isPrimary? }
+ *   PUT    /api/receivables/contacts/:id { name?, mobile?, email?, note?, isPrimary? }
  *   DELETE /api/receivables/contacts/:id
  *   POST   /api/receivables/firm/contacts/excel { firmRef } -> öncelikli kişi yok, Excel'deki numara
  * Firma notları ("receivables:view" + firmaya erişim):
@@ -905,7 +905,7 @@ receivableRouter.post("/firm/contacts", requirePermission("receivables:view"), a
     await checkFirm(req, firmRef);
     const firm = await addContact(
       prisma,
-      { firmRef, name: body.name, mobile: body.mobile, note: body.note, isPrimary: body.isPrimary },
+      { firmRef, name: body.name, mobile: body.mobile, email: body.email, note: body.note, isPrimary: body.isPrimary },
       req.user!.id,
     );
     await auditReceivable(req, AuditAction.CREATE, `İletişim kişisi eklendi: ${(await firmForAudit(firmRef))?.title ?? firmRef}`, firmRef);
@@ -925,7 +925,7 @@ receivableRouter.put("/contacts/:id", requirePermission("receivables:view"), asy
     const firm = await updateContact(
       prisma,
       id,
-      { name: body.name, mobile: body.mobile, note: body.note, isPrimary: body.isPrimary },
+      { name: body.name, mobile: body.mobile, email: body.email, note: body.note, isPrimary: body.isPrimary },
       req.user!.id,
     );
     await auditReceivable(req, AuditAction.UPDATE, `İletişim kişisi güncellendi: ${(await firmForAudit(firmRef))?.title ?? firmRef}`, firmRef);

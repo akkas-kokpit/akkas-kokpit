@@ -248,6 +248,16 @@ const cleanPhone = (value: unknown) => {
   }
   return phone;
 };
+/** E-posta: isteğe bağlı; boş = yok. Basit biçim kontrolü, küçük harfe çevrilir. */
+const cleanEmail = (value: unknown) => {
+  if (value === undefined) return undefined;
+  const email = typeof value === "string" ? value.trim().toLocaleLowerCase("en-US") : "";
+  if (!email) return null;
+  if (email.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+    throw badRequest("E-posta adresi geçersiz (ör. ad@firma.com).");
+  }
+  return email;
+};
 const cleanNote = (value: unknown) => {
   if (value === undefined) return undefined;
   const note = typeof value === "string" ? value.trim() : "";
@@ -265,7 +275,7 @@ async function syncPrimary(db: Db, firmRef: string, firmId: number, userId: numb
 
 export async function addContact(
   db: Db,
-  input: { firmRef: string; name: unknown; mobile: unknown; note?: unknown; isPrimary?: unknown },
+  input: { firmRef: string; name: unknown; mobile: unknown; email?: unknown; note?: unknown; isPrimary?: unknown },
   userId: number,
 ) {
   const name = cleanName(input.name);
@@ -287,7 +297,15 @@ export async function addContact(
   }
   if (isPrimary) await db.receivableContact.updateMany({ where: { firmId }, data: { isPrimary: false } });
   await db.receivableContact.create({
-    data: { firmId, name, mobile, note: cleanNote(input.note) ?? null, isPrimary, createdById: userId },
+    data: {
+      firmId,
+      name,
+      mobile,
+      email: cleanEmail(input.email) ?? null,
+      note: cleanNote(input.note) ?? null,
+      isPrimary,
+      createdById: userId,
+    },
   });
   await db.receivableFirmLog.create({
     data: {
@@ -316,11 +334,13 @@ export async function contactFirmRef(db: Db, id: number) {
 export async function updateContact(
   db: Db,
   id: number,
-  input: { name?: unknown; mobile?: unknown; note?: unknown; isPrimary?: unknown },
+  input: { name?: unknown; mobile?: unknown; email?: unknown; note?: unknown; isPrimary?: unknown },
   userId: number,
 ) {
   const contact = await contactWithFirm(db, id);
-  const data: { name?: string; mobile?: string; note?: string | null } = {};
+  const data: { name?: string; mobile?: string; email?: string | null; note?: string | null } = {};
+  const email = cleanEmail(input.email);
+  if (email !== undefined) data.email = email;
   if (input.name !== undefined) data.name = cleanName(input.name);
   if (input.mobile !== undefined) {
     const phone = cleanPhone(input.mobile);
@@ -395,12 +415,12 @@ export async function setPrimaryMobile(db: Db, firmRef: string, rawMobile: strin
 export async function contactsOfFirms(db: Db) {
   const rows = await db.receivableContact.findMany({
     orderBy: [{ isPrimary: "desc" }, { id: "asc" }],
-    select: { name: true, mobile: true, isPrimary: true, firm: { select: { firmRef: true } } },
+    select: { name: true, mobile: true, email: true, isPrimary: true, firm: { select: { firmRef: true } } },
   });
-  const map = new Map<string, { name: string; mobile: string; isPrimary: boolean }[]>();
+  const map = new Map<string, { name: string; mobile: string; email: string | null; isPrimary: boolean }[]>();
   for (const r of rows) {
     const list = map.get(r.firm.firmRef) ?? [];
-    list.push({ name: r.name, mobile: r.mobile, isPrimary: r.isPrimary });
+    list.push({ name: r.name, mobile: r.mobile, email: r.email, isPrimary: r.isPrimary });
     map.set(r.firm.firmRef, list);
   }
   return map;

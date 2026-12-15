@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { History, TriangleAlert, Upload, Wallet } from "lucide-react";
 
 import { useSessionUser } from "@/components/auth/route-guard";
@@ -97,6 +97,13 @@ export function ReceivablesScreen() {
   const [unitSel, setUnitSel] = useState<string | null>(null);
   const unitList = useMemo(() => (unitSel ? [unitSel] : null), [unitSel]);
   const [opened, setOpened] = useState<DisplayRow | null>(null);
+  /** Firma panelinde kaydedilmemiş not varsa kapatma / başka firma açma önce sorulur */
+  const leaveGuard = useRef<((proceed: () => void) => void) | null>(null);
+  const withGuard = (proceed: () => void) => (leaveGuard.current ? leaveGuard.current(proceed) : proceed());
+  const openFirm = (row: DisplayRow | null) => {
+    if (opened && row?.firmRef === opened.firmRef) return;
+    withGuard(() => setOpened(row));
+  };
   /** Tahsilat takibi / sorumlu süzgeci: bütün sekmelerde geçerli */
   const [assignFilter, setAssignFilter] = useState<AssignmentFilter>({ collector: "", assignee: "" });
 
@@ -399,7 +406,7 @@ export function ReceivablesScreen() {
           kapsoReady={data.kapso.canSend}
           canSend={canSend && !importId}
           canManage={canManage}
-          onOpen={setOpened}
+          onOpen={openFirm}
           onChanged={refreshQuietly}
           onSendAll={(kind) => setSending(kind)}
         />
@@ -410,16 +417,21 @@ export function ReceivablesScreen() {
           rows={visibleFirms}
           today={data.today}
           calendars={calendars}
-          onOpen={setOpened}
+          onOpen={openFirm}
           openedRef={opened?.firmRef ?? null}
           fileDay={current.createdAt.slice(0, 10)}
         />
       )}
 
-      {data && current && view === "risk" && <RiskView rows={visibleFirms} calendars={calendars} onOpen={setOpened} />}
+      {data && current && view === "risk" && <RiskView rows={visibleFirms} calendars={calendars} onOpen={openFirm} />}
 
       {data && openedRow && (
-        <SidePanel label={`${openedRow.title} · firma detayı`} onClose={() => setOpened(null)} size="lg" showClose={false}>
+        <SidePanel
+          label={`${openedRow.title} · firma detayı`}
+          onClose={() => withGuard(() => setOpened(null))}
+          size="lg"
+          showClose={false}
+        >
           <FirmPanel
             key={openedRow.firmRef}
             row={openedRow}
@@ -429,6 +441,7 @@ export function ReceivablesScreen() {
             today={data.today}
             viewAll={data.viewAll !== false}
             collectors={knownCollectors}
+            guardRef={leaveGuard}
             onClose={() => setOpened(null)}
             onChanged={() => void refreshQuietly()}
           />

@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Pencil, StickyNote, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Pencil, StickyNote, TriangleAlert, Trash2 } from "lucide-react";
 
 import { useSessionUser } from "@/components/auth/route-guard";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,8 @@ import { ConfirmDialog } from "../../confirm-dialog";
  */
 export function NotesSection({
   notes,
+  draft,
+  onDraft,
   busy,
   canDeleteAll,
   onAdd,
@@ -22,6 +24,9 @@ export function NotesSection({
   onDelete,
 }: {
   notes: FirmNote[];
+  /** Yazılan ama "Not ekle" denmemiş not (panel kapanırken sorulur) */
+  draft: string;
+  onDraft: (text: string) => void;
   busy: boolean;
   canDeleteAll: boolean;
   onAdd: (text: string) => Promise<boolean>;
@@ -30,7 +35,8 @@ export function NotesSection({
 }) {
   const user = useSessionUser() as { id?: number };
   const meId = typeof user.id === "number" ? user.id : null;
-  const [text, setText] = useState("");
+  const text = draft;
+  const setText = onDraft;
   const [editing, setEditing] = useState<{ id: number; text: string } | null>(null);
   const [deleting, setDeleting] = useState<number | null>(null);
 
@@ -155,5 +161,67 @@ export function NotesSection({
         Not firmadan kaldırılır.
       </ConfirmDialog>
     </section>
+  );
+}
+
+/**
+ * Kaydedilmemiş not varken panel kapanır, başka firma ya da sayfa açılırsa:
+ * "Kaydet ve devam et" · "Kaydetmeden devam et" · "Vazgeç".
+ */
+export function UnsavedNoteDialog({
+  open,
+  busy,
+  onSave,
+  onDiscard,
+  onCancel,
+}: {
+  open: boolean;
+  busy: boolean;
+  onSave: () => void;
+  onDiscard: () => void;
+  onCancel: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    if (open && !d.open) d.showModal();
+    else if (!open && d.open) d.close();
+  }, [open]);
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="unsaved-note-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!busy) onCancel();
+      }}
+      className="m-auto w-[calc(100%-32px)] max-w-[440px] rounded-xl border border-border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/40"
+    >
+      <div className="flex flex-col gap-5 p-6">
+        <div className="flex items-start gap-4">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-700">
+            <TriangleAlert className="size-5" aria-hidden />
+          </span>
+          <div className="flex flex-col gap-1.5 pt-1">
+            <h2 id="unsaved-note-title" className="text-base font-semibold">
+              Kaydedilmemiş not var
+            </h2>
+            <p className="text-sm text-muted-foreground">Yazdığınız not henüz kaydedilmedi. Kaydedilsin mi?</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" disabled={busy} onClick={onCancel}>
+            Vazgeç
+          </Button>
+          <Button variant="outline" disabled={busy} onClick={onDiscard}>
+            Kaydetmeden devam et
+          </Button>
+          <Button disabled={busy} onClick={onSave}>
+            {busy ? "Kaydediliyor…" : "Kaydet ve devam et"}
+          </Button>
+        </div>
+      </div>
+    </dialog>
   );
 }
