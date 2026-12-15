@@ -197,6 +197,8 @@ export const createTaskSchema = z.object({
     startDate: dueDate.default(null),
     dueDate: dueDate.default(null),
     labelIds: labelIds.default([]),
+    /** Alt görev açılıyorsa üst görev (aynı projede) */
+    parentId: id("üst görev").nullable().default(null),
   }),
 });
 

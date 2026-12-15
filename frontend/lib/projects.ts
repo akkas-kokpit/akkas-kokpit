@@ -64,6 +64,11 @@ export type TaskListItem = {
   projectId: number;
   code: string;
   title: string;
+  /** Üst görev (alt görevse) */
+  parent: { id: number; code: string } | null;
+  /** Doğrudan alt görev sayısı ve kapananları (tamamlanan + iptal) */
+  subtaskCount: number;
+  subtaskDoneCount: number;
   status: TaskStatus;
   priority: TaskPriority;
   assignee: ProjectPerson | null;
@@ -97,6 +102,7 @@ export type TaskEventType =
   | "DUE_DATE_CHANGED"
   | "START_DATE_CHANGED"
   | "LABELS_CHANGED"
+  | "SUBTASK_ADDED"
   | "ATTACHMENT_ADDED"
   | "ATTACHMENT_REMOVED";
 
@@ -130,6 +136,12 @@ export type TaskEvent = {
 
 export type TaskDetail = TaskListItem & {
   description: string;
+  /** Üst görev zinciri: en üstten doğrudan üst göreve */
+  ancestors: { id: number; code: string; title: string }[];
+  /** Doğrudan alt görevler */
+  subtasks: TaskListItem[];
+  /** Silinirse onunla silinecek alt görev sayısı (bütün seviyeler) */
+  descendantCount: number;
   project: { id: number; key: string; name: string; status: ProjectStatus };
   attachments: TaskAttachment[];
   comments: TaskComment[];
@@ -156,6 +168,8 @@ export type CreateTaskInput = {
   startDate: string | null;
   dueDate: string | null;
   labelIds: number[];
+  /** Alt görev açılıyorsa üst görev */
+  parentId: number | null;
 };
 
 export type UpdateTaskInput = Partial<

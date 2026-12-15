@@ -77,6 +77,11 @@ export type TaskListItem = {
   /** "WEB-12" */
   code: string;
   title: string;
+  /** Üst görev (alt görevse): "↳ WEB-12" */
+  parent: { id: number; code: string } | null;
+  /** Doğrudan alt görev sayısı ve bunların tamamlananları */
+  subtaskCount: number;
+  subtaskDoneCount: number;
   status: TaskStatus;
   priority: TaskPriority;
   assignee: ProjectPerson | null;
@@ -137,6 +142,12 @@ export type TaskEventItem = {
 
 export type TaskDetail = TaskListItem & {
   description: string;
+  /** Üst görev zinciri: en üstten doğrudan üst göreve */
+  ancestors: { id: number; code: string; title: string }[];
+  /** Doğrudan alt görevler */
+  subtasks: TaskListItem[];
+  /** Görev silinirse onunla silinecek alt görev sayısı (bütün seviyeler) */
+  descendantCount: number;
   project: { id: number; key: string; name: string; status: ProjectStatus };
   attachments: TaskAttachmentItem[];
   comments: TaskCommentItem[];

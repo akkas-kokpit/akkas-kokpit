@@ -73,6 +73,7 @@ export type CreateTaskInput = {
   startDate: string | null;
   dueDate: string | null;
   labelIds: number[];
+  parentId: number | null;
 };
 
 export type UpdateTaskInput = {
@@ -421,9 +422,24 @@ export class ProjectService {
     const today = todayInIstanbul();
     const isManager = rights.canManage;
 
+    const [ancestors, subtaskRows, descendantIds] = await Promise.all([
+      this.repository.findAncestors(taskId),
+      this.repository.findTasks(viewer.id, { parentId: taskId }),
+      this.repository.findDescendantIds(taskId),
+    ]);
+
     return {
       ...this.toTaskListItem(viewer, row, today),
       description: row.description,
+      ancestors: ancestors.map((item) => ({
+        id: item.id,
+        code: `${row.project.key}-${item.number}`,
+        title: item.title,
+      })),
+      subtasks: subtaskRows
+        .map((item) => this.toTaskListItem(viewer, item, today))
+        .sort((a, b) => a.id - b.id),
+      descendantCount: descendantIds.length,
       project: {
         id: row.project.id,
         key: row.project.key,
@@ -473,6 +489,16 @@ export class ProjectService {
     await this.ensureLabels(projectId, input.labelIds);
     this.ensureDateOrder(input.startDate, input.dueDate);
 
+    // Alt görev: üst görev aynı projede olmalı
+    let parent: { id: number; code: string } | null = null;
+    if (input.parentId !== null) {
+      const parentTask = await this.repository.findTaskAccess(input.parentId);
+      if (!parentTask || parentTask.projectId !== projectId) {
+        throw this.invalid("Üst görev bu projede bulunamadı.", "parentId");
+      }
+      parent = { id: parentTask.id, code: `${parentTask.project.key}-${parentTask.number}` };
+    }
+
     const task = await this.repository.createTask({
       projectId,
       title: input.title,
@@ -484,6 +510,7 @@ export class ProjectService {
       startDate: input.startDate ? toDateOnly(input.startDate) : null,
       dueDate: input.dueDate ? toDateOnly(input.dueDate) : null,
       labelIds: [...new Set(input.labelIds)],
+      parent,
     });
 
     if (input.assigneeId !== null && input.assigneeId !== viewer.id) {
@@ -656,12 +683,14 @@ export class ProjectService {
       throw this.forbidden("Görevi yalnızca açan kişi ve proje yöneticisi silebilir.");
     }
 
-    const detail = await this.repository.findTaskDetail(taskId, viewer.id);
+    // Alt görevler (bütün seviyeler) veritabanında görevle birlikte silinir;
+    // diskteki dosyaları da temizlenir
+    const ids = [taskId, ...(await this.repository.findDescendantIds(taskId))];
+    const files = await this.repository.findStoredFiles(ids);
     await this.repository.deleteTask(taskId);
 
-    // Dosyalar kayıtla birlikte silinir
-    for (const attachment of detail?.attachments ?? []) {
-      await removeStoredFile(attachment.storedName);
+    for (const file of files) {
+      await removeStoredFile(file.storedName);
     }
   }
 
@@ -1027,6 +1056,9 @@ export class ProjectService {
       projectId: row.projectId,
       code: `${row.project.key}-${row.number}`,
       title: row.title,
+      parent: row.parent ? { id: row.parent.id, code: `${row.project.key}-${row.parent.number}` } : null,
+      subtaskCount: row.subtasks.length,
+      subtaskDoneCount: row.subtasks.filter((item) => item.status === "DONE" || item.status === "CANCELLED").length,
       status: row.status,
       priority: row.priority,
       assignee: row.assignee ? toPerson(row.assignee) : null,

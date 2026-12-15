@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowDown, ArrowUp, ListTodo } from "lucide-react";
+import { ArrowDown, ArrowUp, CornerDownRight, ListTodo, ListTree } from "lucide-react";
 
 import { EmptyRow, Pagination, paginate, Th } from "@/components/data-table";
 import { formatRelative, personName } from "@/lib/requests";
@@ -166,6 +166,22 @@ export function TaskTable({
                     >
                       {task.title}
                     </Link>
+                    {(task.parent || task.subtaskCount > 0) && (
+                      <span className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                        {task.parent && (
+                          <span className="inline-flex items-center gap-1" title="Üst görev">
+                            <CornerDownRight className="size-3" aria-hidden />
+                            <span className="font-mono">{task.parent.code}</span>
+                          </span>
+                        )}
+                        {task.subtaskCount > 0 && (
+                          <span className="inline-flex items-center gap-1" title="Kapanan / toplam alt görev">
+                            <ListTree className="size-3" aria-hidden />
+                            {task.subtaskDoneCount}/{task.subtaskCount}
+                          </span>
+                        )}
+                      </span>
+                    )}
                     {task.labels.length > 0 && (
                       <span className="mt-0.5 flex flex-wrap gap-1">
                         {task.labels.map((label) => (

@@ -100,6 +100,8 @@ function taskListInclude(viewerId: number) {
     assignee: { select: projectPersonSelect },
     labels: { select: { label: { select: { id: true, name: true, color: true } } } },
     views: { where: { userId: viewerId }, select: { seenAt: true } },
+    parent: { select: { id: true, number: true } },
+    subtasks: { select: { status: true } },
     _count: { select: { comments: true, attachments: true } },
   } satisfies Prisma.TaskInclude;
 }
@@ -134,6 +136,7 @@ export type TaskDetailRow = Prisma.TaskGetPayload<{
 const taskAccessSelect = {
   id: true,
   projectId: true,
+  parentId: true,
   number: true,
   title: true,
   description: true,
@@ -390,6 +393,8 @@ export class ProjectRepository {
     startDate: Date | null;
     dueDate: Date | null;
     labelIds: number[];
+    /** Alt görevse üst görev ve kodu (üst göreve hareket yazılır) */
+    parent: { id: number; code: string } | null;
   }) {
     return prisma.$transaction(async (tx) => {
       const project = await tx.project.update({
@@ -410,6 +415,7 @@ export class ProjectRepository {
       const task = await tx.task.create({
         data: {
           projectId: input.projectId,
+          parentId: input.parent?.id ?? null,
           number: project.taskSeq,
           title: input.title,
           description: input.description,
@@ -442,6 +448,26 @@ export class ProjectRepository {
             type: "ASSIGNED",
             toValue: String(input.assigneeId),
           },
+        });
+      }
+
+      // Üst göreve "alt görev eklendi" hareketi
+      if (input.parent) {
+        const projectKey = await tx.project.findUniqueOrThrow({
+          where: { id: input.projectId },
+          select: { key: true },
+        });
+        await tx.taskEvent.create({
+          data: {
+            taskId: input.parent.id,
+            actorId: input.reporterId,
+            type: "SUBTASK_ADDED",
+            toValue: `${projectKey.key}-${project.taskSeq}`,
+          },
+        });
+        await tx.task.update({
+          where: { id: input.parent.id },
+          data: { lastActivityAt: now, lastActivityById: input.reporterId },
         });
       }
 
@@ -533,6 +559,53 @@ export class ProjectRepository {
 
   deleteComment(id: number) {
     return prisma.taskComment.delete({ where: { id } });
+  }
+
+  /* ---------------- Alt görevler ---------------- */
+
+  /** Üst görev zinciri: en üstten doğrudan üst göreve */
+  async findAncestors(taskId: number) {
+    const chain: { id: number; number: number; title: string }[] = [];
+    const seen = new Set<number>([taskId]);
+    let current = await prisma.task.findUnique({ where: { id: taskId }, select: { parentId: true } });
+
+    while (current?.parentId && !seen.has(current.parentId)) {
+      seen.add(current.parentId);
+      const parent = await prisma.task.findUnique({
+        where: { id: current.parentId },
+        select: { id: true, number: true, title: true, parentId: true },
+      });
+      if (!parent) break;
+      chain.unshift({ id: parent.id, number: parent.number, title: parent.title });
+      current = parent;
+    }
+
+    return chain;
+  }
+
+  /** Bütün seviyelerdeki alt görevlerin id'leri */
+  async findDescendantIds(taskId: number): Promise<number[]> {
+    const result: number[] = [];
+    let level = [taskId];
+
+    while (level.length > 0) {
+      const children = await prisma.task.findMany({
+        where: { parentId: { in: level } },
+        select: { id: true },
+      });
+      level = children.map((child) => child.id).filter((id) => !result.includes(id));
+      result.push(...level);
+    }
+
+    return result;
+  }
+
+  /** Görevlerin dosyaları (silmeden önce diskteki dosyaları temizlemek için) */
+  findStoredFiles(taskIds: number[]) {
+    return prisma.taskAttachment.findMany({
+      where: { taskId: { in: taskIds } },
+      select: { storedName: true },
+    });
   }
 
   /* ---------------- Dosyalar ---------------- */

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { CalendarX2, Crosshair } from "lucide-react";
+import { CalendarX2, CornerDownRight, Crosshair } from "lucide-react";
 
 import { personName } from "@/lib/requests";
 import {
@@ -67,6 +67,8 @@ type Row = {
   end: number;
   /** Başlangıç girilmemiş: çubuk açıldığı günden başlıyor */
   startFromCreated: boolean;
+  /** Alt görev seviyesi (0: üst görev ya da çizelgede üst görevi olmayan) */
+  depth: number;
 };
 
 /**
@@ -102,13 +104,35 @@ export function TaskTimeline({
         start: Math.min(plannedStart, end),
         end,
         startFromCreated: !task.startDate,
+        depth: 0,
       });
     }
 
     const statusOrder = Object.fromEntries(TASK_STATUSES.map((item, index) => [item.value, index]));
-    dated.sort((a, b) => a.start - b.start || a.end - b.end || statusOrder[a.task.status]! - statusOrder[b.task.status]!);
+    const compare = (a: Row, b: Row) =>
+      a.start - b.start || a.end - b.end || statusOrder[a.task.status]! - statusOrder[b.task.status]!;
 
-    return { rows: dated, undated: withoutDue };
+    // Ağaç sırası: her görevin hemen altında alt görevleri (girintili). Üst görevi
+    // çizelgede olmayan (son tarihi yok ya da süzgeçte değil) alt görev en üst seviyede görünür.
+    const ids = new Set(dated.map((row) => row.task.id));
+    const children = new Map<number, Row[]>();
+    const roots: Row[] = [];
+    for (const row of dated) {
+      const parentId = row.task.parent?.id;
+      if (parentId && ids.has(parentId)) {
+        children.set(parentId, [...(children.get(parentId) ?? []), row]);
+      } else {
+        roots.push(row);
+      }
+    }
+    const ordered: Row[] = [];
+    const visit = (row: Row, depth: number) => {
+      ordered.push({ ...row, depth });
+      for (const child of (children.get(row.task.id) ?? []).sort(compare)) visit(child, depth + 1);
+    };
+    for (const root of roots.sort(compare)) visit(root, 0);
+
+    return { rows: ordered, undated: withoutDue };
   }, [tasks]);
 
   // Görünen aralık: en erken başlangıçtan en geç son tarihe (bugün dahil), iki yana pay
@@ -285,7 +309,7 @@ export function TaskTimeline({
             </div>
 
             <ol>
-              {rows.map(({ task, start, end, startFromCreated }) => {
+              {rows.map(({ task, start, end, startFromCreated, depth }) => {
                 const href = `/projeler/${projectId}/gorevler/${task.id}`;
                 const overdue = task.isOverdue;
                 const done = !isOpenTask(task.status);
@@ -303,9 +327,10 @@ export function TaskTimeline({
                   <li key={task.id} className="flex border-b border-secondary last:border-b-0" style={{ height: ROW_HEIGHT }}>
                     <Link
                       href={href}
-                      className="sticky left-0 z-10 flex shrink-0 items-center gap-2 border-r border-border bg-card px-4 hover:bg-secondary"
-                      style={{ width: LEFT_WIDTH }}
+                      className="sticky left-0 z-10 flex shrink-0 items-center gap-2 border-r border-border bg-card pr-4 hover:bg-secondary"
+                      style={{ width: LEFT_WIDTH, paddingLeft: 16 + Math.min(depth, 6) * 14 }}
                     >
+                      {depth > 0 && <CornerDownRight className="size-3 shrink-0 text-muted-foreground" aria-hidden />}
                       <span className="w-14 shrink-0 font-mono text-[11px] text-muted-foreground">{task.code}</span>
                       <span
                         className={cn(

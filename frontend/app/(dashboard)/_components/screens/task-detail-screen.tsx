@@ -9,7 +9,9 @@ import {
   FileText,
   Image as ImageIcon,
   Paperclip,
+  ListTree,
   Pencil,
+  Plus,
   Trash2,
   X,
 } from "lucide-react";
@@ -58,6 +60,7 @@ import {
   PriorityIcon,
   TaskStatusBadge,
 } from "./projects/project-ui";
+import { NewTaskPanel } from "./projects/new-task-panel";
 
 type FeedItem =
   | { kind: "comment"; at: string; comment: TaskComment }
@@ -85,6 +88,7 @@ export function TaskDetailScreen() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const [showNewSubtask, setShowNewSubtask] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
   const [editingTitle, setEditingTitle] = useState(false);
@@ -241,6 +245,8 @@ export function TaskDetailScreen() {
         return `başlığı değiştirdi (eski: “${event.fromValue}”)`;
       case "DESCRIPTION_CHANGED":
         return "açıklamayı güncelledi";
+      case "SUBTASK_ADDED":
+        return `${event.toValue} alt görevini ekledi`;
       case "LABELS_CHANGED":
         return `etiketleri güncelledi: ${labelsOf(event.toValue)}`;
       case "ATTACHMENT_ADDED":
@@ -263,6 +269,24 @@ export function TaskDetailScreen() {
   return (
     <div className="flex flex-col gap-5">
       <Toaster toasts={toasts} onDismiss={dismissToast} />
+      {showNewSubtask && (
+        <NewTaskPanel
+          project={project}
+          parent={{ id: task.id, code: task.code, title: task.title }}
+          onClose={() => setShowNewSubtask(false)}
+          onCreated={(created, failedFiles, again) => {
+            void load();
+            showToast({
+              kind: failedFiles.length > 0 ? "error" : "success",
+              title:
+                failedFiles.length > 0
+                  ? `${created.code} oluşturuldu; şu dosyalar yüklenemedi: ${failedFiles.join(", ")}`
+                  : `${created.code} alt görevi oluşturuldu`,
+            });
+            if (!again) setShowNewSubtask(false);
+          }}
+        />
+      )}
       <ConfirmDialog
         open={confirm !== null}
         title={confirm?.title ?? ""}
@@ -282,6 +306,18 @@ export function TaskDetailScreen() {
           <ArrowLeft className="size-4" aria-hidden />
           {project.name}
         </Link>
+        {task.ancestors.map((item) => (
+          <span key={item.id} className="inline-flex min-w-0 items-center gap-1.5">
+            <span aria-hidden>/</span>
+            <Link
+              href={`/projeler/${project.id}/gorevler/${item.id}`}
+              title={item.title}
+              className="max-w-56 truncate hover:text-foreground"
+            >
+              <span className="font-mono text-xs">{item.code}</span> {item.title}
+            </Link>
+          </span>
+        ))}
         <span aria-hidden>/</span>
         <span className="font-mono text-xs">{task.code}</span>
       </nav>
@@ -354,7 +390,10 @@ export function TaskDetailScreen() {
             onClick={() =>
               setConfirm({
                 title: "Görevi sil",
-                description: `“${task.title}” görevi, yorumları ve dosyalarıyla birlikte kalıcı olarak silinecek. Bunun yerine durumunu “İptal” yapabilirsiniz.`,
+                description:
+                  task.descendantCount > 0
+                    ? `“${task.title}” görevi ve ${task.descendantCount} alt görevi, yorumları ve dosyalarıyla birlikte kalıcı olarak silinecek. Bunun yerine durumunu “İptal” yapabilirsiniz.`
+                    : `“${task.title}” görevi, yorumları ve dosyalarıyla birlikte kalıcı olarak silinecek. Bunun yerine durumunu “İptal” yapabilirsiniz.`,
                 confirmLabel: "Sil",
                 destructive: true,
                 run: () => {
@@ -495,6 +534,80 @@ export function TaskDetailScreen() {
                   </>
                 )}
               </div>
+            )}
+          </section>
+
+          {/* Alt görevler */}
+          <section aria-labelledby="task-subtasks" className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 id="task-subtasks" className="flex items-center gap-2 text-sm font-semibold">
+                <ListTree className="size-4 text-muted-foreground" aria-hidden />
+                Alt görevler
+                {task.subtaskCount > 0 && (
+                  <span className="text-xs font-normal text-muted-foreground">
+                    {task.subtaskDoneCount}/{task.subtaskCount} kapandı
+                  </span>
+                )}
+              </h2>
+              {canEdit && (
+                <Button variant="ghost" size="sm" className="h-8" onClick={() => setShowNewSubtask(true)}>
+                  <Plus aria-hidden />
+                  Alt görev ekle
+                </Button>
+              )}
+            </div>
+            {task.subtaskCount > 0 && (
+              <div
+                role="progressbar"
+                aria-label="Alt görev ilerlemesi"
+                aria-valuenow={Math.round((task.subtaskDoneCount / task.subtaskCount) * 100)}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                className="h-1.5 overflow-hidden rounded-full bg-secondary"
+              >
+                <div
+                  className="h-full rounded-full bg-emerald-500"
+                  style={{ width: `${(task.subtaskDoneCount / task.subtaskCount) * 100}%` }}
+                />
+              </div>
+            )}
+            {task.subtasks.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Alt görev yok.{canEdit && " İşi parçalara bölmek için “Alt görev ekle”yi kullanın."}
+              </p>
+            ) : (
+              <ul className="flex flex-col divide-y divide-secondary rounded-xl border border-border">
+                {task.subtasks.map((sub) => (
+                  <li key={sub.id}>
+                    <Link
+                      href={`/projeler/${project.id}/gorevler/${sub.id}`}
+                      className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 hover:bg-secondary/50"
+                    >
+                      <span className="font-mono text-xs text-muted-foreground">{sub.code}</span>
+                      <span
+                        className={cn(
+                          "min-w-0 flex-1 truncate text-[13px] font-medium",
+                          sub.status === "CANCELLED" && "text-muted-foreground line-through",
+                        )}
+                      >
+                        {sub.title}
+                      </span>
+                      {sub.subtaskCount > 0 && (
+                        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" title="Alt görevleri">
+                          <ListTree className="size-3.5" aria-hidden />
+                          {sub.subtaskDoneCount}/{sub.subtaskCount}
+                        </span>
+                      )}
+                      <PriorityIcon priority={sub.priority} />
+                      <DueChip task={sub} />
+                      <span className="w-28 truncate text-xs text-muted-foreground">
+                        {sub.assignee ? personName(sub.assignee) : "Atanmadı"}
+                      </span>
+                      <TaskStatusBadge status={sub.status} />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
             )}
           </section>
 

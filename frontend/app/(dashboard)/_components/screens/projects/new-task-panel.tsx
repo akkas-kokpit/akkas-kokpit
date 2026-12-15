@@ -40,11 +40,14 @@ const BLOCKED_EXTENSIONS = new Set([
 export function NewTaskPanel({
   project,
   initialStatus = "TODO",
+  parent = null,
   onClose,
   onCreated,
 }: {
   project: ProjectDetail;
   initialStatus?: TaskStatus;
+  /** Alt görev açılıyorsa üst görev */
+  parent?: { id: number; code: string; title: string } | null;
   onClose: () => void;
   onCreated: (task: TaskDetail, failedFiles: string[], again: boolean) => void;
 }) {
@@ -139,6 +142,7 @@ export function NewTaskPanel({
         startDate: startDate || null,
         dueDate: dueDate || null,
         labelIds,
+        parentId: parent?.id ?? null,
       });
 
       const failedFiles: string[] = [];
@@ -165,13 +169,19 @@ export function NewTaskPanel({
     "w-full rounded-lg border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
   return (
-    <SidePanel label="Yeni görev" onClose={onClose}>
+    <SidePanel label={parent ? "Yeni alt görev" : "Yeni görev"} onClose={onClose}>
       <form onSubmit={submit} onPaste={onPaste} noValidate className="flex min-h-full flex-col">
         <div className="border-b border-border px-6 pt-6 pb-4 pr-14">
-          <h2 className="text-lg font-semibold">Yeni görev</h2>
+          <h2 className="text-lg font-semibold">{parent ? "Yeni alt görev" : "Yeni görev"}</h2>
           <p className="mt-0.5 text-sm text-muted-foreground">
             <span className="font-mono">{project.key}</span> · {project.name}
           </p>
+          {parent && (
+            <p className="mt-1.5 truncate text-sm">
+              <span className="text-muted-foreground">Üst görev: </span>
+              <span className="font-mono text-xs">{parent.code}</span> · {parent.title}
+            </p>
+          )}
         </div>
 
         <div className="flex flex-1 flex-col gap-5 px-6 py-5">

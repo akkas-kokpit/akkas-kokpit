@@ -2,7 +2,7 @@
 
 import { useState, type DragEvent } from "react";
 import Link from "next/link";
-import { MessageSquare, Paperclip, Plus } from "lucide-react";
+import { CornerDownRight, ListTree, MessageSquare, Paperclip, Plus } from "lucide-react";
 
 import { personName } from "@/lib/requests";
 import {
@@ -207,6 +207,12 @@ function TaskCard({
           <span className="sr-only">Yeni hareket</span>
         </span>
       )}
+      {task.parent && (
+        <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground" title="Üst görev">
+          <CornerDownRight className="size-3" aria-hidden />
+          <span className="font-mono">{task.parent.code}</span>
+        </span>
+      )}
       {task.labels.length > 0 && (
         <span className="flex flex-wrap gap-1">
           {task.labels.map((label) => (
@@ -221,6 +227,12 @@ function TaskCard({
         <span className="font-mono">{task.code}</span>
         <PriorityIcon priority={task.priority} />
         <DueChip task={task} />
+        {task.subtaskCount > 0 && (
+          <span className="inline-flex items-center gap-0.5" title="Kapanan / toplam alt görev">
+            <ListTree className="size-3" aria-hidden />
+            {task.subtaskDoneCount}/{task.subtaskCount}
+          </span>
+        )}
         {task.commentCount > 0 && (
           <span className="inline-flex items-center gap-0.5">
             <MessageSquare className="size-3" aria-hidden />

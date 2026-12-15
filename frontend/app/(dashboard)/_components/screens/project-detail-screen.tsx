@@ -171,6 +171,8 @@ export function ProjectDetailScreen() {
         setTasks((list) =>
           list ? list.map((item) => (item.id === updated.id ? { ...item, ...updated, hasUnseen: item.hasUnseen } : item)) : list,
         );
+        // Alt görevin durumu değiştiyse üst görevin "1/3" ilerlemesi de değişir: panoyu yenile
+        if (updated.parent && updated.status !== task.status) void load();
       })
       .catch((err) => {
         setTasks(previous);
