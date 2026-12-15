@@ -11,7 +11,7 @@ import {
   monthShort,
   recordCallOutcome,
   sendReceivableMessages,
-  updateReceivableFirmMobile,
+  addFirmContact,
   type PaymentCalendars,
 } from "@/lib/receivables";
 import { cn } from "@/lib/utils";
@@ -221,8 +221,13 @@ export function TodayView({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
         <span>{summary.length || counts.done ? GROUP_HINTS[group] : "Bugünün işleri bitti."}</span>
         {(group === "send" || group === "promise") && sendable > 0 && canSend && kapsoReady && (
-          <button type="button" onClick={() => onSendAll(group)} className="font-semibold text-primary hover:underline">
-            Hepsine gönder ({sendable.toLocaleString("tr-TR")})
+          <button
+            type="button"
+            onClick={() => onSendAll(group)}
+            className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700"
+          >
+            <MessageCircle className="size-3.5" aria-hidden />
+            Hepsine WhatsApp gönder ({sendable.toLocaleString("tr-TR")})
           </button>
         )}
       </div>
@@ -345,17 +350,36 @@ export function TodayView({
                   <td className="px-2 py-1">
                     {!it.kind ? (
                       <span className="text-xs">{it.row.decision.label}</span>
-                    ) : !canSend ? (
+                    ) : !canSend && it.kind !== "nomobile" ? (
                       <span className="text-xs text-muted-foreground">Yetki yok</span>
                     ) : phoneFor === it.row.firmRef ? (
                       <form
-                        className="flex items-center gap-1"
+                        className="flex flex-wrap items-center gap-1"
                         onSubmit={(e) => {
                           e.preventDefault();
-                          const mobile = new FormData(e.currentTarget).get("mobile") as string;
-                          if (mobile) void act(it.row.firmRef, () => updateReceivableFirmMobile(it.row.firmRef, mobile));
+                          const data = new FormData(e.currentTarget);
+                          const name = String(data.get("name") ?? "").trim();
+                          const mobile = String(data.get("mobile") ?? "");
+                          // Numarası olmayan firma: girilen kişi öncelikli olur, mesaj ona gider
+                          if (name && mobile) {
+                            void act(it.row.firmRef, () =>
+                              addFirmContact({ firmRef: it.row.firmRef, name, mobile, isPrimary: true }),
+                            );
+                          }
                         }}
                       >
+                        <label className="sr-only" htmlFor={`n-${it.row.firmRef}`}>
+                          İletişim kişisinin adı
+                        </label>
+                        <input
+                          id={`n-${it.row.firmRef}`}
+                          name="name"
+                          required
+                          maxLength={120}
+                          placeholder="Ad soyad"
+                          autoFocus
+                          className="h-7 w-32 rounded-md border border-input bg-background px-1.5 text-xs"
+                        />
                         <label className="sr-only" htmlFor={`m-${it.row.firmRef}`}>
                           Cep numarası
                         </label>
@@ -365,8 +389,7 @@ export function TodayView({
                           type="tel"
                           required
                           placeholder="05xx xxx xx xx"
-                          autoFocus
-                          className="h-7 w-36 rounded-md border border-input bg-background px-1.5 text-xs"
+                          className="h-7 w-32 rounded-md border border-input bg-background px-1.5 text-xs"
                         />
                         <Act label="Kaydet" primary type="submit" disabled={busy === it.row.firmRef}>
                           <Check />
@@ -423,13 +446,15 @@ export function TodayView({
                         {it.kind === "nomobile" && (
                           <Act
                             label="Numara"
-                            title="Cep numarasını girin/düzeltin (sonraki Excel yüklemelerinde de bu numara kullanılır)"
+                            title="İletişim kişisi ve cep numarası girin (mesaj bu kişiye gider; sonraki Excel yüklemelerinde de kullanılır)"
                             disabled={busy !== null}
                             onClick={() => setPhoneFor(it.row.firmRef)}
                           >
                             <Smartphone />
                           </Act>
                         )}
+                        {canSend && (
+                        <>
                         <Act
                           label="Ödedi"
                           title="Ödediğini söyledi (7 gün sıraya girmez)"
@@ -457,6 +482,8 @@ export function TodayView({
                           >
                             <PhoneOff />
                           </Act>
+                        )}
+                        </>
                         )}
                       </div>
                     )}

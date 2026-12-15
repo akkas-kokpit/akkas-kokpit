@@ -161,6 +161,19 @@ Yetkilendirme ekranında İzinler başlığı altında iki sayfa izni ve bir iş
 
 ## Cari Borçlar
 
+**Yetki tablosu (Yetkilendirme → Tahsilat):**
+
+| Yetki | Ne açar |
+|---|---|
+| Cari borçları görüntüle (kendine atananlar) — `receivables:view` | Sayfayı açar. Yalnız kendisine atanan firmaları (Tahsilat Takibi ataması ya da firmaya özel sorumlu) görür; iletişim kişisi / telefon girer. WhatsApp hiç görünmez. |
+| Tahsilat: tüm firmaları gör, ata ve taşı — `receivables:view-all` | Bütün firmalar; Tahsilat Takibi'ni kişilere atar, firmaya özel sorumlu seçer, firmaları başka tahsilata taşır (DİA değişmez, Kokpit'te kalıcı). |
+| Tahsilat: WhatsApp yazışmaları ve mesaj gönder — `receivables:send` | Görebildiği firmalarda WhatsApp sekmesi, cevaplar, bildirim, şablon gönderme, Kokpit'ten cevap, arama sonucu. Aynı numaradaki diğer firmaların cevapları da görünür (numara = sohbet). |
+| Tahsilat: firma ayarı, hatırlatma ve kurallar — `receivables:manage` | Görebildiği firmalarda tahsilat ayarı, hatırlatma, aylık tutar; kural rakamları. |
+| Tahsilat: DİA Excel'i yükle — `receivables:import` | Excel yükleme. |
+
+Kısıtlar sunucuda uygulanır (`backend/src/services/receivable-access.service.ts`): görülmeyen firmanın ayrıntısı, takvimi, geçmişi açılmaz, ona işlem yapılamaz; WhatsApp yetkisi yoksa firma yanıtlarından mesaj/cevap alanları çıkarılır. Migration `20261215120000` bugün sayfayı gören herkese `receivables:view-all` verir (kimse kısıtlanmaz); kısıtlamak için bu yetki kaldırılır.
+
+
 - **Cari Borçlar** sayfası (`/cari-borclar`, Yetkilendirme → Tahsilat): **Cari borçları görüntüle** (`receivables:view`). Excel yükleme ayrı izin: **Cari borç Excel'i yükle (DİA)** (`receivables:import`). Migration ikisini de Admin rolüne ekler; muhasebe/tahsilat ekibine elle verilir.
 - Muhasebe DİA'dan bakiye listesini Excel olarak alır ve yükler. Önce önizleme gelir (veritabanına yazmaz), "Yükle" ile kaydedilir.
 - **Her yükleme o günün fotoğrafıdır.** Ekranda en son yükleme görünür; eskiler silinmez, Yükleme geçmişi'nden açılır. Firma kaydına (Customer) hiçbir şey yazılmaz.

@@ -80,19 +80,24 @@ const ACTION_PERMISSIONS = {
     note: "Görüntüleme yetkisi bulunan performans sonuçlarını Excel veya PDF olarak aktarır.",
   },
   "receivables:send": {
-    label: "Tahsilat WhatsApp mesajı gönder (Kapso)",
+    label: "Tahsilat: WhatsApp yazışmaları ve mesaj gönder",
     group: "Tahsilat",
-    note: "Cari Borçlar'da \"Mesaj gidecek\" firmalara Kapso üzerinden WhatsApp şablonu gönderme ve gelen cevapları \"işlendi\" olarak işaretleme",
+    note: "Yalnız görebildiği firmalarda: WhatsApp sekmesi ve cevapları görür, şablon mesaj gönderir, Kokpit'ten cevap yazar, arama sonucu girer. Bu yetki yoksa WhatsApp sekmesi, cevaplar ve WhatsApp bildirimleri hiç görünmez",
   },
   "receivables:manage": {
-    label: "Tahsilat ayarı, hatırlatma ve aylık tutar gir",
+    label: "Tahsilat: firma ayarı, hatırlatma ve kurallar",
     group: "Tahsilat",
-    note: "Cari Borçlar'da firmaya mesaj gönderme / sadece aransın ayarı, müşterinin istediği tarihte hatırlatma ve ödeme sözü, aylık fatura tutarı ve kural rakamları (5.000 TL, 3 ay)",
+    note: "Yalnız görebildiği firmalarda: mesaj gitmesin / sadece aransın ayarı, hatırlatma günü, aylık fatura tutarı. Kural rakamları (5.000 TL, 3 ay) da bu yetkiyle değişir",
   },
   "receivables:import": {
-    label: "Cari borç Excel'i yükle (DİA)",
+    label: "Tahsilat: DİA Excel'i yükle",
     group: "Tahsilat",
-    note: "Cari Borçlar sayfasında DİA bakiye Excel'ini yükleme. Sayfayı açmak için \"Cari borçları görüntüle\" de verilmeli",
+    note: "Cari Borçlar'da DİA bakiye Excel'ini yükleme. Sayfayı açmak için \"Cari borçları görüntüle\" de verilmeli",
+  },
+  "receivables:view-all": {
+    label: "Tahsilat: tüm firmaları gör, ata ve taşı",
+    group: "Tahsilat",
+    note: "Cari Borçlar'da bütün firmaları görür, Tahsilat Takibi'ni kişilere atar, firmaları başka tahsilata taşır. Bu yetki yoksa kişi yalnız kendisine atanan firmaları görür",
   },
 
   "assets:edit": {

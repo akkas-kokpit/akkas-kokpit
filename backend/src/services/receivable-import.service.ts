@@ -592,7 +592,16 @@ export async function readReceivableWorkbook(
   });
 
   // Faturalardan: en eski ödenmemiş, açık fatura sayısı, aylık tutar (en az 2 kez tekrar eden tutar)
-  for (const [row, list] of invoices) {
+  for (const [row, all] of invoices) {
+    // Aynı fatura dosyada iki kez geçerse (DİA dökümünde tekrar eden satır) bir kez sayılır
+    const seen = new Set<string>();
+    const list = all.filter((i) => {
+      if (!i.no) return true;
+      const key = [i.typeText, i.date ?? "", i.no, i.amount ?? "", i.left].join("|");
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
     const dated = list.map((i) => i.date).filter((d): d is string => !!d).sort();
     const regular = list.filter((i) => i.type !== "af" && i.amount);
     const counts = new Map<number, number>();
