@@ -678,6 +678,16 @@ export class PersonnelController {
     ): Promise<void> => {
         try {
             const jobTitle = await this.personnelService.createJobTitle(req.body);
+
+            await this.writeAuditLog({
+                userId: req.user?.id ?? null,
+                action: AuditAction.CREATE,
+                module: AuditModule.PERSONNEL,
+                entityId: null,
+                details: `Yeni unvan eklendi: ${jobTitle.nameTr}${jobTitle.nameEn ? ` (${jobTitle.nameEn})` : ""}`,
+                ipAddress: req.ip,
+            });
+
             res.status(HTTP_STATUS.CREATED).json({ jobTitle });
         } catch (error) {
             next(error);
