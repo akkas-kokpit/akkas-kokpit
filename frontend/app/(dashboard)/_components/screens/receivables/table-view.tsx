@@ -46,9 +46,9 @@ const FRESH: { key: Fresh; label: string; on: string; off: string; test: (r: Dis
 ];
 
 /** DİA'daki sütunlara göre süzme (yalnız görünüm; kurala bağlı değil) */
-type DiaKey = "collector" | "customerStatus" | "workStatus";
+// Tahsilat takibi süzgeci sayfanın üstünde (bütün sekmelerde geçerli)
+type DiaKey = "customerStatus" | "workStatus";
 const DIA_FILTERS: { key: DiaKey; label: string }[] = [
-  { key: "collector", label: "Tahsilat takibi" },
   { key: "customerStatus", label: "Müşteri durumu" },
   { key: "workStatus", label: "Çalışma durumu" },
 ];
@@ -92,8 +92,7 @@ export function TableView({
   const [fresh, setFresh] = useState<Fresh | null>(null);
   const [sort, setSort] = useState<Sort>("streak");
   /** DİA'daki sütunlara göre süz (yalnız görünüm): Tahsilat Takibi, Müşteri / Çalışma durumu */
-  const [dia, setDia] = useState<{ collector: string; customerStatus: string; workStatus: string }>({
-    collector: "",
+  const [dia, setDia] = useState<{ customerStatus: string; workStatus: string }>({
     customerStatus: "",
     workStatus: "",
   });
@@ -159,7 +158,7 @@ export function TableView({
 
   const { count, more, sentinel } = useReveal(
     list.filtered.length,
-    `${query}|${filter}|${sort}|${replied}|${fresh}|${dia.collector}|${dia.customerStatus}|${dia.workStatus}`,
+    `${query}|${filter}|${sort}|${replied}|${fresh}|${dia.customerStatus}|${dia.workStatus}`,
   );
   const pageRows = list.filtered.slice(0, count);
 
@@ -337,7 +336,9 @@ export function TableView({
                     {r.title}
                   </div>
                   <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
-                    <span className="truncate">{[r.unit, r.code].filter(Boolean).join(" · ") || "—"}</span>
+                    <span className="truncate">
+                      {[r.unit, r.code, r.assignee?.name].filter(Boolean).join(" · ") || "—"}
+                    </span>
                     <ReplyTag reply={r.firm.lastReply} className="min-w-0" />
                   </div>
                 </td>

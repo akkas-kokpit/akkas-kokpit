@@ -221,6 +221,10 @@ model User {
   receivableMessagesSent   ReceivableMessage[]       @relation("ReceivableMessageSentBy")
   receivableRepliesHandled ReceivableReply[]         @relation("ReceivableReplyHandledBy")
   receivableSendJobs       ReceivableSendJob[]       @relation("ReceivableSendJobCreatedBy")
+  receivableFirmsAssigned  ReceivableFirm[]          @relation("ReceivableFirmAssignee")
+  receivableCollectors     ReceivableCollectorAssignment[] @relation("ReceivableCollectorUser")
+  receivableContacts       ReceivableContact[]       @relation("ReceivableContactCreatedBy")
+  receivableNotes          ReceivableNote[]          @relation("ReceivableNoteUser")
 
   // Ziyaretçi takibi: ziyaret edildiği, kaydettiği, giriş ve çıkışını işlediği ziyaretler
   visitsHosted               Visit[]                     @relation("VisitHost")
@@ -3135,6 +3139,13 @@ model ReceivableFirm {
   snoozeReason  String?
   /// Kokpit'ten girilen cep numarası (90XXXXXXXXXX): Excel'deki numaranın yerine geçer, sonraki yüklemelerde de
   mobileOverride String?
+  /// Firmaya özel sorumlu: doluysa Tahsilat Takibi atamasının yerine geçer
+  /// (Tahsilat Takibi boş firmalar da böyle birine verilir)
+  assigneeId    Int?
+  assignee      User?          @relation("ReceivableFirmAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  /// Kokpit'te taşınan Tahsilat Takibi (ör. "Tahsilat-10"): DİA'daki değerin yerine geçer,
+  /// sonraki Excel yüklemelerinde de korunur. Boşsa DİA'daki değer geçerli.
+  collectorOverride String?
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
 
@@ -3142,6 +3153,56 @@ model ReceivableFirm {
   logs      ReceivableFirmLog[]
   messages  ReceivableMessage[]
   replies   ReceivableReply[]
+  contacts  ReceivableContact[]
+  notes     ReceivableNote[]
+
+  @@index([assigneeId])
+}
+
+/// Firmaya yazılan serbest not (görüşme özeti, ödeme planı…). Yazan düzeltir; silinen not gizlenir.
+model ReceivableNote {
+  id        Int            @id @default(autoincrement())
+  firmId    Int
+  firm      ReceivableFirm @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  text      String         @db.Text
+  userId    Int?
+  user      User?          @relation("ReceivableNoteUser", fields: [userId], references: [id], onDelete: SetNull)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  deletedAt DateTime?
+
+  @@index([firmId, createdAt])
+}
+
+/// DİA'daki "Tahsilat Takibi" değeri (ör. "Tahsilat-9 (025)") → sorumlu kişi.
+/// "Tüm tahsilatları gör" yetkisi olmayan kişi yalnız kendisine atanan firmaları görür.
+model ReceivableCollectorAssignment {
+  collector String   @id
+  userId    Int
+  user      User     @relation("ReceivableCollectorUser", fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+/// Firmanın iletişim kişileri. isPrimary olanın numarasına mesaj gider (firmada tek);
+/// numarası firmanın mobileOverride alanına yazılır, Excel'deki numaranın yerine geçer.
+model ReceivableContact {
+  id          Int            @id @default(autoincrement())
+  firmId      Int
+  firm        ReceivableFirm @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  name        String
+  /// 90XXXXXXXXXX
+  mobile      String
+  isPrimary   Boolean        @default(false)
+  note        String?
+  createdById Int?
+  createdBy   User?          @relation("ReceivableContactCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@index([firmId])
 }
 
 /// Müşterinin istediği tarihte hatırlatma ya da ödeme sözü.
