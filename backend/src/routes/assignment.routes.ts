@@ -15,6 +15,7 @@ import {
   listAssignmentsSchema,
   updateAssignmentSchema,
   getAssignmentManagerNoteSchema,
+  updateReturnHoldSchema,
 } from "../schemas/assignment.schema.js";
 
 export const assignmentRouter = Router();
@@ -57,11 +58,25 @@ assignmentRouter.post(
   assignmentController.cancel,
 );
 
-// Devam eden atamayı şimdi bitir
+// Devam eden atamayı şimdi bitir (sabit araçta geçici ya da tamamen geri al)
 assignmentRouter.post(
   "/:id/end",
   validate(endAssignmentSchema),
   assignmentController.end,
+);
+
+// Geçici geri alınan aracın bekleyen dönüş kaydı: "Şimdi sahibine döndür"
+assignmentRouter.post(
+  "/:id/start-now",
+  validate(assignmentIdSchema),
+  assignmentController.startNow,
+);
+
+// Bekleyen dönüş kaydı: dönüş günü, açıklama, "araç kullanılamaz" değiştir
+assignmentRouter.patch(
+  "/:id/return-hold",
+  validate(updateReturnHoldSchema),
+  assignmentController.updateReturnHold,
 );
 
 // Eski uç: ekran güncellenene kadar duruyor, artık hiçbir şey silmiyor

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { CircleAlert, X } from "lucide-react";
+import { CircleAlert, Wrench, X } from "lucide-react";
 import { Check } from "lucide-react";
 import { UserPlus } from "lucide-react";
 
@@ -19,6 +19,7 @@ import {
   fetchAssignmentManagerNote,
   formatShort,
   fullName,
+  returnToOwnerNow,
   splitIso,
   statusOf,
   toIso,
@@ -74,7 +75,33 @@ interface AssignmentFormPanelProps {
   onOpenAssignment?: (assignment: Assignment) => void;
 }
 
-type PendingAction = "cancel" | "end-now" | "for-day" | "permanent" | null;
+type PendingAction =
+  | "cancel"
+  | "end-now"
+  | "for-day"
+  | "permanent"
+  | "return-now"
+  | null;
+
+/** "Geçici geri al" penceresinde açıklama kutusunun altındaki hazır seçenekler */
+const RETURN_REASONS: { label: string; unavailable: boolean }[] = [
+  { label: "Tamirde", unavailable: true },
+  { label: "Periyodik bakımda", unavailable: true },
+  { label: "Kaza sonrası serviste", unavailable: true },
+  { label: "Muayenede", unavailable: true },
+  { label: "İzinli", unavailable: false },
+  { label: "Raporlu", unavailable: false },
+];
+
+/** "2026-12-22" → "22 Aralık Salı" */
+function longDate(date: string) {
+  return new Date(toIso(date, "12:00")).toLocaleDateString("tr-TR", {
+    day: "numeric",
+    month: "long",
+    weekday: "long",
+    timeZone: "Europe/Istanbul",
+  });
+}
 
 /** Bir araçta sürücü dışında en fazla bu kadar ilave kişi olabilir */
 const MAX_PASSENGERS = 4;
@@ -221,6 +248,16 @@ export function AssignmentFormPanel({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [pendingAction, setPendingAction] = useState<PendingAction>(null);
   const [cancelReason, setCancelReason] = useState("");
+  /** "Geçici geri al": dönüş günü (o gün 08:00'de sahibine döner) ve neden */
+  const tomorrow = addDays(todayInIstanbul(), 1);
+  const [returnDate, setReturnDate] = useState(tomorrow);
+  const [returnReason, setReturnReason] = useState("");
+  /** Araç dönüşe kadar kimseye verilemez (tamir, bakım, muayene) */
+  const [returnUnavailable, setReturnUnavailable] = useState(false);
+  const returnDateValid =
+    !!returnDate &&
+    returnDate >= tomorrow &&
+    returnDate <= addDays(todayInIstanbul(), 60);
 
   /** Ne için gidildiği (ekipler). Birden fazla seçilebilir, boş olabilir */
   const initialTeamIds = (existing?.teams ?? []).map((t) => t.id);
@@ -370,6 +407,19 @@ export function AssignmentFormPanel({
 
   const limitIso = nextAssignment?.startedAt ?? null;
 
+  /**
+   * Araç geçici geri alınmış ve dönüşe kadar kullanılamaz (tamir, bakım):
+   * dönüşten önce başlayan yeni atama yapılamaz.
+   */
+  const vehicleOnHold =
+    !existing &&
+      !!nextAssignment?.vehicleUnavailable &&
+      !!nextAssignment.resumedFromId &&
+      !!startIso &&
+      Date.parse(startIso) < Date.parse(nextAssignment.startedAt)
+      ? nextAssignment
+      : null;
+
   function exceedsLimit(date: string, time: string) {
     return (
       !!limitIso &&
@@ -392,9 +442,18 @@ export function AssignmentFormPanel({
   const ownerIsSelected = owner !== null && String(owner.user.id) === userId;
 
   /** Bu atamanın türü ve iade saati gerekip gerekmediği */
+  /**
+   * Boştaki sabit araç ama ileride sahibine dönüş (ya da başka planlı atama) var:
+   * örneğin geçici geri alınmış araç aradaki günlerde başkasına veriliyor.
+   * Süreli verilir; backend bunu sahipsiz süreli atama olarak kaydeder.
+   */
+  const isFixedUntilNext =
+    !existing && isFixed && !owner && nextAssignment !== null;
+
   const kind: AssignmentKind = existing
     ? existing.kind
-    : isFixed && (request || (owner && handoverKind === "TEMPORARY"))
+    : isFixed &&
+      (request || (owner && handoverKind === "TEMPORARY") || isFixedUntilNext)
       ? "TEMPORARY"
       : "REGULAR";
   const needsEnd =
@@ -546,6 +605,7 @@ export function AssignmentFormPanel({
     (!needsEnd || !!endIso) &&
     !endsAfterNext &&
     !vehicleBusy &&
+    !vehicleOnHold &&
     !ownerIsSelected &&
     !personConflict &&
     !passengerConflict &&
@@ -638,6 +698,14 @@ export function AssignmentFormPanel({
     setIsSubmitting(true);
 
     try {
+      if (action === "return-now") {
+        await returnToOwnerNow(existing.id);
+        await onDone(
+          `${existing.vehicle.plate} şimdi ${fullName(existing.user)} adına döndü.`,
+        );
+        return;
+      }
+
       if (action === "cancel") {
         await cancelAssignment(existing.id, cancelReason.trim() || null);
         await onDone(
@@ -647,7 +715,22 @@ export function AssignmentFormPanel({
       }
 
       const mode: EndMode = action === "end-now" ? "now" : action;
-      await endAssignment(existing.id, mode);
+      if (mode === "for-day" && !returnDateValid) {
+        setError("Dönüş günü yarın ya da daha sonrası olmalı.");
+        setIsSubmitting(false);
+        return;
+      }
+      await endAssignment(
+        existing.id,
+        mode,
+        mode === "for-day"
+          ? {
+            returnDate,
+            reason: returnReason.trim() || null,
+            vehicleUnavailable: returnUnavailable,
+          }
+          : {},
+      );
 
       const plate = existing.vehicle.plate;
       const messages: Record<EndMode, string> = {
@@ -655,7 +738,7 @@ export function AssignmentFormPanel({
           isTemporary && existing.owner
             ? `Geçici atama bitirildi, ${plate} ${fullName(existing.owner)} adına geri döndü.`
             : `Atama şimdi bitirildi, ${plate} boşa çıktı.`,
-        "for-day": `${plate} bugünlük geri alındı. Yarın 08:00'de ${fullName(existing.user)} adına geri dönecek.`,
+        "for-day": `${plate} geçici geri alındı. ${longDate(returnDate)} 08:00'de ${fullName(existing.user)} adına geri dönecek.`,
         permanent: `${plate} ${fullName(existing.user)} adından tamamen geri alındı.`,
       };
       await onDone(messages[mode]);
@@ -668,6 +751,9 @@ export function AssignmentFormPanel({
   const inputClass = "h-9 rounded-lg border border-input bg-background px-2.5 text-sm [color-scheme:dark] disabled:opacity-50"; "h-11 rounded-lg border border-input bg-background px-2.5 text-sm [color-scheme:dark] disabled:opacity-50";
 
   const isFixedOwnerRecord = !!existing && isFixed && !isTemporary;
+  /** Geçici geri alınan sabit aracın, henüz başlamamış sahibine dönüş kaydı */
+  const isOwnerReturnRecord =
+    !!existing && isFixedOwnerRecord && !!existing.resumedFromId;
 
   /** Alttaki işlem butonları: başlamamışsa iptal, devam ediyorsa bitirme seçenekleri */
   const actions: {
@@ -680,6 +766,16 @@ export function AssignmentFormPanel({
       ? []
       : !isActive
         ? [
+          ...(isOwnerReturnRecord
+            ? [
+              {
+                key: "return-now" as const,
+                label: "Şimdi sahibine döndür",
+                title: `${existing.vehicle.plate} şimdi ${withDative(fullName(existing.user))} dönsün mü?`,
+                confirm: `Dönüş tarihi beklenmeden araç hemen ${fullName(existing.user)} adına atanacak.`,
+              },
+            ]
+            : []),
           {
             key: "cancel",
             label: "Atamayı iptal et",
@@ -693,9 +789,11 @@ export function AssignmentFormPanel({
           ? [
             {
               key: "for-day",
-              label: "Bugünlük geri al",
-              title: `${existing.vehicle.plate} bugünlük geri alınsın mı?`,
-              confirm: `Araç şimdi geri alınacak, yarın 08:00'de ${fullName(existing.user)} adına otomatik dönecek.`,
+              label: "Geçici geri al",
+              title: `${existing.vehicle.plate} geçici geri alınsın mı?`,
+              confirm: returnDateValid
+                ? `Araç şimdi boşa çıkacak, ${longDate(returnDate)} 08:00'de ${fullName(existing.user)} adına kendiliğinden dönecek.`
+                : "Dönüş gününü seç. Araç o gün 08:00'de sahibine döner.",
             },
             {
               key: "permanent",
@@ -1024,6 +1122,22 @@ export function AssignmentFormPanel({
                 </button>
               )}
             </span>
+          </span>
+        </div>
+      )}
+
+      {vehicleOnHold && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg border border-orange-300 bg-orange-50 px-3 py-2.5 text-[13px] leading-normal text-orange-800 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-300"
+        >
+          <Wrench className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>
+            Araç {formatShort(vehicleOnHold.startedAt).split(" ")[0]}{" "}
+            {timeWith(splitIso(vehicleOnHold.startedAt).time, "to")} kadar
+            kullanılamaz
+            {vehicleOnHold.note ? ` (${vehicleOnHold.note})` : ""}. Sonra{" "}
+            {withDative(fullName(vehicleOnHold.user))} döner.
           </span>
         </div>
       )}
@@ -1365,6 +1479,117 @@ export function AssignmentFormPanel({
               />
             )}
 
+            {pending.key === "for-day" && (
+              <div className="flex flex-col gap-2.5">
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor="return-date"
+                    className="text-[13px] font-medium"
+                  >
+                    Dönüş günü
+                  </label>
+                  <input
+                    id="return-date"
+                    type="date"
+                    autoFocus
+                    min={tomorrow}
+                    max={addDays(todayInIstanbul(), 60)}
+                    value={returnDate}
+                    onChange={(e) => setReturnDate(e.target.value)}
+                    className={cn(inputClass, "w-full")}
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { label: "Yarın", days: 1 },
+                      { label: "3 gün sonra", days: 3 },
+                      { label: "1 hafta sonra", days: 7 },
+                    ].map((preset) => {
+                      const date = addDays(todayInIstanbul(), preset.days);
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => setReturnDate(date)}
+                          aria-pressed={returnDate === date}
+                          className={cn(
+                            "h-[26px] rounded-full border px-2.5 text-xs transition-colors",
+                            returnDate === date
+                              ? "border-foreground bg-accent text-foreground"
+                              : "border-input text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor="return-reason"
+                    className="text-[13px] font-medium"
+                  >
+                    Açıklama{" "}
+                    <span className="font-normal text-subtle">
+                      (isteğe bağlı)
+                    </span>
+                  </label>
+                  <input
+                    id="return-reason"
+                    type="text"
+                    value={returnReason}
+                    maxLength={200}
+                    onChange={(e) => setReturnReason(e.target.value)}
+                    placeholder="Araç neden geri alınıyor?"
+                    className="h-9 rounded-lg border border-input bg-background px-3 text-sm placeholder:text-subtle"
+                  />
+                  {/* Hazır açıklamalar: basınca kutuya yazılır, sonra değiştirilebilir */}
+                  <div className="flex flex-wrap gap-1.5">
+                    {RETURN_REASONS.map((reason) => (
+                      <button
+                        key={reason.label}
+                        type="button"
+                        onClick={() => {
+                          const selected = returnReason === reason.label;
+                          setReturnReason(selected ? "" : reason.label);
+                          // Tamir / bakım seçilince araç kullanılamaz işaretlenir
+                          setReturnUnavailable(selected ? false : reason.unavailable);
+                        }}
+                        aria-pressed={returnReason === reason.label}
+                        className={cn(
+                          "h-[26px] rounded-full border px-2.5 text-xs transition-colors",
+                          returnReason === reason.label
+                            ? "border-foreground bg-accent text-foreground"
+                            : "border-input text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {reason.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <label className="flex cursor-pointer items-start gap-2 text-[13px] leading-snug">
+                  <input
+                    type="checkbox"
+                    checked={returnUnavailable}
+                    onChange={(e) => setReturnUnavailable(e.target.checked)}
+                    className="mt-0.5 size-4 accent-[var(--primary)]"
+                  />
+                  <span className="flex flex-col">
+                    <span className="font-medium">
+                      Araç bu sürede kullanılamaz
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      Tamir, bakım, muayene. İşaretliyse dönüşe kadar kimseye
+                      atanamaz.
+                    </span>
+                  </span>
+                </label>
+              </div>
+            )}
+
             {error && (
               <p
                 role="alert"
@@ -1391,9 +1616,12 @@ export function AssignmentFormPanel({
               <Button
                 type="button"
                 size="sm"
-                autoFocus={pending.key !== "cancel"}
+                autoFocus={pending.key !== "cancel" && pending.key !== "for-day"}
                 onClick={() => runAction(pending.key)}
-                disabled={isSubmitting}
+                disabled={
+                  isSubmitting ||
+                  (pending.key === "for-day" && !returnDateValid)
+                }
                 className="h-8 bg-red-600 font-semibold text-white hover:bg-red-700 dark:bg-red-500 dark:hover:bg-red-600"
               >
                 {isSubmitting ? "İşleniyor..." : pending.label}
