@@ -246,6 +246,16 @@ model User {
   chatHiddenMessages         ChatHiddenMessage[]
   chatReactions              ChatReaction[]
 
+  // Proje yönetimi: açtığı projeler, üyelikleri, görevleri ve hareketleri
+  projectsCreated    Project[]        @relation("ProjectCreatedBy")
+  projectMemberships ProjectMember[]  @relation("ProjectMemberUser")
+  tasksReported      Task[]           @relation("TaskReporter")
+  tasksAssigned      Task[]           @relation("TaskAssignee")
+  taskComments       TaskComment[]    @relation("TaskCommentAuthor")
+  taskAttachments    TaskAttachment[] @relation("TaskAttachmentUploadedBy")
+  taskEvents         TaskEvent[]      @relation("TaskEventActor")
+  taskViews          TaskView[]       @relation("TaskViewUser")
+
   // KPI ve performans iliskileri
   kpiAssignments KpiAssignment[]
   kpiEvaluations KpiEvaluation[]
@@ -960,6 +970,8 @@ model Team {
   departmentRatings  DepartmentRating[]
   /// Departman KPI'ları (şablondan ya da elle)
   departmentKpis     DepartmentKpi[]
+  /// Bu ekibin bağlı olduğu projeler (üyeler projeyi görür)
+  projects           ProjectTeam[]
 
   @@index([managerId])
 }
@@ -3932,6 +3944,238 @@ model SwitchboardCall {
   @@index([customerId])
 }
 
+
+/* ================================================================
+ * Proje yönetimi
+ * ================================================================ */
+
+enum ProjectStatus {
+  ACTIVE // Devam ediyor
+  ARCHIVED // Arşivlendi: salt okunur
+}
+
+/// Proje içi rol. Ekip üzerinden gelen kişiler her zaman üyedir.
+enum ProjectMemberRole {
+  MANAGER // Proje yöneticisi: projeyi, üyeleri ve etiketleri düzenler
+  MEMBER // Üye: görev açar, düzenler, yorum yazar
+}
+
+enum TaskStatus {
+  TODO // Yapılacak
+  IN_PROGRESS // Devam ediyor
+  IN_REVIEW // İncelemede
+  DONE // Tamamlandı
+  CANCELLED // İptal
+}
+
+enum TaskPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum TaskEventType {
+  CREATED
+  TITLE_CHANGED
+  DESCRIPTION_CHANGED
+  STATUS_CHANGED
+  ASSIGNED
+  PRIORITY_CHANGED
+  DUE_DATE_CHANGED
+  START_DATE_CHANGED
+  LABELS_CHANGED
+  SUBTASK_ADDED
+  ATTACHMENT_ADDED
+  ATTACHMENT_REMOVED
+}
+
+/// Proje. Görev numaraları proje kodundan üretilir: WEB-12
+model Project {
+  id          Int           @id @default(autoincrement())
+  /// Kısa kod (büyük harf, 2-10 karakter); oluşturulduktan sonra değişmez
+  key         String        @unique
+  name        String
+  description String?
+  status      ProjectStatus @default(ACTIVE)
+  /// Son verilen görev numarası (yeni görev = taskSeq + 1)
+  taskSeq     Int           @default(0)
+  createdById Int
+  archivedAt  DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  createdBy User            @relation("ProjectCreatedBy", fields: [createdById], references: [id])
+  members   ProjectMember[]
+  teams     ProjectTeam[]
+  labels    ProjectLabel[]
+  tasks     Task[]
+
+  @@index([status])
+}
+
+/// Projeye tek tek eklenen kişiler (yöneticiler her zaman buradadır)
+model ProjectMember {
+  projectId Int
+  userId    Int
+  role      ProjectMemberRole @default(MEMBER)
+  createdAt DateTime          @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation("ProjectMemberUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, userId])
+  @@index([userId])
+}
+
+/// Projeye bağlı ekipler. Ekibin güncel üyeleri projenin üyesi sayılır;
+/// ekibe kişi eklenip çıkarıldıkça proje üyeliği de kendiliğinden değişir.
+model ProjectTeam {
+  projectId Int
+  teamId    Int
+  createdAt DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  team    Team    @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, teamId])
+  @@index([teamId])
+}
+
+/// Projeye özel etiketler
+model ProjectLabel {
+  id        Int      @id @default(autoincrement())
+  projectId Int
+  name      String
+  /// Renk anahtarı (frontend paleti: sky, amber, emerald...)
+  color     String
+  createdAt DateTime @default(now())
+
+  project Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tasks   TaskLabel[]
+
+  @@unique([projectId, name])
+}
+
+model Task {
+  id               Int          @id @default(autoincrement())
+  projectId        Int
+  /// Proje içindeki sıra numarası (WEB-12'deki 12)
+  number           Int
+  /// Üst görev (alt görevse). Seviye sınırı yok; üst görev aynı projede olmalı.
+  /// Üst görev silinince alt görevleri de silinir.
+  parentId         Int?
+  title            String
+  description      String       @default("")
+  status           TaskStatus   @default(TODO)
+  priority         TaskPriority @default(NORMAL)
+  reporterId       Int
+  assigneeId       Int?
+  /// Başlangıç tarihi (isteğe bağlı, yalnızca gün). Zaman çizelgesinde
+  /// çubuk buradan başlar; boşsa görevin açıldığı günden.
+  startDate        DateTime?    @db.Date
+  /// Son tarih (isteğe bağlı, yalnızca gün)
+  dueDate          DateTime?    @db.Date
+  /// Panodaki sütun içi sıra (küçük olan üstte)
+  position         Float        @default(0)
+  completedAt      DateTime?
+  /// Hatırlatma e-postaları (bir kez gönderilir; son tarih değişince sıfırlanır)
+  dueSoonMailedAt  DateTime?
+  overdueMailedAt  DateTime?
+  lastActivityAt   DateTime     @default(now())
+  /// Son hareketi yapan kişi (kendi hareketi bildirim sayılmaz)
+  lastActivityById Int?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  project     Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  parent      Task?            @relation("TaskSubtasks", fields: [parentId], references: [id], onDelete: Cascade)
+  subtasks    Task[]           @relation("TaskSubtasks")
+  reporter    User             @relation("TaskReporter", fields: [reporterId], references: [id])
+  assignee    User?            @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  labels      TaskLabel[]
+  comments    TaskComment[]
+  attachments TaskAttachment[]
+  events      TaskEvent[]
+  views       TaskView[]
+
+  @@unique([projectId, number])
+  @@index([parentId])
+  @@index([projectId, status, position])
+  @@index([assigneeId, status])
+  @@index([dueDate])
+}
+
+model TaskLabel {
+  taskId  Int
+  labelId Int
+
+  task  Task         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  label ProjectLabel @relation(fields: [labelId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, labelId])
+  @@index([labelId])
+}
+
+model TaskComment {
+  id        Int      @id @default(autoincrement())
+  taskId    Int
+  authorId  Int
+  body      String
+  createdAt DateTime @default(now())
+
+  task   Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  author User @relation("TaskCommentAuthor", fields: [authorId], references: [id])
+
+  @@index([taskId, createdAt])
+}
+
+/// Göreve eklenen dosyalar. Dosyalar rapor ekleriyle aynı klasörde durur.
+model TaskAttachment {
+  id           Int      @id @default(autoincrement())
+  taskId       Int
+  fileName     String
+  storedName   String   @unique
+  mimeType     String
+  size         Int
+  uploadedById Int
+  createdAt    DateTime @default(now())
+
+  task       Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  uploadedBy User @relation("TaskAttachmentUploadedBy", fields: [uploadedById], references: [id])
+
+  @@index([taskId])
+}
+
+/// Görevin hareket geçmişi
+model TaskEvent {
+  id        Int           @id @default(autoincrement())
+  taskId    Int
+  actorId   Int?
+  type      TaskEventType
+  fromValue String?
+  toValue   String?
+  createdAt DateTime      @default(now())
+
+  task  Task  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  actor User? @relation("TaskEventActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([taskId, createdAt])
+}
+
+/// Kişinin görevi en son ne zaman açtığı (okunmamış hareket bildirimi için)
+model TaskView {
+  taskId Int
+  userId Int
+  seenAt DateTime @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User @relation("TaskViewUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, userId])
+  @@index([userId])
+}
+
 enum SendJobStatus {
   /// Arka planda gönderiliyor
   RUNNING
@@ -3990,3 +4234,4 @@ model ReceivableSendJob {
 
   @@index([status])
 }
+
