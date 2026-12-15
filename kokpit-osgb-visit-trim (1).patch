@@ -1,0 +1,78 @@
+From 4c576fe54227743df0ab69e6da13d29606015baa Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 10 Dec 2026 13:26:46 +0300
+Subject: [PATCH] Hide visit times, visitor and recorder in OSGB report lines
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01TTvcS2mcqrFBjnefGpFWb6
+---
+ backend/src/services/osgb-report-sync.service.ts | 14 +-------------
+ backend/src/utils/osgb-report-html.ts            |  7 ++-----
+ 2 files changed, 3 insertions(+), 18 deletions(-)
+
+diff --git a/backend/src/services/osgb-report-sync.service.ts b/backend/src/services/osgb-report-sync.service.ts
+index f3a6909..74be27a 100644
+--- a/backend/src/services/osgb-report-sync.service.ts
++++ b/backend/src/services/osgb-report-sync.service.ts
+@@ -47,13 +47,6 @@ const istanbulDate = new Intl.DateTimeFormat("en-CA", {
+     day: "2-digit",
+ });
+ 
+-const istanbulTime = new Intl.DateTimeFormat("en-GB", {
+-    timeZone: "Europe/Istanbul",
+-    hour: "2-digit",
+-    minute: "2-digit",
+-    hour12: false,
+-});
+-
+ function addDays(day: string, days: number): string {
+     const date = toDateOnly(day);
+     date.setUTCDate(date.getUTCDate() + days);
+@@ -106,19 +99,14 @@ export function toActivityRow(
+ 
+     if (activityType === "VISIT_COMPLETED") {
+         const start = parseDate(change.ziyaretTarihi);
+-        const end = parseDate(change.ziyaretBitisTarihi);
+         const visitTypeId = Number(change.ziyaretTuru);
++        // Raporda yalnızca tarih, açıklama ve tür gösterilir.
+         const visit: OsgbVisitDetails = {
+             description: text(change.description),
+             visitDate: start ? istanbulDate.format(start) : null,
+-            startTime: start ? istanbulTime.format(start) : null,
+-            endTime: end ? istanbulTime.format(end) : null,
+             visitType: Number.isFinite(visitTypeId)
+                 ? (VISIT_TYPES[visitTypeId] ?? String(visitTypeId))
+                 : null,
+-            // OSGB changeData'ya ziyaret edenin adı eklenince otomatik gelir.
+-            visitedBy: text(change.ziyaretEdenAdSoyad),
+-            recordedBy: text(item.recordUserName),
+         };
+         // Aynı ziyaret aynı gün yeniden tamamlanırsa raporda tek satır olur.
+         const visitId = idText(change.ziyaretId) ?? idText(item.aksiyonPkId);
+diff --git a/backend/src/utils/osgb-report-html.ts b/backend/src/utils/osgb-report-html.ts
+index 3963d18..c3bd537 100644
+--- a/backend/src/utils/osgb-report-html.ts
++++ b/backend/src/utils/osgb-report-html.ts
+@@ -112,17 +112,14 @@ function visitLine(company: string, visit: OsgbVisitDetails): ActivityLine {
+         clean(value) ? escapeHtml(clean(value)) : "";
+ 
+     // Ziyaretin tarihi başlıkta değil ayrıntıda yazılır; başlıktaki parantezli
+-    // tarih yalnızca "önceki günden kalan hareket" anlamına gelir.
++    // tarih yalnızca "önceki günden kalan hareket" anlamına gelir. Saatler,
++    // ziyaret eden ve kayıt eden rapora yazılmaz (karar: 10.12.2026).
+     return {
+         sentence: `<strong>${company}</strong> – OSGB ziyareti tamamlandı`,
+         nested: detailList([
+             ["Ziyaret tarihi", date ? escapeHtml(formatDate(date)) : ""],
+             ["Açıklama", description ? quoted(description) : ""],
+-            ["Başlangıç saati", optional(visit.startTime)],
+-            ["Bitiş saati", optional(visit.endTime)],
+             ["Ziyaret türü", optional(visit.visitType)],
+-            ["Ziyaret eden", optional(visit.visitedBy)],
+-            ["Kayıt eden", optional(visit.recordedBy)],
+             ["Ziyaret durumu", optional(visit.status)],
+             ["Doktor", optional(visit.doctor)],
+             [
+-- 
+2.43.0
+
