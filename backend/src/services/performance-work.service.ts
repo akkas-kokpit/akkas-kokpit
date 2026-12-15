@@ -1,6 +1,7 @@
 import { prisma } from "../config/env.js";
 import { collectPermissions, PERMISSION_SOURCES } from "../utils/effective-permissions.js";
 import { getDayRange, getIstanbulDate, isLateCheckDay } from "./pdks.service.js";
+import { monthFactor } from "./performance-period.js";
 
 /**
  * İş hedefleri (karnedeki "KPI hedefleri" bileşeni), sistem kayıtlarından:
@@ -17,7 +18,9 @@ import { getDayRange, getIstanbulDate, isLateCheckDay } from "./pdks.service.js"
  *
  * Beklenen iş günü: hafta içi, tam gün resmi tatil değil, tam gün onaylı izin
  * değil. Dönem sürerken bugüne kadarki günler sayılır. Ziyaret ve teklif hedefi
- * kişinin çalışabildiği gün sayısına oranlanır (izin günleri hedeften düşer).
+ * aylık tanımlanır, dönemin ay sayısıyla çarpılır (3 aylık dönemde 3 katı,
+ * haftalıkta yaklaşık dörtte biri) ve kişinin çalışabildiği gün sayısına
+ * oranlanır (izin günleri hedeften düşer).
  */
 
 export type WorkMetric = {
@@ -75,6 +78,7 @@ export async function workScoresFor(
   const last = periodLast < today ? periodLast : today;
   if (last < first) return result;
 
+  const factor = monthFactor(period);
   const allDays = workdays(first, periodLast);
   const days = workdays(first, last);
   if (!days.length || !allDays.length) return result;
@@ -147,8 +151,9 @@ export async function workScoresFor(
         .filter((date) => expectedSet.has(date)),
     );
 
-    // Hedef, çalışabildiği gün / dönemin tüm iş günleri oranında
-    const share = expectedDays.length / allDays.length;
+    // Hedef: aylık hedef × dönemin ay sayısı (3 aylık = 3, haftalık ≈ 0,23),
+    // sonra çalışabildiği gün / dönemin tüm iş günleri oranında
+    const share = (expectedDays.length / allDays.length) * factor;
     const reportsMetric = metric(reportDays.size, expectedDays.length);
     const visitsMetric = permissions.includes("sales-visits:write")
       ? metric(visitCount.get(user.id) ?? 0, targets.visitTargetMonthly * share)

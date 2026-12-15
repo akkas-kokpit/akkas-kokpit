@@ -21,7 +21,7 @@ export const END_REASON_LABELS: Record<AssignmentEndReason, string> = {
   ENDED_EARLY: "Erken bitirildi",
   HANDED_OVER: "Kalıcı olarak devredildi",
   LENT: "Geçici olarak verildi",
-  TAKEN_FOR_DAY: "Bugünlük geri alındı",
+  TAKEN_FOR_DAY: "Geçici geri alındı",
   TAKEN_BACK: "Tamamen geri alındı",
 };
 
@@ -54,7 +54,14 @@ export type Assignment = {
   dayPassengerIds?: number[];
   /** Seçili günde araçta bulunmuş ama sonra çıkarılmış ilave kişiler ve çıkış anı */
   pastPassengers?: (PersonSummary & { until: string })[];
-    /** Atama bir araç talebi üzerine yapıldıysa talebin numarası */
+  /**
+   * Sabit aracın sahibine dönüş kaydında: sahibin geri alınan önceki ataması.
+   * Doluysa ve atama henüz başlamadıysa "Şimdi sahibine döndür" çıkar.
+   */
+  resumedFromId?: number | null;
+  /** Dönüş kaydında: araç dönüşe kadar kullanılamaz (tamir, bakım, muayene) */
+  vehicleUnavailable?: boolean;
+  /** Atama bir araç talebi üzerine yapıldıysa talebin numarası */
   vehicleRequestId?: number | null;
   createdAt: string;
   updatedAt: string;
@@ -75,7 +82,8 @@ export type AssignmentInput = {
 
 /**
  * Devam eden atamayı bitirme şekli:
- * "now" değişken araç ya da geçici atama, "for-day" / "permanent" sabit aracın sahibi
+ * "now" değişken araç ya da geçici atama, "for-day" / "permanent" sabit aracın sahibi.
+ * "for-day" ekranda "Geçici geri al": araç seçilen dönüş gününün 08:00'inde sahibine döner.
  */
 export type EndMode = "now" | "for-day" | "permanent";
 
@@ -141,6 +149,39 @@ export async function updateAssignment(
   return result.assignment;
 }
 
+/**
+ * Sahibine dönüş kaydını hemen başlatır ("Şimdi sahibine döndür"):
+ * tamir erken biterse ya da kişi erken dönerse dönüş tarihini beklemeye gerek kalmaz.
+ */
+export async function returnToOwnerNow(id: number): Promise<Assignment> {
+  const result = await apiFetch<{ assignment: Assignment }>(
+    `/assignments/${id}/start-now`,
+    { method: "POST" },
+  );
+  return result.assignment;
+}
+
+export type ReturnHoldInput = {
+  /** Yeni dönüş günü "2026-12-22": araç o gün 08:00'de sahibine döner */
+  returnDate?: string;
+  /** Açıklama: "Tamirde", "İzinli" (null = sil) */
+  reason?: string | null;
+  /** Araç dönüşe kadar kimseye verilemez (tamir, bakım, muayene) */
+  vehicleUnavailable?: boolean;
+};
+
+/** Bekleyen dönüş kaydını değiştirir: dönüş günü, açıklama, "araç kullanılamaz" */
+export async function updateReturnHold(
+  id: number,
+  input: ReturnHoldInput,
+): Promise<Assignment> {
+  const result = await apiFetch<{ assignment: Assignment }>(
+    `/assignments/${id}/return-hold`,
+    { method: "PATCH", body: JSON.stringify(input) },
+  );
+  return result.assignment;
+}
+
 /** Başlamamış atamayı iptal eder. Kayıt silinmez, raporda görünür. */
 export async function cancelAssignment(
   id: number,
@@ -156,16 +197,26 @@ export async function cancelAssignment(
   return result.assignment;
 }
 
+export type EndOptions = {
+  /** Geçici geri almada dönüş günü ("2026-12-22"): araç o gün 08:00'de sahibine döner */
+  returnDate?: string;
+  /** Geçici geri almada kısa neden: "Tamirde", "İzinli" gibi */
+  reason?: string | null;
+  /** Geçici geri almada: araç dönüşe kadar kimseye verilemez (tamir, bakım, muayene) */
+  vehicleUnavailable?: boolean;
+};
+
 /** Devam eden atamayı şimdi bitirir. Kullanılan süre kayıtlı kalır. */
 export async function endAssignment(
   id: number,
   mode: EndMode = "now",
+  options: EndOptions = {},
 ): Promise<Assignment> {
   const result = await apiFetch<{ assignment: Assignment }>(
     `/assignments/${id}/end`,
     {
       method: "POST",
-      body: JSON.stringify({ mode }),
+      body: JSON.stringify({ mode, ...options }),
     },
   );
   return result.assignment;

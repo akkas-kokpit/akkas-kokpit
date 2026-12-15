@@ -32,7 +32,7 @@ export function checkCompanyName(input: string | null | undefined): FieldResult 
     return error ? { error } : { value };
 }
 
-/** Telefon: ziyaretçi formundaki kural; okunur biçimde saklanır ("0532 123 45 67") */
+/** Telefon: ziyaretçi formundaki kural; okunur biçimde saklanır ("0 532 123 45 67") */
 export function checkPhone(input: string | null | undefined): FieldResult {
     const value = clean(input);
     if (!value) return { value: null };

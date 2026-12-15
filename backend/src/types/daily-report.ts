@@ -1,6 +1,6 @@
 import type { VehicleSummary } from "./vehicle.js";
 
-export type ReportStatusValue = "DRAFT" | "SUBMITTED";
+export type ReportStatusValue = "DRAFT" | "SUBMITTED" | "DELETED";
 
 export type SaveReportInput = {
   reportDate: string;
@@ -10,6 +10,8 @@ export type SaveReportInput = {
   recipientIds: number[];
   /** Yazan "Önemli" olarak işaretledi */
   isImportant?: boolean;
+  /** Düzenlenen taslak; yoksa yeni rapor/taslak açılır */
+  draftId?: number;
 };
 
 export type PersonItem = {
@@ -117,12 +119,14 @@ export type MyReportDayResponse = {
   today: string;
   isLocked: boolean;
   vehicle: VehicleSummary | null;
-  /** Henüz gönderilmemiş taslak (aynı anda en fazla bir tane) */
+  /** Açık taslak (mail gibi birden fazla taslak olabilir) */
   draft: DailyReportItem | null;
   /** O gün gönderilen raporlar, yeniden eskiye */
   sent: DailyReportItem[];
-  /** Taslak yoksa: en son gönderilen raporun alıcıları */
+  /** Günün ilk raporuysa: en son gönderilen raporun alıcıları */
   suggestedRecipients: PersonItem[];
+  /** Günün ilk raporu (tarihli başlık ve alıcı önerisi yalnız buna gelir) */
+  isFirstOfDay: boolean;
   /** O günün "Yapıldı" kayıtları. Yalnızca bugün için dolu gelir. */
   entries: ReportDayEntryItem[];
   /** O gün girilen müşteri ziyaretleri */

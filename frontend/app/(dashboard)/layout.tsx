@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
 import RouteGuard, { useSessionUser } from "@/components/auth/route-guard";
+import { PushAutoSetup, PushSync } from "@/components/push-notifications";
 import { getHomePath } from "@/lib/auth";
 import { fetchInboxAccess } from "@/lib/work-reports";
 
@@ -22,8 +23,18 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
       <PermissionGate>{children}</PermissionGate>
       {/* KVKK aydınlatma metni: okunmamış sürüm varsa her sayfanın üstünde açılır */}
       <DisclosureGate />
+      {/* Telefon bildirimi açık cihazı giriş yapan kişiye bağlar */}
+      <PushSync />
+      {/* Rapor yazanlara ilk dokunuşta telefonun kendi bildirim izni sorusu */}
+      <PushAsk />
     </RouteGuard>
   );
+}
+
+/** Rapor hatırlatması yalnız rapor yazanlara gittiği için izin de yalnız onlara sorulur */
+function PushAsk() {
+  const user = useSessionUser();
+  return hasPermission(user, "my-report:write") ? <PushAutoSetup /> : null;
 }
 
 function PermissionGate({ children }: { children: ReactNode }) {

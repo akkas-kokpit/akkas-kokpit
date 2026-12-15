@@ -5,6 +5,10 @@ import type { NextConfig } from "next";
 const backendUrl = process.env.BACKEND_INTERNAL_URL;
 
 const nextConfig: NextConfig = {
+  // Docker imajı için: çalışmak için gereken dosyaları .next/standalone'a toplar.
+  // Yerel "npm run dev" bundan etkilenmez.
+  output: "standalone",
+  outputFileTracingRoot: path.join(__dirname),
   cacheComponents: true,
   partialPrefetching: true,
   experimental: {
@@ -22,6 +26,18 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  // Bildirim servis çalışanı hep güncel gelsin (önbelleğe takılmasın)
+  async headers() {
+    return [
+      {
+        source: "/sw.js",
+        headers: [
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Service-Worker-Allowed", value: "/" },
+        ],
+      },
+    ];
   },
   async rewrites() {
     return backendUrl

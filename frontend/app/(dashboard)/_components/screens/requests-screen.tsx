@@ -431,7 +431,10 @@ export function RequestsScreen() {
                 <li key={item.id}>
                   <Link href={`/talepler/${item.id}`} className="flex flex-col gap-1 px-4 py-3 active:bg-secondary/60">
                     <span className="flex items-start justify-between gap-2">
-                      <span className="text-[13px] font-medium">{item.title}</span>
+                      <span className="text-[13px] font-medium">
+                        {item.title}
+                        {item.unreadReplies > 0 && <NewRepliesBadge count={item.unreadReplies} />}
+                      </span>
                       <StatusBadge status={item.status} className="shrink-0" />
                     </span>
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
@@ -516,6 +519,7 @@ export function RequestsScreen() {
                           >
                             {item.title}
                           </Link>
+                          {item.unreadReplies > 0 && <NewRepliesBadge count={item.unreadReplies} />}
                           <UrgentBadge priority={item.priority} />
                         </span>
                         <p className="flex flex-wrap gap-x-3 text-[11px] text-subtle">
@@ -590,3 +594,15 @@ const CARD_TONES = {
   red: "bg-red-500/10 text-red-700 dark:text-red-300",
   emerald: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
 } as const;
+
+/** Talebi en son açtığımdan sonra gelen yanıtlar */
+function NewRepliesBadge({ count }: { count: number }) {
+  return (
+    <span
+      className="ml-1.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-sky-500 px-1.5 py-px align-middle text-[10px] font-semibold text-white"
+      title={`${count} yeni yanıt`}
+    >
+      {count > 1 ? `${count} yeni yanıt` : "Yeni yanıt"}
+    </span>
+  );
+}

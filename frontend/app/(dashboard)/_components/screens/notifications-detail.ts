@@ -1,5 +1,7 @@
 import {
+  fetchLeaveInfo,
   fetchLeaves,
+  type LeaveInfoScope,
   fetchMyLeaves,
   LEAVE_STATUS_LABELS,
   leaveDateRange,
@@ -10,6 +12,7 @@ import {
 import {
   dueInfo,
   fetchRequests,
+  fetchUnreadRequestReplies,
   isOpenStatus,
   type RequestListItem,
 } from "@/lib/requests";
@@ -29,6 +32,12 @@ import {
   fetchUnreadReplies,
   type TeamReport,
 } from "@/lib/work-reports";
+
+import { fetchConversations, formatListTime } from "@/lib/chat";
+
+import { fetchDayVisits, fetchMyVisits, visitDateTime } from "@/lib/visitors";
+import { fetchMyShipments, fetchOpenShipments, waitingLabel } from "@/lib/shipments";
+import { callerTitle, fetchDayCalls, fetchMyCalls } from "@/lib/calls";
 
 import { ALERT_DAYS } from "./vehicles/vehicle-alerts-bell";
 
@@ -57,6 +66,11 @@ const dateKey = new Intl.DateTimeFormat("en-CA", {
 /** Bugün, İstanbul saatiyle "YYYY-AA-GG" */
 function todayKey() {
   return dateKey.format(new Date());
+}
+
+/** Bir anın İstanbul'a göre günü ("YYYY-AA-GG") */
+function todayKeyOf(value: string) {
+  return dateKey.format(new Date(value));
 }
 
 /** "2026-11-26" → "26.11.2026" */
@@ -293,6 +307,26 @@ export const myLeaveDecisions: Loader = async () => {
     }));
 };
 
+/** Yeni onaylanan izinler ("X izinli"). Listeyi çekmek görüldü saymaz. */
+const leaveInfo = (scope: LeaveInfoScope): Loader => async () => {
+  const leaves = await fetchLeaveInfo(scope);
+  return leaves.map((leave) => ({
+    key: `info-${leave.id}`,
+    title: join([fullName(leave.person), leave.typeLabel]),
+    meta: join([
+      leave.startDate === leave.endDate
+        ? dateLabel(leave.startDate)
+        : `${dateLabel(leave.startDate)} – ${dateLabel(leave.endDate)}`,
+      leaveDuration(leave),
+      leave.decidedBy ? `Onaylayan: ${leave.decidedBy}` : null,
+      leave.note,
+    ]),
+    tag: "İzinli",
+    tone: "info" as const,
+    href: scope === "all" ? "/tum-izinler" : "/izin-talepleri",
+  }));
+};
+
 /* ---------- Satış ---------- */
 
 /** Okunmamış ziyaretler bu kadar gün geriye kadar aranır */
@@ -338,6 +372,18 @@ function requestDetail(
 }
 
 const myRequests: Loader = async () => {
+  // Yeni yanıtlar: talebe tıklanınca açılır ve okunmuş sayılır
+  const replies = await fetchUnreadRequestReplies().catch(() => []);
+  const replyDetails: NotificationDetail[] = replies.map((item) => ({
+    key: `yanit-${item.requestId}`,
+    title: item.title,
+    mono: item.number,
+    meta: join([item.lastAuthor ? `${item.lastAuthor}: ${item.preview}` : item.preview]),
+    tag: item.count > 1 ? `${item.count} yeni yanıt` : "Yeni yanıt",
+    tone: "info" as const,
+    href: `/talepler/${item.requestId}`,
+  }));
+
   const assigned = await fetchRequests("assigned");
   const details = assigned.requests
     .filter((item) => isOpenStatus(item.status))
@@ -357,7 +403,7 @@ const myRequests: Loader = async () => {
       }
     }
   }
-  return details.sort((a, b) =>
+  const sorted = details.sort((a, b) =>
     a.tone === b.tone
       ? 0
       : a.tone === "danger"
@@ -366,6 +412,7 @@ const myRequests: Loader = async () => {
           ? 1
           : 0,
   );
+  return [...replyDetails, ...sorted];
 };
 
 /**
@@ -393,6 +440,147 @@ async function lateAlerts(): Promise<NotificationDetail[]> {
     });
 }
 
+/** KİS: okunmamış mesajı olan sohbetler; tıklayınca o sohbet açılır */
+const unreadChats: Loader = async () => {
+  const items = await fetchConversations();
+  return items
+    // Sessize alınan sohbetler bildirimde görünmez
+    .filter((item) => item.unreadCount > 0 && !item.muted)
+    .map((item) => ({
+      key: String(item.id),
+      title: item.name,
+      meta: [
+        item.lastMessage?.preview,
+        item.lastMessageAt ? formatListTime(item.lastMessageAt) : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      tag: `${item.unreadCount} yeni`,
+      tone: "info",
+      href: `/kis?sohbet=${item.id}`,
+    }));
+};
+
+/* ---------- Resepsiyon ---------- */
+
+/** Ziyaretçiler (resepsiyon): bugün beklenen, henüz gelmemiş ön kayıtlar */
+const expectedVisitors: Loader = async () => {
+  const today = todayKey();
+  const { visits } = await fetchDayVisits(today);
+  return visits
+    .filter(
+      (visit) =>
+        visit.status === "EXPECTED" &&
+        visit.expectedAt !== null &&
+        todayKeyOf(visit.expectedAt) === today,
+    )
+    .sort((a, b) => (a.expectedAt ?? "").localeCompare(b.expectedAt ?? ""))
+    .map((visit) => ({
+      key: String(visit.id),
+      title: join([visit.visitorName, visit.company]),
+      meta: join([
+        visit.expectedAt && visitDateTime(visit.expectedAt),
+        `Ziyaret edilen: ${fullName(visit.host)}`,
+        visit.room?.name,
+      ]),
+      tag: "Bekleniyor",
+      tone: "info" as const,
+      href: "/ziyaretciler",
+    }));
+};
+
+/** Ziyaretçilerim: gelmiş ama henüz görülmemiş ziyaretçiler (listeyi çekmek görüldü saymaz) */
+const myVisitorArrivals: Loader = async () => {
+  const { visits } = await fetchMyVisits();
+  return visits
+    .filter((visit) => visit.status === "CHECKED_IN" && visit.isUnseen)
+    .map((visit) => ({
+      key: String(visit.id),
+      title: join([visit.visitorName, visit.company]),
+      meta: join([
+        visit.checkedInAt && `Geldi: ${visitDateTime(visit.checkedInAt)}`,
+        visit.location.name,
+        visit.room?.name,
+      ]),
+      tag: "Geldi",
+      tone: "ok" as const,
+      href: "/ziyaretcilerim",
+    }));
+};
+
+/** Kargolar (resepsiyon): alıcısını bekleyen gelen kargolar, en uzun bekleyen üstte */
+const waitingShipments: Loader = async () => {
+  const list = await fetchOpenShipments();
+  return list
+    .filter((item) => item.direction === "INCOMING" && item.status === "WAITING")
+    .sort((a, b) => a.registeredAt.localeCompare(b.registeredAt))
+    .map((item) => ({
+      key: String(item.id),
+      title: item.employee ? fullName(item.employee) : item.recipientName || "Alıcı belirtilmedi",
+      mono: item.trackingNo ?? undefined,
+      meta: join([item.carrier?.name, item.packageType.name, item.senderName]),
+      tag: waitingLabel(item.waitingWorkDays) || "Bekliyor",
+      tone: item.isOverdue ? ("danger" as const) : ("warn" as const),
+      href: "/kargolar",
+    }));
+};
+
+/** Kargolarım: gelmiş ama henüz görülmemiş kargolar (listeyi çekmek görüldü saymaz) */
+const myShipmentArrivals: Loader = async () => {
+  const { shipments } = await fetchMyShipments();
+  return shipments
+    .filter(
+      (item) =>
+        item.direction === "INCOMING" && item.status === "WAITING" && item.isUnseen,
+    )
+    .map((item) => ({
+      key: String(item.id),
+      title: join([item.senderName || "Kargo", item.carrier?.name]),
+      mono: item.trackingNo ?? undefined,
+      meta: join([item.packageType.name, item.location?.name, "Resepsiyondan alabilirsin"]),
+      tag: "Geldi",
+      tone: "ok" as const,
+      href: "/kargolarim",
+    }));
+};
+
+/** Gelen aramalar (resepsiyon): geri dönüş bekleyen aramalar, en eski üstte */
+const pendingCalls: Loader = async () => {
+  const calls = await fetchDayCalls();
+  return calls
+    .filter((call) => call.isCallbackPending)
+    .sort((a, b) => a.calledAt.localeCompare(b.calledAt))
+    .map((call) => ({
+      key: String(call.id),
+      title: callerTitle(call),
+      meta: join([
+        visitDateTime(call.calledAt),
+        call.employee ? `Arayacak: ${fullName(call.employee)}` : "Resepsiyon arayacak",
+        call.note,
+      ]),
+      tag: "Geri aranacak",
+      tone: "warn" as const,
+      href: "/iletisim-merkezi",
+    }));
+};
+
+/** Aramalarım: bana düşen, geri dönülmemiş aramalar (listeyi çekmek görüldü saymaz) */
+const myPendingCalls: Loader = async () => {
+  const { calls } = await fetchMyCalls();
+  return calls
+    .filter((call) => call.isCallbackPending)
+    .sort((a, b) => a.calledAt.localeCompare(b.calledAt))
+    .map((call) => ({
+      key: String(call.id),
+      title: callerTitle(call),
+      mono: call.callerPhone ?? undefined,
+      meta: join([visitDateTime(call.calledAt), call.note]),
+      tag: call.isUnseen ? "Yeni" : "Geri aranacak",
+      tone: call.isUnseen ? ("danger" as const) : ("warn" as const),
+      href: "/aramalarim",
+    }));
+};
+
 export const DETAIL_LOADERS: Record<string, Loader> = {
   [LATE_ALERTS_HREF]: lateAlerts,
   "/arac-yaklasanlar": vehicleAlerts,
@@ -401,10 +589,19 @@ export const DETAIL_LOADERS: Record<string, Loader> = {
   "/reports": inboxReports,
   "/my-report": myReportReplies,
   "/izin-talepleri": pendingLeaves,
+  "/tum-izinler": leaveInfo("all"),
+  "/izin-talepleri?izinli=1": leaveInfo("team"),
   // "/izinler": myLeaveDecisions — kapalı: İzinlerim listesini çekmek
   // (/daily-reports/leaves/mine) sonuçları "görüldü" sayıyor olabilir; o zaman
   // bu sayfayı açmak İzinlerim bildirimini silerdi. Backend'de GET isteği
   // görüldü işaretlemiyorsa bu satırı açmak yeterli.
   "/satis-ziyaretleri": unreadVisits,
   "/talepler": myRequests,
+  "/kis": unreadChats,
+  "/ziyaretciler": expectedVisitors,
+  "/ziyaretcilerim": myVisitorArrivals,
+  "/kargolar": waitingShipments,
+  "/kargolarim": myShipmentArrivals,
+  "/iletisim-merkezi": pendingCalls,
+  "/aramalarim": myPendingCalls,
 };

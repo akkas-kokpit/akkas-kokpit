@@ -909,34 +909,49 @@ export function SalesVisitsAdminScreen() {
             {isLoading ? "Yükleniyor..." : "Satış ekibinde kimse yok."}
           </p>
         ) : (
-          // Telefonda yana kaydırılan tek sıra; geniş ekranda ızgara
-          <ul className="-mx-4 flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:scroll-px-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-3 xl:grid-cols-4">
+          // Herkes tek sırada: sığmazsa yana kaydırılır (alt satıra taşıp yer kaplamaz)
+          <ul className="-mx-4 flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:scroll-px-0 sm:px-0">
             {sortedTeam.map((member) => {
               const stats = statsByRep.get(member.user.id);
               const isOn = filters.reps.includes(member.user.id);
               const status = STATUS_STYLES[member.status];
+              const detail = isTodayView
+                ? member.status === "SUBMITTED" && member.submittedAt
+                  ? `${formatClock(member.submittedAt)} gönderildi`
+                  : member.status === "DRAFT"
+                    ? "Gün kapatılmadı"
+                    : "Bugün girilmedi"
+                : stats
+                  ? `son ${formatShortDate(stats.lastDate)}`
+                  : hasNarrowing
+                    ? "süzgece uyan yok"
+                    : "ziyaret yok";
               return (
-                <li key={member.user.id} className="w-40 shrink-0 snap-start sm:w-auto">
+                <li
+                  key={member.user.id}
+                  className="w-40 shrink-0 snap-start sm:w-auto sm:min-w-[150px] sm:max-w-[240px] sm:flex-1"
+                >
                   <button
                     type="button"
                     aria-pressed={isOn}
                     onClick={() => toggleRep(member.user.id)}
                     title={`${personName(member.user)}: listeyi bu kişiye süz`}
                     className={cn(
-                      "flex h-full w-full flex-col gap-0.5 rounded-xl border px-3 py-2 text-left transition-colors sm:gap-1 sm:px-4 sm:py-3",
+                      "flex h-full w-full flex-col gap-0.5 rounded-lg border px-3 py-1.5 text-left transition-colors",
                       isOn
                         ? "border-ring bg-secondary"
                         : "border-border bg-card hover:border-ring/60 hover:bg-secondary/30",
+                      !stats && !isOn && "opacity-70",
                     )}
                   >
                     <span className="flex w-full items-center justify-between gap-2">
-                      <span className="truncate text-sm font-medium">
+                      <span className="truncate text-[13px] font-medium">
                         {personName(member.user)}
                       </span>
                       {isTodayView && (
                         <span
                           className={cn(
-                            "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                            "shrink-0 rounded-full px-1.5 py-px text-[10px] font-semibold",
                             status.className,
                           )}
                         >
@@ -944,26 +959,13 @@ export function SalesVisitsAdminScreen() {
                         </span>
                       )}
                     </span>
-                    <span className="flex items-baseline gap-1.5">
-                      <span className="text-lg font-semibold tabular-nums sm:text-xl">
+                    {/* Sayı ve açıklama aynı satırda */}
+                    <span className="flex min-w-0 items-baseline gap-1.5 whitespace-nowrap">
+                      <span className="text-base font-semibold tabular-nums">
                         {stats?.count ?? 0}
                       </span>
-                      <span className="text-sm text-muted-foreground">ziyaret</span>
-                    </span>
-                    <span className="hidden text-xs text-subtle sm:block">
-                      {isTodayView
-                        ? member.status === "SUBMITTED" && member.submittedAt
-                          ? `${formatClock(member.submittedAt)} saatinde gönderildi`
-                          : member.status === "DRAFT"
-                            ? "Gün henüz kapatılmadı"
-                            : "Bugün ziyaret girilmedi"
-                        : stats
-                          ? `Son ziyaret ${formatShortDate(stats.lastDate)}`
-                          : hasNarrowing
-                            ? "Süzgeçlere uyan ziyaret yok"
-                            : filters.date === "custom"
-                              ? "Bu aralıkta gönderilmiş ziyaret yok"
-                              : `${PERIOD_PHRASES[filters.date]} gönderilmiş ziyaret yok`}
+                      <span className="text-xs text-muted-foreground">ziyaret</span>
+                      <span className="truncate text-xs text-subtle">· {detail}</span>
                     </span>
                   </button>
                 </li>

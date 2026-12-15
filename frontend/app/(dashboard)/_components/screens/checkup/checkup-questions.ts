@@ -5,7 +5,12 @@ type KeysOfType<T> = {
 }[keyof CheckupData];
 
 type YesNoKey = KeysOfType<YesNo>;
-type TextKey = Exclude<KeysOfType<string | null>, "capacityReportExpiresAt">;
+/** Tarih alanları (YYYY-AA-GG) */
+type DateKey =
+  | "capacityReportExpiresAt"
+  | "investmentIncentiveStartDate"
+  | "investmentIncentiveEndDate";
+type TextKey = Exclude<KeysOfType<string | null>, DateKey>;
 type CountKey = KeysOfType<number | null>;
 
 type Question = {
@@ -16,8 +21,8 @@ type Question = {
   note?: { key: TextKey; placeholder: string; multiline?: boolean };
   /** "Evet" seçilince görünen adet alanı */
   count?: { key: CountKey; label: string };
-  /** "Var" seçilince görünen bitiş tarihi (kapasite raporu) */
-  expiryDate?: boolean;
+  /** "Var" seçilince görünen tarih alanları (kapasite raporu bitişi, yatırım süresi) */
+  dates?: { key: DateKey; label: string; required?: boolean }[];
 };
 
 // ---------------------------------------------------------------
@@ -151,7 +156,7 @@ const DOCUMENT_QUESTIONS: Question[] = [
     label: "Kapasite raporu var mı?",
     hasLabels: true,
     note: { key: "capacityReportNote", placeholder: "Açıklama" },
-    expiryDate: true,
+    dates: [{ key: "capacityReportExpiresAt", label: "Bitiş tarihi" }],
   },
   {
     key: "hasIndustryRegistry",
@@ -164,6 +169,10 @@ const DOCUMENT_QUESTIONS: Question[] = [
     label: "Yatırım teşvik belgesi var mı?",
     hasLabels: true,
     note: { key: "investmentIncentiveNote", placeholder: "Açıklama" },
+    dates: [
+      { key: "investmentIncentiveStartDate", label: "Başlangıç tarihi", required: true },
+      { key: "investmentIncentiveEndDate", label: "Bitiş tarihi", required: true },
+    ],
   },
 ];
 

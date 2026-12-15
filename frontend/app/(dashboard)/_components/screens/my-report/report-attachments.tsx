@@ -44,6 +44,7 @@ const chipButtonClass =
 export function useAttachmentUploader(
   currentCount: number,
   onUpload: (file: File) => Promise<void>,
+  onUploadLink?: (url: string) => Promise<void>,
 ) {
   const [uploadingCount, setUploadingCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -77,7 +78,29 @@ export function useAttachmentUploader(
     }
   }
 
-  return { addFiles, uploadingCount, error };
+  /**
+   * Yapıştırılan link resimse dosya olarak eklenir. Resim değilse (sıradan
+   * bir site linki) sessizce geçilir; link metinde kalır.
+   */
+  async function addLink(url: string) {
+    if (!onUploadLink || currentCount >= ATTACHMENT_MAX_COUNT) return;
+
+    setError(null);
+    setUploadingCount((value) => value + 1);
+
+    try {
+      await onUploadLink(url);
+    } catch (err) {
+      const code = (err as { code?: string }).code;
+      if (code !== "NOT_AN_IMAGE") {
+        setError(err instanceof Error ? err.message : "Resim eklenemedi.");
+      }
+    } finally {
+      setUploadingCount((value) => value - 1);
+    }
+  }
+
+  return { addFiles, addLink, uploadingCount, error };
 }
 
 /** Editörün araç çubuğundaki "Dosya ekle" düğmesi */

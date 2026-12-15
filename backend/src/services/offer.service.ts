@@ -76,6 +76,17 @@ type UpdateTypeInput = z.infer<typeof updateTypeSchema>["body"];
 
 export type OfferDocument = "offer" | "contract";
 
+/**
+ * Teklif türünün adı, seçilen ödeme dönemine göre: "ProKVK Aylık Üyelik"
+ * türünde "Yıllık" seçildiyse "ProKVK Yıllık Üyelik". Adda dönem yoksa
+ * dönem sona parantezle eklenir.
+ */
+export function typeNameWithPeriod(name: string, period: string | null | undefined): string {
+  if (!period) return name;
+  if (/(^|\s)(Aylık|Yıllık)(\s|$)/.test(name)) return name.replace(/(^|\s)(Aylık|Yıllık)(?=\s|$)/, `$1${period}`);
+  return `${name} (${period})`;
+}
+
 /** Şablonlarda kullanılabilen etiketler ve açıklamaları (yönetim ekranında listelenir) */
 export const TEMPLATE_TAGS: { tag: string; label: string; example: string; contractOnly?: boolean }[] = [
   { tag: "teklif_no", label: "Teklif no", example: "2026KVK10000" },
@@ -975,13 +986,14 @@ export class OfferService {
    * e-posta programları bu karakterli dosya adlarını bozuk gösteriyor.
    */
   private fileBaseName(offer: OfferRow, document: OfferDocument): string {
+    const period = (offer.details as OfferDetails | null)?.odeme_donemi ?? null;
     // "A.Ş." ile bitince uzantıyla çift nokta olmasın
     const firm = safeFileBaseName(
       document === "contract" ? offer.contract!.customerName : offer.customerName,
     ).replace(/\.+$/, "");
     // Teklif no dosya adında yok: firmaya gönderilen dosyada firma adı ve teklif türü yeterli
     return asciiFileName(
-      document === "contract" ? `${firm} - Sozlesme` : `${firm} - ${offer.type.name} Teklifi`,
+      document === "contract" ? `${firm} - Sozlesme` : `${firm} - ${typeNameWithPeriod(offer.type.name, period)} Teklifi`,
     );
   }
 

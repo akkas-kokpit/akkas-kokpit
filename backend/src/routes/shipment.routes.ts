@@ -11,6 +11,7 @@ import {
     closeShipmentSchema,
     createCarrierSchema,
     createIncomingSchema,
+    createMyOutgoingSchema,
     createOutgoingSchema,
     createPackageTypeSchema,
     deliverShipmentSchema,
@@ -46,6 +47,13 @@ shipmentRouter.get(
 shipmentRouter.get("/mine/access", shipmentController.mineAccess);
 shipmentRouter.get("/mine", employee, shipmentController.listMine);
 shipmentRouter.get("/mine/unseen-count", employee, shipmentController.unseenCount);
+// Çalışan kendi adına giden kargo girer (resepsiyonun Giden listesine düşer)
+shipmentRouter.post(
+    "/mine/outgoing",
+    employee,
+    validate(createMyOutgoingSchema),
+    shipmentController.createMyOutgoing,
+);
 // "Kargolarım" açılınca gelen kargolar görüldü sayılır
 shipmentRouter.post("/mine/seen", employee, shipmentController.markSeen);
 

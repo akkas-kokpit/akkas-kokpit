@@ -15,6 +15,7 @@ import {
     type SwitchboardCall,
 } from "@/lib/calls";
 import { visitDateTime } from "@/lib/visitors";
+import { formatPhone } from "@/lib/phone";
 
 /**
  * Aramalarım (çalışan). Resepsiyonun kendisine aktardığı aramalar.
@@ -107,7 +108,7 @@ export function MyCallsScreen() {
                                     {call.callerPhone && (call.callerName || call.companyName) && (
                                         <a href={telHref(call.callerPhone)} className="font-normal underline-offset-2 opacity-90 hover:underline">
                                             {" "}
-                                            · {call.callerPhone}
+                                            · {formatPhone(call.callerPhone)}
                                         </a>
                                     )}
                                 </span>
@@ -167,7 +168,7 @@ export function MyCallsScreen() {
                                         <td className="py-1.5 pr-3 align-top whitespace-nowrap tabular-nums">
                                             {call.callerPhone ? (
                                                 <a href={telHref(call.callerPhone)} className="hover:underline">
-                                                    {call.callerPhone}
+                                                    {formatPhone(call.callerPhone)}
                                                 </a>
                                             ) : (
                                                 "—"

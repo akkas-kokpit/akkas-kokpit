@@ -1,5 +1,6 @@
 import { saveBlob } from "@/app/(dashboard)/_components/visitors/visitor-day-data";
 import { OUTCOME_LABELS, personName, type SwitchboardCall } from "@/lib/calls";
+import { formatPhone } from "@/lib/phone";
 
 // ---------------------------------------------------------------
 // Gelen aramalar listesi (Excel). Ekrandaki tabloyla aynı sütunlar; her arama
@@ -84,7 +85,7 @@ export async function downloadCallsExcel(calls: SwitchboardCall[], title: string
             timeFmt.format(at),
             call.companyName ?? "",
             call.callerName ?? "",
-            call.callerPhone ?? "",
+            formatPhone(call.callerPhone),
             call.employee ? personName(call.employee) : "Resepsiyon",
             resultText(call),
             // Görüşme notu; geri dönüldüyse altında geri dönüş notu

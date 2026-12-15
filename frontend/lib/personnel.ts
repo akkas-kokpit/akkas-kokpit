@@ -1,6 +1,7 @@
 import { API_URL, ApiError, apiFetch } from "@/lib/api";
 import { clearSession, getAccessToken } from "@/lib/auth-storage";
 import { PDKS_SCHEDULED_BREAKS } from "@/lib/pdks-lunch";
+import { formatPhone as formatPhoneDisplay } from "@/lib/phone";
 
 /* ------------------------------------------------------------------ */
 /* Sabit listeler                                                      */
@@ -249,6 +250,10 @@ export type Dependent = {
     tcNoMasked: string | null;
     phone: string | null;
     birthDate: string | null;
+    /** Düzenleme süresinin bittiği an (ISO): eklenmeden 7 gün sonra */
+    editableUntil: string;
+    /** Bu kişi kaydı şu an düzenleyip silebilir mi (kural backend'de) */
+    canEdit: boolean;
 };
 
 export type EmergencyContact = {
@@ -256,7 +261,19 @@ export type EmergencyContact = {
     fullName: string;
     relationship: string; // "Baba", "Eş", "Kardeş"…
     phone: string;
+    /** Kişi kartından (İK) mı, kişinin kendi Profilim'inden mi eklendi */
+    source: "PERSON_CARD" | "MY_PROFILE";
+    /** Düzenleme süresinin bittiği an (ISO): eklenmeden 7 gün sonra */
+    editableUntil: string;
+    /** Bu kişi kaydı kişi kartından şu an düzenleyip silebilir mi (kural backend'de) */
+    canEdit: boolean;
 };
+
+/** Düzenleme süresinden kalan gün (bugün dahil, yukarı yuvarlanır); süre dolduysa 0 */
+export function editDaysLeft(editableUntil: string, now: Date = new Date()): number {
+    const ms = new Date(editableUntil).getTime() - now.getTime();
+    return ms > 0 ? Math.ceil(ms / (24 * 60 * 60 * 1000)) : 0;
+}
 
 /* Düzenleme girdileri: kart bölüm bölüm kaydedilir, hepsi kısmi */
 
@@ -267,7 +284,6 @@ export type PersonnelProfileInput = Partial<{
     jobTitleId: number | null;
     employmentStatus: EmploymentStatus;
     workType: WorkType | null;
-    workLocation: WorkLocation | null;
     shiftName: string | null;
     shiftStartTime: string | null;
     shiftEndTime: string | null;
@@ -330,7 +346,7 @@ export type SensitiveLog = {
     actor: { id: number; fullName: string };
     createdAt: string;
 };
-export type EmergencyContactInput = Omit<EmergencyContact, "id">;
+export type EmergencyContactInput = Pick<EmergencyContact, "fullName" | "relationship" | "phone">;
 
 /* ------------------------------------------------------------------ */
 /* API — backend'de /personnel altında                                 */
@@ -354,6 +370,21 @@ export async function updateProfile(
         { method: "PATCH", body: JSON.stringify(input) },
     );
     return r.profile;
+}
+
+/**
+ * Çalışma modeli: ekip yöneticisi Ekibim ekranından belirler (Admin herkesi).
+ * Kişi kartı formunda düzenlenmez.
+ */
+export async function updateWorkLocation(
+    userId: number,
+    workLocation: WorkLocation | null,
+): Promise<WorkLocation | null> {
+    const r = await apiFetch<{ userId: number; workLocation: WorkLocation | null }>(
+        `${base(userId)}/work-location`,
+        { method: "PATCH", body: JSON.stringify({ workLocation }) },
+    );
+    return r.workLocation;
 }
 
 /* "Göster": açık değer ayrı istekle gelir, her çağrı backend'de kayda geçer */
@@ -473,6 +504,24 @@ export async function addDependent(
     return r.dependent;
 }
 
+
+/** Eklendikten sonra 7 gün; gönderilmeyen alana dokunulmaz */
+export async function updateDependent(
+    userId: number,
+    dependentId: number,
+    input: Partial<DependentInput>,
+): Promise<Dependent> {
+    const r = await apiFetch<{ dependent: Dependent }>(
+        `${base(userId)}/dependents/${dependentId}`,
+        { method: "PATCH", body: JSON.stringify(input) },
+    );
+    return r.dependent;
+}
+
+export async function deleteDependent(userId: number, dependentId: number): Promise<void> {
+    await apiFetch(`${base(userId)}/dependents/${dependentId}`, { method: "DELETE" });
+}
+
 /* Acil durum */
 
 export async function addEmergencyContact(
@@ -484,6 +533,24 @@ export async function addEmergencyContact(
         { method: "POST", body: JSON.stringify(input) },
     );
     return r.contact;
+}
+
+
+/** Yalnızca kişi kartından eklenen kayıt, eklendikten sonra 7 gün */
+export async function updateEmergencyContact(
+    userId: number,
+    contactId: number,
+    input: Partial<EmergencyContactInput>,
+): Promise<EmergencyContact> {
+    const r = await apiFetch<{ contact: EmergencyContact }>(
+        `${base(userId)}/emergency-contacts/${contactId}`,
+        { method: "PATCH", body: JSON.stringify(input) },
+    );
+    return r.contact;
+}
+
+export async function deleteEmergencyContact(userId: number, contactId: number): Promise<void> {
+    await apiFetch(`${base(userId)}/emergency-contacts/${contactId}`, { method: "DELETE" });
 }
 
 /* Evraklar */
@@ -861,7 +928,7 @@ export function phoneLineKind(name: string | null | undefined): PhoneLineKind {
     return null;
 }
 
-/** Listede gösterilecek hat: "Dahili 1234" ya da "0532 123 45 67 · Turkcell" */
+/** Listede gösterilecek hat: "Dahili 1234" ya da "0 532 123 45 67 · Turkcell" */
 export function phoneLineLabel(a: Pick<AssetListItem, "category" | "phoneNumber" | "operator" | "operatorOther">): string | null {
     if (!a.phoneNumber) return null;
     if (phoneLineKind(a.category.name) === "DESK") return `Dahili ${a.phoneNumber}`;
@@ -869,7 +936,7 @@ export function phoneLineLabel(a: Pick<AssetListItem, "category" | "phoneNumber"
     return op ? `${formatPhone(a.phoneNumber)} · ${op}` : formatPhone(a.phoneNumber);
 }
 
-/** "0532 123 45 67", "+90 532..." → "5321234567"; geçersizse null */
+/** "0 532 123 45 67", "+90 532..." → "5321234567"; geçersizse null */
 export function normalizePhone(value: string): string | null {
     let digits = value.replace(/\D/g, "");
     if (digits.length === 12 && digits.startsWith("90")) digits = digits.slice(2);
@@ -877,11 +944,9 @@ export function normalizePhone(value: string): string | null {
     return /^5\d{9}$/.test(digits) ? digits : null;
 }
 
-/** "5321234567" → "0532 123 45 67" */
+/** "5321234567" → "0 532 123 45 67" */
 export function formatPhone(digits: string): string {
-    return digits.length === 10
-        ? `0${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6, 8)} ${digits.slice(8)}`
-        : digits;
+    return formatPhoneDisplay(digits);
 }
 
 /** Listeden seçilen operatör ya da "Diğer" ile yazılan ad */

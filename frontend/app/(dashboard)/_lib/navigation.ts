@@ -1,4 +1,5 @@
 import {
+  MapPin,
   CalendarCheck,
   CalendarClock,
   CalendarDays,
@@ -13,6 +14,7 @@ import {
   FileText,
   GraduationCap,
   LibraryBig,
+  MessageCircle,
   HandCoins,
   Handshake,
   House,
@@ -27,6 +29,7 @@ import {
   PhoneIncoming,
   PhoneCall,
   Users,
+  UsersRound,
   Laptop,
   MessageSquareText,
   Package,
@@ -51,6 +54,7 @@ import {
  */
 export const PERMISSION_GROUPS = [
   "Genel",
+  "Kokpit İletişim Sistemi (KİS)",
   "Kişiler",
   "Kişi Kartı",
   "Kullanıcı İşlemleri",
@@ -81,6 +85,7 @@ export type PermissionGroup = (typeof PERMISSION_GROUPS)[number];
  * Gruplar ilk açılışta kapalı gelir (içindeki bir sayfadaysan açık gelir).
  */
 export const NAVIGATION_GROUPS = {
+  people: { title: "Kişiler", icon: Users },
   assets: { title: "Demirbaş Yönetimi", icon: Package },
   vehicles: { title: "Araç Yönetimi", icon: CarFront },
   reports: { title: "Günlük Raporlar", icon: FileText },
@@ -124,13 +129,39 @@ export const navigationItems = [
     permissionLabel: "Ana sayfayı görüntüle",
     permissionGroup: "Genel",
   },
+  /* ---------- KİS – Kokpit İletişim Sistemi (Duyurular'ın yerine) ---------- */
   {
-    label: "Kişiler",
+    // Yetkilendirme'de "KİS'i görüntüle" işaretli olanlar görür ve yazışır.
+    // Birebir ve grup mesajlaşma; okunmamış mesaj sayısı menüde rozet olarak görünür.
+    label: "KİS",
+    href: "/kis",
+    icon: MessageCircle,
+    permission: "chat:use",
+    permissionLabel: "KİS'i görüntüle",
+    permissionGroup: "Kokpit İletişim Sistemi (KİS)",
+    newUntil: "2027-02-28",
+  },
+  {
+    label: "Tüm Kişiler",
     href: "/kisiler",
     icon: Users,
     permission: "people:view",
     permissionLabel: "Kişi listesini görüntüle",
     permissionGroup: "Kişiler",
+    group: "people",
+  },
+  {
+    // Ekip yöneticisine kendiliğinden açılır (backend: utils/effective-permissions.ts).
+    // Ekibinin bugünkü mesai durumu ve çalışma modeli. Yönetici yalnız kendi
+    // ekiplerini, Admin bütün ekipleri ve "Ekipsiz"i görür.
+    label: "Ekibim",
+    href: "/ekibim",
+    icon: UsersRound,
+    permission: "my-teams:view",
+    permissionLabel: "Ekibim (ekip yöneticisine kendiliğinden açılır)",
+    permissionGroup: "Kişiler",
+    group: "people",
+    newUntil: "2026-12-31",
   },
   /* ---------- Demirbaş Yönetimi ---------- */
   {
@@ -242,7 +273,7 @@ export const navigationItems = [
   },
   {
     // Eski adı "Günlük kayıtlarım"; adres aynı kaldı (/panel)
-    label: "Araç Planı",
+    label: "Günlük Araç Planı",
     href: "/panel",
     icon: NotebookPen,
     permission: "my-entries:manage",
@@ -306,12 +337,13 @@ export const navigationItems = [
     group: "leaves",
   },
   {
-    // Yalnızca İK: "Tüm izinleri yönet (İK)" yetkisiyle açılır, ayrı yetki kutusu yok
+    // Yalnızca İK: "Tüm izinleri gör (İK)" yetkisiyle açılır, ayrı yetki kutusu yok.
+    // Onay vermez; onaylanan izinler bilgi olarak zile düşer.
     label: "Tüm İzinler",
     href: "/tum-izinler",
     icon: CalendarDays,
     permission: "leaves:approve",
-    permissionLabel: "Tüm izinleri yönet (İK)",
+    permissionLabel: "Tüm izinleri gör (İK)",
     permissionGroup: "İzinler",
     group: "leaves",
   },
@@ -380,9 +412,22 @@ export const navigationItems = [
     group: "pdks",
   },
   {
+    // Ekip yöneticisine otomatik açılır ve yalnız kendi ekibini görür;
+    // herkesi görmek için "pdks:view-all" gerekir (Admin'de açık).
     label: "Tüm Personel Takibi",
     href: "/csys/personel-takibi",
     icon: Timer,
+    permission: "pdks:admin",
+    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
+    group: "pdks",
+  },
+  {
+    // Rapor Takvimi gibi: kişi × gün; günlük hedef tamamlandı / tamamlanmadı.
+    // Tüm Personel Takibi ile aynı kapsam (yönetici kendi ekibini görür).
+    label: "Mesai Takvimi",
+    href: "/csys/mesai-takvimi",
+    icon: CalendarCheck,
     permission: "pdks:admin",
     permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
     permissionGroup: "Çalışma Süresi Yönetim Sistemi",
@@ -649,6 +694,16 @@ export const navigationItems = [
     icon: ShieldCheck,
     permission: "permissions:manage",
     permissionLabel: "Rol izinlerini değiştir",
+    permissionGroup: "Yönetim",
+    group: "account",
+  },
+  {
+    // ÇSYS: QR kodları sabit; QR'ın geçerli olduğu konumlar buradan yönetilir
+    label: "QR Lokasyonları",
+    href: "/qr-lokasyonlari",
+    icon: MapPin,
+    permission: "pdks:locations",
+    permissionLabel: "QR lokasyonlarını yönet",
     permissionGroup: "Yönetim",
     group: "account",
   },

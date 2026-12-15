@@ -207,6 +207,16 @@ export class ShipmentController {
         res.status(HTTP_STATUS.OK).json({ canView });
     });
 
+    /** Çalışan kendi adına giden kargo girer; resepsiyonun Giden listesine düşer */
+    createMyOutgoing = handle(async (req, res) => {
+        const actorId = actorIdOf(req);
+        const shipment = await this.service.createOutgoing(actorId, {
+            ...(req.body as Omit<CreateOutgoingInput, "employeeId">),
+            employeeId: actorId,
+        });
+        res.status(HTTP_STATUS.CREATED).json({ shipment });
+    });
+
     listMine = handle(async (req, res) => {
         res.status(HTTP_STATUS.OK).json(await this.service.listMine(actorIdOf(req)));
     });

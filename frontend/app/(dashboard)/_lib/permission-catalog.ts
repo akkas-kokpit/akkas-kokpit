@@ -24,10 +24,25 @@ export type PermissionInfo = {
  * buraya yazılmaz; navigation.ts'teki menü listesinden kendiliğinden gelir.
  */
 const ACTION_PERMISSIONS = {
+  "chat:create-group": {
+    label: "KİS'te grup kur",
+    group: "Kokpit İletişim Sistemi (KİS)",
+    note: "Bu yoksa kişi birebir yazışır ve eklendiği gruplarda konuşur, yeni grup kuramaz.",
+  },
+  "chat:broadcast": {
+    label: "KİS'te toplu mesaj gönder",
+    group: "Kokpit İletişim Sistemi (KİS)",
+    note: "Bir mesajı birden çok kişiye, her birine kendi birebir sohbetinde ayrı ayrı gönderir.",
+  },
   "report-calendar:view-all": {
     label: "Rapor takviminde herkesi görüntüle",
     group: "Günlük raporlar",
     note: "Bu yoksa takvimde yalnız yönettiği ekipler ve kendisine rapor gönderenler görünür.",
+  },
+  "pdks:view-all": {
+    label: "Tüm Personel Takibi'nde herkesi görüntüle",
+    group: "Çalışma Süresi Yönetim Sistemi",
+    note: "Bu yoksa Tüm Personel Takibi'nde yalnız yönettiği ekipler görünür.",
   },
   "kpi:view-all": {
     label: "Tüm personelin performansını görüntüle",
@@ -155,8 +170,14 @@ const ACTION_PERMISSIONS = {
     note: "Check-Up Raporu sayfasındaki Excel'e aktar butonu (firma iletişim bilgileri dahil)",
   },
 
-  // "leaves:approve" (Tüm izinleri yönet) artık "Tüm İzinler" sayfasının izni:
+  // "leaves:approve" (Tüm izinleri gör) "Tüm İzinler" sayfasının izni:
   // navigation.ts'ten gelir, açıklaması PAGE_NOTES'ta.
+
+  "leaves:final-approve": {
+    label: "Yöneticisi olmayanların izinlerini onayla",
+    group: "İzinler",
+    note: "Ekip yöneticilerinin ve hiçbir ekipte olmayan kişilerin izin taleplerini onaylar ya da reddeder, PDKS uyuşmazlıklarını çözer. İzin Talepleri sayfası kendiliğinden açılır. Ekipte olanların taleplerini yöneticisi onaylar; kimse kendi talebini onaylayamaz",
+  },
 
   "requests:manage": {
     label: "Talepleri yönet",
@@ -194,7 +215,7 @@ const ACTION_PERMISSIONS = {
   "companies:suggest": {
     label: "Firma adı önerilerini görüntüle",
     group: "Genel",
-    note: "Firma adı yazılan formlarda (müşteri ziyareti, Check-Up, teklif) cari listesi ve yetkililerin eklediği firmalar önerilir; firma seçilince adres, çalışan sayısı ve görüşülen kişiler doldurulur. Listede olmayan firmayı yazıp kaydederse firma listeye eklenir. Bu izni olmayan kişi sadece kendi önceki kayıtlarındaki firmaları görür ve firma ekleyemez. Ziyaret notları ve Check-Up cevapları gelmez",
+    note: "Firma adı yazılan formlarda (müşteri ziyareti, Check-Up, teklif) cari listesi ve yetkililerin eklediği firmalar önerilir; firma seçilince adres, çalışan sayısı ve görüşülen kişiler doldurulur. Listede olmayan firmayı yazıp kaydederse firma listeye eklenir. Bu izni olmayan kişi sadece kendi önceki kayıtlarındaki firmaları görür ve firma ekleyemez. Ziyaret notları ve Check-Up cevapları gelmez. Ekip rolünden gelmez: kişiye ya da kişinin kendi rolüne verilmelidir. Teklif hazırlama izni tek başına firma listesini açmaz",
   },
 } satisfies Record<string, PermissionInfo>;
 
@@ -226,7 +247,7 @@ const PAGE_NOTES: Partial<Record<PagePermission, string>> = {
     "Sayfayı açar; kişi yalnızca kendisine gönderilen raporları görür (herkesin raporunu sadece Admin görür). Ekip yöneticileri ve kendisine rapor gönderilmiş kişiler bu izin olmadan da sayfayı görür",
   "leaves:view": "Kendi izin bakiyesini ve geçmişini görür, izin talep eder, bekleyen talebini geri çeker",
   "leaves:approve":
-    "Herkesin izinlerini görür ve Excel'e aktarır; ekip yöneticisi olmayan kişilerin taleplerini onaylar. \"İzin talepleri\" izniyle birlikte verilmeli",
+    "Herkesin izinlerini görür ve Excel'e aktarır; onaylanan izinler zilinde bilgi olarak görünür. İzin onaylamaz (onay ekip yöneticisinde, yöneticisi olmayanlarınki \"Yöneticisi olmayanların izinlerini onayla\" yetkisinde)",
   "requests:view":
     "Talep açar; kendi açtığı ve kendisine atanan talepleri görür. Tüm talepleri yönetmek için \"Talepleri yönet\" de verilmeli",
   "projects:report":

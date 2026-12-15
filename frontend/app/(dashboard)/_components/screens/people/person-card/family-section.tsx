@@ -6,15 +6,21 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
     addDependent,
+    deleteDependent,
     DEPENDENT_RELATION_LABELS,
+    updateDependent,
     type Dependent, type DependentRelation,
 } from "@/lib/personnel";
+import { ConfirmDialog } from "../../../confirm-dialog";
 import {
     formatDate, InputField, orNull, Section,
     TextInput, Value,
 } from "../person-card-ui";
 import { DateField, todayIso } from "./date-field";
 import type { Notify } from "../person-sections";
+import { EditRuleInfo, EditWindowBadge, RecordActions } from "./record-actions";
+import { formatPhoneInput } from "@/lib/phone";
+import { formatPhone as formatPhoneDisplay } from "@/lib/phone";
 
 const digits = (v: string) => v.replace(/\D/g, "");
 const lettersOnly = (v: string) => v.replace(/[^\p{L}\s'.-]/gu, "");
@@ -23,15 +29,9 @@ const errMsg = (err: unknown, fallback: string) =>
 /** Yakınlık seçenekleri: Eş, Çocuk, Anne, Baba */
 const RELATIONS = Object.keys(DEPENDENT_RELATION_LABELS) as DependentRelation[];
 
-/** Türkiye telefonu: yazarken "0532 123 45 67" biçimine sokar (Acil durum ile aynı) */
+/** Türkiye telefonu: yazarken "0 532 123 45 67" biçimine sokar (Acil durum ile aynı) */
 function formatPhone(raw: string): string {
-    let d = raw.replace(/\D/g, "");
-    if (d.startsWith("90")) d = d.slice(2);
-    if (d && !d.startsWith("0")) d = `0${d}`;
-    d = d.slice(0, 11);
-    return [d.slice(0, 4), d.slice(4, 7), d.slice(7, 9), d.slice(9, 11)]
-        .filter(Boolean)
-        .join(" ");
+    return formatPhoneInput(raw);
 }
 
 /** 0 ile başlayan 11 hane (cep veya sabit hat) */
@@ -106,8 +106,8 @@ type DependentDraft = {
 };
 
 /**
- * Aile bilgileri: yetkili kişi yeni kayıt ekleyebilir;
- * eklenmiş kayıtlar düzenlenemez, silinemez.
+ * Aile bilgileri: yetkili kişi yeni kayıt ekleyebilir. Eklenen kayıt
+ * 7 gün boyunca düzenlenip silinebilir, sonra kilitlenir (Admin hariç).
  */
 export function FamilySection({
     userId,
@@ -128,8 +128,14 @@ export function FamilySection({
     const [busy, setBusy] = useState(false);
     /** Kaydet'e basıldı: tüm alan hataları gösterilir */
     const [submitted, setSubmitted] = useState(false);
+    /** Düzenlenen kaydın numarası (null = yeni kayıt ya da form kapalı) */
+    const [editingId, setEditingId] = useState<number | null>(null);
+    /** Silme onayı bekleyen kayıt */
+    const [pendingDelete, setPendingDelete] = useState<Dependent | null>(null);
+    const [deleting, setDeleting] = useState(false);
 
     function open() {
+        setEditingId(null);
         setAdding(true);
         setDraft({
             relation: items.some((i) => i.relation === "SPOUSE") ? "CHILD" : "SPOUSE",
@@ -141,36 +147,76 @@ export function FamilySection({
         setSubmitted(false);
     }
 
+    function startEdit(item: Dependent) {
+        setEditingId(item.id);
+        setAdding(false);
+        setDraft({
+            relation: item.relation,
+            fullName: item.fullName ?? "",
+            phone: item.phone ?? "",
+            birthDate: item.birthDate ?? "",
+        });
+        setError(null);
+        setSubmitted(false);
+    }
+
     function close() {
         setAdding(false);
+        setEditingId(null);
         setDraft(null);
         setError(null);
         setSubmitted(false);
     }
 
     async function save() {
-        if (!draft || !adding) return;
+        if (!draft || (!adding && editingId === null)) return;
         setSubmitted(true);
         if (Object.keys(draftErrors(draft)).length > 0) return;
         const phone = draft.phone.trim();
 
+        const input = {
+            relation: draft.relation,
+            fullName: orNull(draft.fullName),
+            phone: phone || null,
+            birthDate: draft.birthDate || null,
+        };
+
         setBusy(true);
         try {
-            const row = await addDependent(userId, {
-                relation: draft.relation,
-                fullName: orNull(draft.fullName),
-                phone: phone || null,
-                birthDate: draft.birthDate || null,
-            });
-            onChange([...items, row]);
+            if (editingId !== null) {
+                const row = await updateDependent(userId, editingId, input);
+                onChange(items.map((i) => (i.id === row.id ? row : i)));
+                onNotify({ kind: "success", title: "Aile bilgisi güncellendi." });
+            } else {
+                const row = await addDependent(userId, input);
+                onChange([...items, row]);
+                onNotify({ kind: "success", title: "Aile bilgisi kaydedildi." });
+            }
             close();
-            onNotify({ kind: "success", title: "Aile bilgisi kaydedildi." });
         } catch (err) {
             setError(errMsg(err, "Kaydedilemedi."));
         } finally {
             setBusy(false);
         }
     }
+
+    async function confirmDelete() {
+        if (!pendingDelete) return;
+        setDeleting(true);
+        try {
+            await deleteDependent(userId, pendingDelete.id);
+            onChange(items.filter((i) => i.id !== pendingDelete.id));
+            setPendingDelete(null);
+            onNotify({ kind: "success", title: "Aile bilgisi silindi." });
+        } catch (err) {
+            setPendingDelete(null);
+            onNotify({ kind: "error", title: errMsg(err, "Silinemedi.") });
+        } finally {
+            setDeleting(false);
+        }
+    }
+
+    const formOpen = adding || editingId !== null;
 
     const sorted = [...items].sort(
         (a, b) => RELATION_ORDER[a.relation] - RELATION_ORDER[b.relation],
@@ -181,10 +227,11 @@ export function FamilySection({
             id="pc-family"
             title="Aile"
             description="Eş, çocuklar, anne ve baba"
-            canEdit={canEdit && !adding}
+            canEdit={canEdit && !formOpen}
             addLabel="Kişi ekle"
             onAdd={open}
         >
+            {canEdit && <EditRuleInfo kind="family" />}
             <div className="flex flex-col divide-y divide-secondary">
                 {adding && draft && (
                     <DependentForm draft={draft} setDraft={setDraft} error={error} busy={busy} submitted={submitted} onCancel={close} onSave={save} />
@@ -194,10 +241,12 @@ export function FamilySection({
                     <p className="py-2 text-sm text-muted-foreground">Kayıt yok.</p>
                 )}
 
-                {sorted.map((item) => (
+                {sorted.map((item) => editingId === item.id && draft ? (
+                    <DependentForm key={item.id} draft={draft} setDraft={setDraft} error={error} busy={busy} submitted={submitted} onCancel={close} onSave={save} />
+                ) : (
                     <div
                         key={item.id}
-                        className="grid grid-cols-1 items-center gap-x-4 gap-y-2 py-2.5 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)]"
+                        className="grid grid-cols-1 items-center gap-x-4 gap-y-2 py-2.5 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_4rem]"
                     >
                         {/* Ad, yakınlık */}
                         <div className="flex min-w-0 items-center">
@@ -205,9 +254,12 @@ export function FamilySection({
                                 <span className="truncate text-sm font-medium leading-5">
                                     <Value>{item.fullName}</Value>
                                 </span>
-                                <span className="w-fit rounded border border-border px-1 text-[10px] leading-4 text-subtle">
-                                    {DEPENDENT_RELATION_LABELS[item.relation]}
-                                </span>
+                                <div className="flex flex-wrap items-center gap-1">
+                                    <span className="w-fit rounded border border-border px-1 text-[10px] leading-4 text-subtle">
+                                        {DEPENDENT_RELATION_LABELS[item.relation]}
+                                    </span>
+                                    {canEdit && <EditWindowBadge editableUntil={item.editableUntil} />}
+                                </div>
                             </div>
                         </div>
 
@@ -219,7 +271,7 @@ export function FamilySection({
                                         href={`tel:${item.phone.replace(/\s+/g, "")}`}
                                         className="truncate tabular-nums hover:underline"
                                     >
-                                        {item.phone}
+                                        {formatPhoneDisplay(item.phone)}
                                     </a>
                                 ) : (
                                     <span className="text-subtle">Telefon yok</span>
@@ -238,9 +290,32 @@ export function FamilySection({
                                 )}
                             </RowInfo>
                         </div>
+
+                        {/* Düzenle / sil (7 gün) ya da kilit */}
+                        {canEdit && (
+                            <RecordActions
+                                canEdit={item.canEdit}
+                                editableUntil={item.editableUntil}
+                                disabled={formOpen}
+                                onEdit={() => startEdit(item)}
+                                onDelete={() => setPendingDelete(item)}
+                            />
+                        )}
                     </div>
                 ))}
             </div>
+
+            <ConfirmDialog
+                open={pendingDelete !== null}
+                title="Aile kaydı silinsin mi?"
+                confirmLabel="Sil"
+                busyLabel="Siliniyor…"
+                isBusy={deleting}
+                onConfirm={confirmDelete}
+                onCancel={() => setPendingDelete(null)}
+            >
+                {pendingDelete?.fullName ?? "Bu kayıt"} aile bilgilerinden silinecek. Bu işlem geri alınamaz.
+            </ConfirmDialog>
         </Section>
     );
 }
@@ -302,7 +377,7 @@ function DependentForm({
                             type="tel"
                             inputMode="tel"
                             autoComplete="off"
-                            placeholder="05xx xxx xx xx"
+                            placeholder="0 5xx xxx xx xx"
                             value={draft.phone}
                             onChange={(v) => up("phone", formatPhone(v))}
                             className="tabular-nums"

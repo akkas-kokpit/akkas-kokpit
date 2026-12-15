@@ -164,6 +164,43 @@ function getIdleDetector() {
   return (window as Window & { IdleDetector?: PdksIdleDetectorConstructor }).IdleDetector;
 }
 
+// Hareketsizlik teyidi açık kaldığı süre boyunca uyarı sesi çalar (ses dosyası gerekmez).
+// Tüm sesler baştan AudioContext zaman çizelgesine yazılır; arka plan sekmesinde
+// zamanlayıcı kısıtlamasından etkilenmez. Dönen fonksiyon sesi anında durdurur.
+function startPresenceAlarm(durationSec: number): () => void {
+  const Ctx = window.AudioContext ??
+    (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctx || durationSec <= 0) return () => {};
+  let ctx: AudioContext;
+  try {
+    ctx = new Ctx();
+  } catch {
+    return () => {};
+  }
+  void ctx.resume().catch(() => {});
+  const start = ctx.currentTime + 0.05;
+  const end = start + durationSec;
+  const notes = [880, 660, 880, 660];
+  const PATTERN_GAP = 2.5; // her 2.5 saniyede bir "ding-dong ding-dong"
+  for (let base = start; base < end; base += PATTERN_GAP) {
+    notes.forEach((freq, i) => {
+      const t = base + i * 0.28;
+      if (t >= end) return;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(0.4, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.26);
+    });
+  }
+  return () => void ctx.close().catch(() => {});
+}
+
 export function PdksScreen() {
   const [today, setToday] = useState<PdksToday | null>(null);
   const [loading, setLoading] = useState(true);
@@ -464,6 +501,16 @@ navigator.geolocation.getCurrentPosition(
     const dialog = presenceDialog.current;
     if (presenceDialogOpen && dialog && !dialog.open) dialog.showModal();
   }, [presenceDialogOpen]);
+
+  // Teyit düğmesi ekranda kaldığı sürece ses çal; teyit verilince veya süre dolunca sustur
+  // (süre dolunca pendingPresence null olur ve cleanup sesi keser)
+  const pendingPresenceKey = pendingPresence?.requestedAt ?? null;
+  const pendingPresenceExpiresAt = pendingPresence?.expiresAt ?? null;
+  useEffect(() => {
+    if (!pendingPresenceKey || !pendingPresenceExpiresAt) return;
+    const windowSec = (Date.parse(pendingPresenceExpiresAt) - Date.parse(pendingPresenceKey)) / 1000;
+    return startPresenceAlarm(Number.isFinite(windowSec) ? windowSec : 60);
+  }, [pendingPresenceKey, pendingPresenceExpiresAt]);
 
   useEffect(() => {
     if (remoteSessionId == null || !getIdleDetector()) return;

@@ -15,6 +15,7 @@ import { dailyReportController } from "../modules/daily-report/daily-report.modu
 import {
   addCommentSchema,
   attendanceDecisionSchema,
+  attachmentFromUrlSchema,
   attachmentIdSchema,
   createLeaveSchema,
   decideLeaveSchema,
@@ -26,6 +27,8 @@ import {
   requestLeaveSchema,
   reportIdSchema,
   saveReportSchema,
+  deleteDraftSchema,
+  trashIdSchema,
   searchMyReportsSchema,
   reportCalendarSchema,
 } from "../schemas/daily-report.schema.js";
@@ -38,6 +41,8 @@ export const dailyReportRouter = Router();
 const LEAVES_VIEW = "leaves:view";
 /** "İzin Talepleri" sayfasının izni: ekibin izinlerini görme ve onaylama */
 const LEAVE_REQUESTS_VIEW = "leave-requests:view";
+/** "Tüm izinleri yönet (İK)": şirketteki herkesin izinleri, "X izinli" bildirimi */
+const LEAVES_APPROVE = "leaves:approve";
 
 /** Bu izinlerden biri yoksa 403 (kimin izni olduğu ayrıca serviste kontrol edilir) */
 function requireAnyLeavePermission(...permissions: string[]) {
@@ -140,6 +145,33 @@ dailyReportRouter.put(
   dailyReportController.saveDraft,
 );
 
+dailyReportRouter.delete(
+  "/me/draft",
+  reportWriters,
+  validate(deleteDraftSchema),
+  dailyReportController.deleteDraft,
+);
+
+dailyReportRouter.get(
+  "/me/trash",
+  reportWriters,
+  dailyReportController.getTrash,
+);
+
+dailyReportRouter.post(
+  "/me/trash/:id/restore",
+  reportWriters,
+  validate(trashIdSchema),
+  dailyReportController.restoreDraft,
+);
+
+dailyReportRouter.delete(
+  "/me/trash/:id",
+  reportWriters,
+  validate(trashIdSchema),
+  dailyReportController.purgeDraft,
+);
+
 dailyReportRouter.post(
   "/me/submit",
   reportWriters,
@@ -152,6 +184,13 @@ dailyReportRouter.post(
   reportWriters,
   reportFileUpload,
   dailyReportController.uploadAttachment,
+);
+
+dailyReportRouter.post(
+  "/me/attachments/from-url",
+  reportWriters,
+  validate(attachmentFromUrlSchema),
+  dailyReportController.attachFromUrl,
 );
 
 dailyReportRouter.delete(
@@ -255,6 +294,34 @@ dailyReportRouter.get(
   "/leaves/pending-count",
   countOrZero(LEAVE_REQUESTS_VIEW),
   dailyReportController.getPendingLeaveCount,
+);
+
+/**
+ * Zil: yeni onaylanan izinler ("X izinli"). İK herkesinkini (Tüm İzinler),
+ * yönetici ?scope=team ile ekibininkini (İzin Talepleri) görür. Yetkisi olmayana 0.
+ * İK mi yönetici mi olduğu serviste ayrılır.
+ */
+dailyReportRouter.get(
+  "/leaves/info-count",
+  (req: Request, res: Response, next: NextFunction) =>
+    countOrZero(req.query.scope === "team" ? LEAVE_REQUESTS_VIEW : LEAVES_APPROVE)(
+      req,
+      res,
+      next,
+    ),
+  dailyReportController.getLeaveInfoCount,
+);
+
+dailyReportRouter.get(
+  "/leaves/info",
+  requireAnyLeavePermission(LEAVES_APPROVE, LEAVE_REQUESTS_VIEW),
+  dailyReportController.getLeaveInfo,
+);
+
+dailyReportRouter.post(
+  "/leaves/info/seen",
+  requireAnyLeavePermission(LEAVES_APPROVE, LEAVE_REQUESTS_VIEW),
+  dailyReportController.markLeaveInfoSeen,
 );
 
 /** İzinli günde PDKS kaydı çıkan izin için karar (yetki serviste) */

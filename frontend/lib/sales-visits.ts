@@ -604,7 +604,7 @@ const mock = (() => {
       contactTitle: "Genel müdür",
       employeeCount: 85,
       address: "İkitelli OSB, Başakşehir / İstanbul",
-      phone: "0532 000 00 00",
+      phone: "0 532 000 00 00",
       email: "murat@ornekfirma.com",
       notes:
         "Yeni hat yatırımı planlıyorlar. Teşvik konusunu ayrıca konuşmak istedi.",

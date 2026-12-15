@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { AUTO_SOURCES } from "../services/performance-auto.service.js";
+
 const id = z.coerce.number().int().positive("Geçersiz numara.");
 const text = (max: number) =>
   z.string().trim().max(max, `En fazla ${max} karakter yazılabilir.`).nullable().optional();
@@ -9,11 +11,26 @@ export const dashboardSchema = z.object({
   query: z.object({ periodId: id.optional() }),
 });
 
+const periodType = z.enum(["WEEKLY", "MONTHLY", "QUARTERLY", "HALF_YEARLY", "YEARLY", "CUSTOM"]);
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tarih YYYY-AA-GG biçiminde olmalı.");
+
+/**
+ * Yeni dönem: tip + dönemin içindeki herhangi bir gün (startDate). Özel tipte
+ * bitiş de verilir. Eski istemciler için { year, month } aylık dönem açar.
+ */
 export const createPeriodSchema = z.object({
-  body: z.object({
-    year: z.number().int().min(2024).max(2100),
-    month: z.number().int().min(1).max(12),
-  }),
+  body: z.union([
+    z.object({
+      type: periodType,
+      startDate: day,
+      endDate: day.optional(),
+      name: z.string().trim().max(120).optional(),
+    }),
+    z.object({
+      year: z.number().int().min(2024).max(2100),
+      month: z.number().int().min(1).max(12),
+    }),
+  ]),
 });
 
 export const periodStatusSchema = z.object({
@@ -78,6 +95,7 @@ export const settingsSchema = z.object({
     targetScore: z.number().int().min(0).max(100),
     selfReviewEnabled: z.boolean(),
     peerMinCount: z.number().int().min(1).max(10),
+    periodType: periodType.optional(),
   }),
 });
 
@@ -90,6 +108,10 @@ const competencyBody = z.object({
   forDepartment: z.boolean().optional(),
   forLeader: z.boolean().optional(),
   weight: z.number().int().min(0).max(100).optional(),
+  systemHint: z
+    .enum(Object.keys(AUTO_SOURCES) as [string, ...string[]])
+    .nullable()
+    .optional(),
   sortOrder: z.number().int().min(0).max(10000).optional(),
   isActive: z.boolean().optional(),
 });
@@ -122,14 +144,25 @@ export const saveDepartmentRatingSchema = z.object({
   body: saveReviewSchema.shape.body.pick({ answers: true, comment: true, submit: true }),
 });
 
+export const KPI_SOURCES = [
+  "MANUAL",
+  "OFFER_COUNT",
+  "OFFER_CONVERSION",
+  "VISIT_COUNT",
+  "REPORT_RATE",
+  "TASK_DONE_COUNT",
+  "TASK_ON_TIME_RATE",
+] as const;
+
 const kpiBody = z.object({
   name: z.string().trim().min(1, "KPI adı zorunludur.").max(120),
   description: text(300),
   unit: z.string().trim().min(1, "Birim zorunludur.").max(20),
   direction: z.enum(["HIGHER_IS_BETTER", "LOWER_IS_BETTER"]),
-  source: z.enum(["MANUAL", "OFFER_COUNT", "OFFER_CONVERSION", "VISIT_COUNT", "REPORT_RATE"]),
+  source: z.enum(KPI_SOURCES),
   target: z.number().positive("Hedef 0'dan büyük olmalı.").max(1e12),
   weight: z.number().int().min(0).max(100),
+  scaleTarget: z.boolean().optional(),
   isActive: z.boolean().optional(),
 });
 
@@ -184,4 +217,28 @@ export const updateGoalSchema = z.object({
 
 export const goalIdSchema = z.object({
   params: z.object({ goalId: id }),
+});
+
+export const personalKpiListSchema = z.object({
+  params: z.object({ periodId: id, employeeId: id }),
+});
+
+export const createPersonalKpiSchema = z.object({
+  params: z.object({ employeeId: id }),
+  body: kpiBody,
+});
+
+export const updatePersonalKpiSchema = z.object({
+  params: z.object({ kpiId: id }),
+  body: kpiBody.partial(),
+});
+
+export const copyPersonalKpiSchema = z.object({
+  params: z.object({ employeeId: id }),
+  body: z.object({ teamId: z.number().int().positive() }),
+});
+
+export const personalKpiResultSchema = z.object({
+  params: z.object({ kpiId: id, periodId: id }),
+  body: kpiResultSchema.shape.body,
 });

@@ -332,9 +332,17 @@ function PersonAccess({
 
   // Rolden zaten gelen izinler kişiye özel sayılmaz
   const effectiveExtras = extras.filter((p) => !fromRoles.has(p));
+  // Kayıtlı hâl de aynı kuralla okunur. Biri sonradan kişinin rolüne / ekibine
+  // aynı izni eklediyse eski kişiye özel kayıt "değişiklik var" sanılmasın.
+  const savedExtras = useMemo(() => {
+    const savedFromRoles = permissionsFromRoles(
+      [...person.roleIds, ...teamRoleIds],
+      roles,
+    );
+    return person.extraPermissions.filter((p) => !savedFromRoles.has(p));
+  }, [person.roleIds, person.extraPermissions, teamRoleIds, roles]);
   const dirty =
-    !sameSet(roleIds, person.roleIds) ||
-    !sameSet(effectiveExtras, person.extraPermissions);
+    !sameSet(roleIds, person.roleIds) || !sameSet(effectiveExtras, savedExtras);
 
   useEffect(() => {
     onDirtyChange(dirty);

@@ -8,13 +8,46 @@ export type ReviewType = "MANAGER" | "PEER" | "SELF";
 export type FormType = ReviewType | "DEPARTMENT";
 export type ReviewStatus = "PENDING" | "SUBMITTED";
 
+export type PeriodType = "WEEKLY" | "MONTHLY" | "QUARTERLY" | "HALF_YEARLY" | "YEARLY" | "CUSTOM";
+
+export const PERIOD_TYPE_LABELS: Record<PeriodType, string> = {
+  WEEKLY: "Haftalık",
+  MONTHLY: "Aylık",
+  QUARTERLY: "3 Aylık",
+  HALF_YEARLY: "6 Aylık",
+  YEARLY: "Yıllık",
+  CUSTOM: "Özel tarih aralığı",
+};
+
+export const PERIOD_TYPE_HINTS: Record<PeriodType, string> = {
+  WEEKLY: "Seçilen günün haftası (Pazartesi–Pazar)",
+  MONTHLY: "Seçilen takvim ayı",
+  QUARTERLY: "Seçilen günün çeyreği (Ocak–Mart, Nisan–Haziran…)",
+  HALF_YEARLY: "Ocak–Haziran ya da Temmuz–Aralık",
+  YEARLY: "Seçilen takvim yılı",
+  CUSTOM: "Başlangıç ve bitiş elle seçilir (en fazla 366 gün)",
+};
+
 export type Period = {
   id: number;
   name: string;
+  type: PeriodType;
+  typeLabel: string;
   startDate: string;
   endDate: string;
+  /** Aylık hedeflerin çarpanı (3 aylık = 3, haftalık ≈ 0,23) */
+  monthFactor: number;
   status: PeriodStatus;
 };
+
+/** Dönemin kısa uzunluk açıklaması: "3 ay", "1 hafta", "20 gün" */
+export function periodLength(period: Pick<Period, "type" | "startDate" | "endDate" | "monthFactor">) {
+  if (period.type === "WEEKLY") return "1 hafta";
+  if (period.type !== "CUSTOM") return `${period.monthFactor} ay`;
+  const days =
+    Math.round((Date.parse(period.endDate) - Date.parse(period.startDate)) / 86_400_000) + 1;
+  return `${days} gün`;
+}
 
 export type PerformanceSettings = {
   kpiWeight: number;
@@ -30,6 +63,8 @@ export type PerformanceSettings = {
   targetScore: number;
   selfReviewEnabled: boolean;
   peerMinCount: number;
+  /** "Dönem aç"ta varsayılan dönem tipi */
+  periodType: PeriodType;
 };
 
 type Progress = { total: number; submitted: number };
@@ -56,7 +91,12 @@ export type Scorecard = {
   kpiScore: number | null;
   kpiFinalized: boolean;
   work: WorkScore | null;
+  /** Kişisel KPI puanı; tanımlıysa İş hedefleri bileşeni budur */
+  personalKpi: { score: number | null; measured: number; total: number } | null;
+  /** Ortak KPI / yönetici KPI puanı */
   managerScore: number | null;
+  /** MANAGER: yönetici formu gönderildi; SYSTEM: henüz sistem puanları */
+  managerSource: "MANAGER" | "SYSTEM" | null;
   peerScore: number | null;
   peerCount: number;
   selfScore: number | null;
@@ -111,6 +151,7 @@ export type Dashboard = {
   };
   tasks: ReviewTask[];
   me: {
+    userId: number;
     released: boolean;
     progress: Scorecard["progress"];
     /** Dönem sürerken de görünür */
@@ -141,7 +182,7 @@ export type Competency = {
   description: string | null;
   /** Ortak KPI ağırlığı (%), yönetici ve öz değerlendirmede */
   weight?: number;
-  /** Formda sistem önerisi: DEPARTMENT_KPI, TEAM_WORK, DEPARTMENT_RATING */
+  /** Otomatik kaynak (AUTO_SOURCES); doluysa kriter sistemden puanlanır */
   systemHint?: string | null;
 };
 
@@ -152,7 +193,7 @@ export type ReviewForm = {
   scoreScale: number;
   /** EMPLOYEE: ortak KPI'lar, LEADER: yönetici KPI'ları */
   criteriaSet?: string;
-  /** Yönetici KPI formunda sistem önerileri (systemHint → değer) */
+  /** Sistem puanları (otomatik kaynak → değer ve açıklama) */
   suggestions?: Record<string, { value: number | null; label: string }>;
   status: ReviewStatus;
   editable: boolean;
@@ -164,7 +205,7 @@ export type ReviewForm = {
     department: string | null;
   };
   competencies: Competency[];
-  answers: { competencyId: number; score: number; comment: string | null }[];
+  answers: { competencyId: number; score: number; autoScore?: number | null; comment: string | null }[];
   strengths: string | null;
   improvements: string | null;
   comment: string | null;
@@ -196,6 +237,10 @@ export type EmployeeDetail = {
     manager: number | null;
     peer: number | null;
     self: number | null;
+    /** Otomatik kaynak; null: yalnızca yönetici puanlar */
+    source: string | null;
+    /** Sistem puanı ve açıklaması */
+    system: { value: number | null; label: string } | null;
   }[];
   feedback: {
     type: ReviewType;
@@ -263,6 +308,8 @@ export type CompetencyInput = {
   forDepartment: boolean;
   forLeader: boolean;
   weight: number;
+  /** Otomatik kaynak; null: yönetici puanlar */
+  systemHint?: string | null;
   isActive?: boolean;
 };
 
@@ -318,10 +365,20 @@ export function deleteReview(reviewId: number) {
   });
 }
 
-export async function createPeriod(year: number, month: number) {
+export type CreatePeriodInput = {
+  type: PeriodType;
+  /** Dönemin içindeki herhangi bir gün (Özel tipte başlangıç), YYYY-AA-GG */
+  startDate: string;
+  /** Yalnızca Özel tipte */
+  endDate?: string;
+  /** Boşsa otomatik ad (ör. "2027 1. Çeyrek (Ocak–Mart)") */
+  name?: string;
+};
+
+export async function createPeriod(input: CreatePeriodInput) {
   const result = await apiFetch<{ period: Period }>("/performance/periods", {
     method: "POST",
-    body: JSON.stringify({ year, month }),
+    body: JSON.stringify(input),
   });
   return result.period;
 }
@@ -342,10 +399,13 @@ export function generateReviews(periodId: number) {
   }>(`/performance/periods/${periodId}/generate`, { method: "POST" });
 }
 
+export type AutoSource = { key: string; label: string; scope: "EMPLOYEE" | "LEADER" };
+
 export function fetchPerformanceConfiguration() {
   return apiFetch<{
     settings: PerformanceSettings;
     competencies: CompetencyConfig[];
+    autoSources: AutoSource[];
   }>("/performance/configuration");
 }
 
@@ -480,7 +540,14 @@ export function fetchDepartmentResults(periodId: number) {
 // Departman KPI'ları
 // ------------------------------------------------------------------
 
-export type KpiSource = "MANUAL" | "OFFER_COUNT" | "OFFER_CONVERSION" | "VISIT_COUNT" | "REPORT_RATE";
+export type KpiSource =
+  | "MANUAL"
+  | "OFFER_COUNT"
+  | "OFFER_CONVERSION"
+  | "VISIT_COUNT"
+  | "REPORT_RATE"
+  | "TASK_DONE_COUNT"
+  | "TASK_ON_TIME_RATE";
 export type KpiDirection = "HIGHER_IS_BETTER" | "LOWER_IS_BETTER";
 
 export const KPI_SOURCE_LABELS: Record<KpiSource, string> = {
@@ -489,6 +556,8 @@ export const KPI_SOURCE_LABELS: Record<KpiSource, string> = {
   OFFER_CONVERSION: "Otomatik: teklif dönüşüm oranı",
   VISIT_COUNT: "Otomatik: müşteri ziyareti",
   REPORT_RATE: "Otomatik: günlük rapor oranı",
+  TASK_DONE_COUNT: "Otomatik: çözülen talep sayısı",
+  TASK_ON_TIME_RATE: "Otomatik: talepleri termininde kapatma (%)",
 };
 
 export type DepartmentKpiRow = {
@@ -500,6 +569,11 @@ export type DepartmentKpiRow = {
   source: KpiSource;
   auto: boolean;
   weight: number;
+  /** KPI'da tanımlı aylık hedef */
+  monthlyTarget: number;
+  /** Aylık hedef dönemin ay sayısıyla çarpılıyor mu */
+  scaleTarget: boolean;
+  /** Bu dönem için varsayılan hedef (gerekirse oranlanmış) */
   defaultTarget: number;
   target: number;
   actual: number | null;
@@ -537,6 +611,8 @@ export type DepartmentKpiInput = {
   source: KpiSource;
   target: number;
   weight: number;
+  /** Hedef dönemin uzunluğuyla çarpılsın mı (adet, tutar gibi birikenler) */
+  scaleTarget?: boolean;
   isActive?: boolean;
 };
 
@@ -737,3 +813,59 @@ export const TR_MONTHS = [
   "Kasım",
   "Aralık",
 ];
+
+// ---------------------------------------------------------------------------
+// Kişisel KPI'lar
+// ---------------------------------------------------------------------------
+
+export type PersonalKpiList = {
+  period: Period;
+  userId: number;
+  canEdit: boolean;
+  /** Ağırlıklı gerçekleşme (0-100) */
+  score: number | null;
+  measured: number;
+  total: number;
+  weightTotal: number;
+  /** "Departmandan kopyala" için kişinin departmanları */
+  departments: { id: number; name: string }[];
+  kpis: DepartmentKpiRow[];
+};
+
+export function fetchPersonalKpis(periodId: number, employeeId: number) {
+  return apiFetch<PersonalKpiList>(
+    `/performance/periods/${periodId}/employees/${employeeId}/personal-kpis`,
+  );
+}
+
+export function createPersonalKpi(employeeId: number, input: DepartmentKpiInput) {
+  return apiFetch<{ id: number }>(`/performance/employees/${employeeId}/personal-kpis`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updatePersonalKpi(kpiId: number, input: Partial<DepartmentKpiInput>) {
+  return apiFetch<null>(`/performance/personal-kpis/${kpiId}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function copyDepartmentKpis(employeeId: number, teamId: number) {
+  return apiFetch<{ copied: number; skipped: number }>(
+    `/performance/employees/${employeeId}/personal-kpis/copy-department`,
+    { method: "POST", body: JSON.stringify({ teamId }) },
+  );
+}
+
+export function savePersonalKpiResult(
+  kpiId: number,
+  periodId: number,
+  input: { actual?: number | null; target?: number | null; note?: string | null },
+) {
+  return apiFetch<null>(`/performance/personal-kpis/${kpiId}/periods/${periodId}`, {
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
+}

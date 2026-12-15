@@ -89,7 +89,7 @@ function isValidTcNo(value: string): boolean {
 
 /**
  * İsteğe bağlı telefon: boş = temizle. Doluysa 0 ile başlayan 11 hane
- * (cep veya sabit hat). Boşluklu yazım ("0532 123 45 67") kabul edilir.
+ * (cep veya sabit hat). Boşluklu yazım ("0 532 123 45 67") kabul edilir.
  */
 const optionalTrPhone = z
     .string()
@@ -166,7 +166,6 @@ export const updateProfileSchema = z.object({
             leaveDate: optionalDate,
             leaveReason: optionalText(500),
             workType: workType.nullable().optional(),
-            workLocation: workLocation.nullable().optional(),
             hasBes: optionalBool,
             hasIep: optionalBool,
             shiftName: optionalText(100),
@@ -179,6 +178,14 @@ export const updateProfileSchema = z.object({
             address: optionalText(500),
         })
         .strict(),
+});
+
+/* ----------------------------- Çalışma modeli ----------------------------- */
+/* Ekip yöneticisi Ekibim ekranından belirler; kişi kartı formunda yok. */
+
+export const updateWorkLocationSchema = z.object({
+    params: userParams,
+    body: z.object({ workLocation: workLocation.nullable() }).strict(),
 });
 
 /* ------------------------------ Gmail şifresi ----------------------------- */
@@ -263,7 +270,12 @@ export const createDependentSchema = z.object({
     body: dependentBody,
 });
 
-/** Yalnızca eş/çocuk TC "Göster" ucu için (aile kaydı düzenlenemez, silinemez) */
+/** Gönderilmeyen alana dokunulmaz; eklendikten sonra 7 gün düzenlenebilir */
+export const updateDependentSchema = z.object({
+    params: dependentParams,
+    body: dependentBody.partial(),
+});
+
 export const dependentIdSchema = z.object({ params: dependentParams });
 
 /* ------------------------------- Acil durum ------------------------------- */
@@ -288,6 +300,17 @@ export const createEmergencyContactSchema = z.object({
     params: userParams,
     body: contactBody,
 });
+
+
+const contactParams = z.object({ id, contactId: id });
+
+/** Gönderilmeyen alana dokunulmaz; eklendikten sonra 7 gün düzenlenebilir */
+export const updateEmergencyContactSchema = z.object({
+    params: contactParams,
+    body: contactBody.partial(),
+});
+
+export const contactIdSchema = z.object({ params: contactParams });
 
 /* -------------------------------- Evraklar -------------------------------- */
 /* Yüklemedeki form alanları (tür, ad, tarih) dosyayla birlikte geldiği için   */

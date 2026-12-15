@@ -29,7 +29,9 @@ const DETAILS_SHOWN = 5;
 
 /** Menüdeki sayfanın adı, simgesi ve grubu ("Araç Yönetimi" gibi) */
 function pageInfo(href: string) {
-  const item = navigationItems.find((nav) => nav.href === href);
+  // "/izin-talepleri?izinli=1" gibi anahtarlar da menüdeki sayfayla eşleşsin
+  const path = href.split("?")[0];
+  const item = navigationItems.find((nav) => nav.href === path);
   const groupKey = item && "group" in item ? item.group : undefined;
   return {
     title: item?.label ?? href,

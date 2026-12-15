@@ -29,6 +29,7 @@ export type ProfileWithRelations = Prisma.PersonnelProfileGetPayload<{
 }>;
 
 export type DependentRow = ProfileWithRelations["dependents"][number];
+export type EmergencyContactRow = ProfileWithRelations["emergencyContacts"][number];
 export type DocumentRow = ProfileWithRelations["documents"][number];
 export type GmailAccountRow = ProfileWithRelations["gmailAccounts"][number];
 
@@ -206,6 +207,10 @@ export class PersonnelRepository {
                     FULL_TIME: "Tam zamanlı",
                     PART_TIME: "Yarı zamanlı",
                     CONSULTANT: "Danışman",
+                    OFFICE: "Ofis",
+                    REMOTE: "Home office",
+                    HYBRID: "Hibrit",
+                    FIELD: "Saha",
                     true: "Evet",
                     false: "Hayır",
                 };
@@ -480,7 +485,35 @@ export class PersonnelRepository {
         });
     }
 
+
+    async updateDependent(
+        id: number,
+        data: Prisma.DependentUncheckedUpdateInput,
+        log: SensitiveLogEntry | null,
+    ): Promise<DependentRow> {
+        return prisma.$transaction(async (tx) => {
+            const row = await tx.dependent.update({ where: { id }, data });
+            if (log) await tx.sensitiveAccessLog.create({ data: log });
+            return row;
+        });
+    }
+
+    async deleteDependent(
+        id: number,
+        log: SensitiveLogEntry | null,
+    ): Promise<void> {
+        await prisma.$transaction(async (tx) => {
+            await tx.dependent.delete({ where: { id } });
+            if (log) await tx.sensitiveAccessLog.create({ data: log });
+        });
+    }
+
     /* --------------------------- Acil durum --------------------------- */
+
+
+    async findEmergencyContact(userId: number, id: number) {
+        return prisma.emergencyContact.findFirst({ where: { id, userId } });
+    }
 
     async nextEmergencyContactOrder(userId: number): Promise<number> {
         const last = await prisma.emergencyContact.findFirst({
@@ -495,6 +528,18 @@ export class PersonnelRepository {
         data: Prisma.EmergencyContactUncheckedCreateInput,
     ) {
         return prisma.emergencyContact.create({ data });
+    }
+
+
+    async updateEmergencyContact(
+        id: number,
+        data: Prisma.EmergencyContactUncheckedUpdateInput,
+    ) {
+        return prisma.emergencyContact.update({ where: { id }, data });
+    }
+
+    async deleteEmergencyContact(id: number): Promise<void> {
+        await prisma.emergencyContact.delete({ where: { id } });
     }
 
     /* ----------------------------- Evraklar ---------------------------- */
@@ -631,5 +676,13 @@ export class PersonnelRepository {
 
             return row;
         });
+    }
+
+    /** Kişi, verilen kişinin üyesi olduğu bir ekibin yöneticisi mi? (Team.managerId) */
+    async isTeamManagerOf(managerId: number, userId: number): Promise<boolean> {
+        const count = await prisma.team.count({
+            where: { managerId, members: { some: { userId } } },
+        });
+        return count > 0;
     }
 }

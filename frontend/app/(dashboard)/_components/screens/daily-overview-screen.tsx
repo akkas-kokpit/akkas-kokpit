@@ -25,6 +25,7 @@ import {
   type OverviewPersonDay,
 } from "@/lib/daily-overview";
 import { cn } from "@/lib/utils";
+import { formatPhone } from "@/lib/phone";
 
 function normalize(value: string) {
   return value.toLocaleLowerCase("tr-TR");
@@ -327,7 +328,7 @@ export function DailyOverviewScreen() {
                           href={`tel:${person.user.phone}`}
                           className="text-xs text-muted-foreground hover:text-foreground"
                         >
-                          {person.user.phone}
+                          {formatPhone(person.user.phone)}
                         </a>
                       )}
                     </div>
@@ -398,7 +399,7 @@ export function DailyOverviewScreen() {
                         className="flex shrink-0 items-center gap-1.5 rounded-lg border border-input px-2.5 py-1.5 text-xs hover:bg-accent"
                       >
                         <Phone className="size-3.5" aria-hidden />
-                        {item.user.phone}
+                        {formatPhone(item.user.phone)}
                       </a>
                     ) : (
                       <span className="text-xs text-subtle">Telefon yok</span>

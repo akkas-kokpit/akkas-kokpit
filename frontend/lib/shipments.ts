@@ -209,6 +209,11 @@ export async function fetchMyShipmentsAccess(): Promise<boolean> {
     return result.canView;
 }
 
+/** Çalışan kendi adına giden kargo girer; resepsiyonun Giden listesine düşer */
+export function createMyOutgoing(input: Omit<OutgoingInput, "employeeId">): Promise<Shipment> {
+    return post("/shipments/mine/outgoing", input);
+}
+
 /** "Kargolarım" açılınca gelen kargolar görüldü sayılır */
 export async function markShipmentsSeen(): Promise<void> {
     await apiFetch("/shipments/mine/seen", { method: "POST" });

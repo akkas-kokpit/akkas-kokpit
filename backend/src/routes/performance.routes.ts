@@ -31,6 +31,11 @@ import {
   settingsSchema,
   startDepartmentRatingSchema,
   updateCompetencySchema,
+  copyPersonalKpiSchema,
+  createPersonalKpiSchema,
+  personalKpiListSchema,
+  personalKpiResultSchema,
+  updatePersonalKpiSchema,
 } from "../schemas/performance.schema.js";
 
 /**
@@ -149,6 +154,39 @@ performanceRouter.post(
   c.createDepartmentKpi,
 );
 performanceRouter.patch("/department-kpis/:kpiId", manage, validate(updateKpiSchema), c.updateDepartmentKpi);
+
+// Kişisel KPI'lar: kişi kendini görür; ekip yöneticisi ve İK tanımlar ve
+// gerçekleşen girer (serviste kontrol)
+performanceRouter.get(
+  "/periods/:periodId/employees/:employeeId/personal-kpis",
+  self,
+  validate(personalKpiListSchema),
+  c.personalKpis,
+);
+performanceRouter.post(
+  "/employees/:employeeId/personal-kpis",
+  view,
+  validate(createPersonalKpiSchema),
+  c.createPersonalKpi,
+);
+performanceRouter.post(
+  "/employees/:employeeId/personal-kpis/copy-department",
+  view,
+  validate(copyPersonalKpiSchema),
+  c.copyPersonalKpis,
+);
+performanceRouter.patch(
+  "/personal-kpis/:kpiId",
+  view,
+  validate(updatePersonalKpiSchema),
+  c.updatePersonalKpi,
+);
+performanceRouter.put(
+  "/personal-kpis/:kpiId/periods/:periodId",
+  view,
+  validate(personalKpiResultSchema),
+  c.savePersonalKpiResult,
+);
 
 // Kişisel gelişim hedefi (kişi, yöneticisi, İK; serviste kontrol)
 performanceRouter.get("/periods/:periodId/goals", self, validate(listGoalsSchema), c.listGoals);

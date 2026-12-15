@@ -28,6 +28,7 @@ import {
   TRAINING_QUESTION,
   type Question,
 } from "./checkup-questions";
+import { formatPhone } from "@/lib/phone";
 
 // ---------------------------------------------------------------
 // Font: Türkçe karakterler (ı, ş, ğ, İ) için Noto Sans gerekli.
@@ -313,15 +314,11 @@ function questionDetails(question: Question, values: CheckupData) {
       details.push({ label: question.count.label, value: String(count) });
     }
   }
-  if (
-    question.expiryDate &&
-    answer === true &&
-    values.capacityReportExpiresAt
-  ) {
-    details.push({
-      label: "Bitiş tarihi",
-      value: formatDate(values.capacityReportExpiresAt),
-    });
+  if (question.dates && answer === true) {
+    for (const date of question.dates) {
+      const value = values[date.key];
+      if (value) details.push({ label: date.label, value: formatDate(value) });
+    }
   }
   return details;
 }
@@ -658,7 +655,7 @@ function CheckupPdfDocument({ values }: { values: CheckupData }) {
           rows={values.contactPersons.map((c) => [
             text(c.fullName),
             text(c.role),
-            text(c.phone),
+            text(formatPhone(c.phone)),
             text(c.email),
           ])}
           emptyText="Henüz görüşülen kişi eklenmedi."

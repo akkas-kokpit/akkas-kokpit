@@ -58,18 +58,18 @@ export type KnownCaller = {
     callCount: number;
 };
 
+/**
+ * Formda iki seçenek var: Aktarıldı ve Geri aranacak. HANDLED eski kayıtlar içindir
+ * ("Resepsiyon cevapladı"), Aktarıldı gibi görünür.
+ */
 export const OUTCOME_LABELS: Record<CallOutcome, string> = {
-    CONNECTED: "Aktarıldı, görüştü",
-    CALLBACK: "Ulaşılamadı, geri dönecek",
-    HANDLED: "Resepsiyon cevapladı",
+    CONNECTED: "Aktarıldı",
+    CALLBACK: "Geri aranacak",
+    HANDLED: "Aktarıldı",
 };
 
 /** Kısa etiket (tablo rozetleri) */
-export const OUTCOME_SHORT: Record<CallOutcome, string> = {
-    CONNECTED: "Görüştü",
-    CALLBACK: "Geri dönülecek",
-    HANDLED: "Resepsiyon",
-};
+export const OUTCOME_SHORT = OUTCOME_LABELS;
 
 function notifyChanged() {
     window.dispatchEvent(new Event(CALLS_CHANGED_EVENT));
@@ -85,6 +85,12 @@ export function callerTitle(call: Pick<SwitchboardCall, "callerName" | "companyN
 }
 
 /** Telefon bağlantısı için: yalnızca rakam ve + */
+/** Yalnızca bugünün aramaları düzenlenebilir */
+export function isCallEditable(call: Pick<SwitchboardCall, "calledAt">): boolean {
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" });
+    return day.format(new Date(call.calledAt)) === day.format(new Date());
+}
+
 export function telHref(phone: string): string {
     return `tel:${phone.replace(/[^\d+]/g, "")}`;
 }
@@ -227,7 +233,10 @@ export function fromLocalInput(value: string): string | null {
     return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-/** Kim aradı (isteğe bağlı): ziyaretçi adıyla aynı kural. Hata yoksa null. */
+/**
+ * Kim aradı (isteğe bağlı). Ziyaretçi adıyla aynı kural (lib/visitor-validation.ts);
+ * backend karşılığı: utils/call-fields.ts. Hata yoksa null döner.
+ */
 export function callerNameError(input: string): string | null {
     const value = input.trim().replace(/\s+/g, " ");
     if (!value) return null;

@@ -5,6 +5,8 @@ import express from "express";
 import { env } from "./config/env.js";
 import { errorHandler } from "./middlewares/error-handler.js";
 
+import { announcementRouter } from "./routes/announcement.routes.js";
+import { chatRouter } from "./routes/chat.routes.js";
 import { assignmentRouter } from "./routes/assignment.routes.js";
 import { authRouter } from "./routes/auth.routes.js";
 import { checkupRouter } from "./routes/checkup.routes.js";
@@ -27,6 +29,7 @@ import { requestRouter } from "./routes/request.routes.js";
 import { roleRouter } from "./routes/role.routes.js";
 import { salesVisitRouter } from "./routes/sales-visit.routes.js";
 import { teamRouter } from "./routes/team.routes.js";
+import { myTeamRouter } from "./routes/my-team.routes.js";
 import { trainingRouter } from "./routes/training.routes.js";
 import { userRouter } from "./routes/user.routes.js";
 import { vehicleRecordRouter } from "./routes/vehicle-record.routes.js";
@@ -37,6 +40,7 @@ import { shipmentRouter } from "./routes/shipment.routes.js";
 import { switchboardCallRouter } from "./routes/switchboard-call.routes.js";
 import { osgbReportActivityRouter } from "./routes/osgb-report-activity.routes.js";
 import { visitorRouter } from "./routes/visitor.routes.js";
+import { pushRouter } from "./routes/push.routes.js";
 
 export const app = express();
 
@@ -95,6 +99,8 @@ app.use("/api/projects", projectRouter);
 // Yetkilendirme ve ekipler
 app.use("/api/roles", roleRouter);
 app.use("/api/teams", teamRouter);
+// Ekibim: yöneticinin ekibi, çalışma modeli ve bugünkü mesai durumu
+app.use("/api/my-team", myTeamRouter);
 
 // Müşteriler ve şehirler
 app.use("/api/customers/import", customerImportRouter);
@@ -104,6 +110,9 @@ app.use("/api/cities", cityRouter);
 
 // Ziyaretçi takibi
 app.use("/api/visitors", visitorRouter);
+
+// Telefon bildirimi (Web Push) abonelikleri
+app.use("/api/push", pushRouter);
 
 // Kargo takibi
 app.use("/api/shipments", shipmentRouter);
@@ -116,6 +125,10 @@ app.use("/api/calls", switchboardCallRouter);
 
 // Eğitim Araçları
 app.use("/api/trainings", trainingRouter);
+
+// Duyurular
+app.use("/api/announcements", announcementRouter);
+app.use("/api/chat", chatRouter);
 
 // Hata yönetimi her zaman en sonda
 app.use(errorHandler);

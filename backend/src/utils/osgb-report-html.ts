@@ -5,6 +5,8 @@
  * rapor gönderilirken sunucu tarafından raporun sonuna eklenir.
  */
 
+import { formatPhoneDisplay } from "./phone.js";
+
 export const OSGB_ACTIVITY_TYPES = [
     "VISIT_COMPLETED",
     "NOTE_CREATED",
@@ -102,9 +104,9 @@ function withPossessive(name: string): string {
     return endsWithVowel ? `${name}'n${suffix}` : `${name}'${suffix}`;
 }
 
-/** "0532 111 22 33 numaralı Muhasebe Sorumlusu" (olmayan parça atlanır) */
+/** "0 532 111 22 33 numaralı Muhasebe Sorumlusu" (olmayan parça atlanır) */
 function contactPrefix(contact: OsgbContactDetails): string {
-    const phone = clean(contact.phone);
+    const phone = formatPhoneDisplay(clean(contact.phone));
     const title = clean(contact.title);
 
     return [phone ? `${escapeHtml(phone)} numaralı` : "", escapeHtml(title)]

@@ -126,6 +126,7 @@ export class DepartmentRatingService {
             startDate: true,
             endDate: true,
             status: true,
+            type: true,
           },
         },
         answers: {

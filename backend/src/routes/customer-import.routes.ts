@@ -12,6 +12,8 @@ import {
   planCustomerImport,
   readCustomerWorkbook,
 } from "../services/customer-import.service.js";
+import { AuditAction, AuditModule } from "../generated/prisma/client.js";
+import { writeAudit } from "../utils/audit.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 
 /**
@@ -54,6 +56,16 @@ customerImportRouter.post("/", customerImportUpload, async (req, res, next) => {
       `[cari-aktarimi] kullanıcı ${user.id}, dosya "${fileNameOf(req.file!)}": ` +
         `${result.created} yeni, ${result.updated} güncellenen, ${result.mergedUserFirms} kullanıcı firması birleşti`,
     );
+    await writeAudit({
+      userId: user.id,
+      action: AuditAction.CREATE,
+      module: AuditModule.CUSTOMER,
+      entityId: importId,
+      details:
+        `Cari listesi yüklendi: "${fileNameOf(req.file!)}" — ${result.created} yeni, ` +
+        `${result.updated} güncellenen firma, ${result.mergedUserFirms} kullanıcı firması birleşti`,
+      ipAddress: req.ip,
+    });
     res.status(200).json({ fileName: fileNameOf(req.file!), importId, result });
   } catch (error) {
     next(error);

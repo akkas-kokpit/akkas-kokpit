@@ -3,7 +3,10 @@ import type { UserRole } from "../generated/prisma/client.js";
 
 const roleWithDetails = {
   permissions: { select: { permission: true } },
-  _count: { select: { users: true, teams: true } },
+  // Kişi sayısı: yalnız aktif kişiler (işten ayrılanlar sayılmaz)
+  _count: {
+    select: { users: { where: { user: { isActive: true } } }, teams: true },
+  },
 } as const;
 
 /** Bir ekibin adı ve rolleri (kişinin ekipten gelen rolleri için) */
@@ -106,8 +109,15 @@ export class RoleRepository {
     });
   }
 
+  /**
+   * Rolü siler. Rolde yalnız pasif (işten ayrılmış) kişiler kaldıysa onların
+   * rol kaydı da silinir; aktif kişi varken servis silmeye izin vermez.
+   */
   delete(id: number) {
-    return prisma.role.delete({ where: { id } });
+    return prisma.$transaction([
+      prisma.userRoleAssignment.deleteMany({ where: { roleId: id } }),
+      prisma.role.delete({ where: { id } }),
+    ]);
   }
 
   /** Yetkilendirme ekranı için: herkes, rolleri ve kişiye özel izinleriyle */

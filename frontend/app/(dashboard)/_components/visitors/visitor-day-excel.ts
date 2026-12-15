@@ -12,6 +12,7 @@ import {
     type VisitorDayOptions,
 } from "@/app/(dashboard)/_components/visitors/visitor-day-data";
 import { personName, visitTime, type Visit } from "@/lib/visitors";
+import { formatPhone } from "@/lib/phone";
 
 // ---------------------------------------------------------------
 // Günlük ziyaretçi listesi (Excel). PDF ile aynı veri ve aynı düzen,
@@ -185,7 +186,7 @@ function buildArrivedRows(arrived: Visit[]): DataRow[] {
 
         rows.push({
             values: [
-                index + 1, v.visitorName, "", shared.company, v.phone ?? "", shared.host, shared.team,
+                index + 1, v.visitorName, "", shared.company, formatPhone(v.phone), shared.host, shared.team,
                 shared.purpose, shared.location, shared.room, v.expectedAt ? visitTime(v.expectedAt) : "",
                 shared.checkIn, shared.checkOut, shared.stay, v.badgeNo ?? "", v.note ?? "", personName(v.createdBy),
             ],
@@ -208,7 +209,7 @@ function buildArrivedRows(arrived: Visit[]): DataRow[] {
 /** Gelmeyen ve iptal edilen kayıtlar: L sütunu bölüme göre durum ya da iptal saati */
 function notArrivedValues(v: Visit, index: number, statusText: string): CellValue[] {
     return [
-        index + 1, v.visitorName, companionsOf(v).join(", "), v.company ?? "", v.phone ?? "", personName(v.host),
+        index + 1, v.visitorName, companionsOf(v).join(", "), v.company ?? "", formatPhone(v.phone), personName(v.host),
         v.host.team ?? "", v.purpose.name, v.location.name, v.room?.name ?? "",
         v.expectedAt ? visitTime(v.expectedAt) : "", statusText, "", "", "", v.note ?? "", personName(v.createdBy),
     ];

@@ -20,7 +20,9 @@ import {
   getFirmDetail,
   getRuleSettings,
   recordCallOutcome,
+  resolveMissing,
   updateFirm,
+  updateFirmMobile,
   updateRuleSettings,
 } from "../services/receivable-collection.service.js";
 import {
@@ -37,6 +39,10 @@ import {
   previewMovementImport,
   readMovementWorkbook,
 } from "../services/receivable-payment.service.js";
+import { AuditAction, AuditModule } from "../generated/prisma/client.js";
+import { auditDate, auditFieldChanges, auditJoin, writeAudit } from "../utils/audit.js";
+import { currentSendJob, startSendJob, stopSendJob } from "../services/receivable-send-job.service.js";
+import { activeBlocks, clearBlock } from "../services/receivable-send-guard.service.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 
 /**
@@ -58,7 +64,12 @@ import { HTTP_STATUS } from "../utils/http-status.js";
  *   POST /api/receivables/messages/send { firmRefs } -> Kapso ile şablon gönder
  *   POST /api/receivables/replies/:id/handle         -> cevap Kapso'dan yanıtlandı, "işlendi"
  *   POST /api/receivables/firm/reply { firmRef, text } -> Kokpit'ten serbest cevap (24 saat içinde)
+ *   POST /api/receivables/messages/jobs { firmRefs, units? } -> toplu gönderim arka planda (iş)
+ *   GET  /api/receivables/messages/jobs/current · POST /messages/jobs/:id/stop
+ *   GET  /api/receivables/replies/pending-count -> menü/bildirim: bekleyen WhatsApp cevabı (numara) sayısı
  *   POST /api/receivables/firm/outcome { firmRef, outcome, note } -> arama sonucu (iş sırası)
+ *   POST /api/receivables/firm/missing { firmRef, action: confirm|close, units? } -> son yüklemede
+ *        olmayan bakiye: "borç devam ediyor" ya da "ödedi" (bakiye 0; firma silinmez)
  * Excel yükleme ("receivables:import"):
  *   POST /api/receivables/import/preview (file) -> veritabanına yazmaz
  *   POST /api/receivables/import         (file) -> aynı dosyayı yazar
@@ -71,6 +82,52 @@ import { HTTP_STATUS } from "../utils/http-status.js";
  * Kurallar: services/receivable-import.service.ts
  */
 export const receivableRouter = Router();
+
+/* ---------- İşlem kaydı (audit log) ---------- */
+
+const MODE_LABELS: Record<string, string> = {
+  NORMAL: "Normal",
+  NO_MESSAGE: "Mesaj gitmesin",
+  CALL_ONLY: "Sadece telefonla aranacak",
+};
+const KIND_LABELS: Record<string, string> = { REMIND: "Hatırlatma", PROMISE: "Ödeme sözü" };
+const OUTCOME_LABELS: Record<string, string> = {
+  unreachable: "Ulaşılamadı",
+  paid_claim: "Ödedim dedi",
+  talked: "Konuşuldu",
+  seen: "Görüldü",
+};
+
+/** Firmanın kayıt geçmişinde görünecek adı ve ayarları */
+const firmForAudit = (firmRef: string) =>
+  prisma.receivableFirm
+    .findUnique({ where: { firmRef }, select: { title: true, mode: true, modeNote: true, monthlyAmount: true } })
+    .then((firm) =>
+      firm
+        ? {
+            title: firm.title,
+            mode: MODE_LABELS[firm.mode] ?? firm.mode,
+            modeNote: firm.modeNote,
+            monthlyAmount: firm.monthlyAmount == null ? null : firm.monthlyAmount.toString(),
+          }
+        : null,
+    )
+    .catch(() => null);
+
+const auditReceivable = (
+  req: { user?: { id: number }; ip?: string },
+  action: AuditAction,
+  details: string,
+  entityId?: string | number | null,
+) =>
+  writeAudit({
+    userId: req.user?.id ?? null,
+    action,
+    module: AuditModule.RECEIVABLE,
+    entityId: entityId ?? null,
+    details,
+    ipAddress: req.ip ?? null,
+  });
 
 const fileNameOf = (file: Express.Multer.File) => Buffer.from(file.originalname, "latin1").toString("utf8");
 
@@ -90,7 +147,8 @@ receivableRouter.get("/", requirePermission("receivables:view"), async (req, res
         code: "INVALID_IMPORT_ID",
       });
     }
-    res.status(200).json(await listReceivables(prisma, importId));
+    const [list, sendBlocks] = await Promise.all([listReceivables(prisma, importId), activeBlocks(prisma)]);
+    res.status(200).json({ ...list, sendBlocks });
   } catch (error) {
     next(error);
   }
@@ -166,6 +224,13 @@ receivableRouter.post("/import", requirePermission("receivables:import"), custom
       `[cari-borclar] kullanıcı ${user.id}, dosya "${fileNameOf(req.file!)}": ` +
         `${preview.counts.rows} satır, ${preview.counts.debtors} borçlu, toplam ${preview.totalDebt} TL`,
     );
+    await auditReceivable(
+      req,
+      AuditAction.CREATE,
+      `Bakiye listesi yüklendi: "${fileNameOf(req.file!)}"${req.body?.unit ? ` (${String(req.body.unit).slice(0, 100)})` : ""} — ` +
+        `${preview.counts.rows} satır, ${preview.counts.debtors} borçlu, toplam ${preview.totalDebt} TL`,
+      importId,
+    );
     res.status(200).json({ fileName: fileNameOf(req.file!), importId, preview });
   } catch (error) {
     next(error);
@@ -175,7 +240,8 @@ receivableRouter.post("/import", requirePermission("receivables:import"), custom
 /* ---------- Tahsilat ayarları ---------- */
 
 const MODES = ["NORMAL", "NO_MESSAGE", "CALL_ONLY"] as const;
-const KINDS = ["REMIND", "PROMISE"] as const;
+// Ödeme sözü (PROMISE) takibi kaldırıldı: yalnız müşterinin istediği gün hatırlatma
+const KINDS = ["REMIND"] as const;
 
 const firmRefParam = (value: unknown) => {
   const ref = typeof value === "string" ? value.trim() : "";
@@ -208,15 +274,49 @@ receivableRouter.put("/firm", requirePermission("receivables:manage"), async (re
     if (body.mode !== undefined && !mode) {
       throw new AppError("Tahsilat ayarı geçersiz.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "INVALID_INPUT" });
     }
+    const firmRef = firmRefParam(body.firmRef);
+    const before = await firmForAudit(firmRef);
     const firm = await updateFirm(
       prisma,
       {
-        firmRef: firmRefParam(body.firmRef),
+        firmRef,
         mode,
         modeNote: body.modeNote === undefined ? undefined : body.modeNote === null ? null : String(body.modeNote),
         monthlyAmount: optionalNumber(body.monthlyAmount, "Aylık fatura tutarı"),
       },
       req.user!.id,
+    );
+    const after = await firmForAudit(firmRef);
+    const changes = auditFieldChanges(
+      before,
+      after,
+      { mode: "Tahsilat ayarı", modeNote: "Not", monthlyAmount: "Aylık fatura tutarı" },
+      ["modeNote"], // KVKK: serbest not yazılmaz
+    );
+    await auditReceivable(
+      req,
+      AuditAction.UPDATE,
+      `Firma tahsilat ayarı değişti: ${after?.title ?? firmRef}${changes ? ` — ${changes}` : ""}`,
+      firmRef,
+    );
+    res.status(200).json({ firm });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/** Cep numarası: { firmRef, mobile } (mobile boş = Excel'deki numaraya dön) */
+receivableRouter.put("/firm/mobile", requirePermission("receivables:send"), async (req, res, next) => {
+  try {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const mobile = typeof body.mobile === "string" && body.mobile.trim() ? body.mobile : null;
+    const firmRef = firmRefParam(body.firmRef);
+    const firm = await updateFirmMobile(prisma, { firmRef, mobile }, req.user!.id);
+    await auditReceivable(
+      req,
+      AuditAction.UPDATE,
+      `Firmanın cep numarası ${mobile ? "değiştirildi" : "Excel'deki numaraya döndürüldü"} (${(await firmForAudit(firmRef))?.title ?? firmRef})`,
+      firmRef,
     );
     res.status(200).json({ firm });
   } catch (error) {
@@ -232,16 +332,34 @@ receivableRouter.post("/firm/reminders", requirePermission("receivables:manage")
       throw new AppError("Hatırlatma türü geçersiz.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "INVALID_INPUT" });
     }
     const monthlyDay = optionalNumber(body.monthlyDay, "Ayın günü");
+    const firmRef = firmRefParam(body.firmRef);
+    const date = typeof body.date === "string" ? body.date : null;
+    const note = typeof body.note === "string" ? body.note : null;
     const firm = await addReminder(
       prisma,
       {
-        firmRef: firmRefParam(body.firmRef),
+        firmRef,
         kind,
-        date: typeof body.date === "string" ? body.date : null,
+        date,
         monthlyDay: monthlyDay ?? null,
-        note: typeof body.note === "string" ? body.note : null,
+        note,
       },
       req.user!.id,
+    );
+    const title = (await firmForAudit(firmRef))?.title ?? firmRef;
+    await auditReceivable(
+      req,
+      AuditAction.CREATE,
+      `${KIND_LABELS[kind] ?? kind} eklendi: ${title} — ` +
+        auditJoin(
+          [
+            date ? auditDate(date) : null,
+            monthlyDay ? `her ayın ${monthlyDay}. günü` : null,
+            note ? "not yazıldı" : null,
+          ],
+          ", ",
+        ),
+      firmRef,
     );
     res.status(201).json({ firm });
   } catch (error) {
@@ -256,7 +374,18 @@ receivableRouter.post("/reminders/:id/cancel", requirePermission("receivables:ma
       throw new AppError("Hatırlatma bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "REMINDER_NOT_FOUND" });
     }
     const note = typeof req.body?.note === "string" ? req.body.note : null;
-    res.status(200).json({ firm: await cancelReminder(prisma, id, note, req.user!.id) });
+    const reminder = await prisma.receivableReminder
+      .findUnique({ where: { id }, select: { kind: true, firm: { select: { title: true, firmRef: true } } } })
+      .catch(() => null);
+    const firm = await cancelReminder(prisma, id, note, req.user!.id);
+    await auditReceivable(
+      req,
+      AuditAction.CANCEL,
+      `${reminder ? KIND_LABELS[reminder.kind] ?? reminder.kind : "Hatırlatma"} iptal edildi: ` +
+        `${reminder?.firm.title ?? `#${id}`}${note ? " (not yazıldı)" : ""}`,
+      reminder?.firm.firmRef ?? id,
+    );
+    res.status(200).json({ firm });
   } catch (error) {
     next(error);
   }
@@ -276,17 +405,34 @@ receivableRouter.put("/rules", requirePermission("receivables:manage"), async (r
     const minMonths = optionalNumber(req.body?.minMonths, "Ay sayısı");
     const resendDays = optionalNumber(req.body?.resendDays, "Tekrar gönderim aralığı");
     const maxUnanswered = optionalNumber(req.body?.maxUnanswered, "Dönüşsüz mesaj sınırı") ?? 2;
+    const current = await getRuleSettings(prisma);
+    const dailyLimit = optionalNumber(req.body?.dailyLimit, "Günlük WhatsApp sınırı") ?? current.dailyLimit;
+    const maxBalanceAge = optionalNumber(req.body?.maxBalanceAge, "Bakiye en fazla kaç günlük") ?? current.maxBalanceAge;
     if (minAmount == null || minMonths == null || resendDays == null) {
       throw new AppError("Tutar, ay sayısı ve gün aralığını girin.", {
         statusCode: HTTP_STATUS.BAD_REQUEST,
         code: "INVALID_INPUT",
       });
     }
-    res
-      .status(200)
-      .json({
-        rules: await updateRuleSettings(prisma, { minAmount, minMonths, resendDays, maxUnanswered }, req.user!.id),
-      });
+    const rules = await updateRuleSettings(
+      prisma,
+      { minAmount, minMonths, resendDays, maxUnanswered, dailyLimit, maxBalanceAge },
+      req.user!.id,
+    );
+    const changes = auditFieldChanges(
+      current as unknown as Record<string, unknown>,
+      rules as unknown as Record<string, unknown>,
+      {
+        minAmount: "En az tutar",
+        minMonths: "Ay sayısı",
+        resendDays: "Tekrar gönderim aralığı (gün)",
+        maxUnanswered: "Dönüşsüz mesaj sınırı",
+        dailyLimit: "Günlük WhatsApp sınırı",
+        maxBalanceAge: "Bakiye en fazla kaç günlük",
+      },
+    );
+    await auditReceivable(req, AuditAction.UPDATE, `Mesaj kuralları değişti${changes ? `: ${changes}` : ""}`);
+    res.status(200).json({ rules });
   } catch (error) {
     next(error);
   }
@@ -294,13 +440,93 @@ receivableRouter.put("/rules", requirePermission("receivables:manage"), async (r
 
 /* ---------- WhatsApp (Kapso) ---------- */
 
+/* Menü ve bildirim sayısı: işlenmemiş WhatsApp cevabı olan sohbet (numara) sayısı */
+receivableRouter.get("/replies/pending-count", requirePermission("receivables:view"), async (_req, res, next) => {
+  try {
+    const rows = await prisma.receivableReply.findMany({
+      where: { handledAt: null, firmId: { not: null } },
+      distinct: ["phone"],
+      orderBy: { receivedAt: "asc" },
+      select: { phone: true, receivedAt: true },
+    });
+    res.status(200).json({ count: rows.length, oldestAt: rows[0]?.receivedAt.toISOString() ?? null });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/* Toplu gönderim arka planda: iş başlat / durum / durdur */
+receivableRouter.post("/messages/jobs", requirePermission("receivables:send"), async (req, res, next) => {
+  try {
+    const firmRefs = Array.isArray(req.body?.firmRefs)
+      ? (req.body.firmRefs as unknown[]).filter((r): r is string => typeof r === "string")
+      : [];
+    const units = Array.isArray(req.body?.units)
+      ? (req.body.units as unknown[]).filter((u): u is string => typeof u === "string").slice(0, 20)
+      : null;
+    const job = await startSendJob(prisma, { firmRefs, units }, req.user!.id);
+    await auditReceivable(
+      req,
+      AuditAction.CREATE,
+      `WhatsApp toplu gönderim başlatıldı: ${firmRefs.length} firma${units?.length ? ` (${units.join(", ")})` : ""}`,
+    );
+    res.status(201).json({ job });
+  } catch (error) {
+    next(error);
+  }
+});
+
+receivableRouter.get("/messages/jobs/current", requirePermission("receivables:view"), async (_req, res, next) => {
+  try {
+    res.status(200).json({ job: await currentSendJob(prisma) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+receivableRouter.post("/messages/jobs/:id/stop", requirePermission("receivables:send"), async (req, res, next) => {
+  try {
+    const id = positiveInt(req.params.id);
+    if (!id) throw new AppError("İş bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "NOT_FOUND" });
+    const job = await stopSendJob(prisma, id);
+    await auditReceivable(req, AuditAction.CANCEL, `WhatsApp toplu gönderim durduruldu (iş #${id})`, id);
+    res.status(200).json({ job });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/** Meta'nın durdurduğu gönderimi erken aç ("Engeli kaldır") */
+receivableRouter.post("/messages/blocks/:id/clear", requirePermission("receivables:manage"), async (req, res, next) => {
+  try {
+    const id = positiveInt(req.params.id);
+    if (!id) throw new AppError("Geçersiz kayıt.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "INVALID_INPUT" });
+    const sendBlocks = await clearBlock(prisma, id, req.user!.id);
+    await auditReceivable(req, AuditAction.UPDATE, `Meta'nın durdurduğu WhatsApp gönderimi engeli kaldırıldı (#${id})`, id);
+    res.status(200).json({ sendBlocks });
+  } catch (error) {
+    next(error);
+  }
+});
+
 receivableRouter.post("/messages/send", requirePermission("receivables:send"), async (req, res, next) => {
   try {
     const refs = Array.isArray(req.body?.firmRefs) ? req.body.firmRefs.filter((r: unknown) => typeof r === "string") : [];
-    const result = await sendReceivableMessages(prisma, refs, req.user!.id);
+    const units = Array.isArray(req.body?.units)
+      ? (req.body.units as unknown[]).filter((u): u is string => typeof u === "string").slice(0, 20)
+      : null;
+    // "Beklemeyi kaldır": yalnız tek firma için
+    const force = req.body?.force === true && refs.length === 1;
+    const result = await sendReceivableMessages(prisma, refs, req.user!.id, units, force);
     console.info(
       `[cari-borclar] kullanıcı ${req.user!.id} WhatsApp: ${result.sent} gönderildi, ` +
         `${result.failed.length} hata, ${result.skipped.length} atlandı`,
+    );
+    await auditReceivable(
+      req,
+      AuditAction.CREATE,
+      `WhatsApp tahsilat mesajı gönderimi: ${result.sent} gönderildi, ` +
+        `${result.failed.length} hata, ${result.skipped.length} atlandı (${refs.length} firma seçildi)`,
     );
     res.status(200).json(result);
   } catch (error) {
@@ -313,6 +539,12 @@ receivableRouter.post("/replies/:id/handle", requirePermission("receivables:send
     const id = positiveInt(req.params.id);
     if (!id) throw new AppError("Cevap bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "REPLY_NOT_FOUND" });
     const firmRef = await handleReply(prisma, id, req.user!.id);
+    await auditReceivable(
+      req,
+      AuditAction.UPDATE,
+      `WhatsApp cevabı yanıtlandı olarak işaretlendi: ${(firmRef && (await firmForAudit(firmRef))?.title) ?? `cevap #${id}`}`,
+      firmRef ?? id,
+    );
     res.status(200).json({ firm: firmRef ? await getFirmDetail(prisma, firmRef) : null });
   } catch (error) {
     next(error);
@@ -324,6 +556,12 @@ receivableRouter.post("/firm/reply", requirePermission("receivables:send"), asyn
     const text = typeof req.body?.text === "string" ? req.body.text : "";
     const firmRef = firmRefParam(req.body?.firmRef);
     await sendManualReply(prisma, firmRef, text, req.user!.id);
+    await auditReceivable(
+      req,
+      AuditAction.CREATE,
+      `Kokpit'ten WhatsApp cevabı yazıldı: ${(await firmForAudit(firmRef))?.title ?? firmRef}`,
+      firmRef,
+    );
     res.status(200).json({ firm: await getFirmDetail(prisma, firmRef) });
   } catch (error) {
     next(error);
@@ -380,6 +618,12 @@ receivableRouter.post(
         `[cari-borclar] kullanıcı ${req.user!.id} tahsilat dosyası: ${result.rows} hareket ` +
           `(${result.fromDate} – ${result.toDate}), ${result.replaced} eski hareket değişti`,
       );
+      await auditReceivable(
+        req,
+        AuditAction.CREATE,
+        `Tahsilat listesi yüklendi: "${fileNameOf(req.file!)}"${unit ? ` (${unit})` : ""} — ${result.rows} hareket ` +
+          `(${result.fromDate} – ${result.toDate}), ${result.replaced} eski hareket değişti`,
+      );
       res.status(201).json(result);
     } catch (error) {
       next(error);
@@ -395,16 +639,46 @@ receivableRouter.get("/payments/calendars", requirePermission("receivables:view"
   }
 });
 
+receivableRouter.post("/firm/missing", requirePermission("receivables:send"), async (req, res, next) => {
+  try {
+    const action = req.body?.action;
+    if (action !== "confirm" && action !== "close") {
+      throw new AppError("İşlem geçersiz.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "INVALID_INPUT" });
+    }
+    const units = Array.isArray(req.body?.units)
+      ? (req.body.units as unknown[]).filter((u): u is string => typeof u === "string").slice(0, 20)
+      : null;
+    const firmRef = firmRefParam(req.body?.firmRef);
+    const result = await resolveMissing(prisma, { firmRef, action, units }, req.user!.id);
+    await auditReceivable(
+      req,
+      AuditAction.UPDATE,
+      `Son yüklemede olmayan bakiye: ${action === "confirm" ? "borç devam ediyor" : "ödedi, bakiye kapatıldı"} — ` +
+        `${(await firmForAudit(firmRef))?.title ?? firmRef}${units?.length ? ` (${units.join(", ")})` : ""}`,
+      firmRef,
+    );
+    res.status(200).json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
 receivableRouter.post("/firm/outcome", requirePermission("receivables:send"), async (req, res, next) => {
   try {
     const outcome = req.body?.outcome;
-    if (outcome !== "unreachable" && outcome !== "paid_claim" && outcome !== "talked") {
+    if (outcome !== "unreachable" && outcome !== "paid_claim" && outcome !== "talked" && outcome !== "seen") {
       throw new AppError("Sonuç geçersiz.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "INVALID_INPUT" });
     }
     const note = typeof req.body?.note === "string" ? req.body.note : null;
-    res.status(200).json({
-      firm: await recordCallOutcome(prisma, { firmRef: firmRefParam(req.body?.firmRef), outcome, note }, req.user!.id),
-    });
+    const firmRef = firmRefParam(req.body?.firmRef);
+    const firm = await recordCallOutcome(prisma, { firmRef, outcome, note }, req.user!.id);
+    await auditReceivable(
+      req,
+      AuditAction.UPDATE,
+      `Görüşme sonucu girildi: ${(await firmForAudit(firmRef))?.title ?? firmRef} — ${OUTCOME_LABELS[outcome]}${note ? " (not yazıldı)" : ""}`,
+      firmRef,
+    );
+    res.status(200).json({ firm });
   } catch (error) {
     next(error);
   }

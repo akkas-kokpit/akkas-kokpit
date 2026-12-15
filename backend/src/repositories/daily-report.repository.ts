@@ -16,6 +16,10 @@ import type {
   ReportStatus,
 } from "../generated/prisma/client.js";
 import { istanbulDayStart } from "../utils/istanbul-date.js";
+import {
+  collectPermissions,
+  PERMISSION_SOURCES,
+} from "../utils/effective-permissions.js";
 import { permissionHolderWhere } from "../utils/effective-permissions.js";
 
 const vehicleSummarySelect = {
@@ -100,7 +104,18 @@ export class DailyReportRepository {
   private readonly osgbActivities = new OsgbReportActivityRepository();
 
 
-  /** Kişinin o günkü taslağı. Aynı anda en fazla bir taslak tutulur. */
+  /** Kullanıcının belirli bir taslağı (gönderilmemiş, silinmemiş) */
+  findDraftById(
+    userId: number,
+    id: number,
+  ): Promise<DailyReportWithRelations | null> {
+    return prisma.dailyReport.findFirst({
+      where: { id, userId, status: "DRAFT" },
+      include: reportInclude,
+    });
+  }
+
+  /** O günün en son düzenlenen taslağı (bir günde birden fazla olabilir) */
   findDraft(
     userId: number,
     reportDate: Date,
@@ -178,7 +193,6 @@ export class DailyReportRepository {
           where: {
             id,
             userId: fields.userId,
-            reportDate: fields.reportDate,
             status: "DRAFT",
           },
           select: { id: true },
@@ -286,21 +300,10 @@ export class DailyReportRepository {
         body: finalBody,
       };
 
-      const draft = id
-        ? { id }
-        : await tx.dailyReport.findFirst({
-            where: {
-              userId: fields.userId,
-              reportDate: fields.reportDate,
-              status: "DRAFT",
-            },
-            orderBy: { updatedAt: "desc" },
-            select: { id: true },
-          });
-
-      const report = draft
+      // Mail gibi: id yoksa yeni rapor/taslak açılır (günde birden fazla olabilir)
+      const report = id
         ? await tx.dailyReport.update({
-            where: { id: draft.id },
+            where: { id },
             data: reportFields,
             select: { id: true },
           })
@@ -461,12 +464,62 @@ export class DailyReportRepository {
     });
   }
 
+  /** Taslağı "Silinenler"e taşır (mail gibi; geri alınabilir). */
+  async moveDraftToTrash(reportId: number): Promise<void> {
+    await prisma.dailyReport.updateMany({
+      where: { id: reportId, status: "DRAFT" },
+      data: { status: "DELETED" },
+    });
+  }
+
+  /** Kullanıcının silinen taslakları, en son silinen üstte */
+  findTrash(userId: number): Promise<DailyReportWithRelations[]> {
+    return prisma.dailyReport.findMany({
+      where: { userId, status: "DELETED" },
+      include: reportInclude,
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    });
+  }
+
+  findTrashItem(
+    userId: number,
+    reportId: number,
+  ): Promise<DailyReportWithRelations | null> {
+    return prisma.dailyReport.findFirst({
+      where: { id: reportId, userId, status: "DELETED" },
+      include: reportInclude,
+    });
+  }
+
+  /** Silinen taslağı geri alır (Taslaklar'a döner). */
+  async restoreFromTrash(reportId: number, userId: number): Promise<boolean> {
+    const result = await prisma.dailyReport.updateMany({
+      where: { id: reportId, userId, status: "DELETED" },
+      data: { status: "DRAFT" },
+    });
+    return result.count > 0;
+  }
+
+  /** Silinenlerdeki taslağı kalıcı siler (ekler, alıcılar cascade). */
+  async purgeFromTrash(reportId: number): Promise<void> {
+    await prisma.dailyReport.deleteMany({
+      where: { id: reportId, status: "DELETED" },
+    });
+  }
+
   findRecent(userId: number, since: Date) {
     return prisma.dailyReport.findMany({
-      where: { userId, reportDate: { gte: since } },
+      // Taslaklar ne kadar eski olursa olsun listede kalır (silinene kadar)
+      where: {
+        userId,
+        status: { not: "DELETED" },
+        OR: [{ reportDate: { gte: since } }, { status: "DRAFT" }],
+      },
       orderBy: [
         { reportDate: "desc" },
         { submittedAt: { sort: "desc", nulls: "first" } },
+        // Aynı günün birden fazla taslağı: en son açılan üstte
+        { id: "desc" },
       ],
       select: {
         id: true,
@@ -517,6 +570,7 @@ export class DailyReportRepository {
         ) AS "attachmentNames"
       FROM "DailyReport" r
       WHERE r."userId" = ${userId}
+        AND r."status" <> 'DELETED'
         AND (
           translate(r."title", 'İIıŞĞÜÖÇÂÎÛ', 'iiişğüöçâîû') ILIKE ${pattern} ESCAPE '\\'
           OR translate(regexp_replace(r."body", '<[^>]*>', ' ', 'g'), 'İIıŞĞÜÖÇÂÎÛ', 'iiişğüöçâîû')
@@ -562,19 +616,12 @@ export class DailyReportRepository {
     });
   }
 
-  /** O günün taslağını döner; yoksa boş bir taslak açar. Rapor id'sini döner. */
+  /** Boş bir taslak açar (ilk dosya eklenince). Rapor id'sini döner. */
   async ensureDraft(
     userId: number,
     reportDate: Date,
     vehicleId: number | null,
   ): Promise<number> {
-    const draft = await prisma.dailyReport.findFirst({
-      where: { userId, reportDate, status: "DRAFT" },
-      select: { id: true },
-    });
-
-    if (draft) return draft.id;
-
     const created = await prisma.dailyReport.create({
       data: { userId, reportDate, vehicleId },
       select: { id: true },
@@ -1084,7 +1131,6 @@ export class DailyReportRepository {
       where: {
         status: "SUBMITTED",
         reportDate: { gte: from, lte: to },
-        userId: { not: viewerId },
         ...(isAdmin
           ? {}
           : {
@@ -1238,6 +1284,68 @@ export class DailyReportRepository {
         startDate: { lte: to },
         endDate: { gte: from },
       },
+    });
+  }
+
+  /* ---------- İK bildirimi: yeni onaylanan izinler ---------- */
+
+  /** Bu kişinin "X izinli" bildirimlerini en son gördüğü zaman */
+  async findLeaveInfoSeenAt(userId: number): Promise<Date | null> {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { leaveInfoSeenAt: true },
+    });
+    return user?.leaveInfoSeenAt ?? null;
+  }
+
+  /** Tüm İzinler açıldı: bildirimler görüldü */
+  async markLeaveInfoSeen(userId: number): Promise<void> {
+    await prisma.user.update({
+      where: { id: userId },
+      data: { leaveInfoSeenAt: new Date() },
+    });
+  }
+
+  /**
+   * Bu tarihten sonra onaylanan, başkasına ait ve onu bu kişinin onaylamadığı izinler.
+   * userIds verilirse yalnızca o kişilerin izinleri (yöneticinin ekibi).
+   */
+  private leaveInfoWhere(
+    viewerId: number,
+    since: Date,
+    userIds: number[] | null,
+  ): Prisma.UserLeaveWhereInput {
+    return {
+      status: "APPROVED",
+      decidedAt: { gt: since },
+      userId: userIds ? { in: userIds, not: viewerId } : { not: viewerId },
+      OR: [{ decidedById: null }, { decidedById: { not: viewerId } }],
+    };
+  }
+
+  countLeaveInfo(viewerId: number, since: Date, userIds: number[] | null): Promise<number> {
+    return prisma.userLeave.count({ where: this.leaveInfoWhere(viewerId, since, userIds) });
+  }
+
+  findLeaveInfo(viewerId: number, since: Date, userIds: number[] | null) {
+    return prisma.userLeave.findMany({
+      where: this.leaveInfoWhere(viewerId, since, userIds),
+      select: {
+        id: true,
+        type: true,
+        period: true,
+        startDate: true,
+        endDate: true,
+        startTime: true,
+        endTime: true,
+        workDays: true,
+        note: true,
+        decidedAt: true,
+        user: { select: { id: true, firstName: true, lastName: true } },
+        decidedBy: { select: { firstName: true, lastName: true } },
+      },
+      orderBy: { decidedAt: "desc" },
+      take: 50,
     });
   }
 
@@ -1690,6 +1798,19 @@ export class DailyReportRepository {
     }
     if (finalApproval) or.push({ status: "MANAGER_APPROVED" });
     return or.length > 0 ? { OR: or } : null;
+  }
+
+  /**
+   * Yöneticisi olmayanların (ekip yöneticileri, ekipsizler) izinlerini onaylar mı?
+   * Yetkilendirme'deki "Yöneticisi olmayanların izinlerini onayla" yetkisi.
+   */
+  async isFinalLeaveApprover(userId: number): Promise<boolean> {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: PERMISSION_SOURCES,
+    });
+    if (!user) return false;
+    return (collectPermissions(user) as readonly string[]).includes("leaves:final-approve");
   }
 
   /** Kişinin kendisinden başka bir yöneticisi var mı? (ekip yöneticisi) */

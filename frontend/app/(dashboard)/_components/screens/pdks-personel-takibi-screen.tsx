@@ -2,7 +2,7 @@
 
 import { Fragment as PdksDepartmentFragment } from "react";
 
-import { PDKS_DEFAULT_WORKDAY, PDKS_SCHEDULED_BREAKS, pdksCountedSince, pdksLunchSeconds } from "@/lib/pdks-lunch";
+import { pdksCountedSince, pdksLunchSeconds } from "@/lib/pdks-lunch";
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -56,6 +56,8 @@ type AdminResponse = {
     date: string;
     serverTime: string;
     total: number;
+    /** ALL: herkes (Admin); TEAM: yalnız yönettiği ekipler */
+    scope?: "ALL" | "TEAM";
     items: Employee[];
   };
 };
@@ -186,6 +188,7 @@ export function PdksPersonelTakibiScreen({
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [serverDate, setServerDate] = useState("");
   const [serverTime, setServerTime] = useState("");
+  const [teamScope, setTeamScope] = useState(false);
 
   const [calendarEmployee, setCalendarEmployee] = useState<Employee | null>(null);
   const [search, setSearch] = useState("");
@@ -215,6 +218,7 @@ export function PdksPersonelTakibiScreen({
         setEmployees(response.data.items);
         setServerDate(response.data.date);
         setServerTime(response.data.serverTime);
+        setTeamScope(response.data.scope === "TEAM");
         setSnapshotAt(timestamp);
         setNow(timestamp);
         setError(null);
@@ -428,7 +432,9 @@ export function PdksPersonelTakibiScreen({
           <p className="mt-1 text-xs text-[#60748b] dark:text-muted-foreground">
             {missedOnly
               ? "Seçili tarihte teyit alınamayan uzaktan mesailer."
-              : "Tüm personellerin günlük mesai, giriş-çıkış ve mola durumlarını takip edin."}
+              : teamScope
+                ? "Yönettiğiniz ekiplerdeki personelin günlük mesai, giriş-çıkış ve mola durumlarını takip edin."
+                : "Tüm personellerin günlük mesai, giriş-çıkış ve mola durumlarını takip edin."}
           </p>
         </div>
 
@@ -479,36 +485,6 @@ export function PdksPersonelTakibiScreen({
           </span>
         </div>
       </header>
-
-      {missedOnly && (
-        <section aria-label="Planlı mola saatleri" className="rounded-xl border border-slate-200 dark:border-border bg-white dark:bg-card p-4">
-          <dl className="flex flex-wrap gap-x-8 gap-y-3 text-sm">
-            <div>
-              <dt className="text-slate-600 dark:text-muted-foreground">Günlük net hedef</dt>
-              <dd className="font-semibold text-slate-900 dark:text-foreground">
-                {formatPdksDuration((PDKS_DEFAULT_WORKDAY[1] - PDKS_DEFAULT_WORKDAY[0] - PDKS_SCHEDULED_BREAKS.reduce(
-                  (total, [start, end]) => total + end - start,
-                  0,
-                )) * 60)}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-slate-600 dark:text-muted-foreground">Toplam planlı mola</dt>
-              <dd className="font-semibold text-slate-900 dark:text-foreground">
-                {PDKS_SCHEDULED_BREAKS.reduce((total, [start, end]) => total + end - start, 0)} dk
-              </dd>
-            </div>
-          </dl>
-          <ul className="mt-3 flex flex-wrap gap-2 text-xs text-slate-700 dark:text-foreground">
-            {PDKS_SCHEDULED_BREAKS.map(([start, end]) => (
-              <li key={start} className="rounded-md bg-slate-100 dark:bg-muted px-2 py-1">
-                {formatPdksDuration(start * 60).slice(0, 5)}–{formatPdksDuration(end * 60).slice(0, 5)}
-                {" · "}{end - start} dk
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
 
       <dialog
         id="pdks-employee-calendar"

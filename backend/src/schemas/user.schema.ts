@@ -23,7 +23,7 @@ const phone = z
       const digits = value.replace(/\D/g, "");
       return digits.length === 0 || /^0[1-9]\d{9}$/.test(digits);
     },
-    "Telefon 11 haneli olmalı (0212 123 45 67 gibi).",
+    "Telefon 11 haneli olmalı (0 212 123 45 67 gibi).",
   )
   .nullable()
   .optional();

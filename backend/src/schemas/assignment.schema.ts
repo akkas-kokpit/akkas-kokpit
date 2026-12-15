@@ -46,6 +46,18 @@ const passengerIds = z
   .array(id("İlave kişi"))
   .max(4, "Bir araca en fazla 4 ilave kişi eklenebilir.");
 
+/** Geçici geri alma: dönüş günü ("2026-12-22"), açıklama ve "araç kullanılamaz" */
+const returnDate = z.iso.date({ error: "Geçerli bir dönüş günü girin." });
+const returnReason = z
+  .string()
+  .trim()
+  .max(200, "Açıklama en fazla 200 karakter olabilir.")
+  .nullable()
+  .optional();
+const vehicleUnavailable = z.boolean({
+  error: "Araç kullanılamaz bilgisi geçersiz.",
+});
+
 export const listAssignmentsSchema = z.object({
   query: z
     .object({ from: dateTime, to: dateTime })
@@ -134,8 +146,27 @@ export const endAssignmentSchema = z.object({
           error: "Bitirme şekli geçersiz.",
         })
         .optional(),
+      // Sadece "for-day" (geçici geri al) için
+      returnDate: returnDate.optional(),
+      reason: returnReason,
+      vehicleUnavailable: vehicleUnavailable.optional(),
     })
     .optional(),
+});
+
+/** Bekleyen dönüş kaydı: dönüş günü, açıklama, "araç kullanılamaz" */
+export const updateReturnHoldSchema = z.object({
+  params: assignmentIdParams,
+  body: z
+    .object({
+      returnDate: returnDate.optional(),
+      reason: returnReason,
+      vehicleUnavailable: vehicleUnavailable.optional(),
+    })
+    .refine(
+      (data) => Object.values(data).some((value) => value !== undefined),
+      "Değiştirilecek bir alan gönderilmelidir.",
+    ),
 });
 
 export const assignmentIdSchema = z.object({

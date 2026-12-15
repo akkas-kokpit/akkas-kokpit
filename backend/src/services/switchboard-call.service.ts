@@ -254,6 +254,13 @@ export class SwitchboardCallService {
     ): Promise<SwitchboardCallItem> {
         const existing = await this.repository.findById(id);
         if (!existing) throw notFound();
+        // Yalnızca bugünün aramaları düzenlenebilir
+        if (istanbulDay(existing.calledAt) !== todayInIstanbul()) {
+            throw unprocessable(
+                "Yalnızca bugünün aramaları düzenlenebilir.",
+                "PAST_CALL_LOCKED",
+            );
+        }
 
         const pick = <K extends keyof UpdateSwitchboardCallInput>(
             key: K,
@@ -278,7 +285,6 @@ export class SwitchboardCallService {
                 note: pick("note", existing.note) ?? null,
             },
             existing.employeeId,
-            existing.calledAt,
         );
 
         const update: Prisma.SwitchboardCallUncheckedUpdateInput = { ...next };
@@ -385,7 +391,6 @@ export class SwitchboardCallService {
             note: string | null;
         },
         keepEmployeeId?: number | null,
-        previousCalledAt?: Date,
     ) {
         const calledAt = input.calledAt ? new Date(input.calledAt) : new Date();
         if (Number.isNaN(calledAt.getTime())) {
@@ -394,9 +399,8 @@ export class SwitchboardCallService {
         if (calledAt.getTime() > Date.now() + FUTURE_TOLERANCE_MS) {
             throw unprocessable("Aramanın saati ileri bir zaman olamaz.", "FUTURE_CALL", "calledAt");
         }
-        // Yalnızca bugünün aramaları kaydedilir. Eski kayıt düzenlenebilir ama tarihi değiştirilemez.
-        const unchanged = previousCalledAt?.getTime() === calledAt.getTime();
-        if (!unchanged && istanbulDay(calledAt) !== todayInIstanbul()) {
+        // Yalnızca bugünün aramaları kaydedilir
+        if (istanbulDay(calledAt) !== todayInIstanbul()) {
             throw unprocessable(
                 "Önceki günlere arama kaydı girilemez; yalnızca bugünün aramaları kaydedilir.",
                 "PAST_DAY",

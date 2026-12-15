@@ -411,7 +411,7 @@ export function VisitForm({
                             type="tel"
                             inputMode="tel"
                             autoComplete="off"
-                            placeholder="0532 123 45 67"
+                            placeholder="0 532 123 45 67"
                             className={cn(inputClass, phoneError && "border-destructive")}
                             maxLength={VISIT_LIMITS.phoneInput}
                             value={phone}

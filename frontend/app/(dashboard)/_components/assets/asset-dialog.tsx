@@ -35,6 +35,7 @@ import {
     textAreaClass,
     today,
 } from "./asset-ui";
+import { formatPhoneInput as formatPhoneInputShared } from "@/lib/phone";
 
 /** Personel seçimindeki "kimseye verme" seçeneği */
 const STOCK = "stock";
@@ -44,18 +45,11 @@ const OTHER_OPERATOR = "other";
 
 /**
  * Telefon alanına yazılanı yazarken biçimlendirir ve 11 haneyle sınırlar:
- * "05321234567" → "0532 123 45 67". Rakam dışı karakterler alınmaz; başa "0"
+ * "05321234567" → "0 532 123 45 67". Rakam dışı karakterler alınmaz; başa "0"
  * kendiliğinden gelir. "+90 532..." yapıştırılırsa ülke kodu atılır.
  */
 function formatPhoneInput(raw: string): string {
-    let digits = raw.replace(/\D/g, "");
-    if (digits.startsWith("90") && digits.length > 10) digits = digits.slice(2);
-    if (digits.startsWith("0")) digits = digits.slice(1);
-    digits = digits.slice(0, 10); // 0 hariç en fazla 10 hane
-
-    if (!digits) return raw.includes("0") ? "0" : "";
-    const parts = [digits.slice(0, 3), digits.slice(3, 6), digits.slice(6, 8), digits.slice(8, 10)];
-    return `0${parts.filter(Boolean).join(" ")}`;
+    return formatPhoneInputShared(raw);
 }
 
 export type AssetDialogMode =
@@ -274,7 +268,7 @@ export function AssetDialog({ mode, onClose, onSaved }: Props) {
         if (isPhone) {
             if (!form.phoneNumber.trim()) return setError("Telefon numarası zorunludur.");
             phoneNumber = normalizePhone(form.phoneNumber);
-            if (!phoneNumber) return setError("Geçerli bir cep telefonu numarası girin (05XX XXX XX XX).");
+            if (!phoneNumber) return setError("Geçerli bir cep telefonu numarası girin (0 5XX XXX XX XX).");
             if (!form.operator) return setError("Operatör seçin.");
             if (isOtherOperator && !form.operatorOther.trim()) return setError("Operatör adını yazın.");
         }
@@ -474,7 +468,7 @@ export function AssetDialog({ mode, onClose, onSaved }: Props) {
                             maxLength={14}
                             value={form.phoneNumber}
                             onChange={(e) => setField("phoneNumber", formatPhoneInput(e.target.value))}
-                            placeholder="0532 123 45 67"
+                            placeholder="0 532 123 45 67"
                         />
                         {showPrefillNote && (
                             <span className="block font-normal text-muted-foreground">

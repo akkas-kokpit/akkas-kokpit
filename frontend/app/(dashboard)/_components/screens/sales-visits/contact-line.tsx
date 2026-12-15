@@ -1,6 +1,7 @@
 import { Mail, MapPin, Phone } from "lucide-react";
 
 import type { SalesVisit } from "@/lib/sales-visits";
+import { formatPhone } from "@/lib/phone";
 
 /** Adres, telefon ve e-posta; telefona ve e-postaya dokununca arar / yazar. */
 export function ContactLine({ visit }: { visit: SalesVisit }) {
@@ -20,7 +21,7 @@ export function ContactLine({ visit }: { visit: SalesVisit }) {
           className="flex items-center gap-1.5 hover:text-foreground"
         >
           <Phone className="size-3.5 shrink-0" aria-hidden />
-          {visit.phone}
+          {formatPhone(visit.phone)}
         </a>
       )}
       {visit.email && (

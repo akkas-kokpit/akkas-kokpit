@@ -9,7 +9,7 @@ import { normalizeSearch } from "../utils/customer-search.js";
 /**
  * Firma adı yazılan formlar (müşteri ziyareti, Check-Up, teklif) için öneriler.
  *
- * Yetkisi olan (companies:suggest ya da offers:create):
+ * Yetkisi olan (companies:suggest; kişiye ya da kişinin kendi rolüne verilir, ekipten gelmez):
  *   firma kaydının tamamı: cari firmalar ve yetkililerin eklediği firmalar;
  *   seçilen firmanın adresi, çalışan sayısı ve herkesin girdiği görüşülen kişiler.
  * Yetkisi olmayan:

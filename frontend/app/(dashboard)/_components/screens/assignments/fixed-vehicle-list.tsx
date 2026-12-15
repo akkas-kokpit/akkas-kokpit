@@ -1,15 +1,21 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Eye } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Eye, Undo2 } from "lucide-react";
 
 import {
+  fetchAssignments,
+  formatShort,
   fullName,
   rangeLabel,
+  returnToOwnerNow,
   splitIso,
   statusOf,
+  toIso,
+  todayInIstanbul,
   type Assignment,
 } from "@/lib/assignments";
+import { addDays } from "@/lib/daily-entries";
 import { cn } from "@/lib/utils";
 import type { Vehicle } from "@/lib/vehicles";
 
@@ -37,8 +43,51 @@ interface FixedVehicleListProps {
   onRequestEnd: (assignment: Assignment) => void;
   /** "İptal et" (başlamamış atama): onay toast'ını açar */
   onRequestCancel: (assignment: Assignment) => void;
-  /** Not kaydedildikten sonra: listeyi yeniler */
+  /** Not kaydedildikten ya da araç sahibine döndürüldükten sonra: listeyi yeniler */
   onNoteSaved: () => void;
+}
+
+/** Geçici geri almada dönüş en fazla bir yıl sonra: bu kadar ileriye bakılır */
+const RETURN_LOOKAHEAD_DAYS = 370;
+
+/**
+ * Geçici geri alınmış sabit araçların henüz başlamamış "sahibine dönüş" kayıtları.
+ * Araç başına en yakın dönüş. Liste yenilendikçe yeniden çekilir.
+ */
+function usePendingReturns(refreshKey: unknown) {
+  const [returns, setReturns] = useState<Map<number, Assignment>>(new Map());
+
+  useEffect(() => {
+    let cancelled = false;
+    const now = new Date();
+    const to = toIso(addDays(todayInIstanbul(), RETURN_LOOKAHEAD_DAYS), "00:00");
+
+    fetchAssignments(now.toISOString(), to)
+      .then((list) => {
+        if (cancelled) return;
+        const map = new Map<number, Assignment>();
+        for (const a of list) {
+          const isPendingReturn =
+            !!a.resumedFromId &&
+            a.kind === "REGULAR" &&
+            a.vehicle.usageType === "FIXED" &&
+            statusOf(a, now) === "UPCOMING";
+          if (!isPendingReturn) continue;
+          const prev = map.get(a.vehicle.id);
+          if (!prev || a.startedAt < prev.startedAt) map.set(a.vehicle.id, a);
+        }
+        setReturns(map);
+      })
+      .catch(() => {
+        // Yüklenemezse dönüş bilgisi gösterilmez, liste normal çalışır
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshKey]);
+
+  return returns;
 }
 
 // Araç geniş (plaka + model + bölge etiketi), açıklama dar: çoğu satırda boş
@@ -111,6 +160,33 @@ export function FixedVehicleList({
 }: FixedVehicleListProps) {
   /** Ekip filtresi: araçlar, o anki atamalarının ekibine göre süzülür */
   const [teamFilter, setTeamFilter] = useState<TeamFilter>("all");
+
+  /** Araç başına bekleyen "sahibine dönüş" kaydı (geçici geri alınan sabit araçlar) */
+  const pendingReturns = usePendingReturns(assignmentsByVehicle);
+  /** "Sahibine döndür" onayı beklenen dönüş kaydı */
+  const [confirmReturnId, setConfirmReturnId] = useState<number | null>(null);
+  const [returningId, setReturningId] = useState<number | null>(null);
+  const [returnError, setReturnError] = useState<{
+    id: number;
+    message: string;
+  } | null>(null);
+
+  async function handleReturnNow(pending: Assignment) {
+    setReturningId(pending.id);
+    setReturnError(null);
+    try {
+      await returnToOwnerNow(pending.id);
+      setConfirmReturnId(null);
+      onNoteSaved();
+    } catch (err) {
+      setReturnError({
+        id: pending.id,
+        message: err instanceof Error ? err.message : "Araç sahibine döndürülemedi.",
+      });
+    } finally {
+      setReturningId(null);
+    }
+  }
 
   /** Filtre seçenekleri: sadece bu listedeki araçların Ekip sütununda görünen ekipler */
   const teamOptions = useMemo(() => {
@@ -186,6 +262,23 @@ export function FixedVehicleList({
             /** "İptal et" sadece henüz başlamamış atamada çıkar */
             const canCancel = !!current && statusOf(current, now) === "UPCOMING";
 
+            /**
+             * Geçici geri alınmış sabit araç: sahibine dönüş kaydı bu günün
+             * listesinde yoksa (aradaki günler) bilgi satırı gösterilir
+             */
+            const pendingReturn = isFixed
+              ? pendingReturns.get(vehicle.id)
+              : undefined;
+            const showPendingReturn =
+              !!pendingReturn &&
+              !list.some((a) => a.id === pendingReturn.id) &&
+              splitIso(pendingReturn.startedAt).date > date;
+            /** Araç şu an başkasında değilse hemen sahibine döndürülebilir */
+            const canReturnNow =
+              showPendingReturn &&
+              !readOnly &&
+              !list.some((a) => statusOf(a, now) === "ACTIVE");
+
             /** Satırın en sağındaki "Detay" ikonu */
             const detailButton = current && (
               <button
@@ -231,7 +324,9 @@ export function FixedVehicleList({
                 </div>
 
                 <div className="-mx-2 min-w-0">
-                  {list.length === 0 ? (
+                  {list.length === 0 && showPendingReturn && pendingReturn ? (
+                    <PendingReturnLine assignment={pendingReturn} />
+                  ) : list.length === 0 ? (
                     <span className="px-2 text-xs text-subtle">
                       Kimseye atanmamış
                     </span>
@@ -256,7 +351,17 @@ export function FixedVehicleList({
                             )}
                         </li>
                       ))}
+                      {showPendingReturn && pendingReturn && (
+                        <li className="w-fit max-w-full">
+                          <PendingReturnLine assignment={pendingReturn} />
+                        </li>
+                      )}
                     </ul>
+                  )}
+                  {returnError && returnError.id === pendingReturn?.id && (
+                    <p role="alert" className="px-2 text-[11px] leading-tight text-warning">
+                      {returnError.message}
+                    </p>
                   )}
                 </div>
 
@@ -308,9 +413,53 @@ export function FixedVehicleList({
                     )}
                 </div>
 
-                {readOnly ? (
+                {canReturnNow && pendingReturn && confirmReturnId === pendingReturn.id ? (
+                  // "Sahibine döndür" onayı: satırın içinde
+                  <div className="flex items-center gap-2 justify-self-end">
+                    <span className="text-xs text-muted-foreground">
+                      Şimdi {fullName(pendingReturn.user)} adına dönsün mü?
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleReturnNow(pendingReturn)}
+                      disabled={returningId === pendingReturn.id}
+                      className={BUTTON_GIVE}
+                    >
+                      {returningId === pendingReturn.id ? "Dönüyor..." : "Evet"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmReturnId(null);
+                        setReturnError(null);
+                      }}
+                      disabled={returningId === pendingReturn.id}
+                      className={cn(BUTTON, "border-input text-muted-foreground hover:bg-accent")}
+                    >
+                      Vazgeç
+                    </button>
+                  </div>
+                ) : readOnly ? (
                   // Geçmiş gün: sadece detay
                   <div className="flex justify-self-end">{detailButton}</div>
+                ) : list.length === 0 && canReturnNow && pendingReturn ? (
+                  // Geçici geri alınmış ve boşta: sahibine döndür ya da arada başkasına ver
+                  <div className="flex gap-2 justify-self-end">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmReturnId(pendingReturn.id)}
+                      className={BUTTON_EDIT}
+                    >
+                      Sahibine döndür
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onAssign(vehicle)}
+                      className={BUTTON_GIVE}
+                    >
+                      Ata
+                    </button>
+                  </div>
                 ) : list.length === 0 ? (
                   <button
                     type="button"
@@ -320,7 +469,7 @@ export function FixedVehicleList({
                     Ata
                   </button>
                 ) : isFixed ? (
-                  // Sabit araç: başkasına ver ya da geri al (bugünlük / tamamen)
+                  // Sabit araç: başkasına ver ya da geri al (geçici / tamamen)
                   <div className="flex gap-2 justify-self-end">
                     <button
                       type="button"
@@ -336,6 +485,17 @@ export function FixedVehicleList({
                     >
                       Başkasına ver
                     </button>
+                    {canReturnNow && pendingReturn && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmReturnId(pendingReturn.id)}
+                        title="Sahibine döndür"
+                        aria-label={`${vehicle.plate} şimdi sahibine döndür`}
+                        className={ICON_BUTTON}
+                      >
+                        <Undo2 className="size-3.5" aria-hidden />
+                      </button>
+                    )}
                     {detailButton}
                   </div>
                 ) : (
@@ -388,5 +548,23 @@ export function FixedVehicleList({
         )}
       </div>
     </div>
+  );
+}
+/** "22.12 08:00'de Berke Yılmaz adına döner · Tamirde" */
+function PendingReturnLine({ assignment }: { assignment: Assignment }) {
+  return (
+    <p
+      title={assignment.note ?? undefined}
+      className="flex min-w-0 items-center gap-1 px-2 text-xs text-muted-foreground"
+    >
+      <Undo2 className="size-3 shrink-0 text-subtle" aria-hidden />
+      <span className="min-w-0 truncate">
+        Geri alındı, {formatShort(assignment.startedAt)}&apos;de{" "}
+        {fullName(assignment.user)} adına döner
+        {assignment.note && (
+          <span className="text-subtle"> · {assignment.note}</span>
+        )}
+      </span>
+    </p>
   );
 }

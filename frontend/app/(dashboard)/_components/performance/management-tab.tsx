@@ -8,20 +8,25 @@ import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
 import {
   PERIOD_STATUS_LABELS,
+  PERIOD_TYPE_HINTS,
+  PERIOD_TYPE_LABELS,
   TR_MONTHS,
   changePeriodStatus,
+  periodLength,
   createCompetency,
   createPeriod,
   fetchPerformanceConfiguration,
   generateReviews,
   updateCompetency,
   updatePerformanceSettings,
+  type AutoSource,
   type CompetencyConfig,
   type CompetencyInput,
   type Dashboard,
   type PerformanceSettings,
   type Period,
   type PeriodStatus,
+  type PeriodType,
 } from "@/lib/performance";
 import { cn } from "@/lib/utils";
 
@@ -50,25 +55,164 @@ export function ManagementTab({
   const { flags } = dashboard;
   return (
     <div className="space-y-4">
-      <PeriodsCard dashboard={dashboard} onChanged={onChanged} notify={notify} />
+      <PeriodsCard
+        dashboard={dashboard}
+        defaultType={dashboard.settings.periodType ?? "MONTHLY"}
+        onChanged={onChanged}
+        notify={notify}
+      />
       {flags.canManage && <SettingsCard notify={notify} onChanged={() => onChanged()} />}
     </div>
   );
 }
 
+const pad = (value: number) => String(value).padStart(2, "0");
+const isoDay = (year: number, month: number, day: number) => `${year}-${pad(month)}-${pad(day)}`;
+const todayIso = () => {
+  const now = new Date();
+  return isoDay(now.getFullYear(), now.getMonth() + 1, now.getDate());
+};
+const formatDay = (value: string) => value.split("-").reverse().join(".");
+
+/** Tipe göre dönem seçimi: ay, çeyrek, yarıyıl, yıl, hafta ya da tarih aralığı */
+function PeriodPicker({
+  type,
+  anchor,
+  endDate,
+  onAnchor,
+  onEndDate,
+}: {
+  type: PeriodType;
+  anchor: string;
+  endDate: string;
+  onAnchor: (value: string) => void;
+  onEndDate: (value: string) => void;
+}) {
+  const [year, month] = anchor.split("-").map(Number);
+  const yearInput = (
+    <input
+      type="number"
+      className={cn(inputClass, "w-24")}
+      value={year}
+      min={2024}
+      max={2100}
+      onChange={(event) => {
+        const next = Number(event.target.value);
+        if (next >= 2024 && next <= 2100) onAnchor(isoDay(next, month, 1));
+      }}
+      aria-label="Yıl"
+    />
+  );
+  const select = (label: string, value: number, options: [number, string][]) => (
+    <select
+      className={inputClass}
+      value={value}
+      onChange={(event) => onAnchor(isoDay(year, Number(event.target.value), 1))}
+      aria-label={label}
+    >
+      {options.map(([optionValue, name]) => (
+        <option key={optionValue} value={optionValue}>
+          {name}
+        </option>
+      ))}
+    </select>
+  );
+
+  switch (type) {
+    case "WEEKLY":
+      return (
+        <input
+          type="date"
+          className={inputClass}
+          value={anchor}
+          onChange={(event) => event.target.value && onAnchor(event.target.value)}
+          aria-label="Haftanın herhangi bir günü"
+          title="Haftanın herhangi bir günü"
+        />
+      );
+    case "MONTHLY":
+      return (
+        <>
+          {select("Ay", month, TR_MONTHS.map((name, index) => [index + 1, name]))}
+          {yearInput}
+        </>
+      );
+    case "QUARTERLY":
+      return (
+        <>
+          {select("Çeyrek", Math.floor((month - 1) / 3) * 3 + 1, [
+            [1, "1. Çeyrek (Ocak–Mart)"],
+            [4, "2. Çeyrek (Nisan–Haziran)"],
+            [7, "3. Çeyrek (Temmuz–Eylül)"],
+            [10, "4. Çeyrek (Ekim–Aralık)"],
+          ])}
+          {yearInput}
+        </>
+      );
+    case "HALF_YEARLY":
+      return (
+        <>
+          {select("Yarıyıl", month <= 6 ? 1 : 7, [
+            [1, "1. Yarıyıl (Ocak–Haziran)"],
+            [7, "2. Yarıyıl (Temmuz–Aralık)"],
+          ])}
+          {yearInput}
+        </>
+      );
+    case "YEARLY":
+      return yearInput;
+    case "CUSTOM":
+      return (
+        <>
+          <input
+            type="date"
+            className={inputClass}
+            value={anchor}
+            onChange={(event) => {
+              const value = event.target.value;
+              if (!value) return;
+              onAnchor(value);
+              if (endDate < value) onEndDate(value);
+            }}
+            aria-label="Başlangıç"
+          />
+          <span className="text-sm text-muted-foreground">–</span>
+          <input
+            type="date"
+            className={inputClass}
+            value={endDate}
+            min={anchor}
+            onChange={(event) => event.target.value && onEndDate(event.target.value)}
+            aria-label="Bitiş"
+          />
+        </>
+      );
+  }
+}
+
 function PeriodsCard({
   dashboard,
+  defaultType,
   onChanged,
   notify,
 }: {
   dashboard: Dashboard;
+  defaultType: PeriodType;
   onChanged: (periodId?: number) => void;
   notify: Notify;
 }) {
   const { flags, periods } = dashboard;
-  const today = new Date();
-  const [year, setYear] = useState(today.getFullYear());
-  const [month, setMonth] = useState(today.getMonth() + 1);
+  const [type, setType] = useState<PeriodType>(defaultType);
+  const [anchor, setAnchor] = useState(todayIso);
+  const [endDate, setEndDate] = useState(todayIso);
+  const [customName, setCustomName] = useState("");
+
+  // Karne ayarlarındaki varsayılan tip değişince seçimi güncelle
+  const [seenDefault, setSeenDefault] = useState(defaultType);
+  if (seenDefault !== defaultType) {
+    setSeenDefault(defaultType);
+    setType(defaultType);
+  }
   const [busy, setBusy] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ period: Period; status: PeriodStatus } | null>(null);
 
@@ -84,8 +228,17 @@ function PeriodsCard({
   const create = () =>
     run("create", async () => {
       try {
-        const period = await createPeriod(year, month);
-        notify("success", `${period.name} dönemi açıldı.`, "Şimdi “Formları oluştur” ile değerlendirmeleri başlatın.");
+        const period = await createPeriod({
+          type,
+          startDate: anchor,
+          ...(type === "CUSTOM" ? { endDate, name: customName.trim() || undefined } : {}),
+        });
+        setCustomName("");
+        notify(
+          "success",
+          `${period.name} dönemi açıldı.`,
+          `${formatDay(period.startDate)} – ${formatDay(period.endDate)}. Şimdi “Formları oluştur” ile değerlendirmeleri başlatın.`,
+        );
         onChanged(period.id);
       } catch (reason) {
         notify("error", message(reason, "Dönem açılamadı."));
@@ -137,35 +290,49 @@ function PeriodsCard({
         <div>
           <h2 className="text-base font-semibold">Değerlendirme dönemleri</h2>
           <p className="text-xs text-muted-foreground">
-            Her ay bir dönem açılır. Akış: Dönemi aç → Formları oluştur → Değerlendirmeler doldurulur → Dönemi kapat (sonuçlar açılır) → Kilitle.
+            Dönem haftalık, aylık, 3 aylık, 6 aylık, yıllık ya da özel tarih aralığı olabilir; dönemler üst üste binemez.
+            Akış: Dönemi aç → Formları oluştur → Değerlendirmeler doldurulur → Dönemi kapat (sonuçlar açılır) → Kilitle.
           </p>
         </div>
         {flags.canManage && (
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              className={inputClass}
-              value={month}
-              onChange={(event) => setMonth(Number(event.target.value))}
-              aria-label="Ay"
-            >
-              {TR_MONTHS.map((name, index) => (
-                <option key={name} value={index + 1}>
-                  {name}
-                </option>
-              ))}
-            </select>
-            <input
-              type="number"
-              className={cn(inputClass, "w-24")}
-              value={year}
-              min={2024}
-              max={2100}
-              onChange={(event) => setYear(Number(event.target.value))}
-              aria-label="Yıl"
-            />
-            <Button disabled={busy !== null} onClick={create}>
-              <CalendarPlus /> Dönem aç
-            </Button>
+          <div className="flex flex-col items-end gap-1">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <select
+                className={inputClass}
+                value={type}
+                onChange={(event) => setType(event.target.value as PeriodType)}
+                aria-label="Dönem tipi"
+              >
+                {(Object.keys(PERIOD_TYPE_LABELS) as PeriodType[]).map((key) => (
+                  <option key={key} value={key}>
+                    {PERIOD_TYPE_LABELS[key]}
+                  </option>
+                ))}
+              </select>
+              <PeriodPicker
+                type={type}
+                anchor={anchor}
+                endDate={endDate}
+                onAnchor={setAnchor}
+                onEndDate={setEndDate}
+              />
+              {type === "CUSTOM" && (
+                <input
+                  className={cn(inputClass, "w-44")}
+                  placeholder="Ad (isteğe bağlı)"
+                  maxLength={120}
+                  value={customName}
+                  onChange={(event) => setCustomName(event.target.value)}
+                  aria-label="Dönem adı"
+                />
+              )}
+              <Button disabled={busy !== null} onClick={create}>
+                <CalendarPlus /> Dönem aç
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {PERIOD_TYPE_HINTS[type]}. Aylık hedefler dönemin uzunluğuna göre oranlanır.
+            </p>
           </div>
         )}
       </div>
@@ -177,9 +344,14 @@ function PeriodsCard({
           {periods.map((period) => (
             <li key={period.id} className="flex flex-wrap items-center gap-3 py-3">
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium">{period.name}</p>
+                <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                  {period.name}
+                  <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                    {period.typeLabel}
+                  </span>
+                </p>
                 <p className="text-xs text-muted-foreground">
-                  {period.startDate.split("-").reverse().join(".")} – {period.endDate.split("-").reverse().join(".")} ·{" "}
+                  {formatDay(period.startDate)} – {formatDay(period.endDate)} · {periodLength(period)} ·{" "}
                   {PERIOD_STATUS_LABELS[period.status]}
                 </p>
               </div>
@@ -255,6 +427,7 @@ const emptyCompetency: CompetencyInput = {
 function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => void }) {
   const [settings, setSettings] = useState<PerformanceSettings | null>(null);
   const [competencies, setCompetencies] = useState<CompetencyConfig[]>([]);
+  const [autoSources, setAutoSources] = useState<AutoSource[]>([]);
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState<{ id: number | null; value: CompetencyInput } | null>(null);
 
@@ -263,6 +436,7 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
       .then((data) => {
         setSettings(data.settings);
         setCompetencies(data.competencies);
+        setAutoSources(data.autoSources ?? []);
       })
       .catch((reason) => notify("error", message(reason, "Ayarlar alınamadı.")));
   }, [notify]);
@@ -301,6 +475,7 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
         targetScore,
         selfReviewEnabled,
         peerMinCount,
+        periodType,
       } = settings;
       setSettings(
         await updatePerformanceSettings({
@@ -316,6 +491,7 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
           targetScore,
           selfReviewEnabled,
           peerMinCount,
+          periodType,
         }),
       );
       notify("success", "Karne ayarları kaydedildi.");
@@ -379,9 +555,31 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
             Toplam %{total} {total !== 100 && "(100 olmalı)"}
           </p>
           <div className="space-y-3 border-t pt-3">
+            <label className="flex items-center justify-between gap-3 text-sm">
+              <span>
+                Varsayılan dönem tipi
+                <span className="block text-xs text-muted-foreground">
+                  “Dönem aç”ta seçili gelir; her dönemde değiştirilebilir
+                </span>
+              </span>
+              <select
+                className={inputClass}
+                value={settings.periodType}
+                onChange={(event) => setSettings({ ...settings, periodType: event.target.value as PeriodType })}
+              >
+                {(Object.keys(PERIOD_TYPE_LABELS) as PeriodType[]).map((key) => (
+                  <option key={key} value={key}>
+                    {PERIOD_TYPE_LABELS[key]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="space-y-3 border-t pt-3">
             <p className="text-xs text-muted-foreground">
               İş hedefleri: günlük rapor herkese; ziyaret ve teklif yalnızca Müşteri Ziyaret Raporum / Teklifler izni
-              olanlara uygulanır. Hedef, kişinin izinli günleri düşülerek oranlanır.
+              olanlara uygulanır. Hedefler aylık girilir; dönemin uzunluğuna göre oranlanır (3 aylık dönemde 3 katı,
+              haftalıkta yaklaşık dörtte biri) ve kişinin izinli günleri düşülür.
             </p>
             <label className="flex items-center justify-between gap-3 text-sm">
               Aylık müşteri ziyareti hedefi
@@ -551,6 +749,34 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
                 </label>
               ))}
             </div>
+            {(editing.value.forManager || editing.value.forLeader) && (
+              <label className="flex flex-wrap items-center gap-2 text-sm">
+                Otomatik kaynak
+                <select
+                  className={cn(inputClass, "min-w-0 flex-1")}
+                  value={editing.value.systemHint ?? ""}
+                  onChange={(event) =>
+                    setEditing({
+                      ...editing,
+                      value: { ...editing.value, systemHint: event.target.value || null },
+                    })
+                  }
+                >
+                  <option value="">Yok: yönetici puanlar</option>
+                  {autoSources
+                    .filter((source) => (editing.value.forLeader ? true : source.scope === "EMPLOYEE"))
+                    .map((source) => (
+                      <option key={source.key} value={source.key}>
+                        {source.label}
+                        {source.scope === "LEADER" ? " (ekip)" : ""}
+                      </option>
+                    ))}
+                </select>
+                <span className="w-full text-xs text-muted-foreground">
+                  Seçilirse kriter sistemden puanlanır; yönetici formunda bu puan dolu gelir, değiştirilirse gerekçe istenir.
+                </span>
+              </label>
+            )}
             {(editing.value.forManager || editing.value.forSelf || editing.value.forLeader) && (
               <label className="flex items-center gap-2 text-sm">
                 {editing.value.forLeader ? "Yönetici KPI ağırlığı %" : "Ortak KPI ağırlığı %"}
@@ -594,6 +820,11 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
                   {item.forSelf && <Tag>Öz</Tag>}
                   {item.forDepartment && <Tag>Departman</Tag>}
                   {item.forLeader && <Tag>Yönetici KPI</Tag>}
+                  {item.systemHint && (
+                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+                      Sistem: {autoSources.find((source) => source.key === item.systemHint)?.label ?? item.systemHint}
+                    </span>
+                  )}
                   {!item.isActive && <Tag>Pasif</Tag>}
                 </p>
               </div>
@@ -613,6 +844,7 @@ function SettingsCard({ notify, onChanged }: { notify: Notify; onChanged: () => 
                       forDepartment: item.forDepartment,
                       forLeader: item.forLeader,
                       weight: item.weight,
+                      systemHint: item.systemHint ?? null,
                     },
                   })
                 }
