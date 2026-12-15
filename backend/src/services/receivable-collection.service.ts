@@ -867,17 +867,27 @@ async function currentFirmBalance(db: Db, firmRef: string) {
       dia: true,
     },
   });
+  // Faturalar ve DİA bilgisi son Excel'de okunan satırlardan: "son yüklemede yok" diye taşınan eski
+  // satırın (ör. aynı firmanın grup şirketi seçilmeden yüklenmiş eski dosyası) faturaları tekrar sayılmaz
+  const fresh = rows.some((r) => !r.missing) ? rows.filter((r) => !r.missing) : rows;
+  const seenInvoice = new Set<string>();
   return {
     ...effectiveBalance(rows.map((r) => ({ ...r, seenAt: r.seenAt ?? last.createdAt }))),
     title: rows[0]?.title ?? null,
     hasMobile: rows.some((r) => !!r.mobile),
     mobile: rows.find((r) => r.mobile)?.mobile ?? null,
-    /** Açık faturalar tek tek (DİA ayrıntılı liste), grup şirketiyle */
-    invoices: rows
+    /** Açık faturalar tek tek (DİA ayrıntılı liste), grup şirketiyle; aynı fatura bir kez */
+    invoices: fresh
       .flatMap((r) => ((r.invoices as Omit<FirmInvoice, "unit">[] | null) ?? []).map((i) => ({ ...i, unit: r.unit })))
+      .filter((i) => {
+        const key = [i.type, i.no ?? "", i.date ?? "", i.amount ?? "", i.left ?? ""].join("|");
+        if (seenInvoice.has(key)) return false;
+        seenInvoice.add(key);
+        return true;
+      })
       .sort((a, b) => (a.date ?? "").localeCompare(b.date ?? "")),
     /** DİA'daki diğer sütunlar (yalnız gösterilir), grup şirketi başına */
-    dia: rows
+    dia: fresh
       .filter((r) => r.dia)
       .map((r) => ({ unit: r.unit, info: r.dia as Record<string, string | number | null> })),
   };
@@ -896,6 +906,23 @@ export async function getFirmDetail(db: Db, firmRef: string) {
         modeNote: true,
         monthlyAmount: true,
         mobileOverride: true,
+        assignee: { select: { id: true, firstName: true, lastName: true } },
+        notes: {
+          where: { deletedAt: null },
+          orderBy: { id: "desc" },
+          take: 100,
+          select: {
+            id: true,
+            text: true,
+            createdAt: true,
+            updatedAt: true,
+            user: { select: { id: true, firstName: true, lastName: true } },
+          },
+        },
+        contacts: {
+          orderBy: [{ isPrimary: "desc" }, { id: "asc" }],
+          select: { id: true, name: true, mobile: true, isPrimary: true, note: true, updatedAt: true },
+        },
         reminders: {
           orderBy: { createdAt: "desc" },
           take: 50,
@@ -998,6 +1025,26 @@ export async function getFirmDetail(db: Db, firmRef: string) {
     /** WhatsApp numarası (90XXXXXXXXXX) ve Kokpit'ten mi girildi */
     mobile: current.mobile,
     mobileOverride: !!firm?.mobileOverride,
+    /** İletişim kişileri; öncelikli olanın numarasına mesaj gider */
+    contacts: (firm?.contacts ?? []).map((c) => ({
+      id: c.id,
+      name: c.name,
+      mobile: c.mobile,
+      isPrimary: c.isPrimary,
+      note: c.note,
+      updatedAt: c.updatedAt.toISOString(),
+    })),
+    /** Firmaya yazılan notlar, en yeni önce */
+    notes: (firm?.notes ?? []).map((n) => ({
+      id: n.id,
+      text: n.text,
+      createdAt: n.createdAt.toISOString(),
+      edited: n.updatedAt.getTime() - n.createdAt.getTime() > 1000,
+      user: userName(n.user),
+      userId: n.user?.id ?? null,
+    })),
+    /** Firmaya özel sorumlu (Tahsilat Takibi atamasının yerine geçer) */
+    assignee: firm?.assignee ? { id: firm.assignee.id, name: userName(firm.assignee)! } : null,
     reminders: (firm?.reminders ?? []).map((r) => ({
       id: r.id,
       kind: r.kind,
@@ -1088,6 +1135,23 @@ const showMobile = (m: string | null) =>
 export async function updateFirmMobile(prisma: Db, input: { firmRef: string; mobile: string | null }, userId: number) {
   const mobile = input.mobile === null ? null : normalizeMobile(input.mobile);
   if (input.mobile !== null && !mobile) throw badRequest("Geçerli bir cep numarası girin (ör. 0532 123 45 67).");
+  await applyMobileOverride(prisma, input.firmRef, mobile, userId);
+  return getFirmDetail(prisma, input.firmRef);
+}
+
+/**
+ * Kokpit'ten girilen numarayı firmaya yazar (mobile: 90XXXXXXXXXX ya da null = Excel'deki numara).
+ * Son yüklemedeki satırlar hemen güncellenir; sonraki yüklemelerde de uygulanır. Firma geçmişine
+ * not düşer (label: "Ayşe Yılmaz" gibi iletişim kişisinin adı).
+ */
+export async function applyMobileOverride(
+  prisma: Db,
+  firmRef: string,
+  mobile: string | null,
+  userId: number,
+  label?: string,
+) {
+  const input = { firmRef };
   const last = await prisma.receivableImport.findFirst({ orderBy: { id: "desc" }, select: { id: true } });
   if (!last) throw badRequest("Önce bakiye listesi yüklenmeli.");
   const rows = await prisma.receivableBalance.findMany({
@@ -1095,7 +1159,8 @@ export async function updateFirmMobile(prisma: Db, input: { firmRef: string; mob
     select: { id: true, title: true, mobile: true, phoneRaw: true },
   });
   if (!rows.length) throw badRequest("Firma son yüklemede yok.");
-  const firm = await ensureFirm(prisma, input.firmRef, rows[0].title);
+  const ensured = await ensureFirm(prisma, input.firmRef, rows[0].title);
+  const firm = await prisma.receivableFirm.findUniqueOrThrow({ where: { id: ensured.id }, select: { id: true, mobileOverride: true } });
   const before = rows.find((r) => r.mobile)?.mobile ?? null;
 
   await prisma.receivableFirm.update({ where: { id: firm.id }, data: { mobileOverride: mobile } });
@@ -1104,16 +1169,16 @@ export async function updateFirmMobile(prisma: Db, input: { firmRef: string; mob
     if (next !== r.mobile) await prisma.receivableBalance.update({ where: { id: r.id }, data: { mobile: next } });
   }
   const after = mobile ?? rows.map((r) => (r.phoneRaw ? normalizeMobile(r.phoneRaw) : null)).find(Boolean) ?? null;
+  if (before === after && (firm.mobileOverride ?? null) === mobile) return;
   await prisma.receivableFirmLog.create({
     data: {
       firmId: firm.id,
       text: mobile
-        ? `Cep numarası güncellendi: ${showMobile(before)} → ${showMobile(after)} (Excel yüklemelerinde de bu numara kullanılır)`
+        ? `Mesaj gidecek numara: ${showMobile(before)} → ${showMobile(after)}${label ? ` (${label})` : ""} (Excel yüklemelerinde de bu numara kullanılır)`
         : `Cep numarası Excel'deki numaraya döndü: ${showMobile(after)}`,
       userId,
     },
   });
-  return getFirmDetail(prisma, input.firmRef);
 }
 
 const MODE_LABELS: Record<CollectionMode, string> = {

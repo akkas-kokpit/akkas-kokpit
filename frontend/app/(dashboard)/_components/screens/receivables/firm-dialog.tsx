@@ -31,7 +31,18 @@ import {
   REPLY_ACTION_LABELS,
   canSendNow,
   sendReceivableMessages,
-  updateReceivableFirmMobile,
+  addFirmContact,
+  deleteFirmContact,
+  addFirmNote,
+  collectorOf,
+  deleteFirmNote,
+  fetchAssignments,
+  updateFirmNote,
+  moveFirmsCollector,
+  setFirmAssignee,
+  updateFirmContact,
+  sendToExcelNumber,
+  type AssignableUser,
   formatDay,
   formatDate,
   formatDateTime,
@@ -56,6 +67,9 @@ import { DecisionBadge } from "./decision-badge";
 import { MissingActions } from "./missing-actions";
 import type { DisplayRow } from "./rows";
 import { PaymentCalendarStrip } from "./payment-calendar";
+import { ContactsEditor } from "./contacts-editor";
+import { CollectorPicker } from "./assignment-bar";
+import { NotesSection } from "./notes-section";
 import { formatPhone } from "@/lib/phone";
 
 /**
@@ -75,7 +89,7 @@ const MODE_HINTS: Record<CollectionMode, string> = {
 
 type ReminderType = "date" | "monthly";
 
-type Tab = "whatsapp" | "settings" | "invoices" | "history";
+type Tab = "whatsapp" | "settings" | "notes" | "invoices" | "history";
 
 /**
  * Sağ panel (liste yanında, sayfa kaymaz). Üstte özet, altta sekmeler:
@@ -87,12 +101,18 @@ export function FirmPanel({
   canSend,
   kapsoReady,
   today,
+  viewAll = false,
+  collectors = [],
   onClose,
   onChanged,
 }: {
+  /** Var olan Tahsilat Takibi değerleri (taşıma önerileri) */
+  collectors?: string[];
   /** Liste satırı: seçili birimlerin toplamı ve dökümü */
   row: DisplayRow;
   canManage: boolean;
+  /** "Tüm tahsilatları gör": firmaya sorumlu atayabilir */
+  viewAll?: boolean;
   /** "receivables:send": tek firmaya gönder, cevabı "işlendi" yap */
   canSend: boolean;
   kapsoReady: boolean;
@@ -112,7 +132,8 @@ export function FirmPanel({
   const firm = current?.firm ?? null;
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<Tab>("whatsapp");
+  // WhatsApp yazışmaları yalnız "WhatsApp mesajı gönder" yetkisiyle görünür
+  const [tab, setTab] = useState<Tab>(canSend ? "whatsapp" : "settings");
 
   useEffect(() => {
     let cancelled = false;
@@ -177,6 +198,9 @@ export function FirmPanel({
   const closed = firm?.reminders.filter((r) => r.status !== "ACTIVE") ?? [];
   const pendingReplies = firm?.replies.filter((r) => !r.handledAt).length ?? 0;
   const decision = firm?.decision ?? row.decision;
+  // Mesajın gideceği numara: firma ayrıntısı yüklendiyse oradan (öncelikli kişi değişince hemen güncellenir)
+  const waMobile = firm ? firm.mobile : row.mobile;
+  const waContact = firm?.contacts?.find((c) => c.isPrimary) ?? null;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -249,12 +273,30 @@ export function FirmPanel({
                   : undefined
             }
           />
-          <Info label="WhatsApp" value={row.mobile ? formatMobile(row.mobile) : "Cep yok"} />
+          <Info
+            label="WhatsApp"
+            value={waMobile ? formatMobile(waMobile) : "Cep yok"}
+            hint={waContact ? `${waContact.name || "isimsiz"} · öncelikli kişi` : waMobile ? "Excel'deki numara" : undefined}
+          />
         </div>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
           <DecisionBadge decision={decision} />
           {decision.reason && <span className="text-muted-foreground">{decision.reason}</span>}
         </div>
+        {firm?.notes?.[0] && (
+          <button
+            type="button"
+            onClick={() => setTab("notes")}
+            className="flex items-start gap-1.5 rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-1.5 text-left text-[11px] hover:bg-amber-50"
+            title="Bütün notlar"
+          >
+            <span className="shrink-0 font-semibold text-amber-900">Son not:</span>
+            <span className="line-clamp-2 flex-1">{firm.notes[0].text}</span>
+            <span className="shrink-0 text-muted-foreground">
+              {firm.notes[0].user ?? ""} · {formatDay(firm.notes[0].createdAt.slice(0, 10))}
+            </span>
+          </button>
+        )}
         {!!firm?.dia?.length && <DiaInfoRow dia={firm.dia} />}
         {current?.error && <ErrorNote>{current.error}</ErrorNote>}
         {actionError && <ErrorNote>{actionError}</ErrorNote>}
@@ -262,11 +304,16 @@ export function FirmPanel({
 
       {/* Sekmeler */}
       <div className="sticky top-0 z-10 flex border-b border-border bg-card px-4 text-xs">
-        <TabButton active={tab === "whatsapp"} onClick={() => setTab("whatsapp")} badge={pendingReplies} badgeTone="danger">
-          WhatsApp
-        </TabButton>
+        {canSend && (
+          <TabButton active={tab === "whatsapp"} onClick={() => setTab("whatsapp")} badge={pendingReplies} badgeTone="danger">
+            WhatsApp
+          </TabButton>
+        )}
         <TabButton active={tab === "settings"} onClick={() => setTab("settings")} badge={active.length}>
-          Ayar ve hatırlatma
+          {canSend ? "Ayar ve hatırlatma" : "İletişim ve ayar"}
+        </TabButton>
+        <TabButton active={tab === "notes"} onClick={() => setTab("notes")} badge={firm?.notes?.length ?? 0}>
+          Notlar
         </TabButton>
         {!!firm?.invoices?.length && (
           <TabButton active={tab === "invoices"} onClick={() => setTab("invoices")} badge={firm.invoices.length}>
@@ -281,7 +328,7 @@ export function FirmPanel({
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         {!current && <p className="text-xs text-muted-foreground">Yükleniyor…</p>}
 
-        {firm && tab === "whatsapp" && (
+        {firm && canSend && tab === "whatsapp" && (
           <WhatsAppSection
             firm={firm}
             canSend={canSend}
@@ -291,12 +338,63 @@ export function FirmPanel({
             onSend={(force) => void sendOne(force)}
             onHandle={(id) => run(async () => (await handleReceivableReply(id)) ?? (await fetchReceivableFirm(row.firmRef)))}
             onReply={(text) => run(() => sendReceivableReply(row.firmRef, text))}
-            onMobile={(mobile) => run(() => updateReceivableFirmMobile(row.firmRef, mobile))}
+            contacts={
+              <ContactsEditor
+                firm={firm}
+                excelPhone={row.phoneRaw}
+                canEdit
+                busy={busy}
+                onAdd={(input) => run(() => addFirmContact({ firmRef: row.firmRef, ...input }))}
+                onUpdate={(id, input) => run(() => updateFirmContact(id, input))}
+                onDelete={(id) => run(() => deleteFirmContact(id))}
+                onUseExcel={() => run(() => sendToExcelNumber(row.firmRef))}
+              />
+            }
+          />
+        )}
+
+        {firm && tab === "notes" && (
+          <NotesSection
+            notes={firm.notes ?? []}
+            busy={busy}
+            canDeleteAll={viewAll}
+            onAdd={(text) => run(() => addFirmNote(row.firmRef, text))}
+            onUpdate={(id, text) => run(() => updateFirmNote(id, text))}
+            onDelete={(id) => run(() => deleteFirmNote(id))}
           />
         )}
 
         {firm && tab === "settings" && (
           <div className="flex flex-col gap-4">
+            {!canSend && (
+              <ContactsEditor
+                firm={firm}
+                excelPhone={row.phoneRaw}
+                canEdit
+                busy={busy}
+                onAdd={(input) => run(() => addFirmContact({ firmRef: row.firmRef, ...input }))}
+                onUpdate={(id, input) => run(() => updateFirmContact(id, input))}
+                onDelete={(id) => run(() => deleteFirmContact(id))}
+                onUseExcel={() => run(() => sendToExcelNumber(row.firmRef))}
+              />
+            )}
+            <AssigneeSection
+              firm={firm}
+              collector={collectorOf(row) || null}
+              diaCollector={row.dia?.collector?.trim() || null}
+              moved={!!row.movedCollector}
+              collectors={collectors}
+              rowAssignee={row.assignee ?? null}
+              canAssign={viewAll}
+              busy={busy}
+              onSave={(userId) => run(() => setFirmAssignee(row.firmRef, userId))}
+              onMove={(collector) =>
+                run(async () => {
+                  await moveFirmsCollector([row.firmRef], collector);
+                  return fetchReceivableFirm(row.firmRef);
+                })
+              }
+            />
             <SettingsSection
               key={`${row.firmRef}-${firm.mode}-${firm.modeNote}-${firm.monthlyAmount}`}
               firm={firm}
@@ -832,7 +930,7 @@ function WhatsAppSection({
   kapsoReady,
   busy,
   unreachable,
-  onMobile,
+  contacts,
   onSend,
   onHandle,
   onReply,
@@ -842,7 +940,8 @@ function WhatsAppSection({
   kapsoReady: boolean;
   busy: boolean;
   unreachable: number;
-  onMobile: (mobile: string | null) => Promise<boolean>;
+  /** İletişim kişileri bölümü (ad + cep, öncelikli kişi) */
+  contacts: React.ReactNode;
   onSend: (force?: boolean) => void;
   onHandle: (id: number) => void;
   onReply: (text: string) => Promise<boolean>;
@@ -929,7 +1028,7 @@ function WhatsAppSection({
         </p>
       )}
 
-      <MobileEditor firm={firm} canEdit={canSend} busy={busy} onSave={onMobile} />
+      {contacts}
 
       {!!firm.sharedWith?.length && (
         <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
@@ -1142,82 +1241,137 @@ function MissingNotice({
 }
 
 /** WhatsApp numarası: Kokpit'ten girilen numara Excel'dekinin yerine geçer (sonraki yüklemelerde de) */
-function MobileEditor({
+/** Firmanın sorumlusu: Tahsilat Takibi ataması ya da firmaya özel kişi */
+function AssigneeSection({
   firm,
-  canEdit,
+  collector,
+  diaCollector,
+  moved,
+  collectors,
+  rowAssignee,
+  canAssign,
   busy,
   onSave,
+  onMove,
 }: {
   firm: ReceivableFirmDetail;
-  canEdit: boolean;
+  /** Geçerli Tahsilat Takibi (taşındıysa yeni değer) */
+  collector: string | null;
+  diaCollector: string | null;
+  moved: boolean;
+  collectors: string[];
+  rowAssignee: { id: number; name: string; via: "firm" | "collector" } | null;
+  canAssign: boolean;
   busy: boolean;
-  onSave: (mobile: string | null) => Promise<boolean>;
+  onSave: (userId: number | null) => Promise<boolean>;
+  onMove: (collector: string | null) => Promise<boolean>;
 }) {
-  const [editing, setEditing] = useState(false);
-  const [value, setValue] = useState("");
+  const [target, setTarget] = useState("");
+  const [users, setUsers] = useState<AssignableUser[] | null>(null);
+  useEffect(() => {
+    if (!canAssign) return;
+    let cancelled = false;
+    fetchAssignments()
+      .then((d) => !cancelled && setUsers(d.users))
+      .catch(() => !cancelled && setUsers([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [canAssign]);
+  const own = firm.assignee ?? null;
+  /** Seçilen ama kaydedilmemiş sorumlu ("" = atanmamış / tahsilat atamasına göre) */
+  const [pick, setPick] = useState<string | null>(null);
+  const picked = pick ?? String(own?.id ?? "");
+  const dirty = picked !== String(own?.id ?? "");
+  const viaCollector = !own && rowAssignee?.via === "collector" ? rowAssignee : null;
 
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs">
-      <span className="text-muted-foreground">Cep numarası</span>
-      {editing ? (
+    <section className="flex flex-col gap-1.5 rounded-lg border border-border px-3 py-2 text-xs">
+      <h3 className="font-semibold">Tahsilat takibi ve sorumlu</h3>
+      <p>
+        <span className="text-muted-foreground">Tahsilat takibi: </span>
+        <b className="font-medium">{collector ?? "boş"}</b>
+        {moved && (
+          <span className="ml-1 rounded bg-sky-50 px-1 text-[10px] text-sky-800">
+            Kokpit&apos;te taşındı · DİA&apos;da {diaCollector ?? "boş"}
+          </span>
+        )}
+      </p>
+      {canAssign && (
         <form
-          className="flex flex-wrap items-center gap-1.5"
+          className="flex flex-wrap items-center gap-2"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (value.trim() && (await onSave(value))) setEditing(false);
+            if (target.trim() && (await onMove(target))) setTarget("");
           }}
         >
-          <label className="sr-only" htmlFor="firm-mobile">
-            Yeni cep numarası
+          <label className="text-muted-foreground" htmlFor="firm-collector">
+            Başka tahsilata taşı
           </label>
-          <input
-            id="firm-mobile"
-            type="tel"
-            required
-            autoFocus
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            placeholder="05xx xxx xx xx"
-            className="h-7 w-40 rounded-md border border-input bg-background px-2 text-xs"
+          <CollectorPicker
+            id="firm-collector"
+            value={target}
+            onChange={setTarget}
+            collectors={collectors.filter((c) => c !== collector)}
+            disabled={busy}
           />
-          <Button type="submit" className="h-7 px-2 text-xs" disabled={busy}>
-            Kaydet
+          <Button type="submit" variant="outline" className="h-8 px-2 text-xs" disabled={busy || !target.trim()}>
+            Taşı
           </Button>
-          <Button type="button" variant="outline" className="h-7 px-2 text-xs" onClick={() => setEditing(false)}>
-            Vazgeç
-          </Button>
-        </form>
-      ) : (
-        <>
-          <span className="font-medium">{firm.mobile ? formatMobile(firm.mobile) : "Yok"}</span>
-          {firm.mobileOverride && (
-            <span className="rounded bg-sky-50 px-1 text-[10px] text-sky-800" title="Excel'deki numaranın yerine bu numara kullanılır">
-              Kokpit&apos;ten girildi
-            </span>
+          {moved && (
+            <Button type="button" variant="outline" className="h-8 px-2 text-xs" disabled={busy} onClick={() => void onMove(null)}>
+              DİA&apos;daki değere dön
+            </Button>
           )}
-          {canEdit && (
-            <span className="ml-auto flex gap-1.5">
+        </form>
+      )}
+      <p className="text-muted-foreground">
+        {own
+          ? `Bu firmaya özel: ${own.name}`
+          : viaCollector
+            ? `${viaCollector.name} · Tahsilat takibi “${collector}” ataması`
+            : collector
+              ? `“${collector}” henüz kimseye atanmadı`
+              : "Tahsilat takibi boş; firmaya bir kişi atayın"}
+      </p>
+      {canAssign && (
+        <label className="flex flex-wrap items-center gap-2">
+          <span className="text-muted-foreground">Firmaya özel sorumlu</span>
+          <select
+            value={picked}
+            disabled={busy || users === null}
+            onChange={(e) => setPick(e.target.value)}
+            className={cn(
+              "h-8 min-w-48 rounded-md border bg-background px-2 text-xs",
+              dirty ? "border-sky-400 ring-1 ring-sky-400" : "border-input",
+            )}
+          >
+            <option value="">{collector ? "Tahsilat takibi atamasına göre" : "Atanmamış"}</option>
+            {(users ?? []).map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.name}
+              </option>
+            ))}
+          </select>
+          {dirty && (
+            <>
               <Button
-                variant="outline"
-                className="h-7 px-2 text-xs"
+                className="h-8 px-3 text-xs"
                 disabled={busy}
-                onClick={() => {
-                  setValue(firm.mobile ? formatMobile(firm.mobile) : "");
-                  setEditing(true);
+                onClick={async () => {
+                  if (await onSave(picked ? Number(picked) : null)) setPick(null);
                 }}
               >
-                {firm.mobile ? "Değiştir" : "Numara gir"}
+                Kaydet
               </Button>
-              {firm.mobileOverride && (
-                <Button variant="outline" className="h-7 px-2 text-xs" disabled={busy} onClick={() => void onSave(null)}>
-                  Excel&apos;deki numaraya dön
-                </Button>
-              )}
-            </span>
+              <Button variant="outline" className="h-8 px-3 text-xs" disabled={busy} onClick={() => setPick(null)}>
+                Vazgeç
+              </Button>
+            </>
           )}
-        </>
+        </label>
       )}
-    </div>
+    </section>
   );
 }
 

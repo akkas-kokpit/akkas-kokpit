@@ -39,6 +39,8 @@ import { fetchDayVisits, fetchMyVisits, visitDateTime } from "@/lib/visitors";
 import { fetchMyShipments, fetchOpenShipments, waitingLabel } from "@/lib/shipments";
 import { callerTitle, fetchDayCalls, fetchMyCalls } from "@/lib/calls";
 
+import { fetchPendingReplies, REPLY_ACTION_LABELS } from "@/lib/receivables";
+
 import { ALERT_DAYS } from "./vehicles/vehicle-alerts-bell";
 
 /** Bildirimler sayfasında bir kaynağın altındaki tek satır */
@@ -581,7 +583,32 @@ const myPendingCalls: Loader = async () => {
     }));
 };
 
+const replyTime = new Intl.DateTimeFormat("tr-TR", {
+  timeZone: "Europe/Istanbul",
+  day: "numeric",
+  month: "long",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** Cari Borçlar: işlenmemiş WhatsApp cevapları */
+async function pendingReceivableReplies(): Promise<NotificationDetail[]> {
+  const items = await fetchPendingReplies();
+  return items.map((r) => {
+    const text = r.text ? `“${r.text.length > 80 ? `${r.text.slice(0, 80)}…` : r.text}”` : null;
+    return {
+      key: String(r.id),
+      title: r.title ?? `+${r.phone}`,
+      meta: [text, replyTime.format(new Date(r.receivedAt))].filter(Boolean).join(" · "),
+      tag: r.action ? REPLY_ACTION_LABELS[r.action] : "Cevap bekliyor",
+      tone: r.action === "PAID_CLAIM" ? "ok" : "warn",
+      href: "/cari-borclar",
+    };
+  });
+}
+
 export const DETAIL_LOADERS: Record<string, Loader> = {
+  "/cari-borclar": pendingReceivableReplies,
   [LATE_ALERTS_HREF]: lateAlerts,
   "/arac-yaklasanlar": vehicleAlerts,
   "/arac-talepleri": pendingVehicleRequests,

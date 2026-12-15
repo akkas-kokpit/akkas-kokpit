@@ -471,7 +471,7 @@ export const navigationItems = [
     href: "/cari-borclar",
     icon: Wallet,
     permission: "receivables:view",
-    permissionLabel: "Cari borçları görüntüle",
+    permissionLabel: "Cari borçları görüntüle (kendine atananlar)",
     permissionGroup: "Tahsilat",
     group: "collections",
     newUntil: "2027-01-04",
