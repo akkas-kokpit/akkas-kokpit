@@ -287,11 +287,12 @@ receivableRouter.put("/firm", requirePermission("receivables:manage"), async (re
       req.user!.id,
     );
     const after = await firmForAudit(firmRef);
-    const changes = auditFieldChanges(before, after, {
-      mode: "Tahsilat ayarı",
-      modeNote: "Not",
-      monthlyAmount: "Aylık fatura tutarı",
-    });
+    const changes = auditFieldChanges(
+      before,
+      after,
+      { mode: "Tahsilat ayarı", modeNote: "Not", monthlyAmount: "Aylık fatura tutarı" },
+      ["modeNote"], // KVKK: serbest not yazılmaz
+    );
     await auditReceivable(
       req,
       AuditAction.UPDATE,
@@ -314,7 +315,7 @@ receivableRouter.put("/firm/mobile", requirePermission("receivables:send"), asyn
     await auditReceivable(
       req,
       AuditAction.UPDATE,
-      `Firmanın cep numarası ${mobile ? `değiştirildi: ${mobile.trim()}` : "Excel'deki numaraya döndürüldü"} (${(await firmForAudit(firmRef))?.title ?? firmRef})`,
+      `Firmanın cep numarası ${mobile ? "değiştirildi" : "Excel'deki numaraya döndürüldü"} (${(await firmForAudit(firmRef))?.title ?? firmRef})`,
       firmRef,
     );
     res.status(200).json({ firm });
@@ -354,7 +355,7 @@ receivableRouter.post("/firm/reminders", requirePermission("receivables:manage")
           [
             date ? auditDate(date) : null,
             monthlyDay ? `her ayın ${monthlyDay}. günü` : null,
-            note ? `not: ${note}` : null,
+            note ? "not yazıldı" : null,
           ],
           ", ",
         ),
@@ -381,7 +382,7 @@ receivableRouter.post("/reminders/:id/cancel", requirePermission("receivables:ma
       req,
       AuditAction.CANCEL,
       `${reminder ? KIND_LABELS[reminder.kind] ?? reminder.kind : "Hatırlatma"} iptal edildi: ` +
-        `${reminder?.firm.title ?? `#${id}`}${note ? ` (not: ${note})` : ""}`,
+        `${reminder?.firm.title ?? `#${id}`}${note ? " (not yazıldı)" : ""}`,
       reminder?.firm.firmRef ?? id,
     );
     res.status(200).json({ firm });
@@ -674,7 +675,7 @@ receivableRouter.post("/firm/outcome", requirePermission("receivables:send"), as
     await auditReceivable(
       req,
       AuditAction.UPDATE,
-      `Görüşme sonucu girildi: ${(await firmForAudit(firmRef))?.title ?? firmRef} — ${OUTCOME_LABELS[outcome]}${note ? ` (not: ${note})` : ""}`,
+      `Görüşme sonucu girildi: ${(await firmForAudit(firmRef))?.title ?? firmRef} — ${OUTCOME_LABELS[outcome]}${note ? " (not yazıldı)" : ""}`,
       firmRef,
     );
     res.status(200).json({ firm });

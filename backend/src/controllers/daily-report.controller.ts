@@ -555,7 +555,7 @@ export class DailyReportController {
         action: AuditAction.UPDATE,
         module: AuditModule.LEAVE,
         entityId: leaveId,
-        details: `İzin talebi ${approve ? "onaylandı" : "reddedildi"}: ${await auditLeaveSummary(leaveId)}${req.body.note ? ` (Not: ${req.body.note})` : ""}`,
+        details: `İzin talebi ${approve ? "onaylandı" : "reddedildi"}: ${await auditLeaveSummary(leaveId)}${req.body.note ? " (not yazıldı)" : ""}`,
         ipAddress: req.ip,
       });
 
@@ -739,7 +739,8 @@ export class DailyReportController {
         action: AuditAction.CREATE,
         module: AuditModule.LEAVE,
         entityId: leaveId,
-        details: `İzne belge eklendi: ${file?.originalname ?? "-"} (${await auditLeaveSummary(leaveId)})`,
+        // KVKK: belge adı (ör. hastane raporu) yazılmaz
+        details: `İzne belge eklendi (${await auditLeaveSummary(leaveId)})`,
         ipAddress: req.ip,
       });
 
@@ -760,7 +761,7 @@ export class DailyReportController {
       const attachment = await prisma.leaveAttachment
         .findUnique({
           where: { id: attachmentId },
-          select: { fileName: true, leaveId: true },
+          select: { leaveId: true },
         })
         .catch(() => null);
       const leaveSummary = attachment
@@ -774,7 +775,7 @@ export class DailyReportController {
         action: AuditAction.DELETE,
         module: AuditModule.LEAVE,
         entityId: attachment?.leaveId ?? null,
-        details: `İzin belgesi silindi: ${attachment?.fileName ?? `#${attachmentId}`}${leaveSummary ? ` (${leaveSummary})` : ""}`,
+        details: `İzin belgesi silindi: belge #${attachmentId}${leaveSummary ? ` (${leaveSummary})` : ""}`,
         ipAddress: req.ip,
       });
 

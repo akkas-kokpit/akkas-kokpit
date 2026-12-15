@@ -28,6 +28,18 @@ const VISIT_FIELD_LABELS = {
   notes: "Notlar",
 } as const;
 
+/** KVKK: kişisel veri ya da serbest metin; değeri yazılmaz, yalnız "değişti" */
+const VISIT_HIDDEN_FIELDS = [
+  "address",
+  "contactName",
+  "contactTitle",
+  "phone",
+  "email",
+  "otherService",
+  "potentialJobs",
+  "notes",
+] as const;
+
 function findVisitForAudit(id: number) {
   return prisma.salesVisit.findUnique({ where: { id } }).catch(() => null);
 }
@@ -83,7 +95,7 @@ export class SalesVisitController {
         action: AuditAction.CREATE,
         module: AuditModule.SALES_VISIT,
         entityId: visit.id,
-        details: `Müşteri ziyareti eklendi: ${visit.firmName} (${auditDate(visit.date)}), görüşülen ${visit.contactName}`,
+        details: `Müşteri ziyareti eklendi: ${visit.firmName} (${auditDate(visit.date)})`,
         ipAddress: req.ip,
       });
 
@@ -110,7 +122,12 @@ export class SalesVisitController {
       );
       const after = await findVisitForAudit(visitId);
 
-      const changes = auditFieldChanges(before, after, VISIT_FIELD_LABELS);
+      const changes = auditFieldChanges(
+        before,
+        after,
+        VISIT_FIELD_LABELS,
+        VISIT_HIDDEN_FIELDS,
+      );
       await writeAudit({
         userId: actorId,
         action: AuditAction.UPDATE,
@@ -143,7 +160,7 @@ export class SalesVisitController {
         module: AuditModule.SALES_VISIT,
         entityId: visitId,
         details: before
-          ? `Müşteri ziyareti silindi: ${before.firmName} (${auditDate(before.date)}), görüşülen ${before.contactName}`
+          ? `Müşteri ziyareti silindi: ${before.firmName} (${auditDate(before.date)})`
           : `Müşteri ziyareti silindi: #${visitId}`,
         ipAddress: req.ip,
       });

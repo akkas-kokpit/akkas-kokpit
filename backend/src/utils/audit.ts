@@ -1,4 +1,3 @@
-import { leaveTypeLabel } from "../constants/leave-codes.js";
 import { prisma } from "../config/env.js";
 import {
     auditLogService,
@@ -42,13 +41,15 @@ export async function auditUserName(userId: number | null | undefined): Promise<
     }
 }
 
-/** "Ahmet Yılmaz, 00 – Senelik İzin, 03.12.2026 – 05.12.2026" */
+/**
+ * "İzin #12: Ahmet Yılmaz, 03.12.2026 – 05.12.2026"
+ * KVKK: izin türü yazılmaz (hastalık izni sağlık verisidir); gerekirse izin kaydından bakılır.
+ */
 export async function auditLeaveSummary(leaveId: number): Promise<string> {
     try {
         const leave = await prisma.userLeave.findUnique({
             where: { id: leaveId },
             select: {
-                type: true,
                 startDate: true,
                 endDate: true,
                 user: { select: { firstName: true, lastName: true } },
@@ -59,7 +60,7 @@ export async function auditLeaveSummary(leaveId: number): Promise<string> {
             auditDate(leave.startDate) === auditDate(leave.endDate)
                 ? auditDate(leave.startDate)
                 : `${auditDate(leave.startDate)} – ${auditDate(leave.endDate)}`;
-        return `${leave.user.firstName} ${leave.user.lastName}, ${leaveTypeLabel(leave.type)}, ${range}`;
+        return `İzin #${leaveId}: ${leave.user.firstName} ${leave.user.lastName}, ${range}`;
     } catch {
         return `İzin #${leaveId}`;
     }
@@ -101,20 +102,24 @@ function auditValue(value: unknown): string {
 }
 
 /**
- * İki kayıt arasında değişen alanlar: "Firma (A → B), Telefon (Boş → 0532...)".
+ * İki kayıt arasında değişen alanlar: "Firma (A → B), Telefon değişti".
  * Sadece labels'ta adı verilen alanlara bakılır. Uzun metinler kısaltılır.
+ * KVKK: hidden'daki alanların (telefon, e-posta, kişi adı, serbest not)
+ * değeri yazılmaz, yalnızca değiştiği yazılır.
  */
 export function auditFieldChanges<T extends Record<string, unknown>>(
     before: T | null | undefined,
     after: T | null | undefined,
     labels: Partial<Record<keyof T, string>>,
+    hidden: ReadonlyArray<keyof T> = [],
 ): string {
     if (!before || !after) return "";
     const changes: string[] = [];
     for (const [key, label] of Object.entries(labels) as Array<[keyof T, string]>) {
         const from = auditValue(before[key]);
         const to = auditValue(after[key]);
-        if (from !== to) changes.push(`${label} (${from} → ${to})`);
+        if (from === to) continue;
+        changes.push(hidden.includes(key) ? `${label} değişti` : `${label} (${from} → ${to})`);
     }
     return changes.join(", ");
 }
