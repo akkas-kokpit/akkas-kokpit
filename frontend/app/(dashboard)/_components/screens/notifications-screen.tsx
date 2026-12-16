@@ -17,12 +17,16 @@ import { useSessionUser } from "@/components/auth/route-guard";
 import { cn } from "@/lib/utils";
 
 import { NAVIGATION_GROUPS, navigationItems } from "../../_lib/navigation";
+import { useImportantReportCount } from "../important-reports";
 import { NOTIFICATION_SOURCES, useNotificationCounts } from "../nav-badge";
 import {
   DETAIL_LOADERS,
   type DetailTone,
   type NotificationDetail,
 } from "./notifications-detail";
+
+/** Gelen raporlar sayfası (önemli raporlar bu satırda) */
+const REPORTS_HREF = "/reports";
 
 /** Her kaynağın altında en fazla kaç kayıt açık gösterilsin */
 const DETAILS_SHOWN = 5;
@@ -48,8 +52,14 @@ function pageInfo(href: string) {
  */
 export function NotificationsScreen() {
   const { counts, total, loaded } = useNotificationCounts();
+  const important = useImportantReportCount();
+  // Okunmamış "Önemli" rapor varsa raporlar satırı en üstte
   const sources = NOTIFICATION_SOURCES.filter(
     (source) => (counts[source.href] ?? 0) > 0,
+  ).sort(
+    (a, b) =>
+      Number(important > 0 && b.href === REPORTS_HREF) -
+      Number(important > 0 && a.href === REPORTS_HREF),
   );
   // Açık olan satırlar; sayfa her açıldığında hepsi kapalı başlar
   const [openHrefs, setOpenHrefs] = useState<Set<string>>(() => new Set());
@@ -140,8 +150,14 @@ export function NotificationsScreen() {
                       <Icon className="size-5" aria-hidden />
                     </span>
                     <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="text-sm font-semibold">
+                      <span className="flex flex-wrap items-center gap-2 text-sm font-semibold">
                         {count} {source.label}
+                        {source.href === REPORTS_HREF && important > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:text-amber-300">
+                            <span aria-hidden>!</span>
+                            {important} önemli
+                          </span>
+                        )}
                       </span>
                       <span className="truncate text-xs text-muted-foreground">
                         {[info.group, info.title].filter(Boolean).join(" · ")}

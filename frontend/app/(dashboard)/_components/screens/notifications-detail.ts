@@ -193,9 +193,11 @@ const inboxReports: Loader = async () => {
 
   // Okunmamış raporlar: menüdeki sayıyla aynı kural (son 7 gün, okumadıklarım).
   // Admin herkesin raporunu görür ve sayısı da hepsini kapsar; diğerleri
-  // yalnızca kendilerine gönderilenleri zaten alır.
-  for (const report of reports) {
-    if (report.isReadByMe) continue;
+  // yalnızca kendilerine gönderilenleri zaten alır. "Önemli" olanlar en üstte.
+  const unread = reports
+    .filter((report) => !report.isReadByMe)
+    .sort((a, b) => Number(Boolean(b.isImportant)) - Number(Boolean(a.isImportant)));
+  for (const report of unread) {
     details.push({
       key: `r${report.id}`,
       title: join([fullName(report.author), report.title]),
@@ -204,7 +206,7 @@ const inboxReports: Loader = async () => {
         report.isImportant && "Önemli",
         report.attachments.length > 0 && `${report.attachments.length} ek`,
       ]),
-      tag: "Okunmadı",
+      tag: report.isImportant ? "Önemli · Okunmadı" : "Okunmadı",
       tone: report.isImportant ? "danger" : "info",
       href: "/reports",
     });
