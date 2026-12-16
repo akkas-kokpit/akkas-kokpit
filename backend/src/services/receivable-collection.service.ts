@@ -37,6 +37,23 @@ import { HTTP_STATUS } from "../utils/http-status.js";
 import { todayInIstanbul } from "../utils/istanbul-date.js";
 import type { Db } from "./customer-registry.js";
 
+export const MEDIA_TYPES = ["image", "document", "audio", "video", "sticker"] as const;
+export type MediaType = (typeof MEDIA_TYPES)[number];
+
+/**
+ * Eski kayıtlarda medya türü saklanmadı; Kapso'nun yazı karşılığından tahmin edilir
+ * ("Image attached", "[image]" gibi). Görsel istendiğinde Kapso'dan doğrulanır.
+ */
+export function guessMediaType(text: string | null | undefined): MediaType | null {
+  const t = (text ?? "").trim().toLowerCase();
+  if (!t || t.length > 80) return null;
+  const m = /^\[?(image|photo|document|file|audio|voice|video|sticker)\b/.exec(t) ?? /\b(image|photo|document|file|audio|voice|video|sticker)\b[^\n]{0,20}\battach/.exec(t);
+  if (!m) return null;
+  const word = m[1];
+  return word === "photo" ? "image" : word === "file" ? "document" : word === "voice" ? "audio" : (word as MediaType);
+}
+
+
 export const firmRefOf = (firmKey: string) => firmKey.split("|")[0];
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -990,6 +1007,9 @@ export async function getFirmDetail(db: Db, firmRef: string) {
             phone: true,
             text: true,
             buttonText: true,
+            mediaType: true,
+            mediaMime: true,
+            mediaName: true,
             action: true,
             receivedAt: true,
             handledAt: true,
@@ -1081,18 +1101,24 @@ export async function getFirmDetail(db: Db, firmRef: string) {
       failedAt: m.failedAt?.toISOString() ?? null,
       sentBy: userName(m.sentBy),
     })),
-    replies: replies.map((r) => ({
+    replies: replies.map((r) => {
+      // Eski kayıtta tür yok: Kapso'nun "Image attached" gibi yazısından tahmin
+      const guessed = r.mediaType ? null : guessMediaType(r.text);
+      return {
       id: r.id,
       phone: r.phone,
       text: r.text,
       buttonText: r.buttonText,
+      /** Görsel / belge: GET /receivables/replies/:id/media ile alınır */
+      media: r.mediaType || guessed ? { type: r.mediaType ?? guessed!, mime: r.mediaMime, name: r.mediaName, guessed: !!guessed } : null,
       action: r.action,
       receivedAt: r.receivedAt.toISOString(),
       handledAt: r.handledAt?.toISOString() ?? null,
       handledBy: userName(r.handledBy),
       /** Aynı numaradan, başka bir firmaya bağlanmış cevap */
       otherFirm: r.firm && r.firm.id !== firm?.id ? r.firm.title : null,
-    })),
+      };
+    }),
     sharedWith: state.sharedWith ?? [],
     logs: (firm?.logs ?? []).map((l) => ({
       id: l.id,

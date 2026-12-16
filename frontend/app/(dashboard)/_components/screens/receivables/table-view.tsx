@@ -176,8 +176,8 @@ export function TableView({
 
   return (
     <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card">
-      <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
-        <label className="flex h-9 w-full items-center gap-2 rounded-lg border border-input bg-background px-2.5 focus-within:ring-2 focus-within:ring-ring sm:w-56">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-3 py-1.5">
+        <label className="flex h-8 w-full items-center gap-2 rounded-lg border border-input bg-background px-2.5 focus-within:ring-2 focus-within:ring-ring sm:w-52">
           <Search className="size-4 text-muted-foreground" aria-hidden />
           <span className="sr-only">Firma ara</span>
           <input
@@ -190,7 +190,8 @@ export function TableView({
             className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           />
         </label>
-        <div className="flex flex-wrap gap-1">
+        {/* Çipler aramayla aynı satıra akar */}
+        <div className="contents">
           {FILTERS.map((f) => (
             <button
               key={f.key}
@@ -199,7 +200,7 @@ export function TableView({
                 setFilter(f.key);
               }}
               className={cn(
-                "h-8 rounded-full border px-3 text-xs transition-colors",
+                "h-7 rounded-full border px-2.5 text-xs transition-colors",
                 filter === f.key ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted/60",
               )}
             >
@@ -211,7 +212,7 @@ export function TableView({
             aria-pressed={replied}
             onClick={() => setReplied((v) => !v)}
             className={cn(
-              "inline-flex h-8 items-center gap-1 rounded-full border px-3 text-xs transition-colors",
+              "inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs transition-colors",
               replied ? "border-emerald-600 bg-emerald-600 text-white" : "border-emerald-300 text-emerald-800 hover:bg-emerald-50",
             )}
           >
@@ -224,14 +225,14 @@ export function TableView({
               type="button"
               aria-pressed={fresh === f.key}
               onClick={() => setFresh((v) => (v === f.key ? null : f.key))}
-              className={cn("inline-flex h-8 items-center gap-1 rounded-full border px-3 text-xs transition-colors", fresh === f.key ? f.on : f.off)}
+              className={cn("inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs transition-colors", fresh === f.key ? f.on : f.off)}
             >
               {f.label} <span className="tabular-nums opacity-75">{list.freshCounts[f.key].toLocaleString("tr-TR")}</span>
             </button>
           ))}
         </div>
         {DIA_FILTERS.some(({ key }) => list.diaOptions[key].some(Boolean)) && (
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <div className="contents text-xs">
             {DIA_FILTERS.filter(({ key }) => list.diaOptions[key].some(Boolean)).map(({ key, label }) => (
               <label key={key} className="flex items-center gap-1 text-muted-foreground">
                 <span className="sr-only">{label}</span>
@@ -280,7 +281,7 @@ export function TableView({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-muted/30 px-3 py-1.5 text-[11px] text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-muted/30 px-3 py-1 text-[11px] text-muted-foreground">
         <span>
           <b className="text-foreground">{list.filtered.length.toLocaleString("tr-TR")}</b> firma · toplam{" "}
           <b className="text-foreground">{formatMoney(list.total)}</b>
@@ -303,7 +304,7 @@ export function TableView({
             <col className="w-[140px]" />
           </colgroup>
           <thead className="sticky top-0 z-10 bg-card text-[11px] text-muted-foreground">
-            <tr className="border-b border-border [&>th]:px-1 [&>th]:py-2 [&>th]:font-medium">
+            <tr className="border-b border-border [&>th]:px-1 [&>th]:py-1.5 [&>th]:font-medium">
               <th className="pl-3! text-left">Firma</th>
               {months.map((m) => (
                 <th key={m} className="text-center" title={monthLong(m)}>
@@ -331,7 +332,7 @@ export function TableView({
                   openedRef === r.firmRef && "bg-accent/60 hover:bg-accent/60",
                 )}
               >
-                <td className="px-3 py-1.5">
+                <td className="px-3 py-1">
                   <div className="truncate font-medium" title={r.title}>
                     {r.title}
                   </div>
@@ -347,11 +348,11 @@ export function TableView({
                   const paid = cal?.paid[i];
                   const est = cal?.est[i] === "1";
                   return (
-                    <td key={m} className="px-0.5 py-1.5">
+                    <td key={m} className="px-0.5 py-1">
                       <span
                         title={`${monthLong(m)}: ${s === "p" ? `ödedi ${formatMoney(paid ?? 0)}` : s === "k" ? `kısmen ödedi ${formatMoney(paid ?? 0)}` : s === "u" ? "ödemedi" : s === "n" ? "borcu yoktu" : "bilgi yok"}${est ? " (tahmin)" : ""}`}
                         className={cn(
-                          "flex h-8 items-center justify-center rounded text-[10px] font-medium",
+                          "flex h-6 items-center justify-center rounded text-[10px] font-medium",
                           s === "p" && "bg-emerald-100 text-emerald-900",
                           s === "k" && "bg-amber-100 text-amber-900",
                           s === "u" && "bg-red-100 text-red-800",
@@ -364,12 +365,12 @@ export function TableView({
                     </td>
                   );
                 })}
-                <td className="px-1 py-1.5 text-right">
+                <td className="px-1 py-1 text-right">
                   <span className="block font-mono tabular-nums">{formatMoney(r.balance).replace(/,\d{2}$/, "")}</span>
                   <FreshTag row={r} today={today} />
                   <InvoiceTag row={r} today={today} />
                 </td>
-                <td className={cn("px-3 py-1.5 text-xs font-medium", TONE_TEXT[status.tone])}>{status.label}</td>
+                <td className={cn("px-3 py-1 text-xs font-medium", TONE_TEXT[status.tone])}>{status.label}</td>
               </tr>
             ))}
             {more && (

@@ -178,8 +178,8 @@ export function TodayView({
   return (
     // @container: dar ekranda sonuç düğmeleri yalnız simge (üzerine gelince adı görünür)
     <section className="@container flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-3 py-2">
-        <nav className="flex flex-wrap gap-1" aria-label="Bugünün işleri">
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5 border-b border-border px-3 py-1.5">
+        <nav className="contents" aria-label="Bugünün işleri">
           {groups.map((g) => (
             <button
               key={g}
@@ -188,7 +188,7 @@ export function TodayView({
               onClick={() => setPicked(g)}
               disabled={counts[g] === 0}
               className={cn(
-                "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors disabled:opacity-40",
+                "inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors disabled:opacity-40",
                 group === g ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted/60",
               )}
             >
@@ -199,7 +199,7 @@ export function TodayView({
           ))}
         </nav>
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <div className="h-1.5 w-28 rounded-full bg-secondary">
+          <div className="h-1.5 w-16 rounded-full bg-secondary">
             <div className="h-1.5 rounded-full bg-ring" style={{ width: `${total ? Math.round((done.length / total) * 100) : 0}%` }} />
           </div>
           Cevap ve aramalar {done.length}/{total}
@@ -207,7 +207,7 @@ export function TodayView({
         <span className="flex items-center gap-2 text-[11px] text-muted-foreground @5xl:hidden [&_svg]:size-3.5" aria-hidden>
           <Check /> Ödedi <Phone /> Konuştum <PhoneOff /> Ulaşılamadı
         </span>
-        <label className="ml-auto flex h-8 w-full items-center gap-2 rounded-lg border border-input bg-background px-2.5 focus-within:ring-2 focus-within:ring-ring sm:w-56">
+        <label className="ml-auto flex h-7 w-full items-center gap-2 rounded-lg border border-input bg-background px-2.5 focus-within:ring-2 focus-within:ring-ring sm:w-48">
           <Search className="size-4 text-muted-foreground" aria-hidden />
           <span className="sr-only">Firma ara</span>
           <input

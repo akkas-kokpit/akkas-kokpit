@@ -3399,6 +3399,12 @@ model ReceivableReply {
   text           String?
   /// Basılan butonun yazısı
   buttonText     String?
+  /// Görsel / belge / ses / video geldiyse türü (image, document, audio, video, sticker)
+  mediaType      String?
+  /// WhatsApp medya kimliği; görsel Kokpit sunucusu üzerinden Kapso'dan alınır (7 gün)
+  mediaId        String?
+  mediaMime      String?
+  mediaName      String?
   action         ReplyAction?
   conversationId String?
   receivedAt     DateTime        @default(now())

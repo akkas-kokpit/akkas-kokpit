@@ -114,7 +114,7 @@ export function AssignmentBar({
   const active = !!filter.collector || !!filter.assignee;
 
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2">
+    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-1.5">
       <label className="flex items-center gap-1.5 text-xs">
         <span className="text-muted-foreground">Tahsilat takibi</span>
         <select
@@ -192,15 +192,15 @@ export function AssignmentBar({
 
       {showBulk && (
       <div className="ml-auto flex items-center gap-2">
-        {bulkHint && <span className="text-[11px] text-muted-foreground">{bulkHint}</span>}
+        {bulkHint && <span className="hidden text-[11px] text-muted-foreground 2xl:inline">{bulkHint}</span>}
         <Button
-          className="h-9 bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700"
+          className="h-8 bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700"
           disabled={!canBulkSend || sendable === 0}
           onClick={onBulkSend}
           title={
             sendable === 0
               ? "Şu an mesaj gidecek firma yok"
-              : "Kurala uyan firmalara WhatsApp mesajı gönder (önce liste gösterilir)"
+              : `Kurala uyan firmalara WhatsApp mesajı gönder (önce liste gösterilir)${bulkHint ? ` · ${bulkHint}` : ""}`
           }
         >
           <MessageCircle aria-hidden />

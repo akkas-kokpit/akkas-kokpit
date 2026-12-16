@@ -59,11 +59,54 @@ export function summaryText(c: PaymentCalendar): string {
 }
 
 /** calendar: undefined = yükleniyor, null = alınamadı (gösterilmez) */
-export function PaymentCalendarStrip({ calendar }: { calendar: PaymentCalendar | null | undefined }) {
-  if (calendar === undefined) return <div className="h-[74px] animate-pulse rounded-lg bg-muted/40" />;
+export function PaymentCalendarStrip({
+  calendar,
+  compact = false,
+}: {
+  calendar: PaymentCalendar | null | undefined;
+  /** Tek satır: ay adı ve ödenen tutar; açıklama yok (firma panelinin kısa görünümü) */
+  compact?: boolean;
+}) {
+  if (calendar === undefined)
+    return <div className={cn("animate-pulse rounded-lg bg-muted/40", compact ? "h-[38px]" : "h-[74px]")} />;
   if (!calendar) return null;
   const s = calendar.summary;
   const estimated = s.source === "estimate" || s.source === "mixed";
+  if (compact) {
+    return (
+      <section className="flex flex-col gap-0.5" aria-label="Ödeme takvimi">
+        <p
+          className={cn(
+            "text-[11px]",
+            s.unpaidStreak >= 3 ? "font-medium text-red-700" : "text-muted-foreground",
+          )}
+        >
+          <span className="font-semibold text-foreground">Ödeme takvimi:</span> {summaryText(calendar)}
+          {estimated && <span className="text-muted-foreground"> · ~ tahmin</span>}
+        </p>
+        <ol className="grid grid-cols-12 gap-0.5">
+          {calendar.months.map((m) => (
+            <li
+              key={m.month}
+              title={cellTitle(m)}
+              className={cn(
+                "flex items-center justify-center gap-0.5 rounded border px-0.5 py-0.5 text-[10px] leading-none",
+                STYLE[m.status],
+                m.estimated && m.status !== "none" && "border-dashed",
+              )}
+            >
+              <span>{monthShort(m.month)}</span>
+              {m.status === "unpaid" ? (
+                <X className="size-3" aria-label="ödemedi" />
+              ) : m.status === "paid" || m.status === "partial" ? (
+                <Check className="size-3" aria-label={m.status === "partial" ? "kısmen ödedi" : "ödedi"} />
+              ) : null}
+            </li>
+          ))}
+        </ol>
+      </section>
+    );
+  }
   return (
     <section className="flex flex-col gap-1.5" aria-label="Ödeme takvimi">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">

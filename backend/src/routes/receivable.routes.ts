@@ -22,6 +22,7 @@ import {
   recordCallOutcome,
   resolveMissing,
   firmRefOf,
+  guessMediaType,
   updateFirm,
   updateRuleSettings,
 } from "../services/receivable-collection.service.js";
@@ -51,6 +52,7 @@ import {
   useExcelNumber,
 } from "../services/receivable-access.service.js";
 import {
+  fetchReplyMedia,
   handleReply,
   kapsoStatus,
   sendManualReply,
@@ -87,6 +89,7 @@ import { HTTP_STATUS } from "../utils/http-status.js";
  *   PUT  /api/receivables/rules
  * WhatsApp ("receivables:send"):
  *   POST /api/receivables/messages/send { firmRefs } -> Kapso ile şablon gönder
+ *   GET  /api/receivables/replies/:id/media          -> cevaptaki görsel / belge (Kapso'dan, sunucu üzerinden)
  *   POST /api/receivables/replies/:id/handle         -> cevap Kapso'dan yanıtlandı, "işlendi"
  *   POST /api/receivables/firm/reply { firmRef, text } -> Kokpit'ten serbest cevap (24 saat içinde)
  *   POST /api/receivables/messages/jobs { firmRefs, units? } -> toplu gönderim arka planda (iş)
@@ -563,6 +566,16 @@ receivableRouter.get("/replies/pending-count", requirePermission("receivables:se
   }
 });
 
+const MEDIA_TEXT: Record<string, string> = {
+  image: "Görsel gönderdi",
+  document: "Belge gönderdi",
+  audio: "Ses kaydı gönderdi",
+  video: "Video gönderdi",
+  sticker: "Çıkartma gönderdi",
+};
+const mediaText = (type: string | null, caption: string | null) =>
+  type ? `${MEDIA_TEXT[type] ?? "Dosya gönderdi"}${caption ? `: ${caption}` : ""}` : null;
+
 /* Bildirimler sayfası: işlenmemiş WhatsApp cevapları, numara başına en son gelen */
 receivableRouter.get("/replies/pending", requirePermission("receivables:send"), async (req, res, next) => {
   try {
@@ -576,6 +589,7 @@ receivableRouter.get("/replies/pending", requirePermission("receivables:send"), 
         phone: true,
         text: true,
         buttonText: true,
+        mediaType: true,
         action: true,
         receivedAt: true,
         firm: { select: { title: true, firmRef: true } },
@@ -590,7 +604,7 @@ receivableRouter.get("/replies/pending", requirePermission("receivables:send"), 
       items.push({
         id: r.id,
         phone: r.phone,
-        text: r.text ?? r.buttonText ?? null,
+        text: mediaText(r.mediaType ?? guessMediaType(r.text), r.mediaType ? r.text : null) ?? r.text ?? r.buttonText ?? null,
         action: r.action,
         receivedAt: r.receivedAt.toISOString(),
         title: r.firm?.title ?? null,
@@ -688,6 +702,46 @@ receivableRouter.post("/messages/send", requirePermission("receivables:send"), a
         `${result.failed.length} hata, ${result.skipped.length} atlandı (${refs.length} firma seçildi)`,
     );
     res.status(200).json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * Cevaptaki görsel / belge. Kapso anahtarı tarayıcıya gitmez; dosya bu sunucu üzerinden gelir.
+ * Görebilen: mesaj yetkisi olan ve cevabın firmasını (ya da aynı numaralı bir firmayı) görebilen.
+ */
+receivableRouter.get("/replies/:id/media", requirePermission("receivables:send"), async (req, res, next) => {
+  try {
+    const id = positiveInt(req.params.id);
+    if (!id) throw new AppError("Cevap bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "REPLY_NOT_FOUND" });
+    const reply = await prisma.receivableReply.findUnique({
+      where: { id },
+      select: { phone: true, firm: { select: { firmRef: true } } },
+    });
+    if (!reply) throw new AppError("Cevap bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "REPLY_NOT_FOUND" });
+    const access = await accessOf(req);
+    if (!access.all) {
+      // Ortak numara: aynı numaraya mesaj giden firmalardan birini görebiliyorsa yeter
+      const sentTo = await prisma.receivableMessage.findMany({
+        where: { phone: reply.phone },
+        distinct: ["firmId"],
+        select: { firm: { select: { firmRef: true } } },
+      });
+      const refs = [...new Set([reply.firm?.firmRef, ...sentTo.map((m) => m.firm.firmRef)].filter((r): r is string => !!r))];
+      if (!(await filterFirmRefs(prisma, access, refs)).length) {
+        throw new AppError("Bu cevabı görme yetkiniz yok.", { statusCode: HTTP_STATUS.FORBIDDEN, code: "FORBIDDEN" });
+      }
+    }
+    const file = await fetchReplyMedia(prisma, id);
+    res.setHeader("Content-Type", file.mime);
+    res.setHeader("Cache-Control", "private, max-age=1800");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    // Tarayıcıda çalışabilecek türler (html, svg) dosya olarak iner
+    const inline = /^(image\/(jpeg|png|webp|gif)|application\/pdf|audio\/|video\/)/.test(file.mime);
+    const name = (file.name ?? `whatsapp-${id}`).replace(/[^\w.\- ]+/g, "_");
+    res.setHeader("Content-Disposition", `${inline ? "inline" : "attachment"}; filename="${name}"`);
+    res.status(200).send(file.body);
   } catch (error) {
     next(error);
   }

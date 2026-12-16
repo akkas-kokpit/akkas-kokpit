@@ -249,10 +249,9 @@ export function ReceivablesScreen() {
   return (
     // Masaüstünde tek ekran: sayfa kaymaz; listeler kendi içinde kayar
     // Büyük ekranda (genişlik ≥1280, yükseklik ≥820) sayfa ekrana sığar; küçük ekranda sayfa normal kayar
-    <div className="flex flex-col gap-3 xl:[@media(min-height:820px)]:h-[calc(100dvh-146px)]">
-      <header className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-border bg-card px-4 py-2.5">
+    <div className="flex flex-col gap-2 xl:[@media(min-height:820px)]:h-[calc(100dvh-146px)]">
+      <header className="flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-xl border border-border bg-card px-4 py-1.5">
         <div className="flex min-w-0 flex-col">
-          <span className="text-[11px] text-muted-foreground">Tahsilat Yönetimi</span>
           <h1 className="text-lg font-semibold leading-tight tracking-tight">
             Cari Borçlar{unitSel ? ` · ${unitSel}` : ""}
             {data && current ? ` · ${formatMoneyShort(debtTotal)}` : ""}
@@ -281,7 +280,7 @@ export function ReceivablesScreen() {
                 aria-current={view === v.key ? "page" : undefined}
                 onClick={() => setView(v.key)}
                 className={cn(
-                  "rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors",
+                  "rounded-md px-3 py-1 text-sm font-medium transition-colors",
                   view === v.key ? "bg-card shadow-sm" : "text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -500,15 +499,14 @@ function CompanyTabs({
 }) {
   const tab = (active: boolean) =>
     cn(
-      "flex shrink-0 flex-col items-start gap-0.5 rounded-lg border px-3 py-1.5 text-left transition-colors",
+      "flex shrink-0 items-center gap-2 rounded-lg border px-3 py-1 text-left transition-colors",
       active ? "border-primary bg-primary/5 ring-1 ring-primary" : "border-border bg-card hover:bg-muted/50",
     );
   const totalUnchecked = stats.reduce((t, u) => t + u.unchecked, 0);
   return (
-    <nav className="flex items-stretch gap-2 overflow-x-auto pb-0.5" aria-label="Grup şirketleri">
+    <nav className="flex items-stretch gap-1.5 overflow-x-auto" aria-label="Grup şirketleri">
       <button type="button" className={tab(!selected)} onClick={() => onChange(null)} aria-current={!selected ? "page" : undefined}>
         <span className="text-sm font-semibold">Tümü</span>
-        <span className="text-[11px] text-muted-foreground">firma bazında toplam</span>
         {(totalUnchecked > 0 || unknown > 0) && (
           <span className="text-[10px] font-medium text-amber-800">
             {[totalUnchecked > 0 && `${totalUnchecked} listede yok`, unknown > 0 && `${unknown} şirketsiz`].filter(Boolean).join(" · ")}

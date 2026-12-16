@@ -49,7 +49,10 @@ import {
   DEFAULT_FIRM_STATE,
   effectiveBalance,
   firmRefOf,
+  guessMediaType,
   handlePendingReplies,
+  MEDIA_TYPES,
+  type MediaType,
   phonesOfFirm,
   getRuleSettings,
   loadFirmStates,
@@ -658,13 +661,39 @@ type KapsoMessage = {
   text?: { body?: string };
   button?: { text?: string; payload?: string };
   interactive?: { type?: string; button_reply?: { id?: string; title?: string } };
+  image?: KapsoMedia;
+  document?: KapsoMedia;
+  audio?: KapsoMedia;
+  video?: KapsoMedia;
+  sticker?: KapsoMedia;
   kapso?: {
     direction?: "inbound" | "outbound";
     status?: string;
     content?: string;
+    has_media?: boolean;
+    media_url?: string;
+    media_data?: { url?: string; filename?: string; content_type?: string; byte_size?: number };
     statuses?: { status?: string; timestamp?: string; errors?: { code?: number; title?: string; message?: string }[] }[];
   };
 };
+
+type KapsoMedia = { id?: string; caption?: string; mime_type?: string; filename?: string; link?: string };
+
+
+/** Mesajdaki görsel / belge bilgisi (Kapso v2: image.id + kapso.media_data) */
+function mediaOf(msg: KapsoMessage) {
+  const type = MEDIA_TYPES.find((t) => msg.type === t || msg[t]?.id) as MediaType | undefined;
+  if (!type) return null;
+  const media = msg[type] ?? {};
+  const data = msg.kapso?.media_data;
+  return {
+    mediaType: type,
+    mediaId: media.id?.slice(0, 200) ?? null,
+    mediaMime: (data?.content_type ?? media.mime_type)?.slice(0, 100) ?? null,
+    mediaName: (data?.filename ?? media.filename)?.slice(0, 300) ?? null,
+    caption: media.caption ?? null,
+  };
+}
 
 type KapsoEvent = {
   message?: KapsoMessage;
@@ -802,7 +831,9 @@ async function applyInbound(db: Db, event: KapsoEvent) {
   if (exists) return;
 
   const buttonText = msg.button?.text ?? msg.interactive?.button_reply?.title ?? null;
-  const text = msg.text?.body ?? msg.kapso?.content ?? null;
+  const media = mediaOf(msg);
+  // Görselde yazı = açıklaması (yoksa boş); Kapso'nun "Image attached" yazısı gösterilmez
+  const text = media ? media.caption : (msg.text?.body ?? msg.kapso?.content ?? null);
   const action = replyActionOf(buttonText ?? msg.button?.payload ?? msg.interactive?.button_reply?.id);
   const firmId = await firmIdForPhone(db, phone);
 
@@ -813,6 +844,10 @@ async function applyInbound(db: Db, event: KapsoEvent) {
       wamid: msg.id,
       text: text?.slice(0, 2000) ?? null,
       buttonText: buttonText?.slice(0, 200) ?? null,
+      mediaType: media?.mediaType ?? null,
+      mediaId: media?.mediaId ?? null,
+      mediaMime: media?.mediaMime ?? null,
+      mediaName: media?.mediaName ?? null,
       action,
       conversationId: event.conversation?.id ?? null,
       receivedAt: msg.timestamp ? new Date(Number(msg.timestamp) * 1000) : new Date(),
@@ -820,9 +855,122 @@ async function applyInbound(db: Db, event: KapsoEvent) {
   });
   if (!firmId) console.info(`[kapso-webhook] +${phone} numarasından cevap: borç listesinde eşleşen firma yok`);
   if (firmId) {
-    const shown = (buttonText ? `"${buttonText}" butonuna bastı` : `yazdı: "${(text ?? msg.type ?? "").slice(0, 120)}"`);
+    const shown = buttonText
+      ? `"${buttonText}" butonuna bastı`
+      : media
+        ? `${MEDIA_LABELS[media.mediaType]} gönderdi${text ? `: "${text.slice(0, 120)}"` : ""}`
+        : `yazdı: "${(text ?? msg.type ?? "").slice(0, 120)}"`;
     await db.receivableFirmLog.create({ data: { firmId, text: `WhatsApp cevabı: ${shown}` } });
   }
+}
+
+const MEDIA_LABELS: Record<MediaType, string> = {
+  image: "görsel",
+  document: "belge",
+  audio: "ses kaydı",
+  video: "video",
+  sticker: "çıkartma",
+};
+
+/* =================================================================
+ * Cevaptaki görsel / belge: Kapso'dan Kokpit sunucusu üzerinden alınır
+ * - Medya kimliği yoksa (eski kayıt) mesaj Kapso'dan sorgulanır ve kimlik kaydedilir.
+ * - GET {apiBase}/{mediaId}?phone_number_id=… -> download_url (4 dk geçerli) -> dosya.
+ * - WhatsApp medyayı 7 gün tutar; sonrası "artık alınamıyor" döner.
+ * - Kısa süreli bellek önbelleği: aynı görsel tekrar tekrar indirilmesin.
+ * ================================================================= */
+
+const MAX_MEDIA_BYTES = 16 * 1024 * 1024;
+type MediaFile = { body: Buffer; mime: string; name: string | null };
+const mediaCache = new Map<number, { file: MediaFile; at: number }>();
+const MEDIA_CACHE_MS = 30 * 60_000;
+const MEDIA_CACHE_MAX = 40;
+
+function mediaGone(message = "Görsel artık alınamıyor: WhatsApp gelen dosyaları 7 gün saklıyor.") {
+  return new AppError(message, { statusCode: HTTP_STATUS.NOT_FOUND, code: "MEDIA_NOT_FOUND" });
+}
+
+async function kapsoGet(url: string, apiKey: string) {
+  const response = await fetch(url, { headers: { "X-API-Key": apiKey }, signal: AbortSignal.timeout(20_000) });
+  return response;
+}
+
+export async function fetchReplyMedia(db: Db, id: number): Promise<MediaFile> {
+  const cached = mediaCache.get(id);
+  if (cached && Date.now() - cached.at < MEDIA_CACHE_MS) return cached.file;
+
+  const reply = await db.receivableReply.findUnique({
+    where: { id },
+    select: { id: true, wamid: true, text: true, mediaType: true, mediaId: true, mediaMime: true, mediaName: true },
+  });
+  if (!reply) throw new AppError("Cevap bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "REPLY_NOT_FOUND" });
+  if (!reply.mediaType && !guessMediaType(reply.text)) throw mediaGone("Bu cevapta görsel ya da dosya yok.");
+
+  const c = kapsoConfig();
+  if (!c.apiKey || !c.phoneNumberId) {
+    throw new AppError("Kapso bağlantısı ayarlanmamış; görsel alınamıyor.", {
+      statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE,
+      code: "KAPSO_NOT_CONFIGURED",
+    });
+  }
+
+  let { mediaId, mediaMime, mediaName } = reply;
+  let kapsoUrl: string | null = null;
+  if (!mediaId) {
+    // Eski kayıt: mesajı Kapso'dan bul
+    const url = `${c.apiBase}/${c.phoneNumberId}/messages/${encodeURIComponent(reply.wamid)}?fields=${encodeURIComponent(
+      "kapso(has_media,media_url,media_data)",
+    )}`;
+    const response = await kapsoGet(url, c.apiKey);
+    if (!response.ok) {
+      console.warn(`[kapso-media] mesaj #${id} sorgulanamadı: HTTP ${response.status}`);
+      throw mediaGone("Görsel Kapso'dan alınamadı. Kapso'da açabilirsiniz.");
+    }
+    const msg = ((await response.json()) as { data?: KapsoMessage } & KapsoMessage);
+    const found = mediaOf(msg.data ?? msg);
+    if (!found) throw mediaGone("Bu cevapta görsel ya da dosya yok.");
+    mediaId = found.mediaId;
+    mediaMime = found.mediaMime;
+    mediaName = found.mediaName;
+    kapsoUrl = (msg.data ?? msg).kapso?.media_url ?? (msg.data ?? msg).kapso?.media_data?.url ?? null;
+    await db.receivableReply.update({
+      where: { id },
+      data: { mediaType: found.mediaType, mediaId, mediaMime, mediaName, ...(found.caption ? { text: found.caption.slice(0, 2000) } : {}) },
+    });
+  }
+
+  let file: MediaFile | null = null;
+  if (mediaId) {
+    const meta = await kapsoGet(`${c.apiBase}/${encodeURIComponent(mediaId)}?phone_number_id=${encodeURIComponent(c.phoneNumberId)}`, c.apiKey);
+    if (meta.ok) {
+      const info = (await meta.json()) as { download_url?: string; mime_type?: string };
+      if (info.download_url) {
+        const response = await fetch(info.download_url, { signal: AbortSignal.timeout(30_000) });
+        if (response.ok) file = await readMedia(response, info.mime_type ?? mediaMime, mediaName);
+      }
+    } else {
+      console.warn(`[kapso-media] medya #${id} bilgisi alınamadı: HTTP ${meta.status}`);
+    }
+  }
+  if (!file && kapsoUrl?.startsWith("https://")) {
+    // Yedek yol: Kapso'nun kendi kopyası
+    const response = await kapsoGet(kapsoUrl, c.apiKey);
+    if (response.ok) file = await readMedia(response, mediaMime, mediaName);
+  }
+  if (!file) throw mediaGone();
+
+  mediaCache.set(id, { file, at: Date.now() });
+  while (mediaCache.size > MEDIA_CACHE_MAX) mediaCache.delete(mediaCache.keys().next().value!);
+  return file;
+}
+
+async function readMedia(response: Response, mime: string | null | undefined, name: string | null): Promise<MediaFile> {
+  const size = Number(response.headers.get("content-length") ?? 0);
+  if (size > MAX_MEDIA_BYTES) throw mediaGone("Dosya çok büyük (16 MB üstü); Kapso'da açın.");
+  const body = Buffer.from(await response.arrayBuffer());
+  if (body.length > MAX_MEDIA_BYTES) throw mediaGone("Dosya çok büyük (16 MB üstü); Kapso'da açın.");
+  const type = (mime || response.headers.get("content-type") || "application/octet-stream").split(";")[0].trim();
+  return { body, mime: type, name };
 }
 
 /** Ham webhook gövdesini işler. Tek olay ya da toplu ({ batch: true, data: [...] }). */

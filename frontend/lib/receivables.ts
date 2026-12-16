@@ -1,4 +1,5 @@
-import { apiFetch } from "@/lib/api";
+import { API_URL, ApiError, apiFetch } from "@/lib/api";
+import { getAccessToken } from "@/lib/auth-storage";
 import { formatPhone } from "@/lib/phone";
 
 /**
@@ -492,6 +493,8 @@ export type ReceivableFirmDetail = {
     phone: string;
     text: string | null;
     buttonText: string | null;
+    /** Görsel / belge / ses geldiyse; dosya fetchReplyMediaUrl ile alınır */
+    media?: ReplyMedia | null;
     action: ReplyAction | null;
     receivedAt: string;
     handledAt: string | null;
@@ -509,6 +512,44 @@ const json = (method: string, body: unknown): RequestInit => ({
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
 });
+
+export type ReplyMedia = {
+  type: "image" | "document" | "audio" | "video" | "sticker";
+  mime: string | null;
+  name: string | null;
+  /** Eski kayıt: türü Kapso'nun yazısından tahmin edildi */
+  guessed?: boolean;
+};
+
+export const REPLY_MEDIA_LABELS: Record<ReplyMedia["type"], string> = {
+  image: "Görsel",
+  document: "Belge",
+  audio: "Ses kaydı",
+  video: "Video",
+  sticker: "Çıkartma",
+};
+
+/**
+ * Cevaptaki görsel / belge. Giriş bilgisiyle alınır, tarayıcıda geçici adres (blob:) döner;
+ * işi bitince URL.revokeObjectURL ile bırakılmalı.
+ */
+export async function fetchReplyMediaUrl(replyId: number): Promise<{ url: string; mime: string }> {
+  const token = getAccessToken();
+  const response = await fetch(`${API_URL}/receivables/replies/${replyId}/media`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!response.ok) {
+    let message = "Dosya alınamadı.";
+    try {
+      message = ((await response.json()) as { message?: string }).message ?? message;
+    } catch {
+      /* gövde yok */
+    }
+    throw new ApiError(message, response.status);
+  }
+  const blob = await response.blob();
+  return { url: URL.createObjectURL(blob), mime: blob.type };
+}
 
 export function fetchReceivableFirm(firmRef: string) {
   return apiFetch<{ firm: ReceivableFirmDetail }>(`/receivables/firm?firmRef=${encodeURIComponent(firmRef)}`).then(
