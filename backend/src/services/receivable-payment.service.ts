@@ -24,6 +24,8 @@ import {
   digits,
   invalidFile,
   isTotalRow,
+  assertCodeKeysMigrated,
+  codeRefOf,
   matchReceivables,
   parseAmount,
   parseDate,
@@ -217,6 +219,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 const monthOf = (day: string) => day.slice(0, 7);
 
 async function prepare(db: Db, sheet: ParsedMovementSheet, unitInput?: string | null) {
+  await assertCodeKeysMigrated(db);
   const chosen = unitInput?.trim() || null;
   const hasUnitColumn = sheet.rows.some((r) => r.unit);
   const rows = sheet.rows.map((r) => ({ ...r, unit: hasUnitColumn ? r.unit : chosen }));
@@ -244,6 +247,8 @@ async function prepare(db: Db, sheet: ParsedMovementSheet, unitInput?: string | 
     if (t && !byTitle.has(t)) byTitle.set(t, ref);
   }
   const linkRef = (r: (typeof rows)[number], ref: string) => {
+    // Cari kodu varsa bakiye listesiyle aynı anahtar (grup şirketi + cari kodu)
+    if (r.code?.trim()) return codeRefOf(r.unit, r.code);
     if (ref.startsWith("c:")) return ref;
     return (
       (r.code && byCode.get(normalizeSearch(r.code))) ||

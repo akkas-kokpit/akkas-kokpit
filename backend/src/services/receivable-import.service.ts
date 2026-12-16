@@ -649,6 +649,39 @@ export async function readReceivableWorkbook(
 
 const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 24);
 
+/** DİA cari kodu: boşluksuz, büyük harf ("120.01.00079") */
+export const codeKeyOf = (code: string) => code.trim().toLocaleUpperCase("tr-TR").replace(/\s+/g, "");
+
+/**
+ * Firma anahtarı (firmRef) cari koduyla: "k:<grup şirketi>:<cari kodu>".
+ * DİA'da her grup şirketinin cari kodları ayrı sıradır (OSGB'deki 120.01.00079 ile AKER'deki
+ * aynı kod farklı firma olabilir); bu yüzden grup şirketi de anahtarda.
+ * Cari kodu sabit olduğu için firma ünvanı / vergi no / Kokpit kaydı değişse de aynı firma kalır.
+ */
+export function codeRefOf(unit: string | null | undefined, code: string): string {
+  return `k:${normalizeSearch(unit ?? "")}:${codeKeyOf(code)}`;
+}
+
+/**
+ * Cari kodu geçişi yapılmış mı: son yüklemede cari kodu olup eski anahtarla (c:/n:/t:) duran
+ * satır varsa yeni Excel yüklenmez; yoksa aynı firma ikiye bölünür.
+ * Geçiş: npx tsx src/scripts/cari-kodu-gecisi.ts --uygula
+ */
+export async function assertCodeKeysMigrated(db: Db) {
+  const last = await db.receivableImport.findFirst({ orderBy: { id: "desc" }, select: { id: true } });
+  if (!last) return;
+  const legacy = await db.receivableBalance.count({
+    where: { importId: last.id, code: { not: null }, NOT: { firmKey: { startsWith: "k:" } } },
+  });
+  if (legacy > 0) {
+    throw new AppError(
+      `Firmalar cari koduna göre eşleşecek şekilde güncellendi, ancak kayıtlı ${legacy} satır henüz eski anahtarla duruyor. ` +
+        `Excel yüklemeden önce sunucuda cari kodu geçişi çalıştırılmalı (yöneticinize haber verin).`,
+      { statusCode: HTTP_STATUS.CONFLICT, code: "CODE_KEY_MIGRATION_REQUIRED" },
+    );
+  }
+}
+
 /** Vergi no (10 hane) ya da TC (11 hane) */
 function idNumberOf(row: { taxNumber: string | null; tcNo: string | null }): string | null {
   const tax = digits(row.taxNumber);
@@ -698,11 +731,15 @@ export async function matchReceivables(db: Db, rows: ReceivableRow[]): Promise<M
     }
 
     const unitKey = normalizeSearch(row.unit ?? "");
-    const firmPart = match
-      ? `c:${match.id}`
-      : id
-        ? `n:${hash(id)}`
-        : `t:${hash(companyKey(row.title) || normalizeSearch(row.title))}`;
+    // Firma kimliği: cari kodu (varsa). Kokpit firma eşleşmesi yalnız bilgi için (customerId).
+    // Cari kodu yoksa eski yol: Kokpit firması > vergi no / TC > ünvan
+    const firmPart = row.code?.trim()
+      ? codeRefOf(row.unit, row.code)
+      : match
+        ? `c:${match.id}`
+        : id
+          ? `n:${hash(id)}`
+          : `t:${hash(companyKey(row.title) || normalizeSearch(row.title))}`;
     return {
       ...row,
       customerId: match?.id ?? null,
@@ -993,6 +1030,7 @@ async function planUpload(
   collectorInput?: string | null,
 ) {
   const choice = applyUnitChoice(sheet, unitInput);
+  await assertCodeKeysMigrated(db);
   const matched = await matchReceivables(db, choice.rows);
   const previous = await latestRows(db);
 
