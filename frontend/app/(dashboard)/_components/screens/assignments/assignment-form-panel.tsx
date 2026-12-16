@@ -451,10 +451,49 @@ export function AssignmentFormPanel({
   const isFixedUntilNext =
     !existing && isFixed && !owner && nextAssignment !== null;
 
+  /**
+   * Seçilen kişinin kendi sabit aracı geçici geri alınmış (tamir vb.) ve ileride
+   * kendisine dönecek: bu atama "yedek araç" olur, en geç o dönüşe kadar verilir.
+   * Yoksa süresiz atama kişinin dönüş kaydıyla çakışır ("bu kişi şu araçta").
+   */
+  const personReturn = useMemo(() => {
+    if (existing || !userId || !startIso) return null;
+    const start = Date.parse(startIso);
+    return (
+      formDayAssignments
+        .filter(
+          (a) =>
+            String(a.user.id) === userId &&
+            !!a.resumedFromId &&
+            a.kind === "REGULAR" &&
+            a.vehicle.id !== vehicleId &&
+            Date.parse(a.startedAt) > start,
+        )
+        .sort((a, b) => a.startedAt.localeCompare(b.startedAt))[0] ?? null
+    );
+  }, [existing, userId, startIso, formDayAssignments, vehicleId]);
+
+  /** Boştaki sabit araç yedek olarak veriliyor: süreli atama olur */
+  const isSpareVehicle = !existing && isFixed && !owner && !!personReturn;
+
+  // Yedek araçta iade, kişinin kendi aracının dönüşüne kendiliğinden ayarlanır
+  const personReturnId = personReturn?.id;
+  useEffect(() => {
+    if (!personReturn) return;
+    const back = splitIso(personReturn.startedAt);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setEndDate(back.date);
+    setEndTime(back.time);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [personReturnId]);
+
   const kind: AssignmentKind = existing
     ? existing.kind
     : isFixed &&
-      (request || (owner && handoverKind === "TEMPORARY") || isFixedUntilNext)
+      (request ||
+        (owner && handoverKind === "TEMPORARY") ||
+        isFixedUntilNext ||
+        isSpareVehicle)
       ? "TEMPORARY"
       : "REGULAR";
   const needsEnd =
@@ -573,7 +612,10 @@ export function AssignmentFormPanel({
       ? `${limit.date === startDate ? "" : `${formatShort(limitIso).split(" ")[0]} `}${timeWith(limit.time, "to")} kadar`
       : null;
 
+  const personBack = personReturn ? splitIso(personReturn.startedAt) : null;
   const presets = [
+    // Yedek araç: kişinin kendi aracı dönene kadar
+    ...(personBack ? [{ label: "Kendi aracı dönene kadar", ...personBack }] : []),
     ...(limit && limitLabel ? [{ label: limitLabel, ...limit }] : []),
     { label: "Gün sonu 18:00", date: startDate, time: "18:00" },
     {
@@ -1139,6 +1181,19 @@ export function AssignmentFormPanel({
             kullanılamaz
             {vehicleOnHold.note ? ` (${vehicleOnHold.note})` : ""}. Sonra{" "}
             {withDative(fullName(vehicleOnHold.user))} döner.
+          </span>
+        </div>
+      )}
+
+      {personReturn && (
+        <div className="flex items-start gap-2 rounded-lg border border-sky-300 bg-sky-50 px-3 py-2.5 text-[13px] leading-normal text-sky-900 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-200">
+          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>
+            {fullName(personReturn.user)} adına olan {personReturn.vehicle.plate}{" "}
+            geri alınmış
+            {personReturn.note ? ` (${personReturn.note})` : ""},{" "}
+            {formatShort(personReturn.startedAt)}&apos;de kendisine dönecek. Bu
+            araç yedek olarak en geç o zamana kadar verilebilir.
           </span>
         </div>
       )}

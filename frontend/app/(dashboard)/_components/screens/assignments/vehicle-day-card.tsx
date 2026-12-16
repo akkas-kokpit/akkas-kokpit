@@ -190,10 +190,25 @@ export function VehicleDayCard({
         </button>
       ) : (
         nextAssignment && (
-          <p className="rounded border border-warning-border bg-warning-muted px-1.5 py-0.5 text-[11px] leading-tight text-warning">
-            {fromLabel(nextAssignment.startedAt)}{" "}
-            {withDative(fullName(nextAssignment.user))} atanacak.
-          </p>
+          // Planlı atama: basınca detayı açılır (tarihi düzeltmek ya da iptal etmek için)
+          <button
+            type="button"
+            onClick={() => onEdit(nextAssignment)}
+            title="Planlı atamayı aç: düzenle ya da iptal et"
+            className={cn(
+              "group flex items-start gap-1 rounded border border-warning-border bg-warning-muted px-1.5 py-0.5 text-left text-[11px] leading-tight text-warning transition-colors hover:brightness-95",
+              selectedAssignmentId === nextAssignment.id && "ring-1 ring-warning",
+            )}
+          >
+            <span className="min-w-0 flex-1">
+              {fromLabel(nextAssignment.startedAt)}{" "}
+              {withDative(fullName(nextAssignment.user))} atanacak.
+            </span>
+            <Pencil
+              className="mt-px size-3 shrink-0 opacity-60 group-hover:opacity-100"
+              aria-hidden
+            />
+          </button>
         )
       )}
 
