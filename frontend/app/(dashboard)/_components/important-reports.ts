@@ -14,7 +14,7 @@ async function noImportant(): Promise<number> {
 }
 
 /**
- * Okunmamış "Önemli" rapor sayısı (bildirim zilindeki "!" ve Bildirimler
+ * Okunmamış "Önemli" rapor sayısı (bildirim zilindeki bayrak ve Bildirimler
  * sayfasındaki sıralama için). Okunmamış rapor yoksa sunucuya hiç sorulmaz.
  */
 export function useImportantReportCount(): number {

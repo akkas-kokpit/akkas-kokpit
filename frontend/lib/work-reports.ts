@@ -522,7 +522,7 @@ export async function fetchUnreadCount(): Promise<number> {
   return result.count;
 }
 
-/** Okunmamış raporların kaçı "Önemli" işaretli (bildirim zilindeki "!") */
+/** Okunmamış raporların kaçı "Önemli" işaretli (bildirim zilindeki bayrak) */
 export async function fetchImportantUnreadCount(): Promise<number> {
   const result = await apiFetch<{ count: number; importantCount?: number }>(
     "/daily-reports/unread-count",

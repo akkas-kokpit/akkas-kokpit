@@ -9,6 +9,7 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
+  Flag,
   Loader2,
   PartyPopper,
 } from "lucide-react";
@@ -153,8 +154,8 @@ export function NotificationsScreen() {
                       <span className="flex flex-wrap items-center gap-2 text-sm font-semibold">
                         {count} {source.label}
                         {source.href === REPORTS_HREF && important > 0 && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:text-amber-300">
-                            <span aria-hidden>!</span>
+                          <span className="inline-flex items-center gap-1 rounded-md bg-violet-500/15 px-1.5 py-0.5 text-xs font-semibold text-violet-700 dark:text-violet-300">
+                            <Flag className="size-3 fill-current" aria-hidden />
                             {important} önemli
                           </span>
                         )}

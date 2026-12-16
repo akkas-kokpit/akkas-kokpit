@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bell } from "lucide-react";
+import { Bell, Flag } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
@@ -13,7 +13,8 @@ import { NOTIFICATIONS_HREF, useNotificationCounts } from "./nav-badge";
  * Üst çubukta tek bildirim zili: bütün kaynakların (araç talepleri, araç
  * uyarıları, raporlar, izinler, satış, talepler) toplamını gösterir.
  * Tıklayınca Bildirimler sayfası açılır. Menüdeki sayıyla aynı kaynaktan gelir.
- * Okunmamış "Önemli" rapor varsa zilin sol altında sarı "!" işareti çıkar.
+ * Okunmamış "Önemli" rapor varsa zilin sol altında mor bayrak çıkar (raporlardaki
+ * "Önemli" etiketiyle aynı renk).
  */
 export function HeaderNotifications() {
   const { total } = useNotificationCounts();
@@ -54,9 +55,9 @@ export function HeaderNotifications() {
       {important > 0 && (
         <span
           aria-hidden
-          className="absolute -bottom-1.5 -left-1.5 inline-flex size-5 items-center justify-center rounded-full bg-amber-400 text-[12px] leading-none font-extrabold text-amber-950 ring-2 ring-sidebar"
+          className="absolute -bottom-1.5 -left-1.5 inline-flex size-5 items-center justify-center rounded-full bg-violet-500 text-white ring-2 ring-sidebar"
         >
-          !
+          <Flag className="size-3 fill-current" />
         </span>
       )}
     </Link>
