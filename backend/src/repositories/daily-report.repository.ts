@@ -908,11 +908,15 @@ export class DailyReportRepository {
     });
   }
 
-  /** Kişinin henüz okumadığı gönderilmiş raporların sayısı */
-  countUnread(viewerId: number, isAdmin: boolean, since: Date) {
+  /**
+   * Kişinin henüz okumadığı gönderilmiş raporların sayısı.
+   * onlyImportant: yalnız "Önemli" işaretli olanlar.
+   */
+  countUnread(viewerId: number, isAdmin: boolean, since: Date, onlyImportant = false) {
     return prisma.dailyReport.count({
       where: {
         status: "SUBMITTED",
+        ...(onlyImportant ? { isImportant: true } : {}),
         reportDate: { gte: since },
         userId: { not: viewerId },
         reads: { none: { userId: viewerId } },

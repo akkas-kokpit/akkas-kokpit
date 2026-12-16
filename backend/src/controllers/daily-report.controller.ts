@@ -358,12 +358,15 @@ export class DailyReportController {
     next: NextFunction,
   ): Promise<void> => {
     try {
-      const count = await this.dailyReportService.getUnreadCount(
-        requireUserId(req),
-        requireRoleName(req),
-      );
+      const userId = requireUserId(req);
+      const role = requireRoleName(req);
+      const [count, importantCount] = await Promise.all([
+        this.dailyReportService.getUnreadCount(userId, role),
+        this.dailyReportService.getUnreadCount(userId, role, true),
+      ]);
 
-      res.status(HTTP_STATUS.OK).json({ count });
+      // importantCount: okunmamışların kaçı "Önemli" (bildirim zilindeki "!")
+      res.status(HTTP_STATUS.OK).json({ count, importantCount });
     } catch (error) {
       next(error);
     }

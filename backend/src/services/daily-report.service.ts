@@ -1156,8 +1156,11 @@ export class DailyReportService {
     return current.get(report.userId) ?? [];
   }
 
-  /** Menüdeki rozet için: son 7 günün okunmamış raporları */
-  getUnreadCount(viewerId: number, role: string): Promise<number> {
+  /**
+   * Menüdeki rozet için: son 7 günün okunmamış raporları.
+   * onlyImportant: yalnız "Önemli" işaretli olanlar (bildirim zilindeki "!").
+   */
+  getUnreadCount(viewerId: number, role: string, onlyImportant = false): Promise<number> {
     const today = toDateOnly(todayInIstanbul());
     const since = new Date(today.getTime() - (UNREAD_DAYS - 1) * DAY_MS);
 
@@ -1165,6 +1168,7 @@ export class DailyReportService {
       viewerId,
       role === "ADMIN",
       since,
+      onlyImportant,
     );
   }
 
