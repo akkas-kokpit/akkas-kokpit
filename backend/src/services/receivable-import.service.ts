@@ -32,6 +32,7 @@ import { HTTP_STATUS } from "../utils/http-status.js";
 import { todayInIstanbul } from "../utils/istanbul-date.js";
 import { companyKey, type Db } from "./customer-registry.js";
 import { kapsoStatus } from "./receivable-message.service.js";
+import { relinkFirmRefs } from "./receivable-relink.service.js";
 import {
   applyInferences,
   decide,
@@ -957,6 +958,8 @@ export type GroupUpload = {
    * diğer tahsilatların firmalarına dokunulmaz. auto: dosyadaki sütundan bulundu.
    */
   collector?: { value: string; auto: boolean; outside: number } | null;
+  /** Kodsuz eski kaydıyla (aynı ünvan) eşleşip cari koduna taşınan firma sayısı */
+  relinked?: number;
 };
 
 export type FreshnessRow = {
@@ -1057,7 +1060,40 @@ async function planUpload(
   const choice = applyUnitChoice(sheet, unitInput);
   await assertCodeKeysMigrated(db);
   const matched = await matchReceivables(db, choice.rows);
-  const previous = await latestRows(db);
+  const latest = await latestRows(db);
+
+  // Kodsuz eski kayıt ↔ cari kodlu yeni satır: aynı grup şirketinde aynı ünvan TEK eşleşmeyse
+  // aynı firmadır (ör. Tahsilat-9 önce kodsuz yüklendi). Eski kayıt "listede yok" diye ayrı
+  // kalmaz; mesaj, not, numara ve geçmiş yeni anahtara taşınır (yazarken relinkFirmRefs).
+  const titleKey = (t: string) => companyKey(t) || normalizeSearch(t);
+  const unitKeyOfKey = (firmKey: string) => firmKey.split("|")[1] ?? "";
+  const newByTitle = new Map<string, Set<string>>();
+  for (const r of matched) {
+    if (!r.firmKey.startsWith("k:")) continue;
+    const k = `${unitKeyOfKey(r.firmKey)}#${titleKey(r.title)}`;
+    newByTitle.set(k, (newByTitle.get(k) ?? new Set()).add(firmRefOf(r.firmKey)));
+  }
+  const oldByTitle = new Map<string, Set<string>>();
+  for (const b of latest) {
+    if (b.firmKey.startsWith("k:")) continue;
+    const k = `${unitKeyOfKey(b.firmKey)}#${titleKey(b.title)}`;
+    oldByTitle.set(k, (oldByTitle.get(k) ?? new Set()).add(firmRefOf(b.firmKey)));
+  }
+  const relinks = new Map<string, string>();
+  const latestRefs = new Set(latest.map((b) => firmRefOf(b.firmKey)));
+  for (const [k, olds] of oldByTitle) {
+    const news = newByTitle.get(k);
+    if (olds.size !== 1 || news?.size !== 1) continue;
+    const to = [...news][0];
+    if (latestRefs.has(to)) continue; // yeni anahtar zaten kayıtlı: ayrı firma
+    relinks.set([...olds][0], to);
+  }
+  const previous = relinks.size
+    ? latest.map((b) => {
+        const to = relinks.get(firmRefOf(b.firmKey));
+        return to ? { ...b, firmKey: `${to}|${unitKeyOfKey(b.firmKey)}` } : b;
+      })
+    : latest;
 
   // Tahsilat kapsamı: seçildiyse o; seçilmediyse dosyadaki Tahsilat Takibi sütununda tek değer varsa o
   let collector: { value: string; auto: boolean } | null = null;
@@ -1185,8 +1221,9 @@ async function planUpload(
     ignored: choice.ignored,
     carried: [...byUnit.values()].sort((a, b) => a.name.localeCompare(b.name, "tr")),
     collector: collector ? { ...collector, outside } : null,
+    relinked: relinks.size,
   };
-  return { fileRows, carried, missing, freshness, group };
+  return { fileRows, carried, missing, freshness, group, relinks };
 }
 
 /** Grup şirketi seçildiyse "grup şirketi sütunu yok" uyarısı anlamsız; güncellik uyarıları eklenir */
@@ -1199,6 +1236,12 @@ function finishPreview(preview: ReceivablePreview, group: GroupUpload, freshness
       (freshness.suspicious ? "Dosya eksik olabilir! " : "") +
         `Önceki yüklemede borçlu olan ${freshness.missing.count} firma (${money(freshness.missing.total)}) bu dosyada yok. ` +
         "Silinmez, sıfırlanmaz: \"Yeni listede yok\" listesinde ayrı durur ve onlara mesaj gitmez.",
+    );
+  }
+  if (group.relinked) {
+    warnings.unshift(
+      `${group.relinked} firma, cari kodu olmadan kaydedilmiş eski kaydıyla ünvandan eşleşti: ` +
+        "aynı firma sayılır, mesaj, not, numara ve geçmişi cari kodlu kayda taşınır.",
     );
   }
   if (group.collector) {
@@ -1243,6 +1286,8 @@ export async function applyReceivableImport(
     async (tx) => {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(${IMPORT_LOCK_ID}::bigint)::text AS locked`;
       const plan = await planUpload(tx, sheet, meta.unit, meta.collector);
+      // Kodsuz eski kayıtlar cari kodlu anahtara taşınır (Kokpit kaydı, geçmiş bakiyeler, hareketler)
+      if (plan.relinks.size) await relinkFirmRefs(tx, plan.relinks);
       // Kokpit'ten girilen cep numaraları Excel'deki numaranın yerine geçer
       const overrides = new Map(
         (
