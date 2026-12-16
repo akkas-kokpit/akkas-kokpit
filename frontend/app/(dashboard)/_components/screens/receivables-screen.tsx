@@ -38,7 +38,12 @@ import { FirmPanel } from "./receivables/firm-dialog";
 import { RiskView } from "./receivables/risk-view";
 import { groupByFirm, rowUnits, unitKey, type DisplayRow } from "./receivables/rows";
 import { SendDialog, sendTargets } from "./receivables/send-dialog";
-import { AssignmentBar, applyAssignmentFilter, type AssignmentFilter } from "./receivables/assignment-bar";
+import {
+  AssignmentBar,
+  applyAssignmentFilter,
+  assignmentFilterLabels,
+  type AssignmentFilter,
+} from "./receivables/assignment-bar";
 import { SendProgress } from "./receivables/send-progress";
 import { TableView } from "./receivables/table-view";
 import { TodayView } from "./receivables/today-view";
@@ -420,6 +425,10 @@ export function ReceivablesScreen() {
           onOpen={openFirm}
           openedRef={opened?.firmRef ?? null}
           fileDay={current.createdAt.slice(0, 10)}
+          outerFilters={{
+            labels: assignmentFilterLabels(selectedFirms, assignFilter),
+            onClear: () => setAssignFilter({ collector: "", assignee: "" }),
+          }}
         />
       )}
 

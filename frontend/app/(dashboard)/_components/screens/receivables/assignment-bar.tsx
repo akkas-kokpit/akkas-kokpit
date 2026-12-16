@@ -42,6 +42,17 @@ export function applyAssignmentFilter(rows: DisplayRow[], f: AssignmentFilter) {
   });
 }
 
+/** Açık tahsilat / sorumlu süzgeçlerinin adları (Tüm firmalar'daki "açık süzgeçler" satırı için) */
+export function assignmentFilterLabels(rows: DisplayRow[], f: AssignmentFilter): string[] {
+  const out: string[] = [];
+  if (f.collector) out.push(`Tahsilat takibi: ${f.collector === EMPTY_COLLECTOR ? "(boş)" : f.collector}`);
+  if (f.assignee) {
+    const name = f.assignee === NO_ASSIGNEE ? "Atanmamış" : rows.find((r) => String(r.assignee?.id) === f.assignee)?.assignee?.name;
+    out.push(`Sorumlu: ${name ?? "seçili kişi"}`);
+  }
+  return out;
+}
+
 type CollectorStat = { collector: string; firms: number; total: number };
 
 function collectorStats(rows: DisplayRow[]) {

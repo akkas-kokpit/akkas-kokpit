@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Download, MessageCircle, Search } from "lucide-react";
+import { Download, Filter as FilterIcon, MessageCircle, Search, X } from "lucide-react";
 
 import { downloadReceivablesExcel, formatMoney, monthLong, monthShort, type PaymentCalendars } from "@/lib/receivables";
 import { cn } from "@/lib/utils";
@@ -77,6 +77,7 @@ export function TableView({
   onOpen,
   openedRef,
   fileDay,
+  outerFilters,
 }: {
   rows: DisplayRow[];
   today: string;
@@ -84,6 +85,8 @@ export function TableView({
   onOpen: (row: DisplayRow) => void;
   openedRef: string | null;
   fileDay: string;
+  /** Sayfanın üstündeki süzgeçler (tahsilat takibi, sorumlu): açıksa burada da yazılır */
+  outerFilters?: { labels: string[]; onClear: () => void };
 }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
@@ -98,6 +101,28 @@ export function TableView({
   });
   const [exporting, setExporting] = useState(false);
   const months = calendars?.months ?? [];
+
+  // Açık süzgeçler: birden fazlası birlikte açıkken (hepsine uyan gösterilir) liste sessizce
+  // boşalmasın diye üstte yazılır, tek tek ya da hepsi birden kapatılabilir
+  const activeFilters: { label: string; clear: () => void }[] = [
+    ...(outerFilters?.labels ?? []).map((label) => ({ label, clear: outerFilters!.onClear })),
+    ...(query.trim() ? [{ label: `Arama: “${query.trim()}”`, clear: () => setQuery("") }] : []),
+    ...(filter !== "all" ? [{ label: FILTERS.find((f) => f.key === filter)!.label, clear: () => setFilter("all") }] : []),
+    ...(replied ? [{ label: "WhatsApp'tan dönenler", clear: () => setReplied(false) }] : []),
+    ...(fresh ? [{ label: FRESH.find((f) => f.key === fresh)!.label, clear: () => setFresh(null) }] : []),
+    ...DIA_FILTERS.filter(({ key }) => dia[key]).map(({ key, label }) => ({
+      label: `${label}: ${dia[key] === EMPTY ? "(boş)" : dia[key]}`,
+      clear: () => setDia((d) => ({ ...d, [key]: "" })),
+    })),
+  ];
+  const clearAllFilters = () => {
+    setQuery("");
+    setFilter("all");
+    setReplied(false);
+    setFresh(null);
+    setDia({ customerStatus: "", workStatus: "" });
+    if (outerFilters?.labels.length) outerFilters.onClear();
+  };
 
   const list = useMemo(() => {
     const q = normalize(query);
@@ -281,6 +306,42 @@ export function TableView({
         </div>
       </div>
 
+      {activeFilters.length > 0 && (
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-1.5 border-b px-3 py-1 text-xs",
+            activeFilters.length > 1
+              ? "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+              : "border-border bg-muted/20 text-muted-foreground",
+          )}
+          role="status"
+        >
+          <FilterIcon className="size-3.5 shrink-0" aria-hidden />
+          <span className="font-semibold">
+            {activeFilters.length > 1
+              ? `${activeFilters.length} süzgeç birlikte açık (hepsine uyan firmalar gösteriliyor):`
+              : "Süzgeç açık:"}
+          </span>
+          {activeFilters.map((f) => (
+            <button
+              key={f.label}
+              type="button"
+              onClick={f.clear}
+              title="Bu süzgeci kapat"
+              className="inline-flex items-center gap-1 rounded-full border border-current/30 bg-background/70 px-2 py-0.5 font-medium hover:bg-background"
+            >
+              {f.label}
+              <X className="size-3" aria-hidden />
+            </button>
+          ))}
+          {activeFilters.length > 1 && (
+            <button type="button" onClick={clearAllFilters} className="ml-1 font-semibold underline">
+              Hepsini temizle
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-muted/30 px-3 py-1 text-[11px] text-muted-foreground">
         <span>
           <b className="text-foreground">{list.filtered.length.toLocaleString("tr-TR")}</b> firma · toplam{" "}
@@ -320,7 +381,23 @@ export function TableView({
             {pageRows.length === 0 && (
               <tr>
                 <td colSpan={months.length + 3} className="py-10 text-center text-muted-foreground">
-                  Kayıt yok.
+                  {activeFilters.length ? (
+                    <span className="flex flex-col items-center gap-2">
+                      <span>
+                        {activeFilters.length > 1 ? "Açık süzgeçlerin hepsine" : "Açık süzgece"} uyan firma yok:{" "}
+                        <b className="text-foreground">{activeFilters.map((f) => f.label).join(" + ")}</b>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={clearAllFilters}
+                        className="rounded-lg border border-border px-3 py-1 text-xs font-medium text-foreground hover:bg-muted"
+                      >
+                        Süzgeçleri temizle
+                      </button>
+                    </span>
+                  ) : (
+                    "Kayıt yok."
+                  )}
                 </td>
               </tr>
             )}
