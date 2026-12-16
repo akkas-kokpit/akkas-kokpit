@@ -352,6 +352,8 @@ export type ReceivablePreview = {
     noPhone: number;
     skippedNoTitle: number;
     skippedNoAmount: number;
+    /** Cari Kart Kodu boş, yüklenmeyen firma satırı */
+    skippedNoCode?: number;
     emptyRows: number;
   };
   totalDebt: number;
@@ -360,6 +362,8 @@ export type ReceivablePreview = {
   unmatched: ReceivablePreviewRow[];
   noMobile: ReceivablePreviewRow[];
   skippedRows: number[];
+  /** Cari Kart Kodu boş firma satırları (yüklenmez) */
+  noCodeRows?: { row: number; title: string; balance: number | null }[];
   listLimit: number;
   /** Açık hatırlatmalar: yeni bakiyeye göre ödeme geldi / söz tutulmadı */
   inferences: {

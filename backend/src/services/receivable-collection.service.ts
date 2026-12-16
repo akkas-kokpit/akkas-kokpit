@@ -74,6 +74,12 @@ export function replySummary(r: { buttonText: string | null; text: string | null
 
 export const firmRefOf = (firmKey: string) => firmKey.split("|")[0];
 
+/** 905301130153 → 0530 113 01 53 */
+export function trMobile(phone: string) {
+  const d = phone.replace(/\D/g, "").replace(/^90/, "");
+  return d.length === 10 ? `0${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6, 8)} ${d.slice(8)}` : phone;
+}
+
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const pad = (n: number) => String(n).padStart(2, "0");
 const dateOnly = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
@@ -510,6 +516,14 @@ function decideRules(
     sendUnits.push(u.unit);
   }
   const failed = !!firm.failedPhone && !!input.mobile && firm.failedPhone === input.mobile && !callMode;
+  // Son mesaj bu numaraya iletilemedi (WhatsApp yok / eski sürüm / engel): aranacaklara düşer.
+  // Numara değişince (İletişim sekmesi) kendiliğinden kalkar, yeni numaraya mesaj gider.
+  const unreachable = () =>
+    result(
+      "call",
+      "Aranacak · mesaj ulaşılamadı",
+      `WhatsApp mesajı ${trMobile(firm.failedPhone!)} numarasına ulaşılamadı: arayıp WhatsApp kullanan numarayı alın (İletişim sekmesinden öncelikli yapın)`,
+    );
   // "Mesaj gönderme": eski bakiye de uyarıda görünür (mesaj gitmeyeceği için Excel beklenmez)
   if (firm.mode === "NO_MESSAGE" && !reasons.length && staleUnits.length) {
     return result("notice", "Bakiye uyarısı", withNote(`${modeName} · ${staleUnits.join(" · ")}`));
@@ -520,7 +534,7 @@ function decideRules(
       : result("call", "Aranacak", withNote(`${modeName} · ${reasons.join(" · ")}`));
   }
   if (!reasons.length && staleUnits.length) {
-    if (failed) return result("no_mobile", "İletilemedi", "Son mesaj bu numaraya iletilemedi; numarayı güncelleyin");
+    if (failed) return unreachable();
     return result(
       "stale",
       "Excel bekleniyor",
@@ -543,9 +557,7 @@ function decideRules(
         .join(". ") || null,
     );
   }
-  if (failed) {
-    return result("no_mobile", "İletilemedi", "Son mesaj bu numaraya iletilemedi; numarayı güncelleyin");
-  }
+  if (failed) return unreachable();
   const note = staleUnits.length ? ` (gitmeyecek: ${staleUnits.join(" · ")})` : "";
   return input.hasMobile
     ? { ...result("send", "Mesaj gidecek", reasons.join(" · ") + note), units: sendUnits }
@@ -1079,7 +1091,7 @@ export async function getFirmDetail(db: Db, firmRef: string) {
       text: n.text,
       createdAt: n.createdAt.toISOString(),
       edited: n.updatedAt.getTime() - n.createdAt.getTime() > 1000,
-      user: userName(n.user),
+      user: userName(n.user) ?? "Kokpit (otomatik)",
       userId: n.user?.id ?? null,
     })),
     /** Firmaya özel sorumlu (Tahsilat Takibi atamasının yerine geçer) */

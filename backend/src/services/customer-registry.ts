@@ -247,6 +247,8 @@ export async function mergeCustomer(db: Db, fromId: number, intoId: number): Pro
   await db.salesVisit.updateMany({ where: { customerId: fromId }, data: { customerId: intoId } });
   await db.checkup.updateMany({ where: { customerId: fromId }, data: { customerId: intoId } });
   await db.offer.updateMany({ where: { customerId: fromId }, data: { customerId: intoId } });
+  // Cari kodları asıl firmaya geçer (kod tekil: bir kod tek firmada)
+  await db.customerCode.updateMany({ where: { customerId: fromId }, data: { customerId: intoId } });
 
   const contacts = await db.customerContact.findMany({ where: { customerId: fromId } });
   for (const contact of contacts) {
