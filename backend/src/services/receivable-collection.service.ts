@@ -46,13 +46,31 @@ export type MediaType = (typeof MEDIA_TYPES)[number];
  */
 export function guessMediaType(text: string | null | undefined): MediaType | null {
   const t = (text ?? "").trim().toLowerCase();
-  if (!t || t.length > 80) return null;
-  const m = /^\[?(image|photo|document|file|audio|voice|video|sticker)\b/.exec(t) ?? /\b(image|photo|document|file|audio|voice|video|sticker)\b[^\n]{0,20}\battach/.exec(t);
+  if (!t) return null;
+  // Kapso: "Image attached (image_x.jpeg) [Size: 3.0 KB | Type: image/jpeg] URL: https://app.kapso.ai/..."
+  const m =
+    /^(image|photo|document|file|audio|voice|video|sticker) attached\b/.exec(t) ??
+    (t.length <= 40 ? /^\[(image|photo|document|file|audio|voice|video|sticker)\]/.exec(t) : null);
   if (!m) return null;
   const word = m[1];
   return word === "photo" ? "image" : word === "file" ? "document" : word === "voice" ? "audio" : (word as MediaType);
 }
 
+const MEDIA_SUMMARY: Record<MediaType, string> = {
+  image: "📷 Görsel gönderdi",
+  document: "📄 Belge gönderdi",
+  audio: "🎤 Ses kaydı gönderdi",
+  video: "🎬 Video gönderdi",
+  sticker: "Çıkartma gönderdi",
+};
+
+/** Listelerde gösterilecek cevap yazısı: buton > görsel özeti (+ açıklama) > yazı */
+export function replySummary(r: { buttonText: string | null; text: string | null; mediaType?: string | null }) {
+  if (r.buttonText) return r.buttonText;
+  const type = (r.mediaType as MediaType | null | undefined) ?? guessMediaType(r.text);
+  if (type) return `${MEDIA_SUMMARY[type] ?? "Dosya gönderdi"}${r.mediaType && r.text ? `: ${r.text}` : ""}`;
+  return r.text;
+}
 
 export const firmRefOf = (firmKey: string) => firmKey.split("|")[0];
 
@@ -592,7 +610,7 @@ export async function loadFirmStates(db: Db, firmRefs: string[]) {
         where: { handledAt: null },
         orderBy: { receivedAt: "desc" },
         take: 1,
-        select: { action: true, receivedAt: true, text: true, buttonText: true },
+        select: { action: true, receivedAt: true, text: true, buttonText: true, mediaType: true },
       },
     },
   });
@@ -623,7 +641,7 @@ export async function loadFirmStates(db: Db, firmRefs: string[]) {
     where: { firm: { firmRef: { in: firmRefs } } },
     orderBy: [{ firmId: "asc" }, { receivedAt: "desc" }],
     distinct: ["firmId"],
-    select: { firmId: true, text: true, buttonText: true, action: true, receivedAt: true, handledAt: true },
+    select: { firmId: true, text: true, buttonText: true, mediaType: true, action: true, receivedAt: true, handledAt: true },
   });
   const lastReplyByFirm = new Map(lastReplies.map((r) => [r.firmId, r]));
   // Bugün kullanıcı eliyle yapılan iş (otomatik Excel / webhook kayıtları sayılmaz)
@@ -695,13 +713,13 @@ export async function loadFirmStates(db: Db, firmRefs: string[]) {
           },
         };
       })(),
-      replyText: reply ? (reply.buttonText ?? reply.text) : null,
+      replyText: reply ? replySummary(reply) : null,
       lastReply: (() => {
         const r = lastReplyByFirm.get(f.id);
         return r
           ? {
               action: r.action,
-              text: r.buttonText ?? r.text,
+              text: replySummary(r),
               at: r.receivedAt.toISOString(),
               handled: r.handledAt !== null,
             }
@@ -752,7 +770,7 @@ async function applyPhoneConversations(
     ? await db.receivableReply.findMany({
         where: { handledAt: null, firmId: { not: null }, phone: { in: phones } },
         orderBy: { receivedAt: "desc" },
-        select: { phone: true, action: true, receivedAt: true, text: true, buttonText: true },
+        select: { phone: true, action: true, receivedAt: true, text: true, buttonText: true, mediaType: true },
       })
     : [];
   const latestByPhone = new Map<string, (typeof pending)[number]>();
@@ -772,7 +790,7 @@ async function applyPhoneConversations(
     state.sharedWith = [...shared.values()].sort((a, b) => a.localeCompare(b, "tr"));
     if (reply && (!state.pendingReply || state.pendingReply.at < reply.receivedAt.toISOString())) {
       state.pendingReply = { action: reply.action, at: reply.receivedAt.toISOString() };
-      state.replyText = reply.buttonText ?? reply.text;
+      state.replyText = replySummary(reply);
     }
     map.set(ref, state);
   }
