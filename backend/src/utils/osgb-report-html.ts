@@ -1,6 +1,8 @@
 /**
  * OSGB'den gelen olayların (tamamlanan ziyaret, not ve iletişim bilgisi
- * değişiklikleri) günlük rapora eklenen metni. Biçim tesvik-report-html.ts
+ * değişiklikleri) günlük rapora eklenen metni. Olaylar OSGB aksiyon
+ * raporundan çekilir (osgb-report-sync.service.ts); eski kayıtlarda içerik
+ * boş gelebilir, o zaman yalnızca firma ve olay türü yazılır. Biçim tesvik-report-html.ts
  * ile aynıdır: kalın başlık ve altında madde listesi. Çalışan değiştiremez;
  * rapor gönderilirken sunucu tarafından raporun sonuna eklenir.
  */
@@ -76,137 +78,118 @@ function formatDate(value: string): string {
     return match ? `${match[3]}.${match[2]}.${match[1]}` : value;
 }
 
-const VOWEL_SUFFIX: Record<string, string> = {
-    a: "ın",
-    ı: "ın",
-    e: "in",
-    i: "in",
-    o: "un",
-    u: "un",
-    ö: "ün",
-    ü: "ün",
-};
-
-/**
- * İsme iyelik eki ekler: "Ceren Yılmaz" → "Ceren Yılmaz'ın",
- * "Ali" → "Ali'nin". Ünlü bulunamazsa ek eklemez.
- */
-function withPossessive(name: string): string {
-    const lower = name.toLocaleLowerCase("tr-TR");
-    const lastVowel = [...lower].reverse().find((ch) => ch in VOWEL_SUFFIX);
-
-    if (!lastVowel) return name;
-
-    const endsWithVowel = lower.slice(-1) in VOWEL_SUFFIX;
-    const suffix = VOWEL_SUFFIX[lastVowel];
-
-    // Ünlüyle biten isimlerde kaynaştırma "n" harfi gelir: Ali'nin, Ayşe'nin
-    return endsWithVowel ? `${name}'n${suffix}` : `${name}'${suffix}`;
+/** Kullanıcının yazdığı serbest metin tırnak içinde, satır sonları korunarak. */
+function quoted(value: string): string {
+    return `“${multiline(value)}”`;
 }
 
-/** "0 532 111 22 33 numaralı Muhasebe Sorumlusu" (olmayan parça atlanır) */
-function contactPrefix(contact: OsgbContactDetails): string {
-    const phone = formatPhoneDisplay(clean(contact.phone));
-    const title = clean(contact.title);
-
-    return [phone ? `${escapeHtml(phone)} numaralı` : "", escapeHtml(title)]
-        .filter(Boolean)
-        .join(" ");
-}
-
-function contactEmail(contact: OsgbContactDetails): string {
-    const email = clean(contact.email);
-    return email ? ` (e-posta: ${escapeHtml(email)})` : "";
-}
-
-/** Maddenin cümlesi ve (ziyarette) altındaki ayrıntı listesi */
+/** Maddenin cümlesi ve altındaki ayrıntı listesi */
 type ActivityLine = { sentence: string; nested?: string };
 
-function visitLine(
-    company: string,
-    visit: OsgbVisitDetails,
-): ActivityLine {
-    const date = clean(visit.visitDate);
-    const dateText = date ? `${formatDate(date)} tarihli ` : "";
-
-    const rows: [string, string][] = [
-        ["Açıklama", clean(visit.description)],
-        ["Ziyaret tarihi", date ? formatDate(date) : ""],
-        ["Başlangıç saati", clean(visit.startTime)],
-        ["Bitiş saati", clean(visit.endTime)],
-        ["Ziyaret durumu", clean(visit.status)],
-        ["Doktor", clean(visit.doctor)],
-        [
-            "Kişisel",
-            visit.isPersonal == null ? "" : visit.isPersonal ? "Evet" : "Hayır",
-        ],
-        ["Ziyaret eden", clean(visit.visitedBy)],
-        ["Ziyaret türü", clean(visit.visitType)],
-        ["Kayıt eden", clean(visit.recordedBy)],
-    ];
-
-    const details = rows
+/** [etiket, HTML değer] satırlarından alt liste; boş değerler atlanır. */
+function detailList(rows: [string, string][]): string | undefined {
+    const items = rows
         .filter(([, value]) => value)
-        .map(
-            ([label, value]) =>
-                `<li><p>${label}: ${multiline(value)}</p></li>`,
-        )
+        .map(([label, value]) => `<li><p>${label}: ${value}</p></li>`)
         .join("");
 
+    return items ? `<ul>${items}</ul>` : undefined;
+}
+
+/**
+ * Her satır sabit bir başlıkla başlar: "<FİRMA> – OSGB notu eklendi: “…”".
+ * Kullanıcının yazdığı metin cümlenin içine gömülmez ve ek almaz; böylece
+ * ne yazılırsa yazılsın cümle bozulmaz ve OSGB'den geldiği belli olur.
+ */
+function header(company: string, label: string, value?: string): string {
+    const suffix = value ? `: ${value}` : "";
+    return `<strong>${company}</strong> – ${label}${suffix}`;
+}
+
+function visitLine(company: string, visit: OsgbVisitDetails): ActivityLine {
+    const date = clean(visit.visitDate);
+    const description = clean(visit.description);
+
+    const optional = (value: string | null | undefined) =>
+        clean(value) ? escapeHtml(clean(value)) : "";
+
+    // Ziyaretin tarihi başlıkta değil ayrıntıda yazılır; başlıktaki parantezli
+    // tarih yalnızca "önceki günden kalan hareket" anlamına gelir. Saatler,
+    // ziyaret eden ve kayıt eden rapora yazılmaz (karar: 10.12.2026).
     return {
-        sentence: `<strong>${company}</strong> firmasına ${dateText}ziyaret tamamlandı.`,
-        nested: details ? `<ul>${details}</ul>` : undefined,
+        sentence: `<strong>${company}</strong> – OSGB ziyareti tamamlandı`,
+        nested: detailList([
+            ["Ziyaret tarihi", date ? escapeHtml(formatDate(date)) : ""],
+            ["Açıklama", description ? quoted(description) : ""],
+            ["Ziyaret türü", optional(visit.visitType)],
+            ["Ziyaret durumu", optional(visit.status)],
+            ["Doktor", optional(visit.doctor)],
+            [
+                "Kişisel",
+                visit.isPersonal == null
+                    ? ""
+                    : visit.isPersonal
+                      ? "Evet"
+                      : "Hayır",
+            ],
+        ]),
     };
 }
 
-function activitySentence(item: OsgbReportActivity): string | null {
+const NOTE_LABELS: Record<string, string> = {
+    NOTE_CREATED: "OSGB notu eklendi",
+    NOTE_UPDATED: "OSGB notu güncellendi",
+    NOTE_DELETED: "OSGB notu silindi",
+};
+
+const CONTACT_LABELS: Record<string, string> = {
+    CONTACT_CREATED: "İletişim kişisi eklendi",
+    CONTACT_UPDATED: "İletişim kişisi güncellendi",
+    CONTACT_DELETED: "İletişim kişisi silindi",
+};
+
+function activityLine(item: OsgbReportActivity): ActivityLine | null {
     const company = escapeHtml(item.companyName);
     const details = (item.details ?? {}) as Record<string, unknown>;
+    const type = item.activityType ?? "";
 
-    switch (item.activityType as OsgbActivityType) {
-        case "NOTE_CREATED":
-        case "NOTE_UPDATED":
-        case "NOTE_DELETED": {
-            const text = multiline(clean((details as OsgbNoteDetails).text));
-
-            if (item.activityType === "NOTE_CREATED") {
-                return `<strong>${company}</strong> firmasına ilişkin “${text}” notu düşüldü.`;
-            }
-            if (item.activityType === "NOTE_UPDATED") {
-                return `<strong>${company}</strong> firmasına ilişkin not “${text}” olarak güncellendi.`;
-            }
-            return `<strong>${company}</strong> firmasına ilişkin “${text}” notu silindi.`;
-        }
-
-        case "CONTACT_CREATED":
-        case "CONTACT_UPDATED":
-        case "CONTACT_DELETED": {
-            const contact = details as OsgbContactDetails;
-            const name = escapeHtml(withPossessive(clean(contact.fullName)));
-            const prefix = contactPrefix(contact);
-            const lead = prefix ? `${prefix} ${name}` : name;
-
-            if (item.activityType === "CONTACT_CREATED") {
-                return (
-                    `<strong>${company}</strong> firmasına ${lead} iletişim bilgisi eklendi.` +
-                    contactEmail(contact)
-                );
-            }
-            if (item.activityType === "CONTACT_UPDATED") {
-                return prefix
-                    ? `<strong>${company}</strong> firmasına ilişkin ${name} iletişim bilgisi ${prefix} olarak güncellendi.${contactEmail(contact)}`
-                    : `<strong>${company}</strong> firmasına ilişkin ${name} iletişim bilgisi güncellendi.${contactEmail(contact)}`;
-            }
-            return `<strong>${company}</strong> firmasına ilişkin ${lead} iletişim bilgisi sistemden silindi.`;
-        }
-
-        default:
-            return null;
+    if (type === "VISIT_COMPLETED") {
+        return visitLine(company, details as OsgbVisitDetails);
     }
-}
 
-function wrap(sentence: string | null): ActivityLine | null {
-    return sentence ? { sentence } : null;
+    if (type in NOTE_LABELS) {
+        const text = clean((details as OsgbNoteDetails).text);
+        return {
+            sentence: header(
+                company,
+                NOTE_LABELS[type],
+                text ? quoted(text) : undefined,
+            ),
+        };
+    }
+
+    if (type in CONTACT_LABELS) {
+        const contact = details as OsgbContactDetails;
+        const name = clean(contact.fullName);
+        const phone = clean(contact.phone);
+        const email = clean(contact.email);
+        const note = clean(contact.title);
+
+        return {
+            sentence: header(
+                company,
+                CONTACT_LABELS[type],
+                name ? quoted(name) : undefined,
+            ),
+            nested: detailList([
+                ["Telefon", phone ? escapeHtml(formatPhoneDisplay(phone)) : ""],
+                ["E-posta", email ? escapeHtml(email) : ""],
+                ["Açıklama", note ? quoted(note) : ""],
+            ]),
+        };
+    }
+
+    return null;
 }
 
 export function buildOsgbReportHtml(
@@ -216,21 +199,12 @@ export function buildOsgbReportHtml(
     const currentDate = reportDate.toISOString().slice(0, 10);
 
     const items = activities.flatMap((item) => {
-        const line: ActivityLine | null =
-            item.activityType === "VISIT_COMPLETED"
-                ? visitLine(
-                      escapeHtml(item.companyName),
-                      (item.details ?? {}) as OsgbVisitDetails,
-                  )
-                : wrap(activitySentence(item));
+        const line = activityLine(item);
         if (!line) return [];
 
         // Önceki günden kalan olaylara tarih eklenir (Teşvik notlarıyla aynı)
         const date = item.reportDate.toISOString().slice(0, 10);
-        const dateLabel =
-            date !== currentDate
-                ? ` (${date.split("-").reverse().join(".")})`
-                : "";
+        const dateLabel = date !== currentDate ? ` (${formatDate(date)})` : "";
 
         return [
             `<li><p>${line.sentence}${dateLabel}</p>${line.nested ?? ""}</li>`,
