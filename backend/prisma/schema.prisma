@@ -106,6 +106,9 @@ model User {
   kpiSnapshotsVerified     KpiPersonnelSnapshot[]           @relation("KpiSnapshotVerifier")
   kpiObligationsVerified   KpiObligation[]                  @relation("KpiObligationVerifier")
   kpiWorkDaysVerified      KpiWorkDay[]                     @relation("KpiWorkDayVerifier")
+  pushSubscriptions        PushSubscription[]
+  pushDeviceStatuses       PushDeviceStatus[]
+  dailyReportReminders     DailyReportReminder[]
   id                       Int                              @id @default(autoincrement())
   firstName                String
   lastName                 String
@@ -113,6 +116,8 @@ model User {
   phone                    String?
   /// OSGB (web/mobil) giriş kullanıcı adı: OSGB olayları bu kişinin raporuna düşer
   osgbUsername             String?                          @unique
+  /// İK bildirimi: "X izinli" bildirimlerini en son ne zaman gördü (Tüm İzinler)
+  leaveInfoSeenAt          DateTime?
   passwordHash             String
   role                     UserRole                         @default(USER)
   mustChangePassword       Boolean                          @default(true)
@@ -177,6 +182,7 @@ model User {
   requestComments    RequestComment[]    @relation("RequestCommentAuthor")
   requestAttachments RequestAttachment[] @relation("RequestAttachmentUploadedBy")
   requestFollows     RequestFollower[]   @relation("RequestFollowerUser")
+  requestReads       RequestRead[]
   requestEvents      RequestEvent[]      @relation("RequestEventActor")
 
   // Teklifler: hazırladığı teklifler, sözleşmeler, yüklediği şablonlar ve hareketleri
@@ -190,6 +196,7 @@ model User {
   pdksWorkSessions      PdksWorkSession[]
   pdksWorkSchedule      PdksWorkSchedule?
   pdksLateNotices       PdksLateNotice[]
+  pdksShiftHistory      PdksShiftHistory[]
   pdksLateAlerts        PdksLateAlert[]       @relation("PdksLateAlertRecipient")
   pdksLateAlertsAbout   PdksLateAlert[]       @relation("PdksLateAlertEmployee")
   pdksOvertimeRequests  PdksOvertimeRequest[] @relation("PdksOvertimeRequester")
@@ -213,6 +220,11 @@ model User {
   receivableFirmLogs       ReceivableFirmLog[]       @relation("ReceivableFirmLogUser")
   receivableMessagesSent   ReceivableMessage[]       @relation("ReceivableMessageSentBy")
   receivableRepliesHandled ReceivableReply[]         @relation("ReceivableReplyHandledBy")
+  receivableSendJobs       ReceivableSendJob[]       @relation("ReceivableSendJobCreatedBy")
+  receivableFirmsAssigned  ReceivableFirm[]          @relation("ReceivableFirmAssignee")
+  receivableCollectors     ReceivableCollectorAssignment[] @relation("ReceivableCollectorUser")
+  receivableContacts       ReceivableContact[]       @relation("ReceivableContactCreatedBy")
+  receivableNotes          ReceivableNote[]          @relation("ReceivableNoteUser")
 
   // Ziyaretçi takibi: ziyaret edildiği, kaydettiği, giriş ve çıkışını işlediği ziyaretler
   visitsHosted               Visit[]                     @relation("VisitHost")
@@ -231,6 +243,22 @@ model User {
   // Duyurular: yayınladığı duyurular ve "Okudum" dediği duyurular
   announcementsCreated       Announcement[]              @relation("AnnouncementCreatedBy")
   announcementReads          AnnouncementRead[]
+  // KİS (Kokpit İletişim Sistemi): kurduğu sohbetler, üyelikleri, mesajları
+  chatConversationsCreated   ChatConversation[]          @relation("ChatConversationCreatedBy")
+  chatMemberships            ChatMember[]
+  chatMessages               ChatMessage[]               @relation("ChatMessageSender")
+  chatHiddenMessages         ChatHiddenMessage[]
+  chatReactions              ChatReaction[]
+
+  // Proje yönetimi: açtığı projeler, üyelikleri, görevleri ve hareketleri
+  projectsCreated    Project[]        @relation("ProjectCreatedBy")
+  projectMemberships ProjectMember[]  @relation("ProjectMemberUser")
+  tasksReported      Task[]           @relation("TaskReporter")
+  tasksAssigned      Task[]           @relation("TaskAssignee")
+  taskComments       TaskComment[]    @relation("TaskCommentAuthor")
+  taskAttachments    TaskAttachment[] @relation("TaskAttachmentUploadedBy")
+  taskEvents         TaskEvent[]      @relation("TaskEventActor")
+  taskViews          TaskView[]       @relation("TaskViewUser")
 
   // KPI ve performans iliskileri
   kpiAssignments KpiAssignment[]
@@ -238,16 +266,16 @@ model User {
   kpiAdjustments KpiAdjustment[] @relation("KpiAdjustmentActor")
 
   // Performans değerlendirmesi: hakkında yapılanlar, yaptıkları ve istedikleri
-  performanceReviewsReceived  PerformanceReview[] @relation("PerformanceReviewEmployee")
-  performanceReviewsGiven     PerformanceReview[] @relation("PerformanceReviewReviewer")
-  performanceReviewsRequested PerformanceReview[] @relation("PerformanceReviewRequestedBy")
+  performanceReviewsReceived  PerformanceReview[]   @relation("PerformanceReviewEmployee")
+  performanceReviewsGiven     PerformanceReview[]   @relation("PerformanceReviewReviewer")
+  performanceReviewsRequested PerformanceReview[]   @relation("PerformanceReviewRequestedBy")
   departmentRatingsGiven      DepartmentRating[]
   departmentKpiEntries        DepartmentKpiResult[]
-  personalKpis                PersonalKpi[]       @relation("PersonalKpiUser")
-  personalKpisCreated         PersonalKpi[]       @relation("PersonalKpiCreatedBy")
+  personalKpis                PersonalKpi[]         @relation("PersonalKpiUser")
+  personalKpisCreated         PersonalKpi[]         @relation("PersonalKpiCreatedBy")
   personalKpiEntries          PersonalKpiResult[]
-  developmentGoals            DevelopmentGoal[]   @relation("DevelopmentGoalUser")
-  developmentGoalsCreated     DevelopmentGoal[]   @relation("DevelopmentGoalCreatedBy")
+  developmentGoals            DevelopmentGoal[]     @relation("DevelopmentGoalUser")
+  developmentGoalsCreated     DevelopmentGoal[]     @relation("DevelopmentGoalCreatedBy")
 }
 
 /// Aydınlatma metni okuma kaydı (KVKK m.10: bilgilendirmenin ispatı).
@@ -335,6 +363,8 @@ model VehicleAssignment {
   lentFromId    Int?
   // Araç sahibine geri döndüğünde: sahibin önceki ataması
   resumedFromId Int?
+    /// Geçici geri almada dönüş kaydında: araç dönüşe kadar kullanılamaz (tamir, bakım, muayene)
+  vehicleUnavailable Boolean @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
@@ -718,13 +748,15 @@ model Checkup {
   otherQualityCertificates String? // "Diğer" seçeneğine yazılan belgeler
 
   // --- Belgeler ---
-  hasCapacityReport       Boolean?
-  capacityReportNote      String?
-  capacityReportExpiresAt DateTime? @db.Date
-  hasIndustryRegistry     Boolean? // Sanayi sicil belgesi
-  industryRegistryNote    String?
-  hasInvestmentIncentive  Boolean? // Yatırım teşvik belgesi
-  investmentIncentiveNote String?
+  hasCapacityReport            Boolean?
+  capacityReportNote           String?
+  capacityReportExpiresAt      DateTime? @db.Date
+  hasIndustryRegistry          Boolean? // Sanayi sicil belgesi
+  industryRegistryNote         String?
+  hasInvestmentIncentive       Boolean? // Yatırım teşvik belgesi
+  investmentIncentiveNote      String?
+  investmentIncentiveStartDate DateTime? @db.Date // Yatırım başlangıç tarihi
+  investmentIncentiveEndDate   DateTime? @db.Date // Yatırım bitiş tarihi
 
   // --- İstihdam, uyum ve finans ---
   foreignEmployees       Boolean? // Yabancı çalışan / çalışma izni
@@ -942,6 +974,8 @@ model Team {
   departmentRatings  DepartmentRating[]
   /// Departman KPI'ları (şablondan ya da elle)
   departmentKpis     DepartmentKpi[]
+  /// Bu ekibin bağlı olduğu projeler (üyeler projeyi görür)
+  projects           ProjectTeam[]
 
   @@index([managerId])
 }
@@ -1072,9 +1106,9 @@ model PersonnelProfile {
   personalPhone  String?
 
   // --- İş bilgileri ---
-  actualStartDate   DateTime? @db.Date // İşe başlama (gerçek)
-  officialStartDate DateTime? @db.Date // İşe başlama (resmi)
-  leaveDate         DateTime? @db.Date // İşten ayrılış tarihi
+  actualStartDate   DateTime?     @db.Date // İşe başlama (gerçek)
+  officialStartDate DateTime?     @db.Date // İşe başlama (resmi)
+  leaveDate         DateTime?     @db.Date // İşten ayrılış tarihi
   leaveReason       String?
   workType          WorkType? // Çalışma şekli: tam zamanlı / yarı zamanlı / danışman
   workLocation      WorkLocation?
@@ -1135,7 +1169,7 @@ enum WorkLocation {
   OFFICE // Tam ofis
   REMOTE // Home office
   HYBRID // Hibrit
-  FIELD  // Tam saha
+  FIELD // Tam saha
 }
 
 enum AssetStatus {
@@ -1296,16 +1330,25 @@ model Dependent {
   @@index([userId])
 }
 
+/// Acil durum kişisinin eklendiği yer
+enum EmergencyContactSource {
+  PERSON_CARD // Kişi kartı (İK)
+  MY_PROFILE // Profilim (kişinin kendisi)
+}
+
 /// Acil durumlarda ulaşılacak yakınlar. Sayı sınırı yok.
 model EmergencyContact {
-  id           Int      @id @default(autoincrement())
+  id           Int                    @id @default(autoincrement())
   userId       Int
   fullName     String
   relationship String // Baba, Eş, Kardeş…
   phone        String
-  sortOrder    Int      @default(0)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  /// Kişi kartından eklenen kaydı yalnızca kişi kartı, Profilim'den ekleneni
+  /// yalnızca kişinin kendisi düzenleyip silebilir (Admin hariç).
+  source       EmergencyContactSource @default(PERSON_CARD)
+  sortOrder    Int                    @default(0)
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
 
   profile PersonnelProfile @relation(fields: [userId], references: [userId], onDelete: Cascade)
 
@@ -1541,6 +1584,25 @@ enum ContactSourceType {
 
 /// Firma kaydı: cari (muhasebe) firmaları ve yetkili kullanıcıların eklediği firmalar.
 /// Firma önerisi ve otomatik doldurma buradan çalışır.
+/// DİA cari kart kodu: her grup şirketinde ayrı (OSGB'de 120.01.00079, AKER'de başka kod).
+/// Cari Aktarımı yazar; Cari Aktarımı ve Cari Borçlar firmayı önce bu kodla bulur.
+model CustomerCode {
+  id         Int      @id @default(autoincrement())
+  customerId Int
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  /// Grup şirketi (Excel "Firma Adı"), yazıldığı gibi
+  unit       String
+  /// Grup şirketi, sadeleştirilmiş ("osgb")
+  unitKey    String
+  /// "120.01.00079"
+  code       String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([unitKey, code])
+  @@index([customerId])
+}
+
 model Customer {
   id           Int            @id @default(autoincrement())
   /// Cari aktarımının anahtarı. Kullanıcı firmalarında boş.
@@ -1573,6 +1635,7 @@ model Customer {
   checkups         Checkup[]
   receivables      ReceivableBalance[]
   switchboardCalls SwitchboardCall[]
+  codes            CustomerCode[]
   createdBy        User?               @relation("CustomerCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   mergedInto       Customer?           @relation("CustomerMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
   mergedFrom       Customer[]          @relation("CustomerMerge")
@@ -1811,6 +1874,21 @@ model PdksWorkSession {
   @@index([userId, startedAt])
 }
 
+/// ÇSYS QR lokasyonu (Hesap Yönetimi > QR Lokasyonları). QR kodları sabittir
+/// (sunucu .env: PDKS_QR_CODE / PDKS_QR_OUT_CODE); QR okutan kişi aktif
+/// lokasyonlardan birinin yarıçapı içinde olmalıdır. Hiç aktif lokasyon yoksa
+/// .env'deki PDKS_OFFICE_* / PDKS_SECOND_OFFICE_* konumları kullanılır.
+model PdksLocation {
+  id           Int      @id @default(autoincrement())
+  name         String
+  latitude     Float
+  longitude    Float
+  radiusMeters Int
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
 model PdksEvent {
   id         Int           @id @default(autoincrement())
   sessionId  Int
@@ -1830,6 +1908,25 @@ enum PdksLocationStatus {
   INSIDE
   OUTSIDE
   UNVERIFIED
+}
+
+/// Mesai / vardiya bilgisinin tarihçesi. Kişi kartında saat değişince o günden
+/// geçerli bir satır yazılır; geçmiş günler kendi tarihindeki saatle hesaplanır.
+/// İlk değişiklikte eski saatler "0000-01-01" tarihli başlangıç satırı olarak saklanır.
+model PdksShiftHistory {
+  id                Int      @id @default(autoincrement())
+  userId            Int
+  /// Bu satırın geçerli olduğu ilk gün (İstanbul) "YYYY-MM-DD"
+  effectiveFrom     String
+  shiftName         String?
+  shiftStartTime    String?
+  shiftEndTime      String?
+  shiftDailyMinutes Int?
+  createdAt         DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, effectiveFrom])
 }
 
 /// Uygulama içi geç kalma uyarısı: alıcı başına bir satır (Erkan Bey, bölüm yöneticisi).
@@ -1935,6 +2032,7 @@ model Request {
   attachments RequestAttachment[]
   followers   RequestFollower[]
   events      RequestEvent[]
+  reads       RequestRead[]
 
   @@index([status])
   @@index([requesterId])
@@ -1988,6 +2086,20 @@ model RequestFollower {
   @@index([userId])
 }
 
+/// Kişinin talebi en son ne zaman açtığı: sonrasında başkasının yazdığı
+/// yanıtlar "yeni yanıt" olarak zilde, ana sayfada ve listede görünür.
+model RequestRead {
+  requestId  Int
+  userId     Int
+  lastSeenAt DateTime @default(now())
+
+  request Request @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([requestId, userId])
+  @@index([userId])
+}
+
 /// Talebin hareket geçmişi (durum, atama, aciliyet, takipçi, dosya değişiklikleri)
 model RequestEvent {
   id        Int              @id @default(autoincrement())
@@ -2033,6 +2145,13 @@ enum AuditModule {
   VISITOR
   SHIPMENT
   SWITCHBOARD_CALL
+  DAILY_REPORT
+  LEAVE
+  TEAM
+  CUSTOMER
+  RECEIVABLE
+  TRAINING
+  NOTIFICATION
 }
 
 model AuditLog {
@@ -2487,15 +2606,15 @@ model KpiPeriod {
   updatedAt          DateTime               @updatedAt
   lockedAt           DateTime?
 
-  assignments KpiAssignment[]
-  evaluations KpiEvaluation[]
+  assignments          KpiAssignment[]
+  evaluations          KpiEvaluation[]
   /// Yönetici, departmanlar arası ve öz değerlendirmeler
-  performanceReviews PerformanceReview[]
+  performanceReviews   PerformanceReview[]
   /// Çalışanların diğer departmanlara verdiği puanlar
-  departmentRatings  DepartmentRating[]
+  departmentRatings    DepartmentRating[]
   departmentKpiResults DepartmentKpiResult[]
   personalKpiResults   PersonalKpiResult[]
-  developmentGoals   DevelopmentGoal[]
+  developmentGoals     DevelopmentGoal[]
 
   @@unique([startDate, endDate])
   @@index([status])
@@ -2606,13 +2725,13 @@ enum PerformanceReviewStatus {
 
 /// Değerlendirme formundaki yetkinlik (1-5 puanlanır). Silinmez, pasife alınır.
 model PerformanceCompetency {
-  id          Int      @id @default(autoincrement())
-  name        String
-  description String?
+  id            Int      @id @default(autoincrement())
+  name          String
+  description   String?
   /// Hangi formlarda sorulur
-  forManager  Boolean  @default(true)
-  forPeer     Boolean  @default(false)
-  forSelf     Boolean  @default(true)
+  forManager    Boolean  @default(true)
+  forPeer       Boolean  @default(false)
+  forSelf       Boolean  @default(true)
   /// Departman puanlama formunda sorulur (çalışan diğer departmanı puanlar)
   forDepartment Boolean  @default(false)
   /// Yönetici ve öz değerlendirme formundaki ağırlığı (%). Ortak KPI'lar: toplam 100.
@@ -2623,10 +2742,10 @@ model PerformanceCompetency {
   /// sistemden puanlanır; yönetici formunda bu puan ön dolu gelir, değiştirilirse
   /// gerekçe zorunludur. Boşsa kriteri yalnızca yönetici puanlar.
   systemHint    String?
-  sortOrder   Int      @default(0)
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  sortOrder     Int      @default(0)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   answers           PerformanceReviewAnswer[]
   departmentAnswers DepartmentRatingAnswer[]
@@ -2673,7 +2792,7 @@ model PerformanceReview {
 }
 
 model PerformanceReviewAnswer {
-  id             Int     @id @default(autoincrement())
+  id             Int      @id @default(autoincrement())
   reviewId       Int
   competencyId   Int
   /// Yetkinliğin o günkü adı (sonradan değişse de karne bozulmasın)
@@ -2682,7 +2801,7 @@ model PerformanceReviewAnswer {
   score          Int
   /// Gönderim anındaki sistem puanı (0-100); yönetici değiştirdiyse score'dan farklıdır
   autoScore      Decimal? @db.Decimal(5, 1)
-  comment        String? @db.Text
+  comment        String?  @db.Text
 
   review     PerformanceReview     @relation(fields: [reviewId], references: [id], onDelete: Cascade)
   competency PerformanceCompetency @relation(fields: [competencyId], references: [id], onDelete: Restrict)
@@ -2874,31 +2993,31 @@ model DevelopmentGoal {
 
 /// Karne ağırlıkları ve kurallar (tek satır, id = 1)
 model PerformanceSetting {
-  id                Int      @id @default(1)
+  id                 Int           @id @default(1)
   /// Genel puandaki paylar (%). Verisi olmayan bileşen düşülür, kalanlar oranlanır.
-  kpiWeight         Int      @default(40)
-  managerWeight     Int      @default(40)
-  peerWeight        Int      @default(20)
-  selfWeight        Int      @default(0)
+  kpiWeight          Int           @default(40)
+  managerWeight      Int           @default(40)
+  peerWeight         Int           @default(20)
+  selfWeight         Int           @default(0)
   /// Dakiklik (geç kalma) payı (%). ÇSYS girişlerinden otomatik hesaplanır.
-  punctualityWeight Int      @default(10)
+  punctualityWeight  Int           @default(10)
   /// Geç kalınan her gün için dakiklik puanından düşülen puan
-  latePenaltyPerDay Int      @default(10)
+  latePenaltyPerDay  Int           @default(10)
   /// İş hedefleri: Müşteri Ziyaret Raporum izni olanlar için aylık ziyaret hedefi
-  visitTargetMonthly Int     @default(20)
+  visitTargetMonthly Int           @default(20)
   /// İş hedefleri: Teklifler izni olanlar için aylık teklif hedefi
-  offerTargetMonthly Int     @default(8)
+  offerTargetMonthly Int           @default(8)
   /// "Dönem aç"ta varsayılan olarak seçilen dönem tipi
-  periodType        KpiPeriodType @default(MONTHLY)
+  periodType         KpiPeriodType @default(MONTHLY)
   /// Oturma dönemi: ekranlarda "puanlar prim / maaşa bağlanmaz" uyarısı
-  trialMode         Boolean  @default(true)
+  trialMode          Boolean       @default(true)
   /// Hedef genel puan (0-100)
-  targetScore       Int      @default(80)
+  targetScore        Int           @default(80)
   /// Dönem başlatılınca herkese öz değerlendirme açılsın mı
-  selfReviewEnabled Boolean  @default(true)
+  selfReviewEnabled  Boolean       @default(true)
   /// Departmanlar arası puan kişiye en az bu kadar değerlendirme gelince gösterilir (gizlilik)
-  peerMinCount      Int      @default(2)
-  updatedAt         DateTime @updatedAt
+  peerMinCount       Int           @default(2)
+  updatedAt          DateTime      @updatedAt
 }
 
 // ============================================================
@@ -2963,6 +3082,32 @@ model ReceivableBalance {
   dueDate       DateTime?        @db.Date
   /// Gecikme günü: Excel'de varsa o, yoksa vade tarihinden yükleme gününe
   overdueDays   Int?
+  /// Bu yüklemenin dosyasında yoktu: önceki yüklemeden eski bakiyesiyle taşındı.
+  /// Onaylanmadıkça (confirmedAt) mesaj gitmez; "Ödedi, kapat" denince satır silinir.
+  missing       Boolean          @default(false)
+  /// Bakiyenin bir Excel'den en son okunduğu an (taşınan satırda eski tarih kalır).
+  /// Eski kayıtlarda boş: yüklemenin tarihi geçerli.
+  seenAt        DateTime?
+  /// Okunduğu andaki bir önceki bakiye (değişim: ödeme geldi / yeni borç). Önceki yüklemede yoksa boş.
+  prevBalance   Decimal?         @db.Decimal(16, 2)
+  /// Okunduğunda önceki yüklemede yoktu: yeni gelen firma
+  isNew         Boolean          @default(false)
+  /// "Son yüklemede yok" satırı için kullanıcı "bakiye güncel" dedi: mesaj gidebilir
+  confirmedAt   DateTime?
+  /// DİA ayrıntılı listesindeki vadesi geçmiş faturalardan (firma satırının altı):
+  /// en eski ödenmemiş fatura, açık fatura sayısı, aylık fatura tutarı (en sık tutar),
+  /// devreden (AF, açılış) borç var mı. Dosyada fatura satırı yoksa boş.
+  oldestUnpaid   DateTime? @db.Date
+  openInvoices   Int?
+  invoiceMonthly Decimal?  @db.Decimal(16, 2)
+  carryOver      Boolean   @default(false)
+  /// Ay ay açık faturalar (ödeme takvimi için): [{ month: "2026-03", amount, left }] (AF hariç)
+  invoiceMonths  Json?
+  /// Açık faturalar tek tek (firma ekranında gösterilir): [{ type, date, no, amount, paid, left }]
+  invoices       Json?
+  /// DİA'daki diğer sütunlar, yalnız gösterilir (kurala bağlı değil): Tahsilat Takibi,
+  /// Müşteri Durumu, Çalışma Durumu, Arama Durumu, Yıl İçi Tahsil, Yakın Vadeli
+  dia            Json?
 
   @@index([importId])
   @@index([customerId])
@@ -3012,6 +3157,15 @@ model ReceivableFirm {
   /// Bugünkü iş sırasından sonucu girildi ("ulaşılamadı", "ödedim dedi"…): bu güne kadar sıraya girmez
   snoozeUntil   DateTime?      @db.Date
   snoozeReason  String?
+  /// Kokpit'ten girilen cep numarası (90XXXXXXXXXX): Excel'deki numaranın yerine geçer, sonraki yüklemelerde de
+  mobileOverride String?
+  /// Firmaya özel sorumlu: doluysa Tahsilat Takibi atamasının yerine geçer
+  /// (Tahsilat Takibi boş firmalar da böyle birine verilir)
+  assigneeId    Int?
+  assignee      User?          @relation("ReceivableFirmAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  /// Kokpit'te taşınan Tahsilat Takibi (ör. "Tahsilat-10"): DİA'daki değerin yerine geçer,
+  /// sonraki Excel yüklemelerinde de korunur. Boşsa DİA'daki değer geçerli.
+  collectorOverride String?
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
 
@@ -3019,6 +3173,58 @@ model ReceivableFirm {
   logs      ReceivableFirmLog[]
   messages  ReceivableMessage[]
   replies   ReceivableReply[]
+  contacts  ReceivableContact[]
+  notes     ReceivableNote[]
+
+  @@index([assigneeId])
+}
+
+/// Firmaya yazılan serbest not (görüşme özeti, ödeme planı…). Yazan düzeltir; silinen not gizlenir.
+model ReceivableNote {
+  id        Int            @id @default(autoincrement())
+  firmId    Int
+  firm      ReceivableFirm @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  text      String         @db.Text
+  userId    Int?
+  user      User?          @relation("ReceivableNoteUser", fields: [userId], references: [id], onDelete: SetNull)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  deletedAt DateTime?
+
+  @@index([firmId, createdAt])
+}
+
+/// DİA'daki "Tahsilat Takibi" değeri (ör. "Tahsilat-9 (025)") → sorumlu kişi.
+/// "Tüm tahsilatları gör" yetkisi olmayan kişi yalnız kendisine atanan firmaları görür.
+model ReceivableCollectorAssignment {
+  collector String   @id
+  userId    Int
+  user      User     @relation("ReceivableCollectorUser", fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+/// Firmanın iletişim kişileri. isPrimary olanın numarasına mesaj gider (firmada tek);
+/// numarası firmanın mobileOverride alanına yazılır, Excel'deki numaranın yerine geçer.
+model ReceivableContact {
+  id          Int            @id @default(autoincrement())
+  firmId      Int
+  firm        ReceivableFirm @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  name        String
+  /// 90XXXXXXXXXX
+  mobile      String
+  isPrimary   Boolean        @default(false)
+  /// E-posta (isteğe bağlı)
+  email       String?
+  note        String?
+  createdById Int?
+  createdBy   User?          @relation("ReceivableContactCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@index([firmId])
 }
 
 /// Müşterinin istediği tarihte hatırlatma ya da ödeme sözü.
@@ -3069,7 +3275,11 @@ model ReceivableRuleSetting {
   /// Aynı firmaya en erken kaç gün sonra yeniden mesaj gider
   resendDays    Int      @default(15)
   /// Art arda bu kadar şablona dönüş yoksa mesaj durur, firma "Aranmalı" olur
-  maxUnanswered Int      @default(2)
+  maxUnanswered Int      @default(3)
+  /// WhatsApp günlük sınırı: son 24 saatte en fazla bu kadar farklı numaraya şablon (Meta numara sınırı)
+  dailyLimit    Int      @default(250)
+  /// Bakiye bu kadar günden eskiyse (Excel yüklenmediyse) o grup şirketine mesaj gitmez: "Excel bekleniyor"
+  maxBalanceAge Int      @default(14)
   updatedById   Int?
   updatedAt     DateTime @updatedAt
 }
@@ -3096,6 +3306,72 @@ enum ReplyAction {
   CALL_ME
   /// "Ekstre istiyorum"
   STATEMENT
+}
+
+/// Telefon / bilgisayar bildirimi (Web Push) aboneliği: kişinin bildirime izin
+/// verdiği her cihaz (uygulama olarak eklenmiş Koqpit ya da tarayıcı) bir satır.
+model PushSubscription {
+  id         Int      @id @default(autoincrement())
+  userId     Int
+  /// Tarayıcının push servisi adresi (cihaza özel, tekil)
+  endpoint   String   @unique
+  p256dh     String
+  auth       String
+  userAgent  String?
+  createdAt  DateTime @default(now())
+  lastUsedAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// Cihazın bildirim durumu: Koqpit her açıldığında cihaz kendi durumunu yazar.
+/// Bildirimi kimde çalışmıyor, neden (izin reddedilmiş, kayıt hatası) buradan görülür.
+model PushDeviceStatus {
+  id            Int       @id @default(autoincrement())
+  userId        Int
+  /// Cihazda üretilen rastgele kimlik (Koqpit silinip yeniden eklenirse yenisi olur)
+  deviceId      String
+  device        String
+  iosVersion    String?
+  /// Ana ekrandan (uygulama olarak) açılmış mı
+  standalone    Boolean
+  /// granted / denied / default / yok
+  permission    String
+  serviceWorker String
+  subscribed    Boolean
+  /// Son hata (kayıt sırasında); kayıt başarılı olunca silinir
+  lastError     String?
+  lastErrorAt   DateTime?
+  userAgent     String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, deviceId])
+  @@index([updatedAt])
+}
+
+/// Günlük rapor hatırlatması (telefon bildirimi): kişiye günde en fazla bir kez.
+/// (userId, reportDate) tekil: iki sunucu / yeniden başlatma ikinci bildirim atamaz.
+model DailyReportReminder {
+  id         Int      @id @default(autoincrement())
+  userId     Int
+  reportDate DateTime @db.Date
+  /// PENDING → SENT; ya da FAILED / SKIPPED
+  status     String   @default("PENDING")
+  /// Bildirimin ulaştığı cihaz sayısı
+  devices    Int      @default(0)
+  error      String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, reportDate])
+  @@index([reportDate])
 }
 
 model ReceivableMessage {
@@ -3143,6 +3419,12 @@ model ReceivableReply {
   text           String?
   /// Basılan butonun yazısı
   buttonText     String?
+  /// Görsel / belge / ses / video geldiyse türü (image, document, audio, video, sticker)
+  mediaType      String?
+  /// WhatsApp medya kimliği; görsel Kokpit sunucusu üzerinden Kapso'dan alınır (7 gün)
+  mediaId        String?
+  mediaMime      String?
+  mediaName      String?
   action         ReplyAction?
   conversationId String?
   receivedAt     DateTime        @default(now())
@@ -3493,7 +3775,9 @@ model TrainingView {
   @@index([topicId])
 }
 
-/* ---------- Duyurular ---------- */
+/**
+ * ---------- Duyurular ----------
+ */
 
 enum AnnouncementPriority {
   /// Bilgi: pencere "Sonra" ile kapatılabilir, sonraki girişte yine çıkar
@@ -3562,6 +3846,140 @@ model AnnouncementAttachment {
   @@index([announcementId])
 }
 
+// ---------------------------------------------------------------
+// KİS – Kokpit İletişim Sistemi: birebir ve grup mesajlaşma
+// ---------------------------------------------------------------
+
+enum ChatConversationType {
+  DIRECT // birebir
+  GROUP
+}
+
+enum ChatMessageKind {
+  TEXT
+  SYSTEM // "Betül grubu kurdu", "Ahmet gruptan ayrıldı" gibi bilgi satırları
+}
+
+model ChatConversation {
+  id            Int                  @id @default(autoincrement())
+  type          ChatConversationType
+  /// Grup adı (birebir sohbette boş)
+  name          String?
+  /// Grup açıklaması
+  description   String?
+  /// Grup fotoğrafı (uploads/chat altında)
+  photoStoredName String?
+  /// Birebir sohbet için "küçükId:büyükId"; iki kişi arasında tek sohbet olur
+  directKey     String?              @unique
+  createdById   Int
+  createdBy     User                 @relation("ChatConversationCreatedBy", fields: [createdById], references: [id])
+  /// Son mesajın zamanı (liste sıralaması)
+  lastMessageAt DateTime?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  members       ChatMember[]
+  messages      ChatMessage[]
+
+  @@index([lastMessageAt])
+}
+
+model ChatMember {
+  id                Int              @id @default(autoincrement())
+  conversationId    Int
+  conversation      ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId            Int
+  user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Grup yöneticisi: kişi ekler/çıkarır, grup adını değiştirir
+  isAdmin           Boolean          @default(false)
+  /// Kişinin okuduğu son mesaj (okundu bilgisi ve okunmamış sayısı)
+  lastReadMessageId Int              @default(0)
+  /// Sessize alındı: okunmamışlar menü rozetine ve zile sayılmaz
+  muted             Boolean          @default(false)
+  /// Sabitlendi: sohbet listesinin en üstünde durur
+  pinnedAt          DateTime?
+  joinedAt          DateTime         @default(now())
+
+  @@unique([conversationId, userId])
+  @@index([userId])
+}
+
+model ChatMessage {
+  id             Int              @id @default(autoincrement())
+  conversationId Int
+  conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  /// Sistem satırlarında boş
+  senderId       Int?
+  sender         User?            @relation("ChatMessageSender", fields: [senderId], references: [id], onDelete: SetNull)
+  kind           ChatMessageKind  @default(TEXT)
+  body           String?
+  createdAt      DateTime         @default(now())
+  /// Düzenleme, silme gibi değişiklikler açık ekranlara bu alanla yansır
+  updatedAt      DateTime         @updatedAt
+  editedAt       DateTime?
+  /// Silinen mesaj "Bu mesaj silindi" olarak kalır
+  deletedAt      DateTime?
+  /// Başka bir sohbetten iletildi
+  forwarded      Boolean          @default(false)
+  /// Toplu mesajla gönderildi (her alıcıya birebir sohbetinde ayrı ayrı)
+  broadcast      Boolean          @default(false)
+  /// Yanıtlanan mesaj (WhatsApp'taki alıntı)
+  replyToId      Int?
+  replyTo        ChatMessage?     @relation("ChatMessageReply", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies        ChatMessage[]    @relation("ChatMessageReply")
+  attachments    ChatAttachment[]
+  /// "Benden sil": bu kişiler mesajı artık görmez
+  hiddenBy       ChatHiddenMessage[]
+  /// Mesaja bırakılan emojiler (kişi başına bir tane)
+  reactions      ChatReaction[]
+
+  @@index([conversationId, id])
+  @@index([conversationId, updatedAt])
+}
+
+/// Mesaja bırakılan emoji tepkisi: her kişi bir mesaja bir emoji bırakır
+model ChatReaction {
+  id        Int         @id @default(autoincrement())
+  messageId Int
+  message   ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId    Int
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emoji     String
+  createdAt DateTime    @default(now())
+
+  @@unique([messageId, userId])
+  @@index([messageId])
+}
+
+/// "Benden sil": mesaj yalnızca bu kişinin ekranından kalkar
+model ChatHiddenMessage {
+  id        Int         @id @default(autoincrement())
+  messageId Int
+  message   ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId    Int
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime    @default(now())
+
+  @@unique([messageId, userId])
+  @@index([userId])
+}
+
+model ChatAttachment {
+  id         Int         @id @default(autoincrement())
+  messageId  Int
+  message    ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  fileName   String
+  storedName String      @unique
+  mimeType   String
+  size       Int
+  /// Sesli mesaj kaydı (dosya olarak değil, oynatıcıyla gösterilir)
+  isVoice    Boolean     @default(false)
+  /// Sesli mesajın süresi (saniye)
+  durationSec Int?
+  createdAt  DateTime    @default(now())
+
+  @@index([messageId])
+}
+
 // ============================================================
 // Santral Aramaları: dışarıdan santrale gelen aramaların kaydı
 // ============================================================
@@ -3614,3 +4032,295 @@ model SwitchboardCall {
   @@index([outcome, callbackAt])
   @@index([customerId])
 }
+
+
+/* ================================================================
+ * Proje yönetimi
+ * ================================================================ */
+
+enum ProjectStatus {
+  ACTIVE // Devam ediyor
+  ARCHIVED // Arşivlendi: salt okunur
+}
+
+/// Proje içi rol. Ekip üzerinden gelen kişiler her zaman üyedir.
+enum ProjectMemberRole {
+  MANAGER // Proje yöneticisi: projeyi, üyeleri ve etiketleri düzenler
+  MEMBER // Üye: görev açar, düzenler, yorum yazar
+}
+
+enum TaskStatus {
+  TODO // Yapılacak
+  IN_PROGRESS // Devam ediyor
+  IN_REVIEW // İncelemede
+  DONE // Tamamlandı
+  CANCELLED // İptal
+}
+
+enum TaskPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum TaskEventType {
+  CREATED
+  TITLE_CHANGED
+  DESCRIPTION_CHANGED
+  STATUS_CHANGED
+  ASSIGNED
+  PRIORITY_CHANGED
+  DUE_DATE_CHANGED
+  START_DATE_CHANGED
+  LABELS_CHANGED
+  SUBTASK_ADDED
+  ATTACHMENT_ADDED
+  ATTACHMENT_REMOVED
+}
+
+/// Proje. Görev numaraları proje kodundan üretilir: WEB-12
+model Project {
+  id          Int           @id @default(autoincrement())
+  /// Kısa kod (büyük harf, 2-10 karakter); oluşturulduktan sonra değişmez
+  key         String        @unique
+  name        String
+  description String?
+  status      ProjectStatus @default(ACTIVE)
+  /// Son verilen görev numarası (yeni görev = taskSeq + 1)
+  taskSeq     Int           @default(0)
+  createdById Int
+  archivedAt  DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  createdBy User            @relation("ProjectCreatedBy", fields: [createdById], references: [id])
+  members   ProjectMember[]
+  teams     ProjectTeam[]
+  labels    ProjectLabel[]
+  tasks     Task[]
+
+  @@index([status])
+}
+
+/// Projeye tek tek eklenen kişiler (yöneticiler her zaman buradadır)
+model ProjectMember {
+  projectId Int
+  userId    Int
+  role      ProjectMemberRole @default(MEMBER)
+  createdAt DateTime          @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation("ProjectMemberUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, userId])
+  @@index([userId])
+}
+
+/// Projeye bağlı ekipler. Ekibin güncel üyeleri projenin üyesi sayılır;
+/// ekibe kişi eklenip çıkarıldıkça proje üyeliği de kendiliğinden değişir.
+model ProjectTeam {
+  projectId Int
+  teamId    Int
+  createdAt DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  team    Team    @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, teamId])
+  @@index([teamId])
+}
+
+/// Projeye özel etiketler
+model ProjectLabel {
+  id        Int      @id @default(autoincrement())
+  projectId Int
+  name      String
+  /// Renk anahtarı (frontend paleti: sky, amber, emerald...)
+  color     String
+  createdAt DateTime @default(now())
+
+  project Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tasks   TaskLabel[]
+
+  @@unique([projectId, name])
+}
+
+model Task {
+  id               Int          @id @default(autoincrement())
+  projectId        Int
+  /// Proje içindeki sıra numarası (WEB-12'deki 12)
+  number           Int
+  /// Üst görev (alt görevse). Seviye sınırı yok; üst görev aynı projede olmalı.
+  /// Üst görev silinince alt görevleri de silinir.
+  parentId         Int?
+  title            String
+  description      String       @default("")
+  status           TaskStatus   @default(TODO)
+  priority         TaskPriority @default(NORMAL)
+  reporterId       Int
+  assigneeId       Int?
+  /// Başlangıç tarihi (isteğe bağlı, yalnızca gün). Zaman çizelgesinde
+  /// çubuk buradan başlar; boşsa görevin açıldığı günden.
+  startDate        DateTime?    @db.Date
+  /// Son tarih (isteğe bağlı, yalnızca gün)
+  dueDate          DateTime?    @db.Date
+  /// Panodaki sütun içi sıra (küçük olan üstte)
+  position         Float        @default(0)
+  completedAt      DateTime?
+  /// Hatırlatma e-postaları (bir kez gönderilir; son tarih değişince sıfırlanır)
+  dueSoonMailedAt  DateTime?
+  overdueMailedAt  DateTime?
+  lastActivityAt   DateTime     @default(now())
+  /// Son hareketi yapan kişi (kendi hareketi bildirim sayılmaz)
+  lastActivityById Int?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  project     Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  parent      Task?            @relation("TaskSubtasks", fields: [parentId], references: [id], onDelete: Cascade)
+  subtasks    Task[]           @relation("TaskSubtasks")
+  reporter    User             @relation("TaskReporter", fields: [reporterId], references: [id])
+  assignee    User?            @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  labels      TaskLabel[]
+  comments    TaskComment[]
+  attachments TaskAttachment[]
+  events      TaskEvent[]
+  views       TaskView[]
+
+  @@unique([projectId, number])
+  @@index([parentId])
+  @@index([projectId, status, position])
+  @@index([assigneeId, status])
+  @@index([dueDate])
+}
+
+model TaskLabel {
+  taskId  Int
+  labelId Int
+
+  task  Task         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  label ProjectLabel @relation(fields: [labelId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, labelId])
+  @@index([labelId])
+}
+
+model TaskComment {
+  id        Int      @id @default(autoincrement())
+  taskId    Int
+  authorId  Int
+  body      String
+  createdAt DateTime @default(now())
+
+  task   Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  author User @relation("TaskCommentAuthor", fields: [authorId], references: [id])
+
+  @@index([taskId, createdAt])
+}
+
+/// Göreve eklenen dosyalar. Dosyalar rapor ekleriyle aynı klasörde durur.
+model TaskAttachment {
+  id           Int      @id @default(autoincrement())
+  taskId       Int
+  fileName     String
+  storedName   String   @unique
+  mimeType     String
+  size         Int
+  uploadedById Int
+  createdAt    DateTime @default(now())
+
+  task       Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  uploadedBy User @relation("TaskAttachmentUploadedBy", fields: [uploadedById], references: [id])
+
+  @@index([taskId])
+}
+
+/// Görevin hareket geçmişi
+model TaskEvent {
+  id        Int           @id @default(autoincrement())
+  taskId    Int
+  actorId   Int?
+  type      TaskEventType
+  fromValue String?
+  toValue   String?
+  createdAt DateTime      @default(now())
+
+  task  Task  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  actor User? @relation("TaskEventActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([taskId, createdAt])
+}
+
+/// Kişinin görevi en son ne zaman açtığı (okunmamış hareket bildirimi için)
+model TaskView {
+  taskId Int
+  userId Int
+  seenAt DateTime @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User @relation("TaskViewUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, userId])
+  @@index([userId])
+}
+
+enum SendJobStatus {
+  /// Arka planda gönderiliyor
+  RUNNING
+  /// Bütün firmalar işlendi
+  DONE
+  /// Kullanıcı durdurdu
+  STOPPED
+  /// Günlük WhatsApp sınırı doldu; kalanlar sonra
+  LIMIT
+  /// Beklenmeyen hata
+  FAILED
+}
+
+/// Toplu WhatsApp gönderimi: "Hepsine gönder" bir iş başlatır, sunucu arka planda sırayla gönderir.
+/// Sunucu yeniden başlarsa RUNNING iş kaldığı yerden devam eder (cursor).
+/// Meta'nın gönderimi durdurduğu durumlar (şablon düşük kalite / kapatıldı, spam koruması,
+/// hesap kısıtlaması). until'e kadar o şablonla (template boşsa hiç) mesaj gönderilmez.
+model ReceivableSendBlock {
+  id          Int       @id @default(autoincrement())
+  /// Durdurulan şablon; boşsa bütün gönderim
+  template    String?
+  /// Meta hata kodu (132015, 132016, 131048, 131031, 130429)
+  code        Int
+  reason      String
+  until       DateTime
+  createdAt   DateTime  @default(now())
+  /// "Engeli kaldır" ile elle kaldırıldı
+  clearedAt   DateTime?
+  clearedById Int?
+
+  @@index([until])
+}
+
+model ReceivableSendJob {
+  id            Int           @id @default(autoincrement())
+  status        SendJobStatus @default(RUNNING)
+  /// Gönderilecek firmalar (firmRef), sırayla
+  firmRefs      Json
+  /// Şirket sayfasından başlatıldıysa yalnız bu grup şirketleri
+  units         String[]      @default([])
+  /// İşlenen firma sayısı (sıradaki firmanın indeksi)
+  cursor        Int           @default(0)
+  total         Int
+  /// Gönderilen mesaj, hata ve atlanan firma
+  sent          Int           @default(0)
+  failed        Int           @default(0)
+  skipped       Int           @default(0)
+  /// Son hatalar ve atlananlar: [{ title, reason, error }]
+  results       Json          @default("[]")
+  stopRequested Boolean       @default(false)
+  error         String?
+  createdById   Int?
+  createdBy     User?         @relation("ReceivableSendJobCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt     DateTime      @default(now())
+  finishedAt    DateTime?
+
+  @@index([status])
+}
+

@@ -43,6 +43,15 @@ export class RequestController {
     }
   };
 
+  unreadReplies = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      res.setHeader("Cache-Control", "no-store");
+      res.status(HTTP_STATUS.OK).json({ replies: await this.service.unreadReplies(viewerOf(req)) });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   people = async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       res.status(HTTP_STATUS.OK).json(await this.service.people());

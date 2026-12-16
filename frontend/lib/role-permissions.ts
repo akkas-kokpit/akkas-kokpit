@@ -57,6 +57,7 @@ export const LEAVE_MODULE_PERMISSIONS: readonly string[] = [
   "leaves:view",
   "leave-requests:view",
   "leaves:approve",
+  "leaves:final-approve",
 ];
 
 export const LEAVE_BLOCK_LABELS: Record<LeaveBlockReason, { label: string; note: string }> = {
@@ -195,4 +196,4 @@ export function sameSet<T>(a: T[], b: T[]): boolean {
 
 export function fullName(person: { firstName: string; lastName: string }) {
   return `${person.firstName} ${person.lastName}`;
-}
+}

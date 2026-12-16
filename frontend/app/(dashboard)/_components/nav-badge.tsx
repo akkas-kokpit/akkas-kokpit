@@ -14,15 +14,22 @@ import {
   REPORTS_CHANGED_EVENT,
 } from "@/lib/work-reports";
 import {
+  fetchLeaveInfoCount,
   fetchPendingLeaveCount,
   fetchUnseenLeaveDecisions,
+  LEAVE_INFO_SEEN_EVENT,
   LEAVES_CHANGED_EVENT,
   LEAVES_SEEN_EVENT,
 } from "@/lib/my-teams";
 import {
   fetchRequestBadgeCount,
+  REQUEST_SEEN_EVENT,
   REQUESTS_CHANGED_EVENT,
 } from "@/lib/requests";
+import {
+  fetchProjectBadgeCount,
+  PROJECTS_CHANGED_EVENT,
+} from "@/lib/projects";
 import {
   fetchUnreadVisitCount,
   VISITS_CHANGED_EVENT,
@@ -51,20 +58,20 @@ import {
   fetchVehicleAlerts,
   VEHICLE_RECORDS_CHANGED,
 } from "@/lib/vehicle-records";
+import { fetchPendingReplyCount, RECEIVABLES_CHANGED_EVENT } from "@/lib/receivables";
 import {
   fetchUnseenLateAlertCount,
   LATE_ALERTS_CHANGED_EVENT,
   LATE_ALERTS_HREF,
 } from "@/lib/pdks";
 
-import {
-  ANNOUNCEMENTS_CHANGED_EVENT,
-  fetchUnreadAnnouncementCount,
-} from "@/lib/announcements";
+import { CHAT_CHANGED_EVENT, fetchChatUnreadCount } from "@/lib/chat";
 import { ALERT_DAYS } from "./screens/vehicles/vehicle-alerts-bell";
 
 /** Sayıların yeniden kontrol edilme aralığı */
 const POLL_MS = 60_000;
+/** KİS okunmamış mesaj sayısının kontrol aralığı */
+const CHAT_POLL_MS = 15_000;
 
 async function loadInboxCount(): Promise<number> {
   const [unreadReports, replies] = await Promise.all([
@@ -86,6 +93,16 @@ async function loadPendingLeaves(): Promise<number> {
 
 async function loadLeaveDecisions(): Promise<number> {
   return fetchUnseenLeaveDecisions().catch(() => 0);
+}
+
+/** İK: şirkette yeni onaylanan izinler ("X izinli"); yetkisi yoksa 0 */
+async function loadLeaveInfo(): Promise<number> {
+  return fetchLeaveInfoCount("all").catch(() => 0);
+}
+
+/** Yönetici: ekibinde yeni onaylanan izinler; İK'ya ve yönetici olmayana 0 */
+async function loadTeamLeaveInfo(): Promise<number> {
+  return fetchLeaveInfoCount("team").catch(() => 0);
 }
 
 /** Gelen araç talepleri: süresi geçmemiş bekleyen talepler (üst çubukta da kullanılır) */
@@ -134,6 +151,11 @@ async function loadRequests(): Promise<number> {
   return fetchRequestBadgeCount().catch(() => 0);
 }
 
+/** Görevlerim: bana atanmış ya da açtığım açık görevlerde görmediğim hareketler */
+async function loadProjectTasks(): Promise<number> {
+  return fetchProjectBadgeCount().catch(() => 0);
+}
+
 /** 15 gün içinde biten poliçe, vergi, muayene (izni yoksa 0) */
 async function loadVehicleAlerts(): Promise<number> {
   return fetchVehicleAlerts(ALERT_DAYS)
@@ -146,9 +168,14 @@ async function loadLateAlerts(): Promise<number> {
   return fetchUnseenLateAlertCount().catch(() => 0);
 }
 
-/** Duyurular: yayındaki, kişinin okumadığı duyurular */
-async function loadUnreadAnnouncements(): Promise<number> {
-  return fetchUnreadAnnouncementCount().catch(() => 0);
+/** KİS: okunmamış mesajlar */
+async function loadUnreadChat(): Promise<number> {
+  return fetchChatUnreadCount().catch(() => 0);
+}
+
+/** Cari Borçlar: işlenmemiş WhatsApp cevabı (yetkisi yoksa 0) */
+async function loadPendingReceivableReplies(): Promise<number> {
+  return fetchPendingReplyCount().catch(() => 0);
 }
 
 type BadgeDef = {
@@ -166,20 +193,27 @@ type BadgeDef = {
  * - Günlük raporum: kendi raporlarına gelen yeni cevaplar
  * - İzin talepleri: onayını bekleyen izin talepleri
  * - İzinlerim: sonuçlanmış ama henüz görülmemiş izinler
+ * - Tüm izinler (İK): yeni onaylanan, henüz görülmemiş izinler ("X izinli")
+ * - İzin Talepleri (yönetici): ekibinde yeni onaylanan izinler. Anahtardaki
+ *   "?izinli=1" menüde rozet çıkmasın diye (menüde bekleyen talepler sayılır).
  * - Müşteri ziyaret raporları: yöneticinin henüz açmadığı ziyaretler
  * - Talepler: bana atanmış açık talepler (+ yöneticiye atanmamış yeni talepler)
+ * - Görevlerim: bana atanmış ya da açtığım açık görevlerde görmediğim hareketler
+ *   (yeni atama, yorum, durum değişikliği…)
+ *   + ilgili olduğum taleplerdeki okunmamış yanıtlar
  * - Yaklaşanlar: 15 gün içinde biten poliçe, vergi, muayene
- * - Duyurular: yayındaki, okunmamış duyurular
+ * - KİS: okunmamış mesajlar
+ * - Cari Borçlar: işlenmemiş WhatsApp cevabı olan numaralar (yetkisi olmayana 0)
  *
  * Bildirimler sayfası ve menüdeki "Bildirimler" toplamı da bu listeden beslenir:
  * buraya eklenen her kaynak orada kendiliğinden görünür.
  */
 const BADGES: Record<string, BadgeDef> = {
-  "/duyurular": {
-    load: loadUnreadAnnouncements,
-    events: [ANNOUNCEMENTS_CHANGED_EVENT],
-    className: "bg-rose-500",
-    label: "okunmamış duyuru",
+  "/kis": {
+    load: loadUnreadChat,
+    events: [CHAT_CHANGED_EVENT],
+    className: "bg-emerald-500",
+    label: "okunmamış mesaj",
   },
   "/reports": {
     load: loadInboxCount,
@@ -211,6 +245,18 @@ const BADGES: Record<string, BadgeDef> = {
     className: "bg-emerald-500",
     label: "sonuçlanan araç talebi",
   },
+  "/tum-izinler": {
+    load: loadLeaveInfo,
+    events: [LEAVES_CHANGED_EVENT, LEAVE_INFO_SEEN_EVENT],
+    className: "bg-sky-500",
+    label: "yeni onaylanan izin",
+  },
+  "/izin-talepleri?izinli=1": {
+    load: loadTeamLeaveInfo,
+    events: [LEAVES_CHANGED_EVENT, LEAVE_INFO_SEEN_EVENT],
+    className: "bg-sky-500",
+    label: "ekibinde yeni onaylanan izin",
+  },
   "/izinler": {
     load: loadLeaveDecisions,
     events: [LEAVES_CHANGED_EVENT, LEAVES_SEEN_EVENT],
@@ -225,9 +271,15 @@ const BADGES: Record<string, BadgeDef> = {
   },
   "/talepler": {
     load: loadRequests,
-    events: [REQUESTS_CHANGED_EVENT],
+    events: [REQUESTS_CHANGED_EVENT, REQUEST_SEEN_EVENT],
     className: "bg-sky-500",
-    label: "ilgilenmeniz gereken talep",
+    label: "ilgilenmeniz gereken talep ya da yeni yanıt",
+  },
+  "/gorevlerim": {
+    load: loadProjectTasks,
+    events: [PROJECTS_CHANGED_EVENT],
+    className: "bg-sky-500",
+    label: "görevinizde yeni hareket",
   },
   "/ziyaretciler": {
     load: loadExpectedVisitors,
@@ -270,6 +322,12 @@ const BADGES: Record<string, BadgeDef> = {
     events: [LATE_ALERTS_CHANGED_EVENT],
     className: "bg-amber-500",
     label: "geç kalma uyarısı",
+  },
+  "/cari-borclar": {
+    load: loadPendingReceivableReplies,
+    events: [RECEIVABLES_CHANGED_EVENT],
+    className: "bg-rose-500",
+    label: "bekleyen WhatsApp cevabı",
   },
   "/arac-yaklasanlar": {
     load: loadVehicleAlerts,
@@ -333,8 +391,18 @@ function startCountsPolling() {
   document.addEventListener("visibilitychange", refreshIfVisible);
   names.forEach((name) => window.addEventListener(name, refreshIfVisible));
 
+  // KİS mesajları daha sık kontrol edilir; sayı değişince bütün rozetler yenilenir
+  const chatTimer = window.setInterval(async () => {
+    if (document.visibilityState !== "visible") return;
+    const count = await fetchChatUnreadCount().catch(() => null);
+    if (count !== null && count !== (countsSnapshot.counts["/kis"] ?? 0)) {
+      void refreshAllCounts();
+    }
+  }, CHAT_POLL_MS);
+
   return () => {
     window.clearInterval(timer);
+    window.clearInterval(chatTimer);
     document.removeEventListener("visibilitychange", refreshIfVisible);
     names.forEach((name) => window.removeEventListener(name, refreshIfVisible));
   };

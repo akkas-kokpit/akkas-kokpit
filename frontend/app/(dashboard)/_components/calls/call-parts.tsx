@@ -13,6 +13,7 @@ import {
 } from "@/lib/calls";
 import { visitDateTime } from "@/lib/visitors";
 import { cn } from "@/lib/utils";
+import { formatPhone } from "@/lib/phone";
 
 /** Sonuç rozeti. Geri dönüş yapıldıysa yeşil "Geri dönüldü" görünür. */
 export function OutcomeBadge({ call, className }: { call: SwitchboardCall; className?: string }) {
@@ -115,7 +116,7 @@ export function CallbackDialog({
                         </h2>
                         <p className="text-sm text-muted-foreground">
                             <span className="font-medium text-foreground">{callerTitle(call)}</span>
-                            {call.callerPhone && call.callerName && ` · ${call.callerPhone}`}
+                            {call.callerPhone && call.callerName && ` · ${formatPhone(call.callerPhone)}`}
                             <span className="block">{visitDateTime(call.calledAt)} aramıştı.</span>
                         </p>
                         <label className="flex flex-col gap-1.5 text-sm font-medium">

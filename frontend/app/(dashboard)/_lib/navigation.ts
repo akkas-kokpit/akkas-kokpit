@@ -1,4 +1,5 @@
 import {
+  MapPin,
   CalendarCheck,
   CalendarClock,
   CalendarDays,
@@ -13,7 +14,7 @@ import {
   FileText,
   GraduationCap,
   LibraryBig,
-  Megaphone,
+  MessageCircle,
   HandCoins,
   Handshake,
   House,
@@ -28,6 +29,7 @@ import {
   PhoneIncoming,
   PhoneCall,
   Users,
+  UsersRound,
   Laptop,
   MessageSquareText,
   Package,
@@ -35,6 +37,9 @@ import {
   UserCheck,
   UserCog,
   Settings2,
+  FolderKanban,
+  ListTodo,
+  ChartGantt,
   Wallet,
   PackageOpen,
   PackageCheck,
@@ -49,7 +54,7 @@ import {
  */
 export const PERMISSION_GROUPS = [
   "Genel",
-  "Duyurular",
+  "Kokpit İletişim Sistemi (KİS)",
   "Kişiler",
   "Kişi Kartı",
   "Kullanıcı İşlemleri",
@@ -59,6 +64,7 @@ export const PERMISSION_GROUPS = [
   "Günlük raporlar",
   "İzinler",
   "Yazılım Talepleri",
+  "Proje Yönetimi",
   "Teşvik Check-Up",
   "Müşteri ziyaretleri",
   "Çalışma Süresi Yönetim Sistemi",
@@ -79,6 +85,7 @@ export type PermissionGroup = (typeof PERMISSION_GROUPS)[number];
  * Gruplar ilk açılışta kapalı gelir (içindeki bir sayfadaysan açık gelir).
  */
 export const NAVIGATION_GROUPS = {
+  people: { title: "Kişiler", icon: Users },
   assets: { title: "Demirbaş Yönetimi", icon: Package },
   vehicles: { title: "Araç Yönetimi", icon: CarFront },
   reports: { title: "Günlük Raporlar", icon: FileText },
@@ -94,7 +101,7 @@ export const NAVIGATION_GROUPS = {
   account: { title: "Hesap Yönetimi", icon: UserCog },
   trainings: { title: "Bilgi Merkezi", icon: GraduationCap },
   performance: { title: "KPI ve Performans", icon: Gauge },
-  announcements: { title: "Duyurular", icon: Megaphone },
+  projects: { title: "Proje Yönetimi", icon: FolderKanban },
 } as const satisfies Record<
   string,
   { title: string; icon: LucideIcon; parent?: NavigationParent }
@@ -122,37 +129,98 @@ export const navigationItems = [
     permissionLabel: "Ana sayfayı görüntüle",
     permissionGroup: "Genel",
   },
-  /* ---------- Duyurular ---------- */
+
+  /* ---------- KİS – Kokpit İletişim Sistemi (Duyurular'ın yerine) ---------- */
   {
-    // Herkese açık: izni Ana sayfa ile aynı (home:view, kapatılamaz).
-    // Yayındaki okunmamış duyurular ayrıca girişte açılır pencerede çıkar
-    // (_components/announcements.tsx).
-    label: "Duyurular",
-    href: "/duyurular",
-    icon: Megaphone,
-    permission: "home:view",
-    permissionLabel: "Ana sayfayı görüntüle",
-    permissionGroup: "Genel",
-    group: "announcements",
-    newUntil: "2027-01-31",
+    // Yetkilendirme'de "KİS'i görüntüle" işaretli olanlar görür ve yazışır.
+    // Birebir ve grup mesajlaşma; okunmamış mesaj sayısı menüde rozet olarak görünür.
+    label: "KİS",
+    href: "/kis",
+    icon: MessageCircle,
+    permission: "chat:use",
+    permissionLabel: "KİS'i görüntüle",
+    permissionGroup: "Kokpit İletişim Sistemi (KİS)",
+    newUntil: "2027-02-28",
   },
+
+  /* ---------- Kişiler ---------- */
   {
-    label: "Duyuru Yönetimi",
-    href: "/duyuru-yonetimi",
-    icon: Settings2,
-    permission: "announcements:manage",
-    permissionLabel: "Duyuru yayınla, düzenle ve kimin okuduğunu gör",
-    permissionGroup: "Duyurular",
-    group: "announcements",
-  },
-  {
-    label: "Kişiler",
+    label: "Tüm Kişiler",
     href: "/kisiler",
     icon: Users,
     permission: "people:view",
     permissionLabel: "Kişi listesini görüntüle",
     permissionGroup: "Kişiler",
+    group: "people",
   },
+  {
+    // Ekip yöneticisine kendiliğinden açılır (backend: utils/effective-permissions.ts).
+    // Ekibinin bugünkü mesai durumu ve çalışma modeli. Yönetici yalnız kendi
+    // ekiplerini, Admin bütün ekipleri ve "Ekipsiz"i görür.
+    label: "Ekibim",
+    href: "/ekibim",
+    icon: UsersRound,
+    permission: "my-teams:view",
+    permissionLabel: "Ekibim (ekip yöneticisine kendiliğinden açılır)",
+    permissionGroup: "Kişiler",
+    group: "people",
+    newUntil: "2026-12-31",
+  },
+
+  /* ---------- Mail İmzası ---------- */
+  {
+    // Kendi izni var: Yetkilendirme'den açılır
+    label: "Mail İmzam",
+    href: "/mail-imzam",
+    icon: Signature,
+    permission: "my-signature:view",
+    permissionLabel: "Kendi mail imzasını görüntüle (Mail İmzam)",
+    permissionGroup: "Mail İmzası",
+    personal: true,
+    group: "signatures",
+  },
+  {
+    // Herkesin imzası, kişi kartlarından otomatik. Yalnızca izin verilenler görür.
+    label: "Mail İmzaları",
+    href: "/mail-imzalari",
+    icon: SquareUserRound,
+    permission: "signatures:view-all",
+    permissionLabel: "Tüm çalışanların mail imzalarını görüntüle",
+    permissionGroup: "Mail İmzası",
+    group: "signatures",
+  },
+
+  /* ---------- İzinler ---------- */
+  {
+    label: "İzinlerim",
+    href: "/izinler",
+    icon: CalendarCheck,
+    permission: "leaves:view",
+    permissionLabel: "İzinlerim (izin talep et)",
+    permissionGroup: "İzinler",
+    group: "leaves",
+  },
+  {
+    label: "İzin Talepleri",
+    href: "/izin-talepleri",
+    icon: ListChecks,
+    permission: "leave-requests:view",
+    permissionLabel: "İzin talepleri (ekibin izinlerini onayla)",
+    permissionGroup: "İzinler",
+    group: "leaves",
+  },
+  {
+    // Yalnızca İK: "Tüm izinleri gör (İK)" yetkisiyle açılır, ayrı yetki kutusu yok.
+    // Onay vermez; onaylanan izinler bilgi olarak zile düşer.
+    label: "Tüm İzinler",
+    href: "/tum-izinler",
+    icon: CalendarDays,
+    permission: "leaves:approve",
+    permissionLabel: "Tüm izinleri gör (İK)",
+    permissionGroup: "İzinler",
+    group: "leaves",
+  },
+
   /* ---------- Demirbaş Yönetimi ---------- */
   {
     label: "İş Envanterim",
@@ -273,123 +341,7 @@ export const navigationItems = [
     group: "vehicles",
   },
 
-  /* ---------- Günlük Raporlar ---------- */
-  {
-    label: "Günlük Raporum",
-    href: "/my-report",
-    icon: FileText,
-    permission: "my-report:write",
-    permissionLabel: "Günlük rapor yaz",
-    permissionGroup: "Günlük raporlar",
-    personal: true,
-    group: "reports",
-  },
-  {
-    label: "Günlük Çalışma Raporları",
-    href: "/reports",
-    icon: Inbox,
-    permission: "work-reports:view",
-    permissionLabel: "Çalışanların raporlarını oku",
-    permissionGroup: "Günlük raporlar",
-    group: "reports",
-  },
-  {
-    // Kişiler × günler: kim hangi gün rapor gönderdi. Ayrı yetki; Admin'de
-    // açık, başkasına Yetkilendirme'den verilir. Yönetici kendi ekiplerini
-    // görür; herkesi görmek için ayrıca "report-calendar:view-all" gerekir.
-    // Rapor içeriği yine yalnız alıcıya / Admin'e açılır.
-    label: "Rapor Takvimi",
-    href: "/rapor-takvimi",
-    icon: CalendarDays,
-    permission: "report-calendar:view",
-    permissionLabel: "Rapor takvimini görüntüle (ekibinin hangi gün rapor gönderdiği)",
-    permissionGroup: "Günlük raporlar",
-    group: "reports",
-  },
-
-  /* ---------- İzinler ---------- */
-  {
-    label: "İzinlerim",
-    href: "/izinler",
-    icon: CalendarCheck,
-    permission: "leaves:view",
-    permissionLabel: "İzinlerim (izin talep et)",
-    permissionGroup: "İzinler",
-    group: "leaves",
-  },
-  {
-    label: "İzin Talepleri",
-    href: "/izin-talepleri",
-    icon: ListChecks,
-    permission: "leave-requests:view",
-    permissionLabel: "İzin talepleri (ekibin izinlerini onayla)",
-    permissionGroup: "İzinler",
-    group: "leaves",
-  },
-  {
-    // Yalnızca İK: "Tüm izinleri yönet (İK)" yetkisiyle açılır, ayrı yetki kutusu yok
-    label: "Tüm İzinler",
-    href: "/tum-izinler",
-    icon: CalendarDays,
-    permission: "leaves:approve",
-    permissionLabel: "Tüm izinleri yönet (İK)",
-    permissionGroup: "İzinler",
-    group: "leaves",
-  },
-
-  /* ---------- Teşvik Check-Up ---------- */
-  {
-    label: "Check-Up Formu",
-    href: "/checkup",
-    icon: ClipboardCheck,
-    permission: "checkup:manage",
-    permissionLabel: "Check-Up formlarını doldur",
-    permissionGroup: "Teşvik Check-Up",
-    group: "checkup",
-  },
-  {
-    // Ayrı adres: "/checkup/..." altına konursa Check-Up izniyle açılırdı.
-    label: "Check-Up Raporu",
-    href: "/checkup-raporu",
-    icon: FileSpreadsheet,
-    permission: "checkup:report",
-    permissionLabel: "Check-Up raporlarını görüntüle",
-    permissionGroup: "Teşvik Check-Up",
-    group: "checkup",
-  },
-
-  /* ---------- Müşteri Ziyaretleri ---------- */
-  {
-    label: "Müşteri Ziyaret Raporum",
-    href: "/satis-ziyaretlerim",
-    icon: Handshake,
-    permission: "sales-visits:write",
-    permissionLabel: "Kendi ziyaretlerini gir",
-    permissionGroup: "Müşteri ziyaretleri",
-    personal: true,
-    group: "visits",
-  },
-  {
-    // Teklif hazırlama; tüm teklifleri görmek ve teklif alanlarını yönetmek
-    // ayrı izinler (permission-catalog.ts). Adres ziyaretlerden bağımsız:
-    // menüde yeri değişse de adres ve izin aynı kalır.
-    label: "Teklifler",
-    href: "/teklifler",
-    icon: FileSignature,
-    permission: "offers:create",
-    permissionLabel: "Teklif hazırla ve gönder",
-    permissionGroup: "Müşteri ziyaretleri",
-    group: "visits",
-  },
-  {
-    label: "Müşteri Ziyaret Raporları",
-    href: "/satis-ziyaretleri",
-    icon: Handshake,
-    permission: "sales-visits:view-all",
-    permissionLabel: "Tüm ziyaret raporlarını görüntüle",
-    permissionGroup: "Müşteri ziyaretleri",
-    group: "visits",
-  },
+  /* ---------- ÇSYS ---------- */
   {
     label: "Mesai Takibim",
     href: "/csys/mesai-takibim",
@@ -406,6 +358,17 @@ export const navigationItems = [
     label: "Tüm Personel Takibi",
     href: "/csys/personel-takibi",
     icon: Timer,
+    permission: "pdks:admin",
+    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
+    group: "pdks",
+  },
+  {
+    // Rapor Takvimi gibi: kişi × gün; günlük hedef tamamlandı / tamamlanmadı.
+    // Tüm Personel Takibi ile aynı kapsam (yönetici kendi ekibini görür).
+    label: "Mesai Takvimi",
+    href: "/csys/mesai-takvimi",
+    icon: CalendarCheck,
     permission: "pdks:admin",
     permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
     permissionGroup: "Çalışma Süresi Yönetim Sistemi",
@@ -440,31 +403,42 @@ export const navigationItems = [
     permissionGroup: "Çalışma Süresi Yönetim Sistemi",
     group: "pdks",
   },
-  /* ---------- Tahsilat Yönetimi ---------- */
+
+  /* ---------- Proje Yönetimi ---------- */
   {
-    // DİA'dan alınan bakiye Excel'i: firmaların cari borçları. Excel yükleme ayrı
-    // izin ("receivables:import", permission-catalog.ts). Kurallar:
-    // backend/src/services/receivable-import.service.ts
-    label: "Cari Borçlar",
-    href: "/cari-borclar",
-    icon: Wallet,
-    permission: "receivables:view",
-    permissionLabel: "Cari borçları görüntüle",
-    permissionGroup: "Tahsilat",
-    group: "collections",
-    newUntil: "2027-01-04",
+    // Üyesi olduğu projeleri görür. Proje açmak ("projects:create") ve bütün
+    // projeleri yönetmek ("projects:admin") ayrı izin: permission-catalog.ts
+    label: "Projeler",
+    href: "/projeler",
+    icon: FolderKanban,
+    permission: "projects:view",
+    permissionLabel: "Proje Yönetimi (üyesi olduğu projeler)",
+    permissionGroup: "Proje Yönetimi",
+    group: "projects",
   },
   {
-    // Muhasebeden gelen yeni cari listesini (Excel) yükler. Kurallar:
-    // backend/src/services/customer-import.service.ts
-    label: "Cari Aktarımı",
-    href: "/cari-aktarimi",
-    icon: FileSpreadsheet,
-    permission: "companies:import",
-    permissionLabel: "Cari listesi yükle (Excel)",
-    permissionGroup: "Yönetim",
-    group: "collections",
+    // Bütün projelerde kişiye atanmış görevler; Projeler ile aynı izin
+    label: "Görevlerim",
+    href: "/gorevlerim",
+    icon: ListTodo,
+    permission: "projects:view",
+    permissionLabel: "Proje Yönetimi (üyesi olduğu projeler)",
+    permissionGroup: "Proje Yönetimi",
+    group: "projects",
   },
+  {
+    // Bütün projelerde kişilerin görev durumu ve görev takvimi. İzni olan
+    // bütün projeleri salt okunur görür (görevlere girebilmesi için ayrıca
+    // "Proje Yönetimi" izni de gerekir).
+    label: "Proje Raporu",
+    href: "/proje-raporu",
+    icon: ChartGantt,
+    permission: "projects:report",
+    permissionLabel: "Proje raporu (bütün projeler, salt okunur)",
+    permissionGroup: "Proje Yönetimi",
+    group: "projects",
+  },
+
   /* ---------- Performans ---------- */
   {
     // Yetkilendirme'den verilir (otomatik açık değil). İzni olan kişi KPI
@@ -490,17 +464,121 @@ export const navigationItems = [
     permissionGroup: "KPI ve Performans",
     group: "performance",
   },
+
+  /* ---------- Günlük Raporlar ---------- */
   {
-    // Kendi izni var: Yetkilendirme'den açılır. Talep açar, kendi taleplerini
-    // ve kendine gelenleri görür. Tüm talepleri görmek ve yönetmek ayrı izin:
-    // "requests:manage" (permission-catalog.ts); o da bu izinle birlikte verilir.
-    label: "Yazılım Talepleri",
-    href: "/talepler",
-    icon: MessageSquareText,
-    permission: "requests:view",
-    permissionLabel: "Yazılım talebi aç ve taleplerini gör",
-    permissionGroup: "Yazılım Talepleri",
+    label: "Günlük Raporum",
+    href: "/my-report",
+    icon: FileText,
+    permission: "my-report:write",
+    permissionLabel: "Günlük rapor yaz",
+    permissionGroup: "Günlük raporlar",
+    personal: true,
+    group: "reports",
   },
+  {
+    label: "Günlük Çalışma Raporları",
+    href: "/reports",
+    icon: Inbox,
+    permission: "work-reports:view",
+    permissionLabel: "Çalışanların raporlarını oku",
+    permissionGroup: "Günlük raporlar",
+    group: "reports",
+  },
+  {
+    // Kişiler × günler: kim hangi gün rapor gönderdi. Ayrı yetki; Admin'de
+    // açık, başkasına Yetkilendirme'den verilir. Yönetici kendi ekiplerini
+    // görür; herkesi görmek için ayrıca "report-calendar:view-all" gerekir.
+    // Rapor içeriği yine yalnız alıcıya / Admin'e açılır.
+    label: "Rapor Takvimi",
+    href: "/rapor-takvimi",
+    icon: CalendarDays,
+    permission: "report-calendar:view",
+    permissionLabel: "Rapor takvimini görüntüle (ekibinin hangi gün rapor gönderdiği)",
+    permissionGroup: "Günlük raporlar",
+    group: "reports",
+  },
+
+  /* ---------- Müşteri Ziyaretleri ---------- */
+  {
+    label: "Müşteri Ziyaret Raporum",
+    href: "/satis-ziyaretlerim",
+    icon: Handshake,
+    permission: "sales-visits:write",
+    permissionLabel: "Kendi ziyaretlerini gir",
+    permissionGroup: "Müşteri ziyaretleri",
+    personal: true,
+    group: "visits",
+  },
+  {
+    // Teklif hazırlama; tüm teklifleri görmek ve teklif alanlarını yönetmek
+    // ayrı izinler (permission-catalog.ts). Adres ziyaretlerden bağımsız:
+    // menüde yeri değişse de adres ve izin aynı kalır.
+    label: "Teklifler",
+    href: "/teklifler",
+    icon: FileSignature,
+    permission: "offers:create",
+    permissionLabel: "Teklif hazırla ve gönder",
+    permissionGroup: "Müşteri ziyaretleri",
+    group: "visits",
+  },
+  {
+    label: "Müşteri Ziyaret Raporları",
+    href: "/satis-ziyaretleri",
+    icon: Handshake,
+    permission: "sales-visits:view-all",
+    permissionLabel: "Tüm ziyaret raporlarını görüntüle",
+    permissionGroup: "Müşteri ziyaretleri",
+    group: "visits",
+  },
+
+  /* ---------- Teşvik Check-Up ---------- */
+  {
+    label: "Check-Up Formu",
+    href: "/checkup",
+    icon: ClipboardCheck,
+    permission: "checkup:manage",
+    permissionLabel: "Check-Up formlarını doldur",
+    permissionGroup: "Teşvik Check-Up",
+    group: "checkup",
+  },
+  {
+    // Ayrı adres: "/checkup/..." altına konursa Check-Up izniyle açılırdı.
+    label: "Check-Up Raporu",
+    href: "/checkup-raporu",
+    icon: FileSpreadsheet,
+    permission: "checkup:report",
+    permissionLabel: "Check-Up raporlarını görüntüle",
+    permissionGroup: "Teşvik Check-Up",
+    group: "checkup",
+  },
+
+  /* ---------- Tahsilat Yönetimi ---------- */
+  {
+    // DİA'dan alınan bakiye Excel'i: firmaların cari borçları. Excel yükleme ayrı
+    // izin ("receivables:import", permission-catalog.ts). Kurallar:
+    // backend/src/services/receivable-import.service.ts
+    label: "Cari Borçlar",
+    href: "/cari-borclar",
+    icon: Wallet,
+    permission: "receivables:view",
+    permissionLabel: "Cari borçları görüntüle (kendine atananlar)",
+    permissionGroup: "Tahsilat",
+    group: "collections",
+    newUntil: "2027-01-04",
+  },
+  {
+    // Muhasebeden gelen yeni cari listesini (Excel) yükler. Kurallar:
+    // backend/src/services/customer-import.service.ts
+    label: "Cari Aktarımı",
+    href: "/cari-aktarimi",
+    icon: FileSpreadsheet,
+    permission: "companies:import",
+    permissionLabel: "Cari listesi yükle (Excel)",
+    permissionGroup: "Yönetim",
+    group: "collections",
+  },
+
   /* ---------- Ziyaretçi Takip ---------- */
   {
     // Resepsiyon: ziyaretçi kaydı, giriş-çıkış ve "şu an binada" listesi
@@ -533,6 +611,7 @@ export const navigationItems = [
     permissionGroup: "Ziyaretçi Takip",
     group: "visitors",
   },
+
   /* ---------- İletişim Merkezi ---------- */
   {
     // Resepsiyon: santrale gelen dış aramaları kaydeder (nereden, kim, kime aktarıldı, not)
@@ -557,6 +636,7 @@ export const navigationItems = [
     group: "calls",
     newUntil: "2027-01-08",
   },
+
   /* ---------- Kargo Takip ---------- */
   {
     // Resepsiyon: gelen kargoyu kaydedip alıcısına teslim eder, gideni takip numarasıyla kaydeder
@@ -589,6 +669,7 @@ export const navigationItems = [
     permissionGroup: "Kargo ve Evrak Takip",
     group: "shipments",
   },
+
   /* ---------- Bilgi Merkezi ---------- */
   {
     // Yetkilendirme'den verilir. Kişi yalnızca yetkili olduğu sayfaların
@@ -611,27 +692,20 @@ export const navigationItems = [
     permissionGroup: "Bilgi Merkezi",
     group: "trainings",
   },
+
+  /* ---------- Yazılım Talepleri ---------- */
   {
-    // Kendi izni var: Yetkilendirme'den açılır
-    label: "Mail İmzam",
-    href: "/mail-imzam",
-    icon: Signature,
-    permission: "my-signature:view",
-    permissionLabel: "Kendi mail imzasını görüntüle (Mail İmzam)",
-    permissionGroup: "Mail İmzası",
-    personal: true,
-    group: "signatures",
+    // Kendi izni var: Yetkilendirme'den açılır. Talep açar, kendi taleplerini
+    // ve kendine gelenleri görür. Tüm talepleri görmek ve yönetmek ayrı izin:
+    // "requests:manage" (permission-catalog.ts); o da bu izinle birlikte verilir.
+    label: "Yazılım Talepleri",
+    href: "/talepler",
+    icon: MessageSquareText,
+    permission: "requests:view",
+    permissionLabel: "Yazılım talebi aç ve taleplerini gör",
+    permissionGroup: "Yazılım Talepleri",
   },
-  {
-    // Herkesin imzası, kişi kartlarından otomatik. Yalnızca izin verilenler görür.
-    label: "Mail İmzaları",
-    href: "/mail-imzalari",
-    icon: SquareUserRound,
-    permission: "signatures:view-all",
-    permissionLabel: "Tüm çalışanların mail imzalarını görüntüle",
-    permissionGroup: "Mail İmzası",
-    group: "signatures",
-  },
+
   /* ---------- Hesap Yönetimi ---------- */
   {
     label: "Yetkilendirme",
@@ -639,6 +713,16 @@ export const navigationItems = [
     icon: ShieldCheck,
     permission: "permissions:manage",
     permissionLabel: "Rol izinlerini değiştir",
+    permissionGroup: "Yönetim",
+    group: "account",
+  },
+  {
+    // ÇSYS: QR kodları sabit; QR'ın geçerli olduğu konumlar buradan yönetilir
+    label: "QR Lokasyonları",
+    href: "/qr-lokasyonlari",
+    icon: MapPin,
+    permission: "pdks:locations",
+    permissionLabel: "QR lokasyonlarını yönet",
     permissionGroup: "Yönetim",
     group: "account",
   },
@@ -652,7 +736,6 @@ export const navigationItems = [
     permissionGroup: "Yönetim",
     group: "account",
   },
-
 ] satisfies Array<{
   label: string;
   href: string;

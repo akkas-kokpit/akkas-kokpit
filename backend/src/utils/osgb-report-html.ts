@@ -7,6 +7,8 @@
  * rapor gönderilirken sunucu tarafından raporun sonuna eklenir.
  */
 
+import { formatPhoneDisplay } from "./phone.js";
+
 export const OSGB_ACTIVITY_TYPES = [
     "VISIT_COMPLETED",
     "NOTE_CREATED",
@@ -180,7 +182,7 @@ function activityLine(item: OsgbReportActivity): ActivityLine | null {
                 name ? quoted(name) : undefined,
             ),
             nested: detailList([
-                ["Telefon", phone ? escapeHtml(phone) : ""],
+                ["Telefon", phone ? escapeHtml(formatPhoneDisplay(phone)) : ""],
                 ["E-posta", email ? escapeHtml(email) : ""],
                 ["Açıklama", note ? quoted(note) : ""],
             ]),

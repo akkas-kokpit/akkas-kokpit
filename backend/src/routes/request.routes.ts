@@ -51,6 +51,7 @@ requestRouter.get("/", validate(listRequestsSchema), requestController.list);
 
 // "/:id"den önce tanımlı olmalılar
 requestRouter.get("/summary", requestController.summary);
+requestRouter.get("/unread-replies", requestController.unreadReplies);
 requestRouter.get("/people", requestController.people);
 requestRouter.get(
   "/export",

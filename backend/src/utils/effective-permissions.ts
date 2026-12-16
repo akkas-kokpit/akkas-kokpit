@@ -51,11 +51,23 @@ export const PERMISSION_SOURCES = {
   profile: { select: { workType: true } },
 } as const;
 
+/**
+ * Ekip rolünden geçmeyen izinler: yalnız kişiye özel ya da kişinin kendi
+ * rolüyle verilir. Firma listesi (companies:suggest) ekibe yeni katılan
+ * herkese kendiliğinden açılmasın diye.
+ */
+export const PERSONAL_ONLY_PERMISSIONS: readonly string[] = ["companies:suggest"];
+
 /** Bu çalışma şekillerinde izin modülü hiç açılmaz */
 const NO_LEAVE_WORK_TYPES: readonly string[] = ["PART_TIME", "CONSULTANT"];
 
 /** İzin modülünün bütün izinleri */
-const LEAVE_MODULE_PERMISSIONS = ["leaves:view", "leave-requests:view", "leaves:approve"] as const;
+const LEAVE_MODULE_PERMISSIONS = [
+  "leaves:view",
+  "leave-requests:view",
+  "leaves:approve",
+  "leaves:final-approve",
+] as const;
 
 type PermissionSourceUser = {
   roleAssignments: {
@@ -72,7 +84,8 @@ type PermissionSourceUser = {
 
 /**
  * Kişinin geçerli izinleri = rollerinin izinleri + ekiplerinin rolleri +
- * kişiye özel izinler. Ekip rolleri ekibin yöneticisine ve üyelerine geçer;
+ * kişiye özel izinler. Ekip rolleri ekibin yöneticisine ve üyelerine geçer
+ * (PERSONAL_ONLY_PERMISSIONS hariç);
  * ekipten çıkınca kendiliğinden düşer. Admin rolü ekibe verilemez.
  * Sabit (isSystem) bir rolü varsa (Admin) çalışan sayfaları dışındaki bütün
  * izinleri alır; ileride eklenen yeni izinler Admin'e otomatik açılır.
@@ -82,8 +95,10 @@ type PermissionSourceUser = {
  * - Çalışma şekli yarı zamanlı ya da danışman olan kişide izin modülünün
  *   hiçbir sayfası (İzinlerim, İzin talepleri, Tüm izinler) açılmaz.
  * - "İzin talepleri" (leave-requests:view) kişi o anda bir ekibin yöneticisiyse
- *   ya da son onay (leaves:approve) yetkisi varsa açılır. Ekip yöneticiliği
- *   bitince sayfa bir sonraki işlemde kendiliğinden kapanır.
+ *   ya da yöneticisi olmayanların izinlerini onaylama (leaves:final-approve)
+ *   yetkisi varsa açılır. Ekip yöneticiliği bitince sayfa bir sonraki işlemde
+ *   kendiliğinden kapanır. "Tüm izinleri gör" (leaves:approve, İK) onay vermez,
+ *   bu sayfayı açmaz.
  *
  * Performans için otomatik kural:
  * - "Performans Yönetimi" (kpi:view) kişi o anda bir ekibin yöneticisiyse
@@ -107,13 +122,16 @@ export function collectPermissions(user: PermissionSourceUser): Permission[] {
   }
 
   for (const role of teamRoles(user)) {
-    for (const { permission } of role.permissions) granted.add(permission);
+    for (const { permission } of role.permissions) {
+      if (PERSONAL_ONLY_PERMISSIONS.includes(permission)) continue;
+      granted.add(permission);
+    }
   }
 
   for (const { permission } of user.extraPermissions) granted.add(permission);
 
   // İzin modülü otomatik kuralı
-  if (user.managedTeams.length > 0 || granted.has("leaves:approve")) {
+  if (user.managedTeams.length > 0 || granted.has("leaves:final-approve")) {
     granted.add("leave-requests:view");
   }
 
@@ -123,10 +141,12 @@ export function collectPermissions(user: PermissionSourceUser): Permission[] {
     // ÇSYS: ekip yöneticisi Tüm Personel Takibi'nde kendi ekibini görür;
     // herkesi görmek için "pdks:view-all" gerekir (bkz. pdks.service.ts).
     granted.add("pdks:admin");
+    // Ekibim: ekibinin raporu, mesai girişi ve çalışma modeli
+    granted.add("my-teams:view");
   }
 
   // Yarı zamanlı ve danışman: izin modülünün hiçbir sayfası açılmaz
-  // (İzinlerim, İzin talepleri, Tüm izinler). Rolünde, kişiye özel izinlerde
+  // (İzinlerim, İzin talepleri, Tüm izinler, son onay). Rolünde, kişiye özel izinlerde
   // ya da ekip yöneticiliğinden açılmış olsa bile kapatılır.
   if (NO_LEAVE_WORK_TYPES.includes(user.profile?.workType ?? "")) {
     for (const permission of LEAVE_MODULE_PERMISSIONS) granted.delete(permission);

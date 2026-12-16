@@ -26,6 +26,8 @@ export type CustomerRow = {
   taxOffice: string | null;
   taxNumber: string | null;
   tcNo: string | null;
+  /** Excel "Cari Kart Kodu" (DİA; grup şirketine göre) */
+  code?: string | null;
 };
 
 export type DedupeGroup = {

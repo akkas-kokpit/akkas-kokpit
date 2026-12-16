@@ -3,7 +3,7 @@
  * ve bu firmaların görüşülen kişileri.
  *
  * Kurallar
- * - Firma önerisi yetkisi olan (companies:suggest ya da offers:create) kişinin
+ * - Firma önerisi yetkisi olan (companies:suggest) kişinin
  *   ziyareti / Check-Up'ı / teklifi kaydedilirken firma kaydına bağlanır:
  *     listeden seçtiyse o firmaya (SELECTED),
  *     seçmeden yazdıysa firma listede yok demektir: yeni kullanıcı firması (USER)
@@ -30,8 +30,13 @@ import {
 /** Normal Prisma bağlantısı ya da işlem (transaction) içindeki bağlantı */
 export type Db = PrismaClient | Prisma.TransactionClient;
 
-/** Firma listesini görme yetkisi: cari önerisi ya da teklif hazırlama */
-export const SUGGEST_PERMISSIONS = ["companies:suggest", "offers:create"] as const;
+/**
+ * Firma listesini görme yetkisi: yalnız "Firma adı önerilerini görüntüle".
+ * Teklif hazırlama (offers:create) artık kendiliğinden firma listesini açmaz.
+ * Bu izin ekip rolünden gelmez; kişiye özel ya da kişinin kendi rolüyle verilir
+ * (bkz. utils/effective-permissions.ts PERSONAL_ONLY_PERMISSIONS).
+ */
+export const SUGGEST_PERMISSIONS = ["companies:suggest"] as const;
 
 export function canSuggestCompanies(permissions: readonly string[]): boolean {
   return SUGGEST_PERMISSIONS.some((permission) => permissions.includes(permission));
@@ -242,6 +247,8 @@ export async function mergeCustomer(db: Db, fromId: number, intoId: number): Pro
   await db.salesVisit.updateMany({ where: { customerId: fromId }, data: { customerId: intoId } });
   await db.checkup.updateMany({ where: { customerId: fromId }, data: { customerId: intoId } });
   await db.offer.updateMany({ where: { customerId: fromId }, data: { customerId: intoId } });
+  // Cari kodları asıl firmaya geçer (kod tekil: bir kod tek firmada)
+  await db.customerCode.updateMany({ where: { customerId: fromId }, data: { customerId: intoId } });
 
   const contacts = await db.customerContact.findMany({ where: { customerId: fromId } });
   for (const contact of contacts) {

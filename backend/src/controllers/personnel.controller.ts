@@ -19,12 +19,14 @@ import type {
     UpdateGmailAccountInput,
     UpdateProfileInput,
     UploadDocumentInput,
+    WorkLocationInput,
 } from "../types/personnel.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 
 type UserParams = { id: string };
 type GmailAccountParams = { id: string; accountId: string };
 type DependentParams = { id: string; dependentId: string };
+type ContactParams = { id: string; contactId: string };
 type DocumentParams = { id: string; documentId: string };
 const accountLabel = (kind: string) => (kind === "OUTLOOK" ? "Outlook" : "Gmail");
 const accountSection = (kind: string) => (kind === "OUTLOOK" ? "Outlook Hesapları" : "Gmail Hesapları");
@@ -359,6 +361,28 @@ export class PersonnelController {
         }
     };
 
+    /* --------------------------- Çalışma modeli --------------------------- */
+
+    /** Ekibim ekranı: yetki kontrolü serviste (ekip yöneticisi ya da Admin) */
+    setWorkLocation = async (
+        req: Request<UserParams, unknown, WorkLocationInput>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const result = await this.personnelService.setWorkLocation(
+                requireActor(req),
+                Number(req.params.id),
+                req.body.workLocation,
+                req.ip,
+            );
+
+            res.status(HTTP_STATUS.OK).json(result);
+        } catch (error) {
+            next(error);
+        }
+    };
+
     /* -------------------------- Outlook şifresi -------------------------- */
 
     setOutlookPassword = async (
@@ -404,6 +428,55 @@ export class PersonnelController {
         }
     };
 
+
+    updateDependent = async (
+        req: Request<DependentParams, unknown, Partial<DependentInput>>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const dependent = await this.personnelService.updateDependent(
+                requireActor(req),
+                Number(req.params.id),
+                Number(req.params.dependentId),
+                req.body,
+            );
+
+            await this.logPersonnelChange(
+                req, AuditAction.UPDATE, "Aile Bilgileri",
+                `Aile üyesi güncellendi. Kayıt ID: ${dependent.id}.`,
+            );
+
+            res.status(HTTP_STATUS.OK).json({ dependent });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    deleteDependent = async (
+        req: Request<DependentParams>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const dependentId = Number(req.params.dependentId);
+            await this.personnelService.deleteDependent(
+                requireActor(req),
+                Number(req.params.id),
+                dependentId,
+            );
+
+            await this.logPersonnelChange(
+                req, AuditAction.DELETE, "Aile Bilgileri",
+                `Aile üyesi silindi. Kayıt ID: ${dependentId}.`,
+            );
+
+            res.status(HTTP_STATUS.NO_CONTENT).send();
+        } catch (error) {
+            next(error);
+        }
+    };
+
     /* ---------------------------- Acil durum ---------------------------- */
 
     addEmergencyContact = async (
@@ -424,6 +497,55 @@ export class PersonnelController {
             );
 
             res.status(HTTP_STATUS.CREATED).json({ contact });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+
+    updateEmergencyContact = async (
+        req: Request<ContactParams, unknown, Partial<EmergencyContactInput>>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const contact = await this.personnelService.updateEmergencyContact(
+                requireActor(req),
+                Number(req.params.id),
+                Number(req.params.contactId),
+                req.body,
+            );
+
+            await this.logPersonnelChange(
+                req, AuditAction.UPDATE, "Acil Durum Kişileri",
+                `Acil durum kişisi güncellendi. Kayıt ID: ${contact.id}.`,
+            );
+
+            res.status(HTTP_STATUS.OK).json({ contact });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    deleteEmergencyContact = async (
+        req: Request<ContactParams>,
+        res: Response,
+        next: NextFunction,
+    ): Promise<void> => {
+        try {
+            const contactId = Number(req.params.contactId);
+            await this.personnelService.deleteEmergencyContact(
+                requireActor(req),
+                Number(req.params.id),
+                contactId,
+            );
+
+            await this.logPersonnelChange(
+                req, AuditAction.DELETE, "Acil Durum Kişileri",
+                `Acil durum kişisi silindi. Kayıt ID: ${contactId}.`,
+            );
+
+            res.status(HTTP_STATUS.NO_CONTENT).send();
         } catch (error) {
             next(error);
         }
@@ -556,6 +678,16 @@ export class PersonnelController {
     ): Promise<void> => {
         try {
             const jobTitle = await this.personnelService.createJobTitle(req.body);
+
+            await this.writeAuditLog({
+                userId: req.user?.id ?? null,
+                action: AuditAction.CREATE,
+                module: AuditModule.PERSONNEL,
+                entityId: null,
+                details: `Yeni unvan eklendi: ${jobTitle.nameTr}${jobTitle.nameEn ? ` (${jobTitle.nameEn})` : ""}`,
+                ipAddress: req.ip,
+            });
+
             res.status(HTTP_STATUS.CREATED).json({ jobTitle });
         } catch (error) {
             next(error);

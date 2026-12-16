@@ -1,4 +1,5 @@
 import { apiFetch } from "@/lib/api";
+import { forgetPushSubscription } from "@/lib/push";
 import {
   clearSession,
   saveSession,
@@ -35,6 +36,8 @@ export async function login(
 }
 
 export async function logout(): Promise<void> {
+  // Bu cihaz artık bu kişiye bildirim almasın (oturum varken silinmeli)
+  await forgetPushSubscription().catch(() => undefined);
   try {
     await apiFetch<null>("/auth/logout", {
       method: "POST",

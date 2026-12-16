@@ -276,6 +276,12 @@ export type LeaveList = {
   canManage: boolean;
   /** Bütün şirketin izinlerini görebilir mi (Admin / İK) */
   canSeeAll?: boolean;
+  /**
+   * İzin iptal edebilir mi: ekip yöneticisi ya da yöneticisi olmayanların son
+   * onaycısı. İK (yalnızca Tüm izinleri gör) iptal edemez. Eski backend
+   * göndermezse canManage kullanılır.
+   */
+  canCancel?: boolean;
   /** Yönettiği bir ekip var mı ("Ekibim | Tüm şirket" anahtarı için) */
   hasTeam?: boolean;
   /** Aralığa denk gelen onaylı ve bekleyen izinler */
@@ -699,6 +705,55 @@ export async function fetchUnseenLeaveDecisions(): Promise<number> {
     "/daily-reports/leaves/mine/unseen-count",
   );
   return result.count;
+}
+
+/* ---------- Bildirim: yeni onaylanan izinler ("X izinli") ---------- */
+// "all": İK (Tüm izinleri yönet) herkesi görür, Tüm İzinler açılınca görüldü.
+// "team": yönetici kendi ekibini görür, İzin Talepleri açılınca görüldü.
+
+export type LeaveInfoScope = "all" | "team";
+
+/** Tüm İzinler açıldı: "X izinli" bildirimleri görüldü, rozet yenilensin */
+export const LEAVE_INFO_SEEN_EVENT = "leaves:info-seen";
+
+/** Yeni onaylanan bir izin (İK'nın ziline düşer) */
+export type LeaveInfoItem = {
+  id: number;
+  person: { id: number; firstName: string; lastName: string };
+  type: LeaveType | null;
+  /** Kodsuz ad: "Senelik İzin" */
+  typeLabel: string;
+  period: LeavePeriod;
+  startDate: string;
+  endDate: string;
+  startTime: string | null;
+  endTime: string | null;
+  workDays: number;
+  note: string | null;
+  decidedAt: string | null;
+  decidedBy: string | null;
+};
+
+/** Zil rozeti: görülmemiş yeni onaylı izin sayısı (yetkisi yoksa 0) */
+export async function fetchLeaveInfoCount(scope: LeaveInfoScope): Promise<number> {
+  const result = await apiFetch<{ count: number }>(
+    `/daily-reports/leaves/info-count?scope=${scope}`,
+  );
+  return result.count;
+}
+
+/** Bildirimler sayfası: görülmemiş yeni onaylı izinler */
+export async function fetchLeaveInfo(scope: LeaveInfoScope): Promise<LeaveInfoItem[]> {
+  const result = await apiFetch<{ leaves: LeaveInfoItem[] }>(
+    `/daily-reports/leaves/info?scope=${scope}`,
+  );
+  return result.leaves;
+}
+
+/** Sayfa açıldı: "X izinli" bildirimlerini görüldü say */
+export async function markLeaveInfoSeen(scope: LeaveInfoScope): Promise<void> {
+  await apiFetch(`/daily-reports/leaves/info/seen?scope=${scope}`, { method: "POST" });
+  window.dispatchEvent(new Event(LEAVE_INFO_SEEN_EVENT));
 }
 
 export async function fetchPendingLeaveCount(): Promise<number> {

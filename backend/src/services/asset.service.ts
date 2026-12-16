@@ -37,6 +37,7 @@ import {
 } from "../utils/personnel-document-storage.js";
 import { isUniqueConstraintError } from "../utils/prisma-errors.js";
 import { cleanFileName, isInlineViewable } from "../utils/report-storage.js";
+import { formatPhoneDisplay } from "../utils/phone.js";
 
 /** İşlemi yapan kişi (personnel.service'teki Actor ile aynı yapı) */
 export type AssetActor = {
@@ -160,8 +161,13 @@ function phoneLineKind(name: string | null | undefined): PhoneLineKind {
     return null;
 }
 
-/** "5321234567" → "0532 123 45 67" (kişi kartındaki şirket cebi bu biçimde yazılır) */
+/** "5321234567" → "0 532 123 45 67" (kişi kartındaki şirket cebi bu biçimde yazılır) */
 function formatMobile(digits: string): string {
+    return digits.length === 10 ? formatPhoneDisplay(digits) : digits;
+}
+
+/** Eski biçim: "5321234567" → "0532 123 45 67" (önceden yazılmış kayıtlar için) */
+function formatMobileLegacy(digits: string): string {
     return digits.length === 10
         ? `0${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6, 8)} ${digits.slice(8)}`
         : digits;
@@ -169,7 +175,7 @@ function formatMobile(digits: string): string {
 
 /** Kişi kartında bu numaranın yazılmış olabileceği biçimler (iadede silmek için) */
 function mobileVariants(digits: string): string[] {
-    return [digits, `0${digits}`, `+90${digits}`, `90${digits}`, formatMobile(digits)];
+    return [digits, `0${digits}`, `+90${digits}`, `90${digits}`, formatMobile(digits), formatMobileLegacy(digits)];
 }
 
 /** Dahili: 2–6 hane, sadece rakam */
@@ -181,7 +187,7 @@ function normalizeExtension(value: string): string {
     return digits;
 }
 
-/** "0532 123 45 67", "+90 532..." → "5321234567"; geçersizse hata */
+/** "0 532 123 45 67", "+90 532..." → "5321234567"; geçersizse hata */
 function normalizePhone(value: string): string {
     let digits = value.replace(/\D/g, "");
     if (digits.length === 12 && digits.startsWith("90")) digits = digits.slice(2);

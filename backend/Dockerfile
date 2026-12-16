@@ -7,7 +7,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY package*.json ./
-RUN npm ci
+# İndirme önbelleği imajda kalmasın (~120 MB)
+RUN npm ci && npm cache clean --force
 
 COPY . .
 

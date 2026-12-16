@@ -23,6 +23,7 @@ import { hasPermission } from "../../_lib/permissions";
 import { ActiveFilterChips, CheckupReportFilterPanel } from "./checkup-report-filters";
 import { CheckupReportQuery } from "./checkup-report-query";
 import { PanelEdgeToggle } from "./checkup/checkup-layout";
+import { formatPhone } from "@/lib/phone";
 
 /** Firma formuna gidip dönünce filtreler kaybolmasın (sekme kapanınca silinir) */
 const STATE_KEY = "checkup-report-state";
@@ -146,7 +147,7 @@ async function exportToExcel(rows: FilterRow[], extraFields: FilterField[]) {
         return value === "—" ? "" : value;
       }),
       contacts.map((person) => person.fullName).join("\n"),
-      contacts.map((person) => person.phone).join("\n"),
+      contacts.map((person) => formatPhone(person.phone)).join("\n"),
       contacts.map((person) => person.email).join("\n"),
     ]);
     // Uzun firma adı ya da birden fazla görüşülen kişi varsa satır yüksekliği artar

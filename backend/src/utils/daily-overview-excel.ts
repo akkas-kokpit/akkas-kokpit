@@ -2,6 +2,7 @@ import ExcelJS from "exceljs";
 
 import type { DailyOverview } from "../types/daily-overview.js";
 import { fullName } from "./assignment-labels.js";
+import { formatPhoneDisplay } from "./phone.js";
 
 const timeFormatter = new Intl.DateTimeFormat("tr-TR", {
   timeZone: "Europe/Istanbul",
@@ -53,7 +54,7 @@ export async function buildDailyOverviewWorkbook(
     for (const entry of person.entries) {
       const row = entries.addRow({
         user: fullName(person.user),
-        phone: person.user.phone ?? "",
+        phone: formatPhoneDisplay(person.user.phone),
         plate: plate ?? entry.vehicle.plate,
         description: entry.description,
         time: timeFormatter.format(new Date(entry.createdAt)),
@@ -71,7 +72,7 @@ export async function buildDailyOverviewWorkbook(
   for (const item of overview.missing) {
     missing.addRow({
       user: fullName(item.user),
-      phone: item.user.phone ?? "",
+      phone: formatPhoneDisplay(item.user.phone),
       vehicles: item.vehicles.map((v) => v.plate).join(", "),
     });
   }

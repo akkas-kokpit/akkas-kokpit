@@ -38,6 +38,7 @@ import {
   saveMyReport,
   stripAutoSections,
   submitMyReport,
+  attachReportImageFromUrl,
   uploadReportAttachment,
   type DailyReport,
   type MyReportDay,
@@ -412,7 +413,29 @@ export function MyReportScreen() {
     void loadRecent();
   }
 
-  const uploader = useAttachmentUploader(attachments.length, uploadFile);
+  /** Yapıştırılan resim linki: sunucu indirir, dosya gibi taslağa eklenir */
+  async function uploadLink(url: string) {
+    if (!day) return;
+    if (savingRef.current) await savingRef.current;
+    const current = dayRef.current ?? day;
+    const slot = requestRef.current;
+    const updated = await attachReportImageFromUrl(
+      current.date,
+      url,
+      currentDraftId(current.draft),
+    );
+    if (requestRef.current !== slot) return;
+    createdDraftRef.current = { slot, id: updated.id };
+    setDay((current) => (current ? { ...current, draft: updated } : current));
+    setJustSent(null);
+    void loadRecent();
+  }
+
+  const uploader = useAttachmentUploader(
+    attachments.length,
+    uploadFile,
+    uploadLink,
+  );
 
   if (!day) {
     if (error) {
@@ -975,6 +998,7 @@ export function MyReportScreen() {
                     }}
                     placeholder="Nereye gittin, neler yaptın, nelerin takip edilmesi gerekiyor?"
                     onFiles={(files) => void uploader.addFiles(files)}
+                    onLink={(url) => void uploader.addLink(url)}
                     toolbarEnd={
                       <AttachButton
                         onFiles={(files) => void uploader.addFiles(files)}

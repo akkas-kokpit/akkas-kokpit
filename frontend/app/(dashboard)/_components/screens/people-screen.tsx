@@ -39,6 +39,7 @@ import {
 import { WORK_TYPE_LABELS, type WorkType } from "@/lib/personnel";
 import { hasPermission } from "../../_lib/permissions";
 import { PersonFormPanel } from "./people/person-form-panel";
+import { formatPhone } from "@/lib/phone";
 type StatusFilter = "active" | "inactive";
 /** "all": hepsi; diğerleri kişi kartındaki çalışma şekli */
 type WorkTypeFilter = "all" | WorkType;
@@ -94,6 +95,7 @@ function WorkTypeTag({ workType }: { workType: WorkType | null | undefined }) {
 function toSearchText(value: string) {
   return value.toLocaleLowerCase("tr-TR").replace(/\s+/g, "");
 }
+
 export function PeopleScreen() {
   const user = useSessionUser();
   const router = useRouter();
@@ -489,7 +491,7 @@ export function PeopleScreen() {
                             href={`tel:${person.phone.replace(/\s+/g, "")}`}
                             className="w-fit tabular-nums"
                           >
-                            {person.phone}
+                            {formatPhone(person.phone)}
                           </a>
                         )}
                       </div>
@@ -631,7 +633,7 @@ export function PeopleScreen() {
                                 href={`tel:${person.phone.replace(/\s+/g, "")}`}
                                 className="hover:text-foreground"
                               >
-                                {person.phone}
+                                {formatPhone(person.phone)}
                               </a>
                             ) : (
                               <span className="text-subtle">—</span>

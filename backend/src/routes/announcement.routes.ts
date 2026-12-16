@@ -14,11 +14,13 @@ import {
 /**
  * Duyurular. Okumak için ayrı izin gerekmez: Kokpit'e giren herkes yayındaki
  * duyuruları görür ve "Okudum" der. Eklemek, düzenlemek ve kimin okuduğunu
- * görmek "announcements:manage" (Duyuru Yönetimi sayfası) ister.
+ * görmek eskiden "announcements:manage" (Duyuru Yönetimi sayfası) isterdi.
+ * Duyurular KİS'e taşındı; ekranlar kaldırıldı, eski kayıtlar silinene kadar
+ * yönetim uçları yalnız yetki yöneticisine (Admin) açık kalır.
  */
 export const announcementRouter = Router();
 
-const manage = requirePermission("announcements:manage");
+const manage = requirePermission("permissions:manage");
 
 /* ---------- Oturumsuz: süreli bağlantıyla dosya ---------- */
 

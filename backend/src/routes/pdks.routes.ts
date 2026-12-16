@@ -7,6 +7,7 @@ import {
   requirePermission,
 } from "../middlewares/auth.js";
 import { pdksController } from "../modules/pdks/pdks.module.js";
+import { pdksLocationsController } from "../controllers/pdks-locations.controller.js";
 
 export const pdksRouter = Router();
 
@@ -24,6 +25,17 @@ pdksRouter.use(
 
 
 // ==========================================
+// QR LOKASYONLARI (Hesap Yönetimi > QR Lokasyonları)
+// ==========================================
+
+pdksRouter.get("/locations", requirePermission("pdks:locations"), pdksLocationsController.list);
+pdksRouter.post("/locations", requirePermission("pdks:locations"), pdksLocationsController.create);
+pdksRouter.post("/locations/import-env", requirePermission("pdks:locations"), pdksLocationsController.importEnv);
+pdksRouter.patch("/locations/:id", requirePermission("pdks:locations"), pdksLocationsController.update);
+pdksRouter.delete("/locations/:id", requirePermission("pdks:locations"), pdksLocationsController.remove);
+
+
+// ==========================================
 // GEÇ KALMA UYARILARI
 // ==========================================
 
@@ -31,6 +43,7 @@ pdksRouter.use(
 // access false, rozet 0, liste 403).
 pdksRouter.get("/late-alerts/access", pdksController.lateAlertsAccess);
 pdksRouter.get("/late-alerts/unseen-count", pdksController.lateAlertsUnseenCount);
+pdksRouter.get("/late-alerts/arrivals", pdksController.lateArrivals);
 pdksRouter.get("/late-alerts", pdksController.lateAlerts);
 pdksRouter.post("/late-alerts/seen", pdksController.markLateAlertsSeen);
 
@@ -45,6 +58,12 @@ pdksRouter.get(
   "/admin/employees",
   requirePermission("pdks:admin"),
   pdksController.getAdminEmployees,
+);
+
+pdksRouter.get(
+  "/admin/calendar",
+  requirePermission("pdks:admin"),
+  pdksController.getAdminCalendar,
 );
 
 pdksRouter.get(

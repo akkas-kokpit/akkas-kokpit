@@ -6,12 +6,14 @@ import {
     Building2,
     Cake,
     Check,
+    ChevronDown,
     CircleAlert,
     CircleCheck,
     Copy,
     Eye,
     EyeOff,
     HeartHandshake,
+    Info,
     KeyRound,
     Loader2,
     Lock,
@@ -21,6 +23,7 @@ import {
     PhoneCall,
     Plus,
     Smartphone,
+    Trash2,
     User,
     UserRound,
     Users,
@@ -36,18 +39,24 @@ import { getFieldErrors } from "@/lib/api";
 import {
     addEmergencyContact,
     ageOf,
+    deleteEmergencyContact,
     fetchMyProfile,
     formatDate,
     formatPhone,
     revealMyPassword,
     tenureOf,
+    updateEmergencyContact,
     updateMyProfile,
     WORK_TYPE_TEXT,
     type EmergencyContact,
     type MyProfile,
 } from "@/lib/my-profile";
+import { editDaysLeft } from "@/lib/personnel";
+import { EditWindowBadge } from "./people/person-card/record-actions";
 import { cn } from "@/lib/utils";
+import { ConfirmDialog } from "../confirm-dialog";
 import { DisclosureCard } from "../disclosure";
+import { formatPhoneInput } from "@/lib/phone";
 
 /* ------------------------------------------------------------------ */
 /* Yardımcılar                                                          */
@@ -57,10 +66,9 @@ type Toast = { id: number; kind: "success" | "error"; text: string };
 
 const RELATIONSHIP_SUGGESTIONS = ["Anne", "Baba", "Eş", "Kardeş", "Çocuk", "Akraba", "Arkadaş"];
 
-/** Yazarken "05xx xxx xx xx" biçimine sokar */
+/** Yazarken "0 5xx xxx xx xx" biçimine sokar */
 function maskPhone(value: string): string {
-    const d = value.replace(/\D/g, "").slice(0, 11);
-    return [d.slice(0, 4), d.slice(4, 7), d.slice(7, 9), d.slice(9, 11)].filter(Boolean).join(" ");
+    return formatPhoneInput(value);
 }
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -293,6 +301,7 @@ export function MyProfileScreen() {
                             setProfile(next);
                             notify("success", message);
                         }}
+                        onError={(message) => notify("error", message)}
                     />
                 </div>
 
@@ -558,7 +567,7 @@ function ContactForm({
                         disabled={saving}
                         aria-invalid={!!errors.personalPhone}
                         onChange={(event) => setPersonalPhone(maskPhone(event.target.value))}
-                        placeholder="05xx xxx xx xx"
+                        placeholder="0 5xx xxx xx xx"
                         className={cn(inputClass, "tabular-nums")}
                     />
                 </FormField>
@@ -573,17 +582,44 @@ function ContactForm({
 /* Acil durum                                                           */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Kişi kendi eklediği acil durum kişisini eklendikten sonra 7 gün düzenleyip
+ * silebilir, sonra kayıt kilitlenir. İK'nın eklediğine buradan dokunulamaz.
+ */
 function EmergencySection({
     contacts,
     adding,
     onAddingChange,
     onChanged,
+    onError,
 }: {
     contacts: EmergencyContact[];
     adding: boolean;
     onAddingChange: (adding: boolean) => void;
     onChanged: (profile: MyProfile, message: string) => void;
+    onError: (message: string) => void;
 }) {
+    /** Düzenlenen kaydın numarası */
+    const [editingId, setEditingId] = useState<number | null>(null);
+    /** Silme onayı bekleyen kayıt */
+    const [pendingDelete, setPendingDelete] = useState<EmergencyContact | null>(null);
+    const [deleting, setDeleting] = useState(false);
+    const formOpen = adding || editingId !== null;
+
+    async function confirmDelete() {
+        if (!pendingDelete) return;
+        setDeleting(true);
+        try {
+            const next = await deleteEmergencyContact(pendingDelete.id);
+            onChanged(next, `${pendingDelete.fullName} acil durum kişilerinden silindi.`);
+        } catch (error) {
+            onError(errorMessage(error, "Silinemedi."));
+        } finally {
+            setDeleting(false);
+            setPendingDelete(null);
+        }
+    }
+
     return (
         <section id="acil-durum" className="scroll-mt-4">
             <SectionCard
@@ -591,7 +627,7 @@ function EmergencySection({
                 title="Acil durum"
                 description="Acil bir durumda ulaşılacak yakınların"
                 action={
-                    !adding &&
+                    !formOpen &&
                     contacts.length > 0 && (
                         <Button
                             type="button"
@@ -606,6 +642,26 @@ function EmergencySection({
                     )
                 }
             >
+                {contacts.length > 0 && (
+                    <details className="group mb-3 rounded-md bg-secondary/40 px-3 py-2 text-[12px] leading-5 text-muted-foreground">
+                        <summary className="flex cursor-pointer list-none items-center gap-1.5 font-semibold text-foreground [&::-webkit-details-marker]:hidden">
+                            <Info className="size-3.5" aria-hidden />
+                            Düzenleme ve silme kuralı
+                            <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" aria-hidden />
+                        </summary>
+                        <ul className="mt-2 flex list-disc flex-col gap-1 pl-4">
+                            <li>
+                                Eklediğin kişiyi <strong className="text-foreground">7 gün boyunca</strong> düzenleyip
+                                silebilirsin. Süre kişiyi eklediğin andan sayılır.
+                            </li>
+                            <li>
+                                Kalan süre her kişinin adının yanında yazar (ör. &quot;5 gün düzenlenebilir&quot;).
+                                7 gün dolunca kayıt <strong className="text-foreground">kilitlenir</strong>.
+                            </li>
+                            <li>İK&apos;nın eklediği kişileri buradan değiştiremezsin; değişiklik için İK ile iletişime geç.</li>
+                        </ul>
+                    </details>
+                )}
                 {contacts.length === 0 && !adding ? (
                     <div className="flex flex-col gap-3 rounded-xl border border-dashed border-border px-4 py-3 sm:flex-row sm:items-center">
                         <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400">
@@ -624,7 +680,19 @@ function EmergencySection({
                     </div>
                 ) : (
                     <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                        {contacts.map((contact) => (
+                        {contacts.map((contact) => editingId === contact.id ? (
+                            <li key={contact.id} className="sm:col-span-2">
+                                <ContactPersonForm
+                                    initial={contact}
+                                    onCancel={() => setEditingId(null)}
+                                    onSave={async (input) => {
+                                        const next = await updateEmergencyContact(contact.id, input);
+                                        setEditingId(null);
+                                        onChanged(next, `${input.fullName} güncellendi.`);
+                                    }}
+                                />
+                            </li>
+                        ) : (
                             <li
                                 key={contact.id}
                                 className="flex items-center gap-2.5 rounded-lg border border-border bg-background px-3 py-2"
@@ -636,6 +704,10 @@ function EmergencySection({
                                         <span className="shrink-0 rounded-full bg-secondary px-1.5 text-[10px] font-medium leading-4 text-muted-foreground">
                                             {contact.relationship}
                                         </span>
+                                        <EditWindowBadge
+                                            editableUntil={contact.editableUntil}
+                                            otherSource={contact.addedByMe ? undefined : "İK ekledi"}
+                                        />
                                     </div>
                                     <a
                                         href={`tel:${contact.phone}`}
@@ -645,6 +717,12 @@ function EmergencySection({
                                         {formatPhone(contact.phone)}
                                     </a>
                                 </div>
+                                <ContactActions
+                                    contact={contact}
+                                    disabled={formOpen}
+                                    onEdit={() => setEditingId(contact.id)}
+                                    onDelete={() => setPendingDelete(contact)}
+                                />
                             </li>
                         ))}
                         {adding && (
@@ -662,20 +740,94 @@ function EmergencySection({
                     </ul>
                 )}
             </SectionCard>
+
+            <ConfirmDialog
+                open={pendingDelete !== null}
+                title="Acil durum kişisi silinsin mi?"
+                confirmLabel="Sil"
+                busyLabel="Siliniyor…"
+                isBusy={deleting}
+                onConfirm={confirmDelete}
+                onCancel={() => setPendingDelete(null)}
+            >
+                {pendingDelete?.fullName ?? "Bu kişi"} acil durum kişilerinden silinecek. Bu işlem geri alınamaz.
+            </ConfirmDialog>
         </section>
     );
 }
 
+/** Kartın sağı: kalan gün + düzenle / sil ya da kilit */
+function ContactActions({
+    contact,
+    disabled,
+    onEdit,
+    onDelete,
+}: {
+    contact: EmergencyContact;
+    disabled: boolean;
+    onEdit: () => void;
+    onDelete: () => void;
+}) {
+    if (!contact.canEdit) {
+        const hint = contact.addedByMe
+            ? "Eklendikten 7 gün sonra kilitlendi; artık düzenlenemez ve silinemez."
+            : "Bu kişiyi İK ekledi; buradan düzenlenemez ve silinemez.";
+        return (
+            <span title={hint} className="shrink-0 text-muted-foreground">
+                <Lock className="size-3.5" aria-hidden />
+                <span className="sr-only">{hint}</span>
+            </span>
+        );
+    }
+
+    const daysLeft = editDaysLeft(contact.editableUntil);
+    const until =
+        daysLeft > 0
+            ? ` (${new Date(contact.editableUntil).toLocaleDateString("tr-TR", { day: "numeric", month: "long" })} tarihine kadar)`
+            : "";
+    return (
+        <div className="flex shrink-0 items-center gap-0.5">
+            <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-7"
+                aria-label="Düzenle"
+                title={`Düzenle${until}`}
+                disabled={disabled}
+                onClick={onEdit}
+            >
+                <Pencil className="size-3.5" aria-hidden />
+            </Button>
+            <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-7 text-red-600 hover:text-red-700 dark:text-red-400"
+                aria-label="Sil"
+                title={`Sil${until}`}
+                disabled={disabled}
+                onClick={onDelete}
+            >
+                <Trash2 className="size-3.5" aria-hidden />
+            </Button>
+        </div>
+    );
+}
+
 function ContactPersonForm({
+    initial,
     onCancel,
     onSave,
 }: {
+    /** Düzenlemede mevcut kayıt; yoksa boş form */
+    initial?: { fullName: string; relationship: string; phone: string };
     onCancel: () => void;
     onSave: (input: { fullName: string; relationship: string; phone: string }) => Promise<void>;
 }) {
-    const [fullName, setFullName] = useState("");
-    const [relationship, setRelationship] = useState("");
-    const [phone, setPhone] = useState("");
+    const [fullName, setFullName] = useState(initial?.fullName ?? "");
+    const [relationship, setRelationship] = useState(initial?.relationship ?? "");
+    const [phone, setPhone] = useState(initial ? maskPhone(initial.phone) : "");
     const [saving, setSaving] = useState(false);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [formError, setFormError] = useState<string | null>(null);
@@ -737,7 +889,7 @@ function ContactPersonForm({
                         disabled={saving}
                         aria-invalid={!!errors.phone}
                         onChange={(event) => setPhone(maskPhone(event.target.value))}
-                        placeholder="05xx xxx xx xx"
+                        placeholder="0 5xx xxx xx xx"
                         className={cn(inputClass, "tabular-nums")}
                     />
                 </FormField>

@@ -401,11 +401,55 @@ function tubitak(v: Values): string[] {
   return items;
 }
 
+/** Yatırım süresinin bitmesine bu kadar gün kala hatırlatma yapılır */
+const INVESTMENT_END_WARNING_DAYS = 180;
+
+/**
+ * Yatırım teşvik belgesinin yatırım süresi (formdaki başlangıç / bitiş
+ * tarihleri). Süre dolmuşsa kapatma, yaklaşıyorsa ek süre hatırlatması.
+ */
+function investmentPeriodItems(v: Values, today: Date): string[] {
+  const start = v.investmentIncentiveStartDate;
+  const end = v.investmentIncentiveEndDate;
+  if (!start && !end) return [];
+
+  const items: string[] = [];
+  if (start && end) {
+    items.push(
+      `Firmanızın Yatırım Teşvik Belgesi kapsamındaki yatırım süresi ${shortDate(start)} – ${shortDate(end)} tarihleri arasındadır.`,
+    );
+  } else if (start) {
+    items.push(
+      `Firmanızın Yatırım Teşvik Belgesi kapsamındaki yatırımı ${shortDate(start)} tarihinde başlamıştır.`,
+    );
+  } else if (end) {
+    items.push(
+      `Firmanızın Yatırım Teşvik Belgesi kapsamındaki yatırım süresi ${shortDate(end)} tarihinde sona ermektedir.`,
+    );
+  }
+
+  if (end) {
+    const daysLeft = daysBetween(todayIso(today), end);
+    if (daysLeft < 0) {
+      items.push(
+        `Belgenin yatırım süresi ${shortDate(end)} tarihinde sona ermiştir. Yatırımın tamamlanmış olması halinde belgenin kapatılması için tamamlama vizesi başvurusunun yapılması gerekmektedir.`,
+      );
+    } else if (daysLeft <= INVESTMENT_END_WARNING_DAYS) {
+      items.push(
+        `Belgenin yatırım süresi ${shortDate(end)} tarihinde sona erecektir. Yatırımın bu tarihe kadar tamamlanamayacak olması halinde, süre bitmeden ek süre talebinde bulunulması önerilmektedir.`,
+      );
+    }
+  }
+  return items;
+}
+
 function investmentIncentive(v: Values, today: Date): string[] {
   const items: string[] = [];
   const has = v.hasInvestmentIncentive;
 
   if (has === true) {
+    // Formda girildiyse belgenin yatırım süresi ve süreye göre hatırlatma
+    items.push(...investmentPeriodItems(v, today));
     // Danışmanlık ekibinin metni: 2012/3305 kapsamında belgesi olan firmalar (texts.ts)
     items.push(...INVESTMENT_INCENTIVE_TEXTS.existing);
   } else if (has === false) {
@@ -621,6 +665,8 @@ const CERTIFICATE_ADVICE = {
     "ISO 22000 Gıda Güvenliği Yönetim Sistemi belgesi bulunmamaktadır. Gıda sektöründe güvenli ürün üretimi ve tedarik zincirindeki müşteri beklentileri açısından önerilmektedir.",
   ISO_27001:
     "ISO 27001 Bilgi Güvenliği Yönetim Sistemi belgesi bulunmamaktadır. Bilişim sektöründe müşteri verilerinin korunması ve kurumsal müşterilerin beklentileri açısından önerilmektedir.",
+  ISO_50001:
+    "ISO 50001 Enerji Yönetim Sistemi belgesi bulunmamaktadır. Üretim süreçlerinde enerji tüketiminin sistemli olarak izlenmesi, enerji maliyetlerinin düşürülmesi ve müşterilerin enerji ile karbon ayak izi beklentilerinin karşılanması açısından önerilmektedir.",
 } as const;
 
 /**
@@ -676,6 +722,11 @@ function qualityCertificates(v: Values): string[] {
   }
   if (isFoodSector(v)) recommended.push("ISO_22000");
   if (isItSector(v)) recommended.push("ISO_27001");
+  // Enerji yönetimi: küçük atölyelerde değil, üretim yapan ve 50+ çalışanı
+  // olan ya da ihracat yapan (Avrupa müşterileri enerji/karbon verisi ister) firmalarda
+  if (isManufacturing(v) && ((v.employeeCount ?? 0) >= 50 || v.exports === true)) {
+    recommended.push("ISO_50001");
+  }
   recommended.push("ISO_10002");
 
   for (const code of recommended) {

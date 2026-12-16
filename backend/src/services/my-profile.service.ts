@@ -4,11 +4,19 @@ import { decrypt } from "../utils/crypto.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { assertPhoneAvailable } from "../utils/phone-owner.js";
 import { photoUrlFor } from "../utils/profile-photo-storage.js";
+import {
+    assertRecordEditable,
+    editableUntil,
+    isRecordLocked,
+    recordSourceForbidden,
+} from "../utils/record-edit-window.js";
 
 /**
  * Profilim: kişinin kendi bilgileri.
  * Kişi sadece şahsi e-posta / cebini değiştirebilir (doğum tarihi İK'da);
- * acil durum kişisi ekleyebilir ama eklenen kişiyi düzenleyemez, silemez.
+ * acil durum kişisi ekleyebilir; kendi eklediği kişiyi eklendikten sonra
+ * 7 gün düzenleyip silebilir, sonra kayıt kilitlenir. İK'nın kişi kartından
+ * eklediği kişiye Profilim'den dokunulamaz. Admin için ikisi de geçerli değil.
  * iletişim bilgileri İK / yönetici tarafından kişi kartından yönetilir.
  */
 
@@ -17,6 +25,12 @@ export type EmergencyContactItem = {
     fullName: string;
     relationship: string;
     phone: string;
+    /** Kişi bu kaydı Profilim'den kendisi mi ekledi (değilse İK kişi kartından ekledi) */
+    addedByMe: boolean;
+    /** Düzenleme süresinin bittiği an (ISO). Eklenmeden 7 gün sonra. */
+    editableUntil: string;
+    /** Kişi bu kaydı şu an düzenleyip silebilir mi */
+    canEdit: boolean;
 };
 
 /** Ek e-posta hesabı (ek Outlook ya da Gmail). Şifre açık gönderilmez, "Göster" ile ayrıca istenir. */
@@ -129,7 +143,7 @@ function normalizePhone(
     let digits = value.replace(/[\s()-]/g, "");
     if (digits.startsWith("+90")) digits = `0${digits.slice(3)}`;
     if (!/^0\d{10}$/.test(digits)) {
-        errors.push({ field, message: `${label} 0 ile başlayan 11 haneli olmalı (05xx xxx xx xx).` });
+        errors.push({ field, message: `${label} 0 ile başlayan 11 haneli olmalı (0 5xx xxx xx xx).` });
         return null;
     }
     return digits;
@@ -169,7 +183,14 @@ export class MyProfileService {
                             orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
                         },
                         emergencyContacts: {
-                            select: { id: true, fullName: true, relationship: true, phone: true },
+                            select: {
+                                id: true,
+                                fullName: true,
+                                relationship: true,
+                                phone: true,
+                                source: true,
+                                createdAt: true,
+                            },
                             orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
                         },
                     },
@@ -223,7 +244,20 @@ export class MyProfileService {
             gmailAccounts,
             personalEmails: profile?.personalEmails ?? [],
             personalPhone: profile?.personalPhone ?? null,
-            emergencyContacts: profile?.emergencyContacts ?? [],
+            emergencyContacts: (profile?.emergencyContacts ?? []).map((c) => {
+                const addedByMe = c.source === "MY_PROFILE";
+                return {
+                    id: c.id,
+                    fullName: c.fullName,
+                    relationship: c.relationship,
+                    phone: c.phone,
+                    addedByMe,
+                    editableUntil: editableUntil(c.createdAt).toISOString(),
+                    canEdit:
+                        user.role === "ADMIN" ||
+                        (addedByMe && !isRecordLocked(c.createdAt)),
+                };
+            }),
             passwordChangedAt: user.passwordChangedAt?.toISOString() ?? null,
         };
     }
@@ -306,7 +340,7 @@ export class MyProfileService {
         return { fullName: fullName!, relationship: relationship!, phone: phone! };
     }
 
-    /** Eklenen kişi sonradan düzenlenemez ve silinemez */
+    /** Eklenen kişi 7 gün boyunca düzenlenip silinebilir */
     async addEmergencyContact(userId: number, input: EmergencyContactInput): Promise<MyProfile> {
         const contact = this.parseContact(input);
 
@@ -323,11 +357,63 @@ export class MyProfileService {
                 select: { sortOrder: true },
             });
             await tx.emergencyContact.create({
-                data: { userId, ...contact, sortOrder: (last?.sortOrder ?? -1) + 1 },
+                data: {
+                    userId,
+                    ...contact,
+                    source: "MY_PROFILE",
+                    sortOrder: (last?.sortOrder ?? -1) + 1,
+                },
             });
         });
 
         return this.get(userId);
+    }
+
+
+    /** Tüm alanlar gönderilir (ekleme formuyla aynı kurallar) */
+    async updateEmergencyContact(
+        userId: number,
+        contactId: number,
+        input: EmergencyContactInput,
+    ): Promise<MyProfile> {
+        await this.findEditableContact(userId, contactId);
+        const contact = this.parseContact(input);
+        await prisma.emergencyContact.update({ where: { id: contactId }, data: contact });
+        return this.get(userId);
+    }
+
+    async deleteEmergencyContact(userId: number, contactId: number): Promise<MyProfile> {
+        await this.findEditableContact(userId, contactId);
+        await prisma.emergencyContact.delete({ where: { id: contactId } });
+        return this.get(userId);
+    }
+
+    /**
+     * Kişi yalnızca kendi eklediği kaydı, eklendikten sonra 7 gün içinde
+     * değiştirebilir. Admin için ikisi de geçerli değil.
+     */
+    private async findEditableContact(userId: number, contactId: number) {
+        const [contact, user] = await Promise.all([
+            prisma.emergencyContact.findFirst({
+                where: { id: contactId, userId },
+                select: { id: true, source: true, createdAt: true },
+            }),
+            prisma.user.findUnique({ where: { id: userId }, select: { role: true } }),
+        ]);
+        if (!contact) {
+            throw new AppError("Acil durum kişisi bulunamadı.", {
+                statusCode: HTTP_STATUS.NOT_FOUND,
+                code: "EMERGENCY_CONTACT_NOT_FOUND",
+            });
+        }
+        const isAdmin = user?.role === "ADMIN";
+        if (!isAdmin && contact.source !== "MY_PROFILE") {
+            throw recordSourceForbidden(
+                "Bu kişiyi İK kişi kartından ekledi; buradan düzenlenemez ve silinemez.",
+            );
+        }
+        assertRecordEditable(contact.createdAt, isAdmin);
+        return contact;
     }
 
     /**

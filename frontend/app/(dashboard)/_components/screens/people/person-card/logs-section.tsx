@@ -66,7 +66,7 @@ export function LogsSection({
                     <span className="flex flex-col">
                         <span className="text-sm font-semibold">Hassas bilgi erişim kaydı</span>
                         <span className="text-xs text-muted-foreground">
-                            TC, IBAN, eş/çocuk TC, Gmail/Outlook şifreleri ve evraklar: kim, ne zaman görüntüledi veya değiştirdi
+                            TC, IBAN, Gmail/Outlook şifreleri ve evraklar: kim, ne zaman görüntüledi veya değiştirdi
                         </span>
                     </span>
                 </span>

@@ -48,6 +48,13 @@ export type AssignmentItem = {
   pastPassengers: (PersonSummary & { until: string })[];
   /** Atama bir araç talebi üzerine yapıldıysa talebin numarası */
   vehicleRequestId: number | null;
+  /**
+   * Sabit aracın sahibine dönüş kaydında: geri alınan önceki atama.
+   * Doluysa ve kayıt başlamadıysa ekranda "Şimdi sahibine döndür" çıkar.
+   */
+  resumedFromId: number | null;
+  /** Dönüş kaydında: araç dönüşe kadar kullanılamaz (tamir, bakım, muayene) */
+  vehicleUnavailable: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -63,7 +70,7 @@ export type CreateAssignmentInput = {
   city?: string | null;
   teamIds?: number[];
   passengerIds?: number[];
-    /** Talep üzerine atama: talep aynı işlemde "Atandı" olur ve atamaya bağlanır */
+  /** Talep üzerine atama: talep aynı işlemde "Atandı" olur ve atamaya bağlanır */
   vehicleRequestId?: number;
 };
 
@@ -90,11 +97,28 @@ export type CancelAssignmentInput = {
 /**
  * Devam eden atamayı bitirme:
  * - "now": şimdi bitir (değişken araç ya da geçici atama)
- * - "for-day": sabit aracı bugünlük geri al, yarın 08:00'de sahibine döner
+ * - "for-day": sabit aracı geçici geri al, returnDate günü 08:00'de sahibine döner
+ *   (ekranda "Geçici geri al"; returnDate boşsa yarın)
  * - "permanent": sabit aracı tamamen geri al
  */
 export type EndAssignmentMode = "now" | "for-day" | "permanent";
 
 export type EndAssignmentInput = {
   mode?: EndAssignmentMode;
+  /** "for-day" için dönüş günü, "2026-12-22" (yarın ya da sonrası) */
+  returnDate?: string;
+  /** "for-day" için kısa neden: "Tamirde", "İzinli" (dönüş kaydının notuna yazılır) */
+  reason?: string | null;
+  /** "for-day" için: araç dönüşe kadar kimseye verilemez (tamir, bakım, muayene) */
+  vehicleUnavailable?: boolean;
+};
+
+/** Bekleyen dönüş kaydını değiştirme. Gönderilmeyen alan olduğu gibi kalır. */
+export type UpdateReturnHoldInput = {
+  /** Yeni dönüş günü, "2026-12-22" (yarın ya da sonrası); araç o gün 08:00'de döner */
+  returnDate?: string;
+  /** Açıklama: "Tamirde", "İzinli" (null = sil) */
+  reason?: string | null;
+  /** Araç dönüşe kadar kimseye verilemez (tamir, bakım, muayene) */
+  vehicleUnavailable?: boolean;
 };

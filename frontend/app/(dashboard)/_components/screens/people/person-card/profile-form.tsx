@@ -6,7 +6,6 @@ import type {
     PersonnelProfile,
     PersonnelProfileInput,
     WorkType,
-    WorkLocation,
 } from "@/lib/personnel";
 import { PERSONAL_EMAIL_MAX } from "@/lib/personnel";
 import { PDKS_DEFAULT_END_TIME, PDKS_DEFAULT_START_TIME } from "@/lib/pdks-lunch";
@@ -44,7 +43,6 @@ export type Draft = {
     leaveDate: string;
     leaveReason: string;
     workType: WorkType | "";
-    workLocation: WorkLocation | "";
     hasBes: boolean | null;
     hasIep: boolean | null;
 
@@ -138,7 +136,6 @@ export function toDraft(p: PersonnelProfile): Draft {
         leaveDate: s?.leaveDate ?? "",
         leaveReason: s?.leaveReason ?? "",
         workType: p.workType ?? "",
-        workLocation: p.workLocation ?? "",
         hasBes: s?.hasBes ?? null,
         hasIep: s?.hasIep ?? null,
 
@@ -183,7 +180,6 @@ export function buildPayload(section: SectionKey, d: Draft): PersonnelProfileInp
                 leaveDate: d.leaveDate || null,
                 leaveReason: orNull(d.leaveReason),
                 workType: d.workType || null,
-                workLocation: d.workLocation || null,
                 hasBes: d.hasBes,
                 hasIep: d.hasIep,
                 // Ayrılış tarihi silinirse tekrar "Çalışıyor"

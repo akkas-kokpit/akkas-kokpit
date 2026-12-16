@@ -2,7 +2,7 @@
 
 import { Fragment as PdksDepartmentFragment } from "react";
 
-import { PDKS_DEFAULT_WORKDAY, PDKS_SCHEDULED_BREAKS, pdksCountedSince, pdksLunchSeconds } from "@/lib/pdks-lunch";
+import { pdksCountedSince, pdksLunchSeconds } from "@/lib/pdks-lunch";
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -485,36 +485,6 @@ export function PdksPersonelTakibiScreen({
           </span>
         </div>
       </header>
-
-      {missedOnly && (
-        <section aria-label="Planlı mola saatleri" className="rounded-xl border border-slate-200 dark:border-border bg-white dark:bg-card p-4">
-          <dl className="flex flex-wrap gap-x-8 gap-y-3 text-sm">
-            <div>
-              <dt className="text-slate-600 dark:text-muted-foreground">Günlük net hedef</dt>
-              <dd className="font-semibold text-slate-900 dark:text-foreground">
-                {formatPdksDuration((PDKS_DEFAULT_WORKDAY[1] - PDKS_DEFAULT_WORKDAY[0] - PDKS_SCHEDULED_BREAKS.reduce(
-                  (total, [start, end]) => total + end - start,
-                  0,
-                )) * 60)}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-slate-600 dark:text-muted-foreground">Toplam planlı mola</dt>
-              <dd className="font-semibold text-slate-900 dark:text-foreground">
-                {PDKS_SCHEDULED_BREAKS.reduce((total, [start, end]) => total + end - start, 0)} dk
-              </dd>
-            </div>
-          </dl>
-          <ul className="mt-3 flex flex-wrap gap-2 text-xs text-slate-700 dark:text-foreground">
-            {PDKS_SCHEDULED_BREAKS.map(([start, end]) => (
-              <li key={start} className="rounded-md bg-slate-100 dark:bg-muted px-2 py-1">
-                {formatPdksDuration(start * 60).slice(0, 5)}–{formatPdksDuration(end * 60).slice(0, 5)}
-                {" · "}{end - start} dk
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
 
       <dialog
         id="pdks-employee-calendar"

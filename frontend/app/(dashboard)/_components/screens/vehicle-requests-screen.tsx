@@ -35,6 +35,7 @@ import {
     vehicleRequestStatusLabel,
     type VehicleRequest,
 } from "@/lib/vehicle-requests";
+import { formatPhone } from "@/lib/phone";
 
 type View = "pending" | "history";
 
@@ -522,7 +523,7 @@ function RequestDetail({
                             className="flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground hover:underline"
                         >
                             <Phone className="size-3.5" aria-hidden />
-                            {request.requester.phone}
+                            {formatPhone(request.requester.phone)}
                         </a>
                     )}
                     <span className="text-xs text-subtle">

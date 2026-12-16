@@ -49,7 +49,7 @@ export function sanitizePhoneInput(raw: string): string {
 }
 
 /**
- * Yazarken Türkiye numarasını biçimlendirir: "05455454545" → "0545 545 45 45".
+ * Yazarken Türkiye numarasını biçimlendirir: "05455454545" → "0 545 545 45 45".
  * Başında 0 yoksa eklenir ("545..." → "0545 ..."), en fazla 11 hane yazılabilir.
  * "+" ya da "00" ile başlayan yabancı numaralara dokunulmaz.
  */
@@ -60,7 +60,7 @@ export function formatPhoneAsYouType(raw: string): string {
     if (!digits) return "";
     if (!digits.startsWith("0")) digits = `0${digits}`;
     digits = digits.slice(0, 11);
-    const groups = [digits.slice(0, 4), digits.slice(4, 7), digits.slice(7, 9), digits.slice(9, 11)];
+    const groups = [digits.slice(0, 1), digits.slice(1, 4), digits.slice(4, 7), digits.slice(7, 9), digits.slice(9, 11)];
     return groups.filter(Boolean).join(" ");
 }
 
@@ -86,13 +86,13 @@ export function parsePhone(raw: string): PhoneResult {
         else if (national.startsWith("0") && national.length === 11) national = national.slice(1);
 
         if (national.length !== 10) {
-            return { ok: false, error: "Telefon 10 haneli olmalı (örn. 0532 123 45 67)." };
+            return { ok: false, error: "Telefon 10 haneli olmalı (örn. 0 532 123 45 67)." };
         }
         // 5xx cep, 2xx/3xx/4xx sabit hat, 850 vb. özel numaralar
         if (!/^[2-58]/.test(national)) {
-            return { ok: false, error: "Geçerli bir telefon numarası yazın (örn. 0532 123 45 67)." };
+            return { ok: false, error: "Geçerli bir telefon numarası yazın (örn. 0 532 123 45 67)." };
         }
-        const display = `0${national.slice(0, 3)} ${national.slice(3, 6)} ${national.slice(6, 8)} ${national.slice(8)}`;
+        const display = `0 ${national.slice(0, 3)} ${national.slice(3, 6)} ${national.slice(6, 8)} ${national.slice(8)}`;
         return { ok: true, e164: `+90${national}`, display };
     }
 

@@ -20,7 +20,7 @@ import { HTTP_STATUS } from "../utils/http-status.js";
 import { cleanFileName } from "../utils/report-storage.js";
 
 /** Duyuru Yönetimi sayfasının izni: duyuru ekleme, düzenleme, okunma listesi */
-export const ANNOUNCEMENT_MANAGE_PERMISSION = "announcements:manage";
+export const ANNOUNCEMENT_MANAGE_PERMISSION = "permissions:manage";
 
 export type AnnouncementPriority = "INFO" | "IMPORTANT";
 

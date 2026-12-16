@@ -1,4 +1,5 @@
 import { apiFetch } from "@/lib/api";
+import { formatPhone as formatPhoneDisplay } from "@/lib/phone";
 
 /** Profilim: giriş yapan kişinin kendi bilgileri (backend: GET /auth/me/profile) */
 export type EmergencyContact = {
@@ -6,6 +7,12 @@ export type EmergencyContact = {
     fullName: string;
     relationship: string;
     phone: string;
+    /** Kişi bu kaydı Profilim'den kendisi mi ekledi (değilse İK kişi kartından ekledi) */
+    addedByMe: boolean;
+    /** Düzenleme süresinin bittiği an (ISO): eklenmeden 7 gün sonra */
+    editableUntil: string;
+    /** Kişi bu kaydı şu an düzenleyip silebilir mi (kural backend'de) */
+    canEdit: boolean;
 };
 
 /** Ek e-posta hesabı (ek Outlook ya da Gmail). id 0: listeye aktarılmamış eski Gmail kaydı */
@@ -93,14 +100,29 @@ export async function addEmergencyContact(input: EmergencyContactInput): Promise
     return result.profile;
 }
 
-/* Acil durum kişisi eklendikten sonra düzenlenemez ve silinemez (yalnızca ekleme var). */
+/* Kişi kendi eklediği acil durum kişisini eklendikten sonra 7 gün düzenleyip silebilir. */
 
-/** "05321234567" → "0532 123 45 67" */
+export async function updateEmergencyContact(
+    contactId: number,
+    input: EmergencyContactInput,
+): Promise<MyProfile> {
+    const result = await apiFetch<ProfileResponse>(`/auth/me/emergency-contacts/${contactId}`, {
+        method: "PATCH",
+        body: JSON.stringify(input),
+    });
+    return result.profile;
+}
+
+export async function deleteEmergencyContact(contactId: number): Promise<MyProfile> {
+    const result = await apiFetch<ProfileResponse>(`/auth/me/emergency-contacts/${contactId}`, {
+        method: "DELETE",
+    });
+    return result.profile;
+}
+
+/** "05321234567" → "0 532 123 45 67" */
 export function formatPhone(value: string | null | undefined): string {
-    if (!value) return "";
-    const d = value.replace(/\D/g, "");
-    if (d.length === 11) return `${d.slice(0, 4)} ${d.slice(4, 7)} ${d.slice(7, 9)} ${d.slice(9)}`;
-    return value;
+    return formatPhoneDisplay(value);
 }
 
 /** "1990-04-12" → "12 Nisan 1990" */

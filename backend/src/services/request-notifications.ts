@@ -3,8 +3,37 @@ import type {
   RequestNotificationRow,
   RequestRepository,
 } from "../repositories/request.repository.js";
+import { prisma } from "../config/env.js";
+import { collectPermissions, PERMISSION_SOURCES } from "../utils/effective-permissions.js";
 import { appUrl, sendMail } from "../utils/mailer.js";
 import { requestNumber } from "../utils/request-sla.js";
+import { pushConfigured, sendPushToUser } from "./push.service.js";
+
+/**
+ * Yeni talep açılınca telefonuna "Yeni talep geldi" bildirimi gidecek kişiler
+ * (e-posta adresi). Talep kime atanırsa atansın gider. .env'de
+ * REQUEST_PUSH_EMAILS ile değiştirilebilir (virgülle birden fazla).
+ */
+const DEFAULT_REQUEST_PUSH_EMAILS = "ilhansemerci@akkasgroup.com";
+
+type PushText = { title: string; body: string };
+
+/** Bir hareketin telefon bildirimleri: kime hangi metin */
+type PushPlan = {
+  /** REQUEST_PUSH_EMAILS'teki kişiler (ör. İlhan Bey); yalnız yeni talepte */
+  watchers?: PushText;
+  /** Talebin atandığı kişi */
+  assignee?: PushText;
+  /** Talebi açan kişi */
+  requester?: PushText;
+};
+
+function requestPushEmails(): string[] {
+  return (process.env.REQUEST_PUSH_EMAILS ?? DEFAULT_REQUEST_PUSH_EMAILS)
+    .split(",")
+    .map((email) => email.trim().toLowerCase())
+    .filter(Boolean);
+}
 
 type Person = { firstName: string; lastName: string };
 
@@ -68,6 +97,12 @@ function shorten(text: string, max = 600): string {
  * - Durum değişikliği ve yanıt → talep eden, takipçiler, atanan kişi
  * - Talep edenin yanıtı → atanan kişi (yoksa yöneticiler) ve takipçiler
  * - Hedef süre yaklaştı / aşıldı → atanan kişi (yoksa yöneticiler)
+ *
+ * Telefon bildirimleri (hareketi kişinin kendisi yaptıysa gitmez; aynı kişiye
+ * bir hareket için tek bildirim):
+ * - REQUEST_PUSH_EMAILS'teki kişiler → yalnız yeni talep ("Yeni talep geldi")
+ * - Atanan kişi → talep kendisine gelince ("Yeni talebiniz geldi"), yanıtlar
+ * - Talep eden → yalnız talebi çözülünce
  */
 export class RequestNotifier {
   constructor(private readonly repository: RequestRepository) {}
@@ -100,6 +135,17 @@ export class RequestNotifier {
         button: "Talebi incele",
       });
     });
+
+    this.push(requestId, actorId, "yeni", (request) => ({
+      watchers: {
+        title: `Yeni talep geldi · ${fullName(request.requester)}`,
+        body: request.title,
+      },
+      assignee: {
+        title: `Yeni talebiniz geldi · ${fullName(request.requester)}`,
+        body: request.title,
+      },
+    }));
   }
 
   assigned(requestId: number, actorId: number): void {
@@ -117,6 +163,13 @@ export class RequestNotifier {
         button: "Talebi aç",
       });
     });
+
+    this.push(requestId, actorId, "atama", (request) => ({
+      assignee: {
+        title: `Yeni talebiniz geldi · ${fullName(request.requester)}`,
+        body: request.title,
+      },
+    }));
   }
 
   statusChanged(
@@ -152,6 +205,14 @@ export class RequestNotifier {
         button: "Talebi aç",
       });
     });
+
+    this.push(requestId, actorId, `durum-${status}`, (request) => ({
+      // Talep edene yalnız "Çözüldü" bildirilir
+      requester:
+        status === "DONE"
+          ? { title: "Talebiniz çözüldü", body: note ? `${request.title} — ${note}` : request.title }
+          : undefined,
+    }));
   }
 
   commented(requestId: number, actorId: number, body: string): void {
@@ -181,6 +242,10 @@ export class RequestNotifier {
         button: "Yanıtı oku",
       });
     });
+
+    this.push(requestId, actorId, `yanit-${Date.now()}`, (request) => ({
+      assignee: { title: `Talebe yanıt yazıldı · ${request.title}`, body },
+    }));
   }
 
   /** Hedef süre yaklaştı (ya da aşıldı). Dönüş: e-posta gönderilecek biri var mıydı */
@@ -210,9 +275,78 @@ export class RequestNotifier {
           : `Bu talebin ${due} olan hedef süresi geçti. Lütfen öncelikli ele alın.`,
       button: "Talebi aç",
     });
+
   }
 
   /* ---------------- Yardımcılar ---------------- */
+
+  /**
+   * Telefon bildirimi: plandaki her gruba kendi metni gider. Hareketi yapan
+   * kişiye gitmez; bir kişi birden fazla gruptaysa tek bildirim alır
+   * (öncelik: atanan, talep eden, izleyen).
+   */
+  private push(
+    requestId: number,
+    actorId: number | null,
+    event: string,
+    make: (request: RequestNotificationRow) => PushPlan,
+  ): void {
+    if (!pushConfigured()) return;
+
+    this.run(async () => {
+      const request = await this.repository.findForNotification(requestId);
+      if (!request) return;
+
+      const plan = make(request);
+      const targets = new Map<number, PushText>();
+      const add = (person: { id: number } | null, text?: PushText) => {
+        if (!person || !text) return;
+        if (person.id === actorId || targets.has(person.id)) return;
+        targets.set(person.id, text);
+      };
+
+      add(request.assignee, plan.assignee);
+      add(request.requester, plan.requester);
+
+      const emails = requestPushEmails();
+      if (plan.watchers && emails.length > 0) {
+        const watchers = await prisma.user.findMany({
+          where: {
+            isActive: true,
+            OR: emails.map((email) => ({ email: { equals: email, mode: "insensitive" as const } })),
+          },
+          select: { id: true },
+        });
+        for (const watcher of watchers) add(watcher, plan.watchers);
+      }
+      if (targets.size === 0) return;
+
+      // Pasif kişilere ve Yazılım Talepleri sayfasını görme yetkisi
+      // (requests:view) olmayanlara gitmez
+      const active = await prisma.user.findMany({
+        where: { id: { in: [...targets.keys()] }, isActive: true },
+        select: { id: true, ...PERMISSION_SOURCES },
+      });
+      const activeIds = new Set(
+        active
+          .filter((user) => (collectPermissions(user) as string[]).includes("requests:view"))
+          .map((user) => user.id),
+      );
+
+      for (const [userId, text] of targets) {
+        if (!activeIds.has(userId)) continue;
+        const result = await sendPushToUser(userId, {
+          title: shorten(text.title, 120),
+          body: shorten(text.body, 160),
+          url: `/talepler/${request.id}`,
+          tag: `request-${request.id}-${event}`,
+        });
+        if (result.failed > 0 && result.delivered === 0) {
+          console.warn(`[talep bildirimi] Telefona ulaşmadı (kullanıcı ${userId}): ${result.error ?? ""}`);
+        }
+      }
+    });
+  }
 
   private followers(request: RequestNotificationRow) {
     return request.followers.map((item) => item.user).filter((user) => user.isActive);

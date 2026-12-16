@@ -1,5 +1,6 @@
 import { prisma } from "../config/env.js";
 import { findCsysUserIds } from "../utils/csys-users.js";
+import { loadShiftBook } from "../utils/shift-history.js";
 import {
   countingStartOn,
   getDayRange,
@@ -7,7 +8,6 @@ import {
   isLateCheckDay,
   lateMinutesFor,
   resolveShift,
-  type PdksShiftSource,
 } from "./pdks.service.js";
 
 /**
@@ -80,7 +80,7 @@ export async function punctualityFor(
   const ids = userIds.filter((id) => csys.has(id));
   if (!ids.length) return result;
 
-  const [sessions, profiles, leaves] = await Promise.all([
+  const [sessions, shiftOn, leaves] = await Promise.all([
     prisma.pdksWorkSession.findMany({
       where: {
         userId: { in: ids },
@@ -92,16 +92,8 @@ export async function punctualityFor(
       select: { userId: true, startedAt: true },
       orderBy: { startedAt: "asc" },
     }),
-    prisma.personnelProfile.findMany({
-      where: { userId: { in: ids } },
-      select: {
-        userId: true,
-        shiftName: true,
-        shiftStartTime: true,
-        shiftEndTime: true,
-        shiftDailyMinutes: true,
-      },
-    }),
+    // (kişi, gün) → o gün geçerli mesai (saat sonradan değiştiyse geçmiş gün eski saatle)
+    loadShiftBook(ids),
     prisma.userLeave.findMany({
       where: {
         userId: { in: ids },
@@ -120,9 +112,6 @@ export async function punctualityFor(
     }),
   ]);
 
-  const shiftByUser = new Map<number, PdksShiftSource>(
-    profiles.map((profile) => [profile.userId, profile]),
-  );
   const firstIn = new Map<number, Map<string, Date>>();
   for (const session of sessions) {
     const date = getIstanbulDate(session.startedAt);
@@ -133,7 +122,6 @@ export async function punctualityFor(
 
   for (const userId of ids) {
     const byDay = firstIn.get(userId);
-    const shift = resolveShift(shiftByUser.get(userId));
     const days: LateDay[] = [];
     let checkedDays = 0;
     for (const date of dates) {
@@ -145,6 +133,7 @@ export async function punctualityFor(
         (leave) =>
           leave.userId === userId && leave.startDate <= day && leave.endDate >= day,
       );
+      const shift = resolveShift(shiftOn(userId, date));
       const minutes = lateMinutesFor(date, shift, clockIn, dayLeaves);
       if (minutes > 0) {
         days.push({

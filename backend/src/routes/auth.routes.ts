@@ -44,8 +44,18 @@ authRouter.post("/me/disclosure/acknowledge", authenticate, authController.ackno
 // Profilim: kişinin kendi bilgileri ve acil durum kişileri
 authRouter.get("/me/profile", authenticate, authController.getMyProfile);
 authRouter.patch("/me/profile", authenticate, authController.updateMyProfile);
-// Acil durum kişisi yalnızca eklenir; eklendikten sonra düzenlenemez ve silinemez
+// Acil durum kişisi: kişinin kendi eklediği kayıt 7 gün düzenlenip silinebilir, sonra kilitlenir
 authRouter.post("/me/emergency-contacts", authenticate, authController.addEmergencyContact);
+authRouter.patch(
+  "/me/emergency-contacts/:contactId",
+  authenticate,
+  authController.updateEmergencyContact,
+);
+authRouter.delete(
+  "/me/emergency-contacts/:contactId",
+  authenticate,
+  authController.deleteEmergencyContact,
+);
 
 // Profilim: kişi kendi Outlook / Gmail şifresini görebilir (her görüntüleme kayda geçer)
 authRouter.get("/me/reveal/outlook-password", authenticate, authController.revealMyPassword);

@@ -71,27 +71,28 @@ function parsePhone(input: string): PhoneResult {
   if (digits.length !== 11) {
     return {
       error:
-        "Telefon 11 haneli olmalıdır. Örnek: 0532 123 45 67 veya 0212 123 45 67",
+        "Telefon 11 haneli olmalıdır. Örnek: 0 532 123 45 67 veya 0 212 123 45 67",
     };
   }
 
   if (!/^0[0-9]{10}$/.test(digits) || !isKnownPrefix(digits)) {
     return {
       error:
-        "Geçerli bir alan veya operatör kodu giriniz. Örnek: 0532 123 45 67 veya 0212 123 45 67",
+        "Geçerli bir alan veya operatör kodu giriniz. Örnek: 0 532 123 45 67 veya 0 212 123 45 67",
     };
   }
 
   // 0532 333 33 33 gibi bütün rakamları aynı numaralar
   if (/^([0-9])\1{6}$/.test(digits.slice(4))) {
     return {
-      error: "Telefon numarası geçerli görünmüyor. Örnek: 0532 123 45 67",
+      error: "Telefon numarası geçerli görünmüyor. Örnek: 0 532 123 45 67",
     };
   }
 
   return {
     value: [
-      digits.slice(0, 4),
+      digits.slice(0, 1),
+      digits.slice(1, 4),
       digits.slice(4, 7),
       digits.slice(7, 9),
       digits.slice(9),

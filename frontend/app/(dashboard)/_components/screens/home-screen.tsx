@@ -7,11 +7,12 @@ import { useEffect, useState } from "react";
 import { ArrowRight, CarFront, ChevronRight, Lock } from "lucide-react";
 
 import { useSessionUser } from "@/components/auth/route-guard";
+import { PushHomeCard } from "@/components/push-notifications";
 import { fetchMyDay } from "@/lib/daily-entries";
 
 import { navigationItems, type NavigationItem } from "../../_lib/navigation";
+import { hasPermission } from "../../_lib/permissions";
 import { canSeeNavItem, useRecordAccess } from "../../_lib/record-access";
-import { HomeAnnouncements } from "../announcements";
 import { NOTIFICATIONS_HREF, NOTIFICATION_SOURCES, useNotificationCounts } from "../nav-badge";
 
 /**
@@ -44,10 +45,15 @@ type SourceItem = { href: string; label: string };
 
 /** Bekleyen işlerim: kişiden bir işlem bekleyenler (atama, onay, takip) */
 const ACTION_ITEMS: SourceItem[] = [
-  { href: "/talepler", label: "İlgilenmeniz gereken yazılım talepleri" },
+  { href: "/talepler", label: "Yazılım talepleri: size atananlar ve yeni yanıtlar" },
   { href: "/izin-talepleri", label: "Onay bekleyen izin talepleri" },
   { href: "/arac-talepleri", label: "Bekleyen araç talepleri" },
   { href: "/arac-yaklasanlar", label: "Yaklaşan poliçe, vergi ve muayeneler" },
+];
+
+/** Mesajlarım: KİS'te okunmamış mesaj varsa Bekleyen işlerim'in üstünde görünür */
+const MESSAGE_ITEMS: SourceItem[] = [
+  { href: "/kis", label: "KİS: okunmamış mesajlarınız" },
 ];
 
 /**
@@ -56,7 +62,7 @@ const ACTION_ITEMS: SourceItem[] = [
  * "yeni bildiriminiz var" diye hatırlatılır.
  */
 const INFO_ITEMS: SourceItem[] = [
-  { href: "/duyurular", label: "Okunmamış duyurular" },
+  { href: "/kis", label: "Okunmamış mesajlar" },
   { href: "/izinler", label: "Sonuçlanan izin talepleriniz" },
   { href: "/arac-taleplerim", label: "Sonuçlanan araç talepleriniz" },
   { href: "/my-report", label: "Raporlarınıza gelen cevaplar" },
@@ -111,6 +117,7 @@ export function HomeScreen() {
     });
   }
 
+  const messages = rowsOf(MESSAGE_ITEMS);
   const actions = rowsOf(ACTION_ITEMS);
   const infos = rowsOf(INFO_ITEMS);
   const actionTotal = actions.reduce((sum, row) => sum + row.count, 0);
@@ -177,6 +184,20 @@ export function HomeScreen() {
         )}
       </section>
 
+      {/* Bu cihazda telefon bildirimi kapalıysa: nedeni ve "Bildirimleri aç" (rapor yazanlar) */}
+      {hasPermission(user, "my-report:write") && <PushHomeCard />}
+
+      {/* Mesajlarım: yalnızca okunmamış KİS mesajı varsa */}
+      {messages.length > 0 && (
+        <RowSection
+          id="home-messages"
+          title="Mesajlarım"
+          rows={messages}
+          loaded={loaded}
+          emptyText="Okunmamış mesajınız bulunmuyor."
+        />
+      )}
+
       {/* Bekleyen işlerim: yalnızca kişiden işlem bekleyenler */}
       <RowSection
         id="home-actions"
@@ -185,9 +206,6 @@ export function HomeScreen() {
         loaded={loaded}
         emptyText="Bekleyen işiniz bulunmuyor."
       />
-
-      {/* Duyurular: son yayınlananlar, okunmamışlar işaretli */}
-      <HomeAnnouncements />
 
       {/* Günlük Araç Planı: kişiye bugün araç atalıysa görünür */}
       {canOpenVehiclePlan && <VehiclePlanBanner label={vehiclePlanPage.label} />}

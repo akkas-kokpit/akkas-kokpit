@@ -303,6 +303,16 @@ export function priceUnitHint(unit: OfferPriceUnit, period?: string | null): str
  * Listede tutarın altındaki kısa dönem yazısı: "Aylık", "Yıllık", "Tek seferlik".
  * KDV bilgisi tutarın yanında "+ KDV" olarak gösterilir (bütün fiyatlar KDV hariç).
  */
+/**
+ * Teklif türünün adı, seçilen ödeme dönemine göre: "ProKVK Aylık Üyelik"
+ * türünde "Yıllık" seçildiyse "ProKVK Yıllık Üyelik" (backend'deki ile aynı).
+ */
+export function typeNameWithPeriod(name: string, period: string | null | undefined): string {
+  if (!period) return name;
+  if (/(^|\s)(Aylık|Yıllık)(\s|$)/.test(name)) return name.replace(/(^|\s)(Aylık|Yıllık)(?=\s|$)/, `$1${period}`);
+  return `${name} (${period})`;
+}
+
 export function priceUnitLabel(unit: OfferPriceUnit, period?: string | null): string {
   return period || PRICE_UNIT_LABELS[unit];
 }
@@ -356,7 +366,7 @@ export function parsePrice(value: string): number | null {
   return Number.isSafeInteger(amount) && amount > 0 ? amount : null;
 }
 
-/** Türkiye telefonunu WhatsApp biçimine çevirir: "0532 111 22 33" → "905321112233" */
+/** Türkiye telefonunu WhatsApp biçimine çevirir: "0 532 111 22 33" → "905321112233" */
 export function whatsappNumber(phone: string): string | null {
   let digits = phone.replace(/\D/g, "");
   if (digits.startsWith("00")) digits = digits.slice(2);
