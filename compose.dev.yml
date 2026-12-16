@@ -29,6 +29,7 @@ services:
       KAPSO_WEBHOOK_SECRET: "${KAPSO_WEBHOOK_SECRET:-}"
       KAPSO_TEMPLATES: "${KAPSO_TEMPLATES:-}"
       KAPSO_TEMPLATE_LANG: "${KAPSO_TEMPLATE_LANG:-tr}"
+
       # Telefon bildirimi (Web Push): npx web-push generate-vapid-keys
       VAPID_PUBLIC_KEY: "${VAPID_PUBLIC_KEY:-}"
       VAPID_PRIVATE_KEY: "${VAPID_PRIVATE_KEY:-}"
@@ -38,7 +39,10 @@ services:
       DAILY_REPORT_REMINDER_HOUR: "${DAILY_REPORT_REMINDER_HOUR:-21}"
       # Doluysa bütün WhatsApp mesajları yalnız bu numaraya gider (deneme)
       KAPSO_TEST_TO: "${KAPSO_TEST_TO:-}"
-      OSGB_INTEGRATION_API_KEY: ${OSGB_INTEGRATION_API_KEY}
+      # OSGB Akkaş aksiyon raporu (günlük rapora OSGB hareketleri). Boşsa kapalı.
+      OSGB_API_BASE_URL: "${OSGB_API_BASE_URL:-}"
+      OSGB_API_USERNAME: "${OSGB_API_USERNAME:-}"
+      OSGB_API_PASSWORD: "${OSGB_API_PASSWORD:-}"
     ports:
       - "127.0.0.1:8094:4001"
     volumes:

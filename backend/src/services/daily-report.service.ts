@@ -75,6 +75,7 @@ import { buildAutoReportHtml } from "../utils/report-auto-html.js";
 import { buildTesvikReportHtml } from "../utils/tesvik-report-html.js";
 import { buildOsgbReportHtml } from "../utils/osgb-report-html.js";
 import { OsgbReportActivityRepository } from "../repositories/osgb-report-activity.repository.js";
+import { osgbReportSyncService } from "./osgb-report-sync.service.js";
 import {
   ATTACHMENT_MAX_COUNT,
   cleanFileName,
@@ -615,6 +616,7 @@ export class DailyReportService {
   constructor(
     private readonly dailyReportRepository: DailyReportRepository,
     private readonly osgbActivityRepository = new OsgbReportActivityRepository(),
+    private readonly osgbSync = osgbReportSyncService,
   ) { }
   /** Bir günün taslağı ve o gün gönderilen raporlar */
   async getMyDay(
@@ -656,6 +658,12 @@ export class DailyReportService {
     // (işler, ziyaretler, teklifler, notlar) bugünden gelir.
     const autoDay = writable ? today : day;
     const autoDate = toDateOnly(autoDay);
+
+    // OSGB hareketleri yazılabilen raporda gösterileceği için önce OSGB'den
+    // çekilir. Hata fırlatmaz; OSGB'ye ulaşılamazsa rapor yine açılır.
+    if (writable) {
+      await this.osgbSync.syncSafely(userId);
+    }
 
     const [
       sent,
@@ -3306,6 +3314,11 @@ export class DailyReportService {
           await this.dailyReportRepository.findTeamsOfUsers([userId])
         ).get(userId) ?? [])
         : undefined;
+
+    // Gönderimden hemen önce son OSGB hareketleri çekilir (aralık sınırı yok).
+    if (action === "SUBMITTED") {
+      await this.osgbSync.syncSafely(userId, { force: true });
+    }
 
     const saved = await this.dailyReportRepository.save({
       id: draft?.id ?? null,
