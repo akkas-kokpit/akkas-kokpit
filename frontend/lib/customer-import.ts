@@ -20,6 +20,12 @@ export type CustomerImportPreview = {
     inFileMergedRows: number;
     skippedNoTitle: number;
     emptyRows: number;
+    /** Cari Kart Kodu ile bulunan firma (eski yüklemelerin geçmişinde yok) */
+    codeMatched?: number;
+    /** Kaydedilen / değişen cari kodu */
+    newCodes?: number;
+    /** Cari Kart Kodu boş, yüklenmeyen satır */
+    noCode?: number;
   };
   units: { name: string; rowCount: number; isNew: boolean }[];
   newFirms: {
@@ -54,6 +60,8 @@ export type CustomerImportPreview = {
     intoIsNew: boolean;
   }[];
   skippedRows: number[];
+  /** Cari Kart Kodu boş satırlar: yüklenmez */
+  noCodeRows?: { row: number; title: string }[];
   /** Listelerde en fazla bu kadar satır gelir; sayılar her zaman tamdır */
   listLimit: number;
 };

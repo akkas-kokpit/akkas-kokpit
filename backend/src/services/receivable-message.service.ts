@@ -50,6 +50,7 @@ import {
   effectiveBalance,
   firmRefOf,
   guessMediaType,
+  trMobile,
   handlePendingReplies,
   MEDIA_TYPES,
   type MediaType,
@@ -751,6 +752,16 @@ async function applyStatus(db: Db, event: string, msg: KapsoMessage, eventBody?:
       await db.receivableFirmLog.create({
         data: { firmId: existing.firmId, text: `WhatsApp mesajı iletilemedi: ${data.error as string}` },
       });
+      // Şablon mesaj iletilemediyse firmaya not: "Son not" satırında ve Notlar sekmesinde görünür
+      if (!existing.manual) {
+        const phone = (await db.receivableMessage.findUnique({ where: { id: existing.id }, select: { phone: true } }))?.phone;
+        await db.receivableNote.create({
+          data: {
+            firmId: existing.firmId,
+            text: `Mesaj ulaşılamadı${phone ? ` (${trMobile(phone)})` : ""}: WhatsApp mesajı iletilemedi. Firmayı arayıp WhatsApp kullanan numarayı alın.`,
+          },
+        });
+      }
     }
   } else if (existing.status !== "FAILED" && RANK[status] > RANK[existing.status]) {
     data.status = status;

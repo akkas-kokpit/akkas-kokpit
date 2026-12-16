@@ -542,7 +542,7 @@ export async function lastNotesOfFirms(db: Db) {
     map.set(r.firm.firmRef, {
       text: r.text.length > 500 ? `${r.text.slice(0, 500)}…` : r.text,
       at: r.createdAt.toISOString(),
-      user: r.user ? `${r.user.firstName} ${r.user.lastName}`.trim() : null,
+      user: r.user ? `${r.user.firstName} ${r.user.lastName}`.trim() : "Kokpit (otomatik)",
       count: 1,
     });
   }

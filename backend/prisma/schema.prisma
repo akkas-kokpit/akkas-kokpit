@@ -1584,6 +1584,25 @@ enum ContactSourceType {
 
 /// Firma kaydı: cari (muhasebe) firmaları ve yetkili kullanıcıların eklediği firmalar.
 /// Firma önerisi ve otomatik doldurma buradan çalışır.
+/// DİA cari kart kodu: her grup şirketinde ayrı (OSGB'de 120.01.00079, AKER'de başka kod).
+/// Cari Aktarımı yazar; Cari Aktarımı ve Cari Borçlar firmayı önce bu kodla bulur.
+model CustomerCode {
+  id         Int      @id @default(autoincrement())
+  customerId Int
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  /// Grup şirketi (Excel "Firma Adı"), yazıldığı gibi
+  unit       String
+  /// Grup şirketi, sadeleştirilmiş ("osgb")
+  unitKey    String
+  /// "120.01.00079"
+  code       String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([unitKey, code])
+  @@index([customerId])
+}
+
 model Customer {
   id           Int            @id @default(autoincrement())
   /// Cari aktarımının anahtarı. Kullanıcı firmalarında boş.
@@ -1616,6 +1635,7 @@ model Customer {
   checkups         Checkup[]
   receivables      ReceivableBalance[]
   switchboardCalls SwitchboardCall[]
+  codes            CustomerCode[]
   createdBy        User?               @relation("CustomerCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   mergedInto       Customer?           @relation("CustomerMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
   mergedFrom       Customer[]          @relation("CustomerMerge")

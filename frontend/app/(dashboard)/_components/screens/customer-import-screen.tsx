@@ -50,6 +50,7 @@ const COLUMNS = [
   "Vergi Dairesi",
   "Adres 1",
   "Adres 2",
+  "Cari Kart Kodu",
 ];
 
 type Tab = "new" | "updated" | "review" | "merges" | "unchanged" | "skipped";
@@ -224,7 +225,9 @@ export function CustomerImportScreen() {
             <p className="text-xs text-muted-foreground">
               İlk satırda şu başlıklar olmalı: {COLUMNS.join(", ")}. &quot;Firma Adı&quot; sütunu carinin
               birimidir (AKER, OSGB, PATENT…); firma &quot;Ünvan&quot; sütunundan okunur. Aynı firma birden
-              fazla birimdeyse tek firma olur, birimleri birlikte tutulur.
+              fazla birimdeyse tek firma olur, birimleri birlikte tutulur. Firma önce &quot;Cari Kart
+              Kodu&quot; ile (birimiyle birlikte) eşleşir; kod kayıtlı değilse vergi no / ünvanla bulunur ve kodu
+              kaydedilir. Cari Kart Kodu boş satırlar yüklenmez.
             </p>
           )}
         </section>
@@ -423,6 +426,32 @@ function PreviewBody({
           <p className="text-xs text-muted-foreground">
             Dosyada aynı firmanın farklı birimlerdeki {c.inFileMergedRows} satırı tek firmada birleştirildi.
           </p>
+        )}
+        {c.codeMatched !== undefined && (
+          <p className="text-xs text-muted-foreground">
+            Cari Kart Kodu ile bulunan firma: <b className="text-foreground">{c.codeMatched}</b>
+            {c.newCodes ? (
+              <>
+                {" "}· {mode === "preview" ? "kaydedilecek" : "kaydedilen"} yeni cari kodu:{" "}
+                <b className="text-foreground">{c.newCodes}</b>
+              </>
+            ) : null}
+          </p>
+        )}
+        {!!c.noCode && (
+          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+            <p className="font-semibold">
+              Cari Kart Kodu boş {c.noCode} satır {mode === "preview" ? "yüklenmeyecek" : "yüklenmedi"}
+            </p>
+            <p className="mt-0.5">
+              {(preview.noCodeRows ?? [])
+                .slice(0, 20)
+                .map((r) => `${r.row}. satır ${r.title}`)
+                .join(" · ")}
+              {c.noCode > 20 ? " …" : ""}
+            </p>
+            <p className="mt-0.5">DİA&apos;da bu carilerin kodunu tamamlayıp listeyi yeniden yükleyin.</p>
+          </div>
         )}
       </section>
 

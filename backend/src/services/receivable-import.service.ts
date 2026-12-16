@@ -26,6 +26,7 @@ import ExcelJS from "exceljs";
 import { AppError } from "../errors/app-error.js";
 import { Prisma, type PrismaClient } from "../generated/prisma/client.js";
 import { coreTokens, similar } from "../utils/customer-dedupe.js";
+import { codeIndexKey, codeKeyOf } from "../utils/cari-code.js";
 import { normalizeSearch } from "../utils/customer-search.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { todayInIstanbul } from "../utils/istanbul-date.js";
@@ -223,6 +224,8 @@ export type ParsedReceivableSheet = {
   noTitleRows: number[];
   /** Ünvanı var ama tutarı okunamayan satırlar */
   noAmountRows: number[];
+  /** Cari Kart Kodu boş firma satırları: yüklenmez (firma cari koduyla tanınır) */
+  noCodeRows: { row: number; title: string; balance: number | null }[];
   /** Firma satırının altındaki ayrıntı satırları (DİA "Vadesi Geçmiş Bakiye" fatura listesi): okunmaz */
   detailRows?: number;
 };
@@ -426,6 +429,12 @@ export async function readReceivableWorkbook(
   }
 
   const { sheet, rowNumber: headerRow, map, headers } = found;
+  // Firma cari koduyla tanınır: sütun yoksa dosya yüklenmez
+  if (!map.has("code")) {
+    throw invalidFile(
+      `"Cari Kart Kodu" sütunu bulunamadı. Firmalar cari koduyla eşleştiği için DİA listesinde bu sütun olmalı.`,
+    );
+  }
   const columns = [...map.entries()].map(([field, cols]) => ({
     field,
     label: FIELD_LABELS[field],
@@ -450,6 +459,7 @@ export async function readReceivableWorkbook(
   const rows: ReceivableRow[] = [];
   const noTitleRows: number[] = [];
   const noAmountRows: number[] = [];
+  const noCodeRows: { row: number; title: string; balance: number | null }[] = [];
   let emptyRows = 0;
   let excelRows = 0;
   let detailRows = 0;
@@ -550,6 +560,13 @@ export async function readReceivableWorkbook(
     }
     balance = Math.round(balance * 100) / 100;
 
+    // Cari Kart Kodu boş: firma tanınamaz, yüklenmez (altındaki fatura satırları da)
+    if (!text(excelRow, "code")) {
+      noCodeRows.push({ row: rowNumber, title, balance });
+      lastFirm = null;
+      return;
+    }
+
     // Telefon: önce cep sütunları, sonra diğerleri
     const phoneTexts = [...(map.get("mobile") ?? []), ...(map.get("phone") ?? [])]
       .map((col) => clean(excelRow.getCell(col).text ?? ""))
@@ -640,7 +657,7 @@ export async function readReceivableWorkbook(
     throw invalidFile("Dosyada yüklenecek bakiye satırı bulunamadı (ünvan ya da tutar boş).");
   }
 
-  return { sheetName: sheet.name, headerRow, columns, rows, excelRows, emptyRows, noTitleRows, noAmountRows, detailRows };
+  return { sheetName: sheet.name, headerRow, columns, rows, excelRows, emptyRows, noTitleRows, noAmountRows, noCodeRows, detailRows };
 }
 
 /* =================================================================
@@ -649,8 +666,7 @@ export async function readReceivableWorkbook(
 
 const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 24);
 
-/** DİA cari kodu: boşluksuz, büyük harf ("120.01.00079") */
-export const codeKeyOf = (code: string) => code.trim().toLocaleUpperCase("tr-TR").replace(/\s+/g, "");
+export { codeKeyOf };
 
 /**
  * Firma anahtarı (firmRef) cari koduyla: "k:<grup şirketi>:<cari kodu>".
@@ -697,10 +713,16 @@ export type MatchedRow = ReceivableRow & {
 };
 
 export async function matchReceivables(db: Db, rows: ReceivableRow[]): Promise<MatchedRow[]> {
-  const firms = await db.customer.findMany({
-    where: { mergedIntoId: null },
-    select: { id: true, name: true, taxNumber: true, tcNo: true, source: true },
-  });
+  const [firms, codes] = await Promise.all([
+    db.customer.findMany({
+      where: { mergedIntoId: null },
+      select: { id: true, name: true, taxNumber: true, tcNo: true, source: true },
+    }),
+    db.customerCode.findMany({ select: { unitKey: true, code: true, customerId: true } }),
+  ]);
+  const firmById = new Map(firms.map((f) => [f.id, f]));
+  // Kişiler'deki firma: önce grup şirketi + cari kodu (Cari Aktarımı'nda kaydedilen)
+  const byCode = new Map(codes.map((c) => [`${c.unitKey}|${c.code}`, c.customerId]));
   // Cari firmalar önce: aynı numarada kullanıcı firması da varsa cari seçilsin
   firms.sort((a, b) => (a.source === b.source ? a.id - b.id : a.source === "CARI" ? -1 : 1));
 
@@ -718,7 +740,8 @@ export async function matchReceivables(db: Db, rows: ReceivableRow[]): Promise<M
   return rows.map((row) => {
     const id = idNumberOf(row);
     let match: (typeof firms)[number] | undefined;
-    if (id) {
+    if (row.code?.trim()) match = firmById.get(byCode.get(codeIndexKey(row.unit, row.code)) ?? -1);
+    if (!match && id) {
       const list = byNumber.get(id) ?? [];
       const tokens = coreTokens(row.title);
       match = list.length === 1 ? list[0] : list.find((f) => similar(tokens, coreTokens(f.name)));
@@ -852,6 +875,7 @@ export function buildReceivablePreview(
       noPhone: noMobile.filter((r) => !r.hasOtherPhone).length,
       skippedNoTitle: sheet.noTitleRows.length,
       skippedNoAmount: sheet.noAmountRows.length,
+      skippedNoCode: sheet.noCodeRows?.length ?? 0,
       emptyRows: sheet.emptyRows,
     },
     totalDebt: round2(debtors.reduce((sum, r) => sum + r.balance, 0)),
@@ -860,6 +884,7 @@ export function buildReceivablePreview(
     unmatched: unmatched.slice(0, LIST_LIMIT).map(previewRow),
     noMobile: noMobile.slice(0, LIST_LIMIT).map(previewRow),
     skippedRows: [...sheet.noAmountRows].slice(0, LIST_LIMIT),
+    noCodeRows: (sheet.noCodeRows ?? []).slice(0, LIST_LIMIT),
     listLimit: LIST_LIMIT,
     inferences,
     previous: previous

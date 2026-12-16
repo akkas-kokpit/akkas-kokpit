@@ -374,11 +374,28 @@ export function ReceivableUploadView({
             <Stat label="Telefonu yok" value={String(c.noPhone)} />
             <Stat
               label="Atlanan satır"
-              value={String(c.skippedNoAmount + c.skippedNoTitle)}
+              value={String(c.skippedNoAmount + c.skippedNoTitle + (c.skippedNoCode ?? 0))}
               hint={`${c.creditors} alacaklı, ${c.zero} sıfır bakiye ayrıca`}
-              tone={c.skippedNoAmount ? "warn" : undefined}
+              tone={c.skippedNoAmount || c.skippedNoCode ? "warn" : undefined}
             />
           </section>
+
+          {!!c.skippedNoCode && (
+            <section className="rounded-2xl border border-red-200 bg-red-50 px-5 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+              <p className="font-semibold">Cari Kart Kodu boş {c.skippedNoCode} firma yüklenmeyecek</p>
+              <p className="mt-1 text-xs">
+                {(preview.noCodeRows ?? [])
+                  .slice(0, 20)
+                  .map((r) => `${r.row}. satır ${r.title}${r.balance ? ` (${formatMoney(r.balance)})` : ""}`)
+                  .join(" · ")}
+                {c.skippedNoCode > 20 ? " …" : ""}
+              </p>
+              <p className="mt-1 text-xs">
+                Firmalar cari koduyla tanınır. DİA&apos;da bu carilerin kodunu tamamlayıp listeyi yeniden yükleyin; o zamana
+                kadar bu firmalar &quot;Yeni listede yok&quot; grubunda son bilinen bakiyeleriyle kalır, mesaj gitmez.
+              </p>
+            </section>
+          )}
 
           <section className="grid gap-4 lg:grid-cols-2">
             <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 sm:p-6">
