@@ -21,17 +21,65 @@ import {
     type OsgbApiClient,
 } from "./osgb-api.client.js";
 
-/** OSGB aksiyon tipleri → Kokpit olay türleri. Diğerleri (ör. 9 durum değişikliği) alınmaz. */
-const ACTION_TYPES: Record<number, OsgbActivityType> = {
-    10: "VISIT_COMPLETED",
-    11: "NOTE_CREATED",
-    12: "CONTACT_CREATED",
+/**
+ * OSGB aksiyon tipleri (16.12.2026'dan itibaren):
+ *   9 durum değişti · 10/11/12 ziyaret eklendi/güncellendi/silindi ·
+ *   13/14/15 not eklendi/güncellendi/silindi · 16/17/18 kişi eklendi/güncellendi/silindi
+ * Not ve kişi işlemlerinin hepsi alınır. Ziyaretten yalnızca "tamamlandı"
+ * bilgisi alınır (10 ve 11, aşağıdaki kurallarla). 9 ve 12 alınmaz.
+ */
+const NOTE_AND_CONTACT_TYPES: Record<number, OsgbActivityType> = {
+    13: "NOTE_CREATED",
+    14: "NOTE_UPDATED",
+    15: "NOTE_DELETED",
+    16: "CONTACT_CREATED",
+    17: "CONTACT_UPDATED",
+    18: "CONTACT_DELETED",
 };
+const VISIT_ADDED = 10;
+const VISIT_UPDATED = 11;
+
+/** Yalnızca OSGB modülünün kayıtları alınır (Teşvik kayıtları ayrı yoldan gelir). */
+const OSGB_MODULE_ID = 8;
+/** OSGB ziyaret türü (ZiyaretTuru) ve "sorunsuz tamamlandı" durumu (ZiyaretDurumu). */
+const OSGB_VISIT_TYPE = 8;
+const VISIT_STATUS_COMPLETED = 1;
 
 /** OSGB ziyaret türleri (ZiyaretTuru). Rapora yalnızca 8 (OSGB) gelir. */
 const VISIT_TYPES: Record<number, string> = {
     8: "OSGB",
 };
+
+/**
+ * Ziyaret aksiyonu "OSGB ziyareti tamamlandı" sayılır mı?
+ * Eklendi (10): tür OSGB ve durum Tamamlandı.
+ * Güncellendi (11): tür OSGB ve durum bu güncellemeyle Tamamlandı'ya geçti.
+ */
+function isCompletedOsgbVisit(item: OsgbActionReportItem): boolean {
+    const change = item.changeData;
+    if (!change) return false;
+    if (Number(change.ziyaretTuru) !== OSGB_VISIT_TYPE) return false;
+
+    const status = Number(item.newStatusId ?? change.ziyaretDurumu);
+    if (status !== VISIT_STATUS_COMPLETED) return false;
+
+    if (Number(item.aksiyonType) === VISIT_UPDATED) {
+        return Number(item.oldStatusId) !== VISIT_STATUS_COMPLETED;
+    }
+
+    return true;
+}
+
+function activityTypeOf(item: OsgbActionReportItem): OsgbActivityType | null {
+    if (Number(item.aksiyonModuleId) !== OSGB_MODULE_ID) return null;
+
+    const type = Number(item.aksiyonType);
+    if (type === VISIT_ADDED || type === VISIT_UPDATED) {
+        return isCompletedOsgbVisit(item) ? "VISIT_COMPLETED" : null;
+    }
+
+    return NOTE_AND_CONTACT_TYPES[type] ?? null;
+}
 
 /** Raporu açarken art arda gelen isteklerde OSGB'ye en fazla bu sıklıkla gidilir. */
 const SYNC_INTERVAL_MS = 60_000;
@@ -80,7 +128,7 @@ export function toActivityRow(
     item: OsgbActionReportItem,
     userId: number,
 ): ActivityRow | null {
-    const activityType = ACTION_TYPES[Number(item.aksiyonType)];
+    const activityType = activityTypeOf(item);
     const activityAt = parseDate(item.aksiyonTarihi);
     const aksiyonId = idText(item.aksiyonId);
 
@@ -113,10 +161,10 @@ export function toActivityRow(
         if (visitId) sourceId = `ziyaret-${visitId}-${reportDay}`;
         details = visit;
         note = visit.description ?? "Ziyaret tamamlandı";
-    } else if (activityType === "NOTE_CREATED") {
+    } else if (activityType.startsWith("NOTE_")) {
         const noteText = text(change.note) ?? "";
         details = { text: noteText };
-        note = noteText || "Not eklendi";
+        note = noteText || "Not";
     } else {
         const contact: OsgbContactDetails = {
             fullName: text(change.yetkili) ?? "",
@@ -125,7 +173,7 @@ export function toActivityRow(
             email: text(change.email) ?? text(change.email2),
         };
         details = contact;
-        note = contact.fullName || "İletişim kişisi eklendi";
+        note = contact.fullName || "İletişim kişisi";
     }
 
     return {

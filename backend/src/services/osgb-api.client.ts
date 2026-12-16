@@ -19,6 +19,7 @@ export type OsgbActionReportItem = {
     companyId: number | string | null;
     companyUnvan?: string | null;
     aksiyonUserId?: number | string | null;
+    aksiyonModuleId?: number | string | null;
     aksiyonPkId: number | string | null;
     oldStatusId?: number | null;
     newStatusId?: number | null;
