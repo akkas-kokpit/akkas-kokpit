@@ -289,6 +289,7 @@ export function TableView({
         <Legend className="bg-emerald-200">Ödedi</Legend>
         <Legend className="bg-amber-200">Kısmen ödedi</Legend>
         <Legend className="bg-red-200">Ödemedi</Legend>
+        <Legend className="border border-sky-300 bg-sky-50">Listeden çıktı (bilgi yok)</Legend>
         <Legend className="bg-muted">Borcu yoktu / bilgi yok</Legend>
         <Legend className="border border-dashed border-slate-400 bg-transparent">Bakiyeden tahmin</Legend>
       </div>
@@ -350,17 +351,18 @@ export function TableView({
                   return (
                     <td key={m} className="px-0.5 py-1">
                       <span
-                        title={`${monthLong(m)}: ${s === "p" ? `ödedi ${formatMoney(paid ?? 0)}` : s === "k" ? `kısmen ödedi ${formatMoney(paid ?? 0)}` : s === "u" ? "ödemedi" : s === "n" ? "borcu yoktu" : "bilgi yok"}${est ? " (tahmin)" : ""}`}
+                        title={`${monthLong(m)}: ${s === "p" ? `ödedi ${formatMoney(paid ?? 0)}` : s === "k" ? `kısmen ödedi ${formatMoney(paid ?? 0)}` : s === "u" ? "ödemedi" : s === "g" ? "listeden çıktı: son Excel'de yok, ödeme bilgisi gelmedi" : s === "n" ? "borcu yoktu" : "bilgi yok"}${est ? " (tahmin)" : ""}`}
                         className={cn(
                           "flex h-6 items-center justify-center rounded text-[10px] font-medium",
                           s === "p" && "bg-emerald-100 text-emerald-900",
                           s === "k" && "bg-amber-100 text-amber-900",
+                          s === "g" && "border border-sky-300 bg-sky-50 text-sky-800",
                           s === "u" && "bg-red-100 text-red-800",
                           (s === "n" || s === "-") && "bg-muted/60",
                           est && s !== "-" && "border border-dashed border-current/40",
                         )}
                       >
-                        {(s === "p" || s === "k") && paid ? shortMoney(paid) : s === "u" ? "✕" : ""}
+                        {(s === "p" || s === "k") && paid ? shortMoney(paid) : s === "u" ? "✕" : s === "g" ? "?" : ""}
                       </span>
                     </td>
                   );

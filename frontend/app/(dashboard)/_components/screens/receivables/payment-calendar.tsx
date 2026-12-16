@@ -2,12 +2,13 @@
 
 import { Check, Minus, X } from "lucide-react";
 
-import { formatMoney, monthLong, monthShort, type PaymentCalendar, type PaymentMonth } from "@/lib/receivables";
+import { formatMoney, GONE_LABEL, monthLong, monthShort, type PaymentCalendar, type PaymentMonth } from "@/lib/receivables";
 import { cn } from "@/lib/utils";
 
 /**
  * Ödeme takvimi: son 12 ay, her ay bir kutu.
- * Yeşil = ödedi, kırmızı = ödemedi, açık gri = borcu yoktu, kesikli = bilgi yok.
+ * Yeşil = ödedi, kırmızı = ödemedi, mavi = listeden çıktı (son Excel'de yok, ödeme bilgisi
+ * gelmedi; ödendi sayılmaz), açık gri = borcu yoktu, kesikli = bilgi yok.
  * "~" = tahsilat dosyası yok, bakiye değişiminden tahmin.
  */
 
@@ -21,6 +22,7 @@ const STYLE: Record<PaymentMonth["status"], string> = {
   paid: "border-emerald-200 bg-emerald-50 text-emerald-800",
   partial: "border-amber-200 bg-amber-50 text-amber-900",
   unpaid: "border-red-200 bg-red-50 text-red-800",
+  gone: "border-sky-300 bg-sky-50 text-sky-800",
   nodebt: "border-slate-200 bg-slate-50 text-slate-500",
   none: "border-dashed border-slate-200 bg-transparent text-slate-400",
 };
@@ -37,7 +39,9 @@ function cellTitle(m: PaymentMonth) {
   }
   if (m.status === "partial") parts.push(`Kısmen ödedi: ${formatMoney(m.paid ?? 0)} ödendi, ${formatMoney(m.openLeft ?? 0)} açık`);
   if (m.status === "unpaid") parts.push(fromInvoices ? `Fatura ödenmedi: ${formatMoney(m.openLeft ?? 0)} açık` : "Ödeme yok");
-  if (m.closed) parts.push(`${formatMoney(m.closed)} tutarındaki fatura sonraki Excel'de kapanmış (ödenmiş)`);
+  if (m.closed)
+    parts.push(`${formatMoney(m.closed)} tutarındaki fatura son Excel'de yok: ödeme bilgisi gelmedi, ödendi sayılmadı`);
+  if (m.status === "gone") parts.push(GONE_LABEL);
   if (m.status === "nodebt") parts.push("Borcu yoktu");
   if (m.status === "none") parts.push(m.pending ? "Bu ay henüz ödeme görülmedi" : "Bilgi yok");
   if (m.invoiced) parts.push(`Fatura: ${formatMoney(m.invoiced)}`);
@@ -98,6 +102,8 @@ export function PaymentCalendarStrip({
               <span>{monthShort(m.month)}</span>
               {m.status === "unpaid" ? (
                 <X className="size-3" aria-label="ödemedi" />
+              ) : m.status === "gone" ? (
+                <b aria-label={GONE_LABEL}>?</b>
               ) : m.status === "paid" || m.status === "partial" ? (
                 <Check className="size-3" aria-label={m.status === "partial" ? "kısmen ödedi" : "ödedi"} />
               ) : null}
@@ -132,6 +138,8 @@ export function PaymentCalendarStrip({
               <Check className="size-3.5" aria-label={m.status === "partial" ? "kısmen ödedi" : "ödedi"} />
             ) : m.status === "unpaid" ? (
               <X className="size-3.5" aria-label="ödemedi" />
+            ) : m.status === "gone" ? (
+              <span className="text-[11px] font-bold leading-[14px]" aria-label={GONE_LABEL}>?</span>
             ) : (
               <Minus className="size-3.5" aria-label={m.status === "nodebt" ? "borcu yoktu" : "bilgi yok"} />
             )}
@@ -149,6 +157,7 @@ export function PaymentCalendarStrip({
         <Legend className="border-emerald-200 bg-emerald-50">Ödedi</Legend>
         <Legend className="border-amber-200 bg-amber-50">Kısmen ödedi</Legend>
         <Legend className="border-red-200 bg-red-50">Ödemedi</Legend>
+        <Legend className="border-sky-300 bg-sky-50">{GONE_LABEL} (son Excel&apos;de yok, ödeme bilgisi yok)</Legend>
         <Legend className="border-slate-200 bg-slate-50">Borcu yoktu</Legend>
         <Legend className="border-dashed border-slate-300">Bilgi yok</Legend>
         {estimated && (

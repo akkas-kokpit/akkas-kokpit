@@ -782,7 +782,10 @@ export function applyReceivableImport(file: File, unit?: string | null, collecto
 /* ---------- Tahsilat hareketleri: hangi ay ödedi ---------- */
 
 /** partial: o ayın faturasının bir kısmı ödendi (DİA "Tahsil Edilen") */
-export type CalendarStatus = "paid" | "partial" | "unpaid" | "nodebt" | "none";
+export const GONE_LABEL = "Listeden çıktı";
+
+/** gone: fatura son Excel'de yok, ödeme bilgisi gelmedi (ödendi sayılmaz) */
+export type CalendarStatus = "paid" | "partial" | "unpaid" | "gone" | "nodebt" | "none";
 
 export type PaymentMonth = {
   /** "2026-03" */
@@ -815,9 +818,9 @@ export type PaymentCalendar = {
   };
 };
 
-/** Bütün firmalar: s = her ay bir harf (p ödedi, u ödemedi, n borcu yoktu, - bilgi yok) */
+/** Bütün firmalar: s = her ay bir harf (p ödedi, k kısmen, u ödemedi, g listeden çıktı, n borcu yoktu, - bilgi yok) */
 export type CompactCalendar = {
-  /** Her ay bir harf: p ödedi, k kısmen ödedi, u ödemedi, n borcu yoktu, - bilgi yok */
+  /** Her ay bir harf: p ödedi, k kısmen ödedi, u ödemedi, g listeden çıktı, n borcu yoktu, - bilgi yok */
   s: string;
   est: string;
   paid: (number | null)[];
