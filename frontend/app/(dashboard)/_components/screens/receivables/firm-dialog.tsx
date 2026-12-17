@@ -1548,6 +1548,7 @@ function DiaInfoRow({ dia }: { dia: { unit: string | null; info: DiaInfo }[] }) 
         if (info.callStatus) items.push(["Arama durumu", info.callStatus]);
         if (info.yearCollected !== null && info.yearCollected !== undefined) items.push(["Yıl içi tahsil", formatMoney(info.yearCollected)]);
         if (info.nearDue) items.push(["Yakın vadeli", formatMoney(info.nearDue)]);
+        if (info.invoiceStatus) items.push(["Fatura durumu", info.invoiceStatus]);
         return (
           <div key={unit ?? ""} className="flex flex-wrap gap-x-3 gap-y-0.5">
             {many && <b>{unit ?? "Grup şirketi yok"}:</b>}

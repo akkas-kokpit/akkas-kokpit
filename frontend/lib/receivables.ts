@@ -274,6 +274,8 @@ export type DiaInfo = {
   callStatus?: string | null;
   yearCollected?: number | null;
   nearDue?: number | null;
+  /** Fatura Durumu */
+  invoiceStatus?: string | null;
 };
 
 /** DİA ayrıntılı listesindeki açık fatura (Tür "AF" = devreden / açılış) */
@@ -808,6 +810,8 @@ export type PaymentMonth = {
   openLeft?: number;
   /** DİA faturalarından: sonraki Excel'de kapanmış (tamamen ödenmiş) fatura tutarı */
   closed?: number;
+  /** O ay gelen para (yüklemeler arası bakiye düşüşü) */
+  cash?: boolean;
 };
 
 export type PaymentCalendar = {

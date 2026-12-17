@@ -30,15 +30,25 @@ const STYLE: Record<PaymentMonth["status"], string> = {
 function cellTitle(m: PaymentMonth) {
   const parts = [monthLong(m.month)];
   const fromInvoices = m.openLeft !== undefined;
-  if (m.status === "paid") {
+  if (m.cash) {
+    parts.push(
+      m.status === "paid" || m.status === "partial"
+        ? `Bu ay gelen para: ${formatMoney(m.paid ?? 0)}` +
+            (m.invoiced ? ` / fatura ${formatMoney(m.invoiced)}` : "") +
+            (m.status === "partial" ? ` — eksik ${formatMoney(m.invoiced! - (m.paid ?? 0))}` : " — tamamı geldi")
+        : m.status === "unpaid"
+          ? "Bu ay para gelmedi (yüklemelerde bakiye düşmedi)"
+          : "",
+    );
+  } else if (m.status === "paid") {
     parts.push(
       fromInvoices
         ? `Fatura ödendi: ${formatMoney(m.paid ?? 0)}`
         : `${m.estimated ? "Tahmini ödeme" : "Tahsilat"}: ${formatMoney(m.paid ?? 0)}`,
     );
   }
-  if (m.status === "partial") parts.push(`Kısmen ödedi: ${formatMoney(m.paid ?? 0)} ödendi, ${formatMoney(m.openLeft ?? 0)} açık`);
-  if (m.status === "unpaid") parts.push(fromInvoices ? `Fatura ödenmedi: ${formatMoney(m.openLeft ?? 0)} açık` : "Ödeme yok");
+  if (m.status === "partial" && !m.cash) parts.push(`Kısmen ödedi: ${formatMoney(m.paid ?? 0)} ödendi, ${formatMoney(m.openLeft ?? 0)} açık`);
+  if (m.status === "unpaid" && !m.cash) parts.push(fromInvoices ? `Fatura ödenmedi: ${formatMoney(m.openLeft ?? 0)} açık` : "Ödeme yok");
   if (m.closed)
     parts.push(`${formatMoney(m.closed)} tutarındaki fatura son Excel'de yok: ödeme bilgisi gelmedi, ödendi sayılmadı`);
   if (m.status === "gone") parts.push(GONE_LABEL);
@@ -47,7 +57,8 @@ function cellTitle(m: PaymentMonth) {
   if (m.invoiced) parts.push(`Fatura: ${formatMoney(m.invoiced)}`);
   if (m.balance !== null && m.openLeft === undefined) parts.push(`Ay sonu bakiye: ${formatMoney(m.balance)}`);
   if (fromInvoices) parts.push("DİA faturalarından (Fatura Tutarı / Tahsil Edilen / Kalan)");
-  if (m.estimated && m.status !== "none") parts.push("Bakiye yüklemelerinden tahmin");
+  if (m.cash && m.status !== "none") parts.push("Yükleme olmayan ayda gelen para, sonraki yüklemenin ayında görünür");
+  else if (m.estimated && m.status !== "none") parts.push("Bakiye yüklemelerinden tahmin");
   return parts.join("\n");
 }
 
