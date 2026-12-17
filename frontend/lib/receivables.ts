@@ -123,7 +123,7 @@ export type FirmSummary = {
   mode: CollectionMode;
   modeNote: string | null;
   monthlyAmount: number | null;
-  reminder: { kind: ReminderKind; date: string; monthlyDay: number | null } | null;
+  reminder: { kind: ReminderKind; date: string; monthlyDay: number | null; everyMonths?: number | null } | null;
   /** Son WhatsApp mesajı */
   lastMessage: { status: OutboundStatus; at: string; sentAt: string } | null;
   /** "İşlendi" denmemiş cevap */
@@ -441,6 +441,8 @@ export type ReceivableReminder = {
   kind: ReminderKind;
   date: string | null;
   monthlyDay: number | null;
+  /** N ayda bir (ilk tarih "date") */
+  everyMonths?: number | null;
   /** Açıksa sıradaki gün */
   nextDate: string | null;
   note: string | null;
@@ -661,6 +663,7 @@ export function addReceivableReminder(input: {
   kind: ReminderKind;
   date?: string | null;
   monthlyDay?: number | null;
+  everyMonths?: number | null;
   note?: string | null;
 }) {
   return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/reminders", json("POST", input)).then(

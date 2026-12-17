@@ -287,6 +287,10 @@ receivableRouter.get("/imports", requirePermission("receivables:view"), async (_
 
 receivableRouter.get("/imports/:id", requirePermission("receivables:view"), async (req, res, next) => {
   try {
+    // Ayrıntı bütün firmaların adını, borcunu ve telefonunu içerir: yalnız "Tüm tahsilatları gör"
+    if (!(await accessOf(req)).all) {
+      throw new AppError("Bu yükleme ayrıntısını görme yetkiniz yok.", { statusCode: HTTP_STATUS.FORBIDDEN, code: "FORBIDDEN" });
+    }
     const id = positiveInt(req.params.id);
     const item = id ? await getReceivableImportDetails(prisma, id) : null;
     if (!item) {
@@ -452,6 +456,7 @@ receivableRouter.post("/firm/reminders", requirePermission("receivables:manage")
       throw new AppError("Hatırlatma türü geçersiz.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "INVALID_INPUT" });
     }
     const monthlyDay = optionalNumber(body.monthlyDay, "Ayın günü");
+    const everyMonths = optionalNumber(body.everyMonths, "Kaç ayda bir");
     const firmRef = firmRefParam(body.firmRef);
     await checkFirm(req, firmRef);
     const date = typeof body.date === "string" ? body.date : null;
@@ -463,6 +468,7 @@ receivableRouter.post("/firm/reminders", requirePermission("receivables:manage")
         kind,
         date,
         monthlyDay: monthlyDay ?? null,
+        everyMonths: everyMonths ?? null,
         note,
       },
       req.user!.id,
@@ -476,6 +482,7 @@ receivableRouter.post("/firm/reminders", requirePermission("receivables:manage")
           [
             date ? auditDate(date) : null,
             monthlyDay ? `her ayın ${monthlyDay}. günü` : null,
+            everyMonths ? `${everyMonths} ayda bir` : null,
             note ? "not yazıldı" : null,
           ],
           ", ",
@@ -656,9 +663,11 @@ receivableRouter.post("/messages/jobs", requirePermission("receivables:send"), a
   }
 });
 
-receivableRouter.get("/messages/jobs/current", requirePermission("receivables:view"), async (_req, res, next) => {
+receivableRouter.get("/messages/jobs/current", requirePermission("receivables:view"), async (req, res, next) => {
   try {
-    res.status(200).json({ job: await currentSendJob(prisma) });
+    // Yalnız kendine atananları gören kişi yalnız kendi başlattığı gönderimi görür
+    const access = await accessOf(req);
+    res.status(200).json({ job: await currentSendJob(prisma, access.all ? null : req.user!.id) });
   } catch (error) {
     next(error);
   }
@@ -668,7 +677,8 @@ receivableRouter.post("/messages/jobs/:id/stop", requirePermission("receivables:
   try {
     const id = positiveInt(req.params.id);
     if (!id) throw new AppError("İş bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "NOT_FOUND" });
-    const job = await stopSendJob(prisma, id);
+    const access = await accessOf(req);
+    const job = await stopSendJob(prisma, id, access.all ? null : req.user!.id);
     await auditReceivable(req, AuditAction.CANCEL, `WhatsApp toplu gönderim durduruldu (iş #${id})`, id);
     res.status(200).json({ job });
   } catch (error) {

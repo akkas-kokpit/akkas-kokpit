@@ -389,7 +389,7 @@ export async function sendReceivableMessages(
         balance: Math.round(u.balance * 100) / 100,
         mobile: f.mobile!,
         reminderId: due?.id ?? null,
-        oneTime: !!due && !due.monthlyDay,
+        oneTime: !!due && !due.monthlyDay && !due.everyMonths,
         forced,
       });
     }

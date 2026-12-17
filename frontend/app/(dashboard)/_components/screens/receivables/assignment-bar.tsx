@@ -412,6 +412,19 @@ function AssignmentsPanel({
 }
 
 /** Var olan Tahsilat Takibi değerlerinden seç ya da yenisini yaz */
+/** "Tahsilat-6", "Tahsilat 6", "TAHSİLAT6 (021)" aynı tahsilat (sunucudaki collectorKey ile aynı) */
+export const collectorKeyOf = (v: string) =>
+  (v.replace(/\([^)]*\)/g, " ").trim() || v)
+    .toLocaleLowerCase("tr-TR")
+    .replace(/[çğıöşü]/g, (ch) => ({ ç: "c", ğ: "g", ı: "i", ö: "o", ş: "s", ü: "u" })[ch] ?? ch)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]/g, "");
+
+/**
+ * Taşınacak Tahsilat Takibi: yalnız listeden seçilir (yazım hatası yeni, sahipsiz tahsilat
+ * açmasın). Her seçenekte sorumlu kişi; seçince "taşınınca kim görecek" yazar.
+ */
 export function CollectorPicker({
   id,
   value,
@@ -425,24 +438,50 @@ export function CollectorPicker({
   collectors: string[];
   disabled?: boolean;
 }) {
-  const listId = `${id}-list`;
+  const [owners, setOwners] = useState<Map<string, string> | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetchAssignments()
+      .then((d) => {
+        if (cancelled) return;
+        const names = new Map(d.users.map((u) => [u.id, u.name]));
+        setOwners(new Map(d.collectors.map((c) => [collectorKeyOf(c.collector), names.get(c.userId) ?? "?"])));
+      })
+      .catch(() => !cancelled && setOwners(new Map()));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const ownerOf = (c: string) => owners?.get(collectorKeyOf(c)) ?? null;
+  // Aynı tahsilatın farklı yazımları tek seçenek
+  const options = [...new Map(collectors.filter(Boolean).map((c) => [collectorKeyOf(c), c])).values()].sort((a, b) =>
+    a.localeCompare(b, "tr", { numeric: true }),
+  );
+  const owner = value ? ownerOf(value) : null;
   return (
     <>
-      <input
+      <select
         id={id}
-        list={listId}
         value={value}
-        disabled={disabled}
-        maxLength={100}
+        disabled={disabled || owners === null}
         onChange={(e) => onChange(e.target.value)}
-        placeholder="ör. Tahsilat-10 (031)"
-        className="h-8 w-56 rounded-md border border-input bg-background px-2 text-xs"
-      />
-      <datalist id={listId}>
-        {collectors.map((c) => (
-          <option key={c} value={c} />
+        className={cn(
+          "h-8 min-w-56 rounded-md border bg-background px-2 text-xs",
+          value ? "border-sky-400 ring-1 ring-sky-400" : "border-input",
+        )}
+      >
+        <option value="">{owners === null ? "Yükleniyor…" : "Tahsilat seçin"}</option>
+        {options.map((c) => (
+          <option key={c} value={c}>
+            {c} — {ownerOf(c) ?? "sorumlu yok"}
+          </option>
         ))}
-      </datalist>
+      </select>
+      {value && (
+        <span className={cn("text-[11px]", owner ? "text-muted-foreground" : "font-medium text-amber-700")}>
+          {owner ? `→ Taşınınca ${owner} görür` : "→ Bu tahsilatın sorumlusu yok; önce Tahsilat atamaları'ndan kişi verin"}
+        </span>
+      )}
     </>
   );
 }
@@ -497,7 +536,7 @@ function MovePanel({
         <h2 className="text-base font-semibold">Firmaları başka tahsilata taşı</h2>
         <p className="text-xs text-muted-foreground">
           {filterLabel ? `“${filterLabel}” listesindeki` : "Listedeki"} firmalardan seçin, yeni Tahsilat Takibi&apos;ni
-          yazın. DİA&apos;daki değer değişmez; Kokpit&apos;te sonraki Excel yüklemelerinde de yeni değer geçerli olur ve firma o
+          listeden seçin. DİA&apos;daki değer değişmez; Kokpit&apos;te sonraki Excel yüklemelerinde de yeni değer geçerli olur ve firma o
           tahsilatın sorumlusuna geçer.
         </p>
       </div>

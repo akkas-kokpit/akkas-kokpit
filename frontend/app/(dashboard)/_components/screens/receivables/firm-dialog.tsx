@@ -92,7 +92,7 @@ const MODE_HINTS: Record<CollectionMode, string> = {
   CALL_ONLY: "Mesaj gitmez; borç kurala uyunca \"Aranacak\" listesine düşer",
 };
 
-type ReminderType = "date" | "monthly";
+type ReminderType = "date" | "monthly" | "every";
 
 type Tab = "whatsapp" | "contacts" | "settings" | "notes" | "invoices" | "history";
 
@@ -646,6 +646,7 @@ function TabButton({
 }
 
 function reminderTitle(r: ReceivableReminder) {
+  if (r.everyMonths) return `${r.everyMonths} ayda bir hatırlat`;
   if (r.monthlyDay) return `Her ayın ${dayLocative(r.monthlyDay)} hatırlat`;
   return `${r.kind === "PROMISE" ? "Ödeme sözü" : "Hatırlatma"}: ${formatDate(r.date!)}`;
 }
@@ -774,7 +775,7 @@ function ReminderItem({
       <div className="flex flex-col">
         <span className="font-medium">{reminderTitle(reminder)}</span>
         <span className="text-xs text-muted-foreground">
-          {reminder.monthlyDay && reminder.nextDate && `Sıradaki: ${formatDate(reminder.nextDate)} · `}
+          {(reminder.monthlyDay || reminder.everyMonths) && reminder.nextDate && `Sıradaki: ${formatDate(reminder.nextDate)} · `}
           {reminder.note && `${reminder.note} · `}
           {reminder.createdBy ?? "—"}, {formatDateTime(reminder.createdAt)} · o günkü bakiye{" "}
           {formatMoney(reminder.balanceAtStart)}
@@ -800,6 +801,7 @@ function ReminderForm({
     kind: "REMIND";
     date?: string | null;
     monthlyDay?: number | null;
+    everyMonths?: number | null;
     note?: string | null;
   }) => Promise<boolean>;
 }) {
@@ -807,6 +809,7 @@ function ReminderForm({
   const [type, setType] = useState<ReminderType>("date");
   const [date, setDate] = useState("");
   const [day, setDay] = useState(5);
+  const [every, setEvery] = useState(3);
   const [note, setNote] = useState("");
 
   if (!open) {
@@ -824,7 +827,9 @@ function ReminderForm({
     const ok = await onAdd(
       type === "monthly"
         ? { kind: "REMIND", monthlyDay: day, note: note.trim() || null }
-        : { kind: "REMIND", date, note: note.trim() || null },
+        : type === "every"
+          ? { kind: "REMIND", date, everyMonths: every, note: note.trim() || null }
+          : { kind: "REMIND", date, note: note.trim() || null },
     );
     if (ok) setOpen(false);
   }
@@ -836,6 +841,7 @@ function ReminderForm({
           [
             ["date", "Bu tarihte hatırlat"],
             ["monthly", "Her ay hatırlat"],
+            ["every", "Birkaç ayda bir hatırlat"],
           ] as [ReminderType, string][]
         ).map(([t, label]) => (
           <button
@@ -851,7 +857,23 @@ function ReminderForm({
           </button>
         ))}
       </div>
-      <div className="grid gap-2 sm:grid-cols-[150px_1fr]">
+      <div className={cn("grid gap-2", type === "every" ? "sm:grid-cols-[150px_150px_1fr]" : "sm:grid-cols-[150px_1fr]")}>
+        {type === "every" && (
+          <label className="flex flex-col gap-1 text-xs">
+            <span className="text-muted-foreground">Kaç ayda bir?</span>
+            <select
+              value={every}
+              onChange={(e) => setEvery(Number(e.target.value))}
+              className="h-9 rounded-lg border border-input bg-background px-2.5 text-sm"
+            >
+              {[2, 3, 4, 6, 12].map((n) => (
+                <option key={n} value={n}>
+                  {n === 12 ? "Yılda bir (12 ay)" : `${n} ayda bir`}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {type === "monthly" ? (
           <label className="flex flex-col gap-1 text-xs">
             <span className="text-muted-foreground">Ayın kaçında?</span>
@@ -869,7 +891,7 @@ function ReminderForm({
           </label>
         ) : (
           <label className="flex flex-col gap-1 text-xs">
-            <span className="text-muted-foreground">Hatırlatma tarihi</span>
+            <span className="text-muted-foreground">{type === "every" ? "İlk hatırlatma" : "Hatırlatma tarihi"}</span>
             <input
               type="date"
               min={today}
@@ -893,7 +915,9 @@ function ReminderForm({
       <p className="text-xs text-muted-foreground">
         {type === "monthly"
           ? "Her ay seçilen gün hatırlatma gider; o ay borcu yoksa atlanır. Bu firmaya başka otomatik mesaj gitmez."
-          : "O tarihe kadar mesaj gitmez; o gün hatırlatma gider. Önceden ödeme gelirse kendiliğinden kapanır."}
+          : type === "every"
+            ? `İlk hatırlatma seçilen gün, sonra ${every} ayda bir aynı gün gider; borcu yoksa atlanır. Aradaki aylarda bu firmaya başka otomatik mesaj gitmez.`
+            : "O tarihe kadar mesaj gitmez; o gün hatırlatma gider. Önceden ödeme gelirse kendiliğinden kapanır."}
       </p>
       <div className="flex justify-end gap-2">
         <Button variant="outline" className="h-9 px-3" onClick={() => setOpen(false)} disabled={busy}>
@@ -1465,7 +1489,9 @@ function AssigneeSection({
       </p>
       {canAssign && (
         <label className="flex flex-wrap items-center gap-2">
-          <span className="text-muted-foreground">Firmaya özel sorumlu</span>
+          <span className="text-muted-foreground" title="Tahsilat takibini değiştirmeden yalnız bu firmayı bir kişiye verir. Taşımada gerekmez.">
+            Firmaya özel sorumlu <span className="text-[10px]">(gerekirse)</span>
+          </span>
           <select
             value={picked}
             disabled={busy || users === null}
