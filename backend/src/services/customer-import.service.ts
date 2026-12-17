@@ -25,7 +25,8 @@
 import ExcelJS from "exceljs";
 
 import { AppError } from "../errors/app-error.js";
-import { codeIndexKey, codeKeyOf, unitKeyOf } from "../utils/cari-code.js";
+import { codeKeyOf, unitKeyOf } from "../utils/cari-code.js";
+import { knownCodeUnits, unitOfCode } from "./cari-code-units.js";
 import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
 import {
   coreTokens,
@@ -280,6 +281,8 @@ export async function planCustomerImport(
   });
   // Kayıtlı cari kodları: grup şirketi + kod → firma
   const savedCodes = await db.customerCode.findMany({ select: { unitKey: true, code: true, customerId: true } });
+  // Firma cari koduyla tanınır: kayıtlı kodun grup şirketi dosyadaki "Firma Adı" yazımından bağımsız
+  const knownCodes = await knownCodeUnits(db);
   const byCode = new Map(savedCodes.map((c) => [`${c.unitKey}|${c.code}`, c.customerId]));
   const existingById = new Map(existing.map((f) => [f.id, f]));
 
@@ -333,11 +336,13 @@ export async function planCustomerImport(
     const out: { unit: string; unitKey: string; code: string }[] = [];
     for (const r of [group.kept, ...group.merged]) {
       if (!r.code) continue;
-      const unit = unitOfRow.get(r) ?? r.name ?? "";
-      const key = codeIndexKey(unit, r.code);
+      const found = unitOfCode(knownCodes, r.code);
+      const unit = (found ? found.unit : null) ?? unitOfRow.get(r) ?? r.name ?? "";
+      const unitKey = found ? found.unitKey : unitKeyOf(unit);
+      const key = `${unitKey}|${codeKeyOf(r.code)}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      out.push({ unit, unitKey: unitKeyOf(unit), code: r.code });
+      out.push({ unit, unitKey, code: r.code });
     }
     return out;
   };

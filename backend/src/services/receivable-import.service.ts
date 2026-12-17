@@ -33,6 +33,7 @@ import { todayInIstanbul } from "../utils/istanbul-date.js";
 import { companyKey, type Db } from "./customer-registry.js";
 import { kapsoStatus } from "./receivable-message.service.js";
 import { relinkFirmRefs } from "./receivable-relink.service.js";
+import { resolveUnitsByCode } from "./cari-code-units.js";
 import {
   applyInferences,
   decide,
@@ -80,7 +81,7 @@ const HEADER_ALIASES: Record<Field, string[]> = {
     "musteri unvani", "cari adi", "cari hesap adi", "musteri", "musteri adi",
   ],
   unit: [
-    "grup sirketleri", "grup sirketi", "grup sirket", "grup sirketi adi",
+    "grup sirketleri", "grup sirketi", "grup sirket", "grup sirketi adi", "grup sirket adi", "grup sirketleri adi",
     "firma adi", "birim", "birim adi", "sube", "sube adi", "sirket", "sirket adi", "firma", "firma kodu",
     "sirket kodu", "isletme", "isletme adi", "isletme kodu", "alt cari", "cari grubu", "grup", "kurum",
   ],
@@ -1062,8 +1063,10 @@ async function planUpload(
   /** undefined: dosyadan bul · "" ya da null: bütün liste · değer: yalnız o tahsilat */
   collectorInput?: string | null,
 ) {
-  const choice = applyUnitChoice(sheet, unitInput);
+  const chosen = applyUnitChoice(sheet, unitInput);
   await assertCodeKeysMigrated(db);
+  // Firma cari koduyla tanınır: kayıtlı kodun grup şirketi dosyadaki yazımdan bağımsız
+  const choice = { ...chosen, rows: await resolveUnitsByCode(db, chosen.rows) };
   const matched = await matchReceivables(db, choice.rows);
   const latest = await latestRows(db);
 
