@@ -12,6 +12,7 @@
  *    ekranda "tahmini" yazar.
  */
 import ExcelJS from "exceljs";
+import { resolveUnitsByCode } from "./cari-code-units.js";
 
 import { Prisma, type PrismaClient } from "../generated/prisma/client.js";
 import { normalizeSearch } from "../utils/customer-search.js";
@@ -222,7 +223,11 @@ async function prepare(db: Db, sheet: ParsedMovementSheet, unitInput?: string | 
   await assertCodeKeysMigrated(db);
   const chosen = unitInput?.trim() || null;
   const hasUnitColumn = sheet.rows.some((r) => r.unit);
-  const rows = sheet.rows.map((r) => ({ ...r, unit: hasUnitColumn ? r.unit : chosen }));
+  // Firma cari koduyla tanınır: kayıtlı kodun grup şirketi dosyadaki yazımdan bağımsız
+  const rows = await resolveUnitsByCode(
+    db,
+    sheet.rows.map((r) => ({ ...r, unit: hasUnitColumn ? r.unit : chosen })),
+  );
   const matched = await matchReceivables(
     db,
     rows.map((r) => ({ ...r, phoneRaw: null, mobile: null, hasOtherPhone: false, balance: 0 }) as unknown as ReceivableRow),

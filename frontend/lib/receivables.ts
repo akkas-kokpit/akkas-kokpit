@@ -274,6 +274,8 @@ export type DiaInfo = {
   callStatus?: string | null;
   yearCollected?: number | null;
   nearDue?: number | null;
+  /** Fatura Durumu */
+  invoiceStatus?: string | null;
 };
 
 /** DİA ayrıntılı listesindeki açık fatura (Tür "AF" = devreden / açılış) */
