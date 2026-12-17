@@ -559,39 +559,10 @@ export function FirmPanel({
 
         {firm && tab === "history" && (
           <div className="flex flex-col gap-4">
+            <BalanceHistory history={current?.history ?? []} />
             <section className="flex flex-col gap-1.5">
-              <h3 className="text-xs font-semibold">Bakiye geçmişi</h3>
-              {current?.history?.length ? (
-                <table className="w-full text-[11px]">
-                  <tbody className="[&>tr]:border-b [&>tr:last-child]:border-0 [&_td]:py-1">
-                    {current.history.map((h, i) => {
-                      const older = current.history?.[i + 1];
-                      const diff = older ? Math.round((h.balance - older.balance) * 100) / 100 : null;
-                      return (
-                        <tr key={h.importId}>
-                          <td className="text-muted-foreground">{formatDateTime(h.importedAt)}</td>
-                          <td className="text-muted-foreground">
-                            {h.units.length > 1 && h.units.map((u) => `${u.unit ?? "–"} ${formatMoney(u.balance)}`).join(" · ")}
-                          </td>
-                          <td className="text-right font-medium tabular-nums">
-                            {formatMoney(h.balance)}
-                            {diff !== null && diff !== 0 && (
-                              <span className={cn("ml-1", diff < 0 ? "text-emerald-700" : "text-red-700")}>
-                                {diff < 0 ? "↓" : "↑"}
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              ) : (
-                <p className="text-[11px] text-muted-foreground">Kayıt yok.</p>
-              )}
-            </section>
-            <section className="flex flex-col gap-1.5">
-              <h3 className="text-xs font-semibold">Tahsilat geçmişi</h3>
+              <h3 className="text-xs font-semibold">İşlem geçmişi</h3>
+              <p className="-mt-1 text-[10px] text-muted-foreground">Mesajlar, notlar, sözler, taşımalar</p>
               {firm.logs.length ? (
                 <ul className="flex flex-col gap-1.5 text-[11px]">
                   {firm.logs.map((l) => (
@@ -604,7 +575,7 @@ export function FirmPanel({
                   ))}
                 </ul>
               ) : (
-                <p className="text-[11px] text-muted-foreground">Henüz kayıt yok.</p>
+                <p className="text-[11px] text-muted-foreground">Henüz işlem yok.</p>
               )}
             </section>
           </div>
@@ -1528,6 +1499,87 @@ function AssigneeSection({
             </>
           )}
         </label>
+      )}
+    </section>
+  );
+}
+
+/* ---------- Bakiye geçmişi: her yüklemede bakiye ve ne kadar değiştiği ---------- */
+
+/**
+ * Yüklemeler arası bakiye düşüşü = gelen ödeme, artış = yeni borç (fatura).
+ * Üstte özet: toplam gelen ödeme, son ödeme tarihi.
+ */
+function BalanceHistory({ history }: { history: FirmHistoryItem[] }) {
+  const rows = history.map((h, i) => {
+    const older = history[i + 1];
+    const diff = older ? Math.round((h.balance - older.balance) * 100) / 100 : null;
+    return { ...h, diff };
+  });
+  const payments = rows.filter((r) => r.diff !== null && r.diff < -0.5);
+  const paidTotal = Math.round(payments.reduce((t, r) => t - (r.diff ?? 0), 0) * 100) / 100;
+  const lastPaid = payments[0];
+  return (
+    <section className="flex flex-col gap-1.5">
+      <h3 className="text-xs font-semibold">Bakiye geçmişi</h3>
+      {rows.length ? (
+        <>
+          <p className="rounded-lg border border-border bg-muted/30 px-3 py-1.5 text-[11px]">
+            {payments.length ? (
+              <>
+                Yüklemeler arasında gelen ödeme:{" "}
+                <b className="text-emerald-700 dark:text-emerald-400">{formatMoney(paidTotal)}</b>
+                {" · "}son ödeme {formatDay(lastPaid.importedAt)} yüklemesinde ({formatMoney(-(lastPaid.diff ?? 0))})
+              </>
+            ) : rows.length > 1 ? (
+              "Yüklemeler arasında ödeme görülmedi (bakiye düşmedi)."
+            ) : (
+              "İlk yükleme: ödeme, sonraki yüklemelerde bakiye düşünce görünür."
+            )}
+          </p>
+          <table className="w-full text-[11px]">
+            <thead className="text-[10px] text-muted-foreground">
+              <tr className="[&>th]:pb-1 [&>th]:font-normal">
+                <th className="text-left">Yükleme</th>
+                <th className="text-right">Bakiye</th>
+                <th className="text-right">Değişim</th>
+              </tr>
+            </thead>
+            <tbody className="[&>tr]:border-t [&_td]:py-1">
+              {rows.map((h) => (
+                <tr key={h.importId}>
+                  <td>
+                    <span className="text-muted-foreground">{formatDateTime(h.importedAt)}</span>
+                    {h.units.filter((u) => Math.abs(u.balance) > 0.005).length > 1 && (
+                      <span className="block text-[10px] text-muted-foreground">
+                        {h.units
+                          .filter((u) => Math.abs(u.balance) > 0.005)
+                          .map((u) => `${u.unit ?? "–"} ${formatMoney(u.balance)}`)
+                          .join(" · ")}
+                      </span>
+                    )}
+                  </td>
+                  <td className="text-right font-medium tabular-nums">{formatMoney(h.balance)}</td>
+                  <td className="text-right tabular-nums">
+                    {h.diff === null ? (
+                      <span className="text-muted-foreground">ilk yükleme</span>
+                    ) : h.diff < -0.5 ? (
+                      <span className="font-medium text-emerald-700 dark:text-emerald-400">
+                        ↓ {formatMoney(-h.diff)} ödeme geldi
+                      </span>
+                    ) : h.diff > 0.5 ? (
+                      <span className="text-red-700 dark:text-red-400">↑ {formatMoney(h.diff)} yeni borç</span>
+                    ) : (
+                      <span className="text-muted-foreground">değişmedi</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      ) : (
+        <p className="text-[11px] text-muted-foreground">Kayıt yok.</p>
       )}
     </section>
   );

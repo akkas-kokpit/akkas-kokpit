@@ -1069,6 +1069,58 @@ function applyUnitChoice(sheet: ParsedReceivableSheet, unitInput: string | null 
  */
 const collectorNorm = (v: string | null | undefined) => collectorKey(v);
 
+const isCarryInvoice = (i: { type: string }) => i.type.trim().toLocaleUpperCase("tr-TR") === "AF";
+
+/**
+ * Taşınan faturalar bugünkü bakiyeden fazlaysa aradaki fark ödenmiştir: en eski faturadan
+ * (önce devreden "AF", sonra tarihe göre) başlayarak kapatılır; kısmen kapanan faturanın
+ * kalanı azalır. Bakiye faturalardan fazlaysa (yeni fatura kesilmiş) faturalar aynen kalır.
+ */
+export function payOldestFirst(invoices: OpenInvoice[], balance: number): OpenInvoice[] {
+  const total = invoices.reduce((t, i) => t + i.left, 0);
+  let paid = Math.round((total - balance) * 100) / 100;
+  if (paid <= 0.5) return invoices;
+  const order = invoices
+    .map((inv, index) => ({ inv, index }))
+    .sort(
+      (a, b) =>
+        Number(isCarryInvoice(b.inv)) - Number(isCarryInvoice(a.inv)) ||
+        (a.inv.date ?? "").localeCompare(b.inv.date ?? "") ||
+        a.index - b.index,
+    );
+  const kept = new Map<number, OpenInvoice>();
+  for (const { inv, index } of order) {
+    if (paid >= inv.left - 0.005) {
+      paid = Math.round((paid - inv.left) * 100) / 100;
+      continue;
+    }
+    const left = Math.round((inv.left - paid) * 100) / 100;
+    kept.set(index, { ...inv, left, paid: Math.round(((inv.paid ?? 0) + paid) * 100) / 100 });
+    paid = 0;
+  }
+  return invoices.map((_, index) => kept.get(index)).filter((i): i is OpenInvoice => !!i);
+}
+
+/** Açık faturalardan: en eski ödenmemiş, açık fatura sayısı, devreden var mı, ay ay tutar */
+function summarizeOpenInvoices(list: OpenInvoice[]) {
+  const dated = list.map((i) => i.date).filter((d): d is string => !!d).sort();
+  const byMonth = new Map<string, InvoiceMonth>();
+  for (const i of list) {
+    if (isCarryInvoice(i) || !i.date) continue;
+    const m = i.date.slice(0, 7);
+    const v = byMonth.get(m) ?? { month: m, amount: 0, left: 0 };
+    v.amount = Math.round((v.amount + (i.amount ?? i.left)) * 100) / 100;
+    v.left = Math.round((v.left + i.left) * 100) / 100;
+    byMonth.set(m, v);
+  }
+  return {
+    oldestUnpaid: dated[0] ?? null,
+    openInvoices: list.filter((i) => !isCarryInvoice(i)).length,
+    carryOver: list.some(isCarryInvoice),
+    invoiceMonths: [...byMonth.values()].sort((a, b) => a.month.localeCompare(b.month)),
+  };
+}
+
 async function planUpload(
   db: Db,
   sheet: ParsedReceivableSheet,
@@ -1203,13 +1255,14 @@ async function planUpload(
       const p = prevDetail.get(r.firmKey);
       if (!p || r.balance <= 0 || r.invoices?.length) continue;
       const from = p.invoicesFrom ?? p.seenAt;
+      // Arada gelen ödeme en eski faturadan başlayarak düşülür (DİA da böyle kapatır): kalan
+      // bakiye kadar en yeni faturalar açık kalır. Yoksa ödeme gelmiş firma "11 aydır ödenmiyor"
+      // görünür ve mesaj gider.
+      const open = payOldestFirst(p.invoices as OpenInvoice[], r.balance);
       Object.assign(r, {
-        invoices: p.invoices as OpenInvoice[],
-        invoiceMonths: (p.invoiceMonths as InvoiceMonth[] | null) ?? null,
-        oldestUnpaid: p.oldestUnpaid ? p.oldestUnpaid.toISOString().slice(0, 10) : null,
-        openInvoices: p.openInvoices,
+        ...summarizeOpenInvoices(open),
+        invoices: open,
         invoiceMonthly: p.invoiceMonthly === null ? null : Number(p.invoiceMonthly),
-        carryOver: p.carryOver,
         invoicesFrom: from,
       });
       invoicesCarried++;
