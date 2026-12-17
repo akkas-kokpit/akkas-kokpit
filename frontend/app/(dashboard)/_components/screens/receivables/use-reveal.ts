@@ -26,5 +26,7 @@ export function useReveal(total: number, resetKey: string, step = 100) {
     return () => io.disconnect();
   }, [count, total, resetKey, step]);
 
-  return { count: Math.min(count, total), more: count < total, sentinel };
+  /** Hepsini göster ("en alta" için) */
+  const showAll = () => setState({ key: resetKey, count: Math.max(total, step) });
+  return { count: Math.min(count, total), more: count < total, sentinel, showAll };
 }

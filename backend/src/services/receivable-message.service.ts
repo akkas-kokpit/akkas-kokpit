@@ -48,6 +48,7 @@ import {
   decide,
   DEFAULT_FIRM_STATE,
   effectiveBalance,
+  paymentsThisMonth,
   firmRefOf,
   guessMediaType,
   trMobile,
@@ -306,6 +307,8 @@ export async function sendReceivableMessages(
     forced: boolean;
   };
   const jobs: Job[] = [];
+  // Bu ay ödeme gelen küçük borçlara mesaj gitmez (kural: unitRuleReason)
+  const monthPaid = await paymentsThisMonth(prisma, refs);
   for (const ref of refs) {
     const f = firms.get(ref);
     if (!f) {
@@ -314,7 +317,10 @@ export async function sendReceivableMessages(
     }
     let state = states.get(ref) ?? DEFAULT_FIRM_STATE;
     const input = {
-      ...effectiveBalance(f.rows.map((r) => ({ ...r, seenAt: r.seenAt ?? last.createdAt }))),
+      ...effectiveBalance(
+        f.rows.map((r) => ({ ...r, seenAt: r.seenAt ?? last.createdAt })),
+        monthPaid.get(ref),
+      ),
       hasMobile: !!f.mobile,
       mobile: f.mobile,
     };

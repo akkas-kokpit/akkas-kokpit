@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Download, Filter as FilterIcon, MessageCircle, Search, X } from "lucide-react";
 
 import { downloadReceivablesExcel, formatMoney, monthLong, monthShort, type PaymentCalendars } from "@/lib/receivables";
@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 
 import { FreshTag, InvoiceTag } from "./fresh-tag";
 import { ReplyTag } from "./reply-tag";
+import { JumpButtons } from "./table-tools";
 import { useReveal } from "./use-reveal";
 import { normalize, payStatus, shortMoney, type DisplayRow, type PayTone } from "./rows";
 
@@ -181,7 +182,8 @@ export function TableView({
     };
   }, [rows, calendars, query, filter, sort, replied, fresh, dia]);
 
-  const { count, more, sentinel } = useReveal(
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const { count, more, sentinel, showAll } = useReveal(
     list.filtered.length,
     `${query}|${filter}|${sort}|${replied}|${fresh}|${dia.customerStatus}|${dia.workStatus}`,
   );
@@ -282,6 +284,7 @@ export function TableView({
           </div>
         )}
         <div className="ml-auto flex items-center gap-2 text-xs">
+          {list.filtered.length > 15 && <JumpButtons scrollRef={scrollRef} beforeBottom={showAll} />}
           <label className="flex items-center gap-1 text-muted-foreground">
             Sırala
             <select
@@ -354,7 +357,7 @@ export function TableView({
         <Legend className="border border-dashed border-slate-400 bg-transparent">Bakiyeden tahmin</Legend>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto">
         <table className="w-full min-w-[900px] table-fixed text-sm">
           <colgroup>
             <col className="w-[26%]" />

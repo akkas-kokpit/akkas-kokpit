@@ -1,12 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 
 import { formatMoney, formatMoneyShort, monthShort, type PaymentCalendars } from "@/lib/receivables";
 import { cn } from "@/lib/utils";
 
 import { ReplyTag } from "./reply-tag";
+import { JumpButtons, SortTh, sortBy, useSort } from "./table-tools";
 import { useReveal } from "./use-reveal";
 import { normalize, payStatus, RISK_META, riskOf, type DisplayRow, type Risk } from "./rows";
 
@@ -47,10 +48,16 @@ export function RiskView({
   const sum = (list: DisplayRow[]) => list.reduce((s, r) => s + r.balance, 0);
   const total = RISKS.reduce((s, k) => s + sum(groups[k]), 0);
   const q = normalize(query);
-  const list = q
-    ? groups[risk].filter((r) => normalize([r.title, r.customerName, r.code].filter(Boolean).join(" ")).includes(q))
-    : groups[risk];
-  const { count, more, sentinel } = useReveal(list.length, `${risk}|${query}`);
+  const { sort, toggle: toggleSort } = useSort<"title" | "balance" | "months">({ balance: "desc", months: "asc", title: "asc" });
+  const list = sortBy(
+    q
+      ? groups[risk].filter((r) => normalize([r.title, r.customerName, r.code].filter(Boolean).join(" ")).includes(q))
+      : groups[risk],
+    sort,
+    (r, key) => (key === "title" ? r.title : key === "balance" ? r.balance : (r.oldestUnpaid ?? null)),
+  );
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const { count, more, sentinel, showAll } = useReveal(list.length, `${risk}|${query}|${sort?.key ?? ""}${sort?.dir ?? ""}`);
   const pageRows = list.slice(0, count);
 
   function choose(k: Risk) {
@@ -108,7 +115,10 @@ export function RiskView({
           <h3 className={cn("text-sm font-semibold", RISK_META[risk].text)}>
             {RISK_META[risk].title} · {list.length.toLocaleString("tr-TR")} firma
           </h3>
-          <span className="text-xs text-muted-foreground">en yüksek borçtan başlayarak</span>
+          <span className="text-xs text-muted-foreground">
+            {sort ? "başlığa göre sıralı" : "en yüksek borçtan başlayarak · başlığa tıklayıp sıralayabilirsiniz"}
+          </span>
+          {list.length > 15 && <JumpButtons scrollRef={scrollRef} beforeBottom={showAll} />}
           <label className="ml-auto flex h-8 w-full items-center gap-2 rounded-lg border border-input bg-background px-2.5 focus-within:ring-2 focus-within:ring-ring sm:w-56">
             <Search className="size-4 text-muted-foreground" aria-hidden />
             <span className="sr-only">Firma ara</span>
@@ -123,7 +133,7 @@ export function RiskView({
             />
           </label>
         </div>
-        <div className="min-h-0 flex-1 overflow-auto">
+        <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto">
           <table className="w-full min-w-[820px] table-fixed text-sm">
             <colgroup>
               <col className="w-[34%]" />
@@ -134,10 +144,16 @@ export function RiskView({
             </colgroup>
             <thead className="sticky top-0 z-10 bg-card text-[11px] text-muted-foreground">
               <tr className="border-b border-border [&>th]:px-3 [&>th]:py-2 [&>th]:text-left [&>th]:font-medium">
-                <th>Firma</th>
-                <th className="text-right!">Borç</th>
+                <SortTh label="Firma" sortKey="title" sort={sort} onSort={toggleSort} />
+                <SortTh label="Borç" sortKey="balance" sort={sort} onSort={toggleSort} className="text-right!" right />
                 <th>Son 6 ay</th>
-                <th>Ödeme</th>
+                <SortTh
+                  label="Ödeme"
+                  sortKey="months"
+                  sort={sort}
+                  onSort={toggleSort}
+                  hint="En eski ödenmemiş faturaya göre (en uzun süre ödemeyen önce)"
+                />
                 <th>Ne yapılacak</th>
               </tr>
             </thead>
