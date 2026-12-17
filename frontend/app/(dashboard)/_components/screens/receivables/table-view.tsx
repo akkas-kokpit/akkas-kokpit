@@ -57,9 +57,9 @@ const EMPTY = "__bos__";
 
 const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "Tümü" },
-  { key: "bad", label: "Ödemiyor" },
-  { key: "warn", label: "Düzensiz / son ay ödemedi" },
-  { key: "good", label: "Düzenli" },
+  { key: "bad", label: "3+ aydır ödenmiyor" },
+  { key: "warn", label: "1–2 aydır ödenmiyor" },
+  { key: "good", label: "Güncel" },
   { key: "none", label: "Bilgi yok" },
 ];
 
@@ -135,7 +135,7 @@ export function TableView({
         const cal = calendars?.firms[r.firmRef];
         const status =
           r.balance > 0
-            ? payStatus(cal)
+            ? payStatus(cal, r)
             : { label: r.credit > 0 ? "Alacaklı" : "Borcu yok", tone: "none" as PayTone };
         return { r, cal, status };
       });
@@ -350,7 +350,6 @@ export function TableView({
         <Legend className="bg-emerald-200">Ödedi</Legend>
         <Legend className="bg-amber-200">Kısmen ödedi</Legend>
         <Legend className="bg-red-200">Ödemedi</Legend>
-        <Legend className="border border-sky-300 bg-sky-50">Listeden çıktı (bilgi yok)</Legend>
         <Legend className="bg-muted">Borcu yoktu / bilgi yok</Legend>
         <Legend className="border border-dashed border-slate-400 bg-transparent">Bakiyeden tahmin</Legend>
       </div>

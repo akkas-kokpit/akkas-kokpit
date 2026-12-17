@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * Ödeme takvimi: son 12 ay, her ay bir kutu.
- * Yeşil = ödedi, kırmızı = ödemedi, mavi = listeden çıktı (son Excel'de yok, ödeme bilgisi
+ * Yeşil = ödedi, kırmızı = ödemedi, gri = bilgi yok (son Excel'de olmayan fatura da: ödeme bilgisi
  * gelmedi; ödendi sayılmaz), açık gri = borcu yoktu, kesikli = bilgi yok.
  * "~" = tahsilat dosyası yok, bakiye değişiminden tahmin.
  */
@@ -168,7 +168,6 @@ export function PaymentCalendarStrip({
         <Legend className="border-emerald-200 bg-emerald-50">Ödedi</Legend>
         <Legend className="border-amber-200 bg-amber-50">Kısmen ödedi</Legend>
         <Legend className="border-red-200 bg-red-50">Ödemedi</Legend>
-        <Legend className="border-sky-300 bg-sky-50">{GONE_LABEL} (son Excel&apos;de yok, ödeme bilgisi yok)</Legend>
         <Legend className="border-slate-200 bg-slate-50">Borcu yoktu</Legend>
         <Legend className="border-dashed border-slate-300">Bilgi yok</Legend>
         {estimated && (

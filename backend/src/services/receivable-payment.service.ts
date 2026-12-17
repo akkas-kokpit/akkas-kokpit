@@ -782,11 +782,12 @@ function calendarOf(data: CalendarData, firmRef: string): PaymentCalendar {
     }
     // DİA faturaları (fatura ayına göre): kalan yok → ödedi, tahsil edilen var → kısmen,
     // hiç tahsil yok → ödemedi. Kalan yok ama bir kısmı listeden çıktıysa (ödeme bilgisi
-    // gelmedi) → "listeden çıktı". Tahsilat dosyasında o ay ödeme görüldüyse o geçerli.
+    // gelmedi) → "bilgi yok" (gri; ayrı mavi renk 17 Aralık'ta kaldırıldı, tutar ipucunda).
+    // Tahsilat dosyasında o ay ödeme görüldüyse o geçerli.
     const inv = openInvoices?.get(month);
     if (inv && !(covered.has(month) && (byMonth.get(month)?.paid ?? 0) > 0)) {
       const status: CalendarStatus =
-        inv.left > 0.005 ? (inv.paid > 0.005 ? "partial" : "unpaid") : inv.closed > 0.005 ? "gone" : "paid";
+        inv.left > 0.005 ? (inv.paid > 0.005 ? "partial" : "unpaid") : inv.closed > 0.005 ? "none" : "paid";
       return {
         month,
         status,

@@ -151,7 +151,7 @@ export function RiskView({
               )}
               {pageRows.map((r) => {
                 const cal = calendars?.firms[r.firmRef];
-                const status = payStatus(cal);
+                const status = payStatus(cal, r);
                 return (
                   <tr key={r.firmRef} onClick={() => onOpen(r)} className="cursor-pointer border-b border-border/60 hover:bg-muted/40">
                     <td className="px-3 py-1.5">
