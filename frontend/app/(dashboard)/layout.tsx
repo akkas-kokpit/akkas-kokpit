@@ -31,10 +31,16 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
   );
 }
 
-/** Rapor hatırlatması yalnız rapor yazanlara gittiği için izin de yalnız onlara sorulur */
+/**
+ * Hatırlatmalar yalnız rapor yazanlara ve araç planı girenlere gittiği için
+ * bildirim izni de yalnız onlara sorulur
+ */
 function PushAsk() {
   const user = useSessionUser();
-  return hasPermission(user, "my-report:write") ? <PushAutoSetup /> : null;
+  return hasPermission(user, "my-report:write") ||
+    hasPermission(user, "my-entries:manage") ? (
+    <PushAutoSetup />
+  ) : null;
 }
 
 function PermissionGate({ children }: { children: ReactNode }) {
