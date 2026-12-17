@@ -6,6 +6,10 @@
  *     Sunucuda: docker exec akkas-kokpit-prod-backend node dist/scripts/not-aktarimi.js /tmp/notlar.xlsx
  *   Uygulama (tek işlem; hata olursa hiçbir şey yazılmaz):
  *     ... not-aktarimi.js /tmp/notlar.xlsx --uygula
+ *   Kokpit'te henüz olmayan cari kodları da (ör. hepsi OSGB carisi):
+ *     ... not-aktarimi.js /tmp/notlar.xlsx --grup=OSGB [--uygula]
+ *     Not "k:osgb:<kod>" anahtarıyla kaydedilir; firma sonra Cari Borçlar / Cari Aktarımı ile OSGB
+ *     koduyla gelince notlar kendiliğinden o firmada görünür.
  *
  * Excel sütunları (başlık adları, sıra önemsiz):
  *   İlgili Kullanıcı · Cari Kodu · Cari Ünvan · Tarih · Saat · Görüşme Şekli · Konu · Not
@@ -26,6 +30,8 @@ import { codeRefOf } from "../services/receivable-import.service.js";
 import { normalizeSearch } from "../utils/customer-search.js";
 
 const APPLY = process.argv.includes("--uygula");
+/** Kokpit'te olmayan kodlar bu grup şirketinin carisi sayılır (ör. --grup=OSGB) */
+const UNKNOWN_UNIT = process.argv.find((a) => a.startsWith("--grup="))?.slice("--grup=".length).trim() || null;
 const file = process.argv.slice(2).find((a) => !a.startsWith("--"));
 
 const FIELDS = {
@@ -132,6 +138,8 @@ async function main() {
   const planned: Planned[] = [];
   const noCode: string[] = [];
   const unknownCode: string[] = [];
+  const unitsOfKnown = new Map<string, number>();
+  let assumed = 0;
   const noDate: number[] = [];
   const emptyNote: number[] = [];
   const userMap = new Map<string, { user: string | null; count: number }>();
@@ -152,11 +160,14 @@ async function main() {
       emptyNote.push(r);
       return;
     }
-    const found = unitOfCode(known, code);
+    const knownUnit = unitOfCode(known, code);
+    if (knownUnit) unitsOfKnown.set(knownUnit.unitKey, (unitsOfKnown.get(knownUnit.unitKey) ?? 0) + 1);
+    const found = knownUnit ?? (UNKNOWN_UNIT ? { unitKey: normalizeSearch(UNKNOWN_UNIT), unit: UNKNOWN_UNIT } : null);
     if (!found) {
       unknownCode.push(`satır ${r}: ${code} ${title}`);
       return;
     }
+    if (!knownUnit) assumed++;
     const day = cols.has("date") ? dayOf(row.getCell(cols.get("date")!)) : null;
     if (!day) {
       noDate.push(r);
@@ -208,6 +219,15 @@ async function main() {
       `firma: ${new Set(toWrite.map((p) => p.firmRef)).size} (Kokpit'te kaydı olmayan ${refs.filter((r) => !firmId.has(r)).length} firma için kayıt açılacak)`,
   );
   if (planned.length - toWrite.length) console.log(`Zaten aktarılmış / dosyada tekrar: ${planned.length - toWrite.length} (atlanır)`);
+  console.log(
+    `Kokpit'te kayıtlı kodların grup şirketi: ${[...unitsOfKnown].map(([u, n]) => `${u || "(yok)"} ${n}`).join(" · ") || "-"}`,
+  );
+  if (UNKNOWN_UNIT) {
+    console.log(`Kokpit'te olmayan kod, "${UNKNOWN_UNIT}" carisi sayılan: ${assumed} not (firma gelince eşleşir)`);
+    if ([...unitsOfKnown.keys()].some((u) => u !== normalizeSearch(UNKNOWN_UNIT))) {
+      console.log(`DİKKAT: kayıtlı kodların bir kısmı başka grup şirketinde; dosyada yalnız ${UNKNOWN_UNIT} carileri olduğundan emin olun.`);
+    }
+  }
   console.log("İlgili Kullanıcı → Kokpit kullanıcısı:");
   for (const [raw, m] of [...userMap].sort((a, b) => b[1].count - a[1].count)) {
     console.log(`  ${raw || "(boş)"} → ${m.user ?? "BULUNAMADI (not yazarsız, metne 'İlgili:' yazılır)"} · ${m.count} not`);
