@@ -260,6 +260,7 @@ export async function sendReceivableMessages(
       seenAt: true,
       oldestUnpaid: true,
       invoiceMonthly: true,
+      prevBalance: true,
     },
   });
   type Unit = { unit: string | null; balance: number; unchecked: boolean };
