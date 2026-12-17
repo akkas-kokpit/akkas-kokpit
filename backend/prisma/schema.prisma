@@ -2152,6 +2152,8 @@ enum AuditModule {
   RECEIVABLE
   TRAINING
   NOTIFICATION
+  PROJECT 
+  PROJECT_TASK 
 }
 
 model AuditLog {

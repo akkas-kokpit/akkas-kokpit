@@ -637,7 +637,17 @@ export class ProjectRepository {
   findAttachment(id: number) {
     return prisma.taskAttachment.findUnique({
       where: { id },
-      include: { task: { select: { id: true, reporterId: true, project: { select: accessSelect } } } },
+      include: {
+        task: {
+          select: {
+            id: true,
+            number: true,
+            title: true,
+            reporterId: true,
+            project: { select: accessSelect },
+          },
+        },
+      },
     });
   }
 
@@ -673,6 +683,21 @@ export class ProjectRepository {
 
   countTeams(ids: number[]): Promise<number> {
     return prisma.team.count({ where: { id: { in: ids } } });
+  }
+
+  /** Denetim kaydı için kişinin adı soyadı (kayıt yoksa null) */
+  async findUserName(id: number): Promise<string | null> {
+    const user = await prisma.user.findUnique({
+      where: { id },
+      select: { firstName: true, lastName: true },
+    });
+    return user ? `${user.firstName} ${user.lastName}` : null;
+  }
+
+  /** Denetim kaydı için ekibin adı (ekip tablosu yalnızca okunur) */
+  async findTeamName(id: number): Promise<string | null> {
+    const team = await prisma.team.findUnique({ where: { id }, select: { name: true } });
+    return team?.name ?? null;
   }
 
   /** "Projeye eklendiniz" e-postası için */
