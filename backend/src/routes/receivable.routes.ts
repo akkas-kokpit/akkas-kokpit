@@ -34,6 +34,7 @@ import {
   assigneesOfFirms,
   assignableUsers,
   contactFirmRef,
+  collectorLabeler,
   contactsOfFirms,
   deleteContact,
   filterFirmRefs,
@@ -213,14 +214,20 @@ receivableRouter.get("/", requirePermission("receivables:view"), async (req, res
       assigneesOfFirms(prisma),
       contactsOfFirms(prisma),
       allowedFirmRefs(prisma, access),
-      access.all ? listCollectorAssignments(prisma) : Promise.resolve([]),
+      listCollectorAssignments(prisma),
       movedCollectors(prisma),
       lastNotesOfFirms(prisma),
     ]);
+    // Yazımı farklı aynı tahsilat tek yazımla gösterilir (filtre, atama, liste)
+    const label = collectorLabeler(
+      [...list.rows.map((r) => (r.dia as { collector?: string | null } | null)?.collector), ...moved.values()],
+      collectorAssignments.map((c) => c.collector),
+    );
     const rows = list.rows
       .filter((r) => !allowed || allowed.has(r.firmRef))
       .map((r) => ({
         ...r,
+        dia: r.dia ? { ...r.dia, collector: label((r.dia as { collector?: string | null }).collector) } : r.dia,
         // WhatsApp yetkisi yoksa son mesaj / cevap bilgisi gönderilmez
         firm: seesWhatsApp(req)
           ? r.firm
@@ -235,11 +242,17 @@ receivableRouter.get("/", requirePermission("receivables:view"), async (req, res
         assignee: assignees.get(r.firmRef) ?? null,
         contacts: contacts.get(r.firmRef) ?? [],
         /** Kokpit'te taşındıysa yeni Tahsilat Takibi (DİA'daki değer dia.collector'da kalır) */
-        movedCollector: moved.get(r.firmRef) ?? null,
+        movedCollector: label(moved.get(r.firmRef)) ?? null,
         /** Son not (ve not sayısı) */
         lastNote: notes.get(r.firmRef) ?? null,
       }));
-    res.status(200).json({ ...list, rows, sendBlocks, collectorAssignments, viewAll: access.all });
+    res.status(200).json({
+      ...list,
+      rows,
+      sendBlocks,
+      collectorAssignments: access.all ? collectorAssignments : [],
+      viewAll: access.all,
+    });
   } catch (error) {
     next(error);
   }

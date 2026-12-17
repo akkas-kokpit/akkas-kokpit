@@ -278,7 +278,14 @@ function AssignmentsPanel({
     };
   }, []);
 
-  const key = (v: string) => v.trim().toLocaleUpperCase("tr-TR");
+  // "Tahsilat-6", "Tahsilat 6", "TAHSİLAT6" aynı tahsilat (sunucudaki collectorKey ile aynı)
+  const key = (v: string) =>
+    (v.replace(/\([^)]*\)/g, " ").trim() || v)
+      .toLocaleLowerCase("tr-TR")
+      .replace(/[çğıöşü]/g, (ch) => ({ ç: "c", ğ: "g", ı: "i", ö: "o", ş: "s", ü: "u" })[ch] ?? ch)
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]/g, "");
   const assignedTo = (collector: string) =>
     data?.collectors.find((c) => key(c.collector) === key(collector))?.userId ?? null;
   const empty = stats.find((s) => s.collector === "");

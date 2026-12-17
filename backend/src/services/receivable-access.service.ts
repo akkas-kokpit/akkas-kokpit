@@ -2,7 +2,7 @@ import { AppError } from "../errors/app-error.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import type { Db } from "./customer-registry.js";
 import { applyMobileOverride, firmRefOf, getFirmDetail } from "./receivable-collection.service.js";
-import { isFirmRef } from "../utils/cari-code.js";
+import { isFirmRef, collectorKey } from "../utils/cari-code.js";
 
 /**
  * Cari Borçlar: kim hangi firmaları görür, iletişim kişileri.
@@ -21,8 +21,8 @@ type AccessUser = { id: number; permissions: readonly string[] };
 
 export type ReceivableAccess = { all: true } | { all: false; userId: number; collectors: Set<string> };
 
-/** "Tahsilat-9 (025)" ile " tahsilat-9 (025) " aynı sayılsın */
-export const collectorKey = (value: string) => value.trim().replace(/\s+/g, " ").toLocaleUpperCase("tr-TR");
+/** "Tahsilat-6", "Tahsilat 6", "TAHSİLAT6" aynı sayılsın (utils/cari-code) */
+export { collectorKey };
 
 const forbidden = () =>
   new AppError("Bu firma size atanmamış.", { statusCode: HTTP_STATUS.FORBIDDEN, code: "RECEIVABLE_NOT_ASSIGNED" });
@@ -117,6 +117,31 @@ export async function assignableUsers(db: Db) {
     select: { id: true, firstName: true, lastName: true },
   });
   return users.map((u) => ({ id: u.id, name: `${u.firstName} ${u.lastName}`.trim() }));
+}
+
+/**
+ * Tahsilat Takibi'nin ekrandaki tek yazımı: yazımı farklı aynı tahsilat ("Tahsilat-6" / "Tahsilat 6")
+ * filtrede ve atamada tek satır olsun. Atamadaki yazım, yoksa listede en çok geçen (eşitse uzun, kodlu) yazım.
+ */
+export function collectorLabeler(values: (string | null | undefined)[], preferred: string[]) {
+  const counts = new Map<string, Map<string, number>>();
+  for (const v of values) {
+    const t = (v ?? "").trim();
+    if (!t) continue;
+    const k = collectorKey(t);
+    const m = counts.get(k) ?? new Map<string, number>();
+    m.set(t, (m.get(t) ?? 0) + 1);
+    counts.set(k, m);
+  }
+  const labels = new Map<string, string>();
+  for (const [k, m] of counts) {
+    labels.set(k, [...m].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length || a[0].localeCompare(b[0], "tr"))[0][0]);
+  }
+  for (const p of preferred) if (p.trim()) labels.set(collectorKey(p), p.trim());
+  return (v: string | null | undefined) => {
+    const t = (v ?? "").trim();
+    return t ? (labels.get(collectorKey(t)) ?? t) : (v ?? null);
+  };
 }
 
 export async function listCollectorAssignments(db: Db) {

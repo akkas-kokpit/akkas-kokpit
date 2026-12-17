@@ -26,7 +26,7 @@ import ExcelJS from "exceljs";
 import { AppError } from "../errors/app-error.js";
 import { Prisma, type PrismaClient } from "../generated/prisma/client.js";
 import { coreTokens, similar } from "../utils/customer-dedupe.js";
-import { codeIndexKey, codeKeyOf } from "../utils/cari-code.js";
+import { codeIndexKey, codeKeyOf, collectorKey } from "../utils/cari-code.js";
 import { normalizeSearch } from "../utils/customer-search.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { todayInIstanbul } from "../utils/istanbul-date.js";
@@ -1067,7 +1067,7 @@ function applyUnitChoice(sheet: ParsedReceivableSheet, unitInput: string | null 
  * Dosyayı son yüklemeyle karşılaştırır: dosya satırlarına önceki bakiye / yeni
  * işareti, kapsam dışı ve dosyada olmayan satırlar taşınır. Veritabanına yazmaz.
  */
-const collectorNorm = (v: string | null | undefined) => (v ?? "").trim().replace(/\s+/g, " ").toLocaleUpperCase("tr-TR");
+const collectorNorm = (v: string | null | undefined) => collectorKey(v);
 
 async function planUpload(
   db: Db,
@@ -1119,10 +1119,13 @@ async function planUpload(
   // Tahsilat kapsamı: seçildiyse o; seçilmediyse dosyadaki Tahsilat Takibi sütununda tek değer varsa o
   let collector: { value: string; auto: boolean } | null = null;
   if (collectorInput === undefined) {
-    const values = new Set(
-      choice.rows.map((r) => (r.dia?.collector ?? "").trim()).filter((v): v is string => !!v),
-    );
-    const onlyOne = [...values];
+    // Yazımı farklı aynı tahsilat ("Tahsilat-6" / "Tahsilat 6") tek değer sayılır
+    const values = new Map<string, string>();
+    for (const r of choice.rows) {
+      const v = (r.dia?.collector ?? "").trim();
+      if (v && !values.has(collectorKey(v))) values.set(collectorKey(v), v);
+    }
+    const onlyOne = [...values.values()];
     const allHave = choice.rows.every((r) => (r.dia?.collector ?? "").trim());
     if (onlyOne.length === 1 && allHave && choice.rows.length > 0) collector = { value: onlyOne[0], auto: true };
   } else if (collectorInput && collectorInput.trim()) {
@@ -1352,6 +1355,57 @@ export async function previewReceivableImport(
   );
 }
 
+/**
+ * Firma cari koduyla eşleştikten sonra Tahsilat Takibi en son yüklenen listeye göre olur:
+ * - Önceki listede başka tahsilattaysa (ör. Tahsilat 6 → Tahsilat 5) firma geçmişine yazılır.
+ * - Kokpit'te elle taşınmışsa: DİA'daki değer değiştiyse ya da taşınan değere eşitlendiyse
+ *   taşıma kaldırılır (yeni liste geçerli). DİA değişmediyse elle taşıma korunur.
+ * Yazım farkı ("Tahsilat-6" / "Tahsilat 6") değişiklik sayılmaz.
+ */
+async function syncCollectorChanges(db: Db, fileRows: ImportRow[], before: { firmKey: string; dia: unknown }[]) {
+  const collectorIn = (dia: unknown) => ((dia as DiaInfo | null)?.collector ?? "").trim();
+  const prev = new Map<string, string>();
+  for (const b of before) {
+    const c = collectorIn(b.dia);
+    const ref = firmRefOf(b.firmKey);
+    if (c && !prev.has(ref)) prev.set(ref, c);
+  }
+  const now = new Map<string, string>();
+  const changes = new Map<string, { from: string; to: string }>();
+  for (const r of fileRows) {
+    const c = collectorIn(r.dia);
+    const ref = firmRefOf(r.firmKey);
+    if (!c || now.has(ref)) continue;
+    now.set(ref, c);
+    const p = prev.get(ref);
+    if (p && collectorKey(p) !== collectorKey(c)) changes.set(ref, { from: p, to: c });
+  }
+  if (!now.size) return;
+  const firms = await db.receivableFirm.findMany({
+    where: { firmRef: { in: [...now.keys()] } },
+    select: { id: true, firmRef: true, collectorOverride: true },
+  });
+  const clear: number[] = [];
+  const logs: { firmId: number; text: string }[] = [];
+  for (const f of firms) {
+    const change = changes.get(f.firmRef);
+    const current = now.get(f.firmRef)!;
+    if (f.collectorOverride && (change || collectorKey(f.collectorOverride) === collectorKey(current))) {
+      clear.push(f.id);
+      logs.push({
+        firmId: f.id,
+        text: change
+          ? `Tahsilat Takibi DİA'da değişti: ${change.from} → ${change.to}. Kokpit'teki taşıma (${f.collectorOverride}) kaldırıldı, yeni liste geçerli.`
+          : `Tahsilat Takibi DİA'da da ${current} oldu; Kokpit'teki taşıma kaldırıldı.`,
+      });
+    } else if (change) {
+      logs.push({ firmId: f.id, text: `Tahsilat Takibi değişti: ${change.from} → ${change.to} (yeni liste)` });
+    }
+  }
+  if (clear.length) await db.receivableFirm.updateMany({ where: { id: { in: clear } }, data: { collectorOverride: null } });
+  for (let i = 0; i < logs.length; i += BATCH_SIZE) await db.receivableFirmLog.createMany({ data: logs.slice(i, i + BATCH_SIZE) });
+}
+
 export async function applyReceivableImport(
   prisma: PrismaClient,
   sheet: ParsedReceivableSheet,
@@ -1376,6 +1430,8 @@ export async function applyReceivableImport(
         const m = overrides.get(firmRefOf(r.firmKey));
         return m ? { ...r, mobile: m } : r;
       });
+      // Tahsilat Takibi en son listeye göre: DİA'da değiştiyse Kokpit'teki taşıma kaldırılır
+      await syncCollectorChanges(tx, plan.fileRows, await latestRows(tx));
       const actions = await inferFromImport(tx, rows);
       const preview = finishPreview(
         buildReceivablePreview(sheet, plan.fileRows, await latestImport(tx), summarizeInferences(actions)),
