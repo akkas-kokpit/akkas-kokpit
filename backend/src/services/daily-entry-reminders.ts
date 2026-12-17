@@ -163,7 +163,7 @@ async function findCandidates(
 /** Bildirimin içeriği (gerçek hatırlatma ve deneme aynı metni kullanır) */
 export function dailyEntryReminderPayload(plate: string, day: string) {
     return {
-        title: "Bugünkü planınızı girmeyi unutmayın",
+        title: "Bugünkü araç planınızı girmeyi unutmayın",
         body: `${plate} plakalı aracınızla bugünkü planınızı henüz girmediniz. Girmek için dokunun.`,
         url: "/panel",
         tag: `daily-entry-${day}`,
