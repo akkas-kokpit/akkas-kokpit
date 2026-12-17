@@ -300,6 +300,8 @@ export function effectiveBalance(
     /** Bir önceki yüklemedeki bakiye: düştüyse son Excel'de ödeme geldi */
     prevBalance?: number | { toString(): string } | null;
   }[],
+  /** Bu ay gelen ödeme, grup şirketine göre (paymentsThisMonth) */
+  monthPaid?: Map<string, number>,
 ) {
   let unconfirmed = 0;
   const byUnit = new Map<string | null, number>();
@@ -333,6 +335,7 @@ export function effectiveBalance(
     oldestUnpaid: oldestByUnit.has(unit) ? oldestByUnit.get(unit)!.toISOString().slice(0, 10) : null,
     invoiceMonthly: monthlyByUnit.has(unit) ? round2(monthlyByUnit.get(unit)!) : null,
     paidInLast: paidByUnit.has(unit) ? round2(paidByUnit.get(unit)!) : null,
+    paidThisMonth: monthPaid?.get(unit ?? "") ?? null,
   }));
   return {
     balance: round2(units.reduce((t, u) => t + Math.max(0, u.balance), 0)),
@@ -355,6 +358,8 @@ export type UnitBalance = {
   invoiceMonthly?: number | null;
   /** Son Excel'de gelen ödeme (önceki yüklemeye göre bakiye düşüşü) */
   paidInLast?: number | null;
+  /** Bu ay yüklenen Excel'ler arasında gelen ödeme (takvimde bu ay yeşil/sarı) */
+  paidThisMonth?: number | null;
 };
 
 /** İki gün arasındaki tam ay sayısı (2026-01-01 → 2026-12-08: 11) */
@@ -369,6 +374,65 @@ export function fullMonthsBetween(from: string, to: string) {
  * Ay: faturalar varsa en eski ödenmemiş faturanın tarihinden (gerçek), yoksa
  * borç ÷ aylık tutar (firmada elle girilen; yoksa faturalardan bulunan).
  */
+/**
+ * Bu ay gelen ödeme: bu ay yüklenen Excel'ler arasında (ve aydan önceki son yüklemeye göre)
+ * bakiye düşüşlerinin toplamı; firma → grup şirketi ("" = yok) → tutar. Ödeme takvimindeki
+ * bu ayın kutusuyla aynı hesap. Bu ay hiç yükleme yoksa boş.
+ */
+export async function paymentsThisMonth(db: Db, refs: string[] | null, today: string = todayInIstanbul()) {
+  const result = new Map<string, Map<string, number>>();
+  const monthStart = new Date(`${today.slice(0, 7)}-01T00:00:00+03:00`);
+  const inMonth = await db.receivableImport.findMany({
+    where: { createdAt: { gte: monthStart } },
+    orderBy: { id: "asc" },
+    select: { id: true },
+  });
+  if (!inMonth.length || (refs && !refs.length)) return result;
+  const before = await db.receivableImport.findFirst({
+    where: { createdAt: { lt: monthStart } },
+    orderBy: { id: "desc" },
+    select: { id: true },
+  });
+  const ids = [...(before ? [before.id] : []), ...inMonth.map((i) => i.id)];
+  const order = new Map(ids.map((id, i) => [id, i]));
+  const rows = await db.receivableBalance.findMany({
+    where: {
+      importId: { in: ids },
+      missing: false,
+      ...(refs ? { OR: refs.map((ref) => ({ firmKey: { startsWith: `${ref}|` } })) } : {}),
+    },
+    select: { importId: true, firmKey: true, unit: true, balance: true },
+  });
+  const series = new Map<string, { ref: string; unit: string; values: (number | null)[] }>();
+  for (const r of rows) {
+    const ref = firmRefOf(r.firmKey);
+    const unit = r.unit ?? "";
+    const key = `${ref}\u0000${unit}`;
+    const item = series.get(key) ?? { ref, unit, values: new Array<number | null>(ids.length).fill(null) };
+    const i = order.get(r.importId)!;
+    item.values[i] = (item.values[i] ?? 0) + Number(r.balance);
+    series.set(key, item);
+  }
+  for (const { ref, unit, values } of series.values()) {
+    let prev: number | null = null;
+    let paid = 0;
+    for (const v of values) {
+      if (v === null) continue;
+      if (prev !== null && prev - v > 0.5) paid += prev - v;
+      prev = v;
+    }
+    if (paid > 0.5) {
+      const units = result.get(ref) ?? new Map<string, number>();
+      units.set(unit, round2(paid));
+      result.set(ref, units);
+    }
+  }
+  return result;
+}
+
+/** Bu ay ya da son Excel'de gelen ödeme (hangisi büyükse) */
+export const recentPayment = (u: UnitBalance) => Math.max(u.paidThisMonth ?? 0, u.paidInLast ?? 0);
+
 export function unitRuleReason(
   u: UnitBalance,
   monthlyAmount: number | null,
@@ -380,9 +444,9 @@ export function unitRuleReason(
   const unpaidMonths = u.oldestUnpaid ? fullMonthsBetween(u.oldestUnpaid, today) : null;
   const monthsText = unpaidMonths !== null && unpaidMonths >= settings.minMonths ? `${unpaidMonths} aydır ödenmiyor` : null;
   if (balance >= settings.minAmount) return [`${money(settings.minAmount)} üzeri`, monthsText].filter(Boolean).join(", ");
-  // En az tutarın altında ve son Excel'de ödeme geldiyse: kaç aylık olduğuna bakılmaz,
-  // sonraki Excel yüklenene kadar mesaj gitmez (karar 17 Aralık)
-  if (u.paidInLast && u.paidInLast > 0) return null;
+  // En az tutarın altında ve bu ay (ya da son Excel'de) ödeme geldiyse: kaç aylık olduğuna
+  // bakılmaz, mesaj gitmez; ay değişince kural yine çalışır (karar 17 Aralık)
+  if (recentPayment(u) > 0) return null;
   if (monthsText) return monthsText;
   const monthly = monthlyAmount ?? u.invoiceMonthly ?? null;
   if (unpaidMonths === null && monthly && monthly > 0) {
@@ -559,16 +623,16 @@ function decideRules(
   if (!reasons.length) {
     const owed = units.filter((u) => u.balance > 0).length;
     if (callMode) return result(firm.mode === "NO_MESSAGE" ? "no_message" : "below", `${modeName} · kurala uymuyor`, firm.modeNote);
-    const paidHold = units.some((u) => u.balance > 0 && u.balance < settings.minAmount && (u.paidInLast ?? 0) > 0);
+    const paidHold = units.some((u) => u.balance > 0 && u.balance < settings.minAmount && recentPayment(u) > 0);
     return result(
       "below",
-      paidHold ? "Ödeme geldi · sonraki Excel'e kadar gitmez" : "Kurala uymuyor",
+      paidHold ? "Bu ay ödeme geldi · mesaj gitmez" : "Kurala uymuyor",
       [
-        units.some((u) => u.balance > 0 && u.balance < settings.minAmount && (u.paidInLast ?? 0) > 0)
-          ? `Son Excel'de ödeme geldi (${units
-              .filter((u) => (u.paidInLast ?? 0) > 0)
-              .map((u) => money(u.paidInLast!))
-              .join(", ")}); ${money(settings.minAmount)} altı borca sonraki Excel'e kadar mesaj gitmez`
+        units.some((u) => u.balance > 0 && u.balance < settings.minAmount && recentPayment(u) > 0)
+          ? `Bu ay ödeme geldi (${units
+              .filter((u) => recentPayment(u) > 0)
+              .map((u) => money(recentPayment(u)))
+              .join(", ")}); ${money(settings.minAmount)} altı borca ay sonuna kadar mesaj gitmez`
           : null,
         owed > 1 ? "Hiçbir grup şirketindeki borç kuralı tutmuyor" : null,
         firm.monthlyAmount || units.some((u) => u.oldestUnpaid || u.invoiceMonthly)
@@ -944,7 +1008,10 @@ async function currentFirmBalance(db: Db, firmRef: string) {
   const fresh = rows.some((r) => !r.missing) ? rows.filter((r) => !r.missing) : rows;
   const seenInvoice = new Set<string>();
   return {
-    ...effectiveBalance(rows.map((r) => ({ ...r, seenAt: r.seenAt ?? last.createdAt }))),
+    ...effectiveBalance(
+      rows.map((r) => ({ ...r, seenAt: r.seenAt ?? last.createdAt })),
+      (await paymentsThisMonth(db, [firmRef])).get(firmRef),
+    ),
     title: rows[0]?.title ?? null,
     hasMobile: rows.some((r) => !!r.mobile),
     mobile: rows.find((r) => r.mobile)?.mobile ?? null,

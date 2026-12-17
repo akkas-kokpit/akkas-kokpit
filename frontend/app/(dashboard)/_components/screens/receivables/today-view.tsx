@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Check, Eye, MessageCircle, Smartphone, Phone, PhoneOff, Search, X } from "lucide-react";
 
 import {
@@ -21,6 +21,7 @@ import { FreshTag, InvoiceTag } from "./fresh-tag";
 import { MissingActions } from "./missing-actions";
 import { ReplyTag } from "./reply-tag";
 import { normalize, taskKind, type DisplayRow, type TaskKind } from "./rows";
+import { JumpButtons, SortTh, sortBy, useSort } from "./table-tools";
 import { useReveal } from "./use-reveal";
 import { isValidMobile, MobileInput } from "./mobile-input";
 import { formatPhone } from "@/lib/phone";
@@ -36,6 +37,8 @@ const errorText = (error: unknown, fallback: string) => (error instanceof Error 
 const ORDER: TaskKind[] = ["replied", "promise", "call", "send", "stale", "nomobile", "notice", "check"];
 type Item = { type: "row"; row: DisplayRow; kind: TaskKind | null };
 type Group = TaskKind | "done";
+/** Bugün tablosunda başlıktan sıralama: firma adı, borç, en eski ödenmemiş fatura */
+type TodaySort = "title" | "balance" | "months";
 
 const GROUP_LABELS: Record<Group, string> = {
   replied: "Cevap verdi",
@@ -140,11 +143,15 @@ export function TodayView({
   // Seçilen grup boşaldıysa (hepsi işlendi) sıradaki dolu gruba geç
   const group: Group =
     picked && counts[picked] > 0 ? picked : (groups.find((g) => counts[g] > 0) ?? picked ?? "replied");
-  const items = lists[group] ?? [];
+  const { sort, toggle: toggleSort } = useSort<TodaySort>({ balance: "desc", months: "asc", title: "asc" });
+  const items = sortBy(lists[group] ?? [], sort, (it, key) =>
+    key === "title" ? it.row.title : key === "balance" ? it.row.balance : (it.row.oldestUnpaid ?? null),
+  );
+  const scrollRef = useRef<HTMLDivElement | null>(null);
   // Hatırlatma gününde yalnız Excel'i güncel olanlar; hafta sonu hiçbiri (pazartesi gider)
   const sendable = group === "promise" || group === "send" ? items.filter((it) => canSendNow(it.row.decision)).length : 0;
 
-  const { count, more, sentinel } = useReveal(items.length, `${query}|${group}`);
+  const { count, more, sentinel, showAll } = useReveal(items.length, `${query}|${group}|${sort?.key ?? ""}${sort?.dir ?? ""}`);
   const personal = (counts.replied ?? 0) + (counts.call ?? 0);
   const total = personal + done.length;
 
@@ -221,6 +228,7 @@ export function TodayView({
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
         <span>{summary.length || counts.done ? GROUP_HINTS[group] : "Bugünün işleri bitti."}</span>
+        {items.length > 15 && <JumpButtons scrollRef={scrollRef} beforeBottom={showAll} />}
         {(group === "send" || group === "promise") && sendable > 0 && canSend && kapsoReady && (
           <button
             type="button"
@@ -246,7 +254,7 @@ export function TodayView({
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto">
         <table className="w-full min-w-[820px] table-fixed text-sm">
           <colgroup>
             <col className="w-[28%]" />
@@ -258,9 +266,15 @@ export function TodayView({
           </colgroup>
           <thead className="sticky top-0 z-20 bg-card text-[11px] text-muted-foreground">
             <tr className="border-b border-border [&>th]:px-2 [&>th]:py-1.5 [&>th]:text-left [&>th]:font-medium">
-              <th className="pl-3!">Firma</th>
-              <th className="text-right!">Borç</th>
-              <th>Son 6 ay</th>
+              <SortTh label="Firma" sortKey="title" sort={sort} onSort={toggleSort} className="pl-3!" />
+              <SortTh label="Borç" sortKey="balance" sort={sort} onSort={toggleSort} className="text-right!" right />
+              <SortTh
+                label="Son 6 ay"
+                sortKey="months"
+                sort={sort}
+                onSort={toggleSort}
+                hint="En eski ödenmemiş faturaya göre (en uzun süre ödemeyen önce)"
+              />
               <th>Neden</th>
               <th>Telefon</th>
               <th>Sonuç</th>

@@ -38,6 +38,7 @@ import {
   applyInferences,
   decide,
   effectiveBalance,
+  paymentsThisMonth,
   DEFAULT_FIRM_STATE,
   firmRefOf,
   getRuleSettings,
@@ -1688,11 +1689,16 @@ export async function listReceivables(db: Db, importId?: number) {
     const ref = firmRefOf(b.firmKey);
     firmRows.set(ref, [...(firmRows.get(ref) ?? []), b]);
   }
+  // Bu ay gelen ödeme (takvimdeki bu ayın kutusu): küçük borçta mesaj kuralı
+  const monthPaid = current.id === (await latestImport(db))?.id ? await paymentsThisMonth(db, null) : new Map();
   const firmTotals = new Map(
     [...firmRows].map(([ref, list]) => [
       ref,
       {
-        ...effectiveBalance(list.map((b) => ({ ...b, seenAt: b.seenAt ?? current.createdAt }))),
+        ...effectiveBalance(
+          list.map((b) => ({ ...b, seenAt: b.seenAt ?? current.createdAt })),
+          monthPaid.get(ref),
+        ),
         hasMobile: list.some((b) => !!b.mobile),
         mobile: list.find((b) => b.mobile)?.mobile ?? null,
       },
