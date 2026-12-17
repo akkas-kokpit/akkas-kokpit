@@ -465,7 +465,7 @@ export function AssetDialog({ mode, onClose, onSaved }: Props) {
                             inputMode="tel"
                             autoComplete="off"
                             className={inputClass}
-                            maxLength={14}
+                            maxLength={15}
                             value={form.phoneNumber}
                             onChange={(e) => setField("phoneNumber", formatPhoneInput(e.target.value))}
                             placeholder="0 532 123 45 67"

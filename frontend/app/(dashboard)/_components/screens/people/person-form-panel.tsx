@@ -260,7 +260,7 @@ export function PersonFormPanel({
           value={phone}
           onChange={(e) => setPhone(formatPhone(e.target.value))}
           placeholder="0 532 123 45 67"
-          maxLength={14}
+          maxLength={15}
           aria-invalid={!!phoneErr}
           className="h-11 bg-background tabular-nums placeholder:text-subtle placeholder:opacity-60"
         />

@@ -341,7 +341,8 @@ export class PersonnelService {
                 exceptUserId: userId,
                 field: "phone",
                 revealOwner: true,
-                allowSharedCompany: payload.allowSharedPhone === true,
+                // Şirket cebi birden çok kişide olabilir (allowSharedPhone artık gerekmiyor)
+                allowSharedCompany: true,
             });
             await this.userRepository.update(userId, { phone });
             phoneChange = { from: user.phone, to: phone };
