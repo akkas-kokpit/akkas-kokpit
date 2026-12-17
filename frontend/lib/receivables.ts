@@ -470,6 +470,8 @@ export type ReceivableFirmDetail = {
   notes?: FirmNote[];
   /** Açık faturalar tek tek (DİA ayrıntılı liste) */
   invoices?: FirmInvoice[];
+  /** Son yükleme özet listeyse faturalar bu tarihli ayrıntılı listeden taşındı */
+  invoicesFrom?: string | null;
   /** DİA'daki diğer sütunlar, grup şirketi başına */
   dia?: { unit: string | null; info: DiaInfo }[];
   reminders: ReceivableReminder[];

@@ -938,6 +938,8 @@ async function latestImport(db: Db) {
 
 /** Dosyadaki satır + güncellik bilgisi (yazılacak hâli) */
 export type ImportRow = MatchedRow & {
+  /** Faturalar son ayrıntılı listeden taşındıysa o listenin tarihi (özet liste yüklendiğinde) */
+  invoicesFrom?: Date | null;
   missing: boolean;
   /** Taşınan satırın okunduğu tarih; dosyadan gelende boş (yüklemenin tarihi yazılır) */
   seenAt: Date | null;
@@ -960,6 +962,8 @@ export type GroupUpload = {
   collector?: { value: string; auto: boolean; outside: number } | null;
   /** Kodsuz eski kaydıyla (aynı ünvan) eşleşip cari koduna taşınan firma sayısı */
   relinked?: number;
+  /** Özet liste: faturaları son ayrıntılı listeden taşınan firma sayısı ve o listenin (en eski) tarihi */
+  invoicesCarried?: { firms: number; from: string | null } | null;
 };
 
 export type FreshnessRow = {
@@ -1025,6 +1029,7 @@ const fromLatest = (b: LatestRow, missing: boolean): ImportRow => ({
   carryOver: b.carryOver,
   invoiceMonths: (b.invoiceMonths as InvoiceMonth[] | null) ?? null,
   invoices: (b.invoices as OpenInvoice[] | null) ?? null,
+  invoicesFrom: b.invoicesFrom,
   dia: (b.dia as DiaInfo | null) ?? null,
 });
 
@@ -1150,6 +1155,34 @@ async function planUpload(
     confirmedAt: null,
   }));
 
+  // Özet liste (fatura satırı yok): borçlu firmanın faturaları, en eski ödenmemiş fatura ve aylık
+  // tutar son ayrıntılı listeden taşınır; yoksa Faturalar sekmesi boşalır, "X aydır ödenmiyor"
+  // ve aylık tutar kaybolur. Borcu kapanan (bakiye ≤ 0) firmaya taşınmaz: faturalar ödendi sayılır.
+  let invoicesCarried = 0;
+  let invoicesCarriedFrom: Date | null = null;
+  if (!sheet.detailRows) {
+    const prevDetail = new Map<string, (typeof previous)[number]>();
+    for (const b of previous) {
+      if (!b.missing && Array.isArray(b.invoices) && b.invoices.length) prevDetail.set(b.firmKey, b);
+    }
+    for (const r of fileRows) {
+      const p = prevDetail.get(r.firmKey);
+      if (!p || r.balance <= 0 || r.invoices?.length) continue;
+      const from = p.invoicesFrom ?? p.seenAt;
+      Object.assign(r, {
+        invoices: p.invoices as OpenInvoice[],
+        invoiceMonths: (p.invoiceMonths as InvoiceMonth[] | null) ?? null,
+        oldestUnpaid: p.oldestUnpaid ? p.oldestUnpaid.toISOString().slice(0, 10) : null,
+        openInvoices: p.openInvoices,
+        invoiceMonthly: p.invoiceMonthly === null ? null : Number(p.invoiceMonthly),
+        carryOver: p.carryOver,
+        invoicesFrom: from,
+      });
+      invoicesCarried++;
+      if (from && (!invoicesCarriedFrom || from < invoicesCarriedFrom)) invoicesCarriedFrom = from;
+    }
+  }
+
   const carried: ImportRow[] = [];
   const missing: ImportRow[] = [];
   // Firma hiçbir yüklemede silinmez: dosyada olmayan her satır son bilinen bakiyesiyle kalır
@@ -1222,6 +1255,9 @@ async function planUpload(
     carried: [...byUnit.values()].sort((a, b) => a.name.localeCompare(b.name, "tr")),
     collector: collector ? { ...collector, outside } : null,
     relinked: relinks.size,
+    invoicesCarried: invoicesCarried
+      ? { firms: invoicesCarried, from: invoicesCarriedFrom?.toISOString() ?? null }
+      : null,
   };
   return { fileRows, carried, missing, freshness, group, relinks };
 }
@@ -1236,6 +1272,14 @@ function finishPreview(preview: ReceivablePreview, group: GroupUpload, freshness
       (freshness.suspicious ? "Dosya eksik olabilir! " : "") +
         `Önceki yüklemede borçlu olan ${freshness.missing.count} firma (${money(freshness.missing.total)}) bu dosyada yok. ` +
         "Silinmez, sıfırlanmaz: \"Yeni listede yok\" listesinde ayrı durur ve onlara mesaj gitmez.",
+    );
+  }
+  if (group.invoicesCarried) {
+    const day = group.invoicesCarried.from ? group.invoicesCarried.from.slice(0, 10).split("-").reverse().join(".") : null;
+    warnings.unshift(
+      `Bu liste özet (fatura satırı yok): ${group.invoicesCarried.firms} borçlu firmanın faturaları` +
+        (day ? ` ${day} tarihli` : "") +
+        " son ayrıntılı listeden taşınır. Arada ödenen faturalar, yeni ayrıntılı liste gelene kadar açık görünebilir.",
     );
   }
   if (group.relinked) {
@@ -1355,6 +1399,7 @@ export async function applyReceivableImport(
             carryOver: r.carryOver ?? false,
             invoiceMonths: r.invoiceMonths?.length ? (r.invoiceMonths as unknown as Prisma.InputJsonArray) : Prisma.DbNull,
             invoices: r.invoices?.length ? (r.invoices as unknown as Prisma.InputJsonArray) : Prisma.DbNull,
+            invoicesFrom: r.invoicesFrom ?? null,
             dia: r.dia ? (r.dia as unknown as Prisma.InputJsonObject) : Prisma.DbNull,
           })),
         });

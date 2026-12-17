@@ -59,6 +59,7 @@ import {
   loadFirmStates,
   reminderDate,
 } from "./receivable-collection.service.js";
+import { isFirmRef } from "../utils/cari-code.js";
 
 /* =================================================================
  * Ayarlar (.env)
@@ -225,7 +226,7 @@ export async function sendReceivableMessages(
       { statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE, code: "KAPSO_NOT_CONFIGURED" },
     );
   }
-  const refs = [...new Set(firmRefs)].filter((r) => /^[cnt]:[\w-]{1,64}$/.test(r));
+  const refs = [...new Set(firmRefs)].filter((r) => isFirmRef(r));
   if (refs.length === 0) {
     throw new AppError("Gönderilecek firma seçilmedi.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "NO_FIRMS" });
   }
