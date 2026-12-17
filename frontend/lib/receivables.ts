@@ -808,6 +808,8 @@ export type PaymentMonth = {
   openLeft?: number;
   /** DİA faturalarından: sonraki Excel'de kapanmış (tamamen ödenmiş) fatura tutarı */
   closed?: number;
+  /** O ay gelen para (yüklemeler arası bakiye düşüşü) */
+  cash?: boolean;
 };
 
 export type PaymentCalendar = {
