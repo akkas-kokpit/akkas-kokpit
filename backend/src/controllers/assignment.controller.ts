@@ -7,6 +7,7 @@ import type {
   EndAssignmentInput,
   UpdateAssignmentInput,
   UpdateReturnHoldInput,
+  CreateServiceHoldInput,
 } from "../types/assignment.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { AppError } from "../errors/app-error.js";
@@ -179,6 +180,57 @@ export class AssignmentController {
         req.body ?? {},
       );
       res.status(HTTP_STATUS.OK).json({ assignment });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** Seçili aralıktaki servis kayıtları (tamir, bakım) */
+  listServiceHolds = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const serviceHolds = await this.assignmentService.listServiceHolds(
+        String(req.query.from),
+        String(req.query.to),
+      );
+      res.status(HTTP_STATUS.OK).json({ serviceHolds });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** Aracı servise al */
+  createServiceHold = async (
+    req: Request<Record<string, never>, unknown, CreateServiceHoldInput>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const serviceHold = await this.assignmentService.createServiceHold(
+        actorIdOf(req),
+        req.body,
+      );
+      res.status(HTTP_STATUS.CREATED).json({ serviceHold });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** "Servisten döndü" */
+  endServiceHold = async (
+    req: Request<AssignmentParams>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const serviceHold = await this.assignmentService.endServiceHold(
+        actorIdOf(req),
+        Number(req.params.id),
+      );
+      res.status(HTTP_STATUS.OK).json({ serviceHold });
     } catch (error) {
       next(error);
     }

@@ -22,6 +22,8 @@ import type {
   EndAssignmentMode,
   UpdateAssignmentInput,
   UpdateReturnHoldInput,
+  CreateServiceHoldInput,
+  ServiceHoldItem,
 } from "../types/assignment.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import {
@@ -827,6 +829,110 @@ export class AssignmentService {
     } catch (error) {
       throw this.mapError(error);
     }
+  }
+
+  /* ---------- Servis kayıtları (tamir, bakım, muayene) ---------- */
+
+  async listServiceHolds(from: string, to: string): Promise<ServiceHoldItem[]> {
+    const rows = await this.assignmentRepository.findServiceHolds(
+      new Date(from),
+      new Date(to),
+    );
+    return rows.map((h) => this.serializeServiceHold(h));
+  }
+
+  /** Aracı şimdiden itibaren servise alır. Dönüş günü boşsa "belli değil". */
+  async createServiceHold(
+    actorId: number,
+    payload: CreateServiceHoldInput,
+  ): Promise<ServiceHoldItem> {
+    const vehicle = await this.vehicleRepository.findById(payload.vehicleId);
+    if (!vehicle) {
+      throw new AppError("Araç bulunamadı.", {
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: "VEHICLE_NOT_FOUND",
+      });
+    }
+
+    const startedAt = new Date(Math.floor(Date.now() / 60_000) * 60_000);
+    let expectedEndAt: Date | null = null;
+
+    if (payload.expectedReturnDate) {
+      const date = payload.expectedReturnDate;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        throw unprocessable("Dönüş günü geçersiz.", "INVALID_RETURN_DATE");
+      }
+      const todayStart = istanbulDayStart(todayInIstanbul());
+      if (istanbulDayStart(date) < new Date(todayStart.getTime() + DAY_MS)) {
+        throw unprocessable(
+          "Servisten dönüş günü yarın ya da daha sonrası olmalı.",
+          "RETURN_DATE_TOO_EARLY",
+        );
+      }
+      if (istanbulDayStart(date).getTime() > todayStart.getTime() + 365 * DAY_MS) {
+        throw unprocessable(
+          "Servisten dönüş günü en fazla bir yıl sonrası olabilir.",
+          "RETURN_DATE_TOO_LATE",
+        );
+      }
+      expectedEndAt = returnMorning(date);
+    }
+
+    try {
+      const hold = await this.assignmentRepository.createServiceHold(
+        {
+          vehicleId: vehicle.id,
+          startedAt,
+          expectedEndAt,
+          reason: normalizeText(payload.reason),
+        },
+        actorId,
+      );
+      return this.serializeServiceHold(hold);
+    } catch (error) {
+      throw this.mapError(error);
+    }
+  }
+
+  /** "Servisten döndü": servis kaydını şimdi bitirir. Kayıt silinmez. */
+  async endServiceHold(actorId: number, id: number): Promise<ServiceHoldItem> {
+    const hold = await this.assignmentRepository.findServiceHoldById(id);
+    if (!hold) {
+      throw new AppError("Servis kaydı bulunamadı.", {
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: "SERVICE_HOLD_NOT_FOUND",
+      });
+    }
+    if (hold.endedAt) {
+      throw unprocessable("Araç zaten servisten dönmüş.", "SERVICE_HOLD_ENDED");
+    }
+
+    const updated = await this.assignmentRepository.endServiceHold(
+      id,
+      new Date(),
+      actorId,
+    );
+    return this.serializeServiceHold(updated);
+  }
+
+  private serializeServiceHold(h: {
+    id: number;
+    vehicleId: number;
+    startedAt: Date;
+    expectedEndAt: Date | null;
+    endedAt: Date | null;
+    reason: string | null;
+    createdAt: Date;
+  }): ServiceHoldItem {
+    return {
+      id: h.id,
+      vehicleId: h.vehicleId,
+      startedAt: h.startedAt.toISOString(),
+      expectedEndAt: h.expectedEndAt?.toISOString() ?? null,
+      endedAt: h.endedAt?.toISOString() ?? null,
+      reason: h.reason,
+      createdAt: h.createdAt.toISOString(),
+    };
   }
 
   /**

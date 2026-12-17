@@ -222,6 +222,59 @@ export async function endAssignment(
   return result.assignment;
 }
 
+/* ---------- Servis kayıtları (tamir, bakım, muayene) ---------- */
+
+/** Araç serviste: bu sürede kimseye atanamaz. Atamadan bağımsızdır. */
+export type ServiceHold = {
+  id: number;
+  vehicleId: number;
+  startedAt: string;
+  /** Planlanan dönüş; boşsa dönüş tarihi belli değil */
+  expectedEndAt: string | null;
+  /** "Servisten döndü" denince dolar */
+  endedAt: string | null;
+  reason: string | null;
+  createdAt: string;
+};
+
+/** Servis kaydının bittiği an: dönüldüyse o an, yoksa planlanan dönüş (boşsa belli değil) */
+export function serviceHoldEnd(hold: ServiceHold): string | null {
+  return hold.endedAt ?? hold.expectedEndAt;
+}
+
+export async function fetchServiceHolds(
+  from: string,
+  to: string,
+): Promise<ServiceHold[]> {
+  const params = new URLSearchParams({ from, to });
+  const result = await apiFetch<{ serviceHolds: ServiceHold[] }>(
+    `/assignments/service-holds?${params}`,
+  );
+  return result.serviceHolds;
+}
+
+/** Aracı şimdiden itibaren servise alır. expectedReturnDate boşsa "belli değil". */
+export async function createServiceHold(input: {
+  vehicleId: number;
+  expectedReturnDate: string | null;
+  reason: string | null;
+}): Promise<ServiceHold> {
+  const result = await apiFetch<{ serviceHold: ServiceHold }>(
+    "/assignments/service-holds",
+    { method: "POST", body: JSON.stringify(input) },
+  );
+  return result.serviceHold;
+}
+
+/** "Servisten döndü": kilit hemen kalkar, kayıt silinmez */
+export async function endServiceHold(id: number): Promise<ServiceHold> {
+  const result = await apiFetch<{ serviceHold: ServiceHold }>(
+    `/assignments/service-holds/${id}/end`,
+    { method: "POST" },
+  );
+  return result.serviceHold;
+}
+
 /* ---------- Tarih ve saat (her zaman İstanbul saati) ---------- */
 
 // Türkiye 2016'dan beri yaz saati uygulamıyor, fark sabit UTC+3.

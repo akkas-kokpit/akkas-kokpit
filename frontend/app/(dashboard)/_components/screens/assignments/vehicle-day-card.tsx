@@ -6,8 +6,10 @@ import {
   formatShort,
   fullName,
   rangeLabel,
+  serviceHoldEnd,
   statusOf,
   type Assignment,
+  type ServiceHold,
 } from "@/lib/assignments";
 import { cn } from "@/lib/utils";
 import type { Vehicle } from "@/lib/vehicles";
@@ -42,6 +44,12 @@ interface VehicleDayCardProps {
   onReturnNow?: (pendingReturn: Assignment) => void;
   /** Dönüş satırına basınca: dönüş günü, açıklama, "kullanılamaz" düzenleme */
   onEditReturn?: (pendingReturn: Assignment) => void;
+  /** Araç serviste (tamir, bakım): atamadan bağımsız kayıt */
+  serviceHold?: ServiceHold;
+  /** 🔧 "Servise al" (sadece boş araçta) */
+  onSendToService?: () => void;
+  /** "Servisten döndü" (onay sorar) */
+  onEndService?: (hold: ServiceHold) => void;
 }
 
 export function VehicleDayCard({
@@ -58,6 +66,9 @@ export function VehicleDayCard({
   nextAssignment,
   onReturnNow,
   onEditReturn,
+  serviceHold,
+  onSendToService,
+  onEndService,
 }: VehicleDayCardProps) {
   const { kind, headline, detail, suggestion } = availability;
 
@@ -71,8 +82,12 @@ export function VehicleDayCard({
    * - onHold (kırmızı-turuncu, kilitli): tamir, bakım, muayene. Dönüşe kadar atanamaz.
    * - geri alınmış ama kilitsiz (amber): izinli, raporlu ya da başka sebep. Arada verilebilir.
    */
-  const onHold = !!pendingReturn?.vehicleUnavailable;
-  const holdLabel = pendingReturn?.note || (onHold ? "Kullanılamaz" : "Geri alındı");
+  /** Servis kaydı da kilitler: kimseye atanmamış boş araç tamirde olabilir */
+  const onHold = !!serviceHold || !!pendingReturn?.vehicleUnavailable;
+  const holdLabel = serviceHold
+    ? serviceHold.reason || "Serviste"
+    : pendingReturn?.note || (onHold ? "Kullanılamaz" : "Geri alındı");
+  const serviceEnd = serviceHold ? serviceHoldEnd(serviceHold) : null;
 
   return (
     <article
@@ -154,11 +169,15 @@ export function VehicleDayCard({
           </span>
         </div>
         <span className="text-[11px] text-subtle">
-          {onHold
-            ? "Dönüşe kadar atanamaz"
-            : pendingReturn
-              ? "Dönüşe kadar başkasına verilebilir"
-              : detail}
+          {serviceHold
+            ? serviceEnd
+              ? `Dönüş: ${formatShort(serviceEnd)}`
+              : "Dönüş tarihi belli değil"
+            : onHold
+              ? "Dönüşe kadar atanamaz"
+              : pendingReturn
+                ? "Dönüşe kadar başkasına verilebilir"
+                : detail}
         </span>
       </div>
 
@@ -249,7 +268,34 @@ export function VehicleDayCard({
         </ul>
       )}
 
-      {!readOnly && onHold && pendingReturn && (
+      {!readOnly && serviceHold && (
+        // Serviste: "Ata" kilitli. Servisten dönünce "Servisten döndü" ile açılır.
+        <div className="mt-auto flex gap-1.5">
+          <button
+            type="button"
+            disabled
+            aria-disabled
+            title={`Araç ${holdLabel.toLocaleLowerCase("tr-TR")}, servisten dönene kadar atanamaz`}
+            className="flex h-7 flex-1 cursor-not-allowed items-center justify-center gap-1 rounded-md border border-red-200 bg-red-100/70 text-xs font-semibold text-red-700/70 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300/70"
+          >
+            <Lock className="size-3" aria-hidden />
+            Ata
+          </button>
+          {onEndService && (
+            <button
+              type="button"
+              onClick={() => onEndService(serviceHold)}
+              title="Servisten döndü: kilidi kaldır"
+              className="flex h-7 shrink-0 items-center gap-1 rounded-md border border-sky-300 bg-sky-50 px-2 text-xs font-semibold text-sky-700 transition-colors hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-300 dark:hover:bg-sky-900"
+            >
+              <Undo2 className="size-3.5" aria-hidden />
+              Döndü
+            </button>
+          )}
+        </div>
+      )}
+
+      {!readOnly && !serviceHold && onHold && pendingReturn && (
         // Tamirdeki araç: "Ata" kilitli, basılamaz. Tamir erken biterse sahibine döndürülür.
         <div className="mt-auto flex gap-1.5">
           <button
@@ -295,6 +341,18 @@ export function VehicleDayCard({
               className={RETURN_BUTTON}
             >
               <Undo2 className="size-3.5" aria-hidden />
+            </button>
+          )}
+          {/* Boş araç: tamir / bakım için servise al */}
+          {!pendingReturn && onSendToService && (
+            <button
+              type="button"
+              onClick={onSendToService}
+              title="Servise al (tamir, bakım, muayene)"
+              aria-label={`${vehicle.plate} servise al`}
+              className="flex size-7 shrink-0 items-center justify-center rounded-md border border-input text-muted-foreground transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-700 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:hover:border-red-800 dark:hover:bg-red-950 dark:hover:text-red-300"
+            >
+              <Wrench className="size-3.5" aria-hidden />
             </button>
           )}
         </div>
