@@ -36,6 +36,7 @@ import type { CollectionMode, Prisma, ReminderKind, ReplyAction } from "../gener
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { todayInIstanbul } from "../utils/istanbul-date.js";
 import type { Db } from "./customer-registry.js";
+import { isFirmRef } from "../utils/cari-code.js";
 
 export const MEDIA_TYPES = ["image", "document", "audio", "video", "sticker"] as const;
 export type MediaType = (typeof MEDIA_TYPES)[number];
@@ -895,6 +896,7 @@ async function currentFirmBalance(db: Db, firmRef: string) {
       hasMobile: false,
       mobile: null as string | null,
       invoices: [] as FirmInvoice[],
+      invoicesFrom: null as string | null,
       dia: [] as { unit: string | null; info: Record<string, string | number | null> }[],
     };
   }
@@ -911,6 +913,7 @@ async function currentFirmBalance(db: Db, firmRef: string) {
       oldestUnpaid: true,
       invoiceMonthly: true,
       invoices: true,
+      invoicesFrom: true,
       dia: true,
     },
   });
@@ -933,6 +936,8 @@ async function currentFirmBalance(db: Db, firmRef: string) {
         return true;
       })
       .sort((a, b) => (a.date ?? "").localeCompare(b.date ?? "")),
+    /** Faturalar son ayrıntılı listeden taşındıysa o listenin tarihi (son yükleme özet liste) */
+    invoicesFrom: fresh.find((r) => r.invoicesFrom)?.invoicesFrom?.toISOString() ?? null,
     /** DİA'daki diğer sütunlar (yalnız gösterilir), grup şirketi başına */
     dia: fresh
       .filter((r) => r.dia)
@@ -1071,6 +1076,7 @@ export async function getFirmDetail(db: Db, firmRef: string) {
     settings,
     /** Açık faturalar ve DİA'daki diğer sütunlar (yalnız gösterilir) */
     invoices: current.invoices,
+    invoicesFrom: current.invoicesFrom,
     dia: current.dia,
     /** WhatsApp numarası (90XXXXXXXXXX) ve Kokpit'ten mi girildi */
     mobile: current.mobile,
@@ -1160,7 +1166,7 @@ export async function getFirmDetail(db: Db, firmRef: string) {
 }
 
 async function ensureFirm(db: Db, firmRef: string, title: string) {
-  if (!/^[cnt]:[\w-]{1,64}$/.test(firmRef)) throw badRequest("Firma anahtarı geçersiz.");
+  if (!isFirmRef(firmRef)) throw badRequest("Firma anahtarı geçersiz.");
   return db.receivableFirm.upsert({
     where: { firmRef },
     create: { firmRef, title: title.slice(0, 500) },

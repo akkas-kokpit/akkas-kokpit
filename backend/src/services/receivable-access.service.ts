@@ -2,6 +2,7 @@ import { AppError } from "../errors/app-error.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import type { Db } from "./customer-registry.js";
 import { applyMobileOverride, firmRefOf, getFirmDetail } from "./receivable-collection.service.js";
+import { isFirmRef } from "../utils/cari-code.js";
 
 /**
  * Cari Borçlar: kim hangi firmaları görür, iletişim kişileri.
@@ -433,7 +434,7 @@ export async function contactsOfFirms(db: Db) {
 export async function moveFirmsCollector(db: Db, firmRefs: string[], collector: string | null, userId: number) {
   const value = collector === null ? null : collector.trim().replace(/\s+/g, " ");
   if (value !== null && (!value || value.length > 100)) throw badRequest("Tahsilat Takibi değeri geçersiz.");
-  const refs = [...new Set(firmRefs)].filter((r) => /^[cnt]:[\w-]{1,64}$/.test(r)).slice(0, 5000);
+  const refs = [...new Set(firmRefs)].filter((r) => isFirmRef(r)).slice(0, 5000);
   if (!refs.length) throw badRequest("Taşınacak firma seçin.");
   const last = await db.receivableImport.findFirst({ orderBy: { id: "desc" }, select: { id: true } });
   const balances = last

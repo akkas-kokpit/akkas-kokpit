@@ -8,3 +8,11 @@ export const unitKeyOf = (unit: string | null | undefined) => normalizeSearch(un
 
 /** Cari kodu dizini anahtarı: aynı kod farklı grup şirketinde farklı firma olabilir */
 export const codeIndexKey = (unit: string | null | undefined, code: string) => `${unitKeyOf(unit)}|${codeKeyOf(code)}`;
+
+/**
+ * Geçerli firma anahtarı (firmRef):
+ *  - eski: c:<Kokpit firma no> · n:<vergi no özeti> · t:<ünvan özeti>
+ *  - cari kodlu: k:<grup şirketi>:<cari kodu> (örn. k:osgb:120.01.00079)
+ */
+const FIRM_REF = /^(?:[cnt]:[\w-]{1,64}|k:[\p{L}\p{N} _-]{0,48}:[\p{L}\p{N}._\/-]{1,48})$/u;
+export const isFirmRef = (ref: string) => FIRM_REF.test(ref);
