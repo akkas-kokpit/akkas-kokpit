@@ -16,6 +16,9 @@ import {
   updateAssignmentSchema,
   getAssignmentManagerNoteSchema,
   updateReturnHoldSchema,
+  listServiceHoldsSchema,
+  createServiceHoldSchema,
+  serviceHoldIdSchema,
 } from "../schemas/assignment.schema.js";
 
 export const assignmentRouter = Router();
@@ -30,6 +33,24 @@ assignmentRouter.get(
   "/",
   validate(listAssignmentsSchema),
   assignmentController.list,
+);
+
+// Servis kayıtları (tamir, bakım, muayene): bu sürede araç atanamaz
+assignmentRouter.get(
+  "/service-holds",
+  validate(listServiceHoldsSchema),
+  assignmentController.listServiceHolds,
+);
+assignmentRouter.post(
+  "/service-holds",
+  validate(createServiceHoldSchema),
+  assignmentController.createServiceHold,
+);
+// "Servisten döndü"
+assignmentRouter.post(
+  "/service-holds/:id/end",
+  validate(serviceHoldIdSchema),
+  assignmentController.endServiceHold,
 );
 
 // Seçilen güne ait yönetici notunu getir

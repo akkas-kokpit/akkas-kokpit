@@ -211,20 +211,20 @@ model User {
   vehicleRequestsDecided VehicleRequest[] @relation("VehicleRequestDecidedBy")
 
   // Firma kaydı: eklediği kullanıcı firmaları ve firma kişileri
-  customersCreated         Customer[]                @relation("CustomerCreatedBy")
-  customerContactsCreated  CustomerContact[]         @relation("CustomerContactCreatedBy")
-  customerImports          CustomerImport[]          @relation("CustomerImportCreatedBy")
-  receivableImports        ReceivableImport[]        @relation("ReceivableImportCreatedBy")
-  receivablePaymentImports ReceivablePaymentImport[] @relation("ReceivablePaymentImportCreatedBy")
-  receivableReminders      ReceivableReminder[]      @relation("ReceivableReminderCreatedBy")
-  receivableFirmLogs       ReceivableFirmLog[]       @relation("ReceivableFirmLogUser")
-  receivableMessagesSent   ReceivableMessage[]       @relation("ReceivableMessageSentBy")
-  receivableRepliesHandled ReceivableReply[]         @relation("ReceivableReplyHandledBy")
-  receivableSendJobs       ReceivableSendJob[]       @relation("ReceivableSendJobCreatedBy")
-  receivableFirmsAssigned  ReceivableFirm[]          @relation("ReceivableFirmAssignee")
+  customersCreated         Customer[]                      @relation("CustomerCreatedBy")
+  customerContactsCreated  CustomerContact[]               @relation("CustomerContactCreatedBy")
+  customerImports          CustomerImport[]                @relation("CustomerImportCreatedBy")
+  receivableImports        ReceivableImport[]              @relation("ReceivableImportCreatedBy")
+  receivablePaymentImports ReceivablePaymentImport[]       @relation("ReceivablePaymentImportCreatedBy")
+  receivableReminders      ReceivableReminder[]            @relation("ReceivableReminderCreatedBy")
+  receivableFirmLogs       ReceivableFirmLog[]             @relation("ReceivableFirmLogUser")
+  receivableMessagesSent   ReceivableMessage[]             @relation("ReceivableMessageSentBy")
+  receivableRepliesHandled ReceivableReply[]               @relation("ReceivableReplyHandledBy")
+  receivableSendJobs       ReceivableSendJob[]             @relation("ReceivableSendJobCreatedBy")
+  receivableFirmsAssigned  ReceivableFirm[]                @relation("ReceivableFirmAssignee")
   receivableCollectors     ReceivableCollectorAssignment[] @relation("ReceivableCollectorUser")
-  receivableContacts       ReceivableContact[]       @relation("ReceivableContactCreatedBy")
-  receivableNotes          ReceivableNote[]          @relation("ReceivableNoteUser")
+  receivableContacts       ReceivableContact[]             @relation("ReceivableContactCreatedBy")
+  receivableNotes          ReceivableNote[]                @relation("ReceivableNoteUser")
 
   // Ziyaretçi takibi: ziyaret edildiği, kaydettiği, giriş ve çıkışını işlediği ziyaretler
   visitsHosted               Visit[]                     @relation("VisitHost")
@@ -334,6 +334,7 @@ model Vehicle {
   tireProfile  VehicleTireProfile?
 
   assignments  VehicleAssignment[]
+  serviceHolds VehicleServiceHold[]
   dailyEntries DailyEntry[]
   dailyReports DailyReport[]
 }
@@ -360,10 +361,10 @@ model VehicleAssignment {
   cancelReason  String?
 
   // Geçici atamada: sahibinin kesilen ataması
-  lentFromId    Int?
+  lentFromId         Int?
   // Araç sahibine geri döndüğünde: sahibin önceki ataması
-  resumedFromId Int?
-    /// Geçici geri almada dönüş kaydında: araç dönüşe kadar kullanılamaz (tamir, bakım, muayene)
+  resumedFromId      Int?
+  /// Geçici geri almada dönüş kaydında: araç dönüşe kadar kullanılamaz (tamir, bakım, muayene)
   vehicleUnavailable Boolean @default(false)
 
   createdAt DateTime @default(now())
@@ -2152,8 +2153,8 @@ enum AuditModule {
   RECEIVABLE
   TRAINING
   NOTIFICATION
-  PROJECT 
-  PROJECT_TASK 
+  PROJECT
+  PROJECT_TASK
 }
 
 model AuditLog {
@@ -3057,52 +3058,52 @@ model ReceivableImport {
 
 /// Bir yüklemedeki tek bakiye satırı: firma + birim.
 model ReceivableBalance {
-  id            Int              @id @default(autoincrement())
-  importId      Int
-  import        ReceivableImport @relation(fields: [importId], references: [id], onDelete: Cascade)
-  excelRow      Int
+  id             Int              @id @default(autoincrement())
+  importId       Int
+  import         ReceivableImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+  excelRow       Int
   /// Kokpit firması (Customer). Eşleşmediyse boş.
-  customerId    Int?
-  customer      Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  customerId     Int?
+  customer       Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
   /// Yüklemeler arasında aynı firma + birimi bulmak için: firma no, yoksa vergi no / ünvan + birim
-  firmKey       String
+  firmKey        String
   /// Excel'deki ünvan (o günkü hâli)
-  title         String
+  title          String
   /// Birim (AKER, OSGB…): Excel "Firma Adı"
-  unit          String?
+  unit           String?
   /// DİA cari kodu
-  code          String?
-  taxNumber     String?
+  code           String?
+  taxNumber      String?
   /// Excel'deki telefon(lar) olduğu gibi
-  phoneRaw      String?
+  phoneRaw       String?
   /// WhatsApp'a uygun cep numarası: 905XXXXXXXXX. Yoksa boş.
-  mobile        String?
+  mobile         String?
   /// Bakiye: artı = firma bize borçlu, eksi = alacaklı
-  balance       Decimal          @db.Decimal(16, 2)
+  balance        Decimal          @db.Decimal(16, 2)
   /// Vadesi geçen tutar (Excel'de varsa)
-  overdueAmount Decimal?         @db.Decimal(16, 2)
-  dueDate       DateTime?        @db.Date
+  overdueAmount  Decimal?         @db.Decimal(16, 2)
+  dueDate        DateTime?        @db.Date
   /// Gecikme günü: Excel'de varsa o, yoksa vade tarihinden yükleme gününe
-  overdueDays   Int?
+  overdueDays    Int?
   /// Bu yüklemenin dosyasında yoktu: önceki yüklemeden eski bakiyesiyle taşındı.
   /// Onaylanmadıkça (confirmedAt) mesaj gitmez; "Ödedi, kapat" denince satır silinir.
-  missing       Boolean          @default(false)
+  missing        Boolean          @default(false)
   /// Bakiyenin bir Excel'den en son okunduğu an (taşınan satırda eski tarih kalır).
   /// Eski kayıtlarda boş: yüklemenin tarihi geçerli.
-  seenAt        DateTime?
+  seenAt         DateTime?
   /// Okunduğu andaki bir önceki bakiye (değişim: ödeme geldi / yeni borç). Önceki yüklemede yoksa boş.
-  prevBalance   Decimal?         @db.Decimal(16, 2)
+  prevBalance    Decimal?         @db.Decimal(16, 2)
   /// Okunduğunda önceki yüklemede yoktu: yeni gelen firma
-  isNew         Boolean          @default(false)
+  isNew          Boolean          @default(false)
   /// "Son yüklemede yok" satırı için kullanıcı "bakiye güncel" dedi: mesaj gidebilir
-  confirmedAt   DateTime?
+  confirmedAt    DateTime?
   /// DİA ayrıntılı listesindeki vadesi geçmiş faturalardan (firma satırının altı):
   /// en eski ödenmemiş fatura, açık fatura sayısı, aylık fatura tutarı (en sık tutar),
   /// devreden (AF, açılış) borç var mı. Dosyada fatura satırı yoksa boş.
-  oldestUnpaid   DateTime? @db.Date
+  oldestUnpaid   DateTime?        @db.Date
   openInvoices   Int?
-  invoiceMonthly Decimal?  @db.Decimal(16, 2)
-  carryOver      Boolean   @default(false)
+  invoiceMonthly Decimal?         @db.Decimal(16, 2)
+  carryOver      Boolean          @default(false)
   /// Ay ay açık faturalar (ödeme takvimi için): [{ month: "2026-03", amount, left }] (AF hariç)
   invoiceMonths  Json?
   /// Açık faturalar tek tek (firma ekranında gösterilir): [{ type, date, no, amount, paid, left }]
@@ -3151,28 +3152,28 @@ enum ReminderStatus {
 /// Cari Borçlar'daki firma (birimden bağımsız). Anahtar firmRef: ReceivableBalance.firmKey'in
 /// "|" öncesi (c:<firma no> / n:<vergi no özeti> / t:<ünvan özeti>).
 model ReceivableFirm {
-  id            Int            @id @default(autoincrement())
-  firmRef       String         @unique
+  id                Int            @id @default(autoincrement())
+  firmRef           String         @unique
   /// Son görülen ünvan (listede ve geçmişte gösterilir)
-  title         String
-  mode          CollectionMode @default(NORMAL)
-  modeNote      String?
+  title             String
+  mode              CollectionMode @default(NORMAL)
+  modeNote          String?
   /// Aylık fatura tutarı: "kaç aylık birikmiş" hesabı için
-  monthlyAmount Decimal?       @db.Decimal(16, 2)
+  monthlyAmount     Decimal?       @db.Decimal(16, 2)
   /// Bugünkü iş sırasından sonucu girildi ("ulaşılamadı", "ödedim dedi"…): bu güne kadar sıraya girmez
-  snoozeUntil   DateTime?      @db.Date
-  snoozeReason  String?
+  snoozeUntil       DateTime?      @db.Date
+  snoozeReason      String?
   /// Kokpit'ten girilen cep numarası (90XXXXXXXXXX): Excel'deki numaranın yerine geçer, sonraki yüklemelerde de
-  mobileOverride String?
+  mobileOverride    String?
   /// Firmaya özel sorumlu: doluysa Tahsilat Takibi atamasının yerine geçer
   /// (Tahsilat Takibi boş firmalar da böyle birine verilir)
-  assigneeId    Int?
-  assignee      User?          @relation("ReceivableFirmAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  assigneeId        Int?
+  assignee          User?          @relation("ReceivableFirmAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
   /// Kokpit'te taşınan Tahsilat Takibi (ör. "Tahsilat-10"): DİA'daki değerin yerine geçer,
   /// sonraki Excel yüklemelerinde de korunur. Boşsa DİA'daki değer geçerli.
   collectorOverride String?
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
 
   reminders ReceivableReminder[]
   logs      ReceivableFirmLog[]
@@ -3866,24 +3867,24 @@ enum ChatMessageKind {
 }
 
 model ChatConversation {
-  id            Int                  @id @default(autoincrement())
-  type          ChatConversationType
+  id              Int                  @id @default(autoincrement())
+  type            ChatConversationType
   /// Grup adı (birebir sohbette boş)
-  name          String?
+  name            String?
   /// Grup açıklaması
-  description   String?
+  description     String?
   /// Grup fotoğrafı (uploads/chat altında)
   photoStoredName String?
   /// Birebir sohbet için "küçükId:büyükId"; iki kişi arasında tek sohbet olur
-  directKey     String?              @unique
-  createdById   Int
-  createdBy     User                 @relation("ChatConversationCreatedBy", fields: [createdById], references: [id])
+  directKey       String?              @unique
+  createdById     Int
+  createdBy       User                 @relation("ChatConversationCreatedBy", fields: [createdById], references: [id])
   /// Son mesajın zamanı (liste sıralaması)
-  lastMessageAt DateTime?
-  createdAt     DateTime             @default(now())
-  updatedAt     DateTime             @updatedAt
-  members       ChatMember[]
-  messages      ChatMessage[]
+  lastMessageAt   DateTime?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  members         ChatMember[]
+  messages        ChatMessage[]
 
   @@index([lastMessageAt])
 }
@@ -3909,28 +3910,28 @@ model ChatMember {
 }
 
 model ChatMessage {
-  id             Int              @id @default(autoincrement())
+  id             Int                 @id @default(autoincrement())
   conversationId Int
-  conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  conversation   ChatConversation    @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   /// Sistem satırlarında boş
   senderId       Int?
-  sender         User?            @relation("ChatMessageSender", fields: [senderId], references: [id], onDelete: SetNull)
-  kind           ChatMessageKind  @default(TEXT)
+  sender         User?               @relation("ChatMessageSender", fields: [senderId], references: [id], onDelete: SetNull)
+  kind           ChatMessageKind     @default(TEXT)
   body           String?
-  createdAt      DateTime         @default(now())
+  createdAt      DateTime            @default(now())
   /// Düzenleme, silme gibi değişiklikler açık ekranlara bu alanla yansır
-  updatedAt      DateTime         @updatedAt
+  updatedAt      DateTime            @updatedAt
   editedAt       DateTime?
   /// Silinen mesaj "Bu mesaj silindi" olarak kalır
   deletedAt      DateTime?
   /// Başka bir sohbetten iletildi
-  forwarded      Boolean          @default(false)
+  forwarded      Boolean             @default(false)
   /// Toplu mesajla gönderildi (her alıcıya birebir sohbetinde ayrı ayrı)
-  broadcast      Boolean          @default(false)
+  broadcast      Boolean             @default(false)
   /// Yanıtlanan mesaj (WhatsApp'taki alıntı)
   replyToId      Int?
-  replyTo        ChatMessage?     @relation("ChatMessageReply", fields: [replyToId], references: [id], onDelete: SetNull)
-  replies        ChatMessage[]    @relation("ChatMessageReply")
+  replyTo        ChatMessage?        @relation("ChatMessageReply", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies        ChatMessage[]       @relation("ChatMessageReply")
   attachments    ChatAttachment[]
   /// "Benden sil": bu kişiler mesajı artık görmez
   hiddenBy       ChatHiddenMessage[]
@@ -3969,18 +3970,18 @@ model ChatHiddenMessage {
 }
 
 model ChatAttachment {
-  id         Int         @id @default(autoincrement())
-  messageId  Int
-  message    ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
-  fileName   String
-  storedName String      @unique
-  mimeType   String
-  size       Int
+  id          Int         @id @default(autoincrement())
+  messageId   Int
+  message     ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  fileName    String
+  storedName  String      @unique
+  mimeType    String
+  size        Int
   /// Sesli mesaj kaydı (dosya olarak değil, oynatıcıyla gösterilir)
-  isVoice    Boolean     @default(false)
+  isVoice     Boolean     @default(false)
   /// Sesli mesajın süresi (saniye)
   durationSec Int?
-  createdAt  DateTime    @default(now())
+  createdAt   DateTime    @default(now())
 
   @@index([messageId])
 }
@@ -4038,10 +4039,11 @@ model SwitchboardCall {
   @@index([customerId])
 }
 
-
-/* ================================================================
+/**
+ * ================================================================
  * Proje yönetimi
- * ================================================================ */
+ * ================================================================
+ */
 
 enum ProjectStatus {
   ACTIVE // Devam ediyor
@@ -4329,3 +4331,23 @@ model ReceivableSendJob {
   @@index([status])
 }
 
+/// Aracın servis kaydı (tamir, bakım, muayene): bu sürede araç kimseye atanamaz.
+/// Atamadan bağımsızdır; kimseye atanmamış boş araç da serviste olabilir.
+model VehicleServiceHold {
+  id            Int       @id @default(autoincrement())
+  vehicleId     Int
+  startedAt     DateTime  @default(now())
+  /// Planlanan dönüş (o gün 08:00). Boşsa dönüş tarihi belli değil
+  expectedEndAt DateTime?
+  /// "Servisten döndü" denince dolar
+  endedAt       DateTime?
+  reason        String?
+  createdById   Int
+  endedById     Int?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id])
+
+  @@index([vehicleId, endedAt])
+}

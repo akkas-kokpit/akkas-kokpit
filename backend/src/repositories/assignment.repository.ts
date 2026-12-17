@@ -394,7 +394,10 @@ async function assertVehicleAvailable(
     orderBy: { startedAt: "asc" },
   });
 
-  if (!hold) return;
+  if (!hold) {
+    await assertNoServiceHold(tx, window);
+    return;
+  }
 
   const until = hold.startedAt.toLocaleString("tr-TR", {
     day: "numeric",
@@ -406,6 +409,50 @@ async function assertVehicleAvailable(
   throw new AssignmentRuleError(
     "VEHICLE_UNAVAILABLE",
     `Araç ${until} tarihine kadar kullanılamaz${hold.note ? ` (${hold.note})` : ""}. Tamir erken biterse önce aracı sahibine döndürün.`,
+  );
+}
+
+/** Servis kaydının bittiği an: "Servisten döndü" denmişse o an, yoksa planlanan dönüş (boşsa belli değil) */
+function serviceHoldEnd(hold: { endedAt: Date | null; expectedEndAt: Date | null }): Date | null {
+  return hold.endedAt ?? hold.expectedEndAt;
+}
+
+/**
+ * Araç serviste (tamir, bakım, muayene) iken kimseye atanamaz. Servis kaydı
+ * atamadan bağımsızdır: kimseye atanmamış boş araç da serviste olabilir.
+ */
+async function assertNoServiceHold(
+  tx: Tx,
+  window: { vehicleId: number; startedAt: Date; endedAt: Date | null },
+): Promise<void> {
+  const candidates = await tx.vehicleServiceHold.findMany({
+    where: {
+      vehicleId: window.vehicleId,
+      ...(window.endedAt ? { startedAt: { lt: window.endedAt } } : {}),
+      OR: [{ endedAt: null }, { endedAt: { gt: window.startedAt } }],
+    },
+    orderBy: { startedAt: "asc" },
+  });
+
+  const hold = candidates.find((h) => {
+    const end = serviceHoldEnd(h);
+    return !end || end > window.startedAt;
+  });
+  if (!hold) return;
+
+  const end = serviceHoldEnd(hold);
+  const until = end
+    ? `${end.toLocaleString("tr-TR", {
+      day: "numeric",
+      month: "long",
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone: "Europe/Istanbul",
+    })} tarihine kadar`
+    : "dönüş tarihi belli olmadan";
+  throw new AssignmentRuleError(
+    "VEHICLE_IN_SERVICE",
+    `Araç ${until} serviste${hold.reason ? ` (${hold.reason})` : ""}, atanamaz. Servisten döndüyse önce kartta "Servisten döndü"ye basın.`,
   );
 }
 
@@ -1602,6 +1649,85 @@ export class AssignmentRepository {
       }
 
       return cancelled;
+    });
+  }
+
+  /** [from, to) aralığıyla kesişen servis kayıtları (dönüşü geçmiş olanlar hariç) */
+  async findServiceHolds(from: Date, to: Date) {
+    const rows = await prisma.vehicleServiceHold.findMany({
+      where: {
+        startedAt: { lt: to },
+        OR: [{ endedAt: null }, { endedAt: { gt: from } }],
+      },
+      orderBy: { startedAt: "asc" },
+    });
+    return rows.filter((h) => {
+      const end = serviceHoldEnd(h);
+      return !end || end > from;
+    });
+  }
+
+  findServiceHoldById(id: number) {
+    return prisma.vehicleServiceHold.findUnique({ where: { id } });
+  }
+
+  /**
+   * Aracı servise alır: şu andan dönüşe kadar (dönüş boşsa belli değil) atanamaz.
+   * Araç bu sürede birine atanmışsa ya da zaten servisteyse reddedilir.
+   */
+  createServiceHold(
+    data: {
+      vehicleId: number;
+      startedAt: Date;
+      expectedEndAt: Date | null;
+      reason: string | null;
+    },
+    actorId: number,
+  ) {
+    return prisma.$transaction(async (tx) => {
+      // Zaten serviste mi?
+      await assertNoServiceHold(tx, {
+        vehicleId: data.vehicleId,
+        startedAt: data.startedAt,
+        endedAt: data.expectedEndAt,
+      });
+
+      // Bu sürede araç birine atanmış mı?
+      const busy = await tx.vehicleAssignment.findFirst({
+        where: {
+          ...notCancelled,
+          vehicleId: data.vehicleId,
+          ...(data.expectedEndAt ? { startedAt: { lt: data.expectedEndAt } } : {}),
+          OR: [{ endedAt: null }, { endedAt: { gt: data.startedAt } }],
+        },
+        include: assignmentInclude,
+        orderBy: { startedAt: "asc" },
+      });
+      if (busy) {
+        const when = busy.startedAt.toLocaleString("tr-TR", {
+          day: "numeric",
+          month: "long",
+          hour: "2-digit",
+          minute: "2-digit",
+          timeZone: "Europe/Istanbul",
+        });
+        throw new AssignmentRuleError(
+          "VEHICLE_ASSIGNED_DURING_SERVICE",
+          `Araç bu sürede ${busy.user.firstName} ${busy.user.lastName} adına atanmış (${when}). Servise almak için önce o atamayı bitirin ya da iptal edin.`,
+        );
+      }
+
+      return tx.vehicleServiceHold.create({
+        data: { ...data, createdById: actorId },
+      });
+    });
+  }
+
+  /** "Servisten döndü": servis kaydı şimdi biter, araç hemen atanabilir */
+  endServiceHold(id: number, at: Date, actorId: number) {
+    return prisma.vehicleServiceHold.update({
+      where: { id },
+      data: { endedAt: at, endedById: actorId },
     });
   }
 

@@ -122,3 +122,24 @@ export type UpdateReturnHoldInput = {
   /** Araç dönüşe kadar kimseye verilemez (tamir, bakım, muayene) */
   vehicleUnavailable?: boolean;
 };
+
+/** Aracın servis kaydı (tamir, bakım, muayene): bu sürede araç atanamaz */
+export type ServiceHoldItem = {
+  id: number;
+  vehicleId: number;
+  startedAt: string;
+  /** Planlanan dönüş; boşsa dönüş tarihi belli değil */
+  expectedEndAt: string | null;
+  /** "Servisten döndü" denince dolar */
+  endedAt: string | null;
+  reason: string | null;
+  createdAt: string;
+};
+
+export type CreateServiceHoldInput = {
+  vehicleId: number;
+  /** "2026-12-22": araç o gün 08:00'de servisten döner. Boşsa belli değil */
+  expectedReturnDate?: string | null;
+  /** "Tamirde", "Periyodik bakımda" gibi */
+  reason?: string | null;
+};

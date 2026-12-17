@@ -169,6 +169,24 @@ export const updateReturnHoldSchema = z.object({
     ),
 });
 
+/** Servis kayıtları: liste (en fazla 62 gün), servise alma */
+export const listServiceHoldsSchema = listAssignmentsSchema;
+
+export const createServiceHoldSchema = z.object({
+  body: z.object({
+    vehicleId: id("Araç"),
+    // Boş ya da null: dönüş tarihi belli değil
+    expectedReturnDate: returnDate.nullable().optional(),
+    reason: returnReason,
+  }),
+});
+
+export const serviceHoldIdSchema = z.object({
+  params: z.object({
+    id: z.coerce.number().int().positive("Geçersiz servis kaydı."),
+  }),
+});
+
 export const assignmentIdSchema = z.object({
   params: assignmentIdParams,
 });
