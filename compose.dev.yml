@@ -37,6 +37,8 @@ services:
       # Günlük rapor hatırlatması (telefon bildirimi, varsayılan kapalı)
       DAILY_REPORT_REMINDERS: "${DAILY_REPORT_REMINDERS:-off}"
       DAILY_REPORT_REMINDER_HOUR: "${DAILY_REPORT_REMINDER_HOUR:-21}"
+      DAILY_ENTRY_REMINDERS: "${DAILY_ENTRY_REMINDERS:-}"
+      DAILY_ENTRY_REMINDER_HOUR: "${DAILY_ENTRY_REMINDER_HOUR:-9}"
       # Doluysa bütün WhatsApp mesajları yalnız bu numaraya gider (deneme)
       KAPSO_TEST_TO: "${KAPSO_TEST_TO:-}"
       # OSGB Akkaş aksiyon raporu (günlük rapora OSGB hareketleri). Boşsa kapalı.

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import {
   getPushDiagnostics,
   requestAndSubscribe,
+  sendTestPush,
   type PushDiagnostics,
 } from "@/lib/push";
 
@@ -37,16 +38,32 @@ export default function PushStatusPage() {
     refresh();
   }
 
+  async function handleTest(type: "daily-report" | "daily-entry") {
+    setBusy(true);
+    try {
+      const result = await sendTestPush(type);
+      setMessage(
+        result.delivered > 0
+          ? `Deneme bildirimi ${result.delivered} cihaza gönderildi.`
+          : "Bildirim hiçbir cihaza ulaşmadı. Önce bu cihazı kaydedin.",
+      );
+    } catch (error) {
+      setMessage(`Gönderilemedi: ${(error as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const rows: [string, string, boolean | null][] = info
     ? [
-        ["Cihaz", info.device + (info.iosVersion ? ` (iOS ${info.iosVersion})` : ""), null],
-        ["Ana ekrandan açık", info.standalone ? "Evet" : "Hayır", info.device !== "iPhone / iPad" || info.standalone],
-        ["Tarayıcı destekliyor", info.supported ? "Evet" : "Hayır", info.supported],
-        ["Bildirim izni", info.permission, info.permission === "granted"],
-        ["Sunucuda bildirim kurulu", info.serverKey ? "Evet" : "Hayır", info.serverKey],
-        ["Bildirim servisi", info.serviceWorker, info.serviceWorker === "activated"],
-        ["Bu cihaz kayıtlı", info.subscription ? "Evet" : "Hayır", info.subscription],
-      ]
+      ["Cihaz", info.device + (info.iosVersion ? ` (iOS ${info.iosVersion})` : ""), null],
+      ["Ana ekrandan açık", info.standalone ? "Evet" : "Hayır", info.device !== "iPhone / iPad" || info.standalone],
+      ["Tarayıcı destekliyor", info.supported ? "Evet" : "Hayır", info.supported],
+      ["Bildirim izni", info.permission, info.permission === "granted"],
+      ["Sunucuda bildirim kurulu", info.serverKey ? "Evet" : "Hayır", info.serverKey],
+      ["Bildirim servisi", info.serviceWorker, info.serviceWorker === "activated"],
+      ["Bu cihaz kayıtlı", info.subscription ? "Evet" : "Hayır", info.subscription],
+    ]
     : [];
 
   return (
@@ -82,6 +99,22 @@ export default function PushStatusPage() {
       <div className="flex flex-col gap-2">
         <Button type="button" onClick={() => void handleRequest()} disabled={busy}>
           İzin iste ve bu cihazı kaydet
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => void handleTest("daily-entry")}
+          disabled={busy}
+        >
+          Deneme: araç planı hatırlatması
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => void handleTest("daily-report")}
+          disabled={busy}
+        >
+          Deneme: rapor hatırlatması
         </Button>
         <Button type="button" variant="ghost" onClick={refresh} disabled={busy}>
           Durumu yenile

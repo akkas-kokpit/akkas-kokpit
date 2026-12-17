@@ -4,6 +4,7 @@ import { prisma } from "./config/env.js";
 import { startRequestJobs } from "./modules/request/request.module.js";
 import { startProjectJobs } from "./modules/project/project.module.js";
 import { startDailyReportJobs } from "./modules/daily-report/daily-report.module.js";
+import { startDailyEntryJobs } from "./modules/daily-entry/daily-entry.module.js";
 
 import { startPdksJobs } from "./modules/pdks/pdks.module.js";
 import { resumeSendJobs } from "./services/receivable-send-job.service.js";
@@ -32,6 +33,9 @@ async function startServer() {
 
   // İzinler: gün sonu PDKS kontrolü ve "yıllık izninizden düşüldü" bildirimi
   startDailyReportJobs();
+
+  // Araçlar: sabah "bugünkü planınızı girin" bildirimi
+  startDailyEntryJobs();
   const stopPdksJobs = startPdksJobs();
 
   // Cari Borçlar: yarıda kalan toplu WhatsApp gönderimi kaldığı yerden devam eder
