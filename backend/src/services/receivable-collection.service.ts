@@ -168,6 +168,7 @@ type ReminderLike = {
   kind: ReminderKind;
   date: Date | null;
   monthlyDay: number | null;
+  everyMonths?: number | null;
 };
 
 /** Tekrarlayan hatırlatmanın bugünden itibaren ilk günü */
@@ -177,8 +178,35 @@ export function nextMonthlyDate(day: number, today: string): string {
   return m === 12 ? `${y + 1}-01-${pad(day)}` : `${y}-${pad(m + 1)}-${pad(day)}`;
 }
 
+/**
+ * "N ayda bir" hatırlatmanın bugünden itibaren ilk günü: ilk tarih, sonra N ay, 2N ay…
+ * (ayın günü o ayda yoksa ayın son günü: 31 Ocak + 3 ay → 30 Nisan)
+ */
+export function nextEveryMonthsDate(first: string, every: number, today: string): string {
+  if (first >= today) return first;
+  const [y, m, d] = first.split("-").map(Number);
+  for (let k = 1; k < 600; k++) {
+    const total = m - 1 + k * every;
+    const yy = y + Math.floor(total / 12);
+    const mm = (total % 12) + 1;
+    const last = new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+    const day = `${yy}-${pad(mm)}-${pad(Math.min(d, last))}`;
+    if (day >= today) return day;
+  }
+  return first;
+}
+
+/** Tekrarlayan hatırlatma mı (her ay ya da N ayda bir) */
+export const isRecurring = (r: { monthlyDay: number | null; everyMonths?: number | null }) =>
+  !!r.monthlyDay || !!r.everyMonths;
+
+/** Tekrarlayan hatırlatmanın adı: "Her ayın 5'i" / "3 ayda bir" */
+export const recurringLabel = (r: { monthlyDay: number | null; everyMonths?: number | null }) =>
+  r.everyMonths ? `${r.everyMonths} ayda bir` : `Her ayın ${dayPossessive(r.monthlyDay!)}`;
+
 /** Hatırlatmanın sıradaki günü (tek seferlikte kendi tarihi, geçmiş olabilir) */
 export function reminderDate(r: ReminderLike, today: string): string {
+  if (r.everyMonths && r.date) return nextEveryMonthsDate(dateOnly(r.date)!, r.everyMonths, today);
   return r.monthlyDay ? nextMonthlyDate(r.monthlyDay, today) : dateOnly(r.date)!;
 }
 
@@ -553,7 +581,7 @@ function decideRules(
     return result(
       "waiting",
       `Bekliyor: ${trFormat(next.date)}`,
-      next.r.kind === "PROMISE" ? "Ödeme sözü verdi" : next.r.monthlyDay ? `Her ayın ${dayPossessive(next.r.monthlyDay)}` : "Müşteri bu tarihi istedi",
+      next.r.kind === "PROMISE" ? "Ödeme sözü verdi" : isRecurring(next.r) ? recurringLabel(next.r) : "Müşteri bu tarihi istedi",
     );
   }
 
@@ -668,7 +696,7 @@ export type FirmSummary = {
   modeNote: string | null;
   monthlyAmount: number | null;
   /** En yakın açık hatırlatma */
-  reminder: { kind: ReminderKind; date: string; monthlyDay: number | null } | null;
+  reminder: { kind: ReminderKind; date: string; monthlyDay: number | null; everyMonths?: number | null } | null;
   /** Son WhatsApp mesajı */
   lastMessage: LastMessage | null;
   /** İşlenmemiş cevap */
@@ -696,7 +724,7 @@ export async function loadFirmStates(db: Db, firmRefs: string[]) {
       snoozeReason: true,
       reminders: {
         where: { status: "ACTIVE" },
-        select: { id: true, kind: true, date: true, monthlyDay: true },
+        select: { id: true, kind: true, date: true, monthlyDay: true, everyMonths: true },
       },
       messages: {
         where: { manual: false },
@@ -934,7 +962,7 @@ export function summarizeFirm(
   today: string,
 ): FirmSummary {
   const next = state.reminders
-    .map((r) => ({ kind: r.kind, date: reminderDate(r, today), monthlyDay: r.monthlyDay }))
+    .map((r) => ({ kind: r.kind, date: reminderDate(r, today), monthlyDay: r.monthlyDay, everyMonths: r.everyMonths ?? null }))
     .sort((a, b) => a.date.localeCompare(b.date))[0];
   return {
     mode: state.mode,
@@ -1072,6 +1100,7 @@ export async function getFirmDetail(db: Db, firmRef: string) {
             kind: true,
             date: true,
             monthlyDay: true,
+      everyMonths: true,
             note: true,
             status: true,
             balanceAtStart: true,
@@ -1196,6 +1225,7 @@ export async function getFirmDetail(db: Db, firmRef: string) {
       kind: r.kind,
       date: dateOnly(r.date),
       monthlyDay: r.monthlyDay,
+      everyMonths: r.everyMonths ?? null,
       nextDate: r.status === "ACTIVE" ? reminderDate(r, today) : null,
       note: r.note,
       status: r.status,
@@ -1400,12 +1430,20 @@ export async function addReminder(
     kind: ReminderKind;
     date?: string | null;
     monthlyDay?: number | null;
+    /** N ayda bir (2-12): ilk tarih "date" */
+    everyMonths?: number | null;
     note?: string | null;
   },
   userId: number,
 ) {
   const today = todayInIstanbul();
   const monthly = input.monthlyDay ?? null;
+  const every = input.everyMonths ?? null;
+  if (every !== null) {
+    if (!Number.isInteger(every) || every < 2 || every > 12) throw badRequest("Aralık 2 ile 12 ay arasında olmalı.");
+    if (monthly !== null) throw badRequest("Her ay ve N ayda bir birlikte seçilemez.");
+    if (input.kind === "PROMISE") throw badRequest("Ödeme sözü tek bir tarih için girilir.");
+  }
   if (monthly !== null) {
     if (!Number.isInteger(monthly) || monthly < 1 || monthly > 28) throw badRequest("Ayın günü 1 ile 28 arasında olmalı.");
     if (input.kind === "PROMISE") throw badRequest("Ödeme sözü tek bir tarih için girilir.");
@@ -1429,13 +1467,16 @@ export async function addReminder(
       kind: input.kind,
       date: monthly === null ? new Date(`${input.date}T00:00:00Z`) : null,
       monthlyDay: monthly,
+      everyMonths: every,
       note,
       balanceAtStart: balance,
       createdById: userId,
     },
   });
   const what =
-    monthly !== null
+    every !== null
+      ? `${every} ayda bir hatırlatma eklendi (ilki ${trFormat(input.date!)})`
+      : monthly !== null
       ? `Her ayın ${dayLocative(monthly)} hatırlatma eklendi`
       : input.kind === "PROMISE"
         ? `Ödeme sözü eklendi: ${trFormat(input.date!)}`
@@ -1449,7 +1490,8 @@ export async function addReminder(
 export async function cancelReminder(prisma: Db, id: number, note: string | null, userId: number) {
   const reminder = await prisma.receivableReminder.findUnique({
     where: { id },
-    select: { id: true, status: true, firmId: true, kind: true, date: true, monthlyDay: true, firm: { select: { firmRef: true } } },
+    select: { id: true, status: true, firmId: true, kind: true, date: true, monthlyDay: true,
+      everyMonths: true, firm: { select: { firmRef: true } } },
   });
   if (!reminder) {
     throw new AppError("Hatırlatma bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "REMINDER_NOT_FOUND" });
@@ -1460,8 +1502,8 @@ export async function cancelReminder(prisma: Db, id: number, note: string | null
     where: { id },
     data: { status: "CANCELLED", closedAt: new Date(), closedNote: text },
   });
-  const what = reminder.monthlyDay
-    ? `Her ayın ${dayPossessive(reminder.monthlyDay)} hatırlatması`
+  const what = isRecurring(reminder)
+    ? `${recurringLabel(reminder)} hatırlatması`
     : `${reminder.kind === "PROMISE" ? "Ödeme sözü" : "Hatırlatma"} (${trFormat(dateOnly(reminder.date)!)})`;
   await prisma.receivableFirmLog.create({
     data: { firmId: reminder.firmId, text: `${what} kapatıldı${text ? `: ${text}` : ""}`, userId },
@@ -1619,6 +1661,7 @@ export async function inferFromImport(
       kind: true,
       date: true,
       monthlyDay: true,
+      everyMonths: true,
       balanceAtStart: true,
       firm: { select: { id: true, firmRef: true, title: true } },
     },
@@ -1646,17 +1689,17 @@ export async function inferFromImport(
 
     if (now <= 0 || now < before - 0.5) {
       const closed = now <= 0 ? "borç kapandı" : "ödeme geldi";
-      if (r.monthlyDay) {
+      if (isRecurring(r)) {
         actions.push({
           ...base,
           type: "monthly_paid",
-          text: `Her ayın ${dayPossessive(r.monthlyDay)} hatırlatması: ${closed} (${change})${now <= 0 ? ", borç olmadıkça mesaj gitmez" : ""}`,
+          text: `${recurringLabel(r)} hatırlatması: ${closed} (${change})${now <= 0 ? ", borç olmadıkça mesaj gitmez" : ""}`,
         });
       } else {
         const what = r.kind === "PROMISE" ? "Ödeme sözü tutuldu" : "Hatırlatma kapandı";
         actions.push({ ...base, type: "paid", text: `${what}: ${closed} (${change})` });
       }
-    } else if (r.monthlyDay && now > before + 0.5) {
+    } else if (isRecurring(r) && now > before + 0.5) {
       // Yeni fatura eklendi: sonraki karşılaştırma yeni bakiyeye göre
       actions.push({ ...base, type: "monthly_rebase", text: "" });
     } else if (r.kind === "PROMISE" && r.date && dateOnly(r.date)! < today) {

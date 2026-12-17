@@ -3244,6 +3244,8 @@ model ReceivableReminder {
   date           DateTime?      @db.Date
   /// Tekrarlayan: her ayın bu günü (1-28)
   monthlyDay     Int?
+  /// Tekrarlayan: kaç ayda bir (2-12); ilk hatırlatma "date" günü, sonra bu aralıkla
+  everyMonths    Int?
   note           String?
   status         ReminderStatus @default(ACTIVE)
   /// Kayıt anındaki bakiye: sonraki yüklemede "ödeme geldi mi" buna göre
