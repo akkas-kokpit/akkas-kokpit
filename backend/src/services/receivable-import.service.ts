@@ -209,6 +209,8 @@ export type DiaInfo = {
   callStatus?: string | null;
   yearCollected?: number | null;
   nearDue?: number | null;
+  /** Fatura Durumu (birden çok sütunsa " / " ile) */
+  invoiceStatus?: string | null;
 };
 
 /** Bir aydaki açık faturalar: kesilen ve kalan (kısmi ödemede kalan < tutar) */
@@ -437,6 +439,11 @@ export async function readReceivableWorkbook(
       `"Cari Kart Kodu" sütunu bulunamadı. Firmalar cari koduyla eşleştiği için DİA listesinde bu sütun olmalı.`,
     );
   }
+  // Fatura Durumu: yalnız gösterilir (iletişim sütunları okunmaz)
+  const normHeaders = [...headers].map(([col, h]) => [col, normalizeSearch(h)] as const);
+  const colsNamed = (...names: string[]) => normHeaders.filter(([, v]) => names.includes(v)).map(([c]) => c);
+  const invoiceStatusCols = colsNamed("fatura durumu");
+
   const columns = [...map.entries()].map(([field, cols]) => ({
     field,
     label: FIELD_LABELS[field],
@@ -592,6 +599,9 @@ export async function readReceivableWorkbook(
       yearCollected: money("yearCollected"),
       nearDue: money("nearDue"),
     };
+    const cellText = (col: number) => clean(excelRow.getCell(col).text ?? "");
+    const invoiceStatus = [...new Set(invoiceStatusCols.map(cellText).filter(Boolean))].join(" / ");
+    diaInfo.invoiceStatus = invoiceStatus ? invoiceStatus.slice(0, 200) : null;
     const hasDia = Object.values(diaInfo).some((v) => v !== null);
     lastFirm = {
       row: rowNumber,
@@ -831,11 +841,14 @@ export function buildReceivablePreview(
   const found = new Set(sheet.columns.map((c) => c.field));
   const warnings: string[] = [];
   if (!found.has("mobile") && !found.has("phone")) {
-    warnings.push("Telefon sütunu yok: hiçbir firmaya WhatsApp mesajı gönderilemez.");
+    warnings.push(
+      "Telefon sütunu yok: firmaların numaraları son yüklemeden taşınır (İletişim'deki kişiler aynen kalır). Yeni firmaların numarası yok.",
+    );
   }
-  if (!found.has("unit")) warnings.push("Grup şirketleri sütunu yok: borçlar grup şirketine (AKER, OSGB…) göre ayrılamaz.");
-  if (!found.has("taxNumber") && !found.has("tcNo")) {
-    warnings.push("Vergi no / TC sütunu yok: firmalar Kokpit'teki kayıtlarla yalnızca ünvandan eşleşir.");
+  if (!found.has("unit")) {
+    warnings.push(
+      "Grup şirketi sütunu yok: kayıtlı firmalar cari kodundan grup şirketine bağlanır. Yeni firmaların grup şirketi boş kalır (yüklerken grup şirketini seçebilirsiniz).",
+    );
   }
   if (!found.has("dueDate") && !found.has("overdueDays")) {
     warnings.push("Vade tarihi ya da gecikme günü sütunu yok: gecikmeye göre filtrelenemez.");
@@ -1157,6 +1170,21 @@ async function planUpload(
     isNew: hadPrevious && !prevRefs.has(firmRefOf(r.firmKey)),
     confirmedAt: null,
   }));
+
+  // Telefon sütunu olmayan liste (yalnız Cari Kodu / Ünvan / Bakiye…): numaralar son yüklemeden
+  // taşınır. Yoksa İletişim'de öncelikli kişisi olmayan firmaların WhatsApp numarası boşalırdı.
+  const sheetHasPhone = sheet.columns.some((c) => c.field === "mobile" || c.field === "phone");
+  if (!sheetHasPhone) {
+    const prevPhone = new Map<string, { phoneRaw: string | null; mobile: string | null }>();
+    for (const b of previous) {
+      if ((b.mobile || b.phoneRaw) && !prevPhone.has(b.firmKey)) prevPhone.set(b.firmKey, { phoneRaw: b.phoneRaw, mobile: b.mobile });
+    }
+    for (const r of fileRows) {
+      const p = prevPhone.get(r.firmKey);
+      if (!p || r.mobile || r.phoneRaw) continue;
+      Object.assign(r, { phoneRaw: p.phoneRaw, mobile: p.mobile, hasOtherPhone: !p.mobile && !!p.phoneRaw });
+    }
+  }
 
   // Özet liste (fatura satırı yok): borçlu firmanın faturaları, en eski ödenmemiş fatura ve aylık
   // tutar son ayrıntılı listeden taşınır; yoksa Faturalar sekmesi boşalır, "X aydır ödenmiyor"
