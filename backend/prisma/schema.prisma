@@ -3105,6 +3105,9 @@ model ReceivableBalance {
   invoiceMonths  Json?
   /// Açık faturalar tek tek (firma ekranında gösterilir): [{ type, date, no, amount, paid, left }]
   invoices       Json?
+  /// Özet (fatura satırsız) liste yüklendiğinde faturalar son ayrıntılı listeden taşınır:
+  /// o listenin tarihi. Boşsa faturalar bu yüklemenin kendi dosyasından.
+  invoicesFrom   DateTime?
   /// DİA'daki diğer sütunlar, yalnız gösterilir (kurala bağlı değil): Tahsilat Takibi,
   /// Müşteri Durumu, Çalışma Durumu, Arama Durumu, Yıl İçi Tahsil, Yakın Vadeli
   dia            Json?

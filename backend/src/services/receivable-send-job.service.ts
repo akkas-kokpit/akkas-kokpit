@@ -16,6 +16,7 @@ import type { PrismaClient, ReceivableSendJob } from "../generated/prisma/client
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { DAILY_LIMIT_REASON, kapsoStatus, sendReceivableMessages } from "./receivable-message.service.js";
 import { SEND_BLOCKED_PREFIX } from "./receivable-send-guard.service.js";
+import { isFirmRef } from "../utils/cari-code.js";
 
 type JobResult = { title: string; kind: "failed" | "skipped"; text: string };
 
@@ -61,7 +62,7 @@ export async function startSendJob(
       { statusCode: HTTP_STATUS.BAD_REQUEST, code: "TEST_MODE_LIMIT" },
     );
   }
-  const refs = [...new Set(input.firmRefs)].filter((r) => /^[cnt]:[\w-]{1,64}$/.test(r)).slice(0, 20_000);
+  const refs = [...new Set(input.firmRefs)].filter((r) => isFirmRef(r)).slice(0, 20_000);
   if (!refs.length) {
     throw new AppError("Gönderilecek firma seçilmedi.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "NO_FIRMS" });
   }

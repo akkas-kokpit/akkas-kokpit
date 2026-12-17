@@ -553,7 +553,9 @@ export function FirmPanel({
           </div>
         )}
 
-        {firm && tab === "invoices" && <InvoiceList invoices={firm.invoices ?? []} />}
+        {firm && tab === "invoices" && (
+          <InvoiceList invoices={firm.invoices ?? []} from={firm.invoicesFrom ?? null} balance={row.balance} />
+        )}
 
         {firm && tab === "history" && (
           <div className="flex flex-col gap-4">
@@ -1563,16 +1565,30 @@ function DiaInfoRow({ dia }: { dia: { unit: string | null; info: DiaInfo }[] }) 
 }
 
 /** DİA'daki vadesi geçmiş (ödenmemiş) faturalar, Excel'deki gibi */
-function InvoiceList({ invoices }: { invoices: FirmInvoice[] }) {
+function InvoiceList({ invoices, from, balance }: { invoices: FirmInvoice[]; from: string | null; balance: number }) {
   const many = new Set(invoices.map((i) => i.unit ?? "")).size > 1;
   const total = invoices.reduce((t, i) => t + i.left, 0);
   const isCarry = (i: FirmInvoice) => i.type.toLocaleUpperCase("tr-TR") === "AF";
   return (
     <section className="flex flex-col gap-2">
-      <p className="text-[11px] text-muted-foreground">
-        Son yüklenen DİA Excel&apos;indeki vadesi geçmiş, ödenmemiş faturalar. Tamamı ödenen faturalar DİA listesinde
-        olmadığı için burada görünmez.
-      </p>
+      {from ? (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          Son yüklenen liste özet (fatura satırı yok). Faturalar <b>{formatDate(from.slice(0, 10))}</b> tarihli ayrıntılı
+          DİA listesinden.
+          {Math.abs(total - balance) > 1 && (
+            <>
+              {" "}
+              O listedeki açık fatura toplamı {formatMoney(total)}, güncel bakiye {formatMoney(balance)}: arada ödenen
+              faturalar burada hâlâ açık görünebilir.
+            </>
+          )}
+        </p>
+      ) : (
+        <p className="text-[11px] text-muted-foreground">
+          Son yüklenen DİA Excel&apos;indeki vadesi geçmiş, ödenmemiş faturalar. Tamamı ödenen faturalar DİA listesinde
+          olmadığı için burada görünmez.
+        </p>
+      )}
       <div className="overflow-x-auto rounded-lg border border-border">
         <table className="w-full text-xs">
           <thead className="bg-muted/50 text-[11px] text-muted-foreground">
