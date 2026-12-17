@@ -22,9 +22,12 @@ import { HTTP_STATUS } from "../utils/http-status.js";
 type IdParams = { id: string };
 type TaskParams = { taskId: string };
 
-/** Oturumdaki kişi (authenticate sonrası her zaman vardır) */
+/**
+ * Oturumdaki kişi (authenticate sonrası her zaman vardır). IP adresi denetim
+ * kaydına (AuditLog) yazılır; kişi kartı ve oturum kayıtlarındaki gibi req.ip.
+ */
 function viewerOf(req: Request): ProjectViewer {
-  return { id: req.user!.id, permissions: req.user!.permissions };
+  return { id: req.user!.id, permissions: req.user!.permissions, ip: req.ip ?? null };
 }
 
 /**

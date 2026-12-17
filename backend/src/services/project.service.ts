@@ -46,10 +46,21 @@ import {
   createTaskAttachmentUrl,
   verifyTaskAttachmentToken,
 } from "../utils/task-attachment-url.js";
+import {
+  AUDIT_ROLE_LABELS,
+  AUDIT_STATUS_LABELS,
+  describeTaskChanges,
+  writeProjectAudit,
+  type ProjectAuditModule,
+} from "./project-audit.js";
 import type { ProjectNotifier } from "./project-notifications.js";
 
-/** İsteği yapan kişi: id ve izinleri (oturumdan) */
-export type ProjectViewer = { id: number; permissions: readonly Permission[] };
+/** İsteği yapan kişi: id ve izinleri (oturumdan), IP adresi (denetim kaydı için) */
+export type ProjectViewer = {
+  id: number;
+  permissions: readonly Permission[];
+  ip?: string | null;
+};
 
 export const TASK_ATTACHMENT_MAX = 10;
 
@@ -186,7 +197,11 @@ export class ProjectService {
       if (userId !== viewer.id) this.notifier.memberAdded(project.id, userId, viewer.id);
     }
 
-    return this.getProject(viewer, project.id);
+    const detail = await this.getProject(viewer, project.id);
+    await this.audit(viewer, "CREATE", "PROJECT", project.id, "Proje",
+      `${detail.key} · ${detail.name} oluşturuldu. ` +
+      `Eklenen kişi: ${memberIds.length}, eklenen ekip: ${teamIds.length}.`);
+    return detail;
   }
 
   async updateProject(
@@ -194,12 +209,26 @@ export class ProjectService {
     id: number,
     input: { name?: string; description?: string },
   ): Promise<ProjectDetail> {
-    await this.manageAccess(viewer, id, { allowArchived: false });
+    const project = await this.manageAccess(viewer, id, { allowArchived: false });
+    const before = await this.repository.findProjectDetail(id);
 
     await this.repository.updateProject(id, {
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.description !== undefined ? { description: input.description || null } : {}),
     });
+
+    const changes = [
+      ...(input.name !== undefined && input.name !== project.name
+        ? [`Ad (${project.name} → ${input.name})`]
+        : []),
+      ...(input.description !== undefined && (input.description || null) !== (before?.description ?? null)
+        ? ["Açıklama"]
+        : []),
+    ];
+    if (changes.length > 0) {
+      await this.audit(viewer, "UPDATE", "PROJECT", id, "Proje",
+        `${project.key} · ${project.name} düzenlendi. Değişenler: ${changes.join(", ")}.`);
+    }
 
     return this.getProject(viewer, id);
   }
@@ -215,6 +244,9 @@ export class ProjectService {
       status: archived ? "ARCHIVED" : "ACTIVE",
       archivedAt: archived ? new Date() : null,
     });
+
+    await this.audit(viewer, "UPDATE", "PROJECT", id, "Proje",
+      `${project.key} · ${project.name} ${archived ? "arşivlendi" : "arşivden çıkarıldı (aktife alındı)"}.`);
 
     return this.getProject(viewer, id);
   }
@@ -243,6 +275,10 @@ export class ProjectService {
       this.notifier.memberAdded(id, userId, viewer.id);
     }
 
+    await this.audit(viewer, "CREATE", "PROJECT", id, "Üyeler",
+      `${project.key} · ${await this.personName(userId)} projeye eklendi. ` +
+      `Rol: ${AUDIT_ROLE_LABELS[role]}.`);
+
     return this.getProject(viewer, id);
   }
 
@@ -270,6 +306,10 @@ export class ProjectService {
 
     await this.repository.upsertMember(id, userId, role);
 
+    await this.audit(viewer, "UPDATE", "PROJECT", id, "Üyeler",
+      `${project.key} · ${await this.personName(userId)} kişisinin rolü değişti ` +
+      `(${current ? AUDIT_ROLE_LABELS[current.role] : "Ekipten üye"} → ${AUDIT_ROLE_LABELS[role]}).`);
+
     return this.getProject(viewer, id);
   }
 
@@ -287,6 +327,9 @@ export class ProjectService {
     }
 
     await this.repository.removeMember(id, userId);
+
+    await this.audit(viewer, "DELETE", "PROJECT", id, "Üyeler",
+      `${project.key} · ${await this.personName(userId)} projeden çıkarıldı.`);
 
     return this.getProject(viewer, id);
   }
@@ -307,12 +350,19 @@ export class ProjectService {
 
     await this.repository.addTeam(project.id, teamId);
 
+    await this.audit(viewer, "CREATE", "PROJECT", id, "Ekipler",
+      `${project.key} · “${await this.teamName(teamId)}” ekibi projeye eklendi.`);
+
     return this.getProject(viewer, id);
   }
 
   async removeTeam(viewer: ProjectViewer, id: number, teamId: number): Promise<ProjectDetail> {
-    await this.manageAccess(viewer, id, { allowArchived: false });
+    const project = await this.manageAccess(viewer, id, { allowArchived: false });
     await this.repository.removeTeam(id, teamId);
+
+    await this.audit(viewer, "DELETE", "PROJECT", id, "Ekipler",
+      `${project.key} · “${await this.teamName(teamId)}” ekibi projeden çıkarıldı.`);
+
     return this.getProject(viewer, id);
   }
 
@@ -324,13 +374,17 @@ export class ProjectService {
     name: string,
     color: string,
   ): Promise<ProjectDetail> {
-    await this.manageAccess(viewer, id, { allowArchived: false });
+    const project = await this.manageAccess(viewer, id, { allowArchived: false });
 
     if (await this.repository.findLabelByName(id, name)) {
       throw this.invalid("Bu adda bir etiket zaten var.", "name");
     }
 
     await this.repository.createLabel(id, name, color);
+
+    await this.audit(viewer, "CREATE", "PROJECT", id, "Etiketler",
+      `${project.key} · “${name}” etiketi eklendi.`);
+
     return this.getProject(viewer, id);
   }
 
@@ -343,7 +397,7 @@ export class ProjectService {
     const label = await this.repository.findLabel(labelId);
     if (!label) throw this.labelNotFound();
 
-    await this.manageAccess(viewer, label.projectId, { allowArchived: false });
+    const project = await this.manageAccess(viewer, label.projectId, { allowArchived: false });
 
     const sameName = await this.repository.findLabelByName(label.projectId, name);
     if (sameName && sameName.id !== labelId) {
@@ -351,6 +405,12 @@ export class ProjectService {
     }
 
     await this.repository.updateLabel(labelId, name, color);
+
+    await this.audit(viewer, "UPDATE", "PROJECT", label.projectId, "Etiketler",
+      label.name === name
+        ? `${project.key} · “${name}” etiketi düzenlendi.`
+        : `${project.key} · “${label.name}” etiketinin adı “${name}” oldu.`);
+
     return this.getProject(viewer, label.projectId);
   }
 
@@ -358,8 +418,11 @@ export class ProjectService {
     const label = await this.repository.findLabel(labelId);
     if (!label) throw this.labelNotFound();
 
-    await this.manageAccess(viewer, label.projectId, { allowArchived: false });
+    const project = await this.manageAccess(viewer, label.projectId, { allowArchived: false });
     await this.repository.deleteLabel(labelId);
+
+    await this.audit(viewer, "DELETE", "PROJECT", label.projectId, "Etiketler",
+      `${project.key} · “${label.name}” etiketi silindi.`);
 
     return this.getProject(viewer, label.projectId);
   }
@@ -517,7 +580,13 @@ export class ProjectService {
       this.notifier.assigned(task.id, viewer.id);
     }
 
-    return this.getTask(viewer, task.id);
+    const detail = await this.getTask(viewer, task.id);
+    await this.audit(viewer, "CREATE", "PROJECT_TASK", task.id, parent ? "Alt görev" : "Görev",
+      `${detail.code} · ${detail.title} oluşturuldu` +
+      `${parent ? ` (${parent.code} görevinin altında)` : ""}. ` +
+      `Durum: ${AUDIT_STATUS_LABELS[detail.status]}, atanan: ` +
+      `${detail.assignee ? `${detail.assignee.firstName} ${detail.assignee.lastName}` : "Atanmadı"}.`);
+    return detail;
   }
 
   async updateTask(
@@ -628,6 +697,14 @@ export class ProjectService {
 
     if (newAssignee) this.notifier.assigned(taskId, viewer.id);
 
+    const assigneeChanged = events.some((event) => event.type === "ASSIGNED");
+    await this.audit(viewer, "UPDATE", "PROJECT_TASK", taskId, "Görev",
+      `${this.taskCode(task)} · ${task.title} düzenlendi. ` +
+      describeTaskChanges(events, {
+        from: assigneeChanged && task.assigneeId !== null ? await this.personName(task.assigneeId) : null,
+        to: assigneeChanged && input.assigneeId ? await this.personName(input.assigneeId) : null,
+      }));
+
     return this.getTask(viewer, taskId);
   }
 
@@ -672,6 +749,10 @@ export class ProjectService {
 
     this.notifier.statusChanged(taskId, viewer.id, status);
 
+    await this.audit(viewer, "UPDATE", "PROJECT_TASK", taskId, "Görev",
+      `${this.taskCode(task)} · ${task.title} durumu değişti ` +
+      `(${AUDIT_STATUS_LABELS[task.status]} → ${AUDIT_STATUS_LABELS[status]}).`);
+
     return this.getTask(viewer, taskId);
   }
 
@@ -692,6 +773,11 @@ export class ProjectService {
     for (const file of files) {
       await removeStoredFile(file.storedName);
     }
+
+    const subtasks = ids.length - 1;
+    await this.audit(viewer, "DELETE", "PROJECT_TASK", taskId, "Görev",
+      `${this.taskCode(task)} · ${task.title} silindi` +
+      `${subtasks > 0 ? ` (${subtasks} alt göreviyle birlikte)` : ""}.`);
   }
 
   /* ---------------- Yorumlar ---------------- */
@@ -702,6 +788,10 @@ export class ProjectService {
 
     await this.repository.addComment(taskId, viewer.id, body);
     this.notifier.commented(taskId, viewer.id, body);
+
+    // Yorumun metni kayda yazılmaz; görevin kendisinde durur
+    await this.audit(viewer, "CREATE", "PROJECT_TASK", taskId, "Yorumlar",
+      `${this.taskCode(task)} · ${task.title} görevine yorum yazıldı.`);
 
     return this.getTask(viewer, taskId);
   }
@@ -723,6 +813,12 @@ export class ProjectService {
     }
 
     await this.repository.deleteComment(commentId);
+
+    await this.audit(viewer, "DELETE", "PROJECT_TASK", comment.taskId, "Yorumlar",
+      `${this.taskCode(task)} · ${task.title} görevinden bir yorum silindi. ` +
+      `Yorum ID: ${commentId}` +
+      `${comment.authorId === viewer.id ? "" : `, yazan: ${await this.personName(comment.authorId)}`}.`);
+
     return this.getTask(viewer, comment.taskId);
   }
 
@@ -733,6 +829,8 @@ export class ProjectService {
     taskId: number,
     file: Express.Multer.File,
   ): Promise<TaskDetail> {
+    let audit: { code: string; title: string; fileName: string };
+
     try {
       const task = await this.taskAccess(viewer, taskId);
       this.ensureWork(viewer, task.project);
@@ -742,6 +840,7 @@ export class ProjectService {
       }
 
       const fileName = cleanFileName(file.originalname);
+      audit = { code: this.taskCode(task), title: task.title, fileName };
       await this.repository.createAttachment({
         taskId,
         fileName,
@@ -754,6 +853,9 @@ export class ProjectService {
       await removeStoredFile(file.filename);
       throw error;
     }
+
+    await this.audit(viewer, "CREATE", "PROJECT_TASK", taskId, "Dosyalar",
+      `${audit.code} · ${audit.title} görevine “${audit.fileName}” dosyası yüklendi.`);
 
     return this.getTask(viewer, taskId);
   }
@@ -777,6 +879,10 @@ export class ProjectService {
       viewer.id,
     );
     await removeStoredFile(attachment.storedName);
+
+    await this.audit(viewer, "DELETE", "PROJECT_TASK", attachment.taskId, "Dosyalar",
+      `${this.taskCode(attachment.task)} · ${attachment.task.title} görevinden ` +
+      `“${attachment.fileName}” dosyası silindi.`);
 
     return this.getTask(viewer, attachment.taskId);
   }
@@ -812,6 +918,41 @@ export class ProjectService {
       mimeType: attachment.mimeType,
       inline: isInlineViewable(attachment.mimeType),
     };
+  }
+
+  /* ================================================================
+   * Denetim kaydı (AuditLog)
+   * ================================================================ */
+
+  private audit(
+    viewer: ProjectViewer,
+    action: "CREATE" | "UPDATE" | "DELETE",
+    module: ProjectAuditModule,
+    entityId: number,
+    section: string,
+    description: string,
+  ): Promise<void> {
+    return writeProjectAudit({
+      actorId: viewer.id,
+      ip: viewer.ip,
+      action,
+      module,
+      entityId,
+      section,
+      description,
+    });
+  }
+
+  private taskCode(task: { number: number; project: { key: string } }): string {
+    return `${task.project.key}-${task.number}`;
+  }
+
+  private async personName(userId: number): Promise<string> {
+    return (await this.repository.findUserName(userId)) ?? `Kişi #${userId}`;
+  }
+
+  private async teamName(teamId: number): Promise<string> {
+    return (await this.repository.findTeamName(teamId)) ?? `Ekip #${teamId}`;
   }
 
   /* ================================================================
