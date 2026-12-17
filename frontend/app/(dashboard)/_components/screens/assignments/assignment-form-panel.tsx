@@ -23,9 +23,11 @@ import {
   splitIso,
   statusOf,
   toIso,
+  serviceHoldEnd,
   todayInIstanbul,
   updateAssignment,
   type Assignment,
+  type ServiceHold,
   type AssignmentKind,
   type EndMode,
 } from "@/lib/assignments";
@@ -70,6 +72,8 @@ interface AssignmentFormPanelProps {
   people: Person[];
   /** Ekranda seçili günün atamaları */
   dayAssignments: Assignment[];
+  /** Serviste olan araçlar (tamir, bakım): bu araçlara atama yapılamaz */
+  serviceHoldByVehicle?: Map<number, ServiceHold>;
   now: Date;
   onCancel: () => void;
   onDone: (message: string) => void | Promise<void>;
@@ -172,6 +176,7 @@ export function AssignmentFormPanel({
   vehicles,
   people,
   dayAssignments,
+  serviceHoldByVehicle,
   now,
   onCancel,
   onDone,
@@ -421,6 +426,15 @@ export function AssignmentFormPanel({
       ? nextAssignment
       : null;
 
+  /** Seçilen araç serviste ve teslim zamanı servis dönüşünden önce: atanamaz */
+  const vehicleServiceHold = (() => {
+    if (existing || !vehicleId || !startIso) return null;
+    const hold = serviceHoldByVehicle?.get(vehicleId);
+    if (!hold) return null;
+    const end = serviceHoldEnd(hold);
+    return !end || Date.parse(startIso) < Date.parse(end) ? hold : null;
+  })();
+
   function exceedsLimit(date: string, time: string) {
     return (
       !!limitIso &&
@@ -649,6 +663,7 @@ export function AssignmentFormPanel({
     !endsAfterNext &&
     !vehicleBusy &&
     !vehicleOnHold &&
+    !vehicleServiceHold &&
     !ownerIsSelected &&
     !personConflict &&
     !passengerConflict &&
@@ -935,6 +950,7 @@ export function AssignmentFormPanel({
           {vehicles.map((v) => (
             <option key={v.id} value={v.id}>
               {v.plate}, {v.brandModel}
+              {serviceHoldByVehicle?.has(v.id) ? " · serviste" : ""}
             </option>
           ))}
         </select>
@@ -1181,6 +1197,23 @@ export function AssignmentFormPanel({
             kullanılamaz
             {vehicleOnHold.note ? ` (${vehicleOnHold.note})` : ""}. Sonra{" "}
             {withDative(fullName(vehicleOnHold.user))} döner.
+          </span>
+        </div>
+      )}
+
+      {vehicleServiceHold && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2.5 text-[13px] leading-normal text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-300"
+        >
+          <Wrench className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>
+            Araç serviste
+            {vehicleServiceHold.reason ? ` (${vehicleServiceHold.reason})` : ""}
+            {serviceHoldEnd(vehicleServiceHold)
+              ? `, dönüş ${formatShort(serviceHoldEnd(vehicleServiceHold)!)}`
+              : ", dönüş tarihi belli değil"}
+            . Servisten dönmeden atanamaz.
           </span>
         </div>
       )}
