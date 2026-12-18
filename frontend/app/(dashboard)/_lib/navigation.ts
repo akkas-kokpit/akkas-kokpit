@@ -46,6 +46,7 @@ import {
   ConciergeBell,
   type LucideIcon,
   Gauge,
+  Calculator,
 } from "lucide-react";
 
 /**
@@ -74,6 +75,7 @@ export const PERMISSION_GROUPS = [
   "Kargo ve Evrak Takip",
   "Bilgi Merkezi",
   "KPI ve Performans",
+  "Bordro",
   "Yönetim",
 ] as const;
 
@@ -98,6 +100,7 @@ export const NAVIGATION_GROUPS = {
   calls: { title: "İletişim Merkezi", icon: PhoneIncoming, parent: "reception" },
   shipments: { title: "Kargo ve Evrak Takip", icon: PackageOpen, parent: "reception" },
   collections: { title: "Tahsilat Yönetimi", icon: HandCoins },
+  payroll: { title: "Bordro", icon: Calculator },
   account: { title: "Hesap Yönetimi", icon: UserCog },
   trainings: { title: "Bilgi Merkezi", icon: GraduationCap },
   performance: { title: "KPI ve Performans", icon: Gauge },
@@ -551,6 +554,21 @@ export const navigationItems = [
     permissionLabel: "Check-Up raporlarını görüntüle",
     permissionGroup: "Teşvik Check-Up",
     group: "checkup",
+  },
+
+  /* ---------- Bordro ---------- */
+  {
+    // Brütten nete / netten brüte ve kıdem-ihbar hesabı. DİA ile aynı yuvarlama.
+    // Şimdilik yalnız hesaplar, kayıt tutmaz. Kurallar:
+    // backend/src/services/payroll/payroll-engine.ts
+    label: "Bordro Hesaplama",
+    href: "/bordro-hesaplama",
+    icon: Calculator,
+    permission: "payroll:view",
+    permissionLabel: "Bordro hesaplamayı görüntüle",
+    permissionGroup: "Bordro",
+    group: "payroll",
+    newUntil: "2027-02-28",
   },
 
   /* ---------- Tahsilat Yönetimi ---------- */
