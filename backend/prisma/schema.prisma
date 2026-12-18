@@ -262,6 +262,15 @@ model User {
   personalKpiEntries          PersonalKpiResult[]
   developmentGoals            DevelopmentGoal[]     @relation("DevelopmentGoalUser")
   developmentGoalsCreated     DevelopmentGoal[]     @relation("DevelopmentGoalCreatedBy")
+  // İSG: uzmanın firmaları ve ziyaret takvimi
+  isgFirms          IsgFirm[]          @relation("IsgFirmExpert")
+  isgFirmsCreated   IsgFirm[]          @relation("IsgFirmCreatedBy")
+  isgEntries        IsgCalendarEntry[] @relation("IsgEntryExpert")
+  isgEntriesCreated IsgCalendarEntry[] @relation("IsgEntryCreatedBy")
+  isgDayNotes       IsgDayNote[]
+  isgMonthPlans     IsgMonthPlan[]
+  isgCheckNotes     IsgCheckNote[]     @relation("IsgCheckNoteExpert")
+  isgPlansSeen      IsgPlanSeen[]
 }
 
 /// Aydınlatma metni okuma kaydı (KVKK m.10: bilgilendirmenin ispatı).
@@ -1600,6 +1609,7 @@ model Customer {
   checkups         Checkup[]
   receivables      ReceivableBalance[]
   switchboardCalls SwitchboardCall[]
+  isgFirms         IsgFirm[]
   createdBy        User?               @relation("CustomerCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   mergedInto       Customer?           @relation("CustomerMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
   mergedFrom       Customer[]          @relation("CustomerMerge")
@@ -3989,4 +3999,195 @@ model ReceivableSendJob {
   finishedAt    DateTime?
 
   @@index([status])
+}
+
+// ---------- İSG: uzman firmaları ve aylık ziyaret takvimi ----------
+
+enum IsgFirmStatus {
+  ACTIVE // Hizmet veriliyor
+  ENDED // Bırakıldı / iptal: takvimde önerilmez, geçmiş ziyaretler kalır
+}
+
+/// Akkaş OSGB'nin hizmet verdiği firma (İSG firma listesi, herkes için tek
+/// liste). Kokpit'teki OSGB birimli carilerden aktarılır ya da elle eklenir;
+/// sorumlu uzman atanır (boşsa "atanmamış"). Uzmanın takviminde sağdaki
+/// liste, kendisine atanmış firmalardır.
+model IsgFirm {
+  id            Int           @id @default(autoincrement())
+  /// Sorumlu İSG uzmanı; boşsa firma henüz bir uzmana atanmamış
+  expertId      Int?
+  name          String
+  /// Takvimde görünen kısa ad (uzman yazar); boşsa unvandan türetilir
+  shortName     String?
+  /// Küçük harf, Türkçe karaktersiz ad: aynı firma listeye iki kez eklenmesin
+  matchKey      String
+  /// Kokpit firma kaydı (cari); bir cari listede bir kez bulunur
+  customerId    Int?          @unique
+  district      String?
+  /// Firmanın işyeri hekimi (ad). Ziyarete hekimle gidilince varsayılan olarak yazılır.
+  physicianName String?
+  /// Ayda kaç kez gidilmeli; takvimde "planlanan / gereken" olarak görünür
+  monthlyVisits Int           @default(1)
+  note          String?
+  /// Uzmanın kendi eklediği firma: yalnız o uzman ve yöneticiler görür. Haftalık
+  /// Kokpit aktarımında aynı firma gelince Kokpit kaydına bağlanır ve ortak listeye geçer.
+  isPrivate     Boolean       @default(false)
+  status        IsgFirmStatus @default(ACTIVE)
+  endedAt       DateTime?
+  createdById   Int?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  expert    User?              @relation("IsgFirmExpert", fields: [expertId], references: [id], onDelete: Restrict)
+  checkNotes IsgCheckNote[]
+  createdBy User?              @relation("IsgFirmCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  customer  Customer?          @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  entries   IsgCalendarEntry[]
+  matchesAsPrivate  IsgFirmMatch[] @relation("IsgFirmMatchPrivate")
+  matchesAsOfficial IsgFirmMatch[] @relation("IsgFirmMatchOfficial")
+
+  @@unique([matchKey])
+  @@index([expertId, status])
+}
+
+/// Eşleşme önerisi: uzmanın eklediği (özel) firma, Kokpit'ten gelen firmaya benziyor.
+/// Uzman "Aynı firma" derse iki kayıt birleşir; "Farklı firma" derse rejected olur, bir daha sorulmaz.
+model IsgFirmMatch {
+  id             Int      @id @default(autoincrement())
+  privateFirmId  Int
+  officialFirmId Int
+  rejected       Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  privateFirm  IsgFirm @relation("IsgFirmMatchPrivate", fields: [privateFirmId], references: [id], onDelete: Cascade)
+  officialFirm IsgFirm @relation("IsgFirmMatchOfficial", fields: [officialFirmId], references: [id], onDelete: Cascade)
+
+  @@unique([privateFirmId, officialFirmId])
+  @@index([officialFirmId])
+}
+
+enum IsgEntryKind {
+  VISIT // Firma ziyareti
+  OFFICE // Ofis
+  HOME_OFFICE // Home ofis
+  TRAINING // Eğitim
+  LEAVE // İzin / tatil
+  OTHER // Diğer (not alanında yazar)
+}
+
+enum IsgEntryStatus {
+  PLANNED
+  DONE // Gidildi
+  MISSED // Gidilmedi
+}
+
+/// Uzmanın takvimindeki bir kayıt: firma ziyareti ya da ofis, eğitim gibi gün işi.
+model IsgCalendarEntry {
+  id            Int            @id @default(autoincrement())
+  expertId      Int
+  date          DateTime       @db.Date
+  kind          IsgEntryKind   @default(VISIT)
+  /// Sadece VISIT'te dolu
+  firmId        Int?
+  /// Ziyarete işyeri hekimiyle gidildi mi (Excel'deki "DR" / "BİREYSEL")
+  withPhysician Boolean        @default(false)
+  physicianName String?
+  status        IsgEntryStatus @default(PLANNED)
+  note          String?
+  /// Gün içindeki sıra
+  sortOrder     Int            @default(0)
+  createdById   Int?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  expert    User     @relation("IsgEntryExpert", fields: [expertId], references: [id], onDelete: Restrict)
+  createdBy User?    @relation("IsgEntryCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  firm      IsgFirm? @relation(fields: [firmId], references: [id], onDelete: Restrict)
+
+  @@index([expertId, date])
+  @@index([firmId, date])
+}
+
+/// Günün bölge notu (Excel'deki "BAŞAKŞEHİR", "KADIKÖY" satırı)
+model IsgDayNote {
+  expertId  Int
+  date      DateTime @db.Date
+  /// Bölge (Excel'deki "ESENYURT+YAKUPLU")
+  text      String   @default("")
+  /// Günün kiminle geçtiği: "Bireysel" ya da hekim adı (Excel'deki "DR.BETÜL")
+  companion String?
+  updatedAt DateTime @updatedAt
+
+  expert User @relation(fields: [expertId], references: [id], onDelete: Cascade)
+
+  @@id([expertId, date])
+}
+
+/// Uzmanın bir aylık planını yöneticiye gönderdiği kayıt (Excel'i e-postayla
+/// göndermenin yerine). Plan gönderildikten sonra da düzenlenebilir;
+/// lastChangeAt > submittedAt ise yönetici "gönderildikten sonra değişti" görür.
+model IsgMonthPlan {
+  id           Int       @id @default(autoincrement())
+  expertId     Int
+  /// "2026-12"
+  month        String
+  submittedAt  DateTime
+  /// Kaçıncı gönderim (tekrar gönderilince artar)
+  submitCount  Int       @default(1)
+  note         String?
+  /// Takvimde bu aya ait son değişiklik (gönderimden sonra da güncellenir)
+  lastChangeAt DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  expert User          @relation(fields: [expertId], references: [id], onDelete: Cascade)
+  seen   IsgPlanSeen[]
+
+  @@unique([expertId, month])
+  @@index([month])
+}
+
+/// Yöneticinin gönderilen planı gördüğü an (menü rozeti için)
+model IsgPlanSeen {
+  userId Int
+  planId Int
+  seenAt DateTime @default(now())
+
+  user User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan IsgMonthPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@id([userId, planId])
+}
+
+/// Uzmanın Excel'inin altındaki kontrol tablolarına elle yazdığı satır
+/// (örn. "TEKNİK PLUS, Plus Plastik mi?", "giden Gözde Gürkan, atalı Gülay").
+/// Sistemin kendi bulduğu satırlar burada tutulmaz, ekranda hesaplanır.
+enum IsgCheckCategory {
+  MUKERRER // mükerrer yazılanlar
+  OP_OLAN_BURADA_OLMAYAN // op. olan burada olmayan firmalar
+  OP_BULUNAMAYAN // op. bulunamayan firmalar
+  OP_FARKLI_UZMANDA // op. farklı uzmanda olan firmalar
+  GIDEN_VE_ATALI // giden ve atalı uzman
+  IPTAL // iptal firmalar
+}
+
+model IsgCheckNote {
+  id          Int              @id @default(autoincrement())
+  expertId    Int
+  /// "2026-12"
+  month       String
+  category    IsgCheckCategory
+  /// Listeden seçildiyse firma; serbest notta boş
+  firmId      Int?
+  /// Firma adı (ya da serbest satır)
+  text        String
+  /// Excel'deki ikinci sütun: açıklama ("giden uzman Gözde, atalı Gülay")
+  note        String?
+  createdById Int?
+  createdAt   DateTime         @default(now())
+
+  expert User     @relation("IsgCheckNoteExpert", fields: [expertId], references: [id], onDelete: Cascade)
+  firm   IsgFirm? @relation(fields: [firmId], references: [id], onDelete: SetNull)
+
+  @@index([expertId, month])
 }

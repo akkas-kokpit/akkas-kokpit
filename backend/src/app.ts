@@ -40,6 +40,7 @@ import { switchboardCallRouter } from "./routes/switchboard-call.routes.js";
 import { osgbReportActivityRouter } from "./routes/osgb-report-activity.routes.js";
 import { visitorRouter } from "./routes/visitor.routes.js";
 import { pushRouter } from "./routes/push.routes.js";
+import { isgRouter } from "./routes/isg.routes.js";
 
 export const app = express();
 
@@ -85,6 +86,9 @@ app.use("/api/checkups", checkupRouter);
 
 // Satış ziyaretleri
 app.use("/api/sales-visits", salesVisitRouter);
+
+// İSG: uzman firmaları ve ziyaret takvimi
+app.use("/api/isg", isgRouter);
 
 // Teklifler
 app.use("/api/offers", offerRouter);
