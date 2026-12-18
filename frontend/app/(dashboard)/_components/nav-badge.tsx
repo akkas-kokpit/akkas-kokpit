@@ -32,6 +32,7 @@ import {
 } from "@/lib/projects";
 import {
   fetchUnreadVisitCount,
+  fetchUnsentDays,
   VISITS_CHANGED_EVENT,
 } from "@/lib/sales-visits";
 import {
@@ -147,6 +148,13 @@ async function loadNewVisits(): Promise<number> {
   return fetchUnreadVisitCount().catch(() => 0);
 }
 
+/** Müşteri Ziyaret Raporum: ziyaret girilip gönderilmemiş günler (yetkisi yoksa 0) */
+async function loadUnsentVisitDays(): Promise<number> {
+  return fetchUnsentDays()
+    .then((days) => days.length)
+    .catch(() => 0);
+}
+
 async function loadRequests(): Promise<number> {
   return fetchRequestBadgeCount().catch(() => 0);
 }
@@ -197,6 +205,8 @@ type BadgeDef = {
  * - İzin Talepleri (yönetici): ekibinde yeni onaylanan izinler. Anahtardaki
  *   "?izinli=1" menüde rozet çıkmasın diye (menüde bekleyen talepler sayılır).
  * - Müşteri ziyaret raporları: yöneticinin henüz açmadığı ziyaretler
+ * - Müşteri Ziyaret Raporum: ziyaret girilip "Günü kapat ve gönder" denmemiş
+ *   günler (geçmiş günler hemen, bugün 18:30'dan sonra)
  * - Talepler: bana atanmış açık talepler (+ yöneticiye atanmamış yeni talepler)
  * - Görevlerim: bana atanmış ya da açtığım açık görevlerde görmediğim hareketler
  *   (yeni atama, yorum, durum değişikliği…)
@@ -249,13 +259,13 @@ const BADGES: Record<string, BadgeDef> = {
     load: loadLeaveInfo,
     events: [LEAVES_CHANGED_EVENT, LEAVE_INFO_SEEN_EVENT],
     className: "bg-sky-500",
-    label: "yeni onaylanan izin",
+    label: "izin bildirimi",
   },
   "/izin-talepleri?izinli=1": {
     load: loadTeamLeaveInfo,
     events: [LEAVES_CHANGED_EVENT, LEAVE_INFO_SEEN_EVENT],
     className: "bg-sky-500",
-    label: "ekibinde yeni onaylanan izin",
+    label: "ekibinden izin bildirimi",
   },
   "/izinler": {
     load: loadLeaveDecisions,
@@ -268,6 +278,12 @@ const BADGES: Record<string, BadgeDef> = {
     events: [VISITS_CHANGED_EVENT],
     className: "bg-sky-500",
     label: "okunmamış müşteri ziyareti",
+  },
+  "/satis-ziyaretlerim": {
+    load: loadUnsentVisitDays,
+    events: [VISITS_CHANGED_EVENT],
+    className: "bg-rose-500",
+    label: "günün ziyaretleri gönderilmedi",
   },
   "/talepler": {
     load: loadRequests,
@@ -614,3 +630,4 @@ function CountBadge({
     </span>
   );
 }
+

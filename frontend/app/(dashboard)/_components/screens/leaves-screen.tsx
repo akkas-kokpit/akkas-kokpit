@@ -11,6 +11,7 @@ import {
   FileWarning,
   Hourglass,
   Paperclip,
+  Undo2,
   X,
 } from "lucide-react";
 
@@ -32,6 +33,7 @@ import {
   leaveTypeFullName,
   missingDocument,
   requestLeave,
+  returnToWork,
   uploadLeaveAttachment,
   type MyLeaveItem,
   type LeaveStatus,
@@ -90,6 +92,9 @@ function dateParts(date: string) {
  */
 export function LeavesScreen() {
   const [cancelTarget, setCancelTarget] = useState<MyLeaveItem | null>(null);
+  /** "İptal et": talebi ya da başlamamış onaylı izni iptal · "İşe döndüm": erken dönüş */
+  const [cancelMode, setCancelMode] = useState<"cancel" | "return">("cancel");
+  const [returnDate, setReturnDate] = useState("");
   const [isCancelling, setIsCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const cancelLock = useRef(false);
@@ -141,6 +146,15 @@ export function LeavesScreen() {
 
   function handleCancel(leave: MyLeaveItem) {
     setCancelError(null);
+    setCancelMode("cancel");
+    setCancelTarget(leave);
+  }
+
+  /** İşe erken dönüş: varsayılan dönüş günü bugün */
+  function handleReturn(leave: MyLeaveItem) {
+    setCancelError(null);
+    setCancelMode("return");
+    setReturnDate(data?.today ?? "");
     setCancelTarget(leave);
   }
 
@@ -158,11 +172,23 @@ export function LeavesScreen() {
     setCancelError(null);
 
     try {
-      await cancelLeave(cancelTarget.id);
+      if (cancelMode === "return") {
+        if (!returnDate) {
+          setCancelError("Dönüş tarihini seç.");
+          return;
+        }
+        await returnToWork(cancelTarget.id, returnDate);
+      } else {
+        await cancelLeave(cancelTarget.id);
+      }
       setCancelTarget(null);
     } catch (err) {
       setCancelError(
-        err instanceof Error ? err.message : "İzin talebi iptal edilemedi.",
+        err instanceof Error
+          ? err.message
+          : cancelMode === "return"
+            ? "İşe dönüş kaydedilemedi."
+            : "İzin iptal edilemedi.",
       );
     } finally {
       cancelLock.current = false;
@@ -197,22 +223,66 @@ export function LeavesScreen() {
     <div className="flex flex-col gap-4 sm:gap-6">
       <ConfirmDialog
         open={cancelTarget !== null}
-        title="İzin talebini iptal et"
-        confirmLabel="Talebi iptal et"
+        title={
+          cancelMode === "return"
+            ? "İşe dönüyorum"
+            : cancelTarget?.status === "APPROVED"
+              ? "İznini iptal et"
+              : "İzin talebini iptal et"
+        }
+        confirmLabel={
+          cancelMode === "return"
+            ? "Dönüşü kaydet"
+            : cancelTarget?.status === "APPROVED"
+              ? "İzni iptal et"
+              : "Talebi iptal et"
+        }
         cancelLabel="Vazgeç"
-        busyLabel="İptal ediliyor…"
+        busyLabel={cancelMode === "return" ? "Kaydediliyor…" : "İptal ediliyor…"}
         isBusy={isCancelling}
         onCancel={closeCancelDialog}
         onConfirm={() => void confirmCancel()}
       >
-        <p>
-          {cancelTarget && leaveDateRange(cancelTarget)} tarihli izin
-          talebinizi iptal etmek istiyor musunuz?
-        </p>
+        {cancelMode === "return" && cancelTarget ? (
+          <>
+            <p>
+              {leaveDateRange(cancelTarget)} tarihli izninden hangi gün işe dönüyorsun?
+            </p>
+            <label className="mt-3 flex flex-col gap-1 text-sm">
+              <span className="font-medium text-foreground">İşe dönüş günü</span>
+              <input
+                type="date"
+                value={returnDate}
+                min={data?.today}
+                max={cancelTarget.endDate}
+                onChange={(event) => setReturnDate(event.target.value)}
+                className="h-9 rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            </label>
+            <p className="mt-3">
+              {returnDate && returnDate <= cancelTarget.startDate
+                ? "İzninin hiçbir günü kullanılmamış olur; izin tamamen iptal edilir."
+                : "Bu günden itibaren kalan izin günlerin iptal edilir"}
+              {cancelTarget.deductAnnual && " ve yıllık iznine geri eklenir"}.
+              {" "}Yöneticine ve İK'ya bildirim gider.
+            </p>
+          </>
+        ) : (
+          <>
+            <p>
+              {cancelTarget && leaveDateRange(cancelTarget)} tarihli{" "}
+              {cancelTarget?.status === "APPROVED" ? "iznini" : "izin talebini"} iptal
+              etmek istiyor musun?
+            </p>
 
-        <p className="mt-2">
-          Kayıt silinmez, “İptal edildi” olarak saklanır.
-        </p>
+            <p className="mt-2">
+              {cancelTarget?.status === "APPROVED"
+                ? `Onay gerekmez; yöneticine ve İK'ya bildirim gider.${cancelTarget.deductAnnual ? " Günler yıllık iznine geri eklenir." : ""} `
+                : ""}
+              Kayıt silinmez, “İptal edildi” olarak saklanır.
+            </p>
+          </>
+        )}
 
         {cancelError && (
           <p role="alert" className="mt-3 text-destructive">
@@ -394,7 +464,9 @@ export function LeavesScreen() {
               <LeaveRow
                 key={leave.id}
                 leave={leave}
+                today={data?.today ?? ""}
                 onCancel={() => void handleCancel(leave)}
+                onReturn={() => void handleReturn(leave)}
                 onUpload={(file) => void uploadReport(leave, file)}
               />
             ))}
@@ -487,18 +559,38 @@ function DeductionNote({ leave }: { leave: MyLeaveItem }) {
   return <span className={cn("mt-0.5 text-xs", DEDUCTION_TONES[note.tone])}>{note.text}</span>;
 }
 
+/**
+ * Çalışanın kendi iznindeki işlem:
+ * - "cancel": onay bekleyen talep ya da henüz başlamamış (veya bugünkü tek günlük) onaylı izin
+ * - "return": başlamış, bitmemiş tam günlük onaylı izin → işe erken dönüş
+ */
+function ownLeaveAction(leave: MyLeaveItem, today: string): "cancel" | "return" | null {
+  if (isWaiting(leave.status)) return "cancel";
+  if (leave.status !== "APPROVED" || !today || leave.realizedAt) return null;
+  if (leave.startDate > today) return "cancel";
+  if (leave.endDate < today) return null;
+  if (leave.startDate === today && leave.endDate === today) return "cancel";
+  return leave.period === "FULL_DAY" ? "return" : null;
+}
+
 function LeaveRow({
   leave,
+  today,
   onCancel,
+  onReturn,
   onUpload,
 }: {
   leave: MyLeaveItem;
+  today: string;
   onCancel: () => void;
+  /** Başlamış izinde işe erken dönüş */
+  onReturn: () => void;
   /** Doktor raporunu sonradan yüklemek için */
   onUpload: (file: File) => void;
 }) {
   const start = dateParts(leave.startDate);
   const muted = leave.status === "CANCELLED" || leave.status === "REJECTED";
+  const action = ownLeaveAction(leave, today);
 
   return (
     <li
@@ -543,6 +635,13 @@ function LeaveRow({
           {leaveDateRange(leave)}
           {leave.note && <> · “{leave.note}”</>}
         </span>
+        {leave.originalEndDate && leave.status === "APPROVED" && (
+          <span className="text-xs text-muted-foreground">
+            İşe erken döndün · izin önceden{" "}
+            {leaveDateRange({ ...leave, startDate: leave.originalEndDate, endDate: leave.originalEndDate })}{" "}
+            tarihine kadardı
+          </span>
+        )}
         {leave.status === "REJECTED" && leave.decisionNote && (
           <span className="text-xs text-destructive">
             Red nedeni: {leave.decisionNote}
@@ -587,13 +686,23 @@ function LeaveRow({
         >
           {leaveStatusText(leave)}
         </span>
-        {isWaiting(leave.status) && (
+        {action === "cancel" && (
           <button
             type="button"
             onClick={onCancel}
             className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground"
           >
             İptal et
+          </button>
+        )}
+        {action === "return" && (
+          <button
+            type="button"
+            onClick={onReturn}
+            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground"
+          >
+            <Undo2 className="size-3.5" aria-hidden />
+            İşe döndüm
           </button>
         )}
       </div>

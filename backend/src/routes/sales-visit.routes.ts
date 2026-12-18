@@ -57,6 +57,13 @@ salesVisitRouter.get(
   salesVisitController.getMyDay,
 );
 
+/** Bildirim: ziyaret girilmiş ama gönderilmemiş günler (yalnız kendi günleri) */
+salesVisitRouter.get(
+  "/my-day/unsent",
+  requirePermission("sales-visits:write"),
+  salesVisitController.getUnsentDays,
+);
+
 salesVisitRouter.post(
   "/",
   requirePermission("sales-visits:write"),
@@ -122,3 +129,4 @@ salesVisitRouter.post(
   validate(salesVisitIdSchema),
   salesVisitController.markRead,
 );
+

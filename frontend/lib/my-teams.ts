@@ -243,6 +243,10 @@ export async function deleteLeave(id: number): Promise<void> {
 
 export type LeaveListItem = LeaveItem & {
   person: { id: number; firstName: string; lastName: string };
+  /** Çalışan onaylı iznini kendisi iptal etti ya da işe erken döndü (zaman) */
+  ownerChangedAt?: string | null;
+  /** Erken dönüşte iznin asıl bitiş tarihi (endDate artık dönüşten önceki gün) */
+  originalEndDate?: string | null;
   /** Kişinin bugünkü ekipleri */
   teams: { id: number; name: string }[];
   /** İzni giren / talep eden */
@@ -563,6 +567,22 @@ export async function cancelLeave(id: number): Promise<void> {
   notifyLeavesChanged();
 }
 
+/**
+ * İşe erken dönüş: dönüş gününden itibaren kalan izin günleri iptal olur.
+ * Dönüş iznin ilk günüyse izin tamamen iptal olur (cancelled: true).
+ */
+export async function returnToWork(
+  id: number,
+  returnDate: string,
+): Promise<{ cancelled: boolean; endDate: string | null; workDays: number }> {
+  const result = await apiFetch<{ cancelled: boolean; endDate: string | null; workDays: number }>(
+    `/daily-reports/leaves/${id}/return`,
+    { method: "POST", body: JSON.stringify({ returnDate }) },
+  );
+  notifyLeavesChanged();
+  return result;
+}
+
 /* ---------- Onay (yönetici / Admin) ---------- */
 
 export async function decideLeave(
@@ -732,6 +752,14 @@ export type LeaveInfoItem = {
   note: string | null;
   decidedAt: string | null;
   decidedBy: string | null;
+  /**
+   * APPROVED: onaylandı · CANCELLED: çalışan iznini iptal etti ·
+   * RETURNED: çalışan işe erken döndü (endDate yeni bitiş)
+   */
+  change?: "APPROVED" | "CANCELLED" | "RETURNED";
+  /** Erken dönüşte iznin asıl bitiş tarihi */
+  originalEndDate?: string | null;
+  changedAt?: string | null;
 };
 
 /** Zil rozeti: görülmemiş yeni onaylı izin sayısı (yetkisi yoksa 0) */

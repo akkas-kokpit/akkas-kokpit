@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ChevronDown,
   ChevronLeft,
@@ -21,6 +21,7 @@ import {
   deleteVisit,
   deleteVisitAttachment,
   fetchMyDay,
+  fetchUnsentDays,
   formatClock,
   formatDayLabel,
   shiftDate,
@@ -28,6 +29,8 @@ import {
   todayIstanbul,
   uploadVisitAttachment,
   type MyDay,
+  type UnsentVisitDay,
+  VISITS_CHANGED_EVENT,
   type SalesVisit,
 } from "@/lib/sales-visits";
 import { cn } from "@/lib/utils";
@@ -37,6 +40,21 @@ import { MeetingTypeBadge } from "./sales-visits/meeting-type-badge";
 import { ServiceChips } from "./sales-visits/service-chips";
 import { VisitAttachments } from "./sales-visits/visit-attachments";
 import { VisitFormPanel } from "./sales-visits/visit-form-panel";
+import { DatePicker } from "./date-picker";
+
+/** Takvim düğmesindeki kısa tarih: "18 Ara Cum" */
+const pickerLabelFormatter = new Intl.DateTimeFormat("tr-TR", {
+  timeZone: "UTC",
+  day: "numeric",
+  month: "short",
+  weekday: "short",
+});
+
+function pickerLabel(date: string, today: string): string {
+  if (date === today) return "Bugün";
+  if (date === shiftDate(today, -1)) return "Dün";
+  return pickerLabelFormatter.format(new Date(`${date}T12:00:00Z`));
+}
 
 type Panel = { mode: "create" } | { mode: "edit"; visitId: number } | null;
 
@@ -58,17 +76,23 @@ export function MySalesVisitsScreen() {
   /** Açık formda kaydedilmemiş değişiklik var mı */
   const [isFormDirty, setIsFormDirty] = useState(false);
   const { toasts, showToast, dismissToast } = useToasts();
+  /** Hızlı gün değiştirmede yalnızca en son isteğin cevabı ekrana yazılır */
+  const requestRef = useRef(0);
 
   const load = useCallback(async () => {
+    const requestId = ++requestRef.current;
     try {
-      setDay(await fetchMyDay(date));
+      const next = await fetchMyDay(date);
+      if (requestId !== requestRef.current) return;
+      setDay(next);
       setLoadError(null);
     } catch (err) {
+      if (requestId !== requestRef.current) return;
       setLoadError(
         err instanceof Error ? err.message : "Ziyaretler yüklenemedi.",
       );
     } finally {
-      setIsLoading(false);
+      if (requestId === requestRef.current) setIsLoading(false);
     }
   }, [date]);
 
@@ -76,6 +100,37 @@ export function MySalesVisitsScreen() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
+
+  // Bildirimden gelindiyse (?tarih=2026-12-15) o gün açılır
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get("tarih");
+    if (requested && /^\d{4}-\d{2}-\d{2}$/.test(requested) && requested < today) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setDate(requested);
+      setIsLoading(true);
+    }
+  }, [today]);
+
+  /** Gönderilmemiş günler (bildirimdeki liste): sayfanın üstünde kısayol olarak */
+  const [unsentDays, setUnsentDays] = useState<UnsentVisitDay[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    function refresh() {
+      fetchUnsentDays()
+        .then((days) => {
+          if (!cancelled) setUnsentDays(days);
+        })
+        .catch(() => undefined);
+    }
+    refresh();
+    window.addEventListener(VISITS_CHANGED_EVENT, refresh);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(VISITS_CHANGED_EVENT, refresh);
+    };
+  }, []);
+  /** Şu an açık olan gün hariç gönderilmemiş günler */
+  const otherUnsentDays = unsentDays.filter((item) => item.date !== date);
 
   const visits = day?.visits ?? [];
   const isDraft = day?.status === "DRAFT";
@@ -99,8 +154,9 @@ export function MySalesVisitsScreen() {
 
   function changeDate(next: string) {
     if (next > today) return;
+    // Önceki günün listesi yenisi gelene kadar soluk olarak ekranda kalır;
+    // sayfa boşalıp yeniden dolmaz (gidip gelme olmaz).
     setDate(next);
-    setDay(null);
     setIsLoading(true);
     closePanel();
     setLoadError(null);
@@ -165,7 +221,7 @@ export function MySalesVisitsScreen() {
           </h1>
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
             {formatDayLabel(date)}
-            {!isLoading && ` · ${visits.length} ziyaret`}
+            {day && ` · ${visits.length} ziyaret`}
             {day && !isDraft && (
               <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                 Gönderildi
@@ -178,7 +234,7 @@ export function MySalesVisitsScreen() {
           <div
             role="group"
             aria-label="Gün seç"
-            className="flex h-9 flex-1 items-center justify-between rounded-lg border border-border bg-popover p-0.5 sm:flex-none"
+            className="flex min-h-9 flex-1 items-center justify-between rounded-lg border border-border bg-popover p-0.5 sm:flex-none"
           >
             <button
               type="button"
@@ -188,19 +244,15 @@ export function MySalesVisitsScreen() {
             >
               <ChevronLeft className="size-4" aria-hidden />
             </button>
-            <button
-              type="button"
-              onClick={() => changeDate(today)}
-              disabled={isToday}
-              className={cn(
-                "h-8 min-w-[84px] flex-1 rounded-md px-2 text-[13px] transition-colors sm:flex-none",
-                isToday
-                  ? "bg-accent font-medium text-accent-foreground"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {isToday ? "Bugün" : "Bugüne dön"}
-            </button>
+            {/* Ortadaki tarihe tıklayınca takvim açılır; istenen gün seçilir */}
+            <div className="flex flex-1 justify-center sm:flex-none">
+              <DatePicker
+                value={date}
+                max={today}
+                label={pickerLabel(date, today)}
+                onSelect={changeDate}
+              />
+            </div>
             <button
               type="button"
               onClick={() => changeDate(shiftDate(date, 1))}
@@ -211,6 +263,16 @@ export function MySalesVisitsScreen() {
               <ChevronRight className="size-4" aria-hidden />
             </button>
           </div>
+
+          {!isToday && (
+            <Button
+              variant="outline"
+              onClick={() => changeDate(today)}
+              className="h-9 px-3"
+            >
+              Bugüne dön
+            </Button>
+          )}
 
           {isDraft && (
             <Button
@@ -225,6 +287,35 @@ export function MySalesVisitsScreen() {
       </header>
 
       <Toaster toasts={toasts} onDismiss={dismissToast} />
+
+      {/* Gönderilmemiş günler: tıklayınca o gün açılır, oradan gönderilir */}
+      {otherUnsentDays.length > 0 && (
+        <section
+          aria-label="Gönderilmemiş günler"
+          className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-2.5"
+        >
+          <p className="flex items-center gap-2 text-xs font-medium text-destructive">
+            <CircleAlert className="size-4 shrink-0" aria-hidden />
+            Ziyaretleriniz bize ulaşmadı. Bu günleri açıp &ldquo;Günü kapat ve
+            gönder&rdquo;e tıklayın:
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {otherUnsentDays.map((item) => (
+              <button
+                key={item.date}
+                type="button"
+                onClick={() => changeDate(item.date)}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-destructive/30 bg-card px-3 text-xs font-medium hover:bg-destructive/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                {formatDayLabel(item.date)}
+                <span className="text-muted-foreground tabular-nums">
+                  · {item.visitCount} ziyaret
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       {loadError && (
         <div
@@ -276,7 +367,7 @@ export function MySalesVisitsScreen() {
             <Button
               variant="outline"
               onClick={() => setConfirmAction({ kind: "send" })}
-              disabled={visits.length === 0 || isSending}
+              disabled={visits.length === 0 || isSending || isLoading}
               className="h-8 w-full gap-2 text-xs sm:w-auto"
             >
               {isSending ? (
@@ -290,8 +381,15 @@ export function MySalesVisitsScreen() {
         </section>
       )}
 
-      <section aria-label="Ziyaretler" className="flex min-w-0 flex-col gap-2">
-        {isLoading ? (
+      <section
+        aria-label="Ziyaretler"
+        aria-busy={isLoading}
+        className={cn(
+          "flex min-w-0 flex-col gap-2 transition-opacity",
+          isLoading && day && "pointer-events-none opacity-60",
+        )}
+      >
+        {isLoading && !day ? (
           <div
             role="status"
             className="rounded-xl border border-border bg-card px-5 py-10 text-center text-sm text-muted-foreground"
@@ -561,3 +659,4 @@ function TextBlock({
     </div>
   );
 }
+

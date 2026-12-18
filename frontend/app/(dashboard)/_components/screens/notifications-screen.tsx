@@ -256,7 +256,19 @@ function SourceDetails({
     // Sayı değişince (yeni bildirim, okundu…) liste de yenilensin
   }, [loader, meId, count]);
 
-  if (!loader) return null;
+  // Ayrıntı listesi olmayan kaynak (Görevlerim, İzinlerim): boş kalmasın,
+  // sayfaya yönlendirsin. İzinlerim listesini çekmek kararları "görüldü"
+  // saydığı için orada ayrıntı burada yüklenmez.
+  if (!loader) {
+    return (
+      <p className="mx-5 mb-4 ml-[4.75rem] text-xs text-muted-foreground">
+        {count} kayıt var.{" "}
+        <Link href={href} className="font-medium text-foreground underline">
+          {pageTitle} sayfasında gör
+        </Link>
+      </p>
+    );
+  }
 
   if (details === null) {
     return (
@@ -339,3 +351,4 @@ function SourceDetails({
     </ul>
   );
 }
+
