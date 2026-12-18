@@ -12,7 +12,10 @@ import {
   monthlyPayrollSchema,
   periodBodySchema,
   periodQuerySchema,
+  puantajListQuerySchema,
   severanceSchema,
+  timesheetCreateSchema,
+  timesheetIdsSchema,
   timesheetApprovalSchema,
   timesheetUpdateSchema,
   wageCardSchema,
@@ -27,7 +30,13 @@ import {
 } from "../services/payroll/payroll-engine.js";
 import {
   calculatePeriod,
+  calculateTimesheets,
   createAdjustments,
+  createTimesheet,
+  deleteTimesheets,
+  getTimesheetCard,
+  listPuantajFisleri,
+  previewTimesheet,
   deleteAdjustment,
   generateTimesheets,
   getPeriodSummary,
@@ -187,14 +196,39 @@ payrollRouter.post("/timesheets/generate", manage, validate(generateTimesheetsSc
   return generateTimesheets(body.year, body.month, body.overwrite);
 }));
 
+payrollRouter.get("/puantaj-fisleri", manage, validate(puantajListQuerySchema), handle((req) =>
+  listPuantajFisleri(Number(req.query.year), req.query.month ? Number(req.query.month) : null),
+));
+
+payrollRouter.post("/timesheets", manage, validate(timesheetCreateSchema), handle((req) => {
+  const body = req.body as { year: number; month: number; userId: number };
+  return createTimesheet(body.year, body.month, body.userId);
+}, 201));
+
+payrollRouter.post("/timesheets/delete", manage, validate(timesheetIdsSchema), handle((req) =>
+  deleteTimesheets((req.body as { ids: number[] }).ids),
+));
+
+payrollRouter.post("/timesheets/calculate", manage, validate(timesheetIdsSchema), handle((req) =>
+  calculateTimesheets((req.body as { ids: number[] }).ids),
+));
+
+payrollRouter.post("/timesheets/:id/preview", manage, validate(timesheetUpdateSchema), handle((req) =>
+  previewTimesheet(Number(req.params.id), req.body as TimesheetInput),
+));
+
+payrollRouter.get("/timesheets/:id/card", manage, validate(idParamSchema), handle((req) =>
+  getTimesheetCard(Number(req.params.id)),
+));
+
 payrollRouter.post("/timesheets/approval", manage, validate(timesheetApprovalSchema), handle((req) => {
   const body = req.body as { ids: number[]; approved: boolean };
   return setTimesheetsApproved(body.ids, body.approved, req.user!.id);
 }));
 
-payrollRouter.put("/timesheets/:id", manage, validate(timesheetUpdateSchema), handle(async (req) => ({
-  timesheet: await updateTimesheet(Number(req.params.id), req.body as TimesheetInput),
-})));
+payrollRouter.put("/timesheets/:id", manage, validate(timesheetUpdateSchema), handle((req) =>
+  updateTimesheet(Number(req.params.id), req.body as TimesheetInput, req.user!.id),
+));
 
 payrollRouter.get("/adjustments", manage, validate(periodQuerySchema), handle((req) => {
   const { year, month } = period(req);

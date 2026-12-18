@@ -4432,6 +4432,11 @@ enum PayrollAdjustmentKind {
   NET_DEDUCTION // Netten düşülür (avans, icra, nafaka, özel sigorta)
 }
 
+enum PayrollPaymentMethod {
+  GROSS // Brüt'ten nete: aylık brüt ücret anlaşılır
+  NET // Net'ten brüte: aylık net ücret anlaşılır, brüt bulunur
+}
+
 enum PayrollTreasuryDiscount {
   NONE
   STANDARD // 2 puan
@@ -4441,7 +4446,11 @@ enum PayrollTreasuryDiscount {
 /// Ücret kartı: kişinin bordroya esas ücreti ve bordro ayarları
 model PayrollWageCard {
   userId           Int                     @id
+  /// Brüt'ten nete: aylık brüt. Net'ten brüte: son hesaplanan brüt (bilgi)
   monthlyGross     Decimal                 @db.Decimal(14, 2)
+  paymentMethod    PayrollPaymentMethod    @default(GROSS)
+  /// Net'ten brüte: anlaşılan aylık net ücret (30 gün, BES öncesi)
+  monthlyNet       Decimal?                @db.Decimal(14, 2)
   besEnrolled      Boolean                 @default(false)
   /// 0 = yok, 1–3 = engellilik derecesi
   disabilityDegree Int                     @default(0)
@@ -4487,6 +4496,10 @@ model PayrollTimesheet {
   periodId             Int
   userId               Int
   status               PayrollTimesheetStatus @default(DRAFT)
+  /// Fişin ücreti ve yöntemi (ücret kartından kopyalanır, fişte değiştirilebilir).
+  /// Brüt'ten nete: aylık brüt; Net'ten brüte: aylık net (BES öncesi)
+  wageAmount           Decimal?               @db.Decimal(14, 2)
+  paymentMethod        PayrollPaymentMethod?
   workedDays           Int                    @default(0)
   /// Hafta tatili (cumartesi, pazar)
   weekendDays          Int                    @default(0)
@@ -4509,6 +4522,16 @@ model PayrollTimesheet {
   weekendWorkMinutes   Int                    @default(0)
   /// Resmi tatilde çalışılan gün
   holidayWorkDays      Int                    @default(0)
+  /// Fazla sürelerle çalışma (haftalık 45 saate kadar, ×1,25)
+  overtime2Minutes     Int                    @default(0)
+  /// Gece mesaisi (×1,5)
+  nightWorkMinutes     Int                    @default(0)
+  /// İstirahatin işverence ücreti ödenen günleri (prim gününü değiştirmez)
+  employerPaidSickDays Int                    @default(0)
+  /// SGK eksik gün nedeni kodu (01 istirahat, 12 birden fazla, 15 devamsızlık, 21 diğer ücretsiz izin…)
+  missingDayReason     String?
+  shortWorkDays        Int                    @default(0)
+  remoteWorkDays       Int                    @default(0)
   lateMinutes          Int                    @default(0)
   /// Kesintiye esas geç kalma (0 = kesinti yok)
   lateDeductionMinutes Int                    @default(0)
@@ -4558,6 +4581,10 @@ model PayrollSlip {
   premiumDays                   Int
   baseSalary                    Decimal  @db.Decimal(14, 2)
   overtimePay                   Decimal  @db.Decimal(14, 2)
+  overtime2Pay                  Decimal  @default(0) @db.Decimal(14, 2)
+  nightWorkPay                  Decimal  @default(0) @db.Decimal(14, 2)
+  employerSickPay               Decimal  @default(0) @db.Decimal(14, 2)
+  paymentMethod                 PayrollPaymentMethod @default(GROSS)
   weekendPay                    Decimal  @db.Decimal(14, 2)
   holidayPay                    Decimal  @db.Decimal(14, 2)
   lateDeduction                 Decimal  @db.Decimal(14, 2)

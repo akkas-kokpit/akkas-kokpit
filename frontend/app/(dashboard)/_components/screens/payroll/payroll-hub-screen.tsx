@@ -1,19 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ComponentType } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  Building2,
-  CalendarDays,
-  CheckCircle2,
-  HandCoins,
-  IdCard,
-  Lock,
-  LockOpen,
-  ReceiptText,
-  RefreshCw,
-  Wallet,
-} from "lucide-react";
+import { Building2, HandCoins, Lock, LockOpen, ReceiptText, RefreshCw, Wallet } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
@@ -31,14 +20,38 @@ import { cn } from "@/lib/utils";
 
 import { errorText, Notice, PayrollTabs, PeriodPicker, PeriodStatusBadge, usePayrollPeriod } from "./payroll-shared";
 
-type Step = {
-  icon: ComponentType<{ className?: string }>;
-  title: string;
-  text: string;
-  href: string;
-  done: boolean;
-  status: string;
-};
+type Tile = { title: string; href?: string; status?: string };
+
+/** DİA'daki pencere simgesi */
+function WindowIcon({ muted }: { muted?: boolean }) {
+  return (
+    <svg viewBox="0 0 48 40" className={cn("h-10 w-12", muted && "opacity-40")} aria-hidden>
+      <rect x="1.5" y="1.5" width="45" height="37" rx="4" fill="var(--card)" stroke="currentColor" strokeWidth="3" />
+      <rect x="1.5" y="1.5" width="45" height="9" rx="4" fill="#0b3f4c" />
+      <circle cx="7" cy="6" r="1.3" fill="#fff" /><circle cx="11" cy="6" r="1.3" fill="#fff" /><circle cx="15" cy="6" r="1.3" fill="#fff" />
+      <rect x="8" y="15" width="14" height="5" rx="1" fill="#c9d6da" />
+      <rect x="26" y="15" width="14" height="5" rx="1" fill="#c9d6da" />
+      <rect x="8" y="25" width="7" height="7" rx="1" fill="#1fa3b0" />
+      <rect x="19" y="27" width="21" height="3" rx="1" fill="#c9d6da" />
+    </svg>
+  );
+}
+
+function TileLink({ tile }: { tile: Tile }) {
+  const body = (
+    <>
+      <WindowIcon muted={!tile.href} />
+      <span className="text-center text-[13px] leading-tight font-medium">{tile.title}</span>
+      <span className="text-center text-[11px] text-muted-foreground">{tile.href ? tile.status : "sırada"}</span>
+    </>
+  );
+  const base = "flex h-full flex-col items-center gap-1.5 rounded-xl p-3 text-slate-700 dark:text-slate-200";
+  return tile.href ? (
+    <Link href={tile.href} className={cn(base, "transition hover:bg-teal-500/10")}>{body}</Link>
+  ) : (
+    <div className={cn(base, "cursor-not-allowed")} title="Bu bölüm sırada">{body}</div>
+  );
+}
 
 /** Bordrolama ana sayfası: seçili dönemin durumu ve adımlar */
 export function PayrollHubScreen() {
@@ -79,47 +92,30 @@ export function PayrollHubScreen() {
 
   const closed = summary?.period.status === "CLOSED";
   const c = summary?.counts;
-  const steps: Step[] = c
-    ? [
-        {
-          icon: IdCard,
-          title: "Ücret kartları",
-          text: "Kimin bordrosu yapılacak, aylık brüt ücreti ve ayarları.",
-          href: "/bordrolama/ucret-kartlari",
-          done: c.wageCards > 0,
-          status: `${c.wageCards} kişi`,
-        },
-        {
-          icon: CalendarDays,
-          title: "Puantaj",
-          text: "ÇSYS giriş-çıkışları ve izinlerden üretilir, kontrol edip onaylayın.",
-          href: "/bordrolama/puantaj",
-          done: c.timesheets > 0 && c.approvedTimesheets === c.timesheets,
-          status: c.timesheets ? `${c.approvedTimesheets}/${c.timesheets} onaylı` : "Oluşturulmadı",
-        },
-        {
-          icon: HandCoins,
-          title: "Ek ödeme ve kesinti",
-          text: "Prim, ikramiye, yol-yemek, avans, icra gibi dönemlik kalemler.",
-          href: "/bordrolama/ek-odeme",
-          done: c.adjustments > 0,
-          status: c.adjustments ? `${c.adjustments} kalem` : "Kalem yok",
-        },
-        {
-          icon: ReceiptText,
-          title: "Bordrolar",
-          text: "Hesaplanan bordrolar, kişi bazında detay ve pusula.",
-          href: "/bordrolama/bordrolar",
-          done: c.slips > 0,
-          status: c.slips ? `${c.slips} bordro` : "Hesaplanmadı",
-        },
-      ]
-    : [];
+
+  const tiles: Tile[] = [
+    {
+      title: "Personel Puantaj Listesi",
+      href: "/bordrolama/puantaj",
+      status: c ? `${c.timesheets} fiş · ${c.approvedTimesheets} onaylı` : undefined,
+    },
+    { title: "Toplu Puantaj Hazırlama" },
+    { title: "Banka Maaş Ödeme Listesi" },
+    {
+      title: "Ek Ödeme ve Kesinti Fişleri",
+      href: "/bordrolama/ek-odeme",
+      status: c ? `${c.adjustments} kalem` : undefined,
+    },
+    { title: "Kıdem-İhbar Listesi" },
+    { title: "Personel İcra/Nafaka Takibi" },
+    { title: "E-Bildirge Hazırlama" },
+    { title: "Personel Rapor Sorgulama" },
+  ];
 
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
-        title="Bordrolama"
+        title="Bordrolama İşlemleri"
         description="Seçili dönemin puantajı, ek ödemeleri ve bordrosu. Yuvarlamalar DİA ile aynıdır."
         actions={<PeriodPicker year={year} month={month} onChange={setPeriod} />}
       >
@@ -160,7 +156,7 @@ export function PayrollHubScreen() {
                 }
               >
                 <RefreshCw className={cn(busy === "generate" && "animate-spin")} aria-hidden />
-                Puantajı oluştur
+                Toplu puantaj hazırla
               </Button>
               <Button
                 disabled={closed || busy !== null}
@@ -214,28 +210,20 @@ export function PayrollHubScreen() {
             <StatCard icon={Building2} tone="violet" label="İşveren maliyeti" value={formatAmount(summary.totals.employerCost)} />
           </div>
 
-          <ol className="grid gap-3 md:grid-cols-2">
-            {steps.map((step, index) => (
-              <li key={step.href}>
-                <Link
-                  href={step.href}
-                  className="flex h-full items-start gap-3 rounded-2xl border border-border bg-card p-4 transition hover:-translate-y-0.5 hover:shadow-md"
-                >
-                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-teal-500/10 text-teal-700 dark:text-teal-300">
-                    <step.icon className="size-5" />
-                  </span>
-                  <span className="flex min-w-0 flex-1 flex-col gap-1">
-                    <span className="flex items-center gap-2 text-sm font-semibold">
-                      {index + 1}. {step.title}
-                      {step.done && <CheckCircle2 className="size-4 text-emerald-600" aria-label="Tamam" />}
-                    </span>
-                    <span className="text-sm text-muted-foreground">{step.text}</span>
-                    <span className="text-xs font-medium tabular-nums">{step.status}</span>
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ol>
+          <section className="rounded-2xl border border-border bg-card p-4">
+            <h2 className="mb-3 text-sm font-semibold">Bordrolama İşlemleri</h2>
+            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
+              {tiles.map((tile) => (
+                <li key={tile.title}>
+                  <TileLink tile={tile} />
+                </li>
+              ))}
+            </ul>
+            <p className="mt-3 text-xs text-muted-foreground">
+              Bordroya esas ücretler <Link href="/bordrolama/ucret-kartlari" className="underline">Ücret Kartları</Link>&apos;ndan girilir.
+              Tek kişilik deneme hesabı için <Link href="/bordro-hesaplama" className="underline">Bordro Hesaplama</Link>.
+            </p>
+          </section>
         </>
       )}
     </div>

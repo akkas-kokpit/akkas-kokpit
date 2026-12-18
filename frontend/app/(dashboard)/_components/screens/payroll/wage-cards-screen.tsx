@@ -11,7 +11,9 @@ import {
   fetchWageCards,
   formatAmount,
   MONTH_NAMES,
+  PAYMENT_METHOD_LABELS,
   parseAmount,
+  type PaymentMethod,
   personName,
   saveWageCard,
   type WageCardRow,
@@ -62,7 +64,7 @@ export function WageCardsScreen() {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title="Ücret kartları" description="Bordrosu yapılacak kişiler ve bordroya esas ücretleri.">
+      <PageHeader title="Ücret Kartları" description="Bordrosu yapılacak kişiler ve bordroya esas ücretleri.">
         <PayrollTabs />
       </PageHeader>
 
@@ -100,7 +102,8 @@ export function WageCardsScreen() {
               <HeadCell>Personel</HeadCell>
               <HeadCell>Şirket</HeadCell>
               <HeadCell>Giriş</HeadCell>
-              <HeadCell className="text-right">Aylık brüt</HeadCell>
+              <HeadCell>Yöntem</HeadCell>
+              <HeadCell className="text-right">Ücret</HeadCell>
               <HeadCell>BES</HeadCell>
               <HeadCell>Engellilik</HeadCell>
               <HeadCell>Hazine ind.</HeadCell>
@@ -110,9 +113,9 @@ export function WageCardsScreen() {
           </thead>
           <tbody>
             {rows === null ? (
-              <tr><td colSpan={9} className="py-8 text-center text-muted-foreground">Yükleniyor…</td></tr>
+              <tr><td colSpan={10} className="py-8 text-center text-muted-foreground">Yükleniyor…</td></tr>
             ) : visible.length === 0 ? (
-              <tr><td colSpan={9} className="py-8 text-center text-muted-foreground">Kayıt yok.</td></tr>
+              <tr><td colSpan={10} className="py-8 text-center text-muted-foreground">Kayıt yok.</td></tr>
             ) : (
               visible.map((row) => (
                 <tr
@@ -126,8 +129,13 @@ export function WageCardsScreen() {
                   </Cell>
                   <Cell>{row.person.company ?? "—"}</Cell>
                   <Cell className="tabular-nums">{row.person.startDate ? new Date(row.person.startDate).toLocaleDateString("tr-TR") : "—"}</Cell>
+                  <Cell>{row.card ? PAYMENT_METHOD_LABELS[row.card.paymentMethod] : "—"}</Cell>
                   <Cell className="text-right tabular-nums font-medium">
-                    {row.card ? formatAmount(row.card.monthlyGross) : <span className="text-muted-foreground">Kart yok</span>}
+                    {row.card ? (
+                      formatAmount(row.card.paymentMethod === "NET" ? (row.card.monthlyNet ?? "0") : row.card.monthlyGross)
+                    ) : (
+                      <span className="text-muted-foreground">Kart yok</span>
+                    )}
                   </Cell>
                   <Cell>{row.card ? (row.card.besEnrolled ? "Var" : "Yok") : "—"}</Cell>
                   <Cell>{row.card?.disabilityDegree ? `${row.card.disabilityDegree}. derece` : "—"}</Cell>
@@ -165,7 +173,10 @@ export function WageCardsScreen() {
 
 function WageCardPanel({ row, onClose, onSaved }: { row: WageCardRow; onClose: () => void; onSaved: () => void }) {
   const card = row.card;
-  const [gross, setGross] = useState(card ? formatAmount(card.monthlyGross) : "");
+  const [method, setMethod] = useState<PaymentMethod>(card?.paymentMethod ?? "GROSS");
+  const [gross, setGross] = useState(
+    card ? formatAmount(card.paymentMethod === "NET" ? (card.monthlyNet ?? "0") : card.monthlyGross) : "",
+  );
   const [bes, setBes] = useState(card?.besEnrolled ?? false);
   const [disability, setDisability] = useState(card?.disabilityDegree ?? 0);
   const [discount, setDiscount] = useState(card?.treasuryDiscount ?? "STANDARD");
@@ -179,9 +190,9 @@ function WageCardPanel({ row, onClose, onSaved }: { row: WageCardRow; onClose: (
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const monthlyGross = parseAmount(gross);
+    const amount = parseAmount(gross);
     const openingTaxBase = opening.trim() ? parseAmount(opening) : "0";
-    if (!monthlyGross) return setError("Aylık brüt ücreti yazın (ör. 45.000,00).");
+    if (!amount || Number(amount) <= 0) return setError(`Aylık ${method === "NET" ? "net" : "brüt"} ücreti yazın (ör. 45.000,00).`);
     if (!openingTaxBase) return setError("Devreden matrah geçerli bir tutar olmalı.");
     const hasOpening = Number(openingTaxBase) > 0;
 
@@ -189,7 +200,10 @@ function WageCardPanel({ row, onClose, onSaved }: { row: WageCardRow; onClose: (
     setError(null);
     try {
       await saveWageCard(row.person.id, {
-        monthlyGross,
+        paymentMethod: method,
+        // Net'ten brüte kartta brüt, ilk hesapta bulunur; o zamana kadar eski değer kalır
+        monthlyGross: method === "GROSS" ? amount : (card?.monthlyGross ?? "0"),
+        monthlyNet: method === "NET" ? amount : null,
         besEnrolled: bes,
         disabilityDegree: disability,
         treasuryDiscount: discount,
@@ -217,7 +231,21 @@ function WageCardPanel({ row, onClose, onSaved }: { row: WageCardRow; onClose: (
           </p>
         </div>
 
-        <FormField label="Aylık brüt ücret (TL)" hint="Tam ay (30 gün) için brüt. Eksik günlerde kıst hesaplanır.">
+        <FormField label="Yöntem">
+          <select className={selectClass} value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)}>
+            <option value="GROSS">{PAYMENT_METHOD_LABELS.GROSS}</option>
+            <option value="NET">{PAYMENT_METHOD_LABELS.NET}</option>
+          </select>
+        </FormField>
+
+        <FormField
+          label={method === "NET" ? "Aylık net ücret (TL)" : "Aylık brüt ücret (TL)"}
+          hint={
+            method === "NET"
+              ? "Tam ay (30 gün) için anlaşılan net, BES düşülmeden önce. Brüt her ay kümülatif matraha göre bulunur."
+              : "Tam ay (30 gün) için brüt. Eksik günlerde kıst hesaplanır."
+          }
+        >
           <Input inputMode="decimal" value={gross} onChange={(e) => setGross(e.target.value)} placeholder="45.000,00" autoFocus />
         </FormField>
 

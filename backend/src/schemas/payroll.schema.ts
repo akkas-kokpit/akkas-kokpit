@@ -99,7 +99,9 @@ export const wageCardSchema = z.object({
   params: z.object({ userId: id }),
   body: z
     .object({
+      paymentMethod: z.enum(["GROSS", "NET"]).default("GROSS"),
       monthlyGross: amount("Aylık brüt ücret"),
+      monthlyNet: amount("Aylık net ücret").nullish().transform((v) => v ?? null),
       besEnrolled: z.boolean().default(false),
       disabilityDegree: z.coerce.number().int().min(0).max(3).default(0),
       treasuryDiscount: z.enum(["NONE", "STANDARD", "MANUFACTURING"]).default("STANDARD"),
@@ -109,15 +111,28 @@ export const wageCardSchema = z.object({
       note: optionalNote,
       isActive: z.boolean().default(true),
     })
+    .refine((body) => body.paymentMethod === "GROSS" || (body.monthlyNet && Number(body.monthlyNet) > 0), {
+      message: "Net'ten brüte için aylık net ücreti yazın.",
+      path: ["monthlyNet"],
+    })
     .refine((body) => Number(body.openingTaxBase) === 0 || (body.openingYear && body.openingMonth), {
       message: "Devreden matrahın yılını ve ayını seçin.",
       path: ["openingMonth"],
     }),
 });
 
+const adjustmentLine = z.object({
+  kind: z.enum(["GROSS_EARNING", "NET_EARNING", "NET_DEDUCTION"]),
+  title: z.string().trim().min(1, "Kalem adı zorunludur.").max(80, "Kalem adı en fazla 80 karakter olabilir."),
+  amount: amount("Tutar").refine((value) => Number(value) > 0, "Tutar sıfırdan büyük olmalıdır."),
+  note: optionalNote,
+});
+
 export const timesheetUpdateSchema = z.object({
   params: z.object({ id }),
   body: z.object({
+    wageAmount: amount("Maaş").optional(),
+    paymentMethod: z.enum(["GROSS", "NET"]).optional(),
     workedDays: wholeDays("Çalışılan gün"),
     weekendDays: wholeDays("Hafta tatili"),
     holidayDays: wholeDays("Resmi tatil"),
@@ -127,12 +142,38 @@ export const timesheetUpdateSchema = z.object({
     unpaidLeaveDays: dayCount("Ücretsiz izin"),
     absentDays: dayCount("Devamsızlık"),
     outOfEmploymentDays: wholeDays("Kapsam dışı gün"),
-    premiumDays: z.coerce.number().int().min(0).max(30, "Prim günü en çok 30 olabilir.").optional(),
+    premiumDays: z.coerce.number().int().min(0).max(30, "Sigorta günü en çok 30 olabilir.").optional(),
     overtimeMinutes: minutes,
+    overtime2Minutes: minutes.optional(),
+    nightWorkMinutes: minutes.optional(),
     weekendWorkMinutes: minutes,
-    holidayWorkDays: wholeDays("Tatilde çalışma"),
+    holidayWorkDays: wholeDays("Resmi tatil mesaisi"),
+    employerPaidSickDays: wholeDays("İşverenin ödeyeceği rapor günü").optional(),
+    missingDayReason: z
+      .string()
+      .regex(/^\d{2}$/, "Eksik gün nedeni iki haneli SGK kodu olmalıdır.")
+      .nullish()
+      .transform((v) => v ?? null),
+    shortWorkDays: wholeDays("Kısa çalışma günü").optional(),
+    remoteWorkDays: wholeDays("Uzaktan çalışma günü").optional(),
     lateDeductionMinutes: minutes,
     note: optionalNote,
+    adjustments: z.array(adjustmentLine).max(100).optional(),
+  }),
+});
+
+export const timesheetCreateSchema = z.object({
+  body: z.object({ year, month, userId: id }),
+});
+
+export const timesheetIdsSchema = z.object({
+  body: z.object({ ids: z.array(id).min(1, "En az bir fiş seçin.").max(5000) }),
+});
+
+export const puantajListQuerySchema = z.object({
+  query: z.object({
+    year,
+    month: z.coerce.number().int().min(1).max(12).optional(),
   }),
 });
 

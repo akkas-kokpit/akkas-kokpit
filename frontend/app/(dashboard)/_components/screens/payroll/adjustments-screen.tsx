@@ -110,7 +110,7 @@ export function AdjustmentsScreen() {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
-        title="Ek ödeme ve kesinti"
+        title="Ek Ödeme ve Kesinti Fişleri"
         description="Prim, ikramiye, yol-yemek yardımı, avans, icra gibi dönemlik kalemler."
         actions={<PeriodPicker year={year} month={month} onChange={setPeriod} />}
       >

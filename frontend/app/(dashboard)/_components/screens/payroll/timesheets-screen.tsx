@@ -1,102 +1,220 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { CheckCheck, RefreshCw, Search } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import {
+  CheckSquare,
+  Eye,
+  ListChecks,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Printer,
+  RefreshCw,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
 
 import { SidePanel } from "@/components/side-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import {
-  fetchTimesheets,
-  formatDays,
-  formatMinutes,
+  calculateTimesheets,
+  createTimesheet,
+  deleteTimesheets,
+  fetchPuantajFisleri,
+  fetchSlip,
+  fetchWageCards,
+  formatAmount,
   generateTimesheets,
   MONTH_NAMES,
+  PAYMENT_METHOD_LABELS,
+  periodEndDate,
   personName,
+  runPayroll,
   setTimesheetsApproved,
-  updateTimesheet,
-  type PeriodStatus,
-  type Timesheet,
-  type TimesheetInput,
+  type PuantajRow,
+  type Slip,
+  type WageCardRow,
 } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
 
-import {
-  Cell,
-  errorText,
-  FormField,
-  HeadCell,
-  Notice,
-  PayrollTabs,
-  PeriodPicker,
-  PeriodStatusBadge,
-  TableCard,
-  usePayrollPeriod,
-} from "./payroll-shared";
+import { MenuButton } from "./menu-button";
+import { errorText, FormField, Notice, PayrollTabs, selectClass, usePayrollPeriod } from "./payroll-shared";
+import { printSlip } from "./slip-print";
 
-/** Puantaj listesi: ÇSYS'den üretilen aylık puantajlar, düzeltme ve onay */
+/* ------------------------------------------------------------------------ */
+/* Sütunlar: DİA'daki Personel Puantaj Listesi sırasıyla                      */
+/* ------------------------------------------------------------------------ */
+
+type Group = "kimlik" | "kazanc" | "vergi" | "net" | "isveren";
+
+const GROUPS: Record<Group, { label: string; tone: string }> = {
+  kimlik: { label: "Kimlik", tone: "" },
+  kazanc: { label: "Kazanç ve SGK", tone: "bg-teal-500/[0.08]" },
+  vergi: { label: "Vergiler", tone: "bg-sky-500/[0.08]" },
+  net: { label: "Net", tone: "bg-emerald-500/[0.10]" },
+  isveren: { label: "İşveren", tone: "bg-violet-500/[0.08]" },
+};
+
+type Column = {
+  key: string;
+  label: string;
+  group: Group;
+  /** Tutar sütunu: sağa yaslı, toplamı alınır */
+  money?: (slip: Slip) => string | null;
+  text?: (row: PuantajRow) => ReactNode;
+  width?: string;
+};
+
+const value = (getter: (slip: Slip) => string) => (slip: Slip) => getter(slip);
+const sub = (a: string, b: string) => String(Math.round((Number(a) - Number(b)) * 100) / 100);
+
+const COLUMNS: Column[] = [
+  { key: "date", label: "Düzenleme T.", group: "kimlik", text: (r) => periodEndDate(r.timesheet.year, r.timesheet.month) },
+  { key: "sicil", label: "Sicil No", group: "kimlik", text: (r) => r.timesheet.person.sicilNo },
+  {
+    key: "name",
+    label: "Adı Soyadı",
+    group: "kimlik",
+    width: "min-w-44",
+    text: (r) => <span className="font-medium">{personName(r.timesheet.person)}</span>,
+  },
+  { key: "branch", label: "Şube", group: "kimlik", text: (r) => r.timesheet.person.branch ?? "—" },
+  {
+    key: "method",
+    label: "Yöntem",
+    group: "kimlik",
+    text: (r) => PAYMENT_METHOD_LABELS[r.slip?.paymentMethod ?? r.timesheet.paymentMethod ?? "GROSS"],
+  },
+  { key: "days", label: "SSK Gün", group: "kazanc", text: (r) => r.timesheet.premiumDays },
+  { key: "gross", label: "Brüt Kazanç", group: "kazanc", money: value((s) => s.grossEarnings) },
+  { key: "sgk", label: "İşçi SSK", group: "kazanc", money: value((s) => s.employeeSgk) },
+  { key: "unemp", label: "İşsizlik İşçi", group: "kazanc", money: value((s) => s.employeeUnemployment) },
+  { key: "taxBase", label: "G.V. Matrahı", group: "vergi", money: (s) => s.taxBaseAboveMinimum ?? null },
+  { key: "cumulative", label: "Kümülatif G.V. Matrahı", group: "vergi", money: value((s) => s.cumulativeTaxBaseAfter) },
+  {
+    key: "tax",
+    label: "Gelir Vergisi",
+    group: "vergi",
+    money: (s) => sub(s.incomeTaxCalculated, s.minimumWageIncomeTaxExemption),
+  },
+  { key: "taxExempt", label: "G.V. İstisna", group: "vergi", money: () => "0" },
+  { key: "mwTax", label: "Asgari Ücret G.V.", group: "vergi", money: value((s) => s.minimumWageIncomeTaxExemption) },
+  { key: "mwStamp", label: "Asgari Ücret D.V.", group: "vergi", money: value((s) => s.minimumWageStampExemption) },
+  { key: "taxPay", label: "Ödenecek G.V.", group: "vergi", money: value((s) => s.incomeTaxPayable) },
+  {
+    key: "stamp",
+    label: "Damga Vergisi",
+    group: "vergi",
+    money: (s) => sub(s.stampTaxCalculated, s.minimumWageStampExemption),
+  },
+  { key: "stampPay", label: "Ödenecek D.V.", group: "vergi", money: value((s) => s.stampTaxPayable) },
+  { key: "net", label: "Net Kazanç", group: "net", money: value((s) => s.netPay) },
+  { key: "bes", label: "BES", group: "net", money: value((s) => s.besDeduction) },
+  { key: "netEarn", label: "Sosyal Yardım", group: "net", money: value((s) => s.netEarnings) },
+  { key: "netDed", label: "Kesintiler", group: "net", money: value((s) => s.netDeductions) },
+  { key: "payable", label: "Ödenecek", group: "net", money: value((s) => s.payable) },
+  { key: "empSgk", label: "İşveren SSK", group: "isveren", money: value((s) => s.employerSgk) },
+  { key: "empUnemp", label: "İşsizlik İşveren", group: "isveren", money: value((s) => s.employerUnemployment) },
+  { key: "discount", label: "Hazine İndirimi", group: "isveren", money: value((s) => s.treasuryDiscount) },
+  { key: "cost", label: "İşveren Maliyeti", group: "isveren", money: value((s) => s.employerCost) },
+];
+
+function moneyText(raw: string | null | undefined) {
+  if (raw === null || raw === undefined || Number(raw) === 0) return "";
+  return formatAmount(raw);
+}
+
+const STATUS_LABEL = { DRAFT: "Taslak", APPROVED: "Onaylı" } as const;
+
+/* ------------------------------------------------------------------------ */
+/* Ekran                                                                      */
+/* ------------------------------------------------------------------------ */
+
+/** Personel Puantaj Listesi (DİA PER2000): her kişinin her ayı için bir puantaj fişi */
 export function TimesheetsScreen() {
-  const { year, month, setPeriod } = usePayrollPeriod();
-  const [rows, setRows] = useState<Timesheet[] | null>(null);
-  const [status, setStatus] = useState<PeriodStatus>("OPEN");
-  const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const router = useRouter();
+  const { year, month: sharedMonth, setPeriod } = usePayrollPeriod();
+  const [monthFilter, setMonthFilter] = useState<number | "all">("all");
+  const [companyId, setCompanyId] = useState("all");
+  const [branch, setBranch] = useState("all");
   const [query, setQuery] = useState("");
+  const [data, setData] = useState<Awaited<ReturnType<typeof fetchPuantajFisleri>> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ tone: "success" | "info"; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [multi, setMulti] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
-  const [editing, setEditing] = useState<Timesheet | null>(null);
+  const [adding, setAdding] = useState(false);
+
+  const month = monthFilter === "all" ? null : monthFilter;
 
   const load = useCallback(async () => {
     try {
-      const data = await fetchTimesheets(year, month);
-      setRows(data.timesheets);
-      setStatus(data.periodStatus);
+      setData(await fetchPuantajFisleri(year, month));
       setError(null);
     } catch (err) {
-      setError(errorText(err, "Puantajlar alınamadı."));
+      setError(errorText(err, "Puantaj listesi alınamadı."));
     }
   }, [year, month]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setRows(null);
     setSelected(new Set());
-    setMessage(null);
     void load();
   }, [load]);
 
-  const closed = status === "CLOSED";
-  const visible = useMemo(() => {
+  const rows = useMemo(() => {
     const q = query.trim().toLocaleLowerCase("tr-TR");
-    return (rows ?? []).filter((row) => !q || personName(row.person).toLocaleLowerCase("tr-TR").includes(q));
-  }, [rows, query]);
+    return (data?.rows ?? []).filter(({ timesheet }) => {
+      if (companyId !== "all" && String(timesheet.person.companyId) !== companyId) return false;
+      if (branch !== "all" && timesheet.person.branch !== branch) return false;
+      if (!q) return true;
+      return `${timesheet.person.sicilNo} ${personName(timesheet.person)}`.toLocaleLowerCase("tr-TR").includes(q);
+    });
+  }, [data, companyId, branch, query]);
 
-  async function generate(overwrite: boolean) {
-    if (overwrite && !window.confirm("Elle yapılan düzeltmeler ve onaylar silinip puantaj ÇSYS'den yeniden oluşturulacak. Devam edilsin mi?")) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const result = await generateTimesheets(year, month, overwrite);
-      setRows(result.timesheets);
-      setMessage(
-        `${result.generated} kişinin puantajı oluşturuldu.${result.kept ? ` Elle düzeltilmiş ya da onaylanmış ${result.kept} puantaj korundu.` : ""}`,
-      );
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setBusy(false);
+  const totals = useMemo(() => {
+    const sums: Record<string, number> = {};
+    for (const column of COLUMNS) {
+      const getter = column.money;
+      if (!getter) continue;
+      sums[column.key] =
+        rows.reduce((total, row) => total + Math.round(Number((row.slip && getter(row.slip)) ?? 0) * 100), 0) / 100;
+    }
+    return sums;
+  }, [rows]);
+
+  const selectedRows = rows.filter((row) => selected.has(row.timesheet.id));
+  const single = selectedRows.length === 1 ? selectedRows[0] : null;
+  const closedMonths = new Set((data?.periods ?? []).filter((p) => p.status === "CLOSED").map((p) => p.month));
+
+  function clickRow(id: number) {
+    if (multi) {
+      setSelected((current) => {
+        const next = new Set(current);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      });
+    } else {
+      setSelected(new Set([id]));
     }
   }
 
-  async function approve(ids: number[], approved: boolean) {
-    if (ids.length === 0) return;
+  const open = (id: number, readOnly = false) =>
+    router.push(`/bordrolama/puantaj/${id}${readOnly ? "?incele=1" : ""}`);
+
+  async function run(action: () => Promise<{ tone: "success" | "info"; text: string } | void>) {
     setBusy(true);
     setError(null);
+    setMessage(null);
     try {
-      const result = await setTimesheetsApproved(ids, approved);
-      setMessage(`${result.updated} puantaj ${approved ? "onaylandı" : "onaydan çıkarıldı"}.`);
-      setSelected(new Set());
+      const result = await action();
+      if (result) setMessage(result);
       await load();
     } catch (err) {
       setError(errorText(err));
@@ -105,163 +223,365 @@ export function TimesheetsScreen() {
     }
   }
 
-  const allSelected = visible.length > 0 && visible.every((row) => selected.has(row.id));
-  const toggleAll = () =>
-    setSelected(allSelected ? new Set() : new Set(visible.map((row) => row.id)));
-  const toggle = (id: number) =>
-    setSelected((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-
-  const pending = (rows ?? []).filter((row) => row.status === "DRAFT").map((row) => row.id);
+  const ids = selectedRows.map((row) => row.timesheet.id);
+  const needMonth = (verb: string) => {
+    if (month) return month;
+    setError(`${verb} için sağ üstteki "Aylar" listesinden bir ay seçin.`);
+    return null;
+  };
 
   return (
-    <div className="flex flex-col gap-4">
-      <PageHeader
-        title="Puantaj"
-        description="ÇSYS giriş-çıkışları, onaylı izinler ve fazla mesai taleplerinden üretilir."
-        actions={<PeriodPicker year={year} month={month} onChange={setPeriod} />}
-      >
+    <div className="flex flex-col gap-3">
+      <PageHeader title="Personel Puantaj Listesi" description="Her kişinin her ayı için bir puantaj fişi. Satıra çift tıklayınca puantaj kartı açılır.">
         <PayrollTabs />
       </PageHeader>
 
-      {error && <Notice tone="error">{error}</Notice>}
-      {message && <Notice tone="success">{message}</Notice>}
-      {closed && <Notice tone="info">Bu dönem kapatıldı; puantajlar değiştirilemez.</Notice>}
-
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-semibold">{MONTH_NAMES[month - 1]} {year}</span>
-        <PeriodStatusBadge status={status} />
-        <div className="relative w-full max-w-60 sm:ml-2">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Personel ara" className="pl-8" />
-        </div>
-        <div className="ml-auto flex flex-wrap gap-2">
-          <Button variant="outline" disabled={closed || busy} onClick={() => generate(false)}>
-            <RefreshCw className={cn(busy && "animate-spin")} aria-hidden />
-            ÇSYS&apos;den oluştur
-          </Button>
-          <Button variant="ghost" disabled={closed || busy || !rows?.length} onClick={() => generate(true)}>
-            Baştan oluştur
-          </Button>
-          <Button
-            disabled={closed || busy || (selected.size === 0 && pending.length === 0)}
-            onClick={() => approve(selected.size ? [...selected] : pending, true)}
+      {/* Filtreler: Firma · Dönem · Şube · Ara ··· Aylar */}
+      <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-card px-4 py-3">
+        <FormField label="Firma">
+          <select className={cn(selectClass, "min-w-44")} value={companyId} onChange={(e) => setCompanyId(e.target.value)}>
+            <option value="all">Genel (tümü)</option>
+            {data?.companies.map((company) => (
+              <option key={company.id} value={company.id}>{company.name}</option>
+            ))}
+          </select>
+        </FormField>
+        <FormField label="Dönem">
+          <select
+            className={cn(selectClass, "min-w-56")}
+            value={year}
+            onChange={(e) => setPeriod(Number(e.target.value), sharedMonth)}
           >
-            <CheckCheck aria-hidden />
-            {selected.size ? `Seçilenleri onayla (${selected.size})` : "Hepsini onayla"}
-          </Button>
+            {[year - 1, year, year + 1].map((item) => (
+              <option key={item} value={item}>
+                {item} (01.01.{item} - 31.12.{item})
+              </option>
+            ))}
+          </select>
+        </FormField>
+        <FormField label="Şube">
+          <select className={cn(selectClass, "min-w-40")} value={branch} onChange={(e) => setBranch(e.target.value)}>
+            <option value="all">Tüm şubeler</option>
+            {data?.branches.map((name) => (
+              <option key={name} value={name}>{name}</option>
+            ))}
+          </select>
+        </FormField>
+        <FormField label="Ara">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Sicil no, ad soyad" className="w-56 pl-8" />
+          </div>
+        </FormField>
+        <div className="ml-auto">
+          <FormField label="Aylar">
+            <select
+              className={cn(selectClass, "min-w-36")}
+              value={monthFilter}
+              onChange={(e) => {
+                const next = e.target.value === "all" ? "all" : Number(e.target.value);
+                setMonthFilter(next);
+                if (next !== "all") setPeriod(year, next);
+              }}
+            >
+              <option value="all">Tüm Aylar</option>
+              {MONTH_NAMES.map((name, index) => (
+                <option key={name} value={index + 1}>{name}</option>
+              ))}
+            </select>
+          </FormField>
         </div>
       </div>
 
-      <TableCard>
-        <table className="w-full min-w-[1100px] border-collapse text-sm">
-          <thead>
-            <tr>
-              <HeadCell className="w-8">
-                <input type="checkbox" checked={allSelected} onChange={toggleAll} aria-label="Tümünü seç" className="size-4 accent-teal-600" />
-              </HeadCell>
-              <HeadCell>Personel</HeadCell>
-              <HeadCell className="text-right">Çalışılan</HeadCell>
-              <HeadCell className="text-right">H. tatili</HeadCell>
-              <HeadCell className="text-right">R. tatil</HeadCell>
-              <HeadCell className="text-right">Yıllık izin</HeadCell>
-              <HeadCell className="text-right">Ücretli izin</HeadCell>
-              <HeadCell className="text-right">Rapor</HeadCell>
-              <HeadCell className="text-right">Ücretsiz</HeadCell>
-              <HeadCell className="text-right">Devamsız</HeadCell>
-              <HeadCell className="text-right">Fazla mesai</HeadCell>
-              <HeadCell className="text-right">Geç kalma</HeadCell>
-              <HeadCell className="text-right">Prim günü</HeadCell>
-              <HeadCell>Durum</HeadCell>
-            </tr>
-          </thead>
-          <tbody>
-            {rows === null ? (
-              <tr><td colSpan={14} className="py-8 text-center text-muted-foreground">Yükleniyor…</td></tr>
-            ) : visible.length === 0 ? (
+      {error && <Notice tone="error">{error}</Notice>}
+      {message && <Notice tone={message.tone}>{message.text}</Notice>}
+
+      {/* Tablo */}
+      <div className="overflow-hidden rounded-2xl border border-border bg-card">
+        <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground">
+          <span>
+            {rows.length} fiş{selected.size > 0 && ` · ${selected.size} seçili`}
+            {multi && " · çoklu seçim açık"}
+          </span>
+          <span className="hidden gap-3 sm:flex">
+            {(Object.keys(GROUPS) as Group[]).filter((g) => g !== "kimlik").map((group) => (
+              <span key={group} className="flex items-center gap-1">
+                <span className={cn("inline-block size-3 rounded-sm border border-border saturate-200", GROUPS[group].tone)} />
+                {GROUPS[group].label}
+              </span>
+            ))}
+          </span>
+          <button type="button" onClick={() => void load()} className="rounded-md p-1 hover:bg-muted" aria-label="Yenile">
+            <RefreshCw className="size-3.5" />
+          </button>
+        </div>
+        <div className="max-h-[calc(100vh-330px)] min-h-72 overflow-auto">
+          <table className="w-max min-w-full border-collapse text-[13px]">
+            <thead>
               <tr>
-                <td colSpan={14} className="py-10 text-center text-muted-foreground">
-                  Bu dönem için puantaj yok. Ücret kartı olan kişiler için &quot;ÇSYS&apos;den oluştur&quot;a basın.
-                </td>
-              </tr>
-            ) : (
-              visible.map((row) => (
-                <tr
-                  key={row.id}
-                  onClick={() => setEditing(row)}
-                  className="cursor-pointer border-b border-border/60 tabular-nums last:border-0 hover:bg-muted/50"
-                >
-                  <Cell>
+                <th className="sticky top-0 left-0 z-20 w-9 bg-card px-2 py-2 shadow-[inset_0_-1px_0_var(--border)]">
+                  {multi && (
                     <input
                       type="checkbox"
-                      checked={selected.has(row.id)}
-                      onClick={(e) => e.stopPropagation()}
-                      onChange={() => toggle(row.id)}
-                      aria-label={`${personName(row.person)} seç`}
+                      aria-label="Tümünü seç"
                       className="size-4 accent-teal-600"
+                      checked={rows.length > 0 && rows.every((row) => selected.has(row.timesheet.id))}
+                      onChange={(e) => setSelected(e.target.checked ? new Set(rows.map((row) => row.timesheet.id)) : new Set())}
                     />
-                  </Cell>
-                  <Cell>
-                    <div className="font-medium">{personName(row.person)}</div>
-                    <div className="flex gap-1 text-xs text-muted-foreground">
-                      {row.noAttendanceData && <span title="ÇSYS kaydı yok: tam ay kabul edildi">ÇSYS yok</span>}
-                      {row.isManual && <span className="text-amber-700 dark:text-amber-300">elle düzeltildi</span>}
-                      {!row.noAttendanceData && !row.isManual && (row.person.company ?? "")}
-                    </div>
-                  </Cell>
-                  <Cell className="text-right">{row.workedDays}</Cell>
-                  <Cell className="text-right">{row.weekendDays}</Cell>
-                  <Cell className="text-right">{row.holidayDays || "—"}</Cell>
-                  <Cell className="text-right">{formatDays(row.annualLeaveDays)}</Cell>
-                  <Cell className="text-right">{formatDays(row.paidLeaveDays)}</Cell>
-                  <Cell className={cn("text-right", row.sickDays > 0 && "text-amber-700 dark:text-amber-300")}>{formatDays(row.sickDays)}</Cell>
-                  <Cell className={cn("text-right", row.unpaidLeaveDays > 0 && "text-amber-700 dark:text-amber-300")}>{formatDays(row.unpaidLeaveDays)}</Cell>
-                  <Cell className={cn("text-right", row.absentDays > 0 && "font-medium text-rose-700 dark:text-rose-300")}>{formatDays(row.absentDays)}</Cell>
-                  <Cell className="text-right">{formatMinutes(row.overtimeMinutes + row.weekendWorkMinutes)}</Cell>
-                  <Cell className="text-right">
-                    {formatMinutes(row.lateMinutes)}
-                    {row.lateDeductionMinutes > 0 && <div className="text-xs text-rose-700 dark:text-rose-300">kesinti {formatMinutes(row.lateDeductionMinutes)}</div>}
-                  </Cell>
-                  <Cell className="text-right font-semibold">{row.premiumDays}</Cell>
-                  <Cell>
-                    <span
+                  )}
+                </th>
+                {COLUMNS.map((column) => (
+                  <th
+                    key={column.key}
+                    scope="col"
+                    className={cn(
+                      "sticky top-0 z-10 whitespace-nowrap bg-card px-2.5 py-2 text-xs font-medium text-muted-foreground shadow-[inset_0_-1px_0_var(--border)]",
+                      column.money || column.key === "days" ? "text-right" : "text-left",
+                    )}
+                  >
+                    {column.label}
+                  </th>
+                ))}
+                <th className="sticky top-0 z-10 bg-card px-2.5 py-2 text-left text-xs font-medium text-muted-foreground shadow-[inset_0_-1px_0_var(--border)]">Durum</th>
+              </tr>
+            </thead>
+            <tbody className="tabular-nums">
+              {data === null ? (
+                <tr><td colSpan={COLUMNS.length + 2} className="py-10 text-center text-muted-foreground">Yükleniyor…</td></tr>
+              ) : rows.length === 0 ? (
+                <tr>
+                  <td colSpan={COLUMNS.length + 2} className="py-12 text-center text-muted-foreground">
+                    Puantaj fişi yok. Aşağıdan &quot;Ekle&quot; ile tek kişi, &quot;Diğer → Toplu puantaj hazırla&quot; ile ücret kartı olan herkes için oluşturun.
+                  </td>
+                </tr>
+              ) : (
+                rows.map((row) => {
+                  const id = row.timesheet.id;
+                  const isSelected = selected.has(id);
+                  return (
+                    <tr
+                      key={id}
+                      onClick={() => clickRow(id)}
+                      onDoubleClick={() => open(id)}
+                      onKeyDown={(e) => e.key === "Enter" && open(id)}
+                      tabIndex={0}
+                      aria-selected={isSelected}
                       className={cn(
-                        "rounded-full px-2 py-0.5 text-xs font-medium",
-                        row.status === "APPROVED"
-                          ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                          : "bg-amber-500/10 text-amber-800 dark:text-amber-200",
+                        "cursor-default border-b border-border/50 outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                        isSelected ? "bg-amber-300/40 dark:bg-amber-400/20" : "hover:bg-muted/60",
                       )}
                     >
-                      {row.status === "APPROVED" ? "Onaylı" : "Taslak"}
-                    </span>
-                  </Cell>
+                      <td className="sticky left-0 z-[1] bg-inherit px-2 py-1.5">
+                        {multi && (
+                          <input
+                            type="checkbox"
+                            tabIndex={-1}
+                            readOnly
+                            checked={isSelected}
+                            aria-label={`${personName(row.timesheet.person)} seç`}
+                            className="pointer-events-none size-4 accent-teal-600"
+                          />
+                        )}
+                      </td>
+                      {COLUMNS.map((column) => (
+                        <td
+                          key={column.key}
+                          className={cn(
+                            "px-2.5 py-1.5 whitespace-nowrap",
+                            !isSelected && GROUPS[column.group].tone,
+                            column.width,
+                            column.money || column.key === "days" ? "text-right" : "text-left",
+                            column.key === "days" && row.timesheet.premiumDays < 30 && "font-semibold text-amber-700 dark:text-amber-300",
+                          )}
+                        >
+                          {column.money ? moneyText(row.slip ? column.money(row.slip) : null) : column.text?.(row)}
+                        </td>
+                      ))}
+                      <td className="px-2.5 py-1.5 whitespace-nowrap">
+                        <span
+                          className={cn(
+                            "rounded-full px-2 py-0.5 text-[11px] font-medium",
+                            closedMonths.has(row.timesheet.month)
+                              ? "bg-zinc-500/15"
+                              : row.timesheet.status === "APPROVED"
+                                ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                                : "bg-amber-500/10 text-amber-800 dark:text-amber-200",
+                          )}
+                        >
+                          {closedMonths.has(row.timesheet.month) ? "Kapalı" : STATUS_LABEL[row.timesheet.status]}
+                        </span>
+                        {!row.slip && <span className="ml-1 text-[11px] text-rose-700 dark:text-rose-300">hesaplanmadı</span>}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+            {rows.length > 0 && (
+              <tfoot className="tabular-nums">
+                <tr className="font-semibold">
+                  <td className="sticky bottom-0 left-0 z-20 bg-card shadow-[inset_0_1px_0_var(--border)]" />
+                  {COLUMNS.map((column, index) => (
+                    <td
+                      key={column.key}
+                      className={cn(
+                        "sticky bottom-0 z-10 whitespace-nowrap bg-card px-2.5 py-2 shadow-[inset_0_1px_0_var(--border)]",
+                        column.money || column.key === "days" ? "text-right" : "text-left",
+                      )}
+                    >
+                      {index === 2
+                        ? `Toplam · ${rows.length} fiş`
+                        : column.key === "days"
+                          ? rows.reduce((sum, row) => sum + row.timesheet.premiumDays, 0)
+                          : column.money
+                            ? moneyText(String(totals[column.key]))
+                            : ""}
+                    </td>
+                  ))}
+                  <td className="sticky bottom-0 bg-card shadow-[inset_0_1px_0_var(--border)]" />
                 </tr>
-              ))
+              </tfoot>
             )}
-          </tbody>
-        </table>
-      </TableCard>
+          </table>
+        </div>
+      </div>
 
-      {editing && (
-        <TimesheetPanel
-          row={editing}
+      {/* Alt düğmeler: DİA'daki gibi */}
+      <div className="sticky bottom-2 z-30 rounded-2xl border border-border bg-card/95 shadow-lg backdrop-blur">
+        <div className="flex flex-wrap items-center justify-center gap-2 px-4 py-2.5">
+          <Button
+            variant={multi ? "secondary" : "outline"}
+            onClick={() => {
+              setMulti((value) => !value);
+              setSelected(new Set());
+            }}
+          >
+            <CheckSquare aria-hidden />
+            Seç
+          </Button>
+          <Button onClick={() => setAdding(true)} disabled={busy}>
+            <Plus aria-hidden />
+            Ekle
+          </Button>
+          <Button variant="outline" disabled={!single} onClick={() => single && open(single.timesheet.id)}>
+            <Pencil aria-hidden />
+            Değiştir
+          </Button>
+          <Button variant="outline" disabled={!single} onClick={() => single && open(single.timesheet.id, true)}>
+            <Eye aria-hidden />
+            İncele
+          </Button>
+          <Button
+            variant="destructive"
+            disabled={selected.size === 0 || busy}
+            onClick={() => {
+              if (!window.confirm(`${selected.size} puantaj fişi, ek ödeme/kesintileri ve bordrolarıyla birlikte silinsin mi?`)) return;
+              void run(async () => {
+                const result = await deleteTimesheets(ids);
+                setSelected(new Set());
+                return { tone: "success", text: `${result.deleted} fiş silindi.` };
+              });
+            }}
+          >
+            <Trash2 aria-hidden />
+            Sil
+          </Button>
+          <MenuButton
+            label="Yazdır"
+            icon={Printer}
+            items={[
+              { label: "Listeyi yazdır", onSelect: () => printList(rows, year, month), disabled: rows.length === 0 },
+              {
+                label: "Ücret pusulası (seçili fiş)",
+                disabled: !single?.slip,
+                onSelect: () => {
+                  if (single?.slip) void fetchSlip(single.slip.id).then(printSlip).catch((err) => setError(errorText(err)));
+                },
+              },
+              { label: "Excel'e aktar", onSelect: () => void downloadExcel(rows, year, month), disabled: rows.length === 0 },
+            ]}
+          />
+          <MenuButton
+            label="Diğer"
+            icon={MoreHorizontal}
+            disabled={busy}
+            items={[
+              {
+                label: "Seçilenleri hesapla",
+                disabled: selected.size === 0,
+                onSelect: () =>
+                  void run(async () => {
+                    const result = await calculateTimesheets(ids);
+                    return {
+                      tone: result.warnings.length ? "info" : "success",
+                      text: `${result.calculated} fiş hesaplandı.${result.warnings.length ? ` ${result.warnings.join(" ")}` : ""}`,
+                    };
+                  }),
+              },
+              {
+                label: "Seçilenleri onayla",
+                disabled: selected.size === 0,
+                onSelect: () =>
+                  void run(async () => {
+                    const result = await setTimesheetsApproved(ids, true);
+                    return { tone: "success", text: `${result.updated} fiş onaylandı.` };
+                  }),
+              },
+              {
+                label: "Onayı kaldır",
+                disabled: selected.size === 0,
+                onSelect: () =>
+                  void run(async () => {
+                    const result = await setTimesheetsApproved(ids, false);
+                    return { tone: "success", text: `${result.updated} fişin onayı kaldırıldı.` };
+                  }),
+              },
+              {
+                label: "Toplu puantaj hazırla (ÇSYS'den)",
+                onSelect: () => {
+                  const m = needMonth("Toplu puantaj");
+                  if (!m) return;
+                  void run(async () => {
+                    const result = await generateTimesheets(year, m, false);
+                    return {
+                      tone: "success",
+                      text: `${MONTH_NAMES[m - 1]} ${year}: ${result.generated} kişinin puantajı ÇSYS'den hazırlandı ve hesaplandı.${result.kept ? ` Elle düzeltilmiş ya da onaylı ${result.kept} fiş korundu.` : ""}`,
+                    };
+                  });
+                },
+              },
+              {
+                label: "Ayın bütün bordrosunu hesapla",
+                onSelect: () => {
+                  const m = needMonth("Hesap");
+                  if (!m) return;
+                  void run(async () => {
+                    const result = await runPayroll(year, m);
+                    return {
+                      tone: result.warnings.length ? "info" : "success",
+                      text: `${result.calculated} bordro hesaplandı.${result.warnings.length ? ` Dikkat: ${result.warnings.join(" ")}` : ""}`,
+                    };
+                  });
+                },
+              },
+            ]}
+          />
+          <Button variant="ghost" onClick={() => router.push("/bordrolama")}>
+            <X aria-hidden />
+            Vazgeç
+          </Button>
+          <span className="sr-only" aria-live="polite">{busy ? "İşlem yapılıyor" : ""}</span>
+          {busy && <ListChecks className="size-4 animate-pulse text-muted-foreground" aria-hidden />}
+        </div>
+      </div>
+
+      {adding && (
+        <AddPanel
           year={year}
-          month={month}
-          readOnly={closed}
-          onClose={() => setEditing(null)}
-          onApprove={async (approved) => {
-            await approve([editing.id], approved);
-            setEditing(null);
-          }}
-          onSaved={async () => {
-            setEditing(null);
-            setMessage("Puantaj kaydedildi.");
-            await load();
-          }}
+          month={month ?? sharedMonth}
+          existing={new Set((data?.rows ?? []).map((row) => `${row.timesheet.month}|${row.timesheet.person.id}`))}
+          onClose={() => setAdding(false)}
+          onCreated={(id) => router.push(`/bordrolama/puantaj/${id}`)}
         />
       )}
     </div>
@@ -269,205 +589,144 @@ export function TimesheetsScreen() {
 }
 
 /* ------------------------------------------------------------------------ */
-/* Puantaj kartı                                                             */
+/* Ekle: ay ve personel seçip fiş açar                                         */
 /* ------------------------------------------------------------------------ */
 
-type NumberField = Exclude<keyof TimesheetInput, "note" | "premiumDays">;
-
-const DAY_FIELDS: { key: NumberField; label: string; step?: number }[] = [
-  { key: "workedDays", label: "Çalışılan gün" },
-  { key: "weekendDays", label: "Hafta tatili" },
-  { key: "holidayDays", label: "Resmi tatil" },
-  { key: "annualLeaveDays", label: "Yıllık izin", step: 0.5 },
-  { key: "paidLeaveDays", label: "Diğer ücretli izin", step: 0.5 },
-  { key: "sickDays", label: "İstirahat (rapor)", step: 0.5 },
-  { key: "unpaidLeaveDays", label: "Ücretsiz izin", step: 0.5 },
-  { key: "absentDays", label: "Devamsızlık", step: 0.5 },
-  { key: "outOfEmploymentDays", label: "Kapsam dışı (giriş öncesi / çıkış sonrası)" },
-];
-
-/** Önerilen prim günü: backend'deki kuralın aynısı */
-function suggestedPremiumDays(values: Record<NumberField, number>, monthDays: number) {
-  const employed = monthDays - values.outOfEmploymentDays;
-  const base = employed >= monthDays ? 30 : Math.min(30, employed);
-  const missing = Math.round(values.sickDays + values.unpaidLeaveDays + values.absentDays);
-  return Math.max(0, base - missing);
-}
-
-function TimesheetPanel({
-  row,
+function AddPanel({
   year,
   month,
-  readOnly,
+  existing,
   onClose,
-  onSaved,
-  onApprove,
+  onCreated,
 }: {
-  row: Timesheet;
   year: number;
   month: number;
-  readOnly: boolean;
+  existing: Set<string>;
   onClose: () => void;
-  onSaved: () => void;
-  onApprove: (approved: boolean) => void;
+  onCreated: (id: number) => void;
 }) {
-  const monthDays = new Date(year, month, 0).getDate();
-  const hoursText = (minutes: number) => String(Math.round((minutes / 60) * 100) / 100).replace(".", ",");
-  const daysText = (value: number) => String(value).replace(".", ",");
-  const [text, setText] = useState<Record<NumberField, string>>({
-    workedDays: daysText(row.workedDays),
-    weekendDays: daysText(row.weekendDays),
-    holidayDays: daysText(row.holidayDays),
-    annualLeaveDays: daysText(row.annualLeaveDays),
-    paidLeaveDays: daysText(row.paidLeaveDays),
-    sickDays: daysText(row.sickDays),
-    unpaidLeaveDays: daysText(row.unpaidLeaveDays),
-    absentDays: daysText(row.absentDays),
-    outOfEmploymentDays: daysText(row.outOfEmploymentDays),
-    // Mesai alanları ekranda saat olarak tutulur
-    overtimeMinutes: hoursText(row.overtimeMinutes),
-    weekendWorkMinutes: hoursText(row.weekendWorkMinutes),
-    holidayWorkDays: daysText(row.holidayWorkDays),
-    lateDeductionMinutes: daysText(row.lateDeductionMinutes),
-  });
-  const [premiumOverride, setPremiumOverride] = useState<string>("");
-  const [note, setNote] = useState(row.note ?? "");
+  const [people, setPeople] = useState<WageCardRow[] | null>(null);
+  const [selectedMonth, setSelectedMonth] = useState(month);
+  const [userId, setUserId] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const num = (key: NumberField) => {
-    const value = Number(text[key].trim().replace(",", ".") || "0");
-    return Number.isFinite(value) && value >= 0 ? value : NaN;
-  };
-  const values = Object.fromEntries(
-    (Object.keys(text) as NumberField[]).map((key) => [
-      key,
-      key === "overtimeMinutes" || key === "weekendWorkMinutes" ? Math.round(num(key) * 60) : num(key),
-    ]),
-  ) as Record<NumberField, number>;
-  const suggestedValue = suggestedPremiumDays(values, monthDays);
-  const suggested = Number.isNaN(suggestedValue) ? "—" : String(suggestedValue);
-  const set = (key: NumberField, raw: string) => setText((current) => ({ ...current, [key]: raw }));
+  useEffect(() => {
+    fetchWageCards()
+      .then((rows) => setPeople(rows.filter((row) => row.card?.isActive)))
+      .catch((err) => setError(errorText(err, "Personel listesi alınamadı.")));
+  }, []);
+
+  const available = (people ?? []).filter((row) => !existing.has(`${selectedMonth}|${row.person.id}`));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (Object.values(values).some((value) => Number.isNaN(value))) {
-      return setError("Sayılardan biri geçersiz. Gün ve saatleri 0 ya da daha büyük yazın.");
-    }
-    const override = premiumOverride.trim() ? Number(premiumOverride) : undefined;
-    if (override !== undefined && (!Number.isInteger(override) || override < 0 || override > 30)) {
-      return setError("Prim günü 0 ile 30 arasında tam sayı olmalı.");
-    }
+    if (!userId) return setError("Personel seçin.");
     setBusy(true);
     setError(null);
     try {
-      await updateTimesheet(row.id, { ...values, premiumDays: override, note: note.trim() || null });
-      onSaved();
+      const created = await createTimesheet(year, selectedMonth, Number(userId));
+      onCreated(created.id);
     } catch (err) {
       setError(errorText(err));
-    } finally {
       setBusy(false);
     }
   }
 
   return (
-    <SidePanel label="Puantaj kartı" onClose={onClose} size="lg">
-      <form onSubmit={submit} className="flex flex-col gap-5 p-5">
+    <SidePanel label="Puantaj fişi ekle" onClose={onClose}>
+      <form onSubmit={submit} className="flex flex-col gap-4 p-5">
         <div>
-          <h2 className="text-lg font-semibold">{personName(row.person)}</h2>
+          <h2 className="text-lg font-semibold">Puantaj fişi ekle</h2>
           <p className="text-sm text-muted-foreground">
-            Puantaj kartı · {MONTH_NAMES[month - 1]} {year}
-            {row.generatedAt && ` · ÇSYS'den ${new Date(row.generatedAt).toLocaleString("tr-TR")}`}
+            Fiş ÇSYS giriş-çıkışları ve izinlerden doldurulur, sonra puantaj kartında düzeltebilirsiniz.
           </p>
-          {row.noAttendanceData && (
-            <p className="mt-2 text-sm text-amber-800 dark:text-amber-200">
-              Bu kişinin ÇSYS kaydı yok; iş günleri çalışılmış kabul edildi. İzin ve raporlar yine de işlendi.
-            </p>
-          )}
-          {row.approvedAt && (
-            <p className="mt-1 text-xs text-emerald-700 dark:text-emerald-300">
-              {row.approvedBy} onayladı · {new Date(row.approvedAt).toLocaleString("tr-TR")}
-            </p>
-          )}
         </div>
-
-        <fieldset disabled={readOnly} className="flex flex-col gap-5">
-          <section>
-            <h3 className="mb-2 text-sm font-semibold">Günler</h3>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              {DAY_FIELDS.map((field) => (
-                <FormField key={field.key} label={field.label}>
-                  <Input
-                    inputMode="decimal"
-                    value={text[field.key]}
-                    onChange={(e) => set(field.key, e.target.value)}
-                  />
-                </FormField>
-              ))}
-            </div>
-          </section>
-
-          <section>
-            <h3 className="mb-2 text-sm font-semibold">Mesai</h3>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              <FormField label="Fazla mesai (saat)" hint="Onaylı talep olan günler, ×1,5">
-                <Input inputMode="decimal" value={text.overtimeMinutes} onChange={(e) => set("overtimeMinutes", e.target.value)} />
-              </FormField>
-              <FormField label="Hafta tatili çalışması (saat)" hint="×1,5">
-                <Input inputMode="decimal" value={text.weekendWorkMinutes} onChange={(e) => set("weekendWorkMinutes", e.target.value)} />
-              </FormField>
-              <FormField label="Resmi tatilde çalışma (gün)" hint="Gün başına +1 yevmiye">
-                <Input inputMode="numeric" value={text.holidayWorkDays} onChange={(e) => set("holidayWorkDays", e.target.value)} />
-              </FormField>
-            </div>
-          </section>
-
-          <section>
-            <h3 className="mb-2 text-sm font-semibold">Geç kalma</h3>
-            <div className="grid grid-cols-2 items-end gap-3">
-              <FormField label="Kesintiye esas (dakika)" hint={`ÇSYS'de toplam geç kalma: ${formatMinutes(row.lateMinutes)}`}>
-                <Input inputMode="numeric" value={text.lateDeductionMinutes} onChange={(e) => set("lateDeductionMinutes", e.target.value)} />
-              </FormField>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={!row.lateMinutes}
-                onClick={() => set("lateDeductionMinutes", String(row.lateMinutes))}
-              >
-                Geç kalmanın tamamını kes
-              </Button>
-            </div>
-          </section>
-
-          <section className="grid grid-cols-2 items-end gap-3 rounded-xl bg-muted/60 p-3">
-            <div>
-              <div className="text-xs text-muted-foreground">Prim günü</div>
-              <div className="text-2xl font-semibold tabular-nums">{premiumOverride.trim() ? premiumOverride : suggested}</div>
-              <div className="text-xs text-muted-foreground">Hesaplanan: {suggested} (30 − rapor − ücretsiz − devamsız)</div>
-            </div>
-            <FormField label="Elle prim günü (isteğe bağlı)">
-              <Input inputMode="numeric" value={premiumOverride} onChange={(e) => setPremiumOverride(e.target.value)} placeholder={suggested} />
-            </FormField>
-          </section>
-
-          <FormField label="Not">
-            <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
-          </FormField>
-        </fieldset>
-
+        <FormField label="Puantaj düzenleme ayı">
+          <select className={selectClass} value={selectedMonth} onChange={(e) => setSelectedMonth(Number(e.target.value))}>
+            {MONTH_NAMES.map((name, index) => (
+              <option key={name} value={index + 1}>{name}-{year}</option>
+            ))}
+          </select>
+        </FormField>
+        <FormField label="Sicil no · Adı soyadı" hint="Yalnız ücret kartı olan ve bu ay fişi olmayan kişiler.">
+          <select className={selectClass} value={userId} onChange={(e) => setUserId(e.target.value)}>
+            <option value="">{people === null ? "Yükleniyor…" : available.length ? "Seçin" : "Eklenecek kişi yok"}</option>
+            {available.map((row) => (
+              <option key={row.person.id} value={row.person.id}>
+                {row.person.sicilNo} · {personName(row.person)}
+              </option>
+            ))}
+          </select>
+        </FormField>
         {error && <Notice tone="error">{error}</Notice>}
-
-        {!readOnly && (
-          <div className="flex flex-wrap justify-end gap-2">
-            {row.status === "APPROVED" ? (
-              <Button type="button" variant="outline" onClick={() => onApprove(false)}>Onayı kaldır</Button>
-            ) : (
-              <Button type="button" variant="outline" onClick={() => onApprove(true)}>Değiştirmeden onayla</Button>
-            )}
-            <Button type="submit" disabled={busy}>{busy ? "Kaydediliyor…" : "Kaydet"}</Button>
-          </div>
-        )}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="outline" onClick={onClose}>Vazgeç</Button>
+          <Button type="submit" disabled={busy}>{busy ? "Hazırlanıyor…" : "Ekle ve kartı aç"}</Button>
+        </div>
       </form>
     </SidePanel>
   );
+}
+
+/* ------------------------------------------------------------------------ */
+/* Yazdır ve Excel                                                             */
+/* ------------------------------------------------------------------------ */
+
+function cellText(column: Column, row: PuantajRow): string {
+  if (column.money) return moneyText(row.slip ? column.money(row.slip) : null);
+  const content = column.key === "name" ? personName(row.timesheet.person) : column.text?.(row);
+  return content === null || content === undefined ? "" : String(content);
+}
+
+function escapeHtml(text: string) {
+  return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+}
+
+function printList(rows: PuantajRow[], year: number, month: number | null) {
+  const head = COLUMNS.map((c) => `<th>${escapeHtml(c.label)}</th>`).join("");
+  const body = rows
+    .map((row) => `<tr>${COLUMNS.map((c) => `<td class="${c.money ? "r" : ""}">${escapeHtml(cellText(c, row))}</td>`).join("")}</tr>`)
+    .join("");
+  const html = `<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><title>Personel Puantaj Listesi</title>
+<style>@page{size:A4 landscape;margin:10mm}body{font:9px/1.3 system-ui,Segoe UI,Arial,sans-serif;color:#111}
+h1{font-size:13px;margin:0 0 6px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:2px 3px;white-space:nowrap}
+th{background:#eef5f6;text-align:left}.r{text-align:right;font-variant-numeric:tabular-nums}</style></head><body>
+<h1>Personel Puantaj Listesi · ${month ? `${MONTH_NAMES[month - 1]} ` : ""}${year}</h1>
+<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>
+<script>window.onload=function(){window.print()}</script></body></html>`;
+  const win = window.open("", "_blank", "width=1200,height=800");
+  if (!win) return;
+  win.document.write(html);
+  win.document.close();
+}
+
+async function downloadExcel(rows: PuantajRow[], year: number, month: number | null) {
+  // Kütüphane büyük; yalnızca Excel'e aktar'a basılınca yüklenir
+  const { default: ExcelJS } = await import("exceljs");
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet("Puantaj Listesi", { views: [{ state: "frozen", ySplit: 1, xSplit: 3 }] });
+  sheet.columns = COLUMNS.map((column) => ({ header: column.label, width: column.key === "name" ? 26 : 14 }));
+  sheet.getRow(1).font = { bold: true };
+  for (const row of rows) {
+    sheet.addRow(
+      COLUMNS.map((column) => {
+        if (column.money) return row.slip ? Number(column.money(row.slip) ?? 0) : null;
+        if (column.key === "days") return row.timesheet.premiumDays;
+        return cellText(column, row);
+      }),
+    );
+  }
+  COLUMNS.forEach((column, index) => {
+    if (column.money) sheet.getColumn(index + 1).numFmt = "#,##0.00";
+  });
+  const buffer = await workbook.xlsx.writeBuffer();
+  const url = URL.createObjectURL(
+    new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `puantaj-listesi-${year}${month ? `-${String(month).padStart(2, "0")}` : ""}.xlsx`;
+  link.click();
+  URL.revokeObjectURL(url);
 }

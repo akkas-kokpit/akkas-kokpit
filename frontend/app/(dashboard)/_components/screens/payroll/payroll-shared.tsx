@@ -93,11 +93,10 @@ export function PeriodStatusBadge({ status }: { status: PeriodStatus }) {
 /* ------------------------------------------------------------------------ */
 
 const TABS = [
-  { href: "/bordrolama", label: "Özet" },
-  { href: "/bordrolama/ucret-kartlari", label: "Ücret kartları" },
-  { href: "/bordrolama/puantaj", label: "Puantaj" },
-  { href: "/bordrolama/ek-odeme", label: "Ek ödeme ve kesinti" },
-  { href: "/bordrolama/bordrolar", label: "Bordrolar" },
+  { href: "/bordrolama", label: "Bordrolama İşlemleri" },
+  { href: "/bordrolama/puantaj", label: "Personel Puantaj Listesi" },
+  { href: "/bordrolama/ek-odeme", label: "Ek Ödeme ve Kesinti Fişleri" },
+  { href: "/bordrolama/ucret-kartlari", label: "Ücret Kartları" },
 ];
 
 export function PayrollTabs() {
@@ -105,7 +104,7 @@ export function PayrollTabs() {
   return (
     <nav className="-mb-1 flex gap-1 overflow-x-auto" aria-label="Bordro sayfaları">
       {TABS.map((tab) => {
-        const active = pathname === tab.href;
+        const active = tab.href === "/bordrolama" ? pathname === tab.href : pathname.startsWith(tab.href);
         return (
           <Link
             key={tab.href}

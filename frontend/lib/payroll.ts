@@ -132,8 +132,18 @@ export const MONTH_NAMES = [
   "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık",
 ];
 
+export type PaymentMethod = "GROSS" | "NET";
+
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  GROSS: "Brüt'ten Nete (B)",
+  NET: "Net'ten Brüte (N)",
+};
+
 export type PayrollPerson = {
   id: number;
+  sicilNo: string;
+  companyId: number | null;
+  branch: string | null;
   firstName: string;
   lastName: string;
   isActive: boolean;
@@ -157,6 +167,8 @@ export type PeriodSummary = {
 };
 
 export type WageCard = {
+  paymentMethod: PaymentMethod;
+  monthlyNet: string | null;
   monthlyGross: string;
   besEnrolled: boolean;
   disabilityDegree: number;
@@ -175,8 +187,20 @@ export type WageCardInput = Omit<WageCard, "updatedAt">;
 
 export type Timesheet = {
   id: number;
+  year: number;
+  month: number;
+  periodStatus: PeriodStatus;
   person: PayrollPerson;
   status: "DRAFT" | "APPROVED";
+  wageAmount: string | null;
+  paymentMethod: PaymentMethod | null;
+  overtime2Minutes: number;
+  nightWorkMinutes: number;
+  employerPaidSickDays: number;
+  missingDayReason: string | null;
+  shortWorkDays: number;
+  remoteWorkDays: number;
+  updatedAt: string;
   workedDays: number;
   weekendDays: number;
   holidayDays: number;
@@ -216,7 +240,18 @@ export type TimesheetInput = Pick<
   | "holidayWorkDays"
   | "lateDeductionMinutes"
   | "note"
-> & { premiumDays?: number };
+> & {
+  premiumDays?: number;
+  wageAmount?: string;
+  paymentMethod?: PaymentMethod;
+  overtime2Minutes?: number;
+  nightWorkMinutes?: number;
+  employerPaidSickDays?: number;
+  missingDayReason?: string | null;
+  shortWorkDays?: number;
+  remoteWorkDays?: number;
+  adjustments?: { kind: AdjustmentKind; title: string; amount: string; note: string | null }[];
+};
 
 export type AdjustmentKind = "GROSS_EARNING" | "NET_EARNING" | "NET_DEDUCTION";
 
@@ -241,6 +276,12 @@ export type Slip = {
   id: number;
   person: PayrollPerson;
   premiumDays: number;
+  paymentMethod: PaymentMethod;
+  overtime2Pay: string;
+  nightWorkPay: string;
+  employerSickPay: string;
+  /** DİA'daki "G.V. Matrahı": asgari ücret matrahı düşülmüş kısım (yalnız listede) */
+  taxBaseAboveMinimum?: string;
   calculatedAt: string;
   monthlyGross: string;
   baseSalary: string;
@@ -319,8 +360,87 @@ export const generateTimesheets = (year: number, month: number, overwrite: boole
     post({ year, month, overwrite }),
   );
 
+export type TimesheetCard = {
+  timesheet: Timesheet;
+  monthDays: number;
+  dailyHours: number;
+  monthlyHours: number;
+  wageCard: WageCard | null;
+  adjustments: { id: number; kind: AdjustmentKind; title: string; amount: string; note: string | null }[];
+  slip: Slip | null;
+  nextId: number | null;
+};
+
+/** Kaydet: fişi yazar ve hesaplar, güncel kartı döner */
 export const updateTimesheet = (id: number, body: TimesheetInput) =>
-  apiFetch<{ timesheet: Timesheet }>(`/payroll/timesheets/${id}`, put(body)).then((r) => r.timesheet);
+  apiFetch<TimesheetCard>(`/payroll/timesheets/${id}`, put(body));
+
+export type SlipPreview = Omit<Slip, "id" | "person" | "calculatedAt" | "taxBaseAboveMinimum">;
+
+/** Hesapla: kaydetmeden hesaplar */
+export const previewTimesheet = (id: number, body: TimesheetInput) =>
+  apiFetch<{ result: SlipPreview; warnings: string[] }>(`/payroll/timesheets/${id}/preview`, post(body));
+
+export const fetchTimesheetCard = (id: number) => apiFetch<TimesheetCard>(`/payroll/timesheets/${id}/card`);
+
+export type PuantajRow = { timesheet: Timesheet; slip: Slip | null };
+
+export const fetchPuantajFisleri = (year: number, month: number | null) =>
+  apiFetch<{
+    year: number;
+    month: number | null;
+    periods: { month: number; status: PeriodStatus }[];
+    companies: { id: number; name: string }[];
+    branches: string[];
+    rows: PuantajRow[];
+  }>(`/payroll/puantaj-fisleri?year=${year}${month ? `&month=${month}` : ""}`);
+
+export const createTimesheet = (year: number, month: number, userId: number) =>
+  apiFetch<{ id: number }>("/payroll/timesheets", post({ year, month, userId }));
+
+export const deleteTimesheets = (ids: number[]) =>
+  apiFetch<{ deleted: number }>("/payroll/timesheets/delete", post({ ids }));
+
+export const calculateTimesheets = (ids: number[]) =>
+  apiFetch<{ calculated: number; warnings: string[] }>("/payroll/timesheets/calculate", post({ ids }));
+
+/** SGK eksik gün nedenleri */
+export const MISSING_DAY_REASONS: [string, string][] = [
+  ["01", "İstirahat"],
+  ["03", "Disiplin cezası"],
+  ["04", "Gözaltına alınma"],
+  ["05", "Tutukluluk"],
+  ["06", "Kısmi istihdam"],
+  ["07", "Puantaj kayıtları"],
+  ["08", "Grev"],
+  ["09", "Lokavt"],
+  ["10", "Genel hayatı etkileyen olaylar"],
+  ["11", "Doğal afet"],
+  ["12", "Birden fazla"],
+  ["13", "Diğer nedenler"],
+  ["15", "Devamsızlık"],
+  ["16", "Fesih tarihinde çalışmamış"],
+  ["17", "Ev hizmetlerinde 30 günden az çalışma"],
+  ["18", "Kısa çalışma ödeneği"],
+  ["19", "Ücretsiz doğum izni"],
+  ["20", "Ücretsiz yol izni"],
+  ["21", "Diğer ücretsiz izin"],
+  ["23", "Yarım çalışma ödeneği"],
+  ["24", "Yarım çalışma ödeneği ve diğer nedenler"],
+  ["25", "Diğer belge/kanun türlerinden gün tamamlama"],
+  ["27", "Kısa çalışma ödeneği ve diğer nedenler"],
+];
+
+/** "Ocak-2026" */
+export function periodLabel(year: number, month: number) {
+  return `${MONTH_NAMES[month - 1]}-${year}`;
+}
+
+/** Ayın son günü: "31.01.2026" (DİA'daki Düzenleme T.) */
+export function periodEndDate(year: number, month: number) {
+  const day = new Date(year, month, 0).getDate();
+  return `${String(day).padStart(2, "0")}.${String(month).padStart(2, "0")}.${year}`;
+}
 
 export const setTimesheetsApproved = (ids: number[], approved: boolean) =>
   apiFetch<{ updated: number }>("/payroll/timesheets/approval", post({ ids, approved }));

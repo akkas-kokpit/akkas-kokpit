@@ -49,7 +49,6 @@ import {
   Calculator,
   LayoutGrid,
   IdCard,
-  ReceiptText,
 } from "lucide-react";
 
 /**
@@ -564,7 +563,7 @@ export const navigationItems = [
     // Bordrolama ana sayfası: dönem seçimi, durum, adımlar. Bordro sayfalarının
     // hepsi aynı izinle açılır ("payroll:manage"). Kurallar:
     // backend/src/services/payroll/payroll.service.ts
-    label: "Bordrolama",
+    label: "Bordrolama İşlemleri",
     href: "/bordrolama",
     icon: LayoutGrid,
     permission: "payroll:manage",
@@ -574,16 +573,7 @@ export const navigationItems = [
     newUntil: "2027-02-28",
   },
   {
-    label: "Ücret Kartları",
-    href: "/bordrolama/ucret-kartlari",
-    icon: IdCard,
-    permission: "payroll:manage",
-    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
-    permissionGroup: "Bordro",
-    group: "payroll",
-  },
-  {
-    label: "Puantaj",
+    label: "Personel Puantaj Listesi",
     href: "/bordrolama/puantaj",
     icon: CalendarDays,
     permission: "payroll:manage",
@@ -592,7 +582,7 @@ export const navigationItems = [
     group: "payroll",
   },
   {
-    label: "Ek Ödeme ve Kesinti",
+    label: "Ek Ödeme ve Kesinti Fişleri",
     href: "/bordrolama/ek-odeme",
     icon: HandCoins,
     permission: "payroll:manage",
@@ -601,9 +591,9 @@ export const navigationItems = [
     group: "payroll",
   },
   {
-    label: "Bordrolar",
-    href: "/bordrolama/bordrolar",
-    icon: ReceiptText,
+    label: "Ücret Kartları",
+    href: "/bordrolama/ucret-kartlari",
+    icon: IdCard,
     permission: "payroll:manage",
     permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
     permissionGroup: "Bordro",
