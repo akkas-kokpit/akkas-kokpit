@@ -4,10 +4,22 @@ import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react
 import Link from "next/link";
 import {
   ArrowLeft,
+  CalendarDays,
   ChevronLeft,
   ChevronRight,
+  Circle,
   CircleAlert,
+  CircleCheck,
+  CirclePlay,
+  CircleX,
+  Eye,
+  Flame,
+  GripVertical,
+  LayoutGrid,
+  ListTodo,
   Search,
+  UsersRound,
+  type LucideIcon,
 } from "lucide-react";
 
 import { Toaster, useToasts } from "@/components/toaster";
@@ -24,8 +36,6 @@ import {
   type WorkTaskBoardColumn,
   type WorkTaskBoardTask,
 } from "@/lib/work-tasks";
-
-import { Segmented } from "./reports-screen";
 
 /* ---------- Ay yardımcıları ---------- */
 
@@ -56,16 +66,16 @@ function shortDate(iso: string): string {
 
 type View = "open" | "overdue" | "todo" | "progress" | "review" | "done" | "cancelled" | "all";
 
-const VIEWS: { value: View; label: string }[] = [
-  { value: "open", label: "Açık" },
-  { value: "overdue", label: "Geciken" },
-  { value: "todo", label: "Yapılacak" },
-  { value: "progress", label: "Devam eden" },
-  { value: "review", label: "İncelemede" },
-  { value: "done", label: "Tamamlanan" },
-  { value: "cancelled", label: "İptal" },
-  { value: "all", label: "Tümü" },
-];
+const VIEWS: { value: View; label: string; icon: LucideIcon; tone: string }[] = [
+  { value: "open", label: "Açık", icon: ListTodo, tone: "text-sky-600 dark:text-sky-400" },
+  { value: "overdue", label: "Geciken", icon: CircleAlert, tone: "text-red-600 dark:text-red-400" },
+  { value: "todo", label: "Yapılacak", icon: Circle, tone: "text-slate-500 dark:text-slate-400" },
+  { value: "progress", label: "Devam eden", icon: CirclePlay, tone: "text-amber-600 dark:text-amber-400" },
+  { value: "review", label: "İncelemede", icon: Eye, tone: "text-violet-600 dark:text-violet-400" },
+  { value: "done", label: "Tamamlanan", icon: CircleCheck, tone: "text-emerald-600 dark:text-emerald-400" },
+  { value: "cancelled", label: "İptal", icon: CircleX, tone: "text-slate-400" },
+  { value: "all", label: "Tümü", icon: LayoutGrid, tone: "text-primary dark:text-foreground" },
+]
 
 function inView(task: WorkTaskBoardTask, view: View): boolean {
   switch (view) {
@@ -189,90 +199,165 @@ export function WorkTaskReportScreen() {
     return Boolean(dragging && column.canReceive && column.person.id !== dragging.assigneeId);
   }
 
+  const summary = board?.summary;
+  const viewCount = (value: View): number | null => {
+    if (!summary) return null;
+    switch (value) {
+      case "open":
+        return summary.open;
+      case "overdue":
+        return summary.overdue;
+      case "todo":
+        return summary.todo;
+      case "progress":
+        return summary.inProgress;
+      case "review":
+        return summary.inReview;
+      case "done":
+        return summary.done;
+      case "cancelled":
+        return summary.cancelled;
+      case "all":
+        return summary.open + summary.done + summary.cancelled;
+    }
+  };
+
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-3">
       <Toaster toasts={toasts} onDismiss={dismissToast} />
 
       {/* 1. satır: başlık, ay seçimi */}
-      <header className="flex items-center justify-between gap-x-3">
-        <div className="flex min-w-0 flex-col gap-x-3 sm:flex-row sm:items-baseline">
-          <h1 className="text-base font-semibold tracking-tight sm:text-lg">Görev Raporları</h1>
-          <Link
-            href={WORK_TASKS_PATH}
-            className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-          >
-            <ArrowLeft className="size-3.5" aria-hidden />
-            Görevlerim
-          </Link>
+      <header className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="hidden size-9 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground sm:grid">
+            <UsersRound className="size-[18px]" aria-hidden />
+          </span>
+          <div className="min-w-0">
+            <h1 className="text-base leading-tight font-semibold tracking-tight sm:text-lg">Görev Raporları</h1>
+            <p className="flex items-center gap-1 text-xs text-muted-foreground">
+              <span className="hidden sm:inline">Ekiplerin işleri, kişi kişi ·</span>
+              <Link href={WORK_TASKS_PATH} className="inline-flex items-center gap-1 hover:text-foreground">
+                <ArrowLeft className="size-3.5" aria-hidden />
+                Görevlerim
+              </Link>
+            </p>
+          </div>
         </div>
         <div className="flex items-center gap-1">
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            aria-label="Önceki ay"
-            onClick={() => setMonth((value) => shiftMonth(value, -1))}
-            className="size-8"
-          >
-            <ChevronLeft className="size-4" aria-hidden />
-          </Button>
-          <span
-            className="min-w-24 text-center text-sm font-medium capitalize sm:min-w-28"
-            title="Tamamlanan ve iptal edilen işler bu aya göre gösterilir"
-          >
-            {monthLabel(month)}
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            aria-label="Sonraki ay"
-            onClick={() => setMonth((value) => shiftMonth(value, 1))}
-            disabled={month >= thisMonth}
-            className="size-8"
-          >
-            <ChevronRight className="size-4" aria-hidden />
-          </Button>
           {month !== thisMonth && (
             <Button type="button" variant="ghost" onClick={() => setMonth(thisMonth)} className="h-8 px-2.5">
               Bu ay
             </Button>
           )}
+          <div className="flex items-center gap-1 rounded-xl border border-border bg-card p-1">
+            <button
+              type="button"
+              aria-label="Önceki ay"
+              onClick={() => setMonth((value) => shiftMonth(value, -1))}
+              className="grid size-7 place-items-center rounded-lg bg-secondary/60 text-muted-foreground hover:text-foreground"
+            >
+              <ChevronLeft className="size-4" aria-hidden />
+            </button>
+            <span
+              className="inline-flex min-w-28 items-center justify-center gap-1.5 px-1 text-sm font-semibold capitalize"
+              title="Tamamlanan ve iptal edilen işler bu aya göre gösterilir"
+            >
+              <CalendarDays className="size-4 text-muted-foreground" aria-hidden />
+              {monthLabel(month)}
+            </span>
+            <button
+              type="button"
+              aria-label="Sonraki ay"
+              onClick={() => setMonth((value) => shiftMonth(value, 1))}
+              disabled={month >= thisMonth}
+              className="grid size-7 place-items-center rounded-lg bg-secondary/60 text-muted-foreground hover:text-foreground disabled:opacity-40"
+            >
+              <ChevronRight className="size-4" aria-hidden />
+            </button>
+          </div>
         </div>
       </header>
 
       {/* 2. satır: ekipler */}
       {teamOptions.length > 2 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Segmented label="Ekip" value={teamKey} options={teamOptions} onChange={setTeamKey} />
+        <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Ekip">
+          <span className="mr-1 inline-flex items-center gap-1 text-[10.5px] font-semibold tracking-wider text-subtle uppercase">
+            <UsersRound className="size-3" aria-hidden />
+            Ekip
+          </span>
+          {teamOptions.map((option) => {
+            const on = option.value === teamKey;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                onClick={() => setTeamKey(option.value)}
+                className={cn(
+                  "inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors",
+                  on
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-card text-foreground/80 hover:border-primary/40",
+                )}
+              >
+                {option.value === "all" ? (
+                  <LayoutGrid className={cn("size-3.5", on ? "" : "text-subtle")} aria-hidden />
+                ) : (
+                  <UsersRound className={cn("size-3.5", on ? "" : "text-subtle")} aria-hidden />
+                )}
+                {option.label}
+              </button>
+            );
+          })}
         </div>
       )}
 
-      {/* 3. satır: görünüm, arama, özet */}
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-        <Segmented label="Görünüm" value={view} options={VIEWS} onChange={setView} />
-        <label className="flex h-9 w-full min-w-0 items-center gap-2 rounded-lg border border-input bg-background px-2.5 focus-within:ring-2 focus-within:ring-ring/40 sm:h-8 sm:w-44">
-          <Search className="size-3.5 shrink-0 text-subtle" aria-hidden />
+      {/* 3. satır: durum kartları (süzgeç) ve arama */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-[repeat(8,minmax(0,1fr))_minmax(10rem,1.2fr)]">
+        {VIEWS.map((option) => {
+          const on = option.value === view;
+          const Icon = option.icon;
+          return (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={on}
+              onClick={() => setView(option.value)}
+              className={cn(
+                "flex items-center gap-1.5 rounded-xl border bg-card px-2 py-1.5 text-left transition-colors",
+                on ? "border-primary bg-secondary/50 ring-1 ring-primary" : "border-border hover:border-primary/40",
+              )}
+            >
+              <span className={cn("grid size-6 shrink-0 place-items-center rounded-lg", on ? "bg-card" : "bg-secondary/60")}>
+                <Icon className={cn("size-4", option.tone)} aria-hidden />
+              </span>
+              <span className="min-w-0">
+                <span
+                  className={cn(
+                    "block text-[15px] leading-none font-bold tabular-nums",
+                    option.value === "overdue" && (viewCount(option.value) ?? 0) > 0 && "text-red-600 dark:text-red-400",
+                  )}
+                >
+                  {viewCount(option.value) ?? "–"}
+                </span>
+                <span className="mt-0.5 block truncate text-[10.5px] text-muted-foreground">{option.label}</span>
+              </span>
+            </button>
+          );
+        })}
+        <label className="col-span-2 flex h-10 min-w-0 items-center gap-2 rounded-xl border border-border bg-card px-3 focus-within:ring-2 focus-within:ring-ring/40 sm:col-span-4 xl:col-span-1 xl:h-auto">
+          <Search className="size-4 shrink-0 text-subtle" aria-hidden />
           <span className="sr-only">Görev ara</span>
           <input
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Görev ara…"
-            className="w-full min-w-0 bg-transparent text-base outline-none placeholder:text-subtle sm:text-xs"
+            className="w-full min-w-0 bg-transparent text-base outline-none placeholder:text-subtle sm:text-sm"
           />
+          {loading && board && <span className="shrink-0 text-[10px] text-muted-foreground">Yenileniyor…</span>}
         </label>
-        {board && (
-          <span className="text-xs text-muted-foreground">
-            <b className="font-semibold text-foreground">{board.summary.open}</b> açık ·{" "}
-            <b className={cn("font-semibold", board.summary.overdue > 0 ? "text-red-600 dark:text-red-400" : "text-foreground")}>
-              {board.summary.overdue}
-            </b>{" "}
-            geciken · <b className="font-semibold text-foreground">{board.summary.done}</b> tamamlanan ·{" "}
-            <b className="font-semibold text-foreground">{board.summary.cancelled}</b> iptal
-          </span>
-        )}
-        {loading && board && <span className="text-xs text-muted-foreground">Yenileniyor…</span>}
       </div>
 
       {error && (
@@ -290,8 +375,8 @@ export function WorkTaskReportScreen() {
         </p>
       ) : (
         <>
-          <div className="max-h-[calc(100dvh-12rem)] overflow-auto rounded-lg border border-border bg-card [scrollbar-width:thin]">
-            <div className="flex w-max min-w-full divide-x divide-border/70">
+          <div className="max-h-[calc(100dvh-15rem)] overflow-auto [scrollbar-width:thin]">
+            <div className="flex w-max min-w-full items-start gap-2">
               {columns.map(({ column, tasks }) => {
                 const droppable = canDropOn(column);
                 return (
@@ -314,37 +399,16 @@ export function WorkTaskReportScreen() {
                       setDragging(null);
                     }}
                     className={cn(
-                      "flex w-44 min-w-44 flex-1 flex-col transition-colors",
+                      "flex w-48 min-w-48 flex-1 flex-col self-stretch overflow-hidden rounded-xl border border-border bg-secondary/25 transition-colors",
                       dragging && !droppable && column.person.id !== dragging.assigneeId && "opacity-50",
-                      dropTarget === column.person.id && "bg-teal-500/10",
+                      dropTarget === column.person.id && "border-primary bg-primary/5 ring-1 ring-primary",
                     )}
                   >
-                    {/* Sütun başlığı: kişi ve sayılar (Rapor Takvimi sıklığında) */}
-                    <header
-                      className="sticky top-0 z-10 flex flex-col border-b border-border bg-secondary px-1 py-0.5"
-                      title={`${personName(column.person)}${column.teams.length > 0 ? ` · ${column.teams.join(", ")}` : ""}`}
-                    >
-                      <span className="truncate text-[11px] leading-tight font-semibold">{personName(column.person)}</span>
-                      <span className="flex items-center gap-1 text-[9.5px] leading-tight whitespace-nowrap tabular-nums text-muted-foreground">
-                        <span title="Açık">{column.counts.open} açık</span>
-                        {column.counts.overdue > 0 && (
-                          <span title="Geciken" className="rounded bg-red-600 px-1 py-px font-bold text-white">
-                            {column.counts.overdue}
-                          </span>
-                        )}
-                        {column.counts.done > 0 && (
-                          <span title="Bu ay tamamlanan" className="text-emerald-700 dark:text-emerald-300">
-                            ✓{column.counts.done}
-                          </span>
-                        )}
-                        {column.counts.cancelled > 0 && <span title="Bu ay iptal">✕{column.counts.cancelled}</span>}
-                        <span className="ml-auto truncate">{column.teams[0] ?? "Ekipsiz"}</span>
-                      </span>
-                    </header>
+                    <ColumnHeader column={column} />
 
-                    <ol className="flex min-h-12 flex-1 flex-col gap-px p-px">
+                    <ol className="flex min-h-16 flex-1 flex-col gap-1.5 p-1.5">
                       {tasks.length === 0 ? (
-                        <li className="px-1 py-2 text-center text-[10px] text-muted-foreground/60">
+                        <li className="px-1 py-3 text-center text-[11px] text-muted-foreground/60">
                           {droppable ? "Buraya bırakın" : "İş yok"}
                         </li>
                       ) : (
@@ -373,25 +437,27 @@ export function WorkTaskReportScreen() {
               })}
             </div>
           </div>
-          <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-            {(
-              [
-                ["bg-slate-400", "Yapılacak"],
-                ["bg-amber-500", "Devam ediyor"],
-                ["bg-violet-500", "İncelemede"],
-                ["bg-emerald-500", "Tamamlandı"],
-              ] as const
-            ).map(([edge, label]) => (
-              <li key={label} className="inline-flex items-center gap-1">
-                <span aria-hidden className={cn("h-2.5 w-1 rounded-sm", edge)} />
-                {label}
-              </li>
-            ))}
+          <ul className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[11px] text-muted-foreground">
+            {(Object.keys(STATUS_META) as WorkTaskBoardTask["status"][])
+              .filter((status) => status !== "CANCELLED")
+              .map((status) => (
+                <li key={status} className="inline-flex items-center gap-1">
+                  <span aria-hidden className={cn("size-2 rounded-full", STATUS_META[status].dot)} />
+                  {STATUS_META[status].label}
+                </li>
+              ))}
             <li className="inline-flex items-center gap-1">
-              <span aria-hidden className="h-2.5 w-2.5 rounded-sm bg-red-500/20" />
+              <span aria-hidden className="size-2 rounded-full bg-red-500" />
               Gecikti
             </li>
-            <li>‼ Acil · Sağdaki sayı: kaç gündür açık · Kartı başka kişinin sütununa sürükleyerek aktarabilirsiniz</li>
+            <li className="inline-flex items-center gap-1">
+              <Flame className="size-3 text-red-500" aria-hidden />
+              Acil
+            </li>
+            <li className="inline-flex items-center gap-1">
+              <GripVertical className="size-3" aria-hidden />
+              Kartı başka kişinin sütununa sürükleyerek aktarabilirsiniz
+            </li>
           </ul>
         </>
       )}
@@ -399,20 +465,45 @@ export function WorkTaskReportScreen() {
   );
 }
 
-const STATUS_EDGE: Record<WorkTaskBoardTask["status"], string> = {
-  TODO: "border-l-slate-400",
-  IN_PROGRESS: "border-l-amber-500",
-  IN_REVIEW: "border-l-violet-500",
-  DONE: "border-l-emerald-500",
-  CANCELLED: "border-l-slate-300 dark:border-l-slate-600",
-};
-
-const STATUS_TEXT: Record<WorkTaskBoardTask["status"], string> = {
-  TODO: "Yapılacak",
-  IN_PROGRESS: "Devam ediyor",
-  IN_REVIEW: "İncelemede",
-  DONE: "Tamamlandı",
-  CANCELLED: "İptal",
+const STATUS_META: Record<
+  WorkTaskBoardTask["status"],
+  { label: string; edge: string; text: string; dot: string; icon: LucideIcon }
+> = {
+  TODO: {
+    label: "Yapılacak",
+    edge: "border-l-slate-400",
+    text: "text-slate-500 dark:text-slate-400",
+    dot: "bg-slate-400",
+    icon: Circle,
+  },
+  IN_PROGRESS: {
+    label: "Devam ediyor",
+    edge: "border-l-amber-500",
+    text: "text-amber-600 dark:text-amber-400",
+    dot: "bg-amber-500",
+    icon: CirclePlay,
+  },
+  IN_REVIEW: {
+    label: "İncelemede",
+    edge: "border-l-violet-500",
+    text: "text-violet-600 dark:text-violet-400",
+    dot: "bg-violet-500",
+    icon: Eye,
+  },
+  DONE: {
+    label: "Tamamlandı",
+    edge: "border-l-emerald-500",
+    text: "text-emerald-600 dark:text-emerald-400",
+    dot: "bg-emerald-500",
+    icon: CircleCheck,
+  },
+  CANCELLED: {
+    label: "İptal",
+    edge: "border-l-slate-300 dark:border-l-slate-600",
+    text: "text-slate-400",
+    dot: "bg-slate-300",
+    icon: CircleX,
+  },
 };
 
 const PRIORITY_TEXT: Record<WorkTaskBoardTask["priority"], string> = {
@@ -428,9 +519,71 @@ function dueShort(date: string): string {
   );
 }
 
+function initials(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]!.toLocaleUpperCase("tr-TR"))
+    .join("");
+}
+
 /**
- * Panodaki küçük kart (iki ince satır). Durum sol kenardaki renkten,
- * gecikme kırmızı zeminden anlaşılır; ayrıntılar üzerine gelince görünür.
+ * Sütun başlığı: kişi, ekip, bu ayın tamamlanma oranı, işlerin durumlara
+ * göre dağılımı (ince çubuk) ve açık / geciken sayıları.
+ */
+function ColumnHeader({ column }: { column: WorkTaskBoardColumn }) {
+  const name = personName(column.person);
+  const { counts } = column;
+  const total = counts.open + counts.done;
+  const percent = total > 0 ? Math.round((counts.done / total) * 100) : 0;
+  const parts = [
+    { value: counts.todo, className: STATUS_META.TODO.dot },
+    { value: counts.inProgress, className: STATUS_META.IN_PROGRESS.dot },
+    { value: counts.inReview, className: STATUS_META.IN_REVIEW.dot },
+    { value: counts.done, className: STATUS_META.DONE.dot },
+  ].filter((part) => part.value > 0);
+
+  return (
+    <header
+      className="sticky top-0 z-10 flex flex-col gap-1.5 border-b border-border bg-card px-2.5 py-2"
+      title={`${name}${column.teams.length > 0 ? ` · ${column.teams.join(", ")}` : ""}`}
+    >
+      <div className="flex items-center gap-2">
+        <span className="grid size-7 shrink-0 place-items-center rounded-full bg-secondary text-[10px] font-bold text-primary dark:text-foreground">
+          {initials(name)}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-xs leading-tight font-semibold">{name}</span>
+          <span className="block truncate text-[10px] leading-tight text-subtle">{column.teams[0] ?? "Ekipsiz"}</span>
+        </span>
+        <span title="Bu ay tamamlanan oranı" className="shrink-0 text-[10px] font-semibold text-subtle tabular-nums">
+          %{percent}
+        </span>
+      </div>
+      <div className="flex h-[3px] gap-px overflow-hidden rounded-full bg-secondary" aria-hidden>
+        {parts.map((part, index) => (
+          <span key={index} className={part.className} style={{ flex: part.value }} />
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-1 text-[10px] font-semibold tabular-nums">
+        <span className="rounded-full bg-secondary px-1.5 py-px text-foreground/75">{counts.open} açık</span>
+        {counts.overdue > 0 && (
+          <span className="rounded-full bg-red-500/10 px-1.5 py-px text-red-700 dark:text-red-300">
+            {counts.overdue} geciken
+          </span>
+        )}
+        {counts.cancelled > 0 && (
+          <span className="rounded-full px-1 py-px font-medium text-subtle">{counts.cancelled} iptal</span>
+        )}
+      </div>
+    </header>
+  );
+}
+
+/**
+ * Panodaki kart: başlık, altında durum (renkli ikonla) ve son tarih.
+ * Gecikme kırmızımsı zeminden anlaşılır; ayrıntılar üzerine gelince görünür.
  */
 function BoardCard({
   task,
@@ -447,10 +600,12 @@ function BoardCard({
 }) {
   const open = isOpenTask(task.status);
   const age = daysSince(task.createdAt, today);
+  const meta = STATUS_META[task.status];
+  const StatusIcon = meta.icon;
 
   const tooltip = [
     `${task.code} · ${task.title}`,
-    `Durum: ${STATUS_TEXT[task.status]} · Öncelik: ${PRIORITY_TEXT[task.priority]}`,
+    `Durum: ${meta.label} · Öncelik: ${PRIORITY_TEXT[task.priority]}`,
     task.dueDate ? `Son tarih: ${dueShort(task.dueDate)}${task.isOverdue ? " (gecikti)" : ""}` : "Son tarih yok",
     open ? (age <= 0 ? "Bugün açıldı" : `${age} gündür açık`) : task.closedAt ? `Kapandı: ${shortDate(task.closedAt)}` : null,
     `Atayan: ${personName(task.createdBy)}`,
@@ -467,34 +622,40 @@ function BoardCard({
       onDragEnd={onDragEnd}
       title={tooltip}
       className={cn(
-        "flex flex-col border border-l-[3px] border-border px-[3px] leading-[1.2] transition-colors hover:bg-secondary",
-        STATUS_EDGE[task.status],
-        task.isOverdue ? "bg-red-500/10" : "bg-background",
+        "flex flex-col gap-1 rounded-lg border border-l-[3px] border-border px-2 py-1.5 shadow-xs transition-colors hover:border-primary/30",
+        task.isOverdue ? "border-l-red-500 bg-red-50 dark:bg-red-500/10" : cn(meta.edge, "bg-card"),
         task.canMove && "cursor-grab active:cursor-grabbing",
         dragging && "opacity-40",
-        !open && "opacity-60",
+        !open && "opacity-65",
       )}
     >
       <span
         className={cn(
-          "truncate text-[10.5px]",
+          "flex min-w-0 items-center gap-1 text-[11.5px] leading-tight",
           task.status === "CANCELLED" && "line-through",
         )}
       >
-        {task.priority === "URGENT" && open && "‼ "}
-        {task.title}
+        {task.priority === "URGENT" && open && <Flame className="size-3 shrink-0 text-red-500" aria-label="Acil" />}
+        <span className="truncate">{task.title}</span>
       </span>
-      <span className="flex items-center gap-[3px] text-[9px] whitespace-nowrap text-muted-foreground tabular-nums">
-        {task.dueDate ? (
-          <span className={cn(task.isOverdue && "font-semibold text-red-700 dark:text-red-300")}>
+      <span className="flex items-center gap-1.5 text-[10px] leading-none whitespace-nowrap tabular-nums">
+        <span className={cn("inline-flex items-center gap-1 font-medium", meta.text)}>
+          <StatusIcon className="size-3" aria-hidden />
+          {meta.label}
+        </span>
+        {open && task.dueDate ? (
+          <span
+            className={cn(
+              "ml-auto inline-flex items-center gap-1",
+              task.isOverdue ? "font-bold text-red-600 dark:text-red-400" : "text-subtle",
+            )}
+          >
+            <CalendarDays className="size-3" aria-hidden />
             {dueShort(task.dueDate)}
           </span>
-        ) : (
-          <span>—</span>
-        )}
-        <span className="ml-auto shrink-0">
-          {open ? (age <= 0 ? "bugün" : `${age}g`) : task.closedAt ? shortDate(task.closedAt) : ""}
-        </span>
+        ) : !open && task.closedAt ? (
+          <span className="ml-auto text-subtle">{shortDate(task.closedAt)}</span>
+        ) : null}
       </span>
     </Link>
   );
