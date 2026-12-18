@@ -1,0 +1,1 @@
+ALTER TABLE "IsgFirm" ADD COLUMN "isPrivate" BOOLEAN NOT NULL DEFAULT false;

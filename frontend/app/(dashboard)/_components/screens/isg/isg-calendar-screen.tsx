@@ -1,0 +1,4303 @@
+"use client";
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type DragEvent,
+} from "react";
+import { createPortal } from "react-dom";
+import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import {
+  Building2,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  CircleAlert,
+  ClipboardPaste,
+  Copy,
+  GraduationCap,
+  House,
+  Palmtree,
+  FileDown,
+  FileSpreadsheet,
+  Send,
+  GripVertical,
+  Pencil,
+  LoaderCircle,
+  Plus,
+  Search,
+  Stethoscope,
+  X,
+} from "lucide-react";
+
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { SidePanel } from "@/components/side-panel";
+import { Toaster, useToasts } from "@/components/toaster";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { ApiError } from "@/lib/api";
+import {
+  addIsgCheckNote,
+  copyIsgPreviousMonth,
+  deleteIsgCheckNote,
+  updateIsgCheckNote,
+  downloadIsgExcel,
+  downloadIsgPdf,
+  submitIsgPlan,
+  createIsgEntry,
+  createIsgFirms,
+  searchIsgFirms,
+  updateIsgFirm,
+  deleteIsgEntry,
+  fetchIsgCalendar,
+  ISG_DAY_KINDS,
+  ISG_KIND_LABEL,
+  ISG_STATUS_LABEL,
+  saveIsgDayNote,
+  moveIsgDay,
+  updateIsgEntry,
+  type IsgCalendar,
+  type IsgCalendarFirm,
+  type IsgCheckCategory,
+  type IsgCheckNote,
+  type IsgEntry,
+  type IsgEntryKind,
+  type IsgEntryStatus,
+  type IsgFirmSearchResult,
+  type IsgPlan,
+  answerIsgFirmMatch,
+  fetchIsgFirmMatches,
+  type IsgFirmMatch,
+} from "@/lib/isg";
+import { cn } from "@/lib/utils";
+
+import {
+  ExpertPicker,
+  formatIsgDate,
+  ISG_INPUT_CLASS,
+  useIsgExpert,
+} from "./isg-shared";
+
+/* ---------- Tarih yardımcıları ("YYYY-MM-DD", UTC) ---------- */
+
+function istanbulToday(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Istanbul",
+  }).format(new Date());
+}
+
+function shiftMonth(month: string, delta: number): string {
+  const [year, monthIndex] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, monthIndex - 1 + delta, 1))
+    .toISOString()
+    .slice(0, 7);
+}
+
+function monthTitle(month: string): string {
+  const [year, monthIndex] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, monthIndex - 1, 1)).toLocaleDateString(
+    "tr-TR",
+    {
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC",
+    },
+  );
+}
+
+const iso = (date: Date) => date.toISOString().slice(0, 10);
+
+/** Ayı kapsayan haftalar, Pazartesi–Cumartesi (Pazar gösterilmez) */
+function monthWeeks(month: string): string[][] {
+  const [year, monthIndex] = month.split("-").map(Number);
+  const first = new Date(Date.UTC(year, monthIndex - 1, 1));
+  const last = new Date(Date.UTC(year, monthIndex, 0));
+  const start = new Date(first);
+  start.setUTCDate(first.getUTCDate() - ((first.getUTCDay() + 6) % 7));
+
+  const weeks: string[][] = [];
+  for (
+    let cursor = new Date(start);
+    cursor <= last;
+    cursor.setUTCDate(cursor.getUTCDate() + 7)
+  ) {
+    const week: string[] = [];
+    for (let day = 0; day < 6; day += 1) {
+      const date = new Date(cursor);
+      date.setUTCDate(cursor.getUTCDate() + day);
+      week.push(iso(date));
+    }
+    // Ayın 1'i Pazar ise ilk hafta tamamen geçen aydadır
+    if (week.some((date) => date.startsWith(month))) weeks.push(week);
+  }
+  return weeks;
+}
+
+const errorMessage = (error: unknown) =>
+  error instanceof ApiError
+    ? error.message
+    : "Bir hata oluştu, tekrar deneyin.";
+
+/* ---------- Sürükle-bırak verisi ---------- */
+
+type Payload =
+  // name: listede olmayan (havuzdan aranıp bulunan) firmanın adı
+  | { type: "firm"; firmId: number; name?: string; foreign?: boolean }
+  | { type: "kind"; kind: Exclude<IsgEntryKind, "VISIT"> }
+  // expertId/date: başka uzmanın takviminden sürüklenen kayıt
+  | { type: "entry"; entryId: number; expertId?: number; date?: string }
+  // Yönetici: günün tamamı (tarih bandından sürüklenir)
+  | { type: "day"; date: string; expertId: number; entryIds: number[] };
+
+const DRAG_TYPE = "application/x-isg";
+
+/**
+ * Takvim sayfası küçük ölçekte (tarayıcıda %80 gibi). Sayfanın dışında açılan
+ * seçim listesi de aynı ölçekte çizilir.
+ */
+const PAGE_ZOOM = 0.82;
+
+function setPayload(event: DragEvent, payload: Payload) {
+  event.dataTransfer.setData(DRAG_TYPE, JSON.stringify(payload));
+  event.dataTransfer.setData("text/plain", "");
+  // Takvimdeki kayıt: günler arasında taşınır, kontrol tablosuna kopyalanır
+  event.dataTransfer.effectAllowed =
+    payload.type === "entry" ? "copyMove" : "copy";
+}
+
+function readPayload(event: DragEvent): Payload | null {
+  try {
+    const raw = event.dataTransfer.getData(DRAG_TYPE);
+    return raw ? (JSON.parse(raw) as Payload) : null;
+  } catch {
+    return null;
+  }
+}
+
+/* ---------- Kontrol işaretleri ----------
+ * Uzmanların Excel'inin altındaki kontrol tabloları ve renkleri:
+ *   mükerrer yazılanlar (sarı)            → EXTRA
+ *   op. farklı uzmanda olan firmalar (yeşil) → FOREIGN
+ *   op. bulunamayan firmalar (turuncu)     → UNREGISTERED
+ *   iptal firmalar (kırmızı)               → ENDED
+ *   op. olan burada olmayan firmalar        → planı eksik firmalar (ayrı liste)
+ */
+type EntryFlag =
+  "EXTRA" | "ABSENT" | "FOREIGN" | "ASSIGNED" | "UNREGISTERED" | "ENDED";
+
+const FLAG_INFO: Record<
+  EntryFlag,
+  {
+    title: string;
+    short: string;
+    hint: string;
+    stripe: string;
+    dot: string;
+    /** Ay görünümü: yazıyı kaydırmayan iç çizgi */
+    inset: string;
+    /** Planlanan kartın açık renk zemini */
+    tint: string;
+    /** Ay görünümü: Excel'deki gibi hücre dolgusu */
+    fill: string;
+  }
+> = {
+  EXTRA: {
+    title: "MÜKERRER YAZILANLAR",
+    short: "mükerrer",
+    hint: "Firma ay içinde birden fazla kez yazılmış (tekrar)",
+    stripe: "border-l-yellow-400",
+    fill: "bg-yellow-100 dark:bg-yellow-900/60",
+    inset: "shadow-[inset_3px_0_0_var(--color-yellow-400)]",
+    tint: "bg-yellow-50 border-yellow-200 dark:bg-yellow-950/40",
+    dot: "bg-yellow-400",
+  },
+  ABSENT: {
+    title: "OP. OLAN BURADA OLMAYAN FİRMALAR",
+    short: "burada olmayan",
+    hint: "OSGB programında var, uzmanın listesinde yok",
+    stripe: "border-l-slate-500",
+    fill: "bg-slate-200 dark:bg-slate-700",
+    inset: "shadow-[inset_3px_0_0_var(--color-slate-500)]",
+    tint: "bg-slate-100 border-slate-300 dark:bg-slate-800/60",
+    dot: "bg-slate-500",
+  },
+  FOREIGN: {
+    title: "OP. FARKLI UZMANDA OLAN FİRMALAR",
+    short: "farklı uzmanda",
+    hint: "Firma başka bir uzmana atanmış",
+    stripe: "border-l-sky-600",
+    fill: "bg-sky-100 dark:bg-sky-900/60",
+    inset: "shadow-[inset_3px_0_0_var(--color-sky-600)]",
+    tint: "bg-sky-50 border-sky-200 dark:bg-sky-950/40",
+    dot: "bg-sky-600",
+  },
+  ASSIGNED: {
+    title: "GİDEN VE ATALI UZMAN",
+    short: "giden ve atalı",
+    hint: "Giden uzman ile atanmış uzman farklı",
+    stripe: "border-l-violet-600",
+    fill: "bg-violet-100 dark:bg-violet-900/60",
+    inset: "shadow-[inset_3px_0_0_var(--color-violet-600)]",
+    tint: "bg-violet-50 border-violet-200 dark:bg-violet-950/40",
+    dot: "bg-violet-600",
+  },
+  UNREGISTERED: {
+    title: "OP. BULUNAMAYAN FİRMALAR",
+    short: "op. bulunamayan",
+    hint: "OSGB firma listesinde bulunamadı, elle eklendi",
+    stripe: "border-l-orange-500",
+    fill: "bg-orange-100 dark:bg-orange-900/60",
+    inset: "shadow-[inset_3px_0_0_var(--color-orange-500)]",
+    tint: "bg-orange-50 border-orange-200 dark:bg-orange-950/40",
+    dot: "bg-orange-500",
+  },
+  ENDED: {
+    title: "İPTAL FİRMALAR",
+    short: "iptal",
+    hint: "Firma için hizmet bitti olarak işaretli",
+    stripe: "border-l-red-600",
+    fill: "bg-red-200 dark:bg-red-900/70",
+    inset: "shadow-[inset_3px_0_0_var(--color-red-600)]",
+    tint: "bg-red-50 border-red-200 dark:bg-red-950/40",
+    dot: "bg-red-600",
+  },
+};
+
+const FLAG_ORDER: EntryFlag[] = [
+  "EXTRA",
+  "ABSENT",
+  "FOREIGN",
+  "ASSIGNED",
+  "UNREGISTERED",
+  "ENDED",
+];
+
+/**
+ * "Kontrolleri vurgula" açıkken işaretli kartlar ve firmalar renkli zeminle
+ * öne çıkar, sorunsuz ziyaretler soluklaşır. Kapalıyken yalnız ince şerit.
+ */
+const HighlightContext = createContext(false);
+
+/** Ay görünümü sıkı: ilk bakışta olabildiğince çok bilgi */
+const CompactContext = createContext(false);
+
+/** Kontrol tablosuna elle eklenen firma, takvimde o tablonun rengini alır */
+const CATEGORY_FLAG: Partial<Record<IsgCheckCategory, EntryFlag>> = {
+  MUKERRER: "EXTRA",
+  OP_OLAN_BURADA_OLMAYAN: "ABSENT",
+  OP_FARKLI_UZMANDA: "FOREIGN",
+  GIDEN_VE_ATALI: "ASSIGNED",
+  OP_BULUNAMAYAN: "UNREGISTERED",
+  IPTAL: "ENDED",
+};
+
+/** Her ziyaretin işareti (en önemlisi): iptal > başka uzman > op. bulunamayan > mükerrer */
+function computeFlags(
+  entries: IsgEntry[],
+  firmById: Map<number, IsgCalendarFirm>,
+) {
+  const visits = entries.filter(
+    (entry) =>
+      entry.kind === "VISIT" && entry.firmId && entry.status !== "MISSED",
+  );
+  // Mükerrer: firma ay içinde birden fazla kez yazılmış (tekrar gidiliyor)
+  const perFirm = new Map<number, number>();
+  for (const entry of visits)
+    perFirm.set(entry.firmId!, (perFirm.get(entry.firmId!) ?? 0) + 1);
+
+  // Yalnız mükerrer kendiliğinden işaretlenir; diğer kontrolleri uzman
+  // tablolara kendisi ekler (eklenen firma takvimde o tablonun rengini alır)
+  const flags = new Map<number, EntryFlag>();
+  for (const entry of visits) {
+    const firm = firmById.get(entry.firmId!);
+    if (!firm) continue;
+    if ((perFirm.get(firm.id) ?? 0) > 1) flags.set(entry.id, "EXTRA");
+  }
+  return flags;
+}
+
+/** Yöneticinin kopyaladığı gün: başka uzmanın gününe yapıştırılınca oraya taşınır */
+type DayClip = {
+  fromExpertId: number;
+  fromExpertName: string;
+  fromDate: string;
+  entryIds: number[];
+  labels: string[];
+};
+const CLIP_KEY = "isg-kopyalanan-gun";
+
+/**
+ * İSG → Ziyaret Takvimi. Uzmanın aylık programı: firmalar sağda sabit
+ * durur, sürüklenip bir güne bırakılır. Telefonda firmaya dokunup sonra
+ * güne dokunarak da eklenir. Excel'in altındaki kontrol listesi (eksik
+ * planlanan, başka uzmandaki, tekrar yazılan firmalar) üstte kendiliğinden çıkar.
+ */
+export function IsgCalendarScreen() {
+  const expert = useIsgExpert();
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const { toasts, showToast, dismissToast } = useToasts();
+
+  const today = istanbulToday();
+  const monthParam = params.get("ay");
+  const month =
+    monthParam && /^\d{4}-(0[1-9]|1[0-2])$/.test(monthParam)
+      ? monthParam
+      : today.slice(0, 7);
+
+  const [version, setVersion] = useState(0);
+  const [result, setResult] = useState<{
+    key: string;
+    data: IsgCalendar | null;
+    error: string | null;
+  } | null>(null);
+  const [selected, setSelected] = useState<Payload | null>(null);
+  const [openEntry, setOpenEntry] = useState<IsgEntry | null>(null);
+  // Güne dokununca açılan ekleme paneli
+  const [openDay, setOpenDay] = useState<string | null>(null);
+  // "full": telefonda firma ekleme · "header": yalnız kiminle / bölge (bilgisayar)
+  const [dayMode, setDayMode] = useState<"full" | "header">("full");
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [copying, setCopying] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  // Görünüm: bütün ay ya da tek hafta (geniş kutular)
+  const [view, setView] = useState<"month" | "week">("month");
+  const [weekIndex, setWeekIndex] = useState(0);
+  // Sağdaki firma listesi gizlenebilir; tercih tarayıcıda hatırlanır
+  // Yönetici: kopyalanan gün (başka uzmanın takvimine geçince de durur)
+  const [clip, setClip] = useState<DayClip | null>(() => {
+    try {
+      const raw = window.sessionStorage.getItem(CLIP_KEY);
+      return raw ? (JSON.parse(raw) as DayClip) : null;
+    } catch {
+      return null;
+    }
+  });
+  const saveClip = (value: DayClip | null) => {
+    setClip(value);
+    try {
+      if (value) window.sessionStorage.setItem(CLIP_KEY, JSON.stringify(value));
+      else window.sessionStorage.removeItem(CLIP_KEY);
+    } catch {
+      // saklanamazsa yalnız bu sayfada geçerli
+    }
+  };
+  const [pasteTo, setPasteTo] = useState<string | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(() => {
+    try {
+      return window.localStorage.getItem("isg-firm-list-hidden") !== "1";
+    } catch {
+      return true;
+    }
+  });
+  const toggleSidebar = (open: boolean) => {
+    setSidebarOpen(open);
+    try {
+      window.localStorage.setItem("isg-firm-list-hidden", open ? "0" : "1");
+    } catch {
+      // tarayıcı saklamaya izin vermiyorsa yalnız bu sayfada geçerli
+    }
+  };
+
+  const expertParam = expert.isSelf ? null : expert.expertId;
+  const key = `${expert.expertId}:${month}:${version}`;
+  const load = useCallback(() => setVersion((value) => value + 1), []);
+
+  useEffect(() => {
+    if (!expert.expertId) return;
+    let cancelled = false;
+    fetchIsgCalendar(month, expertParam)
+      .then((data) => !cancelled && setResult({ key, data, error: null }))
+      .catch(
+        (err) =>
+          !cancelled &&
+          setResult((current) => ({
+            key,
+            data: current?.data ?? null,
+            error: errorMessage(err),
+          })),
+      );
+    return () => {
+      cancelled = true;
+    };
+  }, [key, expert.expertId, expertParam, month]);
+
+  // Başka ay ya da uzmana geçerken eski ayın kayıtları gösterilmesin
+  const data =
+    result?.data &&
+    result.data.month === month &&
+    result.key.split(":")[0] === String(expert.expertId)
+      ? result.data
+      : null;
+  const loading = result?.key !== key;
+  const error = result?.error ?? null;
+
+  /** Ekrandaki takvimi sunucuya sormadan günceller (kaydedilen değişiklikler için) */
+  const updateData = useCallback(
+    (change: (data: IsgCalendar) => IsgCalendar) =>
+      setResult((current) => {
+        if (!current?.data) return current;
+        const next = change(current.data);
+        // Gönderilmiş planda yapılan değişiklik: "tekrar gönder" uyarısı çıksın
+        const plan = next.plan && { ...next.plan, changedAfterSubmit: true };
+        return { ...current, data: { ...next, plan } };
+      }),
+    [],
+  );
+
+  // Esc: kopyalananı bırak (yapıştırma onayı açık değilse)
+  useEffect(() => {
+    if (!clip || pasteTo) return;
+    const onKey = (event: KeyboardEvent) =>
+      event.key === "Escape" && saveClip(null);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  // Esc: dokunarak ekleme seçimini bırak
+  useEffect(() => {
+    if (!selected) return;
+    const onKey = (event: KeyboardEvent) =>
+      event.key === "Escape" && setSelected(null);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selected]);
+
+  const setMonth = (next: string) => {
+    const query = new URLSearchParams(params.toString());
+    if (next === today.slice(0, 7)) query.delete("ay");
+    else query.set("ay", next);
+    const text = query.toString();
+    router.replace(text ? `${pathname}?${text}` : pathname, { scroll: false });
+  };
+
+  const weeks = useMemo(() => monthWeeks(month), [month]);
+  // Renkler artık her zaman hücrede; ayrı vurgu modu yok
+  const highlight = false;
+  // Hafta görünümünde gösterilen hafta (ay değişince ilk haftaya, bu ayda bugünün haftasına)
+  const safeWeek = Math.min(weekIndex, weeks.length - 1);
+  // Ay görünümü 1'inden başlar: ayın günleri (Pazar hariç) sırayla 6'şar dizilir;
+  // her kutuda gün adı yazdığı için sütunların haftagününe denk gelmesi gerekmez
+  const monthRows = useMemo(() => {
+    const days = weeks.flat().filter((date) => date.startsWith(month));
+    const rows: string[][] = [];
+    for (let index = 0; index < days.length; index += 6)
+      rows.push(days.slice(index, index + 6));
+    const last = rows[rows.length - 1];
+    if (last) while (last.length < 6) last.push("");
+    return rows;
+  }, [weeks, month]);
+  const visibleWeeks =
+    view === "week" ? weeks.slice(safeWeek, safeWeek + 1) : monthRows;
+  const openWeekView = () => {
+    const todayWeek = weeks.findIndex((week) => week.includes(today));
+    setWeekIndex(todayWeek >= 0 ? todayWeek : 0);
+    setView("week");
+  };
+  const entries = useMemo(() => data?.entries ?? [], [data]);
+  const firms = useMemo(() => data?.firms ?? [], [data]);
+  const firmById = useMemo(
+    () => new Map(firms.map((firm) => [firm.id, firm])),
+    [firms],
+  );
+
+  const entriesByDay = useMemo(() => {
+    const map = new Map<string, IsgEntry[]>();
+    for (const entry of [...entries].sort(
+      (a, b) => a.sortOrder - b.sortOrder || a.id - b.id,
+    )) {
+      const list = map.get(entry.date) ?? [];
+      list.push(entry);
+      map.set(entry.date, list);
+    }
+    return map;
+  }, [entries]);
+
+  const notes = useMemo(
+    () => new Map((data?.dayNotes ?? []).map((note) => [note.date, note.text])),
+    [data],
+  );
+  // Firmalarda ve kayıtlarda geçen hekim adları
+  const physicianOptions = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const name of [
+      ...(data?.firms ?? []).map((firm) => firm.physicianName),
+      ...(data?.entries ?? []).map((entry) => entry.physicianName),
+    ]) {
+      const clean = name?.replace(/^dr\.?\s*/i, "").trim();
+      if (clean) names.set(clean.toLocaleUpperCase("tr-TR"), clean);
+    }
+    return [...names.values()].sort((a, b) => a.localeCompare(b, "tr"));
+  }, [data]);
+  const companions = useMemo(
+    () =>
+      new Map(
+        (data?.dayNotes ?? []).map((note) => [note.date, note.companion ?? ""]),
+      ),
+    [data],
+  );
+
+  /** Firmanın bu ayki planlanan (gidilmedi hariç) ve gidilen ziyaretleri */
+  const counts = useMemo(() => {
+    const map = new Map<number, { planned: number; done: number }>();
+    for (const entry of entries) {
+      if (entry.kind !== "VISIT" || !entry.firmId) continue;
+      const count = map.get(entry.firmId) ?? { planned: 0, done: 0 };
+      if (entry.status !== "MISSED") count.planned += 1;
+      if (entry.status === "DONE") count.done += 1;
+      map.set(entry.firmId, count);
+    }
+    return map;
+  }, [entries]);
+
+  /* ---------- Kontroller (Excel'in altındaki elle yapılan liste) ---------- */
+
+  const checks = useMemo(() => {
+    const ownActive = firms.filter(
+      (firm) => firm.isOwn && firm.status === "ACTIVE",
+    );
+    const missing = ownActive
+      .map((firm) => ({ firm, planned: counts.get(firm.id)?.planned ?? 0 }))
+      .filter(({ firm, planned }) => planned < firm.monthlyVisits);
+
+    // Sistemin kendi bulduğu işaretler (tablolardaki "otomatik" satırlar)
+    const autoFlags = computeFlags(entries, firmById);
+    const flagged = Object.fromEntries(
+      FLAG_ORDER.map((flag) => [
+        flag,
+        entries.filter((entry) => autoFlags.get(entry.id) === flag),
+      ]),
+    ) as Record<EntryFlag, IsgEntry[]>;
+
+    // Takvimdeki renk: otomatik işaret yoksa, firmanın elle eklendiği tablo
+    const manualByFirm = new Map<number, EntryFlag>();
+    for (const note of data?.checkNotes ?? []) {
+      const flag = CATEGORY_FLAG[note.category];
+      // Eski notlarda firma bağı yoksa yazılan ad firmayla eşleştirilir
+      const text = note.text.trim().toLocaleLowerCase("tr-TR");
+      const firmId =
+        note.firmId ??
+        firms.find(
+          (firm) =>
+            firm.displayName.toLocaleLowerCase("tr-TR") === text ||
+            firm.name.toLocaleLowerCase("tr-TR") === text,
+        )?.id;
+      if (firmId && flag && !manualByFirm.has(firmId))
+        manualByFirm.set(firmId, flag);
+    }
+    const flags = new Map(autoFlags);
+    for (const entry of entries) {
+      if (flags.has(entry.id) || entry.kind !== "VISIT" || !entry.firmId)
+        continue;
+      const manual = manualByFirm.get(entry.firmId);
+      if (manual) flags.set(entry.id, manual);
+    }
+
+    // Sağdaki listede firmanın bu ayki rengi (en önemli işaret)
+    const rank: EntryFlag[] = [
+      "ENDED",
+      "FOREIGN",
+      "ASSIGNED",
+      "UNREGISTERED",
+      "ABSENT",
+      "EXTRA",
+    ];
+    const firmFlags = new Map<number, EntryFlag>();
+    const mark = (firmId: number, flag: EntryFlag) => {
+      const current = firmFlags.get(firmId);
+      if (!current || rank.indexOf(flag) < rank.indexOf(current))
+        firmFlags.set(firmId, flag);
+    };
+    for (const entry of entries) {
+      const flag = flags.get(entry.id);
+      if (flag && entry.firmId) mark(entry.firmId, flag);
+    }
+    for (const [firmId, flag] of manualByFirm) mark(firmId, flag);
+
+    return { missing, flags, flagged, firmFlags };
+  }, [firms, entries, counts, firmById, data?.checkNotes]);
+
+  /* ---------- İşlemler ---------- */
+
+  /** Kısa gün adı: "9 Aralık" */
+  const dayShort = (date: string) =>
+    new Date(`${date}T00:00:00Z`).toLocaleDateString("tr-TR", {
+      day: "numeric",
+      month: "long",
+      timeZone: "UTC",
+    });
+
+  /** Eklenen kaydı geri alma */
+  const undoCreate = async (ids: number[]) => {
+    try {
+      await Promise.all(ids.map((id) => deleteIsgEntry(id)));
+      updateData((current) => ({
+        ...current,
+        entries: current.entries.filter((item) => !ids.includes(item.id)),
+      }));
+    } catch (err) {
+      showToast({ kind: "error", title: errorMessage(err) });
+      load();
+    }
+  };
+
+  const addToDay = async (
+    payload: Payload,
+    date: string,
+    options: { quiet?: boolean } = {},
+  ): Promise<IsgEntry | null> => {
+    if (!data) return null;
+
+    if (payload.type === "day") return null;
+    if (payload.type === "entry") {
+      const entry = entries.find((item) => item.id === payload.entryId);
+      if (!entry || entry.date === date) return null;
+      const previousDate = entry.date;
+      // Hemen taşı, sunucu reddederse geri yükle
+      updateData((current) => ({
+        ...current,
+        entries: current.entries.map((item) =>
+          item.id === entry.id ? { ...item, date, sortOrder: 9999 } : item,
+        ),
+      }));
+      try {
+        const updated = await updateIsgEntry(entry.id, { date });
+        updateData((current) => ({
+          ...current,
+          entries: current.entries.map((item) =>
+            item.id === updated.id ? updated : item,
+          ),
+        }));
+        showToast({
+          kind: "success",
+          title: `${dayShort(date)} gününe taşındı.`,
+          actionLabel: "Geri al",
+          onAction: () =>
+            void updateIsgEntry(entry.id, { date: previousDate })
+              .then(replaceEntry)
+              .catch((err) => {
+                showToast({ kind: "error", title: errorMessage(err) });
+                load();
+              }),
+        });
+      } catch (err) {
+        showToast({ kind: "error", title: errorMessage(err) });
+        load();
+      }
+      return null;
+    }
+
+    try {
+      const firm =
+        payload.type === "firm" ? firmById.get(payload.firmId) : null;
+      if (
+        firm &&
+        entriesByDay.get(date)?.some((entry) => entry.firmId === firm.id)
+      ) {
+        showToast({
+          kind: "error",
+          title: `${firm.displayName} bu günde zaten var.`,
+        });
+        return null;
+      }
+      const entry = await createIsgEntry({
+        expertId: expertParam,
+        date,
+        kind: payload.type === "firm" ? "VISIT" : payload.kind,
+        firmId: payload.type === "firm" ? payload.firmId : null,
+      });
+      updateData((current) => ({
+        ...current,
+        entries: [...current.entries, entry],
+      }));
+      // Havuzdan gelen firma uzmanın listesine geçti: sağdaki liste yenilensin
+      const poolFirm = payload.type === "firm" && !firm;
+      if (poolFirm) load();
+      if (!options.quiet) {
+        const label =
+          payload.type === "firm"
+            ? (firm?.displayName ?? payload.name ?? "Firma")
+            : ISG_KIND_LABEL[payload.kind];
+        showToast({
+          kind: "success",
+          title: `${label} ${dayShort(date)} gününe eklendi.`,
+          description:
+            poolFirm && !payload.foreign
+              ? "Firma listenize de eklendi."
+              : undefined,
+          actionLabel: "Geri al",
+          onAction: () => void undoCreate([entry.id]),
+        });
+      }
+      return entry;
+    } catch (err) {
+      showToast({ kind: "error", title: errorMessage(err) });
+      return null;
+    }
+  };
+
+  /**
+   * Takvimdeki boş satıra firma adı yazıldı (Excel'deki gibi). Sırayla:
+   * listemdeki firma → bütün listedeki aynı adlı firma → yoksa yeni firma
+   * (uzmanın kendi listesine) açılır ve o güne konur.
+   */
+  const typeFirm = async (date: string, raw: string) => {
+    const text = raw.trim().replace(/\s+/g, " ");
+    if (text.length < 2) return;
+    const key = (value: string | null | undefined) =>
+      (value ?? "").trim().toLocaleLowerCase("tr-TR");
+    const wanted = key(text);
+    const mine = (data?.firms ?? []).find(
+      (firm) =>
+        firm.isOwn &&
+        firm.status === "ACTIVE" &&
+        [firm.displayName, firm.name, firm.shortName].some(
+          (name) => key(name) === wanted,
+        ),
+    );
+    if (mine) {
+      await addToDay({ type: "firm", firmId: mine.id }, date);
+      return;
+    }
+    try {
+      const found = (await searchIsgFirms(text, expertParam)).find((firm) =>
+        [firm.displayName, firm.name].some((name) => key(name) === wanted),
+      );
+      if (found) {
+        await addToDay(
+          {
+            type: "firm",
+            firmId: found.id,
+            name: found.displayName,
+            foreign: found.expertId !== null,
+          },
+          date,
+        );
+        return;
+      }
+      const result = await createIsgFirms({
+        expertId: expertParam,
+        names: [text],
+      });
+      const firmId = result.firmIds[0];
+      if (!firmId) return;
+      await addToDay({ type: "firm", firmId, name: text }, date);
+    } catch (err) {
+      showToast({ kind: "error", title: errorMessage(err) });
+    }
+  };
+
+  /** Yönetici: kayıtları bir uzmandan ötekine taşır (Geri al ile) */
+  const moveBetween = async (
+    from: { expertId: number; date: string },
+    to: { expertId: number; date: string },
+    entryIds: number[],
+    undoable = true,
+  ) => {
+    if (!entryIds.length) return;
+    try {
+      const result = await moveIsgDay({
+        fromExpertId: from.expertId,
+        fromDate: from.date,
+        toExpertId: to.expertId,
+        toDate: to.date,
+        entryIds,
+      });
+      const name = (id: number) =>
+        expert.experts.find((item) => item.id === id)?.name ?? "uzman";
+      showToast({
+        kind: "success",
+        title: `${result.moved + result.merged} kayıt ${name(to.expertId)} · ${dayShort(to.date)} gününe taşındı.`,
+        description: result.merged
+          ? `${result.merged} firma hedef günde zaten vardı; kaynaktan silindi.`
+          : undefined,
+        ...(undoable && !result.merged
+          ? {
+              actionLabel: "Geri al",
+              onAction: () => void moveBetween(to, from, entryIds, false),
+            }
+          : {}),
+      });
+    } catch (err) {
+      showToast({ kind: "error", title: errorMessage(err) });
+    }
+    load();
+  };
+
+  const onDrop = (event: DragEvent, date: string) => {
+    event.preventDefault();
+    setDropTarget(null);
+    const payload = readPayload(event);
+    if (!payload || !expert.expertId) return;
+    // Yandaki uzmanın takviminden gelen kayıt ya da gün
+    if (payload.type === "day" && payload.expertId !== expert.expertId) {
+      void moveBetween(
+        { expertId: payload.expertId, date: payload.date },
+        { expertId: expert.expertId, date },
+        payload.entryIds,
+      );
+      return;
+    }
+    if (
+      payload.type === "entry" &&
+      payload.expertId &&
+      payload.expertId !== expert.expertId &&
+      payload.date
+    ) {
+      void moveBetween(
+        { expertId: payload.expertId, date: payload.date },
+        { expertId: expert.expertId, date },
+        [payload.entryId],
+      );
+      return;
+    }
+    if (payload.type === "day") return;
+    void addToDay(payload, date);
+  };
+
+  const replaceEntry = (entry: IsgEntry) =>
+    updateData((current) => ({
+      ...current,
+      entries: current.entries.map((item) =>
+        item.id === entry.id ? entry : item,
+      ),
+    }));
+
+  const removeEntry = (id: number) =>
+    updateData((current) => ({
+      ...current,
+      entries: current.entries.filter((item) => item.id !== id),
+    }));
+
+  const addCheckNote = async (
+    category: IsgCheckCategory,
+    text: string,
+    firmId: number | null,
+    note: string | null = null,
+  ) => {
+    try {
+      const created = await addIsgCheckNote({
+        expertId: expertParam,
+        month,
+        category,
+        text,
+        firmId,
+        note,
+      });
+      setResult((current) =>
+        current?.data
+          ? {
+              ...current,
+              data: {
+                ...current.data,
+                checkNotes: [...current.data.checkNotes, created],
+              },
+            }
+          : current,
+      );
+    } catch (err) {
+      showToast({ kind: "error", title: errorMessage(err) });
+      throw err;
+    }
+  };
+
+  const updateCheckNote = async (id: number, note: string | null) => {
+    try {
+      const updated = await updateIsgCheckNote(id, note);
+      updateData((current) => ({
+        ...current,
+        checkNotes: current.checkNotes.map((item) =>
+          item.id === id ? updated : item,
+        ),
+      }));
+    } catch (err) {
+      showToast({ kind: "error", title: errorMessage(err) });
+    }
+  };
+
+  const deleteCheckNote = async (id: number) => {
+    try {
+      await deleteIsgCheckNote(id);
+      setResult((current) =>
+        current?.data
+          ? {
+              ...current,
+              data: {
+                ...current.data,
+                checkNotes: current.data.checkNotes.filter(
+                  (note) => note.id !== id,
+                ),
+              },
+            }
+          : current,
+      );
+    } catch (err) {
+      showToast({ kind: "error", title: errorMessage(err) });
+    }
+  };
+
+  /** Gün başlığı: bölge ya da kiminle (yalnız değişen alan gönderilir) */
+  const saveDay = async (
+    date: string,
+    field: "text" | "companion",
+    value: string,
+  ) => {
+    const before = (field === "text" ? notes : companions).get(date) ?? "";
+    if (before === value.trim()) return;
+    try {
+      const note = await saveIsgDayNote({
+        expertId: expertParam,
+        date,
+        [field]: value,
+      });
+      updateData((current) => {
+        const others = current.dayNotes.filter((item) => item.date !== date);
+        return {
+          ...current,
+          dayNotes: note.text || note.companion ? [...others, note] : others,
+        };
+      });
+    } catch (err) {
+      showToast({ kind: "error", title: errorMessage(err) });
+    }
+  };
+
+  const copyPrevious = async () => {
+    setCopying(true);
+    try {
+      const result = await copyIsgPreviousMonth({
+        expertId: expertParam,
+        month,
+      });
+      showToast({
+        kind: "success",
+        title: `${monthTitle(shiftMonth(month, -1))} planından ${result.copied} kayıt kopyalandı.`,
+        description:
+          "Her kayıt aynı haftanın aynı gününe geldi. Kontrol edip düzenleyebilirsiniz.",
+      });
+      load();
+    } catch (err) {
+      showToast({ kind: "error", title: errorMessage(err) });
+    } finally {
+      setCopying(false);
+    }
+  };
+
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const downloadExcel = async () => {
+    setDownloading(true);
+    try {
+      await downloadIsgExcel(month, expertParam);
+    } catch (err) {
+      showToast({ kind: "error", title: errorMessage(err) });
+    } finally {
+      setDownloading(false);
+    }
+  };
+  const downloadPdf = async () => {
+    setDownloadingPdf(true);
+    try {
+      await downloadIsgPdf(month, expertParam);
+    } catch (err) {
+      showToast({ kind: "error", title: errorMessage(err) });
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
+  const monthEmpty = !loading && entries.length === 0;
+  const selectedLabel =
+    selected?.type === "firm"
+      ? (firmById.get(selected.firmId)?.displayName ?? selected.name)
+      : selected?.type === "kind"
+        ? ISG_KIND_LABEL[selected.kind]
+        : null;
+
+  return (
+    // Ekran tarayıcıdaki %80 görünümü gibi: daha çok gün ve firma sığar
+    <div className="flex flex-col gap-2" style={{ zoom: PAGE_ZOOM }}>
+      <Toaster toasts={toasts} onDismiss={dismissToast} />
+
+      {/* Gün başlığındaki "Kiminle" için öneriler */}
+      <datalist id={COMPANION_LIST_ID}>
+        <option value="Bireysel" />
+        {physicianOptions.map((name) => (
+          <option key={name} value={`Dr. ${name}`} />
+        ))}
+      </datalist>
+      <datalist id={FIRM_LIST_ID}>
+        {(data?.firms ?? [])
+          .filter((firm) => firm.isOwn && firm.status === "ACTIVE")
+          .map((firm) => (
+            <option key={firm.id} value={firm.displayName} />
+          ))}
+      </datalist>
+
+      {/* Başlık: ay, uzman, kopyalama */}
+      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 sm:rounded-xl sm:border sm:border-border sm:bg-card sm:px-4 sm:py-2">
+        <div
+          className="flex min-w-0 flex-col"
+          title="Sağdaki firmayı sürükleyip güne bırakın. Kayda tıklayınca gidildi / hekimle bilgisi girilir."
+        >
+          <h1 className="truncate text-lg font-semibold tracking-tight">
+            Ziyaret Takvimi
+            {!expert.isSelf && expert.expertName && (
+              <span className="font-normal text-muted-foreground">
+                {" "}
+                · {expert.expertName}
+              </span>
+            )}
+          </h1>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {expert.canViewAll && (
+            <ExpertPicker
+              experts={expert.experts}
+              expertId={expert.expertId}
+              me={expert.me}
+              onChange={expert.setExpertId}
+            />
+          )}
+          <div
+            className="inline-flex rounded-lg border border-border p-0.5 text-sm"
+            role="group"
+            aria-label="Görünüm"
+          >
+            {(["month", "week"] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={view === value}
+                onClick={() =>
+                  value === "week" ? openWeekView() : setView("month")
+                }
+                className={cn(
+                  "rounded-md px-2.5 py-1",
+                  view === value
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {value === "month" ? "Ay" : "Hafta"}
+              </button>
+            ))}
+          </div>
+          {!sidebarOpen && (
+            <Button variant="outline" onClick={() => toggleSidebar(true)}>
+              <Building2 aria-hidden />
+              Firma listesi
+            </Button>
+          )}
+          <div className="flex items-center gap-1">
+            <Button
+              variant="outline"
+              size="icon"
+              aria-label={view === "week" ? "Önceki hafta" : "Önceki ay"}
+              onClick={() => {
+                if (view === "week" && safeWeek > 0) setWeekIndex(safeWeek - 1);
+                else {
+                  setMonth(shiftMonth(month, -1));
+                  if (view === "week") setWeekIndex(9); // önceki ayın son haftası
+                }
+              }}
+            >
+              <ChevronLeft aria-hidden />
+            </Button>
+            <span className="min-w-32 text-center text-sm font-medium capitalize">
+              {view === "week" && weeks[safeWeek]
+                ? `${formatIsgDate(weeks[safeWeek][0]).slice(0, 5)} – ${formatIsgDate(weeks[safeWeek][5]).slice(0, 5)} ${monthTitle(month).split(" ")[0]}`
+                : monthTitle(month)}
+            </span>
+            <Button
+              variant="outline"
+              size="icon"
+              aria-label={view === "week" ? "Sonraki hafta" : "Sonraki ay"}
+              onClick={() => {
+                if (view === "week" && safeWeek < weeks.length - 1)
+                  setWeekIndex(safeWeek + 1);
+                else {
+                  setMonth(shiftMonth(month, 1));
+                  setWeekIndex(0);
+                }
+              }}
+            >
+              <ChevronRight aria-hidden />
+            </Button>
+            {month !== today.slice(0, 7) && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setMonth(today.slice(0, 7))}
+              >
+                Bu ay
+              </Button>
+            )}
+          </div>
+          {monthEmpty && (
+            <Button variant="outline" onClick={copyPrevious} disabled={copying}>
+              {copying ? (
+                <LoaderCircle className="animate-spin" aria-hidden />
+              ) : (
+                <Copy aria-hidden />
+              )}
+              Geçen aydan kopyala
+            </Button>
+          )}
+          {!monthEmpty && (
+            <>
+              <Button
+                variant="outline"
+                onClick={downloadExcel}
+                disabled={downloading}
+                title="Excel olarak indir"
+              >
+                {downloading ? (
+                  <LoaderCircle className="animate-spin" aria-hidden />
+                ) : (
+                  <FileSpreadsheet aria-hidden />
+                )}
+                <span className="hidden xl:inline">Excel</span>
+              </Button>
+              <Button
+                variant="outline"
+                onClick={downloadPdf}
+                disabled={downloadingPdf}
+                title="PDF olarak indir"
+              >
+                {downloadingPdf ? (
+                  <LoaderCircle className="animate-spin" aria-hidden />
+                ) : (
+                  <FileDown aria-hidden />
+                )}
+                <span className="hidden xl:inline">PDF</span>
+              </Button>
+            </>
+          )}
+        </div>
+      </header>
+
+      {error && (
+        <p className="flex items-center gap-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
+          <CircleAlert className="size-4 shrink-0 text-warning" aria-hidden />
+          {error}
+        </p>
+      )}
+
+      {data && (
+        <div className="grid gap-2 xl:grid-cols-2 xl:items-stretch [&>*]:min-w-0">
+          <PlanBar
+            plan={data.plan}
+            month={month}
+            isSelf={expert.isSelf}
+            expertName={expert.expertName}
+            hasVisits={entries.some((entry) => entry.kind === "VISIT")}
+            onSubmit={() => setSubmitting(true)}
+          />
+          <Checks
+            variant="summary"
+            checks={checks}
+            firmById={firmById}
+            firms={firms}
+            notes={data.checkNotes}
+            onAddNote={addCheckNote}
+            onDeleteNote={deleteCheckNote}
+          />
+        </div>
+      )}
+
+      {clip && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-teal-500/40 bg-teal-50 px-3 py-2 text-sm dark:bg-teal-950">
+          <Copy className="size-4 shrink-0 text-teal-700" aria-hidden />
+          <span className="min-w-0 flex-1">
+            <b>Kopyalandı:</b> {clip.fromExpertName} ·{" "}
+            {fullDayTitle(clip.fromDate)} ({clip.labels.join(", ")}). Yukarıdan
+            uzmanı seçin, hedef günün tarihindeki <b>yapıştır</b> simgesine
+            basın.
+          </span>
+          {/* Bırakma düğmesi: Esc ya da kopyalanan günün ✕ simgesi de bırakır */}
+          <Button
+            variant="outline"
+            size="sm"
+            className="shrink-0 border-teal-600 bg-white text-teal-800 hover:bg-teal-100"
+            onClick={() => saveClip(null)}
+            title="Kopyalamayı bırak (Esc)"
+          >
+            <X aria-hidden />
+            Kopyalamayı bırak
+          </Button>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={!!(clip && pasteTo)}
+        title="Buraya yapıştırılsın mı?"
+        description={
+          clip && pasteTo
+            ? `${clip.labels.length} kayıt ${clip.fromExpertName} · ${fullDayTitle(clip.fromDate)} gününden silinip ${expert.expertName ?? "bu uzmanın"} · ${fullDayTitle(pasteTo)} gününe eklenecek.`
+            : ""
+        }
+        confirmLabel="Yapıştır"
+        onCancel={() => setPasteTo(null)}
+        onConfirm={() => {
+          if (!clip || !pasteTo || !expert.expertId) return;
+          const from = { expertId: clip.fromExpertId, date: clip.fromDate };
+          const to = { expertId: expert.expertId, date: pasteTo };
+          setPasteTo(null);
+          saveClip(null);
+          void moveBetween(from, to, clip.entryIds);
+        }}
+      />
+
+      {selected && (
+        <div className="sticky top-2 z-20 flex items-center justify-between gap-2 rounded-xl border border-teal-500/40 bg-teal-50 px-3 py-2 text-sm shadow-sm dark:bg-teal-950">
+          <span>
+            <span className="font-medium">{selectedLabel}</span> seçildi.
+            Eklemek istediğiniz güne dokunun.
+          </span>
+          <Button variant="ghost" size="sm" onClick={() => setSelected(null)}>
+            <X aria-hidden />
+            Bırak
+          </Button>
+        </div>
+      )}
+
+      <HighlightContext.Provider value={highlight}>
+        <CompactContext.Provider value={view === "month"}>
+          <div
+            className={cn(
+              "grid items-start gap-3",
+              sidebarOpen && "lg:grid-cols-[minmax(0,1fr)_250px]",
+            )}
+          >
+            {/* Takvim */}
+            <section aria-label="Aylık takvim" className="order-2 lg:order-1">
+              {!data && loading ? (
+                <p className="flex items-center gap-2 py-10 text-sm text-muted-foreground">
+                  <LoaderCircle className="size-4 animate-spin" aria-hidden />
+                  Takvim yükleniyor…
+                </p>
+              ) : (
+                <div className="overflow-hidden rounded-2xl border border-border bg-card">
+                  {visibleWeeks.map((week) => (
+                    <div
+                      key={week[0] || "son"}
+                      className="grid border-b-2 border-border last:border-0 sm:grid-cols-3 xl:grid-cols-6"
+                    >
+                      {week.map((date, index) => {
+                        // Son satırı tamamlayan boş kutu
+                        if (!date)
+                          return (
+                            <div
+                              key={`bos-${index}`}
+                              className="hidden bg-slate-50 sm:block sm:border-l sm:border-border dark:bg-slate-900/40"
+                            />
+                          );
+                        const inMonth = date.startsWith(month);
+                        if (!inMonth) {
+                          return (
+                            // Önceki / sonraki aya ait gün: tarih soluk yazılır, ekleme yapılmaz
+                            <div
+                              key={date}
+                              title="Bu gün başka aya ait"
+                              className="hidden bg-slate-50 sm:block sm:border-l sm:border-border sm:first:border-l-0 dark:bg-slate-900/40"
+                            >
+                              <div
+                                className={cn(
+                                  "border-b border-slate-200 bg-slate-100/60 px-1 text-center text-[11px] leading-5 font-semibold text-slate-400 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-500",
+                                  view === "week"
+                                    ? "py-0.5 text-xs"
+                                    : "pb-[38px]",
+                                )}
+                              >
+                                {fullDayTitle(date)}
+                              </div>
+                            </div>
+                          );
+                        }
+                        return (
+                          <DayCell
+                            key={date}
+                            date={date}
+                            isToday={date === today}
+                            tall={view === "week"}
+                            entries={entriesByDay.get(date) ?? []}
+                            firmById={firmById}
+                            flags={checks.flags}
+                            note={notes.get(date) ?? ""}
+                            selecting={!!selected}
+                            isDropTarget={dropTarget === date}
+                            onDragOver={(event) => {
+                              if (!event.dataTransfer.types.includes(DRAG_TYPE))
+                                return;
+                              event.preventDefault();
+                              if (dropTarget !== date) setDropTarget(date);
+                            }}
+                            onDragLeave={() =>
+                              setDropTarget((current) =>
+                                current === date ? null : current,
+                              )
+                            }
+                            onDrop={(event) => onDrop(event, date)}
+                            onPick={() => {
+                              if (selected) {
+                                void addToDay(selected, date);
+                                // Tek ekleme: seçim kapanır, yanlışlıkla başka güne eklenmez
+                                setSelected(null);
+                              }
+                            }}
+                            onOpenEntry={setOpenEntry}
+                            onOpenDay={(mode) => {
+                              setDayMode(mode);
+                              setOpenDay(date);
+                            }}
+                            companion={companions.get(date) ?? ""}
+                            onSaveNote={(text) => saveDay(date, "text", text)}
+                            onTypeFirm={(text) => typeFirm(date, text)}
+                            // Haftanın en dolu gününde de yazılacak bir boş satır kalsın
+                            minRows={Math.max(
+                              3,
+                              ...week.map(
+                                (day) =>
+                                  (entriesByDay.get(day)?.length ?? 0) + 1,
+                              ),
+                            )}
+                            onCopy={
+                              expert.canViewAll &&
+                              !clip &&
+                              expert.expertId &&
+                              (entriesByDay.get(date)?.length ?? 0) > 0
+                                ? (ids: number[]) => {
+                                    const chosen = (
+                                      entriesByDay.get(date) ?? []
+                                    ).filter((entry) => ids.includes(entry.id));
+                                    saveClip({
+                                      fromExpertId: expert.expertId!,
+                                      fromExpertName:
+                                        expert.expertName ?? "Uzman",
+                                      fromDate: date,
+                                      entryIds: chosen.map((entry) => entry.id),
+                                      labels: chosen.map((entry) =>
+                                        entryLabel(entry, firmById),
+                                      ),
+                                    });
+                                  }
+                                : undefined
+                            }
+                            copied={
+                              !!clip &&
+                              clip.fromExpertId === expert.expertId &&
+                              clip.fromDate === date
+                            }
+                            onRelease={() => saveClip(null)}
+                            onPaste={
+                              clip &&
+                              !(
+                                clip.fromExpertId === expert.expertId &&
+                                clip.fromDate === date
+                              )
+                                ? () => setPasteTo(date)
+                                : undefined
+                            }
+                            onSaveCompanion={(text) =>
+                              saveDay(date, "companion", text)
+                            }
+                          />
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              )}
+              <Legend />
+            </section>
+
+            {/* Sağda sabit firma listesi */}
+            {sidebarOpen && (
+              <FirmSidebar
+                onHide={() => toggleSidebar(false)}
+                firms={firms}
+                counts={counts}
+                firmFlags={checks.firmFlags}
+                selected={selected}
+                onSelect={setSelected}
+                expertParam={expert.expertId}
+                expertId={expert.expertId}
+                firmsHref={`/isg/firmalar?liste=${expert.isSelf ? "benim" : expert.expertId}`}
+                onFirmAdded={() => void load()}
+                showToast={showToast}
+              />
+            )}
+          </div>
+        </CompactContext.Provider>
+      </HighlightContext.Provider>
+
+      {submitting && data && (
+        <SubmitPlanPanel
+          month={month}
+          plan={data.plan}
+          visitCount={
+            entries.filter(
+              (entry) => entry.kind === "VISIT" && entry.status !== "MISSED",
+            ).length
+          }
+          firmCount={
+            new Set(
+              entries
+                .filter((entry) => entry.firmId)
+                .map((entry) => entry.firmId),
+            ).size
+          }
+          missing={checks.missing}
+          onClose={() => setSubmitting(false)}
+          onSubmit={async (note) => {
+            const plan = await submitIsgPlan({
+              expertId: expertParam,
+              month,
+              note,
+            });
+            setResult((current) =>
+              current?.data
+                ? { ...current, data: { ...current.data, plan } }
+                : current,
+            );
+            setSubmitting(false);
+            showToast({
+              kind: "success",
+              title:
+                plan.submitCount > 1
+                  ? "Güncel plan yöneticiye gönderildi."
+                  : "Plan yöneticiye gönderildi.",
+              description:
+                "Yöneticiniz bildirim alır ve planı Kokpit'te görür.",
+            });
+          }}
+        />
+      )}
+
+      {data && (
+        <Checks
+          variant="tables"
+          checks={checks}
+          firmById={firmById}
+          firms={firms}
+          notes={data.checkNotes}
+          onAddNote={addCheckNote}
+          onDeleteNote={deleteCheckNote}
+          onUpdateNote={updateCheckNote}
+          resolveDrop={(payload) => {
+            const firmId =
+              payload.type === "firm"
+                ? payload.firmId
+                : payload.type === "entry"
+                  ? (data.entries.find((item) => item.id === payload.entryId)
+                      ?.firmId ?? null)
+                  : null;
+            if (!firmId) return null;
+            const firm = firmById.get(firmId);
+            const name =
+              firm?.displayName ??
+              (payload.type === "firm" ? payload.name : undefined);
+            return name ? { text: name, firmId: firm ? firmId : null } : null;
+          }}
+        />
+      )}
+
+      {openEntry && (
+        <EntryPanel
+          entry={openEntry}
+          firm={
+            openEntry.firmId ? (firmById.get(openEntry.firmId) ?? null) : null
+          }
+          onClose={() => setOpenEntry(null)}
+          onSaved={(entry) => {
+            replaceEntry(entry);
+            setOpenEntry(null);
+          }}
+          onDeleted={(id) => {
+            removeEntry(id);
+            setOpenEntry(null);
+          }}
+        />
+      )}
+
+      {openDay && data && (
+        <DayPanel
+          date={openDay}
+          mode={dayMode}
+          entries={entriesByDay.get(openDay) ?? []}
+          firms={firms.filter((firm) => firm.isOwn && firm.status !== "ENDED")}
+          firmById={firmById}
+          counts={counts}
+          companion={companions.get(openDay) ?? ""}
+          region={notes.get(openDay) ?? ""}
+          onSaveCompanion={(text) => saveDay(openDay, "companion", text)}
+          onSaveRegion={(text) => saveDay(openDay, "text", text)}
+          onAdd={async (firmIds, kinds) => {
+            const created: IsgEntry[] = [];
+            for (const firmId of firmIds) {
+              const entry = await addToDay({ type: "firm", firmId }, openDay, {
+                quiet: true,
+              });
+              if (entry) created.push(entry);
+            }
+            for (const kind of kinds) {
+              const entry = await addToDay({ type: "kind", kind }, openDay, {
+                quiet: true,
+              });
+              if (entry) created.push(entry);
+            }
+            if (created.length) {
+              showToast({
+                kind: "success",
+                title: `${dayShort(openDay)} gününe ${created.length} kayıt eklendi.`,
+                actionLabel: "Geri al",
+                onAction: () =>
+                  void undoCreate(created.map((entry) => entry.id)),
+              });
+            }
+            setOpenDay(null);
+          }}
+          move={
+            expert.canViewAll && expert.expertId
+              ? {
+                  fromExpertId: expert.expertId,
+                  fromExpertName: expert.expertName ?? "Uzman",
+                  experts: expert.experts,
+                  onMoved: (result, toName) => {
+                    showToast({
+                      kind: "success",
+                      title: `${result.moved + result.merged} kayıt ${toName} adlı uzmana taşındı.`,
+                      description: result.merged
+                        ? `${result.merged} firma hedef günde zaten vardı; burada silindi.`
+                        : undefined,
+                    });
+                    setOpenDay(null);
+                    load();
+                  },
+                }
+              : null
+          }
+          onClose={() => setOpenDay(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+/* ---------- Güne ekleme paneli ---------- */
+
+/**
+ * Güne dokununca açılır (telefonda sürüklemenin yerine): önce gün, sonra
+ * firmalar seçilir; kayıt yalnız "Ekle" düğmesiyle yapılır. Yönetici aynı
+ * panelden günü başka bir uzmana taşıyabilir.
+ */
+function DayPanel({
+  date,
+  mode,
+  entries,
+  firms,
+  firmById,
+  counts,
+  companion,
+  region,
+  onSaveCompanion,
+  onSaveRegion,
+  onAdd,
+  move,
+  onClose,
+}: {
+  date: string;
+  /** header: yalnız kiminle / bölge (ve yöneticiye taşıma) */
+  mode: "full" | "header";
+  entries: IsgEntry[];
+  firms: IsgCalendarFirm[];
+  firmById: Map<number, IsgCalendarFirm>;
+  counts: Map<number, { planned: number; done: number }>;
+  companion: string;
+  region: string;
+  onSaveCompanion: (text: string) => void;
+  onSaveRegion: (text: string) => void;
+  onAdd: (
+    firmIds: number[],
+    kinds: Exclude<IsgEntryKind, "VISIT">[],
+  ) => Promise<void>;
+  move: {
+    fromExpertId: number;
+    fromExpertName: string;
+    experts: { id: number; name: string }[];
+    onMoved: (
+      result: { moved: number; merged: number },
+      toName: string,
+    ) => void;
+  } | null;
+  onClose: () => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [picked, setPicked] = useState<number[]>([]);
+  const [kinds, setKinds] = useState<Exclude<IsgEntryKind, "VISIT">[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [companionText, setCompanionText] = useState(companion);
+  const [regionText, setRegionText] = useState(region);
+
+  const inDay = new Set(entries.map((entry) => entry.firmId).filter(Boolean));
+  const kindsInDay = new Set(
+    entries.filter((entry) => !entry.firmId).map((entry) => entry.kind),
+  );
+  const query = search.trim().toLocaleLowerCase("tr-TR");
+  const shown = firms.filter(
+    (firm) =>
+      !query ||
+      firm.displayName.toLocaleLowerCase("tr-TR").includes(query) ||
+      firm.name.toLocaleLowerCase("tr-TR").includes(query),
+  );
+  const total = picked.length + kinds.length;
+
+  const toggle = <T,>(list: T[], value: T) =>
+    list.includes(value)
+      ? list.filter((item) => item !== value)
+      : [...list, value];
+
+  return (
+    <SidePanel
+      label={mode === "header" ? "Günü taşı" : "Güne ekle"}
+      onClose={onClose}
+    >
+      <div className="flex min-h-full flex-col">
+        <div className="flex flex-col gap-4 p-5">
+          <div>
+            <p className="text-xs text-muted-foreground">Ziyaret takvimi</p>
+            <h2 className="text-lg font-semibold">{fullDayTitle(date)}</h2>
+          </div>
+
+          {mode === "full" && (
+            <>
+              {/* Gün başlığı: kiminle · bölge */}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="gun-kiminle">Kiminle</Label>
+                  <Input
+                    id="gun-kiminle"
+                    list={COMPANION_LIST_ID}
+                    value={companionText}
+                    onChange={(event) => setCompanionText(event.target.value)}
+                    onBlur={() => onSaveCompanion(companionText)}
+                    placeholder="Bireysel ya da Dr. adı"
+                    maxLength={60}
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="gun-bolge">Bölge</Label>
+                  <Input
+                    id="gun-bolge"
+                    value={regionText}
+                    onChange={(event) => setRegionText(event.target.value)}
+                    onBlur={() => onSaveRegion(regionText)}
+                    placeholder="Esenyurt+Yakuplu"
+                    maxLength={120}
+                  />
+                </div>
+              </div>
+
+              {entries.length > 0 && (
+                <div className="flex flex-col gap-1.5">
+                  <Label>Bu günde olanlar ({entries.length})</Label>
+                  <ul className="flex flex-wrap gap-1.5 text-xs">
+                    {entries.map((entry) => (
+                      <li
+                        key={entry.id}
+                        className="rounded-md border border-border bg-muted/40 px-2 py-1"
+                      >
+                        {entry.firmId
+                          ? (firmById.get(entry.firmId)?.displayName ?? "Firma")
+                          : ISG_KIND_LABEL[entry.kind]}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* Gün işi: ofis, eğitim, izin… */}
+              <div className="flex flex-col gap-1.5">
+                <Label>Gün işi</Label>
+                <div className="flex flex-wrap gap-1.5">
+                  {ISG_DAY_KINDS.map(({ kind, label }) => {
+                    const on = kinds.includes(kind);
+                    const already = kindsInDay.has(kind);
+                    return (
+                      <button
+                        key={kind}
+                        type="button"
+                        disabled={already}
+                        aria-pressed={on}
+                        onClick={() => setKinds((list) => toggle(list, kind))}
+                        className={cn(
+                          "rounded-md border px-2.5 py-1 text-xs",
+                          on
+                            ? "border-teal-600 bg-teal-50 font-medium text-teal-900 dark:bg-teal-950 dark:text-teal-100"
+                            : "border-border text-muted-foreground hover:text-foreground",
+                          already && "opacity-50",
+                        )}
+                      >
+                        {label}
+                        {already && " ✓"}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Firmalar: birden fazla seçilir */}
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="gun-firma-ara">Firmalar</Label>
+                <Input
+                  id="gun-firma-ara"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Firma ara"
+                />
+                <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
+                  {shown.map((firm) => {
+                    const already = inDay.has(firm.id);
+                    const on = picked.includes(firm.id);
+                    const count = counts.get(firm.id) ?? {
+                      planned: 0,
+                      done: 0,
+                    };
+                    return (
+                      <li key={firm.id}>
+                        <label
+                          className={cn(
+                            "flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2 text-sm",
+                            on && "bg-teal-50 dark:bg-teal-950",
+                            already && "cursor-default opacity-50",
+                          )}
+                        >
+                          <input
+                            type="checkbox"
+                            className="size-4 accent-teal-600"
+                            checked={on || already}
+                            disabled={already}
+                            onChange={() =>
+                              setPicked((list) => toggle(list, firm.id))
+                            }
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium">
+                              {firm.displayName}
+                            </span>
+                            {firm.district && (
+                              <span className="block truncate text-xs text-muted-foreground">
+                                {firm.district}
+                              </span>
+                            )}
+                          </span>
+                          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                            {already
+                              ? "bu günde"
+                              : `${count.planned}/${firm.monthlyVisits}`}
+                          </span>
+                        </label>
+                      </li>
+                    );
+                  })}
+                  {shown.length === 0 && (
+                    <li className="px-3 py-3 text-sm text-muted-foreground">
+                      Firma bulunamadı.
+                    </li>
+                  )}
+                </ul>
+              </div>
+            </>
+          )}
+
+          {move && entries.length > 0 && (
+            <MoveDaySection
+              defaultOpen={mode === "header"}
+              date={date}
+              entries={entries}
+              firmById={firmById}
+              move={move}
+            />
+          )}
+        </div>
+
+        {/* Kayıt yalnız bu düğmeyle yapılır */}
+        <div className="sticky bottom-0 mt-auto flex gap-2 border-t border-border bg-background p-4">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onClose}
+            className="flex-1"
+          >
+            Kapat
+          </Button>
+          {mode === "full" && (
+            <Button
+              type="button"
+              className="flex-[2]"
+              disabled={total === 0 || saving}
+              onClick={async () => {
+                setSaving(true);
+                await onAdd(picked, kinds);
+                setSaving(false);
+              }}
+            >
+              {saving ? (
+                <LoaderCircle className="animate-spin" aria-hidden />
+              ) : (
+                <Plus aria-hidden />
+              )}
+              {total ? `${total} kaydı ekle` : "Firma seçin"}
+            </Button>
+          )}
+        </div>
+      </div>
+    </SidePanel>
+  );
+}
+
+/** Yönetici: günü (ya da seçili kayıtları) başka bir uzmana taşır */
+function MoveDaySection({
+  defaultOpen = false,
+  date,
+  entries,
+  firmById,
+  move,
+}: {
+  defaultOpen?: boolean;
+  date: string;
+  entries: IsgEntry[];
+  firmById: Map<number, IsgCalendarFirm>;
+  move: NonNullable<Parameters<typeof DayPanel>[0]["move"]>;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const [toExpertId, setToExpertId] = useState<number | "">("");
+  const [toDate, setToDate] = useState(date);
+  const [chosen, setChosen] = useState<number[]>(
+    entries.map((entry) => entry.id),
+  );
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const targets = move.experts.filter(
+    (expert) => expert.id !== move.fromExpertId,
+  );
+  const toName = targets.find((expert) => expert.id === toExpertId)?.name ?? "";
+  const label = (entry: IsgEntry) =>
+    entry.firmId
+      ? (firmById.get(entry.firmId)?.displayName ?? "Firma")
+      : ISG_KIND_LABEL[entry.kind];
+
+  // Hedef uzmanın o günü şu an ne içeriyor (başka sayfaya gitmeden görülür)
+  const [target, setTarget] = useState<{
+    key: string;
+    labels: string[] | null;
+  } | null>(null);
+  const targetKey = toExpertId && toDate ? `${toExpertId}|${toDate}` : "";
+  useEffect(() => {
+    if (!targetKey) return;
+    let cancelled = false;
+    const [expertId, day] = targetKey.split("|");
+    fetchIsgCalendar(day.slice(0, 7), Number(expertId))
+      .then((data) => {
+        if (cancelled) return;
+        const names = new Map(
+          data.firms.map((firm) => [firm.id, firm.displayName]),
+        );
+        setTarget({
+          key: targetKey,
+          labels: data.entries
+            .filter((entry) => entry.date === day)
+            .map((entry) =>
+              entry.firmId
+                ? (names.get(entry.firmId) ?? "Firma")
+                : ISG_KIND_LABEL[entry.kind],
+            ),
+        });
+      })
+      .catch(() => !cancelled && setTarget({ key: targetKey, labels: null }));
+    return () => {
+      cancelled = true;
+    };
+  }, [targetKey]);
+  const targetLabels = target?.key === targetKey ? target.labels : undefined;
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="w-fit text-sm font-medium text-teal-700 hover:underline dark:text-teal-300"
+      >
+        Bu günü başka uzmana taşı…
+      </button>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/30 p-3">
+      <p className="text-sm font-semibold">Günü başka uzmana taşı</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="tasi-uzman">Hedef uzman</Label>
+          <select
+            id="tasi-uzman"
+            value={toExpertId}
+            onChange={(event) =>
+              setToExpertId(
+                event.target.value ? Number(event.target.value) : "",
+              )
+            }
+            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+          >
+            <option value="">Seçin</option>
+            {targets.map((expert) => (
+              <option key={expert.id} value={expert.id}>
+                {expert.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="tasi-tarih">Hedef gün</Label>
+          <Input
+            id="tasi-tarih"
+            type="date"
+            value={toDate}
+            onChange={(event) => setToDate(event.target.value)}
+          />
+        </div>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="rounded-lg border border-border bg-background p-2.5">
+          <p className="mb-1.5 text-xs font-semibold">
+            Taşınacaklar · {move.fromExpertName} takviminden silinir
+          </p>
+          <ul className="flex flex-col gap-1 text-sm">
+            {entries.map((entry) => (
+              <li key={entry.id}>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-teal-600"
+                    checked={chosen.includes(entry.id)}
+                    onChange={() =>
+                      setChosen((list) =>
+                        list.includes(entry.id)
+                          ? list.filter((id) => id !== entry.id)
+                          : [...list, entry.id],
+                      )
+                    }
+                  />
+                  {label(entry)}
+                </label>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="rounded-lg border border-border bg-background p-2.5 text-sm">
+          <p className="mb-1.5 text-xs font-semibold">
+            {toName && toDate
+              ? `${toName} · ${fullDayTitle(toDate)} (şu an)`
+              : "Hedef gün"}
+          </p>
+          {!toName || !toDate ? (
+            <p className="text-muted-foreground">Uzman ve gün seçin.</p>
+          ) : targetLabels === undefined ? (
+            <p className="text-muted-foreground">Yükleniyor…</p>
+          ) : targetLabels === null ? (
+            <p className="text-muted-foreground">Görüntülenemedi.</p>
+          ) : targetLabels.length === 0 ? (
+            <p className="text-muted-foreground">Bu gün boş.</p>
+          ) : (
+            <ul className="flex flex-col gap-1">
+              {targetLabels.map((name, index) => (
+                <li key={`${name}-${index}`}>{name}</li>
+              ))}
+            </ul>
+          )}
+          {targetLabels && toName && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              Taşıdıktan sonra {targetLabels.length + chosen.length} kayıt
+              olacak.
+            </p>
+          )}
+        </div>
+      </div>
+      {error && <p className="text-sm text-destructive">{error}</p>}
+      <div className="flex gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setOpen(false)}
+        >
+          Vazgeç
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          disabled={!toExpertId || !toDate || chosen.length === 0 || busy}
+          onClick={() => setConfirming(true)}
+        >
+          {toName
+            ? `${chosen.length} kaydı taşı → ${toName}`
+            : `${chosen.length} kaydı taşı`}
+        </Button>
+      </div>
+
+      <ConfirmDialog
+        open={confirming}
+        title="Kayıtlar taşınsın mı?"
+        description={`${chosen.length} kayıt ${move.fromExpertName} adlı uzmanın ${fullDayTitle(date)} gününden silinip ${toName} adlı uzmanın ${toDate ? fullDayTitle(toDate) : ""} gününe eklenecek. İki uzmana da bildirim gider.`}
+        confirmLabel="Taşı"
+        onCancel={() => setConfirming(false)}
+        onConfirm={async () => {
+          setConfirming(false);
+          setBusy(true);
+          setError(null);
+          try {
+            const result = await moveIsgDay({
+              fromExpertId: move.fromExpertId,
+              fromDate: date,
+              toExpertId: Number(toExpertId),
+              toDate,
+              entryIds: chosen.length === entries.length ? undefined : chosen,
+            });
+            move.onMoved(result, toName);
+          } catch (err) {
+            setError(errorMessage(err));
+            setBusy(false);
+          }
+        }}
+      />
+    </div>
+  );
+}
+
+/* ---------- Gün hücresi ---------- */
+
+function DayCell({
+  tall,
+  date,
+  isToday,
+  entries,
+  firmById,
+  flags,
+  note,
+  selecting,
+  isDropTarget,
+  onDragOver,
+  onDragLeave,
+  onDrop,
+  onPick,
+  onOpenEntry,
+  onOpenDay,
+  minRows = 0,
+  onCopy,
+  copied = false,
+  onPaste,
+  onRelease,
+  onSaveNote,
+  onSaveCompanion,
+  companion,
+  onTypeFirm,
+}: {
+  /** Boş satıra yazılan firma adı (Excel'deki gibi) */
+  onTypeFirm?: (text: string) => Promise<void>;
+  date: string;
+  isToday: boolean;
+  /** Hafta görünümü: yüksek kutu */
+  tall?: boolean;
+  entries: IsgEntry[];
+  firmById: Map<number, IsgCalendarFirm>;
+  flags: Map<number, EntryFlag>;
+  note: string;
+  selecting: boolean;
+  isDropTarget: boolean;
+  onDragOver: (event: DragEvent) => void;
+  onDragLeave: () => void;
+  onDrop: (event: DragEvent) => void;
+  onPick: () => void;
+  onOpenEntry: (entry: IsgEntry) => void;
+  /** full: telefonda güne dokununca ekleme paneli · header: kiminle / bölge */
+  onOpenDay: (mode: "full" | "header") => void;
+  onSaveNote: (text: string) => void;
+  /** Yönetici: "Günü taşı" penceresi */
+  /** Ay görünümü: haftadaki en dolu gün kadar satır (Excel ızgarası) */
+  minRows?: number;
+  /** Yönetici: günün seçilen kayıtlarını kopyalar (başka uzmanın gününe yapıştırılmak üzere) */
+  onCopy?: (entryIds: number[]) => void;
+  /** Bu gün kopyalandı, yapıştırılmayı bekliyor */
+  copied?: boolean;
+  /** Kopyalanan günde: kopyalamayı bırak */
+  onRelease?: () => void;
+  /** Kopyalanan gün buraya yapıştırılır */
+  onPaste?: () => void;
+  onSaveCompanion: (text: string) => void;
+  /** Günün kiminle geçtiği: "Bireysel" ya da hekim adı */
+  companion: string;
+}) {
+  return (
+    <div
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+      onClick={() => {
+        if (selecting) onPick();
+        // Bilgisayarda sürükle-bırak var; panel yalnız dokunmatik ekranda açılır
+        else if (window.matchMedia("(pointer: coarse)").matches)
+          onOpenDay("full");
+      }}
+      className={cn(
+        "flex flex-col border-b border-slate-300 last:border-b-0 sm:border-l dark:border-slate-600 sm:[&:nth-child(3n+1)]:border-l-0 xl:border-b-0 xl:[&:nth-child(3n+1)]:border-l xl:first:border-l-0",
+        tall ? "min-h-[26rem] gap-1 p-2" : "min-h-[4.5rem]",
+        isDropTarget &&
+          "bg-teal-50 ring-2 ring-teal-500 ring-inset dark:bg-teal-950",
+        selecting &&
+          "cursor-copy hover:bg-teal-50/70 dark:hover:bg-teal-950/60",
+      )}
+    >
+      {/* Excel'deki gün başlığı: tarih · kiminle · bölge */}
+      <div
+        className={cn(
+          "group/head flex flex-col",
+          !tall &&
+            "border-b border-slate-200 bg-slate-100 text-center dark:border-slate-700 dark:bg-slate-800",
+        )}
+      >
+        {/* Excel'deki gibi tam tarih: "8 Aralık 2026 Salı" */}
+        <span
+          title={isToday ? "Bugün" : undefined}
+          className={cn(
+            "group/date relative truncate px-1 font-semibold",
+            (onCopy || onPaste || copied) && "pr-6",
+            // Ay görünümü: tarih Kokpit lacivertinde bir bant
+            !tall && "bg-[#0b3b4c] dark:bg-slate-950",
+            !tall && "text-center",
+            tall ? "py-0.5 text-xs" : "text-[11px] leading-5",
+            // Bugün: lacivert yerine teal bant (ay görünümü) / teal yazı (hafta)
+            isToday
+              ? tall
+                ? "text-teal-700 dark:text-teal-300"
+                : "bg-teal-700 text-white dark:bg-teal-800"
+              : tall
+                ? "text-slate-800 dark:text-slate-100"
+                : "text-white",
+            !tall && "mb-px",
+          )}
+        >
+          {fullDayTitle(date)}
+          {isToday && (
+            <span className="ml-1 font-normal opacity-80">· Bugün</span>
+          )}
+          {/* Yönetici: tarihteki ▾ ile gün menüsü (kopyala / buraya yapıştır) */}
+          {(onCopy || onPaste || copied) && (
+            <DayMenu
+              copied={copied}
+              onCopy={onCopy}
+              items={entries.map((entry) => ({
+                id: entry.id,
+                label: entryLabel(entry, firmById),
+              }))}
+              onPaste={onPaste}
+              onRelease={onRelease}
+              tall={!!tall}
+            />
+          )}
+        </span>
+        {/* Kiminle · bölge: koyu ve okunaklı; boşsa "+ Kiminle / bölge yaz" */}
+        <DayInfo
+          key={`${companion}|${note}`}
+          date={date}
+          companion={companion}
+          region={note}
+          onSaveCompanion={onSaveCompanion}
+          onSaveRegion={onSaveNote}
+        />
+      </div>
+
+      {/* İzin / tatil: bütün gün çalışılmıyor, kutu baştan sona işaretlenir */}
+      {tall && entries.some((entry) => entry.kind === "LEAVE") && (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            const leave = entries.find((entry) => entry.kind === "LEAVE");
+            if (leave) onOpenEntry(leave);
+          }}
+          className="flex flex-1 items-center justify-center gap-1.5 bg-[repeating-linear-gradient(135deg,#f1f5f9_0,#f1f5f9_6px,#e2e8f0_6px,#e2e8f0_12px)] py-2 text-[12px] font-bold tracking-wide text-slate-800 dark:bg-none dark:bg-slate-800 dark:text-slate-100"
+        >
+          <Palmtree className="size-4" aria-hidden />
+          İZİN / TATİL
+        </button>
+      )}
+      <ul className={cn("flex flex-col", tall && "gap-1")}>
+        {entries
+          .filter((entry) => !tall || entry.kind !== "LEAVE")
+          .map((entry) => (
+            <li key={entry.id}>
+              <EntryChip
+                entry={entry}
+                flag={flags.get(entry.id)}
+                firm={entry.firmId ? firmById.get(entry.firmId) : undefined}
+                onOpen={() => onOpenEntry(entry)}
+                disabled={selecting}
+              />
+            </li>
+          ))}
+        {!tall &&
+          Array.from(
+            { length: Math.max(0, minRows - entries.length) },
+            (_, index) =>
+              index === 0 && onTypeFirm && !selecting ? (
+                <li
+                  key="yaz"
+                  className="h-5 border-b border-slate-200 dark:border-slate-700"
+                >
+                  <TypeFirmRow onSubmit={onTypeFirm} />
+                </li>
+              ) : (
+                <li
+                  key={`bos-${index}`}
+                  aria-hidden
+                  className="h-5 border-b border-slate-200 dark:border-slate-700"
+                />
+              ),
+          )}
+      </ul>
+      {tall && onTypeFirm && !selecting && (
+        <div className="mt-1 h-6 rounded border border-dashed border-slate-300 dark:border-slate-600">
+          <TypeFirmRow onSubmit={onTypeFirm} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Takvime yazarken önerilen firma adları (uzmanın listesi) */
+const FIRM_LIST_ID = "isg-firma-secenekleri";
+
+/**
+ * Günün ilk boş satırı: tıklayınca yazılır (Excel'deki gibi). Listemdeki
+ * firmalar önerilir; listede olmayan ad yazılırsa firma listeme de eklenir.
+ */
+function TypeFirmRow({
+  onSubmit,
+}: {
+  onSubmit: (text: string) => Promise<void>;
+}) {
+  const [text, setText] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const submit = async () => {
+    const value = text.trim();
+    if (value.length < 2 || saving) return;
+    setSaving(true);
+    try {
+      await onSubmit(value);
+      setText("");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <input
+      type="text"
+      list={FIRM_LIST_ID}
+      value={text}
+      disabled={saving}
+      aria-label="Firma yaz"
+      title="Firma adını yazıp Enter'a basın. Listenizde yoksa listenize de eklenir."
+      placeholder="+ firma yaz"
+      onClick={(event) => event.stopPropagation()}
+      onChange={(event) =>
+        setText(event.target.value.toLocaleUpperCase("tr-TR"))
+      }
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          void submit();
+        } else if (event.key === "Escape") {
+          setText("");
+          event.currentTarget.blur();
+        }
+      }}
+      onBlur={() => {
+        // Listeden seçilen ad yazıldıysa Enter'a basmadan da eklenir
+        if (text.trim().length >= 2) void submit();
+      }}
+      className="h-full w-full cursor-text bg-transparent px-1 text-center text-[12px] leading-5 font-medium text-slate-900 outline-none placeholder:text-transparent placeholder:normal-case hover:placeholder:text-slate-400 focus:bg-teal-50 focus:placeholder:text-slate-400 disabled:opacity-60 dark:text-slate-100 dark:focus:bg-teal-950"
+    />
+  );
+}
+
+/** Hekim adlarının önerildiği liste (takvim ekranında bir kez çizilir) */
+const COMPANION_LIST_ID = "isg-kiminle-secenekleri";
+
+/** "2026-12-08" → "8 Aralık 2026 Salı" */
+function fullDayTitle(date: string) {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString("tr-TR", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    weekday: "long",
+    timeZone: "UTC",
+  });
+}
+
+/** "Bireysel" mi? (büyük/küçük harf fark etmez) */
+function isSolo(value: string) {
+  return value.trim().toLocaleLowerCase("tr-TR") === "bireysel";
+}
+
+/**
+ * Yönetici: tarih bandının sağında görünen kopyala / yapıştır simgesi.
+ * Kopyalanan gün beklerken diğer günlerde yapıştır simgesi çıkar.
+ */
+function DayMenu({
+  copied,
+  onCopy,
+  onPaste,
+  tall,
+  items,
+  onRelease,
+}: {
+  /** Kopyalanan günde: kopyalamayı bırak */
+  onRelease?: () => void;
+  copied: boolean;
+  onCopy?: (entryIds: number[]) => void;
+  onPaste?: () => void;
+  tall: boolean;
+  /** Günün kayıtları: kopyalarken firma firma seçilir */
+  items: { id: number; label: string }[];
+}) {
+  // Kopyalanacak kayıtları seçme listesi (gün bandının altında açılır)
+  const [picker, setPicker] = useState<{ top: number; left: number } | null>(
+    null,
+  );
+  const [chosen, setChosen] = useState<Set<number>>(new Set());
+  const label = onPaste
+    ? "Kopyalananları buraya yapıştır"
+    : copied
+      ? "Kopyalandı. Bırakmak için basın"
+      : "Kopyala: firmaları seçin";
+  const Icon = onPaste ? ClipboardPaste : copied ? X : Copy;
+  const close = () => setPicker(null);
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={label}
+        title={label}
+        onClick={(event) => {
+          event.stopPropagation();
+          if (onPaste) onPaste();
+          else if (copied) onRelease?.();
+          else if (onCopy && items.length === 1) onCopy([items[0].id]);
+          else if (onCopy) {
+            const rect = event.currentTarget.getBoundingClientRect();
+            setChosen(new Set(items.map((item) => item.id)));
+            setPicker({
+              // Liste ölçekli çizildiği için konum da ölçeğe bölünür
+              top: (rect.bottom + 2) / PAGE_ZOOM,
+              left: Math.max(
+                8,
+                Math.min(
+                  rect.right / PAGE_ZOOM - 208,
+                  window.innerWidth / PAGE_ZOOM - 216,
+                ),
+              ),
+            });
+          }
+        }}
+        className={cn(
+          "absolute top-0 right-0 flex h-full items-center px-1.5",
+          onPaste
+            ? "bg-teal-500 text-white hover:bg-teal-400"
+            : copied
+              ? "bg-teal-700 text-white"
+              : "text-white/85 hover:bg-white/20 hover:text-white",
+          tall && !onPaste && !copied && "text-slate-600 hover:bg-slate-200",
+        )}
+      >
+        <Icon className="size-3.5" aria-hidden />
+      </button>
+      {picker &&
+        createPortal(
+          <div style={{ zoom: PAGE_ZOOM }}>
+            <div className="fixed inset-0 z-40" onClick={close} aria-hidden />
+            <div
+              role="dialog"
+              aria-label="Kopyalanacak firmalar"
+              style={{ top: picker.top, left: picker.left }}
+              className="fixed z-50 flex w-52 flex-col gap-0.5 rounded-md border border-border bg-card p-1.5 text-[12px] text-foreground shadow-lg"
+              onKeyDown={(event) => event.key === "Escape" && close()}
+            >
+              <div className="flex items-center justify-between gap-2 px-1">
+                <span className="text-[12px] font-semibold">
+                  Kopyalanacaklar
+                </span>
+                <button
+                  type="button"
+                  className="text-[12px] text-muted-foreground hover:text-foreground hover:underline"
+                  onClick={() =>
+                    setChosen(
+                      chosen.size === items.length
+                        ? new Set()
+                        : new Set(items.map((item) => item.id)),
+                    )
+                  }
+                >
+                  {chosen.size === items.length ? "Hiçbiri" : "Tümü"}
+                </button>
+              </div>
+              <ul className="flex max-h-52 flex-col overflow-y-auto">
+                {items.map((item) => (
+                  <li key={item.id}>
+                    <label className="flex cursor-pointer items-center gap-1.5 rounded px-1 py-0.5 text-[12px] leading-4 hover:bg-muted">
+                      <input
+                        type="checkbox"
+                        className="size-3.5 shrink-0 accent-teal-700"
+                        checked={chosen.has(item.id)}
+                        onChange={() => {
+                          const next = new Set(chosen);
+                          if (next.has(item.id)) next.delete(item.id);
+                          else next.add(item.id);
+                          setChosen(next);
+                        }}
+                      />
+                      <span className="truncate">{item.label}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              <div className="flex gap-1 pt-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-6 flex-1 px-2 text-[12px]"
+                  disabled={chosen.size === 0}
+                  onClick={() => {
+                    onCopy?.(
+                      items
+                        .filter((item) => chosen.has(item.id))
+                        .map((item) => item.id),
+                    );
+                    close();
+                  }}
+                >
+                  Kopyala ({chosen.size})
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-6 px-2 text-[12px]"
+                  onClick={close}
+                >
+                  Vazgeç
+                </Button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
+
+/** Takvimdeki kaydın görünen adı (kopyalama listesi ve bildirimler) */
+function entryLabel(entry: IsgEntry, firmById: Map<number, IsgCalendarFirm>) {
+  return entry.firmId
+    ? (firmById.get(entry.firmId)?.displayName ?? "Firma")
+    : ISG_KIND_LABEL[entry.kind];
+}
+
+/** Gün başlığının kiminle / bölge şeridi */
+function DayInfo({
+  date,
+  companion,
+  region,
+  onSaveCompanion,
+  onSaveRegion,
+}: {
+  date: string;
+  companion: string;
+  region: string;
+  onSaveCompanion: (text: string) => void;
+  onSaveRegion: (text: string) => void;
+}) {
+  return (
+    <div className="flex flex-col bg-slate-100 py-px dark:bg-slate-800">
+      <CompanionInput
+        date={date}
+        initial={companion}
+        onSave={onSaveCompanion}
+      />
+      <RegionInput date={date} initial={region} onSave={onSaveRegion} />
+    </div>
+  );
+}
+
+/** Günün bölge notu: yazılır, kutudan çıkınca kaydedilir */
+function RegionInput({
+  date,
+  initial,
+  onSave,
+}: {
+  date: string;
+  initial: string;
+  onSave: (text: string) => void;
+}) {
+  const [text, setText] = useState(initial);
+  return (
+    <input
+      value={text}
+      onChange={(event) => setText(event.target.value)}
+      onBlur={() => onSave(text)}
+      onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
+      onClick={(event) => event.stopPropagation()}
+      maxLength={120}
+      placeholder="Bölge"
+      title={text || "Bölge"}
+      aria-label={`${formatIsgDate(date)} bölge notu`}
+      className={cn(
+        "h-[18px] w-full min-w-0 rounded-sm bg-transparent px-1 text-center text-[11.5px] font-bold text-slate-900 uppercase outline-none placeholder:font-normal placeholder:normal-case placeholder:text-slate-400 hover:bg-white focus:bg-white dark:text-slate-100",
+      )}
+    />
+  );
+}
+
+/**
+ * Günün kiminle geçtiği: "Bireysel" ya da hekim adı. Hekimli gün teal
+ * etiketle görünür (kırmızı iptal firmalara ayrıldığı için).
+ */
+function CompanionInput({
+  date,
+  initial,
+  onSave,
+  autoFocus = false,
+}: {
+  date: string;
+  initial: string;
+  onSave: (text: string) => void;
+  autoFocus?: boolean;
+}) {
+  const [text, setText] = useState(initial);
+  const filled = text.trim() !== "";
+  const doctor = filled && !isSolo(text);
+  return (
+    <input
+      value={text}
+      autoFocus={autoFocus}
+      list={COMPANION_LIST_ID}
+      onChange={(event) => setText(event.target.value)}
+      onBlur={() => onSave(text)}
+      onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
+      onClick={(event) => event.stopPropagation()}
+      maxLength={60}
+      placeholder="Kiminle"
+      title="Bireysel ya da hekim adı"
+      aria-label={`${formatIsgDate(date)} kiminle`}
+      className={cn(
+        "h-[18px] w-full min-w-0 rounded-sm px-1 text-center text-[11.5px] font-bold uppercase outline-none placeholder:font-normal placeholder:normal-case placeholder:text-slate-400 focus:bg-white",
+        "bg-transparent hover:bg-white",
+        doctor
+          ? "text-teal-800 dark:text-teal-300"
+          : "text-slate-700 dark:text-slate-300",
+      )}
+    />
+  );
+}
+
+/** Gün işlerinin simgesi */
+const KIND_ICON: Partial<Record<IsgEntryKind, typeof Building2>> = {
+  OFFICE: Building2,
+  HOME_OFFICE: House,
+  TRAINING: GraduationCap,
+  LEAVE: Palmtree,
+};
+function KindIcon({ kind }: { kind: IsgEntryKind }) {
+  const Icon = KIND_ICON[kind];
+  return Icon ? <Icon className="mt-px size-3.5 shrink-0" aria-hidden /> : null;
+}
+
+function EntryChip({
+  entry,
+  firm,
+  flag,
+  onOpen,
+  disabled,
+}: {
+  entry: IsgEntry;
+  firm: IsgCalendarFirm | undefined;
+  flag?: EntryFlag;
+  onOpen: () => void;
+  disabled: boolean;
+}) {
+  const isVisit = entry.kind === "VISIT";
+  const label = isVisit
+    ? (firm?.displayName ?? "Firma")
+    : entry.note
+      ? `${ISG_KIND_LABEL[entry.kind]}: ${entry.note}`
+      : ISG_KIND_LABEL[entry.kind];
+  const highlight = useContext(HighlightContext);
+  const compact = useContext(CompactContext);
+  const flagText = flag
+    ? flag === "FOREIGN" && firm?.expertName
+      ? `${FLAG_INFO[flag].hint} (${firm.expertName})`
+      : FLAG_INFO[flag].hint
+    : null;
+
+  return (
+    <button
+      type="button"
+      draggable
+      onDragStart={(event) =>
+        setPayload(event, { type: "entry", entryId: entry.id })
+      }
+      onClick={(event) => {
+        if (disabled) return;
+        event.stopPropagation();
+        onOpen();
+      }}
+      title={[
+        label,
+        ISG_STATUS_LABEL[entry.status],
+        entry.withPhysician
+          ? `Hekimle${entry.physicianName ? `: ${entry.physicianName}` : ""}`
+          : isVisit
+            ? "Bireysel"
+            : null,
+        entry.note && isVisit ? entry.note : null,
+        firm && firm.name !== label ? firm.name : null,
+        flagText,
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+      className={cn(
+        "group flex w-full cursor-grab items-start gap-1 text-left active:cursor-grabbing",
+        compact
+          ? // Ay görünümü: Excel hücresi gibi — tek satır, ortalı, renk hücrenin tamamında
+            cn(
+              "h-5 items-center justify-center rounded-none border-0 border-b border-b-slate-300 px-1 text-center text-[12px] leading-5 whitespace-nowrap text-slate-900 dark:border-b-slate-600 dark:text-slate-100",
+              !isVisit &&
+                "bg-slate-200 font-semibold tracking-wide text-slate-800 uppercase dark:bg-slate-700 dark:text-slate-100",
+              isVisit &&
+                entry.status === "PLANNED" &&
+                (flag ? FLAG_INFO[flag].fill : "hover:bg-slate-50"),
+              highlight && isVisit && !flag && "opacity-45",
+              isVisit &&
+                entry.status === "DONE" &&
+                "bg-emerald-100 text-emerald-900 dark:bg-emerald-900 dark:text-emerald-100",
+              isVisit &&
+                entry.status === "MISSED" &&
+                "bg-slate-100 text-slate-500 line-through dark:bg-slate-800 dark:text-slate-400",
+            )
+          : cn(
+              "rounded-md border px-1.5 py-1 text-[13px] leading-snug",
+              !isVisit &&
+                "border-slate-300 bg-slate-100 font-semibold text-slate-800 uppercase dark:bg-slate-800 dark:text-slate-100",
+              isVisit &&
+                entry.status === "PLANNED" &&
+                (flag && highlight
+                  ? FLAG_INFO[flag].tint
+                  : "border-border bg-background hover:border-teal-500/60"),
+              // Vurgu açıkken sorunsuz ziyaretler geri planda kalır
+              highlight && isVisit && !flag && "opacity-45",
+              isVisit &&
+                entry.status === "DONE" &&
+                "border-emerald-500/40 bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100",
+              isVisit &&
+                entry.status === "MISSED" &&
+                "border-slate-300 bg-slate-100 text-slate-500 line-through dark:bg-slate-800 dark:text-slate-400",
+              // Excel'deki renkler: sol şeritte kontrol işareti
+              flag && (highlight ? "border-l-[5px]" : "border-l-[3px]"),
+              flag && FLAG_INFO[flag].stripe,
+            ),
+      )}
+    >
+      {entry.status === "DONE" && (
+        <Check className="mt-px size-3 shrink-0" strokeWidth={3} aria-hidden />
+      )}
+      {!isVisit && !compact && KIND_ICON[entry.kind] && (
+        <KindIcon kind={entry.kind} />
+      )}
+      <span
+        className={cn("min-w-0", compact ? "truncate" : "flex-1 break-words")}
+      >
+        {label}
+      </span>
+      {entry.withPhysician && (
+        <span className="shrink-0 rounded bg-teal-100 px-1 text-[10px] font-semibold text-teal-800 no-underline dark:bg-teal-900 dark:text-teal-100">
+          DR
+        </span>
+      )}
+    </button>
+  );
+}
+
+/* ---------- Sağdaki firma listesi ---------- */
+
+function FirmSidebar({
+  onHide,
+  expertId,
+  firms,
+  counts,
+  firmFlags,
+  selected,
+  onSelect,
+  expertParam,
+  firmsHref,
+  onFirmAdded,
+  showToast,
+}: {
+  firms: IsgCalendarFirm[];
+  counts: Map<number, { planned: number; done: number }>;
+  /** Firmanın bu ayki kontrol işareti: listede aynı renkle gösterilir */
+  firmFlags: Map<number, EntryFlag>;
+  selected: Payload | null;
+  onSelect: (payload: Payload | null) => void;
+  expertParam: number | null;
+  onHide: () => void;
+  /** Takvimi açılan uzman: aramada onun firmaları tekrar gösterilmez */
+  expertId: number | null;
+  firmsHref: string;
+  onFirmAdded: () => void;
+  showToast: ReturnType<typeof useToasts>["showToast"];
+}) {
+  const highlight = useContext(HighlightContext);
+  const [search, setSearch] = useState("");
+  // Kısa adı düzenlenen firma (kalem simgesi)
+  const [editing, setEditing] = useState<{ id: number; text: string } | null>(
+    null,
+  );
+  const [adding, setAdding] = useState(false);
+  const [pool, setPool] = useState<{
+    query: string;
+    firms: IsgFirmSearchResult[];
+  } | null>(null);
+
+  // Aranan ad listede yoksa bütün OSGB firmalarında da ara (kısa bekleme ile)
+  const poolQuery = search.trim();
+  useEffect(() => {
+    if (poolQuery.length < 2) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      searchIsgFirms(poolQuery, expertId)
+        .then(
+          (found) => !cancelled && setPool({ query: poolQuery, firms: found }),
+        )
+        .catch(() => undefined);
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [poolQuery, expertId]);
+  const poolFirms =
+    poolQuery.length >= 2 && pool?.query === poolQuery ? pool.firms : [];
+
+  const own = firms.filter((firm) => firm.isOwn && firm.status === "ACTIVE");
+  const q = search.trim().toLocaleLowerCase("tr-TR");
+  const visible = own.filter(
+    (firm) =>
+      !q ||
+      `${firm.displayName} ${firm.name} ${firm.district ?? ""}`
+        .toLocaleLowerCase("tr-TR")
+        .includes(q),
+  );
+  const missingCount = own.filter(
+    (firm) => (counts.get(firm.id)?.planned ?? 0) < firm.monthlyVisits,
+  ).length;
+
+  const saveShortName = async (id: number, text: string) => {
+    try {
+      await updateIsgFirm(id, { shortName: text.trim() || null });
+      setEditing(null);
+      onFirmAdded();
+    } catch (err) {
+      showToast({ kind: "error", title: errorMessage(err) });
+    }
+  };
+
+  /** Aranan firma hiçbir yerde yoksa: yazılan adla yeni firma, takvimdeki uzmana */
+  const addFirm = async () => {
+    const name = search.trim();
+    if (name.length < 2) return;
+    setAdding(true);
+    try {
+      // Takvimdeki uzmana atanır (yönetici kendi takviminde eklese de atanmamış kalmasın)
+      const result = await createIsgFirms({
+        expertId: expertParam,
+        names: [name],
+      });
+      if (result.claimed)
+        showToast({
+          kind: "success",
+          title: "Firma listede vardı; listenize eklendi.",
+        });
+      setSearch("");
+      onFirmAdded();
+    } catch (err) {
+      showToast({ kind: "error", title: errorMessage(err) });
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const isSelected = (payload: Payload) =>
+    selected?.type === payload.type &&
+    (payload.type === "firm"
+      ? selected.type === "firm" && selected.firmId === payload.firmId
+      : payload.type === "kind" &&
+        selected.type === "kind" &&
+        selected.kind === payload.kind);
+
+  const toggle = (payload: Payload) =>
+    onSelect(isSelected(payload) ? null : payload);
+
+  return (
+    <aside
+      aria-label="Firma listem"
+      className="order-1 flex max-h-80 flex-col overflow-hidden rounded-2xl border border-border bg-card lg:sticky lg:top-4 lg:order-2 lg:max-h-[calc(100dvh-6rem)]"
+    >
+      <FirmMatches
+        expertId={expertParam}
+        reloadKey={firms}
+        onMerged={onFirmAdded}
+        showToast={showToast}
+      />
+      <div className="flex flex-col gap-1.5 border-b border-border p-2">
+        <div className="flex items-center justify-between gap-2">
+          <h2
+            className="text-sm font-semibold"
+            title="Firmaların yanındaki sayı: bu ay planlanan / gereken ziyaret"
+          >
+            Firma listem{" "}
+            <span className="font-normal text-muted-foreground">
+              ({own.length})
+            </span>
+          </h2>
+          <span className="flex items-center gap-2">
+            <Link
+              href={firmsHref}
+              className="text-xs text-muted-foreground hover:text-foreground hover:underline"
+            >
+              Düzenle
+            </Link>
+            <button
+              type="button"
+              onClick={onHide}
+              className="text-xs text-muted-foreground hover:text-foreground hover:underline"
+              title="Takvim bütün genişliği kullansın"
+            >
+              Gizle
+            </button>
+          </span>
+        </div>
+        {missingCount > 0 && (
+          <p className="text-xs text-amber-700 dark:text-amber-300">
+            {missingCount} firmanın bu ay planı eksik.
+          </p>
+        )}
+        <label className="flex h-8 items-center gap-2 rounded-lg border border-input bg-background px-2 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40">
+          <Search
+            className="size-3.5 shrink-0 text-muted-foreground"
+            aria-hidden
+          />
+          <span className="sr-only">Firma ara</span>
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Firma ara"
+            className="w-full min-w-0 bg-transparent text-base outline-none placeholder:text-muted-foreground sm:text-xs"
+          />
+        </label>
+        <div className="flex flex-wrap gap-1">
+          {ISG_DAY_KINDS.map(({ kind, label }) => (
+            <button
+              key={kind}
+              type="button"
+              draggable
+              onDragStart={(event) => setPayload(event, { type: "kind", kind })}
+              onClick={() => toggle({ type: "kind", kind })}
+              className={cn(
+                "cursor-grab rounded-md border border-dashed px-2 py-0.5 text-[11px] text-muted-foreground italic hover:text-foreground",
+                isSelected({ type: "kind", kind }) &&
+                  "border-teal-600 bg-teal-50 text-teal-900 not-italic dark:bg-teal-950 dark:text-teal-100",
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <ul className="min-h-0 flex-1 overflow-y-auto p-1.5">
+        {visible.map((firm) => {
+          const count = counts.get(firm.id) ?? { planned: 0, done: 0 };
+          const complete = count.planned >= firm.monthlyVisits;
+          const active = isSelected({ type: "firm", firmId: firm.id });
+          const flag = firmFlags.get(firm.id);
+          return (
+            <li key={firm.id} className="group/firm relative">
+              {editing?.id === firm.id ? (
+                <form
+                  className="flex items-center gap-1 px-1.5 py-1"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void saveShortName(firm.id, editing.text);
+                  }}
+                >
+                  <Input
+                    autoFocus
+                    value={editing.text}
+                    onChange={(event) =>
+                      setEditing({ id: firm.id, text: event.target.value })
+                    }
+                    onKeyDown={(event) =>
+                      event.key === "Escape" && setEditing(null)
+                    }
+                    maxLength={60}
+                    placeholder={firm.displayName}
+                    aria-label="Kısa ad"
+                    className="h-7 text-xs"
+                  />
+                  <Button
+                    type="submit"
+                    size="icon-sm"
+                    aria-label="Kısa adı kaydet"
+                  >
+                    <Check aria-hidden />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label="Vazgeç"
+                    onClick={() => setEditing(null)}
+                  >
+                    <X aria-hidden />
+                  </Button>
+                </form>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    draggable
+                    onDragStart={(event) =>
+                      setPayload(event, { type: "firm", firmId: firm.id })
+                    }
+                    onClick={() => toggle({ type: "firm", firmId: firm.id })}
+                    className={cn(
+                      "group flex w-full cursor-grab items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-sm hover:bg-muted active:cursor-grabbing",
+                      flag &&
+                        highlight &&
+                        !active &&
+                        cn(
+                          "mb-0.5 border border-l-[5px]",
+                          FLAG_INFO[flag].tint,
+                          FLAG_INFO[flag].stripe,
+                        ),
+                      active &&
+                        "bg-teal-50 ring-1 ring-teal-600 dark:bg-teal-950",
+                    )}
+                  >
+                    <GripVertical
+                      className="size-3.5 shrink-0 text-muted-foreground/50 group-hover:text-muted-foreground"
+                      aria-hidden
+                    />
+                    <span
+                      className="min-w-0 flex-1"
+                      title={[
+                        firm.name,
+                        firm.district,
+                        flag ? FLAG_INFO[flag].title : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    >
+                      <span className="flex items-center gap-1.5 truncate text-xs font-medium">
+                        {flag && !highlight && (
+                          <span
+                            className={cn(
+                              "size-2 shrink-0 rounded-full",
+                              FLAG_INFO[flag].dot,
+                            )}
+                            aria-hidden
+                          />
+                        )}
+                        <span className="truncate">{firm.displayName}</span>
+                      </span>
+                      {/* Kısa adın altında resmi unvan ve ilçe */}
+                      {(firm.name !== firm.displayName || firm.district) && (
+                        <span className="block truncate text-[10px] leading-tight text-muted-foreground">
+                          {[
+                            firm.name !== firm.displayName ? firm.name : null,
+                            firm.district,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                      )}
+                    </span>
+                    {firm.monthlyVisits > 0 && (
+                      <span
+                        title={`Bu ay planlanan ${count.planned}, gereken ${firm.monthlyVisits}, gidilen ${count.done}`}
+                        className={cn(
+                          "shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-semibold tabular-nums",
+                          complete
+                            ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-100"
+                            : "bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-100",
+                        )}
+                      >
+                        {count.planned}/{firm.monthlyVisits}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditing({
+                        id: firm.id,
+                        text: firm.shortName ?? firm.displayName,
+                      })
+                    }
+                    title="Kısa adı değiştir"
+                    aria-label={`${firm.displayName} kısa adını değiştir`}
+                    className="absolute top-1/2 right-12 hidden -translate-y-1/2 rounded-md bg-card p-1 text-muted-foreground shadow-sm group-hover/firm:block hover:text-foreground focus-visible:block"
+                  >
+                    <Pencil className="size-3.5" aria-hidden />
+                  </button>
+                </>
+              )}
+            </li>
+          );
+        })}
+        {own.length === 0 && (
+          <li className="px-2 py-6 text-center text-xs text-muted-foreground">
+            Henüz firma yok. Yukarıdaki kutuya firma adını yazıp bulun ya da{" "}
+            <Link href={firmsHref} className="underline">
+              Firmalar
+            </Link>{" "}
+            sayfasından ekleyin.
+          </li>
+        )}
+        {own.length > 0 && visible.length === 0 && poolFirms.length === 0 && (
+          <li className="px-2 py-6 text-center text-xs text-muted-foreground">
+            Aramaya uyan firma yok.
+          </li>
+        )}
+        {poolFirms.length > 0 && (
+          <li className="mt-2 border-t border-border px-1.5 pt-2 pb-1 text-[11px] font-semibold text-muted-foreground uppercase">
+            Diğer OSGB firmaları
+            <span className="block font-normal normal-case">
+              Atanmamış firma takvime bırakılınca listenize eklenir. Yeşil
+              çizgililer başka uzmanın firması.
+            </span>
+          </li>
+        )}
+        {poolFirms.map((firm) => {
+          const free = !firm.expertId;
+          const payload: Payload = {
+            type: "firm",
+            firmId: firm.id,
+            name: firm.displayName,
+            foreign: !free,
+          };
+          return (
+            <li key={`pool-${firm.id}`}>
+              <button
+                type="button"
+                draggable
+                onDragStart={(event) => setPayload(event, payload)}
+                onClick={() => toggle(payload)}
+                title={
+                  free
+                    ? "Takvime bırakınca listenize eklenir"
+                    : `${firm.expertName} adlı uzmanın firması. Takvime konabilir (izin, vekâlet), firma onun listesinde kalır.`
+                }
+                className={cn(
+                  "group flex w-full cursor-grab items-center gap-1.5 rounded-lg px-1.5 py-1.5 text-left text-sm hover:bg-muted active:cursor-grabbing",
+                  !free && "border-l-4 border-l-sky-600",
+                  isSelected(payload) &&
+                    "bg-teal-50 ring-1 ring-teal-600 dark:bg-teal-950",
+                )}
+              >
+                {free ? (
+                  <Plus
+                    className="size-3.5 shrink-0 text-teal-600"
+                    aria-hidden
+                  />
+                ) : (
+                  <span className="size-3.5 shrink-0" aria-hidden />
+                )}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-xs font-medium">
+                    {firm.displayName}
+                  </span>
+                  <span className="block truncate text-[10px] leading-tight text-muted-foreground">
+                    {[
+                      firm.name !== firm.displayName ? firm.name : null,
+                      firm.district,
+                      free ? "atanmamış" : `uzman: ${firm.expertName}`,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+
+      {poolQuery.length >= 2 && pool?.query === poolQuery && (
+        <div className="border-t border-border p-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-auto w-full justify-start py-1.5 text-left text-xs whitespace-normal text-muted-foreground"
+            disabled={adding}
+            onClick={() => void addFirm()}
+          >
+            {adding ? (
+              <LoaderCircle className="animate-spin" aria-hidden />
+            ) : (
+              <Plus aria-hidden />
+            )}
+            <span>
+              Aradığınız firma listede yok mu?{" "}
+              <strong className="text-foreground">“{poolQuery}”</strong> adıyla
+              yeni firma ekleyin.
+            </span>
+          </Button>
+        </div>
+      )}
+    </aside>
+  );
+}
+
+/* ---------- Eşleşme önerileri ---------- */
+
+/**
+ * Haftalık Kokpit aktarımında gelen firma, uzmanın kendi eklediği firmaya
+ * benziyorsa uzmana sorulur. "Aynı firma": kayıtlar birleşir, uzmanın yazdığı
+ * ad kısa ad olarak kalır. "Farklı firma": bir daha sorulmaz.
+ */
+function FirmMatches({
+  expertId,
+  reloadKey,
+  onMerged,
+  showToast,
+}: {
+  expertId: number | null;
+  /** Değişince öneriler yeniden okunur (takvim yenilendiğinde) */
+  reloadKey: unknown;
+  onMerged: () => void;
+  showToast: ReturnType<typeof useToasts>["showToast"];
+}) {
+  const [matches, setMatches] = useState<IsgFirmMatch[]>([]);
+  const [busy, setBusy] = useState<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchIsgFirmMatches(expertId)
+      .then((rows) => !cancelled && setMatches(rows))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [expertId, reloadKey]);
+
+  if (matches.length === 0) return null;
+
+  const answer = async (match: IsgFirmMatch, same: boolean) => {
+    setBusy(match.id);
+    try {
+      await answerIsgFirmMatch(match.id, same);
+      setMatches((rows) =>
+        rows.filter((row) =>
+          same ? row.firm.id !== match.firm.id : row.id !== match.id,
+        ),
+      );
+      showToast({
+        kind: "success",
+        title: same
+          ? `${match.firm.displayName} Kokpit kaydıyla eşleşti.`
+          : "Farklı firma olarak kaydedildi.",
+        description: same
+          ? "Takvimde ve listelerde kısa adı aynı kalır."
+          : undefined,
+      });
+      if (same) onMerged();
+    } catch (err) {
+      showToast({ kind: "error", title: errorMessage(err) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="flex max-h-60 flex-col gap-2 overflow-y-auto border-b border-amber-200 bg-amber-50 p-2">
+      <p className="text-xs font-semibold text-amber-900">
+        Eşleşme önerisi ({matches.length})
+      </p>
+      {matches.map((match) => (
+        <div
+          key={match.id}
+          className="flex flex-col gap-1.5 rounded-lg border border-amber-200 bg-white p-2 text-xs"
+        >
+          <p className="leading-snug text-slate-700">
+            Eklediğiniz{" "}
+            <strong className="text-slate-900">{match.firm.displayName}</strong>
+            , Kokpit&apos;e şu adla gelmiş olabilir:
+          </p>
+          <p className="leading-snug font-semibold text-slate-900">
+            {match.official.name}
+            {match.official.district && (
+              <span className="font-normal text-slate-500">
+                {" "}
+                · {match.official.district}
+              </span>
+            )}
+          </p>
+          <div className="flex gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              className="h-7 flex-1 text-xs"
+              disabled={busy === match.id}
+              onClick={() => void answer(match, true)}
+            >
+              Aynı firma
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 flex-1 text-xs"
+              disabled={busy === match.id}
+              onClick={() => void answer(match, false)}
+            >
+              Farklı firma
+            </Button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* ---------- Kontroller ---------- */
+
+/** Excel'deki kontrol tabloları, aynı başlık ve sırayla */
+const CHECK_TABLES: {
+  category: IsgCheckCategory;
+  title: string;
+  /** Çipteki kısa ad */
+  short: string;
+  dot: string;
+  /** Takvimdeki kartın sol şeridiyle aynı renk */
+  stripe: string;
+  /** Tablo başlığının üst çizgisi ve zemini */
+  head: string;
+  /** Kayıt sayısı rozeti */
+  pill: string;
+  flag?: EntryFlag;
+}[] = [
+  {
+    category: "MUKERRER",
+    short: "Mükerrer",
+    title: "MÜKERRER YAZILANLAR",
+    dot: "bg-yellow-400",
+    stripe: "border-l-yellow-400",
+    head: "border-t-yellow-400",
+    pill: "bg-yellow-400 text-yellow-950",
+    flag: "EXTRA",
+  },
+  {
+    category: "OP_OLAN_BURADA_OLMAYAN",
+    short: "Burada olmayan",
+    title: "OP. OLAN BURADA OLMAYAN FİRMALAR",
+    dot: "bg-slate-500",
+    stripe: "border-l-slate-500",
+    head: "border-t-slate-500",
+    pill: "bg-slate-500 text-white",
+  },
+  {
+    category: "OP_BULUNAMAYAN",
+    short: "Bulunamayan",
+    title: "OP. BULUNAMAYAN FİRMALAR",
+    dot: "bg-orange-500",
+    stripe: "border-l-orange-500",
+    head: "border-t-orange-500",
+    pill: "bg-orange-500 text-white",
+    flag: "UNREGISTERED",
+  },
+  {
+    category: "OP_FARKLI_UZMANDA",
+    short: "Farklı uzmanda",
+    title: "OP. FARKLI UZMANDA OLAN FİRMALAR",
+    dot: "bg-sky-600",
+    stripe: "border-l-sky-600",
+    head: "border-t-sky-600",
+    pill: "bg-sky-600 text-white",
+    flag: "FOREIGN",
+  },
+  {
+    category: "GIDEN_VE_ATALI",
+    short: "Giden ve atalı",
+    title: "GİDEN VE ATALI UZMAN",
+    dot: "bg-violet-600",
+    stripe: "border-l-violet-600",
+    head: "border-t-violet-600",
+    pill: "bg-violet-600 text-white",
+  },
+  {
+    category: "IPTAL",
+    short: "İptal",
+    title: "İPTAL FİRMALAR",
+    dot: "bg-red-600",
+    stripe: "border-l-red-600",
+    head: "border-t-red-600",
+    pill: "bg-red-600 text-white",
+    flag: "ENDED",
+  },
+];
+
+type CheckRow = {
+  key: string;
+  /** Excel'deki birinci sütun: firma */
+  text: string;
+  /** İkinci sütun: açıklama */
+  note?: string | null;
+  auto: boolean;
+  noteId?: number;
+};
+
+/**
+ * Kontrol tabloları. Her tabloda iki tür satır var: sistemin takvimden
+ * kendisi bulduğu ("otomatik") ve uzmanın elle yazdığı (firma ya da not).
+ * "summary" takvimin üstündeki tek satır; tıklanınca alttaki tablolara iner.
+ */
+function Checks({
+  variant,
+  checks,
+  firmById,
+  firms,
+  notes,
+  onAddNote,
+  onDeleteNote,
+  onUpdateNote,
+  resolveDrop,
+}: {
+  /** summary: üstte sayılı çipler · tables: altta tablolar */
+  variant: "summary" | "tables";
+  checks: {
+    missing: { firm: IsgCalendarFirm; planned: number }[];
+    flagged: Record<EntryFlag, IsgEntry[]>;
+  };
+  firmById: Map<number, IsgCalendarFirm>;
+  firms: IsgCalendarFirm[];
+  notes: IsgCheckNote[];
+  onAddNote?: (
+    category: IsgCheckCategory,
+    text: string,
+    firmId: number | null,
+    note?: string | null,
+  ) => Promise<void>;
+  onUpdateNote?: (id: number, note: string | null) => Promise<void>;
+  onDeleteNote?: (id: number) => Promise<void>;
+  resolveDrop?: (
+    payload: Payload,
+  ) => { text: string; firmId: number | null } | null;
+}) {
+  const day = (entry: IsgEntry) => formatIsgDate(entry.date).slice(0, 5);
+
+  const rowsFor = (category: IsgCheckCategory): CheckRow[] => {
+    // Yalnız mükerrer otomatik gelir; diğer tablolara uzman elle ekler
+    let auto: CheckRow[] = [];
+    if (category === "MUKERRER") {
+      const byFirm = new Map<number, IsgEntry[]>();
+      for (const entry of checks.flagged.EXTRA) {
+        byFirm.set(entry.firmId!, [
+          ...(byFirm.get(entry.firmId!) ?? []),
+          entry,
+        ]);
+      }
+      auto = [...byFirm.entries()].map(([firmId, list]) => ({
+        key: `x${firmId}`,
+        text: firmById.get(firmId)?.displayName ?? "Firma",
+        note: list
+          .sort((x, y) => x.date.localeCompare(y.date))
+          .map(day)
+          .join(", "),
+        auto: true,
+      }));
+    }
+    const manual = notes
+      .filter((note) => note.category === category)
+      .map((note) => ({
+        key: `n${note.id}`,
+        text: note.text,
+        note: note.note,
+        auto: false,
+        noteId: note.id,
+      }));
+    return [...auto, ...manual];
+  };
+
+  const tables = CHECK_TABLES.map((table) => ({
+    ...table,
+    rows: rowsFor(table.category),
+  }));
+  if (variant === "tables") {
+    // Excel'deki gibi takvimin altında, başlıkları Excel'le aynı tablolar
+    return (
+      <section
+        id="kontrol-tablolari"
+        aria-label="Kontrol tabloları"
+        className="grid scroll-mt-4 gap-3 sm:grid-cols-2 xl:grid-cols-3"
+      >
+        {tables.map((table) => (
+          <CheckTable
+            key={table.category}
+            title={table.title}
+            stripe={table.stripe}
+            head={table.head}
+            pill={table.pill}
+            rows={table.rows}
+            firms={firms}
+            onAdd={
+              onAddNote
+                ? (text, firmId, note) =>
+                    onAddNote(table.category, text, firmId, note)
+                : undefined
+            }
+            onDelete={onDeleteNote}
+            onUpdate={onUpdateNote}
+            resolveDrop={resolveDrop}
+          />
+        ))}
+      </section>
+    );
+  }
+
+  // Üstte özet: sayılı çipler; basınca alttaki tabloya iner
+  return (
+    <div className="flex h-full flex-wrap items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-sm">
+      <span className="mr-1 inline-flex items-center gap-1.5 font-medium">
+        <CircleAlert className="size-4 shrink-0 text-amber-600" aria-hidden />
+        Kontroller
+      </span>
+      {tables.map((table) => (
+        <button
+          key={table.category}
+          type="button"
+          title={table.title}
+          onClick={() =>
+            document
+              .getElementById("kontrol-tablolari")
+              ?.scrollIntoView({ behavior: "smooth" })
+          }
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs",
+            table.rows.length
+              ? "border-border bg-background font-medium text-foreground hover:border-foreground/30"
+              : "border-transparent text-muted-foreground hover:bg-muted",
+          )}
+        >
+          <span
+            className={cn(
+              "size-2 rounded-full",
+              table.rows.length ? table.dot : "bg-muted-foreground/30",
+            )}
+            aria-hidden
+          />
+          {table.short}
+          <span className="tabular-nums">{table.rows.length}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Tek kontrol tablosu: satırlar + "+ Ekle" (listeden firma ya da serbest not) */
+function CheckTable({
+  title,
+  head,
+  pill,
+  rows,
+  firms,
+  onAdd,
+  onDelete,
+  onUpdate,
+  resolveDrop,
+}: {
+  title: string;
+  stripe: string;
+  head: string;
+  pill: string;
+  rows: CheckRow[];
+  firms: IsgCalendarFirm[];
+  onAdd?: (
+    text: string,
+    firmId: number | null,
+    note: string | null,
+  ) => Promise<void>;
+  onDelete?: (id: number) => Promise<void>;
+  onUpdate?: (id: number, note: string | null) => Promise<void>;
+  /** Sürüklenen firma / takvim kaydı → tabloya yazılacak firma */
+  resolveDrop?: (
+    payload: Payload,
+  ) => { text: string; firmId: number | null } | null;
+}) {
+  const [over, setOver] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [text, setText] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  // Silinmek üzere onay bekleyen satır
+  const [confirming, setConfirming] = useState<number | null>(null);
+  const listId = `isg-check-${title.replace(/[^A-ZÇĞİÖŞÜ]/g, "")}`;
+
+  const submit = async () => {
+    const value = text.trim();
+    if (!value || !onAdd) return;
+    // Yazılan, takvimdeki bir firmanın adıysa firmaya bağlanır
+    const lower = value.toLocaleLowerCase("tr-TR");
+    const firm = firms.find(
+      (item) =>
+        item.displayName.toLocaleLowerCase("tr-TR") === lower ||
+        item.name.toLocaleLowerCase("tr-TR") === lower,
+    );
+    setBusy(true);
+    try {
+      await onAdd(value, firm?.id ?? null, note.trim() || null);
+      setText("");
+      setNote("");
+      setAdding(false);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Sağdaki listeden firma ya da takvimden kayıt sürüklenip bırakılabilir
+  const drop = async (event: DragEvent) => {
+    event.preventDefault();
+    setOver(false);
+    const payload = readPayload(event);
+    const item = payload && resolveDrop?.(payload);
+    if (!item || !onAdd) return;
+    if (rows.some((row) => !row.auto && row.text === item.text)) return;
+    setBusy(true);
+    try {
+      await onAdd(item.text, item.firmId, null);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section
+      onDragOver={(event) => {
+        if (!onAdd || !event.dataTransfer.types.includes(DRAG_TYPE)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+        if (!over) setOver(true);
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node))
+          setOver(false);
+      }}
+      onDrop={(event) => void drop(event)}
+      className={cn(
+        "flex flex-col overflow-hidden rounded-lg border border-t-[3px] border-border bg-card shadow-xs",
+        head,
+        over && "bg-teal-50 ring-2 ring-teal-500 dark:bg-teal-950",
+      )}
+    >
+      <h3 className="flex items-center justify-between gap-2 border-b border-border bg-muted/30 px-3 py-2 text-[11px] font-semibold tracking-wide text-foreground">
+        {title}
+        <span
+          className={cn(
+            "min-w-6 rounded-full px-1.5 py-0.5 text-center text-[11px] font-semibold tabular-nums",
+            rows.length ? pill : "bg-muted text-muted-foreground",
+          )}
+        >
+          {rows.length}
+        </span>
+      </h3>
+
+      {/* Excel'deki gibi iki sütun: firma | açıklama */}
+      <table className="w-full table-fixed border-collapse text-[12.5px]">
+        <colgroup>
+          <col className="w-[45%]" />
+          <col />
+          <col className="w-7" />
+        </colgroup>
+        <tbody>
+          {rows.map((row) => (
+            <tr
+              key={row.key}
+              className="group/row border-b border-slate-200 dark:border-slate-700"
+            >
+              <td className="border-r border-slate-200 bg-slate-100 px-2 py-1 align-top font-semibold text-slate-900 uppercase dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
+                {row.text}
+              </td>
+              <td className="px-1 py-0.5 align-top text-slate-800 dark:text-slate-200">
+                {row.auto || !row.noteId || !onUpdate ? (
+                  <span className="block px-1 py-0.5">{row.note}</span>
+                ) : (
+                  <NoteInput
+                    key={row.note ?? ""}
+                    initial={row.note ?? ""}
+                    label={`${row.text} açıklaması`}
+                    onSave={(value) => onUpdate(row.noteId!, value || null)}
+                  />
+                )}
+              </td>
+              <td className="px-0.5 py-1 text-center align-top">
+                {!row.auto && row.noteId && onDelete && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirming(row.noteId!)}
+                    aria-label={`${row.text} satırını sil`}
+                    title="Sil"
+                    className="rounded p-0.5 text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:text-destructive focus-visible:opacity-100"
+                  >
+                    <X className="size-3" aria-hidden />
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {rows.length === 0 && (
+        <p className="px-3 py-2 text-[13px] text-muted-foreground">Yok</p>
+      )}
+
+      {confirming !== null && (
+        <div className="flex items-center justify-end gap-1 border-b border-border bg-red-50 px-2 py-1 text-xs dark:bg-red-950">
+          <span className="mr-auto">
+            {rows.find((row) => row.noteId === confirming)?.text} silinsin mi?
+          </span>
+          <button
+            type="button"
+            autoFocus
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await onDelete?.(confirming);
+              } finally {
+                setBusy(false);
+                setConfirming(null);
+              }
+            }}
+            className="rounded bg-destructive px-1.5 py-0.5 font-medium text-white hover:bg-destructive/90 disabled:opacity-60"
+          >
+            Sil
+          </button>
+          <button
+            type="button"
+            onClick={() => setConfirming(null)}
+            className="rounded px-1.5 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            Vazgeç
+          </button>
+        </div>
+      )}
+
+      <div className="p-2">
+        {onAdd &&
+          (adding ? (
+            <form
+              className="grid grid-cols-[45%_1fr_auto] gap-1"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void submit();
+              }}
+            >
+              <Input
+                autoFocus
+                list={listId}
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                onKeyDown={(event) =>
+                  event.key === "Escape" && setAdding(false)
+                }
+                maxLength={300}
+                placeholder="Firma"
+                aria-label={`${title}: firma`}
+                className="h-7 text-xs"
+              />
+              <Input
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                onKeyDown={(event) =>
+                  event.key === "Escape" && setAdding(false)
+                }
+                maxLength={300}
+                placeholder="Açıklama (isteğe bağlı)"
+                aria-label={`${title}: açıklama`}
+                className="h-7 text-xs"
+              />
+              <datalist id={listId}>
+                {firms.map((firm) => (
+                  <option key={firm.id} value={firm.displayName} />
+                ))}
+              </datalist>
+              <Button
+                type="submit"
+                size="icon-sm"
+                disabled={busy || !text.trim()}
+                aria-label="Ekle"
+              >
+                {busy ? (
+                  <LoaderCircle className="animate-spin" aria-hidden />
+                ) : (
+                  <Check aria-hidden />
+                )}
+              </Button>
+            </form>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setAdding(true)}
+              className="inline-flex w-fit items-center gap-1 px-1 text-xs text-teal-700 hover:underline dark:text-teal-300"
+            >
+              <Plus className="size-3" aria-hidden />
+              Ekle
+            </button>
+          ))}
+      </div>
+    </section>
+  );
+}
+
+/** Kontrol satırının açıklaması: yazılır, kutudan çıkınca kaydedilir */
+function NoteInput({
+  initial,
+  label,
+  onSave,
+}: {
+  initial: string;
+  label: string;
+  onSave: (value: string) => void;
+}) {
+  const [value, setValue] = useState(initial);
+  return (
+    <input
+      value={value}
+      onChange={(event) => setValue(event.target.value)}
+      onBlur={() => value.trim() !== initial && onSave(value.trim())}
+      onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
+      maxLength={300}
+      placeholder="Açıklama yaz"
+      aria-label={label}
+      className="w-full rounded-sm bg-transparent px-1 py-0.5 outline-none placeholder:text-slate-400 hover:bg-slate-50 focus:bg-white focus:ring-1 focus:ring-teal-500 dark:hover:bg-slate-800"
+    />
+  );
+}
+
+function Legend() {
+  const items = [
+    { label: "Planlandı", className: "border-border bg-background" },
+    {
+      label: "Gidildi",
+      className: "border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950",
+    },
+    {
+      label: "Gidilmedi",
+      className: "border-slate-300 bg-slate-100 dark:bg-slate-800",
+    },
+    {
+      label: "Ofis, eğitim…",
+      className: "border-dashed border-border bg-muted/60",
+    },
+  ];
+  return (
+    <ul className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+      {items.map((item) => (
+        <li key={item.label} className="inline-flex items-center gap-1.5">
+          <span
+            className={cn(
+              "inline-block h-3 w-5 rounded border",
+              item.className,
+            )}
+            aria-hidden
+          />
+          {item.label}
+        </li>
+      ))}
+      <li className="inline-flex items-center gap-1.5">
+        <span className="rounded bg-sky-100 px-1 text-[10px] font-semibold text-sky-800 dark:bg-sky-900 dark:text-sky-100">
+          DR
+        </span>
+        Hekimle gidildi
+      </li>
+      {FLAG_ORDER.map((flag) => (
+        <li key={flag} className="inline-flex items-center gap-1.5">
+          <span
+            className={cn(
+              "inline-block h-3 w-1.5 rounded-sm",
+              FLAG_INFO[flag].dot,
+            )}
+            aria-hidden
+          />
+          {FLAG_INFO[flag].short}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/* ---------- Kayıt ayrıntısı: durum, hekim, not, tarih ---------- */
+
+function EntryPanel({
+  entry,
+  firm,
+  onClose,
+  onSaved,
+  onDeleted,
+}: {
+  entry: IsgEntry;
+  firm: IsgCalendarFirm | null;
+  onClose: () => void;
+  onSaved: (entry: IsgEntry) => void;
+  onDeleted: (id: number) => void;
+}) {
+  const isVisit = entry.kind === "VISIT";
+  const [status, setStatus] = useState<IsgEntryStatus>(entry.status);
+  const [withPhysician, setWithPhysician] = useState(entry.withPhysician);
+  const [physicianName, setPhysicianName] = useState(
+    entry.physicianName ?? firm?.physicianName ?? "",
+  );
+  const [note, setNote] = useState(entry.note ?? "");
+  const [date, setDate] = useState(entry.date);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await updateIsgEntry(entry.id, {
+        status,
+        note,
+        ...(date !== entry.date ? { date } : {}),
+        ...(isVisit
+          ? {
+              withPhysician,
+              physicianName: withPhysician ? physicianName : null,
+            }
+          : {}),
+      });
+      onSaved(updated);
+    } catch (err) {
+      setError(errorMessage(err));
+      setSaving(false);
+    }
+  };
+
+  const remove = async () => {
+    setSaving(true);
+    try {
+      await deleteIsgEntry(entry.id);
+      onDeleted(entry.id);
+    } catch (err) {
+      setError(errorMessage(err));
+      setSaving(false);
+    }
+  };
+
+  return (
+    <SidePanel label="Takvim kaydı" onClose={onClose}>
+      <form
+        className="flex flex-col gap-5 p-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!saving) void save();
+        }}
+      >
+        <div>
+          <p className="text-xs text-muted-foreground">
+            {ISG_KIND_LABEL[entry.kind]}
+          </p>
+          <h2 className="text-lg font-semibold">
+            {isVisit
+              ? (firm?.displayName ?? "Firma")
+              : ISG_KIND_LABEL[entry.kind]}
+          </h2>
+          {firm && (firm.district || firm.name !== firm.displayName) && (
+            <p className="text-sm text-muted-foreground">
+              {[
+                firm.district,
+                firm.name !== firm.displayName ? firm.name : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          )}
+        </div>
+
+        {isVisit && (
+          <div className="flex flex-col gap-1.5">
+            <Label>Durum</Label>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(["PLANNED", "DONE", "MISSED"] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => setStatus(value)}
+                  className={cn(
+                    "rounded-lg border px-2 py-2 text-sm",
+                    status === value
+                      ? value === "DONE"
+                        ? "border-emerald-600 bg-emerald-50 font-medium text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100"
+                        : value === "MISSED"
+                          ? "border-red-600 bg-red-50 font-medium text-red-900 dark:bg-red-950 dark:text-red-100"
+                          : "border-teal-600 bg-teal-50 font-medium dark:bg-teal-950"
+                      : "border-border text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {ISG_STATUS_LABEL[value]}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {isVisit && (
+          <div className="flex flex-col gap-2">
+            <Label>Kiminle</Label>
+            <div className="grid grid-cols-2 gap-1.5">
+              {[
+                { value: false, label: "Bireysel" },
+                { value: true, label: "Hekimle" },
+              ].map((option) => (
+                <button
+                  key={option.label}
+                  type="button"
+                  onClick={() => setWithPhysician(option.value)}
+                  className={cn(
+                    "rounded-lg border px-2 py-2 text-sm",
+                    withPhysician === option.value
+                      ? "border-teal-600 bg-teal-50 font-medium dark:bg-teal-950"
+                      : "border-border text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            {withPhysician && (
+              <div className="relative">
+                <Stethoscope
+                  className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden
+                />
+                <Input
+                  value={physicianName}
+                  onChange={(event) => setPhysicianName(event.target.value)}
+                  placeholder="İşyeri hekiminin adı"
+                  aria-label="İşyeri hekiminin adı"
+                  className={cn(ISG_INPUT_CLASS, "pl-8")}
+                />
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="isg-entry-date">Tarih</Label>
+          <Input
+            id="isg-entry-date"
+            type="date"
+            value={date}
+            onChange={(event) => setDate(event.target.value)}
+            className={cn(ISG_INPUT_CLASS, "w-44")}
+          />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="isg-entry-note">{isVisit ? "Not" : "Açıklama"}</Label>
+          <Input
+            id="isg-entry-note"
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+            maxLength={300}
+            placeholder={
+              isVisit ? "Örn. tatbikat yapıldı" : "Örn. yangın eğitimi"
+            }
+            className={ISG_INPUT_CLASS}
+          />
+        </div>
+
+        {error && <p className="text-sm text-destructive">{error}</p>}
+
+        <div className="flex items-center justify-between gap-2 border-t border-border pt-4">
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={saving}
+            onClick={() => setConfirmDelete(true)}
+          >
+            Takvimden çıkar
+          </Button>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" onClick={onClose}>
+              Vazgeç
+            </Button>
+            <Button type="submit" disabled={saving || !date}>
+              {saving && <LoaderCircle className="animate-spin" aria-hidden />}
+              Kaydet
+            </Button>
+          </div>
+        </div>
+      </form>
+
+      <ConfirmDialog
+        open={confirmDelete}
+        title="Takvimden çıkarılsın mı?"
+        description="Kayıt bu günden silinir. Firma listenizde kalır."
+        confirmLabel="Çıkar"
+        destructive
+        onCancel={() => setConfirmDelete(false)}
+        onConfirm={() => {
+          setConfirmDelete(false);
+          void remove();
+        }}
+      />
+    </SidePanel>
+  );
+}
+
+/* ---------- Plan gönderimi ---------- */
+
+function formatDateTime(value: string): string {
+  return new Date(value).toLocaleString("tr-TR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Europe/Istanbul",
+  });
+}
+
+/** Takvimin üstünde: bu ayın planı yöneticiye gönderildi mi */
+function PlanBar({
+  plan,
+  month,
+  isSelf,
+  expertName,
+  hasVisits,
+  onSubmit,
+}: {
+  plan: IsgPlan | null;
+  month: string;
+  isSelf: boolean;
+  expertName: string | null;
+  hasVisits: boolean;
+  onSubmit: () => void;
+}) {
+  const title = monthTitle(month);
+  const who = isSelf ? "" : `${expertName ?? "Uzman"} · `;
+
+  if (!plan) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm">
+        <span className="flex items-center gap-2 text-muted-foreground">
+          <span
+            className="size-2 shrink-0 rounded-full bg-slate-400"
+            aria-hidden
+          />
+          {who}
+          <span className="capitalize">{title}</span> planı henüz yöneticiye
+          gönderilmedi.
+        </span>
+        {isSelf && (
+          <Button
+            size="sm"
+            onClick={onSubmit}
+            disabled={!hasVisits}
+            title={hasVisits ? undefined : "Önce firmaları günlere yerleştirin"}
+          >
+            <Send aria-hidden />
+            Yöneticiye gönder
+          </Button>
+        )}
+      </div>
+    );
+  }
+
+  if (plan.changedAfterSubmit) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-50 px-3 py-2 text-sm dark:bg-amber-950/60">
+        <span className="flex items-center gap-2">
+          <span
+            className="size-2 shrink-0 rounded-full bg-amber-500"
+            aria-hidden
+          />
+          {who}Plan {formatDateTime(plan.submittedAt)} tarihinde gönderildi;
+          sonra takvimde değişiklik yapıldı.
+        </span>
+        {isSelf && (
+          <Button size="sm" onClick={onSubmit}>
+            <Send aria-hidden />
+            Güncel planı gönder
+          </Button>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-emerald-500/40 bg-emerald-50 px-3 py-2 text-sm dark:bg-emerald-950/60">
+      <Check className="size-4 shrink-0 text-emerald-600" aria-hidden />
+      <span>
+        {who}
+        <span className="capitalize">{title}</span> planı{" "}
+        {formatDateTime(plan.submittedAt)} tarihinde yöneticiye gönderildi
+        {plan.submitCount > 1 ? ` (${plan.submitCount}. gönderim)` : ""}.
+      </span>
+      {plan.note && (
+        <span className="text-muted-foreground">Not: {plan.note}</span>
+      )}
+    </div>
+  );
+}
+
+function SubmitPlanPanel({
+  month,
+  plan,
+  visitCount,
+  firmCount,
+  missing,
+  onClose,
+  onSubmit,
+}: {
+  month: string;
+  plan: IsgPlan | null;
+  visitCount: number;
+  firmCount: number;
+  missing: { firm: IsgCalendarFirm; planned: number }[];
+  onClose: () => void;
+  onSubmit: (note: string) => Promise<void>;
+}) {
+  const [note, setNote] = useState(plan?.note ?? "");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const send = async () => {
+    setSending(true);
+    setError(null);
+    try {
+      await onSubmit(note);
+    } catch (err) {
+      setError(errorMessage(err));
+      setSending(false);
+    }
+  };
+
+  return (
+    <SidePanel label="Planı yöneticiye gönder" onClose={onClose}>
+      <form
+        className="flex flex-col gap-5 p-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!sending) void send();
+        }}
+      >
+        <div>
+          <h2 className="text-lg font-semibold">
+            {plan ? "Güncel planı gönder" : "Planı yöneticiye gönder"}
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            <span className="capitalize">{monthTitle(month)}</span> ziyaret
+            planınız İSG yöneticisine iletilir. Excel hazırlayıp e-postayla
+            göndermenize gerek yok.
+          </p>
+        </div>
+
+        <dl className="grid grid-cols-2 gap-3">
+          <div className="rounded-xl border border-border px-3 py-2">
+            <dt className="text-xs text-muted-foreground">Planlanan ziyaret</dt>
+            <dd className="text-xl font-semibold tabular-nums">{visitCount}</dd>
+          </div>
+          <div className="rounded-xl border border-border px-3 py-2">
+            <dt className="text-xs text-muted-foreground">Firma</dt>
+            <dd className="text-xl font-semibold tabular-nums">{firmCount}</dd>
+          </div>
+        </dl>
+
+        {missing.length > 0 && (
+          <div className="rounded-xl border border-amber-500/40 bg-amber-50 px-3 py-2 text-sm dark:bg-amber-950/60">
+            <p className="font-medium">{missing.length} firmanın planı eksik</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {missing
+                .slice(0, 8)
+                .map(
+                  ({ firm, planned }) =>
+                    `${firm.displayName} (${planned}/${firm.monthlyVisits})`,
+                )
+                .join(", ")}
+              {missing.length > 8 ? ` ve ${missing.length - 8} firma daha` : ""}
+            </p>
+            <p className="mt-1 text-xs">
+              Yine de gönderebilirsiniz; yönetici bu firmaları eksik olarak
+              görür.
+            </p>
+          </div>
+        )}
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="isg-plan-note">Yöneticiye not (isteğe bağlı)</Label>
+          <textarea
+            id="isg-plan-note"
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+            maxLength={500}
+            rows={3}
+            placeholder="Örn. 22–26 Aralık izinliyim, o haftanın ziyaretleri Ocak başına kaydı."
+            className="w-full rounded-lg border border-input bg-background px-2.5 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+          />
+        </div>
+
+        {error && <p className="text-sm text-destructive">{error}</p>}
+
+        <div className="flex justify-end gap-2 border-t border-border pt-4">
+          <Button type="button" variant="outline" onClick={onClose}>
+            Vazgeç
+          </Button>
+          <Button type="submit" disabled={sending}>
+            {sending ? (
+              <LoaderCircle className="animate-spin" aria-hidden />
+            ) : (
+              <Send aria-hidden />
+            )}
+            Gönder
+          </Button>
+        </div>
+      </form>
+    </SidePanel>
+  );
+}

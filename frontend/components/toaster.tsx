@@ -41,7 +41,11 @@ export function useToasts() {
         { ...input, id },
       ]);
       if (input.kind !== "confirm") {
-        setTimeout(() => dismissToast(id), TOAST_DURATION);
+        // "Geri al" gibi bir düğmesi varsa okumaya ve basmaya zaman kalsın
+        setTimeout(
+          () => dismissToast(id),
+          input.onAction ? TOAST_DURATION * 2 : TOAST_DURATION,
+        );
       }
     },
     [dismissToast],
@@ -60,7 +64,7 @@ export function Toaster({
   return (
     <div
       aria-live="polite"
-           className="pointer-events-none fixed bottom-4 right-4 z-[120] flex w-[min(380px,calc(100vw-32px))] flex-col gap-2.5"
+      className="pointer-events-none fixed bottom-4 right-4 z-[120] flex w-[min(380px,calc(100vw-32px))] flex-col gap-2.5"
     >
       {toasts.map((toast) => (
         <div
@@ -98,6 +102,19 @@ export function Toaster({
               <p className="text-[13px] leading-normal text-muted-foreground">
                 {toast.description}
               </p>
+            )}
+
+            {toast.kind !== "confirm" && toast.onAction && (
+              <button
+                type="button"
+                onClick={() => {
+                  onDismiss(toast.id);
+                  toast.onAction?.();
+                }}
+                className="mt-1 w-fit text-[13px] font-semibold text-teal-700 underline-offset-2 hover:underline dark:text-teal-300"
+              >
+                {toast.actionLabel ?? "Geri al"}
+              </button>
             )}
 
             {toast.kind === "confirm" && (

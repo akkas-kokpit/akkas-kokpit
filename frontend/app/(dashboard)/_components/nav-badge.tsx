@@ -71,6 +71,7 @@ import {
 } from "@/lib/pdks";
 
 import { CHAT_CHANGED_EVENT, fetchChatUnreadCount } from "@/lib/chat";
+import { fetchUnseenIsgPlanCount, ISG_PLANS_CHANGED_EVENT } from "@/lib/isg";
 import { ALERT_DAYS } from "./screens/vehicles/vehicle-alerts-bell";
 
 /** Sayıların yeniden kontrol edilme aralığı */
@@ -228,6 +229,13 @@ type BadgeDef = {
  * buraya eklenen her kaynak orada kendiliğinden görünür.
  */
 const BADGES: Record<string, BadgeDef> = {
+  // İSG yöneticisi: uzmanların gönderip henüz açılmamış aylık planları
+  "/isg/plan-takibi": {
+    load: () => fetchUnseenIsgPlanCount().catch(() => 0),
+    events: [ISG_PLANS_CHANGED_EVENT],
+    className: "bg-teal-600",
+    label: "yeni gönderilen ziyaret planı",
+  },
   "/kis": {
     load: loadUnreadChat,
     events: [CHAT_CHANGED_EVENT],
