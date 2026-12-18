@@ -31,10 +31,13 @@ import {
   generateTimesheets,
   MONTH_NAMES,
   PAYMENT_METHOD_LABELS,
+  parseAmount,
   periodEndDate,
   personName,
   runPayroll,
+  saveWageCard,
   setTimesheetsApproved,
+  type PaymentMethod,
   type PuantajRow,
   type Slip,
   type WageCardRow,
@@ -608,24 +611,56 @@ function AddPanel({
   const [people, setPeople] = useState<WageCardRow[] | null>(null);
   const [selectedMonth, setSelectedMonth] = useState(month);
   const [userId, setUserId] = useState("");
+  const [search, setSearch] = useState("");
+  const [method, setMethod] = useState<PaymentMethod>("GROSS");
+  const [wage, setWage] = useState("");
+  const [bes, setBes] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     fetchWageCards()
-      .then((rows) => setPeople(rows.filter((row) => row.card?.isActive)))
+      // Aktif herkes; ücret kartı pasif olanlar hariç
+      .then((rows) => setPeople(rows.filter((row) => row.person.isActive && row.card?.isActive !== false)))
       .catch((err) => setError(errorText(err, "Personel listesi alınamadı.")));
   }, []);
 
-  const available = (people ?? []).filter((row) => !existing.has(`${selectedMonth}|${row.person.id}`));
+  const q = search.trim().toLocaleLowerCase("tr-TR");
+  const available = (people ?? []).filter(
+    (row) =>
+      !existing.has(`${selectedMonth}|${row.person.id}`) &&
+      (!q || `${row.person.sicilNo} ${personName(row.person)}`.toLocaleLowerCase("tr-TR").includes(q)),
+  );
+  const chosen = (people ?? []).find((row) => String(row.person.id) === userId) ?? null;
+  const needsCard = Boolean(chosen && !chosen.card);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!userId) return setError("Personel seçin.");
+    if (!chosen) return setError("Personel seçin.");
     setBusy(true);
     setError(null);
     try {
-      const created = await createTimesheet(year, selectedMonth, Number(userId));
+      if (needsCard) {
+        const amount = parseAmount(wage);
+        if (!amount || Number(amount) <= 0) {
+          setBusy(false);
+          return setError(`Aylık ${method === "NET" ? "net" : "brüt"} ücreti yazın (ör. 45.000,00).`);
+        }
+        await saveWageCard(chosen.person.id, {
+          paymentMethod: method,
+          monthlyGross: method === "GROSS" ? amount : "0",
+          monthlyNet: method === "NET" ? amount : null,
+          besEnrolled: bes,
+          disabilityDegree: 0,
+          treasuryDiscount: "STANDARD",
+          openingTaxBase: "0",
+          openingYear: null,
+          openingMonth: null,
+          note: null,
+          isActive: true,
+        });
+      }
+      const created = await createTimesheet(year, selectedMonth, chosen.person.id);
       onCreated(created.id);
     } catch (err) {
       setError(errorText(err));
@@ -649,20 +684,67 @@ function AddPanel({
             ))}
           </select>
         </FormField>
-        <FormField label="Sicil no · Adı soyadı" hint="Yalnız ücret kartı olan ve bu ay fişi olmayan kişiler.">
-          <select className={selectClass} value={userId} onChange={(e) => setUserId(e.target.value)}>
-            <option value="">{people === null ? "Yükleniyor…" : available.length ? "Seçin" : "Eklenecek kişi yok"}</option>
-            {available.map((row) => (
-              <option key={row.person.id} value={row.person.id}>
-                {row.person.sicilNo} · {personName(row.person)}
-              </option>
-            ))}
-          </select>
-        </FormField>
+
+        <div className="flex flex-col gap-1.5 text-sm">
+          <span className="font-medium">Sicil no · Adı soyadı</span>
+          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Ara" />
+          <div className="max-h-64 overflow-auto rounded-xl border border-border">
+            {people === null ? (
+              <p className="p-3 text-muted-foreground">Yükleniyor…</p>
+            ) : available.length === 0 ? (
+              <p className="p-3 text-muted-foreground">Bu ay için eklenecek kişi yok.</p>
+            ) : (
+              available.map((row) => (
+                <label
+                  key={row.person.id}
+                  className={cn(
+                    "flex cursor-pointer items-center gap-2 border-b border-border/60 px-3 py-2 last:border-0 hover:bg-muted/50",
+                    userId === String(row.person.id) && "bg-teal-500/10",
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="person"
+                    value={row.person.id}
+                    checked={userId === String(row.person.id)}
+                    onChange={(e) => setUserId(e.target.value)}
+                    className="accent-teal-600"
+                  />
+                  <span className="tabular-nums text-muted-foreground">{row.person.sicilNo}</span>
+                  <span className="flex-1">{personName(row.person)}</span>
+                  {!row.card && <span className="text-xs text-amber-700 dark:text-amber-300">ücret kartı yok</span>}
+                </label>
+              ))
+            )}
+          </div>
+        </div>
+
+        {needsCard && (
+          <fieldset className="flex flex-col gap-3 rounded-xl border border-amber-500/40 bg-amber-500/5 p-3">
+            <legend className="px-1 text-sm font-medium">Ücret kartı da açılacak</legend>
+            <div className="grid grid-cols-2 gap-3">
+              <FormField label="Yöntem">
+                <select className={selectClass} value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)}>
+                  <option value="GROSS">{PAYMENT_METHOD_LABELS.GROSS}</option>
+                  <option value="NET">{PAYMENT_METHOD_LABELS.NET}</option>
+                </select>
+              </FormField>
+              <FormField label={method === "NET" ? "Aylık net (TL)" : "Aylık brüt (TL)"}>
+                <Input inputMode="decimal" value={wage} onChange={(e) => setWage(e.target.value)} placeholder="45.000,00" />
+              </FormField>
+            </div>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={bes} onChange={(e) => setBes(e.target.checked)} className="size-4 accent-teal-600" />
+              BES&apos;e dahil
+            </label>
+            <p className="text-xs text-muted-foreground">Engellilik, hazine indirimi ve devreden matrah sonradan Ücret Kartları&apos;ndan girilebilir.</p>
+          </fieldset>
+        )}
+
         {error && <Notice tone="error">{error}</Notice>}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={onClose}>Vazgeç</Button>
-          <Button type="submit" disabled={busy}>{busy ? "Hazırlanıyor…" : "Ekle ve kartı aç"}</Button>
+          <Button type="submit" disabled={busy || !chosen}>{busy ? "Hazırlanıyor…" : "Ekle ve kartı aç"}</Button>
         </div>
       </form>
     </SidePanel>
