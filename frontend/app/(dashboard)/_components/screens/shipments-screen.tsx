@@ -296,12 +296,14 @@ export function ShipmentsScreen() {
                 ) : tab === "incoming" ? (
                     <IncomingTable
                         shipments={shown}
+                        day={day}
                         onAction={(action, shipment) => setCloseTarget({ action, shipment })}
                         onEdit={(shipment) => setPanel({ mode: "edit", shipment })}
                     />
                 ) : tab === "outgoing" ? (
                     <OutgoingTable
                         shipments={shown}
+                        day={day}
                         onAction={(action, shipment) => setCloseTarget({ action, shipment })}
                         onEdit={(shipment) => setPanel({ mode: "edit", shipment })}
                     />
@@ -358,6 +360,11 @@ export function ShipmentsScreen() {
                             });
                             if (kind === "created") setTab(shipment.direction === "INCOMING" ? "incoming" : "outgoing");
                             await load();
+                        }}
+                        onDeleted={() => {
+                            setPanel(null);
+                            showToast({ kind: "success", title: "Kargo kaydı silindi." });
+                            void load();
                         }}
                     />
                 </SidePanel>
@@ -421,6 +428,23 @@ const th = "sticky top-0 z-10 bg-card px-3 py-2 font-medium shadow-[inset_0_-1px
 const td = "px-3 py-1.5 align-middle";
 const scrollBox = "max-h-[calc(100dvh-18rem)] min-h-64 overflow-auto";
 
+/** Günü üstteki şeritten seçildiği için satırlarda yalnızca saat: "09:38" */
+function timeOnly(iso: string): string {
+    return new Date(iso).toLocaleTimeString("tr-TR", {
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZone: "Europe/Istanbul",
+    });
+}
+
+/**
+ * Seçili güne aitse yalnızca saat, değilse tam tarih. Gelen/Giden listesi
+ * zaten seçili güne göre süzüldüğü için pratikte hep saat görünür.
+ */
+function DayTime({ iso, day }: { iso: string; day: string }) {
+    return <>{istanbulDate(iso) === day ? timeOnly(iso) : visitDateTime(iso)}</>;
+}
+
 function EmployeeCell({ shipment, empty = "—" }: { shipment: Shipment; empty?: string }) {
     if (!shipment.employee) return <span className="text-muted-foreground">{empty}</span>;
     return (
@@ -440,10 +464,12 @@ function EmployeeCell({ shipment, empty = "—" }: { shipment: Shipment; empty?:
 
 function IncomingTable({
     shipments,
+    day,
     onAction,
     onEdit,
 }: {
     shipments: Shipment[];
+    day: string;
     onAction: (action: CloseAction, shipment: Shipment) => void;
     onEdit: (shipment: Shipment) => void;
 }) {
@@ -452,7 +478,7 @@ function IncomingTable({
             <table className="w-full min-w-[900px] border-collapse text-sm">
                 <thead>
                     <tr className="text-left text-xs text-muted-foreground">
-                        <th className={th}>Geliş</th>
+                        <th className={th}>Geliş saati</th>
                         <th className={th}>Alıcı</th>
                         <th className={th}>Gönderen</th>
                         <th className={th}>Kargo / takip no</th>
@@ -473,7 +499,9 @@ function IncomingTable({
                             )}
                         >
                             <td className={cn(td, "tabular-nums")}>
-                                <span className="font-medium">{visitDateTime(shipment.registeredAt)}</span>
+                                <span className="font-medium">
+                                    <DayTime iso={shipment.registeredAt} day={day} />
+                                </span>
                                 <span className="block">
                                     <WaitInfo shipment={shipment} />
                                 </span>
@@ -530,10 +558,12 @@ function IncomingTable({
 
 function OutgoingTable({
     shipments,
+    day,
     onAction,
     onEdit,
 }: {
     shipments: Shipment[];
+    day: string;
     onAction: (action: CloseAction, shipment: Shipment) => void;
     onEdit: (shipment: Shipment) => void;
 }) {
@@ -542,7 +572,7 @@ function OutgoingTable({
             <table className="w-full min-w-[900px] border-collapse text-sm">
                 <thead>
                     <tr className="text-left text-xs text-muted-foreground">
-                        <th className={th}>Gönderim</th>
+                        <th className={th}>Gönderim saati</th>
                         <th className={th}>Alıcı</th>
                         <th className={th}>Kimin adına</th>
                         <th className={th}>Kargo / takip no</th>
@@ -555,7 +585,9 @@ function OutgoingTable({
                 <tbody>
                     {shipments.map((shipment) => (
                         <tr key={shipment.id} className="border-b border-border/60 last:border-0">
-                            <td className={cn(td, "font-medium tabular-nums")}>{visitDateTime(shipment.registeredAt)}</td>
+                            <td className={cn(td, "font-medium tabular-nums")}>
+                                <DayTime iso={shipment.registeredAt} day={day} />
+                            </td>
                             <td className={td}>
                                 <span className="font-medium">{shipment.recipientName}</span>
                                 {shipment.recipientCompany && (

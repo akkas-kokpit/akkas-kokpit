@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { z } from "zod";
 import type { NextFunction, Request, Response } from "express";
 
 import { AppError } from "../errors/app-error.js";
@@ -287,6 +288,23 @@ dailyReportRouter.post(
   leavesView,
   validate(leaveIdSchema),
   dailyReportController.cancelOwnLeave,
+);
+
+/** Çalışan işe erken döner: dönüş gününden itibaren kalan izin günleri iptal */
+const returnToWorkSchema = z.object({
+  params: z.object({
+    id: z.coerce.number().int().positive("Geçersiz izin numarası."),
+  }),
+  body: z.object({
+    returnDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Dönüş tarihini seç."),
+  }),
+});
+
+dailyReportRouter.post(
+  "/leaves/:id/return",
+  leavesView,
+  validate(returnToWorkSchema),
+  dailyReportController.returnToWork,
 );
 
 /** İzin yönetimi: Admin herkes için, yönetici kendi ekibi için (serviste kontrol edilir) */

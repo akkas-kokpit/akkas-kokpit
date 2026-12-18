@@ -17,6 +17,7 @@ import {
     deliverShipmentSchema,
     forwardShipmentSchema,
     listShipmentHistorySchema,
+    shipmentIdSchema,
     updateCarrierSchema,
     updateGeneralSettingsSchema,
     updatePackageTypeSchema,
@@ -118,6 +119,8 @@ shipmentRouter.post(
     shipmentController.createOutgoing,
 );
 shipmentRouter.patch("/:id", reception, validate(updateShipmentSchema), shipmentController.update);
+// Yanlış girilen kayıt: yalnızca açıkken (bekleyen gelen, yoldaki giden) silinir
+shipmentRouter.delete("/:id", reception, validate(shipmentIdSchema), shipmentController.remove);
 shipmentRouter.post(
     "/:id/deliver",
     reception,

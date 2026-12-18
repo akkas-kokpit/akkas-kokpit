@@ -10,7 +10,6 @@ import {
   fetchHolidays,
   LEAVE_ADVANCE_DAYS,
   LEAVE_PERIODS,
-  NOTE_REQUIRED_TYPES,
   SELECTABLE_LEAVE_TYPES,
   type LeaveHoliday,
   type LeavePeriod,
@@ -121,8 +120,8 @@ export function LeaveDialog({
   /** Ücretsiz izinlerde maaştan kesinti yapılır: formda uyarı gösterilir */
   const isUnpaid =
     type === "UNPAID" || type === "UNPAID_MATERNITY" || type === "OTHER_UNPAID";
-  /** Açıklama, nedeni kendinden belli olmayan türlerde zorunlu */
-  const noteRequired = type !== "" && NOTE_REQUIRED_TYPES.includes(type);
+  /** Açıklama her izin türünde zorunlu */
+  const noteRequired = true;
   /** Doktor randevusu istirahat (01) hariç her izinde işaretlenebilir */
   const doctorVisit = type !== "SICK" && isDoctorVisit;
 
@@ -145,7 +144,7 @@ export function LeaveDialog({
     }
 
     if (noteRequired && !note.trim()) {
-      setSaveError("Bu izin türünde açıklama yazmak zorunludur.");
+      setSaveError("Açıklama yazmak zorunludur.");
       return;
     }
 

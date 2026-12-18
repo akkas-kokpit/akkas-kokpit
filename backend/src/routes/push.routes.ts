@@ -13,6 +13,11 @@ import {
   saveSubscription,
   sendPushToUser,
 } from "../services/push.service.js";
+import {
+  dailyEntryReminderPayload,
+  todayPlateOf,
+} from "../services/daily-entry-reminders.js";
+import { todayInIstanbul } from "../utils/istanbul-date.js";
 
 /**
  * Telefon bildirimi (Web Push) abonelikleri. Ayrı izin gerekmez: telefonun
@@ -162,22 +167,46 @@ pushRouter.post(
 );
 
 /**
- * Deneme: isteği yapan kişinin bildirim açık bütün cihazlarına, akşam
- * hatırlatmasıyla aynı bildirim gider (başkasına gitmez, kayıt tutulmaz).
- * Ekranda düğmesi yok; Postman vb. ile oturum anahtarıyla çağrılır.
+ * Deneme: isteği yapan kişinin bildirim açık bütün cihazlarına, gerçek
+ * hatırlatmayla aynı bildirim gider (başkasına gitmez, kayıt tutulmaz).
+ * Bildirim durumu sayfasındaki (/bildirim-durumu) düğmelerden çağrılır.
+ * - { type: "daily-report" } (varsayılan): akşam rapor hatırlatması
+ * - { type: "daily-entry" }: sabah araç planı hatırlatması (bugün aracı yoksa
+ *   plaka yerine "ARAÇ YOK" yazar)
  */
+const testBody = z.object({
+  body: z
+    .object({ type: z.enum(["daily-report", "daily-entry"]).optional() })
+    .optional()
+    .default({}),
+});
+
 pushRouter.post(
   "/test",
   authenticate,
+  validate(testBody),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
+      const userId = userIdOf(req);
+      const type = (req.body as { type?: string } | undefined)?.type;
+
+      if (type === "daily-entry") {
+        const plate = (await todayPlateOf(userId)) ?? "ARAÇ YOK";
+        const result = await sendPushToUser(userId, {
+          ...dailyEntryReminderPayload(plate, todayInIstanbul()),
+          tag: "push-test-daily-entry",
+        });
+        res.status(HTTP_STATUS.OK).json(result);
+        return;
+      }
+
       const today = new Intl.DateTimeFormat("tr-TR", {
         timeZone: "Europe/Istanbul",
         day: "2-digit",
         month: "2-digit",
         year: "numeric",
       }).format(new Date());
-      const result = await sendPushToUser(userIdOf(req), {
+      const result = await sendPushToUser(userId, {
         title: "Günlük raporunuz ulaşmadı",
         body: `${today} tarihli günlük raporunuz henüz gönderilmedi. Göndermek için dokunun.`,
         url: "/my-report",

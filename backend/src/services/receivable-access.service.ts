@@ -550,7 +550,8 @@ export async function deleteNote(db: Db, id: number, user: AccessUser) {
 export async function lastNotesOfFirms(db: Db) {
   const rows = await db.receivableNote.findMany({
     where: { deletedAt: null },
-    orderBy: { id: "desc" },
+    // En yeni not önce: tarihe göre (Excel'den aktarılan eski notların id'si büyük olabilir)
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: {
       text: true,
       createdAt: true,

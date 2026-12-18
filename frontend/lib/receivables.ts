@@ -123,11 +123,17 @@ export type FirmSummary = {
   mode: CollectionMode;
   modeNote: string | null;
   monthlyAmount: number | null;
-  reminder: { kind: ReminderKind; date: string; monthlyDay: number | null } | null;
+  reminder: { kind: ReminderKind; date: string; monthlyDay: number | null; everyMonths?: number | null } | null;
   /** Son WhatsApp mesajı */
   lastMessage: { status: OutboundStatus; at: string; sentAt: string } | null;
   /** "İşlendi" denmemiş cevap */
-  reply: { action: ReplyAction | null; text: string | null; at: string } | null;
+  reply: {
+    action: ReplyAction | null;
+    text: string | null;
+    at: string;
+    /** Firma penceresinde cevabı görenler (ilk gören önce); boşsa kimse görmedi */
+    seenBy?: { name: string; at: string }[];
+  } | null;
   contact: ContactStats;
   /** Son WhatsApp cevabı (işlenmiş olsa da) */
   lastReply?: { action: ReplyAction | null; text: string | null; at: string; handled: boolean } | null;
@@ -441,6 +447,8 @@ export type ReceivableReminder = {
   kind: ReminderKind;
   date: string | null;
   monthlyDay: number | null;
+  /** N ayda bir (ilk tarih "date") */
+  everyMonths?: number | null;
   /** Açıksa sıradaki gün */
   nextDate: string | null;
   note: string | null;
@@ -488,6 +496,8 @@ export type ReceivableFirmDetail = {
     /** Elle yazılan cevap (Kapso'dan ya da Kokpit'ten; Kokpit'tense sentBy dolu) */
     manual: boolean;
     text: string | null;
+    /** Kokpit'ten gönderilen dosya; fetchSentMediaUrl ile alınır */
+    media?: { type: "image" | "document"; mime: string | null; name: string | null } | null;
     status: OutboundStatus;
     error: string | null;
     sentAt: string;
@@ -507,6 +517,8 @@ export type ReceivableFirmDetail = {
     receivedAt: string;
     handledAt: string | null;
     handledBy: string | null;
+    /** Firma penceresinde görenler (ilk gören önce) */
+    seenBy?: { name: string; at: string }[];
     /** Aynı numaradan gelip başka bir firmaya bağlanan cevap */
     otherFirm?: string | null;
   }[];
@@ -541,9 +553,18 @@ export const REPLY_MEDIA_LABELS: Record<ReplyMedia["type"], string> = {
  * Cevaptaki görsel / belge. Giriş bilgisiyle alınır, tarayıcıda geçici adres (blob:) döner;
  * işi bitince URL.revokeObjectURL ile bırakılmalı.
  */
-export async function fetchReplyMediaUrl(replyId: number): Promise<{ url: string; mime: string }> {
+export function fetchReplyMediaUrl(replyId: number) {
+  return fetchMediaUrl(`/receivables/replies/${replyId}/media`);
+}
+
+/** Kokpit'ten gönderilen dosyanın kopyası */
+export function fetchSentMediaUrl(messageId: number) {
+  return fetchMediaUrl(`/receivables/messages/${messageId}/media`);
+}
+
+async function fetchMediaUrl(path: string): Promise<{ url: string; mime: string }> {
   const token = getAccessToken();
-  const response = await fetch(`${API_URL}/receivables/replies/${replyId}/media`, {
+  const response = await fetch(`${API_URL}${path}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!response.ok) {
@@ -661,6 +682,7 @@ export function addReceivableReminder(input: {
   kind: ReminderKind;
   date?: string | null;
   monthlyDay?: number | null;
+  everyMonths?: number | null;
   note?: string | null;
 }) {
   return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/reminders", json("POST", input)).then(
@@ -737,6 +759,22 @@ export function resolveMissingBalance(firmRef: string, action: "confirm" | "clos
     "/receivables/firm/missing",
     json("POST", { firmRef, action, units: units?.length ? units : undefined }),
   );
+}
+
+/** WhatsApp ile dosya gönder (24 saat içinde); caption: dosyanın altındaki yazı */
+export function sendReceivableMedia(firmRef: string, file: File, caption: string) {
+  const form = new FormData();
+  form.append("firmRef", firmRef);
+  form.append("caption", caption);
+  form.append("file", file);
+  return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/reply-media", { method: "POST", body: form }).then(
+    (d) => d.firm,
+  );
+}
+
+/** Firma penceresinde WhatsApp sohbeti açıldı: bekleyen cevapları ben gördüm */
+export function markReceivableRepliesSeen(firmRef: string) {
+  return apiFetch<{ count: number }>("/receivables/firm/replies-seen", json("POST", { firmRef })).then((d) => d.count);
 }
 
 export function sendReceivableReply(firmRef: string, text: string) {

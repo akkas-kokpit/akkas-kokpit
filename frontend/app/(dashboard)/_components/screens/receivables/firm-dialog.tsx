@@ -9,9 +9,13 @@ import {
   CheckCheck,
   ChevronDown,
   ExternalLink,
+  FileText,
   Info as InfoIcon,
+  Loader2,
   MessageCircle,
+  Paperclip,
   Phone,
+  SendHorizontal,
   TriangleAlert,
   X,
 } from "lucide-react";
@@ -26,6 +30,8 @@ import {
   fetchFirmHistory,
   fetchPaymentCalendar,
   paymentLabel,
+  sendReceivableMedia,
+  markReceivableRepliesSeen,
   sendReceivableReply,
   handleReceivableReply,
   KAPSO_INBOX_URL,
@@ -92,7 +98,7 @@ const MODE_HINTS: Record<CollectionMode, string> = {
   CALL_ONLY: "Mesaj gitmez; borç kurala uyunca \"Aranacak\" listesine düşer",
 };
 
-type ReminderType = "date" | "monthly";
+type ReminderType = "date" | "monthly" | "every";
 
 type Tab = "whatsapp" | "contacts" | "settings" | "notes" | "invoices" | "history";
 
@@ -184,6 +190,23 @@ export function FirmPanel({
       cancelled = true;
     };
   }, [row.firmKey, row.firmRef]);
+
+  // WhatsApp sohbeti açıkken bekleyen cevap varsa "gördüm" kaydı: Bugün → Cevap verdi'de alta iner
+  const seenFor = useRef<string | null>(null);
+  const hasPending = !!firm?.replies.some((r) => !r.handledAt);
+  useEffect(() => {
+    if (tab !== "whatsapp" || !hasPending || seenFor.current === row.firmRef) return;
+    seenFor.current = row.firmRef;
+    const firmKey = row.firmKey;
+    markReceivableRepliesSeen(row.firmRef)
+      .then(async (count) => {
+        if (!count) return;
+        onChanged();
+        const updated = await fetchReceivableFirm(row.firmRef);
+        setLoaded((l) => (l && l.firmKey === firmKey ? { ...l, firm: updated } : l));
+      })
+      .catch(() => undefined);
+  }, [tab, hasPending, row.firmRef, row.firmKey, onChanged]);
 
   async function sendOne(force = false) {
     setBusy(true);
@@ -429,6 +452,7 @@ export function FirmPanel({
             onSend={(force) => void sendOne(force)}
             onHandle={(id) => run(async () => (await handleReceivableReply(id)) ?? (await fetchReceivableFirm(row.firmRef)))}
             onReply={(text) => run(() => sendReceivableReply(row.firmRef, text))}
+            onSendFile={(file, caption) => run(() => sendReceivableMedia(row.firmRef, file, caption))}
             onOpenContacts={() => setTab("contacts")}
           />
         )}
@@ -646,6 +670,7 @@ function TabButton({
 }
 
 function reminderTitle(r: ReceivableReminder) {
+  if (r.everyMonths) return `${r.everyMonths} ayda bir hatırlat`;
   if (r.monthlyDay) return `Her ayın ${dayLocative(r.monthlyDay)} hatırlat`;
   return `${r.kind === "PROMISE" ? "Ödeme sözü" : "Hatırlatma"}: ${formatDate(r.date!)}`;
 }
@@ -774,7 +799,7 @@ function ReminderItem({
       <div className="flex flex-col">
         <span className="font-medium">{reminderTitle(reminder)}</span>
         <span className="text-xs text-muted-foreground">
-          {reminder.monthlyDay && reminder.nextDate && `Sıradaki: ${formatDate(reminder.nextDate)} · `}
+          {(reminder.monthlyDay || reminder.everyMonths) && reminder.nextDate && `Sıradaki: ${formatDate(reminder.nextDate)} · `}
           {reminder.note && `${reminder.note} · `}
           {reminder.createdBy ?? "—"}, {formatDateTime(reminder.createdAt)} · o günkü bakiye{" "}
           {formatMoney(reminder.balanceAtStart)}
@@ -800,6 +825,7 @@ function ReminderForm({
     kind: "REMIND";
     date?: string | null;
     monthlyDay?: number | null;
+    everyMonths?: number | null;
     note?: string | null;
   }) => Promise<boolean>;
 }) {
@@ -807,6 +833,7 @@ function ReminderForm({
   const [type, setType] = useState<ReminderType>("date");
   const [date, setDate] = useState("");
   const [day, setDay] = useState(5);
+  const [every, setEvery] = useState(3);
   const [note, setNote] = useState("");
 
   if (!open) {
@@ -824,7 +851,9 @@ function ReminderForm({
     const ok = await onAdd(
       type === "monthly"
         ? { kind: "REMIND", monthlyDay: day, note: note.trim() || null }
-        : { kind: "REMIND", date, note: note.trim() || null },
+        : type === "every"
+          ? { kind: "REMIND", date, everyMonths: every, note: note.trim() || null }
+          : { kind: "REMIND", date, note: note.trim() || null },
     );
     if (ok) setOpen(false);
   }
@@ -836,6 +865,7 @@ function ReminderForm({
           [
             ["date", "Bu tarihte hatırlat"],
             ["monthly", "Her ay hatırlat"],
+            ["every", "Birkaç ayda bir hatırlat"],
           ] as [ReminderType, string][]
         ).map(([t, label]) => (
           <button
@@ -851,7 +881,23 @@ function ReminderForm({
           </button>
         ))}
       </div>
-      <div className="grid gap-2 sm:grid-cols-[150px_1fr]">
+      <div className={cn("grid gap-2", type === "every" ? "sm:grid-cols-[150px_150px_1fr]" : "sm:grid-cols-[150px_1fr]")}>
+        {type === "every" && (
+          <label className="flex flex-col gap-1 text-xs">
+            <span className="text-muted-foreground">Kaç ayda bir?</span>
+            <select
+              value={every}
+              onChange={(e) => setEvery(Number(e.target.value))}
+              className="h-9 rounded-lg border border-input bg-background px-2.5 text-sm"
+            >
+              {[2, 3, 4, 6, 12].map((n) => (
+                <option key={n} value={n}>
+                  {n === 12 ? "Yılda bir (12 ay)" : `${n} ayda bir`}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {type === "monthly" ? (
           <label className="flex flex-col gap-1 text-xs">
             <span className="text-muted-foreground">Ayın kaçında?</span>
@@ -869,7 +915,7 @@ function ReminderForm({
           </label>
         ) : (
           <label className="flex flex-col gap-1 text-xs">
-            <span className="text-muted-foreground">Hatırlatma tarihi</span>
+            <span className="text-muted-foreground">{type === "every" ? "İlk hatırlatma" : "Hatırlatma tarihi"}</span>
             <input
               type="date"
               min={today}
@@ -893,7 +939,9 @@ function ReminderForm({
       <p className="text-xs text-muted-foreground">
         {type === "monthly"
           ? "Her ay seçilen gün hatırlatma gider; o ay borcu yoksa atlanır. Bu firmaya başka otomatik mesaj gitmez."
-          : "O tarihe kadar mesaj gitmez; o gün hatırlatma gider. Önceden ödeme gelirse kendiliğinden kapanır."}
+          : type === "every"
+            ? `İlk hatırlatma seçilen gün, sonra ${every} ayda bir aynı gün gider; borcu yoksa atlanır. Aradaki aylarda bu firmaya başka otomatik mesaj gitmez.`
+            : "O tarihe kadar mesaj gitmez; o gün hatırlatma gider. Önceden ödeme gelirse kendiliğinden kapanır."}
       </p>
       <div className="flex justify-end gap-2">
         <Button variant="outline" className="h-9 px-3" onClick={() => setOpen(false)} disabled={busy}>
@@ -975,7 +1023,12 @@ function ChatView({ items }: { items: TimelineItem[] }) {
               )}
               {item.kind === "out" ? (
                 <div className="ml-auto max-w-[80%] rounded-lg rounded-tr-none bg-[#d9fdd3] px-2.5 py-1.5 text-xs text-slate-900 shadow-sm">
-                  {item.m.manual ? (
+                  {item.m.media ? (
+                    <div className="flex flex-col gap-1">
+                      <ReplyMediaView replyId={item.m.id} media={item.m.media} sent />
+                      {item.m.text && <p className="whitespace-pre-wrap">{item.m.text}</p>}
+                    </div>
+                  ) : item.m.manual ? (
                     <p className="whitespace-pre-wrap">{item.m.text ?? "mesaj"}</p>
                   ) : (
                     <p>
@@ -1009,7 +1062,18 @@ function ChatView({ items }: { items: TimelineItem[] }) {
                     <p className="whitespace-pre-wrap">{item.r.text ?? "mesaj"}</p>
                   )}
                   <span className="mt-0.5 flex items-center justify-end gap-1 text-[10px] text-slate-500">
-                    {item.r.handledAt ? `işlendi${item.r.handledBy ? ` · ${item.r.handledBy}` : ""}` : <b className="text-rose-700">işlenmedi</b>}
+                    {item.r.handledAt ? (
+                      `işlendi${item.r.handledBy ? ` · ${item.r.handledBy}` : ""}`
+                    ) : (
+                      <>
+                        <b className="text-rose-700">işlenmedi</b>
+                        {!!item.r.seenBy?.length && (
+                          <span title={item.r.seenBy.map((x) => `${x.name} · ${formatDateTime(x.at)}`).join("\n")}>
+                            · gördü: {item.r.seenBy.map((x) => x.name.split(" ")[0]).join(", ")}
+                          </span>
+                        )}
+                      </>
+                    )}
                     <span>{timeLabel(item.r.receivedAt)}</span>
                   </span>
                 </div>
@@ -1045,6 +1109,7 @@ function WhatsAppSection({
   onSend,
   onHandle,
   onReply,
+  onSendFile,
 }: {
   firm: ReceivableFirmDetail;
   canSend: boolean;
@@ -1056,6 +1121,7 @@ function WhatsAppSection({
   onSend: (force?: boolean) => void;
   onHandle: (id: number) => void;
   onReply: (text: string) => Promise<boolean>;
+  onSendFile: (file: File, caption: string) => Promise<boolean>;
 }) {
   const pending = firm.replies.filter((r) => !r.handledAt);
   // Numara = sohbet: "İşlendi" o numaranın bekleyen hepsini işler; numara başına tek kart (en son gelen)
@@ -1196,6 +1262,7 @@ function WhatsAppSection({
           hasReplies={firm.replies.length > 0}
           disabled={busy || !kapsoReady}
           onReply={onReply}
+          onSendFile={onSendFile}
         />
       )}
 
@@ -1252,58 +1319,229 @@ function FirmInsights({ row }: { row: ReceivableRow }) {
 
 /* ---------- Kokpit'ten cevap (WhatsApp 24 saat kuralı) ---------- */
 
+const FILE_ACCEPT = ".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt";
+const FILE_OK = /\.(pdf|jpe?g|png|docx?|xlsx?|pptx?|txt)$/i;
+
+const fileSize = (n: number) =>
+  n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
+
+/**
+ * WhatsApp gibi yazma çubuğu: solda ataç, ortada büyüyen yazı kutusu, sağda gönder.
+ * Enter gönderir (Shift+Enter alt satır). Dosya: ataç, sürükle-bırak ya da Ctrl+V ile ekran görüntüsü;
+ * seçilen dosya çubuğun üstünde kart olarak durur, yazı dosyanın açıklaması olur.
+ */
 function ReplyBox({
   until,
   hasReplies,
   disabled,
   onReply,
+  onSendFile,
 }: {
   until: string | null;
   hasReplies: boolean;
   disabled: boolean;
   onReply: (text: string) => Promise<boolean>;
+  onSendFile: (file: File, caption: string) => Promise<boolean>;
 }) {
   const [text, setText] = useState("");
+  /** Seçilen dosya: gönderince yazı dosyanın altına (açıklama) gider */
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [sending, setSending] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+
   // Kalan süre açılışta bir kez hesaplanır
   const [openedAt] = useState(() => Date.now());
   const open = !!until;
   const hours = until ? Math.max(0, Math.floor((Date.parse(until) - openedAt) / 3_600_000)) : 0;
+  const canWrite = open && !disabled && !sending;
 
-  // Bilgi notu: WhatsApp'ın 24 saat kuralı (engel değil, bilgilendirme)
-  const info = open
-    ? `Cevap yazabilirsiniz: müşterinin son mesajından sonra 24 saat serbest mesaj gönderilebilir (${
-        hours > 0 ? `${hours} saat` : "1 saatten az"
-      } kaldı). Gönderince bekleyen cevaplar işlenir.`
-    : hasReplies
-      ? "Müşterinin son mesajının üzerinden 24 saat geçti. WhatsApp bu süreden sonra yalnızca onaylı şablona izin veriyor; firma yeniden yazınca buradan cevap verebilirsiniz."
-      : "Firma henüz WhatsApp'tan yazmadı. WhatsApp, müşteri yazdıktan sonraki 24 saat içinde serbest mesaja izin veriyor; o zamana kadar yalnızca şablon gönderilebilir.";
+  // Görsel önizlemesi
+  useEffect(() => {
+    if (!file || !/\.(jpe?g|png)$/i.test(file.name)) {
+      setPreview(null);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  // Yazı kutusu yazdıkça büyür (en fazla ~6 satır)
+  useEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
+  }, [text]);
+
+  const pickFile = (f: File | null) => {
+    setFileError(null);
+    if (!f) return setFile(null);
+    if (!FILE_OK.test(f.name)) {
+      setFileError("PDF, Word, Excel, PowerPoint, metin ya da görsel (JPG, PNG) gönderilebilir.");
+      return;
+    }
+    const isImage = /\.(jpe?g|png)$/i.test(f.name);
+    if (f.size > (isImage ? 5 : 16) * 1024 * 1024) {
+      setFileError(isImage ? "Görsel en fazla 5 MB olabilir (büyükse PDF olarak gönderin)." : "Dosya en fazla 16 MB olabilir.");
+      return;
+    }
+    setFile(f);
+    input.current?.focus();
+  };
+
+  async function send() {
+    if (!canWrite || (!file && !text.trim())) return;
+    setSending(true);
+    try {
+      const ok = file ? await onSendFile(file, text) : await onReply(text);
+      if (ok) {
+        setText("");
+        setFile(null);
+      }
+    } finally {
+      setSending(false);
+      input.current?.focus();
+    }
+  }
+
+  // Kapalıyken: neden yazılamadığı
+  if (!open) {
+    return (
+      <p className="flex items-start gap-1.5 rounded-lg border border-border bg-muted/40 px-3 py-2 text-[11px] text-muted-foreground">
+        <InfoIcon className="mt-px size-3.5 shrink-0" aria-hidden />
+        {hasReplies
+          ? "Müşterinin son mesajının üzerinden 24 saat geçti. WhatsApp bu süreden sonra yalnızca onaylı şablona izin veriyor; firma yeniden yazınca buradan cevap ve dosya gönderebilirsiniz."
+          : "Firma henüz WhatsApp'tan yazmadı. Müşteri yazdıktan sonraki 24 saat içinde buradan cevap ve dosya gönderebilirsiniz; o zamana kadar yalnızca şablon gider."}
+      </p>
+    );
+  }
 
   return (
-    <div className="flex flex-col gap-1.5 rounded-lg border border-border p-2">
-      <p className="flex items-start gap-1.5 rounded-md bg-sky-50 px-2 py-1.5 text-[11px] text-sky-900">
-        <InfoIcon className="mt-px size-3.5 shrink-0" aria-hidden />
-        {info}
+    <div
+      className={cn(
+        "relative flex flex-col gap-1.5 rounded-xl border bg-[#f0f2f5] p-2 dark:bg-muted/40",
+        dragging ? "border-emerald-500 ring-2 ring-emerald-400" : "border-border",
+      )}
+      onDragOver={(e) => {
+        if (!canWrite || !e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragging(false);
+        if (canWrite) pickFile(e.dataTransfer.files?.[0] ?? null);
+      }}
+    >
+      {dragging && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-emerald-50/90 text-sm font-medium text-emerald-800">
+          Dosyayı buraya bırakın
+        </div>
+      )}
+
+      <p className="px-1 text-[10px] text-muted-foreground" title="WhatsApp, müşterinin son mesajından sonraki 24 saat içinde serbest mesaj ve dosyaya izin verir. Gönderince bekleyen cevaplar işlenir.">
+        Cevap ve dosya gönderebilirsiniz · {hours > 0 ? `${hours} saat` : "1 saatten az"} kaldı
       </p>
-      <textarea
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        rows={3}
-        maxLength={4000}
-        disabled={!open}
-        placeholder={open ? "Müşteriye cevap yazın…" : "Firma yazınca açılır"}
-        className="resize-none rounded-md border border-input bg-background px-2 py-1.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-      />
-      <div className="flex justify-end">
-        <Button
-          className="h-7 px-3 text-xs"
-          disabled={!open || disabled || !text.trim()}
-          onClick={async () => {
-            if (await onReply(text)) setText("");
+
+      {file && (
+        <div className="flex items-center gap-2 rounded-lg border border-border bg-background p-1.5">
+          {preview ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={preview} alt="" className="size-12 shrink-0 rounded object-cover" />
+          ) : (
+            <span className="flex size-12 shrink-0 items-center justify-center rounded bg-red-50 text-red-700">
+              <FileText className="size-6" aria-hidden />
+            </span>
+          )}
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-xs font-medium" title={file.name}>
+              {file.name}
+            </span>
+            <span className="text-[11px] text-muted-foreground">
+              {fileSize(file.size)} · yazdığınız metin dosyanın altına açıklama olarak gider
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setFile(null)}
+            disabled={sending}
+            className="rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+            aria-label="Dosyayı kaldır"
+          >
+            <X className="size-4" aria-hidden />
+          </button>
+        </div>
+      )}
+      {fileError && <p className="px-1 text-[11px] font-medium text-red-700">{fileError}</p>}
+
+      <div className="flex items-end gap-1.5">
+        <input
+          ref={fileInput}
+          type="file"
+          accept={FILE_ACCEPT}
+          className="hidden"
+          onChange={(e) => {
+            pickFile(e.target.files?.[0] ?? null);
+            e.target.value = "";
           }}
+        />
+        <button
+          type="button"
+          disabled={!canWrite}
+          onClick={() => fileInput.current?.click()}
+          title="Dosya ekle: PDF, Word, Excel, görsel (en fazla 16 MB; görsel 5 MB). Sürükleyip bırakabilir ya da ekran görüntüsünü Ctrl+V ile yapıştırabilirsiniz."
+          aria-label="Dosya ekle"
+          className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-background hover:text-foreground disabled:opacity-50"
         >
-          Gönder
-        </Button>
+          <Paperclip className="size-5" aria-hidden />
+        </button>
+        <textarea
+          ref={input}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            // Enter gönderir, Shift+Enter alt satır (Türkçe klavyede yazım sırasında değil)
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              void send();
+            }
+          }}
+          onPaste={(e) => {
+            // Ekran görüntüsü yapıştırma
+            const item = [...e.clipboardData.items].find((i) => i.kind === "file" && /^image\/(png|jpe?g)$/.test(i.type));
+            const pasted = item?.getAsFile();
+            if (!pasted) return;
+            e.preventDefault();
+            const ext = pasted.type === "image/png" ? "png" : "jpg";
+            const stamp = new Date().toLocaleString("sv-SE").replace(/[^0-9]/g, "").slice(0, 12);
+            pickFile(new File([pasted], `ekran-goruntusu-${stamp}.${ext}`, { type: pasted.type }));
+          }}
+          rows={1}
+          maxLength={file ? 1024 : 4000}
+          disabled={!canWrite}
+          placeholder={file ? "Açıklama ekleyin (isteğe bağlı)" : "Mesaj yazın"}
+          className="max-h-[132px] min-h-9 flex-1 resize-none rounded-2xl border-0 bg-background px-3.5 py-2 text-sm leading-5 outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-60"
+        />
+        <button
+          type="button"
+          disabled={!canWrite || (!file && !text.trim())}
+          onClick={() => void send()}
+          title={file ? "Dosyayı gönder (Enter)" : "Gönder (Enter)"}
+          aria-label={file ? "Dosyayı gönder" : "Gönder"}
+          className="flex size-9 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white hover:bg-emerald-700 disabled:bg-emerald-600/40"
+        >
+          {sending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <SendHorizontal className="size-4" aria-hidden />}
+        </button>
       </div>
+      <p className="px-1 text-[10px] text-muted-foreground">Enter: gönder · Shift+Enter: alt satır · dosyayı sürükleyip bırakabilir ya da Ctrl+V ile yapıştırabilirsiniz</p>
     </div>
   );
 }
@@ -1465,7 +1703,9 @@ function AssigneeSection({
       </p>
       {canAssign && (
         <label className="flex flex-wrap items-center gap-2">
-          <span className="text-muted-foreground">Firmaya özel sorumlu</span>
+          <span className="text-muted-foreground" title="Tahsilat takibini değiştirmeden yalnız bu firmayı bir kişiye verir. Taşımada gerekmez.">
+            Firmaya özel sorumlu <span className="text-[10px]">(gerekirse)</span>
+          </span>
           <select
             value={picked}
             disabled={busy || users === null}

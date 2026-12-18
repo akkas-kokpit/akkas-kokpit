@@ -1,6 +1,10 @@
 import { Router } from "express";
 
+import { unlink } from "node:fs/promises";
+
 import { prisma } from "../config/env.js";
+import { receivableMediaUpload } from "../middlewares/receivable-media-upload.js";
+import { isInlineMime } from "../utils/receivable-media-storage.js";
 import { AppError } from "../errors/app-error.js";
 import { authenticate, requirePasswordChanged, requirePermission } from "../middlewares/auth.js";
 import { customerImportUpload } from "../middlewares/customer-import-upload.js";
@@ -18,6 +22,7 @@ import {
   addReminder,
   cancelReminder,
   getFirmDetail,
+  markRepliesSeen,
   getRuleSettings,
   recordCallOutcome,
   resolveMissing,
@@ -56,7 +61,9 @@ import {
   fetchReplyMedia,
   handleReply,
   kapsoStatus,
+  sendManualMedia,
   sendManualReply,
+  sentMediaFile,
   sendReceivableMessages,
 } from "../services/receivable-message.service.js";
 import {
@@ -93,6 +100,8 @@ import { HTTP_STATUS } from "../utils/http-status.js";
  *   GET  /api/receivables/replies/:id/media          -> cevaptaki görsel / belge (Kapso'dan, sunucu üzerinden)
  *   POST /api/receivables/replies/:id/handle         -> cevap Kapso'dan yanıtlandı, "işlendi"
  *   POST /api/receivables/firm/reply { firmRef, text } -> Kokpit'ten serbest cevap (24 saat içinde)
+ *   POST /api/receivables/firm/reply-media (multipart firmRef, caption?, file) -> dosya (24 saat içinde)
+ *   GET  /api/receivables/messages/:id/media        -> Kokpit'ten gönderilen dosyanın kopyası
  *   POST /api/receivables/messages/jobs { firmRefs, units? } -> toplu gönderim arka planda (iş)
  *   GET  /api/receivables/messages/jobs/current · POST /messages/jobs/:id/stop
  *   GET  /api/receivables/replies/pending-count -> menü/bildirim: bekleyen WhatsApp cevabı (numara) sayısı
@@ -287,6 +296,10 @@ receivableRouter.get("/imports", requirePermission("receivables:view"), async (_
 
 receivableRouter.get("/imports/:id", requirePermission("receivables:view"), async (req, res, next) => {
   try {
+    // Ayrıntı bütün firmaların adını, borcunu ve telefonunu içerir: yalnız "Tüm tahsilatları gör"
+    if (!(await accessOf(req)).all) {
+      throw new AppError("Bu yükleme ayrıntısını görme yetkiniz yok.", { statusCode: HTTP_STATUS.FORBIDDEN, code: "FORBIDDEN" });
+    }
     const id = positiveInt(req.params.id);
     const item = id ? await getReceivableImportDetails(prisma, id) : null;
     if (!item) {
@@ -452,6 +465,7 @@ receivableRouter.post("/firm/reminders", requirePermission("receivables:manage")
       throw new AppError("Hatırlatma türü geçersiz.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "INVALID_INPUT" });
     }
     const monthlyDay = optionalNumber(body.monthlyDay, "Ayın günü");
+    const everyMonths = optionalNumber(body.everyMonths, "Kaç ayda bir");
     const firmRef = firmRefParam(body.firmRef);
     await checkFirm(req, firmRef);
     const date = typeof body.date === "string" ? body.date : null;
@@ -463,6 +477,7 @@ receivableRouter.post("/firm/reminders", requirePermission("receivables:manage")
         kind,
         date,
         monthlyDay: monthlyDay ?? null,
+        everyMonths: everyMonths ?? null,
         note,
       },
       req.user!.id,
@@ -476,6 +491,7 @@ receivableRouter.post("/firm/reminders", requirePermission("receivables:manage")
           [
             date ? auditDate(date) : null,
             monthlyDay ? `her ayın ${monthlyDay}. günü` : null,
+            everyMonths ? `${everyMonths} ayda bir` : null,
             note ? "not yazıldı" : null,
           ],
           ", ",
@@ -656,9 +672,11 @@ receivableRouter.post("/messages/jobs", requirePermission("receivables:send"), a
   }
 });
 
-receivableRouter.get("/messages/jobs/current", requirePermission("receivables:view"), async (_req, res, next) => {
+receivableRouter.get("/messages/jobs/current", requirePermission("receivables:view"), async (req, res, next) => {
   try {
-    res.status(200).json({ job: await currentSendJob(prisma) });
+    // Yalnız kendine atananları gören kişi yalnız kendi başlattığı gönderimi görür
+    const access = await accessOf(req);
+    res.status(200).json({ job: await currentSendJob(prisma, access.all ? null : req.user!.id) });
   } catch (error) {
     next(error);
   }
@@ -668,7 +686,8 @@ receivableRouter.post("/messages/jobs/:id/stop", requirePermission("receivables:
   try {
     const id = positiveInt(req.params.id);
     if (!id) throw new AppError("İş bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "NOT_FOUND" });
-    const job = await stopSendJob(prisma, id);
+    const access = await accessOf(req);
+    const job = await stopSendJob(prisma, id, access.all ? null : req.user!.id);
     await auditReceivable(req, AuditAction.CANCEL, `WhatsApp toplu gönderim durduruldu (iş #${id})`, id);
     res.status(200).json({ job });
   } catch (error) {
@@ -792,6 +811,69 @@ receivableRouter.post("/firm/reply", requirePermission("receivables:send"), asyn
       firmRef,
     );
     res.status(200).json({ firm: firmFor(req, await getFirmDetail(prisma, firmRef)) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/** Firma penceresi açıldı: bekleyen WhatsApp cevaplarını bu kişi gördü (Bugün listesinde alta iner) */
+receivableRouter.post("/firm/replies-seen", requirePermission("receivables:view"), async (req, res, next) => {
+  try {
+    const firmRef = firmRefParam(req.body?.firmRef);
+    await checkFirm(req, firmRef);
+    res.status(200).json(await markRepliesSeen(prisma, firmRef, req.user!.id));
+  } catch (error) {
+    next(error);
+  }
+});
+
+/** Kokpit'ten dosya gönder (24 saat içinde): multipart { firmRef, caption?, file } */
+receivableRouter.post("/firm/reply-media", requirePermission("receivables:send"), receivableMediaUpload, async (req, res, next) => {
+  const file = req.file;
+  try {
+    if (!file) throw new AppError("Dosya seçin.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "FILE_REQUIRED" });
+    const firmRef = firmRefParam(req.body?.firmRef);
+    await checkFirm(req, firmRef);
+    const caption = typeof req.body?.caption === "string" ? req.body.caption : "";
+    // Multer Türkçe adı latin1 okur: UTF-8'e çevir
+    const originalName = Buffer.from(file.originalname, "latin1").toString("utf8");
+    await sendManualMedia(
+      prisma,
+      firmRef,
+      { path: file.path, storedName: file.filename, originalName, size: file.size },
+      caption,
+      req.user!.id,
+    );
+    await auditReceivable(
+      req,
+      AuditAction.CREATE,
+      `Kokpit'ten WhatsApp ile dosya gönderildi: ${(await firmForAudit(firmRef))?.title ?? firmRef} — ${originalName}`,
+      firmRef,
+    );
+    res.status(200).json({ firm: firmFor(req, await getFirmDetail(prisma, firmRef)) });
+  } catch (error) {
+    // Gönderim öncesi hata (yetki, firma): yüklenen kopya kalmasın
+    if (file) await unlink(file.path).catch(() => undefined);
+    next(error);
+  }
+});
+
+/** Kokpit'ten gönderilen dosyanın kopyası (sohbette açmak için) */
+receivableRouter.get("/messages/:id/media", requirePermission("receivables:send"), async (req, res, next) => {
+  try {
+    const id = positiveInt(req.params.id);
+    if (!id) throw new AppError("Dosya bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "MEDIA_NOT_FOUND" });
+    const file = await sentMediaFile(prisma, id);
+    await checkFirm(req, file.firmRef);
+    res.setHeader("Content-Type", file.mime);
+    res.setHeader("Cache-Control", "private, max-age=1800");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    const name = file.name.replace(/[^\w.\- ]+/g, "_");
+    res.setHeader(
+      "Content-Disposition",
+      `${isInlineMime(file.mime) ? "inline" : "attachment"}; filename="${name}"; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+    );
+    res.status(200).sendFile(file.path);
   } catch (error) {
     next(error);
   }

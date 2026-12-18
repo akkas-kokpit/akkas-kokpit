@@ -109,6 +109,8 @@ model User {
   pushSubscriptions        PushSubscription[]
   pushDeviceStatuses       PushDeviceStatus[]
   dailyReportReminders     DailyReportReminder[]
+  dailyEntryReminders      DailyEntryReminder[]
+  salesVisitReminders      SalesVisitReminder[]
   id                       Int                              @id @default(autoincrement())
   firstName                String
   lastName                 String
@@ -220,6 +222,7 @@ model User {
   receivableFirmLogs       ReceivableFirmLog[]             @relation("ReceivableFirmLogUser")
   receivableMessagesSent   ReceivableMessage[]             @relation("ReceivableMessageSentBy")
   receivableRepliesHandled ReceivableReply[]               @relation("ReceivableReplyHandledBy")
+  receivableRepliesSeen    ReceivableReplySeen[]           @relation("ReceivableReplySeenBy")
   receivableSendJobs       ReceivableSendJob[]             @relation("ReceivableSendJobCreatedBy")
   receivableFirmsAssigned  ReceivableFirm[]                @relation("ReceivableFirmAssignee")
   receivableCollectors     ReceivableCollectorAssignment[] @relation("ReceivableCollectorUser")
@@ -965,6 +968,29 @@ model SalesVisitDay {
 
   @@id([userId, date])
   @@index([date, status])
+}
+
+/// Müşteri ziyareti hatırlatması (telefon bildirimi, akşam): ziyaret girip
+/// "Günü kapat ve gönder" demediği günü olan kişiye günde en fazla bir kez.
+/// (userId, reminderDate) tekil; reminderDate bildirimin gönderildiği gün.
+model SalesVisitReminder {
+  id           Int      @id @default(autoincrement())
+  userId       Int
+  reminderDate DateTime @db.Date
+  /// PENDING → SENT; ya da FAILED / SKIPPED
+  status       String   @default("PENDING")
+  /// Bildirimin ulaştığı cihaz sayısı
+  devices      Int      @default(0)
+  /// Hatırlatılan gönderilmemiş gün sayısı
+  dayCount     Int      @default(0)
+  error        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, reminderDate])
+  @@index([reminderDate])
 }
 
 model Team {
@@ -1793,6 +1819,10 @@ model UserLeave {
   realizedAt             DateTime?
   /// Onay bekleyen talep için yöneticiye hatırlatma gönderildi
   reminderSentAt         DateTime?
+  /// Çalışan onaylı iznini kendisi iptal etti ya da işe erken döndü (yöneticiye / İK'ya bildirim)
+  ownerChangedAt         DateTime?
+  /// Erken dönüşte iznin asıl bitiş tarihi (endDate dönüşten önceki güne çekilir)
+  originalEndDate        DateTime?   @db.Date
   createdAt              DateTime    @default(now())
   updatedAt              DateTime    @updatedAt
 
@@ -3252,6 +3282,8 @@ model ReceivableReminder {
   date           DateTime?      @db.Date
   /// Tekrarlayan: her ayın bu günü (1-28)
   monthlyDay     Int?
+  /// Tekrarlayan: kaç ayda bir (2-12); ilk hatırlatma "date" günü, sonra bu aralıkla
+  everyMonths    Int?
   note           String?
   status         ReminderStatus @default(ACTIVE)
   /// Kayıt anındaki bakiye: sonraki yüklemede "ödeme geldi mi" buna göre
@@ -3389,6 +3421,26 @@ model DailyReportReminder {
   @@index([reportDate])
 }
 
+/// Araç planı hatırlatması (telefon bildirimi, sabah): aracı olup o gün için
+/// planını girmemiş kişiye günde en fazla bir kez. (userId, entryDate) tekil.
+model DailyEntryReminder {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  entryDate DateTime @db.Date
+  /// PENDING → SENT; ya da FAILED / SKIPPED
+  status    String   @default("PENDING")
+  /// Bildirimin ulaştığı cihaz sayısı
+  devices   Int      @default(0)
+  error     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, entryDate])
+  @@index([entryDate])
+}
+
 model ReceivableMessage {
   id           Int            @id @default(autoincrement())
   firmId       Int
@@ -3404,8 +3456,15 @@ model ReceivableMessage {
   /// Elle yazılan cevap (Kapso'nun ekranından ya da Kokpit'ten). Kural ve 15 gün sayımına girmez.
   /// Kokpit'ten yazıldıysa sentById dolu.
   manual       Boolean        @default(false)
-  /// Elle yazılan mesajın metni
+  /// Elle yazılan mesajın metni (dosyada açıklaması)
   text         String?
+  /// Kokpit'ten gönderilen dosya: "image" | "document"
+  mediaType    String?
+  mediaMime    String?
+  /// Dosyanın asıl adı (ekstre.pdf)
+  mediaName    String?
+  /// uploads/receivables altındaki kopya
+  mediaStoredName String?
   /// Müşterinin istediği gün hatırlatmasıyla gittiyse
   reminderId   Int?
   /// WhatsApp mesaj numarası (wamid). Kapso'ya iletilemediyse boş.
@@ -3447,9 +3506,23 @@ model ReceivableReply {
   handledAt      DateTime?
   handledById    Int?
   handledBy      User?           @relation("ReceivableReplyHandledBy", fields: [handledById], references: [id], onDelete: SetNull)
+  seen           ReceivableReplySeen[]
 
   @@index([firmId, handledAt])
   @@index([handledAt])
+}
+
+/// Kim gördü: firma penceresi açılınca bekleyen (işlenmemiş) her cevap için kişi başına bir kayıt.
+/// Gören olan cevap Bugün → "Cevap verdi" listesinde alta iner.
+model ReceivableReplySeen {
+  id      Int             @id @default(autoincrement())
+  replyId Int
+  reply   ReceivableReply @relation(fields: [replyId], references: [id], onDelete: Cascade)
+  userId  Int
+  user    User            @relation("ReceivableReplySeenBy", fields: [userId], references: [id], onDelete: Cascade)
+  seenAt  DateTime        @default(now())
+
+  @@unique([replyId, userId])
 }
 
 /// DİA tahsilat / cari hareket Excel'i yüklemesi. Firma panelindeki "ödeme takvimi"

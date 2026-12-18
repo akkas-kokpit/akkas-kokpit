@@ -10,11 +10,12 @@
 import { useEffect, useState } from "react";
 import { Download, ExternalLink, FileText, ImageOff, Mic, Video, X } from "lucide-react";
 
-import { fetchReplyMediaUrl, KAPSO_INBOX_URL, REPLY_MEDIA_LABELS, type ReplyMedia } from "@/lib/receivables";
+import { fetchReplyMediaUrl, fetchSentMediaUrl, KAPSO_INBOX_URL, REPLY_MEDIA_LABELS, type ReplyMedia } from "@/lib/receivables";
 
 type Loaded = { url: string; mime: string };
 
-function useMedia(replyId: number, auto: boolean) {
+/** Gelen cevabın dosyası (replyId) ya da Kokpit'ten gönderilen dosya (messageId, negatif değil) */
+function useMedia(replyId: number, auto: boolean, sent = false) {
   const [state, setState] = useState<{ loading: boolean; file: Loaded | null; error: string | null }>({
     loading: auto,
     file: null,
@@ -26,7 +27,7 @@ function useMedia(replyId: number, auto: boolean) {
     if (!requested) return;
     let alive = true;
     let url: string | null = null;
-    fetchReplyMediaUrl(replyId)
+    (sent ? fetchSentMediaUrl(replyId) : fetchReplyMediaUrl(replyId))
       .then((file) => {
         url = file.url;
         if (alive) setState({ loading: false, file, error: null });
@@ -39,7 +40,7 @@ function useMedia(replyId: number, auto: boolean) {
       alive = false;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [replyId, requested]);
+  }, [replyId, requested, sent]);
 
   return {
     ...state,
@@ -51,9 +52,19 @@ function useMedia(replyId: number, auto: boolean) {
   };
 }
 
-export function ReplyMediaView({ replyId, media }: { replyId: number; media: ReplyMedia }) {
+export function ReplyMediaView({
+  replyId,
+  media,
+  sent = false,
+}: {
+  /** Cevap numarası; sent ise gönderilen mesajın numarası */
+  replyId: number;
+  media: ReplyMedia;
+  /** Kokpit'ten gönderilen dosya (kopyası Kokpit'te) */
+  sent?: boolean;
+}) {
   const isImage = media.type === "image" || media.type === "sticker";
-  const m = useMedia(replyId, isImage);
+  const m = useMedia(replyId, isImage, sent);
   const [zoom, setZoom] = useState(false);
   const label = REPLY_MEDIA_LABELS[media.type];
 

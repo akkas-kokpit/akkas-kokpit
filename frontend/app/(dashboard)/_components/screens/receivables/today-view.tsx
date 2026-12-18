@@ -1,12 +1,13 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { Check, Eye, MessageCircle, Smartphone, Phone, PhoneOff, Search, X } from "lucide-react";
+import { Check, Eye, EyeOff, MessageCircle, Smartphone, Phone, PhoneOff, Search, X } from "lucide-react";
 
 import {
   canSendNow,
   daysSince,
   formatMobile,
+  formatDateTime,
   formatMoney,
   monthShort,
   recordCallOutcome,
@@ -124,8 +125,12 @@ export function TodayView({
       lists[kind] = debtors
         .filter((r) => taskKind(r.decision.status) === kind)
         .sort((a, b) => {
-          // Cevaplar: en uzun bekleyen en üstte (gözden kaçmasın)
-          if (kind === "replied") return (a.firm.reply?.at ?? "").localeCompare(b.firm.reply?.at ?? "");
+          // Cevaplar: kimsenin görmediği üstte, gören olanlar alta; kendi içinde en uzun bekleyen önce
+          if (kind === "replied") {
+            const sa = a.firm.reply?.seenBy?.length ? 1 : 0;
+            const sb = b.firm.reply?.seenBy?.length ? 1 : 0;
+            return sa - sb || (a.firm.reply?.at ?? "").localeCompare(b.firm.reply?.at ?? "");
+          }
           const ra = a.decision.status === "remind_today" ? 0 : 1;
           const rb = b.decision.status === "remind_today" ? 0 : 1;
           return ra - rb || b.balance - a.balance;
@@ -307,6 +312,7 @@ export function TodayView({
                             {daysSince(it.row.firm.reply.at, today)} gündür bekliyor
                           </span>
                         )}
+                        {it.kind === "replied" && it.row.firm.reply && <SeenTag seenBy={it.row.firm.reply.seenBy ?? []} />}
                         {(it.row.firm.contact.unreachable ?? 0) >= 3 && (
                           <span
                             className="shrink-0 rounded bg-orange-100 px-1 text-[10px] font-semibold text-orange-800"
@@ -559,5 +565,37 @@ function Act({
       {children}
       <span className="hidden @5xl:inline">{label}</span>
     </button>
+  );
+}
+
+/** Cevabı kim gördü: kimse görmediyse "Görülmedi", gördüyse ilk gören ve saati (diğerleri üzerine gelince) */
+function SeenTag({ seenBy }: { seenBy: { name: string; at: string }[] }) {
+  if (!seenBy.length) {
+    return (
+      <span
+        className="inline-flex shrink-0 items-center gap-0.5 rounded bg-rose-100 px-1 text-[10px] font-semibold text-rose-800"
+        title="Bu cevabı henüz kimse açmadı. Firmayı açıp WhatsApp sohbetine bakınca alta iner."
+      >
+        <EyeOff className="size-3" aria-hidden />
+        Görülmedi
+      </span>
+    );
+  }
+  const first = seenBy[0];
+  // Bugün görüldüyse yalnız saat, önceki bir gün görüldüyse gün.ay saat
+  const full = formatDateTime(first.at);
+  const sameDay = new Date(first.at).toDateString() === new Date().toDateString();
+  const when = sameDay ? full.slice(-5) : `${full.slice(0, 5)} ${full.slice(-5)}`;
+  return (
+    <span
+      className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded bg-slate-100 px-1 text-[10px] text-slate-700"
+      title={`Görenler:\n${seenBy.map((x) => `${x.name} · ${formatDateTime(x.at)}`).join("\n")}`}
+    >
+      <Eye className="size-3 shrink-0" aria-hidden />
+      <span>
+        Görüldü · {first.name.split(" ")[0]} {when}
+        {seenBy.length > 1 ? ` +${seenBy.length - 1}` : ""}
+      </span>
+    </span>
   );
 }

@@ -310,9 +310,12 @@ async function requestAndSubscribeInner(): Promise<string> {
 }
 
 /** Deneme: kişinin bildirim açık bütün cihazlarına */
-export async function sendTestPush(): Promise<{ delivered: number; failed: number }> {
+export async function sendTestPush(
+  type: "daily-report" | "daily-entry" = "daily-report",
+): Promise<{ delivered: number; failed: number }> {
   return apiFetch<{ delivered: number; failed: number }>("/push/test", {
     method: "POST",
+    body: JSON.stringify({ type }),
   });
 }
 

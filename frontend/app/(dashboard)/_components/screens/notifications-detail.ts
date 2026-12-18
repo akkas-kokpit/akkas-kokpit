@@ -16,7 +16,7 @@ import {
   isOpenStatus,
   type RequestListItem,
 } from "@/lib/requests";
-import { fetchVisits, shiftDate } from "@/lib/sales-visits";
+import { fetchUnsentDays, fetchVisits, shiftDate } from "@/lib/sales-visits";
 import { fetchVehicleAlerts } from "@/lib/vehicle-records";
 import { fetchLateAlerts, formatLateMinutes, LATE_ALERTS_HREF } from "@/lib/pdks";
 import {
@@ -314,21 +314,48 @@ export const myLeaveDecisions: Loader = async () => {
 /** Yeni onaylanan izinler ("X izinli"). Listeyi çekmek görüldü saymaz. */
 const leaveInfo = (scope: LeaveInfoScope): Loader => async () => {
   const leaves = await fetchLeaveInfo(scope);
-  return leaves.map((leave) => ({
-    key: `info-${leave.id}`,
-    title: join([fullName(leave.person), leave.typeLabel]),
-    meta: join([
-      leave.startDate === leave.endDate
-        ? dateLabel(leave.startDate)
-        : `${dateLabel(leave.startDate)} – ${dateLabel(leave.endDate)}`,
-      leaveDuration(leave),
-      leave.decidedBy ? `Onaylayan: ${leave.decidedBy}` : null,
-      leave.note,
-    ]),
-    tag: "İzinli",
-    tone: "info" as const,
-    href: scope === "all" ? "/tum-izinler" : "/izin-talepleri",
-  }));
+  const range = (from: string, to: string) =>
+    from === to ? dateLabel(from) : `${dateLabel(from)} – ${dateLabel(to)}`;
+  return leaves.map((leave) => {
+    const href = scope === "all" ? "/tum-izinler" : "/izin-talepleri";
+    if (leave.change === "CANCELLED") {
+      return {
+        key: `info-${leave.id}-cancel`,
+        title: join([fullName(leave.person), "iznini iptal etti"]),
+        meta: join([leave.typeLabel, range(leave.startDate, leave.endDate), "İşe geliyor"]),
+        tag: "İptal",
+        tone: "warn" as const,
+        href,
+      };
+    }
+    if (leave.change === "RETURNED") {
+      return {
+        key: `info-${leave.id}-return`,
+        title: join([fullName(leave.person), "işe erken dönüyor"]),
+        meta: join([
+          leave.typeLabel,
+          `İzin ${dateLabel(leave.endDate)} tarihinde bitiyor`,
+          leave.originalEndDate ? `önceden ${dateLabel(leave.originalEndDate)}` : null,
+        ]),
+        tag: "Erken dönüş",
+        tone: "warn" as const,
+        href,
+      };
+    }
+    return {
+      key: `info-${leave.id}`,
+      title: join([fullName(leave.person), leave.typeLabel]),
+      meta: join([
+        range(leave.startDate, leave.endDate),
+        leaveDuration(leave),
+        leave.decidedBy ? `Onaylayan: ${leave.decidedBy}` : null,
+        leave.note,
+      ]),
+      tag: "İzinli",
+      tone: "info" as const,
+      href,
+    };
+  });
 };
 
 /* ---------- Satış ---------- */
@@ -354,6 +381,29 @@ const unreadVisits: Loader = async () => {
       tone: "info" as const,
       href: "/satis-ziyaretleri",
     }));
+};
+
+/** Kendi ziyaretlerim: girilmiş ama "Günü kapat ve gönder" denmemiş günler */
+const unsentVisitDays: Loader = async () => {
+  const today = todayKey();
+  const days = await fetchUnsentDays();
+  return days.map((day) => {
+    const daysAgo = Math.round(
+      (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day.date}T00:00:00Z`)) /
+        86_400_000,
+    );
+    return {
+      key: day.date,
+      title: "Ziyaretleriniz bize ulaşmadı",
+      meta: join([
+        `${dateLabel(day.date)} · ${day.visitCount} ziyaret`,
+        "\"Günü kapat ve gönder\"e tıklayarak iletin",
+      ]),
+      tag: daysAgo <= 0 ? "Bugün" : daysAgo === 1 ? "Dün" : `${daysAgo} gün önce`,
+      tone: daysAgo <= 0 ? ("warn" as const) : ("danger" as const),
+      href: `/satis-ziyaretlerim?tarih=${day.date}`,
+    };
+  });
 };
 
 /* ---------- Yazılım talepleri ---------- */
@@ -625,6 +675,7 @@ export const DETAIL_LOADERS: Record<string, Loader> = {
   // bu sayfayı açmak İzinlerim bildirimini silerdi. Backend'de GET isteği
   // görüldü işaretlemiyorsa bu satırı açmak yeterli.
   "/satis-ziyaretleri": unreadVisits,
+  "/satis-ziyaretlerim": unsentVisitDays,
   "/talepler": myRequests,
   "/kis": unreadChats,
   "/ziyaretciler": expectedVisitors,
@@ -634,3 +685,4 @@ export const DETAIL_LOADERS: Record<string, Loader> = {
   "/iletisim-merkezi": pendingCalls,
   "/aramalarim": myPendingCalls,
 };
+

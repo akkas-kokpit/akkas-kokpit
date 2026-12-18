@@ -11,6 +11,7 @@ import type {
   SalesVisitInput,
   SalesVisitItem,
   TeamMemberDay,
+  UnsentVisitDay,
 } from "../types/sales-visit.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import {
@@ -30,6 +31,22 @@ import {
   todayInIstanbul,
 } from "../utils/istanbul-date.js";
 
+/**
+ * Bugünün ziyaretleri gönderilmediyse bu saatten (İstanbul) sonra
+ * "Ziyaretleriniz bize ulaşmadı" bildirimi çıkar. Geçmiş günler için hemen çıkar.
+ */
+export const UNSENT_TODAY_REMINDER_TIME = "18:30";
+
+/** İstanbul'da şu anki saat: "18:42" */
+function istanbulClock(date = new Date()): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Istanbul",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(date);
+}
+
 export class SalesVisitService {
   constructor(private readonly salesVisitRepository: SalesVisitRepository) { }
 
@@ -48,6 +65,24 @@ export class SalesVisitService {
       submittedAt: dayStatus?.submittedAt?.toISOString() ?? null,
       visits: visits.map((visit) => this.serialize(visit, userId)),
     };
+  }
+
+  /**
+   * Bildirim için: ziyaret girilmiş ama gönderilmemiş günler. Geçmiş günler
+   * hemen, bugün ise UNSENT_TODAY_REMINDER_TIME'dan sonra listeye girer.
+   */
+  async getUnsentDays(userId: number): Promise<UnsentVisitDay[]> {
+    const today = todayInIstanbul();
+    const includeToday = istanbulClock() >= UNSENT_TODAY_REMINDER_TIME;
+    const until = includeToday
+      ? toDateOnly(today)
+      : new Date(toDateOnly(today).getTime() - 24 * 60 * 60 * 1000);
+
+    const days = await this.salesVisitRepository.findUnsentDays(userId, until);
+    return days.map((day) => ({
+      date: fromDateOnly(day.date),
+      visitCount: day.count,
+    }));
   }
 
   async create(
@@ -495,3 +530,4 @@ export class SalesVisitService {
     await this.salesVisitRepository.markRead(visitId);
   }
 }
+

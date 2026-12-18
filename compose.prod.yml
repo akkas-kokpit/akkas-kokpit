@@ -63,6 +63,11 @@ services:
       # Günlük rapor hatırlatması (telefon bildirimi, varsayılan kapalı)
       DAILY_REPORT_REMINDERS: "${DAILY_REPORT_REMINDERS:-off}"
       DAILY_REPORT_REMINDER_HOUR: "${DAILY_REPORT_REMINDER_HOUR:-21}"
+      DAILY_ENTRY_REMINDERS: "${DAILY_ENTRY_REMINDERS:-}"
+      DAILY_ENTRY_REMINDER_HOUR: "${DAILY_ENTRY_REMINDER_HOUR:-9}"
+      # Gönderilmemiş müşteri ziyareti hatırlatması (telefon bildirimi, varsayılan kapalı)
+      SALES_VISIT_REMINDERS: "${SALES_VISIT_REMINDERS:-off}"
+      SALES_VISIT_REMINDER_TIME: "${SALES_VISIT_REMINDER_TIME:-18:30}"
       # E-posta (izin bildirimleri vb.). SMTP_HOST boşsa e-posta gönderilmez.
       # MAIL_TEST_TO canlıya bilerek eklenmez: eklenirse bütün e-postalar tek adrese gider.
       MAIL_ENABLED: "${MAIL_ENABLED:-true}"
