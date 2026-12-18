@@ -159,7 +159,7 @@ export function NewTaskPanel({
       if (again) reset();
     } catch (err) {
       setServerErrors(getFieldErrors(err));
-      setError(err instanceof Error ? err.message : "Görev oluşturulamadı.");
+      setError(err instanceof Error ? err.message : "İş paketi oluşturulamadı.");
     } finally {
       setIsSaving(false);
     }
@@ -169,16 +169,16 @@ export function NewTaskPanel({
     "w-full rounded-lg border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
   return (
-    <SidePanel label={parent ? "Yeni alt görev" : "Yeni görev"} onClose={onClose}>
+    <SidePanel label={parent ? "Yeni alt iş paketi" : "Yeni iş paketi"} onClose={onClose}>
       <form onSubmit={submit} onPaste={onPaste} noValidate className="flex min-h-full flex-col">
         <div className="border-b border-border px-6 pt-6 pb-4 pr-14">
-          <h2 className="text-lg font-semibold">{parent ? "Yeni alt görev" : "Yeni görev"}</h2>
+          <h2 className="text-lg font-semibold">{parent ? "Yeni alt iş paketi" : "Yeni iş paketi"}</h2>
           <p className="mt-0.5 text-sm text-muted-foreground">
             <span className="font-mono">{project.key}</span> · {project.name}
           </p>
           {parent && (
             <p className="mt-1.5 truncate text-sm">
-              <span className="text-muted-foreground">Üst görev: </span>
+              <span className="text-muted-foreground">Üst iş paketi: </span>
               <span className="font-mono text-xs">{parent.code}</span> · {parent.title}
             </p>
           )}
@@ -310,7 +310,7 @@ export function NewTaskPanel({
             ) : (
               <PersonPicker
                 people={project.members}
-                label="Görevi kime atayacağınızı seçin"
+                label="İş paketini kime atayacağınızı seçin"
                 placeholder="Proje üyelerinden birini yazın…"
                 onSelect={(person) => person && setAssignee(person)}
               />
@@ -402,10 +402,10 @@ export function NewTaskPanel({
               againRef.current = true;
             }}
           >
-            Kaydet ve yeni görev
+            Kaydet ve yeni iş paketi
           </Button>
           <Button type="submit" className="h-10 px-5 font-semibold" disabled={isSaving}>
-            {isSaving ? "Kaydediliyor…" : "Görevi oluştur"}
+            {isSaving ? "Kaydediliyor…" : "İş paketini oluştur"}
           </Button>
         </div>
       </form>

@@ -133,7 +133,7 @@ export function ProjectReportScreen() {
         {
           icon: ListTodo,
           tone: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
-          label: "Açık görev",
+          label: "Açık iş paketi",
           value: String(report.summary.open),
           hint: `${report.summary.inProgress} devam ediyor · ${report.summary.inReview} incelemede`,
         },
@@ -159,7 +159,7 @@ export function ProjectReportScreen() {
           hint:
             report.summary.completedWithDue === 0
               ? "Bu ay son tarihli tamamlanan yok"
-              : `${report.summary.completedOnTime} / ${report.summary.completedWithDue} görev`,
+              : `${report.summary.completedOnTime} / ${report.summary.completedWithDue} iş paketi`,
         },
         {
           icon: CircleDashed,
@@ -176,11 +176,11 @@ export function ProjectReportScreen() {
   return (
     <div className="flex flex-col gap-6">
       {selection && (
-        <SidePanel label="Görevler" onClose={() => setSelection(null)}>
+        <SidePanel label="İş paketleri" onClose={() => setSelection(null)}>
           <div className="flex flex-col gap-4 px-6 pt-6 pb-6 pr-14">
             <div>
               <h2 className="text-lg font-semibold">{selection.personName}</h2>
-              <p className="text-sm text-muted-foreground">{dayLong(selection.date)} son tarihli görevler</p>
+              <p className="text-sm text-muted-foreground">{dayLong(selection.date)} son tarihli iş paketleri</p>
             </div>
             <ul className="flex flex-col gap-2">
               {selection.tasks.map((task) => (
@@ -215,7 +215,7 @@ export function ProjectReportScreen() {
       <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6">
         <div className="flex flex-col gap-0.5">
           <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Proje Raporu</h1>
-          <p className="text-sm text-muted-foreground">Bütün projelerde kişilerin görev durumu ve aylık görev takvimi.</p>
+          <p className="text-sm text-muted-foreground">Bütün projelerde kişilerin iş paketi durumu ve aylık iş paketi takvimi.</p>
         </div>
         <div className="flex items-center gap-1">
           <button
@@ -327,7 +327,7 @@ export function ProjectReportScreen() {
           <section aria-labelledby="rep-calendar" className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 id="rep-calendar" className="text-base font-semibold">
-                Görev takvimi
+                İş paketi takvimi
               </h2>
               <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
                 {(
@@ -346,11 +346,11 @@ export function ProjectReportScreen() {
               </div>
             </div>
             <p className="text-xs text-muted-foreground">
-              Hücrede kişinin o gün son tarihi olan görev sayısı görünür. Hücreye basınca görevler açılır.
+              Hücrede kişinin o gün son tarihi olan iş paketi sayısı görünür. Hücreye basınca iş paketleri açılır.
             </p>
 
             {report.people.length === 0 ? (
-              <p className="py-10 text-center text-sm text-muted-foreground">Bu süzgece uygun atanmış görev yok.</p>
+              <p className="py-10 text-center text-sm text-muted-foreground">Bu süzgece uygun atanmış iş paketi yok.</p>
             ) : (
               <div className="overflow-x-auto [scrollbar-width:thin]">
                 <table className="w-full border-separate border-spacing-0 text-xs">
@@ -406,7 +406,7 @@ export function ProjectReportScreen() {
                                   type="button"
                                   onClick={() => setSelection({ personName: personName(row.person), date, tasks })}
                                   title={tasks.map((task) => `${task.code} · ${task.title} (${TASK_STATUS_LABELS[task.status]})`).join("\n")}
-                                  aria-label={`${personName(row.person)}, ${dayLong(date)}: ${tasks.length} görev`}
+                                  aria-label={`${personName(row.person)}, ${dayLong(date)}: ${tasks.length} iş paketi`}
                                   className={cn(
                                     "mx-auto flex size-7 items-center justify-center rounded-md text-[11px] font-bold transition hover:scale-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                                     CELL_STYLES[cellTone(tasks)],
@@ -556,7 +556,7 @@ export function ProjectReportScreen() {
 
           <p className="text-xs text-muted-foreground">
             Arşivdeki projeler raporda yer almaz (proje süzgecinden ayrıca seçilebilir). “Zamanında”, seçilen ayda tamamlanan ve son
-            tarihi olan görevlerden son tarihinde ya da önce bitirilenlerin oranıdır.
+            tarihi olan iş paketlerinden son tarihinde ya da önce bitirilenlerin oranıdır.
           </p>
         </>
       )}
@@ -588,7 +588,7 @@ function RateBadge({ counts }: { counts: Pick<ReportCounts, "completedOnTime" | 
   if (rate === null) return <span className="text-xs text-muted-foreground/60">—</span>;
   return (
     <span
-      title={`${counts.completedOnTime} / ${counts.completedWithDue} görev zamanında`}
+      title={`${counts.completedOnTime} / ${counts.completedWithDue} iş paketi zamanında`}
       className={cn(
         "inline-flex rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums",
         rate >= 80
