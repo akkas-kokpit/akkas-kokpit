@@ -193,7 +193,7 @@ payrollRouter.get("/timesheets", manage, validate(periodQuerySchema), handle((re
 
 payrollRouter.post("/timesheets/generate", manage, validate(generateTimesheetsSchema), handle((req) => {
   const body = req.body as { year: number; month: number; overwrite: boolean };
-  return generateTimesheets(body.year, body.month, body.overwrite);
+  return generateTimesheets(body.year, body.month, body.overwrite, req.user!.id);
 }));
 
 payrollRouter.get("/puantaj-fisleri", manage, validate(puantajListQuerySchema), handle((req) =>
@@ -202,7 +202,7 @@ payrollRouter.get("/puantaj-fisleri", manage, validate(puantajListQuerySchema), 
 
 payrollRouter.post("/timesheets", manage, validate(timesheetCreateSchema), handle((req) => {
   const body = req.body as { year: number; month: number; userId: number };
-  return createTimesheet(body.year, body.month, body.userId);
+  return createTimesheet(body.year, body.month, body.userId, req.user!.id);
 }, 201));
 
 payrollRouter.post("/timesheets/delete", manage, validate(timesheetIdsSchema), handle((req) =>

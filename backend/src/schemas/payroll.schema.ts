@@ -156,6 +156,7 @@ export const timesheetUpdateSchema = z.object({
       .transform((v) => v ?? null),
     shortWorkDays: wholeDays("Kısa çalışma günü").optional(),
     remoteWorkDays: wholeDays("Uzaktan çalışma günü").optional(),
+    employerHealthInsurance: amount("İşveren sağlık sigortası").optional(),
     lateDeductionMinutes: minutes,
     note: optionalNote,
     adjustments: z.array(adjustmentLine).max(100).optional(),

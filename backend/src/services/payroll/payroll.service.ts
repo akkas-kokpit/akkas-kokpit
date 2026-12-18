@@ -25,7 +25,7 @@ import { prisma } from "../../config/env.js";
 import { AppError } from "../../errors/app-error.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { HTTP_STATUS } from "../../utils/http-status.js";
-import { max, money, ratio, round2, toFixed2, ZERO, type Money } from "./money.js";
+import { max, min, money, ratio, round2, toFixed2, ZERO, type Money } from "./money.js";
 import { getPayrollParams } from "../../constants/payroll-params.js";
 import { calculateMonthlyPayroll, minimumWageTaxBase, proratedSalary, solveGrossForNet } from "./payroll-engine.js";
 import { computeTimesheets, premiumDaysFor } from "./payroll-timesheet.service.js";
@@ -280,6 +280,8 @@ type TimesheetRow = Prisma.PayrollTimesheetGetPayload<{
   include: {
     user: { select: typeof personSelect };
     approvedBy: { select: { firstName: true; lastName: true } };
+    createdBy: { select: { firstName: true; lastName: true } };
+    updatedBy: { select: { firstName: true; lastName: true } };
     period: true;
   };
 }>;
@@ -287,6 +289,8 @@ type TimesheetRow = Prisma.PayrollTimesheetGetPayload<{
 const timesheetInclude = {
   user: { select: personSelect },
   approvedBy: { select: { firstName: true, lastName: true } },
+  createdBy: { select: { firstName: true, lastName: true } },
+  updatedBy: { select: { firstName: true, lastName: true } },
   period: true,
 } as const;
 
@@ -319,6 +323,7 @@ function serializeTimesheet(row: TimesheetRow) {
     missingDayReason: row.missingDayReason,
     shortWorkDays: row.shortWorkDays,
     remoteWorkDays: row.remoteWorkDays,
+    employerHealthInsurance: toFixed2(m(row.employerHealthInsurance)),
     lateMinutes: row.lateMinutes,
     lateDeductionMinutes: row.lateDeductionMinutes,
     noAttendanceData: row.noAttendanceData,
@@ -328,6 +333,9 @@ function serializeTimesheet(row: TimesheetRow) {
     updatedAt: row.updatedAt,
     approvedAt: row.approvedAt,
     approvedBy: row.approvedBy ? `${row.approvedBy.firstName} ${row.approvedBy.lastName}` : null,
+    createdAt: row.createdAt,
+    createdBy: row.createdBy ? `${row.createdBy.firstName} ${row.createdBy.lastName}` : null,
+    updatedBy: row.updatedBy ? `${row.updatedBy.firstName} ${row.updatedBy.lastName}` : null,
   };
 }
 
@@ -354,7 +362,13 @@ export async function listTimesheets(year: number, month: number) {
 }
 
 /** Kişiler için puantajı ÇSYS'den üretip yazar ve hesaplar */
-async function writeGeneratedTimesheets(periodId: number, year: number, month: number, userIds: number[]) {
+async function writeGeneratedTimesheets(
+  periodId: number,
+  year: number,
+  month: number,
+  userIds: number[],
+  actorId: number | null,
+) {
   const figures = await computeTimesheets(year, month, userIds);
   const cards = await prisma.payrollWageCard.findMany({ where: { userId: { in: userIds } } });
   const cardOf = new Map(cards.map((card) => [card.userId, card]));
@@ -367,8 +381,16 @@ async function writeGeneratedTimesheets(periodId: number, year: number, month: n
       const fill = { ...values, missingDayReason: suggestMissingDayReason(values), generatedAt };
       return prisma.payrollTimesheet.upsert({
         where: { periodId_userId: { periodId, userId } },
-        create: { periodId, userId, ...fill, ...wage },
-        update: { ...fill, ...wage, isManual: false, status: "DRAFT", approvedAt: null, approvedById: null },
+        create: { periodId, userId, ...fill, ...wage, createdById: actorId, updatedById: actorId },
+        update: {
+          ...fill,
+          ...wage,
+          updatedById: actorId,
+          isManual: false,
+          status: "DRAFT",
+          approvedAt: null,
+          approvedById: null,
+        },
       });
     }),
   );
@@ -379,7 +401,7 @@ async function writeGeneratedTimesheets(periodId: number, year: number, month: n
  * Ücret kartı olan aktif kişiler için puantajı ÇSYS'den üretir (toplu).
  * Elle değiştirilmiş ya da onaylanmış fişler korunur (overwrite=true ise yenilenir).
  */
-export async function generateTimesheets(year: number, month: number, overwrite: boolean) {
+export async function generateTimesheets(year: number, month: number, overwrite: boolean, actorId: number | null = null) {
   const period = await openPeriod(year, month);
   const cards = await prisma.payrollWageCard.findMany({
     where: { isActive: true, user: { isActive: true } },
@@ -395,7 +417,7 @@ export async function generateTimesheets(year: number, month: number, overwrite:
       .map((row) => row.userId),
   );
   const userIds = cards.map((card) => card.userId).filter((id) => !kept.has(id));
-  const generated = await writeGeneratedTimesheets(period.id, year, month, userIds);
+  const generated = await writeGeneratedTimesheets(period.id, year, month, userIds, actorId);
   await recalculateUsers(year, month, userIds);
   if (generated > 0) await markDirty(period.id);
 
@@ -403,7 +425,7 @@ export async function generateTimesheets(year: number, month: number, overwrite:
 }
 
 /** Ekle: tek kişiye puantaj fişi açar (ÇSYS'den doldurur ve hesaplar) */
-export async function createTimesheet(year: number, month: number, userId: number) {
+export async function createTimesheet(year: number, month: number, userId: number, actorId: number | null = null) {
   const period = await openPeriod(year, month);
   const card = await prisma.payrollWageCard.findUnique({ where: { userId } });
   if (!card) badRequest("Bu kişinin ücret kartı yok. Önce Ücret Kartları'ndan ücretini girin.", "PAYROLL_NO_WAGE_CARD");
@@ -412,7 +434,7 @@ export async function createTimesheet(year: number, month: number, userId: numbe
     select: { id: true },
   });
   if (existing) conflict("Bu kişinin bu ay için puantaj fişi zaten var.", "PAYROLL_TIMESHEET_EXISTS");
-  await writeGeneratedTimesheets(period.id, year, month, [userId]);
+  await writeGeneratedTimesheets(period.id, year, month, [userId], actorId);
   await recalculateUsers(year, month, [userId]);
   await markDirty(period.id);
   const row = await prisma.payrollTimesheet.findUniqueOrThrow({
@@ -451,6 +473,7 @@ export type TimesheetInput = {
   missingDayReason?: string | null;
   shortWorkDays?: number;
   remoteWorkDays?: number;
+  employerHealthInsurance?: string;
   lateDeductionMinutes: number;
   note: string | null;
   /** Verilirse kişinin bu aydaki ek ödeme/kesintileri bununla değiştirilir (kart sekmeleri B, C, D) */
@@ -493,8 +516,10 @@ export async function updateTimesheet(id: number, input: TimesheetInput, actorId
     missingDayReason: input.missingDayReason === undefined ? row.missingDayReason : input.missingDayReason,
     shortWorkDays: input.shortWorkDays ?? row.shortWorkDays,
     remoteWorkDays: input.remoteWorkDays ?? row.remoteWorkDays,
+    ...(input.employerHealthInsurance !== undefined ? { employerHealthInsurance: input.employerHealthInsurance } : {}),
     lateDeductionMinutes: input.lateDeductionMinutes,
     note: input.note,
+    updatedById: actorId ?? null,
     isManual: true,
     status: "DRAFT" as const,
     approvedAt: null,
@@ -613,24 +638,48 @@ export async function listPuantajFisleri(year: number, month: number | null) {
     where: { year, ...(month ? { month } : {}) },
   });
   const periodIds = periods.map((period) => period.id);
-  const [sheets, slips, companies] = await Promise.all([
+  const [sheets, slips, companies, adjustments] = await Promise.all([
     prisma.payrollTimesheet.findMany({ where: { periodId: { in: periodIds } }, include: timesheetInclude }),
     prisma.payrollSlip.findMany({
       where: { periodId: { in: periodIds } },
       include: { user: { select: personSelect } },
     }),
     prisma.groupCompany.findMany({ where: { isActive: true }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    prisma.payrollAdjustment.findMany({
+      where: { periodId: { in: periodIds } },
+      select: { periodId: true, userId: true, kind: true, title: true, amount: true },
+    }),
   ]);
+  // Yemek yardımı: D sekmesindeki (vergisiz) ve B sekmesindeki (vergili) "yemek" kalemleri
+  const mealOf = new Map<string, { exempt: Money; taxable: Money }>();
+  for (const item of adjustments) {
+    if (!/yemek/i.test(item.title)) continue;
+    const key = `${item.periodId}|${item.userId}`;
+    const current = mealOf.get(key) ?? { exempt: ZERO, taxable: ZERO };
+    if (item.kind === "NET_EARNING") current.exempt += m(item.amount);
+    if (item.kind === "GROSS_EARNING") current.taxable += m(item.amount);
+    mealOf.set(key, current);
+  }
   const slipOf = new Map(slips.map((slip) => [`${slip.periodId}|${slip.userId}`, slip]));
 
   const rows = sheets
     .map((sheet) => {
-      const slip = slipOf.get(`${sheet.periodId}|${sheet.userId}`);
-      if (!slip) return { timesheet: serializeTimesheet(sheet), slip: null };
+      const key = `${sheet.periodId}|${sheet.userId}`;
+      const slip = slipOf.get(key);
+      const meal = mealOf.get(key) ?? { exempt: ZERO, taxable: ZERO };
+      const health = m(sheet.employerHealthInsurance);
+      const extras = {
+        mealExempt: toFixed2(meal.exempt),
+        mealTaxable: toFixed2(meal.taxable),
+        healthInsurance: toFixed2(health),
+        // GVK 63/3: ücretin %15'ine kadar istisna (yıllık asgari ücret sınırı ayrıca izlenmeli)
+        healthInsuranceExempt: toFixed2(slip ? min(health, round2(ratio(m(slip.grossEarnings), 15, 100))) : ZERO),
+      };
+      if (!slip) return { timesheet: serializeTimesheet(sheet), slip: null, extras };
       // DİA'daki "G.V. Matrahı": asgari ücretin (gün oranında) matrahı düşülmüş kısım
       const exemptBase = ratio(minimumWageTaxBase(getPayrollParams(year)), slip.premiumDays, 30);
       const taxBaseAboveMinimum = toFixed2(max(ZERO, m(slip.incomeTaxBase) - exemptBase));
-      return { timesheet: serializeTimesheet(sheet), slip: { ...serializeSlip(slip), taxBaseAboveMinimum } };
+      return { timesheet: serializeTimesheet(sheet), slip: { ...serializeSlip(slip), taxBaseAboveMinimum }, extras };
     })
     .sort(
       (a, b) =>

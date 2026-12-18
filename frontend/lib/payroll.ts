@@ -200,6 +200,10 @@ export type Timesheet = {
   missingDayReason: string | null;
   shortWorkDays: number;
   remoteWorkDays: number;
+  employerHealthInsurance: string;
+  createdAt: string;
+  createdBy: string | null;
+  updatedBy: string | null;
   updatedAt: string;
   workedDays: number;
   weekendDays: number;
@@ -250,6 +254,7 @@ export type TimesheetInput = Pick<
   missingDayReason?: string | null;
   shortWorkDays?: number;
   remoteWorkDays?: number;
+  employerHealthInsurance?: string;
   adjustments?: { kind: AdjustmentKind; title: string; amount: string; note: string | null }[];
 };
 
@@ -383,7 +388,11 @@ export const previewTimesheet = (id: number, body: TimesheetInput) =>
 
 export const fetchTimesheetCard = (id: number) => apiFetch<TimesheetCard>(`/payroll/timesheets/${id}/card`);
 
-export type PuantajRow = { timesheet: Timesheet; slip: Slip | null };
+export type PuantajRow = {
+  timesheet: Timesheet;
+  slip: Slip | null;
+  extras: { mealExempt: string; mealTaxable: string; healthInsurance: string; healthInsuranceExempt: string };
+};
 
 export const fetchPuantajFisleri = (year: number, month: number | null) =>
   apiFetch<{

@@ -285,6 +285,8 @@ model User {
   payrollPeriodsClosed      PayrollPeriod[]     @relation("PayrollPeriodClosedBy")
   payrollTimesheets         PayrollTimesheet[]  @relation("PayrollTimesheetUser")
   payrollTimesheetsApproved PayrollTimesheet[]  @relation("PayrollTimesheetApprovedBy")
+  payrollTimesheetsCreated  PayrollTimesheet[]  @relation("PayrollTimesheetCreatedBy")
+  payrollTimesheetsUpdated  PayrollTimesheet[]  @relation("PayrollTimesheetUpdatedBy")
   payrollAdjustments        PayrollAdjustment[] @relation("PayrollAdjustmentUser")
   payrollAdjustmentsCreated PayrollAdjustment[] @relation("PayrollAdjustmentCreatedBy")
   payrollSlips              PayrollSlip[]       @relation("PayrollSlipUser")
@@ -4532,6 +4534,10 @@ model PayrollTimesheet {
   missingDayReason     String?
   shortWorkDays        Int                    @default(0)
   remoteWorkDays       Int                    @default(0)
+  /// İşverenin ödediği özel sağlık sigortası primi (bilgi; listede tutar ve istisna olarak görünür)
+  employerHealthInsurance Decimal             @default(0) @db.Decimal(14, 2)
+  createdById          Int?
+  updatedById          Int?
   lateMinutes          Int                    @default(0)
   /// Kesintiye esas geç kalma (0 = kesinti yok)
   lateDeductionMinutes Int                    @default(0)
@@ -4549,6 +4555,8 @@ model PayrollTimesheet {
   period     PayrollPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
   user       User          @relation("PayrollTimesheetUser", fields: [userId], references: [id], onDelete: Cascade)
   approvedBy User?         @relation("PayrollTimesheetApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  createdBy  User?         @relation("PayrollTimesheetCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy  User?         @relation("PayrollTimesheetUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
 
   @@unique([periodId, userId])
 }

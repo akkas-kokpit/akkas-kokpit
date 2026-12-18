@@ -52,7 +52,7 @@ import { printSlip } from "./slip-print";
 /* Sütunlar: DİA'daki Personel Puantaj Listesi sırasıyla                      */
 /* ------------------------------------------------------------------------ */
 
-type Group = "kimlik" | "kazanc" | "vergi" | "net" | "isveren";
+type Group = "kimlik" | "kazanc" | "vergi" | "net" | "isveren" | "diger" | "kokpit";
 
 const GROUPS: Record<Group, { label: string; tone: string }> = {
   kimlik: { label: "Kimlik", tone: "" },
@@ -60,23 +60,33 @@ const GROUPS: Record<Group, { label: string; tone: string }> = {
   vergi: { label: "Vergiler", tone: "bg-sky-500/[0.08]" },
   net: { label: "Net", tone: "bg-emerald-500/[0.10]" },
   isveren: { label: "İşveren", tone: "bg-violet-500/[0.08]" },
+  diger: { label: "Diğer", tone: "" },
+  kokpit: { label: "Ödeme (Kokpit)", tone: "bg-amber-500/[0.07]" },
 };
 
 type Column = {
   key: string;
   label: string;
   group: Group;
+  /** Açılır başlık ipucu */
+  title?: string;
   /** Tutar sütunu: sağa yaslı, toplamı alınır */
-  money?: (slip: Slip) => string | null;
+  money?: (row: PuantajRow) => string | null;
   text?: (row: PuantajRow) => ReactNode;
   width?: string;
+  center?: boolean;
 };
 
-const value = (getter: (slip: Slip) => string) => (slip: Slip) => getter(slip);
+const fromSlip = (getter: (slip: Slip) => string | null | undefined) => (row: PuantajRow) =>
+  row.slip ? (getter(row.slip) ?? null) : null;
 const sub = (a: string, b: string) => String(Math.round((Number(a) - Number(b)) * 100) / 100);
+const add = (a: string, b: string) => String(Math.round((Number(a) + Number(b)) * 100) / 100);
 
+/** DİA PER2000 sütunları, aynı sırayla; sonda Kokpit'in ödeme sütunları */
 const COLUMNS: Column[] = [
-  { key: "date", label: "Düzenleme T.", group: "kimlik", text: (r) => periodEndDate(r.timesheet.year, r.timesheet.month) },
+  { key: "flagB", label: "B", group: "kimlik", center: true, title: "Banka maaş ödeme listesine aktarıldı", text: () => "-" },
+  { key: "flagE", label: "[E]", group: "kimlik", center: true, title: "E-Bildirge'ye aktarıldı", text: () => "-" },
+  { key: "flagM", label: "M", group: "kimlik", center: true, title: "Muhasebeleşti", text: () => "-" },
   { key: "sicil", label: "Sicil No", group: "kimlik", text: (r) => r.timesheet.person.sicilNo },
   {
     key: "name",
@@ -85,7 +95,8 @@ const COLUMNS: Column[] = [
     width: "min-w-44",
     text: (r) => <span className="font-medium">{personName(r.timesheet.person)}</span>,
   },
-  { key: "branch", label: "Şube", group: "kimlik", text: (r) => r.timesheet.person.branch ?? "—" },
+  { key: "branch", label: "Şube", group: "kimlik", text: (r) => r.timesheet.person.branch ?? "MERKEZ" },
+  { key: "date", label: "Düzenleme T.", group: "kimlik", text: (r) => periodEndDate(r.timesheet.year, r.timesheet.month) },
   {
     key: "method",
     label: "Yöntem",
@@ -93,37 +104,48 @@ const COLUMNS: Column[] = [
     text: (r) => PAYMENT_METHOD_LABELS[r.slip?.paymentMethod ?? r.timesheet.paymentMethod ?? "GROSS"],
   },
   { key: "days", label: "SSK Gün", group: "kazanc", text: (r) => r.timesheet.premiumDays },
-  { key: "gross", label: "Brüt Kazanç", group: "kazanc", money: value((s) => s.grossEarnings) },
-  { key: "sgk", label: "İşçi SSK", group: "kazanc", money: value((s) => s.employeeSgk) },
-  { key: "unemp", label: "İşsizlik İşçi", group: "kazanc", money: value((s) => s.employeeUnemployment) },
-  { key: "taxBase", label: "G.V. Matrahı", group: "vergi", money: (s) => s.taxBaseAboveMinimum ?? null },
-  { key: "cumulative", label: "Kümülatif G.V. Matrahı", group: "vergi", money: value((s) => s.cumulativeTaxBaseAfter) },
+  { key: "gross", label: "Brüt Kazanç", group: "kazanc", money: fromSlip((s) => s.grossEarnings) },
+  { key: "sgk", label: "İşçi SSK", group: "kazanc", money: fromSlip((s) => s.employeeSgk) },
+  { key: "unemp", label: "İşsizlik İşçi", group: "kazanc", money: fromSlip((s) => s.employeeUnemployment) },
+  { key: "taxBase", label: "G.V. Matrahı", group: "vergi", money: fromSlip((s) => s.taxBaseAboveMinimum) },
+  { key: "cumulative", label: "+ G.V. Matrahı", group: "vergi", title: "Kümülatif gelir vergisi matrahı", money: fromSlip((s) => s.cumulativeTaxBaseAfter) },
+  { key: "tax", label: "Gelir Vergisi", group: "vergi", money: fromSlip((s) => sub(s.incomeTaxCalculated, s.minimumWageIncomeTaxExemption)) },
+  { key: "taxExempt", label: "G.V. İstisna", group: "vergi", money: () => null },
+  { key: "mwTax", label: "Asgari Ücret G.V.", group: "vergi", money: fromSlip((s) => s.minimumWageIncomeTaxExemption) },
+  { key: "mwStamp", label: "Asgari Ücret D.V.", group: "vergi", money: fromSlip((s) => s.minimumWageStampExemption) },
+  { key: "taxPay", label: "Ödenecek G.V.", group: "vergi", money: fromSlip((s) => s.incomeTaxPayable) },
+  { key: "stamp", label: "Damga Vergisi", group: "vergi", money: fromSlip((s) => sub(s.stampTaxCalculated, s.minimumWageStampExemption)) },
+  { key: "stampPay", label: "Ödenecek D.V.", group: "vergi", money: fromSlip((s) => s.stampTaxPayable) },
+  { key: "net", label: "Net Kazanç", group: "net", money: fromSlip((s) => s.netPay) },
+  { key: "agi", label: "Ödenecek A.G.İ.", group: "net", title: "Asgari geçim indirimi (2022'den beri uygulanmıyor)", money: () => null },
+  { key: "empUnemp", label: "İşsizlik İşv.", group: "isveren", money: fromSlip((s) => s.employerUnemployment) },
+  { key: "empSgk", label: "SSK İşv.", group: "isveren", money: fromSlip((s) => s.employerSgk) },
   {
-    key: "tax",
-    label: "Gelir Vergisi",
-    group: "vergi",
-    money: (s) => sub(s.incomeTaxCalculated, s.minimumWageIncomeTaxExemption),
+    key: "costNoIncentive",
+    label: "İşv. Maliyeti (Teşviksiz)",
+    group: "isveren",
+    money: fromSlip((s) => add(s.employerCost, s.treasuryDiscount)),
   },
-  { key: "taxExempt", label: "G.V. İstisna", group: "vergi", money: () => "0" },
-  { key: "mwTax", label: "Asgari Ücret G.V.", group: "vergi", money: value((s) => s.minimumWageIncomeTaxExemption) },
-  { key: "mwStamp", label: "Asgari Ücret D.V.", group: "vergi", money: value((s) => s.minimumWageStampExemption) },
-  { key: "taxPay", label: "Ödenecek G.V.", group: "vergi", money: value((s) => s.incomeTaxPayable) },
+  { key: "cost", label: "İşv. Maliyeti (Teşvikli)", group: "isveren", money: fromSlip((s) => s.employerCost) },
+  { key: "health", label: "İşv. Sağlık Sigortası (Tutar)", group: "isveren", money: (r) => r.extras.healthInsurance },
   {
-    key: "stamp",
-    label: "Damga Vergisi",
-    group: "vergi",
-    money: (s) => sub(s.stampTaxCalculated, s.minimumWageStampExemption),
+    key: "healthExempt",
+    label: "İşv. Sağlık Sigortası (İstisna)",
+    group: "isveren",
+    title: "Ücretin %15'ine kadar gelir vergisi istisnası",
+    money: (r) => r.extras.healthInsuranceExempt,
   },
-  { key: "stampPay", label: "Ödenecek D.V.", group: "vergi", money: value((s) => s.stampTaxPayable) },
-  { key: "net", label: "Net Kazanç", group: "net", money: value((s) => s.netPay) },
-  { key: "bes", label: "BES", group: "net", money: value((s) => s.besDeduction) },
-  { key: "netEarn", label: "Sosyal Yardım", group: "net", money: value((s) => s.netEarnings) },
-  { key: "netDed", label: "Kesintiler", group: "net", money: value((s) => s.netDeductions) },
-  { key: "payable", label: "Ödenecek", group: "net", money: value((s) => s.payable) },
-  { key: "empSgk", label: "İşveren SSK", group: "isveren", money: value((s) => s.employerSgk) },
-  { key: "empUnemp", label: "İşsizlik İşveren", group: "isveren", money: value((s) => s.employerUnemployment) },
-  { key: "discount", label: "Hazine İndirimi", group: "isveren", money: value((s) => s.treasuryDiscount) },
-  { key: "cost", label: "İşveren Maliyeti", group: "isveren", money: value((s) => s.employerCost) },
+  { key: "files", label: "Ek Dosya Sayısı", group: "diger", center: true, text: () => "0" },
+  { key: "voucher", label: "Cari Fiş No", group: "diger", text: () => "" },
+  { key: "mealExempt", label: "Yemek Yardımı (İstisna)", group: "diger", title: "D sekmesindeki yemek kalemleri", money: (r) => r.extras.mealExempt },
+  { key: "mealTaxable", label: "Yemek Yardımı (Vergili)", group: "diger", title: "B sekmesindeki yemek kalemleri", money: (r) => r.extras.mealTaxable },
+  { key: "createdBy", label: "Ekleyen", group: "diger", text: (r) => r.timesheet.createdBy ?? "ÇSYS" },
+  { key: "updatedBy", label: "Son Değiştiren", group: "diger", text: (r) => r.timesheet.updatedBy ?? "" },
+  { key: "bes", label: "BES", group: "kokpit", money: fromSlip((s) => s.besDeduction) },
+  { key: "netEarn", label: "Sosyal Yardım", group: "kokpit", money: fromSlip((s) => s.netEarnings) },
+  { key: "netDed", label: "Kesintiler", group: "kokpit", money: fromSlip((s) => s.netDeductions) },
+  { key: "payable", label: "Ödenecek", group: "kokpit", money: fromSlip((s) => s.payable) },
+  { key: "discount", label: "Hazine İndirimi", group: "kokpit", money: fromSlip((s) => s.treasuryDiscount) },
 ];
 
 function moneyText(raw: string | null | undefined) {
@@ -185,8 +207,7 @@ export function TimesheetsScreen() {
     for (const column of COLUMNS) {
       const getter = column.money;
       if (!getter) continue;
-      sums[column.key] =
-        rows.reduce((total, row) => total + Math.round(Number((row.slip && getter(row.slip)) ?? 0) * 100), 0) / 100;
+      sums[column.key] = rows.reduce((total, row) => total + Math.round(Number(getter(row) ?? 0) * 100), 0) / 100;
     }
     return sums;
   }, [rows]);
@@ -307,7 +328,7 @@ export function TimesheetsScreen() {
             {multi && " · çoklu seçim açık"}
           </span>
           <span className="hidden gap-3 sm:flex">
-            {(Object.keys(GROUPS) as Group[]).filter((g) => g !== "kimlik").map((group) => (
+            {(Object.keys(GROUPS) as Group[]).filter((g) => GROUPS[g].tone).map((group) => (
               <span key={group} className="flex items-center gap-1">
                 <span className={cn("inline-block size-3 rounded-sm border border-border saturate-200", GROUPS[group].tone)} />
                 {GROUPS[group].label}
@@ -339,8 +360,9 @@ export function TimesheetsScreen() {
                     scope="col"
                     className={cn(
                       "sticky top-0 z-10 whitespace-nowrap bg-card px-2.5 py-2 text-xs font-medium text-muted-foreground shadow-[inset_0_-1px_0_var(--border)]",
-                      column.money || column.key === "days" ? "text-right" : "text-left",
+                      column.money || column.key === "days" ? "text-right" : column.center ? "text-center" : "text-left",
                     )}
+                    title={column.title}
                   >
                     {column.label}
                   </th>
@@ -393,11 +415,11 @@ export function TimesheetsScreen() {
                             "px-2.5 py-1.5 whitespace-nowrap",
                             !isSelected && GROUPS[column.group].tone,
                             column.width,
-                            column.money || column.key === "days" ? "text-right" : "text-left",
+                            column.money || column.key === "days" ? "text-right" : column.center ? "text-center" : "text-left",
                             column.key === "days" && row.timesheet.premiumDays < 30 && "font-semibold text-amber-700 dark:text-amber-300",
                           )}
                         >
-                          {column.money ? moneyText(row.slip ? column.money(row.slip) : null) : column.text?.(row)}
+                          {column.money ? moneyText(column.money(row)) : column.text?.(row)}
                         </td>
                       ))}
                       <td className="px-2.5 py-1.5 whitespace-nowrap">
@@ -424,7 +446,7 @@ export function TimesheetsScreen() {
               <tfoot className="tabular-nums">
                 <tr className="font-semibold">
                   <td className="sticky bottom-0 left-0 z-20 bg-card shadow-[inset_0_1px_0_var(--border)]" />
-                  {COLUMNS.map((column, index) => (
+                  {COLUMNS.map((column) => (
                     <td
                       key={column.key}
                       className={cn(
@@ -432,7 +454,7 @@ export function TimesheetsScreen() {
                         column.money || column.key === "days" ? "text-right" : "text-left",
                       )}
                     >
-                      {index === 2
+                      {column.key === "name"
                         ? `Toplam · ${rows.length} fiş`
                         : column.key === "days"
                           ? rows.reduce((sum, row) => sum + row.timesheet.premiumDays, 0)
@@ -756,7 +778,7 @@ function AddPanel({
 /* ------------------------------------------------------------------------ */
 
 function cellText(column: Column, row: PuantajRow): string {
-  if (column.money) return moneyText(row.slip ? column.money(row.slip) : null);
+  if (column.money) return moneyText(column.money(row));
   const content = column.key === "name" ? personName(row.timesheet.person) : column.text?.(row);
   return content === null || content === undefined ? "" : String(content);
 }
@@ -793,7 +815,10 @@ async function downloadExcel(rows: PuantajRow[], year: number, month: number | n
   for (const row of rows) {
     sheet.addRow(
       COLUMNS.map((column) => {
-        if (column.money) return row.slip ? Number(column.money(row.slip) ?? 0) : null;
+        if (column.money) {
+          const raw = column.money(row);
+          return raw === null ? null : Number(raw);
+        }
         if (column.key === "days") return row.timesheet.premiumDays;
         return cellText(column, row);
       }),

@@ -61,6 +61,7 @@ type Form = {
   lateDeductionMinutes: string;
   premiumOverride: string;
   missingDayReason: string;
+  healthInsurance: string;
   note: string;
   adjustments: AdjustmentDraft[];
 };
@@ -110,6 +111,7 @@ function formFrom(card: TimesheetCard): Form {
     lateDeductionMinutes: String(t.lateDeductionMinutes),
     premiumOverride: "",
     missingDayReason: t.missingDayReason ?? "",
+    healthInsurance: Number(t.employerHealthInsurance) ? formatAmount(t.employerHealthInsurance) : "",
     note: t.note ?? "",
     adjustments: card.adjustments.map((item) => ({
       key: `a${draftKey++}`,
@@ -147,6 +149,8 @@ function toInput(form: Form): TimesheetInput | string {
   if (premium !== undefined && (!Number.isInteger(premium) || premium < 0 || premium > 30)) {
     return "Sigorta günü 0 ile 30 arasında tam sayı olmalı.";
   }
+  const employerHealthInsurance = form.healthInsurance.trim() ? parseAmount(form.healthInsurance) : "0";
+  if (!employerHealthInsurance) return "İşveren sağlık sigortası geçerli bir tutar olmalı.";
   const adjustments = [];
   for (const line of form.adjustments) {
     if (!line.title.trim() && !line.amount.trim()) continue;
@@ -163,6 +167,7 @@ function toInput(form: Form): TimesheetInput | string {
     lateDeductionMinutes: late,
     premiumDays: premium,
     missingDayReason: form.missingDayReason || null,
+    employerHealthInsurance,
     note: form.note.trim() || null,
     adjustments,
   };
@@ -740,6 +745,14 @@ export function PuantajKartiScreen() {
                         </button>
                       )}
                     </span>
+                  </Field>
+                  <Field label="İşveren sağlık sigortası primi (TL)" className="col-span-2">
+                    <NumberInput
+                      label="İşveren sağlık sigortası primi"
+                      value={form.healthInsurance}
+                      onChange={(value) => update((f) => ({ ...f, healthInsurance: value }))}
+                    />
+                    <span>Listede tutar ve istisna (ücretin %15&apos;i) olarak görünür; bordro hesabına katılmaz.</span>
                   </Field>
                   <Field label="Not" className="col-span-2">
                     <Input value={form.note} maxLength={500} onChange={(e) => update((f) => ({ ...f, note: e.target.value }))} />
