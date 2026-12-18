@@ -126,6 +126,7 @@ const adjustmentLine = z.object({
   title: z.string().trim().min(1, "Kalem adı zorunludur.").max(80, "Kalem adı en fazla 80 karakter olabilir."),
   amount: amount("Tutar").refine((value) => Number(value) > 0, "Tutar sıfırdan büyük olmalıdır."),
   note: optionalNote,
+  recurringId: z.coerce.number().int().positive().nullish().transform((v) => v ?? null),
 });
 
 export const timesheetUpdateSchema = z.object({
@@ -249,6 +250,7 @@ export const bulkCreateSchema = z.object({
       costCenter: linkText,
       projectCode: linkText,
       authCode: linkText,
+      includeRecurring: z.boolean().default(true),
     }),
   }),
 });
@@ -259,4 +261,93 @@ export const bulkDeleteSchema = z.object({
     month,
     userIds: z.array(id).min(1, "En az bir personel seçin.").max(5000),
   }),
+});
+
+// ---------------------------------------------------------------------------
+// Personel Kartı
+// ---------------------------------------------------------------------------
+
+const text60 = z.string().trim().max(120, "En fazla 120 karakter olabilir.").nullish().transform((v) => v || null);
+const optionalDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Tarih YYYY-AA-GG biçiminde olmalıdır.")
+  .refine(isValidDateString, "Geçerli bir tarih girin.")
+  .nullish()
+  .transform((v) => v || null);
+const listItem = z.record(z.string(), z.string().max(200));
+
+export const personnelCardSchema = z.object({
+  params: z.object({ userId: id }),
+  body: z.object({
+    authCode: text60,
+    departmentCode: text60,
+    taxOffice: text60,
+    taxNumber: z.string().trim().regex(/^\d{10,11}$/, "Vergi numarası 10 ya da 11 hane olmalıdır.").nullish().or(z.literal("")).transform((v) => v || null),
+    profession: text60,
+    sgkNumber: text60,
+    insuranceGroup: z.enum(["SIGORTALI", "EMEKLI", "CIRAK", "STAJYER", "YABANCI", "KISMI"]).default("SIGORTALI"),
+    entryBarcode: text60,
+    exitBarcode: text60,
+    exitReasonSgk: text60,
+    exitReasonIskur: text60,
+    school: text60,
+    schoolDepartment: text60,
+    graduationDate: optionalDate,
+    groupCode: text60,
+    specialCode: text60,
+    accountCode: text60,
+    agencyAccount: text60,
+    kvkkConsent: z.boolean().default(false),
+    militaryStatus: text60,
+    educationLevel: text60,
+    applyDisabilityDeduction: z.boolean().default(true),
+    exConvict: z.boolean().default(false),
+    terrorVictim: z.boolean().default(false),
+    contractType: z.enum(["INDEFINITE", "FIXED"]).default("INDEFINITE"),
+    contractEndDate: optionalDate,
+    transferredFrom: text60,
+    candidate: text60,
+    seniorityDate: optionalDate,
+    leaveSeniorityDate: optionalDate,
+    roles: text60,
+    position: text60,
+    location: text60,
+    fatherName: text60,
+    motherName: text60,
+    birthPlace: text60,
+    nationality: text60,
+    idSerialNo: text60,
+    spouseWorking: z.boolean().default(false),
+    childrenCount: z.coerce.number().int().min(0).max(20).default(0),
+    kbs: listItem.nullish().transform((v) => v ?? null),
+    education: z.array(listItem).max(30).default([]),
+    experience: z.array(listItem).max(50).default([]),
+  }),
+});
+
+const monthKey = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Ay YYYY-AA biçiminde olmalıdır.");
+
+export const recurringCreateSchema = z.object({
+  params: z.object({ userId: id }),
+  body: z
+    .object({
+      kind: z.enum(["GROSS_EARNING", "NET_EARNING", "NET_DEDUCTION"]),
+      title: z.string().trim().min(1, "Kalem adı zorunludur.").max(80),
+      amount: amount("Tutar").refine((value) => Number(value) > 0, "Tutar sıfırdan büyük olmalıdır."),
+      fromMonth: monthKey,
+      toMonth: monthKey.nullish().transform((v) => v ?? null),
+      note: optionalNote,
+    })
+    .refine((body) => !body.toMonth || body.toMonth >= body.fromMonth, {
+      message: "Bitiş ayı başlangıçtan önce olamaz.",
+      path: ["toMonth"],
+    }),
+});
+
+export const recurringDeleteSchema = z.object({
+  params: z.object({ userId: id, id }),
+});
+
+export const userParamSchema = z.object({
+  params: z.object({ userId: id }),
 });

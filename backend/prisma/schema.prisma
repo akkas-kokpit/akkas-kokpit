@@ -290,6 +290,10 @@ model User {
   payrollAdjustments        PayrollAdjustment[] @relation("PayrollAdjustmentUser")
   payrollAdjustmentsCreated PayrollAdjustment[] @relation("PayrollAdjustmentCreatedBy")
   payrollSlips              PayrollSlip[]       @relation("PayrollSlipUser")
+  payrollPersonnelCard      PayrollPersonnelCard?        @relation("PayrollPersonnelCardUser")
+  payrollPersonnelCardsEdit PayrollPersonnelCard[]       @relation("PayrollPersonnelCardUpdatedBy")
+  payrollRecurring          PayrollRecurringAdjustment[] @relation("PayrollRecurringUser")
+  payrollRecurringCreated   PayrollRecurringAdjustment[] @relation("PayrollRecurringCreatedBy")
 }
 
 /// Aydınlatma metni okuma kaydı (KVKK m.10: bilgilendirmenin ispatı).
@@ -4574,11 +4578,14 @@ model PayrollAdjustment {
   title       String
   amount      Decimal               @db.Decimal(14, 2)
   note        String?
+  /// Sabit kazanç-kesintiden geldiyse kaynağı
+  recurringId Int?
   createdById Int?
   createdAt   DateTime              @default(now())
 
-  period    PayrollPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
-  user      User          @relation("PayrollAdjustmentUser", fields: [userId], references: [id], onDelete: Cascade)
+  period    PayrollPeriod               @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  recurring PayrollRecurringAdjustment? @relation(fields: [recurringId], references: [id], onDelete: SetNull)
+  user      User                        @relation("PayrollAdjustmentUser", fields: [userId], references: [id], onDelete: Cascade)
   createdBy User?         @relation("PayrollAdjustmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
 
   @@index([periodId, userId])
@@ -4632,5 +4639,89 @@ model PayrollSlip {
   user   User          @relation("PayrollSlipUser", fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([periodId, userId])
+  @@index([userId])
+}
+
+/// Bordro Personel Kartı (DİA PER1001): Kişi kartında olmayan bordro / SGK bilgileri.
+/// Kimlik, iletişim, TC ve IBAN Kişi Kartı'nda (PersonnelProfile) kalır.
+model PayrollPersonnelCard {
+  userId              Int       @id
+  // Personel kart bilgileri
+  authCode            String?
+  departmentCode      String?
+  // A Genel bilgiler
+  taxOffice           String?
+  taxNumber           String?
+  profession          String?
+  sgkNumber           String?
+  /// SIGORTALI, EMEKLI, CIRAK, STAJYER, YABANCI, KISMI
+  insuranceGroup      String    @default("SIGORTALI")
+  entryBarcode        String?
+  exitBarcode         String?
+  /// SGK işten ayrılış nedeni kodu (03 istifa, 04 işveren feshi …)
+  exitReasonSgk       String?
+  exitReasonIskur     String?
+  school              String?
+  schoolDepartment    String?
+  graduationDate      DateTime? @db.Date
+  groupCode           String?
+  specialCode         String?
+  accountCode         String?
+  agencyAccount       String?
+  kvkkConsent         Boolean   @default(false)
+  militaryStatus      String?
+  educationLevel      String?
+  applyDisabilityDeduction Boolean @default(true)
+  exConvict           Boolean   @default(false)
+  terrorVictim        Boolean   @default(false)
+  /// INDEFINITE (belirsiz süreli), FIXED (belirli süreli)
+  contractType        String    @default("INDEFINITE")
+  contractEndDate     DateTime? @db.Date
+  transferredFrom     String?
+  candidate           String?
+  seniorityDate       DateTime? @db.Date
+  leaveSeniorityDate  DateTime? @db.Date
+  roles               String?
+  position            String?
+  location            String?
+  // C Kimlik (Kişi Kartı'nda olmayanlar)
+  fatherName          String?
+  motherName          String?
+  birthPlace          String?
+  nationality         String?   @default("TC")
+  idSerialNo          String?
+  // E Diğer
+  spouseWorking       Boolean   @default(false)
+  childrenCount       Int       @default(0)
+  // G Jandarma KBS, H Eğitim, İ Deneyim (liste olarak)
+  kbs                 Json?
+  education           Json?
+  experience          Json?
+  updatedById         Int?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  user      User  @relation("PayrollPersonnelCardUser", fields: [userId], references: [id], onDelete: Cascade)
+  updatedBy User? @relation("PayrollPersonnelCardUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+}
+
+/// F Sabit Kazanç-Kesintiler: her ay puantaj fişine kendiliğinden eklenir
+model PayrollRecurringAdjustment {
+  id          Int                   @id @default(autoincrement())
+  userId      Int
+  kind        PayrollAdjustmentKind
+  title       String
+  amount      Decimal               @db.Decimal(14, 2)
+  /// Başlangıç ve (varsa) bitiş ayı, "YYYY-AA"
+  fromMonth   String
+  toMonth     String?
+  note        String?
+  createdById Int?
+  createdAt   DateTime              @default(now())
+
+  user      User                @relation("PayrollRecurringUser", fields: [userId], references: [id], onDelete: Cascade)
+  createdBy User?               @relation("PayrollRecurringCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  instances PayrollAdjustment[]
+
   @@index([userId])
 }

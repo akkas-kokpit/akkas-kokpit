@@ -51,7 +51,7 @@ type DayKey =
 /** Ekranda saat olarak girilen, veritabanında dakika tutulan alanlar */
 type HourKey = "weekendWorkMinutes" | "nightWorkMinutes" | "overtimeMinutes" | "overtime2Minutes";
 
-type AdjustmentDraft = { key: string; kind: AdjustmentKind; title: string; amount: string; note: string };
+type AdjustmentDraft = { key: string; kind: AdjustmentKind; title: string; amount: string; note: string; recurringId?: number | null };
 
 type Form = {
   wage: string;
@@ -125,6 +125,7 @@ function formFrom(card: TimesheetCard): Form {
       title: item.title,
       amount: formatAmount(item.amount),
       note: item.note ?? "",
+      recurringId: item.recurringId,
     })),
   };
 }
@@ -163,7 +164,7 @@ function toInput(form: Form): TimesheetInput | string {
     const amount = parseAmount(line.amount);
     if (!line.title.trim()) return "Ek kazanç / kesinti satırlarında kalem adı boş olamaz.";
     if (!amount || Number(amount) <= 0) return `"${line.title}" için tutar geçerli değil.`;
-    adjustments.push({ kind: line.kind, title: line.title.trim(), amount, note: line.note.trim() || null });
+    adjustments.push({ kind: line.kind, title: line.title.trim(), amount, note: line.note.trim() || null, recurringId: line.recurringId ?? null });
   }
   return {
     wageAmount,

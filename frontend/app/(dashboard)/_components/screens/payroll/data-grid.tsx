@@ -65,6 +65,7 @@ export function DataGrid<T>({
   onVisibleRowsChange,
   totalLabelKey,
   maxHeight = "max-h-[calc(100vh-330px)]",
+  fill = false,
 }: {
   columns: GridColumn<T>[];
   rows: T[];
@@ -85,6 +86,8 @@ export function DataGrid<T>({
   /** "Toplam · n" yazısının duracağı sütun */
   totalLabelKey?: string;
   maxHeight?: string;
+  /** Üst kutunun yüksekliğini doldurur; kaydırma yalnız tablonun içinde olur */
+  fill?: boolean;
 }) {
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [sort, setSort] = useState<Sort>(null);
@@ -203,7 +206,7 @@ export function DataGrid<T>({
   const activeFilters = Object.values(filters).filter((text) => text.trim()).length;
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-border bg-card">
+    <div className={cn("overflow-hidden rounded-2xl border border-border bg-card", fill && "flex h-full min-h-0 flex-col")}>
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground">
         <span>
           {filtered.length === rows.length ? `${rows.length} kayıt` : `${filtered.length} / ${rows.length} kayıt`}
@@ -245,7 +248,7 @@ export function DataGrid<T>({
         </div>
       </div>
 
-      <div className={cn("min-h-72 overflow-auto", maxHeight)}>
+      <div className={cn("overflow-auto", fill ? "min-h-0 flex-1" : cn("min-h-72", maxHeight))}>
         <table className="w-max min-w-full border-collapse text-[13px]">
           <thead className="sticky top-0 z-20 bg-card">
             {/* Filtre satırı */}

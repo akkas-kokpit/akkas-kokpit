@@ -28,6 +28,7 @@ import { HTTP_STATUS } from "../../utils/http-status.js";
 import { max, min, money, ratio, round2, toFixed2, ZERO, type Money } from "./money.js";
 import { getPayrollParams } from "../../constants/payroll-params.js";
 import { calculateMonthlyPayroll, minimumWageTaxBase, proratedSalary, solveGrossForNet } from "./payroll-engine.js";
+import { applyRecurringAdjustments } from "./payroll-personnel.service.js";
 import { computeTimesheets, premiumDaysFor, type TimesheetFigures } from "./payroll-timesheet.service.js";
 
 /** Toplu girişte sistem rakamlarına eklenebilen alanlar */
@@ -386,6 +387,8 @@ async function writeGeneratedTimesheets(
   /** Toplu Puantaj Girişi öndeğerleri: sistem rakamlarını değiştirir */
   customize?: (values: TimesheetFigures) => TimesheetFigures & BulkExtraFields,
   manual = false,
+  /** F sekmesindeki sabit kazanç-kesintileri de ekle */
+  includeRecurring = true,
 ) {
   const figures = await computeTimesheets(year, month, userIds);
   const cards = await prisma.payrollWageCard.findMany({ where: { userId: { in: userIds } } });
@@ -417,6 +420,7 @@ async function writeGeneratedTimesheets(
       });
     }),
   );
+  if (includeRecurring) await applyRecurringAdjustments(periodId, year, month, [...figures.keys()]);
   return figures.size;
 }
 
@@ -472,6 +476,8 @@ export type AdjustmentLine = {
   title: string;
   amount: string;
   note: string | null;
+  /** Sabit kazanç-kesintiden geldiyse bağlantısı korunur (tekrar eklenmesin) */
+  recurringId?: number | null;
 };
 
 export type TimesheetInput = {
@@ -568,6 +574,7 @@ export async function updateTimesheet(id: number, input: TimesheetInput, actorId
               title: line.title,
               amount: line.amount,
               note: line.note,
+              recurringId: line.recurringId ?? null,
               createdById: actorId ?? null,
             })),
           }),
@@ -652,6 +659,7 @@ export async function getTimesheetCard(id: number) {
       title: item.title,
       amount: toFixed2(m(item.amount)),
       note: item.note,
+      recurringId: item.recurringId,
     })),
     slip: slip ? serializeSlip(slip) : null,
     nextId: neighbours[index + 1]?.id ?? null,
@@ -663,6 +671,14 @@ export async function getTimesheetCard(id: number) {
 // ---------------------------------------------------------------------------
 
 const MARITAL_LABELS: Record<string, string> = { SINGLE: "Bekar", MARRIED: "Evli" };
+export const INSURANCE_LABELS: Record<string, string> = {
+  SIGORTALI: "Sigortalı",
+  EMEKLI: "Emekli (SGDP)",
+  CIRAK: "Çırak",
+  STAJYER: "Stajyer",
+  YABANCI: "Yabancı",
+  KISMI: "Kısmi süreli",
+};
 const DISABILITY_LABELS = ["Sağlam", "1. derece", "2. derece", "3. derece"];
 
 function isEmployedOn(date: string, start: string | null, leave: string | null, isActive: boolean) {
@@ -681,8 +697,21 @@ export async function getBulkScreen(year: number, month: number) {
     where: { OR: [{ isActive: true }, { payrollWageCard: { isNot: null } }] },
     select: {
       ...personSelect,
-      profile: { select: { ...personSelect.profile.select, maritalStatus: true } },
+      profile: { select: { ...personSelect.profile.select, maritalStatus: true, gender: true } },
       payrollWageCard: true,
+      payrollPersonnelCard: {
+        select: {
+          departmentCode: true,
+          groupCode: true,
+          specialCode: true,
+          spouseWorking: true,
+          childrenCount: true,
+          accountCode: true,
+          agencyAccount: true,
+          insuranceGroup: true,
+          applyDisabilityDeduction: true,
+        },
+      },
       payrollTimesheets: { where: { periodId: period.id }, select: { id: true } },
       payrollSlips: { select: { period: { select: { year: true, month: true } } } },
     },
@@ -722,6 +751,15 @@ export async function getBulkScreen(year: number, month: number) {
         lawNo: card && card.treasuryDiscount !== "NONE" ? "05510" : "",
         bes: Boolean(card?.besEnrolled),
         maritalStatus: user.profile?.maritalStatus ? MARITAL_LABELS[user.profile.maritalStatus] : null,
+        gender: user.profile?.gender === "FEMALE" ? "Kadın" : user.profile?.gender === "MALE" ? "Erkek" : null,
+        departmentCode: user.payrollPersonnelCard?.departmentCode ?? null,
+        groupCode: user.payrollPersonnelCard?.groupCode ?? null,
+        specialCode: user.payrollPersonnelCard?.specialCode ?? null,
+        spouseWorking: user.payrollPersonnelCard ? user.payrollPersonnelCard.spouseWorking : null,
+        childrenCount: user.payrollPersonnelCard?.childrenCount ?? 0,
+        accountCode: user.payrollPersonnelCard?.accountCode ?? null,
+        agencyAccount: user.payrollPersonnelCard?.agencyAccount ?? null,
+        insuranceGroup: INSURANCE_LABELS[user.payrollPersonnelCard?.insuranceGroup ?? "SIGORTALI"] ?? "Sigortalı",
         lastPayroll: lastSlip
           ? `${String(monthDays(lastSlip.year, lastSlip.month)).padStart(2, "0")}.${String(lastSlip.month).padStart(2, "0")}.${lastSlip.year}`
           : null,
@@ -771,6 +809,8 @@ export type BulkDefaults = {
   costCenter: string | null;
   projectCode: string | null;
   authCode: string | null;
+  /** Sabit ve hareketli ek kazanç-kesinti-sosyal yardımları bordroya ekle */
+  includeRecurring: boolean;
 };
 
 /** Puantajları Oluştur: seçilen kişilere öndeğerlerle puantaj fişi açar ve hesaplar */
@@ -844,7 +884,16 @@ export async function bulkCreateTimesheets(
     return next;
   };
 
-  const created = await writeGeneratedTimesheets(period.id, year, month, targets, actorId, customize, usesValues);
+  const created = await writeGeneratedTimesheets(
+    period.id,
+    year,
+    month,
+    targets,
+    actorId,
+    customize,
+    usesValues,
+    defaults.includeRecurring,
+  );
   const result = await recalculateUsers(year, month, targets);
   if (created > 0) await markDirty(period.id);
   return { created, skipped, warnings: [...warnings, ...result.warnings] };
@@ -1260,6 +1309,7 @@ export async function previewTimesheet(id: number, input: TimesheetInput) {
         title: line.title,
         amount: { toFixed: () => line.amount } as AdjustmentRow["amount"],
         note: line.note,
+        recurringId: null,
         createdById: null,
         createdAt: new Date(),
       }))

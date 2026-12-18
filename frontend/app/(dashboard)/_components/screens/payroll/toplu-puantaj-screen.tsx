@@ -6,7 +6,6 @@ import { FilePlus2, FileText, MoreHorizontal, Trash2, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { PageHeader } from "@/components/ui/page-header";
 import {
   bulkCreateTimesheets,
   bulkDeleteTimesheets,
@@ -38,7 +37,11 @@ const dateText = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString
 const COLUMNS: GridColumn<BulkPerson>[] = [
   { key: "sicil", label: "Sicil No", value: (p) => p.sicilNo },
   { key: "name", label: "Adı Soyadı", className: "min-w-40 font-medium", value: (p) => personName(p) },
-  { key: "department", label: "Departmanı", value: (p) => p.department ?? "" },
+  {
+    key: "department",
+    label: "Departmanı",
+    value: (p) => (p.department ? `${p.department}${p.departmentCode ? ` (${p.departmentCode})` : ""}` : ""),
+  },
   { key: "job", label: "Görevi", value: (p) => p.jobTitle ?? "" },
   { key: "start", label: "İşe Başlama", value: (p) => p.startDate, render: (p) => dateText(p.startDate) },
   { key: "leave", label: "İşten Ayrılma", value: (p) => p.leaveDate, render: (p) => dateText(p.leaveDate) },
@@ -59,13 +62,16 @@ const COLUMNS: GridColumn<BulkPerson>[] = [
   { key: "incomeTax", label: "Gelir Vergisi", value: () => "Evet" },
   { key: "stampTax", label: "Damga Vergisi", value: () => "Evet" },
   { key: "law", label: "Kanun No", title: "5510: hazine yardımı (ücret kartındaki hazine indirimi)", value: (p) => p.lawNo },
-  { key: "insurance", label: "Sigorta Grubu", value: () => "Sigortalı" },
+  { key: "insurance", label: "Sigorta Grubu", value: (p) => p.insuranceGroup },
   { key: "branch", label: "Şube", value: (p) => p.branch ?? "MERKEZ" },
-  { key: "group", label: "Grup Kodu", value: () => "" },
-  { key: "special", label: "Özel Kodu", value: () => "" },
+  { key: "group", label: "Grup Kodu", value: (p) => p.groupCode ?? "" },
+  { key: "special", label: "Özel Kodu", value: (p) => p.specialCode ?? "" },
   { key: "marital", label: "Medeni Hali", value: (p) => p.maritalStatus ?? "" },
-  { key: "spouse", label: "Eş Çalışıyor", value: () => "" },
-  { key: "children", label: "AGİ Çocuk", align: "right", value: () => 0 },
+  { key: "spouse", label: "Eş Çalışıyor", value: (p) => (p.spouseWorking === null ? "" : p.spouseWorking ? "E" : "H") },
+  { key: "children", label: "AGİ Çocuk", align: "right", value: (p) => p.childrenCount },
+  { key: "gender", label: "Cinsiyet", value: (p) => p.gender ?? "" },
+  { key: "account", label: "Cari Kodu", value: (p) => p.accountCode ?? "" },
+  { key: "agency", label: "Cari Acente Kodu", value: (p) => p.agencyAccount ?? "" },
   { key: "bes", label: "BES", value: (p) => (p.bes ? "Evet" : "Hayır") },
   {
     key: "timesheet",
@@ -109,6 +115,7 @@ type Defaults = {
   costCenter: string;
   projectCode: string;
   authCode: string;
+  includeRecurring: boolean;
 };
 
 const emptyDefaults = (): Defaults => ({
@@ -125,6 +132,7 @@ const emptyDefaults = (): Defaults => ({
   costCenter: "",
   projectCode: "",
   authCode: "",
+  includeRecurring: true,
 });
 
 /** "6,5" → 6.5; boş → null; geçersiz → NaN */
@@ -172,6 +180,7 @@ function toBody(d: Defaults): BulkDefaults | string {
       costCenter: d.costCenter.trim() || null,
       projectCode: d.projectCode.trim() || null,
       authCode: d.authCode.trim() || null,
+      includeRecurring: d.includeRecurring,
     };
   } catch (err) {
     return err instanceof Error ? err.message : "Öndeğerlerden biri geçersiz.";
@@ -182,9 +191,9 @@ function toBody(d: Defaults): BulkDefaults | string {
 /* Küçük parçalar                                                             */
 /* ------------------------------------------------------------------------ */
 
-function Group({ title, children, className }: { title: string; children: ReactNode; className?: string }) {
+function Group({ title, hint, children, className }: { title: string; hint?: string; children: ReactNode; className?: string }) {
   return (
-    <fieldset className={cn("rounded-xl border border-border p-3", className)}>
+    <fieldset className={cn("rounded-xl border border-border px-3 pt-1 pb-2", className)} title={hint}>
       <legend className="px-1 text-sm font-semibold">{title}</legend>
       {children}
     </fieldset>
@@ -200,7 +209,7 @@ function NumberBox({ value, onChange, label, placeholder, disabled }: { value: s
       placeholder={placeholder}
       disabled={disabled || !onChange}
       onChange={(e) => onChange?.(e.target.value)}
-      className="h-8 w-20 text-right tabular-nums"
+      className="h-7 w-20 text-right text-[13px] tabular-nums"
     />
   );
 }
@@ -261,7 +270,8 @@ export function TopluPuantajScreen() {
   const closed = data?.period.status === "CLOSED";
   const setNormal = (key: NormalKey, patch: Partial<Defaults["normal"][NormalKey]>) =>
     setDefaults((d) => ({ ...d, normal: { ...d.normal, [key]: { ...d.normal[key], ...patch } } }));
-  const set = (key: Exclude<keyof Defaults, "normal">) => (value: string) => setDefaults((d) => ({ ...d, [key]: value }));
+  const set = (key: Exclude<keyof Defaults, "normal" | "includeRecurring">) => (value: string) =>
+    setDefaults((d) => ({ ...d, [key]: value }));
 
   const monthDays = new Date(year, month, 0).getDate();
   const premiumValue = parse(defaults.premiumDays);
@@ -310,13 +320,15 @@ export function TopluPuantajScreen() {
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      <PageHeader title="Toplu Puantaj Girişi" description="Seçilen personel için puantaj fişlerini ÇSYS, izinler ve öndeğerlerle bir seferde oluşturur.">
+    // Masaüstünde ekrana sabit: yalnız personel tablosu kendi içinde kayar (DİA gibi)
+    <div className="flex flex-col gap-2 md:-my-4 md:h-[calc(100dvh-7rem)] md:min-h-[700px]">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1">
+        <h1 className="text-lg font-semibold tracking-tight sm:text-xl">Toplu Puantaj Girişi</h1>
         <PayrollTabs />
-      </PageHeader>
+      </div>
 
       {/* Firma · Şube ··· sayaçlar */}
-      <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-card px-4 py-3">
+      <div className="flex shrink-0 flex-wrap items-end gap-3 rounded-2xl border border-border bg-card px-4 py-2">
         <label className="flex flex-col gap-1 text-xs text-muted-foreground">
           Firma
           <select className={cn(selectClass, "min-w-44 text-foreground")} value={company} onChange={(e) => setCompany(e.target.value)}>
@@ -343,66 +355,59 @@ export function TopluPuantajScreen() {
       {message && <Notice tone={message.tone}>{message.text}</Notice>}
       {closed && <Notice tone="info">{periodLabel(year, month)} dönemi kapatıldı; puantaj oluşturulamaz ve silinemez.</Notice>}
 
-      <p className="text-sm font-medium">
-        Puantaj Hesaplanacak Personeli Seçiniz{" "}
-        <span className="font-normal text-muted-foreground">(Filtreleyin YA DA boşluk (SPACE) tuşunu kullanın)</span>
-      </p>
-
+      <div className="min-h-56 md:min-h-[220px] md:flex-1">
       <DataGrid
+        fill
         columns={COLUMNS}
         rows={people}
         rowKey={(p) => p.id}
         selected={selected}
         onSelectedChange={setSelected}
         multiSelect
-        onOpen={(p) => p.timesheetId && router.push(`/bordrolama/puantaj/${p.timesheetId}`)}
+        onOpen={(p) => router.push(`/bordrolama/personel/${p.id}`)}
         rowClassName={(p) => (!p.hasCard ? "text-emerald-700 dark:text-emerald-400" : undefined)}
         storageKey="kokpit.payroll.toplu-puantaj.columns"
         loading={data === null}
         onVisibleRowsChange={setVisible}
-        maxHeight="max-h-[42vh]"
         emptyText="Listede personel yok."
-        toolbar={<span className="hidden text-emerald-700 sm:inline dark:text-emerald-400">Yeşil: ücret kartı yok</span>}
+        toolbar={
+          <span className="hidden sm:inline">
+            <b className="font-semibold text-foreground">Puantaj Hesaplanacak Personeli Seçiniz</b> (filtreleyin ya da boşluk tuşunu kullanın) ·{" "}
+            <span className="text-emerald-700 dark:text-emerald-400">yeşil: ücret kartı yok</span> · çift tıklayınca personel kartı
+          </span>
+        }
       />
+      </div>
 
-      {data && (
-        <p className="text-sm font-semibold">
-          <span className="text-rose-700 dark:text-rose-300">Bordrosu Hazırlanmayan: {data.notPrepared}</span>, Hazırlanan: {data.prepared}
-        </p>
-      )}
+      {/* Hazırlanan sayıları ve düzenleme ayı */}
+      <div className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-2">
+        {data && (
+          <p className="text-sm font-semibold">
+            <span className="text-rose-700 dark:text-rose-300">Bordrosu Hazırlanmayan: {data.notPrepared}</span>, Hazırlanan: {data.prepared}
+          </p>
+        )}
+        <label className="flex items-center gap-2 text-sm font-semibold">
+          Puantaj Düzenleme Ayını Seçiniz
+          <select className={cn(selectClass, "w-36 font-normal")} value={month} onChange={(e) => setPeriod(year, Number(e.target.value))}>
+            {MONTH_NAMES.map((name, index) => (
+              <option key={name} value={index + 1}>{name}-{year}</option>
+            ))}
+          </select>
+          <select className={cn(selectClass, "w-24 font-normal")} value={year} onChange={(e) => setPeriod(Number(e.target.value), month)} aria-label="Yıl">
+            {[year - 1, year, year + 1].map((item) => <option key={item} value={item}>{item}</option>)}
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={hidePrepared} onChange={(e) => setHidePrepared(e.target.checked)} className="size-4 accent-teal-600" />
+          Puantajı Yapılan Personeli Gösterme
+        </label>
+      </div>
 
-      {/* Düzenleme ayı ve öndeğerler */}
-      <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4">
-        <div className="flex flex-wrap items-center gap-4">
-          <label className="flex items-center gap-2 text-sm font-semibold">
-            Puantaj Düzenleme Ayını Seçiniz
-            <select
-              className={cn(selectClass, "w-40 font-normal")}
-              value={month}
-              onChange={(e) => setPeriod(year, Number(e.target.value))}
-            >
-              {MONTH_NAMES.map((name, index) => (
-                <option key={name} value={index + 1}>{name}-{year}</option>
-              ))}
-            </select>
-            <select
-              className={cn(selectClass, "w-24 font-normal")}
-              value={year}
-              onChange={(e) => setPeriod(Number(e.target.value), month)}
-              aria-label="Yıl"
-            >
-              {[year - 1, year, year + 1].map((item) => <option key={item} value={item}>{item}</option>)}
-            </select>
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={hidePrepared} onChange={(e) => setHidePrepared(e.target.checked)} className="size-4 accent-teal-600" />
-            Puantajı Yapılan Personeli Gösterme
-          </label>
-        </div>
-
+      {/* Öndeğerler */}
+      <section className="flex shrink-0 flex-col gap-1.5 rounded-2xl border border-border bg-card px-4 py-2">
         <h2 className="text-sm font-semibold">Öndeğerler</h2>
         <fieldset disabled={closed || busy} className="grid gap-3 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,0.9fr)]">
-          <Group title="Normal Kazanç">
+          <Group title="Normal Kazanç" hint="Sistemden Al: ÇSYS, onaylı izinler ve tatil takvimi. Öndeğeri Kullan: yazılan gün herkese uygulanır.">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-xs text-muted-foreground">
@@ -418,8 +423,8 @@ export function TopluPuantajScreen() {
                   const days = parse(item.days);
                   return (
                     <tr key={row.key}>
-                      <td className="py-0.5 pr-2 text-right whitespace-nowrap">{row.label}</td>
-                      <td className="py-0.5 text-right">
+                      <td className="py-px pr-2 text-right whitespace-nowrap">{row.label}</td>
+                      <td className="py-px text-right">
                         <NumberBox
                           label={`${row.label} gün`}
                           value={item.days}
@@ -427,12 +432,12 @@ export function TopluPuantajScreen() {
                           onChange={(value) => setNormal(row.key, { days: value, mode: value.trim() ? "value" : "system" })}
                         />
                       </td>
-                      <td className="py-0.5 pl-1 text-right">
+                      <td className="py-px pl-1 text-right">
                         <NumberBox label={`${row.label} saat`} value={days && !Number.isNaN(days) ? fmt(days * DAILY_HOURS) : ""} placeholder="0,00" />
                       </td>
-                      <td className="py-0.5 pl-2">
+                      <td className="py-px pl-2">
                         <select
-                          className={cn(selectClass, "h-8 w-40")}
+                          className={cn(selectClass, "h-7 w-36 text-[13px]")}
                           value={item.mode}
                           onChange={(e) => setNormal(row.key, { mode: e.target.value as "system" | "value" })}
                         >
@@ -445,12 +450,10 @@ export function TopluPuantajScreen() {
                 })}
               </tbody>
             </table>
-            <p className="mt-2 text-xs text-muted-foreground">
-              Sistemden Al: ÇSYS giriş-çıkışları, onaylı izinler ve resmi tatil takviminden. Öndeğeri Kullan: yazılan gün herkese uygulanır.
-            </p>
+
           </Group>
 
-          <Group title="Ek Çalışmalar">
+          <Group title="Ek Çalışmalar" hint="Boş bırakılanlar sistemden alınır (onaylı fazla mesai talepleri, hafta sonu ve tatil girişleri).">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-xs text-muted-foreground">
@@ -461,18 +464,18 @@ export function TopluPuantajScreen() {
               </thead>
               <tbody>
                 <tr>
-                  <td className="py-0.5 pr-2 text-right whitespace-nowrap">Resmi Tatil Mesaisi</td>
-                  <td className="py-0.5 text-right"><NumberBox label="Resmi tatil mesaisi gün" value={defaults.holidayWorkDays} placeholder="0,00" onChange={set("holidayWorkDays")} /></td>
-                  <td className="py-0.5 pl-1 text-right">
+                  <td className="py-px pr-2 text-right whitespace-nowrap">Resmi Tatil Mesaisi</td>
+                  <td className="py-px text-right"><NumberBox label="Resmi tatil mesaisi gün" value={defaults.holidayWorkDays} placeholder="0,00" onChange={set("holidayWorkDays")} /></td>
+                  <td className="py-px pl-1 text-right">
                     <NumberBox label="Resmi tatil mesaisi saat" value={parse(defaults.holidayWorkDays) ? fmt((parse(defaults.holidayWorkDays) || 0) * DAILY_HOURS) : ""} placeholder="0,00" />
                   </td>
                 </tr>
                 <tr>
-                  <td className="py-0.5 pr-2 text-right whitespace-nowrap">Hafta Sonu Mesaisi</td>
-                  <td className="py-0.5 text-right">
+                  <td className="py-px pr-2 text-right whitespace-nowrap">Hafta Sonu Mesaisi</td>
+                  <td className="py-px text-right">
                     <NumberBox label="Hafta sonu mesaisi gün" value={parse(defaults.weekendWorkHours) ? fmt((parse(defaults.weekendWorkHours) || 0) / DAILY_HOURS) : ""} placeholder="0,00" />
                   </td>
-                  <td className="py-0.5 pl-1 text-right"><NumberBox label="Hafta sonu mesaisi saat" value={defaults.weekendWorkHours} placeholder="0,00" onChange={set("weekendWorkHours")} /></td>
+                  <td className="py-px pl-1 text-right"><NumberBox label="Hafta sonu mesaisi saat" value={defaults.weekendWorkHours} placeholder="0,00" onChange={set("weekendWorkHours")} /></td>
                 </tr>
                 {(
                   [
@@ -482,18 +485,18 @@ export function TopluPuantajScreen() {
                   ] as const
                 ).map(([label, key]) => (
                   <tr key={key}>
-                    <td className="py-0.5 pr-2 text-right whitespace-nowrap">{label}</td>
+                    <td className="py-px pr-2 text-right whitespace-nowrap">{label}</td>
                     <td />
-                    <td className="py-0.5 pl-1 text-right"><NumberBox label={`${label} saat`} value={defaults[key]} placeholder="0,00" onChange={set(key)} /></td>
+                    <td className="py-px pl-1 text-right"><NumberBox label={`${label} saat`} value={defaults[key]} placeholder="0,00" onChange={set(key)} /></td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            <p className="mt-2 text-xs text-muted-foreground">Boş bırakılanlar sistemden alınır (onaylı fazla mesai talepleri, hafta sonu ve tatil girişleri).</p>
+
           </Group>
 
           <Group title="Bağlantılar">
-            <div className="flex flex-col gap-2 text-sm">
+            <div className="flex flex-col gap-1.5 text-sm">
               {(
                 [
                   ["Masraf Merkezi", "costCenter"],
@@ -503,7 +506,7 @@ export function TopluPuantajScreen() {
               ).map(([label, key]) => (
                 <label key={key} className="flex items-center gap-2">
                   <span className="w-28 shrink-0 text-right">{label}</span>
-                  <Input value={defaults[key]} maxLength={60} onChange={(e) => set(key)(e.target.value)} className="h-8" />
+                  <Input value={defaults[key]} maxLength={60} onChange={(e) => set(key)(e.target.value)} className="h-7" />
                 </label>
               ))}
             </div>
@@ -521,14 +524,22 @@ export function TopluPuantajScreen() {
           <select className={cn(selectClass, "w-36")} value="premium" disabled aria-label="Hesaplama türü">
             <option value="premium">Sigorta Günü</option>
           </select>
-          <label className="flex items-center gap-2 text-sm" title="Ek Ödeme ve Kesinti Fişleri'ndeki o aya ait kalemler her zaman bordroya eklenir. Sabit (her ay tekrarlanan) kalemler Personel Kartı yapılınca gelecek.">
-            <input type="checkbox" checked readOnly disabled className="size-4 accent-teal-600" />
+          <label
+            className="flex items-center gap-2 text-sm"
+            title="Personel Kartı F sekmesindeki sabit kalemler fişe eklenir. Ek Ödeme ve Kesinti Fişleri'ndeki (hareketli) kalemler zaten o ayın bordrosuna girer."
+          >
+            <input
+              type="checkbox"
+              checked={defaults.includeRecurring}
+              onChange={(e) => setDefaults((d) => ({ ...d, includeRecurring: e.target.checked }))}
+              className="size-4 accent-teal-600"
+            />
             Sabit ve Hareketli Ek Kazanç-Kesinti-Sosyal Yardımları Bordroya Ekle
           </label>
         </fieldset>
 
-        <h2 className="text-sm font-semibold">Toplamlar</h2>
-        <fieldset disabled={closed || busy} className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-muted/50 p-3 text-sm">
+        <fieldset disabled={closed || busy} className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-muted/50 px-3 py-2 text-sm">
+          <span className="font-semibold">Toplamlar</span>
           <label className="flex items-center gap-2">
             Sigorta Gün <NumberBox label="Sigorta günü" value={defaults.premiumDays} placeholder="oto" onChange={set("premiumDays")} />
             <NumberBox label="Sigorta saat" value={premiumValue && !Number.isNaN(premiumValue) ? fmt(premiumValue * DAILY_HOURS) : ""} placeholder="0,00" />
@@ -537,13 +548,13 @@ export function TopluPuantajScreen() {
           <label className="flex items-center gap-2">Fazla Mesai (Saat) <NumberBox label="Fazla mesai saat" value={overtimeHours ? fmt(overtimeHours) : ""} placeholder="0,00" /></label>
           <label className="flex items-center gap-2">Kısa Çalışma Gün <NumberBox label="Kısa çalışma günü" value={defaults.shortWorkDays} placeholder="0" onChange={set("shortWorkDays")} /></label>
           <label className="flex items-center gap-2">Uzaktan Çalışma Gün <NumberBox label="Uzaktan çalışma günü" value={defaults.remoteWorkDays} placeholder="0" onChange={set("remoteWorkDays")} /></label>
-          <span className="text-xs text-muted-foreground">Sigorta günü boşsa her kişiye kendi puantajından hesaplanır (30 − rapor − ücretsiz izin − devamsızlık).</span>
+
         </fieldset>
       </section>
 
       {/* Alt düğmeler (DİA'daki gibi formun altında) */}
-      <div className="rounded-2xl border border-border bg-card">
-        <div className="flex flex-wrap items-center justify-center gap-2 px-4 py-2.5">
+      <div className="shrink-0 rounded-2xl border border-border bg-card">
+        <div className="flex flex-wrap items-center justify-center gap-2 px-4 py-2">
           <Button onClick={() => void create(false)} disabled={busy || closed}>
             <FilePlus2 aria-hidden />
             {busy ? "İşleniyor…" : `Puantajları Oluştur${selected.size ? ` (${selected.size})` : ""}`}

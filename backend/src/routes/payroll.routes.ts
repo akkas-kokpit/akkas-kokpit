@@ -7,6 +7,10 @@ import { validate } from "../middlewares/validate.js";
 import {
   adjustmentCreateSchema,
   bulkCreateSchema,
+  personnelCardSchema,
+  recurringCreateSchema,
+  recurringDeleteSchema,
+  userParamSchema,
   bulkDeleteSchema,
   closePeriodSchema,
   generateTimesheetsSchema,
@@ -25,6 +29,14 @@ import {
   type SeveranceBody,
 } from "../schemas/payroll.schema.js";
 import { money, toFixed2 } from "../services/payroll/money.js";
+import {
+  createRecurring,
+  deleteRecurring,
+  getPersonnelCard,
+  savePersonnelCard,
+  type PersonnelCardInput,
+  type RecurringInput,
+} from "../services/payroll/payroll-personnel.service.js";
 import {
   calculateMonthlyPayroll,
   calculateSeverance,
@@ -276,3 +288,20 @@ payrollRouter.get("/slips", manage, validate(periodQuerySchema), handle((req) =>
 }));
 
 payrollRouter.get("/slips/:id", manage, validate(idParamSchema), handle((req) => getSlip(Number(req.params.id))));
+
+// Personel Kartı (Toplu Puantaj Girişi'nde çift tıklayınca)
+payrollRouter.get("/personnel/:userId", manage, validate(userParamSchema), handle((req) =>
+  getPersonnelCard(Number(req.params.userId)),
+));
+
+payrollRouter.put("/personnel/:userId", manage, validate(personnelCardSchema), handle((req) =>
+  savePersonnelCard(Number(req.params.userId), req.body as PersonnelCardInput, req.user!.id),
+));
+
+payrollRouter.post("/personnel/:userId/recurring", manage, validate(recurringCreateSchema), handle((req) =>
+  createRecurring(Number(req.params.userId), req.body as RecurringInput, req.user!.id),
+201));
+
+payrollRouter.delete("/personnel/:userId/recurring/:id", manage, validate(recurringDeleteSchema), handle((req) =>
+  deleteRecurring(Number(req.params.userId), Number(req.params.id)),
+));

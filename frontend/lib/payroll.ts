@@ -261,7 +261,7 @@ export type TimesheetInput = Pick<
   costCenter?: string | null;
   projectCode?: string | null;
   authCode?: string | null;
-  adjustments?: { kind: AdjustmentKind; title: string; amount: string; note: string | null }[];
+  adjustments?: { kind: AdjustmentKind; title: string; amount: string; note: string | null; recurringId?: number | null }[];
 };
 
 export type AdjustmentKind = "GROSS_EARNING" | "NET_EARNING" | "NET_DEDUCTION";
@@ -377,7 +377,7 @@ export type TimesheetCard = {
   dailyHours: number;
   monthlyHours: number;
   wageCard: WageCard | null;
-  adjustments: { id: number; kind: AdjustmentKind; title: string; amount: string; note: string | null }[];
+  adjustments: { id: number; kind: AdjustmentKind; title: string; amount: string; note: string | null; recurringId: number | null }[];
   slip: Slip | null;
   nextId: number | null;
 };
@@ -519,6 +519,15 @@ export type BulkPerson = PayrollPerson & {
   lawNo: string;
   bes: boolean;
   maritalStatus: string | null;
+  gender: string | null;
+  departmentCode: string | null;
+  groupCode: string | null;
+  specialCode: string | null;
+  spouseWorking: boolean | null;
+  childrenCount: number;
+  accountCode: string | null;
+  agencyAccount: string | null;
+  insuranceGroup: string;
   lastPayroll: string | null;
   timesheetId: number | null;
 };
@@ -552,6 +561,7 @@ export type BulkDefaults = {
   costCenter: string | null;
   projectCode: string | null;
   authCode: string | null;
+  includeRecurring: boolean;
 };
 
 export const fetchBulkScreen = (year: number, month: number) =>
@@ -567,3 +577,119 @@ export const bulkCreateTimesheets = (body: {
 
 export const bulkDeleteTimesheets = (year: number, month: number, userIds: number[]) =>
   apiFetch<{ deleted: number }>("/payroll/toplu-puantaj/delete", post({ year, month, userIds }));
+
+// ---------------------------------------------------------------------------
+// Personel Kartı (DİA PER1001)
+// ---------------------------------------------------------------------------
+
+export type ListItem = Record<string, string>;
+
+export type PersonnelCardFields = {
+  authCode: string | null;
+  departmentCode: string | null;
+  taxOffice: string | null;
+  taxNumber: string | null;
+  profession: string | null;
+  sgkNumber: string | null;
+  insuranceGroup: string;
+  entryBarcode: string | null;
+  exitBarcode: string | null;
+  exitReasonSgk: string | null;
+  exitReasonIskur: string | null;
+  school: string | null;
+  schoolDepartment: string | null;
+  graduationDate: string | null;
+  groupCode: string | null;
+  specialCode: string | null;
+  accountCode: string | null;
+  agencyAccount: string | null;
+  kvkkConsent: boolean;
+  militaryStatus: string | null;
+  educationLevel: string | null;
+  applyDisabilityDeduction: boolean;
+  exConvict: boolean;
+  terrorVictim: boolean;
+  contractType: string;
+  contractEndDate: string | null;
+  transferredFrom: string | null;
+  candidate: string | null;
+  seniorityDate: string | null;
+  leaveSeniorityDate: string | null;
+  roles: string | null;
+  position: string | null;
+  location: string | null;
+  fatherName: string | null;
+  motherName: string | null;
+  birthPlace: string | null;
+  nationality: string | null;
+  idSerialNo: string | null;
+  spouseWorking: boolean;
+  childrenCount: number;
+  kbs: ListItem | null;
+  education: ListItem[];
+  experience: ListItem[];
+};
+
+export type RecurringItem = {
+  id: number;
+  kind: AdjustmentKind;
+  title: string;
+  amount: string;
+  fromMonth: string;
+  toMonth: string | null;
+  note: string | null;
+};
+
+export type PersonnelCardData = {
+  person: {
+    id: number;
+    sicilNo: string;
+    firstName: string;
+    lastName: string;
+    email: string;
+    phone: string | null;
+    isActive: boolean;
+    department: string | null;
+    company: string | null;
+    jobTitle: string | null;
+  };
+  profile: {
+    birthDate: string | null;
+    gender: "FEMALE" | "MALE" | null;
+    maritalStatus: "SINGLE" | "MARRIED" | null;
+    bloodType: string | null;
+    employmentStatus: "WORKING" | "LEFT";
+    actualStartDate: string | null;
+    officialStartDate: string | null;
+    leaveDate: string | null;
+    leaveReason: string | null;
+    workType: string | null;
+    workLocation: string | null;
+    personalPhone: string | null;
+    address: string | null;
+    hasTcNo: boolean;
+    hasIban: boolean;
+    spouse: string | null;
+    children: { name: string | null; birthDate: string | null }[];
+  };
+  card: PersonnelCardFields & { updatedAt: string | null };
+  hasCard: boolean;
+  wageCard: WageCard | null;
+  lastPayroll: string | null;
+  recurring: RecurringItem[];
+  previousId: number | null;
+  nextId: number | null;
+};
+
+export const fetchPersonnelCard = (userId: number) => apiFetch<PersonnelCardData>(`/payroll/personnel/${userId}`);
+
+export const savePersonnelCard = (userId: number, body: PersonnelCardFields) =>
+  apiFetch<PersonnelCardData>(`/payroll/personnel/${userId}`, put(body));
+
+export const createRecurring = (
+  userId: number,
+  body: { kind: AdjustmentKind; title: string; amount: string; fromMonth: string; toMonth: string | null; note: string | null },
+) => apiFetch<PersonnelCardData>(`/payroll/personnel/${userId}/recurring`, post(body));
+
+export const deleteRecurring = (userId: number, id: number) =>
+  apiFetch<PersonnelCardData>(`/payroll/personnel/${userId}/recurring/${id}`, { method: "DELETE" });
