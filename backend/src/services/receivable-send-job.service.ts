@@ -16,6 +16,7 @@ import type { PrismaClient, ReceivableSendJob } from "../generated/prisma/client
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { DAILY_LIMIT_REASON, kapsoStatus, sendReceivableMessages } from "./receivable-message.service.js";
 import { SEND_BLOCKED_PREFIX } from "./receivable-send-guard.service.js";
+import { isFirmRef } from "../utils/cari-code.js";
 
 type JobResult = { title: string; kind: "failed" | "skipped"; text: string };
 
@@ -61,7 +62,7 @@ export async function startSendJob(
       { statusCode: HTTP_STATUS.BAD_REQUEST, code: "TEST_MODE_LIMIT" },
     );
   }
-  const refs = [...new Set(input.firmRefs)].filter((r) => /^[cnt]:[\w-]{1,64}$/.test(r)).slice(0, 20_000);
+  const refs = [...new Set(input.firmRefs)].filter((r) => isFirmRef(r)).slice(0, 20_000);
   if (!refs.length) {
     throw new AppError("Gönderilecek firma seçilmedi.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "NO_FIRMS" });
   }
@@ -80,7 +81,17 @@ export async function startSendJob(
   return serialize(job);
 }
 
-export async function stopSendJob(prisma: PrismaClient, id: number) {
+/**
+ * Gönderimi durdur. onlyOwnerId: "Tüm tahsilatları gör" yetkisi olmayan kişi yalnız kendi
+ * başlattığı gönderimi durdurabilir (başkasınınki bulunamadı sayılır).
+ */
+export async function stopSendJob(prisma: PrismaClient, id: number, onlyOwnerId: number | null = null) {
+  if (onlyOwnerId !== null) {
+    const owner = await prisma.receivableSendJob.findUnique({ where: { id }, select: { createdById: true } });
+    if (!owner || owner.createdById !== onlyOwnerId) {
+      throw new AppError("İş bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "NOT_FOUND" });
+    }
+  }
   await prisma.receivableSendJob.updateMany({ where: { id, status: "RUNNING" }, data: { stopRequested: true } });
   return getSendJob(prisma, id);
 }
@@ -93,9 +104,13 @@ export async function getSendJob(prisma: PrismaClient, id: number) {
   return job ? serialize(job) : null;
 }
 
-/** Son iş (çalışan ya da biten): ekrandaki ilerleme şeridi */
-export async function currentSendJob(prisma: PrismaClient) {
+/**
+ * Son iş (çalışan ya da biten): ekrandaki ilerleme şeridi. onlyOwnerId: "Tüm tahsilatları gör"
+ * yetkisi olmayan kişi yalnız kendi başlattığı gönderimi görür (başkasının firmaları sızmasın).
+ */
+export async function currentSendJob(prisma: PrismaClient, onlyOwnerId: number | null = null) {
   const job = await prisma.receivableSendJob.findFirst({
+    where: onlyOwnerId !== null ? { createdById: onlyOwnerId } : {},
     orderBy: { id: "desc" },
     include: { createdBy: { select: { firstName: true, lastName: true } } },
   });

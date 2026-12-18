@@ -49,15 +49,13 @@ export async function findPhoneOwner(
         },
     });
 
-    for (const person of people) {
-        const fullName = `${person.firstName} ${person.lastName}`.trim();
-        if (phoneKey(person.phone) === key) {
-            return { userId: person.id, fullName, kind: "company" };
-        }
-        if (phoneKey(person.profile?.personalPhone) === key) {
-            return { userId: person.id, fullName, kind: "personal" };
-        }
-    }
+    // Önce şahsi cep aranır: şirket cebi birden çok kişide olabildiği için
+    // (ortak hat) ilk bulunan şirket cebi, başkasının şahsi cebini gizlemesin.
+    const fullNameOf = (p: (typeof people)[number]) => `${p.firstName} ${p.lastName}`.trim();
+    const personal = people.find((p) => phoneKey(p.profile?.personalPhone) === key);
+    if (personal) return { userId: personal.id, fullName: fullNameOf(personal), kind: "personal" };
+    const company = people.find((p) => phoneKey(p.phone) === key);
+    if (company) return { userId: company.id, fullName: fullNameOf(company), kind: "company" };
     return null;
 }
 
@@ -74,7 +72,8 @@ export async function assertPhoneAvailable(
         field: string;
         revealOwner: boolean;
         /**
-         * Ortak hat: numara başkasının şirket cebiyse ve kullanıcı onayladıysa izin ver.
+         * Ortak hat: numara başkasının şirket cebiyse izin ver. Şirket cebi alanında
+         * hep açık (bir şirket cebi birden çok kişide olabilir).
          * Başkasının şahsi cebi hiçbir zaman ortak kullanılamaz.
          */
         allowSharedCompany?: boolean;

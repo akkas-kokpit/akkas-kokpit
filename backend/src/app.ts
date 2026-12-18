@@ -24,6 +24,8 @@ import { pdksRouter } from "./routes/pdks.routes.js";
 import { performanceRouter } from "./routes/performance.routes.js";
 import { personnelRouter } from "./routes/personnel.routes.js";
 import { reportRouter } from "./routes/report.routes.js";
+import { projectRouter } from "./routes/project.routes.js";
+import { workTaskRouter } from "./routes/work-task.routes.js";
 import { requestRouter } from "./routes/request.routes.js";
 import { roleRouter } from "./routes/role.routes.js";
 import { salesVisitRouter } from "./routes/sales-visit.routes.js";
@@ -37,7 +39,6 @@ import { vehicleRequestRouter } from "./routes/vehicle-request.routes.js";
 import { externalReportActivityRouter } from "./routes/external-report-activity.routes.js";
 import { shipmentRouter } from "./routes/shipment.routes.js";
 import { switchboardCallRouter } from "./routes/switchboard-call.routes.js";
-import { osgbReportActivityRouter } from "./routes/osgb-report-activity.routes.js";
 import { visitorRouter } from "./routes/visitor.routes.js";
 import { pushRouter } from "./routes/push.routes.js";
 import { isgRouter } from "./routes/isg.routes.js";
@@ -74,7 +75,6 @@ app.use("/api/vehicle-records", vehicleRecordRouter);
 app.use("/api/daily-entries", dailyEntryRouter);
 app.use("/api/daily-reports", dailyReportRouter);
 app.use("/api/internal/report-activities", externalReportActivityRouter);
-app.use("/api/internal/report-activities", osgbReportActivityRouter);
 app.use("/api/daily-overview", dailyOverviewRouter);
 app.use("/api/reports", reportRouter);
 
@@ -95,6 +95,10 @@ app.use("/api/offers", offerRouter);
 
 // Talepler
 app.use("/api/requests", requestRouter);
+
+// Proje yönetimi
+app.use("/api/projects", projectRouter);
+app.use("/api/work-tasks", workTaskRouter);
 
 // Yetkilendirme ve ekipler
 app.use("/api/roles", roleRouter);

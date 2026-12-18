@@ -1,14 +1,17 @@
 "use client";
 
 import { useState, type FormEvent, type ReactNode } from "react";
-import { CircleAlert, Landmark } from "lucide-react";
+import { CircleAlert, Landmark, Trash2 } from "lucide-react";
 
+import { ConfirmDialog } from "@/app/(dashboard)/_components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
     createIncoming,
     createMyOutgoing,
     createOutgoing,
+    deleteShipment,
+    personName,
     updateShipment,
     type Shipment,
     type ShipmentDirection,
@@ -40,6 +43,7 @@ export function ShipmentForm({
     self = false,
     onCancel,
     onSaved,
+    onDeleted,
 }: {
     options: ShipmentOptions;
     employees: ShipmentEmployee[];
@@ -49,6 +53,8 @@ export function ShipmentForm({
     self?: boolean;
     onCancel: () => void;
     onSaved: (shipment: Shipment, kind: "created" | "updated") => void;
+    /** Verilirse düzenlemede "Kaydı sil" görünür (yanlış girilen kayıt için) */
+    onDeleted?: (shipment: Shipment) => void;
 }) {
     const [direction, setDirection] = useState<ShipmentDirection>(
         self ? "OUTGOING" : (editing?.direction ?? initialDirection),
@@ -77,6 +83,23 @@ export function ShipmentForm({
     const [triedSubmit, setTriedSubmit] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [isSaving, setIsSaving] = useState(false);
+    const [confirmDelete, setConfirmDelete] = useState(false);
+    const [isDeleting, setIsDeleting] = useState(false);
+    const canDelete = !!editing && !self && !!onDeleted;
+
+    async function handleDelete() {
+        if (!editing || !onDeleted || isDeleting) return;
+        setIsDeleting(true);
+        setError(null);
+        try {
+            await deleteShipment(editing.id);
+            onDeleted(editing);
+        } catch (err) {
+            setConfirmDelete(false);
+            setError(err instanceof Error ? err.message : "Kayıt silinemedi.");
+            setIsDeleting(false);
+        }
+    }
 
     // Düzenlenen kayıttaki seçimler pasife alınmış olabilir: listede yine görünsün
     const carrierChoices =
@@ -444,10 +467,23 @@ export function ShipmentForm({
             </div>
 
             <div className="sticky bottom-0 flex justify-end gap-2 border-t border-border bg-card px-5 py-3">
-                <Button type="button" variant="outline" size="lg" onClick={onCancel} disabled={isSaving}>
+                {canDelete && (
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="lg"
+                        className="mr-auto text-destructive hover:text-destructive"
+                        onClick={() => setConfirmDelete(true)}
+                        disabled={isSaving || isDeleting}
+                    >
+                        <Trash2 aria-hidden />
+                        Kaydı sil
+                    </Button>
+                )}
+                <Button type="button" variant="outline" size="lg" onClick={onCancel} disabled={isSaving || isDeleting}>
                     Vazgeç
                 </Button>
-                <Button type="submit" size="lg" disabled={isSaving}>
+                <Button type="submit" size="lg" disabled={isSaving || isDeleting}>
                     {isSaving
                         ? "Kaydediliyor..."
                         : editing
@@ -457,6 +493,25 @@ export function ShipmentForm({
                                 : "Giden kargoyu kaydet"}
                 </Button>
             </div>
+
+            {canDelete && editing && (
+                <ConfirmDialog
+                    open={confirmDelete}
+                    title="Kargo kaydı silinsin mi?"
+                    confirmLabel="Kaydı sil"
+                    busyLabel="Siliniyor..."
+                    isBusy={isDeleting}
+                    onConfirm={() => void handleDelete()}
+                    onCancel={() => setConfirmDelete(false)}
+                >
+                    {editing.direction === "INCOMING"
+                        ? `${editing.senderName ?? "Gönderen belirtilmemiş"} → ${editing.employee ? personName(editing.employee) : "alıcı yok"}`
+                        : `→ ${editing.recipientName ?? "Alıcı belirtilmemiş"}`}
+                    {" "}kaydı listelerden kaldırılacak
+                    {editing.direction === "INCOMING" ? " ve alıcının Kargolarım sayfasından da düşecek" : ""}. Bu
+                    işlem geri alınamaz; yalnızca yanlış girilen kayıtlar için kullanın.
+                </ConfirmDialog>
+            )}
         </form>
     );
 }

@@ -37,10 +37,15 @@ import {
   UserCheck,
   UserCog,
   Settings2,
+  FolderKanban,
+  ListTodo,
+  ChartGantt,
   Wallet,
   PackageOpen,
   PackageCheck,
   ConciergeBell,
+  ClipboardPen,
+  ChartColumnBig,
   type LucideIcon,
   Gauge,
   HardHat,
@@ -63,6 +68,8 @@ export const PERMISSION_GROUPS = [
   "Günlük raporlar",
   "İzinler",
   "Yazılım Talepleri",
+  "Proje Yönetimi",
+  "Görev Yönetimi",
   "Teşvik Check-Up",
   "Müşteri ziyaretleri",
   "İSG",
@@ -101,6 +108,8 @@ export const NAVIGATION_GROUPS = {
   account: { title: "Hesap Yönetimi", icon: UserCog },
   trainings: { title: "Bilgi Merkezi", icon: GraduationCap },
   performance: { title: "KPI ve Performans", icon: Gauge },
+  projects: { title: "Proje Yönetimi", icon: FolderKanban },
+  workTasks: { title: "Görev Yönetimi", icon: ClipboardPen },
 } as const satisfies Record<
   string,
   { title: string; icon: LucideIcon; parent?: NavigationParent }
@@ -128,6 +137,7 @@ export const navigationItems = [
     permissionLabel: "Ana sayfayı görüntüle",
     permissionGroup: "Genel",
   },
+
   /* ---------- KİS – Kokpit İletişim Sistemi (Duyurular'ın yerine) ---------- */
   {
     // Yetkilendirme'de "KİS'i görüntüle" işaretli olanlar görür ve yazışır.
@@ -140,6 +150,8 @@ export const navigationItems = [
     permissionGroup: "Kokpit İletişim Sistemi (KİS)",
     newUntil: "2027-02-28",
   },
+
+  /* ---------- Kişiler ---------- */
   {
     label: "Tüm Kişiler",
     href: "/kisiler",
@@ -162,6 +174,61 @@ export const navigationItems = [
     group: "people",
     newUntil: "2026-12-31",
   },
+
+  /* ---------- Mail İmzası ---------- */
+  {
+    // Kendi izni var: Yetkilendirme'den açılır
+    label: "Mail İmzam",
+    href: "/mail-imzam",
+    icon: Signature,
+    permission: "my-signature:view",
+    permissionLabel: "Kendi mail imzasını görüntüle (Mail İmzam)",
+    permissionGroup: "Mail İmzası",
+    personal: true,
+    group: "signatures",
+  },
+  {
+    // Herkesin imzası, kişi kartlarından otomatik. Yalnızca izin verilenler görür.
+    label: "Mail İmzaları",
+    href: "/mail-imzalari",
+    icon: SquareUserRound,
+    permission: "signatures:view-all",
+    permissionLabel: "Tüm çalışanların mail imzalarını görüntüle",
+    permissionGroup: "Mail İmzası",
+    group: "signatures",
+  },
+
+  /* ---------- İzinler ---------- */
+  {
+    label: "İzinlerim",
+    href: "/izinler",
+    icon: CalendarCheck,
+    permission: "leaves:view",
+    permissionLabel: "İzinlerim (izin talep et)",
+    permissionGroup: "İzinler",
+    group: "leaves",
+  },
+  {
+    label: "İzin Talepleri",
+    href: "/izin-talepleri",
+    icon: ListChecks,
+    permission: "leave-requests:view",
+    permissionLabel: "İzin talepleri (ekibin izinlerini onayla)",
+    permissionGroup: "İzinler",
+    group: "leaves",
+  },
+  {
+    // Yalnızca İK: "Tüm izinleri gör (İK)" yetkisiyle açılır, ayrı yetki kutusu yok.
+    // Onay vermez; onaylanan izinler bilgi olarak zile düşer.
+    label: "Tüm İzinler",
+    href: "/tum-izinler",
+    icon: CalendarDays,
+    permission: "leaves:approve",
+    permissionLabel: "Tüm izinleri gör (İK)",
+    permissionGroup: "İzinler",
+    group: "leaves",
+  },
+
   /* ---------- Demirbaş Yönetimi ---------- */
   {
     label: "İş Envanterim",
@@ -282,6 +349,156 @@ export const navigationItems = [
     group: "vehicles",
   },
 
+  /* ---------- ÇSYS ---------- */
+  {
+    label: "Mesai Takibim",
+    href: "/csys/mesai-takibim",
+    icon: Timer,
+    permission: "pdks:manage",
+    permissionLabel: "Kendi mesai ve mola kayıtlarını yönet",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
+    personal: true,
+    group: "pdks",
+  },
+  {
+    // Ekip yöneticisine otomatik açılır ve yalnız kendi ekibini görür;
+    // herkesi görmek için "pdks:view-all" gerekir (Admin'de açık).
+    label: "Tüm Personel Takibi",
+    href: "/csys/personel-takibi",
+    icon: Timer,
+    permission: "pdks:admin",
+    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
+    group: "pdks",
+  },
+  {
+    // Rapor Takvimi gibi: kişi × gün; günlük hedef tamamlandı / tamamlanmadı.
+    // Tüm Personel Takibi ile aynı kapsam (yönetici kendi ekibini görür).
+    label: "Mesai Takvimi",
+    href: "/csys/mesai-takvimi",
+    icon: CalendarCheck,
+    permission: "pdks:admin",
+    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
+    group: "pdks",
+  },
+  {
+    label: "Aktivite Takibi",
+    href: "/csys/aktivite-takibi",
+    icon: Timer,
+    permission: "pdks:admin",
+    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
+    group: "pdks",
+  },
+  {
+    // Haftada 3'ten fazla geç kalan personel uyarıları. Kimin göreceği ve
+    // uyarıyı kimin alacağı Yetkilendirme ekranından seçilir (rol ya da kişiye özel).
+    label: "Geç Kalma Uyarıları",
+    href: "/csys/gec-kalma-uyarilari",
+    icon: AlarmClock,
+    permission: "pdks:late-alerts",
+    permissionLabel: "Geç kalma uyarılarını görüntüle ve uyarı al",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
+    group: "pdks",
+  },
+  {
+    label: "Uzaktan Çalışma Takibi",
+    href: "/csys/mesai-takip-raporu",
+    icon: Timer,
+    permission: "pdks:admin",
+    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
+    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
+    group: "pdks",
+  },
+
+  /* ---------- Proje Yönetimi ---------- */
+  {
+    // Üyesi olduğu projeleri görür. Proje açmak ("projects:create") ve bütün
+    // projeleri yönetmek ("projects:admin") ayrı izin: permission-catalog.ts
+    label: "Projeler",
+    href: "/projeler",
+    icon: FolderKanban,
+    permission: "projects:view",
+    permissionLabel: "Proje Yönetimi (üyesi olduğu projeler)",
+    permissionGroup: "Proje Yönetimi",
+    group: "projects",
+  },
+  {
+    // Bütün projelerde kişiye atanmış iş paketleri; Projeler ile aynı izin.
+    // Adres eski adından ("Görevlerim") kaldı.
+    label: "İş Paketlerim",
+    href: "/gorevlerim",
+    icon: ListTodo,
+    permission: "projects:view",
+    permissionLabel: "Proje Yönetimi (üyesi olduğu projeler)",
+    permissionGroup: "Proje Yönetimi",
+    group: "projects",
+  },
+  {
+    // Bütün projelerde kişilerin görev durumu ve görev takvimi. İzni olan
+    // bütün projeleri salt okunur görür (görevlere girebilmesi için ayrıca
+    // "Proje Yönetimi" izni de gerekir).
+    label: "Proje Raporu",
+    href: "/proje-raporu",
+    icon: ChartGantt,
+    permission: "projects:report",
+    permissionLabel: "Proje raporu (bütün projeler, salt okunur)",
+    permissionGroup: "Proje Yönetimi",
+    group: "projects",
+  },
+
+  /* ---------- Görev Yönetimi ---------- */
+  {
+    // Kendisine atanan görevler. Yalnızca Yetkilendirme'den verilir. Bu izni
+    // olan ekip yöneticisi buradan kendi ekibinin üyelerine görev atar.
+    // Herkese atamak: "tasks:manage-all" (permission-catalog.ts)
+    label: "Görevlerim",
+    href: "/gorev-yonetimi/gorevlerim",
+    icon: ListTodo,
+    permission: "tasks:view",
+    permissionLabel: "Görevlerim (kendisine atanan görevler)",
+    permissionGroup: "Görev Yönetimi",
+    group: "workTasks",
+  },
+  {
+    // Kimin üstünde ne iş var. Yalnızca Yetkilendirme'den verilir. Ekip
+    // yöneticisi yalnız kendi ekiplerini görür; bütün ekipler için "tasks:manage-all" gerekir.
+    label: "Görev Raporları",
+    href: "/gorev-yonetimi/gorev-raporlari",
+    icon: ChartColumnBig,
+    permission: "task-reports:view",
+    permissionLabel: "Görev raporları (ekip yöneticisi kendi ekibini görür)",
+    permissionGroup: "Görev Yönetimi",
+    group: "workTasks",
+  },
+
+  /* ---------- Performans ---------- */
+  {
+    // Yetkilendirme'den verilir (otomatik açık değil). İzni olan kişi KPI
+    // sistemine dahil olur: karnesi çıkar, form doldurur, departman puanlar.
+    // Kurallar: backend/src/services/performance.service.ts
+    label: "Performansım",
+    href: "/performansim",
+    icon: Gauge,
+    permission: "my-performance:view",
+    permissionLabel: "Kendi performansını görüntüle ve değerlendirmeleri doldur",
+    permissionGroup: "KPI ve Performans",
+    personal: true,
+    group: "performance",
+  },
+  {
+    // Yönetici ve İK: ekip karneleri, aylık değerlendirme, departman sonuçları.
+    // Ekip yöneticisi kendi ekibini, "kpi:view-all" olan herkesi görür.
+    label: "Performans Yönetimi",
+    href: "/kpi-performans",
+    icon: ClipboardList,
+    permission: "kpi:view",
+    permissionLabel: "Performans Yönetimi ekranını görüntüle (yönetici / İK)",
+    permissionGroup: "KPI ve Performans",
+    group: "performance",
+  },
+
   /* ---------- Günlük Raporlar ---------- */
   {
     label: "Günlük Raporum",
@@ -314,58 +531,6 @@ export const navigationItems = [
     permissionLabel: "Rapor takvimini görüntüle (ekibinin hangi gün rapor gönderdiği)",
     permissionGroup: "Günlük raporlar",
     group: "reports",
-  },
-
-  /* ---------- İzinler ---------- */
-  {
-    label: "İzinlerim",
-    href: "/izinler",
-    icon: CalendarCheck,
-    permission: "leaves:view",
-    permissionLabel: "İzinlerim (izin talep et)",
-    permissionGroup: "İzinler",
-    group: "leaves",
-  },
-  {
-    label: "İzin Talepleri",
-    href: "/izin-talepleri",
-    icon: ListChecks,
-    permission: "leave-requests:view",
-    permissionLabel: "İzin talepleri (ekibin izinlerini onayla)",
-    permissionGroup: "İzinler",
-    group: "leaves",
-  },
-  {
-    // Yalnızca İK: "Tüm izinleri gör (İK)" yetkisiyle açılır, ayrı yetki kutusu yok.
-    // Onay vermez; onaylanan izinler bilgi olarak zile düşer.
-    label: "Tüm İzinler",
-    href: "/tum-izinler",
-    icon: CalendarDays,
-    permission: "leaves:approve",
-    permissionLabel: "Tüm izinleri gör (İK)",
-    permissionGroup: "İzinler",
-    group: "leaves",
-  },
-
-  /* ---------- Teşvik Check-Up ---------- */
-  {
-    label: "Check-Up Formu",
-    href: "/checkup",
-    icon: ClipboardCheck,
-    permission: "checkup:manage",
-    permissionLabel: "Check-Up formlarını doldur",
-    permissionGroup: "Teşvik Check-Up",
-    group: "checkup",
-  },
-  {
-    // Ayrı adres: "/checkup/..." altına konursa Check-Up izniyle açılırdı.
-    label: "Check-Up Raporu",
-    href: "/checkup-raporu",
-    icon: FileSpreadsheet,
-    permission: "checkup:report",
-    permissionLabel: "Check-Up raporlarını görüntüle",
-    permissionGroup: "Teşvik Check-Up",
-    group: "checkup",
   },
 
   /* ---------- Müşteri Ziyaretleri ---------- */
@@ -437,67 +602,28 @@ export const navigationItems = [
     group: "isg",
     newUntil: "2027-03-31",
   },
+
+  /* ---------- Teşvik Check-Up ---------- */
   {
-    label: "Mesai Takibim",
-    href: "/csys/mesai-takibim",
-    icon: Timer,
-    permission: "pdks:manage",
-    permissionLabel: "Kendi mesai ve mola kayıtlarını yönet",
-    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
-    personal: true,
-    group: "pdks",
+    label: "Check-Up Formu",
+    href: "/checkup",
+    icon: ClipboardCheck,
+    permission: "checkup:manage",
+    permissionLabel: "Check-Up formlarını doldur",
+    permissionGroup: "Teşvik Check-Up",
+    group: "checkup",
   },
   {
-    // Ekip yöneticisine otomatik açılır ve yalnız kendi ekibini görür;
-    // herkesi görmek için "pdks:view-all" gerekir (Admin'de açık).
-    label: "Tüm Personel Takibi",
-    href: "/csys/personel-takibi",
-    icon: Timer,
-    permission: "pdks:admin",
-    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
-    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
-    group: "pdks",
+    // Ayrı adres: "/checkup/..." altına konursa Check-Up izniyle açılırdı.
+    label: "Check-Up Raporu",
+    href: "/checkup-raporu",
+    icon: FileSpreadsheet,
+    permission: "checkup:report",
+    permissionLabel: "Check-Up raporlarını görüntüle",
+    permissionGroup: "Teşvik Check-Up",
+    group: "checkup",
   },
-  {
-    // Rapor Takvimi gibi: kişi × gün; günlük hedef tamamlandı / tamamlanmadı.
-    // Tüm Personel Takibi ile aynı kapsam (yönetici kendi ekibini görür).
-    label: "Mesai Takvimi",
-    href: "/csys/mesai-takvimi",
-    icon: CalendarCheck,
-    permission: "pdks:admin",
-    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
-    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
-    group: "pdks",
-  },
-  {
-    label: "Aktivite Takibi",
-    href: "/csys/aktivite-takibi",
-    icon: Timer,
-    permission: "pdks:admin",
-    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
-    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
-    group: "pdks",
-  },
-  {
-    // Haftada 3'ten fazla geç kalan personel uyarıları. Kimin göreceği ve
-    // uyarıyı kimin alacağı Yetkilendirme ekranından seçilir (rol ya da kişiye özel).
-    label: "Geç Kalma Uyarıları",
-    href: "/csys/gec-kalma-uyarilari",
-    icon: AlarmClock,
-    permission: "pdks:late-alerts",
-    permissionLabel: "Geç kalma uyarılarını görüntüle ve uyarı al",
-    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
-    group: "pdks",
-  },
-  {
-    label: "Uzaktan Çalışma Takibi",
-    href: "/csys/mesai-takip-raporu",
-    icon: Timer,
-    permission: "pdks:admin",
-    permissionLabel: "Tüm personellerin mesai ve mola kayıtlarını görüntüle",
-    permissionGroup: "Çalışma Süresi Yönetim Sistemi",
-    group: "pdks",
-  },
+
   /* ---------- Tahsilat Yönetimi ---------- */
   {
     // DİA'dan alınan bakiye Excel'i: firmaların cari borçları. Excel yükleme ayrı
@@ -507,7 +633,7 @@ export const navigationItems = [
     href: "/cari-borclar",
     icon: Wallet,
     permission: "receivables:view",
-    permissionLabel: "Cari borçları görüntüle",
+    permissionLabel: "Cari borçları görüntüle (kendine atananlar)",
     permissionGroup: "Tahsilat",
     group: "collections",
     newUntil: "2027-01-04",
@@ -523,42 +649,7 @@ export const navigationItems = [
     permissionGroup: "Yönetim",
     group: "collections",
   },
-  /* ---------- Performans ---------- */
-  {
-    // Yetkilendirme'den verilir (otomatik açık değil). İzni olan kişi KPI
-    // sistemine dahil olur: karnesi çıkar, form doldurur, departman puanlar.
-    // Kurallar: backend/src/services/performance.service.ts
-    label: "Performansım",
-    href: "/performansim",
-    icon: Gauge,
-    permission: "my-performance:view",
-    permissionLabel: "Kendi performansını görüntüle ve değerlendirmeleri doldur",
-    permissionGroup: "KPI ve Performans",
-    personal: true,
-    group: "performance",
-  },
-  {
-    // Yönetici ve İK: ekip karneleri, aylık değerlendirme, departman sonuçları.
-    // Ekip yöneticisi kendi ekibini, "kpi:view-all" olan herkesi görür.
-    label: "Performans Yönetimi",
-    href: "/kpi-performans",
-    icon: ClipboardList,
-    permission: "kpi:view",
-    permissionLabel: "Performans Yönetimi ekranını görüntüle (yönetici / İK)",
-    permissionGroup: "KPI ve Performans",
-    group: "performance",
-  },
-  {
-    // Kendi izni var: Yetkilendirme'den açılır. Talep açar, kendi taleplerini
-    // ve kendine gelenleri görür. Tüm talepleri görmek ve yönetmek ayrı izin:
-    // "requests:manage" (permission-catalog.ts); o da bu izinle birlikte verilir.
-    label: "Yazılım Talepleri",
-    href: "/talepler",
-    icon: MessageSquareText,
-    permission: "requests:view",
-    permissionLabel: "Yazılım talebi aç ve taleplerini gör",
-    permissionGroup: "Yazılım Talepleri",
-  },
+
   /* ---------- Ziyaretçi Takip ---------- */
   {
     // Resepsiyon: ziyaretçi kaydı, giriş-çıkış ve "şu an binada" listesi
@@ -591,6 +682,7 @@ export const navigationItems = [
     permissionGroup: "Ziyaretçi Takip",
     group: "visitors",
   },
+
   /* ---------- İletişim Merkezi ---------- */
   {
     // Resepsiyon: santrale gelen dış aramaları kaydeder (nereden, kim, kime aktarıldı, not)
@@ -615,6 +707,7 @@ export const navigationItems = [
     group: "calls",
     newUntil: "2027-01-08",
   },
+
   /* ---------- Kargo Takip ---------- */
   {
     // Resepsiyon: gelen kargoyu kaydedip alıcısına teslim eder, gideni takip numarasıyla kaydeder
@@ -647,6 +740,7 @@ export const navigationItems = [
     permissionGroup: "Kargo ve Evrak Takip",
     group: "shipments",
   },
+
   /* ---------- Bilgi Merkezi ---------- */
   {
     // Yetkilendirme'den verilir. Kişi yalnızca yetkili olduğu sayfaların
@@ -669,27 +763,20 @@ export const navigationItems = [
     permissionGroup: "Bilgi Merkezi",
     group: "trainings",
   },
+
+  /* ---------- Yazılım Talepleri ---------- */
   {
-    // Kendi izni var: Yetkilendirme'den açılır
-    label: "Mail İmzam",
-    href: "/mail-imzam",
-    icon: Signature,
-    permission: "my-signature:view",
-    permissionLabel: "Kendi mail imzasını görüntüle (Mail İmzam)",
-    permissionGroup: "Mail İmzası",
-    personal: true,
-    group: "signatures",
+    // Kendi izni var: Yetkilendirme'den açılır. Talep açar, kendi taleplerini
+    // ve kendine gelenleri görür. Tüm talepleri görmek ve yönetmek ayrı izin:
+    // "requests:manage" (permission-catalog.ts); o da bu izinle birlikte verilir.
+    label: "Yazılım Talepleri",
+    href: "/talepler",
+    icon: MessageSquareText,
+    permission: "requests:view",
+    permissionLabel: "Yazılım talebi aç ve taleplerini gör",
+    permissionGroup: "Yazılım Talepleri",
   },
-  {
-    // Herkesin imzası, kişi kartlarından otomatik. Yalnızca izin verilenler görür.
-    label: "Mail İmzaları",
-    href: "/mail-imzalari",
-    icon: SquareUserRound,
-    permission: "signatures:view-all",
-    permissionLabel: "Tüm çalışanların mail imzalarını görüntüle",
-    permissionGroup: "Mail İmzası",
-    group: "signatures",
-  },
+
   /* ---------- Hesap Yönetimi ---------- */
   {
     label: "Yetkilendirme",
@@ -720,7 +807,6 @@ export const navigationItems = [
     permissionGroup: "Yönetim",
     group: "account",
   },
-
 ] satisfies Array<{
   label: string;
   href: string;
@@ -797,7 +883,7 @@ export function groupNavigation(items: NavigationItem[]): NavigationSection[] {
       .length;
 
   // Bu gruplar tek sayfa kalsa da başlıklarıyla görünür.
-  const alwaysGrouped: string[] = ["checkup", "pdks", "assets", "collections", "account", "calls"];
+  const alwaysGrouped: string[] = ["checkup", "pdks", "assets", "collections", "account", "calls", "workTasks"];
 
   return sections.map(({ key, title, icon, items }) => {
     const group = key as NavigationGroup | null;

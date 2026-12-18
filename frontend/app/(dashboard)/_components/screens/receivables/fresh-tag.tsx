@@ -18,7 +18,7 @@ export function FreshTag({ row, today, className }: { row: DisplayRow; today: st
   if (row.unchecked > 0) {
     tags.push({
       key: "missing",
-      text: `Son yüklemede yok · ${missingDay}`,
+      text: `Yeni listede yok · ${missingDay}`,
       title: `${formatMoney(row.unchecked)} eski bakiye (${missingDay} tarihli dosyadan). Kontrol edilene kadar mesaj gitmez.`,
       tone: "bg-amber-100 text-amber-900",
     });

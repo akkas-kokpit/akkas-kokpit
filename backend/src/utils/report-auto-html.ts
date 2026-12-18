@@ -11,6 +11,8 @@ type AutoVisit = {
   meetingType: "IN_PERSON" | "ONLINE" | "PHONE" | null;
   contactName: string;
   contactTitle: string | null;
+  /** Görüşülen kişinin telefonu ("0 532 123 45 67") */
+  phone?: string | null;
   services: string[];
   otherService: string | null;
   potentialJobs: string | null;
@@ -107,6 +109,9 @@ function visitSentence(visit: AutoVisit): string {
           : "görüşüldü";
 
   const sentences = [`${who} ile ${how}.`];
+
+  const phone = visit.phone?.trim();
+  if (phone) sentences.push(`Tel: ${phone}.`);
 
   const services = visit.services.map((service) =>
     service === "DIGER"

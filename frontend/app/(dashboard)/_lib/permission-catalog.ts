@@ -80,19 +80,24 @@ const ACTION_PERMISSIONS = {
     note: "Görüntüleme yetkisi bulunan performans sonuçlarını Excel veya PDF olarak aktarır.",
   },
   "receivables:send": {
-    label: "Tahsilat WhatsApp mesajı gönder (Kapso)",
+    label: "Tahsilat: WhatsApp yazışmaları ve mesaj gönder",
     group: "Tahsilat",
-    note: "Cari Borçlar'da \"Mesaj gidecek\" firmalara Kapso üzerinden WhatsApp şablonu gönderme ve gelen cevapları \"işlendi\" olarak işaretleme",
+    note: "Yalnız görebildiği firmalarda: WhatsApp sekmesi ve cevapları görür, şablon mesaj gönderir, Kokpit'ten cevap yazar, arama sonucu girer. Bu yetki yoksa WhatsApp sekmesi, cevaplar ve WhatsApp bildirimleri hiç görünmez",
   },
   "receivables:manage": {
-    label: "Tahsilat ayarı, hatırlatma ve aylık tutar gir",
+    label: "Tahsilat: firma ayarı, hatırlatma ve kurallar",
     group: "Tahsilat",
-    note: "Cari Borçlar'da firmaya mesaj gönderme / sadece aransın ayarı, müşterinin istediği tarihte hatırlatma ve ödeme sözü, aylık fatura tutarı ve kural rakamları (5.000 TL, 3 ay)",
+    note: "Yalnız görebildiği firmalarda: mesaj gitmesin / sadece aransın ayarı, hatırlatma günü, aylık fatura tutarı. Kural rakamları (5.000 TL, 3 ay) da bu yetkiyle değişir",
   },
   "receivables:import": {
-    label: "Cari borç Excel'i yükle (DİA)",
+    label: "Tahsilat: DİA Excel'i yükle",
     group: "Tahsilat",
-    note: "Cari Borçlar sayfasında DİA bakiye Excel'ini yükleme. Sayfayı açmak için \"Cari borçları görüntüle\" de verilmeli",
+    note: "Cari Borçlar'da DİA bakiye Excel'ini yükleme. Sayfayı açmak için \"Cari borçları görüntüle\" de verilmeli",
+  },
+  "receivables:view-all": {
+    label: "Tahsilat: tüm firmaları gör, ata ve taşı",
+    group: "Tahsilat",
+    note: "Cari Borçlar'da bütün firmaları görür, Tahsilat Takibi'ni kişilere atar, firmaları başka tahsilata taşır. Bu yetki yoksa kişi yalnız kendisine atanan firmaları görür",
   },
 
   "assets:edit": {
@@ -185,6 +190,23 @@ const ACTION_PERMISSIONS = {
     note: "Tüm talepleri görür; kişiye atar, durumunu ve aciliyetini değiştirir, iç not yazar, Excel'e aktarır. Kimseye gönderilmeyen talepler bu kişilere düşer ve e-postayla bildirilir",
   },
 
+  "projects:create": {
+    label: "Proje oluştur",
+    group: "Proje Yönetimi",
+    note: "Projeler sayfasındaki “Yeni proje” butonu. Projeyi açan kişi projenin yöneticisi olur",
+  },
+  "projects:admin": {
+    label: "Tüm projeleri yönet",
+    group: "Proje Yönetimi",
+    note: "Üyesi olmasa da bütün projeleri görür ve her projede yönetici yetkisiyle çalışır (üyeler, ekipler, etiketler, arşiv)",
+  },
+
+  "tasks:manage-all": {
+    label: "Bütün görevleri yönet",
+    group: "Görev Yönetimi",
+    note: "Ekip ayırmadan bütün çalışanlara görev atar; Görev Raporları'nda bütün ekipleri ve kişileri görür. Ekip yöneticisi bu izin olmadan yalnız kendi ekibine görev atar ve onu görür",
+  },
+
   "offers:view-all": {
     label: "Tüm teklifleri görüntüle",
     group: "Müşteri ziyaretleri",
@@ -239,6 +261,14 @@ const PAGE_NOTES: Partial<Record<PagePermission, string>> = {
     "Herkesin izinlerini görür ve Excel'e aktarır; onaylanan izinler zilinde bilgi olarak görünür. İzin onaylamaz (onay ekip yöneticisinde, yöneticisi olmayanlarınki \"Yöneticisi olmayanların izinlerini onayla\" yetkisinde)",
   "requests:view":
     "Talep açar; kendi açtığı ve kendisine atanan talepleri görür. Tüm talepleri yönetmek için \"Talepleri yönet\" de verilmeli",
+  "projects:report":
+    "Proje Raporu sayfasını açar: bütün projelerde kişilerin açık, geciken ve tamamlanan iş paketleri, aylık iş paketi takvimi ve proje durumları. Bütün projeleri salt okunur görür; iş paketlerine girebilmesi için ayrıca Proje Yönetimi izni gerekir",
+  "projects:view":
+    "Projeler ve İş Paketlerim sayfalarını açar; yalnızca üyesi olduğu (tek tek ya da ekibi üzerinden eklendiği) projeleri görür. Proje içinde yönetici mi üye mi olacağı projenin Üyeler bölümünden seçilir",
+  "tasks:view":
+    "Kendisine atanan görevleri görür, durumunu değiştirir, yorum ve dosya ekler. Ekip yöneticisiyse buradan kendi ekibinin üyelerine görev de atar",
+  "task-reports:view":
+    "Kimin üstünde ne iş var: kişilerin sütun olduğu bir panoda açık, geciken, tamamlanan ve iptal edilen görevler; kart sürüklenerek görev başka kişiye aktarılır. Ekip yöneticisi yalnız kendi ekiplerini görür; ekip yöneticisi olmayan biri için ayrıca \"Bütün görevleri yönet\" gerekir",
   "my-vehicle-requests:view":
     "Araç talebi açar, talebinin sonucunu görür ve bekleyen talebini geri çeker",
   "leave-requests:view":

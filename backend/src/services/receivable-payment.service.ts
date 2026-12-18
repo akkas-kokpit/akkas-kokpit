@@ -12,6 +12,7 @@
  *    ekranda "tahmini" yazar.
  */
 import ExcelJS from "exceljs";
+import { resolveUnitsByCode } from "./cari-code-units.js";
 
 import { Prisma, type PrismaClient } from "../generated/prisma/client.js";
 import { normalizeSearch } from "../utils/customer-search.js";
@@ -24,6 +25,8 @@ import {
   digits,
   invalidFile,
   isTotalRow,
+  assertCodeKeysMigrated,
+  codeRefOf,
   matchReceivables,
   parseAmount,
   parseDate,
@@ -217,9 +220,14 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 const monthOf = (day: string) => day.slice(0, 7);
 
 async function prepare(db: Db, sheet: ParsedMovementSheet, unitInput?: string | null) {
+  await assertCodeKeysMigrated(db);
   const chosen = unitInput?.trim() || null;
   const hasUnitColumn = sheet.rows.some((r) => r.unit);
-  const rows = sheet.rows.map((r) => ({ ...r, unit: hasUnitColumn ? r.unit : chosen }));
+  // Firma cari koduyla tanınır: kayıtlı kodun grup şirketi dosyadaki yazımdan bağımsız
+  const rows = await resolveUnitsByCode(
+    db,
+    sheet.rows.map((r) => ({ ...r, unit: hasUnitColumn ? r.unit : chosen })),
+  );
   const matched = await matchReceivables(
     db,
     rows.map((r) => ({ ...r, phoneRaw: null, mobile: null, hasOtherPhone: false, balance: 0 }) as unknown as ReceivableRow),
@@ -244,6 +252,8 @@ async function prepare(db: Db, sheet: ParsedMovementSheet, unitInput?: string | 
     if (t && !byTitle.has(t)) byTitle.set(t, ref);
   }
   const linkRef = (r: (typeof rows)[number], ref: string) => {
+    // Cari kodu varsa bakiye listesiyle aynı anahtar (grup şirketi + cari kodu)
+    if (r.code?.trim()) return codeRefOf(r.unit, r.code);
     if (ref.startsWith("c:")) return ref;
     return (
       (r.code && byCode.get(normalizeSearch(r.code))) ||
@@ -429,8 +439,12 @@ export async function listMovementImports(db: Db, limit = 20) {
  * Ödeme takvimi (firma paneli)
  * ================================================================= */
 
-/** partial: o ayın faturasının bir kısmı ödendi (DİA "Tahsil Edilen") */
-export type CalendarStatus = "paid" | "partial" | "unpaid" | "nodebt" | "none";
+/**
+ * partial: o ayın faturasının bir kısmı ödendi (DİA "Tahsil Edilen")
+ * gone: fatura önceki Excel'de açıktı, son Excel'de yok; ödeme bilgisi gelmedi
+ *       ("ödendi" sayılmaz, "ödemedi" de denmez: ayrı renk)
+ */
+export type CalendarStatus = "paid" | "partial" | "unpaid" | "gone" | "nodebt" | "none";
 
 export type PaymentMonth = {
   /** "2026-03" */
@@ -448,8 +462,10 @@ export type PaymentMonth = {
   pending?: boolean;
   /** DİA faturalarından: o ayın faturasının ödenmemiş kısmı */
   openLeft?: number;
-  /** DİA faturalarından: sonraki Excel'de kapanmış (tamamen ödenmiş) fatura tutarı */
+  /** DİA faturalarından: son Excel'de listeden çıkan (ödeme bilgisi gelmeyen) fatura tutarı */
   closed?: number;
+  /** O ay gelen para: yüklemeler arası bakiye düşüşü (firmalar fatura fatura değil, gönderdikleri kadar öder) */
+  cash?: boolean;
 };
 
 export type PaymentCalendar = {
@@ -492,6 +508,8 @@ type CalendarData = {
   movements: Map<string, Map<string, { paid: number; invoiced: number }>>;
   /** Firma -> her bakiye yüklemesinde toplam bakiye (yüklemeler eskiden yeniye) */
   balances: Map<string, number[]>;
+  /** Firma -> o yüklemede satırı var mı (yoksa bakiye 0 değil, bilinmiyor) */
+  present: Map<string, boolean[]>;
   importMonths: string[];
   /** DİA ayrıntılı listesindeki faturalar: firma → fatura ayı → kesilen / tahsil edilen / kalan */
   invoices: Map<string, Map<string, InvoiceMonthSum>>;
@@ -507,8 +525,9 @@ type StoredInvoice = { type: string; date: string | null; no: string | null; amo
  *  - Fatura Tutarı = o ay kesilen
  *  - Tahsil Edilen = o faturaya yapılan ödeme (kısmi ödeme)
  *  - Kalan = ödenmemiş kısım
- *  - Önceki yüklemelerde olup son yüklemede olmayan fatura tamamen ödenmiştir (DİA yalnız
- *    açık faturaları listeler): tutarın hepsi tahsil edilmiş sayılır.
+ *  - Önceki yüklemelerde olup son yüklemede olmayan fatura "listeden çıktı": ödeme bilgisi
+ *    gelmediği için ödendi sayılmaz (closed), takvimde ayrı renkte görünür.
+ *  - Sonraki özet Excel'de bakiye 0 / alacaklı ise borç kapanmıştır: açık faturalar ödendi.
  * Devreden (AF) satırı bir aya ait olmadığı için takvime girmez.
  */
 async function loadInvoiceMonths(
@@ -532,20 +551,71 @@ async function loadInvoiceMonths(
     select: { importId: true, firmKey: true, unit: true, missing: true, invoices: true, invoiceMonths: true },
   });
   const keyOf = (unit: string | null, i: StoredInvoice) => `${unit ?? ""}|${i.no ?? `${i.date}|${i.amount}`}`;
-  type Firm = { latest: Map<string, StoredInvoice>; latestUnits: Set<string>; seen: Map<string, StoredInvoice>; months: { month: string; amount: number; left: number }[] };
+  type Firm = {
+    latest: Map<string, StoredInvoice>;
+    latestUnits: Set<string>;
+    seen: Map<string, StoredInvoice>;
+    /** Sonraki özet Excel'de bakiye ≤ 0: bu faturalar ödendi (bilgi var) */
+    settled: Map<string, StoredInvoice>;
+    months: { month: string; amount: number; left: number }[];
+  };
   const firms = new Map<string, Firm>();
+  const invoicesOf = (r: (typeof rows)[number]) =>
+    ((r.invoices as StoredInvoice[] | null) ?? []).filter((i) => i.type.toLocaleUpperCase("tr-TR") !== "AF" && i.date);
+  const monthsOf = (r: (typeof rows)[number]) =>
+    (r.invoiceMonths as { month: string; amount: number; left: number }[] | null) ?? [];
+  // Firma + grup şirketi başına fatura ayrıntısı olan EN SON yükleme: arada özet Excel (faturasız)
+  // yüklense de takvim son ayrıntılı Excel'e göre kalır, bozulmaz.
+  const latestDetailed = new Map<string, number>();
+  for (const r of rows) {
+    if (r.missing) continue; // son Excel'de yoktu: eski satırın kopyası, kapanan fatura anlaşılamaz
+    if (!invoicesOf(r).length && !monthsOf(r).length) continue;
+    const key = `${firmRefOf(r.firmKey)}|${r.unit ?? ""}`;
+    latestDetailed.set(key, Math.max(latestDetailed.get(key) ?? 0, r.importId));
+  }
+  // Ayrıntılı Excel'den sonra özet Excel'de borcu kapanmış (bakiye ≤ 0) firma + grup şirketi:
+  // ayrıntılı listedeki açık faturalar ödenmiş sayılır
+  const closedLater = new Set<string>();
+  const staleKeys = [...latestDetailed].filter(([, id]) => id < last.id).map(([key]) => key);
+  if (staleKeys.length) {
+    const lastRows = await db.receivableBalance.findMany({
+      where: { importId: last.id, OR: [{ missing: true }, { balance: { lte: 0 } }] },
+      select: { firmKey: true, unit: true, missing: true, balance: true },
+    });
+    const stale = new Set(staleKeys);
+    for (const r of lastRows) {
+      const key = `${firmRefOf(r.firmKey)}|${r.unit ?? ""}`;
+      if (!stale.has(key)) continue;
+      if (!r.missing) {
+        closedLater.add(key);
+      } else if (Number(r.balance) <= 0) {
+        // Eski, yerine yenisi gelen satır (ör. grup şirketi belirtilmemiş eski liste; bakiyesi 0'a
+        // indirildi): faturaları hiç sayılmaz, yoksa aynı ay iki kez sayılır
+        latestDetailed.delete(key);
+      }
+      // Bakiyesi duran ama son Excel'de olmayan firma ("Yeni listede yok"): renkler silinmez,
+      // son ayrıntılı Excel'deki hâliyle kalır (ödendi sayılmaz, ödenmedi diye de değiştirilmez)
+    }
+  }
   for (const r of rows) {
     const ref = firmRefOf(r.firmKey);
-    const f: Firm = firms.get(ref) ?? { latest: new Map(), latestUnits: new Set(), seen: new Map(), months: [] };
+    const f: Firm = firms.get(ref) ?? { latest: new Map(), latestUnits: new Set(), seen: new Map(), settled: new Map(), months: [] };
     firms.set(ref, f);
-    const list = ((r.invoices as StoredInvoice[] | null) ?? []).filter((i) => i.type.toLocaleUpperCase("tr-TR") !== "AF" && i.date);
-    if (r.importId === last.id) {
-      if (r.missing) continue; // firma son Excel'de yok: kapanan fatura anlaşılamaz
+    const list = invoicesOf(r);
+    const newest = latestDetailed.get(`${ref}|${r.unit ?? ""}`);
+    if (newest === undefined) continue;
+    if (r.importId === newest && closedLater.has(`${ref}|${r.unit ?? ""}`)) {
+      // Sonra borcu kapandı (bakiye ≤ 0): bu faturalar ödenmiş
+      if (r.missing) continue;
+      f.latestUnits.add(r.unit ?? "");
+      for (const i of list) f.settled.set(keyOf(r.unit, i), i);
+    } else if (r.importId === newest) {
+      if (r.missing) continue;
       f.latestUnits.add(r.unit ?? "");
       for (const i of list) f.latest.set(keyOf(r.unit, i), i);
       // Eski yüklemeler: tek tek fatura yok, yalnız ay toplamı
-      if (!list.length) f.months.push(...((r.invoiceMonths as { month: string; amount: number; left: number }[] | null) ?? []));
-    } else {
+      if (!list.length) f.months.push(...monthsOf(r));
+    } else if (r.importId < newest) {
       for (const i of list) f.seen.set(keyOf(r.unit, i), i);
     }
   }
@@ -565,11 +635,18 @@ async function loadInvoiceMonths(
       add(i.date!.slice(0, 7), { amount, paid: i.paid ?? Math.max(0, round2(amount - i.left)), left: i.left });
     }
     for (const m of f.months) add(m.month, { amount: m.amount, paid: Math.max(0, round2(m.amount - m.left)), left: m.left });
-    // Önceki Excel'de açık, son Excel'de yok → tamamen ödendi
-    for (const [key, i] of f.seen) {
-      if (f.latest.has(key) || !f.latestUnits.has(key.split("|")[0])) continue;
+    // Borcu sonradan kapandı (özet Excel'de bakiye ≤ 0) → ödendi
+    for (const i of f.settled.values()) {
       const amount = i.amount ?? round2(i.left + (i.paid ?? 0));
-      add(i.date!.slice(0, 7), { amount, paid: amount, left: 0, closed: amount });
+      add(i.date!.slice(0, 7), { amount, paid: amount, left: 0 });
+    }
+    // Önceki Excel'de açık, son Excel'de yok → listeden çıktı (ödeme bilgisi yok; ödendi sayılmaz)
+    for (const [key, i] of f.seen) {
+      const unit = key.split("|")[0];
+      if (f.latest.has(key) || f.settled.has(key) || !f.latestUnits.has(unit)) continue;
+      const amount = i.amount ?? round2(i.left + (i.paid ?? 0));
+      if (closedLater.has(`${ref}|${unit}`)) add(i.date!.slice(0, 7), { amount, paid: amount, left: 0 });
+      else add(i.date!.slice(0, 7), { amount, paid: i.paid ?? 0, left: 0, closed: round2(amount - (i.paid ?? 0)) });
     }
     if (byMonth.size) result.set(ref, byMonth);
   }
@@ -611,8 +688,12 @@ async function loadCalendarData(db: Db, firmRefs: string[] | null, today: string
     select: { importId: true, firmKey: true, balance: true },
   });
   const balances = new Map<string, number[]>();
+  const present = new Map<string, boolean[]>();
   for (const r of balanceRows) {
     const ref = firmRefOf(r.firmKey);
+    const seen = present.get(ref) ?? new Array<boolean>(balanceImports.length).fill(false);
+    seen[index.get(r.importId)!] = true;
+    present.set(ref, seen);
     const list = balances.get(ref) ?? new Array<number>(balanceImports.length).fill(0);
     // Grup şirketleri ayrı: alacaklı şirket borçtan düşülmez
     list[index.get(r.importId)!] = round2(list[index.get(r.importId)!] + Math.max(0, Number(r.balance)));
@@ -624,6 +705,7 @@ async function loadCalendarData(db: Db, firmRefs: string[] | null, today: string
     covered,
     movements,
     balances,
+    present,
     importMonths: balanceImports.map((imp) => monthOf(istanbulDay.format(imp.createdAt))),
     invoices,
   };
@@ -648,14 +730,64 @@ function calendarOf(data: CalendarData, firmRef: string): PaymentCalendar {
     return inside.length > 1 ? inside[0].balance : null;
   };
 
+  // Para gelişi (ilk bakiye yüklemesinden itibaren): ardışık iki yüklemede bakiye düştüyse fark,
+  // sonraki yüklemenin ayına "o ay gelen para" olarak yazılır. Firmalar fatura fatura değil,
+  // gönderdikleri kadar öder; bu yüzden bu aylarda fatura ayı değil para geldiği ay esastır.
+  // Yükleme olmayan ayda gelen para, ondan sonraki ilk yüklemenin ayına düşer.
+  const seen = data.present.get(firmRef) ?? [];
+  const firstIdx = seen.indexOf(true);
+  const firstDataMonth = firstIdx >= 0 ? importMonths[firstIdx] : null;
+  const cashByMonth = new Map<string, number>();
+  let prevIdx = firstIdx;
+  for (let i = firstIdx + 1; firstIdx >= 0 && i < series.length; i++) {
+    if (!seen[i]) continue;
+    const drop = series[prevIdx] - series[i];
+    if (drop > 0.5) cashByMonth.set(importMonths[i], round2((cashByMonth.get(importMonths[i]) ?? 0) + drop));
+    prevIdx = i;
+  }
+  /** Ayın (ya da öncesinin) bilinen son bakiyesi */
+  const knownBalance = (m: string) => {
+    let value: number | null = null;
+    for (let i = 0; i < snapshots.length; i++) if (seen[i] && snapshots[i].month <= m) value = snapshots[i].balance;
+    return value;
+  };
+
   const openInvoices = data.invoices.get(firmRef);
+  /** Ayın fatura tutarı; o ay fatura yoksa önceki son fatura ayınınki */
+  const targetInvoice = (m: string): number | null => {
+    if (!openInvoices) return null;
+    let best: string | null = null;
+    for (const key of openInvoices.keys()) if (key <= m && (best === null || key > best)) best = key;
+    return best ? round2(openInvoices.get(best)!.amount) : null;
+  };
   const result: PaymentMonth[] = months.map((month) => {
     const balance = endOf(month);
+    if (firstDataMonth && month >= firstDataMonth && !(covered.has(month) && hasMovements)) {
+      const cash = cashByMonth.get(month) ?? 0;
+      const known = knownBalance(month);
+      // Ölçü: o ayın faturası; o ay fatura yoksa ondan önceki son fatura ayının tutarı.
+      // Gelen para bu tutarı karşıladıysa (ya da borç kapandıysa) yeşil, azsa kısmen.
+      const target = targetInvoice(month);
+      const status: CalendarStatus =
+        cash > 0
+          ? target !== null && cash < target - 0.5 && (known ?? 0) > 0.5
+            ? "partial"
+            : "paid"
+          : known !== null && known > 0
+            ? "unpaid"
+            : known !== null
+              ? "nodebt"
+              : "none";
+      return { month, status, paid: cash > 0 ? cash : null, invoiced: target, estimated: false, balance: balance ?? known, cash: true };
+    }
     // DİA faturaları (fatura ayına göre): kalan yok → ödedi, tahsil edilen var → kısmen,
-    // hiç tahsil yok → ödemedi. Tahsilat dosyasında o ay ödeme görüldüyse o geçerli.
+    // hiç tahsil yok → ödemedi. Kalan yok ama bir kısmı listeden çıktıysa (ödeme bilgisi
+    // gelmedi) → "bilgi yok" (gri; ayrı mavi renk 17 Aralık'ta kaldırıldı, tutar ipucunda).
+    // Tahsilat dosyasında o ay ödeme görüldüyse o geçerli.
     const inv = openInvoices?.get(month);
     if (inv && !(covered.has(month) && (byMonth.get(month)?.paid ?? 0) > 0)) {
-      const status: CalendarStatus = inv.left <= 0.005 ? "paid" : inv.paid > 0.005 ? "partial" : "unpaid";
+      const status: CalendarStatus =
+        inv.left > 0.005 ? (inv.paid > 0.005 ? "partial" : "unpaid") : inv.closed > 0.005 ? "none" : "paid";
       return {
         month,
         status,
@@ -735,13 +867,13 @@ export async function getPaymentCalendar(
 
 /**
  * Bütün firmaların takvimi tek seferde (Tüm firmalar tablosu ve Genel durum için).
- * Kısa biçim: s = her ay bir harf (p ödedi, k kısmen ödedi, u ödemedi, n borcu yoktu, - bilgi yok),
+ * Kısa biçim: s = her ay bir harf (p ödedi, k kısmen ödedi, u ödemedi, g listeden çıktı, n borcu yoktu, - bilgi yok),
  * est = tahmin olan aylar ("1"), paid = ödenen tutarlar.
  */
 export async function getPaymentCalendars(db: Db, options: { today?: string; months?: number } = {}) {
   const data = await loadCalendarData(db, null, options.today ?? todayInIstanbul(), options.months ?? 12);
   const refs = new Set([...data.balances.keys(), ...data.movements.keys(), ...data.invoices.keys()]);
-  const code: Record<CalendarStatus, string> = { paid: "p", partial: "k", unpaid: "u", nodebt: "n", none: "-" };
+  const code: Record<CalendarStatus, string> = { paid: "p", partial: "k", unpaid: "u", gone: "g", nodebt: "n", none: "-" };
   const firms: Record<
     string,
     { s: string; est: string; paid: (number | null)[]; streak: number; known: number; paidCount: number; lastPaid: string | null }

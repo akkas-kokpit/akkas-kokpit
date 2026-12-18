@@ -1,13 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Download, MessageCircle, Search } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { Download, Filter as FilterIcon, MessageCircle, Search, X } from "lucide-react";
 
 import { downloadReceivablesExcel, formatMoney, monthLong, monthShort, type PaymentCalendars } from "@/lib/receivables";
 import { cn } from "@/lib/utils";
 
 import { FreshTag, InvoiceTag } from "./fresh-tag";
 import { ReplyTag } from "./reply-tag";
+import { JumpButtons } from "./table-tools";
 import { useReveal } from "./use-reveal";
 import { normalize, payStatus, shortMoney, type DisplayRow, type PayTone } from "./rows";
 
@@ -24,7 +25,7 @@ type Fresh = "missing" | "new" | "paid";
 const FRESH: { key: Fresh; label: string; on: string; off: string; test: (r: DisplayRow) => boolean }[] = [
   {
     key: "missing",
-    label: "Son yüklemede yok",
+    label: "Yeni listede yok",
     on: "border-amber-600 bg-amber-600 text-white",
     off: "border-amber-300 text-amber-900 hover:bg-amber-50",
     test: (r) => r.parts.some((p) => p.missing),
@@ -46,9 +47,9 @@ const FRESH: { key: Fresh; label: string; on: string; off: string; test: (r: Dis
 ];
 
 /** DİA'daki sütunlara göre süzme (yalnız görünüm; kurala bağlı değil) */
-type DiaKey = "collector" | "customerStatus" | "workStatus";
+// Tahsilat takibi süzgeci sayfanın üstünde (bütün sekmelerde geçerli)
+type DiaKey = "customerStatus" | "workStatus";
 const DIA_FILTERS: { key: DiaKey; label: string }[] = [
-  { key: "collector", label: "Tahsilat takibi" },
   { key: "customerStatus", label: "Müşteri durumu" },
   { key: "workStatus", label: "Çalışma durumu" },
 ];
@@ -57,9 +58,9 @@ const EMPTY = "__bos__";
 
 const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "Tümü" },
-  { key: "bad", label: "Ödemiyor" },
-  { key: "warn", label: "Düzensiz / son ay ödemedi" },
-  { key: "good", label: "Düzenli" },
+  { key: "bad", label: "3+ aydır ödenmiyor" },
+  { key: "warn", label: "1–2 aydır ödenmiyor" },
+  { key: "good", label: "Güncel" },
   { key: "none", label: "Bilgi yok" },
 ];
 
@@ -77,6 +78,7 @@ export function TableView({
   onOpen,
   openedRef,
   fileDay,
+  outerFilters,
 }: {
   rows: DisplayRow[];
   today: string;
@@ -84,6 +86,8 @@ export function TableView({
   onOpen: (row: DisplayRow) => void;
   openedRef: string | null;
   fileDay: string;
+  /** Sayfanın üstündeki süzgeçler (tahsilat takibi, sorumlu): açıksa burada da yazılır */
+  outerFilters?: { labels: string[]; onClear: () => void };
 }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
@@ -92,13 +96,34 @@ export function TableView({
   const [fresh, setFresh] = useState<Fresh | null>(null);
   const [sort, setSort] = useState<Sort>("streak");
   /** DİA'daki sütunlara göre süz (yalnız görünüm): Tahsilat Takibi, Müşteri / Çalışma durumu */
-  const [dia, setDia] = useState<{ collector: string; customerStatus: string; workStatus: string }>({
-    collector: "",
+  const [dia, setDia] = useState<{ customerStatus: string; workStatus: string }>({
     customerStatus: "",
     workStatus: "",
   });
   const [exporting, setExporting] = useState(false);
   const months = calendars?.months ?? [];
+
+  // Açık süzgeçler: birden fazlası birlikte açıkken (hepsine uyan gösterilir) liste sessizce
+  // boşalmasın diye üstte yazılır, tek tek ya da hepsi birden kapatılabilir
+  const activeFilters: { label: string; clear: () => void }[] = [
+    ...(outerFilters?.labels ?? []).map((label) => ({ label, clear: outerFilters!.onClear })),
+    ...(query.trim() ? [{ label: `Arama: “${query.trim()}”`, clear: () => setQuery("") }] : []),
+    ...(filter !== "all" ? [{ label: FILTERS.find((f) => f.key === filter)!.label, clear: () => setFilter("all") }] : []),
+    ...(replied ? [{ label: "WhatsApp'tan dönenler", clear: () => setReplied(false) }] : []),
+    ...(fresh ? [{ label: FRESH.find((f) => f.key === fresh)!.label, clear: () => setFresh(null) }] : []),
+    ...DIA_FILTERS.filter(({ key }) => dia[key]).map(({ key, label }) => ({
+      label: `${label}: ${dia[key] === EMPTY ? "(boş)" : dia[key]}`,
+      clear: () => setDia((d) => ({ ...d, [key]: "" })),
+    })),
+  ];
+  const clearAllFilters = () => {
+    setQuery("");
+    setFilter("all");
+    setReplied(false);
+    setFresh(null);
+    setDia({ customerStatus: "", workStatus: "" });
+    if (outerFilters?.labels.length) outerFilters.onClear();
+  };
 
   const list = useMemo(() => {
     const q = normalize(query);
@@ -111,7 +136,7 @@ export function TableView({
         const cal = calendars?.firms[r.firmRef];
         const status =
           r.balance > 0
-            ? payStatus(cal)
+            ? payStatus(cal, r)
             : { label: r.credit > 0 ? "Alacaklı" : "Borcu yok", tone: "none" as PayTone };
         return { r, cal, status };
       });
@@ -157,9 +182,10 @@ export function TableView({
     };
   }, [rows, calendars, query, filter, sort, replied, fresh, dia]);
 
-  const { count, more, sentinel } = useReveal(
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const { count, more, sentinel, showAll } = useReveal(
     list.filtered.length,
-    `${query}|${filter}|${sort}|${replied}|${fresh}|${dia.collector}|${dia.customerStatus}|${dia.workStatus}`,
+    `${query}|${filter}|${sort}|${replied}|${fresh}|${dia.customerStatus}|${dia.workStatus}`,
   );
   const pageRows = list.filtered.slice(0, count);
 
@@ -177,8 +203,8 @@ export function TableView({
 
   return (
     <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card">
-      <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
-        <label className="flex h-9 w-full items-center gap-2 rounded-lg border border-input bg-background px-2.5 focus-within:ring-2 focus-within:ring-ring sm:w-56">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-3 py-1.5">
+        <label className="flex h-8 w-full items-center gap-2 rounded-lg border border-input bg-background px-2.5 focus-within:ring-2 focus-within:ring-ring sm:w-52">
           <Search className="size-4 text-muted-foreground" aria-hidden />
           <span className="sr-only">Firma ara</span>
           <input
@@ -191,7 +217,8 @@ export function TableView({
             className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           />
         </label>
-        <div className="flex flex-wrap gap-1">
+        {/* Çipler aramayla aynı satıra akar */}
+        <div className="contents">
           {FILTERS.map((f) => (
             <button
               key={f.key}
@@ -200,7 +227,7 @@ export function TableView({
                 setFilter(f.key);
               }}
               className={cn(
-                "h-8 rounded-full border px-3 text-xs transition-colors",
+                "h-7 rounded-full border px-2.5 text-xs transition-colors",
                 filter === f.key ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted/60",
               )}
             >
@@ -212,7 +239,7 @@ export function TableView({
             aria-pressed={replied}
             onClick={() => setReplied((v) => !v)}
             className={cn(
-              "inline-flex h-8 items-center gap-1 rounded-full border px-3 text-xs transition-colors",
+              "inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs transition-colors",
               replied ? "border-emerald-600 bg-emerald-600 text-white" : "border-emerald-300 text-emerald-800 hover:bg-emerald-50",
             )}
           >
@@ -225,14 +252,14 @@ export function TableView({
               type="button"
               aria-pressed={fresh === f.key}
               onClick={() => setFresh((v) => (v === f.key ? null : f.key))}
-              className={cn("inline-flex h-8 items-center gap-1 rounded-full border px-3 text-xs transition-colors", fresh === f.key ? f.on : f.off)}
+              className={cn("inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs transition-colors", fresh === f.key ? f.on : f.off)}
             >
               {f.label} <span className="tabular-nums opacity-75">{list.freshCounts[f.key].toLocaleString("tr-TR")}</span>
             </button>
           ))}
         </div>
         {DIA_FILTERS.some(({ key }) => list.diaOptions[key].some(Boolean)) && (
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <div className="contents text-xs">
             {DIA_FILTERS.filter(({ key }) => list.diaOptions[key].some(Boolean)).map(({ key, label }) => (
               <label key={key} className="flex items-center gap-1 text-muted-foreground">
                 <span className="sr-only">{label}</span>
@@ -257,6 +284,7 @@ export function TableView({
           </div>
         )}
         <div className="ml-auto flex items-center gap-2 text-xs">
+          {list.filtered.length > 15 && <JumpButtons scrollRef={scrollRef} beforeBottom={showAll} />}
           <label className="flex items-center gap-1 text-muted-foreground">
             Sırala
             <select
@@ -281,7 +309,43 @@ export function TableView({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-muted/30 px-3 py-1.5 text-[11px] text-muted-foreground">
+      {activeFilters.length > 0 && (
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-1.5 border-b px-3 py-1 text-xs",
+            activeFilters.length > 1
+              ? "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+              : "border-border bg-muted/20 text-muted-foreground",
+          )}
+          role="status"
+        >
+          <FilterIcon className="size-3.5 shrink-0" aria-hidden />
+          <span className="font-semibold">
+            {activeFilters.length > 1
+              ? `${activeFilters.length} süzgeç birlikte açık (hepsine uyan firmalar gösteriliyor):`
+              : "Süzgeç açık:"}
+          </span>
+          {activeFilters.map((f) => (
+            <button
+              key={f.label}
+              type="button"
+              onClick={f.clear}
+              title="Bu süzgeci kapat"
+              className="inline-flex items-center gap-1 rounded-full border border-current/30 bg-background/70 px-2 py-0.5 font-medium hover:bg-background"
+            >
+              {f.label}
+              <X className="size-3" aria-hidden />
+            </button>
+          ))}
+          {activeFilters.length > 1 && (
+            <button type="button" onClick={clearAllFilters} className="ml-1 font-semibold underline">
+              Hepsini temizle
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-muted/30 px-3 py-1 text-[11px] text-muted-foreground">
         <span>
           <b className="text-foreground">{list.filtered.length.toLocaleString("tr-TR")}</b> firma · toplam{" "}
           <b className="text-foreground">{formatMoney(list.total)}</b>
@@ -293,7 +357,7 @@ export function TableView({
         <Legend className="border border-dashed border-slate-400 bg-transparent">Bakiyeden tahmin</Legend>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto">
         <table className="w-full min-w-[900px] table-fixed text-sm">
           <colgroup>
             <col className="w-[26%]" />
@@ -304,7 +368,7 @@ export function TableView({
             <col className="w-[140px]" />
           </colgroup>
           <thead className="sticky top-0 z-10 bg-card text-[11px] text-muted-foreground">
-            <tr className="border-b border-border [&>th]:px-1 [&>th]:py-2 [&>th]:font-medium">
+            <tr className="border-b border-border [&>th]:px-1 [&>th]:py-1.5 [&>th]:font-medium">
               <th className="pl-3! text-left">Firma</th>
               {months.map((m) => (
                 <th key={m} className="text-center" title={monthLong(m)}>
@@ -319,7 +383,23 @@ export function TableView({
             {pageRows.length === 0 && (
               <tr>
                 <td colSpan={months.length + 3} className="py-10 text-center text-muted-foreground">
-                  Kayıt yok.
+                  {activeFilters.length ? (
+                    <span className="flex flex-col items-center gap-2">
+                      <span>
+                        {activeFilters.length > 1 ? "Açık süzgeçlerin hepsine" : "Açık süzgece"} uyan firma yok:{" "}
+                        <b className="text-foreground">{activeFilters.map((f) => f.label).join(" + ")}</b>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={clearAllFilters}
+                        className="rounded-lg border border-border px-3 py-1 text-xs font-medium text-foreground hover:bg-muted"
+                      >
+                        Süzgeçleri temizle
+                      </button>
+                    </span>
+                  ) : (
+                    "Kayıt yok."
+                  )}
                 </td>
               </tr>
             )}
@@ -332,12 +412,14 @@ export function TableView({
                   openedRef === r.firmRef && "bg-accent/60 hover:bg-accent/60",
                 )}
               >
-                <td className="px-3 py-1.5">
+                <td className="px-3 py-1">
                   <div className="truncate font-medium" title={r.title}>
                     {r.title}
                   </div>
                   <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
-                    <span className="truncate">{[r.unit, r.code].filter(Boolean).join(" · ") || "—"}</span>
+                    <span className="truncate">
+                      {[r.unit, r.code, r.assignee?.name].filter(Boolean).join(" · ") || "—"}
+                    </span>
                     <ReplyTag reply={r.firm.lastReply} className="min-w-0" />
                   </div>
                 </td>
@@ -346,29 +428,30 @@ export function TableView({
                   const paid = cal?.paid[i];
                   const est = cal?.est[i] === "1";
                   return (
-                    <td key={m} className="px-0.5 py-1.5">
+                    <td key={m} className="px-0.5 py-1">
                       <span
-                        title={`${monthLong(m)}: ${s === "p" ? `ödedi ${formatMoney(paid ?? 0)}` : s === "k" ? `kısmen ödedi ${formatMoney(paid ?? 0)}` : s === "u" ? "ödemedi" : s === "n" ? "borcu yoktu" : "bilgi yok"}${est ? " (tahmin)" : ""}`}
+                        title={`${monthLong(m)}: ${s === "p" ? `ödedi ${formatMoney(paid ?? 0)}` : s === "k" ? `kısmen ödedi ${formatMoney(paid ?? 0)}` : s === "u" ? "ödemedi" : s === "g" ? "listeden çıktı: son Excel'de yok, ödeme bilgisi gelmedi" : s === "n" ? "borcu yoktu" : "bilgi yok"}${est ? " (tahmin)" : ""}`}
                         className={cn(
-                          "flex h-8 items-center justify-center rounded text-[10px] font-medium",
+                          "flex h-6 items-center justify-center rounded text-[10px] font-medium",
                           s === "p" && "bg-emerald-100 text-emerald-900",
                           s === "k" && "bg-amber-100 text-amber-900",
+                          s === "g" && "border border-sky-300 bg-sky-50 text-sky-800",
                           s === "u" && "bg-red-100 text-red-800",
                           (s === "n" || s === "-") && "bg-muted/60",
                           est && s !== "-" && "border border-dashed border-current/40",
                         )}
                       >
-                        {(s === "p" || s === "k") && paid ? shortMoney(paid) : s === "u" ? "✕" : ""}
+                        {(s === "p" || s === "k") && paid ? shortMoney(paid) : s === "u" ? "✕" : s === "g" ? "?" : ""}
                       </span>
                     </td>
                   );
                 })}
-                <td className="px-1 py-1.5 text-right">
+                <td className="px-1 py-1 text-right">
                   <span className="block font-mono tabular-nums">{formatMoney(r.balance).replace(/,\d{2}$/, "")}</span>
                   <FreshTag row={r} today={today} />
                   <InvoiceTag row={r} today={today} />
                 </td>
-                <td className={cn("px-3 py-1.5 text-xs font-medium", TONE_TEXT[status.tone])}>{status.label}</td>
+                <td className={cn("px-3 py-1 text-xs font-medium", TONE_TEXT[status.tone])}>{status.label}</td>
               </tr>
             ))}
             {more && (

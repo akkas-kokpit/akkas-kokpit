@@ -125,7 +125,7 @@ export type TaskKind = "replied" | "check" | "promise" | "call" | "nomobile" | "
 
 export const TASK_TITLES: Record<TaskKind, string> = {
   replied: "Cevap verdi",
-  check: "Kontrol et · son yüklemede yok",
+  check: "Yeni listede yok",
   call: "Aranacak",
   nomobile: "Cep numarası yok · aranmalı",
   send: "Mesaj gidecek",
@@ -150,12 +150,32 @@ export function taskKind(status: DecisionStatus): TaskKind | null {
 
 export type PayTone = "bad" | "warn" | "good" | "none";
 
-export function payStatus(c: CompactCalendar | undefined): { label: string; tone: PayTone } {
+/** "2026-01-01" → bugün arası tam ay (mesaj kuralındaki "X aydır ödenmiyor" ile aynı) */
+const fullMonthsSince = (from: string, to: string) => {
+  const [fy, fm, fd] = from.split("-").map(Number);
+  const [ty, tm, td] = to.split("-").map(Number);
+  return Math.max(0, (ty - fy) * 12 + (tm - fm) - (td < fd ? 1 : 0));
+};
+const istanbulToday = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Istanbul" });
+
+/**
+ * Durum etiketi: en eski ödenmemiş faturaya göre "11 aydır ödenmiyor" (mesaj kuralıyla aynı sayı).
+ * Fatura bilgisi yoksa ödeme takviminden.
+ */
+export function payStatus(
+  c: CompactCalendar | undefined,
+  row?: { balance: number; oldestUnpaid?: string | null },
+): { label: string; tone: PayTone } {
+  if (row && row.balance > 0 && row.oldestUnpaid) {
+    const months = fullMonthsSince(row.oldestUnpaid, istanbulToday());
+    if (months >= 1) return { label: `${months} aydır ödenmiyor`, tone: months >= 3 ? "bad" : "warn" };
+    return { label: "Vadesi yeni geçti", tone: "good" };
+  }
   if (!c || c.known === 0) return { label: "Bilgi yok", tone: "none" };
   if (c.streak >= 2) return { label: `${c.streak} aydır ödemiyor`, tone: "bad" };
   // 1-2 aylık bilgiyle "düzenli" denmez
   if (c.known < 3) return { label: "Bilgi az", tone: "none" };
-  if (c.paidCount === 0) return { label: "Hiç ödemedi", tone: "bad" };
+  if (c.paidCount === 0) return { label: `${c.known} ayda ödeme görülmedi`, tone: "bad" };
   if (c.streak === 1) return { label: "Son ay ödemedi", tone: "warn" };
   if (c.known >= 3 && c.paidCount / c.known < 0.75) return { label: "Düzensiz", tone: "warn" };
   return { label: "Düzenli", tone: "good" };

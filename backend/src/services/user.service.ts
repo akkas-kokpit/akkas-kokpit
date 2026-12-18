@@ -89,8 +89,12 @@ export class UserService {
       throw this.createEmailInUseError();
     }
 
-    // Aynı şirket cebi iki kişide olmasın
-    await assertPhoneAvailable(payload.phone, { field: "phone", revealOwner: true });
+    // Şirket cebi birden çok kişide olabilir; yalnızca başkasının şahsi cebi olamaz
+    await assertPhoneAvailable(payload.phone, {
+      field: "phone",
+      revealOwner: true,
+      allowSharedCompany: true,
+    });
 
     const osgbUsername = normalizeOsgbUsername(payload.osgbUsername);
     await this.assertOsgbUsernameAvailable(osgbUsername);
@@ -162,7 +166,13 @@ export class UserService {
     }
 
     if (payload.phone) {
-      await assertPhoneAvailable(payload.phone, { exceptUserId: userId, field: "phone", revealOwner: true });
+      // Şirket cebi birden çok kişide olabilir; yalnızca başkasının şahsi cebi olamaz
+      await assertPhoneAvailable(payload.phone, {
+        exceptUserId: userId,
+        field: "phone",
+        revealOwner: true,
+        allowSharedCompany: true,
+      });
     }
 
     const osgbUsername =

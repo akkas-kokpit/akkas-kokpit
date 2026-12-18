@@ -358,12 +358,15 @@ export class DailyReportController {
     next: NextFunction,
   ): Promise<void> => {
     try {
-      const count = await this.dailyReportService.getUnreadCount(
-        requireUserId(req),
-        requireRoleName(req),
-      );
+      const userId = requireUserId(req);
+      const role = requireRoleName(req);
+      const [count, importantCount] = await Promise.all([
+        this.dailyReportService.getUnreadCount(userId, role),
+        this.dailyReportService.getUnreadCount(userId, role, true),
+      ]);
 
-      res.status(HTTP_STATUS.OK).json({ count });
+      // importantCount: okunmamışların kaçı "Önemli" (bildirim zilindeki "!")
+      res.status(HTTP_STATUS.OK).json({ count, importantCount });
     } catch (error) {
       next(error);
     }
@@ -585,6 +588,37 @@ export class DailyReportController {
       });
 
       res.status(HTTP_STATUS.OK).json({ ok: true });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** Çalışan işe erken döndü: dönüş gününden sonraki izin günleri iptal */
+  returnToWork = async (
+    req: Request<{ id: string }>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const actorId = requireUserId(req);
+      const leaveId = Number(req.params.id);
+      const returnDate = String(req.body?.returnDate ?? "");
+      const trDay = (date: string) => date.split("-").reverse().join(".");
+      const summary = await auditLeaveSummary(leaveId);
+      const result = await this.dailyReportService.returnToWork(actorId, leaveId, returnDate);
+
+      await writeAudit({
+        userId: actorId,
+        action: AuditAction.CANCEL,
+        module: AuditModule.LEAVE,
+        entityId: leaveId,
+        details: result.cancelled
+          ? `İşe dönüş (${trDay(returnDate)}): izin tamamen iptal edildi: ${summary}`
+          : `İşe erken dönüş (${trDay(returnDate)}): izin ${trDay(result.endDate ?? returnDate)} tarihinde bitti: ${summary}`,
+        ipAddress: req.ip,
+      });
+
+      res.status(HTTP_STATUS.OK).json(result);
     } catch (error) {
       next(error);
     }

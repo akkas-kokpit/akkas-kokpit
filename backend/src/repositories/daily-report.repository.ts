@@ -707,6 +707,8 @@ export class DailyReportRepository {
         meetingType: true,
         contactName: true,
         contactTitle: true,
+        // Görüşülen kişinin telefonu rapor metnine yazılır
+        phone: true,
         services: true,
         otherService: true,
         notes: true,
@@ -908,11 +910,15 @@ export class DailyReportRepository {
     });
   }
 
-  /** Kişinin henüz okumadığı gönderilmiş raporların sayısı */
-  countUnread(viewerId: number, isAdmin: boolean, since: Date) {
+  /**
+   * Kişinin henüz okumadığı gönderilmiş raporların sayısı.
+   * onlyImportant: yalnız "Önemli" işaretli olanlar.
+   */
+  countUnread(viewerId: number, isAdmin: boolean, since: Date, onlyImportant = false) {
     return prisma.dailyReport.count({
       where: {
         status: "SUBMITTED",
+        ...(onlyImportant ? { isImportant: true } : {}),
         reportDate: { gte: since },
         userId: { not: viewerId },
         reads: { none: { userId: viewerId } },
@@ -1307,7 +1313,9 @@ export class DailyReportRepository {
   }
 
   /**
-   * Bu tarihten sonra onaylanan, başkasına ait ve onu bu kişinin onaylamadığı izinler.
+   * Bu tarihten sonra başkasına ait izinlerde olanlar:
+   * - onaylanan (onu bu kişi onaylamadıysa)
+   * - çalışanın kendisinin iptal ettiği ya da erken döndüğü onaylı izinler
    * userIds verilirse yalnızca o kişilerin izinleri (yöneticinin ekibi).
    */
   private leaveInfoWhere(
@@ -1316,10 +1324,15 @@ export class DailyReportRepository {
     userIds: number[] | null,
   ): Prisma.UserLeaveWhereInput {
     return {
-      status: "APPROVED",
-      decidedAt: { gt: since },
       userId: userIds ? { in: userIds, not: viewerId } : { not: viewerId },
-      OR: [{ decidedById: null }, { decidedById: { not: viewerId } }],
+      OR: [
+        {
+          status: "APPROVED",
+          decidedAt: { gt: since },
+          OR: [{ decidedById: null }, { decidedById: { not: viewerId } }],
+        },
+        { ownerChangedAt: { gt: since } },
+      ],
     };
   }
 
@@ -1340,11 +1353,14 @@ export class DailyReportRepository {
         endTime: true,
         workDays: true,
         note: true,
+        status: true,
         decidedAt: true,
+        ownerChangedAt: true,
+        originalEndDate: true,
         user: { select: { id: true, firstName: true, lastName: true } },
         decidedBy: { select: { firstName: true, lastName: true } },
       },
-      orderBy: { decidedAt: "desc" },
+      orderBy: { updatedAt: "desc" },
       take: 50,
     });
   }
@@ -1831,6 +1847,21 @@ export class DailyReportRepository {
       managerApprovedById?: number;
       managerApprovedAt?: Date;
     },
+  ) {
+    return prisma.userLeave.update({ where: { id }, data });
+  }
+
+  /** Çalışan onaylı iznini iptal etti ya da işe erken döndü */
+  ownerChangeLeave(
+    id: number,
+    data:
+      | { status: "CANCELLED"; ownerChangedAt: Date }
+      | {
+          endDate: Date;
+          workDays: number;
+          originalEndDate: Date;
+          ownerChangedAt: Date;
+        },
   ) {
     return prisma.userLeave.update({ where: { id }, data });
   }

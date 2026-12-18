@@ -53,7 +53,6 @@ import {
   isPeriodAllowed,
   LEAVE_CODES,
   leaveTypeLabel,
-  NOTE_REQUIRED_TYPES,
 } from "../constants/leave-codes.js";
 import {
   createLeaveAttachmentUrl,
@@ -75,6 +74,7 @@ import { buildAutoReportHtml } from "../utils/report-auto-html.js";
 import { buildTesvikReportHtml } from "../utils/tesvik-report-html.js";
 import { buildOsgbReportHtml } from "../utils/osgb-report-html.js";
 import { OsgbReportActivityRepository } from "../repositories/osgb-report-activity.repository.js";
+import { osgbReportSyncService } from "./osgb-report-sync.service.js";
 import {
   ATTACHMENT_MAX_COUNT,
   cleanFileName,
@@ -499,6 +499,7 @@ function toReportSalesVisit(visit: DaySalesVisit): ReportSalesVisitItem {
     meetingType: visit.meetingType,
     contactName: visit.contactName,
     contactTitle: visit.contactTitle,
+    phone: visit.phone,
     services: visit.services,
     otherService: visit.otherService,
     notes: visit.notes,
@@ -609,12 +610,22 @@ export type LeaveInfoItem = {
   note: string | null;
   decidedAt: string | null;
   decidedBy: string | null;
+  /**
+   * APPROVED: onaylandı · CANCELLED: çalışan iptal etti ·
+   * RETURNED: çalışan işe erken döndü (endDate yeni bitiş, originalEndDate eskisi)
+   */
+  change: "APPROVED" | "CANCELLED" | "RETURNED";
+  /** Erken dönüşte iznin asıl bitiş tarihi */
+  originalEndDate: string | null;
+  /** Olayın zamanı (onay ya da iptal / dönüş) */
+  changedAt: string | null;
 };
 
 export class DailyReportService {
   constructor(
     private readonly dailyReportRepository: DailyReportRepository,
     private readonly osgbActivityRepository = new OsgbReportActivityRepository(),
+    private readonly osgbSync = osgbReportSyncService,
   ) { }
   /** Bir günün taslağı ve o gün gönderilen raporlar */
   async getMyDay(
@@ -656,6 +667,12 @@ export class DailyReportService {
     // (işler, ziyaretler, teklifler, notlar) bugünden gelir.
     const autoDay = writable ? today : day;
     const autoDate = toDateOnly(autoDay);
+
+    // OSGB hareketleri yazılabilen raporda gösterileceği için önce OSGB'den
+    // çekilir. Hata fırlatmaz; OSGB'ye ulaşılamazsa rapor yine açılır.
+    if (writable) {
+      await this.osgbSync.syncSafely(userId);
+    }
 
     const [
       sent,
@@ -1156,8 +1173,11 @@ export class DailyReportService {
     return current.get(report.userId) ?? [];
   }
 
-  /** Menüdeki rozet için: son 7 günün okunmamış raporları */
-  getUnreadCount(viewerId: number, role: string): Promise<number> {
+  /**
+   * Menüdeki rozet için: son 7 günün okunmamış raporları.
+   * onlyImportant: yalnız "Önemli" işaretli olanlar (bildirim zilindeki "!").
+   */
+  getUnreadCount(viewerId: number, role: string, onlyImportant = false): Promise<number> {
     const today = toDateOnly(todayInIstanbul());
     const since = new Date(today.getTime() - (UNREAD_DAYS - 1) * DAY_MS);
 
@@ -1165,6 +1185,7 @@ export class DailyReportService {
       viewerId,
       role === "ADMIN",
       since,
+      onlyImportant,
     );
   }
 
@@ -1550,7 +1571,12 @@ export class DailyReportService {
     this.notifier.notifyEmployee(leaveId);
   }
 
-  /** Çalışan kendi talebini iptal eder: bekleyen ya da henüz başlamamış onaylı izin. */
+  /**
+   * Çalışan kendi iznini iptal eder:
+   * - onay bekleyen talep: iptal (onaycının listesinden düşer)
+   * - henüz başlamamış onaylı izin: onaysız iptal; yöneticisine ve İK'ya zilde bilgi
+   * Başlamış izin için işe erken dönüş: returnToWork
+   */
   async cancelOwnLeave(userId: number, leaveId: number): Promise<void> {
     const leave = await this.findLeaveOrFail(leaveId);
 
@@ -1565,18 +1591,90 @@ export class DailyReportService {
       throw this.leaveError("Bu talep zaten kapanmış.");
     }
 
-    if (
-      leave.status === "APPROVED" &&
-      fromDateOnly(leave.startDate) <= todayInIstanbul()
-    ) {
-      throw this.leaveError(
-        "Başlamış izin iptal edilemez. Değişiklik için yöneticine haber ver.",
-      );
+    if (leave.status === "APPROVED") {
+      const today = todayInIstanbul();
+      const start = fromDateOnly(leave.startDate);
+      // Bugünkü tek günlük izin (yarım gün / saatlik / 1 gün) de iptal edilebilir
+      const singleToday =
+        start === today && fromDateOnly(leave.endDate) === today;
+      if (start < today || (start === today && !singleToday)) {
+        throw this.leaveError(
+          "Başlamış izin iptal edilemez; \"İşe döndüm\" ile dönüş tarihini seç.",
+        );
+      }
+      await this.dailyReportRepository.ownerChangeLeave(leaveId, {
+        status: "CANCELLED",
+        ownerChangedAt: new Date(),
+      });
+      return;
     }
 
     await this.dailyReportRepository.updateLeaveStatus(leaveId, {
       status: "CANCELLED",
     });
+  }
+
+  /**
+   * Çalışan işe erken döner: dönüş gününden itibaren kalan günler iptal olur,
+   * yıllık izne geri eklenir. Dönüş iznin ilk günüyse izin tamamen iptal olur.
+   * Onay gerekmez; yöneticisine ve İK'ya zilde bilgi düşer.
+   */
+  async returnToWork(
+    userId: number,
+    leaveId: number,
+    returnDate: string,
+  ): Promise<{ cancelled: boolean; endDate: string | null; workDays: number }> {
+    const leave = await this.findLeaveOrFail(leaveId);
+
+    if (leave.userId !== userId) {
+      throw new AppError("İzin bulunamadı.", {
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: "LEAVE_NOT_FOUND",
+      });
+    }
+    if (leave.status !== "APPROVED") {
+      throw this.leaveError("Yalnızca onaylanmış izinde işe dönüş girilebilir.");
+    }
+    if (leave.realizedAt) {
+      throw this.leaveError("Bu izin gerçekleşmiş; değişiklik için yöneticine haber ver.");
+    }
+
+    const today = todayInIstanbul();
+    const start = fromDateOnly(leave.startDate);
+    const end = fromDateOnly(leave.endDate);
+
+    if (returnDate < today) {
+      throw this.leaveError(
+        "Dönüş tarihi bugünden önce olamaz. Geçmiş günler için yöneticine haber ver.",
+      );
+    }
+    if (returnDate > end) {
+      throw this.leaveError("Dönüş tarihi iznin son gününden sonra olamaz.");
+    }
+
+    const now = new Date();
+    // Dönüş ilk gün (ya da öncesi): iznin hiçbir günü kullanılmıyor → tamamen iptal
+    const newEnd = new Date(toDateOnly(returnDate).getTime() - DAY_MS)
+      .toISOString()
+      .slice(0, 10);
+    const keptDays = returnDate <= start ? 0 : countWorkDays(start, newEnd);
+
+    if (keptDays === 0) {
+      await this.dailyReportRepository.ownerChangeLeave(leaveId, {
+        status: "CANCELLED",
+        ownerChangedAt: now,
+      });
+      return { cancelled: true, endDate: null, workDays: 0 };
+    }
+
+    await this.dailyReportRepository.ownerChangeLeave(leaveId, {
+      endDate: toDateOnly(newEnd),
+      workDays: keptDays,
+      // İkinci kez erken dönülürse ilk asıl bitiş korunur
+      originalEndDate: leave.originalEndDate ?? leave.endDate,
+      ownerChangedAt: now,
+    });
+    return { cancelled: false, endDate: newEnd, workDays: keptDays };
   }
 
   /** Yönetici / Admin bir izni tamamen siler. */
@@ -2193,6 +2291,14 @@ export class DailyReportService {
     );
     const day = (date: Date) => date.toISOString().slice(0, 10);
     return rows.map((row) => ({
+      change:
+        row.status === "CANCELLED"
+          ? ("CANCELLED" as const)
+          : row.originalEndDate && row.ownerChangedAt
+            ? ("RETURNED" as const)
+            : ("APPROVED" as const),
+      originalEndDate: row.originalEndDate ? day(row.originalEndDate) : null,
+      changedAt: (row.ownerChangedAt ?? row.decidedAt)?.toISOString() ?? null,
       id: row.id,
       person: row.user,
       type: row.type,
@@ -2573,10 +2679,10 @@ export class DailyReportService {
       );
     }
 
-    // Nedeni kendinden belli olmayan izinlerde açıklama zorunlu
+    // Açıklama her izin türünde zorunlu
     // (çalışan da yönetici de girse)
-    if (NOTE_REQUIRED_TYPES.includes(type) && !input.note?.trim()) {
-      throw this.leaveError("Bu izin türünde açıklama yazmak zorunludur.");
+    if (!input.note?.trim()) {
+      throw this.leaveError("Açıklama yazmak zorunludur.");
     }
 
     let startTime: string | null = null;
@@ -2828,6 +2934,8 @@ export class DailyReportService {
       realizedAt: leave.realizedAt ? leave.realizedAt.toISOString() : null,
       attendanceStatus: leave.attendanceStatus,
       attendanceDetail: leave.attendanceDetail,
+      ownerChangedAt: leave.ownerChangedAt ? leave.ownerChangedAt.toISOString() : null,
+      originalEndDate: leave.originalEndDate ? fromDateOnly(leave.originalEndDate) : null,
       attachments:
         viewerId === undefined
           ? []
@@ -3302,6 +3410,11 @@ export class DailyReportService {
           await this.dailyReportRepository.findTeamsOfUsers([userId])
         ).get(userId) ?? [])
         : undefined;
+
+    // Gönderimden hemen önce son OSGB hareketleri çekilir (aralık sınırı yok).
+    if (action === "SUBMITTED") {
+      await this.osgbSync.syncSafely(userId, { force: true });
+    }
 
     const saved = await this.dailyReportRepository.save({
       id: draft?.id ?? null,

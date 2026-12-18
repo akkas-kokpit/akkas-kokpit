@@ -159,6 +159,27 @@ export type TeamMemberDay = {
 
 export const VISITS_CHANGED_EVENT = "sales-visits:changed";
 
+/** Ziyaret girilmiş ama "Günü kapat ve gönder" denmemiş gün */
+export type UnsentVisitDay = { date: string; visitCount: number };
+
+/**
+ * Bildirim: kendi gönderilmemiş ziyaret günlerim (eskiden yeniye).
+ * Geçmiş günler hemen, bugün ise akşam 18:30'dan sonra gelir.
+ */
+export async function fetchUnsentDays(): Promise<UnsentVisitDay[]> {
+  const result = await apiFetch<{ days: UnsentVisitDay[] }>(
+    "/sales-visits/my-day/unsent",
+  );
+  return result.days;
+}
+
+/** Ziyaret eklenince / silinince / gün gönderilince bildirim sayıları yenilensin */
+function notifyVisitsChanged() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(VISITS_CHANGED_EVENT));
+  }
+}
+
 /** Yönetici: henüz açılmamış ziyaret sayısı (menü rozeti) */
 export async function fetchUnreadVisitCount(): Promise<number> {
   if (USE_MOCK) return mock.unreadCount();
@@ -186,6 +207,7 @@ export async function createVisit(input: VisitInput): Promise<SalesVisit> {
     method: "POST",
     body: JSON.stringify(input),
   });
+  notifyVisitsChanged();
   return result.visit;
 }
 
@@ -198,12 +220,14 @@ export async function updateVisit(
     method: "PATCH",
     body: JSON.stringify(input),
   });
+  notifyVisitsChanged();
   return result.visit;
 }
 
 export async function deleteVisit(id: number): Promise<void> {
   if (USE_MOCK) return mock.remove(id);
   await apiFetch<null>(`/sales-visits/${id}`, { method: "DELETE" });
+  notifyVisitsChanged();
 }
 
 /** Ziyarete dosya ekler, güncel ziyareti döner. */
@@ -235,6 +259,7 @@ export async function submitDay(date: string): Promise<MyDay> {
     method: "POST",
     body: JSON.stringify({ date }),
   });
+  notifyVisitsChanged();
   return result.day;
 }
 
@@ -857,3 +882,4 @@ const mock = (() => {
     },
   };
 })();
+

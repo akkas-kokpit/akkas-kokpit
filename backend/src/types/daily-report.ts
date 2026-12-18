@@ -37,6 +37,8 @@ export type ReportSalesVisitItem = {
   meetingType: "IN_PERSON" | "ONLINE" | "PHONE" | null;
   contactName: string;
   contactTitle: string | null;
+  /** Görüşülen kişinin telefonu */
+  phone: string | null;
   services: string[];
   otherService: string | null;
   notes: string | null;

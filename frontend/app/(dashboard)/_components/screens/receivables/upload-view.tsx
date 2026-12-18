@@ -38,7 +38,10 @@ export function ReceivableUploadView({
   onDone,
   groupCompanies,
   initialUnit,
+  collectors = [],
 }: {
+  /** Var olan Tahsilat Takibi değerleri: "Bu dosya hangi tahsilatın listesi?" */
+  collectors?: string[];
   onBack: () => void;
   onDone: () => void;
   /** Kokpit'teki grup şirketleri: "Bu dosya hangi grup şirketine ait?" */
@@ -48,6 +51,9 @@ export function ReceivableUploadView({
 }) {
   /** Dosyanın grup şirketi; boşsa dosyada sütun var ya da bütün grup şirketleri */
   const [unit, setUnit] = useState(initialUnit ?? "");
+  /** Tahsilat: "__auto__" dosyadan bul · "" bütün liste · değer yalnız o tahsilat */
+  const [collector, setCollector] = useState("__auto__");
+  const collectorArg = (v: string) => (v === "__auto__" ? undefined : v);
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<(ReceivablePreview & { fileName: string }) | null>(null);
@@ -66,13 +72,13 @@ export function ReceivableUploadView({
     if (inputRef.current) inputRef.current.value = "";
   }
 
-  async function check(selected: File, forUnit: string = unit) {
+  async function check(selected: File, forUnit: string = unit, forCollector: string = collector) {
     setFile(selected);
     setPreview(null);
     setError(null);
     setBusy("preview");
     try {
-      setPreview(await previewReceivableImport(selected, forUnit || null));
+      setPreview(await previewReceivableImport(selected, forUnit || null, collectorArg(forCollector)));
       setTab("top");
     } catch (err) {
       setError(errorText(err, "Dosya kontrol edilemedi."));
@@ -86,7 +92,7 @@ export function ReceivableUploadView({
     setBusy("apply");
     setError(null);
     try {
-      await applyReceivableImport(file, unit || null);
+      await applyReceivableImport(file, unit || null, collectorArg(collector));
       onDone();
     } catch (err) {
       setError(errorText(err, "Yükleme yapılamadı."));
@@ -221,6 +227,29 @@ export function ReceivableUploadView({
             </span>
           )}
         </label>
+        <label className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="font-medium">Bu dosya hangi tahsilatın listesi?</span>
+          <select
+            value={collector}
+            disabled={!!busy}
+            onChange={(e) => {
+              setCollector(e.target.value);
+              if (file) void check(file, unit, e.target.value);
+            }}
+            className="h-9 rounded-lg border border-input bg-background px-2.5 text-sm"
+          >
+            <option value="__auto__">Dosyadan bul (Tahsilat Takibi sütunu)</option>
+            <option value="">Bütün liste (tüm tahsilatlar)</option>
+            {collectors.map((c) => (
+              <option key={c} value={c}>
+                Yalnız {c}
+              </option>
+            ))}
+          </select>
+          <span className="text-xs text-muted-foreground">
+            Tek bir tahsilatın listesiyse yalnız o tahsilatın firmaları güncellenir, diğerlerine dokunulmaz.
+          </span>
+        </label>
         {!preview && (
           <div className="flex flex-col gap-1 text-xs text-muted-foreground">
             <p>
@@ -251,6 +280,22 @@ export function ReceivableUploadView({
                   <li>Dosyada olmayan sütunlar: {preview.missingColumns.join(", ")}.</li>
                 )}
               </ul>
+            </section>
+          )}
+
+          {preview.group?.collector && (
+            <section className="flex flex-col gap-1 rounded-2xl border border-sky-200 bg-sky-50 p-5 text-sm sm:p-6">
+              <p>
+                Bu dosya <b>yalnız {preview.group.collector.value}</b> listesi olarak yüklenecek
+                {preview.group.collector.auto ? " (dosyadaki Tahsilat Takibi sütunundan bulundu)" : ""}.
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Yalnız bu tahsilatın firmaları güncellenir
+                {preview.group.collector.outside
+                  ? `; diğer ${preview.group.collector.outside.toLocaleString("tr-TR")} firmaya dokunulmaz, son bakiyeleriyle kalır.`
+                  : "."}{" "}
+                Bütün liste olarak yüklemek isterseniz yukarıdan &quot;Bütün liste&quot;yi seçin.
+              </p>
             </section>
           )}
 
@@ -329,11 +374,28 @@ export function ReceivableUploadView({
             <Stat label="Telefonu yok" value={String(c.noPhone)} />
             <Stat
               label="Atlanan satır"
-              value={String(c.skippedNoAmount + c.skippedNoTitle)}
+              value={String(c.skippedNoAmount + c.skippedNoTitle + (c.skippedNoCode ?? 0))}
               hint={`${c.creditors} alacaklı, ${c.zero} sıfır bakiye ayrıca`}
-              tone={c.skippedNoAmount ? "warn" : undefined}
+              tone={c.skippedNoAmount || c.skippedNoCode ? "warn" : undefined}
             />
           </section>
+
+          {!!c.skippedNoCode && (
+            <section className="rounded-2xl border border-red-200 bg-red-50 px-5 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+              <p className="font-semibold">Cari Kart Kodu boş {c.skippedNoCode} firma yüklenmeyecek</p>
+              <p className="mt-1 text-xs">
+                {(preview.noCodeRows ?? [])
+                  .slice(0, 20)
+                  .map((r) => `${r.row}. satır ${r.title}${r.balance ? ` (${formatMoney(r.balance)})` : ""}`)
+                  .join(" · ")}
+                {c.skippedNoCode > 20 ? " …" : ""}
+              </p>
+              <p className="mt-1 text-xs">
+                Firmalar cari koduyla tanınır. DİA&apos;da bu carilerin kodunu tamamlayıp listeyi yeniden yükleyin; o zamana
+                kadar bu firmalar &quot;Yeni listede yok&quot; grubunda son bilinen bakiyeleriyle kalır, mesaj gitmez.
+              </p>
+            </section>
+          )}
 
           <section className="grid gap-4 lg:grid-cols-2">
             <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 sm:p-6">
@@ -450,7 +512,7 @@ export function ReceivableUploadView({
             {preview.freshness && preview.freshness.missing.count > 0 && (
               <span className={cn("mt-2 block", preview.freshness.suspicious && "font-semibold text-red-700")}>
                 {preview.freshness.suspicious && "Dosya eksik olabilir! "}
-                {preview.freshness.missing.count} firma bu dosyada yok; eski bakiyesiyle &quot;Kontrol et&quot; listesine
+                {preview.freshness.missing.count} firma bu dosyada yok; silinmez, sıfırlanmaz; &quot;Yeni listede yok&quot; listesine
                 düşecek.
               </span>
             )}
@@ -508,7 +570,7 @@ function FreshnessSummary({ f, onShow }: { f: NonNullable<ReceivablePreview["fre
           <span className="text-xs font-medium">Bu dosyada yok</span>
           <span className="text-xs text-muted-foreground">
             {f.missing.count
-              ? `eski bakiye ${formatMoney(f.missing.total)} · listede kalır, kontrol edilecek`
+              ? `eski bakiye ${formatMoney(f.missing.total)} · silinmez, ayrı listelenir, mesaj gitmez`
               : "eksik firma yok"}
           </span>
         </button>
@@ -530,7 +592,7 @@ function FreshTable({ kind, rows, total }: { kind: "missing" | "added" | "paid";
     <div className="overflow-x-auto">
       {kind === "missing" && (
         <p className="pb-2 text-xs text-muted-foreground">
-          Bu firmalar listeden düşmez: eski bakiyesiyle &quot;Kontrol et&quot; olarak kalır. DİA&apos;da bakıp
+          Bu firmalar silinmez ve sıfırlanmaz: &quot;Yeni listede yok&quot; listesinde ayrı durur, mesaj gitmez. DİA&apos;da bakıp
           &quot;Borç devam ediyor&quot; (mesaj gidebilir) ya da &quot;Ödedi&quot; (bakiye 0 olur) dersiniz; o zamana kadar
           mesaj gitmez. Firma hiçbir durumda silinmez.
         </p>

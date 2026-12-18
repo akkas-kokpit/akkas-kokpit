@@ -1,6 +1,10 @@
 import { Router } from "express";
 
+import { unlink } from "node:fs/promises";
+
 import { prisma } from "../config/env.js";
+import { receivableMediaUpload } from "../middlewares/receivable-media-upload.js";
+import { isInlineMime } from "../utils/receivable-media-storage.js";
 import { AppError } from "../errors/app-error.js";
 import { authenticate, requirePasswordChanged, requirePermission } from "../middlewares/auth.js";
 import { customerImportUpload } from "../middlewares/customer-import-upload.js";
@@ -18,17 +22,48 @@ import {
   addReminder,
   cancelReminder,
   getFirmDetail,
+  markRepliesSeen,
   getRuleSettings,
   recordCallOutcome,
   resolveMissing,
+  firmRefOf,
+  guessMediaType,
   updateFirm,
-  updateFirmMobile,
   updateRuleSettings,
 } from "../services/receivable-collection.service.js";
 import {
+  accessFor,
+  addContact,
+  allowedFirmRefs,
+  assertFirmAccess,
+  assigneesOfFirms,
+  assignableUsers,
+  contactFirmRef,
+  collectorLabeler,
+  contactsOfFirms,
+  deleteContact,
+  filterFirmRefs,
+  addNote,
+  deleteNote,
+  lastNotesOfFirms,
+  listCollectorAssignments,
+  moveFirmsCollector,
+  noteFirmRef,
+  updateNote,
+  movedCollectors,
+  setCollectorAssignment,
+  setFirmAssignee,
+  setPrimaryMobile,
+  updateContact,
+  useExcelNumber,
+} from "../services/receivable-access.service.js";
+import {
+  fetchReplyMedia,
   handleReply,
   kapsoStatus,
+  sendManualMedia,
   sendManualReply,
+  sentMediaFile,
   sendReceivableMessages,
 } from "../services/receivable-message.service.js";
 import {
@@ -62,14 +97,30 @@ import { HTTP_STATUS } from "../utils/http-status.js";
  *   PUT  /api/receivables/rules
  * WhatsApp ("receivables:send"):
  *   POST /api/receivables/messages/send { firmRefs } -> Kapso ile şablon gönder
+ *   GET  /api/receivables/replies/:id/media          -> cevaptaki görsel / belge (Kapso'dan, sunucu üzerinden)
  *   POST /api/receivables/replies/:id/handle         -> cevap Kapso'dan yanıtlandı, "işlendi"
  *   POST /api/receivables/firm/reply { firmRef, text } -> Kokpit'ten serbest cevap (24 saat içinde)
+ *   POST /api/receivables/firm/reply-media (multipart firmRef, caption?, file) -> dosya (24 saat içinde)
+ *   GET  /api/receivables/messages/:id/media        -> Kokpit'ten gönderilen dosyanın kopyası
  *   POST /api/receivables/messages/jobs { firmRefs, units? } -> toplu gönderim arka planda (iş)
  *   GET  /api/receivables/messages/jobs/current · POST /messages/jobs/:id/stop
  *   GET  /api/receivables/replies/pending-count -> menü/bildirim: bekleyen WhatsApp cevabı (numara) sayısı
+ *   GET  /api/receivables/replies/pending       -> bildirimler: bekleyen cevaplar (numara başına en son)
  *   POST /api/receivables/firm/outcome { firmRef, outcome, note } -> arama sonucu (iş sırası)
  *   POST /api/receivables/firm/missing { firmRef, action: confirm|close, units? } -> son yüklemede
  *        olmayan bakiye: "borç devam ediyor" ya da "ödedi" (bakiye 0; firma silinmez)
+ * Atamalar ("receivables:view-all"; yoksa kişi yalnız kendisine atanan firmaları görür):
+ *   GET  /api/receivables/assignments                     -> Tahsilat Takibi → kişi, atanabilecek kişiler
+ *   PUT  /api/receivables/assignments/collector { collector, userId|null }
+ *   PUT  /api/receivables/firm/assignee { firmRef, userId|null } -> firmaya özel sorumlu
+ *   PUT  /api/receivables/firms/collector { firmRefs, collector|null } -> firmaları başka Tahsilat Takibi'ne taşı
+ * İletişim kişileri ("receivables:view" + firmaya erişim):
+ *   POST   /api/receivables/firm/contacts { firmRef, name, mobile, email?, note?, isPrimary? }
+ *   PUT    /api/receivables/contacts/:id { name?, mobile?, email?, note?, isPrimary? }
+ *   DELETE /api/receivables/contacts/:id
+ *   POST   /api/receivables/firm/contacts/excel { firmRef } -> öncelikli kişi yok, Excel'deki numara
+ * Firma notları ("receivables:view" + firmaya erişim):
+ *   POST   /api/receivables/firm/notes { firmRef, text } · PUT /notes/:id { text } (yazan) · DELETE /notes/:id
  * Excel yükleme ("receivables:import"):
  *   POST /api/receivables/import/preview (file) -> veritabanına yazmaz
  *   POST /api/receivables/import         (file) -> aynı dosyayı yazar
@@ -138,6 +189,24 @@ const positiveInt = (value: unknown) => {
 
 receivableRouter.use(authenticate, requirePasswordChanged);
 
+/** WhatsApp yazışmalarını yalnız "WhatsApp mesajı gönder" yetkisi olan görür */
+const seesWhatsApp = (req: { user?: { permissions: readonly string[] } }) =>
+  !!req.user?.permissions.includes("receivables:send");
+
+/** Firma ayrıntısından WhatsApp yazışmalarını çıkar (yetkisi olmayan için) */
+function withoutWhatsApp<T extends Record<string, unknown> | null>(firm: T): T {
+  if (!firm) return firm;
+  return { ...firm, messages: [], replies: [], replyWindowUntil: null, sharedWith: [] };
+}
+
+const firmFor = <T extends Record<string, unknown> | null>(req: { user?: { permissions: readonly string[] } }, firm: T) =>
+  seesWhatsApp(req) ? firm : withoutWhatsApp(firm);
+
+/** Kim hangi firmaları görür (bkz. receivable-access.service.ts) */
+const accessOf = (req: { user?: { id: number; permissions: readonly string[] } }) => accessFor(prisma, req.user!);
+const checkFirm = async (req: { user?: { id: number; permissions: readonly string[] } }, firmRef: string) =>
+  assertFirmAccess(prisma, await accessOf(req), firmRef);
+
 receivableRouter.get("/", requirePermission("receivables:view"), async (req, res, next) => {
   try {
     const importId = req.query.importId === undefined ? undefined : positiveInt(req.query.importId);
@@ -147,8 +216,52 @@ receivableRouter.get("/", requirePermission("receivables:view"), async (req, res
         code: "INVALID_IMPORT_ID",
       });
     }
-    const [list, sendBlocks] = await Promise.all([listReceivables(prisma, importId), activeBlocks(prisma)]);
-    res.status(200).json({ ...list, sendBlocks });
+    const access = await accessOf(req);
+    const [list, sendBlocks, assignees, contacts, allowed, collectorAssignments, moved, notes] = await Promise.all([
+      listReceivables(prisma, importId),
+      activeBlocks(prisma),
+      assigneesOfFirms(prisma),
+      contactsOfFirms(prisma),
+      allowedFirmRefs(prisma, access),
+      listCollectorAssignments(prisma),
+      movedCollectors(prisma),
+      lastNotesOfFirms(prisma),
+    ]);
+    // Yazımı farklı aynı tahsilat tek yazımla gösterilir (filtre, atama, liste)
+    const label = collectorLabeler(
+      [...list.rows.map((r) => (r.dia as { collector?: string | null } | null)?.collector), ...moved.values()],
+      collectorAssignments.map((c) => c.collector),
+    );
+    const rows = list.rows
+      .filter((r) => !allowed || allowed.has(r.firmRef))
+      .map((r) => ({
+        ...r,
+        dia: r.dia ? { ...r.dia, collector: label((r.dia as { collector?: string | null }).collector) } : r.dia,
+        // WhatsApp yetkisi yoksa son mesaj / cevap bilgisi gönderilmez
+        firm: seesWhatsApp(req)
+          ? r.firm
+          : {
+              ...r.firm,
+              lastMessage: null,
+              reply: null,
+              lastReply: null,
+              sharedWith: [],
+              contact: { ...r.firm.contact, sent: 0, read: 0, replies: 0, lastReplyAt: null, unanswered: 0 },
+            },
+        assignee: assignees.get(r.firmRef) ?? null,
+        contacts: contacts.get(r.firmRef) ?? [],
+        /** Kokpit'te taşındıysa yeni Tahsilat Takibi (DİA'daki değer dia.collector'da kalır) */
+        movedCollector: label(moved.get(r.firmRef)) ?? null,
+        /** Son not (ve not sayısı) */
+        lastNote: notes.get(r.firmRef) ?? null,
+      }));
+    res.status(200).json({
+      ...list,
+      rows,
+      sendBlocks,
+      collectorAssignments: access.all ? collectorAssignments : [],
+      viewAll: access.all,
+    });
   } catch (error) {
     next(error);
   }
@@ -158,6 +271,7 @@ receivableRouter.get("/history", requirePermission("receivables:view"), async (r
   try {
     // Firma (bütün birimler): ?firmRef=  ·  tek birim: ?firmKey=
     if (typeof req.query.firmRef === "string" && req.query.firmRef) {
+      await checkFirm(req, req.query.firmRef.slice(0, 100));
       res.status(200).json({ history: await getFirmBalanceHistory(prisma, req.query.firmRef.slice(0, 100)) });
       return;
     }
@@ -165,6 +279,7 @@ receivableRouter.get("/history", requirePermission("receivables:view"), async (r
     if (!firmKey) {
       throw new AppError("Firma belirtilmedi.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "FIRM_KEY_REQUIRED" });
     }
+    await checkFirm(req, firmRefOf(firmKey));
     res.status(200).json({ history: await getReceivableHistory(prisma, firmKey) });
   } catch (error) {
     next(error);
@@ -181,6 +296,10 @@ receivableRouter.get("/imports", requirePermission("receivables:view"), async (_
 
 receivableRouter.get("/imports/:id", requirePermission("receivables:view"), async (req, res, next) => {
   try {
+    // Ayrıntı bütün firmaların adını, borcunu ve telefonunu içerir: yalnız "Tüm tahsilatları gör"
+    if (!(await accessOf(req)).all) {
+      throw new AppError("Bu yükleme ayrıntısını görme yetkiniz yok.", { statusCode: HTTP_STATUS.FORBIDDEN, code: "FORBIDDEN" });
+    }
     const id = positiveInt(req.params.id);
     const item = id ? await getReceivableImportDetails(prisma, id) : null;
     if (!item) {
@@ -203,7 +322,9 @@ receivableRouter.post(
     try {
       const sheet = await readReceivableWorkbook(req.file!.buffer);
       const unit = typeof req.body?.unit === "string" ? req.body.unit.slice(0, 100) : null;
-      res.status(200).json({ fileName: fileNameOf(req.file!), ...(await previewReceivableImport(prisma, sheet, unit)) });
+      res
+        .status(200)
+        .json({ fileName: fileNameOf(req.file!), ...(await previewReceivableImport(prisma, sheet, unit, collectorParam(req.body))) });
     } catch (error) {
       next(error);
     }
@@ -219,6 +340,7 @@ receivableRouter.post("/import", requirePermission("receivables:import"), custom
       userId: user.id,
       // "Bu dosya hangi grup şirketine ait?" (dosyada sütun yoksa)
       unit: typeof req.body?.unit === "string" ? req.body.unit.slice(0, 100) : null,
+      collector: collectorParam(req.body),
     });
     console.info(
       `[cari-borclar] kullanıcı ${user.id}, dosya "${fileNameOf(req.file!)}": ` +
@@ -243,6 +365,12 @@ const MODES = ["NORMAL", "NO_MESSAGE", "CALL_ONLY"] as const;
 // Ödeme sözü (PROMISE) takibi kaldırıldı: yalnız müşterinin istediği gün hatırlatma
 const KINDS = ["REMIND"] as const;
 
+/** Yükleme: hangi Tahsilat Takibi (gönderilmezse dosyadan bulunur; "" = bütün liste) */
+const collectorParam = (body: unknown) => {
+  const value = (body as { collector?: unknown } | null)?.collector;
+  return typeof value === "string" ? value.slice(0, 100) : undefined;
+};
+
 const firmRefParam = (value: unknown) => {
   const ref = typeof value === "string" ? value.trim() : "";
   if (!ref) throw new AppError("Firma belirtilmedi.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "FIRM_REF_REQUIRED" });
@@ -261,7 +389,10 @@ const optionalNumber = (value: unknown, label: string): number | null | undefine
 
 receivableRouter.get("/firm", requirePermission("receivables:view"), async (req, res, next) => {
   try {
-    res.status(200).json({ firm: await getFirmDetail(prisma, firmRefParam(req.query.firmRef)) });
+    const firmRef = firmRefParam(req.query.firmRef);
+    await checkFirm(req, firmRef);
+    const firm = await getFirmDetail(prisma, firmRef);
+    res.status(200).json({ firm: firmFor(req, firm) });
   } catch (error) {
     next(error);
   }
@@ -275,6 +406,7 @@ receivableRouter.put("/firm", requirePermission("receivables:manage"), async (re
       throw new AppError("Tahsilat ayarı geçersiz.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "INVALID_INPUT" });
     }
     const firmRef = firmRefParam(body.firmRef);
+    await checkFirm(req, firmRef);
     const before = await firmForAudit(firmRef);
     const firm = await updateFirm(
       prisma,
@@ -299,26 +431,27 @@ receivableRouter.put("/firm", requirePermission("receivables:manage"), async (re
       `Firma tahsilat ayarı değişti: ${after?.title ?? firmRef}${changes ? ` — ${changes}` : ""}`,
       firmRef,
     );
-    res.status(200).json({ firm });
+    res.status(200).json({ firm: firmFor(req, firm) });
   } catch (error) {
     next(error);
   }
 });
 
-/** Cep numarası: { firmRef, mobile } (mobile boş = Excel'deki numaraya dön) */
-receivableRouter.put("/firm/mobile", requirePermission("receivables:send"), async (req, res, next) => {
+/** Cep numarası: { firmRef, mobile } (mobile boş = Excel'deki numaraya dön). Numara iletişim kişisi olarak eklenir. */
+receivableRouter.put("/firm/mobile", requirePermission("receivables:view"), async (req, res, next) => {
   try {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const mobile = typeof body.mobile === "string" && body.mobile.trim() ? body.mobile : null;
     const firmRef = firmRefParam(body.firmRef);
-    const firm = await updateFirmMobile(prisma, { firmRef, mobile }, req.user!.id);
+    await checkFirm(req, firmRef);
+    const firm = await setPrimaryMobile(prisma, firmRef, mobile, req.user!.id);
     await auditReceivable(
       req,
       AuditAction.UPDATE,
       `Firmanın cep numarası ${mobile ? "değiştirildi" : "Excel'deki numaraya döndürüldü"} (${(await firmForAudit(firmRef))?.title ?? firmRef})`,
       firmRef,
     );
-    res.status(200).json({ firm });
+    res.status(200).json({ firm: firmFor(req, firm) });
   } catch (error) {
     next(error);
   }
@@ -332,7 +465,9 @@ receivableRouter.post("/firm/reminders", requirePermission("receivables:manage")
       throw new AppError("Hatırlatma türü geçersiz.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "INVALID_INPUT" });
     }
     const monthlyDay = optionalNumber(body.monthlyDay, "Ayın günü");
+    const everyMonths = optionalNumber(body.everyMonths, "Kaç ayda bir");
     const firmRef = firmRefParam(body.firmRef);
+    await checkFirm(req, firmRef);
     const date = typeof body.date === "string" ? body.date : null;
     const note = typeof body.note === "string" ? body.note : null;
     const firm = await addReminder(
@@ -342,6 +477,7 @@ receivableRouter.post("/firm/reminders", requirePermission("receivables:manage")
         kind,
         date,
         monthlyDay: monthlyDay ?? null,
+        everyMonths: everyMonths ?? null,
         note,
       },
       req.user!.id,
@@ -355,13 +491,14 @@ receivableRouter.post("/firm/reminders", requirePermission("receivables:manage")
           [
             date ? auditDate(date) : null,
             monthlyDay ? `her ayın ${monthlyDay}. günü` : null,
+            everyMonths ? `${everyMonths} ayda bir` : null,
             note ? "not yazıldı" : null,
           ],
           ", ",
         ),
       firmRef,
     );
-    res.status(201).json({ firm });
+    res.status(201).json({ firm: firmFor(req, firm) });
   } catch (error) {
     next(error);
   }
@@ -385,7 +522,7 @@ receivableRouter.post("/reminders/:id/cancel", requirePermission("receivables:ma
         `${reminder?.firm.title ?? `#${id}`}${note ? " (not yazıldı)" : ""}`,
       reminder?.firm.firmRef ?? id,
     );
-    res.status(200).json({ firm });
+    res.status(200).json({ firm: firmFor(req, firm) });
   } catch (error) {
     next(error);
   }
@@ -441,15 +578,70 @@ receivableRouter.put("/rules", requirePermission("receivables:manage"), async (r
 /* ---------- WhatsApp (Kapso) ---------- */
 
 /* Menü ve bildirim sayısı: işlenmemiş WhatsApp cevabı olan sohbet (numara) sayısı */
-receivableRouter.get("/replies/pending-count", requirePermission("receivables:view"), async (_req, res, next) => {
+receivableRouter.get("/replies/pending-count", requirePermission("receivables:send"), async (req, res, next) => {
   try {
-    const rows = await prisma.receivableReply.findMany({
-      where: { handledAt: null, firmId: { not: null } },
-      distinct: ["phone"],
-      orderBy: { receivedAt: "asc" },
-      select: { phone: true, receivedAt: true },
-    });
+    const allowed = await allowedFirmRefs(prisma, await accessOf(req));
+    const rows = (
+      await prisma.receivableReply.findMany({
+        where: { handledAt: null, firmId: { not: null } },
+        distinct: ["phone"],
+        orderBy: { receivedAt: "asc" },
+        select: { phone: true, receivedAt: true, firm: { select: { firmRef: true } } },
+      })
+    ).filter((r) => !allowed || (r.firm && allowed.has(r.firm.firmRef)));
     res.status(200).json({ count: rows.length, oldestAt: rows[0]?.receivedAt.toISOString() ?? null });
+  } catch (error) {
+    next(error);
+  }
+});
+
+const MEDIA_TEXT: Record<string, string> = {
+  image: "Görsel gönderdi",
+  document: "Belge gönderdi",
+  audio: "Ses kaydı gönderdi",
+  video: "Video gönderdi",
+  sticker: "Çıkartma gönderdi",
+};
+const mediaText = (type: string | null, caption: string | null) =>
+  type ? `${MEDIA_TEXT[type] ?? "Dosya gönderdi"}${caption ? `: ${caption}` : ""}` : null;
+
+/* Bildirimler sayfası: işlenmemiş WhatsApp cevapları, numara başına en son gelen */
+receivableRouter.get("/replies/pending", requirePermission("receivables:send"), async (req, res, next) => {
+  try {
+    const allowed = await allowedFirmRefs(prisma, await accessOf(req));
+    const all = await prisma.receivableReply.findMany({
+      where: { handledAt: null, firmId: { not: null } },
+      orderBy: { receivedAt: "desc" },
+      take: 300,
+      select: {
+        id: true,
+        phone: true,
+        text: true,
+        buttonText: true,
+        mediaType: true,
+        action: true,
+        receivedAt: true,
+        firm: { select: { title: true, firmRef: true } },
+      },
+    });
+    const rows = all.filter((r) => !allowed || (r.firm && allowed.has(r.firm.firmRef)));
+    const seen = new Set<string>();
+    const items = [];
+    for (const r of rows) {
+      if (seen.has(r.phone)) continue;
+      seen.add(r.phone);
+      items.push({
+        id: r.id,
+        phone: r.phone,
+        text: mediaText(r.mediaType ?? guessMediaType(r.text), r.mediaType ? r.text : null) ?? r.text ?? r.buttonText ?? null,
+        action: r.action,
+        receivedAt: r.receivedAt.toISOString(),
+        title: r.firm?.title ?? null,
+        firmRef: r.firm?.firmRef ?? null,
+      });
+      if (items.length >= 50) break;
+    }
+    res.status(200).json({ items });
   } catch (error) {
     next(error);
   }
@@ -458,9 +650,13 @@ receivableRouter.get("/replies/pending-count", requirePermission("receivables:vi
 /* Toplu gönderim arka planda: iş başlat / durum / durdur */
 receivableRouter.post("/messages/jobs", requirePermission("receivables:send"), async (req, res, next) => {
   try {
-    const firmRefs = Array.isArray(req.body?.firmRefs)
-      ? (req.body.firmRefs as unknown[]).filter((r): r is string => typeof r === "string")
-      : [];
+    const firmRefs = await filterFirmRefs(
+      prisma,
+      await accessOf(req),
+      Array.isArray(req.body?.firmRefs)
+        ? (req.body.firmRefs as unknown[]).filter((r): r is string => typeof r === "string")
+        : [],
+    );
     const units = Array.isArray(req.body?.units)
       ? (req.body.units as unknown[]).filter((u): u is string => typeof u === "string").slice(0, 20)
       : null;
@@ -476,9 +672,11 @@ receivableRouter.post("/messages/jobs", requirePermission("receivables:send"), a
   }
 });
 
-receivableRouter.get("/messages/jobs/current", requirePermission("receivables:view"), async (_req, res, next) => {
+receivableRouter.get("/messages/jobs/current", requirePermission("receivables:view"), async (req, res, next) => {
   try {
-    res.status(200).json({ job: await currentSendJob(prisma) });
+    // Yalnız kendine atananları gören kişi yalnız kendi başlattığı gönderimi görür
+    const access = await accessOf(req);
+    res.status(200).json({ job: await currentSendJob(prisma, access.all ? null : req.user!.id) });
   } catch (error) {
     next(error);
   }
@@ -488,7 +686,8 @@ receivableRouter.post("/messages/jobs/:id/stop", requirePermission("receivables:
   try {
     const id = positiveInt(req.params.id);
     if (!id) throw new AppError("İş bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "NOT_FOUND" });
-    const job = await stopSendJob(prisma, id);
+    const access = await accessOf(req);
+    const job = await stopSendJob(prisma, id, access.all ? null : req.user!.id);
     await auditReceivable(req, AuditAction.CANCEL, `WhatsApp toplu gönderim durduruldu (iş #${id})`, id);
     res.status(200).json({ job });
   } catch (error) {
@@ -511,7 +710,13 @@ receivableRouter.post("/messages/blocks/:id/clear", requirePermission("receivabl
 
 receivableRouter.post("/messages/send", requirePermission("receivables:send"), async (req, res, next) => {
   try {
-    const refs = Array.isArray(req.body?.firmRefs) ? req.body.firmRefs.filter((r: unknown) => typeof r === "string") : [];
+    const refs = await filterFirmRefs(
+      prisma,
+      await accessOf(req),
+      Array.isArray(req.body?.firmRefs)
+        ? (req.body.firmRefs as unknown[]).filter((r): r is string => typeof r === "string")
+        : [],
+    );
     const units = Array.isArray(req.body?.units)
       ? (req.body.units as unknown[]).filter((u): u is string => typeof u === "string").slice(0, 20)
       : null;
@@ -534,10 +739,52 @@ receivableRouter.post("/messages/send", requirePermission("receivables:send"), a
   }
 });
 
+/**
+ * Cevaptaki görsel / belge. Kapso anahtarı tarayıcıya gitmez; dosya bu sunucu üzerinden gelir.
+ * Görebilen: mesaj yetkisi olan ve cevabın firmasını (ya da aynı numaralı bir firmayı) görebilen.
+ */
+receivableRouter.get("/replies/:id/media", requirePermission("receivables:send"), async (req, res, next) => {
+  try {
+    const id = positiveInt(req.params.id);
+    if (!id) throw new AppError("Cevap bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "REPLY_NOT_FOUND" });
+    const reply = await prisma.receivableReply.findUnique({
+      where: { id },
+      select: { phone: true, firm: { select: { firmRef: true } } },
+    });
+    if (!reply) throw new AppError("Cevap bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "REPLY_NOT_FOUND" });
+    const access = await accessOf(req);
+    if (!access.all) {
+      // Ortak numara: aynı numaraya mesaj giden firmalardan birini görebiliyorsa yeter
+      const sentTo = await prisma.receivableMessage.findMany({
+        where: { phone: reply.phone },
+        distinct: ["firmId"],
+        select: { firm: { select: { firmRef: true } } },
+      });
+      const refs = [...new Set([reply.firm?.firmRef, ...sentTo.map((m) => m.firm.firmRef)].filter((r): r is string => !!r))];
+      if (!(await filterFirmRefs(prisma, access, refs)).length) {
+        throw new AppError("Bu cevabı görme yetkiniz yok.", { statusCode: HTTP_STATUS.FORBIDDEN, code: "FORBIDDEN" });
+      }
+    }
+    const file = await fetchReplyMedia(prisma, id);
+    res.setHeader("Content-Type", file.mime);
+    res.setHeader("Cache-Control", "private, max-age=1800");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    // Tarayıcıda çalışabilecek türler (html, svg) dosya olarak iner
+    const inline = /^(image\/(jpeg|png|webp|gif)|application\/pdf|audio\/|video\/)/.test(file.mime);
+    const name = (file.name ?? `whatsapp-${id}`).replace(/[^\w.\- ]+/g, "_");
+    res.setHeader("Content-Disposition", `${inline ? "inline" : "attachment"}; filename="${name}"`);
+    res.status(200).send(file.body);
+  } catch (error) {
+    next(error);
+  }
+});
+
 receivableRouter.post("/replies/:id/handle", requirePermission("receivables:send"), async (req, res, next) => {
   try {
     const id = positiveInt(req.params.id);
     if (!id) throw new AppError("Cevap bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "REPLY_NOT_FOUND" });
+    const replyFirm = await prisma.receivableReply.findUnique({ where: { id }, select: { firm: { select: { firmRef: true } } } });
+    if (replyFirm?.firm) await checkFirm(req, replyFirm.firm.firmRef);
     const firmRef = await handleReply(prisma, id, req.user!.id);
     await auditReceivable(
       req,
@@ -555,6 +802,7 @@ receivableRouter.post("/firm/reply", requirePermission("receivables:send"), asyn
   try {
     const text = typeof req.body?.text === "string" ? req.body.text : "";
     const firmRef = firmRefParam(req.body?.firmRef);
+    await checkFirm(req, firmRef);
     await sendManualReply(prisma, firmRef, text, req.user!.id);
     await auditReceivable(
       req,
@@ -562,7 +810,70 @@ receivableRouter.post("/firm/reply", requirePermission("receivables:send"), asyn
       `Kokpit'ten WhatsApp cevabı yazıldı: ${(await firmForAudit(firmRef))?.title ?? firmRef}`,
       firmRef,
     );
-    res.status(200).json({ firm: await getFirmDetail(prisma, firmRef) });
+    res.status(200).json({ firm: firmFor(req, await getFirmDetail(prisma, firmRef)) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/** Firma penceresi açıldı: bekleyen WhatsApp cevaplarını bu kişi gördü (Bugün listesinde alta iner) */
+receivableRouter.post("/firm/replies-seen", requirePermission("receivables:view"), async (req, res, next) => {
+  try {
+    const firmRef = firmRefParam(req.body?.firmRef);
+    await checkFirm(req, firmRef);
+    res.status(200).json(await markRepliesSeen(prisma, firmRef, req.user!.id));
+  } catch (error) {
+    next(error);
+  }
+});
+
+/** Kokpit'ten dosya gönder (24 saat içinde): multipart { firmRef, caption?, file } */
+receivableRouter.post("/firm/reply-media", requirePermission("receivables:send"), receivableMediaUpload, async (req, res, next) => {
+  const file = req.file;
+  try {
+    if (!file) throw new AppError("Dosya seçin.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "FILE_REQUIRED" });
+    const firmRef = firmRefParam(req.body?.firmRef);
+    await checkFirm(req, firmRef);
+    const caption = typeof req.body?.caption === "string" ? req.body.caption : "";
+    // Multer Türkçe adı latin1 okur: UTF-8'e çevir
+    const originalName = Buffer.from(file.originalname, "latin1").toString("utf8");
+    await sendManualMedia(
+      prisma,
+      firmRef,
+      { path: file.path, storedName: file.filename, originalName, size: file.size },
+      caption,
+      req.user!.id,
+    );
+    await auditReceivable(
+      req,
+      AuditAction.CREATE,
+      `Kokpit'ten WhatsApp ile dosya gönderildi: ${(await firmForAudit(firmRef))?.title ?? firmRef} — ${originalName}`,
+      firmRef,
+    );
+    res.status(200).json({ firm: firmFor(req, await getFirmDetail(prisma, firmRef)) });
+  } catch (error) {
+    // Gönderim öncesi hata (yetki, firma): yüklenen kopya kalmasın
+    if (file) await unlink(file.path).catch(() => undefined);
+    next(error);
+  }
+});
+
+/** Kokpit'ten gönderilen dosyanın kopyası (sohbette açmak için) */
+receivableRouter.get("/messages/:id/media", requirePermission("receivables:send"), async (req, res, next) => {
+  try {
+    const id = positiveInt(req.params.id);
+    if (!id) throw new AppError("Dosya bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "MEDIA_NOT_FOUND" });
+    const file = await sentMediaFile(prisma, id);
+    await checkFirm(req, file.firmRef);
+    res.setHeader("Content-Type", file.mime);
+    res.setHeader("Cache-Control", "private, max-age=1800");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    const name = file.name.replace(/[^\w.\- ]+/g, "_");
+    res.setHeader(
+      "Content-Disposition",
+      `${isInlineMime(file.mime) ? "inline" : "attachment"}; filename="${name}"; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+    );
+    res.status(200).sendFile(file.path);
   } catch (error) {
     next(error);
   }
@@ -572,7 +883,9 @@ receivableRouter.post("/firm/reply", requirePermission("receivables:send"), asyn
 
 receivableRouter.get("/payments/calendar", requirePermission("receivables:view"), async (req, res, next) => {
   try {
-    res.status(200).json({ calendar: await getPaymentCalendar(prisma, firmRefParam(req.query.firmRef)) });
+    const firmRef = firmRefParam(req.query.firmRef);
+    await checkFirm(req, firmRef);
+    res.status(200).json({ calendar: await getPaymentCalendar(prisma, firmRef) });
   } catch (error) {
     next(error);
   }
@@ -631,9 +944,13 @@ receivableRouter.post(
   },
 );
 
-receivableRouter.get("/payments/calendars", requirePermission("receivables:view"), async (_req, res, next) => {
+receivableRouter.get("/payments/calendars", requirePermission("receivables:view"), async (req, res, next) => {
   try {
-    res.status(200).json(await getPaymentCalendars(prisma));
+    const [calendars, allowed] = await Promise.all([getPaymentCalendars(prisma), allowedFirmRefs(prisma, await accessOf(req))]);
+    if (allowed) {
+      calendars.firms = Object.fromEntries(Object.entries(calendars.firms).filter(([ref]) => allowed.has(ref)));
+    }
+    res.status(200).json(calendars);
   } catch (error) {
     next(error);
   }
@@ -649,6 +966,7 @@ receivableRouter.post("/firm/missing", requirePermission("receivables:send"), as
       ? (req.body.units as unknown[]).filter((u): u is string => typeof u === "string").slice(0, 20)
       : null;
     const firmRef = firmRefParam(req.body?.firmRef);
+    await checkFirm(req, firmRef);
     const result = await resolveMissing(prisma, { firmRef, action, units }, req.user!.id);
     await auditReceivable(
       req,
@@ -671,6 +989,7 @@ receivableRouter.post("/firm/outcome", requirePermission("receivables:send"), as
     }
     const note = typeof req.body?.note === "string" ? req.body.note : null;
     const firmRef = firmRefParam(req.body?.firmRef);
+    await checkFirm(req, firmRef);
     const firm = await recordCallOutcome(prisma, { firmRef, outcome, note }, req.user!.id);
     await auditReceivable(
       req,
@@ -678,7 +997,186 @@ receivableRouter.post("/firm/outcome", requirePermission("receivables:send"), as
       `Görüşme sonucu girildi: ${(await firmForAudit(firmRef))?.title ?? firmRef} — ${OUTCOME_LABELS[outcome]}${note ? " (not yazıldı)" : ""}`,
       firmRef,
     );
-    res.status(200).json({ firm });
+    res.status(200).json({ firm: firmFor(req, firm) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/* ---------- Atamalar: Tahsilat Takibi ve firma sorumlusu ---------- */
+
+receivableRouter.get("/assignments", requirePermission("receivables:view-all"), async (_req, res, next) => {
+  try {
+    const [collectors, users] = await Promise.all([listCollectorAssignments(prisma), assignableUsers(prisma)]);
+    res.status(200).json({ collectors, users });
+  } catch (error) {
+    next(error);
+  }
+});
+
+const userIdParam = (value: unknown) => {
+  if (value === null || value === undefined || value === "") return null;
+  const id = positiveInt(value);
+  if (!id) throw new AppError("Kişi geçersiz.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "INVALID_INPUT" });
+  return id;
+};
+
+receivableRouter.put("/assignments/collector", requirePermission("receivables:view-all"), async (req, res, next) => {
+  try {
+    const collector = typeof req.body?.collector === "string" ? req.body.collector : "";
+    const userId = userIdParam(req.body?.userId);
+    const name = await setCollectorAssignment(prisma, collector, userId);
+    await auditReceivable(
+      req,
+      AuditAction.UPDATE,
+      name ? `Tahsilat ataması: ${collector.trim()} → ${name}` : `Tahsilat ataması kaldırıldı: ${collector.trim()}`,
+    );
+    res.status(200).json({ collectors: await listCollectorAssignments(prisma) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+receivableRouter.put("/firm/assignee", requirePermission("receivables:view-all"), async (req, res, next) => {
+  try {
+    const firmRef = firmRefParam(req.body?.firmRef);
+    const userId = userIdParam(req.body?.userId);
+    const result = await setFirmAssignee(prisma, firmRef, userId, req.user!.id);
+    await auditReceivable(
+      req,
+      AuditAction.UPDATE,
+      result.name ? `Firma sorumlusu: ${result.title} → ${result.name}` : `Firma sorumlusu kaldırıldı: ${result.title}`,
+      firmRef,
+    );
+    res.status(200).json({ firm: firmFor(req, await getFirmDetail(prisma, firmRef)) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/* ---------- İletişim kişileri ---------- */
+
+receivableRouter.post("/firm/contacts", requirePermission("receivables:view"), async (req, res, next) => {
+  try {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const firmRef = firmRefParam(body.firmRef);
+    await checkFirm(req, firmRef);
+    const firm = await addContact(
+      prisma,
+      { firmRef, name: body.name, mobile: body.mobile, email: body.email, note: body.note, isPrimary: body.isPrimary },
+      req.user!.id,
+    );
+    await auditReceivable(req, AuditAction.CREATE, `İletişim kişisi eklendi: ${(await firmForAudit(firmRef))?.title ?? firmRef}`, firmRef);
+    res.status(201).json({ firm: firmFor(req, firm) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+receivableRouter.put("/contacts/:id", requirePermission("receivables:view"), async (req, res, next) => {
+  try {
+    const id = positiveInt(req.params.id);
+    if (!id) throw new AppError("İletişim kişisi bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "NOT_FOUND" });
+    const firmRef = await contactFirmRef(prisma, id);
+    await checkFirm(req, firmRef);
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const firm = await updateContact(
+      prisma,
+      id,
+      { name: body.name, mobile: body.mobile, email: body.email, note: body.note, isPrimary: body.isPrimary },
+      req.user!.id,
+    );
+    await auditReceivable(req, AuditAction.UPDATE, `İletişim kişisi güncellendi: ${(await firmForAudit(firmRef))?.title ?? firmRef}`, firmRef);
+    res.status(200).json({ firm: firmFor(req, firm) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+receivableRouter.delete("/contacts/:id", requirePermission("receivables:view"), async (req, res, next) => {
+  try {
+    const id = positiveInt(req.params.id);
+    if (!id) throw new AppError("İletişim kişisi bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "NOT_FOUND" });
+    const firmRef = await contactFirmRef(prisma, id);
+    await checkFirm(req, firmRef);
+    const firm = await deleteContact(prisma, id, req.user!.id);
+    await auditReceivable(req, AuditAction.DELETE, `İletişim kişisi silindi: ${(await firmForAudit(firmRef))?.title ?? firmRef}`, firmRef);
+    res.status(200).json({ firm: firmFor(req, firm) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+receivableRouter.post("/firm/contacts/excel", requirePermission("receivables:view"), async (req, res, next) => {
+  try {
+    const firmRef = firmRefParam(req.body?.firmRef);
+    await checkFirm(req, firmRef);
+    const firm = await useExcelNumber(prisma, firmRef, req.user!.id);
+    await auditReceivable(req, AuditAction.UPDATE, `Mesaj Excel'deki numaraya gidecek: ${(await firmForAudit(firmRef))?.title ?? firmRef}`, firmRef);
+    res.status(200).json({ firm: firmFor(req, firm) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+receivableRouter.put("/firms/collector", requirePermission("receivables:view-all"), async (req, res, next) => {
+  try {
+    const firmRefs = Array.isArray(req.body?.firmRefs)
+      ? (req.body.firmRefs as unknown[]).filter((r): r is string => typeof r === "string")
+      : [];
+    const collector = typeof req.body?.collector === "string" && req.body.collector.trim() ? req.body.collector : null;
+    const moved = await moveFirmsCollector(prisma, firmRefs, collector, req.user!.id);
+    await auditReceivable(
+      req,
+      AuditAction.UPDATE,
+      collector
+        ? `${moved} firma Tahsilat takibi "${collector.trim()}" değerine taşındı`
+        : `${moved} firmanın Tahsilat takibi DİA'daki değere döndü`,
+    );
+    res.status(200).json({ moved });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/* ---------- Firma notları ---------- */
+
+receivableRouter.post("/firm/notes", requirePermission("receivables:view"), async (req, res, next) => {
+  try {
+    const firmRef = firmRefParam(req.body?.firmRef);
+    await checkFirm(req, firmRef);
+    const firm = await addNote(prisma, firmRef, req.body?.text, req.user!.id);
+    // KVKK: not metni işlem kaydına yazılmaz
+    await auditReceivable(req, AuditAction.CREATE, `Firmaya not yazıldı: ${(await firmForAudit(firmRef))?.title ?? firmRef}`, firmRef);
+    res.status(201).json({ firm: firmFor(req, firm) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+receivableRouter.put("/notes/:id", requirePermission("receivables:view"), async (req, res, next) => {
+  try {
+    const id = positiveInt(req.params.id);
+    if (!id) throw new AppError("Not bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "NOT_FOUND" });
+    const firmRef = await noteFirmRef(prisma, id);
+    await checkFirm(req, firmRef);
+    const firm = await updateNote(prisma, id, req.body?.text, req.user!.id);
+    await auditReceivable(req, AuditAction.UPDATE, `Firma notu düzeltildi: ${(await firmForAudit(firmRef))?.title ?? firmRef}`, firmRef);
+    res.status(200).json({ firm: firmFor(req, firm) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+receivableRouter.delete("/notes/:id", requirePermission("receivables:view"), async (req, res, next) => {
+  try {
+    const id = positiveInt(req.params.id);
+    if (!id) throw new AppError("Not bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "NOT_FOUND" });
+    const firmRef = await noteFirmRef(prisma, id);
+    await checkFirm(req, firmRef);
+    const firm = await deleteNote(prisma, id, req.user!);
+    await auditReceivable(req, AuditAction.DELETE, `Firma notu silindi: ${(await firmForAudit(firmRef))?.title ?? firmRef}`, firmRef);
+    res.status(200).json({ firm: firmFor(req, firm) });
   } catch (error) {
     next(error);
   }

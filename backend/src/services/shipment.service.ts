@@ -27,6 +27,7 @@ import {
 import { isUniqueConstraintError } from "../utils/prisma-errors.js";
 import { titleCaseName } from "../utils/title-case.js";
 import { auditLogService } from "./audit-log.service.js";
+import { sendPushToUser } from "./push.service.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Geçmiş aramasında en fazla bu kadar günlük aralık */
@@ -261,6 +262,7 @@ export class ShipmentService {
         });
 
         await this.audit(actorId, "CREATE", created.id, `Gelen kargo: ${describe(created)}`);
+        this.notifyArrival(created, actorId);
         return this.serializeFresh(created);
     }
 
@@ -361,6 +363,8 @@ export class ShipmentService {
 
         const updated = await this.repository.update(id, data);
         await this.audit(actorId, "UPDATE", id, `Düzenlendi: ${describe(updated)}`);
+        // Gelen kargonun alıcısı değiştiyse yeni alıcıya bildirim
+        if (isIncoming && data.employeeId !== undefined) this.notifyArrival(updated, actorId);
         return this.serializeFresh(updated);
     }
 
@@ -450,6 +454,35 @@ export class ShipmentService {
         });
         await this.audit(actorId, "CANCEL", id, `Gönderi iptal: ${describe(existing)}`);
         return this.serializeFresh((await this.repository.findById(id))!);
+    }
+
+    /**
+     * Yanlış girilen kaydı siler. Yalnızca açık kayıt (resepsiyonda bekleyen
+     * gelen ya da yoldaki giden) silinebilir; kapanmış kargo gerçekten olmuş
+     * bir iştir ve silinmez. Kaydın bilgileri işlem geçmişine yazılır.
+     */
+    async remove(actorId: number, id: number): Promise<void> {
+        const existing = await this.repository.findById(id);
+        if (!existing) throw notFound();
+
+        const from: ShipmentStatus = existing.direction === "INCOMING" ? "WAITING" : "SHIPPED";
+        if (existing.status !== from) {
+            throw unprocessable("Kapanmış kargo kaydı silinemez.", "SHIPMENT_CLOSED");
+        }
+
+        if (!(await this.repository.deleteIfStatus(id, from))) {
+            const fresh = await this.repository.findById(id);
+            throw fresh ? stateChanged(fresh) : notFound();
+        }
+
+        const kind = existing.direction === "INCOMING" ? "Gelen" : "Giden";
+        const createdBy = `${existing.createdBy.firstName} ${existing.createdBy.lastName}`;
+        await this.audit(
+            actorId,
+            "DELETE",
+            id,
+            `${kind} kargo kaydı silindi: ${describe(existing)} (kayıt: ${existing.registeredAt.toISOString()}, giren: ${createdBy})`,
+        );
     }
 
     /* ---------- Çalışan ---------- */
@@ -561,6 +594,26 @@ export class ShipmentService {
 
     /* ---------- Yardımcılar ---------- */
 
+    /**
+     * Gelen kargonun alıcısına telefon / bilgisayar bildirimi. Arka planda
+     * gider; hata kaydı durdurmaz. Kaydı alıcının kendisi girdiyse gitmez.
+     */
+    private notifyArrival(shipment: ShipmentWithRelations, actorId: number): void {
+        const employeeId = shipment.employeeId;
+        if (!employeeId || employeeId === actorId) return;
+
+        const what = shipment.packageType.isOfficial ? "tebligat" : "kargo";
+        const pieces = shipment.pieces > 1 ? ` (${shipment.pieces} adet)` : "";
+        void sendPushToUser(employeeId, {
+            title: `Size ${what} geldi`,
+            body: `${shipment.senderName ?? "Gönderen belirtilmemiş"} · ${shipment.packageType.name}${pieces}. Resepsiyondan alabilirsiniz.`,
+            url: "/kargolarim",
+            tag: `shipment-${shipment.id}`,
+        }).catch((error) => {
+            console.error("[bildirim] Kargo bildirimi gönderilemedi:", error);
+        });
+    }
+
     private async close(
         existing: ShipmentWithRelations,
         from: ShipmentStatus,
@@ -580,7 +633,7 @@ export class ShipmentService {
 
     private audit(
         actorId: number,
-        action: "CREATE" | "UPDATE" | "CANCEL",
+        action: "CREATE" | "UPDATE" | "CANCEL" | "DELETE",
         entityId: number,
         details: string,
     ) {

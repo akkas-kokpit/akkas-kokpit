@@ -64,3 +64,61 @@ export function formatPhoneInput(raw: string, options?: { allowForeign?: boolean
     return group(d.slice(0, 11));
 }
 
+
+/**
+ * WhatsApp için cep numarası kontrolü (yazarken): Türkiye cep numarası 0 5xx xxx xx xx.
+ * - empty: boş · partial: yazılıyor (eksik rakam) · valid: gönderilebilir
+ * - not_mobile: 05 ile başlamıyor (sabit hat ya da yanlış) · too_long: fazla rakam
+ */
+export type MobileCheck = "empty" | "partial" | "valid" | "not_mobile" | "too_long";
+
+export function checkMobile(raw: string): MobileCheck {
+    const trimmed = raw.trim();
+    if (!trimmed) return "empty";
+    let d = trimmed.replace(/\D/g, "");
+    if (trimmed.startsWith("+") || trimmed.startsWith("00")) {
+        d = trimmed.startsWith("00") ? d.slice(2) : d;
+        // "+", "+9", "00", "009": ülke kodu yazılıyor
+        if ("90".startsWith(d)) return "partial";
+        if (!d.startsWith("90")) return "not_mobile";
+        d = d.slice(2);
+    } else if (d.startsWith("90")) {
+        // 90 5xx…: ülke kodu artı olmadan
+        d = d.slice(2);
+    } else if (d === "9") {
+        return "partial";
+    }
+    if (!d) return "partial";
+    if (!d.startsWith("0")) d = `0${d}`;
+    if (d.length >= 2 && d[1] !== "5") return "not_mobile";
+    if (d.length < 11) return "partial";
+    if (d.length > 11) return "too_long";
+    return "valid";
+}
+
+/**
+ * İletişim kişisi numarası: cep ya da sabit hat. Sabit hat (0 2xx / 3xx / 4xx, 0 850) kayıt olur
+ * ama WhatsApp gitmez.
+ */
+export type PhoneCheck = MobileCheck | "landline";
+
+export function checkPhone(raw: string): PhoneCheck {
+    const mobile = checkMobile(raw);
+    if (mobile !== "not_mobile") return mobile;
+    let d = raw.trim().replace(/\D/g, "");
+    if (raw.trim().startsWith("+") || raw.trim().startsWith("00")) {
+        d = raw.trim().startsWith("00") ? d.slice(2) : d;
+        if (!d.startsWith("90")) return "not_mobile";
+        d = d.slice(2);
+    } else if (d.startsWith("90") && d.length > 11) {
+        d = d.slice(2);
+    }
+    if (!d.startsWith("0")) d = `0${d}`;
+    if (!/^0([234]|85)/.test(d.slice(0, 3))) return "not_mobile";
+    if (d.length < 11) return "partial";
+    if (d.length > 11) return "too_long";
+    return /^0([234]\d{9}|850\d{7})$/.test(d) ? "landline" : "not_mobile";
+}
+
+/** 90XXXXXXXXXX ya da 0XXXXXXXXXX cep mi (WhatsApp gider) */
+export const isMobileNumber = (value: string) => /^(90|0)?5\d{9}$/.test(value.replace(/\D/g, ""));

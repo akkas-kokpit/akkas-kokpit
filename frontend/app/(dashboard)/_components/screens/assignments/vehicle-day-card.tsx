@@ -1,13 +1,15 @@
 "use client";
 
-import { Lock, Pencil, Undo2, Wrench } from "lucide-react";
+import { Clock, Lock, Pencil, Undo2, Wrench } from "lucide-react";
 
 import {
   formatShort,
   fullName,
   rangeLabel,
+  serviceHoldEnd,
   statusOf,
   type Assignment,
+  type ServiceHold,
 } from "@/lib/assignments";
 import { cn } from "@/lib/utils";
 import type { Vehicle } from "@/lib/vehicles";
@@ -42,6 +44,12 @@ interface VehicleDayCardProps {
   onReturnNow?: (pendingReturn: Assignment) => void;
   /** Dönüş satırına basınca: dönüş günü, açıklama, "kullanılamaz" düzenleme */
   onEditReturn?: (pendingReturn: Assignment) => void;
+  /** Araç serviste (tamir, bakım): atamadan bağımsız kayıt */
+  serviceHold?: ServiceHold;
+  /** 🔧 "Servise al" (sadece boş araçta) */
+  onSendToService?: () => void;
+  /** "Servisten döndü" (onay sorar) */
+  onEndService?: (hold: ServiceHold) => void;
 }
 
 export function VehicleDayCard({
@@ -58,6 +66,9 @@ export function VehicleDayCard({
   nextAssignment,
   onReturnNow,
   onEditReturn,
+  serviceHold,
+  onSendToService,
+  onEndService,
 }: VehicleDayCardProps) {
   const { kind, headline, detail, suggestion } = availability;
 
@@ -66,9 +77,17 @@ export function VehicleDayCard({
     nextAssignment?.resumedFromId && nextAssignment.kind === "REGULAR"
       ? nextAssignment
       : undefined;
-  /** Tamir, bakım, muayene: dönüşe kadar kimseye atanamaz */
-  const onHold = !!pendingReturn?.vehicleUnavailable;
-  const holdLabel = pendingReturn?.note || "Kullanılamaz";
+  /**
+   * İki durum, iki renk:
+   * - onHold (kırmızı-turuncu, kilitli): tamir, bakım, muayene. Dönüşe kadar atanamaz.
+   * - geri alınmış ama kilitsiz (amber): izinli, raporlu ya da başka sebep. Arada verilebilir.
+   */
+  /** Servis kaydı da kilitler: kimseye atanmamış boş araç tamirde olabilir */
+  const onHold = !!serviceHold || !!pendingReturn?.vehicleUnavailable;
+  const holdLabel = serviceHold
+    ? serviceHold.reason || "Serviste"
+    : pendingReturn?.note || (onHold ? "Kullanılamaz" : "Geri alındı");
+  const serviceEnd = serviceHold ? serviceHoldEnd(serviceHold) : null;
 
   return (
     <article
@@ -76,18 +95,28 @@ export function VehicleDayCard({
       className={cn(
         "flex min-w-0 flex-col gap-1.5 rounded-lg border bg-card p-2 transition-colors",
         onHold
-          ? "border-orange-300 bg-orange-50/40 dark:border-orange-900 dark:bg-orange-950/20"
-          : kind === "free"
-            ? "border-ring/70"
-            : "border-border",
+          ? "border-2 border-red-400 bg-red-50/60 dark:border-red-800 dark:bg-red-950/30"
+          : pendingReturn
+            ? "border-amber-300 bg-amber-50/40 dark:border-amber-800 dark:bg-amber-950/20"
+            : kind === "free"
+              ? "border-ring/70"
+              : "border-border",
         isSelected && "border-foreground ring-1 ring-foreground",
       )}
     >
       {/* Üstte plaka ve bölge, altında model. Plaka kesilmez; bölge sığmazsa kısalır */}
       <div className="flex min-w-0 flex-col gap-0.5">
         <div className="flex min-w-0 items-start justify-between gap-1.5">
-          <div className="shrink-0">
+          <div className="flex shrink-0 items-center gap-1">
             <PlateBadge plate={vehicle.plate} />
+            {onHold && (
+              <span
+                title={`Kilitli: ${holdLabel}`}
+                className="flex size-5 items-center justify-center rounded bg-red-600 text-white"
+              >
+                <Lock className="size-3" aria-hidden />
+              </span>
+            )}
           </div>
           <LocationTag
             location={vehicle.location}
@@ -107,11 +136,22 @@ export function VehicleDayCard({
         {/* Durum solda, tür sağda: model uzun olsa da tür hep görünür */}
         <div className="flex items-center justify-between gap-2">
           {onHold ? (
+            // Kilitli: tamir, bakım, muayene
             <span
               title={holdLabel}
-              className="inline-flex min-w-0 items-center gap-1 rounded border border-orange-300 bg-orange-100 px-1.5 text-[12px] font-semibold leading-5 text-orange-800 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-300"
+              className="inline-flex min-w-0 items-center gap-1 rounded border border-red-300 bg-red-100 px-1.5 text-[12px] font-semibold leading-5 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-300"
             >
+              <Lock className="size-3 shrink-0" aria-hidden />
+              <span className="truncate">{holdLabel}</span>
               <Wrench className="size-3 shrink-0" aria-hidden />
+            </span>
+          ) : pendingReturn ? (
+            // Kilitsiz: izinli, raporlu ya da başka sebep
+            <span
+              title={holdLabel}
+              className="inline-flex min-w-0 items-center gap-1 rounded border border-amber-300 bg-amber-100 px-1.5 text-[12px] font-semibold leading-5 text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300"
+            >
+              <Clock className="size-3 shrink-0" aria-hidden />
               <span className="truncate">{holdLabel}</span>
             </span>
           ) : (
@@ -129,7 +169,15 @@ export function VehicleDayCard({
           </span>
         </div>
         <span className="text-[11px] text-subtle">
-          {onHold ? "Dönüşe kadar atanamaz" : detail}
+          {serviceHold
+            ? serviceEnd
+              ? `Dönüş: ${formatShort(serviceEnd)}`
+              : "Dönüş tarihi belli değil"
+            : onHold
+              ? "Dönüşe kadar atanamaz"
+              : pendingReturn
+                ? "Dönüşe kadar başkasına verilebilir"
+                : detail}
         </span>
       </div>
 
@@ -150,7 +198,6 @@ export function VehicleDayCard({
             </span>
             <span className="tabular-nums text-subtle">
               {formatShort(pendingReturn.startedAt)}
-              {!onHold && pendingReturn.note && ` · ${pendingReturn.note}`}
             </span>
           </span>
           {!readOnly && onEditReturn && (
@@ -162,10 +209,25 @@ export function VehicleDayCard({
         </button>
       ) : (
         nextAssignment && (
-          <p className="rounded border border-warning-border bg-warning-muted px-1.5 py-0.5 text-[11px] leading-tight text-warning">
-            {fromLabel(nextAssignment.startedAt)}{" "}
-            {withDative(fullName(nextAssignment.user))} atanacak.
-          </p>
+          // Planlı atama: basınca detayı açılır (tarihi düzeltmek ya da iptal etmek için)
+          <button
+            type="button"
+            onClick={() => onEdit(nextAssignment)}
+            title="Planlı atamayı aç: düzenle ya da iptal et"
+            className={cn(
+              "group flex items-start gap-1 rounded border border-warning-border bg-warning-muted px-1.5 py-0.5 text-left text-[11px] leading-tight text-warning transition-colors hover:brightness-95",
+              selectedAssignmentId === nextAssignment.id && "ring-1 ring-warning",
+            )}
+          >
+            <span className="min-w-0 flex-1">
+              {fromLabel(nextAssignment.startedAt)}{" "}
+              {withDative(fullName(nextAssignment.user))} atanacak.
+            </span>
+            <Pencil
+              className="mt-px size-3 shrink-0 opacity-60 group-hover:opacity-100"
+              aria-hidden
+            />
+          </button>
         )
       )}
 
@@ -206,7 +268,34 @@ export function VehicleDayCard({
         </ul>
       )}
 
-      {!readOnly && onHold && pendingReturn && (
+      {!readOnly && serviceHold && (
+        // Serviste: "Ata" kilitli. Servisten dönünce "Servisten döndü" ile açılır.
+        <div className="mt-auto flex gap-1.5">
+          <button
+            type="button"
+            disabled
+            aria-disabled
+            title={`Araç ${holdLabel.toLocaleLowerCase("tr-TR")}, servisten dönene kadar atanamaz`}
+            className="flex h-7 flex-1 cursor-not-allowed items-center justify-center gap-1 rounded-md border border-red-200 bg-red-100/70 text-xs font-semibold text-red-700/70 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300/70"
+          >
+            <Lock className="size-3" aria-hidden />
+            Ata
+          </button>
+          {onEndService && (
+            <button
+              type="button"
+              onClick={() => onEndService(serviceHold)}
+              title="Servisten döndü: kilidi kaldır"
+              className="flex h-7 shrink-0 items-center gap-1 rounded-md border border-sky-300 bg-sky-50 px-2 text-xs font-semibold text-sky-700 transition-colors hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-300 dark:hover:bg-sky-900"
+            >
+              <Undo2 className="size-3.5" aria-hidden />
+              Döndü
+            </button>
+          )}
+        </div>
+      )}
+
+      {!readOnly && !serviceHold && onHold && pendingReturn && (
         // Tamirdeki araç: "Ata" kilitli, basılamaz. Tamir erken biterse sahibine döndürülür.
         <div className="mt-auto flex gap-1.5">
           <button
@@ -214,7 +303,7 @@ export function VehicleDayCard({
             disabled
             aria-disabled
             title={`Araç ${holdLabel.toLocaleLowerCase("tr-TR")}, dönüşe kadar atanamaz`}
-            className="flex h-7 flex-1 cursor-not-allowed items-center justify-center gap-1 rounded-md border border-border bg-muted text-xs font-semibold text-muted-foreground opacity-70"
+            className="flex h-7 flex-1 cursor-not-allowed items-center justify-center gap-1 rounded-md border border-red-200 bg-red-100/70 text-xs font-semibold text-red-700/70 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300/70"
           >
             <Lock className="size-3" aria-hidden />
             Ata
@@ -252,6 +341,18 @@ export function VehicleDayCard({
               className={RETURN_BUTTON}
             >
               <Undo2 className="size-3.5" aria-hidden />
+            </button>
+          )}
+          {/* Boş araç: tamir / bakım için servise al */}
+          {!pendingReturn && onSendToService && (
+            <button
+              type="button"
+              onClick={onSendToService}
+              title="Servise al (tamir, bakım, muayene)"
+              aria-label={`${vehicle.plate} servise al`}
+              className="flex size-7 shrink-0 items-center justify-center rounded-md border border-input text-muted-foreground transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-700 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:hover:border-red-800 dark:hover:bg-red-950 dark:hover:text-red-300"
+            >
+              <Wrench className="size-3.5" aria-hidden />
             </button>
           )}
         </div>

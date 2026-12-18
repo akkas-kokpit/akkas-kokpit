@@ -1,4 +1,5 @@
-import { apiFetch } from "@/lib/api";
+import { API_URL, ApiError, apiFetch } from "@/lib/api";
+import { getAccessToken } from "@/lib/auth-storage";
 import { formatPhone } from "@/lib/phone";
 
 /**
@@ -122,11 +123,17 @@ export type FirmSummary = {
   mode: CollectionMode;
   modeNote: string | null;
   monthlyAmount: number | null;
-  reminder: { kind: ReminderKind; date: string; monthlyDay: number | null } | null;
+  reminder: { kind: ReminderKind; date: string; monthlyDay: number | null; everyMonths?: number | null } | null;
   /** Son WhatsApp mesajı */
   lastMessage: { status: OutboundStatus; at: string; sentAt: string } | null;
   /** "İşlendi" denmemiş cevap */
-  reply: { action: ReplyAction | null; text: string | null; at: string } | null;
+  reply: {
+    action: ReplyAction | null;
+    text: string | null;
+    at: string;
+    /** Firma penceresinde cevabı görenler (ilk gören önce); boşsa kimse görmedi */
+    seenBy?: { name: string; at: string }[];
+  } | null;
   contact: ContactStats;
   /** Son WhatsApp cevabı (işlenmiş olsa da) */
   lastReply?: { action: ReplyAction | null; text: string | null; at: string; handled: boolean } | null;
@@ -212,6 +219,37 @@ export type ReceivableRow = {
   isNew: boolean;
   /** "Son yüklemede yok" bakiyesi için "bakiye güncel" onayı (ISO) */
   confirmedAt: string | null;
+  /** Sorumlu: firmaya özel atama ya da Tahsilat Takibi ataması */
+  assignee?: RowAssignee | null;
+  /** İletişim kişileri (öncelikli önce) */
+  contacts?: RowContact[];
+  /** Kokpit'te taşınan Tahsilat Takibi (DİA'daki değer dia.collector'da) */
+  movedCollector?: string | null;
+  /** Firmaya yazılan son not ve toplam not sayısı */
+  lastNote?: { text: string; at: string; user: string | null; count: number } | null;
+};
+
+export type FirmNote = {
+  id: number;
+  text: string;
+  createdAt: string;
+  edited: boolean;
+  user: string | null;
+  userId: number | null;
+};
+
+export type RowAssignee = { id: number; name: string; via: "firm" | "collector" };
+export type RowContact = { name: string; mobile: string; email?: string | null; isPrimary: boolean };
+export type CollectorAssignment = { collector: string; userId: number };
+export type AssignableUser = { id: number; name: string };
+export type FirmContact = {
+  id: number;
+  name: string;
+  mobile: string;
+  email?: string | null;
+  isPrimary: boolean;
+  note: string | null;
+  updatedAt: string;
 };
 
 export type ReceivableList = {
@@ -228,6 +266,10 @@ export type ReceivableList = {
   rows: ReceivableRow[];
   /** Meta'nın durdurduğu gönderim (şablon durduruldu, spam koruması…) */
   sendBlocks?: SendBlock[];
+  /** "Tüm tahsilatları gör": false ise liste yalnız kişiye atanan firmalar */
+  viewAll?: boolean;
+  /** Tahsilat Takibi → kişi (yalnız viewAll) */
+  collectorAssignments?: CollectorAssignment[];
 };
 
 /** DİA'daki diğer sütunlar: yalnız gösterilir */
@@ -238,6 +280,8 @@ export type DiaInfo = {
   callStatus?: string | null;
   yearCollected?: number | null;
   nearDue?: number | null;
+  /** Fatura Durumu */
+  invoiceStatus?: string | null;
 };
 
 /** DİA ayrıntılı listesindeki açık fatura (Tür "AF" = devreden / açılış) */
@@ -316,6 +360,8 @@ export type ReceivablePreview = {
     noPhone: number;
     skippedNoTitle: number;
     skippedNoAmount: number;
+    /** Cari Kart Kodu boş, yüklenmeyen firma satırı */
+    skippedNoCode?: number;
     emptyRows: number;
   };
   totalDebt: number;
@@ -324,6 +370,8 @@ export type ReceivablePreview = {
   unmatched: ReceivablePreviewRow[];
   noMobile: ReceivablePreviewRow[];
   skippedRows: number[];
+  /** Cari Kart Kodu boş firma satırları (yüklenmez) */
+  noCodeRows?: { row: number; title: string; balance: number | null }[];
   listLimit: number;
   /** Açık hatırlatmalar: yeni bakiyeye göre ödeme geldi / söz tutulmadı */
   inferences: {
@@ -339,6 +387,8 @@ export type ReceivablePreview = {
     ignored: boolean;
     /** Bu dosyada olmayan, son hâliyle duran grup şirketleri */
     carried: { name: string; rows: number; total: number; seenAt?: string | null }[];
+    /** Dosya yalnız bu tahsilatın listesi (auto: dosyadaki sütundan bulundu); outside: dokunulmayan firma */
+    collector?: { value: string; auto: boolean; outside: number } | null;
   };
   /** Son yüklemeyle karşılaştırma (eski yüklemelerde yok) */
   freshness?: Freshness;
@@ -397,6 +447,8 @@ export type ReceivableReminder = {
   kind: ReminderKind;
   date: string | null;
   monthlyDay: number | null;
+  /** N ayda bir (ilk tarih "date") */
+  everyMonths?: number | null;
   /** Açıksa sıradaki gün */
   nextDate: string | null;
   note: string | null;
@@ -420,8 +472,16 @@ export type ReceivableFirmDetail = {
   mobile: string | null;
   /** Numara Kokpit'ten girildi (Excel'dekinin yerine geçer) */
   mobileOverride: boolean;
+  /** İletişim kişileri; öncelikli olanın numarasına mesaj gider */
+  contacts?: FirmContact[];
+  /** Firmaya özel sorumlu */
+  assignee?: { id: number; name: string } | null;
+  /** Firmaya yazılan notlar, en yeni önce */
+  notes?: FirmNote[];
   /** Açık faturalar tek tek (DİA ayrıntılı liste) */
   invoices?: FirmInvoice[];
+  /** Son yükleme özet listeyse faturalar bu tarihli ayrıntılı listeden taşındı */
+  invoicesFrom?: string | null;
   /** DİA'daki diğer sütunlar, grup şirketi başına */
   dia?: { unit: string | null; info: DiaInfo }[];
   reminders: ReceivableReminder[];
@@ -436,6 +496,8 @@ export type ReceivableFirmDetail = {
     /** Elle yazılan cevap (Kapso'dan ya da Kokpit'ten; Kokpit'tense sentBy dolu) */
     manual: boolean;
     text: string | null;
+    /** Kokpit'ten gönderilen dosya; fetchSentMediaUrl ile alınır */
+    media?: { type: "image" | "document"; mime: string | null; name: string | null } | null;
     status: OutboundStatus;
     error: string | null;
     sentAt: string;
@@ -449,10 +511,14 @@ export type ReceivableFirmDetail = {
     phone: string;
     text: string | null;
     buttonText: string | null;
+    /** Görsel / belge / ses geldiyse; dosya fetchReplyMediaUrl ile alınır */
+    media?: ReplyMedia | null;
     action: ReplyAction | null;
     receivedAt: string;
     handledAt: string | null;
     handledBy: string | null;
+    /** Firma penceresinde görenler (ilk gören önce) */
+    seenBy?: { name: string; at: string }[];
     /** Aynı numaradan gelip başka bir firmaya bağlanan cevap */
     otherFirm?: string | null;
   }[];
@@ -467,6 +533,53 @@ const json = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+export type ReplyMedia = {
+  type: "image" | "document" | "audio" | "video" | "sticker";
+  mime: string | null;
+  name: string | null;
+  /** Eski kayıt: türü Kapso'nun yazısından tahmin edildi */
+  guessed?: boolean;
+};
+
+export const REPLY_MEDIA_LABELS: Record<ReplyMedia["type"], string> = {
+  image: "Görsel",
+  document: "Belge",
+  audio: "Ses kaydı",
+  video: "Video",
+  sticker: "Çıkartma",
+};
+
+/**
+ * Cevaptaki görsel / belge. Giriş bilgisiyle alınır, tarayıcıda geçici adres (blob:) döner;
+ * işi bitince URL.revokeObjectURL ile bırakılmalı.
+ */
+export function fetchReplyMediaUrl(replyId: number) {
+  return fetchMediaUrl(`/receivables/replies/${replyId}/media`);
+}
+
+/** Kokpit'ten gönderilen dosyanın kopyası */
+export function fetchSentMediaUrl(messageId: number) {
+  return fetchMediaUrl(`/receivables/messages/${messageId}/media`);
+}
+
+async function fetchMediaUrl(path: string): Promise<{ url: string; mime: string }> {
+  const token = getAccessToken();
+  const response = await fetch(`${API_URL}${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!response.ok) {
+    let message = "Dosya alınamadı.";
+    try {
+      message = ((await response.json()) as { message?: string }).message ?? message;
+    } catch {
+      /* gövde yok */
+    }
+    throw new ApiError(message, response.status);
+  }
+  const blob = await response.blob();
+  return { url: URL.createObjectURL(blob), mime: blob.type };
+}
+
 export function fetchReceivableFirm(firmRef: string) {
   return apiFetch<{ firm: ReceivableFirmDetail }>(`/receivables/firm?firmRef=${encodeURIComponent(firmRef)}`).then(
     (d) => d.firm,
@@ -477,6 +590,81 @@ export function fetchReceivableFirm(firmRef: string) {
 export function updateReceivableFirmMobile(firmRef: string, mobile: string | null) {
   return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/mobile", json("PUT", { firmRef, mobile })).then(
     (d) => d.firm,
+  );
+}
+
+/* ---------- İletişim kişileri ---------- */
+
+export function addFirmContact(input: {
+  firmRef: string;
+  name: string;
+  mobile: string;
+  email?: string;
+  note?: string;
+  isPrimary?: boolean;
+}) {
+  return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/contacts", json("POST", input)).then((d) => d.firm);
+}
+
+export function updateFirmContact(
+  id: number,
+  input: { name?: string; mobile?: string; email?: string | null; note?: string | null; isPrimary?: boolean },
+) {
+  return apiFetch<{ firm: ReceivableFirmDetail }>(`/receivables/contacts/${id}`, json("PUT", input)).then((d) => d.firm);
+}
+
+export function deleteFirmContact(id: number) {
+  return apiFetch<{ firm: ReceivableFirmDetail }>(`/receivables/contacts/${id}`, { method: "DELETE" }).then((d) => d.firm);
+}
+
+/** Hiçbir kişi öncelikli olmasın: mesaj Excel'deki numaraya gider */
+export function sendToExcelNumber(firmRef: string) {
+  return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/contacts/excel", json("POST", { firmRef })).then(
+    (d) => d.firm,
+  );
+}
+
+/* ---------- Firma notları ---------- */
+
+export function addFirmNote(firmRef: string, text: string) {
+  return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/notes", json("POST", { firmRef, text })).then((d) => d.firm);
+}
+
+export function updateFirmNote(id: number, text: string) {
+  return apiFetch<{ firm: ReceivableFirmDetail }>(`/receivables/notes/${id}`, json("PUT", { text })).then((d) => d.firm);
+}
+
+export function deleteFirmNote(id: number) {
+  return apiFetch<{ firm: ReceivableFirmDetail }>(`/receivables/notes/${id}`, { method: "DELETE" }).then((d) => d.firm);
+}
+
+/* ---------- Atamalar ---------- */
+
+export function fetchAssignments() {
+  return apiFetch<{ collectors: CollectorAssignment[]; users: AssignableUser[] }>("/receivables/assignments");
+}
+
+export function setCollectorAssignment(collector: string, userId: number | null) {
+  return apiFetch<{ collectors: CollectorAssignment[] }>(
+    "/receivables/assignments/collector",
+    json("PUT", { collector, userId }),
+  ).then((d) => d.collectors);
+}
+
+export function setFirmAssignee(firmRef: string, userId: number | null) {
+  return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/assignee", json("PUT", { firmRef, userId })).then(
+    (d) => d.firm,
+  );
+}
+
+/** Firmanın geçerli Tahsilat Takibi değeri: Kokpit'te taşındıysa yeni değer, yoksa DİA'daki ("" = boş) */
+export const collectorOf = (r: { dia?: DiaInfo | null; movedCollector?: string | null }) =>
+  (r.movedCollector ?? r.dia?.collector ?? "").trim();
+
+/** Firmaları başka Tahsilat Takibi'ne taşı; collector null = DİA'daki değere dön */
+export function moveFirmsCollector(firmRefs: string[], collector: string | null) {
+  return apiFetch<{ moved: number }>("/receivables/firms/collector", json("PUT", { firmRefs, collector })).then(
+    (d) => d.moved,
   );
 }
 
@@ -494,6 +682,7 @@ export function addReceivableReminder(input: {
   kind: ReminderKind;
   date?: string | null;
   monthlyDay?: number | null;
+  everyMonths?: number | null;
   note?: string | null;
 }) {
   return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/reminders", json("POST", input)).then(
@@ -572,6 +761,22 @@ export function resolveMissingBalance(firmRef: string, action: "confirm" | "clos
   );
 }
 
+/** WhatsApp ile dosya gönder (24 saat içinde); caption: dosyanın altındaki yazı */
+export function sendReceivableMedia(firmRef: string, file: File, caption: string) {
+  const form = new FormData();
+  form.append("firmRef", firmRef);
+  form.append("caption", caption);
+  form.append("file", file);
+  return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/reply-media", { method: "POST", body: form }).then(
+    (d) => d.firm,
+  );
+}
+
+/** Firma penceresinde WhatsApp sohbeti açıldı: bekleyen cevapları ben gördüm */
+export function markReceivableRepliesSeen(firmRef: string) {
+  return apiFetch<{ count: number }>("/receivables/firm/replies-seen", json("POST", { firmRef })).then((d) => d.count);
+}
+
 export function sendReceivableReply(firmRef: string, text: string) {
   return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/reply", json("POST", { firmRef, text })).then(
     (d) => d.firm,
@@ -596,32 +801,37 @@ export function handleReceivableReply(id: number) {
 /** Kapso'nun mesaj ekranı: cevaplar buradan yazılır */
 export const KAPSO_INBOX_URL = "https://app.kapso.ai";
 
-function formOf(file: File, unit?: string | null) {
+/** collector: undefined = dosyadaki Tahsilat Takibi sütunundan bul · "" = bütün liste · değer = yalnız o tahsilat */
+function formOf(file: File, unit?: string | null, collector?: string) {
   const form = new FormData();
   if (unit) form.append("unit", unit);
+  if (collector !== undefined) form.append("collector", collector);
   form.append("file", file);
   return form;
 }
 
 /** unit: dosya tek bir grup şirketine aitse (AKER, OSGB…) */
-export function previewReceivableImport(file: File, unit?: string | null) {
+export function previewReceivableImport(file: File, unit?: string | null, collector?: string) {
   return apiFetch<ReceivablePreview & { fileName: string }>("/receivables/import/preview", {
     method: "POST",
-    body: formOf(file, unit),
+    body: formOf(file, unit, collector),
   });
 }
 
-export function applyReceivableImport(file: File, unit?: string | null) {
+export function applyReceivableImport(file: File, unit?: string | null, collector?: string) {
   return apiFetch<{ fileName: string; importId: number; preview: ReceivablePreview }>("/receivables/import", {
     method: "POST",
-    body: formOf(file, unit),
+    body: formOf(file, unit, collector),
   });
 }
 
 /* ---------- Tahsilat hareketleri: hangi ay ödedi ---------- */
 
 /** partial: o ayın faturasının bir kısmı ödendi (DİA "Tahsil Edilen") */
-export type CalendarStatus = "paid" | "partial" | "unpaid" | "nodebt" | "none";
+export const GONE_LABEL = "Listeden çıktı";
+
+/** gone: fatura son Excel'de yok, ödeme bilgisi gelmedi (ödendi sayılmaz) */
+export type CalendarStatus = "paid" | "partial" | "unpaid" | "gone" | "nodebt" | "none";
 
 export type PaymentMonth = {
   /** "2026-03" */
@@ -638,6 +848,8 @@ export type PaymentMonth = {
   openLeft?: number;
   /** DİA faturalarından: sonraki Excel'de kapanmış (tamamen ödenmiş) fatura tutarı */
   closed?: number;
+  /** O ay gelen para (yüklemeler arası bakiye düşüşü) */
+  cash?: boolean;
 };
 
 export type PaymentCalendar = {
@@ -654,9 +866,9 @@ export type PaymentCalendar = {
   };
 };
 
-/** Bütün firmalar: s = her ay bir harf (p ödedi, u ödemedi, n borcu yoktu, - bilgi yok) */
+/** Bütün firmalar: s = her ay bir harf (p ödedi, k kısmen, u ödemedi, g listeden çıktı, n borcu yoktu, - bilgi yok) */
 export type CompactCalendar = {
-  /** Her ay bir harf: p ödedi, k kısmen ödedi, u ödemedi, n borcu yoktu, - bilgi yok */
+  /** Her ay bir harf: p ödedi, k kısmen ödedi, u ödemedi, g listeden çıktı, n borcu yoktu, - bilgi yok */
   s: string;
   est: string;
   paid: (number | null)[];
@@ -758,6 +970,21 @@ export function fetchPendingReplyCount() {
   return apiFetch<{ count: number; oldestAt: string | null }>("/receivables/replies/pending-count").then((d) => d.count);
 }
 
+export type PendingReply = {
+  id: number;
+  phone: string;
+  text: string | null;
+  action: ReplyAction | null;
+  receivedAt: string;
+  title: string | null;
+  firmRef: string | null;
+};
+
+/** Bildirimler sayfası: işlenmemiş WhatsApp cevapları (numara başına en son) */
+export function fetchPendingReplies() {
+  return apiFetch<{ items: PendingReply[] }>("/receivables/replies/pending").then((d) => d.items);
+}
+
 /* ---------- Biçimlendirme ---------- */
 
 const money = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 2 });
@@ -788,6 +1015,9 @@ export const formatDateTime = (value: string) =>
 /* ---------- Excel'e aktar ---------- */
 
 /** Ekranda filtrelenmiş liste. Kapso'ya alıcı listesi hazırlamak için de kullanılır. */
+/** Mesajın gittiği iletişim kişisi */
+export const primaryContact = (r: { contacts?: RowContact[] }) => r.contacts?.find((c) => c.isPrimary) ?? null;
+
 export async function downloadReceivablesExcel(rows: ReceivableRow[], fileName: string): Promise<void> {
   // Kütüphane büyük; yalnızca butona basılınca yüklenir
   const { default: ExcelJS } = await import("exceljs");
@@ -806,6 +1036,15 @@ export async function downloadReceivablesExcel(rows: ReceivableRow[], fileName: 
     { header: "Gecikme (gün)", width: 13 },
     { header: "WhatsApp (cep)", width: 16 },
     { header: "Excel'deki telefon", width: 32 },
+    { header: "İletişim kişisi (mesaj buna)", width: 28 },
+    { header: "İletişim kişisi cep", width: 16 },
+    { header: "İletişim kişisi e-posta", width: 28 },
+    { header: "Diğer iletişim kişileri", width: 44 },
+    { header: "Tahsilat takibi", width: 20 },
+    { header: "Sorumlu", width: 22 },
+    { header: "Son not", width: 60 },
+    { header: "Not tarihi", width: 16 },
+    { header: "Notu yazan", width: 20 },
     { header: "Mesaj durumu", width: 22 },
     { header: "Neden", width: 40 },
     { header: "Tahsilat ayarı", width: 16 },
@@ -829,6 +1068,18 @@ export async function downloadReceivablesExcel(rows: ReceivableRow[], fileName: 
       r.overdueDays ?? "",
       r.mobile ?? "",
       r.phoneRaw ?? "",
+      primaryContact(r)?.name ?? "",
+      primaryContact(r) ? formatMobile(primaryContact(r)!.mobile) : "",
+      primaryContact(r)?.email ?? "",
+      (r.contacts ?? [])
+        .filter((c) => !c.isPrimary)
+        .map((c) => [c.name || "isimsiz", formatMobile(c.mobile), c.email].filter(Boolean).join(" "))
+        .join("; "),
+      collectorOf(r),
+      r.assignee?.name ?? "",
+      r.lastNote?.text ?? "",
+      r.lastNote ? formatDateTime(r.lastNote.at) : "",
+      r.lastNote?.user ?? "",
       r.decision.label,
       r.decision.reason ?? "",
       MODE_LABELS[r.firm.mode],

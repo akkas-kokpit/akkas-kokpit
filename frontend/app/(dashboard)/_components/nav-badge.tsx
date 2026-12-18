@@ -27,7 +27,16 @@ import {
   REQUESTS_CHANGED_EVENT,
 } from "@/lib/requests";
 import {
+  fetchProjectBadgeCount,
+  PROJECTS_CHANGED_EVENT,
+} from "@/lib/projects";
+import {
+  fetchWorkTaskBadgeCount,
+  WORK_TASKS_CHANGED_EVENT,
+} from "@/lib/work-tasks";
+import {
   fetchUnreadVisitCount,
+  fetchUnsentDays,
   VISITS_CHANGED_EVENT,
 } from "@/lib/sales-visits";
 import {
@@ -144,8 +153,25 @@ async function loadNewVisits(): Promise<number> {
   return fetchUnreadVisitCount().catch(() => 0);
 }
 
+/** Müşteri Ziyaret Raporum: ziyaret girilip gönderilmemiş günler (yetkisi yoksa 0) */
+async function loadUnsentVisitDays(): Promise<number> {
+  return fetchUnsentDays()
+    .then((days) => days.length)
+    .catch(() => 0);
+}
+
 async function loadRequests(): Promise<number> {
   return fetchRequestBadgeCount().catch(() => 0);
+}
+
+/** İş Paketlerim: bana atanmış ya da açtığım açık iş paketlerinde görmediğim hareketler */
+async function loadProjectTasks(): Promise<number> {
+  return fetchProjectBadgeCount().catch(() => 0);
+}
+
+/** Görevlerim (Görev Yönetimi): atanan ya da atayan olduğum açık görevlerde görmediğim hareketler */
+async function loadWorkTasks(): Promise<number> {
+  return fetchWorkTaskBadgeCount().catch(() => 0);
 }
 
 /** 15 gün içinde biten poliçe, vergi, muayene (izni yoksa 0) */
@@ -189,7 +215,11 @@ type BadgeDef = {
  * - İzin Talepleri (yönetici): ekibinde yeni onaylanan izinler. Anahtardaki
  *   "?izinli=1" menüde rozet çıkmasın diye (menüde bekleyen talepler sayılır).
  * - Müşteri ziyaret raporları: yöneticinin henüz açmadığı ziyaretler
+ * - Müşteri Ziyaret Raporum: ziyaret girilip "Günü kapat ve gönder" denmemiş
+ *   günler (geçmiş günler hemen, bugün 18:30'dan sonra)
  * - Talepler: bana atanmış açık talepler (+ yöneticiye atanmamış yeni talepler)
+ * - Görevlerim: bana atanmış ya da açtığım açık görevlerde görmediğim hareketler
+ *   (yeni atama, yorum, durum değişikliği…)
  *   + ilgili olduğum taleplerdeki okunmamış yanıtlar
  * - Yaklaşanlar: 15 gün içinde biten poliçe, vergi, muayene
  * - KİS: okunmamış mesajlar
@@ -246,13 +276,13 @@ const BADGES: Record<string, BadgeDef> = {
     load: loadLeaveInfo,
     events: [LEAVES_CHANGED_EVENT, LEAVE_INFO_SEEN_EVENT],
     className: "bg-sky-500",
-    label: "yeni onaylanan izin",
+    label: "izin bildirimi",
   },
   "/izin-talepleri?izinli=1": {
     load: loadTeamLeaveInfo,
     events: [LEAVES_CHANGED_EVENT, LEAVE_INFO_SEEN_EVENT],
     className: "bg-sky-500",
-    label: "ekibinde yeni onaylanan izin",
+    label: "ekibinden izin bildirimi",
   },
   "/izinler": {
     load: loadLeaveDecisions,
@@ -266,11 +296,29 @@ const BADGES: Record<string, BadgeDef> = {
     className: "bg-sky-500",
     label: "okunmamış müşteri ziyareti",
   },
+  "/satis-ziyaretlerim": {
+    load: loadUnsentVisitDays,
+    events: [VISITS_CHANGED_EVENT],
+    className: "bg-rose-500",
+    label: "günün ziyaretleri gönderilmedi",
+  },
   "/talepler": {
     load: loadRequests,
     events: [REQUESTS_CHANGED_EVENT, REQUEST_SEEN_EVENT],
     className: "bg-sky-500",
     label: "ilgilenmeniz gereken talep ya da yeni yanıt",
+  },
+  "/gorevlerim": {
+    load: loadProjectTasks,
+    events: [PROJECTS_CHANGED_EVENT],
+    className: "bg-sky-500",
+    label: "iş paketinizde yeni hareket",
+  },
+  "/gorev-yonetimi/gorevlerim": {
+    load: loadWorkTasks,
+    events: [WORK_TASKS_CHANGED_EVENT],
+    className: "bg-sky-500",
+    label: "görevinizde yeni hareket",
   },
   "/ziyaretciler": {
     load: loadExpectedVisitors,
@@ -605,3 +653,4 @@ function CountBadge({
     </span>
   );
 }
+

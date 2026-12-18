@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { History, TriangleAlert, Upload, Wallet } from "lucide-react";
 
 import { useSessionUser } from "@/components/auth/route-guard";
@@ -19,6 +19,7 @@ import {
   formatDay,
   formatMoney,
   formatMoneyShort,
+  collectorOf,
   updateReceivableRules,
   type PaymentCalendars,
   type ReceivableImportSummary,
@@ -37,6 +38,12 @@ import { FirmPanel } from "./receivables/firm-dialog";
 import { RiskView } from "./receivables/risk-view";
 import { groupByFirm, rowUnits, unitKey, type DisplayRow } from "./receivables/rows";
 import { SendDialog, sendTargets } from "./receivables/send-dialog";
+import {
+  AssignmentBar,
+  applyAssignmentFilter,
+  assignmentFilterLabels,
+  type AssignmentFilter,
+} from "./receivables/assignment-bar";
 import { SendProgress } from "./receivables/send-progress";
 import { TableView } from "./receivables/table-view";
 import { TodayView } from "./receivables/today-view";
@@ -95,6 +102,15 @@ export function ReceivablesScreen() {
   const [unitSel, setUnitSel] = useState<string | null>(null);
   const unitList = useMemo(() => (unitSel ? [unitSel] : null), [unitSel]);
   const [opened, setOpened] = useState<DisplayRow | null>(null);
+  /** Firma panelinde kaydedilmemiş not varsa kapatma / başka firma açma önce sorulur */
+  const leaveGuard = useRef<((proceed: () => void) => void) | null>(null);
+  const withGuard = (proceed: () => void) => (leaveGuard.current ? leaveGuard.current(proceed) : proceed());
+  const openFirm = (row: DisplayRow | null) => {
+    if (opened && row?.firmRef === opened.firmRef) return;
+    withGuard(() => setOpened(row));
+  };
+  /** Tahsilat takibi / sorumlu süzgeci: bütün sekmelerde geçerli */
+  const [assignFilter, setAssignFilter] = useState<AssignmentFilter>({ collector: "", assignee: "" });
 
   useEffect(() => {
     if (mode !== "list") return;
@@ -187,18 +203,30 @@ export function ReceivablesScreen() {
       .map((u) => ({ ...u, firms: u.refs.size }))
       .sort((a, b) => a.name.localeCompare(b.name, "tr"));
   }, [rawRows, data?.groupCompanies, data?.unitDates]);
+  /** Tahsilat takibi / sorumlu süzgecinden geçen firmalar (Bugün, Tüm firmalar, Genel durum) */
+  const visibleFirms = useMemo(() => applyAssignmentFilter(selectedFirms, assignFilter), [selectedFirms, assignFilter]);
+  /** Var olan Tahsilat Takibi değerleri (taşırken öneri) */
+  const knownCollectors = useMemo(
+    () =>
+      [...new Set(rawRows.map((r) => collectorOf(r)).filter(Boolean))].sort((a, b) =>
+        a.localeCompare(b, "tr", { numeric: true }),
+      ),
+    [rawRows],
+  );
+  const bulkTargets = useMemo(() => sendTargets(visibleFirms).filter((t) => !t.reminder), [visibleFirms]);
   /** Açık firma paneli: liste yenilenince satırın güncel hâli */
   const openedRow = opened ? (selectedFirms.find((r) => r.firmRef === opened.firmRef) ?? opened) : null;
   const selectedStat = unitSel ? unitStats.find((u) => unitKey(u.name) === unitKey(unitSel)) : null;
   const unknownGroup = new Set(rawRows.filter((r) => !r.unit && r.balance > 0).map((r) => r.firmRef)).size;
-  const debtTotal = selectedFirms.reduce((s, r) => s + (r.balance > 0 ? r.balance : 0), 0);
-  const debtors = selectedFirms.filter((r) => r.balance > 0).length;
+  const debtTotal = visibleFirms.reduce((s, r) => s + (r.balance > 0 ? r.balance : 0), 0);
+  const debtors = visibleFirms.filter((r) => r.balance > 0).length;
 
   if (mode === "upload") {
     return (
       <ReceivableUploadView
         groupCompanies={data?.groupCompanies ?? []}
         initialUnit={unitSel}
+        collectors={knownCollectors}
         onBack={() => setMode("list")}
         onDone={() => {
           setImportId(null);
@@ -226,10 +254,9 @@ export function ReceivablesScreen() {
   return (
     // Masaüstünde tek ekran: sayfa kaymaz; listeler kendi içinde kayar
     // Büyük ekranda (genişlik ≥1280, yükseklik ≥820) sayfa ekrana sığar; küçük ekranda sayfa normal kayar
-    <div className="flex flex-col gap-3 xl:[@media(min-height:820px)]:h-[calc(100dvh-146px)]">
-      <header className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-border bg-card px-4 py-2.5">
+    <div className="flex flex-col gap-2 xl:[@media(min-height:820px)]:h-[calc(100dvh-146px)]">
+      <header className="flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-xl border border-border bg-card px-4 py-1.5">
         <div className="flex min-w-0 flex-col">
-          <span className="text-[11px] text-muted-foreground">Tahsilat Yönetimi</span>
           <h1 className="text-lg font-semibold leading-tight tracking-tight">
             Cari Borçlar{unitSel ? ` · ${unitSel}` : ""}
             {data && current ? ` · ${formatMoneyShort(debtTotal)}` : ""}
@@ -258,7 +285,7 @@ export function ReceivablesScreen() {
                 aria-current={view === v.key ? "page" : undefined}
                 onClick={() => setView(v.key)}
                 className={cn(
-                  "rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors",
+                  "rounded-md px-3 py-1 text-sm font-medium transition-colors",
                   view === v.key ? "bg-card shadow-sm" : "text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -343,16 +370,48 @@ export function ReceivablesScreen() {
         />
       )}
 
+      {data && current && (
+        <AssignmentBar
+          rows={selectedFirms}
+          visibleRows={visibleFirms}
+          filter={assignFilter}
+          onFilter={setAssignFilter}
+          viewAll={data.viewAll !== false}
+          sendable={bulkTargets.length}
+          showBulk={canSend}
+          canBulkSend={canSend && !importId && data.kapso.canSend}
+          bulkHint={
+            !canSend
+              ? null
+              : importId
+                ? "Eski yükleme açık"
+                : !data.kapso.canSend
+                  ? "WhatsApp kapalı"
+                  : data.kapso.testTo
+                    ? "Test modu: en fazla 3 firma, yalnız test numarasına"
+                    : null
+          }
+          onBulkSend={() => setSending("send")}
+          onAssignmentsChanged={() => void refreshQuietly()}
+        />
+      )}
+
+      {data && current && data.viewAll === false && rawRows.length === 0 && (
+        <p className="rounded-xl border border-border bg-card px-4 py-6 text-center text-sm text-muted-foreground">
+          Size henüz firma atanmadı. Tahsilat sorumlunuz atama yapınca firmalarınız burada görünür.
+        </p>
+      )}
+
       {data && current && view === "today" && (
         <TodayView
-          rows={selectedFirms}
+          rows={visibleFirms}
           units={unitList}
           calendars={calendars}
           today={data.today}
           kapsoReady={data.kapso.canSend}
           canSend={canSend && !importId}
           canManage={canManage}
-          onOpen={setOpened}
+          onOpen={openFirm}
           onChanged={refreshQuietly}
           onSendAll={(kind) => setSending(kind)}
         />
@@ -360,19 +419,28 @@ export function ReceivablesScreen() {
 
       {data && current && view === "table" && (
         <TableView
-          rows={selectedFirms}
+          rows={visibleFirms}
           today={data.today}
           calendars={calendars}
-          onOpen={setOpened}
+          onOpen={openFirm}
           openedRef={opened?.firmRef ?? null}
           fileDay={current.createdAt.slice(0, 10)}
+          outerFilters={{
+            labels: assignmentFilterLabels(selectedFirms, assignFilter),
+            onClear: () => setAssignFilter({ collector: "", assignee: "" }),
+          }}
         />
       )}
 
-      {data && current && view === "risk" && <RiskView rows={selectedFirms} calendars={calendars} onOpen={setOpened} />}
+      {data && current && view === "risk" && <RiskView rows={visibleFirms} calendars={calendars} onOpen={openFirm} />}
 
       {data && openedRow && (
-        <SidePanel label={`${openedRow.title} · firma detayı`} onClose={() => setOpened(null)} size="lg" showClose={false}>
+        <SidePanel
+          label={`${openedRow.title} · firma detayı`}
+          onClose={() => withGuard(() => setOpened(null))}
+          size="lg"
+          showClose={false}
+        >
           <FirmPanel
             key={openedRow.firmRef}
             row={openedRow}
@@ -380,6 +448,9 @@ export function ReceivablesScreen() {
             canSend={canSend}
             kapsoReady={data.kapso.canSend}
             today={data.today}
+            viewAll={data.viewAll !== false}
+            collectors={knownCollectors}
+            guardRef={leaveGuard}
             onClose={() => setOpened(null)}
             onChanged={() => void refreshQuietly()}
           />
@@ -389,7 +460,7 @@ export function ReceivablesScreen() {
       {data && (
         <SendDialog
           open={!!sending}
-          targets={sendTargets(selectedFirms).filter((t) => (sending === "promise" ? t.reminder : !t.reminder))}
+          targets={sendTargets(visibleFirms).filter((t) => (sending === "promise" ? t.reminder : !t.reminder))}
           units={unitList}
           today={data.today}
           dailyLimit={data.settings.dailyLimit}
@@ -437,18 +508,17 @@ function CompanyTabs({
 }) {
   const tab = (active: boolean) =>
     cn(
-      "flex shrink-0 flex-col items-start gap-0.5 rounded-lg border px-3 py-1.5 text-left transition-colors",
+      "flex shrink-0 items-center gap-2 rounded-lg border px-3 py-1 text-left transition-colors",
       active ? "border-primary bg-primary/5 ring-1 ring-primary" : "border-border bg-card hover:bg-muted/50",
     );
   const totalUnchecked = stats.reduce((t, u) => t + u.unchecked, 0);
   return (
-    <nav className="flex items-stretch gap-2 overflow-x-auto pb-0.5" aria-label="Grup şirketleri">
+    <nav className="flex items-stretch gap-1.5 overflow-x-auto" aria-label="Grup şirketleri">
       <button type="button" className={tab(!selected)} onClick={() => onChange(null)} aria-current={!selected ? "page" : undefined}>
         <span className="text-sm font-semibold">Tümü</span>
-        <span className="text-[11px] text-muted-foreground">firma bazında toplam</span>
         {(totalUnchecked > 0 || unknown > 0) && (
           <span className="text-[10px] font-medium text-amber-800">
-            {[totalUnchecked > 0 && `${totalUnchecked} kontrol`, unknown > 0 && `${unknown} şirketsiz`].filter(Boolean).join(" · ")}
+            {[totalUnchecked > 0 && `${totalUnchecked} listede yok`, unknown > 0 && `${unknown} şirketsiz`].filter(Boolean).join(" · ")}
           </span>
         )}
       </button>
@@ -480,7 +550,7 @@ function CompanyTabs({
             >
               {stale && <TriangleAlert className="size-3" aria-hidden />}
               {u.seenAt ? `Güncel: ${formatDay(u.seenAt).slice(0, 5)}${stale ? ` · ${age} gün önce` : ""}` : "Yüklenmedi"}
-              {u.unchecked > 0 && <span className="rounded bg-amber-100 px-1 font-medium text-amber-900">{u.unchecked} kontrol</span>}
+              {u.unchecked > 0 && <span className="rounded bg-amber-100 px-1 font-medium text-amber-900">{u.unchecked} listede yok</span>}
             </span>
           </button>
         );

@@ -25,6 +25,8 @@
 import ExcelJS from "exceljs";
 
 import { AppError } from "../errors/app-error.js";
+import { codeKeyOf, unitKeyOf } from "../utils/cari-code.js";
+import { knownCodeUnits, unitOfCode } from "./cari-code-units.js";
 import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
 import {
   coreTokens,
@@ -54,6 +56,7 @@ export const CUSTOMER_HEADERS = {
   "vergi dairesi": "taxOffice",
   "adres 1": "address1",
   "adres 2": "address2",
+  "cari kart kodu": "code",
 } as const;
 
 /** Hata mesajlarında gösterilen başlıklar */
@@ -67,6 +70,7 @@ const HEADER_LABELS: Record<keyof typeof CUSTOMER_HEADERS, string> = {
   "vergi dairesi": "Vergi Dairesi",
   "adres 1": "Adres 1",
   "adres 2": "Adres 2",
+  "cari kart kodu": "Cari Kart Kodu",
 };
 
 type Field = (typeof CUSTOMER_HEADERS)[keyof typeof CUSTOMER_HEADERS];
@@ -78,6 +82,8 @@ export type ParsedCustomerSheet = {
   emptyRows: number;
   /** Ünvanı boş olduğu için atlanan Excel satırları */
   noTitleRows: number[];
+  /** Cari Kart Kodu boş satırlar: yüklenmez (firma cari koduyla tanınır) */
+  noCodeRows: { row: number; title: string }[];
 };
 
 const digits = (value: string | null | undefined) => (value ?? "").replace(/\D/g, "");
@@ -131,13 +137,14 @@ export async function readCustomerWorkbook(
 
   const rows: CustomerRow[] = [];
   const noTitleRows: number[] = [];
+  const noCodeRows: { row: number; title: string }[] = [];
   let emptyRows = 0;
 
   sheet.eachRow({ includeEmpty: false }, (excelRow, rowNumber) => {
     if (rowNumber === 1) return;
     const row: CustomerRow = {
       row: rowNumber, name: null, title: null, address1: null, address2: null,
-      district: null, city: null, taxOffice: null, taxNumber: null, tcNo: null,
+      district: null, city: null, taxOffice: null, taxNumber: null, tcNo: null, code: null,
     };
     for (const [col, field] of columns) {
       const text = excelRow.getCell(col).text.replace(/\s+/g, " ").trim();
@@ -155,6 +162,11 @@ export async function readCustomerWorkbook(
     }
     row.taxNumber = digits(row.taxNumber) || row.taxNumber;
     row.tcNo = digits(row.tcNo) || null;
+    row.code = row.code ? codeKeyOf(row.code) : null;
+    if (!row.code) {
+      noCodeRows.push({ row: rowNumber, title: row.title });
+      return;
+    }
     rows.push(row);
   });
 
@@ -162,10 +174,14 @@ export async function readCustomerWorkbook(
     throw invalidFile(`Dosyada ${rows.length} firma satırı var; en fazla ${MAX_ROWS} satır yüklenebilir.`);
   }
   if (rows.length === 0) {
-    throw invalidFile("Dosyada yüklenecek firma satırı bulunamadı (Ünvan sütunu boş).");
+    throw invalidFile(
+      noCodeRows.length
+        ? `Dosyada yüklenecek firma satırı yok: ${noCodeRows.length} satırın Cari Kart Kodu boş.`
+        : "Dosyada yüklenecek firma satırı bulunamadı (Ünvan sütunu boş).",
+    );
   }
 
-  return { sheetName: sheet.name, rows, emptyRows, noTitleRows };
+  return { sheetName: sheet.name, rows, emptyRows, noTitleRows, noCodeRows };
 }
 
 /* =================================================================
@@ -209,7 +225,7 @@ const noNumberKey = (title: string | null, city: string | null) =>
 const existingAsRow = (firm: ExistingFirm): CustomerRow => ({
   row: 0, name: null, title: firm.name, address1: firm.address1, address2: firm.address2,
   district: firm.district, city: firm.city, taxOffice: firm.taxOffice,
-  taxNumber: firm.taxNumber, tcNo: firm.tcNo,
+  taxNumber: firm.taxNumber, tcNo: firm.tcNo, code: null,
 });
 
 type CreateAction = {
@@ -231,6 +247,9 @@ type UpdateAction = {
   ambiguous: boolean;
 };
 
+/** Kaydedilecek cari kodu: mevcut firmaya (customerId) ya da yeni firmaya (groupKey) */
+type CodeLink = { customerId: number | null; groupKey: string | null; unit: string; unitKey: string; code: string };
+
 export type CustomerImportPlan = {
   creates: CreateAction[];
   updates: UpdateAction[];
@@ -246,6 +265,10 @@ export type CustomerImportPlan = {
   }[];
   /** Excel içinde birbirine birleşen satır sayısı (aynı firmanın farklı birim satırları) */
   inFileMergedRows: number;
+  /** Kaydedilecek cari kodları */
+  codeLinks: CodeLink[];
+  /** Cari koduyla bulunan firma sayısı */
+  codeMatched: number;
 };
 
 export async function planCustomerImport(
@@ -256,6 +279,12 @@ export async function planCustomerImport(
     where: { source: "CARI", mergedIntoId: null },
     select: existingSelect,
   });
+  // Kayıtlı cari kodları: grup şirketi + kod → firma
+  const savedCodes = await db.customerCode.findMany({ select: { unitKey: true, code: true, customerId: true } });
+  // Firma cari koduyla tanınır: kayıtlı kodun grup şirketi dosyadaki "Firma Adı" yazımından bağımsız
+  const knownCodes = await knownCodeUnits(db);
+  const byCode = new Map(savedCodes.map((c) => [`${c.unitKey}|${c.code}`, c.customerId]));
+  const existingById = new Map(existing.map((f) => [f.id, f]));
 
   // Birim adları: aynı birim farklı yazılmışsa ("Osgb" / "OSGB") veritabanındaki yazım kullanılır
   const knownUnits = new Map<string, string>();
@@ -299,16 +328,48 @@ export async function planCustomerImport(
   const groups = dedupeCustomers(rows);
   const creates: CreateAction[] = [];
   const updatesById = new Map<number, UpdateAction>();
+  const codeLinks: CodeLink[] = [];
+  let codeMatched = 0;
+  /** Grubun satırlarındaki cari kodları (grup şirketiyle) */
+  const codesOf = (group: DedupeGroup) => {
+    const seen = new Set<string>();
+    const out: { unit: string; unitKey: string; code: string }[] = [];
+    for (const r of [group.kept, ...group.merged]) {
+      if (!r.code) continue;
+      const found = unitOfCode(knownCodes, r.code);
+      const unit = (found ? found.unit : null) ?? unitOfRow.get(r) ?? r.name ?? "";
+      const unitKey = found ? found.unitKey : unitKeyOf(unit);
+      const key = `${unitKey}|${codeKeyOf(r.code)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ unit, unitKey, code: r.code });
+    }
+    return out;
+  };
 
   for (const group of groups) {
     const kept = group.kept;
     const tokens = coreTokens(kept.title);
     const id = idNumber(kept);
 
-    let target: ExistingFirm | undefined = byKey.get(group.key);
+    const groupCodes = codesOf(group);
+    let target: ExistingFirm | undefined;
     let reason = "Aynı firma (daha önce yüklenmiş)";
     let ambiguous = false;
     let sameNumberFirms: ExistingFirm[] = [];
+
+    // 1) Cari Kart Kodu (grup şirketiyle): en güvenilir eşleşme
+    const byCodeIds = [
+      ...new Set(groupCodes.map((c) => byCode.get(`${c.unitKey}|${c.code}`)).filter((x): x is number => x !== undefined)),
+    ].filter((cid) => existingById.has(cid));
+    if (byCodeIds.length) {
+      target = existingById.get(byCodeIds[0]);
+      ambiguous = byCodeIds.length > 1;
+      const c = groupCodes.find((g) => byCode.get(`${g.unitKey}|${g.code}`) === byCodeIds[0])!;
+      reason = `Aynı cari kodu (${c.unit} ${c.code})`;
+      codeMatched++;
+    }
+    if (!target) target = byKey.get(group.key);
 
     if (!target && id) {
       const list = byNumber.get(id) ?? [];
@@ -332,7 +393,12 @@ export async function planCustomerImport(
 
     if (!target) {
       creates.push({ group, units: groupUnits(group), sameNumberFirms: sameNumberFirms.map((f) => f.name) });
+      for (const c of groupCodes) codeLinks.push({ customerId: null, groupKey: group.key, ...c });
       continue;
+    }
+    // Kodu bu firmaya yaz (yeni kod ya da başka firmadaysa düzeltilir)
+    for (const c of groupCodes) {
+      if (byCode.get(`${c.unitKey}|${c.code}`) !== target.id) codeLinks.push({ customerId: target.id, groupKey: null, ...c });
     }
 
     const action =
@@ -365,6 +431,8 @@ export async function planCustomerImport(
     units: [...unitStats.values()].sort((a, b) => b.rowCount - a.rowCount),
     userMerges: await planUserMerges(db, existing, creates),
     inFileMergedRows: groups.reduce((n, g) => n + g.merged.length, 0),
+    codeLinks,
+    codeMatched,
   };
 }
 
@@ -486,7 +554,7 @@ export function buildImportPreview(sheet: ParsedCustomerSheet, plan: CustomerImp
   return {
     sheetName: sheet.sheetName,
     counts: {
-      excelRows: sheet.rows.length + sheet.noTitleRows.length,
+      excelRows: sheet.rows.length + sheet.noTitleRows.length + sheet.noCodeRows.length,
       newFirms: newFirms.length,
       updatedFirms: updatedFirms.length,
       addedUnits: updatedFirms.filter((f) => f.addedUnits.length).length,
@@ -496,6 +564,9 @@ export function buildImportPreview(sheet: ParsedCustomerSheet, plan: CustomerImp
       inFileMergedRows: plan.inFileMergedRows,
       skippedNoTitle: sheet.noTitleRows.length,
       emptyRows: sheet.emptyRows,
+      codeMatched: plan.codeMatched,
+      newCodes: plan.codeLinks.length,
+      noCode: sheet.noCodeRows.length,
     },
     units: plan.units,
     newFirms: limit(newFirms),
@@ -504,6 +575,7 @@ export function buildImportPreview(sheet: ParsedCustomerSheet, plan: CustomerImp
     review: limit(review),
     userMerges: limit(plan.userMerges),
     skippedRows: limit(sheet.noTitleRows),
+    noCodeRows: limit(sheet.noCodeRows),
     listLimit: LIST_LIMIT,
   };
 }
@@ -545,10 +617,10 @@ export async function applyCustomerImport(
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(${IMPORT_LOCK_ID}::bigint)::text AS locked`;
       const plan = await planCustomerImport(tx, sheet.rows);
 
-      const createdFirms: { id: number; name: string; units: string[] }[] = [];
+      const createdFirms: { id: number; name: string; units: string[]; importKey: string | null }[] = [];
       for (let i = 0; i < plan.creates.length; i += BATCH_SIZE) {
         const batch = await tx.customer.createManyAndReturn({
-          select: { id: true, name: true, units: true },
+          select: { id: true, name: true, units: true, importKey: true },
           data: plan.creates.slice(i, i + BATCH_SIZE).map(({ group, units }) => {
             const r = group.kept;
             return {
@@ -586,6 +658,26 @@ export async function applyCustomerImport(
         });
       }
 
+      // Cari kodları: yeni kod eklenir, başka firmada duran kod bu firmaya geçer
+      const createdByKey = new Map(createdFirms.map((f) => [f.importKey, f.id]));
+      // skipDuplicates ile atlanan (aynı anahtarlı) yeni firmalar: anahtarıyla bulunur
+      const missingKeys = plan.codeLinks
+        .filter((l) => l.groupKey && !createdByKey.has(l.groupKey))
+        .map((l) => l.groupKey!);
+      if (missingKeys.length) {
+        const found = await tx.customer.findMany({ where: { importKey: { in: missingKeys } }, select: { id: true, importKey: true } });
+        for (const f of found) createdByKey.set(f.importKey, f.id);
+      }
+      for (const link of plan.codeLinks) {
+        const customerId = link.customerId ?? createdByKey.get(link.groupKey);
+        if (!customerId) continue;
+        await tx.customerCode.upsert({
+          where: { unitKey_code: { unitKey: link.unitKey, code: link.code } },
+          create: { customerId, unit: link.unit, unitKey: link.unitKey, code: link.code },
+          update: { customerId, unit: link.unit },
+        });
+      }
+
       const mergedUserFirms = await mergeUserFirmsIntoCari(tx);
 
       const result: CustomerImportResult = {
@@ -602,7 +694,7 @@ export async function applyCustomerImport(
         data: {
           fileName: meta.fileName.slice(0, 255),
           sheetName: sheet.sheetName,
-          excelRows: sheet.rows.length + sheet.noTitleRows.length,
+          excelRows: sheet.rows.length + sheet.noTitleRows.length + sheet.noCodeRows.length,
           ...result,
           // Yükleme anındaki önizlemenin aynısı: geçmişte aynı ekran gösterilir
           details: {
