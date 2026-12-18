@@ -29,6 +29,7 @@ import {
 import { isUniqueConstraintError } from "../utils/prisma-errors.js";
 import { titleCaseName } from "../utils/title-case.js";
 import { auditLogService } from "./audit-log.service.js";
+import { sendPushToUser } from "./push.service.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Bir toplantı en fazla bu kadar sürebilir */
@@ -315,6 +316,7 @@ export class VisitorService {
                 : `Ön kayıt: ${created.visitorName}, ${formatIstanbulDateTime(expectedAt!)}`,
         });
 
+        if (input.checkInNow) this.notifyArrival(created, actorId);
         return this.serialize(created, todayRange().start);
     }
 
@@ -438,6 +440,10 @@ export class VisitorService {
             details: `Düzenlendi: ${updated.visitorName}`,
         });
 
+        // İçerideki ziyaretçinin ziyaret ettiği kişi değiştiyse yeni kişiye bildirim
+        if (updated.status === "CHECKED_IN" && data.hostId !== undefined) {
+            this.notifyArrival(updated, actorId);
+        }
         return this.serialize(updated, todayRange().start);
     }
 
@@ -492,7 +498,9 @@ export class VisitorService {
             details: `Giriş: ${existing.visitorName}`,
         });
 
-        return this.serialize((await this.repository.findById(id))!, todayRange().start);
+        const fresh = (await this.repository.findById(id))!;
+        this.notifyArrival(fresh, actorId);
+        return this.serialize(fresh, todayRange().start);
     }
 
     async checkOut(actorId: number, id: number): Promise<VisitItem> {
@@ -777,6 +785,27 @@ export class VisitorService {
             module: "VISITOR",
             entityId: `ayar-${entityId}`,
             details,
+        });
+    }
+
+    /**
+     * Ziyaretçi giriş yapınca ziyaret edilen kişiye telefon / bilgisayar
+     * bildirimi. Arka planda gider; hata girişi durdurmaz. Girişi kişinin
+     * kendisi yaptıysa gitmez.
+     */
+    private notifyArrival(visit: VisitWithRelations, actorId: number): void {
+        if (visit.hostId === actorId) return;
+
+        const others = visit.guestCount > 1 ? ` ve ${visit.guestCount - 1} kişi` : "";
+        const company = visit.company ? ` (${visit.company})` : "";
+        const room = visit.room ? ` Toplantı yeri: ${visit.room.name}.` : "";
+        void sendPushToUser(visit.hostId, {
+            title: "Ziyaretçiniz geldi",
+            body: `${visit.visitorName}${company}${others}.${room}`,
+            url: "/ziyaretcilerim",
+            tag: `visit-${visit.id}`,
+        }).catch((error) => {
+            console.error("[bildirim] Ziyaretçi bildirimi gönderilemedi:", error);
         });
     }
 
