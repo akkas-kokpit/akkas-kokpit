@@ -176,7 +176,7 @@ export function ProjectDetailScreen() {
       })
       .catch((err) => {
         setTasks(previous);
-        showToast({ kind: "error", title: err instanceof Error ? err.message : "Görev taşınamadı." });
+        showToast({ kind: "error", title: err instanceof Error ? err.message : "İş paketi taşınamadı." });
       });
   }
 
@@ -256,7 +256,7 @@ export function ProjectDetailScreen() {
         {canWork && (
           <Button className="h-10 px-4 font-semibold" onClick={() => setNewTaskStatus("TODO")}>
             <Plus aria-hidden />
-            Yeni görev
+            Yeni iş paketi
           </Button>
         )}
       </header>
@@ -285,7 +285,7 @@ export function ProjectDetailScreen() {
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <label className="flex h-9 w-full items-center gap-2 rounded-lg border border-input bg-background px-2.5 focus-within:ring-2 focus-within:ring-ring sm:w-52">
               <Search className="size-4 text-muted-foreground" aria-hidden />
-              <span className="sr-only">Görev ara</span>
+              <span className="sr-only">İş paketi ara</span>
               <input
                 type="search"
                 value={query}
@@ -375,7 +375,7 @@ export function ProjectDetailScreen() {
                 onChange={(event) => setShowCancelled(event.target.checked)}
                 className="size-4 accent-[var(--primary)]"
               />
-              İptal edilen görevleri göster ({cancelledCount})
+              İptal edilen iş paketlerini göster ({cancelledCount})
             </label>
           )}
         </>
@@ -385,7 +385,7 @@ export function ProjectDetailScreen() {
         <TaskTable
           tasks={visible}
           hrefOf={(task) => `/projeler/${project.id}/gorevler/${task.id}`}
-          emptyText={tasks.length === 0 ? "Bu projede henüz görev yok." : "Bu süzgece uygun görev yok."}
+          emptyText={tasks.length === 0 ? "Bu projede henüz iş paketi yok." : "Bu süzgece uygun iş paketi yok."}
         />
       )}
 

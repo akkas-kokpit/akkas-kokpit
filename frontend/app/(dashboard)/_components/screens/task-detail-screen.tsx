@@ -112,7 +112,7 @@ export function TaskDetailScreen() {
       setLoadError(null);
     } catch (err) {
       if (err instanceof ApiError && (err.status === 404 || err.status === 422)) setNotFound(true);
-      else setLoadError(err instanceof Error ? err.message : "Görev yüklenemedi.");
+      else setLoadError(err instanceof Error ? err.message : "İş paketi yüklenemedi.");
     }
   }, [taskId, projectId]);
 
@@ -155,8 +155,8 @@ export function TaskDetailScreen() {
     return (
       <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border bg-card px-4 py-20 text-center">
         <CircleAlert className="size-8 text-muted-foreground" aria-hidden />
-        <p className="font-medium">Görev bulunamadı</p>
-        <p className="max-w-sm text-sm text-muted-foreground">Görev silinmiş ya da bu projenin üyesi olmayabilirsiniz.</p>
+        <p className="font-medium">İş paketi bulunamadı</p>
+        <p className="max-w-sm text-sm text-muted-foreground">İş paketi silinmiş ya da bu projenin üyesi olmayabilirsiniz.</p>
         <Link href="/projeler" className="text-sm font-semibold text-primary hover:underline">
           Projelere dön
         </Link>
@@ -228,13 +228,13 @@ export function TaskDetailScreen() {
   function eventText(event: TaskEvent): string | null {
     switch (event.type) {
       case "CREATED":
-        return "görevi oluşturdu";
+        return "iş paketini oluşturdu";
       case "STATUS_CHANGED":
         return `durumu “${TASK_STATUS_LABELS[event.toValue as TaskStatus] ?? event.toValue}” yaptı`;
       case "ASSIGNED":
         if (!event.toValue) return "atamayı kaldırdı";
-        if (Number(event.toValue) === event.actor?.id) return "görevi üstlendi";
-        return `görevi ${nameOf(event.toValue)} kişisine atadı`;
+        if (Number(event.toValue) === event.actor?.id) return "iş paketini üstlendi";
+        return `iş paketini ${nameOf(event.toValue)} kişisine atadı`;
       case "PRIORITY_CHANGED":
         return `önceliği “${TASK_PRIORITY_LABELS[event.toValue as TaskPriority] ?? event.toValue}” yaptı`;
       case "START_DATE_CHANGED":
@@ -246,7 +246,7 @@ export function TaskDetailScreen() {
       case "DESCRIPTION_CHANGED":
         return "açıklamayı güncelledi";
       case "SUBTASK_ADDED":
-        return `${event.toValue} alt görevini ekledi`;
+        return `${event.toValue} alt iş paketini ekledi`;
       case "LABELS_CHANGED":
         return `etiketleri güncelledi: ${labelsOf(event.toValue)}`;
       case "ATTACHMENT_ADDED":
@@ -281,7 +281,7 @@ export function TaskDetailScreen() {
               title:
                 failedFiles.length > 0
                   ? `${created.code} oluşturuldu; şu dosyalar yüklenemedi: ${failedFiles.join(", ")}`
-                  : `${created.code} alt görevi oluşturuldu`,
+                  : `${created.code} alt iş paketi oluşturuldu`,
             });
             if (!again) setShowNewSubtask(false);
           }}
@@ -389,11 +389,11 @@ export function TaskDetailScreen() {
             disabled={busy}
             onClick={() =>
               setConfirm({
-                title: "Görevi sil",
+                title: "İş paketini sil",
                 description:
                   task.descendantCount > 0
-                    ? `“${task.title}” görevi ve ${task.descendantCount} alt görevi, yorumları ve dosyalarıyla birlikte kalıcı olarak silinecek. Bunun yerine durumunu “İptal” yapabilirsiniz.`
-                    : `“${task.title}” görevi, yorumları ve dosyalarıyla birlikte kalıcı olarak silinecek. Bunun yerine durumunu “İptal” yapabilirsiniz.`,
+                    ? `“${task.title}” iş paketi ve ${task.descendantCount} alt iş paketi, yorumları ve dosyalarıyla birlikte kalıcı olarak silinecek. Bunun yerine durumunu “İptal” yapabilirsiniz.`
+                    : `“${task.title}” iş paketi, yorumları ve dosyalarıyla birlikte kalıcı olarak silinecek. Bunun yerine durumunu “İptal” yapabilirsiniz.`,
                 confirmLabel: "Sil",
                 destructive: true,
                 run: () => {
@@ -402,7 +402,7 @@ export function TaskDetailScreen() {
                     .then(() => router.push(`/projeler/${project.id}`))
                     .catch((err) => {
                       setBusy(false);
-                      showToast({ kind: "error", title: err instanceof Error ? err.message : "Görev silinemedi." });
+                      showToast({ kind: "error", title: err instanceof Error ? err.message : "İş paketi silinemedi." });
                     });
                 },
               })
@@ -542,7 +542,7 @@ export function TaskDetailScreen() {
             <div className="flex items-center justify-between gap-2">
               <h2 id="task-subtasks" className="flex items-center gap-2 text-sm font-semibold">
                 <ListTree className="size-4 text-muted-foreground" aria-hidden />
-                Alt görevler
+                Alt iş paketleri
                 {task.subtaskCount > 0 && (
                   <span className="text-xs font-normal text-muted-foreground">
                     {task.subtaskDoneCount}/{task.subtaskCount} kapandı
@@ -552,14 +552,14 @@ export function TaskDetailScreen() {
               {canEdit && (
                 <Button variant="ghost" size="sm" className="h-8" onClick={() => setShowNewSubtask(true)}>
                   <Plus aria-hidden />
-                  Alt görev ekle
+                  Alt iş paketi ekle
                 </Button>
               )}
             </div>
             {task.subtaskCount > 0 && (
               <div
                 role="progressbar"
-                aria-label="Alt görev ilerlemesi"
+                aria-label="Alt iş paketi ilerlemesi"
                 aria-valuenow={Math.round((task.subtaskDoneCount / task.subtaskCount) * 100)}
                 aria-valuemin={0}
                 aria-valuemax={100}
@@ -573,7 +573,7 @@ export function TaskDetailScreen() {
             )}
             {task.subtasks.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                Alt görev yok.{canEdit && " İşi parçalara bölmek için “Alt görev ekle”yi kullanın."}
+                Alt iş paketi yok.{canEdit && " İşi parçalara bölmek için “Alt iş paketi ekle”yi kullanın."}
               </p>
             ) : (
               <ul className="flex flex-col divide-y divide-secondary rounded-xl border border-border">
@@ -593,7 +593,7 @@ export function TaskDetailScreen() {
                         {sub.title}
                       </span>
                       {sub.subtaskCount > 0 && (
-                        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" title="Alt görevleri">
+                        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" title="Alt iş paketleri">
                           <ListTree className="size-3.5" aria-hidden />
                           {sub.subtaskDoneCount}/{sub.subtaskCount}
                         </span>
@@ -696,7 +696,7 @@ export function TaskDetailScreen() {
                   </p>
                 )}
                 <div className="flex items-center justify-between gap-2 border-t border-border bg-card px-3 py-2">
-                  <span className="text-xs text-muted-foreground">Görevi açan ve atanan kişi e-postayla bilgilendirilir.</span>
+                  <span className="text-xs text-muted-foreground">İş paketini açan ve atanan kişi e-postayla bilgilendirilir.</span>
                   <Button size="sm" className="h-9 px-4 font-semibold" disabled={busy} onClick={sendComment}>
                     Gönder
                   </Button>
@@ -747,7 +747,7 @@ export function TaskDetailScreen() {
                 <PersonPicker
                   people={project.members}
                   excludeIds={task.assignee ? [task.assignee.id] : []}
-                  label="Görevi ata"
+                  label="İş paketini ata"
                   triggerLabel={task.assignee ? "Değiştir" : "Ata"}
                   allowNone={Boolean(task.assignee)}
                   disabled={busy}

@@ -182,7 +182,7 @@ export function ProjectSettings({
                       description:
                         member.teams.length > 0
                           ? `${personName(member)} tek tek eklenmiş üyeliğinden çıkarılacak; ${member.teams.join(", ")} ekibi üzerinden üye olarak projede kalır.`
-                          : `${personName(member)} projeyi göremeyecek. Kendisine atanmış görevler üzerinde kalır; başkasına atamanız gerekebilir.`,
+                          : `${personName(member)} projeyi göremeyecek. Kendisine atanmış iş paketleri üzerinde kalır; başkasına atamanız gerekebilir.`,
                       confirmLabel: "Çıkar",
                       destructive: true,
                       run: () => void act(() => removeProjectMember(project.id, member.id), "Kişi çıkarıldı"),
@@ -299,7 +299,7 @@ export function ProjectSettings({
                         onClick={() =>
                           setConfirm({
                             title: "Etiketi sil",
-                            description: `“${label.name}” etiketi silinecek ve bütün görevlerden kaldırılacak.`,
+                            description: `“${label.name}” etiketi silinecek ve bütün iş paketlerinden kaldırılacak.`,
                             confirmLabel: "Sil",
                             destructive: true,
                             run: () => void act(() => deleteProjectLabel(label.id), "Etiket silindi"),
@@ -470,7 +470,7 @@ export function ProjectSettings({
                     setConfirm({
                       title: "Projeyi arşivle",
                       description:
-                        "Proje salt okunur olur: görevler görülür ama değiştirilemez. İstediğiniz zaman arşivden çıkarabilirsiniz.",
+                        "Proje salt okunur olur: iş paketleri görülür ama değiştirilemez. İstediğiniz zaman arşivden çıkarabilirsiniz.",
                       confirmLabel: "Arşivle",
                       run: () => void act(() => setProjectArchived(project.id, true), "Proje arşivlendi"),
                     })
