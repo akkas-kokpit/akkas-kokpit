@@ -6,6 +6,8 @@ import { authenticate, requirePasswordChanged, requirePermission } from "../midd
 import { validate } from "../middlewares/validate.js";
 import {
   adjustmentCreateSchema,
+  bulkCreateSchema,
+  bulkDeleteSchema,
   closePeriodSchema,
   generateTimesheetsSchema,
   idParamSchema,
@@ -29,7 +31,10 @@ import {
   solveGrossForNet,
 } from "../services/payroll/payroll-engine.js";
 import {
+  bulkCreateTimesheets,
+  bulkDeleteTimesheets,
   calculatePeriod,
+  getBulkScreen,
   calculateTimesheets,
   createAdjustments,
   createTimesheet,
@@ -50,6 +55,7 @@ import {
   setTimesheetsApproved,
   updateTimesheet,
   type AdjustmentInput,
+  type BulkDefaults,
   type TimesheetInput,
   type WageCardInput,
 } from "../services/payroll/payroll.service.js";
@@ -194,6 +200,21 @@ payrollRouter.get("/timesheets", manage, validate(periodQuerySchema), handle((re
 payrollRouter.post("/timesheets/generate", manage, validate(generateTimesheetsSchema), handle((req) => {
   const body = req.body as { year: number; month: number; overwrite: boolean };
   return generateTimesheets(body.year, body.month, body.overwrite, req.user!.id);
+}));
+
+payrollRouter.get("/toplu-puantaj", manage, validate(periodQuerySchema), handle((req) => {
+  const { year, month } = period(req);
+  return getBulkScreen(year, month);
+}));
+
+payrollRouter.post("/toplu-puantaj", manage, validate(bulkCreateSchema), handle((req) => {
+  const body = req.body as { year: number; month: number; userIds: number[]; overwrite: boolean; defaults: BulkDefaults };
+  return bulkCreateTimesheets(body.year, body.month, body.userIds, body.defaults, body.overwrite, req.user!.id);
+}));
+
+payrollRouter.post("/toplu-puantaj/delete", manage, validate(bulkDeleteSchema), handle((req) => {
+  const body = req.body as { year: number; month: number; userIds: number[] };
+  return bulkDeleteTimesheets(body.year, body.month, body.userIds);
 }));
 
 payrollRouter.get("/puantaj-fisleri", manage, validate(puantajListQuerySchema), handle((req) =>

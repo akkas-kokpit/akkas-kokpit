@@ -582,6 +582,15 @@ export const navigationItems = [
     group: "payroll",
   },
   {
+    label: "Toplu Puantaj Hazırlama",
+    href: "/bordrolama/toplu-puantaj",
+    icon: CalendarDays,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
     label: "Ek Ödeme ve Kesinti Fişleri",
     href: "/bordrolama/ek-odeme",
     icon: HandCoins,

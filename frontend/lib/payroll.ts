@@ -201,6 +201,9 @@ export type Timesheet = {
   shortWorkDays: number;
   remoteWorkDays: number;
   employerHealthInsurance: string;
+  costCenter: string | null;
+  projectCode: string | null;
+  authCode: string | null;
   createdAt: string;
   createdBy: string | null;
   updatedBy: string | null;
@@ -255,6 +258,9 @@ export type TimesheetInput = Pick<
   shortWorkDays?: number;
   remoteWorkDays?: number;
   employerHealthInsurance?: string;
+  costCenter?: string | null;
+  projectCode?: string | null;
+  authCode?: string | null;
   adjustments?: { kind: AdjustmentKind; title: string; amount: string; note: string | null }[];
 };
 
@@ -498,3 +504,66 @@ export function formatMinutes(minutes: number) {
 export function formatDays(value: number) {
   return value ? value.toLocaleString("tr-TR", { maximumFractionDigits: 1 }) : "—";
 }
+
+// ---------------------------------------------------------------------------
+// Toplu Puantaj Girişi
+// ---------------------------------------------------------------------------
+
+export type BulkPerson = PayrollPerson & {
+  department: string | null;
+  status: string;
+  hasCard: boolean;
+  wage: string;
+  method: PaymentMethod;
+  disability: string;
+  lawNo: string;
+  bes: boolean;
+  maritalStatus: string | null;
+  lastPayroll: string | null;
+  timesheetId: number | null;
+};
+
+export type BulkScreen = {
+  period: { year: number; month: number; status: PeriodStatus };
+  stats: { sixMonthAverage: number; monthStart: number; joined: number; left: number; monthEnd: number };
+  prepared: number;
+  notPrepared: number;
+  people: BulkPerson[];
+};
+
+export type DayDefault = { mode: "system" | "value"; days: number };
+
+export type BulkDefaults = {
+  workedDays: DayDefault;
+  weekendDays: DayDefault;
+  holidayDays: DayDefault;
+  annualLeaveDays: DayDefault;
+  unpaidLeaveDays: DayDefault;
+  sickDays: DayDefault;
+  holidayWorkDays: number | null;
+  weekendWorkMinutes: number | null;
+  nightWorkMinutes: number | null;
+  overtimeMinutes: number | null;
+  overtime2Minutes: number | null;
+  missingDayReason: string | null;
+  premiumDays: number | null;
+  shortWorkDays: number;
+  remoteWorkDays: number;
+  costCenter: string | null;
+  projectCode: string | null;
+  authCode: string | null;
+};
+
+export const fetchBulkScreen = (year: number, month: number) =>
+  apiFetch<BulkScreen>(`/payroll/toplu-puantaj?${q(year, month)}`);
+
+export const bulkCreateTimesheets = (body: {
+  year: number;
+  month: number;
+  userIds: number[];
+  overwrite: boolean;
+  defaults: BulkDefaults;
+}) => apiFetch<{ created: number; skipped: number; warnings: string[] }>("/payroll/toplu-puantaj", post(body));
+
+export const bulkDeleteTimesheets = (year: number, month: number, userIds: number[]) =>
+  apiFetch<{ deleted: number }>("/payroll/toplu-puantaj/delete", post({ year, month, userIds }));

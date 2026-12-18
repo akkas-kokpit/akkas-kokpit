@@ -95,6 +95,7 @@ export function PeriodStatusBadge({ status }: { status: PeriodStatus }) {
 const TABS = [
   { href: "/bordrolama", label: "Bordrolama İşlemleri" },
   { href: "/bordrolama/puantaj", label: "Personel Puantaj Listesi" },
+  { href: "/bordrolama/toplu-puantaj", label: "Toplu Puantaj Hazırlama" },
   { href: "/bordrolama/ek-odeme", label: "Ek Ödeme ve Kesinti Fişleri" },
   { href: "/bordrolama/ucret-kartlari", label: "Ücret Kartları" },
 ];

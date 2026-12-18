@@ -4536,6 +4536,10 @@ model PayrollTimesheet {
   remoteWorkDays       Int                    @default(0)
   /// İşverenin ödediği özel sağlık sigortası primi (bilgi; listede tutar ve istisna olarak görünür)
   employerHealthInsurance Decimal             @default(0) @db.Decimal(14, 2)
+  /// Bağlantılar (Toplu Puantaj Girişi ve kart): masraf merkezi, proje, yetki kodu
+  costCenter           String?
+  projectCode          String?
+  authCode             String?
   createdById          Int?
   updatedById          Int?
   lateMinutes          Int                    @default(0)

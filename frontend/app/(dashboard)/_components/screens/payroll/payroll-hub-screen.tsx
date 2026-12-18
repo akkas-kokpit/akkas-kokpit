@@ -99,7 +99,11 @@ export function PayrollHubScreen() {
       href: "/bordrolama/puantaj",
       status: c ? `${c.timesheets} fiş · ${c.approvedTimesheets} onaylı` : undefined,
     },
-    { title: "Toplu Puantaj Hazırlama" },
+    {
+      title: "Toplu Puantaj Hazırlama",
+      href: "/bordrolama/toplu-puantaj",
+      status: c ? `${c.wageCards} ücret kartı` : undefined,
+    },
     { title: "Banka Maaş Ödeme Listesi" },
     {
       title: "Ek Ödeme ve Kesinti Fişleri",

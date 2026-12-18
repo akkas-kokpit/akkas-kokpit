@@ -62,6 +62,9 @@ type Form = {
   premiumOverride: string;
   missingDayReason: string;
   healthInsurance: string;
+  costCenter: string;
+  projectCode: string;
+  authCode: string;
   note: string;
   adjustments: AdjustmentDraft[];
 };
@@ -112,6 +115,9 @@ function formFrom(card: TimesheetCard): Form {
     premiumOverride: "",
     missingDayReason: t.missingDayReason ?? "",
     healthInsurance: Number(t.employerHealthInsurance) ? formatAmount(t.employerHealthInsurance) : "",
+    costCenter: t.costCenter ?? "",
+    projectCode: t.projectCode ?? "",
+    authCode: t.authCode ?? "",
     note: t.note ?? "",
     adjustments: card.adjustments.map((item) => ({
       key: `a${draftKey++}`,
@@ -168,6 +174,9 @@ function toInput(form: Form): TimesheetInput | string {
     premiumDays: premium,
     missingDayReason: form.missingDayReason || null,
     employerHealthInsurance,
+    costCenter: form.costCenter.trim() || null,
+    projectCode: form.projectCode.trim() || null,
+    authCode: form.authCode.trim() || null,
     note: form.note.trim() || null,
     adjustments,
   };
@@ -478,7 +487,7 @@ export function PuantajKartiScreen() {
               <ReadOnly value={t.person.branch ?? "Merkez"} />
             </Field>
             <Field label="Yetki Kodu">
-              <ReadOnly value="" />
+              <Input value={form.authCode} maxLength={60} onChange={(e) => update((f) => ({ ...f, authCode: e.target.value }))} className="h-8" />
             </Field>
           </div>
         </Box>
@@ -753,6 +762,12 @@ export function PuantajKartiScreen() {
                       onChange={(value) => update((f) => ({ ...f, healthInsurance: value }))}
                     />
                     <span>Listede tutar ve istisna (ücretin %15&apos;i) olarak görünür; bordro hesabına katılmaz.</span>
+                  </Field>
+                  <Field label="Masraf Merkezi">
+                    <Input value={form.costCenter} maxLength={60} onChange={(e) => update((f) => ({ ...f, costCenter: e.target.value }))} className="h-8" />
+                  </Field>
+                  <Field label="Proje">
+                    <Input value={form.projectCode} maxLength={60} onChange={(e) => update((f) => ({ ...f, projectCode: e.target.value }))} className="h-8" />
                   </Field>
                   <Field label="Not" className="col-span-2">
                     <Input value={form.note} maxLength={500} onChange={(e) => update((f) => ({ ...f, note: e.target.value }))} />

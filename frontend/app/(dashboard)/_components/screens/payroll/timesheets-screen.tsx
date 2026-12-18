@@ -11,7 +11,6 @@ import {
   Plus,
   Printer,
   RefreshCw,
-  Search,
   Trash2,
   X,
 } from "lucide-react";
@@ -44,6 +43,8 @@ import {
 } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
 
+import { DataGrid, type GridColumn } from "./data-grid";
+import { printGrid, downloadGridExcel } from "./grid-export";
 import { MenuButton } from "./menu-button";
 import { errorText, FormField, Notice, PayrollTabs, selectClass, usePayrollPeriod } from "./payroll-shared";
 import { printSlip } from "./slip-print";
@@ -155,6 +156,78 @@ function moneyText(raw: string | null | undefined) {
 
 const STATUS_LABEL = { DRAFT: "Taslak", APPROVED: "Onaylı" } as const;
 
+/** Tablo sütunları: tutarlar sayı olarak süzülür, sıralanır ve toplanır */
+function gridColumns(closedMonths: Set<number>): GridColumn<PuantajRow>[] {
+  const columns: GridColumn<PuantajRow>[] = COLUMNS.map((column) => {
+    const getter = column.money;
+    const align = getter || column.key === "days" ? ("right" as const) : column.center ? ("center" as const) : ("left" as const);
+    if (getter) {
+      return {
+        key: column.key,
+        label: column.label,
+        title: column.title,
+        align,
+        tone: GROUPS[column.group].tone,
+        value: (row: PuantajRow) => {
+          const raw = getter(row);
+          return raw === null || Number(raw) === 0 ? null : Number(raw);
+        },
+        render: (row: PuantajRow) => moneyText(getter(row)),
+        numeric: "money" as const,
+        total: "sum" as const,
+        formatTotal: (value: number) => moneyText(String(value)),
+      };
+    }
+    return {
+      key: column.key,
+      label: column.label,
+      title: column.title,
+      align,
+      tone: GROUPS[column.group].tone,
+      className: column.width,
+      value: (row: PuantajRow) =>
+        column.key === "days"
+          ? row.timesheet.premiumDays
+          : column.key === "name"
+            ? personName(row.timesheet.person)
+            : String(column.text?.(row) ?? ""),
+      render: column.key === "days"
+        ? (row: PuantajRow) => (
+            <span className={cn(row.timesheet.premiumDays < 30 && "font-semibold text-amber-700 dark:text-amber-300")}>
+              {row.timesheet.premiumDays}
+            </span>
+          )
+        : column.text,
+      total: column.key === "days" ? ("sum" as const) : undefined,
+      numeric: column.key === "days" ? ("int" as const) : undefined,
+    };
+  });
+  columns.push({
+    key: "status",
+    label: "Durum",
+    value: (row) =>
+      closedMonths.has(row.timesheet.month) ? "Kapalı" : `${STATUS_LABEL[row.timesheet.status]}${row.slip ? "" : " hesaplanmadı"}`,
+    render: (row) => (
+      <>
+        <span
+          className={cn(
+            "rounded-full px-2 py-0.5 text-[11px] font-medium",
+            closedMonths.has(row.timesheet.month)
+              ? "bg-zinc-500/15"
+              : row.timesheet.status === "APPROVED"
+                ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                : "bg-amber-500/10 text-amber-800 dark:text-amber-200",
+          )}
+        >
+          {closedMonths.has(row.timesheet.month) ? "Kapalı" : STATUS_LABEL[row.timesheet.status]}
+        </span>
+        {!row.slip && <span className="ml-1 text-[11px] text-rose-700 dark:text-rose-300">hesaplanmadı</span>}
+      </>
+    ),
+  });
+  return columns;
+}
+
 /* ------------------------------------------------------------------------ */
 /* Ekran                                                                      */
 /* ------------------------------------------------------------------------ */
@@ -166,7 +239,6 @@ export function TimesheetsScreen() {
   const [monthFilter, setMonthFilter] = useState<number | "all">("all");
   const [companyId, setCompanyId] = useState("all");
   const [branch, setBranch] = useState("all");
-  const [query, setQuery] = useState("");
   const [data, setData] = useState<Awaited<ReturnType<typeof fetchPuantajFisleri>> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<{ tone: "success" | "info"; text: string } | null>(null);
@@ -193,41 +265,21 @@ export function TimesheetsScreen() {
   }, [load]);
 
   const rows = useMemo(() => {
-    const q = query.trim().toLocaleLowerCase("tr-TR");
     return (data?.rows ?? []).filter(({ timesheet }) => {
       if (companyId !== "all" && String(timesheet.person.companyId) !== companyId) return false;
       if (branch !== "all" && timesheet.person.branch !== branch) return false;
-      if (!q) return true;
-      return `${timesheet.person.sicilNo} ${personName(timesheet.person)}`.toLocaleLowerCase("tr-TR").includes(q);
+      return true;
     });
-  }, [data, companyId, branch, query]);
-
-  const totals = useMemo(() => {
-    const sums: Record<string, number> = {};
-    for (const column of COLUMNS) {
-      const getter = column.money;
-      if (!getter) continue;
-      sums[column.key] = rows.reduce((total, row) => total + Math.round(Number(getter(row) ?? 0) * 100), 0) / 100;
-    }
-    return sums;
-  }, [rows]);
+  }, [data, companyId, branch]);
+  const [visibleRows, setVisibleRows] = useState<PuantajRow[]>([]);
 
   const selectedRows = rows.filter((row) => selected.has(row.timesheet.id));
   const single = selectedRows.length === 1 ? selectedRows[0] : null;
-  const closedMonths = new Set((data?.periods ?? []).filter((p) => p.status === "CLOSED").map((p) => p.month));
-
-  function clickRow(id: number) {
-    if (multi) {
-      setSelected((current) => {
-        const next = new Set(current);
-        if (next.has(id)) next.delete(id);
-        else next.add(id);
-        return next;
-      });
-    } else {
-      setSelected(new Set([id]));
-    }
-  }
+  const closedMonths = useMemo(
+    () => new Set((data?.periods ?? []).filter((p) => p.status === "CLOSED").map((p) => p.month)),
+    [data],
+  );
+  const columns = useMemo(() => gridColumns(closedMonths), [closedMonths]);
 
   const open = (id: number, readOnly = false) =>
     router.push(`/bordrolama/puantaj/${id}${readOnly ? "?incele=1" : ""}`);
@@ -291,12 +343,6 @@ export function TimesheetsScreen() {
             ))}
           </select>
         </FormField>
-        <FormField label="Ara">
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Sicil no, ad soyad" className="w-56 pl-8" />
-          </div>
-        </FormField>
         <div className="ml-auto">
           <FormField label="Aylar">
             <select
@@ -320,156 +366,36 @@ export function TimesheetsScreen() {
       {error && <Notice tone="error">{error}</Notice>}
       {message && <Notice tone={message.tone}>{message.text}</Notice>}
 
-      {/* Tablo */}
-      <div className="overflow-hidden rounded-2xl border border-border bg-card">
-        <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground">
-          <span>
-            {rows.length} fiş{selected.size > 0 && ` · ${selected.size} seçili`}
-            {multi && " · çoklu seçim açık"}
-          </span>
-          <span className="hidden gap-3 sm:flex">
+      {/* Tablo: başlık üstündeki satırda sütun filtreleri */}
+      <DataGrid
+        columns={columns}
+        rows={rows}
+        rowKey={(row) => row.timesheet.id}
+        selected={selected}
+        onSelectedChange={setSelected}
+        multiSelect={multi}
+        onOpen={(row) => open(row.timesheet.id)}
+        storageKey="kokpit.payroll.puantaj-listesi.columns"
+        loading={data === null}
+        onVisibleRowsChange={setVisibleRows}
+        totalLabelKey="name"
+        emptyText={
+          <>Puantaj fişi yok. Aşağıdan &quot;Ekle&quot; ile tek kişi, &quot;Diğer → Toplu puantaj hazırla&quot; ile ücret kartı olan herkes için oluşturun.</>
+        }
+        toolbar={
+          <span className="hidden gap-3 lg:flex">
             {(Object.keys(GROUPS) as Group[]).filter((g) => GROUPS[g].tone).map((group) => (
               <span key={group} className="flex items-center gap-1">
                 <span className={cn("inline-block size-3 rounded-sm border border-border saturate-200", GROUPS[group].tone)} />
                 {GROUPS[group].label}
               </span>
             ))}
+            <button type="button" onClick={() => void load()} className="rounded-md p-0.5 hover:bg-muted" aria-label="Yenile">
+              <RefreshCw className="size-3.5" />
+            </button>
           </span>
-          <button type="button" onClick={() => void load()} className="rounded-md p-1 hover:bg-muted" aria-label="Yenile">
-            <RefreshCw className="size-3.5" />
-          </button>
-        </div>
-        <div className="max-h-[calc(100vh-330px)] min-h-72 overflow-auto">
-          <table className="w-max min-w-full border-collapse text-[13px]">
-            <thead>
-              <tr>
-                <th className="sticky top-0 left-0 z-20 w-9 bg-card px-2 py-2 shadow-[inset_0_-1px_0_var(--border)]">
-                  {multi && (
-                    <input
-                      type="checkbox"
-                      aria-label="Tümünü seç"
-                      className="size-4 accent-teal-600"
-                      checked={rows.length > 0 && rows.every((row) => selected.has(row.timesheet.id))}
-                      onChange={(e) => setSelected(e.target.checked ? new Set(rows.map((row) => row.timesheet.id)) : new Set())}
-                    />
-                  )}
-                </th>
-                {COLUMNS.map((column) => (
-                  <th
-                    key={column.key}
-                    scope="col"
-                    className={cn(
-                      "sticky top-0 z-10 whitespace-nowrap bg-card px-2.5 py-2 text-xs font-medium text-muted-foreground shadow-[inset_0_-1px_0_var(--border)]",
-                      column.money || column.key === "days" ? "text-right" : column.center ? "text-center" : "text-left",
-                    )}
-                    title={column.title}
-                  >
-                    {column.label}
-                  </th>
-                ))}
-                <th className="sticky top-0 z-10 bg-card px-2.5 py-2 text-left text-xs font-medium text-muted-foreground shadow-[inset_0_-1px_0_var(--border)]">Durum</th>
-              </tr>
-            </thead>
-            <tbody className="tabular-nums">
-              {data === null ? (
-                <tr><td colSpan={COLUMNS.length + 2} className="py-10 text-center text-muted-foreground">Yükleniyor…</td></tr>
-              ) : rows.length === 0 ? (
-                <tr>
-                  <td colSpan={COLUMNS.length + 2} className="py-12 text-center text-muted-foreground">
-                    Puantaj fişi yok. Aşağıdan &quot;Ekle&quot; ile tek kişi, &quot;Diğer → Toplu puantaj hazırla&quot; ile ücret kartı olan herkes için oluşturun.
-                  </td>
-                </tr>
-              ) : (
-                rows.map((row) => {
-                  const id = row.timesheet.id;
-                  const isSelected = selected.has(id);
-                  return (
-                    <tr
-                      key={id}
-                      onClick={() => clickRow(id)}
-                      onDoubleClick={() => open(id)}
-                      onKeyDown={(e) => e.key === "Enter" && open(id)}
-                      tabIndex={0}
-                      aria-selected={isSelected}
-                      className={cn(
-                        "cursor-default border-b border-border/50 outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                        isSelected ? "bg-amber-300/40 dark:bg-amber-400/20" : "hover:bg-muted/60",
-                      )}
-                    >
-                      <td className="sticky left-0 z-[1] bg-inherit px-2 py-1.5">
-                        {multi && (
-                          <input
-                            type="checkbox"
-                            tabIndex={-1}
-                            readOnly
-                            checked={isSelected}
-                            aria-label={`${personName(row.timesheet.person)} seç`}
-                            className="pointer-events-none size-4 accent-teal-600"
-                          />
-                        )}
-                      </td>
-                      {COLUMNS.map((column) => (
-                        <td
-                          key={column.key}
-                          className={cn(
-                            "px-2.5 py-1.5 whitespace-nowrap",
-                            !isSelected && GROUPS[column.group].tone,
-                            column.width,
-                            column.money || column.key === "days" ? "text-right" : column.center ? "text-center" : "text-left",
-                            column.key === "days" && row.timesheet.premiumDays < 30 && "font-semibold text-amber-700 dark:text-amber-300",
-                          )}
-                        >
-                          {column.money ? moneyText(column.money(row)) : column.text?.(row)}
-                        </td>
-                      ))}
-                      <td className="px-2.5 py-1.5 whitespace-nowrap">
-                        <span
-                          className={cn(
-                            "rounded-full px-2 py-0.5 text-[11px] font-medium",
-                            closedMonths.has(row.timesheet.month)
-                              ? "bg-zinc-500/15"
-                              : row.timesheet.status === "APPROVED"
-                                ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                                : "bg-amber-500/10 text-amber-800 dark:text-amber-200",
-                          )}
-                        >
-                          {closedMonths.has(row.timesheet.month) ? "Kapalı" : STATUS_LABEL[row.timesheet.status]}
-                        </span>
-                        {!row.slip && <span className="ml-1 text-[11px] text-rose-700 dark:text-rose-300">hesaplanmadı</span>}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-            {rows.length > 0 && (
-              <tfoot className="tabular-nums">
-                <tr className="font-semibold">
-                  <td className="sticky bottom-0 left-0 z-20 bg-card shadow-[inset_0_1px_0_var(--border)]" />
-                  {COLUMNS.map((column) => (
-                    <td
-                      key={column.key}
-                      className={cn(
-                        "sticky bottom-0 z-10 whitespace-nowrap bg-card px-2.5 py-2 shadow-[inset_0_1px_0_var(--border)]",
-                        column.money || column.key === "days" ? "text-right" : "text-left",
-                      )}
-                    >
-                      {column.key === "name"
-                        ? `Toplam · ${rows.length} fiş`
-                        : column.key === "days"
-                          ? rows.reduce((sum, row) => sum + row.timesheet.premiumDays, 0)
-                          : column.money
-                            ? moneyText(String(totals[column.key]))
-                            : ""}
-                    </td>
-                  ))}
-                  <td className="sticky bottom-0 bg-card shadow-[inset_0_1px_0_var(--border)]" />
-                </tr>
-              </tfoot>
-            )}
-          </table>
-        </div>
-      </div>
+        }
+      />
 
       {/* Alt düğmeler: DİA'daki gibi */}
       <div className="sticky bottom-2 z-30 rounded-2xl border border-border bg-card/95 shadow-lg backdrop-blur">
@@ -515,7 +441,11 @@ export function TimesheetsScreen() {
             label="Yazdır"
             icon={Printer}
             items={[
-              { label: "Listeyi yazdır", onSelect: () => printList(rows, year, month), disabled: rows.length === 0 },
+              {
+                label: "Listeyi yazdır",
+                onSelect: () => printGrid(`Personel Puantaj Listesi · ${month ? `${MONTH_NAMES[month - 1]} ` : ""}${year}`, columns, visibleRows),
+                disabled: visibleRows.length === 0,
+              },
               {
                 label: "Ücret pusulası (seçili fiş)",
                 disabled: !single?.slip,
@@ -523,7 +453,18 @@ export function TimesheetsScreen() {
                   if (single?.slip) void fetchSlip(single.slip.id).then(printSlip).catch((err) => setError(errorText(err)));
                 },
               },
-              { label: "Excel'e aktar", onSelect: () => void downloadExcel(rows, year, month), disabled: rows.length === 0 },
+              {
+                label: "Excel'e aktar",
+                onSelect: () =>
+                  void downloadGridExcel(
+                    `puantaj-listesi-${year}${month ? `-${String(month).padStart(2, "0")}` : ""}.xlsx`,
+                    "Puantaj Listesi",
+                    columns,
+                    visibleRows,
+                    6,
+                  ),
+                disabled: visibleRows.length === 0,
+              },
             ]}
           />
           <MenuButton
@@ -773,67 +714,4 @@ function AddPanel({
   );
 }
 
-/* ------------------------------------------------------------------------ */
-/* Yazdır ve Excel                                                             */
-/* ------------------------------------------------------------------------ */
 
-function cellText(column: Column, row: PuantajRow): string {
-  if (column.money) return moneyText(column.money(row));
-  const content = column.key === "name" ? personName(row.timesheet.person) : column.text?.(row);
-  return content === null || content === undefined ? "" : String(content);
-}
-
-function escapeHtml(text: string) {
-  return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
-}
-
-function printList(rows: PuantajRow[], year: number, month: number | null) {
-  const head = COLUMNS.map((c) => `<th>${escapeHtml(c.label)}</th>`).join("");
-  const body = rows
-    .map((row) => `<tr>${COLUMNS.map((c) => `<td class="${c.money ? "r" : ""}">${escapeHtml(cellText(c, row))}</td>`).join("")}</tr>`)
-    .join("");
-  const html = `<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><title>Personel Puantaj Listesi</title>
-<style>@page{size:A4 landscape;margin:10mm}body{font:9px/1.3 system-ui,Segoe UI,Arial,sans-serif;color:#111}
-h1{font-size:13px;margin:0 0 6px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:2px 3px;white-space:nowrap}
-th{background:#eef5f6;text-align:left}.r{text-align:right;font-variant-numeric:tabular-nums}</style></head><body>
-<h1>Personel Puantaj Listesi · ${month ? `${MONTH_NAMES[month - 1]} ` : ""}${year}</h1>
-<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>
-<script>window.onload=function(){window.print()}</script></body></html>`;
-  const win = window.open("", "_blank", "width=1200,height=800");
-  if (!win) return;
-  win.document.write(html);
-  win.document.close();
-}
-
-async function downloadExcel(rows: PuantajRow[], year: number, month: number | null) {
-  // Kütüphane büyük; yalnızca Excel'e aktar'a basılınca yüklenir
-  const { default: ExcelJS } = await import("exceljs");
-  const workbook = new ExcelJS.Workbook();
-  const sheet = workbook.addWorksheet("Puantaj Listesi", { views: [{ state: "frozen", ySplit: 1, xSplit: 3 }] });
-  sheet.columns = COLUMNS.map((column) => ({ header: column.label, width: column.key === "name" ? 26 : 14 }));
-  sheet.getRow(1).font = { bold: true };
-  for (const row of rows) {
-    sheet.addRow(
-      COLUMNS.map((column) => {
-        if (column.money) {
-          const raw = column.money(row);
-          return raw === null ? null : Number(raw);
-        }
-        if (column.key === "days") return row.timesheet.premiumDays;
-        return cellText(column, row);
-      }),
-    );
-  }
-  COLUMNS.forEach((column, index) => {
-    if (column.money) sheet.getColumn(index + 1).numFmt = "#,##0.00";
-  });
-  const buffer = await workbook.xlsx.writeBuffer();
-  const url = URL.createObjectURL(
-    new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
-  );
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `puantaj-listesi-${year}${month ? `-${String(month).padStart(2, "0")}` : ""}.xlsx`;
-  link.click();
-  URL.revokeObjectURL(url);
-}

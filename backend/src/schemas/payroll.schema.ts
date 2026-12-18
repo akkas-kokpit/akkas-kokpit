@@ -157,6 +157,9 @@ export const timesheetUpdateSchema = z.object({
     shortWorkDays: wholeDays("Kısa çalışma günü").optional(),
     remoteWorkDays: wholeDays("Uzaktan çalışma günü").optional(),
     employerHealthInsurance: amount("İşveren sağlık sigortası").optional(),
+    costCenter: z.string().trim().max(60).nullish().transform((v) => (v === undefined ? undefined : v || null)),
+    projectCode: z.string().trim().max(60).nullish().transform((v) => (v === undefined ? undefined : v || null)),
+    authCode: z.string().trim().max(60).nullish().transform((v) => (v === undefined ? undefined : v || null)),
     lateDeductionMinutes: minutes,
     note: optionalNote,
     adjustments: z.array(adjustmentLine).max(100).optional(),
@@ -199,4 +202,61 @@ export const adjustmentCreateSchema = z.object({
 
 export const idParamSchema = z.object({
   params: z.object({ id }),
+});
+
+// ---------------------------------------------------------------------------
+// Toplu Puantaj Girişi
+// ---------------------------------------------------------------------------
+
+const dayDefault = z.object({
+  mode: z.enum(["system", "value"]).default("system"),
+  days: dayCount("Gün").default(0),
+});
+const optionalMinutes = minutes.nullish().transform((v) => v ?? null);
+const linkText = z
+  .string()
+  .trim()
+  .max(60, "En fazla 60 karakter olabilir.")
+  .nullish()
+  .transform((value) => value || null);
+
+export const bulkCreateSchema = z.object({
+  body: z.object({
+    year,
+    month,
+    userIds: z.array(id).min(1, "En az bir personel seçin.").max(5000),
+    overwrite: z.boolean().default(false),
+    defaults: z.object({
+      workedDays: dayDefault,
+      weekendDays: dayDefault,
+      holidayDays: dayDefault,
+      annualLeaveDays: dayDefault,
+      unpaidLeaveDays: dayDefault,
+      sickDays: dayDefault,
+      holidayWorkDays: z.coerce.number().int().min(0).max(31).nullish().transform((v) => v ?? null),
+      weekendWorkMinutes: optionalMinutes,
+      nightWorkMinutes: optionalMinutes,
+      overtimeMinutes: optionalMinutes,
+      overtime2Minutes: optionalMinutes,
+      missingDayReason: z
+        .string()
+        .regex(/^\d{2}$/, "Eksik gün nedeni iki haneli SGK kodu olmalıdır.")
+        .nullish()
+        .transform((v) => v ?? null),
+      premiumDays: z.coerce.number().int().min(0).max(30).nullish().transform((v) => v ?? null),
+      shortWorkDays: wholeDays("Kısa çalışma günü").default(0),
+      remoteWorkDays: wholeDays("Uzaktan çalışma günü").default(0),
+      costCenter: linkText,
+      projectCode: linkText,
+      authCode: linkText,
+    }),
+  }),
+});
+
+export const bulkDeleteSchema = z.object({
+  body: z.object({
+    year,
+    month,
+    userIds: z.array(id).min(1, "En az bir personel seçin.").max(5000),
+  }),
 });
