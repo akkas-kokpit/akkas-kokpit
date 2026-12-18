@@ -1,0 +1,344 @@
+/**
+ * Bordro hesap motoru. Saf fonksiyonlar: veritabanına dokunmaz, aynı girdiyle
+ * her zaman aynı sonucu verir. Yuvarlama kuralları DİA ile birebir eşleştirildi
+ * (bkz. test/payroll-engine.test.ts).
+ *
+ * Kurallar:
+ * - SGK matrahı: brüt, günlük taban/tavan × prim günü aralığında
+ * - Gelir vergisi kümülatif: T(önceki + bu ay) − T(önceki)
+ * - Asgari ücret GV istisnası: asgari ücretin aynı aydaki kümülatif vergisi × gün/30
+ * - Ödenecek GV ve DV, istisna yuvarlanmadan düşülerek bulunur; net en sonda kuruşa yuvarlanır
+ * - BES: SGK matrahının %3'ü, tam liraya aşağı yuvarlanır
+ * - Kıdem: kıdeme esas ücret × toplam gün / 365 (giriş ve çıkış günü dahil)
+ */
+
+import { getPayrollParams, type PayrollYearParams } from "../../constants/payroll-params.js";
+import { max, min, money, mul, ratio, round2, floorLira, ZERO, type Money } from "./money.js";
+
+// ---------------------------------------------------------------------------
+// Gelir vergisi tarifesi
+// ---------------------------------------------------------------------------
+
+/** Kümülatif matrah için tarifeye göre toplam vergi (yuvarlanmamış) */
+export function incomeTaxOnCumulative(base: Money, params: PayrollYearParams): Money {
+  if (base <= ZERO) return ZERO;
+  let tax = ZERO;
+  let lower = ZERO;
+  for (const bracket of params.incomeTaxBrackets) {
+    const rate = money(bracket.rate);
+    const upper = bracket.upTo === null ? null : money(bracket.upTo);
+    if (upper === null || base <= upper) {
+      return tax + mul(base - lower, rate);
+    }
+    tax += mul(upper - lower, rate);
+    lower = upper;
+  }
+  return tax;
+}
+
+/** Asgari ücretin GV matrahı (brüt − %14 − %1), örn. 2026: 28.075,50 */
+export function minimumWageTaxBase(params: PayrollYearParams): Money {
+  const gross = money(params.minimumWageGross);
+  return (
+    gross -
+    round2(mul(gross, money(params.employeeSgkRate))) -
+    round2(mul(gross, money(params.employeeUnemploymentRate)))
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Aylık bordro
+// ---------------------------------------------------------------------------
+
+export type MonthlyPayrollInput = {
+  year: number;
+  /** 1–12 */
+  month: number;
+  /** Bu ayın toplam brüt kazancı (ücret + fazla mesai + SGK'ya ve GV'ye tabi ek kazançlar) */
+  grossEarnings: Money;
+  /** Prim günü (eksik günler düşülmüş), varsayılan 30 */
+  premiumDays?: number;
+  /** Yıl başından önceki ayın sonuna kadar kümülatif GV matrahı */
+  cumulativeTaxBaseBefore: Money;
+  /** Otomatik katılım BES'e dahil mi */
+  besEnrolled: boolean;
+  /** Engellilik derecesi (0: yok) */
+  disabilityDegree?: 0 | 1 | 2 | 3;
+  /** 5510 Hazine indirimi: "none" | "standard" (2 puan) | "manufacturing" (5 puan) */
+  treasuryDiscount?: "none" | "standard" | "manufacturing";
+};
+
+export type MonthlyPayrollResult = {
+  grossEarnings: Money;
+  premiumDays: number;
+  sgkBase: Money;
+  employeeSgk: Money;
+  employeeUnemployment: Money;
+  disabilityDeduction: Money;
+  incomeTaxBase: Money;
+  cumulativeTaxBaseAfter: Money;
+  incomeTaxCalculated: Money;
+  minimumWageIncomeTaxExemption: Money;
+  incomeTaxPayable: Money;
+  stampTaxCalculated: Money;
+  minimumWageStampExemption: Money;
+  stampTaxPayable: Money;
+  /** BES öncesi net (net ücret sözleşmelerinde anlaşılan tutar) */
+  netBeforeBes: Money;
+  besDeduction: Money;
+  /** Bankaya giden net (icra/avans gibi netten kesintiler hariç) */
+  netPay: Money;
+  employerSgk: Money;
+  employerUnemployment: Money;
+  treasuryDiscount: Money;
+  employerCost: Money;
+};
+
+/** Ödenecek GV/DV ve BES öncesi neti yuvarlanmamış olarak da döndüren iç hesap */
+function computeMonth(input: MonthlyPayrollInput) {
+  const p = getPayrollParams(input.year);
+  if (input.month < 1 || input.month > 12) throw new Error(`Geçersiz ay: ${input.month}`);
+  const days = input.premiumDays ?? 30;
+  if (days < 0 || days > 30) throw new Error(`Prim günü 0–30 olmalı: ${days}`);
+
+  const gross = input.grossEarnings;
+
+  // SGK matrahı: taban ve tavan arasında
+  const floor = ratio(money(p.sgkDailyFloor), days, 1);
+  const ceiling = ratio(money(p.sgkDailyCeiling), days, 1);
+  const sgkBase = gross <= ZERO ? ZERO : max(min(gross, ceiling), floor);
+
+  const employeeSgk = round2(mul(sgkBase, money(p.employeeSgkRate)));
+  const employeeUnemployment = round2(mul(sgkBase, money(p.employeeUnemploymentRate)));
+
+  const disabilityDeduction =
+    input.disabilityDegree ? money(p.disabilityDeduction[input.disabilityDegree]) : ZERO;
+  const incomeTaxBase = max(ZERO, gross - employeeSgk - employeeUnemployment - disabilityDeduction);
+
+  // Kümülatif gelir vergisi
+  const before = input.cumulativeTaxBaseBefore;
+  const taxRaw = incomeTaxOnCumulative(before + incomeTaxBase, p) - incomeTaxOnCumulative(before, p);
+
+  // Asgari ücret GV istisnası: asgari ücretin bu aya kadarki kümülatif vergisi, gün oranında
+  const mwBase = minimumWageTaxBase(p);
+  const mwBefore = mwBase * BigInt(input.month - 1);
+  const exemptionRaw = ratio(
+    incomeTaxOnCumulative(mwBefore + mwBase, p) - incomeTaxOnCumulative(mwBefore, p),
+    days,
+    30,
+  );
+  const incomeTaxPayableRaw = max(ZERO, taxRaw - exemptionRaw);
+
+  // Damga vergisi
+  const stampRaw = mul(gross, money(p.stampTaxRate));
+  const stampExemptionRaw = ratio(money(p.minimumWageStampExemption), days, 30);
+  const stampPayableRaw = max(ZERO, stampRaw - stampExemptionRaw);
+
+  const netBeforeBesRaw =
+    gross - employeeSgk - employeeUnemployment - incomeTaxPayableRaw - stampPayableRaw;
+
+  const besDeduction = input.besEnrolled ? floorLira(mul(sgkBase, money(p.besRate))) : ZERO;
+
+  // İşveren
+  const employerSgk = round2(mul(sgkBase, money(p.employerSgkRate)));
+  const employerUnemployment = round2(mul(sgkBase, money(p.employerUnemploymentRate)));
+  const discountRate =
+    input.treasuryDiscount === "manufacturing"
+      ? money(p.treasuryDiscountRateManufacturing)
+      : input.treasuryDiscount === "none"
+        ? ZERO
+        : money(p.treasuryDiscountRate);
+  const treasuryDiscount = round2(mul(sgkBase, discountRate));
+
+  const netBeforeBes = round2(netBeforeBesRaw);
+  const result: MonthlyPayrollResult = {
+    grossEarnings: gross,
+    premiumDays: days,
+    sgkBase,
+    employeeSgk,
+    employeeUnemployment,
+    disabilityDeduction,
+    incomeTaxBase,
+    cumulativeTaxBaseAfter: before + incomeTaxBase,
+    incomeTaxCalculated: round2(taxRaw),
+    minimumWageIncomeTaxExemption: round2(min(exemptionRaw, taxRaw)),
+    incomeTaxPayable: round2(incomeTaxPayableRaw),
+    stampTaxCalculated: round2(stampRaw),
+    minimumWageStampExemption: round2(min(stampExemptionRaw, stampRaw)),
+    stampTaxPayable: round2(stampPayableRaw),
+    netBeforeBes,
+    besDeduction,
+    netPay: netBeforeBes - besDeduction,
+    employerSgk,
+    employerUnemployment,
+    treasuryDiscount,
+    employerCost: gross + employerSgk + employerUnemployment - treasuryDiscount,
+  };
+  return { result, netBeforeBesRaw };
+}
+
+export function calculateMonthlyPayroll(input: MonthlyPayrollInput): MonthlyPayrollResult {
+  return computeMonth(input).result;
+}
+
+/**
+ * Net ücret sözleşmesi: BES öncesi net `targetNet` olacak en küçük brüt (kuruş hassasiyeti).
+ * Kümülatif matrah değiştikçe aynı net için brüt yıl içinde artar.
+ */
+export function solveGrossForNet(
+  targetNet: Money,
+  base: Omit<MonthlyPayrollInput, "grossEarnings">,
+): MonthlyPayrollResult {
+  const kurus = money("0.01");
+  let lo = ZERO;
+  let hi = targetNet * 2n + money("1000");
+  // Kuruş adımlarında ikili arama
+  while (hi - lo > kurus) {
+    const mid = round2(lo + (hi - lo) / 2n);
+    const { netBeforeBesRaw } = computeMonth({ ...base, grossEarnings: mid });
+    if (netBeforeBesRaw < targetNet) lo = mid;
+    else hi = mid;
+  }
+  for (const candidate of [lo, hi]) {
+    const calc = computeMonth({ ...base, grossEarnings: candidate });
+    if (calc.netBeforeBesRaw >= targetNet) return calc.result;
+  }
+  return computeMonth({ ...base, grossEarnings: hi }).result;
+}
+
+/** Aylık ücretin prim gününe göre kıst hesabı: ücret × gün / 30 */
+export function proratedSalary(monthlySalary: Money, premiumDays: number): Money {
+  return round2(ratio(monthlySalary, premiumDays, 30));
+}
+
+// ---------------------------------------------------------------------------
+// Kıdem ve ihbar tazminatı
+// ---------------------------------------------------------------------------
+
+function parseDate(value: string): Date {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime())) throw new Error(`Geçersiz tarih: ${value}`);
+  return date;
+}
+
+/** İki tarih arası takvim farkı (yıl, ay, gün) */
+export function serviceLength(start: string, end: string) {
+  const a = parseDate(start);
+  const b = parseDate(end);
+  let years = b.getUTCFullYear() - a.getUTCFullYear();
+  let months = b.getUTCMonth() - a.getUTCMonth();
+  let days = b.getUTCDate() - a.getUTCDate();
+  if (days < 0) {
+    months -= 1;
+    days += new Date(Date.UTC(b.getUTCFullYear(), b.getUTCMonth(), 0)).getUTCDate();
+  }
+  if (months < 0) {
+    years -= 1;
+    months += 12;
+  }
+  return { years, months, days };
+}
+
+/** İş Kanunu md. 17: hizmet süresine göre ihbar süresi (hafta) */
+export function noticeWeeks(totalMonths: number): number {
+  if (totalMonths < 6) return 2;
+  if (totalMonths < 18) return 4;
+  if (totalMonths < 36) return 6;
+  return 8;
+}
+
+export type SeveranceInput = {
+  /** "YYYY-MM-DD" */
+  startDate: string;
+  /** "YYYY-MM-DD" — çıkış günü */
+  endDate: string;
+  /** Aylık brüt ücret */
+  monthlyGross: Money;
+  /** Giydirilmiş ücrete eklenecek düzenli ödemeler (yemek, yol vb.) */
+  otherPayments?: Money;
+  /** Çıkış ayındaki kümülatif GV matrahı (ihbarın vergi dilimi için) */
+  cumulativeTaxBase: Money;
+  /** Kıdemden düşülecek ücretsiz izin günleri */
+  unpaidLeaveDays?: number;
+  /** Elle eklenecek gün (önceki işyeri vb.) */
+  extraDays?: number;
+  includeSeverance?: boolean;
+  includeNotice?: boolean;
+};
+
+export type SeveranceResult = {
+  totalDays: number;
+  years: number;
+  months: number;
+  days: number;
+  severanceEligible: boolean;
+  dressedWage: Money;
+  severanceBase: Money;
+  ceiling: Money;
+  severanceGross: Money;
+  severanceStampTax: Money;
+  severanceNet: Money;
+  noticeWeeks: number;
+  noticeDays: number;
+  noticeGross: Money;
+  noticeIncomeTax: Money;
+  noticeStampTax: Money;
+  noticeNet: Money;
+  totalNet: Money;
+};
+
+export function calculateSeverance(input: SeveranceInput): SeveranceResult {
+  const endYear = Number(input.endDate.slice(0, 4));
+  const p = getPayrollParams(endYear);
+  const ceilingRow = p.severanceCeilings.find(
+    (row) => input.endDate >= row.from && input.endDate <= row.to,
+  );
+  if (!ceilingRow) throw new Error(`${input.endDate} için kıdem tavanı tanımlı değil.`);
+  const ceiling = money(ceilingRow.amount);
+
+  const msPerDay = 24 * 60 * 60 * 1000;
+  const calendarDays =
+    Math.round((parseDate(input.endDate).getTime() - parseDate(input.startDate).getTime()) / msPerDay) + 1;
+  const totalDays = calendarDays - (input.unpaidLeaveDays ?? 0) + (input.extraDays ?? 0);
+  const { years, months, days } = serviceLength(input.startDate, input.endDate);
+
+  const dressedWage = input.monthlyGross + (input.otherPayments ?? ZERO);
+  const severanceBase = min(dressedWage, ceiling);
+  const severanceEligible = (input.includeSeverance ?? true) && years >= 1;
+  const severanceGross = severanceEligible ? round2(ratio(severanceBase, totalDays, 365)) : ZERO;
+  const stampRate = money(p.stampTaxRate);
+  const severanceStampTax = round2(mul(severanceGross, stampRate));
+
+  const weeks = noticeWeeks(years * 12 + months);
+  const includeNotice = input.includeNotice ?? true;
+  const noticeDays = includeNotice ? weeks * 7 : 0;
+  const noticeGross = round2(ratio(dressedWage, noticeDays, 30));
+  const noticeIncomeTax = round2(
+    incomeTaxOnCumulative(input.cumulativeTaxBase + noticeGross, p) -
+      incomeTaxOnCumulative(input.cumulativeTaxBase, p),
+  );
+  const noticeStampTax = round2(mul(noticeGross, stampRate));
+
+  const severanceNet = severanceGross - severanceStampTax;
+  const noticeNet = noticeGross - noticeIncomeTax - noticeStampTax;
+  return {
+    totalDays,
+    years,
+    months,
+    days,
+    severanceEligible,
+    dressedWage,
+    severanceBase,
+    ceiling,
+    severanceGross,
+    severanceStampTax,
+    severanceNet,
+    noticeWeeks: includeNotice ? weeks : 0,
+    noticeDays,
+    noticeGross,
+    noticeIncomeTax,
+    noticeStampTax,
+    noticeNet,
+    totalNet: severanceNet + noticeNet,
+  };
+}

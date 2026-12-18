@@ -4,6 +4,7 @@
   "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
+    "test:payroll": "node --import tsx --test test/payroll-engine.test.ts",
     "dev": "tsx watch src/server.ts",
     "create:user": "tsx src/scripts/create-user.ts",
     "demo:tahsilat": "tsx src/scripts/demo-tahsilat.ts",
