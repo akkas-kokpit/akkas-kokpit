@@ -222,8 +222,9 @@ export function WorkTaskReportScreen() {
     }
   };
 
+  // Masaüstünde ekran %80 ölçekte (7 kişi tek bakışta sığsın); telefonda normal boyut
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3 sm:[zoom:0.8]">
       <Toaster toasts={toasts} onDismiss={dismissToast} />
 
       {/* 1. satır: başlık, ay seçimi */}
@@ -375,7 +376,7 @@ export function WorkTaskReportScreen() {
         </p>
       ) : (
         <>
-          <div className="max-h-[calc(100dvh-15rem)] overflow-auto [scrollbar-width:thin]">
+          <div className="max-h-[calc(100dvh-15rem)] overflow-auto [scrollbar-width:thin] sm:max-h-[calc((100dvh-14rem)/0.8)]">
             <div className="flex w-max min-w-full items-start gap-2">
               {columns.map(({ column, tasks }) => {
                 const droppable = canDropOn(column);
@@ -399,7 +400,7 @@ export function WorkTaskReportScreen() {
                       setDragging(null);
                     }}
                     className={cn(
-                      "flex w-48 min-w-48 flex-1 flex-col self-stretch overflow-hidden rounded-xl border border-border bg-secondary/25 transition-colors",
+                      "flex w-46 min-w-46 flex-1 flex-col self-stretch overflow-hidden rounded-xl border border-border bg-secondary/25 transition-colors",
                       dragging && !droppable && column.person.id !== dragging.assigneeId && "opacity-50",
                       dropTarget === column.person.id && "border-primary bg-primary/5 ring-1 ring-primary",
                     )}
