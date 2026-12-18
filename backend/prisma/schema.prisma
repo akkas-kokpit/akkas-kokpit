@@ -1787,6 +1787,10 @@ model UserLeave {
   realizedAt             DateTime?
   /// Onay bekleyen talep için yöneticiye hatırlatma gönderildi
   reminderSentAt         DateTime?
+  /// Çalışan onaylı iznini kendisi iptal etti ya da işe erken döndü (yöneticiye / İK'ya bildirim)
+  ownerChangedAt         DateTime?
+  /// Erken dönüşte iznin asıl bitiş tarihi (endDate dönüşten önceki güne çekilir)
+  originalEndDate        DateTime?   @db.Date
   createdAt              DateTime    @default(now())
   updatedAt              DateTime    @updatedAt
 

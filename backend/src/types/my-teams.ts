@@ -149,6 +149,10 @@ export interface ReportCalendarResponse {
 /** İzin listelerinde bir satır */
 export interface LeaveListItem extends LeaveItem {
   person: { id: number; firstName: string; lastName: string };
+  /** Çalışan onaylı iznini kendisi iptal etti ya da işe erken döndü (zaman) */
+  ownerChangedAt?: string | null;
+  /** Erken dönüşte iznin asıl bitiş tarihi (endDate artık dönüşten önceki gün) */
+  originalEndDate?: string | null;
   /** Kişinin bugünkü ekipleri */
   teams: { id: number; name: string }[];
   /** İzni giren / talep eden */

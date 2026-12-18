@@ -77,6 +77,23 @@ export class SalesVisitController {
     }
   };
 
+  /** Bildirim: gönderilmemiş ziyaret günleri */
+  getUnsentDays = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const days = await this.salesVisitService.getUnsentDays(
+        requireUserId(req),
+      );
+
+      res.status(HTTP_STATUS.OK).json({ days });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   create = async (
     req: Request<Record<string, never>, unknown, SalesVisitInput>,
     res: Response,
@@ -390,3 +407,4 @@ export class SalesVisitController {
     }
   };
 }
+

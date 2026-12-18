@@ -269,6 +269,37 @@ export class SalesVisitRepository {
     return [...stats].map(([repId, value]) => ({ repId, ...value }));
   }
 
+  /**
+   * Satışçının ziyaret girdiği ama "Gönder" demediği günler (until dahil),
+   * eskiden yeniye; her gün için ziyaret sayısı.
+   */
+  async findUnsentDays(
+    repId: number,
+    until: Date,
+  ): Promise<Array<{ date: Date; count: number }>> {
+    const rows = await prisma.salesVisit.groupBy({
+      by: ["date"],
+      where: { repId, date: { lte: until } },
+      _count: { _all: true },
+      orderBy: { date: "asc" },
+    });
+    if (rows.length === 0) return [];
+
+    const submitted = await prisma.salesVisitDay.findMany({
+      where: {
+        userId: repId,
+        status: "SUBMITTED",
+        date: { in: rows.map((row) => row.date) },
+      },
+      select: { date: true },
+    });
+    const sent = new Set(submitted.map((day) => day.date.getTime()));
+
+    return rows
+      .filter((row) => !sent.has(row.date.getTime()))
+      .map((row) => ({ date: row.date, count: row._count._all }));
+  }
+
   async countVisitsByRepForDate(
     date: Date,
   ): Promise<Array<{ repId: number; count: number }>> {
@@ -347,3 +378,4 @@ export class SalesVisitRepository {
     );
   }
 }
+

@@ -75,6 +75,12 @@ export type SalesVisitItem = {
 
 export type SalesVisitDayStatus = "DRAFT" | "SUBMITTED";
 
+/** Ziyaret girilmiş ama "Günü kapat ve gönder" denmemiş gün */
+export type UnsentVisitDay = {
+  date: string;
+  visitCount: number;
+};
+
 export type MySalesVisitDay = {
   date: string;
   status: SalesVisitDayStatus;
@@ -92,3 +98,4 @@ export type TeamMemberDay = {
   /** Aralık istendiyse: bu aralıktaki son ziyaret günü */
   lastVisitDate?: string | null;
 };
+
