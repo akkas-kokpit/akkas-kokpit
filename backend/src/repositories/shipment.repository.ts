@@ -86,6 +86,15 @@ export class ShipmentRepository {
     }
 
     /**
+     * Yanlış girilen kaydı siler; yalnızca kayıt hâlâ beklenen (açık) durumdaysa.
+     * Bu arada biri kapattıysa false döner.
+     */
+    async deleteIfStatus(id: number, status: ShipmentStatus): Promise<boolean> {
+        const result = await prisma.shipment.deleteMany({ where: { id, status } });
+        return result.count === 1;
+    }
+
+    /**
    * Resepsiyon ekranı: açık kargolar (resepsiyonda bekleyen gelenler ve
    * yoldaki gidenler, tarihten bağımsız) ve seçilen günde kapananlar.
    */

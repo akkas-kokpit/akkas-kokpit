@@ -165,6 +165,12 @@ export class ShipmentController {
         res.status(HTTP_STATUS.OK).json({ shipment });
     });
 
+    /** Yanlış girilen açık kaydı siler */
+    remove = handle(async (req, res) => {
+        await this.service.remove(actorIdOf(req), idOf(req));
+        res.status(HTTP_STATUS.OK).json({ success: true });
+    });
+
     /* ---------- Çalışan ---------- */
 
     /**
