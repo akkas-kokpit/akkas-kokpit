@@ -30,7 +30,7 @@ export function MyTasksScreen() {
       setTasks(await fetchMyTasks());
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Görevler yüklenemedi.");
+      setError(err instanceof Error ? err.message : "İş paketleri yüklenemedi.");
     }
   }, []);
 
@@ -68,7 +68,7 @@ export function MyTasksScreen() {
   }, [all, filter, projectId, query]);
 
   const cards: { key: Filter; icon: LucideIcon; tone: string; label: string; value: number; hint: string }[] = [
-    { key: "open", icon: ListTodo, tone: "bg-sky-500/10 text-sky-700 dark:text-sky-300", label: "Açık görevlerim", value: open.length, hint: "Yapılacak, devam eden, incelemede" },
+    { key: "open", icon: ListTodo, tone: "bg-sky-500/10 text-sky-700 dark:text-sky-300", label: "Bana atanan işler", value: open.length, hint: "Yapılacak, devam eden, incelemede" },
     { key: "overdue", icon: AlarmClock, tone: "bg-red-500/10 text-red-700 dark:text-red-300", label: "Son tarihi geçen", value: overdue.length, hint: "Öncelikli ele alın" },
     { key: "week", icon: CalendarClock, tone: "bg-amber-500/10 text-amber-700 dark:text-amber-300", label: "3 gün içinde", value: thisWeek.length, hint: "Bugün ve yakın son tarihler" },
   ];
@@ -77,8 +77,8 @@ export function MyTasksScreen() {
     <div className="flex flex-col gap-6">
       <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6">
         <div className="flex flex-col gap-0.5">
-          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Görevlerim</h1>
-          <p className="text-sm text-muted-foreground">Bütün projelerde size atanmış görevler.</p>
+          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">İş Paketlerim</h1>
+          <p className="text-sm text-muted-foreground">Bütün projelerde size atanmış iş paketleri.</p>
         </div>
         <Link
           href="/projeler"
@@ -123,7 +123,7 @@ export function MyTasksScreen() {
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex h-9 w-full items-center gap-2 rounded-lg border border-input bg-background px-2.5 focus-within:ring-2 focus-within:ring-ring sm:w-60">
           <Search className="size-4 text-muted-foreground" aria-hidden />
-          <span className="sr-only">Görev ara</span>
+          <span className="sr-only">İş paketi ara</span>
           <input
             type="search"
             value={query}
@@ -168,7 +168,7 @@ export function MyTasksScreen() {
           hrefOf={(task) => `/projeler/${task.projectId}/gorevler/${task.id}`}
           showProject
           projectOf={(task) => (task as MyTaskItem).project.name}
-          emptyText={all.length === 0 ? "Size atanmış görev yok." : "Bu süzgece uygun görev yok."}
+          emptyText={all.length === 0 ? "Size atanmış iş paketi yok." : "Bu süzgece uygun iş paketi yok."}
         />
       )}
     </div>

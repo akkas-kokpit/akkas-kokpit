@@ -260,6 +260,14 @@ model User {
   taskEvents         TaskEvent[]      @relation("TaskEventActor")
   taskViews          TaskView[]       @relation("TaskViewUser")
 
+  // Görev yönetimi: atanan / atadığı görevler, yorumları, dosyaları ve hareketleri
+  workTasksAssigned    WorkTask[]           @relation("WorkTaskAssignee")
+  workTasksCreated     WorkTask[]           @relation("WorkTaskCreatedBy")
+  workTaskComments     WorkTaskComment[]    @relation("WorkTaskCommentAuthor")
+  workTaskAttachments  WorkTaskAttachment[] @relation("WorkTaskAttachmentUploadedBy")
+  workTaskEvents       WorkTaskEvent[]      @relation("WorkTaskEventActor")
+  workTaskViews        WorkTaskView[]       @relation("WorkTaskViewUser")
+
   // KPI ve performans iliskileri
   kpiAssignments KpiAssignment[]
   kpiEvaluations KpiEvaluation[]
@@ -2155,6 +2163,7 @@ enum AuditModule {
   NOTIFICATION
   PROJECT
   PROJECT_TASK
+  WORK_TASK // Görev Yönetimi: görev, yorum ve dosya işlemleri
 }
 
 model AuditLog {
@@ -4106,6 +4115,8 @@ model Project {
   teams     ProjectTeam[]
   labels    ProjectLabel[]
   tasks     Task[]
+  /// Görev Yönetimi'nde bu projeyle ilişkilendirilen görevler (isteğe bağlı)
+  workTasks WorkTask[]
 
   @@index([status])
 }
@@ -4350,4 +4361,105 @@ model VehicleServiceHold {
   vehicle Vehicle @relation(fields: [vehicleId], references: [id])
 
   @@index([vehicleId, endedAt])
+}
+
+/* ================================================================
+ * Görev Yönetimi: projelerden bağımsız görevler. Ekip yöneticisi kendi
+ * ekibinin üyelerine, "Bütün görevleri yönet" izni olan herkese görev atar.
+ * Durum ve öncelik değerleri Proje Yönetimi ile ortaktır.
+ * ================================================================ */
+
+model WorkTask {
+  id               Int          @id @default(autoincrement())
+  title            String
+  description      String       @default("")
+  status           TaskStatus   @default(TODO)
+  priority         TaskPriority @default(NORMAL)
+  assigneeId       Int
+  createdById      Int
+  /// Son tarih (isteğe bağlı, yalnızca gün)
+  dueDate          DateTime?    @db.Date
+  completedAt      DateTime?
+  /// Kapandığı an: Tamamlandı ya da İptal (raporda dönemin kapananları için)
+  closedAt         DateTime?
+  /// İlişkili proje (isteğe bağlı; yalnızca kartta ve raporda adı görünür)
+  projectId        Int?
+  lastActivityAt   DateTime     @default(now())
+  /// Son hareketi yapan kişi (kendi hareketi rozette sayılmaz)
+  lastActivityById Int?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  assignee    User                 @relation("WorkTaskAssignee", fields: [assigneeId], references: [id])
+  createdBy   User                 @relation("WorkTaskCreatedBy", fields: [createdById], references: [id])
+  project     Project?             @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  comments    WorkTaskComment[]
+  attachments WorkTaskAttachment[]
+  events      WorkTaskEvent[]
+  views       WorkTaskView[]
+
+  @@index([assigneeId, status])
+  @@index([createdById])
+  @@index([dueDate])
+  @@index([projectId])
+  @@index([closedAt])
+}
+
+model WorkTaskComment {
+  id        Int      @id @default(autoincrement())
+  taskId    Int
+  authorId  Int
+  body      String
+  createdAt DateTime @default(now())
+
+  task   WorkTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  author User     @relation("WorkTaskCommentAuthor", fields: [authorId], references: [id])
+
+  @@index([taskId, createdAt])
+}
+
+/// Göreve eklenen dosyalar. Dosyalar rapor ekleriyle aynı klasörde durur.
+model WorkTaskAttachment {
+  id           Int      @id @default(autoincrement())
+  taskId       Int
+  fileName     String
+  storedName   String   @unique
+  mimeType     String
+  size         Int
+  uploadedById Int
+  createdAt    DateTime @default(now())
+
+  task       WorkTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  uploadedBy User     @relation("WorkTaskAttachmentUploadedBy", fields: [uploadedById], references: [id])
+
+  @@index([taskId])
+}
+
+/// Görevin hareket geçmişi (olay türleri Proje Yönetimi ile ortak)
+model WorkTaskEvent {
+  id        Int           @id @default(autoincrement())
+  taskId    Int
+  actorId   Int?
+  type      TaskEventType
+  fromValue String?
+  toValue   String?
+  createdAt DateTime      @default(now())
+
+  task  WorkTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  actor User?    @relation("WorkTaskEventActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([taskId, createdAt])
+}
+
+/// Kişinin görevi en son ne zaman açtığı (menü rozeti için)
+model WorkTaskView {
+  taskId Int
+  userId Int
+  seenAt DateTime @default(now())
+
+  task WorkTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User     @relation("WorkTaskViewUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, userId])
+  @@index([userId])
 }

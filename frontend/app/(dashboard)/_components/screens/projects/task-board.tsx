@@ -123,7 +123,7 @@ export function TaskBoard({
                 <button
                   type="button"
                   onClick={() => onAdd(column.value)}
-                  aria-label={`${column.label} sütununa görev ekle`}
+                  aria-label={`${column.label} sütununa iş paketi ekle`}
                   className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-card hover:text-foreground"
                 >
                   <Plus className="size-4" aria-hidden />
@@ -134,7 +134,7 @@ export function TaskBoard({
             <ol className="flex min-h-24 flex-1 flex-col gap-2 px-2 pb-2">
               {column.tasks.length === 0 && !isTarget && (
                 <li className="rounded-xl border border-dashed border-border px-3 py-6 text-center text-xs text-muted-foreground">
-                  {canEdit ? "Görev yok. Buraya sürükleyin." : "Görev yok."}
+                  {canEdit ? "İş paketi yok. Buraya sürükleyin." : "İş paketi yok."}
                 </li>
               )}
               {column.tasks.map((task) => {
@@ -208,7 +208,7 @@ function TaskCard({
         </span>
       )}
       {task.parent && (
-        <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground" title="Üst görev">
+        <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground" title="Üst iş paketi">
           <CornerDownRight className="size-3" aria-hidden />
           <span className="font-mono">{task.parent.code}</span>
         </span>
@@ -228,7 +228,7 @@ function TaskCard({
         <PriorityIcon priority={task.priority} />
         <DueChip task={task} />
         {task.subtaskCount > 0 && (
-          <span className="inline-flex items-center gap-0.5" title="Kapanan / toplam alt görev">
+          <span className="inline-flex items-center gap-0.5" title="Kapanan / toplam alt iş paketi">
             <ListTree className="size-3" aria-hidden />
             {task.subtaskDoneCount}/{task.subtaskCount}
           </span>

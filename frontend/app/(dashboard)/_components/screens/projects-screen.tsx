@@ -91,7 +91,7 @@ export function ProjectsScreen() {
         <div className="flex flex-col gap-0.5">
           <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Projeler</h1>
           <p className="text-sm text-muted-foreground">
-            {canAdmin ? "Şirketteki bütün projeler." : "Üyesi olduğunuz projeler."} Görevleri panodan takip edin.
+            {canAdmin ? "Şirketteki bütün projeler." : "Üyesi olduğunuz projeler."} İş paketlerini panodan takip edin.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -100,7 +100,7 @@ export function ProjectsScreen() {
             className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-input bg-background px-3.5 text-sm font-medium hover:bg-secondary"
           >
             <ListTodo className="size-4" aria-hidden />
-            Görevlerim
+            İş Paketlerim
           </Link>
           {canCreate && (
             <Button className="h-10 px-4 font-semibold" onClick={openNew}>

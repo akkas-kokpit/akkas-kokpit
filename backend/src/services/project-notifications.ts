@@ -106,7 +106,7 @@ export class ProjectNotifier {
         : `“${project.name}” projesine eklendiniz`;
       const message = project.description
         ? shorten(project.description)
-        : "Projenin görevlerini ve panosunu Akkaş Kokpit'te görebilirsiniz.";
+        : "Projenin iş paketlerini ve panosunu Akkaş Kokpit'te görebilirsiniz.";
 
       await sendMail({
         to: [user.email],
@@ -138,9 +138,9 @@ export class ProjectNotifier {
         subject: `Size atandı: ${task.title}`,
         badge: "SİZE ATANDI",
         tone: "violet",
-        title: "Bir görev size atandı",
+        title: "Bir iş paketi size atandı",
         message: task.description ? shorten(task.description) : task.title,
-        button: "Görevi aç",
+        button: "İş paketini aç",
       });
     });
   }
@@ -160,9 +160,9 @@ export class ProjectNotifier {
         subject: `${info.label}: ${task.title}`,
         badge: info.label.toLocaleUpperCase("tr-TR"),
         tone: info.tone,
-        title: `Görevin durumu: ${info.label}`,
-        message: `“${task.title}” görevinin durumu “${info.label}” olarak güncellendi.`,
-        button: "Görevi aç",
+        title: `İş paketinin durumu: ${info.label}`,
+        message: `“${task.title}” iş paketinin durumu “${info.label}” olarak güncellendi.`,
+        button: "İş paketini aç",
       });
     });
   }
@@ -183,7 +183,7 @@ export class ProjectNotifier {
         subject: `Yeni yorum: ${task.title}`,
         badge: "YENİ YORUM",
         tone: "sky",
-        title: author ? `${fullName(author)} yorum yazdı` : "Göreve yorum yazıldı",
+        title: author ? `${fullName(author)} yorum yazdı` : "İş paketine yorum yazıldı",
         message: shorten(body),
         button: "Yorumu oku",
       });
@@ -204,12 +204,12 @@ export class ProjectNotifier {
         kind === "today" ? `Son tarih bugün: ${task.title}` : `Son tarih geçti: ${task.title}`,
       badge: kind === "today" ? "SON TARİH BUGÜN" : "SON TARİH GEÇTİ",
       tone: kind === "today" ? "amber" : "red",
-      title: kind === "today" ? "Görevin son tarihi bugün" : "Görevin son tarihi geçti",
+      title: kind === "today" ? "İş paketinin son tarihi bugün" : "İş paketinin son tarihi geçti",
       message:
         kind === "today"
-          ? `Bu görevin bugün (${due}) tamamlanması gerekiyor.`
-          : `Bu görevin ${due} olan son tarihi geçti. Lütfen öncelikli ele alın ya da son tarihi güncelleyin.`,
-      button: "Görevi aç",
+          ? `Bu iş paketinin bugün (${due}) tamamlanması gerekiyor.`
+          : `Bu iş paketinin ${due} olan son tarihi geçti. Lütfen öncelikli ele alın ya da son tarihi güncelleyin.`,
+      button: "İş paketini aç",
     });
   }
 
@@ -235,7 +235,7 @@ export class ProjectNotifier {
     const code = `${task.project.key}-${task.number}`;
     const link = appUrl(`/projeler/${task.project.id}/gorevler/${task.id}`);
     const rows: [string, string][] = [
-      ["Görev", `${code} · ${task.title}`],
+      ["İş paketi", `${code} · ${task.title}`],
       ["Proje", task.project.name],
       ["Atanan", task.assignee ? fullName(task.assignee) : "Atanmadı"],
       ["Öncelik", PRIORITY_LABELS[task.priority]],
@@ -316,7 +316,7 @@ export class ProjectNotifier {
   </table>
   <table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0" style="width:560px;max-width:100%">
     <tr><td align="center" style="padding:14px 12px;${font};font-size:11px;line-height:16px;color:#94a3b8">
-      Bu e-posta Akkaş Kokpit tarafından otomatik gönderildi, lütfen yanıtlamayın. Yorumunuzu görev sayfasından yazabilirsiniz.
+      Bu e-posta Akkaş Kokpit tarafından otomatik gönderildi, lütfen yanıtlamayın. Yorumunuzu iş paketi sayfasından yazabilirsiniz.
     </td></tr>
   </table>
 </td></tr>

@@ -121,7 +121,7 @@ export function TaskTable({
           <thead className="text-left text-[11px] tracking-wide text-subtle uppercase">
             <tr>
               {header("code", "Kod", "pl-5")}
-              {header("title", "Görev")}
+              {header("title", "İş paketi")}
               {showProject && <Th className="bg-secondary/50 px-3 py-2.5">Proje</Th>}
               {header("status", "Durum")}
               {header("priority", "Öncelik")}
@@ -141,7 +141,7 @@ export function TaskTable({
                 </td>
               </tr>
             ) : pageRows.length === 0 ? (
-              <EmptyRow colSpan={columnCount}>Görev yok.</EmptyRow>
+              <EmptyRow colSpan={columnCount}>İş paketi yok.</EmptyRow>
             ) : (
               pageRows.map((task) => (
                 <tr
@@ -169,13 +169,13 @@ export function TaskTable({
                     {(task.parent || task.subtaskCount > 0) && (
                       <span className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
                         {task.parent && (
-                          <span className="inline-flex items-center gap-1" title="Üst görev">
+                          <span className="inline-flex items-center gap-1" title="Üst iş paketi">
                             <CornerDownRight className="size-3" aria-hidden />
                             <span className="font-mono">{task.parent.code}</span>
                           </span>
                         )}
                         {task.subtaskCount > 0 && (
-                          <span className="inline-flex items-center gap-1" title="Kapanan / toplam alt görev">
+                          <span className="inline-flex items-center gap-1" title="Kapanan / toplam alt iş paketi">
                             <ListTree className="size-3" aria-hidden />
                             {task.subtaskDoneCount}/{task.subtaskCount}
                           </span>
@@ -222,7 +222,7 @@ export function TaskTable({
           from={pageStart + 1}
           to={pageStart + pageRows.length}
           total={sorted.length}
-          unit="görev"
+          unit="iş paketi"
           onChange={setPage}
         />
       )}

@@ -92,7 +92,7 @@ export function NewProjectPanel({
         <div className="border-b border-border px-6 pt-6 pb-4 pr-14">
           <h2 className="text-lg font-semibold">Yeni proje</h2>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            Projeyi siz yönetirsiniz. Üyeler ve ekipler projeyi görür, görev açar.
+            Projeyi siz yönetirsiniz. Üyeler ve ekipler projeyi görür, iş paketi açar.
           </p>
         </div>
 
@@ -140,7 +140,7 @@ export function NewProjectPanel({
               <span className="text-xs text-destructive">{keyError}</span>
             ) : (
               <span className="text-xs text-muted-foreground">
-                Görev numaraları bununla başlar: {effectiveKey || "WEB"}-1, {effectiveKey || "WEB"}-2… Sonradan değiştirilemez.
+                İş paketi numaraları bununla başlar: {effectiveKey || "WEB"}-1, {effectiveKey || "WEB"}-2… Sonradan değiştirilemez.
               </span>
             )}
           </div>

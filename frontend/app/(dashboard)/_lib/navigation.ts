@@ -44,6 +44,8 @@ import {
   PackageOpen,
   PackageCheck,
   ConciergeBell,
+  ClipboardPen,
+  ChartColumnBig,
   type LucideIcon,
   Gauge,
 } from "lucide-react";
@@ -65,6 +67,7 @@ export const PERMISSION_GROUPS = [
   "İzinler",
   "Yazılım Talepleri",
   "Proje Yönetimi",
+  "Görev Yönetimi",
   "Teşvik Check-Up",
   "Müşteri ziyaretleri",
   "Çalışma Süresi Yönetim Sistemi",
@@ -102,6 +105,7 @@ export const NAVIGATION_GROUPS = {
   trainings: { title: "Bilgi Merkezi", icon: GraduationCap },
   performance: { title: "KPI ve Performans", icon: Gauge },
   projects: { title: "Proje Yönetimi", icon: FolderKanban },
+  workTasks: { title: "Görev Yönetimi", icon: ClipboardPen },
 } as const satisfies Record<
   string,
   { title: string; icon: LucideIcon; parent?: NavigationParent }
@@ -417,8 +421,9 @@ export const navigationItems = [
     group: "projects",
   },
   {
-    // Bütün projelerde kişiye atanmış görevler; Projeler ile aynı izin
-    label: "Görevlerim",
+    // Bütün projelerde kişiye atanmış iş paketleri; Projeler ile aynı izin.
+    // Adres eski adından ("Görevlerim") kaldı.
+    label: "İş Paketlerim",
     href: "/gorevlerim",
     icon: ListTodo,
     permission: "projects:view",
@@ -437,6 +442,31 @@ export const navigationItems = [
     permissionLabel: "Proje raporu (bütün projeler, salt okunur)",
     permissionGroup: "Proje Yönetimi",
     group: "projects",
+  },
+
+  /* ---------- Görev Yönetimi ---------- */
+  {
+    // Kendisine atanan görevler. Yalnızca Yetkilendirme'den verilir. Bu izni
+    // olan ekip yöneticisi buradan kendi ekibinin üyelerine görev atar.
+    // Herkese atamak: "tasks:manage-all" (permission-catalog.ts)
+    label: "Görevlerim",
+    href: "/gorev-yonetimi/gorevlerim",
+    icon: ListTodo,
+    permission: "tasks:view",
+    permissionLabel: "Görevlerim (kendisine atanan görevler)",
+    permissionGroup: "Görev Yönetimi",
+    group: "workTasks",
+  },
+  {
+    // Kimin üstünde ne iş var. Yalnızca Yetkilendirme'den verilir. Ekip
+    // yöneticisi yalnız kendi ekiplerini görür; bütün ekipler için "tasks:manage-all" gerekir.
+    label: "Görev Raporları",
+    href: "/gorev-yonetimi/gorev-raporlari",
+    icon: ChartColumnBig,
+    permission: "task-reports:view",
+    permissionLabel: "Görev raporları (ekip yöneticisi kendi ekibini görür)",
+    permissionGroup: "Görev Yönetimi",
+    group: "workTasks",
   },
 
   /* ---------- Performans ---------- */
@@ -812,7 +842,7 @@ export function groupNavigation(items: NavigationItem[]): NavigationSection[] {
       .length;
 
   // Bu gruplar tek sayfa kalsa da başlıklarıyla görünür.
-  const alwaysGrouped: string[] = ["checkup", "pdks", "assets", "collections", "account", "calls"];
+  const alwaysGrouped: string[] = ["checkup", "pdks", "assets", "collections", "account", "calls", "workTasks"];
 
   return sections.map(({ key, title, icon, items }) => {
     const group = key as NavigationGroup | null;

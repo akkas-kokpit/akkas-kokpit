@@ -25,6 +25,7 @@ import { performanceRouter } from "./routes/performance.routes.js";
 import { personnelRouter } from "./routes/personnel.routes.js";
 import { reportRouter } from "./routes/report.routes.js";
 import { projectRouter } from "./routes/project.routes.js";
+import { workTaskRouter } from "./routes/work-task.routes.js";
 import { requestRouter } from "./routes/request.routes.js";
 import { roleRouter } from "./routes/role.routes.js";
 import { salesVisitRouter } from "./routes/sales-visit.routes.js";
@@ -93,6 +94,7 @@ app.use("/api/requests", requestRouter);
 
 // Proje yönetimi
 app.use("/api/projects", projectRouter);
+app.use("/api/work-tasks", workTaskRouter);
 
 // Yetkilendirme ve ekipler
 app.use("/api/roles", roleRouter);
