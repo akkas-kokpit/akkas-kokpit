@@ -110,6 +110,7 @@ model User {
   pushDeviceStatuses       PushDeviceStatus[]
   dailyReportReminders     DailyReportReminder[]
   dailyEntryReminders      DailyEntryReminder[]
+  salesVisitReminders      SalesVisitReminder[]
   id                       Int                              @id @default(autoincrement())
   firstName                String
   lastName                 String
@@ -959,6 +960,29 @@ model SalesVisitDay {
 
   @@id([userId, date])
   @@index([date, status])
+}
+
+/// Müşteri ziyareti hatırlatması (telefon bildirimi, akşam): ziyaret girip
+/// "Günü kapat ve gönder" demediği günü olan kişiye günde en fazla bir kez.
+/// (userId, reminderDate) tekil; reminderDate bildirimin gönderildiği gün.
+model SalesVisitReminder {
+  id           Int      @id @default(autoincrement())
+  userId       Int
+  reminderDate DateTime @db.Date
+  /// PENDING → SENT; ya da FAILED / SKIPPED
+  status       String   @default("PENDING")
+  /// Bildirimin ulaştığı cihaz sayısı
+  devices      Int      @default(0)
+  /// Hatırlatılan gönderilmemiş gün sayısı
+  dayCount     Int      @default(0)
+  error        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, reminderDate])
+  @@index([reminderDate])
 }
 
 model Team {
