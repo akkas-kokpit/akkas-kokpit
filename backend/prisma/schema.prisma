@@ -221,6 +221,7 @@ model User {
   receivableFirmLogs       ReceivableFirmLog[]             @relation("ReceivableFirmLogUser")
   receivableMessagesSent   ReceivableMessage[]             @relation("ReceivableMessageSentBy")
   receivableRepliesHandled ReceivableReply[]               @relation("ReceivableReplyHandledBy")
+  receivableRepliesSeen    ReceivableReplySeen[]           @relation("ReceivableReplySeenBy")
   receivableSendJobs       ReceivableSendJob[]             @relation("ReceivableSendJobCreatedBy")
   receivableFirmsAssigned  ReceivableFirm[]                @relation("ReceivableFirmAssignee")
   receivableCollectors     ReceivableCollectorAssignment[] @relation("ReceivableCollectorUser")
@@ -3418,8 +3419,15 @@ model ReceivableMessage {
   /// Elle yazılan cevap (Kapso'nun ekranından ya da Kokpit'ten). Kural ve 15 gün sayımına girmez.
   /// Kokpit'ten yazıldıysa sentById dolu.
   manual       Boolean        @default(false)
-  /// Elle yazılan mesajın metni
+  /// Elle yazılan mesajın metni (dosyada açıklaması)
   text         String?
+  /// Kokpit'ten gönderilen dosya: "image" | "document"
+  mediaType    String?
+  mediaMime    String?
+  /// Dosyanın asıl adı (ekstre.pdf)
+  mediaName    String?
+  /// uploads/receivables altındaki kopya
+  mediaStoredName String?
   /// Müşterinin istediği gün hatırlatmasıyla gittiyse
   reminderId   Int?
   /// WhatsApp mesaj numarası (wamid). Kapso'ya iletilemediyse boş.
@@ -3461,9 +3469,23 @@ model ReceivableReply {
   handledAt      DateTime?
   handledById    Int?
   handledBy      User?           @relation("ReceivableReplyHandledBy", fields: [handledById], references: [id], onDelete: SetNull)
+  seen           ReceivableReplySeen[]
 
   @@index([firmId, handledAt])
   @@index([handledAt])
+}
+
+/// Kim gördü: firma penceresi açılınca bekleyen (işlenmemiş) her cevap için kişi başına bir kayıt.
+/// Gören olan cevap Bugün → "Cevap verdi" listesinde alta iner.
+model ReceivableReplySeen {
+  id      Int             @id @default(autoincrement())
+  replyId Int
+  reply   ReceivableReply @relation(fields: [replyId], references: [id], onDelete: Cascade)
+  userId  Int
+  user    User            @relation("ReceivableReplySeenBy", fields: [userId], references: [id], onDelete: Cascade)
+  seenAt  DateTime        @default(now())
+
+  @@unique([replyId, userId])
 }
 
 /// DİA tahsilat / cari hareket Excel'i yüklemesi. Firma panelindeki "ödeme takvimi"

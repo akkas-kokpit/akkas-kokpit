@@ -36,6 +36,7 @@
  * - Toplu (batched) gövde desteklenir. Aynı olay iki kez gelirse wamid tekil olduğu için tekrar yazılmaz.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { readFile, unlink } from "node:fs/promises";
 
 import { AppError } from "../errors/app-error.js";
 import type { OutboundStatus, Prisma, PrismaClient, ReplyAction } from "../generated/prisma/client.js";
@@ -61,6 +62,7 @@ import {
   reminderDate,
 } from "./receivable-collection.service.js";
 import { isFirmRef } from "../utils/cari-code.js";
+import { RECEIVABLE_IMAGE_MAX, receivableMediaKind, receivableMediaPath } from "../utils/receivable-media-storage.js";
 
 /* =================================================================
  * Ayarlar (.env)
@@ -515,12 +517,11 @@ export async function sendReceivableMessages(
 /** WhatsApp kuralı: müşterinin son mesajından sonra 24 saat serbest metin yazılabilir */
 export const REPLY_WINDOW_MS = 24 * 3_600_000;
 
-export async function sendManualReply(prisma: PrismaClient, firmRef: string, rawText: string, userId: number) {
-  const text = rawText.trim();
-  if (!text) throw new AppError("Mesaj boş olamaz.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "EMPTY_TEXT" });
-  if (text.length > 4000) {
-    throw new AppError("Mesaj en fazla 4000 karakter olabilir.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "TEXT_TOO_LONG" });
-  }
+/**
+ * Serbest mesaj öncesi: Kapso hazır mı, müşterinin son mesajından bu yana 24 saat geçmemiş mi,
+ * firmanın kaydı (yoksa açılır). Metin cevabı ve dosya gönderimi aynı kuralla gider.
+ */
+async function freeMessageTarget(prisma: PrismaClient, firmRef: string) {
   if (!kapsoStatus().canSend) {
     throw new AppError("Kapso bağlantısı ayarlanmamış.", {
       statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE,
@@ -559,43 +560,59 @@ export async function sendManualReply(prisma: PrismaClient, firmRef: string, raw
       update: {},
       select: { id: true },
     }));
+  return { firm, phone: last.phone };
+}
 
+/** Kapso'ya mesaj gönder; wamid ya da hata */
+async function postKapsoMessage(payload: Record<string, unknown>): Promise<{ wamid: string | null; error: string | null }> {
   const c = kapsoConfig();
-  let wamid: string | null = null;
-  let error: string | null = null;
   try {
     const response = await fetch(`${c.apiBase}/${c.phoneNumberId}/messages`, {
       method: "POST",
       headers: { "X-API-Key": c.apiKey, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        messaging_product: "whatsapp",
-        to: kapsoStatus().testTo ?? last.phone,
-        type: "text",
-        text: { body: text },
-      }),
-      signal: AbortSignal.timeout(20_000),
+      body: JSON.stringify({ messaging_product: "whatsapp", ...payload }),
+      signal: AbortSignal.timeout(30_000),
     });
     const body = (await response.json().catch(() => null)) as {
       messages?: { id?: string }[];
       error?: { message?: string; error_user_msg?: string };
     } | null;
-    wamid = body?.messages?.[0]?.id ?? null;
-    if (!response.ok || !wamid) error = body?.error?.error_user_msg || body?.error?.message || `Kapso ${response.status} döndü`;
+    const wamid = body?.messages?.[0]?.id ?? null;
+    if (!response.ok || !wamid) {
+      return { wamid: null, error: body?.error?.error_user_msg || body?.error?.message || `Kapso ${response.status} döndü` };
+    }
+    return { wamid, error: null };
   } catch (e) {
-    error = `Kapso'ya ulaşılamadı: ${e instanceof Error ? e.message : "bilinmeyen hata"}`;
+    return { wamid: null, error: `Kapso'ya ulaşılamadı: ${e instanceof Error ? e.message : "bilinmeyen hata"}` };
   }
-  if (error || !wamid) {
-    throw new AppError(`Mesaj gönderilemedi: ${error}`, { statusCode: 502, code: "KAPSO_SEND_FAILED" });
-  }
+}
 
+/** Gönderilen serbest mesajı kaydet, bekleyen cevapları işle, firma geçmişine yaz */
+async function recordFreeMessage(
+  prisma: PrismaClient,
+  firmId: number,
+  phone: string,
+  wamid: string,
+  data: { text: string | null; media?: { type: string; mime: string; name: string; storedName: string } },
+  userId: number,
+  logText: string,
+) {
   const record = {
-    firmId: firm.id,
-    phone: last.phone,
+    firmId,
+    phone,
     templateName: "",
     params: {},
     manual: true,
-    text,
+    text: data.text,
     sentById: userId,
+    ...(data.media
+      ? {
+          mediaType: data.media.type,
+          mediaMime: data.media.mime,
+          mediaName: data.media.name,
+          mediaStoredName: data.media.storedName,
+        }
+      : {}),
   };
   // Olay webhook'tan önce geldiyse kayıt açılmış olabilir: yazanı ekle
   await prisma.receivableMessage.upsert({
@@ -604,14 +621,122 @@ export async function sendManualReply(prisma: PrismaClient, firmRef: string, raw
     update: record,
   });
   // Numara = sohbet: aynı numaradaki diğer firmaların bekleyen cevapları da işlenir
-  const handled = await handlePendingReplies(prisma, firm.id, userId);
+  const handled = await handlePendingReplies(prisma, firmId, userId);
   await prisma.receivableFirmLog.create({
     data: {
-      firmId: firm.id,
-      text: `Kokpit'ten cevap yazıldı: "${text.slice(0, 120)}"${handled.count ? ` · ${handled.count} bekleyen cevap işlendi` : ""}`,
+      firmId,
+      text: `${logText}${handled.count ? ` · ${handled.count} bekleyen cevap işlendi` : ""}`,
       userId,
     },
   });
+}
+
+export async function sendManualReply(prisma: PrismaClient, firmRef: string, rawText: string, userId: number) {
+  const text = rawText.trim();
+  if (!text) throw new AppError("Mesaj boş olamaz.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "EMPTY_TEXT" });
+  if (text.length > 4000) {
+    throw new AppError("Mesaj en fazla 4000 karakter olabilir.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "TEXT_TOO_LONG" });
+  }
+  const { firm, phone } = await freeMessageTarget(prisma, firmRef);
+  const { wamid, error } = await postKapsoMessage({
+    to: kapsoStatus().testTo ?? phone,
+    type: "text",
+    text: { body: text },
+  });
+  if (error || !wamid) {
+    throw new AppError(`Mesaj gönderilemedi: ${error}`, { statusCode: 502, code: "KAPSO_SEND_FAILED" });
+  }
+  await recordFreeMessage(prisma, firm.id, phone, wamid, { text }, userId, `Kokpit'ten cevap yazıldı: "${text.slice(0, 120)}"`);
+}
+
+/**
+ * Kokpit'ten dosya gönder (ekstre, dekont, görsel): 24 saat kuralı metinle aynı. Dosya önce
+ * Kapso'ya yüklenir (POST /{phone}/media → id), sonra görsel ya da belge mesajı gider.
+ * Kopyası uploads/receivables'ta kalır (sohbette tekrar açılır); gönderilemezse silinir.
+ */
+export async function sendManualMedia(
+  prisma: PrismaClient,
+  firmRef: string,
+  file: { path: string; storedName: string; originalName: string; size: number },
+  rawCaption: string,
+  userId: number,
+) {
+  const kind = receivableMediaKind(file.originalName);
+  const fail = async (message: string, statusCode: number, code: string): Promise<never> => {
+    await unlink(file.path).catch(() => undefined);
+    throw new AppError(message, { statusCode, code });
+  };
+  if (!kind) return fail("Dosya türü desteklenmiyor.", HTTP_STATUS.UNPROCESSABLE_ENTITY, "INVALID_FILE_TYPE");
+  if (kind.type === "image" && file.size > RECEIVABLE_IMAGE_MAX) {
+    return fail("WhatsApp görseli en fazla 5 MB olabilir; büyük görseli PDF olarak gönderin.", HTTP_STATUS.UNPROCESSABLE_ENTITY, "FILE_TOO_LARGE");
+  }
+  const caption = rawCaption.trim().slice(0, 1024);
+  const name = file.originalName.replace(/[\/\\]/g, "_").slice(0, 200) || "dosya";
+
+  let target: Awaited<ReturnType<typeof freeMessageTarget>>;
+  try {
+    target = await freeMessageTarget(prisma, firmRef);
+  } catch (e) {
+    await unlink(file.path).catch(() => undefined);
+    throw e;
+  }
+
+  // 1) Kapso'ya yükle
+  const c = kapsoConfig();
+  let mediaId: string | null = null;
+  let error: string | null = null;
+  try {
+    const form = new FormData();
+    form.append("messaging_product", "whatsapp");
+    form.append("type", kind.mime);
+    form.append("file", new Blob([await readFile(file.path)], { type: kind.mime }), name);
+    const response = await fetch(`${c.apiBase}/${c.phoneNumberId}/media`, {
+      method: "POST",
+      headers: { "X-API-Key": c.apiKey },
+      body: form,
+      signal: AbortSignal.timeout(60_000),
+    });
+    const body = (await response.json().catch(() => null)) as { id?: string; error?: { message?: string } } | null;
+    mediaId = body?.id ?? null;
+    if (!response.ok || !mediaId) error = body?.error?.message || `Kapso ${response.status} döndü`;
+  } catch (e) {
+    error = `Kapso'ya ulaşılamadı: ${e instanceof Error ? e.message : "bilinmeyen hata"}`;
+  }
+  if (error || !mediaId) return fail(`Dosya yüklenemedi: ${error}`, 502, "KAPSO_UPLOAD_FAILED");
+
+  // 2) Görsel / belge mesajı
+  const sent = await postKapsoMessage({
+    to: kapsoStatus().testTo ?? target.phone,
+    type: kind.type,
+    [kind.type]:
+      kind.type === "document"
+        ? { id: mediaId, filename: name, ...(caption ? { caption } : {}) }
+        : { id: mediaId, ...(caption ? { caption } : {}) },
+  });
+  if (sent.error || !sent.wamid) return fail(`Dosya gönderilemedi: ${sent.error}`, 502, "KAPSO_SEND_FAILED");
+
+  await recordFreeMessage(
+    prisma,
+    target.firm.id,
+    target.phone,
+    sent.wamid,
+    { text: caption || null, media: { type: kind.type, mime: kind.mime, name, storedName: file.storedName } },
+    userId,
+    `Kokpit'ten ${kind.type === "image" ? "görsel" : "dosya"} gönderildi: ${name}${caption ? ` · "${caption.slice(0, 80)}"` : ""}`,
+  );
+}
+
+/** Kokpit'ten gönderilen dosyanın kopyası (sohbette açmak için) */
+export async function sentMediaFile(db: Db, messageId: number) {
+  const m = await db.receivableMessage.findUnique({
+    where: { id: messageId },
+    select: { mediaStoredName: true, mediaMime: true, mediaName: true, phone: true, firm: { select: { firmRef: true } } },
+  });
+  const filePath = m?.mediaStoredName ? receivableMediaPath(m.mediaStoredName) : null;
+  if (!m || !filePath) {
+    throw new AppError("Dosya bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "MEDIA_NOT_FOUND" });
+  }
+  return { path: filePath, mime: m.mediaMime ?? "application/octet-stream", name: m.mediaName ?? "dosya", firmRef: m.firm.firmRef };
 }
 
 /* =================================================================

@@ -255,7 +255,7 @@ export type FirmState = {
   /** Son başarılı (iletilemeyenler hariç) mesajın günü, YYYY-MM-DD (İstanbul) */
   lastSentDay: string | null;
   /** "İşlendi" denmemiş en yeni cevap */
-  pendingReply: { action: ReplyAction | null; at: string } | null;
+  pendingReply: { action: ReplyAction | null; at: string; id?: number; seenBy?: ReplySeen[] } | null;
   /** Son mesaj iletilemediyse gönderildiği numara */
   failedPhone: string | null;
   /** Son cevaptan (hiç yoksa baştan) beri iletilen şablon sayısı */
@@ -689,6 +689,9 @@ export type LastMessage = {
   sentAt: string;
 };
 
+/** Bekleyen cevabı firma penceresinde gören kişi */
+export type ReplySeen = { name: string; at: string };
+
 export type LastReply = { action: ReplyAction | null; text: string | null; at: string; handled: boolean };
 
 export type FirmSummary = {
@@ -700,7 +703,7 @@ export type FirmSummary = {
   /** Son WhatsApp mesajı */
   lastMessage: LastMessage | null;
   /** İşlenmemiş cevap */
-  reply: { action: ReplyAction | null; text: string | null; at: string } | null;
+  reply: { action: ReplyAction | null; text: string | null; at: string; seenBy: ReplySeen[] } | null;
   contact: ContactStats & { unanswered: number };
   /** Bugün bu firma için bir iş yapıldı */
   actedToday: boolean;
@@ -736,7 +739,7 @@ export async function loadFirmStates(db: Db, firmRefs: string[]) {
         where: { handledAt: null },
         orderBy: { receivedAt: "desc" },
         take: 1,
-        select: { action: true, receivedAt: true, text: true, buttonText: true, mediaType: true },
+        select: { id: true, action: true, receivedAt: true, text: true, buttonText: true, mediaType: true },
       },
     },
   });
@@ -816,7 +819,7 @@ export async function loadFirmStates(db: Db, firmRefs: string[]) {
       snooze: f.snoozeUntil ? { until: dateOnly(f.snoozeUntil)!, reason: f.snoozeReason } : null,
       actedToday: acted.has(f.id),
       lastSentDay: ok ? istanbulDay(ok) : null,
-      pendingReply: reply ? { action: reply.action, at: reply.receivedAt.toISOString() } : null,
+      pendingReply: reply ? { action: reply.action, at: reply.receivedAt.toISOString(), id: reply.id } : null,
       failedPhone: m?.status === "FAILED" ? m.phone : null,
       ...(() => {
         const sent = sentByFirm.get(f.id) ?? [];
@@ -861,6 +864,7 @@ export async function loadFirmStates(db: Db, firmRefs: string[]) {
     });
   }
   await applyPhoneConversations(db, firmRefs, map);
+  await applyReplySeen(db, map);
   return map;
 }
 
@@ -896,7 +900,7 @@ async function applyPhoneConversations(
     ? await db.receivableReply.findMany({
         where: { handledAt: null, firmId: { not: null }, phone: { in: phones } },
         orderBy: { receivedAt: "desc" },
-        select: { phone: true, action: true, receivedAt: true, text: true, buttonText: true, mediaType: true },
+        select: { id: true, phone: true, action: true, receivedAt: true, text: true, buttonText: true, mediaType: true },
       })
     : [];
   const latestByPhone = new Map<string, (typeof pending)[number]>();
@@ -915,11 +919,55 @@ async function applyPhoneConversations(
     const state = map.get(ref) ?? { ...DEFAULT_FIRM_STATE, lastMessage: null, replyText: null };
     state.sharedWith = [...shared.values()].sort((a, b) => a.localeCompare(b, "tr"));
     if (reply && (!state.pendingReply || state.pendingReply.at < reply.receivedAt.toISOString())) {
-      state.pendingReply = { action: reply.action, at: reply.receivedAt.toISOString() };
+      state.pendingReply = { action: reply.action, at: reply.receivedAt.toISOString(), id: reply.id };
       state.replyText = replySummary(reply);
     }
     map.set(ref, state);
   }
+}
+
+/** Bekleyen cevabı kimlerin gördüğü (ilk gören önce) */
+async function applyReplySeen(db: Db, map: Map<string, FirmState>) {
+  const ids = [...new Set([...map.values()].map((s) => s.pendingReply?.id).filter((id): id is number => !!id))];
+  if (!ids.length) return;
+  const rows = await db.receivableReplySeen.findMany({
+    where: { replyId: { in: ids } },
+    orderBy: { seenAt: "asc" },
+    select: { replyId: true, seenAt: true, user: { select: { firstName: true, lastName: true } } },
+  });
+  const byReply = new Map<number, ReplySeen[]>();
+  for (const r of rows) {
+    byReply.set(r.replyId, [...(byReply.get(r.replyId) ?? []), { name: userName(r.user) ?? "", at: r.seenAt.toISOString() }]);
+  }
+  for (const state of map.values()) {
+    if (state.pendingReply?.id) state.pendingReply.seenBy = byReply.get(state.pendingReply.id) ?? [];
+  }
+}
+
+/**
+ * Firma penceresi açıldı: bekleyen (işlenmemiş) cevapları bu kişi gördü. Numara = sohbet:
+ * aynı numaradan gelip başka firmaya bağlanan bekleyen cevaplar da. Yeni görülen varsa
+ * firma geçmişine bir satır yazılır (pencereyi tekrar açmak yeni satır yazmaz).
+ */
+export async function markRepliesSeen(db: Db, firmRef: string, userId: number) {
+  const firm = await db.receivableFirm.findUnique({ where: { firmRef }, select: { id: true } });
+  if (!firm) return { count: 0 };
+  const phones = await phonesOfFirm(db, firmRef, firm.id);
+  const pending = await db.receivableReply.findMany({
+    where: { handledAt: null, OR: [{ firmId: firm.id }, ...(phones.length ? [{ phone: { in: phones } }] : [])] },
+    select: { id: true },
+  });
+  if (!pending.length) return { count: 0 };
+  const created = await db.receivableReplySeen.createMany({
+    data: pending.map((r) => ({ replyId: r.id, userId })),
+    skipDuplicates: true,
+  });
+  if (created.count) {
+    await db.receivableFirmLog.create({
+      data: { firmId: firm.id, userId, text: `WhatsApp cevabını gördü (${created.count} mesaj)` },
+    });
+  }
+  return { count: created.count };
 }
 
 /**
@@ -971,7 +1019,12 @@ export function summarizeFirm(
     reminder: next ?? null,
     lastMessage: state.lastMessage ?? null,
     reply: state.pendingReply
-      ? { action: state.pendingReply.action, text: state.replyText ?? null, at: state.pendingReply.at }
+      ? {
+          action: state.pendingReply.action,
+          text: state.replyText ?? null,
+          at: state.pendingReply.at,
+          seenBy: state.pendingReply.seenBy ?? [],
+        }
       : null,
     contact: { ...state.contact, unanswered: state.unanswered },
     lastReply: state.lastReply ?? null,
@@ -1078,7 +1131,8 @@ export async function getFirmDetail(db: Db, firmRef: string) {
         assignee: { select: { id: true, firstName: true, lastName: true } },
         notes: {
           where: { deletedAt: null },
-          orderBy: { id: "desc" },
+          // En yeni not önce: tarihe göre (Excel'den aktarılan eski notların id'si büyük olabilir)
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           take: 100,
           select: {
             id: true,
@@ -1138,6 +1192,10 @@ export async function getFirmDetail(db: Db, firmRef: string) {
             balance: true,
             manual: true,
             text: true,
+            mediaType: true,
+            mediaMime: true,
+            mediaName: true,
+            mediaStoredName: true,
             status: true,
             error: true,
             sentAt: true,
@@ -1167,6 +1225,10 @@ export async function getFirmDetail(db: Db, firmRef: string) {
             receivedAt: true,
             handledAt: true,
             handledBy: { select: { firstName: true, lastName: true } },
+            seen: {
+              orderBy: { seenAt: "asc" },
+              select: { seenAt: true, user: { select: { firstName: true, lastName: true } } },
+            },
           },
         })
       : [],
@@ -1248,6 +1310,11 @@ export async function getFirmDetail(db: Db, firmRef: string) {
       balance: m.balance === null ? null : Number(m.balance),
       manual: m.manual,
       text: m.text,
+      /** Kokpit'ten gönderilen dosya; kopyası /messages/:id/media */
+      media:
+        m.mediaType && m.mediaStoredName
+          ? { type: m.mediaType as "image" | "document", mime: m.mediaMime, name: m.mediaName }
+          : null,
       status: m.status,
       error: m.error,
       sentAt: m.sentAt.toISOString(),
@@ -1270,6 +1337,8 @@ export async function getFirmDetail(db: Db, firmRef: string) {
       receivedAt: r.receivedAt.toISOString(),
       handledAt: r.handledAt?.toISOString() ?? null,
       handledBy: userName(r.handledBy),
+      /** Firma penceresinde görenler (ilk gören önce) */
+      seenBy: r.seen.map((x) => ({ name: userName(x.user) ?? "", at: x.seenAt.toISOString() })),
       /** Aynı numaradan, başka bir firmaya bağlanmış cevap */
       otherFirm: r.firm && r.firm.id !== firm?.id ? r.firm.title : null,
       };
