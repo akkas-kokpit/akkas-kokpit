@@ -452,6 +452,35 @@ export class ShipmentService {
         return this.serializeFresh((await this.repository.findById(id))!);
     }
 
+    /**
+     * Yanlış girilen kaydı siler. Yalnızca açık kayıt (resepsiyonda bekleyen
+     * gelen ya da yoldaki giden) silinebilir; kapanmış kargo gerçekten olmuş
+     * bir iştir ve silinmez. Kaydın bilgileri işlem geçmişine yazılır.
+     */
+    async remove(actorId: number, id: number): Promise<void> {
+        const existing = await this.repository.findById(id);
+        if (!existing) throw notFound();
+
+        const from: ShipmentStatus = existing.direction === "INCOMING" ? "WAITING" : "SHIPPED";
+        if (existing.status !== from) {
+            throw unprocessable("Kapanmış kargo kaydı silinemez.", "SHIPMENT_CLOSED");
+        }
+
+        if (!(await this.repository.deleteIfStatus(id, from))) {
+            const fresh = await this.repository.findById(id);
+            throw fresh ? stateChanged(fresh) : notFound();
+        }
+
+        const kind = existing.direction === "INCOMING" ? "Gelen" : "Giden";
+        const createdBy = `${existing.createdBy.firstName} ${existing.createdBy.lastName}`;
+        await this.audit(
+            actorId,
+            "DELETE",
+            id,
+            `${kind} kargo kaydı silindi: ${describe(existing)} (kayıt: ${existing.registeredAt.toISOString()}, giren: ${createdBy})`,
+        );
+    }
+
     /* ---------- Çalışan ---------- */
 
     /**
@@ -580,7 +609,7 @@ export class ShipmentService {
 
     private audit(
         actorId: number,
-        action: "CREATE" | "UPDATE" | "CANCEL",
+        action: "CREATE" | "UPDATE" | "CANCEL" | "DELETE",
         entityId: number,
         details: string,
     ) {

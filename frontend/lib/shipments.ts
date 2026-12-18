@@ -172,6 +172,12 @@ export async function updateShipment(
     return result.shipment;
 }
 
+/** Yanlış girilen kaydı siler; yalnızca açık kayıt (bekleyen gelen, yoldaki giden) silinebilir */
+export async function deleteShipment(id: number): Promise<void> {
+    await apiFetch(`/shipments/${id}`, { method: "DELETE" });
+    notifyChanged();
+}
+
 /** Gelen: alıcı (ya da onun yerine biri) teslim aldı. Giden: alıcısına ulaştı */
 export function deliverShipment(id: number, deliveredTo?: string | null): Promise<Shipment> {
     return post(`/shipments/${id}/deliver`, deliveredTo ? { deliveredTo } : {});
