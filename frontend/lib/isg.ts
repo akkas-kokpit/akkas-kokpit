@@ -1,0 +1,598 @@
+import { API_URL, ApiError, apiFetch } from "@/lib/api";
+import { clearSession, getAccessToken } from "@/lib/auth-storage";
+
+/**
+ * İSG: uzmanın firmaları ve aylık ziyaret takvimi (backend: /api/isg).
+ * Uzman kendi kayıtlarını görür; "isg:view-all" izni olan uzman seçer.
+ * expertId verilmezse işlem giriş yapan kişinin kendisi içindir.
+ */
+
+export type IsgFirmStatus = "ACTIVE" | "ENDED";
+export type IsgEntryKind =
+  "VISIT" | "OFFICE" | "HOME_OFFICE" | "TRAINING" | "LEAVE" | "OTHER";
+export type IsgEntryStatus = "PLANNED" | "DONE" | "MISSED";
+
+export type IsgExpert = {
+  id: number;
+  name: string;
+  isActive?: boolean;
+  activeFirmCount: number;
+};
+
+export type IsgFirm = {
+  id: number;
+  /** Sorumlu uzman; null = atanmamış */
+  expertId: number | null;
+  /** Resmi unvan */
+  name: string;
+  /** Uzmanın yazdığı kısa ad (boş olabilir) */
+  shortName: string | null;
+  /** Takvimde görünen ad: kısa ad, yoksa unvandan türetilen ("ASK FİNANSAL") */
+  displayName: string;
+  customerId: number | null;
+  customerName: string | null;
+  district: string | null;
+  physicianName: string | null;
+  monthlyVisits: number;
+  note: string | null;
+  /** Uzmanın kendi eklediği: yalnız o uzman ve yöneticiler görür */
+  isPrivate: boolean;
+  status: IsgFirmStatus;
+  endedAt: string | null;
+  createdAt: string;
+};
+
+export type IsgFirmWithStats = IsgFirm & {
+  expertName: string | null;
+  lastVisitDate: string | null;
+  doneVisitCount: number;
+  /** Uzmanın eklediği firmayla Kokpit'ten gelen firma için "Aynı firma mı?" sorusu bekliyor */
+  matchPending: boolean;
+  /** Yönetici her firmayı, uzman kendi firmasını düzenler */
+  canEdit: boolean;
+};
+
+/** Firma listesi filtresi: kendi firmalarım, atanmamışlar ya da bir uzman */
+export type IsgFirmFilter = "all" | "mine" | "unassigned" | number;
+
+export type IsgCalendarFirm = IsgFirm & {
+  /** false: firma artık başka uzmanda ya da hizmeti bitmiş, ama bu ay takvimde var */
+  isOwn: boolean;
+  /** Firmanın sorumlu uzmanı (başka uzmanın firmasıysa gösterilir) */
+  expertName: string | null;
+  /** Bu ay takvime konan (gidilmedi hariç) ve gidilen ziyaret sayısı */
+  plannedCount: number;
+  doneCount: number;
+};
+
+export type IsgEntry = {
+  id: number;
+  expertId: number;
+  /** "2026-12-01" */
+  date: string;
+  kind: IsgEntryKind;
+  firmId: number | null;
+  withPhysician: boolean;
+  physicianName: string | null;
+  status: IsgEntryStatus;
+  note: string | null;
+  sortOrder: number;
+};
+
+/** Uzmanın ayın planını yöneticiye gönderdiği kayıt */
+export type IsgPlan = {
+  id: number;
+  submittedAt: string;
+  submitCount: number;
+  note: string | null;
+  /** Gönderildikten sonra takvimde değişiklik yapıldı */
+  changedAfterSubmit: boolean;
+};
+
+/** Kontrol tabloları (uzmanların Excel'indeki başlıklar) */
+export type IsgCheckCategory =
+  | "MUKERRER"
+  | "OP_OLAN_BURADA_OLMAYAN"
+  | "OP_BULUNAMAYAN"
+  | "OP_FARKLI_UZMANDA"
+  | "GIDEN_VE_ATALI"
+  | "IPTAL";
+
+/** Kontrol tablosuna uzmanın elle yazdığı satır */
+export type IsgCheckNote = {
+  id: number;
+  category: IsgCheckCategory;
+  firmId: number | null;
+  /** Firma (ya da serbest satır) */
+  text: string;
+  /** İkinci sütun: açıklama */
+  note: string | null;
+};
+
+export type IsgCalendar = {
+  month: string;
+  expert: { id: number; name: string } | null;
+  plan: IsgPlan | null;
+  entries: IsgEntry[];
+  /** Gün başlığı: bölge (text) ve kiminle (Bireysel / hekim adı) */
+  dayNotes: IsgDayNote[];
+  checkNotes: IsgCheckNote[];
+  firms: IsgCalendarFirm[];
+};
+
+/** Takvime firma dışında eklenebilen gün işleri */
+export const ISG_DAY_KINDS: {
+  kind: Exclude<IsgEntryKind, "VISIT">;
+  label: string;
+}[] = [
+  { kind: "OFFICE", label: "Ofis" },
+  { kind: "HOME_OFFICE", label: "Home ofis" },
+  { kind: "TRAINING", label: "Eğitim" },
+  { kind: "LEAVE", label: "İzin / Tatil" },
+  { kind: "OTHER", label: "Diğer" },
+];
+
+export const ISG_KIND_LABEL: Record<IsgEntryKind, string> = {
+  VISIT: "Ziyaret",
+  OFFICE: "Ofis",
+  HOME_OFFICE: "Home ofis",
+  TRAINING: "Eğitim",
+  LEAVE: "İzin / Tatil",
+  OTHER: "Diğer",
+};
+
+export const ISG_STATUS_LABEL: Record<IsgEntryStatus, string> = {
+  PLANNED: "Planlandı",
+  DONE: "Gidildi",
+  MISSED: "Gidilmedi",
+};
+
+const withExpert = (
+  params: Record<string, string>,
+  expertId?: number | null,
+) => {
+  const query = new URLSearchParams(params);
+  if (expertId) query.set("expertId", String(expertId));
+  return query.toString();
+};
+
+/* ---------- Uzmanlar ---------- */
+
+export function fetchIsgExperts() {
+  return apiFetch<{ experts: IsgExpert[]; canViewAll: boolean; me: number }>(
+    "/isg/experts",
+  );
+}
+
+/* ---------- Firmalar ---------- */
+
+export async function fetchIsgFirms(filter: IsgFirmFilter = "all") {
+  const query = filter === "all" ? "" : `?filtre=${filter}`;
+  const result = await apiFetch<{ firms: IsgFirmWithStats[] }>(
+    `/isg/firms${query}`,
+  );
+  return result.firms;
+}
+
+/** Atanmamış firmayı kendi listesine al (yönetici expertId ile başka uzmana) */
+export async function claimIsgFirm(
+  id: number,
+  expertId?: number | null,
+  shortName?: string | null,
+) {
+  await apiFetch(`/isg/firms/${id}/claim`, {
+    method: "POST",
+    body: JSON.stringify({
+      ...(expertId ? { expertId } : {}),
+      ...(shortName ? { shortName } : {}),
+    }),
+  });
+}
+
+/** Firmayı kendi listesinden çıkar: atanmamışlara döner */
+export async function releaseIsgFirm(id: number) {
+  await apiFetch(`/isg/firms/${id}/release`, { method: "POST" });
+}
+
+/** Uzmanın eklediği firma Kokpit'ten gelen firmaya benziyor: "Aynı firma mı?" */
+export type IsgFirmMatch = {
+  id: number;
+  /** Uzmanın eklediği */
+  firm: { id: number; name: string; displayName: string };
+  /** Kokpit'ten gelen */
+  official: {
+    id: number;
+    name: string;
+    displayName: string;
+    district: string | null;
+  };
+};
+
+export async function fetchIsgFirmMatches(expertId?: number | null) {
+  const query = expertId ? `?uzman=${expertId}` : "";
+  const result = await apiFetch<{ matches: IsgFirmMatch[] }>(
+    `/isg/firm-matches${query}`,
+  );
+  return result.matches;
+}
+
+/** true: aynı firma (kayıtlar birleşir, uzmanın kısa adı kalır); false: farklı firma */
+export function answerIsgFirmMatch(id: number, same: boolean) {
+  return apiFetch<{ merged: boolean }>(`/isg/firm-matches/${id}/answer`, {
+    method: "POST",
+    body: JSON.stringify({ same }),
+  });
+}
+
+/** Uzmanın eklediği firmayı Kokpit'ten gelmiş firmayla elle eşleştirir */
+export function linkIsgFirm(id: number, officialFirmId: number) {
+  return apiFetch<{ merged: boolean }>(`/isg/firms/${id}/link`, {
+    method: "POST",
+    body: JSON.stringify({ officialFirmId }),
+  });
+}
+
+export type IsgFirmSearchResult = {
+  id: number;
+  name: string;
+  displayName: string;
+  district: string | null;
+  expertId: number | null;
+  expertName: string | null;
+  /** Kokpit kaydına bağlı (haftalık aktarımla gelen) firma */
+  official: boolean;
+};
+
+/** Bütün listede arama (verilen uzmanın kendi firmaları hariç) */
+export async function searchIsgFirms(
+  query: string,
+  excludeExpertId?: number | null,
+) {
+  const params = new URLSearchParams({ q: query });
+  if (excludeExpertId) params.set("haric", String(excludeExpertId));
+  const result = await apiFetch<{ firms: IsgFirmSearchResult[] }>(
+    `/isg/firms/search?${params}`,
+  );
+  return result.firms;
+}
+
+/** Yönetici: seçilen firmaları uzmana atar (null = atamayı kaldır) */
+export function assignIsgFirms(firmIds: number[], expertId: number | null) {
+  return apiFetch<{ updated: number }>("/isg/firms/assign", {
+    method: "POST",
+    body: JSON.stringify({ firmIds, expertId }),
+  });
+}
+
+export type IsgOsgbImportPreview = {
+  /** Listeye yeni eklenecek firma sayısı */
+  newCount: number;
+  /** Listede elle eklenmiş, Kokpit kaydına bağlanacak firmalar */
+  links: { firmName: string; customerName: string }[];
+  /** Listede zaten Kokpit kaydına bağlı firma sayısı */
+  alreadyInList: number;
+  /** Eşleşen birim adları (örn. "AKKAŞ OSGB") */
+  units: { name: string; count: number }[];
+  sample: string[];
+};
+
+export function previewIsgOsgbImport() {
+  return apiFetch<IsgOsgbImportPreview>("/isg/firms/osgb-import");
+}
+
+export function importIsgOsgbFirms() {
+  return apiFetch<{ created: number; linked: number; suggested: number }>(
+    "/isg/firms/osgb-import",
+    { method: "POST" },
+  );
+}
+
+export type IsgFirmInput = {
+  shortName?: string | null;
+  customerId?: number | null;
+  district?: string | null;
+  physicianName?: string | null;
+  monthlyVisits?: number;
+  note?: string | null;
+};
+
+/** Birden çok ad verilirse toplu eklenir; listede zaten olanlar atlanır */
+export function createIsgFirms(
+  input: IsgFirmInput & { names: string[]; expertId?: number | null },
+) {
+  // claimed: listede atanmamış duran firma yazıldıysa o firma kişiye geçti
+  return apiFetch<{
+    created: number;
+    claimed: number;
+    skipped: string[];
+    firmIds: number[];
+  }>("/isg/firms", {
+    method: "POST",
+    body: JSON.stringify({ ...input, expertId: input.expertId ?? undefined }),
+  });
+}
+
+export async function updateIsgFirm(
+  id: number,
+  input: IsgFirmInput & {
+    name?: string;
+    status?: IsgFirmStatus;
+    expertId?: number | null;
+  },
+) {
+  const result = await apiFetch<{ firm: IsgFirm }>(`/isg/firms/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+  return result.firm;
+}
+
+export async function deleteIsgFirm(id: number) {
+  await apiFetch<null>(`/isg/firms/${id}`, { method: "DELETE" });
+}
+
+/* ---------- Takvim ---------- */
+
+export function fetchIsgCalendar(month: string, expertId?: number | null) {
+  return apiFetch<IsgCalendar>(
+    `/isg/calendar?${withExpert({ month }, expertId)}`,
+  );
+}
+
+export async function createIsgEntry(input: {
+  expertId?: number | null;
+  date: string;
+  kind: IsgEntryKind;
+  firmId?: number | null;
+  withPhysician?: boolean;
+  physicianName?: string | null;
+  note?: string | null;
+}) {
+  const result = await apiFetch<{ entry: IsgEntry }>("/isg/entries", {
+    method: "POST",
+    body: JSON.stringify({ ...input, expertId: input.expertId ?? undefined }),
+  });
+  return result.entry;
+}
+
+export async function updateIsgEntry(
+  id: number,
+  input: Partial<{
+    date: string;
+    status: IsgEntryStatus;
+    withPhysician: boolean;
+    physicianName: string | null;
+    note: string | null;
+    sortOrder: number;
+  }>,
+) {
+  const result = await apiFetch<{ entry: IsgEntry }>(`/isg/entries/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+  return result.entry;
+}
+
+export async function deleteIsgEntry(id: number) {
+  await apiFetch<null>(`/isg/entries/${id}`, { method: "DELETE" });
+}
+
+export type IsgDayNote = {
+  date: string;
+  text: string;
+  companion: string | null;
+};
+
+/** Gönderilmeyen alan (text ya da companion) değişmez */
+export async function saveIsgDayNote(input: {
+  expertId?: number | null;
+  date: string;
+  text?: string;
+  companion?: string;
+}) {
+  const result = await apiFetch<{ note: IsgDayNote }>(
+    "/isg/calendar/day-notes",
+    {
+      method: "PUT",
+      body: JSON.stringify({ ...input, expertId: input.expertId ?? undefined }),
+    },
+  );
+  return result.note;
+}
+
+export function copyIsgPreviousMonth(input: {
+  expertId?: number | null;
+  month: string;
+}) {
+  return apiFetch<{ copied: number; skipped: number }>(
+    "/isg/calendar/copy-previous",
+    {
+      method: "POST",
+      body: JSON.stringify({ ...input, expertId: input.expertId ?? undefined }),
+    },
+  );
+}
+
+/** Yönetici: bir uzmanın gününü başka uzmana / güne taşır (kaynaktan silinir) */
+export function moveIsgDay(input: {
+  fromExpertId: number;
+  fromDate: string;
+  toExpertId: number;
+  toDate: string;
+  entryIds?: number[];
+}) {
+  return apiFetch<{ moved: number; merged: number }>("/isg/calendar/move-day", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+/* ---------- Plan gönderimi ve Plan Takibi ---------- */
+
+/** Plan gönderilince / yönetici görünce menü rozeti yenilensin */
+export const ISG_PLANS_CHANGED_EVENT = "isg-plans:changed";
+
+function notifyPlansChanged() {
+  if (typeof window !== "undefined")
+    window.dispatchEvent(new Event(ISG_PLANS_CHANGED_EVENT));
+}
+
+export async function submitIsgPlan(input: {
+  expertId?: number | null;
+  month: string;
+  note?: string | null;
+}) {
+  const result = await apiFetch<{ plan: IsgPlan }>("/isg/plans/submit", {
+    method: "POST",
+    body: JSON.stringify({ ...input, expertId: input.expertId ?? undefined }),
+  });
+  notifyPlansChanged();
+  return result.plan;
+}
+
+/** Yöneticinin henüz açmadığı gönderilmiş planlar; yönetici değilse 0 */
+export async function fetchUnseenIsgPlanCount(): Promise<number> {
+  const result = await apiFetch<{ count: number }>("/isg/plans/unseen-count");
+  return result.count;
+}
+
+export async function markIsgPlanSeen(planId: number) {
+  await apiFetch<null>(`/isg/plans/${planId}/seen`, { method: "POST" });
+  notifyPlansChanged();
+}
+
+export type IsgOverviewRow = {
+  expert: { id: number; name: string; isActive: boolean };
+  activeFirms: number;
+  requiredVisits: number;
+  plannedVisits: number;
+  doneVisits: number;
+  missedVisits: number;
+  /** Bu ay gereken sayıda planlanmamış firma */
+  missingFirms: number;
+  plan: IsgPlan | null;
+  /** Yönetici bu gönderimi henüz açmadı */
+  unseen: boolean;
+};
+
+export type IsgFirmOverviewRow = {
+  id: number;
+  name: string;
+  displayName: string;
+  district: string | null;
+  monthlyVisits: number;
+  ended: boolean;
+  unregistered: boolean;
+  expert: { id: number; name: string } | null;
+  visits: {
+    date: string;
+    status: IsgEntryStatus;
+    withPhysician: boolean;
+    /** Firmanın uzmanından başka biri gittiyse adı */
+    by: string | null;
+  }[];
+  planned: number;
+};
+
+export function fetchIsgFirmsOverview(month: string) {
+  return apiFetch<{ month: string; rows: IsgFirmOverviewRow[] }>(
+    `/isg/plans/firms?${new URLSearchParams({ month })}`,
+  );
+}
+
+export function fetchIsgOverview(month: string) {
+  return apiFetch<{ month: string; rows: IsgOverviewRow[] }>(
+    `/isg/plans/overview?${new URLSearchParams({ month })}`,
+  );
+}
+
+/** Aylık programı Excel olarak indirir (takvimle aynı düzende) */
+export function downloadIsgExcel(month: string, expertId?: number | null) {
+  return downloadIsgFile("xlsx", month, expertId);
+}
+
+/** Aylık programı PDF olarak indirir (A4 yatay; takvim ve kontrol tabloları) */
+export function downloadIsgPdf(month: string, expertId?: number | null) {
+  return downloadIsgFile("pdf", month, expertId);
+}
+
+async function downloadIsgFile(
+  type: "xlsx" | "pdf",
+  month: string,
+  expertId?: number | null,
+) {
+  let response: Response;
+  try {
+    const token = getAccessToken();
+    response = await fetch(
+      `${API_URL}/isg/calendar/export.${type}?${withExpert({ month }, expertId)}`,
+      {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      },
+    );
+  } catch {
+    throw new ApiError(
+      "Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.",
+      0,
+      "NETWORK_ERROR",
+    );
+  }
+  if (response.status === 401) {
+    clearSession();
+    window.location.replace("/login");
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw new ApiError(
+      data?.message ?? "Dosya indirilemedi.",
+      response.status,
+      data?.code,
+    );
+  }
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+  const fileName = match
+    ? decodeURIComponent(match[1])
+    : `Ziyaret programı ${month}.${type}`;
+
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+/* ---------- Kontrol tablolarına elle yazılan satırlar ---------- */
+
+export async function addIsgCheckNote(input: {
+  expertId?: number | null;
+  month: string;
+  category: IsgCheckCategory;
+  firmId?: number | null;
+  text: string;
+  note?: string | null;
+}) {
+  const result = await apiFetch<{ note: IsgCheckNote }>("/isg/check-notes", {
+    method: "POST",
+    body: JSON.stringify({ ...input, expertId: input.expertId ?? undefined }),
+  });
+  return result.note;
+}
+
+export async function updateIsgCheckNote(id: number, note: string | null) {
+  const result = await apiFetch<{ note: IsgCheckNote }>(
+    `/isg/check-notes/${id}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ note }),
+    },
+  );
+  return result.note;
+}
+
+export async function deleteIsgCheckNote(id: number) {
+  await apiFetch<null>(`/isg/check-notes/${id}`, { method: "DELETE" });
+}

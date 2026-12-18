@@ -90,8 +90,21 @@ export async function convertDocxToPdf(
  * Teklifler de bunu kullanır. Servis çalışmıyorsa PdfConverterMissingError fırlatır.
  */
 export async function convertDocxBufferToPdf(docx: Buffer): Promise<Buffer> {
+  return convertOfficeBufferToPdf(docx, "rapor.docx", DOCX_MIME);
+}
+
+/**
+ * Office dosyasını (Word, Excel) Gotenberg ile PDF'e çevirir; tür dosya
+ * adının uzantısından anlaşılır. İSG ziyaret programı Excel'i de bununla
+ * PDF olur. Servis çalışmıyorsa PdfConverterMissingError fırlatır.
+ */
+export async function convertOfficeBufferToPdf(
+  file: Buffer,
+  fileName: string,
+  mimeType: string,
+): Promise<Buffer> {
   const form = new FormData();
-  form.append("files", new Blob([new Uint8Array(docx)], { type: DOCX_MIME }), "rapor.docx");
+  form.append("files", new Blob([new Uint8Array(file)], { type: mimeType }), fileName);
 
   let response: Response;
   try {
