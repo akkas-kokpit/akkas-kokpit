@@ -1,12 +1,21 @@
-import { Router } from "express";
+import { Router, type NextFunction, type Request, type Response } from "express";
 
 import { PAYROLL_PARAMS } from "../constants/payroll-params.js";
 import { AppError } from "../errors/app-error.js";
 import { authenticate, requirePasswordChanged, requirePermission } from "../middlewares/auth.js";
 import { validate } from "../middlewares/validate.js";
 import {
+  adjustmentCreateSchema,
+  closePeriodSchema,
+  generateTimesheetsSchema,
+  idParamSchema,
   monthlyPayrollSchema,
+  periodBodySchema,
+  periodQuerySchema,
   severanceSchema,
+  timesheetApprovalSchema,
+  timesheetUpdateSchema,
+  wageCardSchema,
   type MonthlyPayrollBody,
   type SeveranceBody,
 } from "../schemas/payroll.schema.js";
@@ -16,14 +25,53 @@ import {
   calculateSeverance,
   solveGrossForNet,
 } from "../services/payroll/payroll-engine.js";
+import {
+  calculatePeriod,
+  createAdjustments,
+  deleteAdjustment,
+  generateTimesheets,
+  getPeriodSummary,
+  getSlip,
+  listAdjustments,
+  listSlips,
+  listTimesheets,
+  listWageCards,
+  saveWageCard,
+  setPeriodClosed,
+  setTimesheetsApproved,
+  updateTimesheet,
+  type AdjustmentInput,
+  type TimesheetInput,
+  type WageCardInput,
+} from "../services/payroll/payroll.service.js";
 
 /**
- * Bordro hesaplama (Bordro Hesaplama sayfası). Şimdilik yalnız hesaplar,
- * veritabanına bir şey yazmaz. Kurallar: services/payroll/payroll-engine.ts
+ * Bordro.
+ * - "payroll:view": Bordro Hesaplama sayfası (yalnız hesaplar, kayıt tutmaz)
+ * - "payroll:manage": Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)
+ * Kurallar: services/payroll/payroll.service.ts ve payroll-engine.ts
  */
 export const payrollRouter = Router();
 
-payrollRouter.use(authenticate, requirePasswordChanged, requirePermission("payroll:view"));
+payrollRouter.use(authenticate, requirePasswordChanged);
+
+const view = requirePermission("payroll:view");
+const manage = requirePermission("payroll:manage");
+
+type Handler = (req: Request, res: Response) => Promise<unknown> | unknown;
+
+/** Hata yakalayan sarmalayıcı: dönen değer JSON olarak gönderilir */
+const handle =
+  (handler: Handler, status = 200) =>
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const result = await handler(req, res);
+        if (result === undefined) res.status(204).end();
+        else res.status(status).json(result);
+      } catch (error) {
+        next(error);
+      }
+    };
 
 /** Motorun bigint tutarlarını "1234.56" metnine çevirir; sayı ve doğru/yanlış aynen kalır */
 function serialize<T extends Record<string, unknown>>(result: T) {
@@ -35,8 +83,18 @@ function serialize<T extends Record<string, unknown>>(result: T) {
   );
 }
 
-payrollRouter.get("/params/:year", (req, res, next) => {
-  try {
+function period(req: Request) {
+  return { year: Number(req.query.year), month: Number(req.query.month) };
+}
+
+// ---------------------------------------------------------------------------
+// Hesaplama (Bordro Hesaplama sayfası)
+// ---------------------------------------------------------------------------
+
+payrollRouter.get(
+  "/params/:year",
+  view,
+  handle((req) => {
     const p = PAYROLL_PARAMS[Number(req.params.year)];
     if (!p) {
       throw new AppError("Bu yılın bordro parametreleri tanımlı değil.", {
@@ -44,7 +102,7 @@ payrollRouter.get("/params/:year", (req, res, next) => {
         code: "PAYROLL_PARAMS_NOT_FOUND",
       });
     }
-    res.status(200).json({
+    return {
       params: {
         minimumWageGross: p.minimumWageGross,
         sgkDailyFloor: p.sgkDailyFloor,
@@ -52,14 +110,15 @@ payrollRouter.get("/params/:year", (req, res, next) => {
         incomeTaxBrackets: p.incomeTaxBrackets,
         severanceCeilings: p.severanceCeilings,
       },
-    });
-  } catch (error) {
-    next(error);
-  }
-});
+    };
+  }),
+);
 
-payrollRouter.post("/calculate", validate(monthlyPayrollSchema), (req, res, next) => {
-  try {
+payrollRouter.post(
+  "/calculate",
+  requirePermission("payroll:view", "payroll:manage"),
+  validate(monthlyPayrollSchema),
+  handle((req) => {
     const body = req.body as MonthlyPayrollBody;
     const base = {
       year: body.year,
@@ -74,15 +133,15 @@ payrollRouter.post("/calculate", validate(monthlyPayrollSchema), (req, res, next
       body.mode === "gross"
         ? calculateMonthlyPayroll({ ...base, grossEarnings: money(body.amount) })
         : solveGrossForNet(money(body.amount), base);
+    return { result: serialize(result) };
+  }),
+);
 
-    res.status(200).json({ result: serialize(result) });
-  } catch (error) {
-    next(error);
-  }
-});
-
-payrollRouter.post("/severance", validate(severanceSchema), (req, res, next) => {
-  try {
+payrollRouter.post(
+  "/severance",
+  requirePermission("payroll:view", "payroll:manage"),
+  validate(severanceSchema),
+  handle((req) => {
     const body = req.body as SeveranceBody;
     const result = calculateSeverance({
       startDate: body.startDate,
@@ -94,9 +153,71 @@ payrollRouter.post("/severance", validate(severanceSchema), (req, res, next) => 
       includeSeverance: body.includeSeverance,
       includeNotice: body.includeNotice,
     });
+    return { result: serialize(result) };
+  }),
+);
 
-    res.status(200).json({ result: serialize(result) });
-  } catch (error) {
-    next(error);
-  }
-});
+// ---------------------------------------------------------------------------
+// Bordrolama
+// ---------------------------------------------------------------------------
+
+payrollRouter.get("/period", manage, validate(periodQuerySchema), handle((req) => {
+  const { year, month } = period(req);
+  return getPeriodSummary(year, month);
+}));
+
+payrollRouter.post("/period/close", manage, validate(closePeriodSchema), handle((req) => {
+  const body = req.body as { year: number; month: number; closed: boolean };
+  return setPeriodClosed(body.year, body.month, body.closed, req.user!.id);
+}));
+
+payrollRouter.get("/wage-cards", manage, handle(() => listWageCards().then((cards) => ({ cards }))));
+
+payrollRouter.put("/wage-cards/:userId", manage, validate(wageCardSchema), handle(async (req) => ({
+  card: await saveWageCard(Number(req.params.userId), req.body as WageCardInput, req.user!.id),
+})));
+
+payrollRouter.get("/timesheets", manage, validate(periodQuerySchema), handle((req) => {
+  const { year, month } = period(req);
+  return listTimesheets(year, month);
+}));
+
+payrollRouter.post("/timesheets/generate", manage, validate(generateTimesheetsSchema), handle((req) => {
+  const body = req.body as { year: number; month: number; overwrite: boolean };
+  return generateTimesheets(body.year, body.month, body.overwrite);
+}));
+
+payrollRouter.post("/timesheets/approval", manage, validate(timesheetApprovalSchema), handle((req) => {
+  const body = req.body as { ids: number[]; approved: boolean };
+  return setTimesheetsApproved(body.ids, body.approved, req.user!.id);
+}));
+
+payrollRouter.put("/timesheets/:id", manage, validate(timesheetUpdateSchema), handle(async (req) => ({
+  timesheet: await updateTimesheet(Number(req.params.id), req.body as TimesheetInput),
+})));
+
+payrollRouter.get("/adjustments", manage, validate(periodQuerySchema), handle((req) => {
+  const { year, month } = period(req);
+  return listAdjustments(year, month);
+}));
+
+payrollRouter.post("/adjustments", manage, validate(adjustmentCreateSchema), handle(
+  (req) => createAdjustments(req.body as AdjustmentInput, req.user!.id),
+  201,
+));
+
+payrollRouter.delete("/adjustments/:id", manage, validate(idParamSchema), handle(async (req) => {
+  await deleteAdjustment(Number(req.params.id));
+}));
+
+payrollRouter.post("/run", manage, validate(periodBodySchema), handle((req) => {
+  const body = req.body as { year: number; month: number };
+  return calculatePeriod(body.year, body.month);
+}));
+
+payrollRouter.get("/slips", manage, validate(periodQuerySchema), handle((req) => {
+  const { year, month } = period(req);
+  return listSlips(year, month);
+}));
+
+payrollRouter.get("/slips/:id", manage, validate(idParamSchema), handle((req) => getSlip(Number(req.params.id))));

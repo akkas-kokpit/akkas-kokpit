@@ -1,0 +1,285 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { Search } from "lucide-react";
+
+import { SidePanel } from "@/components/side-panel";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { PageHeader } from "@/components/ui/page-header";
+import {
+  fetchWageCards,
+  formatAmount,
+  MONTH_NAMES,
+  parseAmount,
+  personName,
+  saveWageCard,
+  type WageCardRow,
+} from "@/lib/payroll";
+import { cn } from "@/lib/utils";
+
+import { Cell, errorText, FormField, HeadCell, Notice, PayrollTabs, selectClass, TableCard } from "./payroll-shared";
+
+type Filter = "all" | "with" | "without";
+
+const DISCOUNT_LABELS = { NONE: "Yok", STANDARD: "2 puan", MANUFACTURING: "5 puan" } as const;
+
+/** Ücret kartları: kimin bordrosu yapılır, aylık brüt ve ayarlar */
+export function WageCardsScreen() {
+  const [rows, setRows] = useState<WageCardRow[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
+  const [editing, setEditing] = useState<WageCardRow | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setRows(await fetchWageCards());
+      setError(null);
+    } catch (err) {
+      setError(errorText(err, "Ücret kartları alınamadı."));
+    }
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load();
+  }, [load]);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLocaleLowerCase("tr-TR");
+    return (rows ?? []).filter((row) => {
+      if (filter === "with" && !row.card?.isActive) return false;
+      if (filter === "without" && row.card?.isActive) return false;
+      if (!q) return true;
+      return [personName(row.person), row.person.company, row.person.jobTitle]
+        .filter(Boolean)
+        .some((text) => text!.toLocaleLowerCase("tr-TR").includes(q));
+    });
+  }, [rows, query, filter]);
+
+  const withCard = (rows ?? []).filter((row) => row.card?.isActive).length;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <PageHeader title="Ücret kartları" description="Bordrosu yapılacak kişiler ve bordroya esas ücretleri.">
+        <PayrollTabs />
+      </PageHeader>
+
+      {error && <Notice tone="error">{error}</Notice>}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative w-full max-w-xs">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ad, şirket, unvan ara" className="pl-8" />
+        </div>
+        <div className="flex gap-1 rounded-xl bg-muted p-1 text-sm">
+          {(
+            [
+              ["all", `Tümü (${rows?.length ?? 0})`],
+              ["with", `Kartı olan (${withCard})`],
+              ["without", `Kartı olmayan (${(rows?.length ?? 0) - withCard})`],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setFilter(key)}
+              className={cn("rounded-lg px-3 py-1", filter === key ? "bg-card font-medium shadow-sm" : "text-muted-foreground")}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <TableCard>
+        <table className="w-full min-w-[880px] border-collapse text-sm">
+          <thead>
+            <tr>
+              <HeadCell>Personel</HeadCell>
+              <HeadCell>Şirket</HeadCell>
+              <HeadCell>Giriş</HeadCell>
+              <HeadCell className="text-right">Aylık brüt</HeadCell>
+              <HeadCell>BES</HeadCell>
+              <HeadCell>Engellilik</HeadCell>
+              <HeadCell>Hazine ind.</HeadCell>
+              <HeadCell>Devreden matrah</HeadCell>
+              <HeadCell />
+            </tr>
+          </thead>
+          <tbody>
+            {rows === null ? (
+              <tr><td colSpan={9} className="py-8 text-center text-muted-foreground">Yükleniyor…</td></tr>
+            ) : visible.length === 0 ? (
+              <tr><td colSpan={9} className="py-8 text-center text-muted-foreground">Kayıt yok.</td></tr>
+            ) : (
+              visible.map((row) => (
+                <tr
+                  key={row.person.id}
+                  onClick={() => setEditing(row)}
+                  className={cn("cursor-pointer border-b border-border/60 last:border-0 hover:bg-muted/50", !row.person.isActive && "opacity-60")}
+                >
+                  <Cell>
+                    <div className="font-medium">{personName(row.person)}</div>
+                    <div className="text-xs text-muted-foreground">{row.person.jobTitle ?? "—"}</div>
+                  </Cell>
+                  <Cell>{row.person.company ?? "—"}</Cell>
+                  <Cell className="tabular-nums">{row.person.startDate ? new Date(row.person.startDate).toLocaleDateString("tr-TR") : "—"}</Cell>
+                  <Cell className="text-right tabular-nums font-medium">
+                    {row.card ? formatAmount(row.card.monthlyGross) : <span className="text-muted-foreground">Kart yok</span>}
+                  </Cell>
+                  <Cell>{row.card ? (row.card.besEnrolled ? "Var" : "Yok") : "—"}</Cell>
+                  <Cell>{row.card?.disabilityDegree ? `${row.card.disabilityDegree}. derece` : "—"}</Cell>
+                  <Cell>{row.card ? DISCOUNT_LABELS[row.card.treasuryDiscount] : "—"}</Cell>
+                  <Cell className="tabular-nums">
+                    {row.card && Number(row.card.openingTaxBase) > 0
+                      ? `${formatAmount(row.card.openingTaxBase)} (${MONTH_NAMES[(row.card.openingMonth ?? 1) - 1]} ${row.card.openingYear})`
+                      : "—"}
+                  </Cell>
+                  <Cell>
+                    {row.card && !row.card.isActive && (
+                      <span className="rounded-full bg-zinc-500/15 px-2 py-0.5 text-xs">Pasif</span>
+                    )}
+                  </Cell>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </TableCard>
+
+      {editing && (
+        <WageCardPanel
+          row={editing}
+          onClose={() => setEditing(null)}
+          onSaved={async () => {
+            setEditing(null);
+            await load();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function WageCardPanel({ row, onClose, onSaved }: { row: WageCardRow; onClose: () => void; onSaved: () => void }) {
+  const card = row.card;
+  const [gross, setGross] = useState(card ? formatAmount(card.monthlyGross) : "");
+  const [bes, setBes] = useState(card?.besEnrolled ?? false);
+  const [disability, setDisability] = useState(card?.disabilityDegree ?? 0);
+  const [discount, setDiscount] = useState(card?.treasuryDiscount ?? "STANDARD");
+  const [opening, setOpening] = useState(card && Number(card.openingTaxBase) > 0 ? formatAmount(card.openingTaxBase) : "");
+  const [openingYear, setOpeningYear] = useState(card?.openingYear ?? new Date().getFullYear());
+  const [openingMonth, setOpeningMonth] = useState(card?.openingMonth ?? Math.max(1, new Date().getMonth()));
+  const [note, setNote] = useState(card?.note ?? "");
+  const [active, setActive] = useState(card?.isActive ?? true);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const monthlyGross = parseAmount(gross);
+    const openingTaxBase = opening.trim() ? parseAmount(opening) : "0";
+    if (!monthlyGross) return setError("Aylık brüt ücreti yazın (ör. 45.000,00).");
+    if (!openingTaxBase) return setError("Devreden matrah geçerli bir tutar olmalı.");
+    const hasOpening = Number(openingTaxBase) > 0;
+
+    setBusy(true);
+    setError(null);
+    try {
+      await saveWageCard(row.person.id, {
+        monthlyGross,
+        besEnrolled: bes,
+        disabilityDegree: disability,
+        treasuryDiscount: discount,
+        openingTaxBase,
+        openingYear: hasOpening ? openingYear : null,
+        openingMonth: hasOpening ? openingMonth : null,
+        note: note.trim() || null,
+        isActive: active,
+      });
+      onSaved();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <SidePanel label="Ücret kartı" onClose={onClose}>
+      <form onSubmit={submit} className="flex flex-col gap-4 p-5">
+        <div>
+          <h2 className="text-lg font-semibold">{personName(row.person)}</h2>
+          <p className="text-sm text-muted-foreground">
+            {[row.person.company, row.person.jobTitle].filter(Boolean).join(" · ") || "Ücret kartı"}
+          </p>
+        </div>
+
+        <FormField label="Aylık brüt ücret (TL)" hint="Tam ay (30 gün) için brüt. Eksik günlerde kıst hesaplanır.">
+          <Input inputMode="decimal" value={gross} onChange={(e) => setGross(e.target.value)} placeholder="45.000,00" autoFocus />
+        </FormField>
+
+        <div className="grid grid-cols-2 gap-3">
+          <FormField label="Engellilik">
+            <select className={selectClass} value={disability} onChange={(e) => setDisability(Number(e.target.value))}>
+              <option value={0}>Yok</option>
+              <option value={1}>1. derece</option>
+              <option value={2}>2. derece</option>
+              <option value={3}>3. derece</option>
+            </select>
+          </FormField>
+          <FormField label="Hazine indirimi">
+            <select className={selectClass} value={discount} onChange={(e) => setDiscount(e.target.value as typeof discount)}>
+              <option value="STANDARD">2 puan</option>
+              <option value="MANUFACTURING">5 puan (imalat)</option>
+              <option value="NONE">Yok</option>
+            </select>
+          </FormField>
+        </div>
+
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={bes} onChange={(e) => setBes(e.target.checked)} className="size-4 accent-teal-600" />
+          BES&apos;e dahil (SGK matrahının %3&apos;ü kesilir)
+        </label>
+
+        <fieldset className="flex flex-col gap-3 rounded-xl border border-border p-3">
+          <legend className="px-1 text-sm font-medium">Devreden kümülatif GV matrahı</legend>
+          <p className="text-xs text-muted-foreground">
+            Yıl içinde bordrosu başka programda (ör. DİA) yapılan aylar için. Kokpit&apos;te ilk bordrodan önceki ayın kümülatif matrahını yazın.
+          </p>
+          <Input inputMode="decimal" value={opening} onChange={(e) => setOpening(e.target.value)} placeholder="0,00" />
+          <div className="grid grid-cols-2 gap-3">
+            <FormField label="Yıl">
+              <Input inputMode="numeric" value={openingYear} onChange={(e) => setOpeningYear(Number(e.target.value) || 0)} />
+            </FormField>
+            <FormField label="Son ay">
+              <select className={selectClass} value={openingMonth} onChange={(e) => setOpeningMonth(Number(e.target.value))}>
+                {MONTH_NAMES.map((name, index) => (
+                  <option key={name} value={index + 1}>{name}</option>
+                ))}
+              </select>
+            </FormField>
+          </div>
+        </fieldset>
+
+        <FormField label="Not">
+          <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
+        </FormField>
+
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} className="size-4 accent-teal-600" />
+          Bordroya dahil (pasif kart hesaplanmaz)
+        </label>
+
+        {error && <Notice tone="error">{error}</Notice>}
+
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="outline" onClick={onClose}>Vazgeç</Button>
+          <Button type="submit" disabled={busy}>{busy ? "Kaydediliyor…" : "Kaydet"}</Button>
+        </div>
+      </form>
+    </SidePanel>
+  );
+}

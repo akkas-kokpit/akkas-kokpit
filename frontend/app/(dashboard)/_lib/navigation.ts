@@ -47,6 +47,9 @@ import {
   type LucideIcon,
   Gauge,
   Calculator,
+  LayoutGrid,
+  IdCard,
+  ReceiptText,
 } from "lucide-react";
 
 /**
@@ -557,6 +560,55 @@ export const navigationItems = [
   },
 
   /* ---------- Bordro ---------- */
+  {
+    // Bordrolama ana sayfası: dönem seçimi, durum, adımlar. Bordro sayfalarının
+    // hepsi aynı izinle açılır ("payroll:manage"). Kurallar:
+    // backend/src/services/payroll/payroll.service.ts
+    label: "Bordrolama",
+    href: "/bordrolama",
+    icon: LayoutGrid,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+    newUntil: "2027-02-28",
+  },
+  {
+    label: "Ücret Kartları",
+    href: "/bordrolama/ucret-kartlari",
+    icon: IdCard,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
+    label: "Puantaj",
+    href: "/bordrolama/puantaj",
+    icon: CalendarDays,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
+    label: "Ek Ödeme ve Kesinti",
+    href: "/bordrolama/ek-odeme",
+    icon: HandCoins,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
+    label: "Bordrolar",
+    href: "/bordrolama/bordrolar",
+    icon: ReceiptText,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
   {
     // Brütten nete / netten brüte ve kıdem-ihbar hesabı. DİA ile aynı yuvarlama.
     // Şimdilik yalnız hesaplar, kayıt tutmaz. Kurallar:

@@ -61,3 +61,100 @@ export const severanceSchema = z.object({
 
 export type MonthlyPayrollBody = z.infer<typeof monthlyPayrollSchema>["body"];
 export type SeveranceBody = z.infer<typeof severanceSchema>["body"];
+
+// ---------------------------------------------------------------------------
+// Bordrolama
+// ---------------------------------------------------------------------------
+
+const month = z.coerce.number().int().min(1, "Geçersiz ay.").max(12, "Geçersiz ay.");
+const id = z.coerce.number().int().positive("Geçersiz kayıt numarası.");
+const dayCount = (label: string) =>
+  z.coerce.number().min(0, `${label} negatif olamaz.`).max(31, `${label} 31'den büyük olamaz.`).multipleOf(0.5, `${label} yarım gün adımlarıyla girilir.`);
+const wholeDays = (label: string) => z.coerce.number().int().min(0).max(31, `${label} 31'den büyük olamaz.`);
+const minutes = z.coerce.number().int().min(0).max(31 * 24 * 60);
+const optionalNote = z
+  .string()
+  .trim()
+  .max(500, "Not en fazla 500 karakter olabilir.")
+  .nullish()
+  .transform((value) => value || null);
+
+export const periodQuerySchema = z.object({
+  query: z.object({ year, month }),
+});
+
+export const periodBodySchema = z.object({
+  body: z.object({ year, month }),
+});
+
+export const generateTimesheetsSchema = z.object({
+  body: z.object({ year, month, overwrite: z.boolean().default(false) }),
+});
+
+export const closePeriodSchema = z.object({
+  body: z.object({ year, month, closed: z.boolean() }),
+});
+
+export const wageCardSchema = z.object({
+  params: z.object({ userId: id }),
+  body: z
+    .object({
+      monthlyGross: amount("Aylık brüt ücret"),
+      besEnrolled: z.boolean().default(false),
+      disabilityDegree: z.coerce.number().int().min(0).max(3).default(0),
+      treasuryDiscount: z.enum(["NONE", "STANDARD", "MANUFACTURING"]).default("STANDARD"),
+      openingTaxBase: amount("Devreden matrah").default("0"),
+      openingYear: z.coerce.number().int().min(2000).max(2100).nullish().transform((v) => v ?? null),
+      openingMonth: z.coerce.number().int().min(1).max(12).nullish().transform((v) => v ?? null),
+      note: optionalNote,
+      isActive: z.boolean().default(true),
+    })
+    .refine((body) => Number(body.openingTaxBase) === 0 || (body.openingYear && body.openingMonth), {
+      message: "Devreden matrahın yılını ve ayını seçin.",
+      path: ["openingMonth"],
+    }),
+});
+
+export const timesheetUpdateSchema = z.object({
+  params: z.object({ id }),
+  body: z.object({
+    workedDays: wholeDays("Çalışılan gün"),
+    weekendDays: wholeDays("Hafta tatili"),
+    holidayDays: wholeDays("Resmi tatil"),
+    annualLeaveDays: dayCount("Yıllık izin"),
+    paidLeaveDays: dayCount("Ücretli izin"),
+    sickDays: dayCount("İstirahat"),
+    unpaidLeaveDays: dayCount("Ücretsiz izin"),
+    absentDays: dayCount("Devamsızlık"),
+    outOfEmploymentDays: wholeDays("Kapsam dışı gün"),
+    premiumDays: z.coerce.number().int().min(0).max(30, "Prim günü en çok 30 olabilir.").optional(),
+    overtimeMinutes: minutes,
+    weekendWorkMinutes: minutes,
+    holidayWorkDays: wholeDays("Tatilde çalışma"),
+    lateDeductionMinutes: minutes,
+    note: optionalNote,
+  }),
+});
+
+export const timesheetApprovalSchema = z.object({
+  body: z.object({
+    ids: z.array(id).min(1, "En az bir puantaj seçin.").max(2000),
+    approved: z.boolean(),
+  }),
+});
+
+export const adjustmentCreateSchema = z.object({
+  body: z.object({
+    year,
+    month,
+    userIds: z.array(id).min(1, "En az bir personel seçin.").max(2000),
+    kind: z.enum(["GROSS_EARNING", "NET_EARNING", "NET_DEDUCTION"]),
+    title: z.string().trim().min(1, "Kalem adı zorunludur.").max(80, "Kalem adı en fazla 80 karakter olabilir."),
+    amount: amount("Tutar").refine((value) => Number(value) > 0, "Tutar sıfırdan büyük olmalıdır."),
+    note: optionalNote,
+  }),
+});
+
+export const idParamSchema = z.object({
+  params: z.object({ id }),
+});
