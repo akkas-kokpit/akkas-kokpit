@@ -78,6 +78,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import {
+  ISG_ZOOM_CLASS,
   ExpertPicker,
   formatIsgDate,
   ISG_INPUT_CLASS,
@@ -1020,7 +1021,7 @@ export function IsgCalendarScreen() {
 
   return (
     // Ekran tarayıcıdaki %80 görünümü gibi: daha çok gün ve firma sığar
-    <div className="isg-zoom flex flex-col gap-2">
+    <div className={cn(ISG_ZOOM_CLASS, "flex flex-col gap-2")}>
       <Toaster toasts={toasts} onDismiss={dismissToast} />
 
       {/* Gün başlığındaki "Kiminle" için öneriler */}

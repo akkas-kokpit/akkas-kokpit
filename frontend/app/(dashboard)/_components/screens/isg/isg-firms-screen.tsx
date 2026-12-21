@@ -12,12 +12,12 @@ import {
   Search,
   Stethoscope,
   UserPlus,
+  ListChecks,
   X,
 } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CustomerNameInput } from "@/components/customer-name-input";
-import { PageHeader } from "@/components/ui/page-header";
 import { SidePanel } from "@/components/side-panel";
 import { Toaster, useToasts } from "@/components/toaster";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -45,6 +45,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import {
+  ISG_ZOOM_CLASS,
   formatIsgDate,
   ISG_INPUT_CLASS,
   ISG_SELECT_CLASS,
@@ -92,6 +93,9 @@ export function IsgFirmsScreen() {
   const [showEnded, setShowEnded] = useState(false);
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  // Toplu atama: kutucuklar yalnız "Seç"e basılınca çıkar
+  const [selecting, setSelecting] = useState(false);
+  const bulk = manager && selecting;
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
   const [editing, setEditing] = useState<IsgFirmWithStats | null>(null);
@@ -210,14 +214,68 @@ export function IsgFirmsScreen() {
   };
 
   return (
-    <div className="isg-zoom flex flex-col gap-4 pb-16">
+    <div className={cn(ISG_ZOOM_CLASS, "flex flex-col gap-2 pb-16")}>
       <Toaster toasts={toasts} onDismiss={dismissToast} />
 
-      <PageHeader
-        title="İSG Firmaları"
-        description="Akkaş OSGB'nin hizmet verdiği bütün firmalar ve sorumlu uzmanları. Takvimde her uzmana kendi firmaları çıkar."
-        actions={
-          <>
+      {/* Cari Borçlar gibi: üstte başlık · sekmeler · düğmeler; altında etiketli süzgeçler ve arama */}
+      <header className="flex flex-col rounded-2xl border border-border bg-card">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-2.5">
+          <div className="min-w-0">
+            <h1 className="text-xl font-semibold tracking-tight">
+              Akkaş İSG Firmaları
+            </h1>
+            <p
+              className="text-sm text-muted-foreground"
+              title="Akkaş OSGB'nin hizmet verdiği bütün firmalar ve sorumlu uzmanları. Takvimde her uzmana kendi firmaları çıkar."
+            >
+              {counts.active} firma · {counts.active - counts.unassigned}{" "}
+              atanmış · {counts.unassigned} atanmamış
+            </p>
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="Uzman filtresi"
+            className="inline-flex rounded-xl border border-border bg-muted/40 p-1 text-sm"
+          >
+            {(
+              [
+                ["all", "Tümü", counts.active],
+                ...(counts.mine > 0
+                  ? ([["mine", "Benim firmalarım", counts.mine]] as const)
+                  : []),
+                ["unassigned", "Atanmamış", counts.unassigned],
+              ] as const
+            ).map(([value, label, count]) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={filter === value}
+                onClick={() => setFilter(value)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5",
+                  filter === value
+                    ? "bg-background font-medium shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {label}
+                <span
+                  className={cn(
+                    "rounded-full px-1.5 text-xs tabular-nums",
+                    value === "unassigned" && count > 0
+                      ? "bg-amber-100 text-amber-900"
+                      : "bg-muted text-muted-foreground",
+                  )}
+                >
+                  {count}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          <div className="ml-auto flex flex-wrap items-center gap-1.5">
             <Link
               href={`/isg/ziyaret-takvimi${expert.linkQuery}`}
               className={cn(
@@ -229,94 +287,87 @@ export function IsgFirmsScreen() {
               Takvim
             </Link>
             {manager && (
-              <Button variant="outline" onClick={() => setImporting(true)}>
+              <Button
+                variant="outline"
+                onClick={() => setImporting(true)}
+                title="Kokpit'ten OSGB firmalarını aktar"
+              >
                 <DownloadCloud aria-hidden />
-                Kokpit&apos;ten OSGB firmalarını aktar
+                Kokpit&apos;ten aktar
               </Button>
             )}
             <Button onClick={() => setAdding(true)} disabled={!expert.loaded}>
               <Plus aria-hidden />
               Firma ekle
             </Button>
-          </>
-        }
-      />
-
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <label className="flex h-9 w-full items-center gap-2 rounded-lg border border-input bg-background px-2.5 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40 sm:w-72">
-          <Search
-            className="size-4 shrink-0 text-muted-foreground"
-            aria-hidden
-          />
-          <span className="sr-only">Firma ara</span>
-          <input
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setLimit(PAGE_SIZE);
-            }}
-            placeholder="Firma, ilçe, uzman ya da hekim ara"
-            className="w-full min-w-0 bg-transparent text-base outline-none placeholder:text-muted-foreground sm:text-sm"
-          />
-        </label>
-
-        <div
-          className="flex flex-wrap items-center gap-1"
-          role="group"
-          aria-label="Uzman filtresi"
-        >
-          <FilterChip
-            active={filter === "all"}
-            onClick={() => setFilter("all")}
-            label="Tümü"
-            count={counts.active}
-          />
-          {counts.mine > 0 && (
-            <FilterChip
-              active={filter === "mine"}
-              onClick={() => setFilter("mine")}
-              label="Benim firmalarım"
-              count={counts.mine}
-            />
-          )}
-          <FilterChip
-            active={filter === "unassigned"}
-            onClick={() => setFilter("unassigned")}
-            label="Atanmamış"
-            count={counts.unassigned}
-            tone={counts.unassigned > 0 ? "amber" : undefined}
-          />
-          {manager && expert.experts.length > 0 && (
-            <select
-              value={filter.startsWith("expert:") ? filter : ""}
-              onChange={(event) =>
-                setFilter((event.target.value || "all") as ExpertFilter)
-              }
-              aria-label="Uzmana göre süz"
-              className={cn(ISG_SELECT_CLASS, "h-8 w-auto max-w-52")}
-            >
-              <option value="">Uzmana göre…</option>
-              {expert.experts.map((item) => (
-                <option key={item.id} value={`expert:${item.id}`}>
-                  {item.name} ({counts.byExpert.get(item.id) ?? 0})
-                </option>
-              ))}
-            </select>
-          )}
+          </div>
         </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border px-5 py-2">
+          {manager && (
+            <Button
+              variant={selecting ? "default" : "outline"}
+              onClick={() => {
+                setSelecting(!selecting);
+                setSelected(new Set());
+              }}
+              title="Birden çok firmayı seçip bir uzmana birlikte atayın"
+            >
+              {selecting ? <X aria-hidden /> : <ListChecks aria-hidden />}
+              {selecting ? "Seçimi kapat" : "Seç"}
+            </Button>
+          )}
 
-        {counts.ended > 0 && (
-          <label className="inline-flex cursor-pointer items-center gap-1.5 text-sm text-muted-foreground select-none">
-            <input
-              type="checkbox"
-              checked={showEnded}
-              onChange={(event) => setShowEnded(event.target.checked)}
-              className="size-4 accent-teal-600"
+          {manager && expert.experts.length > 0 && (
+            <label className="flex items-center gap-2 text-sm text-muted-foreground">
+              Uzman
+              <select
+                value={filter.startsWith("expert:") ? filter : ""}
+                onChange={(event) =>
+                  setFilter((event.target.value || "all") as ExpertFilter)
+                }
+                aria-label="Uzmana göre süz"
+                className={cn(ISG_SELECT_CLASS, "w-56 text-foreground")}
+              >
+                <option value="">Herkes</option>
+                {expert.experts.map((item) => (
+                  <option key={item.id} value={`expert:${item.id}`}>
+                    {item.name} ({counts.byExpert.get(item.id) ?? 0})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          {counts.ended > 0 && (
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-sm text-muted-foreground select-none">
+              <input
+                type="checkbox"
+                checked={showEnded}
+                onChange={(event) => setShowEnded(event.target.checked)}
+                className="size-4 accent-teal-600"
+              />
+              Hizmeti bitenler ({counts.ended})
+            </label>
+          )}
+
+          <label className="flex h-9 w-full items-center gap-2 rounded-lg border border-input bg-background px-3 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40 sm:ml-auto sm:w-80">
+            <Search
+              className="size-4 shrink-0 text-muted-foreground"
+              aria-hidden
             />
-            Hizmeti bitenler ({counts.ended})
+            <span className="sr-only">Firma ara</span>
+            <input
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setLimit(PAGE_SIZE);
+              }}
+              placeholder="Firma, ilçe, uzman ya da hekim ara"
+              className="w-full min-w-0 bg-transparent text-base outline-none placeholder:text-muted-foreground sm:text-sm"
+            />
           </label>
-        )}
-      </div>
+        </div>
+      </header>
 
       {error ? (
         <p className="flex items-center gap-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
@@ -356,7 +407,7 @@ export function IsgFirmsScreen() {
           <table className="w-full min-w-[820px] text-sm">
             <thead>
               <tr className="border-b border-border text-left text-xs text-muted-foreground">
-                {manager && (
+                {bulk && (
                   <th className="w-10 py-2.5 pl-4">
                     <input
                       type="checkbox"
@@ -367,9 +418,7 @@ export function IsgFirmsScreen() {
                     />
                   </th>
                 )}
-                <th
-                  className={cn("py-2.5 pr-3 font-medium", !manager && "pl-4")}
-                >
+                <th className={cn("py-2.5 pr-3 font-medium", !bulk && "pl-4")}>
                   Firma
                 </th>
                 <th className="px-3 py-2.5 font-medium">İlçe</th>
@@ -392,8 +441,8 @@ export function IsgFirmsScreen() {
                       "bg-teal-50/70 dark:bg-teal-950/40",
                   )}
                 >
-                  {manager && (
-                    <td className="py-2 pl-4">
+                  {bulk && (
+                    <td className="py-1.5 pl-4">
                       <input
                         type="checkbox"
                         checked={selected.has(firm.id)}
@@ -403,7 +452,7 @@ export function IsgFirmsScreen() {
                       />
                     </td>
                   )}
-                  <td className={cn("py-2 pr-3", !manager && "pl-4")}>
+                  <td className={cn("py-1.5 pr-3", !bulk && "pl-4")}>
                     <button
                       type="button"
                       className="text-left font-medium hover:underline focus-visible:underline focus-visible:outline-none"
@@ -441,8 +490,8 @@ export function IsgFirmsScreen() {
                       </span>
                     )}
                   </td>
-                  <td className="px-3 py-2">{firm.district ?? "–"}</td>
-                  <td className="px-3 py-2">
+                  <td className="px-3 py-1.5">{firm.district ?? "–"}</td>
+                  <td className="px-3 py-1.5">
                     {manager ? (
                       <select
                         value={firm.expertId ?? ""}
@@ -457,7 +506,7 @@ export function IsgFirmsScreen() {
                         aria-label={`${firm.name} uzmanı`}
                         className={cn(
                           ISG_SELECT_CLASS,
-                          "h-8 w-40",
+                          "h-7 w-40 text-sm",
                           !firm.expertId &&
                             "border-amber-500/60 text-amber-800 dark:text-amber-200",
                         )}
@@ -492,11 +541,11 @@ export function IsgFirmsScreen() {
                       </Button>
                     )}
                   </td>
-                  <td className="px-3 py-2">{firm.physicianName ?? "–"}</td>
-                  <td className="px-3 py-2 text-center tabular-nums">
+                  <td className="px-3 py-1.5">{firm.physicianName ?? "–"}</td>
+                  <td className="px-3 py-1.5 text-center tabular-nums">
                     {firm.monthlyVisits}
                   </td>
-                  <td className="px-3 py-2 tabular-nums">
+                  <td className="px-3 py-1.5 tabular-nums">
                     {formatIsgDate(firm.lastVisitDate)}
                   </td>
                 </tr>
@@ -504,7 +553,7 @@ export function IsgFirmsScreen() {
               {visible.length === 0 && (
                 <tr>
                   <td
-                    colSpan={manager ? 7 : 6}
+                    colSpan={bulk ? 7 : 6}
                     className="px-4 py-8 text-center text-muted-foreground"
                   >
                     Bu filtreye uyan firma yok.
@@ -527,7 +576,7 @@ export function IsgFirmsScreen() {
         </div>
       )}
 
-      {manager && selected.size > 0 && (
+      {bulk && selected.size > 0 && (
         <BulkAssignBar
           count={selected.size}
           experts={expert.experts}
@@ -586,7 +635,6 @@ export function IsgFirmsScreen() {
     </div>
   );
 }
-
 /** Uzman seçeneği; firmanın uzmanı listede yoksa (ayrılmış) yine de görünsün */
 function expertOptions(
   experts: IsgExpert[],
@@ -602,46 +650,6 @@ function expertOptions(
       activeFirmCount: 0,
     },
   ];
-}
-
-function FilterChip({
-  active,
-  onClick,
-  label,
-  count,
-  tone,
-}: {
-  active: boolean;
-  onClick: () => void;
-  label: string;
-  count: number;
-  tone?: "amber";
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={cn(
-        "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-sm",
-        active
-          ? "border-teal-600 bg-teal-50 font-medium text-teal-900 dark:bg-teal-950 dark:text-teal-100"
-          : "border-border bg-background text-muted-foreground hover:text-foreground",
-      )}
-    >
-      {label}
-      <span
-        className={cn(
-          "rounded-md px-1.5 text-xs tabular-nums",
-          tone === "amber"
-            ? "bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-100"
-            : "bg-muted",
-        )}
-      >
-        {count}
-      </span>
-    </button>
-  );
 }
 
 /** Seçili firmalar için alt çubuk: uzman seç, ata */
