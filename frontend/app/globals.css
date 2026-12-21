@@ -400,3 +400,16 @@ input[type="time"] {
   .nav-new-pill::after { display: none; }
   .nav-new-twinkle { animation: none; }
 }
+
+/*
+ * İSG sayfaları (Firmalar, Ziyaret Takvimi, Plan Takibi) küçük ölçekte:
+ * tarayıcıda %80 gibi, ilk bakışta daha çok bilgi sığsın. Sayfanın içinde
+ * açılan paneller ve onay pencereleri tam boyutta kalır (ölçek geri alınır).
+ * Değer isg-shared.tsx'teki ISG_PAGE_ZOOM ile aynı olmalı.
+ */
+.isg-zoom {
+  zoom: 0.82;
+}
+.isg-zoom dialog {
+  zoom: calc(1 / 0.82);
+}

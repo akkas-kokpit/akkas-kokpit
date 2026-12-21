@@ -171,7 +171,7 @@ export function IsgPlansScreen() {
     view === "uzmanlar" ? experts?.month !== month : firms?.month !== month;
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="isg-zoom flex flex-col gap-2">
       <Toaster toasts={toasts} onDismiss={dismissToast} />
 
       {/* Tek satırlık özet + görünüm + ay */}

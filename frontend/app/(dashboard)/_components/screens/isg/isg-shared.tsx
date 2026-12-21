@@ -6,6 +6,12 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { fetchIsgExperts, type IsgExpert } from "@/lib/isg";
 import { cn } from "@/lib/utils";
 
+/**
+ * İSG sayfalarının ölçeği (globals.css'teki .isg-zoom ile aynı). Sayfanın
+ * dışında (document.body'de) açılan bir listenin konumu buna göre hesaplanır.
+ */
+export const ISG_PAGE_ZOOM = 0.82;
+
 export const ISG_INPUT_CLASS = "h-9 bg-background";
 export const ISG_SELECT_CLASS =
   "h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm disabled:opacity-50";
@@ -41,7 +47,8 @@ export function useIsgExpert() {
   }, []);
 
   const fromUrl = Number(params.get("uzman"));
-  const expertId = canViewAll && Number.isInteger(fromUrl) && fromUrl > 0 ? fromUrl : me;
+  const expertId =
+    canViewAll && Number.isInteger(fromUrl) && fromUrl > 0 ? fromUrl : me;
 
   const setExpertId = useCallback(
     (id: number) => {
@@ -49,12 +56,15 @@ export function useIsgExpert() {
       if (id === me) next.delete("uzman");
       else next.set("uzman", String(id));
       const query = next.toString();
-      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+      router.replace(query ? `${pathname}?${query}` : pathname, {
+        scroll: false,
+      });
     },
     [params, pathname, router, me],
   );
 
-  const expertName = experts.find((expert) => expert.id === expertId)?.name ?? null;
+  const expertName =
+    experts.find((expert) => expert.id === expertId)?.name ?? null;
 
   return {
     experts,

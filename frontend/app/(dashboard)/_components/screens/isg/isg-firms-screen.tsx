@@ -210,7 +210,7 @@ export function IsgFirmsScreen() {
   };
 
   return (
-    <div className="flex flex-col gap-4 pb-16">
+    <div className="isg-zoom flex flex-col gap-4 pb-16">
       <Toaster toasts={toasts} onDismiss={dismissToast} />
 
       <PageHeader
