@@ -168,6 +168,30 @@ export function permissionsFromRoles(
   return set;
 }
 
+/**
+ * Ekip rolünden geçmeyen izinler (backend'deki PERSONAL_ONLY_PERMISSIONS ile
+ * aynı): yalnız kişiye özel ya da kişinin kendi rolüyle verilir.
+ */
+export const PERSONAL_ONLY_PERMISSIONS: readonly Permission[] = ["companies:suggest"];
+
+/**
+ * Kişinin rollerinden gelen izinler: kendi rolleri + ekip rolleri (ekip
+ * rolünden geçmeyen izinler hariç). Ekranda "rolünden geliyor" göstermek için.
+ */
+export function permissionsFromAllRoles(
+  person: { teamRoles?: TeamRoleSource[] },
+  ownRoleIds: number[],
+  roles: Role[],
+): Set<Permission> {
+  const set = permissionsFromRoles(ownRoleIds, roles);
+  const teamIds = (person.teamRoles ?? []).map((t) => t.roleId);
+  if (teamIds.length === 0) return set;
+  for (const permission of permissionsFromRoles(teamIds, roles)) {
+    if (!PERSONAL_ONLY_PERMISSIONS.includes(permission)) set.add(permission);
+  }
+  return set;
+}
+
 /** Kişinin kendi rolleri + ekiplerinden gelen roller (tekrarsız) */
 export function effectiveRoleIds(person: {
   roleIds: number[];
