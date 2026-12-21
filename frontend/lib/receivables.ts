@@ -521,6 +521,8 @@ export type ReceivableFirmDetail = {
     seenBy?: { name: string; at: string }[];
     /** Aynı numaradan gelip başka bir firmaya bağlanan cevap */
     otherFirm?: string | null;
+    /** Emoji tepkisi (👍): cevap değil */
+    reaction?: string | null;
   }[];
   /** Aynı cep numarasını kullanan diğer firmalar */
   sharedWith?: string[];
@@ -770,6 +772,34 @@ export function sendReceivableMedia(firmRef: string, file: File, caption: string
   return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/reply-media", { method: "POST", body: form }).then(
     (d) => d.firm,
   );
+}
+
+/* ---------- WhatsApp gelen kutusu ---------- */
+
+export type InboxItem = {
+  firmRef: string;
+  title: string;
+  phone: string;
+  /** Son hareket: gelen cevap ya da bizden giden */
+  last: { dir: "in" | "out"; text: string; at: string; status: string | null };
+  /** İşlenmemiş cevap sayısı */
+  pending: number;
+  /** Bekleyen cevabı kimse açmadı */
+  unseen: boolean;
+  seenBy: { name: string; at: string }[];
+  /** Serbest cevap yazılabilecek son an */
+  windowUntil: string | null;
+};
+
+/** Son 60 günde cevap yazan firmaların sohbetleri, son hareket üstte */
+export function fetchReceivableInbox() {
+  return apiFetch<{ items: InboxItem[] }>("/receivables/inbox").then((d) => d.items);
+}
+
+/** Canlı güncelleme damgası (bkz. live.ts) */
+export type InboxStamp = { reply: number; work: string; chat: string };
+export function fetchInboxStamp() {
+  return apiFetch<InboxStamp>("/receivables/inbox/stamp");
 }
 
 /** Firma penceresinde WhatsApp sohbeti açıldı: bekleyen cevapları ben gördüm */

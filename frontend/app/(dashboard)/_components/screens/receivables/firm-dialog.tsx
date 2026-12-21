@@ -77,6 +77,7 @@ import { MissingActions } from "./missing-actions";
 import type { DisplayRow } from "./rows";
 import { PaymentCalendarStrip } from "./payment-calendar";
 import { ContactsEditor } from "./contacts-editor";
+import { useReceivablesLive } from "./live";
 import { ReplyMediaView } from "./reply-media";
 import { CollectorPicker } from "./assignment-bar";
 import { NotesSection, UnsavedNoteDialog } from "./notes-section";
@@ -191,12 +192,15 @@ export function FirmPanel({
     };
   }, [row.firmKey, row.firmRef]);
 
-  // WhatsApp sohbeti açıkken bekleyen cevap varsa "gördüm" kaydı: Bugün → Cevap verdi'de alta iner
+  // WhatsApp sohbeti açıkken bekleyen cevap varsa "gördüm" kaydı: Bugün → Cevap verdi'de alta iner.
+  // Sohbet açıkken yeni cevap düşerse o da görülmüş sayılır.
   const seenFor = useRef<string | null>(null);
-  const hasPending = !!firm?.replies.some((r) => !r.handledAt);
+  const latestPending = firm?.replies.find((r) => !r.handledAt)?.id ?? null;
+  const hasPending = latestPending !== null;
   useEffect(() => {
-    if (tab !== "whatsapp" || !hasPending || seenFor.current === row.firmRef) return;
-    seenFor.current = row.firmRef;
+    const key = `${row.firmRef}:${latestPending}`;
+    if (tab !== "whatsapp" || !hasPending || seenFor.current === key) return;
+    seenFor.current = key;
     const firmKey = row.firmKey;
     markReceivableRepliesSeen(row.firmRef)
       .then(async (count) => {
@@ -206,7 +210,15 @@ export function FirmPanel({
         setLoaded((l) => (l && l.firmKey === firmKey ? { ...l, firm: updated } : l));
       })
       .catch(() => undefined);
-  }, [tab, hasPending, row.firmRef, row.firmKey, onChanged]);
+  }, [tab, hasPending, latestPending, row.firmRef, row.firmKey, onChanged]);
+
+  // Canlı: sohbet açıkken yeni mesaj, tik ya da başkasının "işlendi"si sayfa yenilenmeden gelir
+  useReceivablesLive(canSend && tab === "whatsapp", () => {
+    const firmKey = row.firmKey;
+    fetchReceivableFirm(row.firmRef)
+      .then((updated) => setLoaded((l) => (l && l.firmKey === firmKey ? { ...l, firm: updated } : l)))
+      .catch(() => undefined);
+  });
 
   async function sendOne(force = false) {
     setBusy(true);
@@ -1044,6 +1056,15 @@ function ChatView({ items }: { items: TimelineItem[] }) {
                     <Ticks status={item.m.status} />
                   </span>
                 </div>
+              ) : item.kind === "in" && item.r.reaction ? (
+                // Emoji tepkisi: WhatsApp'taki gibi küçük etiket, cevap sayılmaz
+                <span
+                  className="mr-auto inline-flex items-center gap-1 rounded-full border border-border bg-white px-2 py-0.5 text-[11px] text-slate-600 shadow-sm"
+                  title="Müşteri mesajımıza emojiyle tepki verdi (cevap sayılmaz)"
+                >
+                  <span className="text-sm leading-none">{item.r.reaction}</span>
+                  tepki verdi · {timeLabel(item.r.receivedAt)}
+                </span>
               ) : item.kind === "in" ? (
                 <div className="mr-auto max-w-[80%] rounded-lg rounded-tl-none bg-white px-2.5 py-1.5 text-xs text-slate-900 shadow-sm">
                   {item.r.otherFirm && (
