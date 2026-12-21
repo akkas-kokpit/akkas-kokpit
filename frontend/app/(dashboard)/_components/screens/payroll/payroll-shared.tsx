@@ -164,7 +164,7 @@ export function PayrollHeader({
   back?: { href: string; label: string } | false;
 }) {
   return (
-    <div className="z-30 -mx-1 bg-background px-1 pb-2 md:sticky md:-top-9 md:-mt-9 md:pt-9">
+    <div className="z-30 -mx-1 bg-background px-1 pb-2 md:sticky md:-top-10 md:-mt-10 md:pt-10">
       <header className="flex flex-col gap-2.5 rounded-2xl border border-border bg-card px-4 pt-3 pb-2 shadow-sm sm:px-5">
         <div className="flex min-h-11 items-center gap-3">
           {back && <BackLink href={back.href} label={back.label} />}

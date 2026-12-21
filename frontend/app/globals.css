@@ -402,19 +402,19 @@ input[type="time"] {
 }
 
 /*
- * Bordrolama sayfaları: içerik %90 boyutta (DİA'daki gibi yoğun ekranlar).
+ * Bordrolama sayfaları: içerik %80 boyutta (DİA'daki gibi yoğun ekranlar).
  * Yan paneller (<dialog>) da ölçeklendiği için ekranı yine tam kaplasınlar.
  */
 .payroll-scale {
-  --payroll-zoom: 0.9;
-  zoom: 0.9;
+  --payroll-zoom: 0.8;
+  zoom: 0.8;
   display: flex;
   flex-direction: column;
 }
 /* Masaüstü: sayfa en az ekran boyu (üst çubuk 81px + main boşluğu 64px), işlem çubuğu altta */
 @media (min-width: 48rem) {
   .payroll-scale {
-    min-height: calc((100dvh - 145px) / 0.9);
+    min-height: calc((100dvh - 145px) / 0.8);
   }
 }
 .payroll-scale dialog[open] {
