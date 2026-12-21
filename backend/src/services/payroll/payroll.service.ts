@@ -28,6 +28,7 @@ import { HTTP_STATUS } from "../../utils/http-status.js";
 import { max, min, money, ratio, round2, toFixed2, ZERO, type Money } from "./money.js";
 import { getPayrollParams } from "../../constants/payroll-params.js";
 import { calculateMonthlyPayroll, minimumWageTaxBase, proratedSalary, solveGrossForNet } from "./payroll-engine.js";
+import { garnishmentLines, type GarnishmentFile } from "./garnishment-rules.js";
 import { applyRecurringAdjustments } from "./payroll-personnel.service.js";
 import { computeTimesheets, premiumDaysFor, type TimesheetFigures } from "./payroll-timesheet.service.js";
 
@@ -648,6 +649,7 @@ export async function deleteTimesheets(ids: number[]) {
   await prisma.$transaction(
     rows.flatMap((row) => [
       prisma.payrollSlip.deleteMany({ where: { periodId: row.periodId, userId: row.userId } }),
+      prisma.payrollGarnishmentDeduction.deleteMany({ where: { periodId: row.periodId, userId: row.userId } }),
       prisma.payrollAdjustment.deleteMany({ where: { periodId: row.periodId, userId: row.userId, code: null } }),
       prisma.payrollTimesheet.delete({ where: { id: row.id } }),
     ]),
@@ -1164,6 +1166,8 @@ function computeSlip(
   sheet: SheetRow,
   adjustments: AdjustmentRow[],
   cumulativeBefore: Money,
+  /** İcra/nafaka: (net, kesilebilecek tutar) → dosya başına kesinti */
+  garnish?: (net: Money, available: Money) => { garnishmentId: number; amount: Money }[],
 ) {
   const method: Method = sheet.paymentMethod ?? card.paymentMethod;
   const wage = sheet.wageAmount ? m(sheet.wageAmount) : cardWage(card);
@@ -1211,12 +1215,16 @@ function computeSlip(
     grossAdjustments += result.grossEarnings - grossWithout;
   }
   const netEarnings = sum("NET_EARNING");
-  const netDeductions = sum("NET_DEDUCTION");
+  const fisDeductions = sum("NET_DEDUCTION");
+  const garnishments = garnish ? garnish(result.netBeforeBes, result.netPay + netEarnings - fisDeductions) : [];
+  const garnishmentDeduction = garnishments.reduce((total, line) => total + line.amount, ZERO);
+  const netDeductions = fisDeductions + garnishmentDeduction;
   const payable = result.netPay + netEarnings - netDeductions;
 
   const s = toFixed2;
   return {
     payableNegative: payable < ZERO,
+    garnishments,
     data: {
       monthlyGross: s(monthlyGross),
       paymentMethod: method,
@@ -1249,6 +1257,7 @@ function computeSlip(
       netPay: s(result.netPay),
       netEarnings: s(netEarnings),
       netDeductions: s(netDeductions),
+      garnishmentDeduction: s(garnishmentDeduction),
       payable: s(payable),
       employerSgk: s(result.employerSgk),
       employerUnemployment: s(result.employerUnemployment),
@@ -1256,6 +1265,41 @@ function computeSlip(
       employerCost: s(result.employerCost),
     },
   };
+}
+
+/**
+ * İcra/nafaka dosyaları ve kalan borçları. Kalan = toplam − önceki kesilen −
+ * yeniden hesaplanmayacak aylarda (kapalı dönemler, başka yıllar, önceki aylar)
+ * kesilenler. excludePeriodId verilirse o ayın kesintisi de sayılmaz (önizleme).
+ */
+async function loadGarnishments(userIds: number[], year: number, fromMonth: number, excludePeriodId?: number) {
+  const rows = await prisma.payrollGarnishment.findMany({
+    where: { userId: { in: userIds } },
+    include: { deductions: { include: { period: { select: { year: true, month: true, status: true } } } } },
+  });
+  const files = new Map<number, GarnishmentFile[]>();
+  const remaining = new Map<number, Money>();
+  for (const row of rows) {
+    const counted = row.deductions.filter((d) =>
+      excludePeriodId !== undefined
+        ? d.periodId !== excludePeriodId
+        : !(d.period.year === year && d.period.month >= fromMonth && d.period.status !== "CLOSED"),
+    );
+    const done = m(row.previouslyPaid) + counted.reduce((total, d) => total + m(d.amount), ZERO);
+    remaining.set(row.id, max(ZERO, m(row.totalAmount) - done));
+    const list = files.get(row.userId) ?? [];
+    list.push({
+      id: row.id,
+      type: row.type,
+      sequence: row.sequence,
+      date: row.date,
+      endDate: row.isClosed ? (row.endDate ?? row.updatedAt) : row.endDate,
+      monthlyAmount: m(row.monthlyAmount),
+      ratio: row.ratio,
+    });
+    files.set(row.userId, list);
+  }
+  return { files, remaining };
 }
 
 /**
@@ -1281,6 +1325,7 @@ export async function recalculateUsers(year: number, fromMonth: number, userIds:
     }),
   ]);
   const cardOf = new Map(cards.map((card) => [card.userId, card]));
+  const garnish = await loadGarnishments(userIds, year, fromMonth);
   const cumulative = new Map<number, { month: number; value: Money }>();
   for (const slip of previousSlips) {
     const current = cumulative.get(slip.userId);
@@ -1295,6 +1340,9 @@ export async function recalculateUsers(year: number, fromMonth: number, userIds:
     for (const userId of userIds) {
       const card = cardOf.get(userId);
       const sheet = sheets.find((row) => row.periodId === period.id && row.userId === userId);
+      if (period.status !== "CLOSED") {
+        writes.push(prisma.payrollGarnishmentDeduction.deleteMany({ where: { periodId: period.id, userId } }));
+      }
       if (!sheet) continue;
       const key = { periodId_userId: { periodId: period.id, userId } };
 
@@ -1314,7 +1362,30 @@ export async function recalculateUsers(year: number, fromMonth: number, userIds:
         card.openingYear === year && (card.openingMonth ?? 0) < period.month ? m(card.openingTaxBase) : ZERO;
       const before = cumulative.get(userId)?.value ?? opening;
       const own = adjustments.filter((row) => row.periodId === period.id && row.userId === userId);
-      const { data, payableNegative } = computeSlip(year, period.month, card, sheet, own, before);
+      const { data, payableNegative, garnishments } = computeSlip(
+        year,
+        period.month,
+        card,
+        sheet,
+        own,
+        before,
+        (net, available) => garnishmentLines(garnish.files.get(userId) ?? [], garnish.remaining, year, period.month, net, available),
+      );
+      for (const line of garnishments) {
+        garnish.remaining.set(line.garnishmentId, (garnish.remaining.get(line.garnishmentId) ?? ZERO) - line.amount);
+      }
+      if (garnishments.length) {
+        writes.push(
+          prisma.payrollGarnishmentDeduction.createMany({
+            data: garnishments.map((line) => ({
+              garnishmentId: line.garnishmentId,
+              periodId: period.id,
+              userId,
+              amount: toFixed2(line.amount),
+            })),
+          }),
+        );
+      }
       if (payableNegative) warnings.push(`${card.user.firstName} ${card.user.lastName}: kesintiler neti aşıyor.`);
 
       cumulative.set(userId, { month: period.month, value: money(data.cumulativeTaxBaseAfter) });
@@ -1394,7 +1465,10 @@ export async function previewTimesheet(id: number, input: TimesheetInput) {
       ]
     : stored;
 
-  const { data, payableNegative } = computeSlip(year, month, card, sheet, adjustments, before);
+  const garnish = await loadGarnishments([row.userId], year, month, row.periodId);
+  const { data, payableNegative } = computeSlip(year, month, card, sheet, adjustments, before, (net, available) =>
+    garnishmentLines(garnish.files.get(row.userId) ?? [], garnish.remaining, year, month, net, available),
+  );
   return { result: data, warnings: payableNegative ? ["Kesintiler neti aşıyor."] : [] };
 }
 
@@ -1483,6 +1557,7 @@ const MONEY_FIELDS = [
   "netPay",
   "netEarnings",
   "netDeductions",
+  "garnishmentDeduction",
   "payable",
   "employerSgk",
   "employerUnemployment",

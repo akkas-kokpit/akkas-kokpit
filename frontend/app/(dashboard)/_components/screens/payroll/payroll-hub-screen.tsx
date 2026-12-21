@@ -115,7 +115,7 @@ export function PayrollHubScreen() {
       status: c ? `${c.adjustments} kalem` : undefined,
     },
     { title: "Kıdem-İhbar Listesi" },
-    { title: "Personel İcra/Nafaka Takibi" },
+    { title: "Personel İcra/Nafaka Takibi", href: "/bordrolama/icra-nafaka" },
     { title: "E-Bildirge Hazırlama" },
     { title: "Personel Rapor Sorgulama" },
   ];

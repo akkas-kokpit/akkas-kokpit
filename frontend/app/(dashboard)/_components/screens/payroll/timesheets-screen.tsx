@@ -153,6 +153,7 @@ const COLUMNS: Column[] = [
   { key: "bes", label: "BES", group: "kokpit", money: fromSlip((s) => s.besDeduction) },
   { key: "netEarn", label: "Sosyal Yardım", group: "kokpit", money: fromSlip((s) => s.netEarnings) },
   { key: "netDed", label: "Kesintiler", group: "kokpit", money: fromSlip((s) => s.netDeductions) },
+  { key: "garnish", label: "İcra/Nafaka", group: "kokpit", money: fromSlip((s) => s.garnishmentDeduction ?? "0") },
   { key: "payable", label: "Ödenecek", group: "kokpit", money: fromSlip((s) => s.payable) },
   { key: "discount", label: "Hazine İndirimi", group: "kokpit", money: fromSlip((s) => s.treasuryDiscount) },
 ];

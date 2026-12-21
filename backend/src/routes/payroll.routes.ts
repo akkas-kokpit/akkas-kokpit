@@ -6,6 +6,10 @@ import { authenticate, requirePasswordChanged, requirePermission } from "../midd
 import { validate } from "../middlewares/validate.js";
 import {
   adjustmentCreateSchema,
+  garnishmentCreateSchema,
+  garnishmentDeleteSchema,
+  garnishmentListSchema,
+  garnishmentUpdateSchema,
   adjustmentTypeSchema,
   adjustmentTypeUpdateSchema,
   fisCreateSchema,
@@ -49,6 +53,14 @@ import {
   type AdjustmentTypeInput,
   type FisInput,
 } from "../services/payroll/payroll-adjustment.service.js";
+import {
+  createGarnishment,
+  deleteGarnishments,
+  getGarnishment,
+  listGarnishments,
+  updateGarnishment,
+  type GarnishmentInput,
+} from "../services/payroll/payroll-garnishment.service.js";
 import { createBankExport, getBankScreen, type BankExportInput } from "../services/payroll/payroll-bank.service.js";
 import {
   createRecurring,
@@ -366,4 +378,23 @@ payrollRouter.put("/fis-turleri/:id", manage, validate(adjustmentTypeUpdateSchem
 
 payrollRouter.delete("/fis-turleri/:id", manage, validate(idParamSchema), handle((req) =>
   deleteAdjustmentType(Number(req.params.id)),
+));
+
+// Personel İcra/Nafaka Takibi (DİA PER1090)
+payrollRouter.get("/icra", manage, validate(garnishmentListSchema), handle((req) =>
+  listGarnishments((req.query.status as "active" | "closed" | "all" | undefined) ?? "active"),
+));
+
+payrollRouter.get("/icra/:id", manage, validate(idParamSchema), handle((req) => getGarnishment(Number(req.params.id))));
+
+payrollRouter.post("/icra", manage, validate(garnishmentCreateSchema), handle((req) =>
+  createGarnishment(req.body as GarnishmentInput, req.user!.id),
+201));
+
+payrollRouter.put("/icra/:id", manage, validate(garnishmentUpdateSchema), handle((req) =>
+  updateGarnishment(Number(req.params.id), req.body as GarnishmentInput, req.user!.id),
+));
+
+payrollRouter.post("/icra/delete", manage, validate(garnishmentDeleteSchema), handle((req) =>
+  deleteGarnishments((req.body as { ids: number[] }).ids),
 ));

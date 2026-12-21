@@ -296,6 +296,9 @@ model User {
   payrollRecurringCreated   PayrollRecurringAdjustment[] @relation("PayrollRecurringCreatedBy")
   payrollBankExports        PayrollBankExport[]          @relation("PayrollBankExportCreatedBy")
   payrollAdjustmentsUpdated PayrollAdjustment[]          @relation("PayrollAdjustmentUpdatedBy")
+  payrollGarnishments        PayrollGarnishment[]          @relation("PayrollGarnishmentUser")
+  payrollGarnishmentsCreated PayrollGarnishment[]          @relation("PayrollGarnishmentCreatedBy")
+  payrollGarnishmentsUpdated PayrollGarnishment[]          @relation("PayrollGarnishmentUpdatedBy")
 }
 
 /// Aydınlatma metni okuma kaydı (KVKK m.10: bilgilendirmenin ispatı).
@@ -4500,6 +4503,7 @@ model PayrollPeriod {
   bankExports PayrollBankExport[]
 
   @@unique([year, month])
+  garnishmentDeductions PayrollGarnishmentDeduction[]
 }
 
 /// Aylık puantaj: ÇSYS ve izinlerden üretilir, elle düzeltilebilir
@@ -4650,6 +4654,8 @@ model PayrollSlip {
   netPay                        Decimal  @db.Decimal(14, 2)
   netEarnings                   Decimal  @db.Decimal(14, 2)
   netDeductions                 Decimal  @db.Decimal(14, 2)
+  /// İcra/nafaka kesintisi (netDeductions'a dahil)
+  garnishmentDeduction          Decimal  @default(0) @db.Decimal(14, 2)
   /// Bankaya ödenecek: net + vergisiz ödemeler − kesintiler
   payable                       Decimal  @db.Decimal(14, 2)
   employerSgk                   Decimal  @db.Decimal(14, 2)
@@ -4786,4 +4792,61 @@ model PayrollAdjustmentType {
   isNet     Boolean  @default(false)
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
+}
+
+enum PayrollGarnishmentType {
+  ICRA
+  NAFAKA
+}
+
+/// Personel İcra/Nafaka Takibi (DİA PER1090)
+model PayrollGarnishment {
+  id               Int                    @id @default(autoincrement())
+  type             PayrollGarnishmentType
+  fileNo           String
+  /// Sıra No: aynı kişinin icra dosyaları bu sırayla kesilir
+  sequence         Int                    @default(1)
+  userId           Int
+  date             DateTime               @db.Date
+  endDate          DateTime?              @db.Date
+  isClosed         Boolean                @default(false)
+  office           String?
+  bankName         String?
+  accountNo        String?
+  creditor         String?
+  /// İcra müdürlüğü / alacaklı hesabı (personelin değil)
+  iban             String?
+  note             String?
+  totalAmount      Decimal                @db.Decimal(14, 2)
+  previouslyPaid   Decimal                @default(0) @db.Decimal(14, 2)
+  monthlyAmount    Decimal                @default(0) @db.Decimal(14, 2)
+  /// "1/4" gibi; aylık tutar boşsa netin bu oranı kesilir
+  ratio            String                 @default("1/4")
+  createdById      Int?
+  updatedById      Int?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  user       User                          @relation("PayrollGarnishmentUser", fields: [userId], references: [id], onDelete: Cascade)
+  createdBy  User?                         @relation("PayrollGarnishmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy  User?                         @relation("PayrollGarnishmentUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  deductions PayrollGarnishmentDeduction[]
+
+  @@index([userId])
+}
+
+/// Bir icra/nafaka dosyasından bir ayın bordrosunda kesilen tutar
+model PayrollGarnishmentDeduction {
+  id            Int      @id @default(autoincrement())
+  garnishmentId Int
+  periodId      Int
+  userId        Int
+  amount        Decimal  @db.Decimal(14, 2)
+  createdAt     DateTime @default(now())
+
+  garnishment PayrollGarnishment @relation(fields: [garnishmentId], references: [id], onDelete: Cascade)
+  period      PayrollPeriod      @relation(fields: [periodId], references: [id], onDelete: Cascade)
+
+  @@unique([garnishmentId, periodId])
+  @@index([periodId, userId])
 }

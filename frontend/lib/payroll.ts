@@ -322,6 +322,8 @@ export type Slip = {
   netPay: string;
   netEarnings: string;
   netDeductions: string;
+  /** İcra/nafaka kesintisi (netDeductions'a dahil) */
+  garnishmentDeduction?: string;
   payable: string;
   employerSgk: string;
   employerUnemployment: string;
@@ -827,3 +829,64 @@ export const updateAdjustmentType = (id: number, body: AdjustmentTypeInput) =>
   apiFetch<{ types: AdjustmentType[] }>(`/payroll/fis-turleri/${id}`, put(body)).then((r) => r.types);
 export const deleteAdjustmentType = (id: number) =>
   apiFetch<{ types: AdjustmentType[] }>(`/payroll/fis-turleri/${id}`, { method: "DELETE" }).then((r) => r.types);
+
+/* ------------------------------------------------------------------------ */
+/* Personel İcra/Nafaka Takibi (DİA PER1090)                                  */
+/* ------------------------------------------------------------------------ */
+
+export type GarnishmentType = "ICRA" | "NAFAKA";
+export const GARNISHMENT_TYPE_LABELS: Record<GarnishmentType, string> = { ICRA: "İcra Dosyası", NAFAKA: "Nafaka Dosyası" };
+
+export type Garnishment = {
+  id: number;
+  type: GarnishmentType;
+  isClosed: boolean;
+  fileNo: string;
+  sequence: number;
+  person: PayrollPerson;
+  department: string | null;
+  date: string;
+  endDate: string | null;
+  office: string | null;
+  bankName: string | null;
+  accountNo: string | null;
+  creditor: string | null;
+  iban: string | null;
+  note: string | null;
+  totalAmount: string;
+  previouslyPaid: string;
+  monthlyAmount: string;
+  ratio: string;
+  collected: string;
+  paid: string;
+  remaining: string;
+  deductions: { year: number; month: number; closed: boolean; amount: string }[];
+  createdBy: string | null;
+  updatedBy: string | null;
+};
+
+export type GarnishmentInput = {
+  type: GarnishmentType;
+  isClosed: boolean;
+  fileNo: string;
+  sequence: number;
+  userId: number;
+  date: string;
+  office: string | null;
+  bankName: string | null;
+  accountNo: string | null;
+  creditor: string | null;
+  iban: string | null;
+  note: string | null;
+  totalAmount: string;
+  previouslyPaid: string;
+  monthlyAmount: string;
+  ratio: string;
+};
+
+export const fetchGarnishments = (status: "active" | "closed" | "all") =>
+  apiFetch<{ garnishments: Garnishment[] }>(`/payroll/icra?status=${status}`).then((r) => r.garnishments);
+export const fetchGarnishment = (id: number) => apiFetch<Garnishment>(`/payroll/icra/${id}`);
+export const createGarnishment = (body: GarnishmentInput) => apiFetch<Garnishment>("/payroll/icra", post(body));
+export const updateGarnishment = (id: number, body: GarnishmentInput) => apiFetch<Garnishment>(`/payroll/icra/${id}`, put(body));
+export const deleteGarnishments = (ids: number[]) => apiFetch<{ deleted: number }>("/payroll/icra/delete", post({ ids }));

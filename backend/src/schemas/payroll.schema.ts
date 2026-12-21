@@ -414,3 +414,33 @@ export const adjustmentTypeUpdateSchema = z.object({
   params: z.object({ id }),
   body: adjustmentTypeSchema.shape.body,
 });
+
+// Personel İcra/Nafaka Takibi (DİA PER1090)
+const optionalText = (max: number) =>
+  z.string().trim().max(max, `En fazla ${max} karakter olabilir.`).nullish().transform((v) => (v ? v : null));
+const garnishmentBody = z.object({
+  type: z.enum(["ICRA", "NAFAKA"]),
+  isClosed: z.boolean().default(false),
+  fileNo: z.string().trim().min(1, "Dosya no zorunludur.").max(40, "Dosya no en fazla 40 karakter olabilir."),
+  sequence: z.coerce.number().int().min(1, "Sıra no en az 1 olmalıdır.").max(99),
+  userId: id,
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "İşlem tarihi geçersiz."),
+  office: optionalText(120),
+  bankName: optionalText(80),
+  accountNo: optionalText(40),
+  creditor: optionalText(120),
+  iban: optionalText(40),
+  note: optionalText(500),
+  totalAmount: amount("Toplam tutar").refine((v) => Number(v) > 0, "Toplam tutar sıfırdan büyük olmalıdır."),
+  previouslyPaid: amount("Önceki kesilen tutar"),
+  monthlyAmount: amount("Aylık kesinti tutarı"),
+  ratio: z.string().trim().max(10),
+});
+export const garnishmentListSchema = z.object({
+  query: z.object({ status: z.enum(["active", "closed", "all"]).default("active") }),
+});
+export const garnishmentCreateSchema = z.object({ body: garnishmentBody });
+export const garnishmentUpdateSchema = z.object({ params: z.object({ id }), body: garnishmentBody });
+export const garnishmentDeleteSchema = z.object({
+  body: z.object({ ids: z.array(id).min(1, "Silinecek dosyayı seçin.").max(500) }),
+});
