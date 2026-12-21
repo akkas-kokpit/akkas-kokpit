@@ -49,6 +49,7 @@ import {
   Calculator,
   Landmark,
   Gavel,
+  FileUp,
   LayoutGrid,
   IdCard,
 } from "lucide-react";
@@ -614,6 +615,15 @@ export const navigationItems = [
     label: "Personel İcra/Nafaka Takibi",
     href: "/bordrolama/icra-nafaka",
     icon: Gavel,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
+    label: "E-Bildirge Hazırlama",
+    href: "/bordrolama/e-bildirge",
+    icon: FileUp,
     permission: "payroll:manage",
     permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
     permissionGroup: "Bordro",

@@ -99,6 +99,7 @@ const TABS = [
   { href: "/bordrolama/banka-maas", label: "Banka Maaş Ödeme Listesi" },
   { href: "/bordrolama/ek-odeme", label: "Ek Ödeme ve Kesinti Fişleri" },
   { href: "/bordrolama/icra-nafaka", label: "Personel İcra/Nafaka Takibi" },
+  { href: "/bordrolama/e-bildirge", label: "E-Bildirge Hazırlama" },
   { href: "/bordrolama/ucret-kartlari", label: "Ücret Kartları" },
 ];
 

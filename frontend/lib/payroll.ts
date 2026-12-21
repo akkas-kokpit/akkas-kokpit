@@ -890,3 +890,81 @@ export const fetchGarnishment = (id: number) => apiFetch<Garnishment>(`/payroll/
 export const createGarnishment = (body: GarnishmentInput) => apiFetch<Garnishment>("/payroll/icra", post(body));
 export const updateGarnishment = (id: number, body: GarnishmentInput) => apiFetch<Garnishment>(`/payroll/icra/${id}`, put(body));
 export const deleteGarnishments = (ids: number[]) => apiFetch<{ deleted: number }>("/payroll/icra/delete", post({ ids }));
+
+/* ------------------------------------------------------------------------ */
+/* E-Bildirge Hazırlama                                                       */
+/* ------------------------------------------------------------------------ */
+
+export type SgkBelgeTipi = "ASIL" | "EK" | "IPTAL";
+export const SGK_BELGE_TIPLERI: Record<SgkBelgeTipi, string> = { ASIL: "Asıl", EK: "Ek", IPTAL: "İptal" };
+
+export type SgkInput = {
+  year: number;
+  month: number;
+  branch: string | null;
+  belgeTipi: SgkBelgeTipi;
+  sigortaGrubu: string;
+  belgeTuru: string;
+  kanunNo: string;
+  useCard: boolean;
+  sort: "sicil" | "name" | "tc";
+};
+
+export type SgkTotals = {
+  people: number;
+  days: number;
+  pek: string;
+  bonus: string;
+  employee: string;
+  employer: string;
+  total: string;
+  treasuryDiscount: string;
+  payable: string;
+};
+
+export type SgkLine = {
+  userId: number;
+  sicilNo: string;
+  firstName: string;
+  lastName: string;
+  tcNo: string | null;
+  days: number;
+  pek: string;
+  bonus: string;
+  missingDays: number;
+  missingReason: string | null;
+  remoteDays: number;
+  entryDay: number | null;
+  exitDay: number | null;
+  exitReason: string | null;
+  profession: string | null;
+  employeeSgk: string;
+  employerSgk: string;
+  treasuryDiscount: string;
+};
+
+export type SgkGroup = { belgeTuru: string; kanunNo: string; totals: SgkTotals; lines: SgkLine[] };
+
+export type SgkScreen = {
+  periodStatus: PeriodStatus | null;
+  slipCount: number;
+  branches: string[];
+  belgeTurleri: Record<string, string>;
+  kanunlar: Record<string, string>;
+  sigortaGruplari: Record<string, string>;
+  documents: {
+    id: number;
+    branch: string | null;
+    documentType: SgkBelgeTipi;
+    belgeTuru: string;
+    kanunNo: string;
+    totals: SgkTotals;
+    createdAt: string;
+    createdBy: string | null;
+  }[];
+};
+
+export const fetchSgkScreen = (year: number, month: number) => apiFetch<SgkScreen>(`/payroll/e-bildirge?${q(year, month)}`);
+export const previewSgk = (body: SgkInput) => apiFetch<{ groups: SgkGroup[] }>("/payroll/e-bildirge/preview", post(body));
+export const exportSgk = (body: SgkInput) =>
+  apiFetch<{ fileName: string; missingTc: string[]; groups: SgkGroup[] }>("/payroll/e-bildirge/export", post(body));

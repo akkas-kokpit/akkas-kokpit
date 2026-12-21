@@ -299,6 +299,7 @@ model User {
   payrollGarnishments        PayrollGarnishment[]          @relation("PayrollGarnishmentUser")
   payrollGarnishmentsCreated PayrollGarnishment[]          @relation("PayrollGarnishmentCreatedBy")
   payrollGarnishmentsUpdated PayrollGarnishment[]          @relation("PayrollGarnishmentUpdatedBy")
+  payrollSgkDocuments        PayrollSgkDocument[]          @relation("PayrollSgkDocumentCreatedBy")
 }
 
 /// Aydınlatma metni okuma kaydı (KVKK m.10: bilgilendirmenin ispatı).
@@ -4849,4 +4850,27 @@ model PayrollGarnishmentDeduction {
 
   @@unique([garnishmentId, periodId])
   @@index([periodId, userId])
+}
+
+/// E-Bildirge Hazırlama (DİA): dosyaya kaydedilen aylık prim ve hizmet belgeleri.
+/// Ek ve iptal belgeler, aynı ay için daha önce kaydedilenlere göre hazırlanır.
+/// TC kimlik numarası saklanmaz (satırlarda yalnız userId).
+model PayrollSgkDocument {
+  id           Int      @id @default(autoincrement())
+  year         Int
+  month        Int
+  branch       String?
+  /// ASIL, EK, IPTAL
+  documentType String
+  /// SGK belge türü (01, 02, 07)
+  belgeTuru    String
+  kanunNo      String
+  rows         Json
+  totals       Json
+  createdById  Int?
+  createdAt    DateTime @default(now())
+
+  createdBy User? @relation("PayrollSgkDocumentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([year, month])
 }

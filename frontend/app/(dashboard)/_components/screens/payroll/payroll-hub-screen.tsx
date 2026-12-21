@@ -116,7 +116,7 @@ export function PayrollHubScreen() {
     },
     { title: "Kıdem-İhbar Listesi" },
     { title: "Personel İcra/Nafaka Takibi", href: "/bordrolama/icra-nafaka" },
-    { title: "E-Bildirge Hazırlama" },
+    { title: "E-Bildirge Hazırlama", href: "/bordrolama/e-bildirge" },
     { title: "Personel Rapor Sorgulama" },
   ];
 

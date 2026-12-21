@@ -6,6 +6,8 @@ import { authenticate, requirePasswordChanged, requirePermission } from "../midd
 import { validate } from "../middlewares/validate.js";
 import {
   adjustmentCreateSchema,
+  sgkScreenSchema,
+  sgkSchema,
   garnishmentCreateSchema,
   garnishmentDeleteSchema,
   garnishmentListSchema,
@@ -61,6 +63,7 @@ import {
   updateGarnishment,
   type GarnishmentInput,
 } from "../services/payroll/payroll-garnishment.service.js";
+import { exportSgk, getSgkScreen, previewSgk, type SgkInput } from "../services/payroll/payroll-sgk.service.js";
 import { createBankExport, getBankScreen, type BankExportInput } from "../services/payroll/payroll-bank.service.js";
 import {
   createRecurring,
@@ -398,3 +401,15 @@ payrollRouter.put("/icra/:id", manage, validate(garnishmentUpdateSchema), handle
 payrollRouter.post("/icra/delete", manage, validate(garnishmentDeleteSchema), handle((req) =>
   deleteGarnishments((req.body as { ids: number[] }).ids),
 ));
+
+// E-Bildirge Hazırlama (dosyada TC kimlik no var; erişim SensitiveAccessLog'a yazılır)
+payrollRouter.get("/e-bildirge", manage, validate(sgkScreenSchema), handle((req) => {
+  const { year, month } = period(req);
+  return getSgkScreen(year, month);
+}));
+
+payrollRouter.post("/e-bildirge/preview", manage, validate(sgkSchema), handle((req) => previewSgk(req.body as SgkInput)));
+
+payrollRouter.post("/e-bildirge/export", manage, validate(sgkSchema), handle((req) =>
+  exportSgk(req.body as SgkInput, req.user!.id),
+201));

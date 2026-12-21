@@ -444,3 +444,19 @@ export const garnishmentUpdateSchema = z.object({ params: z.object({ id }), body
 export const garnishmentDeleteSchema = z.object({
   body: z.object({ ids: z.array(id).min(1, "Silinecek dosyayı seçin.").max(500) }),
 });
+
+// E-Bildirge Hazırlama
+export const sgkScreenSchema = z.object({ query: z.object({ year, month }) });
+export const sgkSchema = z.object({
+  body: z.object({
+    year,
+    month,
+    branch: z.string().trim().max(80).nullish().transform((v) => v || null),
+    belgeTipi: z.enum(["ASIL", "EK", "IPTAL"]),
+    sigortaGrubu: z.enum(["SIGORTALI", "EMEKLI", "CIRAK", "STAJYER", "YABANCI", "KISMI", "ALL"]),
+    belgeTuru: z.enum(["01", "02", "07"]),
+    kanunNo: z.enum(["00000", "05510"]),
+    useCard: z.boolean(),
+    sort: z.enum(["sicil", "name", "tc"]).default("sicil"),
+  }),
+});
