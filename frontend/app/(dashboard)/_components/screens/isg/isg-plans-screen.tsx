@@ -28,6 +28,8 @@ import {
 } from "@/lib/isg";
 import { cn } from "@/lib/utils";
 
+import { ISG_ZOOM_CLASS } from "./isg-shared";
+
 /**
  * İSG → Plan Takibi (yönetici). Tek satırlık özet, sayılı durum çipleri
  * (basınca liste süzülür), iki görünüm: uzmanlar ve firmalar.
@@ -155,14 +157,15 @@ export function IsgPlansScreen() {
       (sum, row) => sum + row.requiredVisits,
       0,
     );
+    const firms = expertRows.reduce((sum, row) => sum + row.activeFirms, 0);
     return {
       experts: expertRows.length,
-      firms: expertRows.reduce((sum, row) => sum + row.activeFirms, 0),
+      firms,
+      // Firma bazında: bir firmaya iki kez gidilmesi eksik firmayı kapatmaz
+      plannedFirms:
+        firms - expertRows.reduce((sum, row) => sum + row.missingFirms, 0),
       planned,
       required,
-      percent: required
-        ? Math.round((Math.min(planned, required) / required) * 100)
-        : 0,
     };
   }, [expertRows]);
 
@@ -171,11 +174,11 @@ export function IsgPlansScreen() {
     view === "uzmanlar" ? experts?.month !== month : firms?.month !== month;
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className={cn(ISG_ZOOM_CLASS, "flex flex-col gap-2")}>
       <Toaster toasts={toasts} onDismiss={dismissToast} />
 
       {/* Tek satırlık özet + görünüm + ay */}
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border bg-card px-4 py-2.5">
+      <header className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-t-xl border border-border bg-card px-4 py-2.5">
         <div className="min-w-0">
           <h1 className="text-lg font-semibold tracking-tight">
             Plan Takibi
@@ -185,9 +188,8 @@ export function IsgPlansScreen() {
             </span>
           </h1>
           <p className="text-xs text-muted-foreground">
-            {totals.experts} uzman · {totals.firms} firma · planlanan ziyaret{" "}
-            {totals.planned}/{totals.required}
-            {totals.required > 0 && ` · %${totals.percent}`}
+            {totals.experts} uzman · {totals.plannedFirms}/{totals.firms} firma
+            planlandı · {totals.planned} ziyaret planlandı
           </p>
         </div>
 
@@ -443,7 +445,7 @@ function ExpertsView({
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2">
+      <div className="-mt-2 flex flex-wrap items-center gap-2 rounded-b-xl border border-t-0 border-border bg-muted/20 px-4 py-2">
         <FilterChip
           active={!active}
           dot="bg-slate-700"
@@ -467,27 +469,27 @@ function ExpertsView({
         <table className="w-full table-fixed text-sm">
           <colgroup>
             <col />
-            <col className="w-44" />
+            <col className="w-48" />
             <col className="w-36" />
-            <col className="w-28" />
             <col className="w-40" />
+            <col className="w-64" />
           </colgroup>
           <thead>
             <tr className="border-b border-border text-left text-xs text-muted-foreground">
               <th className="px-4 py-2 font-medium">Uzman</th>
-              <th className="px-2 py-2 font-medium">Planlanan ziyaret</th>
-              <th className="px-2 py-2 font-medium">Firma</th>
+              <th className="px-2 py-2 font-medium">Firma planı</th>
+              <th className="px-2 py-2 font-medium">Ziyaret</th>
               <th className="px-2 py-2 font-medium">Gidilen</th>
               <th className="px-2 py-2" />
             </tr>
           </thead>
           <tbody>
             {shown.map((row) => {
-              const ratio = row.requiredVisits
-                ? Math.min(1, row.plannedVisits / row.requiredVisits)
-                : row.plannedVisits
-                  ? 1
-                  : 0;
+              // Çubuk firma bazında: her firma bu ay en az bir kez planlandı mı
+              const plannedFirms = row.activeFirms - row.missingFirms;
+              const ratio = row.activeFirms
+                ? plannedFirms / row.activeFirms
+                : 0;
               return (
                 <tr
                   key={row.expert.id}
@@ -528,43 +530,64 @@ function ExpertsView({
                     </div>
                   </td>
                   <td className="px-2 py-2.5 align-top">
-                    <div className="text-base font-semibold tabular-nums">
+                    {row.activeFirms === 0 ? (
+                      <span className="text-sm font-medium text-amber-700 dark:text-amber-300">
+                        Firma listesi boş
+                      </span>
+                    ) : (
+                      <>
+                        <div className="tabular-nums">
+                          <span className="text-base font-semibold">
+                            {plannedFirms}
+                          </span>
+                          <span className="text-sm text-muted-foreground">
+                            {" "}
+                            / {row.activeFirms} firma planlandı
+                          </span>
+                        </div>
+                        <div
+                          className="mt-1 h-1.5 w-32 overflow-hidden rounded-full bg-muted"
+                          aria-hidden
+                        >
+                          <div
+                            className={cn(
+                              "h-full rounded-full",
+                              ratio >= 1 ? "bg-emerald-500" : "bg-orange-400",
+                            )}
+                            style={{ width: `${ratio * 100}%` }}
+                          />
+                        </div>
+                      </>
+                    )}
+                  </td>
+                  <td
+                    className="px-2 py-2.5 align-top tabular-nums"
+                    title="Planlanan ziyaret / ayda gereken ziyaret"
+                  >
+                    <span className="text-base font-semibold">
                       {row.plannedVisits}
-                      <span className="text-sm font-normal text-muted-foreground">
-                        {" "}
-                        / {row.requiredVisits}
-                      </span>
-                    </div>
-                    <div
-                      className="mt-1 h-1.5 w-28 overflow-hidden rounded-full bg-muted"
-                      aria-hidden
-                    >
-                      <div
-                        className={cn(
-                          "h-full rounded-full",
-                          ratio >= 1 ? "bg-emerald-500" : "bg-orange-400",
-                        )}
-                        style={{ width: `${ratio * 100}%` }}
-                      />
-                    </div>
-                  </td>
-                  <td className="px-2 py-2.5 align-top tabular-nums">
-                    <span className="text-base font-semibold">
-                      {row.activeFirms}
                     </span>
-                    <span className="text-xs text-muted-foreground">
+                    <span className="text-sm text-muted-foreground">
                       {" "}
-                      aktif firma
+                      / {row.requiredVisits} ziyaret
                     </span>
                   </td>
-                  <td className="px-2 py-2.5 align-top tabular-nums">
-                    <span className="text-base font-semibold">
-                      {row.doneVisits}
-                    </span>
-                    {row.missedVisits > 0 && (
-                      <span className="block text-xs text-muted-foreground">
-                        {row.missedVisits} gidilmedi
-                      </span>
+                  <td className="px-2 py-2.5 align-top text-sm tabular-nums">
+                    {row.doneVisits === 0 && row.missedVisits === 0 ? (
+                      <span className="text-muted-foreground">–</span>
+                    ) : (
+                      <div className="flex flex-col gap-0.5">
+                        {row.doneVisits > 0 && (
+                          <span className="font-medium text-emerald-700 dark:text-emerald-300">
+                            ✓ {row.doneVisits} gidildi
+                          </span>
+                        )}
+                        {row.missedVisits > 0 && (
+                          <span className="font-medium text-red-700 dark:text-red-300">
+                            ✗ {row.missedVisits} gidilmedi
+                          </span>
+                        )}
+                      </div>
                     )}
                   </td>
                   <td className="px-2 py-2.5 align-top">
@@ -581,7 +604,7 @@ function ExpertsView({
                       </Link>
                       <Button
                         variant="outline"
-                        size="icon-sm"
+                        size="sm"
                         aria-label={`${row.expert.name} Excel`}
                         title="Excel olarak indir"
                         disabled={
@@ -595,10 +618,11 @@ function ExpertsView({
                         ) : (
                           <FileSpreadsheet aria-hidden />
                         )}
+                        Excel
                       </Button>
                       <Button
                         variant="outline"
-                        size="icon-sm"
+                        size="sm"
                         aria-label={`${row.expert.name} PDF`}
                         title="PDF olarak indir"
                         disabled={
@@ -612,6 +636,7 @@ function ExpertsView({
                         ) : (
                           <FileDown aria-hidden />
                         )}
+                        PDF
                       </Button>
                     </div>
                   </td>
@@ -685,7 +710,7 @@ function FirmsView({
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2">
+      <div className="-mt-2 flex flex-wrap items-center gap-2 rounded-b-xl border border-t-0 border-border bg-muted/20 px-4 py-2">
         <FilterChip
           active={!active}
           dot="bg-slate-700"
