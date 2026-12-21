@@ -48,6 +48,13 @@ import {
   ChartColumnBig,
   type LucideIcon,
   Gauge,
+  Calculator,
+  Landmark,
+  Gavel,
+  Stethoscope,
+  FileUp,
+  LayoutGrid,
+  IdCard,
   HardHat,
   Building2,
 } from "lucide-react";
@@ -80,6 +87,7 @@ export const PERMISSION_GROUPS = [
   "Kargo ve Evrak Takip",
   "Bilgi Merkezi",
   "KPI ve Performans",
+  "Bordro",
   "Yönetim",
 ] as const;
 
@@ -105,6 +113,7 @@ export const NAVIGATION_GROUPS = {
   calls: { title: "İletişim Merkezi", icon: PhoneIncoming, parent: "reception" },
   shipments: { title: "Kargo ve Evrak Takip", icon: PackageOpen, parent: "reception" },
   collections: { title: "Tahsilat Yönetimi", icon: HandCoins },
+  payroll: { title: "Bordro", icon: Calculator },
   account: { title: "Hesap Yönetimi", icon: UserCog },
   trainings: { title: "Bilgi Merkezi", icon: GraduationCap },
   performance: { title: "KPI ve Performans", icon: Gauge },
@@ -622,6 +631,106 @@ export const navigationItems = [
     permissionLabel: "Check-Up raporlarını görüntüle",
     permissionGroup: "Teşvik Check-Up",
     group: "checkup",
+  },
+
+  /* ---------- Bordro ---------- */
+  {
+    // Bordrolama ana sayfası: dönem seçimi, durum, adımlar. Bordro sayfalarının
+    // hepsi aynı izinle açılır ("payroll:manage"). Kurallar:
+    // backend/src/services/payroll/payroll.service.ts
+    label: "Bordrolama İşlemleri",
+    href: "/bordrolama",
+    icon: LayoutGrid,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+    newUntil: "2027-02-28",
+  },
+  {
+    label: "Personel Puantaj Listesi",
+    href: "/bordrolama/puantaj",
+    icon: CalendarDays,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
+    label: "Toplu Puantaj Hazırlama",
+    href: "/bordrolama/toplu-puantaj",
+    icon: CalendarDays,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
+    label: "Banka Maaş Ödeme Listesi",
+    href: "/bordrolama/banka-maas",
+    icon: Landmark,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
+    label: "Ek Ödeme ve Kesinti Fişleri",
+    href: "/bordrolama/ek-odeme",
+    icon: HandCoins,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
+    label: "Personel İcra/Nafaka Takibi",
+    href: "/bordrolama/icra-nafaka",
+    icon: Gavel,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
+    label: "E-Bildirge Hazırlama",
+    href: "/bordrolama/e-bildirge",
+    icon: FileUp,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
+    label: "Personel Rapor Sorgulama",
+    href: "/bordrolama/rapor-sorgulama",
+    icon: Stethoscope,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
+    label: "Ücret Kartları",
+    href: "/bordrolama/ucret-kartlari",
+    icon: IdCard,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
+    // Brütten nete / netten brüte ve kıdem-ihbar hesabı. DİA ile aynı yuvarlama.
+    // Şimdilik yalnız hesaplar, kayıt tutmaz. Kurallar:
+    // backend/src/services/payroll/payroll-engine.ts
+    label: "Bordro Hesaplama",
+    href: "/bordro-hesaplama",
+    icon: Calculator,
+    permission: "payroll:view",
+    permissionLabel: "Bordro hesaplamayı görüntüle",
+    permissionGroup: "Bordro",
+    group: "payroll",
+    newUntil: "2027-02-28",
   },
 
   /* ---------- Tahsilat Yönetimi ---------- */

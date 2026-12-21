@@ -1,0 +1,504 @@
+import { z } from "zod";
+
+import { PAYROLL_PARAMS } from "../constants/payroll-params.js";
+import { isValidDateString } from "../utils/istanbul-date.js";
+
+/** Tutarlar metin olarak gelir ("34000.00"): kuruş kaybı olmasın diye */
+const amount = (label: string) =>
+  z
+    .string()
+    .trim()
+    .regex(/^\d{1,12}(\.\d{1,2})?$/, `${label} geçerli bir tutar olmalıdır.`);
+
+const year = z.coerce
+  .number()
+  .int()
+  .refine((value) => value in PAYROLL_PARAMS, "Bu yılın bordro parametreleri tanımlı değil.");
+
+const date = (label: string) =>
+  z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, `${label} YYYY-AA-GG biçiminde olmalıdır.`)
+    .refine(isValidDateString, `${label} geçerli bir tarih olmalıdır.`);
+
+/** Aylık bordro: brütten nete ya da netten brüte */
+export const monthlyPayrollSchema = z.object({
+  body: z.object({
+    mode: z.enum(["gross", "net"]),
+    amount: amount("Tutar"),
+    year,
+    month: z.coerce.number().int().min(1).max(12),
+    premiumDays: z.coerce.number().int().min(0).max(30).default(30),
+    cumulativeTaxBaseBefore: amount("Önceki kümülatif matrah").default("0"),
+    besEnrolled: z.boolean().default(false),
+    disabilityDegree: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).default(0),
+    treasuryDiscount: z.enum(["none", "standard", "manufacturing"]).default("standard"),
+  }),
+});
+
+/** Kıdem ve ihbar tazminatı */
+export const severanceSchema = z.object({
+  body: z
+    .object({
+      startDate: date("Giriş tarihi"),
+      endDate: date("Çıkış tarihi"),
+      monthlyGross: amount("Aylık brüt ücret"),
+      otherPayments: amount("Diğer ödemeler").default("0"),
+      cumulativeTaxBase: amount("Kümülatif matrah").default("0"),
+      unpaidLeaveDays: z.coerce.number().int().min(0).default(0),
+      includeSeverance: z.boolean().default(true),
+      includeNotice: z.boolean().default(true),
+    })
+    .refine((body) => Number(body.endDate.slice(0, 4)) in PAYROLL_PARAMS, {
+      message: "Çıkış yılının bordro parametreleri (kıdem tavanı) tanımlı değil.",
+      path: ["endDate"],
+    })
+    .refine((body) => body.endDate >= body.startDate, {
+      message: "Çıkış tarihi giriş tarihinden önce olamaz.",
+      path: ["endDate"],
+    }),
+});
+
+export type MonthlyPayrollBody = z.infer<typeof monthlyPayrollSchema>["body"];
+export type SeveranceBody = z.infer<typeof severanceSchema>["body"];
+
+// ---------------------------------------------------------------------------
+// Bordrolama
+// ---------------------------------------------------------------------------
+
+const month = z.coerce.number().int().min(1, "Geçersiz ay.").max(12, "Geçersiz ay.");
+const id = z.coerce.number().int().positive("Geçersiz kayıt numarası.");
+const dayCount = (label: string) =>
+  z.coerce.number().min(0, `${label} negatif olamaz.`).max(31, `${label} 31'den büyük olamaz.`).multipleOf(0.5, `${label} yarım gün adımlarıyla girilir.`);
+const wholeDays = (label: string) => z.coerce.number().int().min(0).max(31, `${label} 31'den büyük olamaz.`);
+const minutes = z.coerce.number().int().min(0).max(31 * 24 * 60);
+const optionalNote = z
+  .string()
+  .trim()
+  .max(500, "Not en fazla 500 karakter olabilir.")
+  .nullish()
+  .transform((value) => value || null);
+
+export const periodQuerySchema = z.object({
+  query: z.object({ year, month }),
+});
+
+export const periodBodySchema = z.object({
+  body: z.object({ year, month }),
+});
+
+export const generateTimesheetsSchema = z.object({
+  body: z.object({ year, month, overwrite: z.boolean().default(false) }),
+});
+
+export const closePeriodSchema = z.object({
+  body: z.object({ year, month, closed: z.boolean() }),
+});
+
+export const wageCardSchema = z.object({
+  params: z.object({ userId: id }),
+  body: z
+    .object({
+      paymentMethod: z.enum(["GROSS", "NET"]).default("GROSS"),
+      monthlyGross: amount("Aylık brüt ücret"),
+      monthlyNet: amount("Aylık net ücret").nullish().transform((v) => v ?? null),
+      besEnrolled: z.boolean().default(false),
+      disabilityDegree: z.coerce.number().int().min(0).max(3).default(0),
+      treasuryDiscount: z.enum(["NONE", "STANDARD", "MANUFACTURING"]).default("STANDARD"),
+      openingTaxBase: amount("Devreden matrah").default("0"),
+      openingYear: z.coerce.number().int().min(2000).max(2100).nullish().transform((v) => v ?? null),
+      openingMonth: z.coerce.number().int().min(1).max(12).nullish().transform((v) => v ?? null),
+      note: optionalNote,
+      isActive: z.boolean().default(true),
+    })
+    .refine((body) => body.paymentMethod === "GROSS" || (body.monthlyNet && Number(body.monthlyNet) > 0), {
+      message: "Net'ten brüte için aylık net ücreti yazın.",
+      path: ["monthlyNet"],
+    })
+    .refine((body) => Number(body.openingTaxBase) === 0 || (body.openingYear && body.openingMonth), {
+      message: "Devreden matrahın yılını ve ayını seçin.",
+      path: ["openingMonth"],
+    }),
+});
+
+const adjustmentLine = z.object({
+  id: z.coerce.number().int().positive().nullish().transform((v) => v ?? null),
+  kind: z.enum(["GROSS_EARNING", "NET_EARNING", "NET_DEDUCTION"]),
+  title: z.string().trim().min(1, "Kalem adı zorunludur.").max(80, "Kalem adı en fazla 80 karakter olabilir."),
+  amount: amount("Tutar").refine((value) => Number(value) > 0, "Tutar sıfırdan büyük olmalıdır."),
+  note: optionalNote,
+  recurringId: z.coerce.number().int().positive().nullish().transform((v) => v ?? null),
+});
+
+export const timesheetUpdateSchema = z.object({
+  params: z.object({ id }),
+  body: z.object({
+    wageAmount: amount("Maaş").optional(),
+    paymentMethod: z.enum(["GROSS", "NET"]).optional(),
+    workedDays: wholeDays("Çalışılan gün"),
+    weekendDays: wholeDays("Hafta tatili"),
+    holidayDays: wholeDays("Resmi tatil"),
+    annualLeaveDays: dayCount("Yıllık izin"),
+    paidLeaveDays: dayCount("Ücretli izin"),
+    sickDays: dayCount("İstirahat"),
+    unpaidLeaveDays: dayCount("Ücretsiz izin"),
+    absentDays: dayCount("Devamsızlık"),
+    outOfEmploymentDays: wholeDays("Kapsam dışı gün"),
+    premiumDays: z.coerce.number().int().min(0).max(30, "Sigorta günü en çok 30 olabilir.").optional(),
+    overtimeMinutes: minutes,
+    overtime2Minutes: minutes.optional(),
+    nightWorkMinutes: minutes.optional(),
+    weekendWorkMinutes: minutes,
+    holidayWorkDays: wholeDays("Resmi tatil mesaisi"),
+    employerPaidSickDays: wholeDays("İşverenin ödeyeceği rapor günü").optional(),
+    missingDayReason: z
+      .string()
+      .regex(/^\d{2}$/, "Eksik gün nedeni iki haneli SGK kodu olmalıdır.")
+      .nullish()
+      .transform((v) => v ?? null),
+    shortWorkDays: wholeDays("Kısa çalışma günü").optional(),
+    remoteWorkDays: wholeDays("Uzaktan çalışma günü").optional(),
+    employerHealthInsurance: amount("İşveren sağlık sigortası").optional(),
+    costCenter: z.string().trim().max(60).nullish().transform((v) => (v === undefined ? undefined : v || null)),
+    projectCode: z.string().trim().max(60).nullish().transform((v) => (v === undefined ? undefined : v || null)),
+    authCode: z.string().trim().max(60).nullish().transform((v) => (v === undefined ? undefined : v || null)),
+    lateDeductionMinutes: minutes,
+    note: optionalNote,
+    adjustments: z.array(adjustmentLine).max(100).optional(),
+  }),
+});
+
+export const timesheetCreateSchema = z.object({
+  body: z.object({ year, month, userId: id }),
+});
+
+export const timesheetIdsSchema = z.object({
+  body: z.object({ ids: z.array(id).min(1, "En az bir fiş seçin.").max(5000) }),
+});
+
+export const puantajListQuerySchema = z.object({
+  query: z.object({
+    year,
+    month: z.coerce.number().int().min(1).max(12).optional(),
+  }),
+});
+
+export const timesheetApprovalSchema = z.object({
+  body: z.object({
+    ids: z.array(id).min(1, "En az bir puantaj seçin.").max(2000),
+    approved: z.boolean(),
+  }),
+});
+
+export const adjustmentCreateSchema = z.object({
+  body: z.object({
+    year,
+    month,
+    userIds: z.array(id).min(1, "En az bir personel seçin.").max(2000),
+    kind: z.enum(["GROSS_EARNING", "NET_EARNING", "NET_DEDUCTION"]),
+    title: z.string().trim().min(1, "Kalem adı zorunludur.").max(80, "Kalem adı en fazla 80 karakter olabilir."),
+    amount: amount("Tutar").refine((value) => Number(value) > 0, "Tutar sıfırdan büyük olmalıdır."),
+    note: optionalNote,
+  }),
+});
+
+export const idParamSchema = z.object({
+  params: z.object({ id }),
+});
+
+// ---------------------------------------------------------------------------
+// Toplu Puantaj Girişi
+// ---------------------------------------------------------------------------
+
+const dayDefault = z.object({
+  mode: z.enum(["system", "value"]).default("system"),
+  days: dayCount("Gün").default(0),
+});
+const optionalMinutes = minutes.nullish().transform((v) => v ?? null);
+const linkText = z
+  .string()
+  .trim()
+  .max(60, "En fazla 60 karakter olabilir.")
+  .nullish()
+  .transform((value) => value || null);
+
+export const bulkCreateSchema = z.object({
+  body: z.object({
+    year,
+    month,
+    userIds: z.array(id).min(1, "En az bir personel seçin.").max(5000),
+    overwrite: z.boolean().default(false),
+    defaults: z.object({
+      workedDays: dayDefault,
+      weekendDays: dayDefault,
+      holidayDays: dayDefault,
+      annualLeaveDays: dayDefault,
+      unpaidLeaveDays: dayDefault,
+      sickDays: dayDefault,
+      holidayWorkDays: z.coerce.number().int().min(0).max(31).nullish().transform((v) => v ?? null),
+      weekendWorkMinutes: optionalMinutes,
+      nightWorkMinutes: optionalMinutes,
+      overtimeMinutes: optionalMinutes,
+      overtime2Minutes: optionalMinutes,
+      missingDayReason: z
+        .string()
+        .regex(/^\d{2}$/, "Eksik gün nedeni iki haneli SGK kodu olmalıdır.")
+        .nullish()
+        .transform((v) => v ?? null),
+      premiumDays: z.coerce.number().int().min(0).max(30).nullish().transform((v) => v ?? null),
+      shortWorkDays: wholeDays("Kısa çalışma günü").default(0),
+      remoteWorkDays: wholeDays("Uzaktan çalışma günü").default(0),
+      costCenter: linkText,
+      projectCode: linkText,
+      authCode: linkText,
+      includeRecurring: z.boolean().default(true),
+    }),
+  }),
+});
+
+export const bulkDeleteSchema = z.object({
+  body: z.object({
+    year,
+    month,
+    userIds: z.array(id).min(1, "En az bir personel seçin.").max(5000),
+  }),
+});
+
+// ---------------------------------------------------------------------------
+// Personel Kartı
+// ---------------------------------------------------------------------------
+
+const text60 = z.string().trim().max(120, "En fazla 120 karakter olabilir.").nullish().transform((v) => v || null);
+const optionalDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Tarih YYYY-AA-GG biçiminde olmalıdır.")
+  .refine(isValidDateString, "Geçerli bir tarih girin.")
+  .nullish()
+  .transform((v) => v || null);
+const listItem = z.record(z.string(), z.string().max(200));
+
+export const personnelCardSchema = z.object({
+  params: z.object({ userId: id }),
+  body: z.object({
+    authCode: text60,
+    departmentCode: text60,
+    taxOffice: text60,
+    taxNumber: z.string().trim().regex(/^\d{10,11}$/, "Vergi numarası 10 ya da 11 hane olmalıdır.").nullish().or(z.literal("")).transform((v) => v || null),
+    profession: text60,
+    sgkNumber: text60,
+    insuranceGroup: z.enum(["SIGORTALI", "EMEKLI", "CIRAK", "STAJYER", "YABANCI", "KISMI"]).default("SIGORTALI"),
+    entryBarcode: text60,
+    exitBarcode: text60,
+    exitReasonSgk: text60,
+    exitReasonIskur: text60,
+    school: text60,
+    schoolDepartment: text60,
+    graduationDate: optionalDate,
+    groupCode: text60,
+    specialCode: text60,
+    accountCode: text60,
+    agencyAccount: text60,
+    kvkkConsent: z.boolean().default(false),
+    militaryStatus: text60,
+    educationLevel: text60,
+    applyDisabilityDeduction: z.boolean().default(true),
+    exConvict: z.boolean().default(false),
+    terrorVictim: z.boolean().default(false),
+    contractType: z.enum(["INDEFINITE", "FIXED"]).default("INDEFINITE"),
+    contractEndDate: optionalDate,
+    transferredFrom: text60,
+    candidate: text60,
+    seniorityDate: optionalDate,
+    leaveSeniorityDate: optionalDate,
+    roles: text60,
+    position: text60,
+    location: text60,
+    fatherName: text60,
+    motherName: text60,
+    birthPlace: text60,
+    nationality: text60,
+    idSerialNo: text60,
+    spouseWorking: z.boolean().default(false),
+    childrenCount: z.coerce.number().int().min(0).max(20).default(0),
+    kbs: listItem.nullish().transform((v) => v ?? null),
+    education: z.array(listItem).max(30).default([]),
+    experience: z.array(listItem).max(50).default([]),
+  }),
+});
+
+const monthKey = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Ay YYYY-AA biçiminde olmalıdır.");
+
+export const recurringCreateSchema = z.object({
+  params: z.object({ userId: id }),
+  body: z
+    .object({
+      kind: z.enum(["GROSS_EARNING", "NET_EARNING", "NET_DEDUCTION"]),
+      title: z.string().trim().min(1, "Kalem adı zorunludur.").max(80),
+      amount: amount("Tutar").refine((value) => Number(value) > 0, "Tutar sıfırdan büyük olmalıdır."),
+      fromMonth: monthKey,
+      toMonth: monthKey.nullish().transform((v) => v ?? null),
+      note: optionalNote,
+    })
+    .refine((body) => !body.toMonth || body.toMonth >= body.fromMonth, {
+      message: "Bitiş ayı başlangıçtan önce olamaz.",
+      path: ["toMonth"],
+    }),
+});
+
+export const recurringDeleteSchema = z.object({
+  params: z.object({ userId: id, id }),
+});
+
+export const userParamSchema = z.object({
+  params: z.object({ userId: id }),
+});
+
+// ---------------------------------------------------------------------------
+// Banka Maaş Ödeme Listesi
+// ---------------------------------------------------------------------------
+
+const code20 = z.string().trim().max(30, "En fazla 30 karakter olabilir.").nullish().transform((v) => v || null);
+
+export const bankExportSchema = z.object({
+  body: z.object({
+    year,
+    month,
+    branch: z.string().trim().max(120).nullish().transform((v) => v || null),
+    paymentDate: date("Ödeme tarihi"),
+    bankCode: code20,
+    branchCode: code20,
+    accountNumber: code20,
+    accountSuffix: code20,
+    format: z.enum(["EXCEL", "TXT"]),
+  }),
+});
+
+// Ek Ödeme ve Kesinti Fişleri (DİA PER1300)
+const fisCategory = z.enum(["EARNING", "DEDUCTION", "AID"]);
+const fisBody = z
+  .object({
+    category: fisCategory,
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tarih geçersiz."),
+    userId: id,
+    code: z.string().trim().min(1, "Kazanç / kesinti / yardım türü seçin.").max(20),
+    note: optionalNote,
+    quantity: z.coerce.number().min(0, "Birim negatif olamaz.").max(9999).default(0),
+    paymentUnit: z.enum(["AY", "GUN", "SAAT"]).default("AY"),
+    amount: amount("Tutar"),
+    isNet: z.boolean(),
+    includeInPayroll: z.boolean().default(true),
+  })
+  .refine((v) => Number(v.amount) > 0 || (v.quantity > 0 && v.paymentUnit !== "AY"), {
+    message: "Tutar girin (ya da Ödeme Türü Gün/Saat ile birim girin).",
+    path: ["amount"],
+  });
+
+export const fisListQuerySchema = z.object({
+  query: z.object({ year }),
+});
+export const fisCreateSchema = z.object({ body: fisBody });
+export const fisUpdateSchema = z.object({ params: z.object({ id }), body: fisBody });
+export const fisDeleteSchema = z.object({
+  body: z.object({ ids: z.array(id).min(1, "Silinecek fişi seçin.").max(2000) }),
+});
+export const adjustmentTypeSchema = z.object({
+  body: z.object({
+    category: fisCategory,
+    code: z.string().trim().min(1, "Kod zorunludur.").max(20, "Kod en fazla 20 karakter olabilir."),
+    name: z.string().trim().min(1, "Açıklama zorunludur.").max(80, "Açıklama en fazla 80 karakter olabilir."),
+    isNet: z.boolean(),
+    isActive: z.boolean().default(true),
+  }),
+});
+export const adjustmentTypeUpdateSchema = z.object({
+  params: z.object({ id }),
+  body: adjustmentTypeSchema.shape.body,
+});
+
+// Personel İcra/Nafaka Takibi (DİA PER1090)
+const optionalText = (max: number) =>
+  z.string().trim().max(max, `En fazla ${max} karakter olabilir.`).nullish().transform((v) => (v ? v : null));
+const garnishmentBody = z.object({
+  type: z.enum(["ICRA", "NAFAKA"]),
+  isClosed: z.boolean().default(false),
+  fileNo: z.string().trim().min(1, "Dosya no zorunludur.").max(40, "Dosya no en fazla 40 karakter olabilir."),
+  sequence: z.coerce.number().int().min(1, "Sıra no en az 1 olmalıdır.").max(99),
+  userId: id,
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "İşlem tarihi geçersiz."),
+  office: optionalText(120),
+  bankName: optionalText(80),
+  accountNo: optionalText(40),
+  creditor: optionalText(120),
+  iban: optionalText(40),
+  note: optionalText(500),
+  totalAmount: amount("Toplam tutar").refine((v) => Number(v) > 0, "Toplam tutar sıfırdan büyük olmalıdır."),
+  previouslyPaid: amount("Önceki kesilen tutar"),
+  monthlyAmount: amount("Aylık kesinti tutarı"),
+  ratio: z.string().trim().max(10),
+});
+export const garnishmentListSchema = z.object({
+  query: z.object({ status: z.enum(["active", "closed", "all"]).default("active") }),
+});
+export const garnishmentCreateSchema = z.object({ body: garnishmentBody });
+export const garnishmentUpdateSchema = z.object({ params: z.object({ id }), body: garnishmentBody });
+export const garnishmentDeleteSchema = z.object({
+  body: z.object({ ids: z.array(id).min(1, "Silinecek dosyayı seçin.").max(500) }),
+});
+
+// E-Bildirge Hazırlama
+export const sgkScreenSchema = z.object({ query: z.object({ year, month }) });
+export const sgkSchema = z.object({
+  body: z.object({
+    year,
+    month,
+    branch: z.string().trim().max(80).nullish().transform((v) => v || null),
+    belgeTipi: z.enum(["ASIL", "EK", "IPTAL"]),
+    sigortaGrubu: z.enum(["SIGORTALI", "EMEKLI", "CIRAK", "STAJYER", "YABANCI", "KISMI", "ALL"]),
+    belgeTuru: z.enum(["01", "02", "07"]),
+    kanunNo: z.enum(["00000", "05510"]),
+    useCard: z.boolean(),
+    sort: z.enum(["sicil", "name", "tc"]).default("sicil"),
+  }),
+});
+
+// Personel Rapor Sorgulama (DİA PER6000)
+const caseType = z.enum(["HASTALIK", "IS_KAZASI", "MESLEK_HASTALIGI", "ANALIK"]);
+const isoDay = (label: string) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, `${label} geçersiz.`);
+const text = (max: number) => z.string().trim().max(max, `En fazla ${max} karakter olabilir.`).nullish().transform((v) => (v ? v : null));
+export const reportListSchema = z.object({
+  query: z.object({
+    status: z.enum(["PENDING", "APPROVED", "CLOSED", "ALL"]).default("PENDING"),
+    mode: z.enum(["DATE", "TRACKING", "ALL"]).default("DATE"),
+    date: isoDay("Tarih").optional(),
+    trackingNo: z.string().trim().max(40).optional(),
+    caseType: z.union([caseType, z.literal("ALL")]).default("ALL"),
+    branch: z.string().trim().max(80).optional(),
+  }),
+});
+const reportBody = z.object({
+  userId: id,
+  caseType,
+  trackingNo: text(40),
+  reportNo: text(40),
+  facility: text(160),
+  treatment: z.enum(["AYAKTA", "YATARAK"]),
+  startDate: isoDay("Başlangıç tarihi"),
+  endDate: isoDay("Bitiş tarihi"),
+  returnDate: isoDay("İşbaşı tarihi").nullish().transform((v) => v ?? null),
+  note: text(500),
+});
+export const reportCreateSchema = z.object({ body: reportBody });
+export const reportUpdateSchema = z.object({ params: z.object({ id }), body: reportBody });
+export const reportIdsSchema = z.object({ body: z.object({ ids: z.array(id).min(1, "Rapor seçin.").max(500) }) });
+export const reportApproveSchema = z.object({
+  body: z.object({ ids: z.array(id).min(1, "Rapor seçin.").max(500), didNotWork: z.boolean() }),
+});
+export const employerContactSchema = z.object({
+  body: z.object({
+    contactName: text(120),
+    phone: text(30),
+    mobile: text(30),
+    email: z.string().trim().email("E-posta geçersiz.").max(120).nullish().or(z.literal("")).transform((v) => (v ? v : null)),
+    address: text(300),
+  }),
+});
