@@ -27,7 +27,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { MenuButton } from "./menu-button";
-import { errorText, Notice, selectClass } from "./payroll-shared";
+import { BackLink, errorText, Notice, selectClass } from "./payroll-shared";
 
 /* ------------------------------------------------------------------------ */
 /* Seçenek listeleri                                                          */
@@ -374,9 +374,12 @@ export function PersonelKartiScreen() {
 
   return (
     <div className="flex flex-col gap-3 pb-4">
-      <nav className="text-xs text-muted-foreground">
-        <Link href="/bordrolama/toplu-puantaj" className="hover:underline">Toplu Puantaj Girişi</Link> / Personel Kartı
-      </nav>
+      <div className="flex items-center gap-3">
+        <BackLink href="/bordrolama/toplu-puantaj" label="Toplu Puantaj Girişi" />
+        <nav className="text-xs text-muted-foreground">
+          <Link href="/bordrolama/toplu-puantaj" className="hover:underline">Toplu Puantaj Girişi</Link> / Personel Kartı
+        </nav>
+      </div>
 
       {error && <Notice tone="error">{error}</Notice>}
       {notice && <Notice tone="success">{notice}</Notice>}

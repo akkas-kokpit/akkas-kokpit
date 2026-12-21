@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils";
 import { DataGrid, type GridColumn } from "./data-grid";
 import { downloadGridExcel, printGrid } from "./grid-export";
 import { MenuButton } from "./menu-button";
-import { errorText, Notice, PayrollTabs, selectClass, usePayrollPeriod } from "./payroll-shared";
+import { BackLink, errorText, Notice, PayrollTabs, selectClass, usePayrollPeriod } from "./payroll-shared";
 
 const DAILY_HOURS = 7.5;
 
@@ -323,6 +323,7 @@ export function TopluPuantajScreen() {
     // Masaüstünde ekrana sabit: yalnız personel tablosu kendi içinde kayar (DİA gibi)
     <div className="flex flex-col gap-2 md:-my-4 md:h-[calc(100dvh-7rem)] md:min-h-[700px]">
       <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1">
+        <BackLink />
         <h1 className="text-lg font-semibold tracking-tight sm:text-xl">Toplu Puantaj Girişi</h1>
         <PayrollTabs />
       </div>

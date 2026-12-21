@@ -21,7 +21,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { FormRow } from "./lookup-field";
-import { errorText, Notice, PayrollTabs, selectClass, usePayrollPeriod } from "./payroll-shared";
+import { BackLink, errorText, Notice, PayrollTabs, selectClass, usePayrollPeriod } from "./payroll-shared";
 
 const EBILDIRGE_URL = "https://ebildirge.sgk.gov.tr/EBildirgeV2";
 
@@ -173,7 +173,8 @@ export function EBildirgeScreen() {
 
   return (
     <div className="flex flex-col gap-3">
-      <PageHeader title="E-Bildirge Hazırlama" description="Aylık prim ve hizmet belgesi: seçilen ayın hesaplanmış bordrolarından sigortalı listesi.">
+      <PageHeader
+        back={<BackLink />} title="E-Bildirge Hazırlama" description="Aylık prim ve hizmet belgesi: seçilen ayın hesaplanmış bordrolarından sigortalı listesi.">
         <PayrollTabs />
       </PageHeader>
 

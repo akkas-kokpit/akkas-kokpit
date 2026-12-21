@@ -28,7 +28,7 @@ import {
 } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
 
-import { errorText, Notice, selectClass } from "./payroll-shared";
+import { BackLink, errorText, Notice, selectClass } from "./payroll-shared";
 
 /* ------------------------------------------------------------------------ */
 /* Form durumu                                                                */
@@ -437,6 +437,8 @@ export function PuantajKartiScreen() {
     <div className="flex flex-col gap-3 pb-4">
       {/* Başlık */}
       <div className="flex flex-wrap items-end justify-between gap-2">
+        <div className="flex items-start gap-3">
+        <BackLink href="/bordrolama/puantaj" label="Personel Puantaj Listesi" />
         <div>
           <nav className="text-xs text-muted-foreground">
             <Link href="/bordrolama/puantaj" className="underline-offset-2 hover:underline">Personel Puantaj Listesi</Link>
@@ -458,6 +460,7 @@ export function PuantajKartiScreen() {
             </span>
             {inspect && <span className="rounded-md bg-muted px-2 py-0.5 text-xs">İnceleme</span>}
           </h1>
+        </div>
         </div>
         <p className="text-xs text-muted-foreground">
           {t.generatedAt && `ÇSYS'den ${new Date(t.generatedAt).toLocaleString("tr-TR")}`}

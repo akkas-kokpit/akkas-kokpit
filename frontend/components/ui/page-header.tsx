@@ -10,6 +10,8 @@ type PageHeaderProps = {
   actions?: ReactNode;
   /** Başlığın altına eklenecek içerik (ör. sekmeler). */
   children?: ReactNode;
+  /** Başlığın solundaki geri düğmesi (ör. üst sayfaya dönüş). */
+  back?: ReactNode;
   className?: string;
 };
 
@@ -19,7 +21,7 @@ type PageHeaderProps = {
  * Telefonda: çerçevesiz, tek satır; başlık solda, düğmeler sağda; açıklama gizli.
  * `sm` (640px) ve üstünde: beyaz kutu içinde başlık ve açıklama, eskisi gibi.
  */
-export function PageHeader({ title, description, actions, children, className }: PageHeaderProps) {
+export function PageHeader({ title, description, actions, children, back, className }: PageHeaderProps) {
   return (
     <header
       className={cn(
@@ -28,7 +30,8 @@ export function PageHeader({ title, description, actions, children, className }:
       )}
     >
       <div className="flex items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-0.5">
+        {back && <div className="shrink-0 self-start sm:pt-0.5">{back}</div>}
+        <div className="mr-auto flex min-w-0 flex-col gap-0.5">
           <h1 className="truncate text-lg font-semibold tracking-tight sm:text-2xl">{title}</h1>
           {description && (
             <p className="hidden text-sm text-muted-foreground sm:block">{description}</p>

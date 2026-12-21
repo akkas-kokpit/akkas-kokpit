@@ -3,7 +3,7 @@
 import { useCallback, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
 
 import { ApiError } from "@/lib/api";
 import { MONTH_NAMES, PERIOD_STATUS_LABELS, type PeriodStatus } from "@/lib/payroll";
@@ -125,6 +125,25 @@ export function PayrollTabs() {
         );
       })}
     </nav>
+  );
+}
+
+/**
+ * Geri düğmesi: bir üst sayfaya döner (modülden Bordrolama İşlemleri'ne,
+ * fişten listesine). Tarayıcı geçmişine bağlı değil; yeni sekmede açılan
+ * sayfada da aynı yere gider.
+ */
+export function BackLink({ href = "/bordrolama", label = "Bordrolama İşlemleri" }: { href?: string; label?: string }) {
+  return (
+    <Link
+      href={href}
+      title={`${label} sayfasına dön`}
+      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-sm font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground sm:h-10"
+    >
+      <ArrowLeft className="size-4" aria-hidden />
+      <span className="sr-only sm:not-sr-only">Geri</span>
+      <span className="sr-only">: {label}</span>
+    </Link>
   );
 }
 

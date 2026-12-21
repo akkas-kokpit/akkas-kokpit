@@ -34,7 +34,7 @@ import { cn } from "@/lib/utils";
 import { DataGrid, type GridColumn } from "./data-grid";
 import { trDate } from "./ek-odeme-screen";
 import { Lookup } from "./lookup-field";
-import { errorText, FormField, Notice, PayrollTabs, selectClass } from "./payroll-shared";
+import { BackLink, errorText, FormField, Notice, PayrollTabs, selectClass } from "./payroll-shared";
 
 const VIZITE_URL = "https://uyg.sgk.gov.tr/vizite/welcome.do";
 
@@ -129,7 +129,8 @@ export function RaporSorgulamaScreen() {
 
   return (
     <div className="flex flex-col gap-3">
-      <PageHeader title="Personel Rapor Sorgulama" description="SGK istirahat raporları: onay (çalışmadı/çalıştı bildirimi), izin oluşturma ve okundu/kapat.">
+      <PageHeader
+        back={<BackLink />} title="Personel Rapor Sorgulama" description="SGK istirahat raporları: onay (çalışmadı/çalıştı bildirimi), izin oluşturma ve okundu/kapat.">
         <PayrollTabs />
       </PageHeader>
 

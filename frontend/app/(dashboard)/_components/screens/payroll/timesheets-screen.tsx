@@ -46,7 +46,7 @@ import { cn } from "@/lib/utils";
 import { DataGrid, type GridColumn } from "./data-grid";
 import { printGrid, downloadGridExcel } from "./grid-export";
 import { MenuButton } from "./menu-button";
-import { errorText, FormField, Notice, PayrollTabs, selectClass, usePayrollPeriod } from "./payroll-shared";
+import { BackLink, errorText, FormField, Notice, PayrollTabs, selectClass, usePayrollPeriod } from "./payroll-shared";
 import { printSlip } from "./slip-print";
 
 /* ------------------------------------------------------------------------ */
@@ -319,7 +319,8 @@ export function TimesheetsScreen() {
 
   return (
     <div className="flex flex-col gap-3">
-      <PageHeader title="Personel Puantaj Listesi" description="Her kişinin her ayı için bir puantaj fişi. Satıra çift tıklayınca puantaj kartı açılır.">
+      <PageHeader
+        back={<BackLink />} title="Personel Puantaj Listesi" description="Her kişinin her ayı için bir puantaj fişi. Satıra çift tıklayınca puantaj kartı açılır.">
         <PayrollTabs />
       </PageHeader>
 

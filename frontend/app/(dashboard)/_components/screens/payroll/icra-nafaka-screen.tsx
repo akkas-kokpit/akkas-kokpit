@@ -13,7 +13,7 @@ import { DataGrid, type GridColumn } from "./data-grid";
 import { trDate } from "./ek-odeme-screen";
 import { downloadGridExcel, printGrid } from "./grid-export";
 import { MenuButton } from "./menu-button";
-import { errorText, FormField, Notice, PayrollTabs, selectClass } from "./payroll-shared";
+import { BackLink, errorText, FormField, Notice, PayrollTabs, selectClass } from "./payroll-shared";
 
 const money = (key: string, label: string, pick: (r: Garnishment) => string, total = true): GridColumn<Garnishment> => ({
   key,
@@ -112,6 +112,7 @@ export function IcraNafakaScreen() {
   return (
     <div className="flex flex-col gap-3">
       <PageHeader
+        back={<BackLink />}
         title="Personel İcra/Nafaka Takibi"
         description="İcra ve nafaka dosyaları bordroda otomatik kesilir: önce nafaka, sonra icra dosyaları sırayla. Satıra çift tıklayınca dosya açılır."
       >

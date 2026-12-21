@@ -20,7 +20,7 @@ import { DataGrid, type GridColumn } from "./data-grid";
 import { downloadGridExcel, printGrid } from "./grid-export";
 import { FisTypesPanel } from "./fis-types-panel";
 import { MenuButton } from "./menu-button";
-import { errorText, FormField, Notice, PayrollTabs, selectClass, usePayrollPeriod } from "./payroll-shared";
+import { BackLink, errorText, FormField, Notice, PayrollTabs, selectClass, usePayrollPeriod } from "./payroll-shared";
 
 /** "2026-02-08" → "08.02.2026" */
 export function trDate(iso: string | null) {
@@ -130,7 +130,8 @@ export function EkOdemeScreen() {
 
   return (
     <div className="flex flex-col gap-3">
-      <PageHeader title="Ek Ödeme ve Kesinti Fişleri" description="Ek kazanç, kesinti ve yardım fişleri. Fiş, tarihinin ayındaki bordroya yansır. Satıra çift tıklayınca fiş açılır.">
+      <PageHeader
+        back={<BackLink />} title="Ek Ödeme ve Kesinti Fişleri" description="Ek kazanç, kesinti ve yardım fişleri. Fiş, tarihinin ayındaki bordroya yansır. Satıra çift tıklayınca fiş açılır.">
         <PayrollTabs />
       </PageHeader>
 

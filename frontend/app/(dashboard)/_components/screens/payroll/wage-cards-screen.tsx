@@ -20,7 +20,7 @@ import {
 } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
 
-import { Cell, errorText, FormField, HeadCell, Notice, PayrollTabs, selectClass, TableCard } from "./payroll-shared";
+import { BackLink, Cell, errorText, FormField, HeadCell, Notice, PayrollTabs, selectClass, TableCard } from "./payroll-shared";
 
 type Filter = "all" | "with" | "without";
 
@@ -64,7 +64,8 @@ export function WageCardsScreen() {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title="Ücret Kartları" description="Bordrosu yapılacak kişiler ve bordroya esas ücretleri.">
+      <PageHeader
+        back={<BackLink />} title="Ücret Kartları" description="Bordrosu yapılacak kişiler ve bordroya esas ücretleri.">
         <PayrollTabs />
       </PageHeader>
 

@@ -23,7 +23,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { FormRow, Lookup } from "./lookup-field";
-import { errorText, Notice, selectClass } from "./payroll-shared";
+import { BackLink, errorText, Notice, selectClass } from "./payroll-shared";
 
 type Form = {
   type: GarnishmentType;
@@ -199,7 +199,8 @@ export function IcraDosyasiScreen() {
   return (
     <form onSubmit={submit} className="mx-auto flex w-full max-w-4xl flex-col gap-3 pt-6 md:pt-16">
       <div className="flex items-center gap-2 text-sm">
-        <span className="font-medium">Firma</span>
+        <BackLink href="/bordrolama/icra-nafaka" label="Personel İcra/Nafaka Takibi" />
+        <span className="ml-2 font-medium">Firma</span>
         <select className={cn(selectClass, "h-8 w-56")} value={companyId} onChange={(e) => setCompanyId(e.target.value)} disabled={readOnly}>
           <option value="all">GENEL</option>
           {companies.map(([cid, name]) => (

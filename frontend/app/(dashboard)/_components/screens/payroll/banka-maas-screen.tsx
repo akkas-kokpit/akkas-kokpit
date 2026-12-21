@@ -18,7 +18,7 @@ import {
 } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
 
-import { errorText, Notice, PayrollTabs, selectClass, usePayrollPeriod } from "./payroll-shared";
+import { BackLink, errorText, Notice, PayrollTabs, selectClass, usePayrollPeriod } from "./payroll-shared";
 
 /** Şirket hesap bilgileri her seferinde yazılmasın diye tarayıcıda hatırlanır (gizli bilgi değil) */
 const COMPANY_KEY = "kokpit.payroll.bank.company";
@@ -166,7 +166,8 @@ export function BankaMaasScreen() {
 
   return (
     <div className="flex flex-col gap-3">
-      <PageHeader title="Banka Maaş Ödeme Listesi" description="Seçilen ayın bordrolarından bankaya yüklenecek maaş ödeme dosyasını oluşturur.">
+      <PageHeader
+        back={<BackLink />} title="Banka Maaş Ödeme Listesi" description="Seçilen ayın bordrolarından bankaya yüklenecek maaş ödeme dosyasını oluşturur.">
         <PayrollTabs />
       </PageHeader>
 
