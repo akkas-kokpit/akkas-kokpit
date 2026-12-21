@@ -27,7 +27,7 @@ import { cn } from "@/lib/utils";
 
 import { FisTypesPanel } from "./fis-types-panel";
 import { FormRow as Row, Lookup } from "./lookup-field";
-import { BackLink, errorText, Notice, selectClass } from "./payroll-shared";
+import { errorText, Notice, PayrollActionBar, PayrollHeader, selectClass } from "./payroll-shared";
 
 type Form = {
   category: FisCategory;
@@ -175,10 +175,11 @@ export function EkOdemeFisiScreen() {
   const weekday = form.date ? DAYS[new Date(`${form.date}T12:00:00`).getDay()] : "";
 
   return (
-    <form onSubmit={submit} className="mx-auto flex w-full max-w-4xl flex-col gap-3 pt-6 md:pt-16">
+    <form onSubmit={submit} className="flex min-h-full flex-1 flex-col gap-3">
+      <PayrollHeader back={{ href: "/bordrolama/ek-odeme", label: "Ek Ödeme ve Kesinti Fişleri" }} title={fis ? "Ödeme-Kesinti-Yardım Fişi" : "Yeni Ödeme-Kesinti-Yardım Fişi"} description={readOnly ? "İnceleme: fiş değiştirilemez." : "Fiş, tarihinin ayındaki bordroya yansır."} />
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-3 pt-2">
       <div className="flex items-center gap-2 text-sm">
-        <BackLink href="/bordrolama/ek-odeme" label="Ek Ödeme ve Kesinti Fişleri" />
-        <span className="ml-2 font-medium">Firma</span>
+        <span className="font-medium">Firma</span>
         <select className={cn(selectClass, "h-8 w-56")} value={companyId} onChange={(e) => setCompanyId(e.target.value)} disabled={locked}>
           <option value="all">GENEL</option>
           {companies.map(([cid, name]) => (
@@ -289,7 +290,17 @@ export function EkOdemeFisiScreen() {
 
       {error && <Notice tone="error">{error}</Notice>}
 
-      <div className="flex justify-center gap-3 md:-ml-40">
+
+      {fis && (
+        <p className="text-center text-xs text-muted-foreground">
+          Ekleyen: {fis.createdBy ?? "—"} · Son değiştiren: {fis.updatedBy ?? "—"}
+        </p>
+      )}
+
+      {typesOpen && <FisTypesPanel onClose={() => setTypesOpen(false)} onChanged={setTypes} />}
+      </div>
+
+      <PayrollActionBar>
         {!locked && (
           <Button type="submit" disabled={busy}>
             <Save aria-hidden />
@@ -300,15 +311,7 @@ export function EkOdemeFisiScreen() {
           <X aria-hidden />
           Vazgeç
         </Button>
-      </div>
-
-      {fis && (
-        <p className="text-center text-xs text-muted-foreground">
-          Ekleyen: {fis.createdBy ?? "—"} · Son değiştiren: {fis.updatedBy ?? "—"}
-        </p>
-      )}
-
-      {typesOpen && <FisTypesPanel onClose={() => setTypesOpen(false)} onChanged={setTypes} />}
+      </PayrollActionBar>
     </form>
   );
 }

@@ -5,7 +5,6 @@ import Link from "next/link";
 import { Building2, HandCoins, Lock, LockOpen, ReceiptText, RefreshCw, Wallet } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
 import {
   fetchPeriodSummary,
@@ -19,7 +18,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { PayrollTileIcon, type PayrollTileKind } from "./payroll-tile-icon";
-import { errorText, Notice, PayrollTabs, PeriodPicker, PeriodStatusBadge, usePayrollPeriod } from "./payroll-shared";
+import { errorText, Notice, PayrollActionBar, PayrollHeader, PeriodPicker, PeriodStatusBadge, usePayrollPeriod } from "./payroll-shared";
 
 type Tile = {
   title: string;
@@ -145,14 +144,13 @@ export function PayrollHubScreen() {
   ];
 
   return (
-    <div className="flex flex-col gap-4">
-      <PageHeader
+    <div className="flex min-h-full flex-1 flex-col gap-3">
+      <PayrollHeader
+        back={false}
         title="Bordrolama İşlemleri"
-        description="Seçili dönemin puantajı, ek ödemeleri ve bordrosu. Yuvarlamalar DİA ile aynıdır."
+        description="Seçili dönemin puantajı, ek ödemeleri ve bordrosu."
         actions={<PeriodPicker year={year} month={month} onChange={setPeriod} />}
-      >
-        <PayrollTabs />
-      </PageHeader>
+      />
 
       {error && <Notice tone="error">{error}</Notice>}
       {message && <Notice tone={message.tone}>{message.text}</Notice>}
@@ -173,7 +171,30 @@ export function PayrollHubScreen() {
                 Son hesap: {new Date(summary.period.calculatedAt).toLocaleString("tr-TR")}
               </span>
             )}
-            <div className="ml-auto flex flex-wrap gap-2">
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-3">
+            <StatCard icon={Wallet} tone="teal" label="Toplam brüt" value={formatAmount(summary.totals.gross)} />
+            <StatCard icon={HandCoins} tone="emerald" label="Bankaya ödenecek" value={formatAmount(summary.totals.payable)} />
+            <StatCard icon={Building2} tone="violet" label="İşveren maliyeti" value={formatAmount(summary.totals.employerCost)} />
+          </div>
+
+          <section className="rounded-2xl border border-border bg-card p-4">
+            <h2 className="mb-3 text-sm font-semibold">Bordrolama İşlemleri</h2>
+            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
+              {tiles.map((tile) => (
+                <li key={tile.title}>
+                  <TileLink tile={tile} />
+                </li>
+              ))}
+            </ul>
+            <p className="mt-3 text-xs text-muted-foreground">
+              Bordroya esas ücretler <Link href="/bordrolama/ucret-kartlari" className="underline">Ücret Kartları</Link>&apos;ndan girilir.
+              Tek kişilik deneme hesabı için <Link href="/bordro-hesaplama" className="underline">Bordro Hesaplama</Link>.
+            </p>
+          </section>
+
+          <PayrollActionBar>
               <Button
                 variant="outline"
                 disabled={closed || busy !== null}
@@ -233,29 +254,7 @@ export function PayrollHubScreen() {
                   Dönemi kapat
                 </Button>
               )}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-3">
-            <StatCard icon={Wallet} tone="teal" label="Toplam brüt" value={formatAmount(summary.totals.gross)} />
-            <StatCard icon={HandCoins} tone="emerald" label="Bankaya ödenecek" value={formatAmount(summary.totals.payable)} />
-            <StatCard icon={Building2} tone="violet" label="İşveren maliyeti" value={formatAmount(summary.totals.employerCost)} />
-          </div>
-
-          <section className="rounded-2xl border border-border bg-card p-4">
-            <h2 className="mb-3 text-sm font-semibold">Bordrolama İşlemleri</h2>
-            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
-              {tiles.map((tile) => (
-                <li key={tile.title}>
-                  <TileLink tile={tile} />
-                </li>
-              ))}
-            </ul>
-            <p className="mt-3 text-xs text-muted-foreground">
-              Bordroya esas ücretler <Link href="/bordrolama/ucret-kartlari" className="underline">Ücret Kartları</Link>&apos;ndan girilir.
-              Tek kişilik deneme hesabı için <Link href="/bordro-hesaplama" className="underline">Bordro Hesaplama</Link>.
-            </p>
-          </section>
+          </PayrollActionBar>
         </>
       )}
     </div>

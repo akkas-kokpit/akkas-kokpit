@@ -18,7 +18,6 @@ import {
 import { SidePanel } from "@/components/side-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { PageHeader } from "@/components/ui/page-header";
 import {
   calculateTimesheets,
   createTimesheet,
@@ -46,7 +45,7 @@ import { cn } from "@/lib/utils";
 import { DataGrid, type GridColumn } from "./data-grid";
 import { printGrid, downloadGridExcel } from "./grid-export";
 import { MenuButton } from "./menu-button";
-import { BackLink, errorText, FormField, Notice, PayrollTabs, selectClass, usePayrollPeriod } from "./payroll-shared";
+import { errorText, FormField, Notice, PayrollActionBar, PayrollHeader, selectClass, usePayrollPeriod } from "./payroll-shared";
 import { printSlip } from "./slip-print";
 
 /* ------------------------------------------------------------------------ */
@@ -318,11 +317,10 @@ export function TimesheetsScreen() {
   };
 
   return (
-    <div className="flex flex-col gap-3">
-      <PageHeader
-        back={<BackLink />} title="Personel Puantaj Listesi" description="Her kişinin her ayı için bir puantaj fişi. Satıra çift tıklayınca puantaj kartı açılır.">
-        <PayrollTabs />
-      </PageHeader>
+    <div className="flex min-h-full flex-1 flex-col gap-3">
+      <PayrollHeader
+        title="Personel Puantaj Listesi" description="Her kişinin her ayı için bir puantaj fişi. Satıra çift tıklayınca puantaj kartı açılır."
+      />
 
       {/* Filtreler: Firma · Dönem · Şube · Ara ··· Aylar */}
       <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-card px-4 py-3">
@@ -410,8 +408,7 @@ export function TimesheetsScreen() {
       />
 
       {/* Alt düğmeler: DİA'daki gibi */}
-      <div className="sticky bottom-2 z-30 rounded-2xl border border-border bg-card/95 shadow-lg backdrop-blur">
-        <div className="flex flex-wrap items-center justify-center gap-2 px-4 py-2.5">
+      <PayrollActionBar>
           <Button
             variant={multi ? "secondary" : "outline"}
             onClick={() => {
@@ -550,8 +547,7 @@ export function TimesheetsScreen() {
           </Button>
           <span className="sr-only" aria-live="polite">{busy ? "İşlem yapılıyor" : ""}</span>
           {busy && <ListChecks className="size-4 animate-pulse text-muted-foreground" aria-hidden />}
-        </div>
-      </div>
+      </PayrollActionBar>
 
       {adding && (
         <AddPanel

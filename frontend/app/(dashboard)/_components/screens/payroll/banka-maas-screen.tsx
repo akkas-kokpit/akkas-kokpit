@@ -6,7 +6,6 @@ import { Download, Save, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { PageHeader } from "@/components/ui/page-header";
 import {
   createBankExport,
   fetchBankScreen,
@@ -18,7 +17,7 @@ import {
 } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
 
-import { BackLink, errorText, Notice, PayrollTabs, selectClass, usePayrollPeriod } from "./payroll-shared";
+import { errorText, Notice, PayrollActionBar, PayrollHeader, selectClass, usePayrollPeriod } from "./payroll-shared";
 
 /** Şirket hesap bilgileri her seferinde yazılmasın diye tarayıcıda hatırlanır (gizli bilgi değil) */
 const COMPANY_KEY = "kokpit.payroll.bank.company";
@@ -165,11 +164,10 @@ export function BankaMaasScreen() {
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      <PageHeader
-        back={<BackLink />} title="Banka Maaş Ödeme Listesi" description="Seçilen ayın bordrolarından bankaya yüklenecek maaş ödeme dosyasını oluşturur.">
-        <PayrollTabs />
-      </PageHeader>
+    <div className="flex min-h-full flex-1 flex-col gap-3">
+      <PayrollHeader
+        title="Banka Maaş Ödeme Listesi" description="Seçilen ayın bordrolarından bankaya yüklenecek maaş ödeme dosyasını oluşturur."
+      />
 
       {error && <Notice tone="error">{error}</Notice>}
 
@@ -220,16 +218,7 @@ export function BankaMaasScreen() {
             {screen.slipCount === 0 && " Önce Personel Puantaj Listesi'nden fişleri oluşturup hesaplayın."}
           </p>
         )}
-        <div className="mt-4 flex justify-center gap-2">
-          <Button onClick={() => void create()} disabled={busy || !screen || screen.slipCount === 0}>
-            <Save aria-hidden />
-            {busy ? "Oluşturuluyor…" : "Oluştur"}
-          </Button>
-          <Button variant="ghost" onClick={() => router.push("/bordrolama")}>
-            <X aria-hidden />
-            Vazgeç
-          </Button>
-        </div>
+
       </section>
 
       {result && (
@@ -311,6 +300,17 @@ export function BankaMaasScreen() {
           </table>
         </section>
       )}
+
+      <PayrollActionBar>
+          <Button onClick={() => void create()} disabled={busy || !screen || screen.slipCount === 0}>
+            <Save aria-hidden />
+            {busy ? "Oluşturuluyor…" : "Oluştur"}
+          </Button>
+          <Button variant="ghost" onClick={() => router.push("/bordrolama")}>
+            <X aria-hidden />
+            Vazgeç
+          </Button>
+      </PayrollActionBar>
     </div>
   );
 }

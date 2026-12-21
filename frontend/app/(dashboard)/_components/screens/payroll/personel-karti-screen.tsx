@@ -27,7 +27,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { MenuButton } from "./menu-button";
-import { BackLink, errorText, Notice, selectClass } from "./payroll-shared";
+import { errorText, Notice, PayrollActionBar, PayrollHeader, selectClass } from "./payroll-shared";
 
 /* ------------------------------------------------------------------------ */
 /* Seçenek listeleri                                                          */
@@ -373,13 +373,12 @@ export function PersonelKartiScreen() {
   const left = pr.employmentStatus === "LEFT" || Boolean(pr.leaveDate);
 
   return (
-    <div className="flex flex-col gap-3 pb-4">
-      <div className="flex items-center gap-3">
-        <BackLink href="/bordrolama/toplu-puantaj" label="Toplu Puantaj Girişi" />
-        <nav className="text-xs text-muted-foreground">
-          <Link href="/bordrolama/toplu-puantaj" className="hover:underline">Toplu Puantaj Girişi</Link> / Personel Kartı
-        </nav>
-      </div>
+    <div className="flex min-h-full flex-1 flex-col gap-3">
+      <PayrollHeader
+        back={{ href: "/bordrolama/toplu-puantaj", label: "Toplu Puantaj Girişi" }}
+        title={`Personel Kartı · ${p.firstName} ${p.lastName}`}
+        description={`Sicil ${p.sicilNo}${p.company ? ` · ${p.company}` : ""}${p.jobTitle ? ` · ${p.jobTitle}` : ""}`}
+      />
 
       {error && <Notice tone="error">{error}</Notice>}
       {notice && <Notice tone="success">{notice}</Notice>}
@@ -575,7 +574,7 @@ export function PersonelKartiScreen() {
                       options={MONTH_NAMES.map((name, index) => [String(index + 1), name])}
                     />
                   </Row>
-                  <p className="ml-[11rem] text-xs text-muted-foreground">Yıl içinde bordrosu başka programda yapılan aylar için (ör. DİA).</p>
+                  <p className="ml-[11rem] text-xs text-muted-foreground">Yıl içinde bordrosu başka programda yapılan aylar için.</p>
                   <h3 className="mt-2 text-sm font-semibold">Çalışma</h3>
                   <Row label="Çalışma Şekli"><ReadOnly value={pr.workType ? WORK_TYPE[pr.workType] : ""} hint="Kişi Kartı'ndan" /></Row>
                   <Row label="Çalışma Modeli"><ReadOnly value={pr.workLocation ? WORK_LOCATION[pr.workLocation] : ""} hint="Kişi Kartı'ndan" /></Row>
@@ -743,8 +742,9 @@ export function PersonelKartiScreen() {
         </div>
       </fieldset>
 
-      {/* Alt düğmeler */}
-      <div className="flex flex-wrap items-center justify-center gap-2">
+      {(dirty || wageDirty) && <p className="text-center text-xs text-amber-700 dark:text-amber-300">Kaydedilmemiş değişiklik var.</p>}
+
+      <PayrollActionBar>
         <Button onClick={() => void save("back")} disabled={busy}>
           <Save aria-hidden />
           {busy ? "Kaydediliyor…" : "Kaydet"}
@@ -764,8 +764,7 @@ export function PersonelKartiScreen() {
           <X aria-hidden />
           Vazgeç
         </Button>
-      </div>
-      {(dirty || wageDirty) && <p className="text-center text-xs text-amber-700 dark:text-amber-300">Kaydedilmemiş değişiklik var.</p>}
+      </PayrollActionBar>
     </div>
   );
 }

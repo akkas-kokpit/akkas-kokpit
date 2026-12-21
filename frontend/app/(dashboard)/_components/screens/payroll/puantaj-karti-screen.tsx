@@ -28,7 +28,7 @@ import {
 } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
 
-import { BackLink, errorText, Notice, selectClass } from "./payroll-shared";
+import { errorText, Notice, PayrollActionBar, PayrollHeader, selectClass } from "./payroll-shared";
 
 /* ------------------------------------------------------------------------ */
 /* Form durumu                                                                */
@@ -434,21 +434,15 @@ export function PuantajKartiScreen() {
     num(form.days.sickDays) + num(form.days.unpaidLeaveDays) + num(form.days.absentDays) > 0 && !form.missingDayReason;
 
   return (
-    <div className="flex flex-col gap-3 pb-4">
-      {/* Başlık */}
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div className="flex items-start gap-3">
-        <BackLink href="/bordrolama/puantaj" label="Personel Puantaj Listesi" />
-        <div>
-          <nav className="text-xs text-muted-foreground">
-            <Link href="/bordrolama/puantaj" className="underline-offset-2 hover:underline">Personel Puantaj Listesi</Link>
-            {" / "}Puantaj Kartı
-          </nav>
-          <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight sm:text-2xl">
-            Puantaj Kartı · {personName(t.person)}
+    <div className="flex min-h-full flex-1 flex-col gap-3">
+      <PayrollHeader
+        back={{ href: "/bordrolama/puantaj", label: "Personel Puantaj Listesi" }}
+        title={
+          <span className="flex items-center gap-2">
+            <span className="truncate">Puantaj Kartı · {personName(t.person)}</span>
             <span
               className={cn(
-                "rounded-md border px-2 py-0.5 text-xs font-medium",
+                "shrink-0 rounded-md border px-2 py-0.5 text-xs font-medium",
                 t.periodStatus === "CLOSED"
                   ? "border-zinc-400/40 bg-zinc-500/10"
                   : t.status === "APPROVED"
@@ -458,16 +452,11 @@ export function PuantajKartiScreen() {
             >
               {t.periodStatus === "CLOSED" ? "Dönem kapalı" : t.status === "APPROVED" ? "Onaylı" : "Taslak"}
             </span>
-            {inspect && <span className="rounded-md bg-muted px-2 py-0.5 text-xs">İnceleme</span>}
-          </h1>
-        </div>
-        </div>
-        <p className="text-xs text-muted-foreground">
-          {t.generatedAt && `ÇSYS'den ${new Date(t.generatedAt).toLocaleString("tr-TR")}`}
-          {t.isManual && " · elle düzeltildi"}
-          {` · son değişiklik ${new Date(t.updatedAt).toLocaleString("tr-TR")}`}
-        </p>
-      </div>
+            {inspect && <span className="shrink-0 rounded-md bg-muted px-2 py-0.5 text-xs">İnceleme</span>}
+          </span>
+        }
+        description={`${t.generatedAt ? `ÇSYS'den ${new Date(t.generatedAt).toLocaleString("tr-TR")}` : "Elle oluşturuldu"}${t.isManual ? " · elle düzeltildi" : ""} · son değişiklik ${new Date(t.updatedAt).toLocaleString("tr-TR")}`}
+      />
 
       {error && <Notice tone="error">{error}</Notice>}
       {notice && <Notice tone="success">{notice}</Notice>}
@@ -873,8 +862,13 @@ export function PuantajKartiScreen() {
         )}
       </section>
 
-      {/* Alt düğmeler */}
-      <div className="flex flex-wrap justify-center gap-2">
+      {!readOnly && (
+        <p className="text-center text-xs text-muted-foreground">
+          Kaydet fişi yazar ve hesaplar; aynı yılın sonraki ayları da kümülatif matraha göre yeniden hesaplanır. &quot;Kaydet &amp; Yeni&quot; listedeki bir sonraki kişinin kartını açar.
+        </p>
+      )}
+
+      <PayrollActionBar>
         {!readOnly && (
           <>
             <Button onClick={() => save("list")} disabled={busy !== null}>
@@ -891,12 +885,7 @@ export function PuantajKartiScreen() {
           <X aria-hidden />
           Vazgeç
         </Button>
-      </div>
-      {!readOnly && (
-        <p className="text-center text-xs text-muted-foreground">
-          Kaydet fişi yazar ve hesaplar; aynı yılın sonraki ayları da kümülatif matraha göre yeniden hesaplanır. &quot;Kaydet &amp; Yeni&quot; listedeki bir sonraki kişinin kartını açar.
-        </p>
-      )}
+      </PayrollActionBar>
     </div>
   );
 }

@@ -117,7 +117,7 @@ export function PayrollTabs() {
             aria-current={active ? "page" : undefined}
             className={cn(
               "shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium transition",
-              active ? "bg-teal-500/10 text-teal-800 dark:text-teal-200" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+              active ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-muted hover:text-foreground",
             )}
           >
             {tab.label}
@@ -145,6 +145,65 @@ export function BackLink({ href = "/bordrolama", label = "Bordrolama İşlemleri
       <span className="hidden font-normal opacity-80 lg:inline">· {label}</span>
     </Link>
   );
+}
+
+/**
+ * Bordro sayfalarının ortak üst kısmı: Geri, başlık, kısa açıklama, sağda
+ * düğmeler ve sayfa sekmeleri. Bütün sayfalarda aynı yükseklikte ve sayfa
+ * kayarken üstte sabit kalır.
+ */
+export function PayrollHeader({
+  title,
+  description,
+  actions,
+  back = { href: "/bordrolama", label: "Bordrolama İşlemleri" },
+}: {
+  title: ReactNode;
+  description?: string;
+  actions?: ReactNode;
+  back?: { href: string; label: string } | false;
+}) {
+  return (
+    <div className="z-30 -mx-1 bg-background px-1 pb-2 md:sticky md:-top-9 md:-mt-9 md:pt-9">
+      <header className="flex flex-col gap-2.5 rounded-2xl border border-border bg-card px-4 pt-3 pb-2 shadow-sm sm:px-5">
+        <div className="flex min-h-11 items-center gap-3">
+          {back && <BackLink href={back.href} label={back.label} />}
+          <div className="flex min-w-0 flex-1 flex-col">
+            <h1 className="truncate text-lg font-semibold tracking-tight sm:text-xl">{title}</h1>
+            <p className="hidden truncate text-sm text-muted-foreground sm:block" title={description}>
+              {description ?? "\u00a0"}
+            </p>
+          </div>
+          {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+        </div>
+        <PayrollTabs />
+      </header>
+    </div>
+  );
+}
+
+/**
+ * Sayfanın altındaki işlem düğmeleri (Ekle, Değiştir, Kaydet, Vazgeç…):
+ * içerik kısa da olsa uzun da olsa ekranın altında sabit durur.
+ */
+export function PayrollActionBar({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <div className="sticky bottom-0 z-30 -mx-1 mt-auto bg-gradient-to-t from-background from-60% to-transparent px-1 pt-4">
+      <div
+        className={cn(
+          "flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-border bg-card px-4 py-2.5 shadow-lg",
+          className,
+        )}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** Bordro sayfasının gövdesi: başlık üstte, işlem çubuğu altta */
+export function PayrollPage({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cn("flex min-h-full flex-1 flex-col gap-3", className)}>{children}</div>;
 }
 
 /* ------------------------------------------------------------------------ */

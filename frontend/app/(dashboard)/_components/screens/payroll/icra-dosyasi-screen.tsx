@@ -23,7 +23,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { FormRow, Lookup } from "./lookup-field";
-import { BackLink, errorText, Notice, selectClass } from "./payroll-shared";
+import { errorText, Notice, PayrollActionBar, PayrollHeader, selectClass } from "./payroll-shared";
 
 type Form = {
   type: GarnishmentType;
@@ -197,10 +197,11 @@ export function IcraDosyasiScreen() {
   const label = "md:w-36";
 
   return (
-    <form onSubmit={submit} className="mx-auto flex w-full max-w-4xl flex-col gap-3 pt-6 md:pt-16">
+    <form onSubmit={submit} className="flex min-h-full flex-1 flex-col gap-3">
+      <PayrollHeader back={{ href: "/bordrolama/icra-nafaka", label: "Personel İcra/Nafaka Takibi" }} title={row ? `Dosya ${row.fileNo}` : "Yeni İcra/Nafaka Dosyası"} description={readOnly ? "İnceleme: dosya değiştirilemez." : "Kesinti bordroda otomatik yapılır: önce nafaka, sonra icra dosyaları sırayla."} />
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-3 pt-2">
       <div className="flex items-center gap-2 text-sm">
-        <BackLink href="/bordrolama/icra-nafaka" label="Personel İcra/Nafaka Takibi" />
-        <span className="ml-2 font-medium">Firma</span>
+        <span className="font-medium">Firma</span>
         <select className={cn(selectClass, "h-8 w-56")} value={companyId} onChange={(e) => setCompanyId(e.target.value)} disabled={readOnly}>
           <option value="all">GENEL</option>
           {companies.map(([cid, name]) => (
@@ -309,18 +310,6 @@ export function IcraDosyasiScreen() {
 
       {error && <Notice tone="error">{error}</Notice>}
 
-      <div className="flex justify-center gap-3">
-        {!readOnly && (
-          <Button type="submit" disabled={busy}>
-            <Save aria-hidden />
-            Kaydet
-          </Button>
-        )}
-        <Button type="button" variant="secondary" onClick={() => router.push("/bordrolama/icra-nafaka")}>
-          <X aria-hidden />
-          Vazgeç
-        </Button>
-      </div>
 
       {row && (
         <section className="rounded-lg border border-border bg-card p-4 text-sm">
@@ -357,6 +346,20 @@ export function IcraDosyasiScreen() {
           <p className="mt-2 text-xs text-muted-foreground">Ekleyen: {row.createdBy ?? "—"} · Son değiştiren: {row.updatedBy ?? "—"}</p>
         </section>
       )}
+      </div>
+
+      <PayrollActionBar>
+        {!readOnly && (
+          <Button type="submit" disabled={busy}>
+            <Save aria-hidden />
+            Kaydet
+          </Button>
+        )}
+        <Button type="button" variant="secondary" onClick={() => router.push("/bordrolama/icra-nafaka")}>
+          <X aria-hidden />
+          Vazgeç
+        </Button>
+      </PayrollActionBar>
     </form>
   );
 }

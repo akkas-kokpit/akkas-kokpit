@@ -7,7 +7,6 @@ import { CalendarPlus, CheckCheck, ExternalLink, MailOpen, Pencil, Plus, Search,
 import { SidePanel } from "@/components/side-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { PageHeader } from "@/components/ui/page-header";
 import {
   approveReports,
   closeReports,
@@ -34,7 +33,7 @@ import { cn } from "@/lib/utils";
 import { DataGrid, type GridColumn } from "./data-grid";
 import { trDate } from "./ek-odeme-screen";
 import { Lookup } from "./lookup-field";
-import { BackLink, errorText, FormField, Notice, PayrollTabs, selectClass } from "./payroll-shared";
+import { errorText, FormField, Notice, PayrollActionBar, PayrollHeader, selectClass } from "./payroll-shared";
 
 const VIZITE_URL = "https://uyg.sgk.gov.tr/vizite/welcome.do";
 
@@ -128,11 +127,10 @@ export function RaporSorgulamaScreen() {
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      <PageHeader
-        back={<BackLink />} title="Personel Rapor Sorgulama" description="SGK istirahat raporları: onay (çalışmadı/çalıştı bildirimi), izin oluşturma ve okundu/kapat.">
-        <PayrollTabs />
-      </PageHeader>
+    <div className="flex min-h-full flex-1 flex-col gap-3">
+      <PayrollHeader
+        title="Personel Rapor Sorgulama" description="SGK istirahat raporları: onay (çalışmadı/çalıştı bildirimi), izin oluşturma ve okundu/kapat."
+      />
 
       <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-card px-4 py-3">
         <FormField label="Firma">
@@ -228,7 +226,7 @@ export function RaporSorgulamaScreen() {
         emptyText="Bu ölçütlere uyan rapor yok."
       />
 
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      <PayrollActionBar>
         <Button variant="outline" onClick={() => setEditing("new")}>
           <Plus aria-hidden />
           Rapor Ekle
@@ -280,13 +278,12 @@ export function RaporSorgulamaScreen() {
           <CheckCheck aria-hidden />
           Onayla
         </Button>
-      </div>
-      <div className="flex justify-center">
+        <span className="mx-1 h-6 w-px bg-border" />
         <Button variant="secondary" onClick={() => router.push("/bordrolama")}>
           <X aria-hidden />
           Vazgeç
         </Button>
-      </div>
+      </PayrollActionBar>
 
       {editing && (
         <ReportPanel

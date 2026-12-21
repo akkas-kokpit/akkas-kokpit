@@ -408,6 +408,14 @@ input[type="time"] {
 .payroll-scale {
   --payroll-zoom: 0.9;
   zoom: 0.9;
+  display: flex;
+  flex-direction: column;
+}
+/* Masaüstü: sayfa en az ekran boyu (üst çubuk 81px + main boşluğu 64px), işlem çubuğu altta */
+@media (min-width: 48rem) {
+  .payroll-scale {
+    min-height: calc((100dvh - 145px) / 0.9);
+  }
 }
 .payroll-scale dialog[open] {
   width: calc(100vw / var(--payroll-zoom)) !important;
