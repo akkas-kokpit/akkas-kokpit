@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils";
 import { DataGrid, type GridColumn } from "./data-grid";
 import { downloadGridExcel, printGrid } from "./grid-export";
 import { MenuButton } from "./menu-button";
-import { errorText, Notice, PayrollTabs, selectClass, usePayrollPeriod } from "./payroll-shared";
+import { errorText, Notice, PayrollActionBar, PayrollHeader, selectClass, usePayrollPeriod } from "./payroll-shared";
 
 const DAILY_HOURS = 7.5;
 
@@ -320,12 +320,11 @@ export function TopluPuantajScreen() {
   }
 
   return (
-    // Masaüstünde ekrana sabit: yalnız personel tablosu kendi içinde kayar (DİA gibi)
-    <div className="flex flex-col gap-2 md:-my-4 md:h-[calc(100dvh-7rem)] md:min-h-[700px]">
-      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1">
-        <h1 className="text-lg font-semibold tracking-tight sm:text-xl">Toplu Puantaj Girişi</h1>
-        <PayrollTabs />
-      </div>
+    <div className="flex min-h-full flex-1 flex-col gap-3">
+      <PayrollHeader
+        title="Toplu Puantaj Girişi"
+        description="Seçilen kişiler için ayın puantajını toplu oluşturur. Satıra çift tıklayınca personel kartı açılır."
+      />
 
       {/* Firma · Şube ··· sayaçlar */}
       <div className="flex shrink-0 flex-wrap items-end gap-3 rounded-2xl border border-border bg-card px-4 py-2">
@@ -355,7 +354,7 @@ export function TopluPuantajScreen() {
       {message && <Notice tone={message.tone}>{message.text}</Notice>}
       {closed && <Notice tone="info">{periodLabel(year, month)} dönemi kapatıldı; puantaj oluşturulamaz ve silinemez.</Notice>}
 
-      <div className="min-h-56 md:min-h-[220px] md:flex-1">
+      <div className="h-[22rem] md:h-[26rem]">
       <DataGrid
         fill
         columns={COLUMNS}
@@ -553,9 +552,7 @@ export function TopluPuantajScreen() {
         </fieldset>
       </section>
 
-      {/* Alt düğmeler (DİA'daki gibi formun altında) */}
-      <div className="shrink-0 rounded-2xl border border-border bg-card">
-        <div className="flex flex-wrap items-center justify-center gap-2 px-4 py-2">
+      <PayrollActionBar>
           <Button onClick={() => void create(false)} disabled={busy || closed}>
             <FilePlus2 aria-hidden />
             {busy ? "İşleniyor…" : `Puantajları Oluştur${selected.size ? ` (${selected.size})` : ""}`}
@@ -597,8 +594,7 @@ export function TopluPuantajScreen() {
             <X aria-hidden />
             Vazgeç
           </Button>
-        </div>
-      </div>
+      </PayrollActionBar>
     </div>
   );
 }

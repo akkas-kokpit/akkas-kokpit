@@ -5,7 +5,6 @@ import Link from "next/link";
 import { Building2, HandCoins, Lock, LockOpen, ReceiptText, RefreshCw, Wallet } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
 import {
   fetchPeriodSummary,
@@ -18,36 +17,33 @@ import {
 } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
 
-import { errorText, Notice, PayrollTabs, PeriodPicker, PeriodStatusBadge, usePayrollPeriod } from "./payroll-shared";
+import { PayrollTileIcon, type PayrollTileKind } from "./payroll-tile-icon";
+import { errorText, Notice, PayrollActionBar, PayrollHeader, PeriodPicker, PeriodStatusBadge, usePayrollPeriod } from "./payroll-shared";
 
-type Tile = { title: string; href?: string; status?: string };
+type Tile = {
+  title: string;
+  kind: PayrollTileKind;
+  href?: string;
+  status?: string;
+  /** Halkanın doluluğu (0–1); null: ilerlemesi olmayan bölüm */
+  progress?: number | null;
+  /** Halkanın neyi gösterdiği (fareyle üzerine gelince) */
+  progressLabel?: string;
+};
 
-/** DİA'daki pencere simgesi */
-function WindowIcon({ muted }: { muted?: boolean }) {
-  return (
-    <svg viewBox="0 0 48 40" className={cn("h-10 w-12", muted && "opacity-40")} aria-hidden>
-      <rect x="1.5" y="1.5" width="45" height="37" rx="4" fill="var(--card)" stroke="currentColor" strokeWidth="3" />
-      <rect x="1.5" y="1.5" width="45" height="9" rx="4" fill="#0b3f4c" />
-      <circle cx="7" cy="6" r="1.3" fill="#fff" /><circle cx="11" cy="6" r="1.3" fill="#fff" /><circle cx="15" cy="6" r="1.3" fill="#fff" />
-      <rect x="8" y="15" width="14" height="5" rx="1" fill="#c9d6da" />
-      <rect x="26" y="15" width="14" height="5" rx="1" fill="#c9d6da" />
-      <rect x="8" y="25" width="7" height="7" rx="1" fill="#1fa3b0" />
-      <rect x="19" y="27" width="21" height="3" rx="1" fill="#c9d6da" />
-    </svg>
-  );
-}
+const ratio = (part: number, whole: number) => (whole > 0 ? part / whole : 0);
 
 function TileLink({ tile }: { tile: Tile }) {
   const body = (
     <>
-      <WindowIcon muted={!tile.href} />
+      <PayrollTileIcon kind={tile.kind} progress={tile.progress ?? null} muted={!tile.href} />
       <span className="text-center text-[13px] leading-tight font-medium">{tile.title}</span>
-      <span className="text-center text-[11px] text-muted-foreground">{tile.href ? tile.status : "sırada"}</span>
+      <span className="text-center text-xs text-muted-foreground">{tile.href ? tile.status : "sırada"}</span>
     </>
   );
-  const base = "flex h-full flex-col items-center gap-1.5 rounded-xl p-3 text-slate-700 dark:text-slate-200";
+  const base = "group flex h-full flex-col items-center gap-1.5 rounded-xl p-3 text-foreground";
   return tile.href ? (
-    <Link href={tile.href} className={cn(base, "transition hover:bg-teal-500/10")}>{body}</Link>
+    <Link href={tile.href} title={tile.progressLabel} className={cn(base, "transition hover:bg-muted")}>{body}</Link>
   ) : (
     <div className={cn(base, "cursor-not-allowed")} title="Bu bölüm sırada">{body}</div>
   );
@@ -96,39 +92,65 @@ export function PayrollHubScreen() {
   const tiles: Tile[] = [
     {
       title: "Personel Puantaj Listesi",
+      kind: "puantaj",
       href: "/bordrolama/puantaj",
       status: c ? `${c.timesheets} fiş · ${c.approvedTimesheets} onaylı` : undefined,
+      progress: c ? ratio(c.approvedTimesheets, c.timesheets) : null,
+      progressLabel: "Halka: onaylanan puantaj oranı",
     },
     {
       title: "Toplu Puantaj Hazırlama",
+      kind: "toplu",
       href: "/bordrolama/toplu-puantaj",
-      status: c ? `${c.wageCards} ücret kartı` : undefined,
+      status: c ? `${c.timesheets}/${c.wageCards} puantaj hazır` : undefined,
+      progress: c ? ratio(c.timesheets, c.wageCards) : null,
+      progressLabel: "Halka: ücret kartı olanlardan puantajı hazırlanan oranı",
     },
     {
       title: "Banka Maaş Ödeme Listesi",
+      kind: "banka",
       href: "/bordrolama/banka-maas",
-      status: c ? `${c.slips} bordro` : undefined,
+      status: c ? `${c.bankExportedSlips}/${c.slips} bordro dosyada` : undefined,
+      progress: c ? ratio(c.bankExportedSlips, c.slips) : null,
+      progressLabel: "Halka: banka dosyasına giren bordro oranı",
     },
     {
       title: "Ek Ödeme ve Kesinti Fişleri",
+      kind: "ekodeme",
       href: "/bordrolama/ek-odeme",
       status: c ? `${c.adjustments} kalem` : undefined,
     },
-    { title: "Kıdem-İhbar Listesi" },
-    { title: "Personel İcra/Nafaka Takibi", href: "/bordrolama/icra-nafaka" },
-    { title: "E-Bildirge Hazırlama", href: "/bordrolama/e-bildirge" },
-    { title: "Personel Rapor Sorgulama", href: "/bordrolama/rapor-sorgulama" },
+    { title: "Kıdem-İhbar Listesi", kind: "kidem" },
+    {
+      title: "Personel İcra/Nafaka Takibi",
+      kind: "icra",
+      href: "/bordrolama/icra-nafaka",
+      status: c ? `${c.activeGarnishments} aktif dosya` : undefined,
+    },
+    {
+      title: "E-Bildirge Hazırlama",
+      kind: "ebildirge",
+      href: "/bordrolama/e-bildirge",
+      status: c ? (c.sgkDocuments > 0 ? "Asıl belge kaydedildi" : "Belge kaydedilmedi") : undefined,
+      progress: c ? (c.sgkDocuments > 0 ? 1 : 0) : null,
+      progressLabel: "Halka: bu ayın asıl belgesi kaydedildiyse dolu",
+    },
+    {
+      title: "Personel Rapor Sorgulama",
+      kind: "rapor",
+      href: "/bordrolama/rapor-sorgulama",
+      status: c ? (c.pendingReports > 0 ? `${c.pendingReports} rapor onay bekliyor` : "Bekleyen rapor yok") : undefined,
+    },
   ];
 
   return (
-    <div className="flex flex-col gap-4">
-      <PageHeader
+    <div className="flex min-h-full flex-1 flex-col gap-3">
+      <PayrollHeader
+        back={false}
         title="Bordrolama İşlemleri"
-        description="Seçili dönemin puantajı, ek ödemeleri ve bordrosu. Yuvarlamalar DİA ile aynıdır."
+        description="Seçili dönemin puantajı, ek ödemeleri ve bordrosu."
         actions={<PeriodPicker year={year} month={month} onChange={setPeriod} />}
-      >
-        <PayrollTabs />
-      </PageHeader>
+      />
 
       {error && <Notice tone="error">{error}</Notice>}
       {message && <Notice tone={message.tone}>{message.text}</Notice>}
@@ -149,7 +171,30 @@ export function PayrollHubScreen() {
                 Son hesap: {new Date(summary.period.calculatedAt).toLocaleString("tr-TR")}
               </span>
             )}
-            <div className="ml-auto flex flex-wrap gap-2">
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-3">
+            <StatCard icon={Wallet} tone="teal" label="Toplam brüt" value={formatAmount(summary.totals.gross)} />
+            <StatCard icon={HandCoins} tone="emerald" label="Bankaya ödenecek" value={formatAmount(summary.totals.payable)} />
+            <StatCard icon={Building2} tone="violet" label="İşveren maliyeti" value={formatAmount(summary.totals.employerCost)} />
+          </div>
+
+          <section className="rounded-2xl border border-border bg-card p-4">
+            <h2 className="mb-3 text-sm font-semibold">Bordrolama İşlemleri</h2>
+            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
+              {tiles.map((tile) => (
+                <li key={tile.title}>
+                  <TileLink tile={tile} />
+                </li>
+              ))}
+            </ul>
+            <p className="mt-3 text-xs text-muted-foreground">
+              Bordroya esas ücretler <Link href="/bordrolama/ucret-kartlari" className="underline">Ücret Kartları</Link>&apos;ndan girilir.
+              Tek kişilik deneme hesabı için <Link href="/bordro-hesaplama" className="underline">Bordro Hesaplama</Link>.
+            </p>
+          </section>
+
+          <PayrollActionBar>
               <Button
                 variant="outline"
                 disabled={closed || busy !== null}
@@ -209,29 +254,7 @@ export function PayrollHubScreen() {
                   Dönemi kapat
                 </Button>
               )}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-3">
-            <StatCard icon={Wallet} tone="teal" label="Toplam brüt" value={formatAmount(summary.totals.gross)} />
-            <StatCard icon={HandCoins} tone="emerald" label="Bankaya ödenecek" value={formatAmount(summary.totals.payable)} />
-            <StatCard icon={Building2} tone="violet" label="İşveren maliyeti" value={formatAmount(summary.totals.employerCost)} />
-          </div>
-
-          <section className="rounded-2xl border border-border bg-card p-4">
-            <h2 className="mb-3 text-sm font-semibold">Bordrolama İşlemleri</h2>
-            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
-              {tiles.map((tile) => (
-                <li key={tile.title}>
-                  <TileLink tile={tile} />
-                </li>
-              ))}
-            </ul>
-            <p className="mt-3 text-xs text-muted-foreground">
-              Bordroya esas ücretler <Link href="/bordrolama/ucret-kartlari" className="underline">Ücret Kartları</Link>&apos;ndan girilir.
-              Tek kişilik deneme hesabı için <Link href="/bordro-hesaplama" className="underline">Bordro Hesaplama</Link>.
-            </p>
-          </section>
+          </PayrollActionBar>
         </>
       )}
     </div>
