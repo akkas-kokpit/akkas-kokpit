@@ -20,6 +20,7 @@ services:
       REPORT_UPLOAD_DIR: /app/uploads/reports
       CHECKUP_REPORT_DIR: /app/uploads/checkup-reports
       OFFER_FILE_DIR: /app/uploads/offers
+      ISG_TRACKING_FILE_DIR: /app/uploads/isg-tracking
       GOTENBERG_URL: http://gotenberg:3000
       PERSONNEL_ENCRYPTION_KEY: ${PERSONNEL_ENCRYPTION_KEY}
       TESVIK_INTEGRATION_API_KEY: ${TESVIK_INTEGRATION_API_KEY}
