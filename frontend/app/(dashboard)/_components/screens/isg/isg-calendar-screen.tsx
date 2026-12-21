@@ -78,9 +78,11 @@ import {
 import { cn } from "@/lib/utils";
 
 import {
+  ISG_ZOOM_CLASS,
   ExpertPicker,
   formatIsgDate,
   ISG_INPUT_CLASS,
+  ISG_PAGE_ZOOM,
   useIsgExpert,
 } from "./isg-shared";
 
@@ -157,11 +159,7 @@ type Payload =
 
 const DRAG_TYPE = "application/x-isg";
 
-/**
- * Takvim sayfası küçük ölçekte (tarayıcıda %80 gibi). Sayfanın dışında açılan
- * seçim listesi de aynı ölçekte çizilir.
- */
-const PAGE_ZOOM = 0.82;
+const PAGE_ZOOM = ISG_PAGE_ZOOM;
 
 function setPayload(event: DragEvent, payload: Payload) {
   event.dataTransfer.setData(DRAG_TYPE, JSON.stringify(payload));
@@ -1023,7 +1021,7 @@ export function IsgCalendarScreen() {
 
   return (
     // Ekran tarayıcıdaki %80 görünümü gibi: daha çok gün ve firma sığar
-    <div className="flex flex-col gap-2" style={{ zoom: PAGE_ZOOM }}>
+    <div className={cn(ISG_ZOOM_CLASS, "flex flex-col gap-2")}>
       <Toaster toasts={toasts} onDismiss={dismissToast} />
 
       {/* Gün başlığındaki "Kiminle" için öneriler */}
