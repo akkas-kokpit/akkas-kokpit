@@ -107,7 +107,7 @@ const TABS = [
 export function PayrollTabs() {
   const pathname = usePathname();
   return (
-    <nav className="-mb-1 flex gap-1 overflow-x-auto" aria-label="Bordro sayfaları">
+    <nav className="-mb-0.5 flex flex-wrap gap-1" aria-label="Bordro sayfaları">
       {TABS.map((tab) => {
         const active = tab.href === "/bordrolama" ? pathname === tab.href : pathname.startsWith(tab.href);
         return (
@@ -116,7 +116,7 @@ export function PayrollTabs() {
             href={tab.href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium transition",
+              "whitespace-nowrap rounded-lg px-2.5 py-1 text-sm font-medium transition",
               active ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-muted hover:text-foreground",
             )}
           >
