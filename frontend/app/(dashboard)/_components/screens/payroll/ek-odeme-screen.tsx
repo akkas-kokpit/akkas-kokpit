@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { CheckSquare, Eye, MoreHorizontal, Pencil, Plus, Printer, RefreshCw, Trash2, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { PageHeader } from "@/components/ui/page-header";
 import {
   deleteFisler,
   fetchFisler,
@@ -20,7 +19,7 @@ import { DataGrid, type GridColumn } from "./data-grid";
 import { downloadGridExcel, printGrid } from "./grid-export";
 import { FisTypesPanel } from "./fis-types-panel";
 import { MenuButton } from "./menu-button";
-import { errorText, FormField, Notice, PayrollTabs, selectClass, usePayrollPeriod } from "./payroll-shared";
+import { errorText, FormField, Notice, PayrollActionBar, PayrollHeader, selectClass, usePayrollPeriod } from "./payroll-shared";
 
 /** "2026-02-08" → "08.02.2026" */
 export function trDate(iso: string | null) {
@@ -129,10 +128,10 @@ export function EkOdemeScreen() {
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      <PageHeader title="Ek Ödeme ve Kesinti Fişleri" description="Ek kazanç, kesinti ve yardım fişleri. Fiş, tarihinin ayındaki bordroya yansır. Satıra çift tıklayınca fiş açılır.">
-        <PayrollTabs />
-      </PageHeader>
+    <div className="flex min-h-full flex-1 flex-col gap-3">
+      <PayrollHeader
+        title="Ek Ödeme ve Kesinti Fişleri" description="Ek kazanç, kesinti ve yardım fişleri. Fiş, tarihinin ayındaki bordroya yansır. Satıra çift tıklayınca fiş açılır."
+      />
 
       <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-card px-4 py-3">
         <FormField label="Firma">
@@ -175,8 +174,7 @@ export function EkOdemeScreen() {
         }
       />
 
-      <div className="sticky bottom-2 z-30 rounded-2xl border border-border bg-card/95 shadow-lg backdrop-blur">
-        <div className="flex flex-wrap items-center justify-center gap-2 px-4 py-2.5">
+      <PayrollActionBar>
           <Button
             variant={multi ? "secondary" : "outline"}
             onClick={() => {
@@ -232,8 +230,7 @@ export function EkOdemeScreen() {
             <X aria-hidden />
             Vazgeç
           </Button>
-        </div>
-      </div>
+      </PayrollActionBar>
 
       {typesOpen && <FisTypesPanel onClose={() => setTypesOpen(false)} />}
     </div>

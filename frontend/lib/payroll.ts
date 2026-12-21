@@ -162,7 +162,20 @@ export type PeriodSummary = {
     calculatedAt: string | null;
     closedAt: string | null;
   };
-  counts: { wageCards: number; timesheets: number; approvedTimesheets: number; adjustments: number; slips: number };
+  counts: {
+    wageCards: number;
+    timesheets: number;
+    approvedTimesheets: number;
+    adjustments: number;
+    slips: number;
+    /** Banka maaş dosyasına girmiş bordro sayısı */
+    bankExportedSlips: number;
+    /** Ay için kaydedilmiş asıl e-bildirge belgesi */
+    sgkDocuments: number;
+    activeGarnishments: number;
+    /** Ayla kesişen, onaylanmamış istirahat raporları */
+    pendingReports: number;
+  };
   totals: { gross: string; payable: string; employerCost: string };
 };
 
@@ -907,8 +920,26 @@ export type SgkInput = {
   belgeTuru: string;
   kanunNo: string;
   useCard: boolean;
-  sort: "sicil" | "name" | "tc";
+  sort: SgkSort;
 };
+
+export type SgkSort = "sicil" | "name" | "tc" | "group" | "start" | "branch" | "salary" | "days" | "gross" | "net";
+/** DİA'daki sıralama seçenekleri (Sigorta No Kokpit'te TC kimlik no) */
+export const SGK_SORTS: Record<SgkSort, string> = {
+  sicil: "Sicil No",
+  tc: "TC Kimlik No (Sigorta No)",
+  name: "Adı Soyadı",
+  group: "Sigorta Grubu",
+  start: "İşe Başlama Tarihi",
+  branch: "Şube",
+  salary: "Maaş",
+  days: "Sigorta Gün",
+  gross: "Aylık Brüt Kazanç",
+  net: "Aylık Net Kazanç",
+};
+
+/** Seçenek listeleri dizi olarak gelir ("12", "14447" anahtar olunca sıra bozulur) */
+export type SgkOption = { code: string; name: string };
 
 export type SgkTotals = {
   people: number;
@@ -949,8 +980,9 @@ export type SgkScreen = {
   periodStatus: PeriodStatus | null;
   slipCount: number;
   branches: string[];
-  belgeTurleri: Record<string, string>;
-  kanunlar: Record<string, string>;
+  belgeTurleri: SgkOption[];
+  /** name kodla birlikte gösterilir */
+  kanunlar: SgkOption[];
   sigortaGruplari: Record<string, string>;
   documents: {
     id: number;

@@ -161,7 +161,9 @@ export async function markDirty(periodId: number) {
 /** Bordrolama İşlemleri: dönem durumu ve sayılar */
 export async function getPeriodSummary(year: number, month: number) {
   const period = await ensurePeriod(year, month);
-  const [cards, timesheets, approved, adjustments, slips] = await Promise.all([
+  const monthStart = new Date(Date.UTC(year, month - 1, 1));
+  const monthEnd = new Date(Date.UTC(year, month, 0));
+  const [cards, timesheets, approved, adjustments, slips, bankExported, sgkFiled, garnishments, pendingReports] = await Promise.all([
     prisma.payrollWageCard.count({ where: { isActive: true, user: { isActive: true } } }),
     prisma.payrollTimesheet.count({ where: { periodId: period.id } }),
     prisma.payrollTimesheet.count({ where: { periodId: period.id, status: "APPROVED" } }),
@@ -171,6 +173,10 @@ export async function getPeriodSummary(year: number, month: number) {
       _count: true,
       _sum: { grossEarnings: true, payable: true, employerCost: true },
     }),
+    prisma.payrollSlip.count({ where: { periodId: period.id, bankExportId: { not: null } } }),
+    prisma.payrollSgkDocument.count({ where: { year, month, documentType: "ASIL" } }),
+    prisma.payrollGarnishment.count({ where: { isClosed: false, date: { lte: monthEnd } } }),
+    prisma.payrollSickReport.count({ where: { status: "PENDING", startDate: { lte: monthEnd }, endDate: { gte: monthStart } } }),
   ]);
 
   return {
@@ -182,7 +188,17 @@ export async function getPeriodSummary(year: number, month: number) {
       calculatedAt: period.calculatedAt,
       closedAt: period.closedAt,
     },
-    counts: { wageCards: cards, timesheets, approvedTimesheets: approved, adjustments, slips: slips._count },
+    counts: {
+      wageCards: cards,
+      timesheets,
+      approvedTimesheets: approved,
+      adjustments,
+      slips: slips._count,
+      bankExportedSlips: bankExported,
+      sgkDocuments: sgkFiled,
+      activeGarnishments: garnishments,
+      pendingReports,
+    },
     totals: {
       gross: toFixed2(m(slips._sum.grossEarnings)),
       payable: toFixed2(m(slips._sum.payable)),

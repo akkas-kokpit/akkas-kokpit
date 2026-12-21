@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { CheckSquare, Eye, MoreHorizontal, Pencil, Plus, Printer, RefreshCw, Trash2, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { PageHeader } from "@/components/ui/page-header";
 import { deleteGarnishments, fetchGarnishments, formatAmount, GARNISHMENT_TYPE_LABELS, type Garnishment } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
 
@@ -13,7 +12,7 @@ import { DataGrid, type GridColumn } from "./data-grid";
 import { trDate } from "./ek-odeme-screen";
 import { downloadGridExcel, printGrid } from "./grid-export";
 import { MenuButton } from "./menu-button";
-import { errorText, FormField, Notice, PayrollTabs, selectClass } from "./payroll-shared";
+import { errorText, FormField, Notice, PayrollActionBar, PayrollHeader, selectClass } from "./payroll-shared";
 
 const money = (key: string, label: string, pick: (r: Garnishment) => string, total = true): GridColumn<Garnishment> => ({
   key,
@@ -110,13 +109,11 @@ export function IcraNafakaScreen() {
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      <PageHeader
+    <div className="flex min-h-full flex-1 flex-col gap-3">
+      <PayrollHeader
         title="Personel İcra/Nafaka Takibi"
         description="İcra ve nafaka dosyaları bordroda otomatik kesilir: önce nafaka, sonra icra dosyaları sırayla. Satıra çift tıklayınca dosya açılır."
-      >
-        <PayrollTabs />
-      </PageHeader>
+      />
 
       <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-card px-4 py-3">
         <FormField label="Firma">
@@ -162,8 +159,7 @@ export function IcraNafakaScreen() {
         }
       />
 
-      <div className="sticky bottom-2 z-30 rounded-2xl border border-border bg-card/95 shadow-lg backdrop-blur">
-        <div className="flex flex-wrap items-center justify-center gap-2 px-4 py-2.5">
+      <PayrollActionBar>
           <Button
             variant={multi ? "secondary" : "outline"}
             onClick={() => {
@@ -220,8 +216,7 @@ export function IcraNafakaScreen() {
             <X aria-hidden />
             Vazgeç
           </Button>
-        </div>
-      </div>
+      </PayrollActionBar>
     </div>
   );
 }

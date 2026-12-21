@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { PAYROLL_PARAMS } from "../constants/payroll-params.js";
+import { isBelgeTuru, isKanun, SGK_SORTS } from "../constants/sgk-codes.js";
 import { isValidDateString } from "../utils/istanbul-date.js";
 
 /** Tutarlar metin olarak gelir ("34000.00"): kuruş kaybı olmasın diye */
@@ -454,10 +455,10 @@ export const sgkSchema = z.object({
     branch: z.string().trim().max(80).nullish().transform((v) => v || null),
     belgeTipi: z.enum(["ASIL", "EK", "IPTAL"]),
     sigortaGrubu: z.enum(["SIGORTALI", "EMEKLI", "CIRAK", "STAJYER", "YABANCI", "KISMI", "ALL"]),
-    belgeTuru: z.enum(["01", "02", "07"]),
-    kanunNo: z.enum(["00000", "05510"]),
+    belgeTuru: z.string().refine(isBelgeTuru, "Belge türü geçersiz."),
+    kanunNo: z.string().refine(isKanun, "Kanun no geçersiz."),
     useCard: z.boolean(),
-    sort: z.enum(["sicil", "name", "tc"]).default("sicil"),
+    sort: z.enum(SGK_SORTS).default("sicil"),
   }),
 });
 

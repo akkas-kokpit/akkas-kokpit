@@ -45,7 +45,7 @@ export function PayrollCalculatorScreen() {
     <div className="flex flex-col gap-4">
       <PageHeader
         title="Bordro Hesaplama"
-        description="2026 parametreleriyle aylık bordro ve kıdem-ihbar hesabı. Yuvarlamalar DİA ile aynıdır; sonuç kaydedilmez."
+        description="2026 parametreleriyle aylık bordro ve kıdem-ihbar hesabı. Sonuç kaydedilmez."
       >
         <div className="flex gap-1 rounded-xl bg-muted p-1 sm:self-start">
           {(
@@ -211,7 +211,7 @@ function MonthlyCalculator() {
 
           <Field
             label={mode === "gross" ? "Brüt ücret (TL)" : "İstenen net ücret (TL)"}
-            hint={mode === "net" ? "BES kesintisi öncesi net. DİA da böyle hesaplar." : undefined}
+            hint={mode === "net" ? "BES kesintisi öncesi net." : undefined}
           >
             <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="45.000,00" />
           </Field>
