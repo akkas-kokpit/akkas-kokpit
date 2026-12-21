@@ -300,6 +300,10 @@ model User {
   payrollGarnishmentsCreated PayrollGarnishment[]          @relation("PayrollGarnishmentCreatedBy")
   payrollGarnishmentsUpdated PayrollGarnishment[]          @relation("PayrollGarnishmentUpdatedBy")
   payrollSgkDocuments        PayrollSgkDocument[]          @relation("PayrollSgkDocumentCreatedBy")
+  payrollSickReports         PayrollSickReport[]           @relation("PayrollSickReportUser")
+  payrollSickReportsApproved PayrollSickReport[]           @relation("PayrollSickReportApprovedBy")
+  payrollSickReportsClosed   PayrollSickReport[]           @relation("PayrollSickReportClosedBy")
+  payrollSickReportsCreated  PayrollSickReport[]           @relation("PayrollSickReportCreatedBy")
 }
 
 /// Aydınlatma metni okuma kaydı (KVKK m.10: bilgilendirmenin ispatı).
@@ -4873,4 +4877,56 @@ model PayrollSgkDocument {
   createdBy User? @relation("PayrollSgkDocumentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
 
   @@index([year, month])
+}
+
+/// Personel Rapor Sorgulama (DİA PER6000): SGK istirahat raporları.
+/// Kokpit SGK Vizite servisine bağlanmaz; rapor bilgileri elle girilir,
+/// onay SGK Vizite'de de verilmelidir.
+model PayrollSickReport {
+  id              Int       @id @default(autoincrement())
+  userId          Int
+  /// HASTALIK, IS_KAZASI, MESLEK_HASTALIGI, ANALIK
+  caseType        String    @default("HASTALIK")
+  trackingNo      String?
+  reportNo        String?
+  facility        String?
+  /// AYAKTA, YATARAK
+  treatment       String    @default("AYAKTA")
+  startDate       DateTime  @db.Date
+  endDate         DateTime  @db.Date
+  returnDate      DateTime? @db.Date
+  note            String?
+  /// PENDING (onaylanmayan), APPROVED (onaylanan), CLOSED (okundu/kapatıldı)
+  status          String    @default("PENDING")
+  /// Onayda işverenin bildirimi: çalışmadı (true) / çalıştı (false)
+  didNotWork      Boolean?
+  approvedById    Int?
+  approvedAt      DateTime?
+  closedById      Int?
+  closedAt        DateTime?
+  /// "İzin Oluştur" ile açılan izin
+  leaveId         Int?      @unique
+  createdById     Int?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  user       User  @relation("PayrollSickReportUser", fields: [userId], references: [id], onDelete: Cascade)
+  approvedBy User? @relation("PayrollSickReportApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  closedBy   User? @relation("PayrollSickReportClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
+  createdBy  User? @relation("PayrollSickReportCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([status, startDate])
+}
+
+/// İşveren iletişim bilgileri (rapor sorgulamada SGK'ya bildirilen)
+model PayrollEmployerContact {
+  id          Int      @id @default(1)
+  contactName String?
+  phone       String?
+  mobile      String?
+  email       String?
+  address     String?
+  updatedById Int?
+  updatedAt   DateTime @updatedAt
 }

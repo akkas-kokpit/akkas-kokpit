@@ -6,6 +6,12 @@ import { authenticate, requirePasswordChanged, requirePermission } from "../midd
 import { validate } from "../middlewares/validate.js";
 import {
   adjustmentCreateSchema,
+  employerContactSchema,
+  reportApproveSchema,
+  reportCreateSchema,
+  reportIdsSchema,
+  reportListSchema,
+  reportUpdateSchema,
   sgkScreenSchema,
   sgkSchema,
   garnishmentCreateSchema,
@@ -64,6 +70,20 @@ import {
   type GarnishmentInput,
 } from "../services/payroll/payroll-garnishment.service.js";
 import { exportSgk, getSgkScreen, previewSgk, type SgkInput } from "../services/payroll/payroll-sgk.service.js";
+import {
+  approveReports,
+  closeReports,
+  createLeaveFromReport,
+  createReport,
+  deleteReports,
+  getEmployerContact,
+  listReports,
+  saveEmployerContact,
+  updateReport,
+  type EmployerContactInput,
+  type ReportInput,
+  type ReportQuery,
+} from "../services/payroll/payroll-report.service.js";
 import { createBankExport, getBankScreen, type BankExportInput } from "../services/payroll/payroll-bank.service.js";
 import {
   createRecurring,
@@ -413,3 +433,47 @@ payrollRouter.post("/e-bildirge/preview", manage, validate(sgkSchema), handle((r
 payrollRouter.post("/e-bildirge/export", manage, validate(sgkSchema), handle((req) =>
   exportSgk(req.body as SgkInput, req.user!.id),
 201));
+
+// Personel Rapor Sorgulama (DİA PER6000)
+payrollRouter.get("/raporlar", manage, validate(reportListSchema), handle((req) => {
+  const q = req.query as Record<string, string | undefined>;
+  return listReports({
+    status: (q.status ?? "PENDING") as ReportQuery["status"],
+    mode: (q.mode ?? "DATE") as ReportQuery["mode"],
+    date: q.date,
+    trackingNo: q.trackingNo,
+    caseType: (q.caseType ?? "ALL") as ReportQuery["caseType"],
+    branch: q.branch || undefined,
+  });
+}));
+
+payrollRouter.post("/raporlar", manage, validate(reportCreateSchema), handle((req) =>
+  createReport(req.body as ReportInput, req.user!.id),
+201));
+
+payrollRouter.put("/raporlar/:id", manage, validate(reportUpdateSchema), handle((req) =>
+  updateReport(Number(req.params.id), req.body as ReportInput),
+));
+
+payrollRouter.post("/raporlar/delete", manage, validate(reportIdsSchema), handle((req) =>
+  deleteReports((req.body as { ids: number[] }).ids),
+));
+
+payrollRouter.post("/raporlar/approve", manage, validate(reportApproveSchema), handle((req) => {
+  const body = req.body as { ids: number[]; didNotWork: boolean };
+  return approveReports(body.ids, body.didNotWork, req.user!.id);
+}));
+
+payrollRouter.post("/raporlar/close", manage, validate(reportIdsSchema), handle((req) =>
+  closeReports((req.body as { ids: number[] }).ids, req.user!.id),
+));
+
+payrollRouter.post("/raporlar/:id/leave", manage, validate(idParamSchema), handle((req) =>
+  createLeaveFromReport(Number(req.params.id), req.user!.id),
+201));
+
+payrollRouter.get("/isveren-iletisim", manage, handle(() => getEmployerContact()));
+
+payrollRouter.put("/isveren-iletisim", manage, validate(employerContactSchema), handle((req) =>
+  saveEmployerContact(req.body as EmployerContactInput, req.user!.id),
+));

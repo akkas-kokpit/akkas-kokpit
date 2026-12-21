@@ -460,3 +460,45 @@ export const sgkSchema = z.object({
     sort: z.enum(["sicil", "name", "tc"]).default("sicil"),
   }),
 });
+
+// Personel Rapor Sorgulama (DİA PER6000)
+const caseType = z.enum(["HASTALIK", "IS_KAZASI", "MESLEK_HASTALIGI", "ANALIK"]);
+const isoDay = (label: string) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, `${label} geçersiz.`);
+const text = (max: number) => z.string().trim().max(max, `En fazla ${max} karakter olabilir.`).nullish().transform((v) => (v ? v : null));
+export const reportListSchema = z.object({
+  query: z.object({
+    status: z.enum(["PENDING", "APPROVED", "CLOSED", "ALL"]).default("PENDING"),
+    mode: z.enum(["DATE", "TRACKING", "ALL"]).default("DATE"),
+    date: isoDay("Tarih").optional(),
+    trackingNo: z.string().trim().max(40).optional(),
+    caseType: z.union([caseType, z.literal("ALL")]).default("ALL"),
+    branch: z.string().trim().max(80).optional(),
+  }),
+});
+const reportBody = z.object({
+  userId: id,
+  caseType,
+  trackingNo: text(40),
+  reportNo: text(40),
+  facility: text(160),
+  treatment: z.enum(["AYAKTA", "YATARAK"]),
+  startDate: isoDay("Başlangıç tarihi"),
+  endDate: isoDay("Bitiş tarihi"),
+  returnDate: isoDay("İşbaşı tarihi").nullish().transform((v) => v ?? null),
+  note: text(500),
+});
+export const reportCreateSchema = z.object({ body: reportBody });
+export const reportUpdateSchema = z.object({ params: z.object({ id }), body: reportBody });
+export const reportIdsSchema = z.object({ body: z.object({ ids: z.array(id).min(1, "Rapor seçin.").max(500) }) });
+export const reportApproveSchema = z.object({
+  body: z.object({ ids: z.array(id).min(1, "Rapor seçin.").max(500), didNotWork: z.boolean() }),
+});
+export const employerContactSchema = z.object({
+  body: z.object({
+    contactName: text(120),
+    phone: text(30),
+    mobile: text(30),
+    email: z.string().trim().email("E-posta geçersiz.").max(120).nullish().or(z.literal("")).transform((v) => (v ? v : null)),
+    address: text(300),
+  }),
+});

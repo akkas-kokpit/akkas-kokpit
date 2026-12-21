@@ -968,3 +968,91 @@ export const fetchSgkScreen = (year: number, month: number) => apiFetch<SgkScree
 export const previewSgk = (body: SgkInput) => apiFetch<{ groups: SgkGroup[] }>("/payroll/e-bildirge/preview", post(body));
 export const exportSgk = (body: SgkInput) =>
   apiFetch<{ fileName: string; missingTc: string[]; groups: SgkGroup[] }>("/payroll/e-bildirge/export", post(body));
+
+/* ------------------------------------------------------------------------ */
+/* Personel Rapor Sorgulama (DİA PER6000)                                     */
+/* ------------------------------------------------------------------------ */
+
+export type ReportCaseType = "HASTALIK" | "IS_KAZASI" | "MESLEK_HASTALIGI" | "ANALIK";
+export const REPORT_CASE_LABELS: Record<ReportCaseType, string> = {
+  HASTALIK: "Hastalık",
+  IS_KAZASI: "İş Kazası",
+  MESLEK_HASTALIGI: "Meslek Hastalığı",
+  ANALIK: "Analık",
+};
+export type ReportStatus = "PENDING" | "APPROVED" | "CLOSED";
+export const REPORT_STATUS_LABELS: Record<ReportStatus, string> = {
+  PENDING: "Onaylanmayan",
+  APPROVED: "Onaylanan",
+  CLOSED: "Okundu/Kapatılan",
+};
+
+export type SickReport = {
+  id: number;
+  person: PayrollPerson;
+  caseType: ReportCaseType;
+  trackingNo: string | null;
+  reportNo: string | null;
+  facility: string | null;
+  treatment: "AYAKTA" | "YATARAK";
+  startDate: string;
+  endDate: string;
+  returnDate: string | null;
+  days: number;
+  note: string | null;
+  status: ReportStatus;
+  didNotWork: boolean | null;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  closedBy: string | null;
+  closedAt: string | null;
+  leaveId: number | null;
+  createdBy: string | null;
+  createdAt: string;
+};
+
+export type SickReportInput = {
+  userId: number;
+  caseType: ReportCaseType;
+  trackingNo: string | null;
+  reportNo: string | null;
+  facility: string | null;
+  treatment: "AYAKTA" | "YATARAK";
+  startDate: string;
+  endDate: string;
+  returnDate: string | null;
+  note: string | null;
+};
+
+export type ReportSearch = {
+  status: ReportStatus | "ALL";
+  mode: "DATE" | "TRACKING" | "ALL";
+  date?: string;
+  trackingNo?: string;
+  caseType: ReportCaseType | "ALL";
+  branch?: string;
+};
+
+export type EmployerContact = {
+  contactName: string | null;
+  phone: string | null;
+  mobile: string | null;
+  email: string | null;
+  address: string | null;
+  updatedAt?: string | null;
+};
+
+export const fetchReports = (search: ReportSearch) => {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(search)) if (value) params.set(key, String(value));
+  return apiFetch<{ reports: SickReport[] }>(`/payroll/raporlar?${params}`).then((r) => r.reports);
+};
+export const createReport = (body: SickReportInput) => apiFetch<SickReport>("/payroll/raporlar", post(body));
+export const updateReport = (id: number, body: SickReportInput) => apiFetch<SickReport>(`/payroll/raporlar/${id}`, put(body));
+export const deleteReports = (ids: number[]) => apiFetch<{ deleted: number }>("/payroll/raporlar/delete", post({ ids }));
+export const approveReports = (ids: number[], didNotWork: boolean) =>
+  apiFetch<{ updated: number }>("/payroll/raporlar/approve", post({ ids, didNotWork }));
+export const closeReports = (ids: number[]) => apiFetch<{ updated: number }>("/payroll/raporlar/close", post({ ids }));
+export const createLeaveFromReport = (id: number) => apiFetch<{ leaveId: number }>(`/payroll/raporlar/${id}/leave`, post({}));
+export const fetchEmployerContact = () => apiFetch<EmployerContact>("/payroll/isveren-iletisim");
+export const saveEmployerContact = (body: EmployerContact) => apiFetch<EmployerContact>("/payroll/isveren-iletisim", put(body));
