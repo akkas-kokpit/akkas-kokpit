@@ -43,6 +43,7 @@ import { visitorRouter } from "./routes/visitor.routes.js";
 import { pushRouter } from "./routes/push.routes.js";
 import { payrollRouter } from "./routes/payroll.routes.js";
 import { isgRouter } from "./routes/isg.routes.js";
+import { isgTrackingRouter } from "./routes/isg-tracking.routes.js";
 
 export const app = express();
 
@@ -90,6 +91,9 @@ app.use("/api/sales-visits", salesVisitRouter);
 
 // İSG: uzman firmaları ve ziyaret takvimi
 app.use("/api/isg", isgRouter);
+
+// İSG Takip (müşteriye satılan modül: ISG_TAKIP)
+app.use("/api/isg-tracking", isgTrackingRouter);
 
 // Teklifler
 app.use("/api/offers", offerRouter);
