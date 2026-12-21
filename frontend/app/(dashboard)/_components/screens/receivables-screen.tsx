@@ -380,7 +380,8 @@ export function ReceivablesScreen() {
         </section>
       )}
 
-      {data && current && unitStats.length > 0 && (
+      {/* Gelen kutusunda grup şirketi ve tahsilat süzgeçleri işlemez: sohbete yer kalsın diye gizlenir */}
+      {data && current && unitStats.length > 0 && view !== "whatsapp" && (
         <CompanyTabs
           stats={unitStats}
           unknown={unknownGroup}
@@ -390,7 +391,7 @@ export function ReceivablesScreen() {
         />
       )}
 
-      {data && current && (
+      {data && current && view !== "whatsapp" && (
         <AssignmentBar
           rows={selectedFirms}
           visibleRows={visibleFirms}
