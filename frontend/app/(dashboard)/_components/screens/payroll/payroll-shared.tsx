@@ -138,11 +138,11 @@ export function BackLink({ href = "/bordrolama", label = "Bordrolama İşlemleri
     <Link
       href={href}
       title={`${label} sayfasına dön`}
-      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-sm font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground sm:h-10"
+      className="inline-flex h-10 shrink-0 items-center gap-2 rounded-xl bg-primary px-3.5 text-sm font-semibold text-primary-foreground shadow-sm ring-1 ring-primary/20 transition hover:-translate-x-0.5 hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 motion-reduce:transition-none"
     >
-      <ArrowLeft className="size-4" aria-hidden />
-      <span className="sr-only sm:not-sr-only">Geri</span>
-      <span className="sr-only">: {label}</span>
+      <ArrowLeft className="size-[18px]" strokeWidth={2.5} aria-hidden />
+      <span>Geri</span>
+      <span className="hidden font-normal opacity-80 lg:inline">· {label}</span>
     </Link>
   );
 }

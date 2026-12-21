@@ -321,7 +321,7 @@ export function TopluPuantajScreen() {
 
   return (
     // Masaüstünde ekrana sabit: yalnız personel tablosu kendi içinde kayar (DİA gibi)
-    <div className="flex flex-col gap-2 md:-my-4 md:h-[calc(100dvh-7rem)] md:min-h-[700px]">
+    <div className="flex flex-col gap-2 md:-my-4 md:h-[calc((100dvh-7rem)/var(--payroll-zoom,1))] md:min-h-[700px]">
       <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1">
         <BackLink />
         <h1 className="text-lg font-semibold tracking-tight sm:text-xl">Toplu Puantaj Girişi</h1>

@@ -400,3 +400,16 @@ input[type="time"] {
   .nav-new-pill::after { display: none; }
   .nav-new-twinkle { animation: none; }
 }
+
+/*
+ * Bordrolama sayfaları: içerik %90 boyutta (DİA'daki gibi yoğun ekranlar).
+ * Yan paneller (<dialog>) da ölçeklendiği için ekranı yine tam kaplasınlar.
+ */
+.payroll-scale {
+  --payroll-zoom: 0.9;
+  zoom: 0.9;
+}
+.payroll-scale dialog[open] {
+  width: calc(100vw / var(--payroll-zoom)) !important;
+  height: calc(100dvh / var(--payroll-zoom)) !important;
+}
