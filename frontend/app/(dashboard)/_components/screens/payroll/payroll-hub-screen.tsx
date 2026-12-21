@@ -18,36 +18,22 @@ import {
 } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
 
+import { PayrollTileIcon, type PayrollTileKind } from "./payroll-tile-icon";
 import { errorText, Notice, PayrollTabs, PeriodPicker, PeriodStatusBadge, usePayrollPeriod } from "./payroll-shared";
 
-type Tile = { title: string; href?: string; status?: string };
-
-/** DİA'daki pencere simgesi */
-function WindowIcon({ muted }: { muted?: boolean }) {
-  return (
-    <svg viewBox="0 0 48 40" className={cn("h-10 w-12", muted && "opacity-40")} aria-hidden>
-      <rect x="1.5" y="1.5" width="45" height="37" rx="4" fill="var(--card)" stroke="currentColor" strokeWidth="3" />
-      <rect x="1.5" y="1.5" width="45" height="9" rx="4" fill="#0b3f4c" />
-      <circle cx="7" cy="6" r="1.3" fill="#fff" /><circle cx="11" cy="6" r="1.3" fill="#fff" /><circle cx="15" cy="6" r="1.3" fill="#fff" />
-      <rect x="8" y="15" width="14" height="5" rx="1" fill="#c9d6da" />
-      <rect x="26" y="15" width="14" height="5" rx="1" fill="#c9d6da" />
-      <rect x="8" y="25" width="7" height="7" rx="1" fill="#1fa3b0" />
-      <rect x="19" y="27" width="21" height="3" rx="1" fill="#c9d6da" />
-    </svg>
-  );
-}
+type Tile = { title: string; kind: PayrollTileKind; href?: string; status?: string };
 
 function TileLink({ tile }: { tile: Tile }) {
   const body = (
     <>
-      <WindowIcon muted={!tile.href} />
+      <PayrollTileIcon kind={tile.kind} muted={!tile.href} />
       <span className="text-center text-[13px] leading-tight font-medium">{tile.title}</span>
       <span className="text-center text-[11px] text-muted-foreground">{tile.href ? tile.status : "sırada"}</span>
     </>
   );
-  const base = "flex h-full flex-col items-center gap-1.5 rounded-xl p-3 text-slate-700 dark:text-slate-200";
+  const base = "group flex h-full flex-col items-center gap-1.5 rounded-xl p-3 text-foreground";
   return tile.href ? (
-    <Link href={tile.href} className={cn(base, "transition hover:bg-teal-500/10")}>{body}</Link>
+    <Link href={tile.href} className={cn(base, "transition hover:bg-accent")}>{body}</Link>
   ) : (
     <div className={cn(base, "cursor-not-allowed")} title="Bu bölüm sırada">{body}</div>
   );
@@ -96,28 +82,32 @@ export function PayrollHubScreen() {
   const tiles: Tile[] = [
     {
       title: "Personel Puantaj Listesi",
+      kind: "puantaj",
       href: "/bordrolama/puantaj",
       status: c ? `${c.timesheets} fiş · ${c.approvedTimesheets} onaylı` : undefined,
     },
     {
       title: "Toplu Puantaj Hazırlama",
+      kind: "toplu",
       href: "/bordrolama/toplu-puantaj",
       status: c ? `${c.wageCards} ücret kartı` : undefined,
     },
     {
       title: "Banka Maaş Ödeme Listesi",
+      kind: "banka",
       href: "/bordrolama/banka-maas",
       status: c ? `${c.slips} bordro` : undefined,
     },
     {
       title: "Ek Ödeme ve Kesinti Fişleri",
+      kind: "ekodeme",
       href: "/bordrolama/ek-odeme",
       status: c ? `${c.adjustments} kalem` : undefined,
     },
-    { title: "Kıdem-İhbar Listesi" },
-    { title: "Personel İcra/Nafaka Takibi", href: "/bordrolama/icra-nafaka" },
-    { title: "E-Bildirge Hazırlama", href: "/bordrolama/e-bildirge" },
-    { title: "Personel Rapor Sorgulama", href: "/bordrolama/rapor-sorgulama" },
+    { title: "Kıdem-İhbar Listesi", kind: "kidem" },
+    { title: "Personel İcra/Nafaka Takibi", kind: "icra", href: "/bordrolama/icra-nafaka" },
+    { title: "E-Bildirge Hazırlama", kind: "ebildirge", href: "/bordrolama/e-bildirge" },
+    { title: "Personel Rapor Sorgulama", kind: "rapor", href: "/bordrolama/rapor-sorgulama" },
   ];
 
   return (
