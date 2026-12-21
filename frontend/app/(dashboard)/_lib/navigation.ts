@@ -98,7 +98,7 @@ export const NAVIGATION_GROUPS = {
   leaves: { title: "İzinler", icon: CalendarCheck },
   checkup: { title: "Teşvik Check-Up", icon: ClipboardCheck },
   visits: { title: "Satış", icon: Handshake },
-  isg: { title: "İSG", icon: HardHat },
+  isg: { title: "Akkaş İSG", icon: HardHat },
   pdks: { title: "ÇSYS", icon: Timer },
   signatures: { title: "Mail İmzası", icon: Signature },
   visitors: { title: "Ziyaretçi Takip", icon: DoorOpen, parent: "reception" },

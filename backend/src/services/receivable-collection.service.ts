@@ -1203,6 +1203,8 @@ export async function getFirmDetail(db: Db, firmRef: string) {
             deliveredAt: true,
             readAt: true,
             failedAt: true,
+            wamid: true,
+            replyTo: true,
             sentBy: { select: { firstName: true, lastName: true } },
           },
         })
@@ -1226,6 +1228,8 @@ export async function getFirmDetail(db: Db, firmRef: string) {
             receivedAt: true,
             handledAt: true,
             handledBy: { select: { firstName: true, lastName: true } },
+            wamid: true,
+            replyTo: true,
             seen: {
               orderBy: { seenAt: "asc" },
               select: { seenAt: true, user: { select: { firstName: true, lastName: true } } },
@@ -1234,6 +1238,7 @@ export async function getFirmDetail(db: Db, firmRef: string) {
         })
       : [],
   ]);
+  const quotes = await quotedMessages(db, [...messages, ...replies].map((m) => m.replyTo));
 
   return {
     firmRef,
@@ -1323,6 +1328,9 @@ export async function getFirmDetail(db: Db, firmRef: string) {
       readAt: m.readAt?.toISOString() ?? null,
       failedAt: m.failedAt?.toISOString() ?? null,
       sentBy: userName(m.sentBy),
+      wamid: m.wamid,
+      /** Alıntıyla yanıt: yanıtlanan mesajın wamid'i (özeti quotes'ta) */
+      replyTo: m.replyTo,
     })),
     replies: replies.map((r) => {
       // Eski kayıtta tür yok: Kapso'nun "Image attached" gibi yazısından tahmin
@@ -1345,8 +1353,13 @@ export async function getFirmDetail(db: Db, firmRef: string) {
       seenBy: r.seen.map((x) => ({ name: userName(x.user) ?? "", at: x.seenAt.toISOString() })),
       /** Aynı numaradan, başka bir firmaya bağlanmış cevap */
       otherFirm: r.firm && r.firm.id !== firm?.id ? r.firm.title : null,
+      wamid: r.wamid,
+      /** Müşteri bir mesajı alıntılayarak yazdıysa o mesajın wamid'i (özeti quotes'ta) */
+      replyTo: r.replyTo,
       };
     }),
+    /** Alıntılanan mesajların kısa özeti (wamid → kimden + metin); eski mesajlar da bulunur */
+    quotes,
     sharedWith: state.sharedWith ?? [],
     logs: (firm?.logs ?? []).map((l) => ({
       id: l.id,
@@ -1355,6 +1368,35 @@ export async function getFirmDetail(db: Db, firmRef: string) {
       user: userName(l.user),
     })),
   };
+}
+
+/** Alıntılanan mesajların özeti: bizden giden (şablon / elle) ya da müşterinin cevabı */
+export type QuotedMessage = { from: "us" | "customer"; text: string };
+async function quotedMessages(db: Db, wamids: (string | null)[]): Promise<Record<string, QuotedMessage>> {
+  const ids = [...new Set(wamids.filter((w): w is string => !!w))];
+  if (!ids.length) return {};
+  const [sent, received] = await Promise.all([
+    db.receivableMessage.findMany({
+      where: { wamid: { in: ids } },
+      select: { wamid: true, manual: true, text: true, mediaType: true, mediaName: true, balance: true },
+    }),
+    db.receivableReply.findMany({
+      where: { wamid: { in: ids } },
+      select: { wamid: true, text: true, buttonText: true, mediaType: true, mediaName: true },
+    }),
+  ]);
+  const out: Record<string, QuotedMessage> = {};
+  for (const m of sent) {
+    if (!m.wamid) continue;
+    const text = !m.manual
+      ? `Bakiye hatırlatma şablonu${m.balance !== null ? ` · ₺${Number(m.balance).toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : ""}`
+      : m.mediaType
+        ? `${m.mediaType === "image" ? "📷" : "📄"} ${m.mediaName ?? "Dosya"}${m.text ? ` · ${m.text}` : ""}`
+        : (m.text ?? "");
+    out[m.wamid] = { from: "us", text: text.slice(0, 300) };
+  }
+  for (const r of received) out[r.wamid] = { from: "customer", text: (replySummary(r) ?? "").slice(0, 300) };
+  return out;
 }
 
 async function ensureFirm(db: Db, firmRef: string, title: string) {

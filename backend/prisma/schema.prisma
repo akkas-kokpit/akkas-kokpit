@@ -3479,6 +3479,8 @@ model ReceivableMessage {
   reminderId   Int?
   /// WhatsApp mesaj numarası (wamid). Kapso'ya iletilemediyse boş.
   wamid        String?        @unique
+  /// Alıntıyla yanıt: yanıtlanan mesajın wamid'i (müşterinin ya da bizim)
+  replyTo      String?
   status       OutboundStatus
   error        String?
   sentById     Int?
@@ -3500,6 +3502,8 @@ model ReceivableReply {
   firm           ReceivableFirm? @relation(fields: [firmId], references: [id], onDelete: SetNull)
   phone          String
   wamid          String          @unique
+  /// Müşteri bir mesajı alıntılayarak yazdıysa o mesajın wamid'i
+  replyTo        String?
   text           String?
   /// Basılan butonun yazısı
   buttonText     String?

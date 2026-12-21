@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   BellPlus,
@@ -15,6 +15,7 @@ import {
   MessageCircle,
   Paperclip,
   Phone,
+  Reply,
   SendHorizontal,
   TriangleAlert,
   X,
@@ -118,9 +119,12 @@ export function FirmPanel({
   viewAll = false,
   collectors = [],
   guardRef,
+  compact = false,
   onClose,
   onChanged,
 }: {
+  /** Gelen kutusu: üst özet kısa (takvim ve son not "Ayrıntılar"da), sohbet kalan yüksekliği doldurur */
+  compact?: boolean;
   /** Kaydedilmemiş not varken panel dışından gelen kapatma / başka firma açma bunu çağırır */
   guardRef?: React.MutableRefObject<((proceed: () => void) => void) | null>;
   /** Var olan Tahsilat Takibi değerleri (taşıma önerileri) */
@@ -325,7 +329,9 @@ export function FirmPanel({
           }}
         />
         {details && <FirmInsights row={row} />}
-        <PaymentCalendarStrip calendar={current ? current.calendar : undefined} compact={!details} />
+        {(!compact || details) && (
+          <PaymentCalendarStrip calendar={current ? current.calendar : undefined} compact={!details} />
+        )}
         {details ? (
           <>
             <div className="grid grid-cols-3 gap-1.5 text-xs">
@@ -392,7 +398,7 @@ export function FirmPanel({
             </span>
           </div>
         )}
-        {firm?.notes?.[0] && (
+        {firm?.notes?.[0] && (!compact || details) && (
           <button
             type="button"
             onClick={() => setTab("notes")}
@@ -413,7 +419,7 @@ export function FirmPanel({
           className="flex w-fit items-center gap-1 text-[11px] font-medium text-primary hover:underline"
           aria-expanded={details}
         >
-          {details ? "Kısalt" : "Ayrıntılar (takvim, kartlar, DİA bilgisi)"}
+          {details ? "Kısalt" : compact ? "Ayrıntılar (takvim, son not, kartlar)" : "Ayrıntılar (takvim, kartlar, DİA bilgisi)"}
           <ChevronDown className={cn("size-3.5 transition-transform", details && "rotate-180")} aria-hidden />
         </button>
         {current?.error && <ErrorNote>{current.error}</ErrorNote>}
@@ -451,11 +457,17 @@ export function FirmPanel({
         </TabButton>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
+      <div
+        className={cn(
+          "min-h-0 flex-1 overflow-y-auto",
+          compact && tab === "whatsapp" ? "flex flex-col px-4 py-2" : "px-5 py-3",
+        )}
+      >
         {!current && <p className="text-xs text-muted-foreground">Yükleniyor…</p>}
 
         {firm && canSend && tab === "whatsapp" && (
           <WhatsAppSection
+            fill={compact}
             firm={firm}
             canSend={canSend}
             kapsoReady={kapsoReady}
@@ -463,8 +475,8 @@ export function FirmPanel({
             unreachable={row.firm.contact.unreachable ?? 0}
             onSend={(force) => void sendOne(force)}
             onHandle={(id) => run(async () => (await handleReceivableReply(id)) ?? (await fetchReceivableFirm(row.firmRef)))}
-            onReply={(text) => run(() => sendReceivableReply(row.firmRef, text))}
-            onSendFile={(file, caption) => run(() => sendReceivableMedia(row.firmRef, file, caption))}
+            onReply={(text, replyTo) => run(() => sendReceivableReply(row.firmRef, text, replyTo))}
+            onSendFile={(file, caption, replyTo) => run(() => sendReceivableMedia(row.firmRef, file, caption, replyTo))}
             onOpenContacts={() => setTab("contacts")}
           />
         )}
@@ -990,7 +1002,57 @@ function Ticks({ status }: { status: ReceivableFirmDetail["messages"][number]["s
 }
 
 /** WhatsApp sohbet görünümü: eskiden yeniye, gün ayraçlı; aramalar ortada not olarak */
-function ChatView({ items }: { items: TimelineItem[] }) {
+/** Balonun içindeki metnin kısa hali (alıntı için) */
+function quoteOf(item: TimelineItem): ChatQuote | null {
+  if (item.kind === "out") {
+    if (!item.m.wamid) return null;
+    const text = item.m.media
+      ? `${item.m.media.type === "image" ? "📷" : "📄"} ${item.m.media.name ?? "Dosya"}${item.m.text ? ` · ${item.m.text}` : ""}`
+      : item.m.manual
+        ? (item.m.text ?? "")
+        : `Bakiye hatırlatma şablonu${item.m.balance !== null ? ` · ${formatMoney(item.m.balance)}` : ""}`;
+    return { wamid: item.m.wamid, from: "us", text };
+  }
+  if (item.kind === "in" && item.r.wamid && !item.r.reaction) {
+    const text = item.r.action
+      ? REPLY_ACTION_LABELS[item.r.action]
+      : item.r.media
+        ? `${item.r.media.type === "image" ? "📷 Görsel" : `📄 ${item.r.media.name ?? "Belge"}`}${item.r.text && !item.r.media.guessed ? ` · ${item.r.text}` : ""}`
+        : (item.r.text ?? "");
+    return { wamid: item.r.wamid, from: "customer", text };
+  }
+  return null;
+}
+
+/** Balonun yanındaki "Yanıtla" düğmesi (üzerine gelince görünür) */
+function QuoteButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title="Alıntılayarak yanıtla"
+      aria-label="Alıntılayarak yanıtla"
+      className="flex size-7 shrink-0 items-center justify-center self-center rounded-full bg-white/80 text-slate-500 opacity-0 shadow-sm transition-opacity hover:text-slate-900 focus-visible:opacity-100 group-hover:opacity-100"
+    >
+      <Reply className="size-4" aria-hidden />
+    </button>
+  );
+}
+
+function ChatView({
+  items,
+  fill = false,
+  quotes,
+  onQuote,
+}: {
+  items: TimelineItem[];
+  /** Kalan yüksekliği doldur (gelen kutusu) */
+  fill?: boolean;
+  /** Alıntılanan mesajların özeti (wamid → kimden + metin) */
+  quotes: Record<string, { from: "us" | "customer"; text: string }>;
+  /** Verilirse balonların yanında "Yanıtla" düğmesi çıkar */
+  onQuote?: (quote: ChatQuote) => void;
+}) {
   // Yalnız sohbet kutusu en alta kayar (panelin kendisi kaymaz)
   // Görsel sonradan yüklenip boy uzayınca da en altta kalır (kullanıcı yukarı kaydırmadıysa)
   const box = useRef<HTMLDivElement>(null);
@@ -1012,6 +1074,26 @@ function ChatView({ items }: { items: TimelineItem[] }) {
     observer.observe(inner);
     return () => observer.disconnect();
   }, []);
+  // Alıntıya tıklayınca o mesaja kaydır ve kısa süre vurgula
+  const goTo = (wamid: string) => {
+    const el = box.current?.querySelector<HTMLElement>(`[data-wamid="${CSS.escape(wamid)}"]`);
+    if (!el) return;
+    stick.current = false;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.classList.add("ring-2", "ring-amber-400");
+    window.setTimeout(() => el.classList.remove("ring-2", "ring-amber-400"), 1600);
+  };
+  const quoteBox = (wamid: string | null | undefined) => {
+    if (!wamid) return null;
+    const q = quotes[wamid];
+    return (
+      <QuoteBox
+        quote={{ wamid, from: q?.from ?? "customer", text: q?.text ?? "Önceki bir mesaj" }}
+        onClick={() => goTo(wamid)}
+        className="mb-1"
+      />
+    );
+  };
   return (
     <div
       ref={box}
@@ -1019,7 +1101,10 @@ function ChatView({ items }: { items: TimelineItem[] }) {
         const el = e.currentTarget;
         stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
       }}
-      className="max-h-[max(280px,calc(100dvh-420px))] min-h-40 overflow-y-auto rounded-lg border border-border bg-[#efeae2] p-3 dark:bg-muted/40"
+      className={cn(
+        "min-h-40 overflow-y-auto rounded-lg border border-border bg-[#efeae2] p-3 dark:bg-muted/40",
+        fill ? "!shrink flex-1" : "max-h-[max(280px,calc(100dvh-420px))]",
+      )}
     >
       <ol ref={list} className="flex flex-col gap-1.5">
         {items.map((item, i) => {
@@ -1034,7 +1119,13 @@ function ChatView({ items }: { items: TimelineItem[] }) {
                 </span>
               )}
               {item.kind === "out" ? (
-                <div className="ml-auto max-w-[80%] rounded-lg rounded-tr-none bg-[#d9fdd3] px-2.5 py-1.5 text-xs text-slate-900 shadow-sm">
+                <div className="group ml-auto flex max-w-[85%] items-start gap-1">
+                {onQuote && quoteOf(item) && <QuoteButton onClick={() => onQuote(quoteOf(item)!)} />}
+                <div
+                  data-wamid={item.m.wamid ?? undefined}
+                  className="min-w-0 rounded-lg rounded-tr-none bg-[#d9fdd3] px-2.5 py-1.5 text-xs text-slate-900 shadow-sm transition-shadow"
+                >
+                  {quoteBox(item.m.replyTo)}
                   {item.m.media ? (
                     <div className="flex flex-col gap-1">
                       <ReplyMediaView replyId={item.m.id} media={item.m.media} sent />
@@ -1056,6 +1147,7 @@ function ChatView({ items }: { items: TimelineItem[] }) {
                     <Ticks status={item.m.status} />
                   </span>
                 </div>
+                </div>
               ) : item.kind === "in" && item.r.reaction ? (
                 // Emoji tepkisi: WhatsApp'taki gibi küçük etiket, cevap sayılmaz
                 <span
@@ -1066,7 +1158,12 @@ function ChatView({ items }: { items: TimelineItem[] }) {
                   tepki verdi · {timeLabel(item.r.receivedAt)}
                 </span>
               ) : item.kind === "in" ? (
-                <div className="mr-auto max-w-[80%] rounded-lg rounded-tl-none bg-white px-2.5 py-1.5 text-xs text-slate-900 shadow-sm">
+                <div className="group mr-auto flex max-w-[85%] items-start gap-1">
+                <div
+                  data-wamid={item.r.wamid}
+                  className="min-w-0 rounded-lg rounded-tl-none bg-white px-2.5 py-1.5 text-xs text-slate-900 shadow-sm transition-shadow"
+                >
+                  {quoteBox(item.r.replyTo)}
                   {item.r.otherFirm && (
                     <span className="block text-[10px] font-medium text-sky-700">{item.r.otherFirm} mesajına (aynı numara)</span>
                   )}
@@ -1098,6 +1195,8 @@ function ChatView({ items }: { items: TimelineItem[] }) {
                     <span>{timeLabel(item.r.receivedAt)}</span>
                   </span>
                 </div>
+                {onQuote && quoteOf(item) && <QuoteButton onClick={() => onQuote(quoteOf(item)!)} />}
+                </div>
               ) : (
                 <span className="mx-auto flex max-w-[90%] items-center gap-1 rounded-md bg-[#fff5c4] px-2 py-1 text-center text-[11px] text-slate-700 shadow-sm">
                   {item.l.text.startsWith("Arandı:") ? (
@@ -1121,6 +1220,7 @@ function ChatView({ items }: { items: TimelineItem[] }) {
 }
 
 function WhatsAppSection({
+  fill = false,
   firm,
   canSend,
   kapsoReady,
@@ -1141,10 +1241,15 @@ function WhatsAppSection({
   onOpenContacts: () => void;
   onSend: (force?: boolean) => void;
   onHandle: (id: number) => void;
-  onReply: (text: string) => Promise<boolean>;
-  onSendFile: (file: File, caption: string) => Promise<boolean>;
+  onReply: (text: string, replyTo: string | null) => Promise<boolean>;
+  onSendFile: (file: File, caption: string, replyTo: string | null) => Promise<boolean>;
+  /** Kalan yüksekliği doldur (gelen kutusu) */
+  fill?: boolean;
 }) {
   const pending = firm.replies.filter((r) => !r.handledAt);
+  /** Alıntıyla yanıt: ↩ ile seçilen mesaj */
+  const [quote, setQuote] = useState<ChatQuote | null>(null);
+  const canQuote = canSend && !!firm.replyWindowUntil && kapsoReady;
   // Numara = sohbet: "İşlendi" o numaranın bekleyen hepsini işler; numara başına tek kart (en son gelen)
   const pendingByPhone = [...new Set(pending.map((r) => r.phone))].map((phone) => {
     const list = pending.filter((r) => r.phone === phone);
@@ -1159,9 +1264,9 @@ function WhatsAppSection({
   const [confirmForce, setConfirmForce] = useState(false);
 
   return (
-    <section className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 text-sm font-semibold">
+    <section className={cn("flex flex-col gap-2", fill && "min-h-0 flex-1 [&>*]:shrink-0")}>
+      <div className={cn("flex flex-wrap items-center gap-2", fill ? "justify-end" : "justify-between")}>
+        <h3 className={cn("flex items-center gap-2 text-sm font-semibold", fill && "sr-only")}>
           <MessageCircle className="size-4" aria-hidden />
           WhatsApp
         </h3>
@@ -1256,8 +1361,8 @@ function WhatsAppSection({
                   ? `${REPLY_MEDIA_LABELS[r.media.type]} gönderdi`
                   : "Cevap yazdı"}
             </span>
-            {r.text && !r.action && !r.media?.guessed && <span className="line-clamp-2">“{r.text}”</span>}
-            <span className="text-[11px] text-muted-foreground">
+            {r.text && !r.action && !r.media?.guessed && !fill && <span className="line-clamp-2">“{r.text}”</span>}
+            <span className={cn("text-[11px] text-muted-foreground", fill && "hidden")}>
               {formatDateTime(r.receivedAt)} · {formatPhone(`+${r.phone}`)}
               {r.otherFirm && ` · ${r.otherFirm} mesajına cevap (aynı numara)`}
             </span>
@@ -1273,15 +1378,17 @@ function WhatsAppSection({
       {timeline.length === 0 ? (
         <p className="text-xs text-muted-foreground">Bu firmaya henüz WhatsApp mesajı gönderilmedi.</p>
       ) : (
-        <ChatView items={timeline} />
+        <ChatView items={timeline} fill={fill} quotes={firm.quotes ?? {}} onQuote={canQuote ? setQuote : undefined} />
       )}
 
       {canSend && (
         <ReplyBox
-          key={firm.replies[0]?.id ?? "yok"}
+          slim={fill}
           until={firm.replyWindowUntil}
           hasReplies={firm.replies.length > 0}
           disabled={busy || !kapsoReady}
+          quote={quote}
+          onClearQuote={() => setQuote(null)}
           onReply={onReply}
           onSendFile={onSendFile}
         />
@@ -1342,54 +1449,104 @@ function FirmInsights({ row }: { row: ReceivableRow }) {
 
 const FILE_ACCEPT = ".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt";
 const FILE_OK = /\.(pdf|jpe?g|png|docx?|xlsx?|pptx?|txt)$/i;
+const IS_IMAGE = /\.(jpe?g|png)$/i;
+/** Tek seferde en fazla bu kadar dosya (her biri ayrı WhatsApp mesajı olarak gider) */
+const MAX_FILES = 10;
 
 const fileSize = (n: number) =>
   n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
 
+/** Alıntıyla yanıt: yanıtlanan mesaj */
+export type ChatQuote = { wamid: string; from: "us" | "customer"; text: string };
+
+/** Alıntı kutusu (WhatsApp'taki gibi sol çizgili): balonun içinde ve yazı kutusunun üstünde */
+function QuoteBox({ quote, onClick, className }: { quote: ChatQuote; onClick?: () => void; className?: string }) {
+  const body = (
+    <>
+      <span className={cn("block text-[10px] font-semibold", quote.from === "us" ? "text-emerald-700" : "text-violet-700")}>
+        {quote.from === "us" ? "Siz" : "Müşteri"}
+      </span>
+      <span className="line-clamp-2 whitespace-pre-wrap text-[11px] text-slate-600">{quote.text || "mesaj"}</span>
+    </>
+  );
+  const cls = cn(
+    "block w-full rounded-md border-l-4 bg-black/5 px-2 py-1 text-left",
+    quote.from === "us" ? "border-emerald-500" : "border-violet-500",
+    className,
+  );
+  return onClick ? (
+    <button type="button" onClick={onClick} className={cn(cls, "hover:bg-black/10")} title="Alıntılanan mesaja git">
+      {body}
+    </button>
+  ) : (
+    <span className={cls}>{body}</span>
+  );
+}
+
+/** Seçilen dosyanın küçük önizlemesi (görselse resim, değilse dosya simgesi) */
+function FileThumb({ file }: { file: File }) {
+  const url = useMemo(() => (IS_IMAGE.test(file.name) ? URL.createObjectURL(file) : null), [file]);
+  useEffect(() => () => (url ? URL.revokeObjectURL(url) : undefined), [url]);
+  return url ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={url} alt="" className="size-10 shrink-0 rounded object-cover" />
+  ) : (
+    <span className="flex size-10 shrink-0 items-center justify-center rounded bg-red-50 text-red-700">
+      <FileText className="size-5" aria-hidden />
+    </span>
+  );
+}
+
 /**
  * WhatsApp gibi yazma çubuğu: solda ataç, ortada büyüyen yazı kutusu, sağda gönder.
- * Enter gönderir (Shift+Enter alt satır). Dosya: ataç, sürükle-bırak ya da Ctrl+V ile ekran görüntüsü;
- * seçilen dosya çubuğun üstünde kart olarak durur, yazı dosyanın açıklaması olur.
+ * Enter gönderir (Shift+Enter alt satır). Dosya: ataç (birden çok seçilebilir), sürükle-bırak
+ * ya da Ctrl+V ile ekran görüntüsü. Her dosya ayrı mesaj olarak sırayla gider; yazılan metin
+ * ilk dosyanın açıklaması olur. Alıntı seçildiyse ilk mesaj o mesaja yanıt olarak gider.
  */
 function ReplyBox({
+  slim = false,
   until,
   hasReplies,
   disabled,
+  quote,
+  onClearQuote,
   onReply,
   onSendFile,
 }: {
   until: string | null;
   hasReplies: boolean;
   disabled: boolean;
-  onReply: (text: string) => Promise<boolean>;
-  onSendFile: (file: File, caption: string) => Promise<boolean>;
+  quote: ChatQuote | null;
+  onClearQuote: () => void;
+  onReply: (text: string, replyTo: string | null) => Promise<boolean>;
+  onSendFile: (file: File, caption: string, replyTo: string | null) => Promise<boolean>;
+  /** Kısa görünüm (gelen kutusu): alttaki ipucu satırı yalnız gönderirken görünür */
+  slim?: boolean;
 }) {
   const [text, setText] = useState("");
-  /** Seçilen dosya: gönderince yazı dosyanın altına (açıklama) gider */
-  const [file, setFile] = useState<File | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
+  /** Seçilen dosyalar: sırayla ayrı mesaj olarak gider */
+  const [files, setFiles] = useState<File[]>([]);
   const [fileError, setFileError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [sending, setSending] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
 
-  // Kalan süre açılışta bir kez hesaplanır
-  const [openedAt] = useState(() => Date.now());
+  // Kalan süre dakikada bir güncellenir (pencere açık kalsa da doğru kalsın)
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(t);
+  }, []);
   const open = !!until;
-  const hours = until ? Math.max(0, Math.floor((Date.parse(until) - openedAt) / 3_600_000)) : 0;
+  const hours = until ? Math.max(0, Math.floor((Date.parse(until) - now) / 3_600_000)) : 0;
   const canWrite = open && !disabled && !sending;
 
-  // Görsel önizlemesi
+  // Alıntı seçilince yazı kutusuna geç
   useEffect(() => {
-    if (!file || !/\.(jpe?g|png)$/i.test(file.name)) {
-      setPreview(null);
-      return;
-    }
-    const url = URL.createObjectURL(file);
-    setPreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
+    if (quote) input.current?.focus();
+  }, [quote]);
 
   // Yazı kutusu yazdıkça büyür (en fazla ~6 satır)
   useEffect(() => {
@@ -1399,33 +1556,64 @@ function ReplyBox({
     el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
   }, [text]);
 
-  const pickFile = (f: File | null) => {
+  const addFiles = (list: File[]) => {
     setFileError(null);
-    if (!f) return setFile(null);
-    if (!FILE_OK.test(f.name)) {
-      setFileError("PDF, Word, Excel, PowerPoint, metin ya da görsel (JPG, PNG) gönderilebilir.");
-      return;
+    if (!list.length) return;
+    const errors: string[] = [];
+    const ok: File[] = [];
+    for (const f of list) {
+      if (!FILE_OK.test(f.name)) {
+        errors.push(`${f.name}: bu tür gönderilemez (PDF, Word, Excel, PowerPoint, metin, JPG, PNG).`);
+      } else if (f.size > (IS_IMAGE.test(f.name) ? 5 : 16) * 1024 * 1024) {
+        errors.push(IS_IMAGE.test(f.name) ? `${f.name}: görsel en fazla 5 MB olabilir.` : `${f.name}: dosya en fazla 16 MB olabilir.`);
+      } else {
+        ok.push(f);
+      }
     }
-    const isImage = /\.(jpe?g|png)$/i.test(f.name);
-    if (f.size > (isImage ? 5 : 16) * 1024 * 1024) {
-      setFileError(isImage ? "Görsel en fazla 5 MB olabilir (büyükse PDF olarak gönderin)." : "Dosya en fazla 16 MB olabilir.");
-      return;
-    }
-    setFile(f);
+    setFiles((prev) => {
+      const merged = [...prev, ...ok.filter((f) => !prev.some((p) => p.name === f.name && p.size === f.size))];
+      if (merged.length > MAX_FILES) errors.push(`Tek seferde en fazla ${MAX_FILES} dosya gönderilebilir.`);
+      return merged.slice(0, MAX_FILES);
+    });
+    if (errors.length) setFileError(errors.join(" "));
     input.current?.focus();
   };
 
   async function send() {
-    if (!canWrite || (!file && !text.trim())) return;
+    if (!canWrite || (!files.length && !text.trim())) return;
     setSending(true);
+    setFileError(null);
     try {
-      const ok = file ? await onSendFile(file, text) : await onReply(text);
-      if (ok) {
-        setText("");
-        setFile(null);
+      if (!files.length) {
+        if (await onReply(text, quote?.wamid ?? null)) {
+          setText("");
+          onClearQuote();
+        }
+        return;
       }
+      // Dosyalar sırayla: açıklama ve alıntı yalnız ilkinde. Biri gönderilemezse kalanlar seçili kalır.
+      const queue = [...files];
+      setProgress({ done: 0, total: queue.length });
+      for (let i = 0; i < queue.length; i++) {
+        const ok = await onSendFile(queue[i], i === 0 ? text : "", i === 0 ? (quote?.wamid ?? null) : null);
+        if (!ok) {
+          setFiles(queue.slice(i));
+          if (i > 0) {
+            setText("");
+            onClearQuote();
+          }
+          return;
+        }
+        if (i === 0) {
+          setText("");
+          onClearQuote();
+        }
+        setProgress({ done: i + 1, total: queue.length });
+      }
+      setFiles([]);
     } finally {
       setSending(false);
+      setProgress(null);
       input.current?.focus();
     }
   }
@@ -1459,47 +1647,68 @@ function ReplyBox({
       onDrop={(e) => {
         e.preventDefault();
         setDragging(false);
-        if (canWrite) pickFile(e.dataTransfer.files?.[0] ?? null);
+        if (canWrite) addFiles([...(e.dataTransfer.files ?? [])]);
       }}
     >
       {dragging && (
         <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-emerald-50/90 text-sm font-medium text-emerald-800">
-          Dosyayı buraya bırakın
+          Dosyaları buraya bırakın
         </div>
       )}
 
-      <p className="px-1 text-[10px] text-muted-foreground" title="WhatsApp, müşterinin son mesajından sonraki 24 saat içinde serbest mesaj ve dosyaya izin verir. Gönderince bekleyen cevaplar işlenir.">
+      <p
+        className="px-1 text-[10px] text-muted-foreground"
+        title="WhatsApp, müşterinin son mesajından sonraki 24 saat içinde serbest mesaj ve dosyaya izin verir. Gönderince bekleyen cevaplar işlenir."
+      >
         Cevap ve dosya gönderebilirsiniz · {hours > 0 ? `${hours} saat` : "1 saatten az"} kaldı
       </p>
 
-      {file && (
-        <div className="flex items-center gap-2 rounded-lg border border-border bg-background p-1.5">
-          {preview ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={preview} alt="" className="size-12 shrink-0 rounded object-cover" />
-          ) : (
-            <span className="flex size-12 shrink-0 items-center justify-center rounded bg-red-50 text-red-700">
-              <FileText className="size-6" aria-hidden />
-            </span>
-          )}
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-xs font-medium" title={file.name}>
-              {file.name}
-            </span>
-            <span className="text-[11px] text-muted-foreground">
-              {fileSize(file.size)} · yazdığınız metin dosyanın altına açıklama olarak gider
-            </span>
-          </span>
+      {quote && (
+        <div className="flex items-start gap-1.5 rounded-lg bg-background p-1.5">
+          <QuoteBox quote={quote} className="min-w-0 flex-1" />
           <button
             type="button"
-            onClick={() => setFile(null)}
+            onClick={onClearQuote}
             disabled={sending}
             className="rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-            aria-label="Dosyayı kaldır"
+            aria-label="Alıntıyı kaldır"
           >
             <X className="size-4" aria-hidden />
           </button>
         </div>
+      )}
+
+      {files.length > 0 && (
+        <ul className="flex flex-col gap-1 rounded-lg border border-border bg-background p-1.5">
+          {files.map((f, i) => (
+            <li key={`${f.name}-${f.size}-${i}`} className="flex items-center gap-2">
+              <FileThumb file={f} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-xs font-medium" title={f.name}>
+                  {f.name}
+                </span>
+                <span className="text-[11px] text-muted-foreground">
+                  {fileSize(f.size)}
+                  {i === 0 && text.trim() ? " · yazdığınız metin bu dosyanın altına gider" : ""}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setFiles((prev) => prev.filter((_, j) => j !== i))}
+                disabled={sending}
+                className="rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                aria-label={`${f.name} dosyasını kaldır`}
+              >
+                <X className="size-4" aria-hidden />
+              </button>
+            </li>
+          ))}
+          {files.length > 1 && (
+            <li className="px-1 text-[10px] text-muted-foreground">
+              {files.length} dosya, WhatsApp&apos;taki gibi ayrı mesajlar olarak sırayla gider.
+            </li>
+          )}
+        </ul>
       )}
       {fileError && <p className="px-1 text-[11px] font-medium text-red-700">{fileError}</p>}
 
@@ -1507,18 +1716,19 @@ function ReplyBox({
         <input
           ref={fileInput}
           type="file"
+          multiple
           accept={FILE_ACCEPT}
           className="hidden"
           onChange={(e) => {
-            pickFile(e.target.files?.[0] ?? null);
+            addFiles([...(e.target.files ?? [])]);
             e.target.value = "";
           }}
         />
         <button
           type="button"
-          disabled={!canWrite}
+          disabled={!canWrite || files.length >= MAX_FILES}
           onClick={() => fileInput.current?.click()}
-          title="Dosya ekle: PDF, Word, Excel, görsel (en fazla 16 MB; görsel 5 MB). Sürükleyip bırakabilir ya da ekran görüntüsünü Ctrl+V ile yapıştırabilirsiniz."
+          title={`Dosya ekle (birden çok seçebilirsiniz, en fazla ${MAX_FILES}): PDF, Word, Excel, görsel. Sürükleyip bırakabilir ya da ekran görüntüsünü Ctrl+V ile yapıştırabilirsiniz.`}
           aria-label="Dosya ekle"
           className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-background hover:text-foreground disabled:opacity-50"
         >
@@ -1529,40 +1739,55 @@ function ReplyBox({
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            // Enter gönderir, Shift+Enter alt satır (Türkçe klavyede yazım sırasında değil)
+            // Enter gönderir, Shift+Enter alt satır; Esc alıntıyı kaldırır
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               void send();
+            } else if (e.key === "Escape" && quote) {
+              e.preventDefault();
+              onClearQuote();
             }
           }}
           onPaste={(e) => {
-            // Ekran görüntüsü yapıştırma
-            const item = [...e.clipboardData.items].find((i) => i.kind === "file" && /^image\/(png|jpe?g)$/.test(i.type));
-            const pasted = item?.getAsFile();
-            if (!pasted) return;
+            // Ekran görüntüsü yapıştırma (birden çok olabilir)
+            const images = [...e.clipboardData.items]
+              .filter((i) => i.kind === "file" && /^image\/(png|jpe?g)$/.test(i.type))
+              .map((i) => i.getAsFile())
+              .filter((f): f is File => !!f);
+            if (!images.length) return;
             e.preventDefault();
-            const ext = pasted.type === "image/png" ? "png" : "jpg";
             const stamp = new Date().toLocaleString("sv-SE").replace(/[^0-9]/g, "").slice(0, 12);
-            pickFile(new File([pasted], `ekran-goruntusu-${stamp}.${ext}`, { type: pasted.type }));
+            addFiles(
+              images.map(
+                (img, i) =>
+                  new File([img], `ekran-goruntusu-${stamp}${images.length > 1 ? `-${i + 1}` : ""}.${img.type === "image/png" ? "png" : "jpg"}`, {
+                    type: img.type,
+                  }),
+              ),
+            );
           }}
           rows={1}
-          maxLength={file ? 1024 : 4000}
+          maxLength={files.length ? 1024 : 4000}
           disabled={!canWrite}
-          placeholder={file ? "Açıklama ekleyin (isteğe bağlı)" : "Mesaj yazın"}
+          placeholder={files.length ? "Açıklama ekleyin (isteğe bağlı)" : quote ? "Yanıtınızı yazın" : "Mesaj yazın"}
           className="max-h-[132px] min-h-9 flex-1 resize-none rounded-2xl border-0 bg-background px-3.5 py-2 text-sm leading-5 outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-60"
         />
         <button
           type="button"
-          disabled={!canWrite || (!file && !text.trim())}
+          disabled={!canWrite || (!files.length && !text.trim())}
           onClick={() => void send()}
-          title={file ? "Dosyayı gönder (Enter)" : "Gönder (Enter)"}
-          aria-label={file ? "Dosyayı gönder" : "Gönder"}
+          title={files.length > 1 ? `${files.length} dosyayı gönder (Enter)` : files.length ? "Dosyayı gönder (Enter)" : "Gönder (Enter)"}
+          aria-label={files.length ? "Dosyaları gönder" : "Gönder"}
           className="flex size-9 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white hover:bg-emerald-700 disabled:bg-emerald-600/40"
         >
           {sending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <SendHorizontal className="size-4" aria-hidden />}
         </button>
       </div>
-      <p className="px-1 text-[10px] text-muted-foreground">Enter: gönder · Shift+Enter: alt satır · dosyayı sürükleyip bırakabilir ya da Ctrl+V ile yapıştırabilirsiniz</p>
+      <p className={cn("px-1 text-[10px] text-muted-foreground", slim && !progress && "hidden")}>
+        {progress
+          ? `Gönderiliyor: ${progress.done} / ${progress.total}`
+          : "Enter: gönder · Shift+Enter: alt satır · mesajın yanındaki ↩ ile alıntılayarak yanıtlayın · dosyaları sürükleyip bırakabilir ya da Ctrl+V ile yapıştırabilirsiniz"}
+      </p>
     </div>
   );
 }
