@@ -1,12 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { Search } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Search, X } from "lucide-react";
 
 import { SidePanel } from "@/components/side-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { PageHeader } from "@/components/ui/page-header";
 import {
   fetchWageCards,
   formatAmount,
@@ -20,7 +20,7 @@ import {
 } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
 
-import { Cell, errorText, FormField, HeadCell, Notice, PayrollTabs, selectClass, TableCard } from "./payroll-shared";
+import { Cell, errorText, FormField, HeadCell, Notice, PayrollActionBar, PayrollHeader, selectClass, TableCard } from "./payroll-shared";
 
 type Filter = "all" | "with" | "without";
 
@@ -28,6 +28,7 @@ const DISCOUNT_LABELS = { NONE: "Yok", STANDARD: "2 puan", MANUFACTURING: "5 pua
 
 /** Ücret kartları: kimin bordrosu yapılır, aylık brüt ve ayarlar */
 export function WageCardsScreen() {
+  const router = useRouter();
   const [rows, setRows] = useState<WageCardRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -63,10 +64,10 @@ export function WageCardsScreen() {
   const withCard = (rows ?? []).filter((row) => row.card?.isActive).length;
 
   return (
-    <div className="flex flex-col gap-4">
-      <PageHeader title="Ücret Kartları" description="Bordrosu yapılacak kişiler ve bordroya esas ücretleri.">
-        <PayrollTabs />
-      </PageHeader>
+    <div className="flex min-h-full flex-1 flex-col gap-3">
+      <PayrollHeader
+        title="Ücret Kartları" description="Bordrosu yapılacak kişiler ve bordroya esas ücretleri."
+      />
 
       {error && <Notice tone="error">{error}</Notice>}
 
@@ -167,6 +168,13 @@ export function WageCardsScreen() {
           }}
         />
       )}
+
+      <PayrollActionBar>
+        <Button variant="ghost" onClick={() => router.push("/bordrolama")}>
+          <X aria-hidden />
+          Vazgeç
+        </Button>
+      </PayrollActionBar>
     </div>
   );
 }
@@ -275,7 +283,7 @@ function WageCardPanel({ row, onClose, onSaved }: { row: WageCardRow; onClose: (
         <fieldset className="flex flex-col gap-3 rounded-xl border border-border p-3">
           <legend className="px-1 text-sm font-medium">Devreden kümülatif GV matrahı</legend>
           <p className="text-xs text-muted-foreground">
-            Yıl içinde bordrosu başka programda (ör. DİA) yapılan aylar için. Kokpit&apos;te ilk bordrodan önceki ayın kümülatif matrahını yazın.
+            Yıl içinde bordrosu başka programda yapılan aylar için. Kokpit&apos;te ilk bordrodan önceki ayın kümülatif matrahını yazın.
           </p>
           <Input inputMode="decimal" value={opening} onChange={(e) => setOpening(e.target.value)} placeholder="0,00" />
           <div className="grid grid-cols-2 gap-3">

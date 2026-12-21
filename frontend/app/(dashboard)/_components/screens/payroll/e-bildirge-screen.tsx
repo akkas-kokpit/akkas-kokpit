@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { ExternalLink, Save, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { PageHeader } from "@/components/ui/page-header";
 import {
   exportSgk,
   fetchSgkScreen,
@@ -24,7 +23,7 @@ import { cn } from "@/lib/utils";
 
 import { FormRow } from "./lookup-field";
 import { PickList } from "./pick-list";
-import { errorText, Notice, PayrollTabs, usePayrollPeriod } from "./payroll-shared";
+import { errorText, Notice, PayrollActionBar, PayrollHeader, usePayrollPeriod } from "./payroll-shared";
 
 const EBILDIRGE_URL = "https://ebildirge.sgk.gov.tr/EBildirgeV2";
 
@@ -179,10 +178,10 @@ export function EBildirgeScreen() {
   const field = "flex-1";
 
   return (
-    <div className="flex flex-col gap-3">
-      <PageHeader title="E-Bildirge Hazırlama" description="Aylık prim ve hizmet belgesi: seçilen ayın hesaplanmış bordrolarından sigortalı listesi.">
-        <PayrollTabs />
-      </PageHeader>
+    <div className="flex min-h-full flex-1 flex-col gap-3">
+      <PayrollHeader
+        title="E-Bildirge Hazırlama" description="Aylık prim ve hizmet belgesi: seçilen ayın hesaplanmış bordrolarından sigortalı listesi."
+      />
 
       <fieldset className="min-w-0 rounded-lg border border-border bg-muted/30 p-3 sm:p-4">
         <legend className="px-1 text-sm">Parametreler</legend>
@@ -280,27 +279,6 @@ export function EBildirgeScreen() {
         </div>
       </fieldset>
 
-      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:justify-center [&>button]:text-xs sm:[&>button]:text-sm">
-        <Button onClick={() => void save()} disabled={busy || lineCount === 0}>
-          <Save aria-hidden />
-          Dosyaya Kaydet
-        </Button>
-        <Button
-          variant="outline"
-          onClick={() => {
-            if (window.confirm("SGK e-Bildirge sitesi yeni sekmede açılacak. Giriş SGK kullanıcı adı ve şifrelerinizle sitede yapılır; Kokpit bu bilgileri tutmaz. Devam edilsin mi?")) {
-              window.open(EBILDIRGE_URL, "_blank", "noopener,noreferrer");
-            }
-          }}
-        >
-          <ExternalLink aria-hidden />
-          E-Bildirgeden Gönder
-        </Button>
-        <Button variant="secondary" className="col-span-2 sm:col-span-1" onClick={() => router.push("/bordrolama")}>
-          <X aria-hidden />
-          Vazgeç
-        </Button>
-      </div>
 
       {error && <Notice tone="error">{error}</Notice>}
       {message && <Notice tone={message.tone}>{message.text}</Notice>}
@@ -416,6 +394,28 @@ export function EBildirgeScreen() {
           </table>
         </section>
       )}
+
+      <PayrollActionBar>
+        <Button onClick={() => void save()} disabled={busy || lineCount === 0}>
+          <Save aria-hidden />
+          Dosyaya Kaydet
+        </Button>
+        <Button
+          variant="outline"
+          onClick={() => {
+            if (window.confirm("SGK e-Bildirge sitesi yeni sekmede açılacak. Giriş SGK kullanıcı adı ve şifrelerinizle sitede yapılır; Kokpit bu bilgileri tutmaz. Devam edilsin mi?")) {
+              window.open(EBILDIRGE_URL, "_blank", "noopener,noreferrer");
+            }
+          }}
+        >
+          <ExternalLink aria-hidden />
+          E-Bildirgeden Gönder
+        </Button>
+        <Button variant="secondary" onClick={() => router.push("/bordrolama")}>
+          <X aria-hidden />
+          Vazgeç
+        </Button>
+      </PayrollActionBar>
     </div>
   );
 }
