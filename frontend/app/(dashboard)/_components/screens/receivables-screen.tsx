@@ -35,6 +35,8 @@ import { hasPermission } from "../../_lib/permissions";
 import { useTrainingTab } from "../training/training-context";
 import { ErrorNote } from "./offers/offer-ui";
 import { FirmPanel } from "./receivables/firm-dialog";
+import { InboxView } from "./receivables/inbox-view";
+import { playMessageSound, useReceivablesLive } from "./receivables/live";
 import { RiskView } from "./receivables/risk-view";
 import { groupByFirm, rowUnits, unitKey, type DisplayRow } from "./receivables/rows";
 import { SendDialog, sendTargets } from "./receivables/send-dialog";
@@ -60,12 +62,14 @@ import { ReceivableUploadView } from "./receivables/upload-view";
  */
 
 type Mode = "list" | "upload" | "imports";
-type View = "today" | "table" | "risk";
+type View = "today" | "table" | "risk" | "whatsapp";
 
 const VIEWS: { key: View; label: string }[] = [
   { key: "today", label: "Bugün" },
   { key: "table", label: "Tüm firmalar" },
   { key: "risk", label: "Genel durum" },
+  // WhatsApp Web gibi gelen kutusu: yalnız "WhatsApp mesajı gönder" yetkisiyle
+  { key: "whatsapp", label: "WhatsApp" },
 ];
 
 const errorText = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
@@ -172,6 +176,13 @@ export function ReceivablesScreen() {
     }
   }
 
+  // Canlı: müşteri yazınca ya da cevap görülünce / işlenince liste sayfa yenilenmeden güncellenir.
+  // Yeni mesajda kısa bir ses çalar (gelen kutusundaki zil düğmesiyle kapatılır).
+  useReceivablesLive(canSend && mode === "list" && !importId, (change) => {
+    if (change.newReply) playMessageSound();
+    if (change.newReply || change.work) void refreshQuietly();
+  });
+
   const rawRows = useMemo(() => data?.rows ?? [], [data]);
   /** Firma bütün grup şirketleriyle (gönderim penceresi, sayılar) */
   const allFirms = useMemo(() => groupByFirm(rawRows, null), [rawRows]);
@@ -204,6 +215,7 @@ export function ReceivablesScreen() {
       .sort((a, b) => a.name.localeCompare(b.name, "tr"));
   }, [rawRows, data?.groupCompanies, data?.unitDates]);
   /** Tahsilat takibi / sorumlu süzgecinden geçen firmalar (Bugün, Tüm firmalar, Genel durum) */
+  const waPending = useMemo(() => allFirms.filter((r) => r.firm.reply).length, [allFirms]);
   const visibleFirms = useMemo(() => applyAssignmentFilter(selectedFirms, assignFilter), [selectedFirms, assignFilter]);
   /** Var olan Tahsilat Takibi değerleri (taşırken öneri) */
   const knownCollectors = useMemo(
@@ -278,7 +290,7 @@ export function ReceivablesScreen() {
 
         {data && current && (
           <nav className="flex rounded-lg border border-border bg-muted/40 p-0.5" aria-label="Görünüm">
-            {VIEWS.map((v) => (
+            {VIEWS.filter((v) => v.key !== "whatsapp" || canSend).map((v) => (
               <button
                 key={v.key}
                 type="button"
@@ -290,6 +302,14 @@ export function ReceivablesScreen() {
                 )}
               >
                 {v.label}
+                {v.key === "whatsapp" && waPending > 0 && (
+                  <span
+                    className="ml-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-emerald-600 px-1 text-[10px] font-semibold text-white tabular-nums"
+                    title={`${waPending} firmanın işlenmemiş WhatsApp cevabı var`}
+                  >
+                    {waPending}
+                  </span>
+                )}
               </button>
             ))}
           </nav>
@@ -433,6 +453,20 @@ export function ReceivablesScreen() {
       )}
 
       {data && current && view === "risk" && <RiskView rows={visibleFirms} calendars={calendars} onOpen={openFirm} />}
+
+      {data && current && view === "whatsapp" && canSend && (
+        <InboxView
+          rows={allFirms}
+          canManage={canManage}
+          canSend={canSend}
+          kapsoReady={data.kapso.canSend}
+          today={data.today}
+          viewAll={data.viewAll !== false}
+          collectors={knownCollectors}
+          guardRef={leaveGuard}
+          onChanged={() => void refreshQuietly()}
+        />
+      )}
 
       {data && openedRow && (
         <SidePanel

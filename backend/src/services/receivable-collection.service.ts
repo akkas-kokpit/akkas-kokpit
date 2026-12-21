@@ -68,6 +68,7 @@ const MEDIA_SUMMARY: Record<MediaType, string> = {
 /** Listelerde gösterilecek cevap yazısı: buton > görsel özeti (+ açıklama) > yazı */
 export function replySummary(r: { buttonText: string | null; text: string | null; mediaType?: string | null }) {
   if (r.buttonText) return r.buttonText;
+  if (r.mediaType === "reaction") return `${r.text ?? ""} ile tepki verdi`.trim();
   const type = (r.mediaType as MediaType | null | undefined) ?? guessMediaType(r.text);
   if (type) return `${MEDIA_SUMMARY[type] ?? "Dosya gönderdi"}${r.mediaType && r.text ? `: ${r.text}` : ""}`;
   return r.text;
@@ -1326,13 +1327,16 @@ export async function getFirmDetail(db: Db, firmRef: string) {
     replies: replies.map((r) => {
       // Eski kayıtta tür yok: Kapso'nun "Image attached" gibi yazısından tahmin
       const guessed = r.mediaType ? null : guessMediaType(r.text);
+      const reaction = r.mediaType === "reaction";
       return {
       id: r.id,
       phone: r.phone,
       text: r.text,
       buttonText: r.buttonText,
       /** Görsel / belge: GET /receivables/replies/:id/media ile alınır */
-      media: r.mediaType || guessed ? { type: r.mediaType ?? guessed!, mime: r.mediaMime, name: r.mediaName, guessed: !!guessed } : null,
+      /** Emoji tepkisi (👍): cevap değil, sohbette küçük etiket olarak gösterilir */
+      reaction: reaction ? r.text : null,
+      media: reaction ? null : r.mediaType || guessed ? { type: r.mediaType ?? guessed!, mime: r.mediaMime, name: r.mediaName, guessed: !!guessed } : null,
       action: r.action,
       receivedAt: r.receivedAt.toISOString(),
       handledAt: r.handledAt?.toISOString() ?? null,
@@ -1807,5 +1811,113 @@ export function summarizeInferences(actions: InferenceAction[]) {
     paid: actions.filter((a) => a.type === "paid" || a.type === "monthly_paid").length,
     broken: actions.filter((a) => a.type === "broken").length,
     items: visible.slice(0, 200).map((a) => ({ title: a.title, type: a.type, text: a.text })),
+  };
+}
+
+/* =================================================================
+ * WhatsApp gelen kutusu (WhatsApp Web gibi): son 60 günde cevap yazan firmaların sohbetleri,
+ * son hareket (gelen ya da giden) en üstte. Canlı güncelleme için hafif "değişti mi" damgası.
+ * ================================================================= */
+
+const INBOX_DAYS = 60;
+
+export type InboxItem = {
+  firmRef: string;
+  title: string;
+  phone: string;
+  /** Son hareket: gelen cevap ya da bizden giden (şablon / elle yazılan / dosya) */
+  last: { dir: "in" | "out"; text: string; at: string; status: string | null };
+  /** İşlenmemiş cevap sayısı */
+  pending: number;
+  /** Bekleyen cevabı kimse açmadı */
+  unseen: boolean;
+  seenBy: ReplySeen[];
+  /** Serbest cevap yazılabilecek son an (müşterinin son mesajı + 24 saat) */
+  windowUntil: string | null;
+};
+
+export async function inboxConversations(db: Db, allowed: Set<string> | null): Promise<InboxItem[]> {
+  const since = new Date(Date.now() - INBOX_DAYS * 86_400_000);
+  const replies = await db.receivableReply.findMany({
+    where: { firmId: { not: null }, receivedAt: { gte: since } },
+    orderBy: { receivedAt: "desc" },
+    select: {
+      firmId: true,
+      phone: true,
+      text: true,
+      buttonText: true,
+      mediaType: true,
+      receivedAt: true,
+      handledAt: true,
+      firm: { select: { firmRef: true, title: true } },
+      seen: {
+        orderBy: { seenAt: "asc" },
+        select: { seenAt: true, user: { select: { firstName: true, lastName: true } } },
+      },
+    },
+  });
+  const byFirm = new Map<number, typeof replies>();
+  for (const r of replies) {
+    if (!r.firm || (allowed && !allowed.has(r.firm.firmRef))) continue;
+    byFirm.set(r.firmId!, [...(byFirm.get(r.firmId!) ?? []), r]);
+  }
+  if (!byFirm.size) return [];
+  const outs = await db.receivableMessage.findMany({
+    where: { firmId: { in: [...byFirm.keys()] } },
+    orderBy: [{ firmId: "asc" }, { sentAt: "desc" }],
+    distinct: ["firmId"],
+    select: { firmId: true, manual: true, text: true, mediaType: true, mediaName: true, sentAt: true, status: true },
+  });
+  const outByFirm = new Map(outs.map((m) => [m.firmId, m]));
+  const items: InboxItem[] = [];
+  for (const [firmId, list] of byFirm) {
+    const lastIn = list[0];
+    const pending = list.filter((r) => !r.handledAt);
+    const out = outByFirm.get(firmId);
+    const outText = out
+      ? out.manual
+        ? out.mediaType
+          ? `${out.mediaType === "image" ? "📷" : "📄"} ${out.mediaName ?? "Dosya"}${out.text ? `: ${out.text}` : ""}`
+          : (out.text ?? "")
+        : "Bakiye hatırlatma şablonu"
+      : "";
+    const outNewer = !!out && out.sentAt > lastIn.receivedAt;
+    const windowEnd = lastIn.receivedAt.getTime() + 24 * 3_600_000;
+    items.push({
+      firmRef: lastIn.firm!.firmRef,
+      title: lastIn.firm!.title,
+      phone: trMobile(lastIn.phone),
+      last: outNewer
+        ? { dir: "out", text: outText, at: out!.sentAt.toISOString(), status: out!.status }
+        : { dir: "in", text: replySummary(lastIn) ?? "", at: lastIn.receivedAt.toISOString(), status: null },
+      pending: pending.length,
+      unseen: pending.some((r) => r.seen.length === 0),
+      seenBy: (pending[0]?.seen ?? []).map((x) => ({ name: userName(x.user) ?? "", at: x.seenAt.toISOString() })),
+      windowUntil: windowEnd > Date.now() ? new Date(windowEnd).toISOString() : null,
+    });
+  }
+  return items.sort((a, b) => b.last.at.localeCompare(a.last.at)).slice(0, 300);
+}
+
+/**
+ * Canlı güncelleme damgası: ekran birkaç saniyede bir sorar, değiştiyse yeniden yükler.
+ * - reply: görülebilen en son gelen cevabın numarası (artınca yeni mesaj sesi çalar)
+ * - work: bekleyen sayısı / görüldü / işlendi değişince değişir (listeler yenilenir)
+ * - chat: giden mesaj ve iletildi / okundu tikleri (açık sohbet yenilenir)
+ */
+export async function inboxStamp(db: Db, allowed: Set<string> | null) {
+  const scope = allowed ? { firm: { firmRef: { in: [...allowed] } } } : { firmId: { not: null } };
+  const [lastReply, replyAgg, pending, seen, msg] = await Promise.all([
+    db.receivableReply.findFirst({ where: scope, orderBy: { id: "desc" }, select: { id: true } }),
+    db.receivableReply.aggregate({ _max: { handledAt: true } }),
+    db.receivableReply.count({ where: { handledAt: null } }),
+    db.receivableReplySeen.aggregate({ _max: { id: true } }),
+    db.receivableMessage.aggregate({ _max: { id: true, deliveredAt: true, readAt: true, failedAt: true } }),
+  ]);
+  const t = (d: Date | null | undefined) => d?.getTime() ?? 0;
+  return {
+    reply: lastReply?.id ?? 0,
+    work: `${pending}:${t(replyAgg._max.handledAt)}:${seen._max.id ?? 0}`,
+    chat: `${msg._max.id ?? 0}:${t(msg._max.deliveredAt)}:${t(msg._max.readAt)}:${t(msg._max.failedAt)}`,
   };
 }
