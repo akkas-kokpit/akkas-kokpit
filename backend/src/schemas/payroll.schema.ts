@@ -122,6 +122,7 @@ export const wageCardSchema = z.object({
 });
 
 const adjustmentLine = z.object({
+  id: z.coerce.number().int().positive().nullish().transform((v) => v ?? null),
   kind: z.enum(["GROSS_EARNING", "NET_EARNING", "NET_DEDUCTION"]),
   title: z.string().trim().min(1, "Kalem adı zorunludur.").max(80, "Kalem adı en fazla 80 karakter olabilir."),
   amount: amount("Tutar").refine((value) => Number(value) > 0, "Tutar sıfırdan büyük olmalıdır."),
@@ -370,4 +371,46 @@ export const bankExportSchema = z.object({
     accountSuffix: code20,
     format: z.enum(["EXCEL", "TXT"]),
   }),
+});
+
+// Ek Ödeme ve Kesinti Fişleri (DİA PER1300)
+const fisCategory = z.enum(["EARNING", "DEDUCTION", "AID"]);
+const fisBody = z
+  .object({
+    category: fisCategory,
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tarih geçersiz."),
+    userId: id,
+    code: z.string().trim().min(1, "Kazanç / kesinti / yardım türü seçin.").max(20),
+    note: optionalNote,
+    quantity: z.coerce.number().min(0, "Birim negatif olamaz.").max(9999).default(0),
+    paymentUnit: z.enum(["AY", "GUN", "SAAT"]).default("AY"),
+    amount: amount("Tutar"),
+    isNet: z.boolean(),
+    includeInPayroll: z.boolean().default(true),
+  })
+  .refine((v) => Number(v.amount) > 0 || (v.quantity > 0 && v.paymentUnit !== "AY"), {
+    message: "Tutar girin (ya da Ödeme Türü Gün/Saat ile birim girin).",
+    path: ["amount"],
+  });
+
+export const fisListQuerySchema = z.object({
+  query: z.object({ year }),
+});
+export const fisCreateSchema = z.object({ body: fisBody });
+export const fisUpdateSchema = z.object({ params: z.object({ id }), body: fisBody });
+export const fisDeleteSchema = z.object({
+  body: z.object({ ids: z.array(id).min(1, "Silinecek fişi seçin.").max(2000) }),
+});
+export const adjustmentTypeSchema = z.object({
+  body: z.object({
+    category: fisCategory,
+    code: z.string().trim().min(1, "Kod zorunludur.").max(20, "Kod en fazla 20 karakter olabilir."),
+    name: z.string().trim().min(1, "Açıklama zorunludur.").max(80, "Açıklama en fazla 80 karakter olabilir."),
+    isNet: z.boolean(),
+    isActive: z.boolean().default(true),
+  }),
+});
+export const adjustmentTypeUpdateSchema = z.object({
+  params: z.object({ id }),
+  body: adjustmentTypeSchema.shape.body,
 });

@@ -295,6 +295,7 @@ model User {
   payrollRecurring          PayrollRecurringAdjustment[] @relation("PayrollRecurringUser")
   payrollRecurringCreated   PayrollRecurringAdjustment[] @relation("PayrollRecurringCreatedBy")
   payrollBankExports        PayrollBankExport[]          @relation("PayrollBankExportCreatedBy")
+  payrollAdjustmentsUpdated PayrollAdjustment[]          @relation("PayrollAdjustmentUpdatedBy")
 }
 
 /// Aydınlatma metni okuma kaydı (KVKK m.10: bilgilendirmenin ispatı).
@@ -4438,6 +4439,8 @@ enum PayrollAdjustmentKind {
   GROSS_EARNING // Brüte eklenir: SGK, gelir ve damga vergisine tabi (prim, ikramiye)
   NET_EARNING // Nete eklenir: vergisiz (yol, yemek istisna kısmı)
   NET_DEDUCTION // Netten düşülür (avans, icra, nafaka, özel sigorta)
+  NET_GROSSUP_EARNING // Net ek kazanç: net tutarı karşılayan brüt bulunur (vergili)
+  GROSS_DEDUCTION // Brütten düşülür (SGK ve vergi matrahını azaltır)
 }
 
 enum PayrollPaymentMethod {
@@ -4581,6 +4584,22 @@ model PayrollAdjustment {
   title       String
   amount      Decimal               @db.Decimal(14, 2)
   note        String?
+  /// DİA fişi: EARNING (ek kazanç), DEDUCTION (kesinti), AID (yardım)
+  category         String   @default("EARNING")
+  isNet            Boolean  @default(false)
+  /// İşlem kodu (PayrollAdjustmentType.code)
+  code             String?
+  /// Fiş tarihi; dönem bu tarihin ayıdır
+  date             DateTime? @db.Date
+  /// Birim (gün / saat sayısı)
+  quantity         Decimal? @db.Decimal(10, 2)
+  /// AY, GUN, SAAT
+  paymentUnit      String   @default("AY")
+  /// Girilen tutar (Gün/Saat ise birim başına); amount = bordroya yansıyan
+  unitAmount       Decimal? @db.Decimal(14, 2)
+  includeInPayroll Boolean  @default(true)
+  updatedById      Int?
+  updatedAt        DateTime? @updatedAt
   /// Sabit kazanç-kesintiden geldiyse kaynağı
   recurringId Int?
   createdById Int?
@@ -4590,6 +4609,7 @@ model PayrollAdjustment {
   recurring PayrollRecurringAdjustment? @relation(fields: [recurringId], references: [id], onDelete: SetNull)
   user      User                        @relation("PayrollAdjustmentUser", fields: [userId], references: [id], onDelete: Cascade)
   createdBy User?         @relation("PayrollAdjustmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User?         @relation("PayrollAdjustmentUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
 
   @@index([periodId, userId])
 }
@@ -4753,4 +4773,17 @@ model PayrollBankExport {
   slips     PayrollSlip[]
 
   @@index([periodId])
+}
+
+/// Ek kazanç / kesinti / yardım türleri (DİA "İşlem Kodu")
+model PayrollAdjustmentType {
+  id        Int      @id @default(autoincrement())
+  /// EARNING, DEDUCTION, AID
+  category  String
+  code      String   @unique
+  name      String
+  /// Varsayılan Net/Brüt
+  isNet     Boolean  @default(false)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
 }

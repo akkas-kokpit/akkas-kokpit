@@ -24,6 +24,7 @@ import {
   type SlipPreview,
   type TimesheetCard,
   type TimesheetInput,
+  FIS_CATEGORY_LABELS,
 } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
 
@@ -51,7 +52,7 @@ type DayKey =
 /** Ekranda saat olarak girilen, veritabanında dakika tutulan alanlar */
 type HourKey = "weekendWorkMinutes" | "nightWorkMinutes" | "overtimeMinutes" | "overtime2Minutes";
 
-type AdjustmentDraft = { key: string; kind: AdjustmentKind; title: string; amount: string; note: string; recurringId?: number | null };
+type AdjustmentDraft = { key: string; id?: number | null; kind: AdjustmentKind; title: string; amount: string; note: string; recurringId?: number | null };
 
 type Form = {
   wage: string;
@@ -121,6 +122,7 @@ function formFrom(card: TimesheetCard): Form {
     note: t.note ?? "",
     adjustments: card.adjustments.map((item) => ({
       key: `a${draftKey++}`,
+      id: item.id,
       kind: item.kind,
       title: item.title,
       amount: formatAmount(item.amount),
@@ -164,7 +166,7 @@ function toInput(form: Form): TimesheetInput | string {
     const amount = parseAmount(line.amount);
     if (!line.title.trim()) return "Ek kazanç / kesinti satırlarında kalem adı boş olamaz.";
     if (!amount || Number(amount) <= 0) return `"${line.title}" için tutar geçerli değil.`;
-    adjustments.push({ kind: line.kind, title: line.title.trim(), amount, note: line.note.trim() || null, recurringId: line.recurringId ?? null });
+    adjustments.push({ id: line.id ?? null, kind: line.kind, title: line.title.trim(), amount, note: line.note.trim() || null, recurringId: line.recurringId ?? null });
   }
   return {
     wageAmount,
@@ -727,6 +729,25 @@ export function PuantajKartiScreen() {
                 form={form}
                 update={update}
               />
+            )}
+
+            {(tab === "B" || tab === "C" || tab === "D") && (card.otherAdjustments?.length ?? 0) > 0 && (
+              <div className="mt-4 rounded-xl border border-dashed border-border p-3 text-sm">
+                <p className="mb-2 font-medium">Ek Ödeme ve Kesinti Fişleri&apos;nden gelen diğer kalemler</p>
+                <ul className="flex flex-col gap-1 text-muted-foreground">
+                  {card.otherAdjustments!.map((item) => (
+                    <li key={item.id} className="flex flex-wrap gap-x-3">
+                      <span>{FIS_CATEGORY_LABELS[item.category]} · {item.isNet ? "Net" : "Brüt"}</span>
+                      <span className="text-foreground">{item.title}</span>
+                      <span className="tabular-nums">{formatAmount(item.amount)}</span>
+                      {!item.includeInPayroll && <span className="text-amber-700 dark:text-amber-300">bordroya aktarılmıyor</span>}
+                    </li>
+                  ))}
+                </ul>
+                <Link href="/bordrolama/ek-odeme" className="mt-2 inline-block text-xs text-teal-700 underline dark:text-teal-300">
+                  Ek Ödeme ve Kesinti Fişleri&apos;nde düzenle
+                </Link>
+              </div>
             )}
 
             {tab === "E" && (

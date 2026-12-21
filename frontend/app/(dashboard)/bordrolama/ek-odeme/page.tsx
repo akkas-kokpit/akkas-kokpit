@@ -1,5 +1,5 @@
-import { AdjustmentsScreen } from "@/app/(dashboard)/_components/screens/payroll/adjustments-screen";
+import { EkOdemeScreen } from "@/app/(dashboard)/_components/screens/payroll/ek-odeme-screen";
 
-export default function AdjustmentsPage() {
-  return <AdjustmentsScreen />;
+export default function EkOdemePage() {
+  return <EkOdemeScreen />;
 }

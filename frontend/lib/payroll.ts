@@ -261,7 +261,7 @@ export type TimesheetInput = Pick<
   costCenter?: string | null;
   projectCode?: string | null;
   authCode?: string | null;
-  adjustments?: { kind: AdjustmentKind; title: string; amount: string; note: string | null; recurringId?: number | null }[];
+  adjustments?: { id?: number | null; kind: AdjustmentKind; title: string; amount: string; note: string | null; recurringId?: number | null }[];
 };
 
 export type AdjustmentKind = "GROSS_EARNING" | "NET_EARNING" | "NET_DEDUCTION";
@@ -380,6 +380,8 @@ export type TimesheetCard = {
   monthlyHours: number;
   wageCard: WageCard | null;
   adjustments: { id: number; kind: AdjustmentKind; title: string; amount: string; note: string | null; recurringId: number | null }[];
+  /** Yalnız Ek Ödeme ve Kesinti Fişleri'nden düzenlenen kalemler (net ek kazanç, brüt kesinti, bordroya aktarılmayan) */
+  otherAdjustments?: { id: number; kind: string; title: string; amount: string; isNet: boolean; category: FisCategory; includeInPayroll: boolean }[];
   slip: Slip | null;
   nextId: number | null;
 };
@@ -748,3 +750,80 @@ export const createBankExport = (body: {
   accountSuffix: string | null;
   format: BankFormat;
 }) => apiFetch<BankExportResult>("/payroll/bank/export", post(body));
+
+/* ------------------------------------------------------------------------ */
+/* Ek Ödeme ve Kesinti Fişleri (DİA PER1300)                                  */
+/* ------------------------------------------------------------------------ */
+
+export type FisCategory = "EARNING" | "DEDUCTION" | "AID";
+export type FisPaymentUnit = "AY" | "GUN" | "SAAT";
+
+export const FIS_CATEGORY_LABELS: Record<FisCategory, string> = {
+  EARNING: "Ek Kazanç",
+  DEDUCTION: "Kesinti",
+  AID: "Yardım",
+};
+
+export const FIS_UNIT_LABELS: Record<FisPaymentUnit, string> = { AY: "Ay", GUN: "Gün", SAAT: "Saat" };
+
+export type Fis = {
+  id: number;
+  category: FisCategory;
+  date: string | null;
+  person: PayrollPerson;
+  code: string | null;
+  codeName: string;
+  title: string;
+  note: string | null;
+  quantity: number;
+  paymentUnit: FisPaymentUnit;
+  amount: string;
+  isNet: boolean;
+  includeInPayroll: boolean;
+  recurringId: number | null;
+  periodStatus: PeriodStatus;
+  createdBy: string | null;
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string | null;
+};
+
+export type FisInput = {
+  category: FisCategory;
+  date: string;
+  userId: number;
+  code: string;
+  note: string | null;
+  quantity: number;
+  paymentUnit: FisPaymentUnit;
+  amount: string;
+  isNet: boolean;
+  includeInPayroll: boolean;
+};
+
+export type AdjustmentType = {
+  id: number;
+  category: FisCategory;
+  code: string;
+  name: string;
+  isNet: boolean;
+  isActive: boolean;
+  usage: number;
+};
+
+export type AdjustmentTypeInput = Omit<AdjustmentType, "id" | "usage">;
+
+export const fetchFisler = (year: number) => apiFetch<{ fisler: Fis[] }>(`/payroll/fisler?year=${year}`).then((r) => r.fisler);
+export const fetchFis = (id: number) => apiFetch<Fis>(`/payroll/fisler/${id}`);
+export const createFis = (body: FisInput) => apiFetch<Fis>("/payroll/fisler", post(body));
+export const updateFis = (id: number, body: FisInput) => apiFetch<Fis>(`/payroll/fisler/${id}`, put(body));
+export const deleteFisler = (ids: number[]) => apiFetch<{ deleted: number }>("/payroll/fisler/delete", post({ ids }));
+
+export const fetchAdjustmentTypes = () =>
+  apiFetch<{ types: AdjustmentType[] }>("/payroll/fis-turleri").then((r) => r.types);
+export const createAdjustmentType = (body: AdjustmentTypeInput) =>
+  apiFetch<{ types: AdjustmentType[] }>("/payroll/fis-turleri", post(body)).then((r) => r.types);
+export const updateAdjustmentType = (id: number, body: AdjustmentTypeInput) =>
+  apiFetch<{ types: AdjustmentType[] }>(`/payroll/fis-turleri/${id}`, put(body)).then((r) => r.types);
+export const deleteAdjustmentType = (id: number) =>
+  apiFetch<{ types: AdjustmentType[] }>(`/payroll/fis-turleri/${id}`, { method: "DELETE" }).then((r) => r.types);

@@ -6,6 +6,12 @@ import { authenticate, requirePasswordChanged, requirePermission } from "../midd
 import { validate } from "../middlewares/validate.js";
 import {
   adjustmentCreateSchema,
+  adjustmentTypeSchema,
+  adjustmentTypeUpdateSchema,
+  fisCreateSchema,
+  fisDeleteSchema,
+  fisListQuerySchema,
+  fisUpdateSchema,
   bankExportSchema,
   bulkCreateSchema,
   personnelCardSchema,
@@ -30,6 +36,19 @@ import {
   type SeveranceBody,
 } from "../schemas/payroll.schema.js";
 import { money, toFixed2 } from "../services/payroll/money.js";
+import {
+  createAdjustmentType,
+  createFis,
+  deleteAdjustmentType,
+  deleteFisler,
+  getFis,
+  listAdjustmentTypes,
+  listFisler,
+  updateAdjustmentType,
+  updateFis,
+  type AdjustmentTypeInput,
+  type FisInput,
+} from "../services/payroll/payroll-adjustment.service.js";
 import { createBankExport, getBankScreen, type BankExportInput } from "../services/payroll/payroll-bank.service.js";
 import {
   createRecurring,
@@ -317,3 +336,34 @@ payrollRouter.get("/bank", manage, validate(periodQuerySchema), handle((req) => 
 payrollRouter.post("/bank/export", manage, validate(bankExportSchema), handle((req) =>
   createBankExport(req.body as BankExportInput, req.user!.id),
 201));
+
+// Ek Ödeme ve Kesinti Fişleri (DİA PER1300)
+payrollRouter.get("/fisler", manage, validate(fisListQuerySchema), handle((req) => listFisler(Number(req.query.year))));
+
+payrollRouter.get("/fisler/:id", manage, validate(idParamSchema), handle((req) => getFis(Number(req.params.id))));
+
+payrollRouter.post("/fisler", manage, validate(fisCreateSchema), handle((req) =>
+  createFis(req.body as FisInput, req.user!.id),
+201));
+
+payrollRouter.put("/fisler/:id", manage, validate(fisUpdateSchema), handle((req) =>
+  updateFis(Number(req.params.id), req.body as FisInput, req.user!.id),
+));
+
+payrollRouter.post("/fisler/delete", manage, validate(fisDeleteSchema), handle((req) =>
+  deleteFisler((req.body as { ids: number[] }).ids),
+));
+
+payrollRouter.get("/fis-turleri", manage, handle(() => listAdjustmentTypes()));
+
+payrollRouter.post("/fis-turleri", manage, validate(adjustmentTypeSchema), handle((req) =>
+  createAdjustmentType(req.body as AdjustmentTypeInput),
+201));
+
+payrollRouter.put("/fis-turleri/:id", manage, validate(adjustmentTypeUpdateSchema), handle((req) =>
+  updateAdjustmentType(Number(req.params.id), req.body as AdjustmentTypeInput),
+));
+
+payrollRouter.delete("/fis-turleri/:id", manage, validate(idParamSchema), handle((req) =>
+  deleteAdjustmentType(Number(req.params.id)),
+));
