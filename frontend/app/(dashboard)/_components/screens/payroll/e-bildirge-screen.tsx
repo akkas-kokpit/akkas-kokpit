@@ -186,8 +186,9 @@ export function EBildirgeScreen() {
 
       <fieldset className="min-w-0 rounded-lg border border-border bg-muted/30 p-3 sm:p-4">
         <legend className="px-1 text-sm">Parametreler</legend>
-        <div className="grid min-w-0 gap-2 lg:grid-cols-2">
-          <div className="flex flex-col gap-2">
+        {/* min-w-0: uzun seçenek adı sütunu genişletip kutuları çerçeveden taşırmasın */}
+        <div className="grid min-w-0 grid-cols-1 gap-2 lg:grid-cols-2">
+          <div className="flex min-w-0 flex-col gap-2">
             <FormRow label="Firma" labelClass={label}>
               <PickList ariaLabel="Firma" className={field} value="GENEL" options={[{ value: "GENEL", label: "GENEL" }]} onChange={() => {}} disabled />
             </FormRow>
@@ -236,7 +237,7 @@ export function EBildirgeScreen() {
               />
             </FormRow>
           </div>
-          <div className="flex flex-col gap-2">
+          <div className="flex min-w-0 flex-col gap-2">
             <FormRow label="Belge Tipi" labelClass={label}>
               <PickList
                 ariaLabel="Belge Tipi"

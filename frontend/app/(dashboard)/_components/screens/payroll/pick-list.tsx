@@ -71,12 +71,14 @@ export function PickList({
         aria-label={ariaLabel}
         className={cn(
           "flex h-8 w-full min-w-0 items-center gap-1 rounded-lg border border-input bg-transparent px-2 text-left text-xs outline-none sm:text-sm dark:bg-input/30",
-          "focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
+          "focus-visible:ring-2 focus-visible:ring-ring/50",
+          // Kilitli kutu soluk değil, gri zeminle okunur kalır
+          "disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground dark:disabled:bg-muted/50",
           className,
         )}
       >
         <span className="min-w-0 flex-1 truncate">{selected?.label ?? "…"}</span>
-        <ChevronDown aria-hidden className="size-4 shrink-0 opacity-60" />
+        <ChevronDown aria-hidden className={cn("size-4 shrink-0 opacity-60", disabled && "opacity-30")} />
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
