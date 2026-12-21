@@ -44,6 +44,8 @@ import {
   PackageOpen,
   PackageCheck,
   ConciergeBell,
+  ClipboardPen,
+  ChartColumnBig,
   type LucideIcon,
   Gauge,
   Calculator,
@@ -53,6 +55,8 @@ import {
   FileUp,
   LayoutGrid,
   IdCard,
+  HardHat,
+  Building2,
 } from "lucide-react";
 
 /**
@@ -72,8 +76,10 @@ export const PERMISSION_GROUPS = [
   "İzinler",
   "Yazılım Talepleri",
   "Proje Yönetimi",
+  "Görev Yönetimi",
   "Teşvik Check-Up",
   "Müşteri ziyaretleri",
+  "İSG",
   "Çalışma Süresi Yönetim Sistemi",
   "Ziyaretçi Takip",
   "İletişim Merkezi",
@@ -100,6 +106,7 @@ export const NAVIGATION_GROUPS = {
   leaves: { title: "İzinler", icon: CalendarCheck },
   checkup: { title: "Teşvik Check-Up", icon: ClipboardCheck },
   visits: { title: "Satış", icon: Handshake },
+  isg: { title: "Akkaş İSG", icon: HardHat },
   pdks: { title: "ÇSYS", icon: Timer },
   signatures: { title: "Mail İmzası", icon: Signature },
   visitors: { title: "Ziyaretçi Takip", icon: DoorOpen, parent: "reception" },
@@ -111,6 +118,7 @@ export const NAVIGATION_GROUPS = {
   trainings: { title: "Bilgi Merkezi", icon: GraduationCap },
   performance: { title: "KPI ve Performans", icon: Gauge },
   projects: { title: "Proje Yönetimi", icon: FolderKanban },
+  workTasks: { title: "Görev Yönetimi", icon: ClipboardPen },
 } as const satisfies Record<
   string,
   { title: string; icon: LucideIcon; parent?: NavigationParent }
@@ -426,8 +434,9 @@ export const navigationItems = [
     group: "projects",
   },
   {
-    // Bütün projelerde kişiye atanmış görevler; Projeler ile aynı izin
-    label: "Görevlerim",
+    // Bütün projelerde kişiye atanmış iş paketleri; Projeler ile aynı izin.
+    // Adres eski adından ("Görevlerim") kaldı.
+    label: "İş Paketlerim",
     href: "/gorevlerim",
     icon: ListTodo,
     permission: "projects:view",
@@ -446,6 +455,31 @@ export const navigationItems = [
     permissionLabel: "Proje raporu (bütün projeler, salt okunur)",
     permissionGroup: "Proje Yönetimi",
     group: "projects",
+  },
+
+  /* ---------- Görev Yönetimi ---------- */
+  {
+    // Kendisine atanan görevler. Yalnızca Yetkilendirme'den verilir. Bu izni
+    // olan ekip yöneticisi buradan kendi ekibinin üyelerine görev atar.
+    // Herkese atamak: "tasks:manage-all" (permission-catalog.ts)
+    label: "Görevlerim",
+    href: "/gorev-yonetimi/gorevlerim",
+    icon: ListTodo,
+    permission: "tasks:view",
+    permissionLabel: "Görevlerim (kendisine atanan görevler)",
+    permissionGroup: "Görev Yönetimi",
+    group: "workTasks",
+  },
+  {
+    // Kimin üstünde ne iş var. Yalnızca Yetkilendirme'den verilir. Ekip
+    // yöneticisi yalnız kendi ekiplerini görür; bütün ekipler için "tasks:manage-all" gerekir.
+    label: "Görev Raporları",
+    href: "/gorev-yonetimi/gorev-raporlari",
+    icon: ChartColumnBig,
+    permission: "task-reports:view",
+    permissionLabel: "Görev raporları (ekip yöneticisi kendi ekibini görür)",
+    permissionGroup: "Görev Yönetimi",
+    group: "workTasks",
   },
 
   /* ---------- Performans ---------- */
@@ -539,6 +573,43 @@ export const navigationItems = [
     permissionLabel: "Tüm ziyaret raporlarını görüntüle",
     permissionGroup: "Müşteri ziyaretleri",
     group: "visits",
+  },
+  /* ---------- İSG: uzmanın firmaları ve aylık ziyaret takvimi ---------- */
+  {
+    // Yönetici: uzmanların gönderdiği aylık planlar tek tabloda. Bu izin aynı
+    // zamanda Firmalar ve Takvim sayfalarında uzman seçmeyi, başka uzmanın
+    // kayıtlarını düzenlemeyi ve firmayı başka uzmana aktarmayı açar.
+    label: "Plan Takibi",
+    href: "/isg/plan-takibi",
+    icon: ClipboardList,
+    permission: "isg:view-all",
+    permissionLabel: "Bütün uzmanların planlarını ve takvimini yönet",
+    permissionGroup: "İSG",
+    group: "isg",
+    newUntil: "2027-03-31",
+  },
+  {
+    // Uzman kendi firmalarını ekler. Bütün uzmanları görmek ve firmayı başka
+    // uzmana aktarmak için "isg:view-all" gerekir (permission-catalog.ts).
+    label: "Firmalar",
+    href: "/isg/firmalar",
+    icon: Building2,
+    permission: "isg-firms:manage",
+    permissionLabel: "Kendi İSG firmalarını yönet",
+    permissionGroup: "İSG",
+    group: "isg",
+    newUntil: "2027-03-31",
+  },
+  {
+    // Firmalar sağda sabit durur, sürüklenip takvimde bir güne bırakılır.
+    label: "Ziyaret Takvimi",
+    href: "/isg/ziyaret-takvimi",
+    icon: CalendarDays,
+    permission: "isg-calendar:manage",
+    permissionLabel: "Kendi İSG ziyaret takvimini kullan",
+    permissionGroup: "İSG",
+    group: "isg",
+    newUntil: "2027-03-31",
   },
 
   /* ---------- Teşvik Check-Up ---------- */
@@ -921,7 +992,7 @@ export function groupNavigation(items: NavigationItem[]): NavigationSection[] {
       .length;
 
   // Bu gruplar tek sayfa kalsa da başlıklarıyla görünür.
-  const alwaysGrouped: string[] = ["checkup", "pdks", "assets", "collections", "account", "calls"];
+  const alwaysGrouped: string[] = ["checkup", "pdks", "assets", "collections", "account", "calls", "workTasks"];
 
   return sections.map(({ key, title, icon, items }) => {
     const group = key as NavigationGroup | null;

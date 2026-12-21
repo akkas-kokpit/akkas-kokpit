@@ -64,7 +64,7 @@ const taskDescription = z
   .trim()
   .max(TASK_DESCRIPTION_MAX, `Açıklama en fazla ${TASK_DESCRIPTION_MAX} karakter olabilir.`);
 
-const labelIds = z.array(id("etiket")).max(10, "Bir göreve en fazla 10 etiket eklenebilir.");
+const labelIds = z.array(id("etiket")).max(10, "Bir iş paketine en fazla 10 etiket eklenebilir.");
 
 /* ---------------- Parametreler ---------------- */
 
@@ -73,7 +73,7 @@ export const projectIdSchema = z.object({
 });
 
 export const taskIdSchema = z.object({
-  params: z.object({ taskId: id("görev") }),
+  params: z.object({ taskId: id("iş paketi") }),
 });
 
 export const commentIdSchema = z.object({
@@ -198,13 +198,13 @@ export const createTaskSchema = z.object({
     dueDate: dueDate.default(null),
     labelIds: labelIds.default([]),
     /** Alt görev açılıyorsa üst görev (aynı projede) */
-    parentId: id("üst görev").nullable().default(null),
+    parentId: id("üst iş paketi").nullable().default(null),
   }),
 });
 
 /** Yalnızca gönderilen alanlar değişir */
 export const updateTaskSchema = z.object({
-  params: z.object({ taskId: id("görev") }),
+  params: z.object({ taskId: id("iş paketi") }),
   body: z
     .object({
       title: taskTitle.optional(),
@@ -222,15 +222,15 @@ export const updateTaskSchema = z.object({
 
 /** Panoda taşıma: yeni sütun ve hangi görevin altına bırakıldığı (null: en üste) */
 export const moveTaskSchema = z.object({
-  params: z.object({ taskId: id("görev") }),
+  params: z.object({ taskId: id("iş paketi") }),
   body: z.object({
     status: taskStatus,
-    afterTaskId: id("görev").nullable().default(null),
+    afterTaskId: id("iş paketi").nullable().default(null),
   }),
 });
 
 export const addTaskCommentSchema = z.object({
-  params: z.object({ taskId: id("görev") }),
+  params: z.object({ taskId: id("iş paketi") }),
   body: z.object({
     body: z
       .string()

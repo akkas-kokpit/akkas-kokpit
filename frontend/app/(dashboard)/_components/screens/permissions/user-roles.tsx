@@ -13,6 +13,7 @@ import {
   INBOX_PERMISSION,
   LEAVE_BLOCK_LABELS,
   LEAVE_MODULE_PERMISSIONS,
+  permissionsFromAllRoles,
   permissionsFromRoles,
   sameSet,
   teamsGivingRole,
@@ -300,9 +301,17 @@ function PersonAccess({
     [person.teamRoles],
   );
 
+  // Ekranda "rolünden geliyor": kendi rolleri + ekip rolleri
   const fromRoles = useMemo(
-    () => permissionsFromRoles([...roleIds, ...teamRoleIds], roles),
-    [roleIds, teamRoleIds, roles],
+    () => permissionsFromAllRoles(person, roleIds, roles),
+    [person, roleIds, roles],
+  );
+  // Yalnız kişinin KENDİ rolleri. Kişiye özel izin, sadece kendi rolünde
+  // varsa gereksiz sayılır. Ekip rolünde de olması yetmez: kişi ekipten
+  // çıkınca ya da ekibin rolü değişince izni kaybetmesin.
+  const fromOwnRoles = useMemo(
+    () => permissionsFromRoles(roleIds, roles),
+    [roleIds, roles],
   );
 
   const granted = useMemo(() => {
@@ -330,17 +339,14 @@ function PersonAccess({
   );
   const pageCount = menu.reduce((sum, s) => sum + s.items.length, 0);
 
-  // Rolden zaten gelen izinler kişiye özel sayılmaz
-  const effectiveExtras = extras.filter((p) => !fromRoles.has(p));
-  // Kayıtlı hâl de aynı kuralla okunur. Biri sonradan kişinin rolüne / ekibine
-  // aynı izni eklediyse eski kişiye özel kayıt "değişiklik var" sanılmasın.
+  // Kendi rolünden zaten gelen izinler kişiye özel sayılmaz (backend de böyle)
+  const effectiveExtras = extras.filter((p) => !fromOwnRoles.has(p));
+  // Kayıtlı hâl de aynı kuralla okunur. Biri sonradan kişinin rolüne aynı
+  // izni eklediyse eski kişiye özel kayıt "değişiklik var" sanılmasın.
   const savedExtras = useMemo(() => {
-    const savedFromRoles = permissionsFromRoles(
-      [...person.roleIds, ...teamRoleIds],
-      roles,
-    );
-    return person.extraPermissions.filter((p) => !savedFromRoles.has(p));
-  }, [person.roleIds, person.extraPermissions, teamRoleIds, roles]);
+    const savedFromOwnRoles = permissionsFromRoles(person.roleIds, roles);
+    return person.extraPermissions.filter((p) => !savedFromOwnRoles.has(p));
+  }, [person.roleIds, person.extraPermissions, roles]);
   const dirty =
     !sameSet(roleIds, person.roleIds) || !sameSet(effectiveExtras, savedExtras);
 

@@ -1,0 +1,1702 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import {
+  CalendarDays,
+  CircleAlert,
+  DownloadCloud,
+  LoaderCircle,
+  Plus,
+  Search,
+  Stethoscope,
+  UserPlus,
+  ListChecks,
+  X,
+} from "lucide-react";
+
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { CustomerNameInput } from "@/components/customer-name-input";
+import { SidePanel } from "@/components/side-panel";
+import { Toaster, useToasts } from "@/components/toaster";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { ApiError, getFieldErrors } from "@/lib/api";
+import { registryIdOf } from "@/lib/customers";
+import {
+  assignIsgFirms,
+  claimIsgFirm,
+  releaseIsgFirm,
+  linkIsgFirm,
+  searchIsgFirms,
+  type IsgFirmSearchResult,
+  createIsgFirms,
+  deleteIsgFirm,
+  fetchIsgFirms,
+  importIsgOsgbFirms,
+  previewIsgOsgbImport,
+  updateIsgFirm,
+  type IsgExpert,
+  type IsgFirmWithStats,
+  type IsgOsgbImportPreview,
+} from "@/lib/isg";
+import { cn } from "@/lib/utils";
+
+import {
+  ISG_ZOOM_CLASS,
+  formatIsgDate,
+  ISG_INPUT_CLASS,
+  ISG_SELECT_CLASS,
+  useIsgExpert,
+} from "./isg-shared";
+
+type ShowToast = ReturnType<typeof useToasts>["showToast"];
+
+const errorMessage = (error: unknown) =>
+  error instanceof ApiError
+    ? error.message
+    : "Bir hata oluştu, tekrar deneyin.";
+
+/** Uzman filtresi: hepsi, kendi firmalarım, atanmamışlar ya da bir uzman */
+type ExpertFilter = "all" | "mine" | "unassigned" | `expert:${number}`;
+
+/** Ekranda bir seferde gösterilen satır (çok firmada sayfa ağırlaşmasın) */
+const PAGE_SIZE = 200;
+
+/**
+ * İSG → Firmalar: Akkaş OSGB'nin hizmet verdiği bütün firmalar ve sorumlu
+ * uzmanları, herkes için tek liste. Yönetici Kokpit'teki OSGB birimli
+ * firmaları aktarır ve firmaları uzmanlara atar (tek tek ya da toplu).
+ * Uzman kendi firmalarını düzenler; takvimde sağdaki liste onun firmalarıdır.
+ */
+export function IsgFirmsScreen() {
+  const expert = useIsgExpert();
+  const { toasts, showToast, dismissToast } = useToasts();
+  const manager = expert.canViewAll;
+
+  const [version, setVersion] = useState(0);
+  const [result, setResult] = useState<{
+    version: number;
+    firms: IsgFirmWithStats[];
+    error: string | null;
+  } | null>(null);
+  const [search, setSearch] = useState("");
+  // Takvimdeki "Düzenle" bağlantısı: ?liste=benim ya da ?liste=<uzman id>
+  const listeParam = useSearchParams().get("liste");
+  const [filter, setFilter] = useState<ExpertFilter>(() => {
+    if (listeParam === "benim") return "mine";
+    const id = Number(listeParam);
+    return Number.isInteger(id) && id > 0 ? `expert:${id}` : "all";
+  });
+  const [showEnded, setShowEnded] = useState(false);
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  // Toplu atama: kutucuklar yalnız "Seç"e basılınca çıkar
+  const [selecting, setSelecting] = useState(false);
+  const bulk = manager && selecting;
+  const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [editing, setEditing] = useState<IsgFirmWithStats | null>(null);
+
+  const reload = useCallback(() => setVersion((value) => value + 1), []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchIsgFirms()
+      .then((firms) => !cancelled && setResult({ version, firms, error: null }))
+      .catch(
+        (err) =>
+          !cancelled &&
+          setResult({ version, firms: [], error: errorMessage(err) }),
+      );
+    return () => {
+      cancelled = true;
+    };
+  }, [version]);
+
+  const firms = useMemo(() => result?.firms ?? [], [result]);
+  const loading = result?.version !== version;
+  const error = result?.error ?? null;
+
+  const counts = useMemo(() => {
+    const active = firms.filter((firm) => firm.status === "ACTIVE");
+    const byExpert = new Map<number, number>();
+    for (const firm of active) {
+      if (firm.expertId)
+        byExpert.set(firm.expertId, (byExpert.get(firm.expertId) ?? 0) + 1);
+    }
+    return {
+      active: active.length,
+      ended: firms.length - active.length,
+      unassigned: active.filter((firm) => !firm.expertId).length,
+      mine: active.filter((firm) => firm.expertId === expert.me).length,
+      byExpert,
+    };
+  }, [firms, expert.me]);
+
+  const visible = useMemo(() => {
+    const q = search.trim().toLocaleLowerCase("tr-TR");
+    return firms.filter((firm) => {
+      if (!showEnded && firm.status !== "ACTIVE") return false;
+      if (filter === "mine" && firm.expertId !== expert.me) return false;
+      if (filter === "unassigned" && firm.expertId) return false;
+      if (
+        filter.startsWith("expert:") &&
+        firm.expertId !== Number(filter.slice(7))
+      )
+        return false;
+      if (!q) return true;
+      return [
+        firm.displayName,
+        firm.name,
+        firm.customerName,
+        firm.district,
+        firm.physicianName,
+        firm.expertName,
+      ]
+        .filter(Boolean)
+        .some((text) => text!.toLocaleLowerCase("tr-TR").includes(q));
+    });
+  }, [firms, search, showEnded, filter, expert.me]);
+
+  const shown = visible.slice(0, limit);
+  const allShownSelected =
+    shown.length > 0 && shown.every((firm) => selected.has(firm.id));
+
+  const toggle = (id: number) =>
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const toggleAll = () =>
+    setSelected((current) => {
+      const next = new Set(current);
+      if (allShownSelected) shown.forEach((firm) => next.delete(firm.id));
+      else shown.forEach((firm) => next.add(firm.id));
+      return next;
+    });
+
+  /** Uzman atanmamış firmayı kendi listesine alır */
+  const claim = async (firm: IsgFirmWithStats) => {
+    try {
+      await claimIsgFirm(firm.id);
+      showToast({
+        kind: "success",
+        title: `${firm.displayName} listenize eklendi.`,
+        description: "Takviminizde sağdaki listede görünür.",
+      });
+      reload();
+    } catch (err) {
+      showToast({ kind: "error", title: errorMessage(err) });
+    }
+  };
+
+  const assign = async (ids: number[], expertId: number | null) => {
+    try {
+      const result = await assignIsgFirms(ids, expertId);
+      const name = expert.experts.find((item) => item.id === expertId)?.name;
+      showToast({
+        kind: "success",
+        title: expertId
+          ? `${result.updated} firma ${name ?? "uzmana"} adlı uzmana atandı.`
+          : `${result.updated} firmanın ataması kaldırıldı.`,
+      });
+      setSelected(new Set());
+      reload();
+    } catch (err) {
+      showToast({ kind: "error", title: errorMessage(err) });
+    }
+  };
+
+  return (
+    <div className={cn(ISG_ZOOM_CLASS, "flex flex-col gap-2 pb-16")}>
+      <Toaster toasts={toasts} onDismiss={dismissToast} />
+
+      {/* Cari Borçlar gibi: üstte başlık · sekmeler · düğmeler; altında etiketli süzgeçler ve arama */}
+      <header className="flex flex-col rounded-2xl border border-border bg-card">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-2.5">
+          <div className="min-w-0">
+            <h1 className="text-xl font-semibold tracking-tight">
+              Akkaş İSG Firmaları
+            </h1>
+            <p
+              className="text-sm text-muted-foreground"
+              title="Akkaş OSGB'nin hizmet verdiği bütün firmalar ve sorumlu uzmanları. Takvimde her uzmana kendi firmaları çıkar."
+            >
+              {counts.active} firma · {counts.active - counts.unassigned}{" "}
+              atanmış · {counts.unassigned} atanmamış
+            </p>
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="Uzman filtresi"
+            className="inline-flex rounded-xl border border-border bg-muted/40 p-1 text-sm"
+          >
+            {(
+              [
+                ["all", "Tümü", counts.active],
+                ...(counts.mine > 0
+                  ? ([["mine", "Benim firmalarım", counts.mine]] as const)
+                  : []),
+                ["unassigned", "Atanmamış", counts.unassigned],
+              ] as const
+            ).map(([value, label, count]) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={filter === value}
+                onClick={() => setFilter(value)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5",
+                  filter === value
+                    ? "bg-background font-medium shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {label}
+                <span
+                  className={cn(
+                    "rounded-full px-1.5 text-xs tabular-nums",
+                    value === "unassigned" && count > 0
+                      ? "bg-amber-100 text-amber-900"
+                      : "bg-muted text-muted-foreground",
+                  )}
+                >
+                  {count}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          <div className="ml-auto flex flex-wrap items-center gap-1.5">
+            <Link
+              href={`/isg/ziyaret-takvimi${expert.linkQuery}`}
+              className={cn(
+                buttonVariants({ variant: "outline" }),
+                "hidden sm:inline-flex",
+              )}
+            >
+              <CalendarDays aria-hidden />
+              Takvim
+            </Link>
+            {manager && (
+              <Button
+                variant="outline"
+                onClick={() => setImporting(true)}
+                title="Kokpit'ten OSGB firmalarını aktar"
+              >
+                <DownloadCloud aria-hidden />
+                Kokpit&apos;ten aktar
+              </Button>
+            )}
+            <Button onClick={() => setAdding(true)} disabled={!expert.loaded}>
+              <Plus aria-hidden />
+              Firma ekle
+            </Button>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border px-5 py-2">
+          {manager && (
+            <Button
+              variant={selecting ? "default" : "outline"}
+              onClick={() => {
+                setSelecting(!selecting);
+                setSelected(new Set());
+              }}
+              title="Birden çok firmayı seçip bir uzmana birlikte atayın"
+            >
+              {selecting ? <X aria-hidden /> : <ListChecks aria-hidden />}
+              {selecting ? "Seçimi kapat" : "Seç"}
+            </Button>
+          )}
+
+          {manager && expert.experts.length > 0 && (
+            <label className="flex items-center gap-2 text-sm text-muted-foreground">
+              Uzman
+              <select
+                value={filter.startsWith("expert:") ? filter : ""}
+                onChange={(event) =>
+                  setFilter((event.target.value || "all") as ExpertFilter)
+                }
+                aria-label="Uzmana göre süz"
+                className={cn(ISG_SELECT_CLASS, "w-56 text-foreground")}
+              >
+                <option value="">Herkes</option>
+                {expert.experts.map((item) => (
+                  <option key={item.id} value={`expert:${item.id}`}>
+                    {item.name} ({counts.byExpert.get(item.id) ?? 0})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          {counts.ended > 0 && (
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-sm text-muted-foreground select-none">
+              <input
+                type="checkbox"
+                checked={showEnded}
+                onChange={(event) => setShowEnded(event.target.checked)}
+                className="size-4 accent-teal-600"
+              />
+              Hizmeti bitenler ({counts.ended})
+            </label>
+          )}
+
+          <label className="flex h-9 w-full items-center gap-2 rounded-lg border border-input bg-background px-3 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40 sm:ml-auto sm:w-80">
+            <Search
+              className="size-4 shrink-0 text-muted-foreground"
+              aria-hidden
+            />
+            <span className="sr-only">Firma ara</span>
+            <input
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setLimit(PAGE_SIZE);
+              }}
+              placeholder="Firma, ilçe, uzman ya da hekim ara"
+              className="w-full min-w-0 bg-transparent text-base outline-none placeholder:text-muted-foreground sm:text-sm"
+            />
+          </label>
+        </div>
+      </header>
+
+      {error ? (
+        <p className="flex items-center gap-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
+          <CircleAlert className="size-4 shrink-0 text-warning" aria-hidden />
+          {error}
+        </p>
+      ) : loading && firms.length === 0 ? (
+        <p className="flex items-center gap-2 py-10 text-sm text-muted-foreground">
+          <LoaderCircle className="size-4 animate-spin" aria-hidden />
+          Firmalar yükleniyor…
+        </p>
+      ) : firms.length === 0 ? (
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border bg-card px-4 py-12 text-center">
+          <p className="max-w-lg text-sm text-muted-foreground">
+            {manager
+              ? "Liste boş. Kokpit'te OSGB birimi işaretli firmaları tek seferde aktarabilir ya da elle ekleyebilirsiniz."
+              : "Liste henüz boş. İSG yöneticisi firmaları aktarınca burada görünür; kendi firmanızı da ekleyebilirsiniz."}
+          </p>
+          <div className="flex gap-2">
+            {manager && (
+              <Button onClick={() => setImporting(true)}>
+                <DownloadCloud aria-hidden />
+                OSGB firmalarını aktar
+              </Button>
+            )}
+            <Button
+              variant={manager ? "outline" : "default"}
+              onClick={() => setAdding(true)}
+            >
+              <Plus aria-hidden />
+              Firma ekle
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="overflow-x-auto rounded-2xl border border-border bg-card">
+          <table className="w-full min-w-[820px] text-sm">
+            <thead>
+              <tr className="border-b border-border text-left text-xs text-muted-foreground">
+                {bulk && (
+                  <th className="w-10 py-2.5 pl-4">
+                    <input
+                      type="checkbox"
+                      checked={allShownSelected}
+                      onChange={toggleAll}
+                      aria-label="Görünen firmaların hepsini seç"
+                      className="size-4 accent-teal-600"
+                    />
+                  </th>
+                )}
+                <th className={cn("py-2.5 pr-3 font-medium", !bulk && "pl-4")}>
+                  Firma
+                </th>
+                <th className="px-3 py-2.5 font-medium">İlçe</th>
+                <th className="px-3 py-2.5 font-medium">Uzman</th>
+                <th className="px-3 py-2.5 font-medium">İşyeri hekimi</th>
+                <th className="px-3 py-2.5 text-center font-medium">
+                  Aylık ziyaret
+                </th>
+                <th className="px-3 py-2.5 font-medium">Son ziyaret</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((firm) => (
+                <tr
+                  key={firm.id}
+                  className={cn(
+                    "border-b border-border last:border-0 hover:bg-muted/50",
+                    firm.status === "ENDED" && "text-muted-foreground",
+                    selected.has(firm.id) &&
+                      "bg-teal-50/70 dark:bg-teal-950/40",
+                  )}
+                >
+                  {bulk && (
+                    <td className="py-1.5 pl-4">
+                      <input
+                        type="checkbox"
+                        checked={selected.has(firm.id)}
+                        onChange={() => toggle(firm.id)}
+                        aria-label={`${firm.name} seç`}
+                        className="size-4 accent-teal-600"
+                      />
+                    </td>
+                  )}
+                  <td className={cn("py-1.5 pr-3", !bulk && "pl-4")}>
+                    <button
+                      type="button"
+                      className="text-left font-medium hover:underline focus-visible:underline focus-visible:outline-none"
+                      onClick={() => setEditing(firm)}
+                    >
+                      {firm.displayName}
+                    </button>
+                    {firm.status === "ENDED" && (
+                      <span className="ml-2 rounded-md bg-muted px-1.5 py-0.5 text-[11px]">
+                        Hizmet bitti
+                      </span>
+                    )}
+                    {firm.isPrivate && (
+                      <span
+                        className="ml-2 rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600"
+                        title="Uzmanın kendi eklediği firma. Diğer uzmanlar görmez; haftalık Kokpit aktarımında aynı firma gelince ortak listeye geçer."
+                      >
+                        Uzmanın eklediği
+                      </span>
+                    )}
+                    {firm.matchPending && (
+                      <span
+                        className="ml-2 rounded-md bg-amber-100 px-1.5 py-0.5 text-[11px] text-amber-900"
+                        title="Uzmanın eklediği firma ile Kokpit'ten gelen firma aynı olabilir; uzmanın cevabı bekleniyor."
+                      >
+                        Eşleşme bekliyor
+                      </span>
+                    )}
+                    {firm.name !== firm.displayName && (
+                      <span
+                        className="block max-w-96 truncate text-xs text-muted-foreground"
+                        title={firm.name}
+                      >
+                        {firm.name}
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-3 py-1.5">{firm.district ?? "–"}</td>
+                  <td className="px-3 py-1.5">
+                    {manager ? (
+                      <select
+                        value={firm.expertId ?? ""}
+                        onChange={(event) =>
+                          assign(
+                            [firm.id],
+                            event.target.value
+                              ? Number(event.target.value)
+                              : null,
+                          )
+                        }
+                        aria-label={`${firm.name} uzmanı`}
+                        className={cn(
+                          ISG_SELECT_CLASS,
+                          "h-7 w-40 text-sm",
+                          !firm.expertId &&
+                            "border-amber-500/60 text-amber-800 dark:text-amber-200",
+                        )}
+                      >
+                        <option value="">Atanmamış</option>
+                        {expertOptions(expert.experts, firm).map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : firm.expertName ? (
+                      <span
+                        className={cn(
+                          firm.expertId === expert.me &&
+                            "font-medium text-teal-700 dark:text-teal-300",
+                        )}
+                      >
+                        {firm.expertName}
+                        {firm.expertId === expert.me ? " (ben)" : ""}
+                      </span>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => claim(firm)}
+                        title="Bu firmayı kendi listenize alın"
+                        className="border-amber-500/60 text-amber-800 dark:text-amber-200"
+                      >
+                        <Plus aria-hidden />
+                        Listeme ekle
+                      </Button>
+                    )}
+                  </td>
+                  <td className="px-3 py-1.5">{firm.physicianName ?? "–"}</td>
+                  <td className="px-3 py-1.5 text-center tabular-nums">
+                    {firm.monthlyVisits}
+                  </td>
+                  <td className="px-3 py-1.5 tabular-nums">
+                    {formatIsgDate(firm.lastVisitDate)}
+                  </td>
+                </tr>
+              ))}
+              {visible.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={bulk ? 7 : 6}
+                    className="px-4 py-8 text-center text-muted-foreground"
+                  >
+                    Bu filtreye uyan firma yok.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+          {visible.length > shown.length && (
+            <div className="border-t border-border p-2 text-center">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setLimit((value) => value + PAGE_SIZE)}
+              >
+                Daha fazla göster ({visible.length - shown.length} firma daha)
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {bulk && selected.size > 0 && (
+        <BulkAssignBar
+          count={selected.size}
+          experts={expert.experts}
+          onAssign={(expertId) => assign([...selected], expertId)}
+          onClear={() => setSelected(new Set())}
+        />
+      )}
+
+      {adding && (
+        <AddFirmsPanel
+          manager={manager}
+          experts={expert.experts}
+          defaultExpertId={
+            filter.startsWith("expert:") ? Number(filter.slice(7)) : null
+          }
+          physicianSuggestions={physicianNames(firms)}
+          onClose={() => setAdding(false)}
+          onSaved={() => {
+            setAdding(false);
+            reload();
+          }}
+          showToast={showToast}
+        />
+      )}
+
+      {importing && (
+        <OsgbImportPanel
+          onClose={() => setImporting(false)}
+          onImported={(message) => {
+            setImporting(false);
+            setFilter("unassigned");
+            showToast({
+              kind: "success",
+              title: message,
+              description: "Şimdi firmaları uzmanlara atayabilirsiniz.",
+            });
+            reload();
+          }}
+        />
+      )}
+
+      {editing && (
+        <EditFirmPanel
+          firm={editing}
+          canAssign={manager}
+          experts={expert.experts}
+          physicianSuggestions={physicianNames(firms)}
+          onClose={() => setEditing(null)}
+          onSaved={(message) => {
+            setEditing(null);
+            showToast({ kind: "success", title: message });
+            reload();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+/** Uzman seçeneği; firmanın uzmanı listede yoksa (ayrılmış) yine de görünsün */
+function expertOptions(
+  experts: IsgExpert[],
+  firm: { expertId: number | null; expertName: string | null },
+) {
+  if (!firm.expertId || experts.some((item) => item.id === firm.expertId))
+    return experts;
+  return [
+    ...experts,
+    {
+      id: firm.expertId,
+      name: firm.expertName ?? "Önceki uzman",
+      activeFirmCount: 0,
+    },
+  ];
+}
+
+/** Seçili firmalar için alt çubuk: uzman seç, ata */
+function BulkAssignBar({
+  count,
+  experts,
+  onAssign,
+  onClear,
+}: {
+  count: number;
+  experts: IsgExpert[];
+  onAssign: (expertId: number | null) => Promise<void>;
+  onClear: () => void;
+}) {
+  const [target, setTarget] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  return (
+    <div className="fixed inset-x-0 bottom-4 z-30 flex justify-center px-4">
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-card px-4 py-2.5 shadow-lg">
+        <span className="text-sm font-medium">{count} firma seçildi</span>
+        <select
+          value={target}
+          onChange={(event) => setTarget(event.target.value)}
+          aria-label="Atanacak uzman"
+          className={cn(ISG_SELECT_CLASS, "h-8 w-56")}
+        >
+          <option value="">Uzman seçin…</option>
+          {experts.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+          <option value="none">Atamayı kaldır</option>
+        </select>
+        <Button
+          size="sm"
+          disabled={!target || busy}
+          onClick={async () => {
+            setBusy(true);
+            await onAssign(target === "none" ? null : Number(target));
+            setBusy(false);
+            setTarget("");
+          }}
+        >
+          {busy ? (
+            <LoaderCircle className="animate-spin" aria-hidden />
+          ) : (
+            <UserPlus aria-hidden />
+          )}
+          Ata
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={onClear}
+          aria-label="Seçimi temizle"
+        >
+          <X aria-hidden />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- Kokpit'ten OSGB firmalarını aktar ---------- */
+
+function OsgbImportPanel({
+  onClose,
+  onImported,
+}: {
+  onClose: () => void;
+  onImported: (message: string) => void;
+}) {
+  const [preview, setPreview] = useState<IsgOsgbImportPreview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [running, setRunning] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    previewIsgOsgbImport()
+      .then((data) => !cancelled && setPreview(data))
+      .catch((err) => !cancelled && setError(errorMessage(err)));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const total = (preview?.newCount ?? 0) + (preview?.links.length ?? 0);
+
+  const run = async () => {
+    setRunning(true);
+    setError(null);
+    try {
+      const result = await importIsgOsgbFirms();
+      onImported(
+        [
+          result.created ? `${result.created} firma listeye eklendi` : null,
+          result.linked
+            ? `${result.linked} firma Kokpit kaydına bağlandı`
+            : null,
+          result.suggested
+            ? `${result.suggested} firma için uzmana "Aynı firma mı?" diye soruldu`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(", ") + ".",
+      );
+    } catch (err) {
+      setError(errorMessage(err));
+      setRunning(false);
+    }
+  };
+
+  return (
+    <SidePanel label="Kokpit'ten OSGB firmalarını aktar" onClose={onClose}>
+      <div className="flex flex-col gap-5 p-5">
+        <div>
+          <h2 className="text-lg font-semibold">
+            Kokpit&apos;ten OSGB firmalarını aktar
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Kokpit firma kayıtlarında birimi OSGB olan firmalar İSG listesine
+            atanmamış olarak eklenir. Sonra uzmanlara atarsınız. Bu işlem tekrar
+            yapılabilir; yalnız yeni gelen firmalar eklenir.
+          </p>
+        </div>
+
+        {!preview && !error && (
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            <LoaderCircle className="size-4 animate-spin" aria-hidden />
+            Kokpit firmaları kontrol ediliyor…
+          </p>
+        )}
+
+        {preview && (
+          <>
+            <dl className="grid grid-cols-2 gap-3">
+              <div className="rounded-xl border border-border px-3 py-2">
+                <dt className="text-xs text-muted-foreground">
+                  Eklenecek yeni firma
+                </dt>
+                <dd className="text-2xl font-semibold tabular-nums">
+                  {preview.newCount}
+                </dd>
+              </div>
+              <div className="rounded-xl border border-border px-3 py-2">
+                <dt className="text-xs text-muted-foreground">
+                  Listede zaten olan
+                </dt>
+                <dd className="text-2xl font-semibold tabular-nums">
+                  {preview.alreadyInList}
+                </dd>
+              </div>
+            </dl>
+
+            {preview.units.length > 0 && (
+              <div className="text-sm">
+                <p className="mb-1 font-medium">Eşleşen birimler</p>
+                <ul className="flex flex-wrap gap-1.5">
+                  {preview.units.map((unit) => (
+                    <li
+                      key={unit.name}
+                      className="rounded-md bg-muted px-2 py-0.5 text-xs"
+                    >
+                      {unit.name} · {unit.count}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {preview.sample.length > 0 && (
+              <div className="text-sm">
+                <p className="mb-1 font-medium">Örnek firmalar</p>
+                <p className="text-xs text-muted-foreground">
+                  {preview.sample.join(", ")}
+                  {preview.newCount > preview.sample.length
+                    ? ` ve ${preview.newCount - preview.sample.length} firma daha`
+                    : ""}
+                </p>
+              </div>
+            )}
+
+            {preview.links.length > 0 && (
+              <div className="rounded-xl border border-sky-500/40 bg-sky-50 px-3 py-2 text-sm dark:bg-sky-950/60">
+                <p className="font-medium">
+                  Elle eklenmiş {preview.links.length} firma Kokpit kaydına
+                  bağlanacak
+                </p>
+                <ul className="mt-1 flex flex-col gap-0.5 text-xs text-muted-foreground">
+                  {preview.links.slice(0, 8).map((link) => (
+                    <li key={link.firmName}>
+                      {link.firmName} → {link.customerName}
+                    </li>
+                  ))}
+                  {preview.links.length > 8 && (
+                    <li>ve {preview.links.length - 8} firma daha</li>
+                  )}
+                </ul>
+              </div>
+            )}
+
+            {total === 0 && (
+              <p className="rounded-xl border border-border bg-muted/40 px-3 py-2 text-sm">
+                Aktarılacak yeni firma yok; OSGB birimli bütün firmalar listede.
+              </p>
+            )}
+          </>
+        )}
+
+        {error && <p className="text-sm text-destructive">{error}</p>}
+
+        <div className="flex justify-end gap-2 border-t border-border pt-4">
+          <Button type="button" variant="outline" onClick={onClose}>
+            Vazgeç
+          </Button>
+          <Button onClick={run} disabled={!preview || total === 0 || running}>
+            {running ? (
+              <LoaderCircle className="animate-spin" aria-hidden />
+            ) : (
+              <DownloadCloud aria-hidden />
+            )}
+            {preview?.newCount ? `${preview.newCount} firmayı aktar` : "Aktar"}
+          </Button>
+        </div>
+      </div>
+    </SidePanel>
+  );
+}
+
+function physicianNames(firms: { physicianName: string | null }[]): string[] {
+  return [
+    ...new Set(
+      firms.map((firm) => firm.physicianName).filter(Boolean) as string[],
+    ),
+  ].sort((a, b) => a.localeCompare(b, "tr"));
+}
+
+/* ---------- Uzmanın eklediği firmayı Kokpit firmasıyla eşleştir ---------- */
+
+/**
+ * Haftalık aktarımda gelen firma, uzmanın eklediğinden farklı bir adla
+ * geldiyse ve sistem benzerliği yakalayamadıysa uzman burada kendisi seçer.
+ */
+function LinkOfficialFirm({
+  firm,
+  disabled,
+  onLink,
+}: {
+  firm: IsgFirmWithStats;
+  disabled: boolean;
+  onLink: (official: IsgFirmSearchResult) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState<{
+    query: string;
+    firms: IsgFirmSearchResult[];
+  } | null>(null);
+  const [picked, setPicked] = useState<IsgFirmSearchResult | null>(null);
+
+  const q = query.trim();
+  useEffect(() => {
+    if (!open || q.length < 2) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      searchIsgFirms(q)
+        .then(
+          (rows) =>
+            !cancelled &&
+            setFound({
+              query: q,
+              firms: rows.filter(
+                (row) =>
+                  row.official &&
+                  (row.expertId === null || row.expertId === firm.expertId),
+              ),
+            }),
+        )
+        .catch(() => undefined);
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [open, q, firm.expertId]);
+  const results = q.length >= 2 && found?.query === q ? found.firms : null;
+
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs text-muted-foreground">
+          Bu firmayı siz eklediniz; Kokpit&apos;te kaydı henüz eşleşmedi.
+        </span>
+        {!open && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => setOpen(true)}
+          >
+            Kokpit firmasıyla eşleştir
+          </Button>
+        )}
+      </div>
+      {open && (
+        <>
+          <Input
+            autoFocus
+            placeholder="Kokpit'teki unvanı yazın"
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setPicked(null);
+            }}
+            className={ISG_INPUT_CLASS}
+          />
+          {results && results.length === 0 && (
+            <p className="text-xs text-muted-foreground">
+              Kokpit&apos;ten gelmiş eşleşecek firma bulunamadı.
+            </p>
+          )}
+          {results && results.length > 0 && (
+            <ul className="flex max-h-48 flex-col overflow-y-auto rounded-md border border-border bg-card">
+              {results.map((row) => (
+                <li key={row.id}>
+                  <button
+                    type="button"
+                    className={cn(
+                      "w-full px-2 py-1.5 text-left text-xs hover:bg-muted",
+                      picked?.id === row.id && "bg-teal-50 font-semibold",
+                    )}
+                    onClick={() => setPicked(row)}
+                  >
+                    {row.name}
+                    {row.district && (
+                      <span className="text-muted-foreground">
+                        {" "}
+                        · {row.district}
+                      </span>
+                    )}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {picked && (
+            <div className="flex flex-col gap-2 rounded-md bg-card p-2 text-xs">
+              <p>
+                <strong>{firm.displayName}</strong> ile{" "}
+                <strong>{picked.name}</strong> tek kayıt olacak. Unvan
+                Kokpit&apos;teki olur, takvimde ve listelerde kısa ad{" "}
+                <strong>{firm.shortName ?? firm.name}</strong> olarak kalır.
+              </p>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={disabled}
+                  onClick={() => onLink(picked)}
+                >
+                  Eşleştir
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setPicked(null)}
+                >
+                  Vazgeç
+                </Button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/* ---------- Firma ekle: tek firma ya da toplu ---------- */
+
+function AddFirmsPanel({
+  manager,
+  experts,
+  defaultExpertId,
+  physicianSuggestions,
+  onClose,
+  onSaved,
+  showToast,
+}: {
+  manager: boolean;
+  experts: IsgExpert[];
+  defaultExpertId: number | null;
+  physicianSuggestions: string[];
+  onClose: () => void;
+  onSaved: () => void;
+  showToast: ShowToast;
+}) {
+  const [mode, setMode] = useState<"single" | "bulk">("single");
+  // Yönetici uzman seçer (boş = atanmamış); uzmanın eklediği firma kendisine atanır
+  const [expertId, setExpertId] = useState(
+    defaultExpertId ? String(defaultExpertId) : "",
+  );
+  const [name, setName] = useState("");
+  const [customerId, setCustomerId] = useState<number | null>(null);
+  const [bulk, setBulk] = useState("");
+  const [district, setDistrict] = useState("");
+  const [physicianName, setPhysicianName] = useState("");
+  const [monthlyVisits, setMonthlyVisits] = useState("1");
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const bulkNames = useMemo(
+    () =>
+      bulk
+        .split(/\r?\n/)
+        .map((line) => line.replace(/\t.*$/, "").trim())
+        .filter((line) => line.length >= 2),
+    [bulk],
+  );
+
+  const submit = async () => {
+    setSaving(true);
+    setErrors({});
+    setFormError(null);
+    try {
+      const result = await createIsgFirms({
+        expertId: manager && expertId ? Number(expertId) : null,
+        names: mode === "single" ? [name] : bulkNames,
+        customerId: mode === "single" ? customerId : null,
+        district: mode === "single" ? district : null,
+        physicianName,
+        monthlyVisits: Number(monthlyVisits) || 0,
+        note: mode === "single" ? note : null,
+      });
+      showToast({
+        kind: "success",
+        title:
+          result.created === 1
+            ? "Firma eklendi."
+            : `${result.created} firma eklendi.`,
+        description: result.skipped.length
+          ? `Listede zaten olan ${result.skipped.length} firma atlandı: ${result.skipped.slice(0, 5).join(", ")}${result.skipped.length > 5 ? "…" : ""}`
+          : undefined,
+      });
+      onSaved();
+    } catch (err) {
+      const fields = getFieldErrors(err);
+      setErrors(fields);
+      if (!Object.keys(fields).length) setFormError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const canSave =
+    mode === "single" ? name.trim().length >= 2 : bulkNames.length > 0;
+
+  return (
+    <SidePanel label="Firma ekle" onClose={onClose}>
+      <form
+        className="flex flex-col gap-5 p-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (canSave && !saving) void submit();
+        }}
+      >
+        <h2 className="text-lg font-semibold">Firma ekle</h2>
+        {!manager && (
+          <p className="-mt-3 text-sm text-muted-foreground">
+            Eklediğiniz firma yalnız sizin listenize girer; diğer uzmanlar
+            görmez. Haftalık Kokpit aktarımında aynı firma gelirse ortak
+            listedeki kayda bağlanır, sizde kalır.
+          </p>
+        )}
+
+        <div className="inline-flex w-fit rounded-lg border border-border p-0.5 text-sm">
+          {(["single", "bulk"] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setMode(value)}
+              className={cn(
+                "rounded-md px-3 py-1",
+                mode === value
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {value === "single" ? "Tek firma" : "Toplu ekle"}
+            </button>
+          ))}
+        </div>
+
+        {mode === "single" ? (
+          <>
+            <Field
+              label="Firma adı"
+              htmlFor="isg-firm-name"
+              error={errors.names ?? errors["names.0"]}
+            >
+              <CustomerNameInput
+                id="isg-firm-name"
+                placeholder="Kısa ad ya da ünvan yazın"
+                value={name}
+                onChange={(value) => {
+                  setName(value);
+                  setCustomerId(null);
+                }}
+                onSelectCustomer={(customer) => {
+                  setCustomerId(registryIdOf(customer));
+                  if (customer.district && !district)
+                    setDistrict(customer.district);
+                }}
+                className={ISG_INPUT_CLASS}
+                autoFocus
+              />
+              <p className="text-xs text-muted-foreground">
+                Kokpit&apos;teki firma listesinden seçerseniz firma o kayda
+                bağlanır. Listede yoksa yazdığınız ad kullanılır.
+              </p>
+            </Field>
+            <Field label="İlçe" htmlFor="isg-firm-district">
+              <Input
+                id="isg-firm-district"
+                value={district}
+                onChange={(event) => setDistrict(event.target.value)}
+                className={ISG_INPUT_CLASS}
+                placeholder="Örn. Başakşehir"
+              />
+            </Field>
+          </>
+        ) : (
+          <Field
+            label="Firma adları"
+            htmlFor="isg-firm-bulk"
+            error={errors.names}
+            hint="Her satıra bir firma yazın ya da Excel'deki firma sütununu kopyalayıp yapıştırın. Listede zaten olanlar atlanır."
+          >
+            <textarea
+              id="isg-firm-bulk"
+              value={bulk}
+              onChange={(event) => setBulk(event.target.value)}
+              rows={10}
+              autoFocus
+              className="w-full rounded-lg border border-input bg-background px-2.5 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+              placeholder={"SİMİTÇİ DÜNYASI\nBOTA AYAKKABI\nBAŞTAŞ MOBİLYA"}
+            />
+            <p className="text-xs text-muted-foreground">
+              {bulkNames.length} firma eklenecek.
+            </p>
+          </Field>
+        )}
+
+        {manager ? (
+          <Field
+            label="Sorumlu uzman"
+            htmlFor="isg-firm-expert"
+            hint="Boş bırakırsanız firma atanmamış olarak eklenir."
+          >
+            <select
+              id="isg-firm-expert"
+              value={expertId}
+              onChange={(event) => setExpertId(event.target.value)}
+              className={ISG_SELECT_CLASS}
+            >
+              <option value="">Atanmamış</option>
+              {experts.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        ) : (
+          <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+            Eklediğiniz firma size atanır ve takviminizde sağdaki listeye gelir.
+          </p>
+        )}
+
+        <Field
+          label="İşyeri hekimi"
+          htmlFor="isg-firm-physician"
+          hint={
+            mode === "bulk"
+              ? "Boş bırakabilirsiniz; sonra firma firma yazılabilir."
+              : undefined
+          }
+        >
+          <Input
+            id="isg-firm-physician"
+            list="isg-physicians"
+            value={physicianName}
+            onChange={(event) => setPhysicianName(event.target.value)}
+            className={ISG_INPUT_CLASS}
+            placeholder="Örn. Dr. Betül"
+          />
+          <datalist id="isg-physicians">
+            {physicianSuggestions.map((value) => (
+              <option key={value} value={value} />
+            ))}
+          </datalist>
+        </Field>
+
+        <Field
+          label="Ayda kaç ziyaret"
+          htmlFor="isg-firm-monthly"
+          error={errors.monthlyVisits}
+          hint="Takvimde firmanın yanında “planlanan / gereken” olarak görünür."
+        >
+          <Input
+            id="isg-firm-monthly"
+            type="number"
+            min={0}
+            max={31}
+            value={monthlyVisits}
+            onChange={(event) => setMonthlyVisits(event.target.value)}
+            className={cn(ISG_INPUT_CLASS, "w-24")}
+          />
+        </Field>
+
+        {mode === "single" && (
+          <Field label="Not" htmlFor="isg-firm-note">
+            <Input
+              id="isg-firm-note"
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              className={ISG_INPUT_CLASS}
+            />
+          </Field>
+        )}
+
+        {formError && <p className="text-sm text-destructive">{formError}</p>}
+
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="outline" onClick={onClose}>
+            Vazgeç
+          </Button>
+          <Button type="submit" disabled={!canSave || saving}>
+            {saving && <LoaderCircle className="animate-spin" aria-hidden />}
+            {mode === "bulk" && bulkNames.length > 1
+              ? `${bulkNames.length} firmayı ekle`
+              : "Ekle"}
+          </Button>
+        </div>
+      </form>
+    </SidePanel>
+  );
+}
+
+/* ---------- Firma düzenle ---------- */
+
+function EditFirmPanel({
+  firm,
+  canAssign,
+  experts,
+  physicianSuggestions,
+  onClose,
+  onSaved,
+}: {
+  firm: IsgFirmWithStats;
+  canAssign: boolean;
+  experts: IsgExpert[];
+  physicianSuggestions: string[];
+  onClose: () => void;
+  onSaved: (message: string) => void;
+}) {
+  const [name, setName] = useState(firm.name);
+  const [shortName, setShortName] = useState(firm.shortName ?? "");
+  const [customerId, setCustomerId] = useState<number | null>(firm.customerId);
+  const [customerName, setCustomerName] = useState(firm.customerName);
+  const [district, setDistrict] = useState(firm.district ?? "");
+  const [physicianName, setPhysicianName] = useState(firm.physicianName ?? "");
+  const [monthlyVisits, setMonthlyVisits] = useState(
+    String(firm.monthlyVisits),
+  );
+  const [note, setNote] = useState(firm.note ?? "");
+  const [expertId, setExpertId] = useState<number | null>(firm.expertId);
+  const readOnly = !firm.canEdit;
+  const [saving, setSaving] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const run = async (action: () => Promise<unknown>, message: string) => {
+    setSaving(true);
+    setErrors({});
+    setFormError(null);
+    try {
+      await action();
+      onSaved(message);
+    } catch (err) {
+      const fields = getFieldErrors(err);
+      setErrors(fields);
+      if (!Object.keys(fields).length) setFormError(errorMessage(err));
+      setSaving(false);
+    }
+  };
+
+  const save = () =>
+    run(
+      () =>
+        updateIsgFirm(firm.id, {
+          name,
+          shortName: shortName.trim() || null,
+          customerId,
+          district,
+          physicianName,
+          monthlyVisits: Number(monthlyVisits) || 0,
+          note,
+          ...(expertId !== firm.expertId ? { expertId } : {}),
+        }),
+      expertId !== firm.expertId
+        ? expertId
+          ? `Firma ${experts.find((item) => item.id === expertId)?.name ?? "diğer uzman"} adlı uzmana atandı.`
+          : "Firmanın uzman ataması kaldırıldı."
+        : "Firma kaydedildi.",
+    );
+
+  const ended = firm.status === "ENDED";
+
+  return (
+    <SidePanel
+      label={firm.canEdit ? "Firmayı düzenle" : "Firma bilgileri"}
+      onClose={onClose}
+    >
+      <form
+        className="flex flex-col gap-5 p-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!saving) void save();
+        }}
+      >
+        <div>
+          <h2 className="text-lg font-semibold">{firm.displayName}</h2>
+          <p className="text-sm text-muted-foreground">
+            Uzman: {firm.expertName ?? "atanmamış"} · Gidilen ziyaret:{" "}
+            {firm.doneVisitCount} · Son ziyaret:{" "}
+            {formatIsgDate(firm.lastVisitDate)}
+          </p>
+        </div>
+
+        {!readOnly && firm.isPrivate && !firm.customerId && (
+          <LinkOfficialFirm
+            firm={firm}
+            disabled={saving}
+            onLink={(official) =>
+              run(
+                () => linkIsgFirm(firm.id, official.id),
+                `${firm.displayName} Kokpit kaydıyla eşleşti; kısa adı aynı kaldı.`,
+              )
+            }
+          />
+        )}
+
+        {readOnly && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+            <span>
+              {firm.expertId
+                ? "Bu firma başka bir uzmana atanmış. Bilgilerini o uzman ya da İSG yöneticisi değiştirebilir."
+                : "Bu firma henüz kimseye atanmamış. Sizin firmanızsa listenize alın."}
+            </span>
+            {!firm.expertId && (
+              <Button
+                type="button"
+                size="sm"
+                disabled={saving}
+                onClick={() =>
+                  run(() => claimIsgFirm(firm.id), "Firma listenize eklendi.")
+                }
+              >
+                <Plus aria-hidden />
+                Listeme ekle
+              </Button>
+            )}
+          </div>
+        )}
+
+        <fieldset
+          disabled={readOnly}
+          className="flex flex-col gap-5 disabled:opacity-70"
+        >
+          <Field
+            label="Kısa ad (takvimde görünen)"
+            htmlFor="isg-edit-short"
+            error={errors.shortName}
+            hint={`Boş bırakılırsa unvandan kısaltılır: “${firm.displayName}”. Aramada kısa ad da çalışır.`}
+          >
+            <Input
+              id="isg-edit-short"
+              value={shortName}
+              onChange={(event) => setShortName(event.target.value)}
+              maxLength={60}
+              placeholder={firm.displayName}
+              className={ISG_INPUT_CLASS}
+            />
+          </Field>
+
+          <Field
+            label="Resmi unvan"
+            htmlFor="isg-edit-name"
+            error={errors.name}
+          >
+            <Input
+              id="isg-edit-name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              className={ISG_INPUT_CLASS}
+            />
+          </Field>
+
+          <Field
+            label="Kokpit firma kaydı"
+            htmlFor="isg-edit-customer"
+            error={errors.customerId}
+            hint={
+              customerId
+                ? undefined
+                : "Bağlı değil. Ünvanla arayıp seçebilirsiniz."
+            }
+          >
+            {customerId ? (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-border px-2.5 py-2 text-sm">
+                <span className="truncate">{customerName}</span>
+                <button
+                  type="button"
+                  className="shrink-0 text-xs text-muted-foreground hover:text-foreground"
+                  onClick={() => {
+                    setCustomerId(null);
+                    setCustomerName(null);
+                  }}
+                >
+                  Bağlantıyı kaldır
+                </button>
+              </div>
+            ) : (
+              <CustomerNameInput
+                id="isg-edit-customer"
+                placeholder="Ünvan ya da vergi no yazın"
+                value={customerName ?? ""}
+                onChange={(value) => setCustomerName(value)}
+                onSelectCustomer={(customer) => {
+                  const id = registryIdOf(customer);
+                  if (!id) return;
+                  setCustomerId(id);
+                  setCustomerName(customer.name);
+                  if (customer.district && !district)
+                    setDistrict(customer.district);
+                }}
+                className={ISG_INPUT_CLASS}
+              />
+            )}
+          </Field>
+
+          <div className="grid grid-cols-2 gap-4">
+            <Field label="İlçe" htmlFor="isg-edit-district">
+              <Input
+                id="isg-edit-district"
+                value={district}
+                onChange={(event) => setDistrict(event.target.value)}
+                className={ISG_INPUT_CLASS}
+              />
+            </Field>
+            <Field
+              label="Ayda kaç ziyaret"
+              htmlFor="isg-edit-monthly"
+              error={errors.monthlyVisits}
+            >
+              <Input
+                id="isg-edit-monthly"
+                type="number"
+                min={0}
+                max={31}
+                value={monthlyVisits}
+                onChange={(event) => setMonthlyVisits(event.target.value)}
+                className={ISG_INPUT_CLASS}
+              />
+            </Field>
+          </div>
+
+          <Field label="İşyeri hekimi" htmlFor="isg-edit-physician">
+            <div className="relative">
+              <Stethoscope
+                className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden
+              />
+              <Input
+                id="isg-edit-physician"
+                list="isg-edit-physicians"
+                value={physicianName}
+                onChange={(event) => setPhysicianName(event.target.value)}
+                className={cn(ISG_INPUT_CLASS, "pl-8")}
+              />
+            </div>
+            <datalist id="isg-edit-physicians">
+              {physicianSuggestions.map((value) => (
+                <option key={value} value={value} />
+              ))}
+            </datalist>
+          </Field>
+
+          <Field label="Not" htmlFor="isg-edit-note">
+            <Input
+              id="isg-edit-note"
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              className={ISG_INPUT_CLASS}
+            />
+          </Field>
+
+          {canAssign && (
+            <Field
+              label="Sorumlu uzman"
+              htmlFor="isg-edit-expert"
+              hint="Başka uzmana atanınca firmanın planlanmış (henüz gidilmemiş) ziyaretleri de o uzmana geçer."
+            >
+              <select
+                id="isg-edit-expert"
+                value={expertId ?? ""}
+                onChange={(event) =>
+                  setExpertId(
+                    event.target.value ? Number(event.target.value) : null,
+                  )
+                }
+                className={ISG_SELECT_CLASS}
+              >
+                <option value="">Atanmamış</option>
+                {expertOptions(experts, firm).map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+        </fieldset>
+
+        {formError && <p className="text-sm text-destructive">{formError}</p>}
+
+        {readOnly ? (
+          <div className="flex justify-end border-t border-border pt-4">
+            <Button type="button" variant="outline" onClick={onClose}>
+              Kapat
+            </Button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
+            <div className="flex flex-wrap gap-2">
+              {!canAssign && firm.expertId && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={saving}
+                  title="Firma atanmamışlara döner; başka bir uzman alabilir"
+                  onClick={() =>
+                    run(
+                      () => releaseIsgFirm(firm.id),
+                      "Firma listenizden çıkarıldı.",
+                    )
+                  }
+                >
+                  Listemden çıkar
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saving}
+                onClick={() =>
+                  run(
+                    () =>
+                      updateIsgFirm(firm.id, {
+                        status: ended ? "ACTIVE" : "ENDED",
+                      }),
+                    ended
+                      ? "Firma tekrar aktif."
+                      : "Firma “Hizmet bitti” olarak işaretlendi.",
+                  )
+                }
+              >
+                {ended ? "Tekrar aktif yap" : "Hizmet bitti"}
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={saving}
+                onClick={() => setConfirmDelete(true)}
+              >
+                Sil
+              </Button>
+            </div>
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" onClick={onClose}>
+                Vazgeç
+              </Button>
+              <Button type="submit" disabled={saving || name.trim().length < 2}>
+                {saving && (
+                  <LoaderCircle className="animate-spin" aria-hidden />
+                )}
+                Kaydet
+              </Button>
+            </div>
+          </div>
+        )}
+      </form>
+
+      <ConfirmDialog
+        open={confirmDelete}
+        title="Firma silinsin mi?"
+        description="Takvimde ziyareti olan firma silinemez; o durumda “Hizmet bitti” yapın."
+        confirmLabel="Sil"
+        destructive
+        onCancel={() => setConfirmDelete(false)}
+        onConfirm={() => {
+          setConfirmDelete(false);
+          void run(() => deleteIsgFirm(firm.id), "Firma silindi.");
+        }}
+      />
+    </SidePanel>
+  );
+}
+
+function Field({
+  label,
+  htmlFor,
+  error,
+  hint,
+  children,
+}: {
+  label: string;
+  htmlFor: string;
+  error?: string;
+  hint?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={htmlFor}>{label}</Label>
+      {children}
+      {hint && !error && (
+        <p className="text-xs text-muted-foreground">{hint}</p>
+      )}
+      {error && <p className="text-xs text-destructive">{error}</p>}
+    </div>
+  );
+}

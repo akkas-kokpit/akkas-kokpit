@@ -25,6 +25,7 @@ import { performanceRouter } from "./routes/performance.routes.js";
 import { personnelRouter } from "./routes/personnel.routes.js";
 import { reportRouter } from "./routes/report.routes.js";
 import { projectRouter } from "./routes/project.routes.js";
+import { workTaskRouter } from "./routes/work-task.routes.js";
 import { requestRouter } from "./routes/request.routes.js";
 import { roleRouter } from "./routes/role.routes.js";
 import { salesVisitRouter } from "./routes/sales-visit.routes.js";
@@ -41,6 +42,7 @@ import { switchboardCallRouter } from "./routes/switchboard-call.routes.js";
 import { visitorRouter } from "./routes/visitor.routes.js";
 import { pushRouter } from "./routes/push.routes.js";
 import { payrollRouter } from "./routes/payroll.routes.js";
+import { isgRouter } from "./routes/isg.routes.js";
 
 export const app = express();
 
@@ -86,6 +88,9 @@ app.use("/api/checkups", checkupRouter);
 // Satış ziyaretleri
 app.use("/api/sales-visits", salesVisitRouter);
 
+// İSG: uzman firmaları ve ziyaret takvimi
+app.use("/api/isg", isgRouter);
+
 // Teklifler
 app.use("/api/offers", offerRouter);
 
@@ -94,6 +99,7 @@ app.use("/api/requests", requestRouter);
 
 // Proje yönetimi
 app.use("/api/projects", projectRouter);
+app.use("/api/work-tasks", workTaskRouter);
 
 // Yetkilendirme ve ekipler
 app.use("/api/roles", roleRouter);

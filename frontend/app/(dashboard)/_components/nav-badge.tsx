@@ -31,6 +31,10 @@ import {
   PROJECTS_CHANGED_EVENT,
 } from "@/lib/projects";
 import {
+  fetchWorkTaskBadgeCount,
+  WORK_TASKS_CHANGED_EVENT,
+} from "@/lib/work-tasks";
+import {
   fetchUnreadVisitCount,
   fetchUnsentDays,
   VISITS_CHANGED_EVENT,
@@ -67,6 +71,7 @@ import {
 } from "@/lib/pdks";
 
 import { CHAT_CHANGED_EVENT, fetchChatUnreadCount } from "@/lib/chat";
+import { fetchUnseenIsgPlanCount, ISG_PLANS_CHANGED_EVENT } from "@/lib/isg";
 import { ALERT_DAYS } from "./screens/vehicles/vehicle-alerts-bell";
 
 /** Sayıların yeniden kontrol edilme aralığı */
@@ -159,9 +164,14 @@ async function loadRequests(): Promise<number> {
   return fetchRequestBadgeCount().catch(() => 0);
 }
 
-/** Görevlerim: bana atanmış ya da açtığım açık görevlerde görmediğim hareketler */
+/** İş Paketlerim: bana atanmış ya da açtığım açık iş paketlerinde görmediğim hareketler */
 async function loadProjectTasks(): Promise<number> {
   return fetchProjectBadgeCount().catch(() => 0);
+}
+
+/** Görevlerim (Görev Yönetimi): atanan ya da atayan olduğum açık görevlerde görmediğim hareketler */
+async function loadWorkTasks(): Promise<number> {
+  return fetchWorkTaskBadgeCount().catch(() => 0);
 }
 
 /** 15 gün içinde biten poliçe, vergi, muayene (izni yoksa 0) */
@@ -219,6 +229,13 @@ type BadgeDef = {
  * buraya eklenen her kaynak orada kendiliğinden görünür.
  */
 const BADGES: Record<string, BadgeDef> = {
+  // İSG yöneticisi: uzmanların gönderip henüz açılmamış aylık planları
+  "/isg/plan-takibi": {
+    load: () => fetchUnseenIsgPlanCount().catch(() => 0),
+    events: [ISG_PLANS_CHANGED_EVENT],
+    className: "bg-teal-600",
+    label: "yeni gönderilen ziyaret planı",
+  },
   "/kis": {
     load: loadUnreadChat,
     events: [CHAT_CHANGED_EVENT],
@@ -294,6 +311,12 @@ const BADGES: Record<string, BadgeDef> = {
   "/gorevlerim": {
     load: loadProjectTasks,
     events: [PROJECTS_CHANGED_EVENT],
+    className: "bg-sky-500",
+    label: "iş paketinizde yeni hareket",
+  },
+  "/gorev-yonetimi/gorevlerim": {
+    load: loadWorkTasks,
+    events: [WORK_TASKS_CHANGED_EVENT],
     className: "bg-sky-500",
     label: "görevinizde yeni hareket",
   },

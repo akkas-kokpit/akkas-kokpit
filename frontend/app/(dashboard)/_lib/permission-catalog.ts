@@ -201,6 +201,12 @@ const ACTION_PERMISSIONS = {
     note: "Üyesi olmasa da bütün projeleri görür ve her projede yönetici yetkisiyle çalışır (üyeler, ekipler, etiketler, arşiv)",
   },
 
+  "tasks:manage-all": {
+    label: "Bütün görevleri yönet",
+    group: "Görev Yönetimi",
+    note: "Ekip ayırmadan bütün çalışanlara görev atar; Görev Raporları'nda bütün ekipleri ve kişileri görür. Ekip yöneticisi bu izin olmadan yalnız kendi ekibine görev atar ve onu görür",
+  },
+
   "offers:view-all": {
     label: "Tüm teklifleri görüntüle",
     group: "Müşteri ziyaretleri",
@@ -256,9 +262,13 @@ const PAGE_NOTES: Partial<Record<PagePermission, string>> = {
   "requests:view":
     "Talep açar; kendi açtığı ve kendisine atanan talepleri görür. Tüm talepleri yönetmek için \"Talepleri yönet\" de verilmeli",
   "projects:report":
-    "Proje Raporu sayfasını açar: bütün projelerde kişilerin açık, geciken ve tamamlanan görevleri, aylık görev takvimi ve proje durumları. Bütün projeleri salt okunur görür; görevlere girebilmesi için ayrıca Proje Yönetimi izni gerekir",
+    "Proje Raporu sayfasını açar: bütün projelerde kişilerin açık, geciken ve tamamlanan iş paketleri, aylık iş paketi takvimi ve proje durumları. Bütün projeleri salt okunur görür; iş paketlerine girebilmesi için ayrıca Proje Yönetimi izni gerekir",
   "projects:view":
-    "Projeler ve Görevlerim sayfalarını açar; yalnızca üyesi olduğu (tek tek ya da ekibi üzerinden eklendiği) projeleri görür. Proje içinde yönetici mi üye mi olacağı projenin Üyeler bölümünden seçilir",
+    "Projeler ve İş Paketlerim sayfalarını açar; yalnızca üyesi olduğu (tek tek ya da ekibi üzerinden eklendiği) projeleri görür. Proje içinde yönetici mi üye mi olacağı projenin Üyeler bölümünden seçilir",
+  "tasks:view":
+    "Kendisine atanan görevleri görür, durumunu değiştirir, yorum ve dosya ekler. Ekip yöneticisiyse buradan kendi ekibinin üyelerine görev de atar",
+  "task-reports:view":
+    "Kimin üstünde ne iş var: kişilerin sütun olduğu bir panoda açık, geciken, tamamlanan ve iptal edilen görevler; kart sürüklenerek görev başka kişiye aktarılır. Ekip yöneticisi yalnız kendi ekiplerini görür; ekip yöneticisi olmayan biri için ayrıca \"Bütün görevleri yönet\" gerekir",
   "my-vehicle-requests:view":
     "Araç talebi açar, talebinin sonucunu görür ve bekleyen talebini geri çeker",
   "leave-requests:view":

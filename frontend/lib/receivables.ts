@@ -505,6 +505,9 @@ export type ReceivableFirmDetail = {
     readAt: string | null;
     failedAt: string | null;
     sentBy: string | null;
+    wamid?: string | null;
+    /** Alıntıyla yanıt: yanıtlanan mesajın wamid'i (özeti quotes'ta) */
+    replyTo?: string | null;
   }[];
   replies: {
     id: number;
@@ -521,9 +524,16 @@ export type ReceivableFirmDetail = {
     seenBy?: { name: string; at: string }[];
     /** Aynı numaradan gelip başka bir firmaya bağlanan cevap */
     otherFirm?: string | null;
+    /** Emoji tepkisi (👍): cevap değil */
+    reaction?: string | null;
+    wamid?: string;
+    /** Müşteri bir mesajı alıntılayarak yazdıysa o mesajın wamid'i (özeti quotes'ta) */
+    replyTo?: string | null;
   }[];
   /** Aynı cep numarasını kullanan diğer firmalar */
   sharedWith?: string[];
+  /** Alıntılanan mesajların özeti: wamid → kimden + metin */
+  quotes?: Record<string, { from: "us" | "customer"; text: string }>;
   logs: { id: number; text: string; createdAt: string; user: string | null }[];
 };
 
@@ -762,14 +772,43 @@ export function resolveMissingBalance(firmRef: string, action: "confirm" | "clos
 }
 
 /** WhatsApp ile dosya gönder (24 saat içinde); caption: dosyanın altındaki yazı */
-export function sendReceivableMedia(firmRef: string, file: File, caption: string) {
+export function sendReceivableMedia(firmRef: string, file: File, caption: string, replyTo?: string | null) {
   const form = new FormData();
   form.append("firmRef", firmRef);
   form.append("caption", caption);
+  if (replyTo) form.append("replyTo", replyTo);
   form.append("file", file);
   return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/reply-media", { method: "POST", body: form }).then(
     (d) => d.firm,
   );
+}
+
+/* ---------- WhatsApp gelen kutusu ---------- */
+
+export type InboxItem = {
+  firmRef: string;
+  title: string;
+  phone: string;
+  /** Son hareket: gelen cevap ya da bizden giden */
+  last: { dir: "in" | "out"; text: string; at: string; status: string | null };
+  /** İşlenmemiş cevap sayısı */
+  pending: number;
+  /** Bekleyen cevabı kimse açmadı */
+  unseen: boolean;
+  seenBy: { name: string; at: string }[];
+  /** Serbest cevap yazılabilecek son an */
+  windowUntil: string | null;
+};
+
+/** Son 60 günde cevap yazan firmaların sohbetleri, son hareket üstte */
+export function fetchReceivableInbox() {
+  return apiFetch<{ items: InboxItem[] }>("/receivables/inbox").then((d) => d.items);
+}
+
+/** Canlı güncelleme damgası (bkz. live.ts) */
+export type InboxStamp = { reply: number; work: string; chat: string };
+export function fetchInboxStamp() {
+  return apiFetch<InboxStamp>("/receivables/inbox/stamp");
 }
 
 /** Firma penceresinde WhatsApp sohbeti açıldı: bekleyen cevapları ben gördüm */
@@ -777,8 +816,8 @@ export function markReceivableRepliesSeen(firmRef: string) {
   return apiFetch<{ count: number }>("/receivables/firm/replies-seen", json("POST", { firmRef })).then((d) => d.count);
 }
 
-export function sendReceivableReply(firmRef: string, text: string) {
-  return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/reply", json("POST", { firmRef, text })).then(
+export function sendReceivableReply(firmRef: string, text: string, replyTo?: string | null) {
+  return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/reply", json("POST", { firmRef, text, replyTo })).then(
     (d) => d.firm,
   );
 }

@@ -557,7 +557,7 @@ export class ProjectService {
     if (input.parentId !== null) {
       const parentTask = await this.repository.findTaskAccess(input.parentId);
       if (!parentTask || parentTask.projectId !== projectId) {
-        throw this.invalid("Üst görev bu projede bulunamadı.", "parentId");
+        throw this.invalid("Üst iş paketi bu projede bulunamadı.", "parentId");
       }
       parent = { id: parentTask.id, code: `${parentTask.project.key}-${parentTask.number}` };
     }
@@ -581,9 +581,9 @@ export class ProjectService {
     }
 
     const detail = await this.getTask(viewer, task.id);
-    await this.audit(viewer, "CREATE", "PROJECT_TASK", task.id, parent ? "Alt görev" : "Görev",
+    await this.audit(viewer, "CREATE", "PROJECT_TASK", task.id, parent ? "Alt iş paketi" : "İş paketi",
       `${detail.code} · ${detail.title} oluşturuldu` +
-      `${parent ? ` (${parent.code} görevinin altında)` : ""}. ` +
+      `${parent ? ` (${parent.code} iş paketinin altında)` : ""}. ` +
       `Durum: ${AUDIT_STATUS_LABELS[detail.status]}, atanan: ` +
       `${detail.assignee ? `${detail.assignee.firstName} ${detail.assignee.lastName}` : "Atanmadı"}.`);
     return detail;
@@ -698,7 +698,7 @@ export class ProjectService {
     if (newAssignee) this.notifier.assigned(taskId, viewer.id);
 
     const assigneeChanged = events.some((event) => event.type === "ASSIGNED");
-    await this.audit(viewer, "UPDATE", "PROJECT_TASK", taskId, "Görev",
+    await this.audit(viewer, "UPDATE", "PROJECT_TASK", taskId, "İş paketi",
       `${this.taskCode(task)} · ${task.title} düzenlendi. ` +
       describeTaskChanges(events, {
         from: assigneeChanged && task.assigneeId !== null ? await this.personName(task.assigneeId) : null,
@@ -722,7 +722,7 @@ export class ProjectService {
     this.ensureWork(viewer, task.project);
 
     if (afterTaskId === taskId) {
-      throw this.invalid("Görev kendi altına taşınamaz.");
+      throw this.invalid("İş paketi kendi altına taşınamaz.");
     }
 
     const position = await this.positionAfter(task.projectId, status, taskId, afterTaskId);
@@ -749,7 +749,7 @@ export class ProjectService {
 
     this.notifier.statusChanged(taskId, viewer.id, status);
 
-    await this.audit(viewer, "UPDATE", "PROJECT_TASK", taskId, "Görev",
+    await this.audit(viewer, "UPDATE", "PROJECT_TASK", taskId, "İş paketi",
       `${this.taskCode(task)} · ${task.title} durumu değişti ` +
       `(${AUDIT_STATUS_LABELS[task.status]} → ${AUDIT_STATUS_LABELS[status]}).`);
 
@@ -761,7 +761,7 @@ export class ProjectService {
     const rights = this.ensureWork(viewer, task.project);
 
     if (!rights.canManage && task.reporterId !== viewer.id) {
-      throw this.forbidden("Görevi yalnızca açan kişi ve proje yöneticisi silebilir.");
+      throw this.forbidden("İş paketini yalnızca açan kişi ve proje yöneticisi silebilir.");
     }
 
     // Alt görevler (bütün seviyeler) veritabanında görevle birlikte silinir;
@@ -775,9 +775,9 @@ export class ProjectService {
     }
 
     const subtasks = ids.length - 1;
-    await this.audit(viewer, "DELETE", "PROJECT_TASK", taskId, "Görev",
+    await this.audit(viewer, "DELETE", "PROJECT_TASK", taskId, "İş paketi",
       `${this.taskCode(task)} · ${task.title} silindi` +
-      `${subtasks > 0 ? ` (${subtasks} alt göreviyle birlikte)` : ""}.`);
+      `${subtasks > 0 ? ` (${subtasks} alt iş paketiyle birlikte)` : ""}.`);
   }
 
   /* ---------------- Yorumlar ---------------- */
@@ -791,7 +791,7 @@ export class ProjectService {
 
     // Yorumun metni kayda yazılmaz; görevin kendisinde durur
     await this.audit(viewer, "CREATE", "PROJECT_TASK", taskId, "Yorumlar",
-      `${this.taskCode(task)} · ${task.title} görevine yorum yazıldı.`);
+      `${this.taskCode(task)} · ${task.title} iş paketine yorum yazıldı.`);
 
     return this.getTask(viewer, taskId);
   }
@@ -815,7 +815,7 @@ export class ProjectService {
     await this.repository.deleteComment(commentId);
 
     await this.audit(viewer, "DELETE", "PROJECT_TASK", comment.taskId, "Yorumlar",
-      `${this.taskCode(task)} · ${task.title} görevinden bir yorum silindi. ` +
+      `${this.taskCode(task)} · ${task.title} iş paketinden bir yorum silindi. ` +
       `Yorum ID: ${commentId}` +
       `${comment.authorId === viewer.id ? "" : `, yazan: ${await this.personName(comment.authorId)}`}.`);
 
@@ -836,7 +836,7 @@ export class ProjectService {
       this.ensureWork(viewer, task.project);
 
       if ((await this.repository.countAttachments(taskId)) >= TASK_ATTACHMENT_MAX) {
-        throw this.invalid(`Bir göreve en fazla ${TASK_ATTACHMENT_MAX} dosya eklenebilir.`);
+        throw this.invalid(`Bir iş paketine en fazla ${TASK_ATTACHMENT_MAX} dosya eklenebilir.`);
       }
 
       const fileName = cleanFileName(file.originalname);
@@ -855,7 +855,7 @@ export class ProjectService {
     }
 
     await this.audit(viewer, "CREATE", "PROJECT_TASK", taskId, "Dosyalar",
-      `${audit.code} · ${audit.title} görevine “${audit.fileName}” dosyası yüklendi.`);
+      `${audit.code} · ${audit.title} iş paketine “${audit.fileName}” dosyası yüklendi.`);
 
     return this.getTask(viewer, taskId);
   }
@@ -881,7 +881,7 @@ export class ProjectService {
     await removeStoredFile(attachment.storedName);
 
     await this.audit(viewer, "DELETE", "PROJECT_TASK", attachment.taskId, "Dosyalar",
-      `${this.taskCode(attachment.task)} · ${attachment.task.title} görevinden ` +
+      `${this.taskCode(attachment.task)} · ${attachment.task.title} iş paketinden ` +
       `“${attachment.fileName}” dosyası silindi.`);
 
     return this.getTask(viewer, attachment.taskId);
@@ -1024,7 +1024,7 @@ export class ProjectService {
     if (!rights.canView) throw this.taskNotFound();
     if (!rights.canWork) {
       if (project.status === "ARCHIVED") {
-        throw this.invalid("Proje arşivde; görevler değiştirilemez.");
+        throw this.invalid("Proje arşivde; iş paketleri değiştirilemez.");
       }
       // Üye değil, "Proje raporu" izniyle yalnızca görüntülüyor
       throw this.forbidden("Bu projede yalnızca görüntüleme yetkiniz var.");
@@ -1041,7 +1041,7 @@ export class ProjectService {
   /** Görev yalnızca projenin aktif bir üyesine atanabilir */
   private async ensureAssignable(project: ProjectAccessRow, userId: number): Promise<void> {
     if (roleIn(project, userId) === null) {
-      throw this.invalid("Görev yalnızca projenin üyelerine atanabilir.", "assigneeId");
+      throw this.invalid("İş paketi yalnızca projenin üyelerine atanabilir.", "assigneeId");
     }
     if ((await this.repository.countActivePeople([userId])) !== 1) {
       throw this.invalid("Seçilen kişi pasif.", "assigneeId");
@@ -1084,7 +1084,7 @@ export class ProjectService {
     let index = afterTaskId === null ? -1 : column.findIndex((item) => item.id === afterTaskId);
 
     if (afterTaskId !== null && index === -1) {
-      throw this.invalid("Görevin bırakıldığı yer bulunamadı. Panoyu yenileyip tekrar deneyin.");
+      throw this.invalid("İş paketinin bırakıldığı yer bulunamadı. Panoyu yenileyip tekrar deneyin.");
     }
 
     const compute = () => {
@@ -1231,7 +1231,7 @@ export class ProjectService {
   }
 
   private taskNotFound(): AppError {
-    return new AppError("Görev bulunamadı.", {
+    return new AppError("İş paketi bulunamadı.", {
       statusCode: HTTP_STATUS.NOT_FOUND,
       code: "TASK_NOT_FOUND",
     });

@@ -184,8 +184,8 @@ export function TaskTimeline({
         <CalendarX2 className="size-8 text-muted-foreground" aria-hidden />
         <p className="text-sm text-muted-foreground">
           {tasks.length === 0
-            ? "Bu projede henüz görev yok."
-            : "Zaman çizelgesinde gösterilecek görev yok. Görevlere son tarih (isteğe bağlı başlangıç tarihi) verdiğinizde burada çubuk olarak görünür."}
+            ? "Bu projede henüz iş paketi yok."
+            : "Zaman çizelgesinde gösterilecek iş paketi yok. İş paketlerine son tarih (isteğe bağlı başlangıç tarihi) verdiğinizde burada çubuk olarak görünür."}
         </p>
       </div>
     );
@@ -252,7 +252,7 @@ export function TaskTimeline({
               className="sticky left-0 z-10 flex shrink-0 items-end border-r border-border bg-card px-4 pb-2 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase"
               style={{ width: LEFT_WIDTH }}
             >
-              Görev
+              İş paketi
             </div>
             <div className="relative" style={{ width: chartWidth }}>
               <div className="flex h-7 border-b border-border">
@@ -384,7 +384,7 @@ export function TaskTimeline({
 
       {undated.length > 0 && (
         <p className="text-xs text-muted-foreground">
-          Son tarihi olmayan {undated.length} görev çizelgede gösterilmiyor
+          Son tarihi olmayan {undated.length} iş paketi çizelgede gösterilmiyor
           {undated.length <= 5 && `: ${undated.map((task) => task.code).join(", ")}`}. Son tarih verildiğinde burada görünür.
         </p>
       )}
