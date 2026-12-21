@@ -287,6 +287,8 @@ export type Slip = {
   id: number;
   person: PayrollPerson;
   premiumDays: number;
+  /** Banka maaş ödeme listesine aktarıldıysa dosya numarası */
+  bankExportId?: number | null;
   paymentMethod: PaymentMethod;
   overtime2Pay: string;
   nightWorkPay: string;
@@ -693,3 +695,56 @@ export const createRecurring = (
 
 export const deleteRecurring = (userId: number, id: number) =>
   apiFetch<PersonnelCardData>(`/payroll/personnel/${userId}/recurring/${id}`, { method: "DELETE" });
+
+// ---------------------------------------------------------------------------
+// Banka Maaş Ödeme Listesi
+// ---------------------------------------------------------------------------
+
+export type BankFormat = "EXCEL" | "TXT";
+
+export type BankScreen = {
+  period: { year: number; month: number; status: PeriodStatus };
+  formats: { key: BankFormat; label: string }[];
+  branches: string[];
+  slipCount: number;
+  exportedCount: number;
+  total: string;
+  exports: {
+    id: number;
+    createdAt: string;
+    createdBy: string | null;
+    paymentDate: string;
+    branch: string | null;
+    format: BankFormat;
+    recordCount: number;
+    totalAmount: string;
+  }[];
+};
+
+export type BankExportResult = {
+  exportId: number;
+  format: BankFormat;
+  fileName: string;
+  content: string | null;
+  description: string;
+  paymentDate: string;
+  company: { bankCode: string | null; branchCode: string | null; accountNumber: string | null; accountSuffix: string | null };
+  rows: { sicilNo: string; name: string; tcNo: string | null; iban: string; amount: string }[];
+  excluded: { name: string; reason: string }[];
+  count: number;
+  total: string;
+};
+
+export const fetchBankScreen = (year: number, month: number) => apiFetch<BankScreen>(`/payroll/bank?${q(year, month)}`);
+
+export const createBankExport = (body: {
+  year: number;
+  month: number;
+  branch: string | null;
+  paymentDate: string;
+  bankCode: string | null;
+  branchCode: string | null;
+  accountNumber: string | null;
+  accountSuffix: string | null;
+  format: BankFormat;
+}) => apiFetch<BankExportResult>("/payroll/bank/export", post(body));

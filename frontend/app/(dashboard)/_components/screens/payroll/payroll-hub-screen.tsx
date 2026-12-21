@@ -104,7 +104,11 @@ export function PayrollHubScreen() {
       href: "/bordrolama/toplu-puantaj",
       status: c ? `${c.wageCards} ücret kartı` : undefined,
     },
-    { title: "Banka Maaş Ödeme Listesi" },
+    {
+      title: "Banka Maaş Ödeme Listesi",
+      href: "/bordrolama/banka-maas",
+      status: c ? `${c.slips} bordro` : undefined,
+    },
     {
       title: "Ek Ödeme ve Kesinti Fişleri",
       href: "/bordrolama/ek-odeme",

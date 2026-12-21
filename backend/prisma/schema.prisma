@@ -294,6 +294,7 @@ model User {
   payrollPersonnelCardsEdit PayrollPersonnelCard[]       @relation("PayrollPersonnelCardUpdatedBy")
   payrollRecurring          PayrollRecurringAdjustment[] @relation("PayrollRecurringUser")
   payrollRecurringCreated   PayrollRecurringAdjustment[] @relation("PayrollRecurringCreatedBy")
+  payrollBankExports        PayrollBankExport[]          @relation("PayrollBankExportCreatedBy")
 }
 
 /// Aydınlatma metni okuma kaydı (KVKK m.10: bilgilendirmenin ispatı).
@@ -1072,6 +1073,7 @@ enum SensitiveAction {
   VIEW // "Göster" ile açık hali görüntülendi
   UPDATE // Yeni değer girildi / değiştirildi
   CLEAR // Değer silindi (kayıt silinmesi dahil)
+  EXPORT // Dosyaya aktarıldı (ör. banka maaş ödeme listesi)
 }
 
 /// Grup şirketleri (Excel'deki "Firma": Akkaş OSGB vb.)
@@ -4492,6 +4494,7 @@ model PayrollPeriod {
   timesheets  PayrollTimesheet[]
   adjustments PayrollAdjustment[]
   slips       PayrollSlip[]
+  bankExports PayrollBankExport[]
 
   @@unique([year, month])
 }
@@ -4634,9 +4637,12 @@ model PayrollSlip {
   treasuryDiscount              Decimal  @db.Decimal(14, 2)
   employerCost                  Decimal  @db.Decimal(14, 2)
   calculatedAt                  DateTime @default(now())
+  /// Banka maaş ödeme listesine aktarıldığı dosya (Personel Puantaj Listesi "B")
+  bankExportId                  Int?
 
-  period PayrollPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
-  user   User          @relation("PayrollSlipUser", fields: [userId], references: [id], onDelete: Cascade)
+  period     PayrollPeriod      @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  user       User               @relation("PayrollSlipUser", fields: [userId], references: [id], onDelete: Cascade)
+  bankExport PayrollBankExport? @relation(fields: [bankExportId], references: [id], onDelete: SetNull)
 
   @@unique([periodId, userId])
   @@index([userId])
@@ -4724,4 +4730,27 @@ model PayrollRecurringAdjustment {
   instances PayrollAdjustment[]
 
   @@index([userId])
+}
+
+/// Banka Maaş Ödeme Listesi: oluşturulan her dosyanın kaydı
+model PayrollBankExport {
+  id            Int      @id @default(autoincrement())
+  periodId      Int
+  paymentDate   DateTime @db.Date
+  branch        String?
+  bankCode      String?
+  branchCode    String?
+  accountNumber String?
+  accountSuffix String?
+  format        String
+  recordCount   Int
+  totalAmount   Decimal  @db.Decimal(14, 2)
+  createdById   Int?
+  createdAt     DateTime @default(now())
+
+  period    PayrollPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  createdBy User?         @relation("PayrollBankExportCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  slips     PayrollSlip[]
+
+  @@index([periodId])
 }

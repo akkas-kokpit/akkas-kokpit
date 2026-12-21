@@ -351,3 +351,23 @@ export const recurringDeleteSchema = z.object({
 export const userParamSchema = z.object({
   params: z.object({ userId: id }),
 });
+
+// ---------------------------------------------------------------------------
+// Banka Maaş Ödeme Listesi
+// ---------------------------------------------------------------------------
+
+const code20 = z.string().trim().max(30, "En fazla 30 karakter olabilir.").nullish().transform((v) => v || null);
+
+export const bankExportSchema = z.object({
+  body: z.object({
+    year,
+    month,
+    branch: z.string().trim().max(120).nullish().transform((v) => v || null),
+    paymentDate: date("Ödeme tarihi"),
+    bankCode: code20,
+    branchCode: code20,
+    accountNumber: code20,
+    accountSuffix: code20,
+    format: z.enum(["EXCEL", "TXT"]),
+  }),
+});

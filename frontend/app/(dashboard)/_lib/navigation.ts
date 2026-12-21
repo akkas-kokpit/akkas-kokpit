@@ -47,6 +47,7 @@ import {
   type LucideIcon,
   Gauge,
   Calculator,
+  Landmark,
   LayoutGrid,
   IdCard,
 } from "lucide-react";
@@ -585,6 +586,15 @@ export const navigationItems = [
     label: "Toplu Puantaj Hazırlama",
     href: "/bordrolama/toplu-puantaj",
     icon: CalendarDays,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
+    label: "Banka Maaş Ödeme Listesi",
+    href: "/bordrolama/banka-maas",
+    icon: Landmark,
     permission: "payroll:manage",
     permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
     permissionGroup: "Bordro",

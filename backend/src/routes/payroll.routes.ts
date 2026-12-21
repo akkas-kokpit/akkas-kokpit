@@ -6,6 +6,7 @@ import { authenticate, requirePasswordChanged, requirePermission } from "../midd
 import { validate } from "../middlewares/validate.js";
 import {
   adjustmentCreateSchema,
+  bankExportSchema,
   bulkCreateSchema,
   personnelCardSchema,
   recurringCreateSchema,
@@ -29,6 +30,7 @@ import {
   type SeveranceBody,
 } from "../schemas/payroll.schema.js";
 import { money, toFixed2 } from "../services/payroll/money.js";
+import { createBankExport, getBankScreen, type BankExportInput } from "../services/payroll/payroll-bank.service.js";
 import {
   createRecurring,
   deleteRecurring,
@@ -305,3 +307,13 @@ payrollRouter.post("/personnel/:userId/recurring", manage, validate(recurringCre
 payrollRouter.delete("/personnel/:userId/recurring/:id", manage, validate(recurringDeleteSchema), handle((req) =>
   deleteRecurring(Number(req.params.userId), Number(req.params.id)),
 ));
+
+// Banka Maaş Ödeme Listesi (IBAN ve TC içerir; erişim SensitiveAccessLog'a yazılır)
+payrollRouter.get("/bank", manage, validate(periodQuerySchema), handle((req) => {
+  const { year, month } = period(req);
+  return getBankScreen(year, month);
+}));
+
+payrollRouter.post("/bank/export", manage, validate(bankExportSchema), handle((req) =>
+  createBankExport(req.body as BankExportInput, req.user!.id),
+201));

@@ -1424,6 +1424,7 @@ function serializeSlip(row: SlipRow) {
     premiumDays: row.premiumDays,
     paymentMethod: row.paymentMethod,
     calculatedAt: row.calculatedAt,
+    bankExportId: row.bankExportId,
     ...amounts,
   };
 }

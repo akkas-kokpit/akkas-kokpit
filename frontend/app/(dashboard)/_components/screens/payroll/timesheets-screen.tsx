@@ -85,7 +85,15 @@ const add = (a: string, b: string) => String(Math.round((Number(a) + Number(b)) 
 
 /** DİA PER2000 sütunları, aynı sırayla; sonda Kokpit'in ödeme sütunları */
 const COLUMNS: Column[] = [
-  { key: "flagB", label: "B", group: "kimlik", center: true, title: "Banka maaş ödeme listesine aktarıldı", text: () => "-" },
+  {
+    key: "flagB",
+    label: "B",
+    group: "kimlik",
+    center: true,
+    title: "Banka maaş ödeme listesine aktarıldı",
+    text: (r) =>
+      r.slip?.bankExportId ? <span className="font-semibold text-emerald-700 dark:text-emerald-300">✓</span> : "-",
+  },
   { key: "flagE", label: "[E]", group: "kimlik", center: true, title: "E-Bildirge'ye aktarıldı", text: () => "-" },
   { key: "flagM", label: "M", group: "kimlik", center: true, title: "Muhasebeleşti", text: () => "-" },
   { key: "sicil", label: "Sicil No", group: "kimlik", text: (r) => r.timesheet.person.sicilNo },
@@ -188,7 +196,9 @@ function gridColumns(closedMonths: Set<number>): GridColumn<PuantajRow>[] {
       value: (row: PuantajRow) =>
         column.key === "days"
           ? row.timesheet.premiumDays
-          : column.key === "name"
+          : column.key === "flagB"
+            ? (row.slip?.bankExportId ? "✓" : "-")
+            : column.key === "name"
             ? personName(row.timesheet.person)
             : String(column.text?.(row) ?? ""),
       render: column.key === "days"

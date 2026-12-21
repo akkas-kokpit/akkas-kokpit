@@ -319,7 +319,7 @@ export type SensitiveField =
     | "IBAN"
     | "DEPENDENT_TC_NO"
     | "DOCUMENT";
-export type SensitiveAction = "VIEW" | "UPDATE" | "CLEAR";
+export type SensitiveAction = "VIEW" | "UPDATE" | "CLEAR" | "EXPORT";
 
 export const SENSITIVE_FIELD_LABELS: Record<SensitiveField, string> = {
     GMAIL_PASSWORD: "Gmail şifresi",
@@ -334,6 +334,7 @@ export const SENSITIVE_ACTION_LABELS: Record<SensitiveAction, string> = {
     VIEW: "görüntüledi",
     UPDATE: "güncelledi",
     CLEAR: "sildi",
+    EXPORT: "dosyaya aktardı (banka maaş listesi)",
 };
 
 export type SensitiveLog = {
