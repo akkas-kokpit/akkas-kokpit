@@ -193,7 +193,7 @@ function toBody(d: Defaults): BulkDefaults | string {
 
 function Group({ title, hint, children, className }: { title: string; hint?: string; children: ReactNode; className?: string }) {
   return (
-    <fieldset className={cn("rounded-xl border border-border px-3 pt-1 pb-2", className)} title={hint}>
+    <fieldset className={cn("min-w-0 rounded-xl border border-border px-3 pt-1 pb-2", className)} title={hint}>
       <legend className="px-1 text-sm font-semibold">{title}</legend>
       {children}
     </fieldset>
@@ -406,9 +406,10 @@ export function TopluPuantajScreen() {
       {/* Öndeğerler */}
       <section className="flex shrink-0 flex-col gap-1.5 rounded-2xl border border-border bg-card px-4 py-2">
         <h2 className="text-sm font-semibold">Öndeğerler</h2>
-        <fieldset disabled={closed || busy} className="grid gap-3 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,0.9fr)]">
-          <Group title="Normal Kazanç" hint="Sistemden Al: ÇSYS, onaylı izinler ve tatil takvimi. Öndeğeri Kullan: yazılan gün herkese uygulanır.">
-            <table className="w-full text-sm">
+        {/* Kutular yan yana sığmazsa alt satıra geçer (dar ekran, büyük yazı) */}
+        <fieldset disabled={closed || busy} className="flex min-w-0 flex-wrap gap-3">
+          <Group className="flex-[1.2_1_31rem]" title="Normal Kazanç" hint="Sistemden Al: ÇSYS, onaylı izinler ve tatil takvimi. Öndeğeri Kullan: yazılan gün herkese uygulanır.">
+            <table className="text-sm">
               <thead>
                 <tr className="text-xs text-muted-foreground">
                   <th />
@@ -453,8 +454,8 @@ export function TopluPuantajScreen() {
 
           </Group>
 
-          <Group title="Ek Çalışmalar" hint="Boş bırakılanlar sistemden alınır (onaylı fazla mesai talepleri, hafta sonu ve tatil girişleri).">
-            <table className="w-full text-sm">
+          <Group className="flex-[1_1_22rem]" title="Ek Çalışmalar" hint="Boş bırakılanlar sistemden alınır (onaylı fazla mesai talepleri, hafta sonu ve tatil girişleri).">
+            <table className="text-sm">
               <thead>
                 <tr className="text-xs text-muted-foreground">
                   <th />
@@ -495,7 +496,7 @@ export function TopluPuantajScreen() {
 
           </Group>
 
-          <Group title="Bağlantılar">
+          <Group className="flex-[0.9_1_18rem]" title="Bağlantılar">
             <div className="flex flex-col gap-1.5 text-sm">
               {(
                 [
