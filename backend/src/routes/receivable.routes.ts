@@ -22,6 +22,8 @@ import {
   addReminder,
   cancelReminder,
   getFirmDetail,
+  inboxConversations,
+  inboxStamp,
   markRepliesSeen,
   getRuleSettings,
   recordCallOutcome,
@@ -576,6 +578,26 @@ receivableRouter.put("/rules", requirePermission("receivables:manage"), async (r
 });
 
 /* ---------- WhatsApp (Kapso) ---------- */
+
+/* WhatsApp gelen kutusu: son 60 günde cevap yazan firmaların sohbetleri (son hareket üstte) */
+receivableRouter.get("/inbox", requirePermission("receivables:send"), async (req, res, next) => {
+  try {
+    const allowed = await allowedFirmRefs(prisma, await accessOf(req));
+    res.status(200).json({ items: await inboxConversations(prisma, allowed) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/* Canlı güncelleme: ekran 5 sn'de bir sorar; damga değiştiyse yeniden yükler */
+receivableRouter.get("/inbox/stamp", requirePermission("receivables:send"), async (req, res, next) => {
+  try {
+    const allowed = await allowedFirmRefs(prisma, await accessOf(req));
+    res.status(200).json(await inboxStamp(prisma, allowed));
+  } catch (error) {
+    next(error);
+  }
+});
 
 /* Menü ve bildirim sayısı: işlenmemiş WhatsApp cevabı olan sohbet (numara) sayısı */
 receivableRouter.get("/replies/pending-count", requirePermission("receivables:send"), async (req, res, next) => {

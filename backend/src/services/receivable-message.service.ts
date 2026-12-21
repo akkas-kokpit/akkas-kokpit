@@ -800,6 +800,7 @@ type KapsoMessage = {
   audio?: KapsoMedia;
   video?: KapsoMedia;
   sticker?: KapsoMedia;
+  reaction?: { message_id?: string; emoji?: string };
   kapso?: {
     direction?: "inbound" | "outbound";
     status?: string;
@@ -966,6 +967,16 @@ async function firmIdForPhone(db: Db, phone: string): Promise<number | null> {
   return firm.id;
 }
 
+/**
+ * Emoji tepkisi (👍 vb.): cevap sayılmaz. Kapso bazen yalnız "Reacted with 👍 to message wamid…"
+ * yazısını gönderir; emoji oradan alınır. Tepki kaldırıldıysa emoji boş gelir.
+ */
+function reactionOf(msg: KapsoMessage): { emoji: string } | null {
+  const fromText = /^Reacted with (.+?) to message\b/.exec(msg.text?.body ?? msg.kapso?.content ?? "")?.[1];
+  if (msg.type !== "reaction" && !msg.reaction && !fromText) return null;
+  return { emoji: (msg.reaction?.emoji ?? fromText ?? "").trim().slice(0, 20) };
+}
+
 async function applyInbound(db: Db, event: KapsoEvent) {
   const msg = event.message!;
   if (!msg.id) return;
@@ -973,6 +984,30 @@ async function applyInbound(db: Db, event: KapsoEvent) {
   if (!phone) return;
   const exists = await db.receivableReply.findUnique({ where: { wamid: msg.id }, select: { id: true } });
   if (exists) return;
+
+  const receivedAt = msg.timestamp ? new Date(Number(msg.timestamp) * 1000) : new Date();
+  // Tepki: kaydedilir ama işlenmiş sayılır (Cevap verdi listesine düşmez, "Cevap yazdı" çıkmaz)
+  const reaction = reactionOf(msg);
+  if (reaction) {
+    if (!reaction.emoji) return; // tepki geri alındı
+    const firmId = await firmIdForPhone(db, phone);
+    await db.receivableReply.create({
+      data: {
+        firmId,
+        phone,
+        wamid: msg.id,
+        text: reaction.emoji,
+        mediaType: "reaction",
+        conversationId: event.conversation?.id ?? null,
+        receivedAt,
+        handledAt: receivedAt,
+      },
+    });
+    if (firmId) {
+      await db.receivableFirmLog.create({ data: { firmId, text: `WhatsApp: mesaja ${reaction.emoji} ile tepki verdi` } });
+    }
+    return;
+  }
 
   const buttonText = msg.button?.text ?? msg.interactive?.button_reply?.title ?? null;
   const media = mediaOf(msg);
@@ -994,7 +1029,7 @@ async function applyInbound(db: Db, event: KapsoEvent) {
       mediaName: media?.mediaName ?? null,
       action,
       conversationId: event.conversation?.id ?? null,
-      receivedAt: msg.timestamp ? new Date(Number(msg.timestamp) * 1000) : new Date(),
+      receivedAt,
     },
   });
   if (!firmId) console.info(`[kapso-webhook] +${phone} numarasından cevap: borç listesinde eşleşen firma yok`);

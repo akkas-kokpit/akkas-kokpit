@@ -1,0 +1,293 @@
+"use client";
+
+import { Bell, BellOff, Check, CheckCheck, MessageCircle, Search } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+import { fetchReceivableInbox, type InboxItem } from "@/lib/receivables";
+import { cn } from "@/lib/utils";
+
+import { FirmPanel } from "./firm-dialog";
+import { setSoundEnabled, soundEnabled, useReceivablesLive } from "./live";
+import { normalize, type DisplayRow } from "./rows";
+
+/**
+ * WhatsApp gelen kutusu (WhatsApp Web gibi): solda son 60 günde cevap yazan firmalar
+ * (son hareket üstte), sağda seçilen firmanın sohbeti. Yeni mesaj sayfa yenilenmeden düşer.
+ * Kimsenin açmadığı cevap yeşil sayıyla, görülüp işlenmeyen gri sayıyla gösterilir.
+ */
+
+type Filter = "all" | "pending" | "unseen";
+
+const FILTERS: { key: Filter; label: string; title: string }[] = [
+  { key: "all", label: "Hepsi", title: "Son 60 günde cevap yazan bütün firmalar" },
+  { key: "pending", label: "İşlenmemiş", title: "Cevabı henüz \"İşlendi\" yapılmamış sohbetler" },
+  { key: "unseen", label: "Görülmedi", title: "Bekleyen cevabını kimsenin açmadığı sohbetler" },
+];
+
+/** Bugün: saat; dün: "Dün"; bu hafta: gün adı; daha eski: gün.ay */
+function whenLabel(iso: string) {
+  const d = new Date(iso);
+  const now = new Date();
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(now) - day(d)) / 86_400_000);
+  if (diff === 0) return d.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+  if (diff === 1) return "Dün";
+  if (diff < 7) return d.toLocaleDateString("tr-TR", { weekday: "long" });
+  return d.toLocaleDateString("tr-TR", { day: "2-digit", month: "2-digit", year: "2-digit" });
+}
+
+const initials = (title: string) =>
+  title
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join("")
+    .toLocaleUpperCase("tr-TR");
+
+export function InboxView({
+  rows,
+  canManage,
+  canSend,
+  kapsoReady,
+  today,
+  viewAll,
+  collectors,
+  guardRef,
+  onChanged,
+}: {
+  /** Bütün firmalar (birim süzgecinden bağımsız): sağdaki firma paneli için */
+  rows: DisplayRow[];
+  canManage: boolean;
+  canSend: boolean;
+  kapsoReady: boolean;
+  today: string;
+  viewAll: boolean;
+  collectors: string[];
+  guardRef: React.MutableRefObject<((proceed: () => void) => void) | null>;
+  onChanged: () => void;
+}) {
+  const [items, setItems] = useState<InboxItem[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [filter, setFilter] = useState<Filter>("all");
+  const [query, setQuery] = useState("");
+  const [sound, setSound] = useState(true);
+  useEffect(() => setSound(soundEnabled()), []);
+
+  const load = useCallback(() => {
+    fetchReceivableInbox()
+      .then((list) => {
+        setItems(list);
+        setError(null);
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : "Sohbetler yüklenemedi."));
+  }, []);
+  useEffect(load, [load]);
+  // Canlı: yeni mesaj, görüldü, işlendi ya da giden mesaj olunca liste yenilenir
+  useReceivablesLive(canSend, load);
+
+  const rowByRef = useMemo(() => new Map(rows.map((r) => [r.firmRef, r])), [rows]);
+  const shown = useMemo(() => {
+    const q = normalize(query.trim());
+    return (items ?? []).filter((i) => {
+      if (filter === "pending" && !i.pending) return false;
+      if (filter === "unseen" && !i.unseen) return false;
+      if (!q) return true;
+      return normalize(`${i.title} ${i.phone} ${i.phone.replace(/\s/g, "")}`).includes(q);
+    });
+  }, [items, filter, query]);
+  const counts = useMemo(
+    () => ({
+      all: items?.length ?? 0,
+      pending: items?.filter((i) => i.pending).length ?? 0,
+      unseen: items?.filter((i) => i.unseen).length ?? 0,
+    }),
+    [items],
+  );
+  const selectedRow = selected ? (rowByRef.get(selected) ?? null) : null;
+  const selectedItem = selected ? items?.find((i) => i.firmRef === selected) : undefined;
+
+  const open = (firmRef: string) => {
+    if (firmRef === selected) return;
+    // Kaydedilmemiş not varsa önce sorulur
+    if (guardRef.current) guardRef.current(() => setSelected(firmRef));
+    else setSelected(firmRef);
+  };
+
+  return (
+    <div className="grid h-[calc(100dvh-210px)] min-h-[480px] grid-cols-1 overflow-hidden rounded-xl border border-border bg-card md:grid-cols-[minmax(280px,360px)_1fr]">
+      {/* Sol: sohbet listesi */}
+      <aside className={cn("flex min-h-0 flex-col border-r border-border", selected && "hidden md:flex")}>
+        <div className="flex flex-col gap-2 border-b border-border bg-muted/30 p-2.5">
+          <div className="flex items-center gap-2">
+            <label className="relative flex-1">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Firma ya da numara ara"
+                className="h-8 w-full rounded-lg border border-input bg-background pl-8 pr-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                setSound((v) => {
+                  setSoundEnabled(!v);
+                  return !v;
+                });
+              }}
+              title={sound ? "Yeni mesaj sesi açık (kapatmak için tıklayın)" : "Yeni mesaj sesi kapalı (açmak için tıklayın)"}
+              aria-label={sound ? "Sesi kapat" : "Sesi aç"}
+              className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border text-muted-foreground hover:bg-background hover:text-foreground"
+            >
+              {sound ? <Bell className="size-4" aria-hidden /> : <BellOff className="size-4" aria-hidden />}
+            </button>
+          </div>
+          <div className="flex gap-1">
+            {FILTERS.map((f) => (
+              <button
+                key={f.key}
+                type="button"
+                title={f.title}
+                aria-pressed={filter === f.key}
+                onClick={() => setFilter(f.key)}
+                className={cn(
+                  "rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors",
+                  filter === f.key ? "bg-emerald-100 text-emerald-900" : "bg-background text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {f.label}
+                {counts[f.key] > 0 && <span className="ml-1 tabular-nums opacity-70">{counts[f.key]}</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <ul className="min-h-0 flex-1 overflow-y-auto">
+          {!items && !error && <li className="p-4 text-xs text-muted-foreground">Yükleniyor…</li>}
+          {error && <li className="p-4 text-xs text-red-700">{error}</li>}
+          {items && shown.length === 0 && (
+            <li className="p-4 text-center text-xs text-muted-foreground">
+              {items.length === 0 ? "Son 60 günde WhatsApp'tan yazan firma yok." : "Bu süzgece uyan sohbet yok."}
+            </li>
+          )}
+          {shown.map((i) => (
+            <li key={i.firmRef}>
+              <button
+                type="button"
+                onClick={() => open(i.firmRef)}
+                aria-current={selected === i.firmRef ? "true" : undefined}
+                className={cn(
+                  "flex w-full items-center gap-2.5 border-b border-border/60 px-3 py-2 text-left hover:bg-muted/50",
+                  selected === i.firmRef && "bg-muted",
+                )}
+              >
+                <span
+                  className={cn(
+                    "flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold",
+                    i.unseen ? "bg-emerald-600 text-white" : "bg-slate-200 text-slate-700",
+                  )}
+                  aria-hidden
+                >
+                  {initials(i.title) || "?"}
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="flex items-baseline gap-2">
+                    <span className={cn("min-w-0 flex-1 truncate text-sm", i.unseen ? "font-semibold" : "font-medium")} title={i.title}>
+                      {i.title}
+                    </span>
+                    <span className={cn("shrink-0 text-[11px] tabular-nums", i.unseen ? "font-semibold text-emerald-700" : "text-muted-foreground")}>
+                      {whenLabel(i.last.at)}
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="flex min-w-0 flex-1 items-center gap-1 text-xs text-muted-foreground">
+                      {i.last.dir === "out" && <OutTick status={i.last.status} />}
+                      <span className="truncate">{i.last.text || "—"}</span>
+                    </span>
+                    {i.pending > 0 && (
+                      <span
+                        className={cn(
+                          "flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums",
+                          i.unseen ? "bg-emerald-600 text-white" : "bg-slate-200 text-slate-700",
+                        )}
+                        title={
+                          i.unseen
+                            ? `${i.pending} işlenmemiş cevap · kimse görmedi`
+                            : `${i.pending} işlenmemiş cevap · gördü: ${i.seenBy.map((s) => s.name).join(", ")}`
+                        }
+                      >
+                        {i.pending}
+                      </span>
+                    )}
+                  </span>
+                  <span className="truncate text-[10px] text-muted-foreground">
+                    {i.phone}
+                    {i.windowUntil ? " · cevap yazılabilir" : ""}
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <p className="border-t border-border px-3 py-1.5 text-[10px] text-muted-foreground">
+          Son 60 gün · yeni mesajlar kendiliğinden gelir
+        </p>
+      </aside>
+
+      {/* Sağ: seçilen sohbet */}
+      <section className={cn("min-h-0 flex-col", selected ? "flex" : "hidden md:flex")}>
+        {selectedRow ? (
+          <FirmPanel
+            key={selectedRow.firmRef}
+            row={selectedRow}
+            canManage={canManage}
+            canSend={canSend}
+            kapsoReady={kapsoReady}
+            today={today}
+            viewAll={viewAll}
+            collectors={collectors}
+            guardRef={guardRef}
+            onClose={() => setSelected(null)}
+            onChanged={() => {
+              onChanged();
+              load();
+            }}
+          />
+        ) : selected ? (
+          <div className="m-auto max-w-sm p-6 text-center text-sm text-muted-foreground">
+            <p className="font-medium text-foreground">{selectedItem?.title}</p>
+            <p className="mt-1">
+              Bu firma güncel bakiye listesinde yok (borcu kapanmış ya da son Excel&apos;de çıkmamış). Sohbeti Kapso&apos;dan
+              görebilirsiniz.
+            </p>
+            <button type="button" className="mt-3 text-xs font-medium text-primary hover:underline" onClick={() => setSelected(null)}>
+              Listeye dön
+            </button>
+          </div>
+        ) : (
+          <div className="m-auto flex max-w-xs flex-col items-center gap-2 p-6 text-center text-sm text-muted-foreground">
+            <span className="flex size-14 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
+              <MessageCircle className="size-7" aria-hidden />
+            </span>
+            <p className="font-medium text-foreground">Bir sohbet seçin</p>
+            <p className="text-xs">
+              Soldan bir firmaya tıklayınca WhatsApp yazışması burada açılır. Müşteri yazınca liste ve açık sohbet
+              kendiliğinden yenilenir.
+            </p>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function OutTick({ status }: { status: string | null }) {
+  if (status === "READ") return <CheckCheck className="size-3.5 shrink-0 text-sky-500" aria-label="Okundu" />;
+  if (status === "DELIVERED") return <CheckCheck className="size-3.5 shrink-0" aria-label="İletildi" />;
+  if (status === "FAILED") return <span className="shrink-0 text-red-600" aria-label="İletilemedi">!</span>;
+  return <Check className="size-3.5 shrink-0" aria-label="Gönderildi" />;
+}
