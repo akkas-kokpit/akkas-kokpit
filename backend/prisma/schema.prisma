@@ -5109,7 +5109,7 @@ model PayrollSgkDocument {
   branch       String?
   /// ASIL, EK, IPTAL
   documentType String
-  /// SGK belge türü (01, 02, 07)
+  /// SGK belge türü (01, 02, 07…; liste: src/constants/sgk-codes.ts)
   belgeTuru    String
   kanunNo      String
   rows         Json

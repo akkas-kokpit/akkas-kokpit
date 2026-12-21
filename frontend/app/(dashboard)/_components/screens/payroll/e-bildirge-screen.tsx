@@ -13,7 +13,9 @@ import {
   MONTH_NAMES,
   previewSgk,
   SGK_BELGE_TIPLERI,
+  SGK_SORTS,
   type SgkBelgeTipi,
+  type SgkOption,
   type SgkGroup,
   type SgkInput,
   type SgkScreen,
@@ -21,11 +23,13 @@ import {
 import { cn } from "@/lib/utils";
 
 import { FormRow } from "./lookup-field";
-import { errorText, Notice, PayrollTabs, selectClass, usePayrollPeriod } from "./payroll-shared";
+import { PickList } from "./pick-list";
+import { errorText, Notice, PayrollTabs, usePayrollPeriod } from "./payroll-shared";
 
 const EBILDIRGE_URL = "https://ebildirge.sgk.gov.tr/EBildirgeV2";
 
-const SORTS: Record<SgkInput["sort"], string> = { sicil: "Sicil No", name: "Adı Soyadı", tc: "TC Kimlik No" };
+/** Kokpit'in hesapladığı kanunlar; diğerlerinde teşvik tutarı bordroda yok */
+const CALCULATED_KANUN = new Set(["00000", "05510"]);
 
 function download(name: string, blob: Blob) {
   const url = URL.createObjectURL(blob);
@@ -37,13 +41,14 @@ function download(name: string, blob: Blob) {
 }
 
 /** Aylık prim ve hizmet belgesi listesi: her belge (belge türü + kanun) ayrı sayfa */
-async function downloadExcel(fileName: string, input: SgkInput, groups: SgkGroup[], kanunlar: Record<string, string>) {
+async function downloadExcel(fileName: string, input: SgkInput, groups: SgkGroup[], kanunlar: SgkOption[]) {
+  const kanunName = (code: string) => kanunlar.find((k) => k.code === code)?.name ?? code;
   const { default: ExcelJS } = await import("exceljs");
   const workbook = new ExcelJS.Workbook();
   const period = `${input.year}/${String(input.month).padStart(2, "0")}`;
   for (const group of groups) {
     const sheet = workbook.addWorksheet(`Belge ${group.belgeTuru}-${group.kanunNo}`);
-    sheet.addRow([`Aylık Prim ve Hizmet Belgesi · ${period} · ${SGK_BELGE_TIPLERI[input.belgeTipi]} · Belge türü ${group.belgeTuru} · Kanun ${group.kanunNo} ${kanunlar[group.kanunNo] ?? ""}`]);
+    sheet.addRow([`Aylık Prim ve Hizmet Belgesi · ${period} · ${SGK_BELGE_TIPLERI[input.belgeTipi]} · Belge türü ${group.belgeTuru} · Kanun ${kanunName(group.kanunNo)}`]);
     sheet.addRow([]);
     const header = sheet.addRow([
       "Sıra", "SGK Sicil No (TC)", "Adı", "Soyadı", "İlk Soyadı", "Ücret (PEK)", "İkramiye", "Gün", "UÇG",
@@ -154,7 +159,7 @@ export function EBildirgeScreen() {
     setMessage(null);
     try {
       const result = await exportSgk(input);
-      await downloadExcel(result.fileName, input, result.groups, screen?.kanunlar ?? {});
+      await downloadExcel(result.fileName, input, result.groups, screen?.kanunlar ?? []);
       setMessage({
         tone: result.missingTc.length ? "info" : "success",
         text: `${result.fileName} indirildi (${result.groups.length} belge). Dosyada TC kimlik numaraları açık; işiniz bitince bilgisayardan silin.${
@@ -169,7 +174,9 @@ export function EBildirgeScreen() {
     }
   }
 
-  const label = "md:w-28";
+  const label = "text-xs sm:text-sm md:w-28";
+  /** Telefonda yazı küçülür, uzun seçenek adları kutuya sığdırılır */
+  const field = "flex-1";
 
   return (
     <div className="flex flex-col gap-3">
@@ -177,93 +184,103 @@ export function EBildirgeScreen() {
         <PayrollTabs />
       </PageHeader>
 
-      <fieldset className="rounded-lg border border-border bg-muted/30 p-4">
+      <fieldset className="min-w-0 rounded-lg border border-border bg-muted/30 p-3 sm:p-4">
         <legend className="px-1 text-sm">Parametreler</legend>
-        <div className="grid gap-2 lg:grid-cols-2">
-          <div className="flex flex-col gap-2">
+        {/* min-w-0: uzun seçenek adı sütunu genişletip kutuları çerçeveden taşırmasın */}
+        <div className="grid min-w-0 grid-cols-1 gap-2 lg:grid-cols-2">
+          <div className="flex min-w-0 flex-col gap-2">
             <FormRow label="Firma" labelClass={label}>
-              <select className={cn(selectClass, "h-8 flex-1")} aria-label="Firma" disabled>
-                <option>GENEL</option>
-              </select>
+              <PickList ariaLabel="Firma" className={field} value="GENEL" options={[{ value: "GENEL", label: "GENEL" }]} onChange={() => {}} disabled />
             </FormRow>
             <FormRow label="Şube" labelClass={label}>
-              <select className={cn(selectClass, "h-8 flex-1")} aria-label="Şube" value={params.branch} onChange={(e) => set({ branch: e.target.value })}>
-                <option value="">Tüm şubeler</option>
-                {screen?.branches.map((name) => <option key={name} value={name}>{name}</option>)}
-              </select>
+              <PickList
+                ariaLabel="Şube"
+                className={field}
+                value={params.branch}
+                options={[{ value: "", label: "Tüm şubeler" }, ...(screen?.branches ?? []).map((name) => ({ value: name, label: name }))]}
+                onChange={(branch) => set({ branch })}
+              />
             </FormRow>
             <FormRow label="Dönem" labelClass={label}>
-              <select
-                className={cn(selectClass, "h-8 flex-1")}
-                aria-label="Dönem"
+              <PickList
+                ariaLabel="Dönem"
+                className={field}
                 value={`${year}-${month}`}
-                onChange={(e) => {
-                  const [y, mo] = e.target.value.split("-").map(Number);
+                options={periods.map((p) => ({ value: `${p.year}-${p.month}`, label: `${MONTH_NAMES[p.month - 1]}-${p.year}` }))}
+                onChange={(value) => {
+                  const [y, mo] = value.split("-").map(Number);
                   setPeriod(y, mo);
                 }}
-              >
-                {periods.map((p) => (
-                  <option key={`${p.year}-${p.month}`} value={`${p.year}-${p.month}`}>{MONTH_NAMES[p.month - 1]}-{p.year}</option>
-                ))}
-              </select>
+              />
             </FormRow>
             <FormRow label="Belge Türü" labelClass={label}>
-              <select
-                className={cn(selectClass, "h-8 min-w-0 flex-1")}
-                aria-label="Belge Türü"
+              <PickList
+                ariaLabel="Belge Türü"
+                className={cn(field, "basis-full sm:basis-0")}
                 value={params.belgeTuru}
-                onChange={(e) => set({ belgeTuru: e.target.value })}
+                options={(screen?.belgeTurleri ?? [{ code: "01", name: "Tüm Sigorta Kollarına Tabi Çalışanlar" }]).map(({ code, name }) => ({ value: code, label: `${code} ${name}` }))}
+                onChange={(belgeTuru) => set({ belgeTuru })}
                 disabled={params.useCard}
-              >
-                {Object.entries(screen?.belgeTurleri ?? { "01": "Tüm Sigorta Kollarına Tabi Çalışanlar" }).map(([code, name]) => (
-                  <option key={code} value={code}>{code} {name}</option>
-                ))}
-              </select>
-              <label className="flex items-center gap-1.5 text-sm italic">
+              />
+              <label className="flex items-center gap-1.5 text-xs italic sm:text-sm">
                 <input type="checkbox" className="size-4 accent-teal-600" checked={params.useCard} onChange={(e) => set({ useCard: e.target.checked })} />
                 Personel Kartına Bak
               </label>
             </FormRow>
             <FormRow label="Sıralama" labelClass={label}>
-              <select className={cn(selectClass, "h-8 flex-1")} aria-label="Sıralama" value={params.sort} onChange={(e) => set({ sort: e.target.value as SgkInput["sort"] })}>
-                {Object.entries(SORTS).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-              </select>
+              <PickList
+                ariaLabel="Sıralama"
+                className={field}
+                value={params.sort}
+                options={Object.entries(SGK_SORTS).map(([value, label]) => ({ value, label }))}
+                onChange={(sort) => set({ sort: sort as SgkInput["sort"] })}
+              />
             </FormRow>
           </div>
-          <div className="flex flex-col gap-2">
+          <div className="flex min-w-0 flex-col gap-2">
             <FormRow label="Belge Tipi" labelClass={label}>
-              <select className={cn(selectClass, "h-8 flex-1")} aria-label="Belge Tipi" value={params.belgeTipi} onChange={(e) => set({ belgeTipi: e.target.value as SgkBelgeTipi })}>
-                {(Object.keys(SGK_BELGE_TIPLERI) as SgkBelgeTipi[]).map((key) => <option key={key} value={key}>{SGK_BELGE_TIPLERI[key]}</option>)}
-              </select>
+              <PickList
+                ariaLabel="Belge Tipi"
+                className={field}
+                value={params.belgeTipi}
+                options={(Object.keys(SGK_BELGE_TIPLERI) as SgkBelgeTipi[]).map((value) => ({ value, label: SGK_BELGE_TIPLERI[value] }))}
+                onChange={(belgeTipi) => set({ belgeTipi: belgeTipi as SgkBelgeTipi })}
+              />
             </FormRow>
             <FormRow label="Sigorta Grubu" labelClass={label}>
-              <select className={cn(selectClass, "h-8 flex-1")} aria-label="Sigorta Grubu" value={params.sigortaGrubu} onChange={(e) => set({ sigortaGrubu: e.target.value })}>
-                {Object.entries(screen?.sigortaGruplari ?? { ALL: "Tümü" }).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-              </select>
+              <PickList
+                ariaLabel="Sigorta Grubu"
+                className={field}
+                value={params.sigortaGrubu}
+                options={Object.entries(screen?.sigortaGruplari ?? { ALL: "Tümü" }).map(([value, label]) => ({ value, label }))}
+                onChange={(sigortaGrubu) => set({ sigortaGrubu })}
+              />
             </FormRow>
             <FormRow label="Kanun No" labelClass={label}>
-              <select
-                className={cn(selectClass, "h-8 flex-1")}
-                aria-label="Kanun No"
+              <PickList
+                ariaLabel="Kanun No"
+                className={field}
                 value={params.kanunNo}
-                onChange={(e) => set({ kanunNo: e.target.value })}
+                options={(screen?.kanunlar ?? [{ code: "00000", name: "Herhangi Bir Kanuna Tabii Değil" }]).map(({ code, name }) => ({ value: code, label: name }))}
+                onChange={(kanunNo) => set({ kanunNo })}
                 disabled={params.useCard}
-              >
-                {Object.entries(screen?.kanunlar ?? { "00000": "Herhangi Bir Kanuna Tabii Değil" }).map(([code, name]) => (
-                  <option key={code} value={code}>{code === "00000" ? name : `${code} ${name}`}</option>
-                ))}
-              </select>
+              />
             </FormRow>
             {params.useCard && (
               <p className="text-xs text-muted-foreground md:pl-28">
                 Belge türü personel kartındaki sigorta grubundan, kanun no ücret kartındaki hazine indiriminden alınır.
               </p>
             )}
+            {!params.useCard && !CALCULATED_KANUN.has(params.kanunNo) && (
+              <p className="text-xs text-amber-700 md:pl-28 dark:text-amber-300">
+                Kokpit bu kanunun teşvik indirimini hesaplamaz: tutarlar bordrodaki primlerle (yalnız 5510 hazine indirimiyle) çıkar. İndirimi e-Bildirge&apos;de kontrol edin.
+              </p>
+            )}
           </div>
         </div>
       </fieldset>
 
-      <div className="flex flex-wrap justify-center gap-2">
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:justify-center [&>button]:text-xs sm:[&>button]:text-sm">
         <Button onClick={() => void save()} disabled={busy || lineCount === 0}>
           <Save aria-hidden />
           Dosyaya Kaydet
@@ -279,7 +296,7 @@ export function EBildirgeScreen() {
           <ExternalLink aria-hidden />
           E-Bildirgeden Gönder
         </Button>
-        <Button variant="secondary" onClick={() => router.push("/bordrolama")}>
+        <Button variant="secondary" className="col-span-2 sm:col-span-1" onClick={() => router.push("/bordrolama")}>
           <X aria-hidden />
           Vazgeç
         </Button>
