@@ -41,6 +41,7 @@ import { shipmentRouter } from "./routes/shipment.routes.js";
 import { switchboardCallRouter } from "./routes/switchboard-call.routes.js";
 import { visitorRouter } from "./routes/visitor.routes.js";
 import { pushRouter } from "./routes/push.routes.js";
+import { payrollRouter } from "./routes/payroll.routes.js";
 import { isgRouter } from "./routes/isg.routes.js";
 
 export const app = express();
@@ -133,6 +134,9 @@ app.use("/api/trainings", trainingRouter);
 // Duyurular
 app.use("/api/announcements", announcementRouter);
 app.use("/api/chat", chatRouter);
+
+// Bordro hesaplama
+app.use("/api/payroll", payrollRouter);
 
 // Hata yönetimi her zaman en sonda
 app.use(errorHandler);

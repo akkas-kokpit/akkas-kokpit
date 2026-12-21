@@ -21,6 +21,7 @@ const DOCUMENT_ACTION_LABELS: Record<SensitiveLog["action"], string> = {
     VIEW: "açtı",
     UPDATE: "yükledi",
     CLEAR: "sildi",
+    EXPORT: "dışa aktardı",
 };
 
 export function LogsSection({

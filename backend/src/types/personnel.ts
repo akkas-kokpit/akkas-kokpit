@@ -203,7 +203,7 @@ export type SensitiveLogItem = {
     | "IBAN"
     | "DEPENDENT_TC_NO"
     | "DOCUMENT";
-    action: "VIEW" | "UPDATE" | "CLEAR";
+    action: "VIEW" | "UPDATE" | "CLEAR" | "EXPORT";
     dependentId: number | null;
     documentId: number | null;
     gmailAccountId: number | null;

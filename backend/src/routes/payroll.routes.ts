@@ -1,0 +1,479 @@
+import { Router, type NextFunction, type Request, type Response } from "express";
+
+import { PAYROLL_PARAMS } from "../constants/payroll-params.js";
+import { AppError } from "../errors/app-error.js";
+import { authenticate, requirePasswordChanged, requirePermission } from "../middlewares/auth.js";
+import { validate } from "../middlewares/validate.js";
+import {
+  adjustmentCreateSchema,
+  employerContactSchema,
+  reportApproveSchema,
+  reportCreateSchema,
+  reportIdsSchema,
+  reportListSchema,
+  reportUpdateSchema,
+  sgkScreenSchema,
+  sgkSchema,
+  garnishmentCreateSchema,
+  garnishmentDeleteSchema,
+  garnishmentListSchema,
+  garnishmentUpdateSchema,
+  adjustmentTypeSchema,
+  adjustmentTypeUpdateSchema,
+  fisCreateSchema,
+  fisDeleteSchema,
+  fisListQuerySchema,
+  fisUpdateSchema,
+  bankExportSchema,
+  bulkCreateSchema,
+  personnelCardSchema,
+  recurringCreateSchema,
+  recurringDeleteSchema,
+  userParamSchema,
+  bulkDeleteSchema,
+  closePeriodSchema,
+  generateTimesheetsSchema,
+  idParamSchema,
+  monthlyPayrollSchema,
+  periodBodySchema,
+  periodQuerySchema,
+  puantajListQuerySchema,
+  severanceSchema,
+  timesheetCreateSchema,
+  timesheetIdsSchema,
+  timesheetApprovalSchema,
+  timesheetUpdateSchema,
+  wageCardSchema,
+  type MonthlyPayrollBody,
+  type SeveranceBody,
+} from "../schemas/payroll.schema.js";
+import { money, toFixed2 } from "../services/payroll/money.js";
+import {
+  createAdjustmentType,
+  createFis,
+  deleteAdjustmentType,
+  deleteFisler,
+  getFis,
+  listAdjustmentTypes,
+  listFisler,
+  updateAdjustmentType,
+  updateFis,
+  type AdjustmentTypeInput,
+  type FisInput,
+} from "../services/payroll/payroll-adjustment.service.js";
+import {
+  createGarnishment,
+  deleteGarnishments,
+  getGarnishment,
+  listGarnishments,
+  updateGarnishment,
+  type GarnishmentInput,
+} from "../services/payroll/payroll-garnishment.service.js";
+import { exportSgk, getSgkScreen, previewSgk, type SgkInput } from "../services/payroll/payroll-sgk.service.js";
+import {
+  approveReports,
+  closeReports,
+  createLeaveFromReport,
+  createReport,
+  deleteReports,
+  getEmployerContact,
+  listReports,
+  saveEmployerContact,
+  updateReport,
+  type EmployerContactInput,
+  type ReportInput,
+  type ReportQuery,
+} from "../services/payroll/payroll-report.service.js";
+import { createBankExport, getBankScreen, type BankExportInput } from "../services/payroll/payroll-bank.service.js";
+import {
+  createRecurring,
+  deleteRecurring,
+  getPersonnelCard,
+  savePersonnelCard,
+  type PersonnelCardInput,
+  type RecurringInput,
+} from "../services/payroll/payroll-personnel.service.js";
+import {
+  calculateMonthlyPayroll,
+  calculateSeverance,
+  solveGrossForNet,
+} from "../services/payroll/payroll-engine.js";
+import {
+  bulkCreateTimesheets,
+  bulkDeleteTimesheets,
+  calculatePeriod,
+  getBulkScreen,
+  calculateTimesheets,
+  createAdjustments,
+  createTimesheet,
+  deleteTimesheets,
+  getTimesheetCard,
+  listPuantajFisleri,
+  previewTimesheet,
+  deleteAdjustment,
+  generateTimesheets,
+  getPeriodSummary,
+  getSlip,
+  listAdjustments,
+  listSlips,
+  listTimesheets,
+  listWageCards,
+  saveWageCard,
+  setPeriodClosed,
+  setTimesheetsApproved,
+  updateTimesheet,
+  type AdjustmentInput,
+  type BulkDefaults,
+  type TimesheetInput,
+  type WageCardInput,
+} from "../services/payroll/payroll.service.js";
+
+/**
+ * Bordro.
+ * - "payroll:view": Bordro Hesaplama sayfası (yalnız hesaplar, kayıt tutmaz)
+ * - "payroll:manage": Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)
+ * Kurallar: services/payroll/payroll.service.ts ve payroll-engine.ts
+ */
+export const payrollRouter = Router();
+
+payrollRouter.use(authenticate, requirePasswordChanged);
+
+const view = requirePermission("payroll:view");
+const manage = requirePermission("payroll:manage");
+
+type Handler = (req: Request, res: Response) => Promise<unknown> | unknown;
+
+/** Hata yakalayan sarmalayıcı: dönen değer JSON olarak gönderilir */
+const handle =
+  (handler: Handler, status = 200) =>
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const result = await handler(req, res);
+        if (result === undefined) res.status(204).end();
+        else res.status(status).json(result);
+      } catch (error) {
+        next(error);
+      }
+    };
+
+/** Motorun bigint tutarlarını "1234.56" metnine çevirir; sayı ve doğru/yanlış aynen kalır */
+function serialize<T extends Record<string, unknown>>(result: T) {
+  return Object.fromEntries(
+    Object.entries(result).map(([key, value]) => [
+      key,
+      typeof value === "bigint" ? toFixed2(value) : value,
+    ]),
+  );
+}
+
+function period(req: Request) {
+  return { year: Number(req.query.year), month: Number(req.query.month) };
+}
+
+// ---------------------------------------------------------------------------
+// Hesaplama (Bordro Hesaplama sayfası)
+// ---------------------------------------------------------------------------
+
+payrollRouter.get(
+  "/params/:year",
+  view,
+  handle((req) => {
+    const p = PAYROLL_PARAMS[Number(req.params.year)];
+    if (!p) {
+      throw new AppError("Bu yılın bordro parametreleri tanımlı değil.", {
+        statusCode: 404,
+        code: "PAYROLL_PARAMS_NOT_FOUND",
+      });
+    }
+    return {
+      params: {
+        minimumWageGross: p.minimumWageGross,
+        sgkDailyFloor: p.sgkDailyFloor,
+        sgkDailyCeiling: p.sgkDailyCeiling,
+        incomeTaxBrackets: p.incomeTaxBrackets,
+        severanceCeilings: p.severanceCeilings,
+      },
+    };
+  }),
+);
+
+payrollRouter.post(
+  "/calculate",
+  requirePermission("payroll:view", "payroll:manage"),
+  validate(monthlyPayrollSchema),
+  handle((req) => {
+    const body = req.body as MonthlyPayrollBody;
+    const base = {
+      year: body.year,
+      month: body.month,
+      premiumDays: body.premiumDays,
+      cumulativeTaxBaseBefore: money(body.cumulativeTaxBaseBefore),
+      besEnrolled: body.besEnrolled,
+      disabilityDegree: body.disabilityDegree,
+      treasuryDiscount: body.treasuryDiscount,
+    };
+    const result =
+      body.mode === "gross"
+        ? calculateMonthlyPayroll({ ...base, grossEarnings: money(body.amount) })
+        : solveGrossForNet(money(body.amount), base);
+    return { result: serialize(result) };
+  }),
+);
+
+payrollRouter.post(
+  "/severance",
+  requirePermission("payroll:view", "payroll:manage"),
+  validate(severanceSchema),
+  handle((req) => {
+    const body = req.body as SeveranceBody;
+    const result = calculateSeverance({
+      startDate: body.startDate,
+      endDate: body.endDate,
+      monthlyGross: money(body.monthlyGross),
+      otherPayments: money(body.otherPayments),
+      cumulativeTaxBase: money(body.cumulativeTaxBase),
+      unpaidLeaveDays: body.unpaidLeaveDays,
+      includeSeverance: body.includeSeverance,
+      includeNotice: body.includeNotice,
+    });
+    return { result: serialize(result) };
+  }),
+);
+
+// ---------------------------------------------------------------------------
+// Bordrolama
+// ---------------------------------------------------------------------------
+
+payrollRouter.get("/period", manage, validate(periodQuerySchema), handle((req) => {
+  const { year, month } = period(req);
+  return getPeriodSummary(year, month);
+}));
+
+payrollRouter.post("/period/close", manage, validate(closePeriodSchema), handle((req) => {
+  const body = req.body as { year: number; month: number; closed: boolean };
+  return setPeriodClosed(body.year, body.month, body.closed, req.user!.id);
+}));
+
+payrollRouter.get("/wage-cards", manage, handle(() => listWageCards().then((cards) => ({ cards }))));
+
+payrollRouter.put("/wage-cards/:userId", manage, validate(wageCardSchema), handle(async (req) => ({
+  card: await saveWageCard(Number(req.params.userId), req.body as WageCardInput, req.user!.id),
+})));
+
+payrollRouter.get("/timesheets", manage, validate(periodQuerySchema), handle((req) => {
+  const { year, month } = period(req);
+  return listTimesheets(year, month);
+}));
+
+payrollRouter.post("/timesheets/generate", manage, validate(generateTimesheetsSchema), handle((req) => {
+  const body = req.body as { year: number; month: number; overwrite: boolean };
+  return generateTimesheets(body.year, body.month, body.overwrite, req.user!.id);
+}));
+
+payrollRouter.get("/toplu-puantaj", manage, validate(periodQuerySchema), handle((req) => {
+  const { year, month } = period(req);
+  return getBulkScreen(year, month);
+}));
+
+payrollRouter.post("/toplu-puantaj", manage, validate(bulkCreateSchema), handle((req) => {
+  const body = req.body as { year: number; month: number; userIds: number[]; overwrite: boolean; defaults: BulkDefaults };
+  return bulkCreateTimesheets(body.year, body.month, body.userIds, body.defaults, body.overwrite, req.user!.id);
+}));
+
+payrollRouter.post("/toplu-puantaj/delete", manage, validate(bulkDeleteSchema), handle((req) => {
+  const body = req.body as { year: number; month: number; userIds: number[] };
+  return bulkDeleteTimesheets(body.year, body.month, body.userIds);
+}));
+
+payrollRouter.get("/puantaj-fisleri", manage, validate(puantajListQuerySchema), handle((req) =>
+  listPuantajFisleri(Number(req.query.year), req.query.month ? Number(req.query.month) : null),
+));
+
+payrollRouter.post("/timesheets", manage, validate(timesheetCreateSchema), handle((req) => {
+  const body = req.body as { year: number; month: number; userId: number };
+  return createTimesheet(body.year, body.month, body.userId, req.user!.id);
+}, 201));
+
+payrollRouter.post("/timesheets/delete", manage, validate(timesheetIdsSchema), handle((req) =>
+  deleteTimesheets((req.body as { ids: number[] }).ids),
+));
+
+payrollRouter.post("/timesheets/calculate", manage, validate(timesheetIdsSchema), handle((req) =>
+  calculateTimesheets((req.body as { ids: number[] }).ids),
+));
+
+payrollRouter.post("/timesheets/:id/preview", manage, validate(timesheetUpdateSchema), handle((req) =>
+  previewTimesheet(Number(req.params.id), req.body as TimesheetInput),
+));
+
+payrollRouter.get("/timesheets/:id/card", manage, validate(idParamSchema), handle((req) =>
+  getTimesheetCard(Number(req.params.id)),
+));
+
+payrollRouter.post("/timesheets/approval", manage, validate(timesheetApprovalSchema), handle((req) => {
+  const body = req.body as { ids: number[]; approved: boolean };
+  return setTimesheetsApproved(body.ids, body.approved, req.user!.id);
+}));
+
+payrollRouter.put("/timesheets/:id", manage, validate(timesheetUpdateSchema), handle((req) =>
+  updateTimesheet(Number(req.params.id), req.body as TimesheetInput, req.user!.id),
+));
+
+payrollRouter.get("/adjustments", manage, validate(periodQuerySchema), handle((req) => {
+  const { year, month } = period(req);
+  return listAdjustments(year, month);
+}));
+
+payrollRouter.post("/adjustments", manage, validate(adjustmentCreateSchema), handle(
+  (req) => createAdjustments(req.body as AdjustmentInput, req.user!.id),
+  201,
+));
+
+payrollRouter.delete("/adjustments/:id", manage, validate(idParamSchema), handle(async (req) => {
+  await deleteAdjustment(Number(req.params.id));
+}));
+
+payrollRouter.post("/run", manage, validate(periodBodySchema), handle((req) => {
+  const body = req.body as { year: number; month: number };
+  return calculatePeriod(body.year, body.month);
+}));
+
+payrollRouter.get("/slips", manage, validate(periodQuerySchema), handle((req) => {
+  const { year, month } = period(req);
+  return listSlips(year, month);
+}));
+
+payrollRouter.get("/slips/:id", manage, validate(idParamSchema), handle((req) => getSlip(Number(req.params.id))));
+
+// Personel Kartı (Toplu Puantaj Girişi'nde çift tıklayınca)
+payrollRouter.get("/personnel/:userId", manage, validate(userParamSchema), handle((req) =>
+  getPersonnelCard(Number(req.params.userId)),
+));
+
+payrollRouter.put("/personnel/:userId", manage, validate(personnelCardSchema), handle((req) =>
+  savePersonnelCard(Number(req.params.userId), req.body as PersonnelCardInput, req.user!.id),
+));
+
+payrollRouter.post("/personnel/:userId/recurring", manage, validate(recurringCreateSchema), handle((req) =>
+  createRecurring(Number(req.params.userId), req.body as RecurringInput, req.user!.id),
+201));
+
+payrollRouter.delete("/personnel/:userId/recurring/:id", manage, validate(recurringDeleteSchema), handle((req) =>
+  deleteRecurring(Number(req.params.userId), Number(req.params.id)),
+));
+
+// Banka Maaş Ödeme Listesi (IBAN ve TC içerir; erişim SensitiveAccessLog'a yazılır)
+payrollRouter.get("/bank", manage, validate(periodQuerySchema), handle((req) => {
+  const { year, month } = period(req);
+  return getBankScreen(year, month);
+}));
+
+payrollRouter.post("/bank/export", manage, validate(bankExportSchema), handle((req) =>
+  createBankExport(req.body as BankExportInput, req.user!.id),
+201));
+
+// Ek Ödeme ve Kesinti Fişleri (DİA PER1300)
+payrollRouter.get("/fisler", manage, validate(fisListQuerySchema), handle((req) => listFisler(Number(req.query.year))));
+
+payrollRouter.get("/fisler/:id", manage, validate(idParamSchema), handle((req) => getFis(Number(req.params.id))));
+
+payrollRouter.post("/fisler", manage, validate(fisCreateSchema), handle((req) =>
+  createFis(req.body as FisInput, req.user!.id),
+201));
+
+payrollRouter.put("/fisler/:id", manage, validate(fisUpdateSchema), handle((req) =>
+  updateFis(Number(req.params.id), req.body as FisInput, req.user!.id),
+));
+
+payrollRouter.post("/fisler/delete", manage, validate(fisDeleteSchema), handle((req) =>
+  deleteFisler((req.body as { ids: number[] }).ids),
+));
+
+payrollRouter.get("/fis-turleri", manage, handle(() => listAdjustmentTypes()));
+
+payrollRouter.post("/fis-turleri", manage, validate(adjustmentTypeSchema), handle((req) =>
+  createAdjustmentType(req.body as AdjustmentTypeInput),
+201));
+
+payrollRouter.put("/fis-turleri/:id", manage, validate(adjustmentTypeUpdateSchema), handle((req) =>
+  updateAdjustmentType(Number(req.params.id), req.body as AdjustmentTypeInput),
+));
+
+payrollRouter.delete("/fis-turleri/:id", manage, validate(idParamSchema), handle((req) =>
+  deleteAdjustmentType(Number(req.params.id)),
+));
+
+// Personel İcra/Nafaka Takibi (DİA PER1090)
+payrollRouter.get("/icra", manage, validate(garnishmentListSchema), handle((req) =>
+  listGarnishments((req.query.status as "active" | "closed" | "all" | undefined) ?? "active"),
+));
+
+payrollRouter.get("/icra/:id", manage, validate(idParamSchema), handle((req) => getGarnishment(Number(req.params.id))));
+
+payrollRouter.post("/icra", manage, validate(garnishmentCreateSchema), handle((req) =>
+  createGarnishment(req.body as GarnishmentInput, req.user!.id),
+201));
+
+payrollRouter.put("/icra/:id", manage, validate(garnishmentUpdateSchema), handle((req) =>
+  updateGarnishment(Number(req.params.id), req.body as GarnishmentInput, req.user!.id),
+));
+
+payrollRouter.post("/icra/delete", manage, validate(garnishmentDeleteSchema), handle((req) =>
+  deleteGarnishments((req.body as { ids: number[] }).ids),
+));
+
+// E-Bildirge Hazırlama (dosyada TC kimlik no var; erişim SensitiveAccessLog'a yazılır)
+payrollRouter.get("/e-bildirge", manage, validate(sgkScreenSchema), handle((req) => {
+  const { year, month } = period(req);
+  return getSgkScreen(year, month);
+}));
+
+payrollRouter.post("/e-bildirge/preview", manage, validate(sgkSchema), handle((req) => previewSgk(req.body as SgkInput)));
+
+payrollRouter.post("/e-bildirge/export", manage, validate(sgkSchema), handle((req) =>
+  exportSgk(req.body as SgkInput, req.user!.id),
+201));
+
+// Personel Rapor Sorgulama (DİA PER6000)
+payrollRouter.get("/raporlar", manage, validate(reportListSchema), handle((req) => {
+  const q = req.query as Record<string, string | undefined>;
+  return listReports({
+    status: (q.status ?? "PENDING") as ReportQuery["status"],
+    mode: (q.mode ?? "DATE") as ReportQuery["mode"],
+    date: q.date,
+    trackingNo: q.trackingNo,
+    caseType: (q.caseType ?? "ALL") as ReportQuery["caseType"],
+    branch: q.branch || undefined,
+  });
+}));
+
+payrollRouter.post("/raporlar", manage, validate(reportCreateSchema), handle((req) =>
+  createReport(req.body as ReportInput, req.user!.id),
+201));
+
+payrollRouter.put("/raporlar/:id", manage, validate(reportUpdateSchema), handle((req) =>
+  updateReport(Number(req.params.id), req.body as ReportInput),
+));
+
+payrollRouter.post("/raporlar/delete", manage, validate(reportIdsSchema), handle((req) =>
+  deleteReports((req.body as { ids: number[] }).ids),
+));
+
+payrollRouter.post("/raporlar/approve", manage, validate(reportApproveSchema), handle((req) => {
+  const body = req.body as { ids: number[]; didNotWork: boolean };
+  return approveReports(body.ids, body.didNotWork, req.user!.id);
+}));
+
+payrollRouter.post("/raporlar/close", manage, validate(reportIdsSchema), handle((req) =>
+  closeReports((req.body as { ids: number[] }).ids, req.user!.id),
+));
+
+payrollRouter.post("/raporlar/:id/leave", manage, validate(idParamSchema), handle((req) =>
+  createLeaveFromReport(Number(req.params.id), req.user!.id),
+201));
+
+payrollRouter.get("/isveren-iletisim", manage, handle(() => getEmployerContact()));
+
+payrollRouter.put("/isveren-iletisim", manage, validate(employerContactSchema), handle((req) =>
+  saveEmployerContact(req.body as EmployerContactInput, req.user!.id),
+));
