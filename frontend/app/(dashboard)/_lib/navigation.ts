@@ -60,8 +60,6 @@ import {
   ShieldPlus,
 } from "lucide-react";
 
-import { MODULE_CODES, type ModuleCode } from "@/lib/modules";
-
 /**
  * Yetkilendirme ekranındaki izin grupları, ekranda bu sırayla görünür.
  * (permission-catalog.ts de bunu kullanır.)
@@ -616,18 +614,16 @@ export const navigationItems = [
     newUntil: "2027-03-31",
   },
 
-  /* ---------- İSG Takip: müşteriye satılan modül (ISG_TAKIP) ---------- */
+  /* ---------- İSG Takip ---------- */
   {
     // Personel eğitimleri ve sertifikaları, makineler, bakım ve kalibrasyon.
     // Kayıt girmek için "isg-tracking:manage" gerekir (permission-catalog.ts).
-    // Modülü atanmamış kişide izin olsa da görünmez (Admin hariç).
     label: "İSG Takip",
     href: "/isg-takip",
     icon: ShieldPlus,
     permission: "isg-tracking:view",
     permissionLabel: "İSG Takip sayfasını görüntüle",
     permissionGroup: "İSG Takip",
-    module: MODULE_CODES.ISG_TRACKING,
     newUntil: "2027-03-31",
   },
 
@@ -955,22 +951,12 @@ export const navigationItems = [
    * Kişi sayfayı bir kez açınca onda kaybolur. Ayrıntı: _components/nav-new.tsx
    */
   newUntil?: `${number}-${number}-${number}`;
-  /**
-   * Doluysa sayfa yalnızca bu modül atanmış kişilerde görünür (Admin hepsini
-   * görür). Müşteriye satılan modüller için; izin kontrolü ayrıca yapılır.
-   */
-  module?: ModuleCode;
 }>;
 
 /** Menüdeki sayfaların izinleri (navigationItems'tan üretilir) */
 export type PagePermission = (typeof navigationItems)[number]["permission"];
 
 export type NavigationItem = (typeof navigationItems)[number];
-
-/** Menü öğesinin bağlı olduğu modül (yoksa undefined) */
-export function navigationItemModule(item: NavigationItem): ModuleCode | undefined {
-  return "module" in item ? item.module : undefined;
-}
 
 export type NavigationSection = {
   title: string | null;

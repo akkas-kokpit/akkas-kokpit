@@ -322,7 +322,7 @@ model User {
   isgMonthPlans     IsgMonthPlan[]
   isgCheckNotes     IsgCheckNote[]     @relation("IsgCheckNoteExpert")
   isgPlansSeen      IsgPlanSeen[]
-  // İSG Takip: kişinin aldığı eğitimler (müşteriye satılan modül)
+  // İSG Takip: kişinin aldığı eğitimler
   isgTrainingRecords IsgTrainingRecord[] @relation("IsgTrainingPerson")
 }
 
@@ -5277,7 +5277,8 @@ model WorkTaskView {
 
 /**
  * ---------- İSG Takip ----------
- * Akkaş Kokpit'i satın alan müşteriler için modül (modül kodu: ISG_TAKIP).
+ * Akkaş Kokpit'i satın alan müşteriler için. Erişim Yetkilendirme'deki izinlerle
+ * (isg-tracking:view, isg-tracking:manage).
  * Personelin aldığı eğitimler ve sertifikaları, makineler (satın alma ve
  * garanti), bakım ve kalibrasyon kayıtları. Kayıtlar silinmez: eğitim, bakım
  * ve kalibrasyon kayıtlarında deletedAt dolar; makine ve eğitim türleri pasife alınır.

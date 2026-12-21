@@ -1,12 +1,6 @@
 import { Router } from "express";
 
-import { MODULE_CODES } from "../constants/modules.js";
-import {
-    authenticate,
-    requireModule,
-    requirePasswordChanged,
-    requirePermission,
-} from "../middlewares/auth.js";
+import { authenticate, requirePasswordChanged, requirePermission } from "../middlewares/auth.js";
 import { isgTrackingUpload } from "../middlewares/isg-tracking-upload.js";
 import { validate } from "../middlewares/validate.js";
 import { isgTrackingController as c } from "../modules/isg-tracking/isg-tracking.module.js";
@@ -27,13 +21,13 @@ import {
 } from "../schemas/isg-tracking.schema.js";
 
 /**
- * İSG Takip (müşteriye satılan modül): personel eğitimleri, makineler,
- * bakım ve kalibrasyon. Önce modül (ISG_TAKIP) sonra izin kontrol edilir.
- * Görüntüleme: isg-tracking:view, kayıt girme ve dosya yükleme: isg-tracking:manage
+ * İSG Takip: personel eğitimleri, makineler, bakım ve kalibrasyon.
+ * Erişim yalnızca Yetkilendirme'deki izinlerle:
+ * görüntüleme isg-tracking:view, kayıt girme ve dosya yükleme isg-tracking:manage
  */
 export const isgTrackingRouter = Router();
 
-isgTrackingRouter.use(authenticate, requirePasswordChanged, requireModule(MODULE_CODES.ISG_TRACKING));
+isgTrackingRouter.use(authenticate, requirePasswordChanged);
 
 const view = requirePermission("isg-tracking:view");
 const manage = requirePermission("isg-tracking:manage");

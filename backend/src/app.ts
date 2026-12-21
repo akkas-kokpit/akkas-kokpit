@@ -92,7 +92,7 @@ app.use("/api/sales-visits", salesVisitRouter);
 // İSG: uzman firmaları ve ziyaret takvimi
 app.use("/api/isg", isgRouter);
 
-// İSG Takip (müşteriye satılan modül: ISG_TAKIP)
+// İSG Takip (personel eğitimleri, makineler, bakım ve kalibrasyon)
 app.use("/api/isg-tracking", isgTrackingRouter);
 
 // Teklifler

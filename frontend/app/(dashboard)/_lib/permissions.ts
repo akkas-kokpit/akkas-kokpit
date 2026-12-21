@@ -80,12 +80,9 @@ export function hasPermission(
 
 /**
  * Modül (birim) kontrolü. Admin her modülü görür; diğerleri sadece kendisine
- * atananları. Menüde `module` alanı olan sayfalarda kullanılır (navigation.ts).
+ * atananları. Henüz hiçbir sayfada kullanılmıyor; yetki matrisi gelince bağlanacak.
  */
-export function hasModule(
-  user: Pick<AuthUser, "role" | "modules"> | null,
-  code: ModuleCode,
-): boolean {
+export function hasModule(user: AuthUser | null, code: ModuleCode): boolean {
   if (!user) return false;
   if (user.role === "ADMIN") return true;
   return user.modules?.includes(code) ?? false;

@@ -6,8 +6,8 @@ import type { AuthUser } from "@/lib/auth-storage";
 import { fetchMyShipmentsAccess, SHIPMENTS_CHANGED_EVENT } from "@/lib/shipments";
 import { fetchMyVisitorsAccess, VISITORS_CHANGED_EVENT } from "@/lib/visitors";
 
-import { navigationItemModule, type NavigationItem } from "./navigation";
-import { hasModule, hasPermission } from "./permissions";
+import type { NavigationItem } from "./navigation";
+import { hasPermission } from "./permissions";
 
 /**
  * İzni olmasa da kişiye ait kaydı olunca açılan çalışan sayfaları.
@@ -102,13 +102,9 @@ export function useRecordAccess(): RecordAccess {
 
 /** Menü öğesi bu kişide görünsün mü: izni varsa ya da (çalışan sayfalarında) kaydı varsa */
 export function canSeeNavItem(
-  user: Pick<AuthUser, "role" | "permissions" | "modules">,
+  user: Pick<AuthUser, "role" | "permissions">,
   item: NavigationItem,
   access: RecordAccess,
 ): boolean {
-  // Modüle bağlı sayfa (müşteriye satılan modül): önce modül atanmış olmalı
-  const moduleCode = navigationItemModule(item);
-  if (moduleCode && !hasModule(user, moduleCode)) return false;
-
   return hasPermission(user, item.permission) || access.granted.has(item.href);
 }

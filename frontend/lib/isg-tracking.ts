@@ -2,7 +2,7 @@ import { API_URL, ApiError, apiFetch } from "@/lib/api";
 import { clearSession, getAccessToken } from "@/lib/auth-storage";
 
 /*
- * İSG Takip (müşteriye satılan modül, kod: ISG_TAKIP).
+ * İSG Takip: erişim Yetkilendirme'deki izinlerle (isg-tracking:view / :manage).
  * Backend: /api/isg-tracking (backend/src/routes/isg-tracking.routes.ts)
  * Tarihler "YYYY-MM-DD" metnidir. Durum kuralları backend'deki
  * utils/isg-tracking-dates.ts ile aynıdır.

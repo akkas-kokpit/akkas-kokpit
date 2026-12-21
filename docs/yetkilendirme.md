@@ -137,18 +137,17 @@ Sonra tarayıcıda:
 - **E-posta Kokpit'ten gitmez:** satışçının kendi e-posta programı (o an açık olan hesabı) alıcı, konu ve mesaj hazır şekilde açılır; PDF iner ve satışçı ekleyip gönderir. Bilgisayarında Outlook programı olanlar "Outlook'ta ekli taslak" ile PDF'i hazır ekli açabilir. Kokpit yalnızca gönderimi kaydeder. SMTP ayarı gerekmez.
 - Elle yazılan firmalar cari listesine (Customer) eklenmez: o liste muhasebe Excel'inden aktarılıyor ve bir sonraki aktarımda pasife düşerdi. Firma bilgisi teklifin üzerinde saklanır.
 
-## İSG Takip (müşteriye satılan modül)
+## İSG Takip
 
 - **Akkaş'ın kendi kullandığı bir modül değil**; Kokpit'i satın alan müşteriler için. Menüdeki "İSG" grubu (Plan Takibi, Firmalar, Ziyaret Takvimi) OSGB uzmanlarına aittir, bununla ilgisi yoktur.
 - **Sayfa:** `/isg-takip`, tek sayfa, üç sekme: Personel Eğitimleri, Makineler, Bakım ve Kalibrasyon. Üstteki kartlar süresi geçen / 30 gün içinde dolacak kayıtları sayar; tıklanınca ilgili sekme o filtreyle açılır. Her sekme kendi listesini Excel'e aktarır.
-- **İki kapı var:** önce **modül** (`ISG_TAKIP`, `Module` tablosu, kişiye `UserModule` ile atanır), sonra **izin**. Modülü atanmamış kişi izni olsa da menüde görmez, API 403 döner (`requireModule`). Admin her modülü görür. Menüde modül kontrolü `navigation.ts`'teki `module` alanıyla yapılır; aynı alan başka satılık modüllerde de kullanılabilir.
-- **İzinler** (Yetkilendirme → İSG Takip): **İSG Takip sayfasını görüntüle** (`isg-tracking:view`) ve **İSG Takip kayıtlarını yönet** (`isg-tracking:manage`: kayıt ekler, düzenler, kaldırır, sertifika ve belge yükler, eğitim türlerini yönetir). Migration ikisini de Admin rolüne ekler.
+- **Erişim yalnızca izinle**, diğer sayfalar gibi (Yetkilendirme → İSG Takip): **İSG Takip sayfasını görüntüle** (`isg-tracking:view`) ve **İSG Takip kayıtlarını yönet** (`isg-tracking:manage`: kayıt ekler, düzenler, kaldırır, sertifika ve belge yükler, eğitim türlerini yönetir). Migration ikisini de Admin rolüne ekler. Modül (`ISG_TAKIP`) kontrolü ilk sürümde vardı, `20261221170000_isg_takip_modul_kaldir` ile kaldırıldı.
 - **Eğitimler** Kokpit'teki kişilere bağlıdır. Bitiş tarihi eğitim türünün geçerlilik süresinden önerilir (değiştirilebilir, boş = süresiz). Başlangıçta 8 eğitim türü gelir; süreleri ekrandan değiştirilir.
 - **Makineler:** garanti bitişi = satın alma tarihi + garanti süresi (backend hesaplar). "Kalibrasyon gerektirir" işaretli makinede kayıt yoksa "Yapılmadı" uyarısı çıkar. Pasife alınan makine bakım/kalibrasyon takibinden ve kartlardan çıkar.
 - **Bakım tipleri:** Aylık, Yıllık, Periyodik kontrol, Arıza bakımı. Sonraki bakım aylıkta +1 ay, yıllıkta +1 yıl önerilir; değiştirilebilir. Makinenin "sonraki bakım"ı, sonraki tarihi girilmiş en son bakım kaydından okunur (arıza kaydı planlı bakımı gizlemez). Kalibrasyonda sonraki tarih +1 yıl önerilir.
 - **Silme yok:** eğitim, bakım ve kalibrasyon kayıtları kaldırılınca `deletedAt` dolar, dosyası saklanır. Makine ve eğitim türü pasife alınır.
 - **Dosyalar:** PDF, JPG, PNG; en fazla 10 MB. `ISG_TRACKING_FILE_DIR` klasöründe (varsayılan `uploads/isg-tracking`), yalnızca yetkili uçtan verilir. Yeni dosya yüklenince eskisi diskten silinir.
-- **Bir müşteride açmak için:** migration'lar çalışınca modül kaydı hazırdır. Sayfayı kullanacak kişilere modülü ata (`src/scripts/assign-modules.ts`), Yetkilendirme'den bir role `isg-tracking:view` (ve kayıt girecekse `isg-tracking:manage`) ver.
+- **Bir kişiye açmak için:** Yetkilendirme'den kişinin rolüne `isg-tracking:view` (kayıt girecekse `isg-tracking:manage`) verilir. Bir kurulumda kullanılmayacaksa Admin rolünden de kapatılır; o zaman menüde kimse görmez.
 - Kod: `backend/src/routes/isg-tracking.routes.ts`, `services/isg-tracking.service.ts`, `utils/isg-tracking-dates.ts` (durum kuralları, frontend `lib/isg-tracking.ts` ile aynı), `utils/isg-tracking-excel.ts`; ekran `frontend/app/(dashboard)/_components/screens/isg-tracking/`. Migration: `20261221120000_isg_takip`.
 
 ## İzinler
