@@ -24,6 +24,11 @@ export type PermissionInfo = {
  * buraya yazılmaz; navigation.ts'teki menü listesinden kendiliğinden gelir.
  */
 const ACTION_PERMISSIONS = {
+  "isg-tracking:manage": {
+    label: "İSG Takip kayıtlarını yönet",
+    group: "İSG Takip",
+    note: "Eğitim, makine, bakım ve kalibrasyon kaydı ekler, düzenler, sertifika ve belge yükler, eğitim türlerini yönetir.",
+  },
   "chat:create-group": {
     label: "KİS'te grup kur",
     group: "Kokpit İletişim Sistemi (KİS)",

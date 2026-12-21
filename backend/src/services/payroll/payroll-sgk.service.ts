@@ -8,6 +8,8 @@
  * - "Personel Kartına Bak": belge türü personel kartındaki sigorta grubundan,
  *   kanun no ücret kartındaki hazine indiriminden alınır; işaretli değilse
  *   herkes parametredeki belge türü ve kanunla yazılır.
+ * - Belge türü ve kanun listeleri DİA'daki gibi: constants/sgk-codes.ts.
+ *   Kanun no yalnız etikettir; 5510 dışındaki teşvikler hesaplanmaz.
  * - Belge tipi: Asıl tam tutarlar; Ek, aynı ay için daha önce kaydedilenlere
  *   göre artan kısım; İptal, kaydedilmiş belgenin tamamı.
  * - Dosyaya kaydedilince TC kimlik numaraları çözülür ve her kişi için
@@ -16,20 +18,10 @@
 
 import { prisma } from "../../config/env.js";
 import type { Prisma } from "../../generated/prisma/client.js";
+import { SGK_BELGE_TURLERI, SGK_KANUNLAR, type SgkSort } from "../../constants/sgk-codes.js";
 import { decryptOptional } from "../../utils/crypto.js";
 import { max, min, money, toFixed2, ZERO, type Money } from "./money.js";
 import { badRequest, m, person, personSelect } from "./payroll.service.js";
-
-export const BELGE_TURLERI: Record<string, string> = {
-  "01": "Tüm Sigorta Kollarına Tabi Çalışanlar (Yabancı uyruklu sigortalılar dahil)",
-  "02": "Sosyal Güvenlik Destek Primine Tabi Çalışanlar (Emekliler)",
-  "07": "Çıraklar ve Mesleki Eğitim Gören Öğrenciler (Stajyerler)",
-};
-
-export const KANUNLAR: Record<string, string> = {
-  "00000": "Herhangi Bir Kanuna Tabii Değil",
-  "05510": "5510 Sayılı Kanun (hazine indirimi)",
-};
 
 export const SIGORTA_GRUPLARI: Record<string, string> = {
   SIGORTALI: "Sigortalı",
@@ -53,7 +45,7 @@ export type SgkInput = {
   belgeTuru: string;
   kanunNo: string;
   useCard: boolean;
-  sort: "sicil" | "name" | "tc";
+  sort: SgkSort;
 };
 
 const AMOUNTS = ["pek", "bonus", "employeeSgk", "employeeUnemployment", "employerSgk", "employerUnemployment", "treasuryDiscount"] as const;
@@ -82,10 +74,15 @@ function dayIn(date: Date | null | undefined, year: number, month: number) {
   return date.getUTCDate();
 }
 
+/** Sıralama için bordrodan gelen, belgeye yazılmayan bilgiler */
+type SortInfo = { group: string; salary: Money; gross: Money; net: Money };
+
 /** Bordrolardan güncel satırlar (belge türü + kanun gruplarıyla) */
 async function currentLines(input: SgkInput) {
   const period = await prisma.payrollPeriod.findUnique({ where: { year_month: { year: input.year, month: input.month } } });
-  if (!period) return { period: null, lines: [] as (Line & { belgeTuru: string; kanunNo: string })[], people: new Map() };
+  if (!period) {
+    return { period: null, lines: [] as (Line & { belgeTuru: string; kanunNo: string })[], people: new Map(), sortInfo: new Map<number, SortInfo>() };
+  }
   const [slips, sheets] = await Promise.all([
     prisma.payrollSlip.findMany({
       where: { periodId: period.id },
@@ -104,6 +101,7 @@ async function currentLines(input: SgkInput) {
   const sheetOf = new Map(sheets.map((sheet) => [sheet.userId, sheet]));
   const monthDays = new Date(Date.UTC(input.year, input.month, 0)).getUTCDate();
   const people = new Map<number, ReturnType<typeof person>>();
+  const sortInfo = new Map<number, SortInfo>();
   const lines: (Line & { belgeTuru: string; kanunNo: string })[] = [];
 
   for (const slip of slips) {
@@ -113,6 +111,7 @@ async function currentLines(input: SgkInput) {
     const group = card?.insuranceGroup ?? "SIGORTALI";
     if (input.sigortaGrubu !== "ALL" && group !== input.sigortaGrubu) continue;
     people.set(p.id, p);
+    sortInfo.set(p.id, { group, salary: m(slip.monthlyGross), gross: m(slip.grossEarnings), net: m(slip.netPay) });
 
     const sheet = sheetOf.get(slip.userId);
     const pek = m(slip.sgkBase);
@@ -141,7 +140,7 @@ async function currentLines(input: SgkInput) {
       treasuryDiscount: m(slip.treasuryDiscount),
     });
   }
-  return { period, lines, people };
+  return { period, lines, people, sortInfo };
 }
 
 type StoredLine = Omit<Line, AmountKey> & Record<AmountKey, string>;
@@ -180,7 +179,7 @@ async function filedLines(input: SgkInput, belgeTuru: string, kanunNo: string) {
 }
 
 async function buildGroups(input: SgkInput) {
-  const { lines, people } = await currentLines(input);
+  const { lines, people, sortInfo } = await currentLines(input);
   const keys = [...new Set(lines.map((line) => `${line.belgeTuru}|${line.kanunNo}`))];
   if (input.belgeTipi !== "ASIL" && keys.length === 0 && !input.useCard) keys.push(`${input.belgeTuru}|${input.kanunNo}`);
 
@@ -215,7 +214,7 @@ async function buildGroups(input: SgkInput) {
   if (input.belgeTipi !== "ASIL" && groups.length === 0) {
     badRequest(`${BELGE_TIPLERI[input.belgeTipi]} belge için önce bu ayın asıl belgesini dosyaya kaydedin.`, "PAYROLL_SGK_NO_ASIL");
   }
-  return { groups: groups.filter((group) => group.lines.length > 0 || input.belgeTipi === "ASIL"), people };
+  return { groups: groups.filter((group) => group.lines.length > 0 || input.belgeTipi === "ASIL"), people, sortInfo };
 }
 
 function totalsOf(lines: Line[]) {
@@ -248,13 +247,29 @@ function serializeTotals(totals: ReturnType<typeof totalsOf>) {
   };
 }
 
-function sorter(sort: SgkInput["sort"], people: Map<number, ReturnType<typeof person>>, tc?: Map<number, string | null>) {
+type People = Map<number, ReturnType<typeof person>>;
+
+/** DİA'daki sıralama seçenekleri; eşitlikte sicil no. Sigorta no Kokpit'te TC kimlik no'dur. */
+function sorter(sort: SgkSort, people: People, sortInfo: Map<number, SortInfo>, tc?: Map<number, string | null>) {
+  const text = (a: string, b: string) => a.localeCompare(b, "tr");
+  const num = (a: Money | number, b: Money | number) => (a < b ? -1 : a > b ? 1 : 0);
+  const zero = { group: "", salary: ZERO, gross: ZERO, net: ZERO };
   return (a: Line, b: Line) => {
     const pa = people.get(a.userId);
     const pb = people.get(b.userId);
-    if (sort === "name") return `${pa?.firstName} ${pa?.lastName}`.localeCompare(`${pb?.firstName} ${pb?.lastName}`, "tr");
-    if (sort === "tc" && tc) return (tc.get(a.userId) ?? "").localeCompare(tc.get(b.userId) ?? "");
-    return a.userId - b.userId;
+    const ia = sortInfo.get(a.userId) ?? zero;
+    const ib = sortInfo.get(b.userId) ?? zero;
+    let result = 0;
+    if (sort === "name") result = text(`${pa?.firstName} ${pa?.lastName}`, `${pb?.firstName} ${pb?.lastName}`);
+    else if (sort === "tc") result = tc ? text(tc.get(a.userId) ?? "", tc.get(b.userId) ?? "") : 0;
+    else if (sort === "group") result = text(ia.group, ib.group);
+    else if (sort === "start") result = text(pa?.startDate ?? "9999", pb?.startDate ?? "9999");
+    else if (sort === "branch") result = text(pa?.branch ?? "MERKEZ", pb?.branch ?? "MERKEZ");
+    else if (sort === "salary") result = num(ia.salary, ib.salary);
+    else if (sort === "days") result = num(a.days, b.days);
+    else if (sort === "gross") result = num(ia.gross, ib.gross);
+    else if (sort === "net") result = num(ia.net, ib.net);
+    return result || a.userId - b.userId;
   };
 }
 
@@ -298,8 +313,8 @@ export async function getSgkScreen(year: number, month: number) {
     periodStatus: period?.status ?? null,
     slipCount: slips.length,
     branches,
-    belgeTurleri: BELGE_TURLERI,
-    kanunlar: KANUNLAR,
+    belgeTurleri: SGK_BELGE_TURLERI,
+    kanunlar: SGK_KANUNLAR,
     sigortaGruplari: SIGORTA_GRUPLARI,
     documents: docs.map((doc) => ({
       id: doc.id,
@@ -316,20 +331,20 @@ export async function getSgkScreen(year: number, month: number) {
 
 /** Önizleme: TC'siz */
 export async function previewSgk(input: SgkInput) {
-  const { groups, people } = await buildGroups(input);
+  const { groups, people, sortInfo } = await buildGroups(input);
   return {
     groups: groups.map((group) => ({
       belgeTuru: group.belgeTuru,
       kanunNo: group.kanunNo,
       totals: serializeTotals(totalsOf(group.lines)),
-      lines: [...group.lines].sort(sorter(input.sort, people)).map((line) => serializeLine(line, people.get(line.userId), undefined)),
+      lines: [...group.lines].sort(sorter(input.sort, people, sortInfo)).map((line) => serializeLine(line, people.get(line.userId), undefined)),
     })),
   };
 }
 
 /** Dosyaya Kaydet: TC'li satırlar; belge kaydedilir, erişim loglanır */
 export async function exportSgk(input: SgkInput, actorId: number) {
-  const { groups, people } = await buildGroups(input);
+  const { groups, people, sortInfo } = await buildGroups(input);
   const lines = groups.flatMap((group) => group.lines);
   if (lines.length === 0) badRequest("Belgeye girecek sigortalı yok. Önce bu ayın bordrosunu hesaplayın.", "PAYROLL_SGK_EMPTY");
 
@@ -377,7 +392,7 @@ export async function exportSgk(input: SgkInput, actorId: number) {
       belgeTuru: group.belgeTuru,
       kanunNo: group.kanunNo,
       totals: serializeTotals(totalsOf(group.lines)),
-      lines: [...group.lines].sort(sorter(input.sort, people, tc)).map((line) => serializeLine(line, people.get(line.userId), tc.get(line.userId))),
+      lines: [...group.lines].sort(sorter(input.sort, people, sortInfo, tc)).map((line) => serializeLine(line, people.get(line.userId), tc.get(line.userId))),
     })),
   };
 }

@@ -10,8 +10,8 @@ import { fetchInboxAccess } from "@/lib/work-reports";
 
 import { DashboardShell } from "./_components/dashboard-shell";
 import { DisclosureGate } from "./_components/disclosure";
-import { findNavigationItem } from "./_lib/navigation";
-import { hasPermission } from "./_lib/permissions";
+import { findNavigationItem, navigationItemModule } from "./_lib/navigation";
+import { hasModule, hasPermission } from "./_lib/permissions";
 import { RECORD_ACCESS_HREFS, useRecordAccess } from "./_lib/record-access";
 
 /** "Günlük Çalışma Raporları" (gelen raporlar) sayfasının izni */
@@ -58,10 +58,13 @@ function PermissionGate({ children }: { children: ReactNode }) {
   const recordAccess = useRecordAccess();
   const isRecordPage = item !== undefined && RECORD_ACCESS_HREFS.has(item.href);
 
+  // Modüle bağlı sayfa: modül atanmamışsa izin olsa da açılmaz (menüdeki kuralla aynı)
+  const itemModule = item ? navigationItemModule(item) : undefined;
   const hasItemPermission =
     !item ||
-    hasPermission(user, item.permission) ||
-    (isRecordPage && recordAccess.granted.has(item.href));
+    ((!itemModule || hasModule(user, itemModule)) &&
+      (hasPermission(user, item.permission) ||
+        (isRecordPage && recordAccess.granted.has(item.href))));
 
   /**
    * Gelen raporlar, izni olmayan ama kendisine rapor gönderilmiş kişiye de
