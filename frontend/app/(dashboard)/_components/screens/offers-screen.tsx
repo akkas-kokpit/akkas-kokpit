@@ -12,6 +12,7 @@ import {
   CircleAlert,
   FileCheck2,
   FileSignature,
+  FileSpreadsheet,
   FileText,
   ListChecks,
   Plus,
@@ -32,6 +33,7 @@ import {
   fetchOffers,
   formatDay,
   formatPrice,
+  OFFER_STATUS_LABELS,
   OFFERS_CHANGED_EVENT,
   priceUnitLabel,
   reactivateOffers,
@@ -44,6 +46,7 @@ import { cn } from "@/lib/utils";
 
 import { ConfirmDialog } from "../confirm-dialog";
 import { OfferFormPanel } from "./offers/offer-form-panel";
+import { downloadOffersExcel } from "./offers/offers-excel";
 import { OfferStatusBadge } from "./offers/offer-ui";
 
 const PAGE_SIZE = 20;
@@ -151,6 +154,9 @@ export function OffersScreen() {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
   const [area, setArea] = useState("all");
+  /** Ay süzgeci ("2026-12"); ay sonu kontrolü ve Excel için */
+  const [month, setMonth] = useState("all");
+  const [exporting, setExporting] = useState(false);
   /** Aktif teklifler (varsayılan) ya da pasife alınanlar */
   const [view, setView] = useState<"active" | "inactive">("active");
   /** Hazırlayan süzgeci: "all" herkes, "mine" kendi teklifleri, diğer değerler kullanıcı id'si */
@@ -194,14 +200,27 @@ export function OffersScreen() {
 
   const inactiveCount = useMemo(() => all.filter((item) => !item.isActive).length, [all]);
 
-  /** Seçili görünüm (aktif/pasif) ve alana göre teklifler; hazırlayan sayıları buradan sayılır */
+  /** Tekliflerin olduğu aylar (en yeni üstte) ve sayıları */
+  const months = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of all) {
+      if (item.isActive !== (view === "active")) continue;
+      const key = item.offerDate.slice(0, 7);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+  }, [all, view]);
+
+  /** Seçili görünüm (aktif/pasif), alan ve aya göre teklifler; hazırlayan sayıları buradan sayılır */
   const inArea = useMemo(
     () =>
       all.filter(
         (item) =>
-          item.isActive === (view === "active") && (area === "all" || item.areaName === area),
+          item.isActive === (view === "active") &&
+          (area === "all" || item.areaName === area) &&
+          (month === "all" || item.offerDate.startsWith(month)),
       ),
-    [all, area, view],
+    [all, area, view, month],
   );
 
   /** Teklif hazırlamış kişiler ve teklif sayıları (kendisi hariç, ada göre sıralı) */
@@ -268,6 +287,23 @@ export function OffersScreen() {
       (a, b) => compare(a, b) * factor || b.offerDate.localeCompare(a.offerDate) || b.id - a.id,
     );
   }, [visible, sort]);
+
+  /** Ekranda görünen (süzülmüş, sıralı) teklifleri Excel olarak indirir */
+  async function exportExcel() {
+    const parts = ["Teklifler", month === "all" ? "Tüm aylar" : monthName(month)];
+    if (area !== "all") parts.push(area);
+    if (ownerId) parts.push(ownerId === myId ? `${user.firstName} ${user.lastName}` : (selectedOwnerName ?? ""));
+    if (status !== "all") parts.push(OFFER_STATUS_LABELS[status]);
+    if (view === "inactive") parts.push("Pasif");
+    setExporting(true);
+    try {
+      await downloadOffersExcel(sorted, parts.filter(Boolean).join(" – "));
+    } catch {
+      showToast({ kind: "error", title: "Excel oluşturulamadı." });
+    } finally {
+      setExporting(false);
+    }
+  }
 
   function sortBy(key: SortKey) {
     setSort((prev) =>
@@ -356,8 +392,8 @@ export function OffersScreen() {
   const cards: { key: StatusFilter; icon: LucideIcon; tone: keyof typeof CARD_TONES; label: string; hint: string }[] = [
     { key: "all", icon: ListChecks, tone: "slate", label: "Tüm teklifler", hint: !canViewAll || owner === "mine" ? "Hazırladığınız teklifler" : selectedOwnerName ? `${selectedOwnerName} tarafından hazırlanan` : "Herkesin teklifleri" },
     { key: "PREPARED", icon: FileText, tone: "amber", label: "Hazırlandı", hint: "Henüz gönderilmedi" },
-    { key: "SENT", icon: Send, tone: "sky", label: "Gönderildi", hint: "E-posta ya da WhatsApp ile" },
-    { key: "CONTRACTED", icon: FileCheck2, tone: "emerald", label: "Sözleşme yapıldı", hint: "Sözleşmesi oluşturulanlar" },
+    { key: "SENT", icon: Send, tone: "sky", label: "Gönderildi", hint: "E-posta / WhatsApp ile" },
+    { key: "CONTRACTED", icon: FileCheck2, tone: "emerald", label: "Sözleşme yapıldı", hint: "Sözleşmesi hazır olanlar" },
   ];
 
   const countOf = (key: StatusFilter) =>
@@ -454,24 +490,22 @@ export function OffersScreen() {
         />
       )}
 
-      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-4 sm:px-6">
-        <div className="flex flex-col gap-0.5">
-          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Teklifler</h1>
-          <p className="text-sm text-muted-foreground">
-            Firmalara hazırlanan teklifler ve sözleşmeler.
-          </p>
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-2.5 sm:px-6">
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <h1 className="text-xl font-semibold tracking-tight">Teklifler</h1>
+          <p className="text-sm text-muted-foreground">Firmalara hazırlanan teklifler ve sözleşmeler</p>
         </div>
         <div className="flex flex-wrap gap-2">
           {canManageAreas && (
             <Link
               href="/teklifler/alanlar"
-              className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-background px-3.5 text-sm font-medium hover:bg-muted"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-3.5 text-sm font-medium hover:bg-muted"
             >
               <Settings2 className="size-4" aria-hidden />
               Teklif alanları
             </Link>
           )}
-          <Button className="h-10 px-4 font-semibold" onClick={() => setShowNew(true)}>
+          <Button className="h-9 px-4 font-semibold" onClick={() => setShowNew(true)}>
             <Plus aria-hidden />
             Yeni teklif
           </Button>
@@ -485,7 +519,7 @@ export function OffersScreen() {
         </p>
       )}
 
-      <section aria-label="Özet" className="grid gap-2 sm:grid-cols-2 sm:gap-3 xl:grid-cols-4">
+      <section aria-label="Özet" className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4">
         {cards.map((card) => {
           const active = status === card.key;
           return (
@@ -499,29 +533,27 @@ export function OffersScreen() {
                 setSelected(new Set());
               }}
               className={cn(
-                "flex items-center gap-3 rounded-2xl border bg-card px-3.5 py-3 text-left transition sm:items-start sm:p-4 hover:-translate-y-0.5 hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                "flex items-center gap-3 rounded-2xl border bg-card px-3.5 py-2.5 text-left transition hover:-translate-y-0.5 hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                 active ? "border-teal-500 ring-1 ring-teal-500/40" : "border-border",
               )}
             >
-              <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-xl sm:size-10", CARD_TONES[card.tone])}>
+              <span className={cn("hidden size-9 shrink-0 items-center justify-center rounded-xl sm:flex", CARD_TONES[card.tone])}>
                 <card.icon className="size-5" aria-hidden />
               </span>
+              {/* Ad ve açıklama solda, sayı sağda: kart tek sıra yüksekliğinde */}
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className="text-xs font-medium text-muted-foreground">{card.label}</span>
-                <span className="hidden truncate text-xl font-semibold tabular-nums sm:block">
-                  {offers ? countOf(card.key) : "…"}
-                </span>
-                <span className="truncate text-xs text-muted-foreground">{card.hint}</span>
+                <span className="truncate text-sm font-medium">{card.label}</span>
+                <span className="hidden truncate text-xs text-muted-foreground sm:block">{card.hint}</span>
               </span>
-              <span className="text-xl font-semibold tabular-nums sm:hidden">{offers ? countOf(card.key) : "…"}</span>
+              <span className="text-2xl font-semibold tabular-nums">{offers ? countOf(card.key) : "…"}</span>
             </button>
           );
         })}
       </section>
 
       <section className="flex flex-col overflow-hidden rounded-2xl border border-border bg-card">
-        <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5 sm:px-5">
-          <label className="flex h-9 w-full items-center gap-2 rounded-lg border border-input bg-background px-2.5 focus-within:ring-2 focus-within:ring-ring sm:w-64">
+        <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5 sm:px-5 xl:flex-nowrap">
+          <label className="flex h-9 w-full items-center gap-2 rounded-lg border border-input bg-background px-2.5 focus-within:ring-2 focus-within:ring-ring sm:w-56 xl:w-auto xl:min-w-36 xl:max-w-64 xl:flex-1">
             <Search className="size-4 text-muted-foreground" aria-hidden />
             <span className="sr-only">Firma ara</span>
             <input
@@ -545,7 +577,7 @@ export function OffersScreen() {
                 setPage(1);
                 setSelected(new Set());
               }}
-              className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-9 min-w-0 max-w-48 shrink truncate rounded-lg border border-input bg-background px-2.5 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <option value="all">Tüm alanlar</option>
               {areaNames.map((name) => (
@@ -555,6 +587,26 @@ export function OffersScreen() {
               ))}
             </select>
           )}
+          <select
+            aria-label="Ay"
+            value={month}
+            onChange={(event) => {
+              setMonth(event.target.value);
+              setPage(1);
+              setSelected(new Set());
+            }}
+            className="h-9 min-w-0 max-w-48 shrink truncate rounded-lg border border-input bg-background px-2.5 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <option value="all">Tüm aylar</option>
+            {month !== "all" && !months.some(([key]) => key === month) && (
+              <option value={month}>{monthName(month)} (0)</option>
+            )}
+            {months.map(([key, count]) => (
+              <option key={key} value={key}>
+                {monthName(key)} ({count})
+              </option>
+            ))}
+          </select>
           {(inactiveCount > 0 || view === "inactive") && (
             <select
               aria-label="Aktif / pasif"
@@ -565,7 +617,7 @@ export function OffersScreen() {
                 setPage(1);
                 setSelected(new Set());
               }}
-              className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-9 min-w-0 max-w-48 shrink truncate rounded-lg border border-input bg-background px-2.5 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <option value="active">Aktif teklifler</option>
               <option value="inactive">Pasif teklifler ({inactiveCount})</option>
@@ -580,7 +632,7 @@ export function OffersScreen() {
                 setPage(1);
                 setSelected(new Set());
               }}
-              className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-9 min-w-0 max-w-52 shrink truncate rounded-lg border border-input bg-background px-2 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <option value="all">Herkesin teklifleri ({inArea.length})</option>
               <option value="mine">Benim tekliflerim ({myCount})</option>
@@ -598,20 +650,32 @@ export function OffersScreen() {
               )}
             </select>
           )}
-          {canBulkToggle && !selectMode && (
-            <>
-              <span className="flex-1" />
-              <Button
-                variant="outline"
-                className="h-9 px-3 text-xs font-medium"
-                onClick={() => setSelectMode(true)}
-                title={isActiveView ? "Birden fazla teklifi seçip pasife alın" : "Birden fazla teklifi seçip aktif yapın"}
-              >
-                <ListChecks aria-hidden />
-                Seç
-              </Button>
-            </>
-          )}
+          {/* İşlemler sağda; satır kırılsa da sağda kalır */}
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <Button
+              variant="outline"
+              className="h-9 px-3 text-xs font-medium"
+              disabled={exporting || sorted.length === 0}
+              onClick={exportExcel}
+              title="Ekranda süzülen teklifleri Excel olarak indir"
+            >
+              <FileSpreadsheet aria-hidden />
+              Excel
+            </Button>
+            {canBulkToggle && !selectMode && (
+              <>
+                <Button
+                  variant="outline"
+                  className="h-9 px-3 text-xs font-medium"
+                  onClick={() => setSelectMode(true)}
+                  title={isActiveView ? "Birden fazla teklifi seçip pasife alın" : "Birden fazla teklifi seçip aktif yapın"}
+                >
+                  <ListChecks aria-hidden />
+                  Seç
+                </Button>
+              </>
+            )}
+          </div>
         </div>
 
         {showSelection && (
@@ -729,8 +793,8 @@ export function OffersScreen() {
               <col className="w-[8.5rem]" />
               {/* Tarih; herkesin teklifleri görünürken altında hazırlayan */}
               <col className={showOwner ? "w-[8rem]" : "w-[6.25rem]"} />
-              <col className="w-[9.5rem]" />
-              <col className="w-[7rem]" />
+              <col className="w-[8.5rem]" />
+              <col className="w-[6.5rem]" />
             </colgroup>
             <thead className="text-left text-[11px] tracking-wide text-subtle uppercase">
               <tr>
@@ -815,7 +879,7 @@ export function OffersScreen() {
                     )}
                   >
                     {showSelection && (
-                      <td className="w-10 py-2.5 pl-4 sm:pl-5" onClick={(event) => event.stopPropagation()}>
+                      <td className="w-10 py-2 pl-4 sm:pl-5" onClick={(event) => event.stopPropagation()}>
                         <input
                           type="checkbox"
                           aria-label={`${item.customerName} teklifini seç`}
@@ -827,10 +891,10 @@ export function OffersScreen() {
                         />
                       </td>
                     )}
-                    <td className="px-4 py-2.5 sm:pl-5">
-                      {/* Unvan kısaltılarak en fazla iki satırda; tam unvan üzerine gelince görünür.
+                    <td className="px-4 py-2 sm:pl-5">
+                      {/* Unvan en fazla iki satır; çok uzunsa tamamı üzerine gelince görünür.
                           Genişlik iç kutuda sınırlanır, yoksa uzun adlar sütunu genişletir. */}
-                      <div className="line-clamp-2 break-words" title={item.customerName}>
+                      <div className="line-clamp-2 break-words leading-snug font-medium" title={item.customerName}>
                         <Link
                           href={`/teklifler/${item.id}`}
                           onClick={(event) => event.stopPropagation()}
@@ -840,20 +904,20 @@ export function OffersScreen() {
                         </Link>
                       </div>
                     </td>
-                    <td className="px-3 py-2.5 whitespace-nowrap">
+                    <td className="px-3 py-2 whitespace-nowrap">
                       <div className="truncate font-medium">{item.areaName}</div>
                       <div className="truncate text-xs text-muted-foreground" title={item.typeName}>
                         {item.typeName}
                       </div>
                     </td>
-                    <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                    <td className="px-3 py-2 text-right whitespace-nowrap">
                       <div className="font-semibold tabular-nums">
                         {formatPrice(item.totalPrice ?? item.price)}
                         <span className="ml-1 font-medium">+ KDV</span>
                       </div>
                       <div className="text-xs text-muted-foreground">{priceUnitLabel(item.priceUnit, item.paymentPeriod)}</div>
                     </td>
-                    <td className="px-3 py-2.5 whitespace-nowrap">
+                    <td className="px-3 py-2 whitespace-nowrap">
                       <div>{formatDay(item.offerDate)}</div>
                       {showOwner && (
                         <div className="truncate text-xs text-muted-foreground" title={item.createdBy.name}>
@@ -861,10 +925,10 @@ export function OffersScreen() {
                         </div>
                       )}
                     </td>
-                    <td className="px-3 py-2.5 whitespace-nowrap">
+                    <td className="px-3 py-2 whitespace-nowrap">
                       <OfferStatusBadge status={item.status} />
                     </td>
-                    <td className="truncate px-3 py-2.5 pr-5 text-xs whitespace-nowrap text-muted-foreground">
+                    <td className="truncate px-3 py-2 pr-5 text-xs whitespace-nowrap text-muted-foreground">
                       {item.contractLabel ?? "—"}
                     </td>
                   </tr>
@@ -906,4 +970,10 @@ export function OffersScreen() {
       )}
     </div>
   );
+}
+
+/** "2026-12" → "Aralık 2026" */
+function monthName(key: string): string {
+  const [year, month] = key.split("-").map(Number);
+  return new Date(year, month - 1, 1).toLocaleDateString("tr-TR", { month: "long", year: "numeric" });
 }
