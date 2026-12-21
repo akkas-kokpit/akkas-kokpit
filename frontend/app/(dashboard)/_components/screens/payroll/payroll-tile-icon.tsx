@@ -1,10 +1,10 @@
 import { cn } from "@/lib/utils";
 
 /**
- * Bordrolama İşlemleri kutucuk simgeleri (Kokpit'e özgü).
- * Bütün renkler tema değişkenlerinden gelir: --primary (çerçeve ve başlık),
- * --chart-1 (vurgu), --accent (yumuşak dolgu), --card (zemin). Header'dan
- * tema rengi ya da açık/koyu tema değişince simgeler de değişir.
+ * Bordrolama İşlemleri simgeleri: "Kokpit göstergesi".
+ * Her bölüm bir kadran: çevresindeki halka o bölümün seçili aydaki ilerlemesini
+ * gösterir (ör. onaylı puantaj oranı). Renkler tema değişkenlerinden gelir
+ * (--primary simge, --chart-1 halka, --accent zemin), tema değişince değişir.
  */
 
 export type PayrollTileKind =
@@ -17,117 +17,80 @@ export type PayrollTileKind =
   | "ebildirge"
   | "rapor";
 
-const P = "var(--primary)";
-const A = "var(--chart-1)";
-const SOFT = "var(--accent)";
-const BG = "var(--card)";
+/** 24×24 çizgi simgeler */
+const GLYPHS: Record<PayrollTileKind, string[]> = {
+  puantaj: ["M4 6h16v14H4z", "M4 10h16", "M8 3v4M16 3v4", "M8.5 15l2.5 2.5 4.5-5"],
+  toplu: ["M8 4h12v11H8z", "M4 8v12h12", "M11 8.5h6M11 11.5h4"],
+  banka: ["M3 9l9-5 9 5", "M6 10v8M10 10v8M14 10v8M18 10v8", "M3 20.5h18"],
+  ekodeme: ["M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5-2 1.5z", "M9 8h6M12 5v6", "M9 15h6"],
+  kidem: ["M3 8h18v12H3z", "M9 8V5h6v3", "M3 13h18", "M11 12h2v2h-2z"],
+  icra: ["M13.5 3.5l7 7", "M10 7l7 7", "M13.8 9.2L5 18", "M3 21h9"],
+  ebildirge: ["M6 3h8l4 4v14H6z", "M14 3v4h4", "M12 18v-7", "M9 14l3-3 3 3"],
+  rapor: ["M7 5h10v16H7z", "M9.5 3h5v4h-5z", "M12 11v6M9 14h6"],
+};
 
-function Glyph({ kind }: { kind: PayrollTileKind }) {
-  switch (kind) {
-    case "puantaj":
-      // Takvim ızgarası + onay
-      return (
-        <g>
-          {[0, 1, 2, 3].map((c) =>
-            [0, 1].map((r) => <rect key={`${c}${r}`} x={9 + c * 6} y={16 + r * 6} width="4.5" height="4.5" rx="1" fill={SOFT} />),
-          )}
-          <rect x="15" y="22" width="4.5" height="4.5" rx="1" fill={A} />
-          <circle cx="36" cy="28" r="6" fill={A} />
-          <path d="M33.2 28.2l2 2 3.8-4" stroke={BG} strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-        </g>
-      );
-    case "toplu":
-      // Üst üste puantaj kartları
-      return (
-        <g>
-          <rect x="15" y="14" width="20" height="13" rx="2" fill={SOFT} />
-          <rect x="11" y="18" width="20" height="13" rx="2" fill={BG} stroke={P} strokeWidth="1.6" />
-          <path d="M14 23h14M14 27h9" stroke={A} strokeWidth="2" strokeLinecap="round" />
-          <circle cx="36" cy="30" r="4.5" fill={A} />
-          <path d="M36 27.7v4.6M33.7 30h4.6" stroke={BG} strokeWidth="1.6" strokeLinecap="round" />
-        </g>
-      );
-    case "banka":
-      // Banka cephesi + madeni para
-      return (
-        <g>
-          <path d="M8 21l11-6 11 6z" fill={P} />
-          {[10.5, 16.5, 22.5].map((x) => <rect key={x} x={x} y="22" width="3" height="8" rx="0.8" fill={SOFT} />)}
-          <rect x="8" y="31" width="22" height="2.5" rx="1" fill={P} />
-          <circle cx="36" cy="27" r="6" fill={A} />
-          <path d="M34.3 24.3v5.6M34.3 27.5l3.6-1.4M34.3 29.5l3.6-1.4" stroke={BG} strokeWidth="1.3" strokeLinecap="round" />
-        </g>
-      );
-    case "ekodeme":
-      // Fiş + artı/eksi
-      return (
-        <g>
-          <path d="M10 14h18v19l-3-2-3 2-3-2-3 2-3-2-3 2z" fill={SOFT} />
-          <path d="M13 19h12M13 23h9" stroke={P} strokeWidth="1.8" strokeLinecap="round" />
-          <circle cx="35" cy="21" r="4.5" fill={A} />
-          <path d="M35 18.8v4.4M32.8 21h4.4" stroke={BG} strokeWidth="1.6" strokeLinecap="round" />
-          <circle cx="35" cy="31" r="4.5" fill={P} />
-          <path d="M32.8 31h4.4" stroke={BG} strokeWidth="1.6" strokeLinecap="round" />
-        </g>
-      );
-    case "kidem":
-      // Çanta + yıl çizgileri
-      return (
-        <g>
-          <path d="M17 18v-2.5a1.5 1.5 0 0 1 1.5-1.5h5a1.5 1.5 0 0 1 1.5 1.5V18" stroke={P} strokeWidth="1.8" fill="none" />
-          <rect x="10" y="18" width="22" height="14" rx="2.5" fill={SOFT} />
-          <rect x="10" y="18" width="22" height="5" rx="2.5" fill={P} />
-          <rect x="19" y="21.5" width="4" height="3.5" rx="0.8" fill={A} />
-          <path d="M36 32V24M39.5 32V19" stroke={A} strokeWidth="2.6" strokeLinecap="round" />
-        </g>
-      );
-    case "icra":
-      // Tokmak + kesinti oku
-      return (
-        <g>
-          <rect x="13" y="15" width="13" height="6" rx="2" transform="rotate(-35 19.5 18)" fill={P} />
-          <path d="M21 22.5l7 7" stroke={P} strokeWidth="2.6" strokeLinecap="round" />
-          <rect x="9" y="30" width="13" height="3" rx="1.2" fill={SOFT} />
-          <circle cx="36" cy="25" r="6" fill={A} />
-          <path d="M36 22v5.5M33.6 25.3l2.4 2.4 2.4-2.4" stroke={BG} strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-        </g>
-      );
-    case "ebildirge":
-      // Belge + yukarı ok (gönderim)
-      return (
-        <g>
-          <path d="M11 14h11l5 5v14H11z" fill={SOFT} />
-          <path d="M22 14v5h5" fill={P} opacity="0.5" />
-          <path d="M14 23h9M14 27h9M14 31h6" stroke={P} strokeWidth="1.6" strokeLinecap="round" />
-          <circle cx="36" cy="26" r="6" fill={A} />
-          <path d="M36 29.5V23M33.5 25.3L36 22.8l2.5 2.5" stroke={BG} strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-        </g>
-      );
-    case "rapor":
-      // Pano + sağlık artısı
-      return (
-        <g>
-          <rect x="11" y="15" width="17" height="18" rx="2" fill={SOFT} />
-          <rect x="15" y="13.5" width="9" height="3.5" rx="1.2" fill={P} />
-          <path d="M14.5 22h10M14.5 26h10M14.5 30h6" stroke={P} strokeWidth="1.5" strokeLinecap="round" opacity="0.7" />
-          <circle cx="36" cy="26" r="6" fill={A} />
-          <path d="M36 23v6M33 26h6" stroke={BG} strokeWidth="2" strokeLinecap="round" />
-        </g>
-      );
-  }
-}
+const RADIUS = 24;
+const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
-export function PayrollTileIcon({ kind, muted }: { kind: PayrollTileKind; muted?: boolean }) {
+/**
+ * @param progress 0–1 arası doluluk; null ise halka boş durur (ilerlemesi olmayan bölüm)
+ */
+export function PayrollTileIcon({
+  kind,
+  progress = null,
+  muted,
+}: {
+  kind: PayrollTileKind;
+  progress?: number | null;
+  muted?: boolean;
+}) {
+  const value = progress === null || Number.isNaN(progress) ? null : Math.min(1, Math.max(0, progress));
   return (
-    <svg viewBox="0 0 48 40" className={cn("h-10 w-12 transition-transform duration-200 group-hover:-translate-y-0.5", muted && "opacity-40 grayscale")} aria-hidden>
-      {/* Pencere: zemin, çerçeve ve başlık şeridi tema renginde */}
-      <rect x="1.5" y="1.5" width="45" height="37" rx="5" fill={BG} stroke={P} strokeWidth="2.2" />
-      <path d="M6.5 1.5h35a5 5 0 0 1 5 5V9H1.5V6.5a5 5 0 0 1 5-5z" fill={P} />
-      <circle cx="6.5" cy="5.3" r="1.2" fill={BG} />
-      <circle cx="10.5" cy="5.3" r="1.2" fill={BG} opacity="0.75" />
-      <circle cx="14.5" cy="5.3" r="1.2" fill={BG} opacity="0.5" />
-      <rect x="33" y="4.3" width="9" height="2" rx="1" fill={A} />
-      <Glyph kind={kind} />
+    <svg
+      viewBox="0 0 64 64"
+      className={cn(
+        "size-[4.5rem] transition-transform duration-200 group-hover:-translate-y-0.5 motion-reduce:transition-none",
+        muted && "opacity-45 grayscale",
+      )}
+      aria-hidden
+    >
+      <circle cx="32" cy="32" r="30" fill="var(--accent)" />
+      {/* Kadran çentikleri */}
+      <path
+        d="M32 3.5v3M60.5 32h-3M32 60.5v-3M3.5 32h3"
+        stroke="var(--primary)"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        opacity="0.45"
+      />
+      {/* Halka: iz ve ilerleme */}
+      <circle cx="32" cy="32" r={RADIUS} fill="none" stroke="var(--card)" strokeWidth="3.5" opacity="0.9" />
+      {value !== null && value > 0 && (
+        <circle
+          cx="32"
+          cy="32"
+          r={RADIUS}
+          fill="none"
+          stroke="var(--chart-1)"
+          strokeWidth="3.5"
+          strokeLinecap="round"
+          strokeDasharray={`${(CIRCUMFERENCE * value).toFixed(1)} ${CIRCUMFERENCE.toFixed(1)}`}
+          transform="rotate(-90 32 32)"
+          className="transition-[stroke-dasharray] duration-700 ease-out motion-reduce:transition-none"
+        />
+      )}
+      <g
+        transform="translate(17 17) scale(1.25)"
+        fill="none"
+        stroke="var(--primary)"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        {GLYPHS[kind].map((d) => (
+          <path key={d} d={d} />
+        ))}
+      </g>
     </svg>
   );
 }

@@ -162,7 +162,20 @@ export type PeriodSummary = {
     calculatedAt: string | null;
     closedAt: string | null;
   };
-  counts: { wageCards: number; timesheets: number; approvedTimesheets: number; adjustments: number; slips: number };
+  counts: {
+    wageCards: number;
+    timesheets: number;
+    approvedTimesheets: number;
+    adjustments: number;
+    slips: number;
+    /** Banka maaş dosyasına girmiş bordro sayısı */
+    bankExportedSlips: number;
+    /** Ay için kaydedilmiş asıl e-bildirge belgesi */
+    sgkDocuments: number;
+    activeGarnishments: number;
+    /** Ayla kesişen, onaylanmamış istirahat raporları */
+    pendingReports: number;
+  };
   totals: { gross: string; payable: string; employerCost: string };
 };
 

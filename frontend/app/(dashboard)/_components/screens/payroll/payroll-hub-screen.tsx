@@ -21,19 +21,30 @@ import { cn } from "@/lib/utils";
 import { PayrollTileIcon, type PayrollTileKind } from "./payroll-tile-icon";
 import { errorText, Notice, PayrollTabs, PeriodPicker, PeriodStatusBadge, usePayrollPeriod } from "./payroll-shared";
 
-type Tile = { title: string; kind: PayrollTileKind; href?: string; status?: string };
+type Tile = {
+  title: string;
+  kind: PayrollTileKind;
+  href?: string;
+  status?: string;
+  /** Halkanın doluluğu (0–1); null: ilerlemesi olmayan bölüm */
+  progress?: number | null;
+  /** Halkanın neyi gösterdiği (fareyle üzerine gelince) */
+  progressLabel?: string;
+};
+
+const ratio = (part: number, whole: number) => (whole > 0 ? part / whole : 0);
 
 function TileLink({ tile }: { tile: Tile }) {
   const body = (
     <>
-      <PayrollTileIcon kind={tile.kind} muted={!tile.href} />
+      <PayrollTileIcon kind={tile.kind} progress={tile.progress ?? null} muted={!tile.href} />
       <span className="text-center text-[13px] leading-tight font-medium">{tile.title}</span>
-      <span className="text-center text-[11px] text-muted-foreground">{tile.href ? tile.status : "sırada"}</span>
+      <span className="text-center text-xs text-muted-foreground">{tile.href ? tile.status : "sırada"}</span>
     </>
   );
   const base = "group flex h-full flex-col items-center gap-1.5 rounded-xl p-3 text-foreground";
   return tile.href ? (
-    <Link href={tile.href} className={cn(base, "transition hover:bg-accent")}>{body}</Link>
+    <Link href={tile.href} title={tile.progressLabel} className={cn(base, "transition hover:bg-muted")}>{body}</Link>
   ) : (
     <div className={cn(base, "cursor-not-allowed")} title="Bu bölüm sırada">{body}</div>
   );
@@ -85,18 +96,24 @@ export function PayrollHubScreen() {
       kind: "puantaj",
       href: "/bordrolama/puantaj",
       status: c ? `${c.timesheets} fiş · ${c.approvedTimesheets} onaylı` : undefined,
+      progress: c ? ratio(c.approvedTimesheets, c.timesheets) : null,
+      progressLabel: "Halka: onaylanan puantaj oranı",
     },
     {
       title: "Toplu Puantaj Hazırlama",
       kind: "toplu",
       href: "/bordrolama/toplu-puantaj",
-      status: c ? `${c.wageCards} ücret kartı` : undefined,
+      status: c ? `${c.timesheets}/${c.wageCards} puantaj hazır` : undefined,
+      progress: c ? ratio(c.timesheets, c.wageCards) : null,
+      progressLabel: "Halka: ücret kartı olanlardan puantajı hazırlanan oranı",
     },
     {
       title: "Banka Maaş Ödeme Listesi",
       kind: "banka",
       href: "/bordrolama/banka-maas",
-      status: c ? `${c.slips} bordro` : undefined,
+      status: c ? `${c.bankExportedSlips}/${c.slips} bordro dosyada` : undefined,
+      progress: c ? ratio(c.bankExportedSlips, c.slips) : null,
+      progressLabel: "Halka: banka dosyasına giren bordro oranı",
     },
     {
       title: "Ek Ödeme ve Kesinti Fişleri",
@@ -105,9 +122,26 @@ export function PayrollHubScreen() {
       status: c ? `${c.adjustments} kalem` : undefined,
     },
     { title: "Kıdem-İhbar Listesi", kind: "kidem" },
-    { title: "Personel İcra/Nafaka Takibi", kind: "icra", href: "/bordrolama/icra-nafaka" },
-    { title: "E-Bildirge Hazırlama", kind: "ebildirge", href: "/bordrolama/e-bildirge" },
-    { title: "Personel Rapor Sorgulama", kind: "rapor", href: "/bordrolama/rapor-sorgulama" },
+    {
+      title: "Personel İcra/Nafaka Takibi",
+      kind: "icra",
+      href: "/bordrolama/icra-nafaka",
+      status: c ? `${c.activeGarnishments} aktif dosya` : undefined,
+    },
+    {
+      title: "E-Bildirge Hazırlama",
+      kind: "ebildirge",
+      href: "/bordrolama/e-bildirge",
+      status: c ? (c.sgkDocuments > 0 ? "Asıl belge kaydedildi" : "Belge kaydedilmedi") : undefined,
+      progress: c ? (c.sgkDocuments > 0 ? 1 : 0) : null,
+      progressLabel: "Halka: bu ayın asıl belgesi kaydedildiyse dolu",
+    },
+    {
+      title: "Personel Rapor Sorgulama",
+      kind: "rapor",
+      href: "/bordrolama/rapor-sorgulama",
+      status: c ? (c.pendingReports > 0 ? `${c.pendingReports} rapor onay bekliyor` : "Bekleyen rapor yok") : undefined,
+    },
   ];
 
   return (
