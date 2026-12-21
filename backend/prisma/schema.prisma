@@ -322,6 +322,8 @@ model User {
   isgMonthPlans     IsgMonthPlan[]
   isgCheckNotes     IsgCheckNote[]     @relation("IsgCheckNoteExpert")
   isgPlansSeen      IsgPlanSeen[]
+  // İSG Takip: kişinin aldığı eğitimler (müşteriye satılan modül)
+  isgTrainingRecords IsgTrainingRecord[] @relation("IsgTrainingPerson")
 }
 
 /// Aydınlatma metni okuma kaydı (KVKK m.10: bilgilendirmenin ispatı).
@@ -2231,6 +2233,7 @@ enum AuditModule {
   PROJECT
   PROJECT_TASK
   WORK_TASK // Görev Yönetimi: görev, yorum ve dosya işlemleri
+  ISG_TRACKING // İSG Takip: eğitim, makine, bakım ve kalibrasyon kayıtları
 }
 
 model AuditLog {
@@ -5270,4 +5273,163 @@ model WorkTaskView {
 
   @@id([taskId, userId])
   @@index([userId])
+}
+
+/**
+ * ---------- İSG Takip ----------
+ * Akkaş Kokpit'i satın alan müşteriler için modül (modül kodu: ISG_TAKIP).
+ * Personelin aldığı eğitimler ve sertifikaları, makineler (satın alma ve
+ * garanti), bakım ve kalibrasyon kayıtları. Kayıtlar silinmez: eğitim, bakım
+ * ve kalibrasyon kayıtlarında deletedAt dolar; makine ve eğitim türleri pasife alınır.
+ * Dosyalar ISG_TRACKING_FILE_DIR klasöründe (varsayılan uploads/isg-tracking).
+ */
+
+enum IsgMaintenanceType {
+  MONTHLY // Aylık bakım
+  ANNUAL // Yıllık bakım
+  PERIODIC_CHECK // Periyodik kontrol
+  BREAKDOWN // Arıza bakımı
+}
+
+enum IsgCalibrationResult {
+  PASSED // Uygun
+  FAILED // Uygun değil
+}
+
+/// Eğitim türleri (Temel İSG, İlk Yardım...). Ekrandan eklenir, pasife alınır.
+model IsgTrainingType {
+  id             Int      @id @default(autoincrement())
+  name           String   @unique
+  /// Geçerlilik süresi (ay). Boşsa süresiz; doluysa bitiş tarihi buna göre önerilir.
+  validityMonths Int?
+  isActive       Boolean  @default(true)
+  sortOrder      Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  records IsgTrainingRecord[]
+}
+
+/// Kişinin aldığı bir eğitim ve sertifikası
+model IsgTrainingRecord {
+  id             Int       @id @default(autoincrement())
+  userId         Int
+  trainingTypeId Int
+  trainingDate   DateTime  @db.Date
+  /// Boşsa süresiz
+  validUntil     DateTime? @db.Date
+  /// Eğitimi veren kurum / eğitmen
+  provider       String?
+  note           String?   @db.Text
+
+  certificateFileName   String?
+  certificateStoredName String? @unique
+  certificateMimeType   String?
+  certificateSize       Int?
+
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  deletedById Int?
+
+  user         User            @relation("IsgTrainingPerson", fields: [userId], references: [id], onDelete: Restrict)
+  trainingType IsgTrainingType @relation(fields: [trainingTypeId], references: [id], onDelete: Restrict)
+
+  @@index([userId, deletedAt])
+  @@index([trainingTypeId])
+  @@index([validUntil])
+}
+
+/// Makine. Garanti bitişi = satın alma tarihi + garanti süresi (serviste hesaplanır).
+model IsgMachine {
+  id              Int       @id @default(autoincrement())
+  name            String
+  brand           String?
+  modelName       String?
+  serialNumber    String?
+  location        String?
+  supplier        String?
+  purchaseDate    DateTime? @db.Date
+  warrantyMonths  Int?
+  warrantyEndDate DateTime? @db.Date
+  /// Kalibrasyon gerektiren makinelerde kayıt yoksa "Yapılmadı" görünür
+  requiresCalibration Boolean @default(false)
+  note            String?   @db.Text
+
+  /// Satın alma sözleşmesi
+  contractFileName   String?
+  contractStoredName String? @unique
+  contractMimeType   String?
+  contractSize       Int?
+
+  isActive    Boolean  @default(true)
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  maintenances IsgMaintenance[]
+  calibrations IsgCalibration[]
+
+  @@index([isActive])
+  @@index([warrantyEndDate])
+}
+
+model IsgMaintenance {
+  id              Int                @id @default(autoincrement())
+  machineId       Int
+  type            IsgMaintenanceType
+  maintenanceDate DateTime           @db.Date
+  /// Sonraki bakım tarihi (aylık +1 ay, yıllık +1 yıl önerilir; değiştirilebilir)
+  nextDate        DateTime?          @db.Date
+  /// Bakımı yapan firma / kişi
+  performedBy     String?
+  note            String?            @db.Text
+
+  fileName   String?
+  storedName String? @unique
+  mimeType   String?
+  size       Int?
+
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  deletedById Int?
+
+  machine IsgMachine @relation(fields: [machineId], references: [id], onDelete: Restrict)
+
+  @@index([machineId, deletedAt])
+  @@index([nextDate])
+}
+
+model IsgCalibration {
+  id              Int                  @id @default(autoincrement())
+  machineId       Int
+  calibrationDate DateTime             @db.Date
+  result          IsgCalibrationResult @default(PASSED)
+  nextDate        DateTime?            @db.Date
+  performedBy     String?
+  certificateNo   String?
+  note            String?              @db.Text
+
+  fileName   String?
+  storedName String? @unique
+  mimeType   String?
+  size       Int?
+
+  createdById Int
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  deletedById Int?
+
+  machine IsgMachine @relation(fields: [machineId], references: [id], onDelete: Restrict)
+
+  @@index([machineId, deletedAt])
+  @@index([nextDate])
 }
