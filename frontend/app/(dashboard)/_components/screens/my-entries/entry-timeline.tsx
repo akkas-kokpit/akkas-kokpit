@@ -6,6 +6,7 @@ import { CircleAlert, Pencil, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   deleteEntry,
+  entryTransportText,
   formatTime,
   updateEntry,
   type DailyEntry,
@@ -156,7 +157,7 @@ function EntryItem({ entry, isLocked, isNew, onChanged }: EntryItemProps) {
               {formatTime(entry.createdAt)}
             </span>
             <span className="font-mono text-xs text-subtle">
-              {entry.vehicle.plate}
+              {entryTransportText(entry)}
             </span>
           </div>
 

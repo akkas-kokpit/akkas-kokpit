@@ -426,6 +426,8 @@ export class PersonnelService {
             extension: text(payload.extension),
             personalEmails: payload.personalEmails,
             personalPhone: text(payload.personalPhone),
+            personalVehiclePlate: payload.personalVehiclePlate,
+            personalVehicleModel: text(payload.personalVehicleModel),
 
             // İş bilgileri
             officialStartDate: toDate(payload.officialStartDate),
@@ -1286,6 +1288,8 @@ export class PersonnelService {
                     maritalStatus: p?.maritalStatus ?? null,
                     personalEmails: p?.personalEmails ?? [],
                     personalPhone: p?.personalPhone ?? null,
+                    personalVehiclePlate: p?.personalVehiclePlate ?? null,
+                    personalVehicleModel: p?.personalVehicleModel ?? null,
                     officialStartDate: fromDate(p?.officialStartDate ?? null),
                     leaveDate: fromDate(p?.leaveDate ?? null),
                     leaveReason: p?.leaveReason ?? null,

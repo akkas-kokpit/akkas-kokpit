@@ -115,14 +115,19 @@ export class ReportRepository {
       orderBy: { startedAt: "asc" },
     });
   }
-
-  /** Bir günün çalışan kayıtları (açıklama / bölge sütunu için) */
-  findEntries(entryDate: Date) {
-    return prisma.dailyEntry.findMany({
-      where: { entryDate },
+  
+  /**
+   * Bir günün şirket aracıyla girilen kayıtları (açıklama / bölge sütunu için).
+   * Şahsi araç ve toplu taşıma kayıtları araç raporuna girmez.
+   */
+  async findEntries(entryDate: Date) {
+    const entries = await prisma.dailyEntry.findMany({
+      where: { entryDate, vehicleId: { not: null } },
       select: { userId: true, vehicleId: true, type: true, description: true },
       orderBy: { createdAt: "asc" },
     });
+
+    return entries.map((entry) => ({ ...entry, vehicleId: entry.vehicleId! }));
   }
 
   /** Sabit araçta belirtilen güne ait ilave kişiler */
