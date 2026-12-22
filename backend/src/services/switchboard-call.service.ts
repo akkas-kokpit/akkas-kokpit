@@ -222,12 +222,23 @@ export class SwitchboardCallService {
     async knownCompanies(q?: string): Promise<{ name: string; callCount: number; lastCalledAt: string }[]> {
         const query = q?.trim() ?? "";
         if (query.length < 2) return [];
-        const rows = await this.repository.findRecentCompanies(query, KNOWN_CALLER_LIMIT);
-        return rows.map((row) => ({
-            name: row.name,
-            callCount: row.callCount,
-            lastCalledAt: row.lastCalledAt.toISOString(),
-        }));
+        const rows = await this.repository.findRecentCompanies(query, KNOWN_CALLER_LIMIT * 4);
+        // "karamela gıda" ve "Karamela Gıda" tek satır olur; en son yazılan hali kalır
+        const byName = new Map<string, { name: string; callCount: number; lastCalledAt: string }>();
+        for (const row of rows) {
+            const key = row.name.trim().toLocaleLowerCase("tr-TR");
+            const existing = byName.get(key);
+            if (existing) {
+                existing.callCount += row.callCount;
+                continue;
+            }
+            byName.set(key, {
+                name: row.name,
+                callCount: row.callCount,
+                lastCalledAt: row.lastCalledAt.toISOString(),
+            });
+        }
+        return [...byName.values()].slice(0, KNOWN_CALLER_LIMIT);
     }
 
     async create(actorId: number, input: SaveSwitchboardCallInput): Promise<SwitchboardCallItem> {

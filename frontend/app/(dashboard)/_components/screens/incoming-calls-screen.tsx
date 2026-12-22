@@ -6,6 +6,7 @@ import {
     CircleAlert,
     FileSpreadsheet,
     History,
+    MailCheck,
     PhoneIncoming,
     PhoneMissed,
     Phone,
@@ -19,6 +20,7 @@ import {
 import { CallForm } from "@/app/(dashboard)/_components/calls/call-form";
 import { CallbackDialog, OutcomeBadge } from "@/app/(dashboard)/_components/calls/call-parts";
 import { downloadCallsExcel } from "@/app/(dashboard)/_components/calls/calls-excel";
+import { CallDailyReports } from "@/app/(dashboard)/_components/calls/call-evening-reports";
 import { CallWeekStrip } from "@/app/(dashboard)/_components/calls/week-strip";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { SidePanel } from "@/components/side-panel";
@@ -44,7 +46,7 @@ import { cn } from "@/lib/utils";
 import { dayLabel, istanbulDate, visitDateTime, visitTime } from "@/lib/visitors";
 import { formatPhone } from "@/lib/phone";
 
-type Tab = "day" | "history";
+type Tab = "day" | "history" | "reports";
 
 type Panel = { mode: "create" } | { mode: "edit"; call: SwitchboardCall };
 
@@ -79,6 +81,14 @@ export function IncomingCallsScreen() {
             setError(err instanceof Error ? err.message : "Aramalar yüklenemedi.");
         }
     }, [day]);
+
+    // Akşam bildirimi / e-postadaki bağlantı: ?sekme=raporlar
+    useEffect(() => {
+        if (new URLSearchParams(window.location.search).get("sekme") === "raporlar") {
+            // eslint-disable-next-line react-hooks/set-state-in-effect
+            setTab("reports");
+        }
+    }, []);
 
     useEffect(() => {
         let cancelled = false;
@@ -223,6 +233,7 @@ export function IncomingCallsScreen() {
                             [
                                 { value: "day", label: `${label} gelen aramalar`, icon: PhoneIncoming, count: dayCalls.length },
                                 { value: "history", label: "Geçmiş", icon: History },
+                                { value: "reports", label: "Akşam raporları", icon: MailCheck },
                             ] as const
                         ).map((item) => (
                             <button
@@ -264,7 +275,9 @@ export function IncomingCallsScreen() {
                     )}
                 </div>
 
-                {tab === "history" ? (
+                {tab === "reports" ? (
+                    <CallDailyReports />
+                ) : tab === "history" ? (
                     <HistoryView
                         employees={employees}
                         onEdit={(call) => setPanel({ mode: "edit", call })}
