@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Calculator, CopyPlus, Plus, Save, Trash2, X } from "lucide-react";
+import { Calculator, CopyPlus, FileDown, Plus, Save, Trash2, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,7 +25,9 @@ import {
   type TimesheetCard,
   type TimesheetInput,
   FIS_CATEGORY_LABELS,
+  fetchSlipDetails,
 } from "@/lib/payroll";
+import { bordroGaps } from "./workplace-panel";
 import { cn } from "@/lib/utils";
 
 import { errorText, Notice, PayrollActionBar, PayrollHeader, selectClass } from "./payroll-shared";
@@ -880,6 +882,29 @@ export function PuantajKartiScreen() {
               Kaydet &amp; Yeni
             </Button>
           </>
+        )}
+        {card.slip && (
+          <Button
+            variant="outline"
+            disabled={busy !== null}
+            title="Son hesaplanan bordroya göre; kaydedilmemiş değişiklikler pusulada yok"
+            onClick={async () => {
+              setBusy("pdf");
+              try {
+                const [details, pdfs] = await Promise.all([fetchSlipDetails([card.slip!.id]), import("./payroll-pdf")]);
+                await pdfs.downloadPayslipsPdf(details);
+                const gaps = bordroGaps(details);
+                if (gaps) setNotice(`Pusula indirildi. Eksik bilgi: ${gaps}`);
+              } catch (err) {
+                setError(errorText(err, "PDF oluşturulamadı."));
+              } finally {
+                setBusy(null);
+              }
+            }}
+          >
+            <FileDown aria-hidden />
+            Ücret pusulası (PDF)
+          </Button>
         )}
         <Button variant="ghost" onClick={cancel}>
           <X aria-hidden />

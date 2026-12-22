@@ -6,6 +6,7 @@ import { authenticate, requirePasswordChanged, requirePermission } from "../midd
 import { validate } from "../middlewares/validate.js";
 import {
   adjustmentCreateSchema,
+  slipDetailsSchema,
   employerContactSchema,
   reportApproveSchema,
   reportCreateSchema,
@@ -52,7 +53,10 @@ import {
   wageCardSchema,
   type MonthlyPayrollBody,
   type SeveranceBody,
+  paymentDateSchema,
+  workplaceSchema,
 } from "../schemas/payroll.schema.js";
+import { listWorkplaces, saveWorkplace, setPaymentDate, type WorkplaceInput } from "../services/payroll/payroll-workplace.service.js";
 import { money, toFixed2 } from "../services/payroll/money.js";
 import {
   createAdjustmentType,
@@ -142,6 +146,7 @@ import {
   generateTimesheets,
   getPeriodSummary,
   getSlip,
+  getSlipDetails,
   listAdjustments,
   listSlips,
   listTimesheets,
@@ -282,6 +287,17 @@ payrollRouter.post("/period/close", manage, validate(closePeriodSchema), handle(
   return setPeriodClosed(body.year, body.month, body.closed, req.user!.id);
 }));
 
+payrollRouter.put("/period/payment-date", manage, validate(paymentDateSchema), handle((req) => {
+  const body = req.body as { year: number; month: number; paymentDate: string | null };
+  return setPaymentDate(body.year, body.month, body.paymentDate);
+}));
+
+payrollRouter.get("/workplaces", manage, handle(() => listWorkplaces()));
+
+payrollRouter.put("/workplaces", manage, validate(workplaceSchema), handle((req) =>
+  saveWorkplace(req.body as WorkplaceInput, req.user!.id),
+));
+
 payrollRouter.get("/wage-cards", manage, handle(() => listWageCards().then((cards) => ({ cards }))));
 
 payrollRouter.put("/wage-cards/:userId", manage, validate(wageCardSchema), handle(async (req) => ({
@@ -370,6 +386,10 @@ payrollRouter.get("/slips", manage, validate(periodQuerySchema), handle((req) =>
   const { year, month } = period(req);
   return listSlips(year, month);
 }));
+
+payrollRouter.post("/slips/details", manage, validate(slipDetailsSchema), handle((req) =>
+  getSlipDetails((req.body as { ids: number[] }).ids, req.user!.id),
+));
 
 payrollRouter.get("/slips/:id", manage, validate(idParamSchema), handle((req) => getSlip(Number(req.params.id))));
 
