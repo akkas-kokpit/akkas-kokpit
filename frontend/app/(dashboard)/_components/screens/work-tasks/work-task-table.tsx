@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowDown, ArrowUp, ListTodo, MessageSquare, Paperclip } from "lucide-react";
+import { ArrowDown, ArrowUp, Inbox, ListTodo, MessageSquare, Paperclip } from "lucide-react";
 
 import { EmptyRow, Pagination, paginate, Th } from "@/components/data-table";
 import { TASK_PRIORITIES, TASK_STATUSES } from "@/lib/projects";
@@ -107,6 +107,7 @@ export function WorkTaskTable({
                 </span>
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
                   <span className="font-mono">{task.code}</span>
+                  {task.request && <RequestTag number={task.request.number} />}
                   <PriorityIcon priority={task.priority} />
                   <DueChip task={task} />
                   <span>
@@ -158,16 +159,19 @@ export function WorkTaskTable({
                     {task.code}
                   </td>
                   <td className="max-w-[420px] px-2 py-1">
-                    <Link
-                      href={workTaskPath(task.id)}
-                      onClick={(event) => event.stopPropagation()}
-                      className={cn(
-                        "block truncate font-medium hover:text-primary hover:underline",
-                        task.status === "CANCELLED" && "text-muted-foreground line-through",
-                      )}
-                    >
-                      {task.title}
-                    </Link>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <Link
+                        href={workTaskPath(task.id)}
+                        onClick={(event) => event.stopPropagation()}
+                        className={cn(
+                          "block truncate font-medium hover:text-primary hover:underline",
+                          task.status === "CANCELLED" && "text-muted-foreground line-through",
+                        )}
+                      >
+                        {task.title}
+                      </Link>
+                      {task.request && <RequestTag number={task.request.number} />}
+                    </span>
                     {(task.commentCount > 0 || task.attachmentCount > 0) && (
                       <span className="flex items-center gap-2 text-[10px] text-muted-foreground">
                         {task.commentCount > 0 && (
@@ -217,5 +221,18 @@ export function WorkTaskTable({
         />
       )}
     </section>
+  );
+}
+
+/** Yazılım talebinden gelen görev işareti */
+function RequestTag({ number }: { number: string }) {
+  return (
+    <span
+      title={`Yazılım talebinden: ${number}`}
+      className="inline-flex shrink-0 items-center gap-0.5 rounded border border-border px-1 text-[10px] leading-4 font-medium text-muted-foreground"
+    >
+      <Inbox className="size-3" aria-hidden />
+      Talep
+    </span>
   );
 }
