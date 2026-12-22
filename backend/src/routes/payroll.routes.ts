@@ -15,6 +15,12 @@ import {
   reportUpdateSchema,
   sgkScreenSchema,
   sgkSchema,
+  sgkDocumentStatusSchema,
+  reportFileSchema,
+  sgkWorkplaceCreateSchema,
+  sgkPersonSchema,
+  sgkWorkplaceDeleteSchema,
+  sgkWorkplaceUpdateSchema,
   garnishmentCreateSchema,
   garnishmentDeleteSchema,
   garnishmentListSchema,
@@ -49,7 +55,24 @@ import {
   type SeveranceBody,
   paymentDateSchema,
   workplaceSchema,
+  viziteConnectSchema,
+  viziteContactSchema,
+  viziteFetchSchema,
+  viziteWorkplaceQuerySchema,
+  viziteWorkplaceSchema,
 } from "../schemas/payroll.schema.js";
+import {
+  approveWithVizite,
+  closeWithVizite,
+  connectVizite,
+  disconnectVizite,
+  fetchFromVizite,
+  saveViziteContact,
+  viziteContact,
+  viziteStatus,
+  type ViziteConnectInput,
+  type ViziteFetchInput,
+} from "../services/payroll/payroll-vizite.service.js";
 import { listWorkplaces, saveWorkplace, setPaymentDate, type WorkplaceInput } from "../services/payroll/payroll-workplace.service.js";
 import { money, toFixed2 } from "../services/payroll/money.js";
 import {
@@ -73,11 +96,31 @@ import {
   updateGarnishment,
   type GarnishmentInput,
 } from "../services/payroll/payroll-garnishment.service.js";
-import { exportSgk, getSgkScreen, previewSgk, type SgkInput } from "../services/payroll/payroll-sgk.service.js";
 import {
-  approveReports,
-  closeReports,
+  deleteDocument,
+  exportSgk,
+  getSgkScreen,
+  previewSgk,
+  setDocumentStatus,
+  type DocumentStatusInput,
+  type SgkInput,
+} from "../services/payroll/payroll-sgk.service.js";
+import { personnelDocumentUpload } from "../middlewares/personnel-document-upload.js";
+import {
+  createSgkWorkplace,
+  deleteSgkWorkplace,
+  listSgkPeople,
+  listSgkWorkplaces,
+  saveSgkPerson,
+  updateSgkWorkplace,
+  type SgkPersonInput,
+  type SgkWorkplaceInput,
+} from "../services/payroll/payroll-sgk-workplace.service.js";
+import {
+  addReportFile,
   createLeaveFromReport,
+  deleteReportFile,
+  getReportFile,
   createReport,
   deleteReports,
   getEmployerContact,
@@ -454,6 +497,36 @@ payrollRouter.post("/e-bildirge/export", manage, validate(sgkSchema), handle((re
   exportSgk(req.body as SgkInput, req.user!.id),
 201));
 
+payrollRouter.put("/e-bildirge/belgeler/:id/durum", manage, validate(sgkDocumentStatusSchema), handle((req) =>
+  setDocumentStatus(Number(req.params.id), req.body as DocumentStatusInput, req.user!.id),
+));
+
+payrollRouter.delete("/e-bildirge/belgeler/:id", manage, validate(idParamSchema), handle((req) =>
+  deleteDocument(Number(req.params.id)),
+));
+
+// SGK işyerleri (E-Bildirge belgesi işyeri sicil numarasına göre verilir)
+payrollRouter.get("/sgk-isyerleri", manage, handle(() => listSgkWorkplaces()));
+
+payrollRouter.post("/sgk-isyerleri", manage, validate(sgkWorkplaceCreateSchema), handle((req) =>
+  createSgkWorkplace(req.body as SgkWorkplaceInput, req.user!.id),
+201));
+
+payrollRouter.put("/sgk-isyerleri/:id", manage, validate(sgkWorkplaceUpdateSchema), handle((req) =>
+  updateSgkWorkplace(Number(req.params.id), req.body as SgkWorkplaceInput, req.user!.id),
+));
+
+payrollRouter.delete("/sgk-isyerleri/:id", manage, validate(sgkWorkplaceDeleteSchema), handle((req) =>
+  deleteSgkWorkplace(Number(req.params.id)),
+));
+
+// Personel SGK Bilgileri (E-Bildirge): işyeri, belge türü, kanun no, meslek kodu
+payrollRouter.get("/sgk-personel", manage, handle(() => listSgkPeople()));
+
+payrollRouter.put("/sgk-personel/:userId", manage, validate(sgkPersonSchema), handle((req) =>
+  saveSgkPerson(Number(req.params.userId), req.body as SgkPersonInput, req.user!.id),
+));
+
 // Personel Rapor Sorgulama (DİA PER6000)
 payrollRouter.get("/raporlar", manage, validate(reportListSchema), handle((req) => {
   const q = req.query as Record<string, string | undefined>;
@@ -463,7 +536,8 @@ payrollRouter.get("/raporlar", manage, validate(reportListSchema), handle((req) 
     date: q.date,
     trackingNo: q.trackingNo,
     caseType: (q.caseType ?? "ALL") as ReportQuery["caseType"],
-    branch: q.branch || undefined,
+    companyId: q.companyId === undefined || q.companyId === "" ? undefined : Number(q.companyId),
+    workplaceId: q.workplaceId === undefined || q.workplaceId === "" ? undefined : Number(q.workplaceId),
   });
 }));
 
@@ -479,18 +553,62 @@ payrollRouter.post("/raporlar/delete", manage, validate(reportIdsSchema), handle
   deleteReports((req.body as { ids: number[] }).ids),
 ));
 
+// Onayla / Okundu-Kapat: SGK'dan gelen raporda önce SGK Vizite'ye gönderilir
 payrollRouter.post("/raporlar/approve", manage, validate(reportApproveSchema), handle((req) => {
   const body = req.body as { ids: number[]; didNotWork: boolean };
-  return approveReports(body.ids, body.didNotWork, req.user!.id);
+  return approveWithVizite(body.ids, body.didNotWork, req.user!.id);
 }));
 
 payrollRouter.post("/raporlar/close", manage, validate(reportIdsSchema), handle((req) =>
-  closeReports((req.body as { ids: number[] }).ids, req.user!.id),
+  closeWithVizite((req.body as { ids: number[] }).ids, req.user!.id),
 ));
+
+// SGK Vizite bağlantısı (şifre saklanmaz; 30 dakikalık SGK oturumu sunucu belleğinde)
+payrollRouter.get("/vizite", manage, handle((req) => viziteStatus(req.user!.id)));
+payrollRouter.post("/vizite/baglan", manage, validate(viziteConnectSchema), handle((req) =>
+  connectVizite(req.body as ViziteConnectInput, req.user!.id),
+));
+payrollRouter.post("/vizite/baglantiyi-kes", manage, validate(viziteWorkplaceSchema), handle((req) =>
+  disconnectVizite((req.body as { workplaceId: number }).workplaceId, req.user!.id),
+));
+payrollRouter.post("/vizite/raporlar", manage, validate(viziteFetchSchema), handle((req) =>
+  fetchFromVizite(req.body as ViziteFetchInput, req.user!.id),
+));
+payrollRouter.get("/vizite/iletisim", manage, validate(viziteWorkplaceQuerySchema), handle((req) =>
+  viziteContact(Number((req.query as Record<string, string>).workplaceId), req.user!.id),
+));
+payrollRouter.put("/vizite/iletisim", manage, validate(viziteContactSchema), handle((req) => {
+  const body = req.body as { workplaceId: number; email: string; phone: string };
+  return saveViziteContact(body.workplaceId, { email: body.email, phone: body.phone.replace(/^0/, "") }, req.user!.id);
+}));
 
 payrollRouter.post("/raporlar/:id/leave", manage, validate(idParamSchema), handle((req) =>
   createLeaveFromReport(Number(req.params.id), req.user!.id),
 201));
+
+// Rapor belgesi: yetki ve doğrulama yüklemeden önce
+payrollRouter.post("/raporlar/:id/belgeler", manage, validate(idParamSchema), personnelDocumentUpload, handle((req) =>
+  addReportFile(Number(req.params.id), req.file!, req.user!.id),
+201));
+
+payrollRouter.get("/raporlar/:id/belgeler/:fileId", manage, validate(reportFileSchema), async (req, res, next) => {
+  try {
+    const file = await getReportFile(Number(req.params.id), Number(req.params.fileId), req.user!.id);
+    res.setHeader("Content-Type", file.mimeType);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("Content-Disposition", `${file.inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.fileName)}`);
+    res.sendFile(file.path, (error) => {
+      if (error && !res.headersSent) next(error);
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+payrollRouter.delete("/raporlar/:id/belgeler/:fileId", manage, validate(reportFileSchema), handle((req) =>
+  deleteReportFile(Number(req.params.id), Number(req.params.fileId), req.user!.id),
+));
 
 payrollRouter.get("/isveren-iletisim", manage, handle(() => getEmployerContact()));
 
