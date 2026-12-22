@@ -127,9 +127,6 @@ model User {
   osgbUsername             String?                          @unique
   /// İK bildirimi: "X izinli" bildirimlerini en son ne zaman gördü (Tüm İzinler)
   leaveInfoSeenAt          DateTime?
-  /// Sahaya şahsi aracıyla çıkan çalışanın aracı (günlük kayıtta öneri olarak gelir)
-  personalVehiclePlate     String?
-  personalVehicleModel     String?
   passwordHash             String
   role                     UserRole                         @default(USER)
   mustChangePassword       Boolean                          @default(true)
@@ -1191,6 +1188,12 @@ model PersonnelProfile {
   // --- İletişim: şahsi ---
   personalEmails String[] @default([]) // Birden fazla olabilir
   personalPhone  String?
+
+  // --- Şahsi araç: sahaya kendi aracıyla çıkan çalışan için ---
+  // Günlük kayıtta "Şahsi araç" seçilince plaka buradan önerilir.
+  // Kişi kartından (İK) ve Profilim'den (kişinin kendisi) düzenlenir.
+  personalVehiclePlate String?
+  personalVehicleModel String?
 
   // --- İş bilgileri ---
   actualStartDate   DateTime?     @db.Date // İşe başlama (gerçek)

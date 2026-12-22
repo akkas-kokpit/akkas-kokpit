@@ -90,18 +90,20 @@ export class DailyEntryRepository {
     });
   }
 
-  /** Kişi profilindeki şahsi araç */
+  /** Kişi kartındaki şahsi araç (kart yoksa null) */
   findPersonalVehicle(userId: number) {
-    return prisma.user.findUnique({
-      where: { id: userId },
+    return prisma.personnelProfile.findUnique({
+      where: { userId },
       select: { personalVehiclePlate: true, personalVehicleModel: true },
     });
   }
 
+  /** Plakayı kişi kartına yazar; kişi kartı henüz açılmamışsa oluşturulur */
   async savePersonalPlate(userId: number, plate: string): Promise<void> {
-    await prisma.user.update({
-      where: { id: userId },
-      data: { personalVehiclePlate: plate },
+    await prisma.personnelProfile.upsert({
+      where: { userId },
+      create: { userId, personalVehiclePlate: plate },
+      update: { personalVehiclePlate: plate },
     });
   }
 

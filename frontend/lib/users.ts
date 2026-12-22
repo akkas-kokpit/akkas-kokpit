@@ -14,9 +14,6 @@ export type Person = {
   firstName: string;
   lastName: string;
   email: string;
-  /** Şahsi araç: günlük kayıtta "Şahsi araç" seçilince plaka buradan gelir */
-  personalVehiclePlate: string | null;
-  personalVehicleModel: string | null;
   phone: string | null;
   /** OSGB (web/mobil) giriş kullanıcı adı; OSGB hareketleri bu kişinin raporuna düşer */
   osgbUsername: string | null;
@@ -41,9 +38,6 @@ export type PersonInput = {
   phone: string | null;
   /** Boş bırakılırsa (null) OSGB eşleştirmesi kaldırılır */
   osgbUsername: string | null;
-  /** Boş bırakılırsa (null) şahsi araç bilgisi silinir */
-  personalVehiclePlate: string | null;
-  personalVehicleModel: string | null;
   role: UserRole;
   /**
    * Kişinin ekipleri (modülleri). Gönderilmezse ekipler değişmez,

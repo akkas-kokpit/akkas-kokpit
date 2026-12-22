@@ -451,6 +451,18 @@ function ContactSection({
                                     <AddLink onClick={onEdit} />
                                 )}
                             </InfoLine>
+                            <InfoLine label="Şahsi araç">
+                                {profile.personalVehiclePlate ? (
+                                    <span>
+                                        <span className="font-mono">{profile.personalVehiclePlate}</span>
+                                        {profile.personalVehicleModel && (
+                                            <span className="text-subtle"> · {profile.personalVehicleModel}</span>
+                                        )}
+                                    </span>
+                                ) : (
+                                    <AddLink onClick={onEdit} />
+                                )}
+                            </InfoLine>
                         </>
                     )}
                 </MiniCard>
@@ -472,6 +484,8 @@ function ContactForm({
         profile.personalEmails.length ? profile.personalEmails : [""],
     );
     const [personalPhone, setPersonalPhone] = useState(maskPhone(profile.personalPhone ?? ""));
+    const [vehiclePlate, setVehiclePlate] = useState(profile.personalVehiclePlate ?? "");
+    const [vehicleModel, setVehicleModel] = useState(profile.personalVehicleModel ?? "");
     const [saving, setSaving] = useState(false);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [formError, setFormError] = useState<string | null>(null);
@@ -487,6 +501,8 @@ function ContactForm({
                         ...new Set(personalEmails.map((v) => v.trim().toLocaleLowerCase("tr-TR")).filter(Boolean)),
                     ],
                     personalPhone: personalPhone.replace(/\s/g, "") || null,
+                    personalVehiclePlate: vehiclePlate.trim() || null,
+                    personalVehicleModel: vehicleModel.trim() || null,
                 }),
             );
         } catch (error) {
@@ -571,6 +587,32 @@ function ContactForm({
                         className={cn(inputClass, "tabular-nums")}
                     />
                 </FormField>
+                <div className="grid gap-3 sm:grid-cols-2">
+                    <FormField label="Şahsi araç plakası" error={errors.personalVehiclePlate}>
+                        <input
+                            type="text"
+                            autoCapitalize="characters"
+                            spellCheck={false}
+                            value={vehiclePlate}
+                            disabled={saving}
+                            aria-invalid={!!errors.personalVehiclePlate}
+                            onChange={(event) => setVehiclePlate(event.target.value.toLocaleUpperCase("en-US"))}
+                            placeholder="34 ABC 123"
+                            className={cn(inputClass, "font-mono uppercase")}
+                        />
+                    </FormField>
+                    <FormField label="Araç modeli" error={errors.personalVehicleModel}>
+                        <input
+                            type="text"
+                            value={vehicleModel}
+                            disabled={saving}
+                            aria-invalid={!!errors.personalVehicleModel}
+                            onChange={(event) => setVehicleModel(event.target.value)}
+                            placeholder="Örn. Fiat Egea"
+                            className={inputClass}
+                        />
+                    </FormField>
+                </div>
             </div>
             {formError && <ErrorLine>{formError}</ErrorLine>}
             <FormActions saving={saving} onCancel={onCancel} />

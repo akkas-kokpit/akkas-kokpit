@@ -169,6 +169,8 @@ export class PersonnelRepository {
                     { key: "extension", label: "Dahili telefon", section: "İletişim Bilgileri", sensitive: false },
                     { key: "personalEmails", label: "Şahsi e-posta", section: "İletişim Bilgileri", sensitive: false },
                     { key: "personalPhone", label: "Şahsi telefon", section: "İletişim Bilgileri", sensitive: false },
+                    { key: "personalVehiclePlate", label: "Şahsi araç plakası", section: "İletişim Bilgileri", sensitive: false },
+                    { key: "personalVehicleModel", label: "Şahsi araç modeli", section: "İletişim Bilgileri", sensitive: false },
 
                     // İş Bilgileri
                     { key: "officialStartDate", label: "Resmî işe giriş tarihi", section: "İş Bilgileri", sensitive: false },

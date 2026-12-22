@@ -164,7 +164,7 @@ export function EntryComposer({
               <span className="text-xs text-subtle">
                 {initialPlate
                   ? "Profilindeki plaka geldi; başka araçla gittiysen değiştir."
-                  : "İlk girdiğin plaka profiline kaydedilir."}
+                  : "İlk girdiğin plaka Profilim'e kaydedilir."}
               </span>
             </div>
           )}
