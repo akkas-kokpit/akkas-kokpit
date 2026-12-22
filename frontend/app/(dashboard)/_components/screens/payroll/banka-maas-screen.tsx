@@ -2,16 +2,19 @@
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Download, Factory, FileSpreadsheet, X } from "lucide-react";
+import { CheckCircle2, Download, Factory, FileSpreadsheet, RotateCcw, Undo2, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   createBankExport,
+  fetchBankPayments,
   fetchBankScreen,
+  setBankPaymentStatus,
   formatAmount,
   MONTH_NAMES,
   type BankExportResult,
+  type BankPaymentRow,
   type BankScreen,
 } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
@@ -111,6 +114,19 @@ async function downloadResult(result: BankExportResult) {
   download(result.fileName, new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
 }
 
+const RETURN_REASONS = ["IBAN hatalı", "Hesap kapalı", "Ad soyad uyuşmuyor", "Hesap bloke", "Diğer"];
+
+function StatusBadge({ row }: { row: BankPaymentRow }) {
+  if (row.status === "NOT_LISTED") return <span>Listeye alınmadı</span>;
+  if (row.status === "SENT") return <span className="text-sky-700 dark:text-sky-300">Gönderildi</span>;
+  if (row.status === "PAID") return <span className="text-emerald-700 dark:text-emerald-300">Ödendi</span>;
+  return (
+    <span className="font-medium text-amber-700 dark:text-amber-300" title={row.statusBy ? `${row.statusBy} · ${row.statusAt ? new Date(row.statusAt).toLocaleString("tr-TR") : ""}` : undefined}>
+      Döndü{row.note ? ` · ${row.note}` : ""}
+    </span>
+  );
+}
+
 /** Banka Maaş Ödeme Listesi: ayın bordrolarından bankaya gönderilecek tek liste */
 export function BankaMaasScreen() {
   const router = useRouter();
@@ -123,11 +139,18 @@ export function BankaMaasScreen() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [workplaceOpen, setWorkplaceOpen] = useState(false);
+  const [onlyReturned, setOnlyReturned] = useState(false);
+  const [payments, setPayments] = useState<BankPaymentRow[]>([]);
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [reason, setReason] = useState(RETURN_REASONS[0]);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const data = await fetchBankScreen(year, month);
+      const [data, rows] = await Promise.all([fetchBankScreen(year, month), fetchBankPayments(year, month)]);
       setScreen(data);
+      setPayments(rows);
+      setPicked(new Set());
       setPaymentDate((current) => current || data.paymentDate || today());
       setDescription((current) => current || data.defaultDescription);
       setCompanyKey((current) => (data.companies.some((item) => item.key === current) ? current : (data.companies[0]?.key ?? "all")));
@@ -147,6 +170,31 @@ export function BankaMaasScreen() {
   }, [load]);
 
   const company = useMemo(() => screen?.companies.find((item) => item.key === companyKey) ?? null, [screen, companyKey]);
+  const returned = payments.filter((row) => row.status === "RETURNED");
+  const listedCount = onlyReturned ? (company?.returnedCount ?? 0) : (company?.slipCount ?? 0);
+
+  async function mark(status: "SENT" | "PAID" | "RETURNED") {
+    const ids = [...picked];
+    if (ids.length === 0) return setError("Önce listeden kişi seçin.");
+    setBusy(true);
+    setError(null);
+    try {
+      setPayments(await setBankPaymentStatus({ year, month, slipIds: ids, status, note: status === "RETURNED" ? reason : null }));
+      setPicked(new Set());
+      setNotice(
+        status === "RETURNED"
+          ? `${ids.length} ödeme "döndü" olarak işaretlendi. IBAN'ı düzeltip "Sadece bankadan dönenler" ile yeni liste oluşturun.`
+          : status === "PAID"
+            ? `${ids.length} ödeme "ödendi" olarak işaretlendi.`
+            : `${ids.length} ödeme "gönderildi" durumuna alındı.`,
+      );
+      setScreen(await fetchBankScreen(year, month));
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
   const payerMissing = company ? !company.payer.bankIban || !company.payer.companyName : false;
 
   async function create() {
@@ -154,6 +202,7 @@ export function BankaMaasScreen() {
     if (!paymentDate) return setError("Ödeme tarihini seçin.");
     if (!description.trim()) return setError("Açıklama girin (ör. ARALIK 2026 MAAS).");
     if (
+      !onlyReturned &&
       company.exportedCount > 0 &&
       !window.confirm(
         `${MONTH_NAMES[month - 1]} ${year} için ${company.exportedCount} kişi daha önce bir listeye alındı. Yeni liste oluşturulsun mu? Bankaya iki kez göndermediğinizden emin olun.`,
@@ -165,7 +214,8 @@ export function BankaMaasScreen() {
     setError(null);
     try {
       const key = company.key === "all" || company.key === "none" ? company.key : Number(company.key);
-      const created = await createBankExport({ year, month, company: key, paymentDate, description: description.trim() });
+      const created = await createBankExport({ year, month, company: key, paymentDate, description: description.trim(), onlyReturned });
+      setOnlyReturned(false);
       setResult(created);
       await downloadResult(created);
       await load();
@@ -212,6 +262,14 @@ export function BankaMaasScreen() {
           <Row label="Açıklama">
             <Input value={description} maxLength={50} onChange={(e) => setDescription(e.target.value)} className="h-8" />
           </Row>
+          {(company?.returnedCount ?? 0) > 0 && (
+            <Row label="Liste">
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={onlyReturned} onChange={(e) => setOnlyReturned(e.target.checked)} />
+                Sadece bankadan dönenler ({company?.returnedCount} kişi, {formatAmount(company?.returnedTotal ?? "0")} TL)
+              </label>
+            </Row>
+          )}
         </fieldset>
 
         {company && (
@@ -237,9 +295,9 @@ export function BankaMaasScreen() {
 
         {company && (
           <p className="mt-3 text-sm">
-            <span className="font-semibold">{company.slipCount} kişi</span>, ödenecek toplam{" "}
-            <span className="font-semibold tabular-nums">{formatAmount(company.total)} TL</span>
-            {company.exportedCount > 0 && (
+            <span className="font-semibold">{listedCount} kişi</span>, ödenecek toplam{" "}
+            <span className="font-semibold tabular-nums">{formatAmount(onlyReturned ? company.returnedTotal : company.total)} TL</span>
+            {!onlyReturned && company.exportedCount > 0 && (
               <span className="text-xs text-amber-700 dark:text-amber-300"> · {company.exportedCount} kişi daha önce listeye alındı.</span>
             )}
           </p>
@@ -303,6 +361,93 @@ export function BankaMaasScreen() {
         </section>
       )}
 
+      {payments.some((row) => row.status !== "NOT_LISTED") && (
+        <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold">Ödeme durumu</h2>
+              <p className="text-xs text-muted-foreground">
+                Bankanın sonucuna göre işaretleyin: ödenenler &quot;Ödendi&quot;, geri dönenler &quot;Döndü&quot;. Dönenlere yeni liste &quot;Sadece bankadan dönenler&quot; ile çıkarılır.
+              </p>
+            </div>
+            {returned.length > 0 && (
+              <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                {returned.length} ödeme döndü · {formatAmount(returned.reduce((t, r) => t + Number(r.amount), 0).toFixed(2))} TL
+              </span>
+            )}
+          </div>
+          {notice && <Notice tone="success">{notice}</Notice>}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" disabled={busy || picked.size === 0} onClick={() => void mark("PAID")}>
+              <CheckCircle2 aria-hidden />
+              Ödendi
+            </Button>
+            <select className={cn(selectClass, "h-8 w-52")} value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Dönüş nedeni">
+              {RETURN_REASONS.map((item) => <option key={item}>{item}</option>)}
+            </select>
+            <Button variant="outline" size="sm" disabled={busy || picked.size === 0} onClick={() => void mark("RETURNED")}>
+              <RotateCcw aria-hidden />
+              Döndü
+            </Button>
+            <Button variant="ghost" size="sm" disabled={busy || picked.size === 0} onClick={() => void mark("SENT")}>
+              <Undo2 aria-hidden />
+              Gönderildi&apos;ye geri al
+            </Button>
+            <span className="text-xs text-muted-foreground">{picked.size} seçili</span>
+          </div>
+          <div className="overflow-auto rounded-xl border border-border">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-xs text-muted-foreground">
+                  <th className="w-8 px-3 py-2">
+                    <input
+                      type="checkbox"
+                      aria-label="Hepsini seç"
+                      checked={picked.size > 0 && picked.size === payments.filter((r) => r.status !== "NOT_LISTED").length}
+                      onChange={(e) =>
+                        setPicked(e.target.checked ? new Set(payments.filter((r) => r.status !== "NOT_LISTED").map((r) => r.slipId)) : new Set())
+                      }
+                    />
+                  </th>
+                  <th className="px-3 py-2 text-left font-medium">Adı Soyadı</th>
+                  <th className="px-3 py-2 text-right font-medium">Tutar</th>
+                  <th className="px-3 py-2 text-left font-medium">Listeye alındı</th>
+                  <th className="px-3 py-2 text-left font-medium">Durum</th>
+                </tr>
+              </thead>
+              <tbody className="tabular-nums">
+                {payments.map((row) => (
+                  <tr key={row.slipId} className={cn("border-t border-border/60", row.status === "NOT_LISTED" && "text-muted-foreground")}>
+                    <td className="px-3 py-1.5">
+                      <input
+                        type="checkbox"
+                        aria-label={`${row.name} seç`}
+                        disabled={row.status === "NOT_LISTED"}
+                        checked={picked.has(row.slipId)}
+                        onChange={() =>
+                          setPicked((current) => {
+                            const next = new Set(current);
+                            if (next.has(row.slipId)) next.delete(row.slipId);
+                            else next.add(row.slipId);
+                            return next;
+                          })
+                        }
+                      />
+                    </td>
+                    <td className="px-3 py-1.5">{row.name}</td>
+                    <td className="px-3 py-1.5 text-right">{formatAmount(row.amount)}</td>
+                    <td className="px-3 py-1.5 text-xs">{row.listedAt ? new Date(row.listedAt).toLocaleDateString("tr-TR") : "—"}</td>
+                    <td className="px-3 py-1.5 text-xs">
+                      <StatusBadge row={row} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
       {screen && screen.exports.length > 0 && (
         <section className="rounded-2xl border border-border bg-card p-4">
           <h2 className="mb-2 text-sm font-semibold">Bu ay oluşturulan listeler</h2>
@@ -336,9 +481,9 @@ export function BankaMaasScreen() {
       )}
 
       <PayrollActionBar>
-        <Button onClick={() => void create()} disabled={busy || !company || company.slipCount === 0}>
+        <Button onClick={() => void create()} disabled={busy || !company || listedCount === 0}>
           <FileSpreadsheet aria-hidden />
-          {busy ? "Oluşturuluyor…" : "Ödeme listesini oluştur (Excel)"}
+          {busy ? "Oluşturuluyor…" : onlyReturned ? "Dönenler için liste oluştur (Excel)" : "Ödeme listesini oluştur (Excel)"}
         </Button>
         <Button variant="ghost" onClick={() => router.push("/bordrolama")}>
           <X aria-hidden />

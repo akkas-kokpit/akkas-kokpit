@@ -165,7 +165,7 @@ export async function getPeriodSummary(year: number, month: number) {
   const period = await ensurePeriod(year, month);
   const monthStart = new Date(Date.UTC(year, month - 1, 1));
   const monthEnd = new Date(Date.UTC(year, month, 0));
-  const [cards, timesheets, approved, adjustments, slips, bankExported, sgkFiled, garnishments, pendingReports] = await Promise.all([
+  const [cards, timesheets, approved, adjustments, slips, bankExported, sgkFiled, garnishments, pendingReports, returned] = await Promise.all([
     prisma.payrollWageCard.count({ where: { isActive: true, user: { isActive: true } } }),
     prisma.payrollTimesheet.count({ where: { periodId: period.id } }),
     prisma.payrollTimesheet.count({ where: { periodId: period.id, status: "APPROVED" } }),
@@ -179,6 +179,7 @@ export async function getPeriodSummary(year: number, month: number) {
     prisma.payrollSgkDocument.count({ where: { year, month, documentType: "ASIL" } }),
     prisma.payrollGarnishment.count({ where: { isClosed: false, date: { lte: monthEnd } } }),
     prisma.payrollSickReport.count({ where: { status: "PENDING", startDate: { lte: monthEnd }, endDate: { gte: monthStart } } }),
+    prisma.payrollSlip.count({ where: { periodId: period.id, paymentStatus: "RETURNED" } }),
   ]);
 
   return {
@@ -201,6 +202,8 @@ export async function getPeriodSummary(year: number, month: number) {
       sgkDocuments: sgkFiled,
       activeGarnishments: garnishments,
       pendingReports,
+      /** Bankadan dönen, yeniden ödenmeyi bekleyen maaşlar */
+      returnedPayments: returned,
     },
     totals: {
       gross: toFixed2(m(slips._sum.grossEarnings)),
@@ -1615,6 +1618,10 @@ function serializeSlip(row: SlipRow) {
     paymentMethod: row.paymentMethod,
     calculatedAt: row.calculatedAt,
     bankExportId: row.bankExportId,
+    /** Bankadan gelen sonuç: PAID ödendi, RETURNED döndü (boş: gönderildi ya da listede değil) */
+    paymentStatus: row.paymentStatus,
+    /** Muhasebe fişine alındıysa (Personel Puantaj Listesi "M") */
+    accountingExportedAt: row.accountingExportedAt,
     // Emekli (SGDP): matrah var ama işsizlik primi yok
     sgdp: m(row.sgkBase) > ZERO && m(row.employeeUnemployment) === ZERO && m(row.employeeSgk) > ZERO,
     ...amounts,

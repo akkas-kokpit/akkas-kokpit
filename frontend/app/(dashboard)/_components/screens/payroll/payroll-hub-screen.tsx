@@ -137,7 +137,11 @@ export function PayrollHubScreen() {
       title: "Banka Maaş Ödeme Listesi",
       kind: "banka",
       href: "/bordrolama/banka-maas",
-      status: c ? `${c.bankExportedSlips}/${c.slips} bordro dosyada` : undefined,
+      status: c
+        ? c.returnedPayments
+          ? `${c.returnedPayments} ödeme bankadan döndü`
+          : `${c.bankExportedSlips}/${c.slips} bordro dosyada`
+        : undefined,
       progress: c ? ratio(c.bankExportedSlips, c.slips) : null,
       progressLabel: "Halka: banka dosyasına giren bordro oranı",
     },
@@ -146,6 +150,12 @@ export function PayrollHubScreen() {
       kind: "ekodeme",
       href: "/bordrolama/ek-odeme",
       status: c ? `${c.adjustments} kalem` : undefined,
+    },
+    {
+      title: "Muhasebe Fişi",
+      kind: "muhasebe",
+      href: "/bordrolama/muhasebe",
+      status: c ? (c.slips ? "Maaş tahakkuk fişi" : "Önce bordroyu hesaplayın") : undefined,
     },
     { title: "Kıdem-İhbar Listesi", kind: "kidem" },
     {

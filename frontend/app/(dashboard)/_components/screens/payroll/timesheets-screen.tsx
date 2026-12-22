@@ -91,12 +91,25 @@ const COLUMNS: Column[] = [
     label: "B",
     group: "kimlik",
     center: true,
-    title: "Banka maaş ödeme listesine aktarıldı",
+    title: "Banka maaş ödeme listesine aktarıldı (D: bankadan döndü)",
     text: (r) =>
-      r.slip?.bankExportId ? <span className="font-semibold text-emerald-700 dark:text-emerald-300">✓</span> : "-",
+      r.slip?.paymentStatus === "RETURNED" ? (
+        <span className="font-semibold text-amber-700 dark:text-amber-300" title="Bankadan döndü, yeniden ödenmeli">D</span>
+      ) : r.slip?.bankExportId ? (
+        <span className="font-semibold text-emerald-700 dark:text-emerald-300">✓</span>
+      ) : (
+        "-"
+      ),
   },
   { key: "flagE", label: "[E]", group: "kimlik", center: true, title: "E-Bildirge'ye aktarıldı", text: () => "-" },
-  { key: "flagM", label: "M", group: "kimlik", center: true, title: "Muhasebeleşti", text: () => "-" },
+  {
+    key: "flagM",
+    label: "M",
+    group: "kimlik",
+    center: true,
+    title: "Muhasebeleşti (Muhasebe Fişi'ne alındı)",
+    text: (r) => (r.slip?.accountingExportedAt ? <span className="font-semibold text-emerald-700 dark:text-emerald-300">✓</span> : "-"),
+  },
   { key: "sicil", label: "Sicil No", group: "kimlik", text: (r) => r.timesheet.person.sicilNo },
   {
     key: "name",
@@ -199,7 +212,9 @@ function gridColumns(closedMonths: Set<number>): GridColumn<PuantajRow>[] {
         column.key === "days"
           ? row.timesheet.premiumDays
           : column.key === "flagB"
-            ? (row.slip?.bankExportId ? "✓" : "-")
+            ? (row.slip?.paymentStatus === "RETURNED" ? "D" : row.slip?.bankExportId ? "✓" : "-")
+            : column.key === "flagM"
+            ? (row.slip?.accountingExportedAt ? "✓" : "-")
             : column.key === "name"
             ? personName(row.timesheet.person)
             : String(column.text?.(row) ?? ""),

@@ -316,6 +316,8 @@ model User {
   payrollGarnishmentsCreated PayrollGarnishment[]          @relation("PayrollGarnishmentCreatedBy")
   payrollGarnishmentsUpdated PayrollGarnishment[]          @relation("PayrollGarnishmentUpdatedBy")
   payrollGarnishmentsListed  PayrollGarnishmentDeduction[] @relation("PayrollGarnishmentDeductionListedBy")
+  payrollSlipPaymentStatuses PayrollSlip[]                 @relation("PayrollSlipPaymentStatusBy")
+  payrollAccountingAccounts  PayrollAccountingAccount[]    @relation("PayrollAccountingAccountUpdatedBy")
   payrollSgkDocuments        PayrollSgkDocument[]          @relation("PayrollSgkDocumentCreatedBy")
   payrollSgkWorkplacesUpdated PayrollSgkWorkplace[]        @relation("PayrollSgkWorkplaceUpdatedBy")
   payrollSgkDocumentsStatus  PayrollSgkDocument[]          @relation("PayrollSgkDocumentStatusBy")
@@ -4946,10 +4948,19 @@ model PayrollSlip {
   calculatedAt                  DateTime             @default(now())
   /// Banka maaş ödeme listesine aktarıldığı dosya (Personel Puantaj Listesi "B")
   bankExportId                  Int?
+  /// Bankadan gelen sonuç: boş = listeye alındıysa "gönderildi"; PAID ödendi; RETURNED döndü
+  paymentStatus                 String?
+  /// Dönüş nedeni (yanlış IBAN, kapalı hesap…)
+  paymentNote                   String?
+  paymentStatusAt               DateTime?
+  paymentStatusById             Int?
+  /// Muhasebe fişine alındığı an (Personel Puantaj Listesi "M")
+  accountingExportedAt          DateTime?
 
   period     PayrollPeriod      @relation(fields: [periodId], references: [id], onDelete: Cascade)
   user       User               @relation("PayrollSlipUser", fields: [userId], references: [id], onDelete: Cascade)
   bankExport PayrollBankExport? @relation(fields: [bankExportId], references: [id], onDelete: SetNull)
+  paymentStatusBy User?         @relation("PayrollSlipPaymentStatusBy", fields: [paymentStatusById], references: [id], onDelete: SetNull)
 
   @@unique([periodId, userId])
   @@index([userId])
@@ -5316,6 +5327,19 @@ model PayrollSickReportFileLog {
 
   @@index([targetUserId])
   @@index([fileId])
+}
+
+/// Bordro muhasebe fişinin hesap kodları. Girilmeyen kalem için Tek Düzen
+/// Hesap Planı'na göre varsayılan kod kullanılır (payroll-accounting.service).
+model PayrollAccountingAccount {
+  /// Kalem anahtarı, ör. GROSS_EXPENSE, NET_PAYABLE
+  key         String   @id
+  code        String
+  name        String
+  updatedById Int?
+  updatedAt   DateTime @updatedAt
+
+  updatedBy User? @relation("PayrollAccountingAccountUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
 }
 
 /// Bordroda yazan işveren / işyeri bilgileri. Grup şirketi başına bir kayıt;
