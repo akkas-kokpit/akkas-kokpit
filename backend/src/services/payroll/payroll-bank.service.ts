@@ -19,7 +19,7 @@
 
 import { prisma } from "../../config/env.js";
 import { AppError } from "../../errors/app-error.js";
-import { decryptOptional } from "../../utils/crypto.js";
+import { decryptOrNull } from "../../utils/crypto.js";
 import { HTTP_STATUS } from "../../utils/http-status.js";
 import { money, toFixed2, ZERO, type Money } from "./money.js";
 import { sicilNo } from "./payroll.service.js";
@@ -195,10 +195,14 @@ export async function createBankExport(input: BankExportInput, actorId: number) 
       excluded.push({ name, reason: "Ödenecek tutar yok" });
       continue;
     }
-    const rawIban = decryptOptional(slip.user.profile?.ibanEnc ?? null);
+    const enc = slip.user.profile?.ibanEnc ?? null;
+    const rawIban = decryptOrNull(enc);
     const iban = normalizeIban(rawIban);
     if (!iban) {
-      excluded.push({ name, reason: rawIban ? "IBAN geçersiz" : "IBAN girilmemiş" });
+      excluded.push({
+        name,
+        reason: enc && rawIban === null ? "IBAN okunamadı (Kişi Kartı'ndan yeniden girin)" : rawIban ? "IBAN geçersiz" : "IBAN girilmemiş",
+      });
       continue;
     }
     rows.push({ slipId: slip.id, userId: slip.userId, sicilNo: sicilNo(slip.userId), name, iban, amount });

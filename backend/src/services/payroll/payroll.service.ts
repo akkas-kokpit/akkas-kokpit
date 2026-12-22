@@ -31,7 +31,7 @@ import { calculateMonthlyPayroll, minimumWageTaxBase, proratedSalary, solveGross
 import { garnishmentLines, type GarnishmentFile } from "./garnishment-rules.js";
 import { applyRecurringAdjustments } from "./payroll-personnel.service.js";
 import { employerResolver } from "./payroll-workplace.service.js";
-import { decryptOptional } from "../../utils/crypto.js";
+import { decryptOrNull } from "../../utils/crypto.js";
 import { computeTimesheets, premiumDaysFor, type TimesheetFigures } from "./payroll-timesheet.service.js";
 
 /** Toplu girişte sistem rakamlarına eklenebilen alanlar */
@@ -1680,7 +1680,7 @@ export async function getSlipDetails(ids: number[], actorId?: number) {
   const cardOf = new Map(cards.map((row) => [row.userId, row]));
   const tcOf = new Map<number, string | null>();
   if (actorId !== undefined) {
-    for (const userId of userIds) tcOf.set(userId, decryptOptional(profileOf.get(userId)?.tcNoEnc ?? null));
+    for (const userId of userIds) tcOf.set(userId, decryptOrNull(profileOf.get(userId)?.tcNoEnc));
     const withTc = userIds.filter((userId) => tcOf.get(userId));
     if (withTc.length > 0) {
       await prisma.sensitiveAccessLog.createMany({

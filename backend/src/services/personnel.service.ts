@@ -43,7 +43,7 @@ import {
     type UploadDocumentInput,
     type WorkLocationValue,
 } from "../types/personnel.js";
-import { decrypt, encrypt } from "../utils/crypto.js";
+import { decrypt, decryptOrNull, encrypt } from "../utils/crypto.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { titleCaseEn, titleCaseTr } from "../utils/title-case.js";
 import { maskIban, maskTcNo } from "../utils/mask.js";
@@ -188,11 +188,23 @@ function normalizeIban(value: string | null | undefined) {
     return t ? t.replace(/\s+/g, "").toUpperCase() : t;
 }
 
+/** Çözülemeyen kayıt kartı düşürmesin: "okunamadı" görünür, yenisi girilebilir */
+const UNREADABLE = "Okunamadı – yeniden girin";
+
 function maskOrNull(
     enc: string | null | undefined,
     mask: (v: string) => string,
 ): string | null {
-    return enc ? mask(decrypt(enc)) : null;
+    if (!enc) return null;
+    const value = decryptOrNull(enc);
+    return value === null ? UNREADABLE : mask(value);
+}
+
+function unreadable(): AppError {
+    return new AppError(
+        "Bu kayıt bu sistemin anahtarıyla açılamıyor (başka bir ortamdan gelmiş olabilir). Kişi Kartı'ndan yeniden girin.",
+        { statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY, code: "SENSITIVE_VALUE_UNREADABLE" },
+    );
 }
 
 function notFound(message: string, code: string): AppError {
@@ -261,7 +273,8 @@ function diffSecret(
 ): { enc: string | null | undefined; action: SensitiveAction | null } {
     if (next === undefined) return { enc: undefined, action: null };
 
-    const current = currentEnc ? decrypt(currentEnc) : null;
+    // Çözülemeyen eski kayıt "farklı" sayılır: yenisi üstüne yazılır
+    const current = decryptOrNull(currentEnc);
     if (current === next) return { enc: undefined, action: null };
 
     return next === null
@@ -487,7 +500,8 @@ export class PersonnelService {
             throw notFound("Kayıtlı bilgi yok.", "SENSITIVE_VALUE_NOT_FOUND");
         }
 
-        const value = decrypt(enc);
+        const value = decryptOrNull(enc);
+        if (value === null) throw unreadable();
 
         await this.personnelRepository.log({
             viewerId: actor.id,
@@ -511,7 +525,8 @@ export class PersonnelService {
             throw notFound("Kayıtlı bilgi yok.", "SENSITIVE_VALUE_NOT_FOUND");
         }
 
-        const value = decrypt(row.tcNoEnc);
+        const value = decryptOrNull(row.tcNoEnc);
+        if (value === null) throw unreadable();
         await this.personnelRepository.log({
             viewerId: actor.id,
             targetUserId: userId,
