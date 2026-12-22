@@ -1,6 +1,6 @@
 "use client";
 
-import { pdksLunchSeconds, pdksCountedSince } from "@/lib/pdks-lunch";
+import { pdksCountedSince, pdksFinishAt, pdksLunchSeconds } from "@/lib/pdks-lunch";
 
 import { PdksMesaiTakvimi } from "./pdks-mesai-takvimi";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -65,6 +65,14 @@ function displayDate(value: string) {
     year: "numeric",
     weekday: "long",
   });
+}
+
+/** 31200 sn → "8 sa 40 dk" (kalan süre dakikaya yukarı yuvarlanır) */
+function hoursMinutes(seconds: number) {
+  const total = Math.ceil(seconds / 60);
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return h && m ? `${h} sa ${m} dk` : h ? `${h} sa` : `${m} dk`;
 }
 
 function duration(seconds: number) {
@@ -660,6 +668,11 @@ navigator.geolocation.getCurrentPosition(
     (working || onBreak) && estimatedServerNow < Date.parse(today.countingStartsAt),
   );
   const remaining = Math.max(0, target - net);
+  // Günlük hedefi tamamlamak için en erken çıkış saati (geç gelen ne zaman çıkabilir)
+  const finishAt = today && (working || onBreak) && remaining > 0
+    ? pdksFinishAt(Math.max(estimatedServerNow, counted.from), remaining, today.activeSessionIsRemote)
+    : null;
+  const lateMinutes = today?.lateMinutes ?? 0;
 
   const newestEvents = [...(today?.events ?? [])].reverse();
   const qrReadPending = action === "qr-scan" && !readingQr && !success && !error;
@@ -812,6 +825,38 @@ navigator.geolocation.getCurrentPosition(
                   : "Mesai tamamlandığında sayaç durur"}
             </p>
           </div>
+
+          {finishAt !== null && (
+            <div
+              className={`mb-2 rounded-lg border px-2.5 py-2 text-center ${
+                lateMinutes > 0
+                  ? "border-amber-200 dark:border-amber-800 bg-[#fff9ed] dark:bg-amber-950/30"
+                  : "border-[#dce8ed] dark:border-border bg-[#f4f9fa] dark:bg-muted"
+              }`}
+            >
+              {lateMinutes > 0 && (
+                <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
+                  Bugün mesaiye {lateMinutes} dk geç başladınız.
+                </p>
+              )}
+              <p className="text-sm text-[#183047] dark:text-foreground">
+                {hoursMinutes(target)} tamamlamak için en erken çıkış:{" "}
+                <span className="text-lg font-semibold tabular-nums">{formatPdksTime(new Date(finishAt).toISOString()).slice(0, 5)}</span>
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-muted-foreground">
+                {onBreak
+                  ? "Molayı şimdi bitirirseniz. Mola uzadıkça çıkış saati ileri kayar."
+                  : today?.activeSessionIsRemote
+                    ? `Kalan ${hoursMinutes(remaining)} kesintisiz çalışılırsa.`
+                    : `Kalan ${hoursMinutes(remaining)}; öğle arası ve planlı molalar dahil.`}
+              </p>
+            </div>
+          )}
+          {today && working && remaining === 0 && net > 0 && (
+            <p className="mb-2 rounded-lg border border-green-100 dark:border-green-800 bg-[#effcf3] dark:bg-muted px-2.5 py-2 text-center text-sm text-green-800 dark:text-green-300">
+              Günlük hedef ({hoursMinutes(target)}) tamamlandı.
+            </p>
+          )}
 
           {remoteSessionId != null && (
             <div className="mb-2 space-y-2 rounded-md border p-2 text-sm">

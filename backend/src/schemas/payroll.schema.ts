@@ -503,3 +503,29 @@ export const employerContactSchema = z.object({
     address: text(300),
   }),
 });
+
+export const slipDetailsSchema = z.object({
+  body: z.object({ ids: z.array(id).min(1, "Bordro seçin.").max(1000) }),
+});
+
+export const paymentDateSchema = z.object({
+  body: z.object({ year, month, paymentDate: date("Ödeme tarihi").nullable() }),
+});
+
+const digitsOnly = (value: string | null) => (value ? value.replace(/\s+/g, "") : null);
+export const workplaceSchema = z.object({
+  body: z.object({
+    companyId: id.nullable(),
+    tradeName: text(250),
+    // SGK işyeri sicil no 26 hanedir; boşluklu yazılabilir, boşluksuz saklanır
+    sgkWorkplaceNo: text(40)
+      .transform(digitsOnly)
+      .refine((v) => v === null || /^\d{26}$/.test(v), "SGK işyeri sicil no 26 haneli olmalıdır."),
+    taxOffice: text(80),
+    // Vergi kimlik no 10, şahıs işletmesinde TC kimlik no 11 hane
+    taxNumber: text(20)
+      .transform(digitsOnly)
+      .refine((v) => v === null || /^\d{10,11}$/.test(v), "Vergi numarası 10 (ya da 11) haneli olmalıdır."),
+    address: text(400),
+  }),
+});
