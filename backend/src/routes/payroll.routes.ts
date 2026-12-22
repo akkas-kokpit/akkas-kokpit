@@ -55,7 +55,24 @@ import {
   type SeveranceBody,
   paymentDateSchema,
   workplaceSchema,
+  viziteConnectSchema,
+  viziteContactSchema,
+  viziteFetchSchema,
+  viziteWorkplaceQuerySchema,
+  viziteWorkplaceSchema,
 } from "../schemas/payroll.schema.js";
+import {
+  approveWithVizite,
+  closeWithVizite,
+  connectVizite,
+  disconnectVizite,
+  fetchFromVizite,
+  saveViziteContact,
+  viziteContact,
+  viziteStatus,
+  type ViziteConnectInput,
+  type ViziteFetchInput,
+} from "../services/payroll/payroll-vizite.service.js";
 import { listWorkplaces, saveWorkplace, setPaymentDate, type WorkplaceInput } from "../services/payroll/payroll-workplace.service.js";
 import { money, toFixed2 } from "../services/payroll/money.js";
 import {
@@ -100,8 +117,6 @@ import {
   type SgkWorkplaceInput,
 } from "../services/payroll/payroll-sgk-workplace.service.js";
 import {
-  approveReports,
-  closeReports,
   addReportFile,
   createLeaveFromReport,
   deleteReportFile,
@@ -538,14 +553,34 @@ payrollRouter.post("/raporlar/delete", manage, validate(reportIdsSchema), handle
   deleteReports((req.body as { ids: number[] }).ids),
 ));
 
+// Onayla / Okundu-Kapat: SGK'dan gelen raporda önce SGK Vizite'ye gönderilir
 payrollRouter.post("/raporlar/approve", manage, validate(reportApproveSchema), handle((req) => {
   const body = req.body as { ids: number[]; didNotWork: boolean };
-  return approveReports(body.ids, body.didNotWork, req.user!.id);
+  return approveWithVizite(body.ids, body.didNotWork, req.user!.id);
 }));
 
 payrollRouter.post("/raporlar/close", manage, validate(reportIdsSchema), handle((req) =>
-  closeReports((req.body as { ids: number[] }).ids, req.user!.id),
+  closeWithVizite((req.body as { ids: number[] }).ids, req.user!.id),
 ));
+
+// SGK Vizite bağlantısı (şifre saklanmaz; 30 dakikalık SGK oturumu sunucu belleğinde)
+payrollRouter.get("/vizite", manage, handle((req) => viziteStatus(req.user!.id)));
+payrollRouter.post("/vizite/baglan", manage, validate(viziteConnectSchema), handle((req) =>
+  connectVizite(req.body as ViziteConnectInput, req.user!.id),
+));
+payrollRouter.post("/vizite/baglantiyi-kes", manage, validate(viziteWorkplaceSchema), handle((req) =>
+  disconnectVizite((req.body as { workplaceId: number }).workplaceId, req.user!.id),
+));
+payrollRouter.post("/vizite/raporlar", manage, validate(viziteFetchSchema), handle((req) =>
+  fetchFromVizite(req.body as ViziteFetchInput, req.user!.id),
+));
+payrollRouter.get("/vizite/iletisim", manage, validate(viziteWorkplaceQuerySchema), handle((req) =>
+  viziteContact(Number((req.query as Record<string, string>).workplaceId), req.user!.id),
+));
+payrollRouter.put("/vizite/iletisim", manage, validate(viziteContactSchema), handle((req) => {
+  const body = req.body as { workplaceId: number; email: string; phone: string };
+  return saveViziteContact(body.workplaceId, { email: body.email, phone: body.phone.replace(/^0/, "") }, req.user!.id);
+}));
 
 payrollRouter.post("/raporlar/:id/leave", manage, validate(idParamSchema), handle((req) =>
   createLeaveFromReport(Number(req.params.id), req.user!.id),

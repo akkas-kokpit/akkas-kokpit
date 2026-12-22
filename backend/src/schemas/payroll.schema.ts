@@ -581,3 +581,30 @@ export const workplaceSchema = z.object({
     address: text(400),
   }),
 });
+
+// SGK Vizite bağlantısı (Rapor Sorgulama). Şifre yalnız bağlanırken gelir, saklanmaz.
+export const viziteConnectSchema = z.object({
+  body: z.object({
+    workplaceId: id,
+    kullaniciAdi: z.string().trim().regex(/^\d{11}$/, "Vizite kullanıcı kodu 11 haneli olmalıdır (TC kimlik no)."),
+    isyeriKodu: z.string().trim().regex(/^\d{1,4}$/, "Vizite işyeri kodu en fazla 4 haneli bir sayıdır."),
+    sifre: z.string().min(1, "Web servis şifresini girin.").max(64),
+  }),
+});
+export const viziteWorkplaceSchema = z.object({ body: z.object({ workplaceId: id }) });
+export const viziteWorkplaceQuerySchema = z.object({ query: z.object({ workplaceId: z.coerce.number().int().positive() }) });
+export const viziteFetchSchema = z.object({
+  body: z.object({
+    workplaceId: id,
+    mode: z.enum(["DATE", "TC"]),
+    date: isoDay("Tarih").optional(),
+    tcNo: z.string().trim().regex(/^\d{11}$/, "TC kimlik no 11 haneli olmalıdır.").optional(),
+  }),
+});
+export const viziteContactSchema = z.object({
+  body: z.object({
+    workplaceId: id,
+    email: z.string().trim().email("Geçerli bir e-posta girin.").max(50),
+    phone: z.string().trim().regex(/^5\d{9}$|^05\d{9}$/, "Cep telefonunu 05XXXXXXXXX biçiminde girin."),
+  }),
+});

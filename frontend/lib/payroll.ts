@@ -1166,6 +1166,11 @@ export type SickReport = {
   caseType: ReportCaseType;
   trackingNo: string | null;
   reportNo: string | null;
+  /** SGK Vizite'den geldiyse rapor kimliği */
+  medulaRaporId: string | null;
+  /** SGK'ya gönderilen son işlemin sonucu */
+  sgkResult: string | null;
+  sgkResultAt: string | null;
   facility: string | null;
   treatment: "AYAKTA" | "YATARAK";
   startDate: string;
@@ -1246,8 +1251,30 @@ export const createReport = (body: SickReportInput) => apiFetch<SickReport>("/pa
 export const updateReport = (id: number, body: SickReportInput) => apiFetch<SickReport>(`/payroll/raporlar/${id}`, put(body));
 export const deleteReports = (ids: number[]) => apiFetch<{ deleted: number }>("/payroll/raporlar/delete", post({ ids }));
 export const approveReports = (ids: number[], didNotWork: boolean) =>
-  apiFetch<{ updated: number }>("/payroll/raporlar/approve", post({ ids, didNotWork }));
-export const closeReports = (ids: number[]) => apiFetch<{ updated: number }>("/payroll/raporlar/close", post({ ids }));
+  apiFetch<{ updated: number; sentToSgk: number; manualOnly: number; rejected: string[] }>("/payroll/raporlar/approve", post({ ids, didNotWork }));
+export const closeReports = (ids: number[]) => apiFetch<{ updated: number; rejected: string[] }>("/payroll/raporlar/close", post({ ids }));
+
+/** SGK Vizite bağlantısı: şifre saklanmaz, SGK oturumu 30 dakika */
+export type ViziteWorkplace = {
+  id: number;
+  label: string;
+  viziteIsyeriKodu: string | null;
+  connected: boolean;
+  minutesLeft: number | null;
+  kullaniciAdi: string | null;
+};
+export type ViziteFetchResult = { found: number; created: number; updated: number; missing: string[]; skipped: string[]; limitReached: boolean };
+export const fetchViziteStatus = () => apiFetch<{ workplaces: ViziteWorkplace[] }>("/payroll/vizite");
+export const connectVizite = (body: { workplaceId: number; kullaniciAdi: string; isyeriKodu: string; sifre: string }) =>
+  apiFetch<{ workplaces: ViziteWorkplace[] }>("/payroll/vizite/baglan", post(body));
+export const disconnectVizite = (workplaceId: number) =>
+  apiFetch<{ workplaces: ViziteWorkplace[] }>("/payroll/vizite/baglantiyi-kes", post({ workplaceId }));
+export const fetchFromVizite = (body: { workplaceId: number; mode: "DATE" | "TC"; date?: string; tcNo?: string }) =>
+  apiFetch<ViziteFetchResult>("/payroll/vizite/raporlar", post(body));
+export const fetchViziteContact = (workplaceId: number) =>
+  apiFetch<{ email: string | null; phone: string | null }>(`/payroll/vizite/iletisim?workplaceId=${workplaceId}`);
+export const saveViziteContact = (body: { workplaceId: number; email: string; phone: string }) =>
+  apiFetch<{ email: string | null; phone: string | null }>("/payroll/vizite/iletisim", put(body));
 export const createLeaveFromReport = (id: number) =>
   apiFetch<{ leaveId: number; timesheets: TimesheetRefresh[] }>(`/payroll/raporlar/${id}/leave`, post({}));
 export const fetchEmployerContact = () => apiFetch<EmployerContact>("/payroll/isveren-iletisim");

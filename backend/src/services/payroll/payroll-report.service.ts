@@ -74,6 +74,10 @@ function serialize(row: Row, today: string) {
     caseType: row.caseType as CaseType,
     trackingNo: row.trackingNo,
     reportNo: row.reportNo,
+    /** SGK Vizite'den geldiyse rapor kimliği: Onayla ve Okundu/Kapat SGK'ya da gider */
+    medulaRaporId: row.medulaRaporId,
+    sgkResult: row.sgkResult,
+    sgkResultAt: row.sgkResultAt,
     facility: row.facility,
     treatment: row.treatment as "AYAKTA" | "YATARAK",
     startDate,

@@ -5163,12 +5163,15 @@ model PayrollSgkWorkplace {
   /// SGK belgesine yazılan adres (en fazla 50 karakter)
   adres       String
   vergiNo     String?
+  /// SGK Vizite işyeri kodu (4 hane). Şifre saklanmaz: bağlanırken sorulur.
+  viziteIsyeriKodu String?
   isActive    Boolean  @default(true)
   updatedById Int?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   company   GroupCompany?         @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  sickReports PayrollSickReport[]
   updatedBy User?                 @relation("PayrollSgkWorkplaceUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
   people    PayrollSgkPerson[]
   documents PayrollSgkDocument[]
@@ -5225,11 +5228,21 @@ model PayrollSickReport {
   closedAt        DateTime?
   /// "İzin Oluştur" ile açılan izin
   leaveId         Int?      @unique
+  /// SGK Vizite'deki rapor kimliği (MEDULARAPORID); SGK'dan çekilen raporlarda dolu
+  medulaRaporId   String?   @unique
+  /// Raporun geldiği SGK işyeri (SGK'dan çekilenlerde)
+  sgkWorkplaceId  Int?
+  /// SGK'dan en son ne zaman okundu
+  sgkSyncedAt     DateTime?
+  /// SGK'ya gönderilen son işlemin sonucu (onay, okundu/kapat): sonucKod ve açıklama
+  sgkResult       String?
+  sgkResultAt     DateTime?
   createdById     Int?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
   files      PayrollSickReportFile[]
+  sgkWorkplace PayrollSgkWorkplace? @relation(fields: [sgkWorkplaceId], references: [id], onDelete: SetNull)
   user       User  @relation("PayrollSickReportUser", fields: [userId], references: [id], onDelete: Cascade)
   approvedBy User? @relation("PayrollSickReportApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
   closedBy   User? @relation("PayrollSickReportClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
